@@ -69,6 +69,15 @@
 		class="d-flex gap-2"
 		*hasPermission="'purchase.create'"
 	>
+		<!-- Brief 26 B12: bills that differ from our products, for the CA. -->
+		<a
+			[routerLink]="['/purchase-entries/differences']"
+			class="align-items-center btn btn-outline d-flex"
+			id="pe_differences_open"
+		>
+			<i class="ri-scales-3-line"></i>
+			{{ 'pe_diff_title' | transloco }}
+		</a>
 		<a
 			[routerLink]="['/purchase-entries/create']"
 			[queryParams]="{ import: 1 }"

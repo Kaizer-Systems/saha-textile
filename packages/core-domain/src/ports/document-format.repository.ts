@@ -13,4 +13,6 @@ export interface DocumentFormatRepository {
 	/** Saves when the stored version is still `expectedVersion`; null when someone saved in between. */
 	update(format: DocumentFormat, expectedVersion: number): Promise<DocumentFormat | null>;
 	switchOn(id: string, by: string): Promise<{ on: DocumentFormat; off: DocumentFormat | null } | null>;
+	/** Brief 26 N12: a format no longer wanted (never the active one or a document's last). */
+	remove(id: string): Promise<void>;
 }

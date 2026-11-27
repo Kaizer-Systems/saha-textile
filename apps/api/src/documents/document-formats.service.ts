@@ -34,6 +34,7 @@ import {
 	istDay,
 	numberingExamples,
 	ourBlocks,
+	deleteRefusal,
 	switchOffRefusal,
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
@@ -180,6 +181,15 @@ export class DocumentFormatsService {
 		if (!format.active) throw new BadRequestException({ code: 'document_format_already_off' });
 		const all = await this.formats.list();
 		throw new ConflictException({ code: `document_format_${switchOffRefusal(all, id)}` });
+	}
+
+	/** Brief 26 N12: delete a format that isn't in use, when the document keeps another. */
+	async remove(id: string): Promise<{ done: true }> {
+		await this.one(id);
+		const refusal = deleteRefusal(await this.formats.list(), id);
+		if (refusal) throw new ConflictException({ code: `document_format_delete_${refusal}` });
+		await this.formats.remove(id);
+		return { done: true };
 	}
 
 	/** The builder's live preview: the document's example drawn with these (possibly unsaved) blocks. */

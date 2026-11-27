@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { DocumentFormatCreate, DocumentFormatPreview, DocumentFormatWrite } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
@@ -85,6 +85,16 @@ export class DocumentFormatsController {
 	})
 	switchOff(@Param('id') id: string) {
 		return this.formats.switchOff(id);
+	}
+
+	@Delete(':id')
+	@RequirePermissions('setting.edit')
+	@ApiOperation({
+		operationId: 'deleteDocumentFormat',
+		summary: 'Delete a format not in use, when the document keeps another (brief 26 N12)',
+	})
+	remove(@Param('id') id: string) {
+		return this.formats.remove(id);
 	}
 
 	@Post(':id/preview')

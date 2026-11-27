@@ -45,6 +45,11 @@ export class DocumentFormatService {
 		return this.http.post<DocumentFormat>(`${base}/${id(formatId)}/duplicate`, {});
 	}
 
+	/** Brief 26 N12: delete a format not in use, when its document keeps another. */
+	remove(formatId: string): Observable<{ done: true }> {
+		return this.http.delete<{ done: true }>(`${base}/${id(formatId)}`);
+	}
+
 	switchOn(formatId: string): Observable<DocumentFormatSwitchResult> {
 		return this.http.post<DocumentFormatSwitchResult>(`${base}/${id(formatId)}/switch-on`, {});
 	}

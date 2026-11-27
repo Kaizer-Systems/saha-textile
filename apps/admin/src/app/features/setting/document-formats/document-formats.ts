@@ -14,6 +14,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
+import { askConfirm } from '@features/purchasing/shared/popups';
+
 import { MakeLayoutPopup } from './make-layout-popup';
 
 import type { DocumentFormat, DocumentKind } from '@saha-textile/contracts';
@@ -104,6 +106,31 @@ export class DocumentFormatsSettings {
 		}
 		await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
 		this.notifier.showSuccess(this.transloco.translate('docf_copied', { name: copy.name }));
+	}
+
+	/**
+	 * Brief 26 N12: delete a format that isn't in use, when its document keeps another (the active one and the last
+	 * one are never offered); asked first, as it can't be undone.
+	 */
+	async remove(format: DocumentFormat): Promise<void> {
+		const yes = await askConfirm(this.modal, {
+			icon: 'ri-delete-bin-line',
+			title: 'docf_delete_title',
+			body: 'docf_delete_body',
+			params: { name: format.name },
+			yes: 'delete',
+		});
+		if (!yes) return;
+		this.busy.set(`delete:${format.id}`);
+		try {
+			await firstValueFrom(this.service.remove(format.id));
+			await this.queryClient.invalidateQueries({ queryKey: DOCUMENT_FORMATS_QUERY_KEY });
+			this.notifier.showSuccess(this.transloco.translate('docf_deleted', { name: format.name }));
+		} catch {
+			this.notifier.showError(this.transloco.translate('docf_delete_failed'));
+		} finally {
+			this.busy.set(null);
+		}
 	}
 
 	/** Eye: the format with its document's example, opened as a PDF; download saves it. */

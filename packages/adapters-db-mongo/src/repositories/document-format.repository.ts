@@ -96,4 +96,8 @@ export class MongoDocumentFormatRepository implements DocumentFormatRepository {
 			await session.endSession();
 		}
 	}
+
+	async remove(id: string): Promise<void> {
+		await DocumentFormatModel.deleteOne({ _id: id }).exec();
+	}
 }

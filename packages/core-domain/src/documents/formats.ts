@@ -130,6 +130,20 @@ export function switchOffRefusal(formats: readonly DocumentFormat[], id: string)
 	return siblings.length <= 1 ? 'only_format' : 'switch_another';
 }
 
+/**
+ * Brief 26 N12 (approved 2026-11-27): documents that may keep more than one format switched on at once. None does
+ * today; every other document keeps exactly one active format.
+ */
+export const MULTI_ACTIVE_DOCS: readonly DocumentKind[] = [];
+
+/** N12: why a format can't be deleted: it is the one in use, or the last one the document has; null when it can. */
+export function deleteRefusal(formats: readonly DocumentFormat[], id: string): 'active' | 'only_format' | null {
+	const format = formats.find((row) => row.id === id);
+	if (!format) return null;
+	if (format.active && !MULTI_ACTIVE_DOCS.includes(format.doc)) return 'active';
+	return formats.filter((row) => row.doc === format.doc).length <= 1 ? 'only_format' : null;
+}
+
 /** Seeded formats have fixed ids, so every environment's release step writes the same records. */
 export const seededFormatId = (doc: DocumentKind, key: 'standard' | 'compact' | 'counter'): string =>
 	`dfm_${doc}_${key}`;

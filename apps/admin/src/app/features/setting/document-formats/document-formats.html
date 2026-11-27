@@ -124,6 +124,20 @@
 										<i class="ri-file-copy-line"></i>
 									</a>
 								</li>
+								<!-- Brief 26 N12: a format not in use can go, when its document keeps another. -->
+								@if (!format.active && item.formats.length > 1) {
+								<li *hasPermission="'setting.edit'">
+									<a
+										href="javascript:void(0)"
+										[id]="'docf_delete_' + format.id"
+										[title]="'delete' | transloco"
+										[attr.aria-label]="'delete' | transloco"
+										(click)="remove(format)"
+									>
+										<i class="ri-delete-bin-line"></i>
+									</a>
+								</li>
+								}
 								<li>
 									<a
 										href="javascript:void(0)"

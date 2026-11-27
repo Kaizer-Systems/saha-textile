@@ -8335,6 +8335,7 @@
 	"ret_problem_credit_note_refund_gateway_unavailable": "The gateway isn’t answering; try again, it can’t refund twice.",
 	"ret_problem_credit_note_refund_refused": "The gateway refused the refund ({{sku}}).",
 	"ret_problem_credit_note_refund_needs_cash_or_bank": "Choose a cash or bank ledger to pay from.",
+	"ret_problem_credit_note_refund_more_than_payment": "That is more than is left on the payment it would go back to; pay the rest by hand.",
 	"biz_entry_refund": "Refund",
 	"cn_issued_line": "Credit note · {{date}} · against {{invoice}} · {{buyer}}",
 	"cn_from_return_n": "from return {{number}}",

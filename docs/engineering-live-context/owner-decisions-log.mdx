@@ -2800,3 +2800,27 @@ came stayed "Awaiting payment" with no rule to end it.
   order page show what happened.
 - Admin-created orders are left alone (they follow their payment request's expiry), and open orders never cancel by
   themselves.
+
+## Owner decision round (2026-11-27) — refunds in the buyer's currency (FX8), store balance later
+
+**Owner (27 Nov, relayed by the developer):** FX8 "What they paid (Recommended)"; store balance "Later, with gift cards
+(Recommended)".
+
+- **FX8 Final.** A foreign-currency (PayPal) order is refunded exactly what was paid, in the currency it was paid in;
+  we absorb any difference in rupees. Every refund path sends the payment's own currency and amount, never a fresh
+  conversion of rupees at today's rate:
+  - the shop's automatic refunds (sold out before payment, paid after a cancel) send the payment attempt's own
+    currency and amount;
+  - Cancel and refund (refund vouchers) gives each payment back in full, in its own currency;
+  - a credit note's Refund now goes back through the gateway that took the payment (it used to send rupees to the INR
+    gateway only). A part refund is the same share of what was paid (the note's rupees over the rupees the payment
+    counted for); the note records the payment, the currency and the amount. A refund larger than what is left on
+    that payment is refused with words ("pay the rest by hand"), never stretched.
+- How the difference is booked stays with the CA (**A2.5**, "Accountant approval"). The cancellation deduction
+  (BUILD-BRIEF § 7.6 / § 8.3) comes off the same amount when it is set.
+- **Store balance comes later, with gift cards (A2.3, `DEC-CUSTOMER-CREDIT`).** Until then every refund goes back the
+  way it was paid. The refund forms take their destinations from one list (`REFUND_DESTINATIONS`, admin returns gateway):
+  the original method, a bank transfer when the original money is returned by hand, and a business buyer's own
+  account (its receivable ledger, which is not store balance). No store-balance option is shown anywhere. When gift
+  cards arrive, store balance joins that list behind its own setting, as one more refund record per method; the
+  15 Nov answer on A2.3 (the customer may choose store balance for card, UPI or netbanking orders) applies then.

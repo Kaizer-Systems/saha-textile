@@ -200,7 +200,7 @@
 			</div>
 			<div class="col-md-6">
 				<span class="form-label-title d-block">{{ 'ret_refund_to' | transloco }}</span>
-				@for (r of ['original_payment', 'bank_transfer']; track r) {
+				@for (r of destinations.return; track r) {
 				<label class="form-check d-block">
 					<input
 						class="form-check-input"
@@ -326,7 +326,7 @@
 			</div>
 			<div class="col-md-6">
 				<span class="form-label-title d-block">{{ 'ret_give_back' | transloco }}</span>
-				@for (r of ['original_payment', 'customer_account']; track r) {
+				@for (r of destinations.priceAdjustment; track r) {
 				<label class="form-check d-block">
 					<input
 						class="form-check-input"

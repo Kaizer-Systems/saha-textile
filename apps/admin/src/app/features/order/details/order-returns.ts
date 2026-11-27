@@ -7,7 +7,7 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -80,6 +80,8 @@ export class OrderReturnsCard {
 	readonly adjustmentReason = signal<string>(ADJUSTMENT_REASONS[0]);
 	readonly how = signal<ReturnHow>('pickup');
 	readonly refundTo = signal<RefundTo>('original_payment');
+	/** The refund destinations each form offers (the store-balance seam, in the returns gateway). */
+	readonly destinations = REFUND_DESTINATIONS;
 	readonly note = signal('');
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;

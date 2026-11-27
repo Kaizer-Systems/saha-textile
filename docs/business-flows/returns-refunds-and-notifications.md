@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: planned
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-21'
+last_verified: '2026-11-28'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -15,6 +15,9 @@ source_of_truth:
     - packages/core-domain/src/orders/order-notices.ts
     - apps/api/src/admin-orders/order-notices.service.ts
     - apps/api/src/shop-checkout/shop-payments.service.ts
+    - apps/api/src/returns/returns.service.ts
+    - apps/api/src/returns/refund-vouchers.service.ts
+    - packages/core-domain/src/invoicing/refund-voucher-rules.ts
     - packages/contracts/src/consent.ts
     - packages/contracts/src/audit.ts
     - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
@@ -68,6 +71,23 @@ A financial reversal records:
 - Provider refund reference.
 
 A partial refund must never move a whole payment or order into a fully refunded state.
+
+### Refund currency
+
+Money goes back in the currency and amount the buyer paid, through the gateway that took it:
+
+| Refund path                                                          | Amount sent to the gateway                                                                                                                           |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shop automatic refund (sold out before payment, paid after a cancel) | The payment attempt's own currency and amount.                                                                                                       |
+| Cancel and refund (refund voucher)                                   | The whole payment, in its own currency.                                                                                                              |
+| Credit note Refund now                                               | The same share of the payment as the note's rupees are of the payment's rupees (`refundInPaymentCurrency`); a whole refund is exactly what was paid. |
+
+A credit note refund records the payment, the currency and the amount it sent. It is refused with
+`credit_note_refund_more_than_payment` when it is more than is left on that payment after earlier refunds; the rest is
+paid by hand. The rupee difference on a foreign-currency refund is not posted to Exchange gain or loss yet (CA A2.5).
+
+Refund forms offer the original method, a bank transfer for money returned by hand, and, on price adjustments, a business
+buyer's own account. The list is `REFUND_DESTINATIONS` in the admin's returns gateway; store balance is not offered.
 
 ## Notifications
 

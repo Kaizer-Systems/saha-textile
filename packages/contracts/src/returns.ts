@@ -129,6 +129,10 @@ export const CreditNoteRefund = z.object({
 	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash']).nullable().default(null),
 	reference: z.string().nullable().default(null),
 	voucherId: Id.nullable().default(null),
+	/** A gateway refund (FX8): the payment it went back to, and the money in that payment's own currency. */
+	paymentId: Id.nullable().default(null),
+	currency: z.string().length(3).nullable().default(null),
+	amount: z.number().nonnegative().nullable().default(null),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 

@@ -8335,6 +8335,7 @@
 	"ret_problem_credit_note_refund_gateway_unavailable": "গেটওয়ে সাড়া দিচ্ছে না; আবার চেষ্টা করুন, দু’বার ফেরত হবে না।",
 	"ret_problem_credit_note_refund_refused": "গেটওয়ে ফেরত নেয়নি ({{sku}})।",
 	"ret_problem_credit_note_refund_needs_cash_or_bank": "কোন ক্যাশ বা ব্যাংক লেজার থেকে দেওয়া হচ্ছে বেছে নিন।",
+	"ret_problem_credit_note_refund_more_than_payment": "যে পেমেন্টে ফেরত যাবে তাতে এত টাকা আর বাকি নেই; বাকিটা হাতে দিন।",
 	"biz_entry_refund": "টাকা ফেরত",
 	"cn_issued_line": "ক্রেডিট নোট · {{date}} · {{invoice}}-এর বিপরীতে · {{buyer}}",
 	"cn_from_return_n": "রিটার্ন {{number}} থেকে",

@@ -14,6 +14,7 @@ import type {
 	OrderReturn,
 	OrderReturnsView,
 	PriceAdjustmentWrite,
+	RefundTo,
 	ReturnCheck,
 	ReturnStart,
 	ReturnStep,
@@ -103,6 +104,18 @@ export class ReturnsGateway {
 		});
 	}
 }
+
+/**
+ * Where a refund may go, per screen. Every refund goes back the way it was paid (owner, 27 Nov: store balance
+ * "Later, with gift cards"); a bank transfer is how the original money is returned by hand, and a business buyer's own
+ * account is its receivable ledger, not store balance. Store balance joins these lists, behind its own setting, when
+ * gift cards arrive (A2.3, DEC-CUSTOMER-CREDIT); nothing else on the screens changes then.
+ * Kept here because the admin takes only types from contracts.
+ */
+export const REFUND_DESTINATIONS = {
+	return: ['original_payment', 'bank_transfer'],
+	priceAdjustment: ['original_payment', 'customer_account'],
+} as const satisfies Record<string, readonly RefundTo[]>;
 
 /** The API's refusal codes for returns and notes as word keys: `return_too_many:BAN-3` → ret_problem_return_too_many. */
 export function returnProblemKey(message: string): { key: string; params: { sku: string } } | null {

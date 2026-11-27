@@ -16,6 +16,7 @@ import {
 	type CreditNoteCancelChecks,
 	type CreditNoteDraftWrite,
 	type CreditNoteLine,
+	type CreditNoteRefund,
 	type CreditNoteRefundWrite,
 	DebitNote,
 	type DebitNoteWrite,
@@ -48,12 +49,12 @@ import {
 	debitNotePosting,
 	deliveryShareLine,
 	gatewayRefundReference,
+	refundInPaymentCurrency,
 	inputTaxReversalPosting,
 	type LedgerRepository,
 	type GstReturnRepository,
 	type InventoryCostLayerRepository,
 	type OrderPaymentRepository,
-	type PaymentGatewayPort,
 	istDay,
 	ledgerClass,
 	noteTotals,
@@ -76,16 +77,17 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	CHECKOUT_GATEWAYS,
 	CREDIT_NOTE_REPOSITORY,
 	DEBIT_NOTE_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	INVENTORY_COST_LAYER_REPOSITORY,
-	INR_PAYMENT_GATEWAY,
 	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_RETURN_REPOSITORY,
@@ -162,8 +164,8 @@ export class ReturnsService {
 		@Inject(LEDGER_REPOSITORY) private readonly accounts: Pick<LedgerRepository, 'append'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
 		@Optional()
-		@Inject(INR_PAYMENT_GATEWAY)
-		private readonly gateway: Pick<PaymentGatewayPort, 'refundPayment'> | null = null,
+		@Inject(CHECKOUT_GATEWAYS)
+		private readonly gateways: CheckoutGateways | null = null,
 	) {}
 
 	async returnSettings(): Promise<ReturnSettings> {
@@ -1024,24 +1026,47 @@ export class ReturnsService {
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
 		let ledger: { role: string } | { id: string };
 		let reference: string;
+		let paidBack: Pick<CreditNoteRefund, 'paymentId' | 'currency' | 'amount'> = {
+			paymentId: null,
+			currency: null,
+			amount: null,
+		};
 		if (write.how === 'gateway') {
 			const paid = (await this.payments.listByOrder(note.orderId)).find(
-				(p) => p.method === 'gateway' && p.gateway?.reference && p.state !== 'failed' && p.state !== 'void',
+				(p) =>
+					p.method === 'gateway' &&
+					p.gateway?.reference &&
+					p.state !== 'failed' &&
+					p.state !== 'void' &&
+					p.state !== 'refunded',
 			);
 			if (!paid?.gateway?.reference)
 				throw new BadRequestException(accountsRefusal('credit_note_refund_no_gateway_payment'));
-			if (!this.gateway) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+			// FX8: back through the gateway that took it, in the currency it came in (a PayPal payment in dollars goes
+			// back in dollars), as the same share of what was paid, never a fresh conversion of the note's rupees.
+			const port = this.gateways ? gatewayNamed(this.gateways, paid.gateway.id) : null;
+			if (!port) throw new ServiceUnavailableException('credit_note_refund_gateway_unavailable');
+			const earlier = (await this.notes.listForOrder(note.orderId)).reduce(
+				(sum, other) =>
+					other.refund?.paymentId === paid.id && other.refund.amount !== null
+						? sum + Math.round(other.refund.amount * 100)
+						: sum,
+				0,
+			);
+			const money = refundInPaymentCurrency(paid, note.totalINR, earlier);
+			if (!money.fits) throw new ConflictException(accountsRefusal('credit_note_refund_more_than_payment'));
 			reference = gatewayRefundReference('CN', note.id);
-			const result = await this.gateway.refundPayment({
+			const result = await port.refundPayment({
 				gatewayReference: paid.gateway.reference,
 				refundReference: reference,
-				amountMinor: Math.round(note.totalINR * 100),
-				currency: 'INR',
+				amountMinor: money.amountMinor,
+				currency: money.currency,
 			});
 			if (result.outcome === 'refused')
 				throw new ConflictException(
 					accountsRefusal(`credit_note_refund_refused:${result.refusalCode ?? 'gateway'}`),
 				);
+			paidBack = { paymentId: paid.id, currency: money.currency, amount: money.amountMinor / 100 };
 			ledger = { role: 'gateway_clearing' };
 		} else {
 			const chart = await this.ledger.chart();
@@ -1083,6 +1108,7 @@ export class ReturnsService {
 						method: write.how === 'gateway' ? 'gateway' : write.method,
 						reference,
 						voucherId: voucher.id,
+						...paidBack,
 					},
 				}),
 				note.version,

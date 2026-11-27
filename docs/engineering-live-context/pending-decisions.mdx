@@ -365,6 +365,13 @@ Ledger-only at launch with future store-credit seams. No wallet top-up or points
 
 - Gift cards: issuing or selling a card is not a taxable supply and carries no GST at the point of sale; GST applies to the underlying goods on redemption; redemption is a tender/payment mechanism and does **not** reduce the taxable value of the goods (CBIC Circular 243/37/2024-GST). Locked in `owner-decisions-log.mdx`. Gift cards remain excluded at launch under `DEC-SCOPE-GAPS`, so this constrains a future build rather than the current one.
 
+### Store balance on refunds (owner, 2026-11-27) — later, with gift cards
+
+The owner chose "Later, with gift cards": until gift cards are built (before launch), every refund goes back the way
+it was paid, and the refund forms take their destinations from `REFUND_DESTINATIONS` (admin returns gateway) with no
+store-balance option. Store balance joins that list behind its own setting when gift cards arrive (owner log,
+2026-11-27, FX8 and store balance).
+
 **Still open, and blocking:** the same question for loyalty points has no answer at all. Until the
 CA rules whether redeeming points is a **discount** that reduces taxable value or a **tender**
 that does not, no points redemption can be wired to checkout or to the invoice — the two answers

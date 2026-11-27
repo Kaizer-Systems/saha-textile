@@ -73,6 +73,8 @@ const order = {
 interface Options {
 	payments?: unknown[];
 	gateway?: null | { outcome: string; refusalCode?: string | null };
+	paypal?: boolean;
+	refundCalls?: unknown[];
 	noBase?: boolean;
 	delivered?: string | null;
 	invoices?: TaxInvoice[];
@@ -98,6 +100,10 @@ function setup(options: Options = {}) {
 	const audit: string[] = [];
 	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
 	let n = 0;
+	const answer = async (input: unknown) => (
+		options.refundCalls?.push(input),
+		{ outcome: options.gateway?.outcome ?? 'accepted', refusalCode: options.gateway?.refusalCode ?? null }
+	);
 	const service = new ReturnsService(
 		{
 			findById: async (id: string) =>
@@ -201,10 +207,8 @@ function setup(options: Options = {}) {
 		options.gateway === null
 			? null
 			: ({
-					refundPayment: async () => ({
-						outcome: options.gateway?.outcome ?? 'accepted',
-						refusalCode: options.gateway?.refusalCode ?? null,
-					}),
+					inr: { gateway: 'ccavenue', refundPayment: answer },
+					paypal: options.paypal ? { gateway: 'paypal', refundPayment: answer } : null,
 				} as never),
 	);
 	return { service, returns, notes, debits, moves, consumed, holds, posted, audit, logged, invoices, entries };
@@ -694,9 +698,18 @@ describe('the parcel brought back and other edges', () => {
 describe('Refund now (B5)', () => {
 	const paid = [
 		{ method: 'upi', gateway: null, state: 'received' },
-		{ method: 'gateway', gateway: { reference: null }, state: 'received' },
-		{ method: 'gateway', gateway: { reference: 'pay_1' }, state: 'failed' },
-		{ method: 'gateway', gateway: { reference: 'pay_2' }, state: 'received' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: null }, state: 'received' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: 'pay_1' }, state: 'failed' },
+		{ method: 'gateway', gateway: { id: 'ccavenue', reference: 'pay_0' }, state: 'refunded' },
+		{
+			id: 'pm_2',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'pay_2' },
+			state: 'received',
+			currency: 'INR',
+			amount: 20_000,
+			amountINR: 20_000,
+		},
 	];
 	const issuedFrom = async (made: ReturnType<typeof setup>) => {
 		const { asked, draft } = await checkedDraft(made);
@@ -769,6 +782,38 @@ describe('Refund now (B5)', () => {
 				refused.service.refund((await issuedFrom(refused)).note.id, { how: 'gateway' }, null, NOW),
 			).rejects.toThrow(message);
 		}
+	});
+
+	it('gives a PayPal payment back in its own currency, as its share of what was paid (FX8)', async () => {
+		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
+		const dollars = {
+			id: 'pm_usd',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'USD',
+			amount: 100,
+			amountINR: 4_680,
+		};
+		const made = setup({ payments: [dollars], paypal: true, refundCalls });
+		const first = await issuedFrom(made);
+		const refunded = await made.service.refund(first.note.id, { how: 'gateway' }, null, NOW);
+		expect(refundCalls[0]).toMatchObject({ gatewayReference: 'CAP-9', currency: 'USD' });
+		expect(refunded.refund).toMatchObject({
+			paymentId: 'pm_usd',
+			currency: 'USD',
+			amount: refundCalls[0]!.amountMinor / 100,
+		});
+		expect(refundCalls[0]!.amountMinor).toBe(Math.round((first.note.totalINR / 4_680) * 10_000));
+		// Nothing left on that payment for a second note of the same size.
+		const second = await issuedFrom(made);
+		await expect(made.service.refund(second.note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_more_than_payment',
+		);
+		const off = setup({ payments: [dollars] });
+		await expect(
+			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_gateway_unavailable');
 	});
 
 	it('refunds a note with no return, or whose return was removed, and never a kept, draft or undone note', async () => {

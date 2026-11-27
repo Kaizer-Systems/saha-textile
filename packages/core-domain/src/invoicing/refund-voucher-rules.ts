@@ -36,3 +36,22 @@ export function refundVoucherPosting(
 		{ ledger: paidFrom, creditPaise: paise(amountINR) },
 	];
 }
+
+/**
+ * FX8 (owner, 27 Nov: "What they paid"): money goes back in the currency the payment came in. A refund of the whole
+ * payment returns exactly what was paid; a part returns the same share of it (the rupees refunded over the rupees the
+ * payment counted for), never a fresh conversion at today's rate. We absorb any difference in rupees (A2.5 books it).
+ * `fits` is false when the rupees are more than the payment counted for, or the amount is more than is still left on
+ * the payment after its earlier refunds: the rest is paid another way, never by stretching this payment.
+ */
+export function refundInPaymentCurrency(
+	payment: Pick<OrderPayment, 'currency' | 'amount' | 'amountINR'>,
+	refundINR: number,
+	alreadyRefundedMinor = 0,
+): { currency: string; amountMinor: number; fits: boolean } {
+	const paidMinor = paise(payment.amount);
+	const whole = refundINR >= payment.amountINR;
+	const amountMinor = whole ? paidMinor : Math.round((refundINR / payment.amountINR) * paidMinor);
+	const fits = paise(refundINR) <= paise(payment.amountINR) && amountMinor <= paidMinor - alreadyRefundedMinor;
+	return { currency: payment.currency, amountMinor, fits };
+}

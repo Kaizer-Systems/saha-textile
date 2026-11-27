@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	gatewayRefundReference,
 	refundablePayments,
+	refundInPaymentCurrency,
 	refundStatusOf,
 	refundVoucherPosting,
 } from '../src/invoicing/refund-voucher-rules';
@@ -45,5 +46,28 @@ describe('refund vouchers (accounts brief C, Rule 51)', () => {
 			ledger: { id: 'led_hdfc' },
 			creditPaise: 1_001,
 		});
+	});
+});
+
+describe('refundInPaymentCurrency (FX8: what they paid, in their currency)', () => {
+	const dollars = { currency: 'USD', amount: 121, amountINR: 10_000 };
+
+	it('gives a whole payment back exactly as paid, whatever the rupees say', () => {
+		expect(refundInPaymentCurrency(dollars, 10_000)).toEqual({ currency: 'USD', amountMinor: 12_100, fits: true });
+	});
+
+	it('gives a part back as the same share of what was paid, never a fresh conversion', () => {
+		expect(refundInPaymentCurrency(dollars, 2_500)).toEqual({ currency: 'USD', amountMinor: 3_025, fits: true });
+		expect(refundInPaymentCurrency({ currency: 'INR', amount: 4_999.5, amountINR: 4_999.5 }, 1_200.25)).toEqual({
+			currency: 'INR',
+			amountMinor: 120_025,
+			fits: true,
+		});
+	});
+
+	it('does not fit when the rupees pass the payment, or earlier refunds left too little', () => {
+		expect(refundInPaymentCurrency(dollars, 10_000.01).fits).toBe(false);
+		expect(refundInPaymentCurrency(dollars, 5_000, 6_100).fits).toBe(false);
+		expect(refundInPaymentCurrency(dollars, 5_000, 6_050).fits).toBe(true);
 	});
 });

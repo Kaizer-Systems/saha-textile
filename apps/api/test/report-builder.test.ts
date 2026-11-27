@@ -130,7 +130,16 @@ const definition = (id: string, over: Partial<ReportDefinition> = {}): ReportDef
 	id,
 	name: `Report ${id}`,
 	folder: 'Saved by you',
-	spec: { dataset: 'invoices', columns: ['document'], filters: [], groupBy: [], totals: [], sort: null },
+	spec: {
+		dataset: 'invoices',
+		columns: ['document'],
+		filters: [],
+		match: 'all',
+		groups: [],
+		groupBy: [],
+		totals: [],
+		sort: null,
+	},
 	periodPreset: null,
 	from: '2026-11-01',
 	to: '2026-11-30',
@@ -203,6 +212,9 @@ function build(
 
 const spec = (over: Partial<ReportSpec> & Pick<ReportSpec, 'dataset' | 'columns'>): ReportSpec => ({
 	filters: [],
+	// N9: conditions joined by all, with no groups, as a report saved before groups reads.
+	match: 'all',
+	groups: [],
 	groupBy: [],
 	totals: [],
 	sort: null,

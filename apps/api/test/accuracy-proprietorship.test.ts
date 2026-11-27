@@ -22,7 +22,7 @@ import {
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BanksService } from '../src/banks/banks.service';
 import { ReconcileService } from '../src/banks/reconcile.service';
@@ -44,9 +44,12 @@ import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { TdsService } from '../src/ledger/tds.service';
+import { YearCloseService } from '../src/ledger/year-close';
 import { LocationsService } from '../src/locations/locations.service';
+import { StatementsService } from '../src/reports/statements.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import {
@@ -95,6 +98,12 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		books = new Books(app);
 	}, 120_000);
 	afterAll(() => shutDown(app));
+	// Steps that date themselves by the server's clock (attendance, payroll, a stock count) run with only the date moved.
+	const clock = (iso: string) => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(iso));
+	};
+	afterEach(() => vi.useRealTimers());
 
 	it('sets up the company, its GST registration, the store and its books', async () => {
 		const company = service(app, CompanyService);
@@ -1042,4 +1051,303 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			trial['HDFC current account'],
 		]).toEqual([undefined, undefined, rs(2_634), rs(2_634), rs(46_235.76)]);
 	});
+	it('runs the payroll from October to March and pays the dues each month, with capital brought in for it', async () => {
+		const hdfc = books.ledgerId('HDFC current account');
+		const ledger = service(app, LedgerService);
+		const payment = (
+			date: string,
+			name: string,
+			rupees: number,
+			narration: string,
+			kind: 'payment' | 'receipt' = 'payment',
+		) =>
+			ledger.postByHand(
+				JournalVoucherWrite.parse({
+					idempotencyKey: key(),
+					kind,
+					date,
+					narration,
+					lines:
+						kind === 'payment'
+							? [
+									{ ledgerId: books.ledgerId(name), locationId: ids.store, debitPaise: rs(rupees) },
+									{ ledgerId: hdfc, locationId: ids.store, creditPaise: rs(rupees) },
+								]
+							: [
+									{ ledgerId: hdfc, locationId: ids.store, debitPaise: rs(rupees) },
+									{ ledgerId: books.ledgerId(name), locationId: ids.store, creditPaise: rs(rupees) },
+								],
+				}),
+				owner,
+			);
+		await payment('2026-10-01', 'Capital', 800_000, 'Capital brought in by the proprietor', 'receipt');
+		const payroll = service(app, PayrollService);
+		const attendance = service(app, AttendanceDaysService);
+		const months = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'];
+		const next = (month: string) => {
+			const [y, m] = month.split('-').map(Number) as [number, number];
+			return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+		};
+		for (const month of months) {
+			const [y, m] = month.split('-').map(Number) as [number, number];
+			const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+			clock(`${next(month)}-01T05:00:00Z`);
+			for (let day = 1; day <= days; day += 1)
+				await attendance.markEveryone(owner, ids.store, `${month}-${String(day).padStart(2, '0')}`, {
+					status: 'present',
+					reason: 'Full attendance',
+				});
+			await attendance.lock(owner, month);
+			const run = await payroll.prepare(month);
+			// Hand-worked: the same each month; Amit's TDS stays 7,345 as the year's tax (88,140) is spread evenly. In
+			// December West Bengal's Labour Welfare Fund takes 3 from each person (and 15 from the business).
+			const lwf = month === '2026-12' ? 3 : 0;
+			expect(run.rows.map((r) => [r.name, r.tdsPaise, r.lwfEmployeePaise, r.netPaise]).sort()).toEqual([
+				['Amit Sen', rs(7_345), rs(lwf), rs(110_655 - lwf)],
+				['Rina Das', 0, rs(lwf), rs(16_295 - lwf)],
+			]);
+			let step = await payroll.step(
+				month,
+				{ to: 'approved', bankLedgerId: null, paidOn: null, version: run.version },
+				owner,
+			);
+			step = await payroll.step(
+				month,
+				{ to: 'posted', bankLedgerId: null, paidOn: null, version: step.version },
+				owner,
+			);
+			// March's net pay and dues fall in April, in the next year: at 31 March they are owed.
+			if (month === '2027-03') continue;
+			await payroll.step(
+				month,
+				{ to: 'paid', bankLedgerId: hdfc, paidOn: `${next(month)}-01`, version: step.version },
+				owner,
+			);
+			vi.useRealTimers();
+			await payment(`${next(month)}-15`, 'PF payable', 7_115, 'EPF challan');
+			await payment(`${next(month)}-15`, 'ESI payable', 720, 'ESIC challan');
+			await payment(`${next(month)}-15`, 'Professional tax payable', 330, 'WB PT challan');
+			await payment(`${next(month)}-15`, 'TDS payable', 7_345, 'Challan 281 salary TDS');
+			if (lwf) {
+				// The welfare fund's ledgers are made when December posts.
+				await books.load();
+				await payment(
+					`${next(month)}-15`,
+					'Labour welfare fund payable',
+					36,
+					'WB Labour Welfare Fund, December',
+				);
+			}
+		}
+		vi.useRealTimers();
+		// Hand-worked, 31 March 2027: seven months of salaries (Sep-Mar) 9,66,000, employer PF 7 x 3,875 = 27,125, ESI
+		// 7 x 585 = 4,095, welfare fund 2 x 15 = 30; HDFC 46,235.76 + 8,00,000 - net pay Oct-Feb (5 x 1,26,950 - 6)
+		// - dues Sep-Feb paid Oct-Mar (5 x 15,510) - 36 welfare fund = 1,33,905.76; March's net pay and dues owed.
+		expect(await books.trial('2027-03-31')).toEqual({
+			Capital: rs(-1_400_000),
+			'Stock in hand': rs(311_000),
+			Cash: rs(15_000),
+			'Counter · Gariahat store': rs(4_310),
+			'HDFC current account': rs(133_905.76),
+			'SBI savings account': rs(30_000),
+			Drawings: rs(25_000),
+			'Input CGST': rs(2_634),
+			'Input SGST': rs(2_634),
+			'Tailoring charges': rs(40_000),
+			Suppliers: rs(-10_500),
+			Sales: rs(-24_673.76),
+			'Sales returns': rs(1_800),
+			'Cost of goods sold': rs(14_000),
+			'Bank charges': rs(100),
+			'Salaries and wages': rs(966_000),
+			'Employer PF contribution': rs(27_125),
+			'Employer ESI contribution': rs(4_095),
+			'Employer labour welfare fund': rs(30),
+			'PF payable': rs(-7_115),
+			'ESI payable': rs(-720),
+			'Professional tax payable': rs(-330),
+			'TDS payable': rs(-7_345),
+			'Salary payable': rs(-126_950),
+		});
+	}, 300_000);
+	it('files every GST return, matches both banks to 31 March, counts the stock and closes the year', async () => {
+		const ledger = service(app, LedgerService);
+		const months = ['04', '05', '06', '07', '08', '09', '10', '11', '12', '01', '02', '03'].map((m) =>
+			Number(m) >= 4 ? `2026-${m}` : `2027-${m}`,
+		);
+		let serial = 1;
+		for (const month of months)
+			for (const returnType of ['GSTR-1', 'GSTR-3B'] as const) {
+				if (month === '2026-08' && returnType === 'GSTR-1') continue;
+				serial += 1;
+				await ledger.markFiled(
+					{
+						gstRegistrationId: 'gst_kr',
+						returnType,
+						month,
+						arn: `AA19${month.slice(5)}${month.slice(2, 4)}${String(serial).padStart(7, '0')}A`,
+						filedOn: `${month}-28`,
+						acknowledgement: null,
+					},
+					owner,
+				);
+			}
+		const reconcile = service(app, ReconcileService);
+		const statements = service(app, BankStatementsService);
+		const out = (date: string, description: string, rupees: number) => ({
+			date,
+			description,
+			reference: '',
+			outPaise: rs(rupees),
+			inPaise: 0,
+			balancePaise: null,
+		});
+		const into = (date: string, description: string, rupees: number) => ({
+			date,
+			description,
+			reference: '',
+			outPaise: 0,
+			inPaise: rs(rupees),
+			balancePaise: null,
+		});
+		/** Accept every suggestion, then link each line left to the entry of its amount nearest its day. */
+		const matchAll = async (bankId: string, from: string, to: string) => {
+			const period = { from, to };
+			for (const line of (await reconcile.view(bankId, { ...period, tab: 'suggested' })).items)
+				await reconcile.accept(bankId, line.id, period, owner);
+			for (const line of (await reconcile.view(bankId, { ...period, tab: 'unmatched' })).items) {
+				const day = Date.parse(line.date);
+				const [entry] = (await reconcile.findEntries(bankId, '', new Date(`${line.date}T12:00:00Z`)))
+					.filter((e) => e.inPaise === line.inPaise && e.outPaise === line.outPaise)
+					.sort((a, b) => Math.abs(Date.parse(a.date) - day) - Math.abs(Date.parse(b.date) - day));
+				expect(entry, line.description).toBeTruthy();
+				await reconcile.link(bankId, line.id, { voucherIds: [entry?.voucherId ?? ''] }, owner);
+			}
+			return (await reconcile.view(bankId, { ...period, tab: 'accepted' })).counts;
+		};
+		// SBI: the April transfer in and the year's interest (built-in rule "INT CR").
+		await statements.save(
+			ids.sbi,
+			{
+				fileName: 'sbi-2026-27.csv',
+				openingPaise: 0,
+				closingPaise: rs(30_300),
+				lines: [
+					into('2026-04-10', 'TRANSFER FROM HDFC', 30_000),
+					into('2027-03-31', 'INT CR SAVINGS INTEREST', 300),
+				],
+			},
+			owner,
+		);
+		expect(await matchAll(ids.sbi, '2026-04-01', '2027-03-31')).toEqual({
+			suggested: 0,
+			unmatched: 0,
+			accepted: 2,
+		});
+		// HDFC, September to March, as the bank printed it.
+		const lines = [
+			out('2026-09-18', 'GST CHALLAN CPIN0820', 996.24),
+			into('2026-09-30', 'NEFT FROM PROPRIETOR', 100_000),
+			into('2026-10-01', 'NEFT FROM PROPRIETOR', 800_000),
+		];
+		const paydays = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'];
+		paydays.forEach((month, i) => {
+			lines.push(out(`${month}-01`, `SALARY BATCH ${i + 1}`, month === '2027-01' ? 126_944 : 126_950));
+			lines.push(out(`${month}-15`, 'EPF CHALLAN', 7_115), out(`${month}-15`, 'ESIC CHALLAN', 720));
+			lines.push(out(`${month}-15`, 'WB PT CHALLAN', 330), out(`${month}-15`, 'TDS CHALLAN 281', 7_345));
+			if (month === '2027-01') lines.push(out(`${month}-15`, 'WB LWF CHALLAN', 36));
+		});
+		lines.push(out('2027-03-31', 'SMS ALERT CHG', 59));
+		await statements.save(
+			ids.hdfc,
+			{ fileName: 'hdfc-sep-mar.csv', openingPaise: rs(89_692), closingPaise: rs(133_846.76), lines },
+			owner,
+		);
+		expect(await matchAll(ids.hdfc, '2026-09-01', '2027-03-31')).toEqual({
+			suggested: 0,
+			unmatched: 0,
+			accepted: lines.length,
+		});
+		// The year-end count at the store agrees with the stock: 100 + 20 - 4 + 1 tant, 10 + 5 - 1 Banarasi, 30 + 5 - 1 kurtas.
+		clock('2027-03-31T10:00:00Z');
+		const counts = service(app, StockCountsService);
+		let count = await counts.start(
+			{
+				scope: { kind: 'all', categoryIds: [], variantIds: [] },
+				locationId: ids.store,
+				blind: false,
+				counterIds: [],
+				label: 'Year end',
+			},
+			OWNER_ID,
+		);
+		count = await counts.enter(
+			count.id,
+			{
+				lines: [
+					{ variantId: CATALOGUE.tant.variantId, counted: 117, note: null },
+					{ variantId: CATALOGUE.banarasi.variantId, counted: 14, note: null },
+					{ variantId: CATALOGUE.kurta.variantId, counted: 34, note: null },
+				],
+			},
+			owner,
+		);
+		await counts.finish(count.id, OWNER_ID);
+		count = await counts.post(count.id, owner);
+		expect(count.status).toBe('posted');
+		vi.useRealTimers();
+		const years = service(app, YearCloseService);
+		const after = new Date('2027-04-20T06:00:00Z');
+		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);
+		const view = await years.view('2026-27');
+		expect(view.checks.filter((check) => check.state === 'attention').map((check) => check.key)).toEqual([
+			'closing',
+		]);
+		// Hand-worked P&L: sales 24,673.76 - returns 1,800 + interest 300 = 23,173.76 in; out: cost of goods 14,000,
+		// tailoring 40,000, bank charges 150, salaries 9,66,000, PF 27,125, ESI 4,095, welfare fund 30 = 10,51,400.
+		// Loss 10,28,226.24; capital 14,00,000 - 10,28,226.24 - drawings 25,000 = 3,46,773.76.
+		expect(view.profitPlan).toMatchObject({
+			option: 'to_capital',
+			profitPaise: rs(-1_028_226.24),
+			drawingsPaise: rs(25_000),
+			capitalAfterPaise: rs(346_773.76),
+		});
+		await years.postClosing('2026-27', owner, after);
+		await years.close('2026-27', owner, after);
+		const reports = service(app, StatementsService);
+		const pl = await reports.statement('profitLoss', { asAt: '2027-03-31' }, owner, '2027-04-20');
+		const bs = await reports.statement('balanceSheet', { asAt: '2027-03-31' }, owner, '2027-04-20');
+		const figures = (rows: typeof pl.rows) => Object.fromEntries(rows.map((row) => [row.key, row.thisYearPaise]));
+		// Hand-worked profit and loss, as above.
+		expect(figures(pl.rows)).toEqual({
+			income: rs(23_173.76),
+			revenue: rs(22_873.76),
+			other_income: rs(300),
+			expenses: rs(1_051_400),
+			direct: rs(54_000),
+			other_expenses: rs(997_400),
+			profit: rs(-1_028_226.24),
+		});
+		// Hand-worked balance sheet, 31 March 2027: capital 3,46,773.76 (the loss shown beneath it, already inside);
+		// suppliers 10,500; dues PF 7,115 + ESI 720 + PT 330 + TDS 7,345 less GST credit 5,277 = 10,233; March's net pay
+		// 1,26,950 owed. Stock 3,11,000; cash and bank 15,000 + 4,310 + 1,33,846.76 + 30,300 = 1,83,456.76.
+		expect(figures(bs.rows)).toEqual({
+			funds_and_liabilities: rs(494_456.76),
+			owners_funds: rs(346_773.76),
+			year_profit: rs(-1_028_226.24),
+			borrowings: 0,
+			trade_payables: rs(10_500),
+			other_current_liabilities: rs(10_233),
+			provisions: rs(126_950),
+			assets: rs(494_456.76),
+			fixed_assets: 0,
+			investments: 0,
+			inventories: rs(311_000),
+			trade_receivables: 0,
+			cash_and_bank: rs(183_456.76),
+			loans_and_advances: 0,
+			other_current_assets: 0,
+		});
+		expect([pl.problems, bs.problems]).toEqual([[], []]);
+	}, 300_000);
 });

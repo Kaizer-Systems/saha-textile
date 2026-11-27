@@ -30,6 +30,7 @@
 				class="form-control"
 				id="biz_trade_name"
 				type="text"
+				appTitleCase
 				formControlName="tradeName"
 			/>
 			<p class="help-text">{{ 'biz_trade_name_help' | transloco }}</p>
@@ -250,6 +251,7 @@
 						<input
 							class="form-control"
 							type="text"
+							appTitleCase
 							formControlName="name"
 							[id]="'biz_contact_' + i"
 							[placeholder]="'biz_contact_name' | transloco"

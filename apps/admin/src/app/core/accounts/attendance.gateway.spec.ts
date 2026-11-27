@@ -93,4 +93,21 @@ describe('the attendance gateway', () => {
 		lock.flush({});
 		http.verify();
 	});
+
+	it('reads a store’s penalties for a month, and corrects a person’s month', () => {
+		const { gateway, http } = setUp();
+		expect(ATTENDANCE_KEYS.penalties('2026-11', 'loc_b')).toEqual(['attendance', 'penalties', '2026-11', 'loc_b']);
+		gateway.penalties('2026-11', 'loc b').subscribe();
+		http.expectOne(
+			(req) => req.method === 'GET' && req.urlWithParams === `${api}/penalties?month=2026-11&locationId=loc%20b`,
+		).flush({});
+		const write = { kind: 'cancel' as const, penaltyId: 'f1', reason: 'Doctor’s note' };
+		gateway.correctPenalty('emp/1', '2026-11', write).subscribe();
+		const post = http.expectOne(
+			(req) => req.method === 'POST' && req.urlWithParams === `${api}/penalties/emp%2F1/2026-11`,
+		);
+		expect(post.request.body).toEqual(write);
+		post.flush({});
+		http.verify();
+	});
 });

@@ -86,7 +86,13 @@ async function worklist(options: Options = {}) {
 		imports: [
 			WorklistPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { wl_what_leave_asked: '{{ name }} asks for {{ days }} days' } },
+				langs: {
+					en: {
+						wl_what_leave_asked: '{{ name }} asks for {{ days }} days',
+						wl_what_penalty_correction: '{{ name }}: {{ change }}',
+						pnc_change_cancel: 'cancel it',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -279,5 +285,21 @@ describe('the worklist (WL1)', () => {
 		await settle();
 		expect(navigate).toHaveBeenCalledWith(['/payroll', 'employees'], { queryParams: { employeeId: 'e1' } });
 		expect([asked, gateway.reject.mock.calls.length, notifier.showSuccess.mock.calls.length]).toEqual([[], 0, 0]);
+	});
+
+	it('names a penalty correction’s change in the reader’s words', async () => {
+		const correction: WorklistRow = {
+			id: 'penalty_correction:e1/2026-11/c1',
+			kind: 'penalty_correction',
+			needs: 'approve',
+			area: 'payroll',
+			params: { name: 'Asha Das', change: 'cancel', days: 1 },
+			askedBy: 'Mitali Sen',
+			since: '2026-11-26T06:00:00.000Z',
+			open: { path: ['/payroll', 'attendance'], query: { tab: 'penalties' } },
+			answerable: true,
+		};
+		const { page } = await worklist({ rows: [correction] });
+		expect(page.what(correction)).toBe('Asha Das: cancel it');
 	});
 });

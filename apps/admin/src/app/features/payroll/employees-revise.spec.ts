@@ -64,7 +64,7 @@ async function employees(
 	permissions = ['accounts.index', 'accounts.edit'],
 	route?: unknown,
 	bare = false,
-	extra: { staff?: EmployeeView[]; gateway?: Record<string, unknown> } = {},
+	extra: { staff?: EmployeeView[]; gateway?: Record<string, unknown>; locations?: unknown[] } = {},
 ) {
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const gateway = {
@@ -95,7 +95,7 @@ async function employees(
 			},
 			{
 				provide: LocationsGateway,
-				useValue: { list: vi.fn(() => of([{ id: 'l1', name: 'Barasat', active: true }])) },
+				useValue: { list: vi.fn(() => of(extra.locations ?? [{ id: 'l1', name: 'Barasat', active: true }])) },
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
@@ -267,6 +267,157 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			await page.letter(revised, '2026-12-01');
 			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_letter_not_found');
 			expect(downloads).toHaveLength(1);
+		});
+	});
+
+	describe('a person’s own shift and penalty rules (PN2)', () => {
+		const STORE_SHIFT = {
+			locationId: 'l1',
+			start: '09:30',
+			end: '18:30',
+			fullDayHours: 8,
+			graceMinutes: 10,
+			weeklyOff: [2],
+		};
+		const SETS = [
+			{ key: 'P1', name: 'Shop floor', isDefault: true, rules: [] },
+			{ key: 'P2', name: 'Office', isDefault: false, rules: [] },
+		];
+		const rules = (sets = SETS) =>
+			vi.fn(() =>
+				of([
+					{
+						id: 'v1',
+						from: '2026-04-01',
+						shifts: [STORE_SHIFT],
+						states: [{ stateCode: '19', penaltySets: sets }],
+					},
+				]),
+			);
+		const opened = async (sets = SETS) => {
+			const harness = await employees(undefined, undefined, false, {
+				gateway: { rules: rules(sets) },
+				locations: [
+					{ id: 'l1', name: 'Barasat', active: true, stateCode: '19' },
+					{ id: 'l2', name: 'Warehouse', active: true },
+				],
+			});
+			(harness.fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+			await harness.redraw();
+			return harness;
+		};
+
+		it('works to the store’s shift, or the default one, and offers the State’s rule sets with its default', async () => {
+			const { page } = await opened();
+			expect(page.storeShift()).toEqual(STORE_SHIFT);
+			expect([page.penaltySets().map((x) => x.key), page.defaultPenaltySet()?.key]).toEqual([['P1', 'P2'], 'P1']);
+			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
+			expect([...kind.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+				['store', 'emp_shift_store'],
+				['own', 'emp_shift_own'],
+			]);
+			const sets = modal('#emp_penalty_set') as HTMLSelectElement;
+			expect([...sets.options].map((o) => o.value)).toEqual(['', '__none', 'P1', 'P2']);
+			page.patch({ locationId: 'l2' });
+			expect([page.storeShift().start, page.penaltySets(), page.defaultPenaltySet()]).toEqual([
+				'10:00',
+				[],
+				null,
+			]);
+			const none = await employees();
+			expect(none.page.storeShift()).toEqual({
+				start: '10:00',
+				end: '19:00',
+				fullDayHours: 8,
+				graceMinutes: 0,
+				weeklyOff: [0],
+			});
+		});
+
+		it('names no default set when the State’s default has no name', async () => {
+			const { page } = await opened([{ key: 'P1', name: '', isDefault: true, rules: [] }]);
+			expect(page.defaultPenaltySet()?.name).toBe('');
+			expect(modal('#emp_penalty_set')?.querySelector('option')?.textContent?.trim()).toBe('emp_penalty_default');
+		});
+
+		it('gives a person their own times from the store’s, kept within a day and the grace allowed, or the store’s again', async () => {
+			const { page, redraw } = await opened();
+			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
+			kind.value = 'own';
+			kind.dispatchEvent(new Event('change'));
+			await redraw();
+			expect(page.form().shift).toEqual({
+				start: '09:30',
+				end: '18:30',
+				fullDayHours: 8,
+				graceMinutes: 10,
+				weeklyOff: [2],
+			});
+			const enter = async (id: string, value: string) => {
+				const box = modal(`#${id}`) as HTMLInputElement;
+				box.value = value;
+				box.dispatchEvent(new Event('input'));
+				await redraw();
+			};
+			await enter('emp_shift_start', '09:00');
+			await enter('emp_shift_end', '18:00');
+			await enter('emp_shift_hours', '30');
+			await enter('emp_shift_grace', '300');
+			expect(page.form().shift).toMatchObject({
+				start: '09:00',
+				end: '18:00',
+				fullDayHours: 24,
+				graceMinutes: 240,
+			});
+			page.patchShift({ start: '', fullDayHours: 0, graceMinutes: -5 });
+			expect(page.form().shift).toMatchObject({ start: '09:00', fullDayHours: 0.5, graceMinutes: 0 });
+			page.patchShift({ fullDayHours: 'long', graceMinutes: 'some' });
+			expect(page.form().shift).toMatchObject({ fullDayHours: 0.5, graceMinutes: 0 });
+			(modal('#emp_shift_off_6') as HTMLButtonElement).click();
+			await redraw();
+			expect(page.form().shift?.weeklyOff).toEqual([2, 6]);
+			expect(modal('#emp_shift_off_6')?.classList.contains('btn-theme')).toBe(true);
+			(modal('#emp_shift_off_2') as HTMLButtonElement).click();
+			expect(page.form().shift?.weeklyOff).toEqual([6]);
+			page.patch({ shift: { start: '09:00', end: '18:00', fullDayHours: 8, graceMinutes: 0 } });
+			await redraw();
+			expect(modal('#emp_shift_off_1')?.classList.contains('btn-outline')).toBe(true);
+			page.toggleShiftOff(1);
+			expect(page.form().shift?.weeklyOff).toEqual([1]);
+			kind.value = 'store';
+			kind.dispatchEvent(new Event('change'));
+			await redraw();
+			expect([page.form().shift, modal('#emp_shift_start')]).toEqual([null, null]);
+			page.patchShift({ start: '08:00' });
+			page.toggleShiftOff(3);
+			expect(page.form().shift).toBeNull();
+		});
+
+		it('picks the State’s default rule set, none, or a set of its own', async () => {
+			const { page, redraw } = await opened();
+			expect(page.penaltyChoice()).toBe('');
+			const pick = async (value: string) => {
+				const box = modal('#emp_penalty_set') as HTMLSelectElement;
+				box.value = value;
+				box.dispatchEvent(new Event('change'));
+				await redraw();
+			};
+			await pick('__none');
+			expect([page.form().penaltySet, page.penaltyChoice()]).toEqual([null, '__none']);
+			await pick('P2');
+			expect([page.form().penaltySet, page.penaltyChoice()]).toEqual(['P2', 'P2']);
+			await pick('');
+			expect([page.form().penaltySet, page.penaltyChoice()]).toEqual(['', '']);
+		});
+
+		it('keeps a person’s own shift and rule set on an edit, and leaves them out when unset', () => {
+			const shift = { start: '09:00', end: '18:00', fullDayHours: 8, graceMinutes: 5, weeklyOff: [0] };
+			const written = employeeWrite(person({ shift, penaltySet: 'P2' }));
+			expect([written.shift, written.penaltySet]).toEqual([shift, 'P2']);
+			expect(written.shift?.weeklyOff).not.toBe(shift.weeklyOff);
+			expect(employeeWrite(person({ shift: null, penaltySet: null })).penaltySet).toBeNull();
+			const plain = employeeWrite(person());
+			expect(['shift' in plain, 'penaltySet' in plain]).toEqual([false, false]);
 		});
 	});
 });

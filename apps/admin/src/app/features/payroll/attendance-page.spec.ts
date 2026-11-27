@@ -14,6 +14,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
 import { AttendancePage, currentMonth } from './attendance-page';
+import { AttendancePenalties } from './attendance-penalties';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
 
@@ -105,6 +106,8 @@ const grid = (over: Partial<AttendanceMonthGrid> = {}): AttendanceMonthGrid => (
 		{ key: 'EL', name: 'Earned leave' },
 		{ key: 'CL', name: 'Casual leave' },
 	],
+	closures: [],
+	extraDays: [],
 	lockedAt: null,
 	...over,
 });
@@ -190,7 +193,8 @@ async function attendance(options: Options = {}) {
 	});
 	// The Export menu is its own component; this page hands it the source.
 	TestBed.overrideComponent(AttendancePage, {
-		remove: { imports: [ExportMenu] },
+		// The Export menu and the Penalties tab are their own components; this page hands them what they show.
+		remove: { imports: [ExportMenu, AttendancePenalties] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.bare) TestBed.overrideComponent(AttendancePage, { set: { template: '' } });
@@ -413,27 +417,12 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		});
 	});
 
-	it('locks the month once told the days nobody marked count absent, and does nothing when declined', async () => {
-		const { page, gateway, notifier, asked, find, settle } = await attendance();
-		find<HTMLButtonElement>('#att_lock')?.click();
-		await settle();
-		expect(asked).toEqual([
-			{
-				icon: 'ri-lock-line',
-				title: 'att_lock_title',
-				body: 'att_lock_unmarked',
-				params: { n: 3 },
-				yes: 'att_lock',
-			},
-		]);
-		expect(gateway.lock).toHaveBeenCalledWith('2026-11');
-		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_attendance_locked');
-		expect(page.busy()).toBe(false);
-		for (const confirm of [false, 'dismissed'] as const) {
-			const declined = await attendance({ confirm });
-			await declined.page.lock();
-			expect([declined.asked.length, declined.gateway.lock.mock.calls.length]).toEqual([1, 0]);
-		}
+	it('never locks while days wait for an answer (brief 26 N8): the button is off and lock() does nothing', async () => {
+		const { page, gateway, asked, find } = await attendance();
+		expect(page.blockers().length).toBeGreaterThan(0);
+		expect(find<HTMLButtonElement>('#att_lock')?.disabled).toBe(true);
+		await page.lock();
+		expect([asked.length, gateway.lock.mock.calls.length]).toEqual([0, 0]);
 	});
 
 	it('locks a month everyone marked without asking, and names a refusal', async () => {
@@ -670,5 +659,39 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			const { page, refs } = await attendance({ route });
 			expect([page.month(), page.locationId(), refs.length]).toEqual(['2026-11', 'loc_b', 0]);
 		}
+	});
+
+	it('shows the month as a grid of days or as its penalties, on its chips', async () => {
+		const { page, find, settle } = await attendance();
+		const grid = find<HTMLButtonElement>('#att_view_grid') as HTMLButtonElement;
+		const penalties = find<HTMLButtonElement>('#att_view_penalties') as HTMLButtonElement;
+		expect([
+			page.view(),
+			grid.classList.contains('btn-theme'),
+			penalties.classList.contains('btn-outline'),
+		]).toEqual(['grid', true, true]);
+		expect([find('#att_cell_emp_1_2026-11-02') === null, find('app-attendance-penalties')]).toEqual([false, null]);
+		penalties.click();
+		await settle();
+		const tab = find('app-attendance-penalties') as HTMLElement & { month: string; locationId: string };
+		expect([page.view(), tab.month, tab.locationId, find('#att_cell_emp_1_2026-11-02')]).toEqual([
+			'penalties',
+			'2026-11',
+			'loc_b',
+			null,
+		]);
+		expect(penalties.classList.contains('btn-theme')).toBe(true);
+		grid.click();
+		await settle();
+		expect([page.view(), find('app-attendance-penalties')]).toEqual(['grid', null]);
+	});
+
+	it('opens on the penalties when the link asks for them', async () => {
+		const asked = await attendance({
+			route: { snapshot: { queryParamMap: convertToParamMap({ tab: 'penalties' }) } },
+		});
+		expect(asked.page.view()).toBe('penalties');
+		const other = await attendance({ route: { snapshot: { queryParamMap: convertToParamMap({ tab: 'grid' }) } } });
+		expect(other.page.view()).toBe('grid');
 	});
 });

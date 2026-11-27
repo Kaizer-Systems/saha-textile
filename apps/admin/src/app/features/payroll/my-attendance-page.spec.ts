@@ -9,6 +9,7 @@ import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { MyAttendancePage } from './my-attendance-page';
@@ -35,6 +36,7 @@ const WORDS = {
 	att_late: '{{ n }} min late',
 	att_notice: 'Ask {{ n }} days ahead',
 	att_left_n: '{{ n }} left',
+	att_penalty_days: '{{ days }} day',
 };
 const IN_AT = '2026-11-26T04:42:00.000Z';
 const OUT_AT = '2026-11-26T13:35:00.000Z';
@@ -367,5 +369,28 @@ describe('My attendance (AT1)', () => {
 		expect([gateway.askLeave.mock.calls.length, known.notifier.showSuccess.mock.calls.length]).toEqual([1, 1]);
 		known.page.openAsk({} as TemplateRef<unknown>);
 		expect(known.page.ask().leaveKey).toBe('');
+	});
+
+	it('lists this month’s penalties and warnings, and leaves the row out when there are none', async () => {
+		const { page, find } = await myAttendance(
+			server({
+				penalties: [
+					{ ruleName: 'Late twice running', on: '2026-11-03', action: { kind: 'warning' } },
+					{
+						ruleName: 'Late three days running',
+						on: '2026-11-06',
+						action: { kind: 'leave', leaveKey: 'CL', days: 0.5, thenWithoutPay: true },
+					},
+				],
+			}),
+		);
+		expect(page.penaltyLine()).toBe(
+			`${shortDate('2026-11-03')}: Late twice running (pn_gives_warning) · ${shortDate('2026-11-06')}: Late three days running (0.5 day)`,
+		);
+		expect(text(find('#att_penalty_line'))).toBe(page.penaltyLine());
+		const none = await myAttendance(server({ penalties: [] }));
+		expect([none.page.penaltyLine(), none.find('#att_penalty_line')]).toEqual(['', null]);
+		const unread = await myAttendance(server());
+		expect(unread.page.penaltyLine()).toBe('');
 	});
 });

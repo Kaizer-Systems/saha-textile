@@ -1,0 +1,323 @@
+import { Reflector } from '@nestjs/core';
+import type { BankAccount } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { BanksController } from '../src/banks/banks.controller';
+import { BanksService } from '../src/banks/banks.service';
+
+/**
+ * Bank accounts at locations (brief 26 B6-B8): an account used at any number of locations, booked at the one picked
+ * or its first; the accounts a location uses set from its form; money moved between two accounts as one contra; and an
+ * account still in use never switched off.
+ */
+
+const NOW = new Date('2026-11-28T06:00:00.000Z');
+const status = (error: unknown) => (error as { status?: number }).status;
+const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
+const manager = { userId: 'adm_owner', permissions: ['accounts.index', 'accounts.edit'] } as never;
+
+const LOCATIONS = [
+	{ id: 'loc_bar', name: 'Barasat', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-01-01' },
+	{ id: 'loc_shop', name: 'Gariahat', active: true, warehouse: false, shipsOnline: false, createdAt: '2026-02-01' },
+	{ id: 'loc_salt', name: 'Salt Lake', active: true, warehouse: false, shipsOnline: false, createdAt: '2026-03-01' },
+];
+const account = (id: string, over: Partial<BankAccount> = {}): BankAccount =>
+	({
+		id,
+		kind: 'current',
+		ifsc: 'HDFC0001234',
+		bankName: 'HDFC Bank',
+		branch: 'Barasat',
+		holder: 'K.R. Marketing',
+		number: '50200012344821',
+		shortName: id === 'bank_hdfc' ? 'HDFC' : 'SBI',
+		limitINR: null,
+		ratePercent: null,
+		maturesOn: null,
+		locationId: null,
+		locationIds: [],
+		openingINR: 0,
+		openingOn: null,
+		chequeFrom: '',
+		chequeTo: '',
+		upiIds: [],
+		active: true,
+		ledgerId: `led_${id}`,
+		openingVoucherId: null,
+		version: 2,
+		createdAt: '2026-04-01T00:00:00.000Z',
+		updatedAt: '2026-04-01T00:00:00.000Z',
+		updatedBy: null,
+		...over,
+	}) as BankAccount;
+const writeOf = (a: BankAccount, over: Record<string, unknown> = {}) => {
+	const {
+		id: _id,
+		ledgerId: _l,
+		openingVoucherId: _o,
+		version,
+		createdAt: _c,
+		updatedAt: _u,
+		updatedBy: _b,
+		...fields
+	} = a;
+	return { ...fields, version, ...over } as never;
+};
+
+interface Options {
+	accounts?: BankAccount[];
+	landing?: Record<string, unknown> | null;
+	claims?: unknown[] | null;
+	locations?: unknown[];
+}
+
+function setup(options: Options = {}) {
+	const store = new Map((options.accounts ?? []).map((a) => [a.id, a]));
+	const saved: { account: BankAccount; version: number }[] = [];
+	const ledger = {
+		chart: async () => ({
+			groups: [
+				{ id: 'g_bank', systemKey: 'bank_accounts' },
+				{ id: 'g_od', systemKey: 'bank_od' },
+			],
+			ledgers: [],
+		}),
+		saveLedger: vi.fn(async () => undefined),
+		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_contra' })),
+	};
+	const listClaims = vi.fn(async () => ({ items: options.claims ?? [] }));
+	const service = new BanksService(
+		{
+			list: async () => [...store.values()],
+			get: async (id: string) => store.get(id) ?? null,
+			insert: vi.fn(),
+			save: vi.fn(async (a: BankAccount, v: number, _context?: unknown) => {
+				saved.push({ account: a, version: v });
+				const next = { ...a, version: v + 1 };
+				store.set(a.id, next);
+				return next;
+			}),
+		} as never,
+		{ balanceBefore: async () => 0 } as never,
+		{ get: async () => (options.landing === undefined ? null : options.landing) } as never,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }) } as never,
+		{ list: async () => options.locations ?? LOCATIONS } as never,
+		ledger as never,
+		{ summary: async () => ({}) } as never,
+		...(options.claims === null ? [] : [{ listClaims } as never]),
+	);
+	return { service, store, saved, ledger, listClaims };
+}
+
+describe('the locations an account is used at (B6)', () => {
+	it('keeps each location once, books at the one picked when it is linked, else at the first', async () => {
+		const s = setup({ accounts: [account('bank_hdfc')] });
+		const edited = await s.service.edit(
+			'bank_hdfc',
+			writeOf(account('bank_hdfc'), { locationIds: ['loc_shop', 'loc_bar', 'loc_shop'], locationId: 'loc_bar' }),
+			manager,
+			NOW,
+		);
+		expect([edited.locationIds, edited.locationId]).toEqual([['loc_shop', 'loc_bar'], 'loc_bar']);
+		// A location picked that it isn't used at: its first.
+		const other = await s.service.edit(
+			'bank_hdfc',
+			writeOf(account('bank_hdfc'), { locationIds: ['loc_salt'], locationId: 'loc_bar', version: 3 }),
+			manager,
+			NOW,
+		);
+		expect(other.locationId).toBe('loc_salt');
+	});
+
+	it('refuses a location that doesn’t exist', async () => {
+		const s = setup({ accounts: [account('bank_hdfc')] });
+		const error = await s.service
+			.edit('bank_hdfc', writeOf(account('bank_hdfc'), { locationIds: ['loc_gone'] }), manager, NOW)
+			.catch((e: unknown) => e);
+		expect([status(error), code(error)]).toEqual([400, 'location_unknown']);
+	});
+
+	it('names the locations an account is used at, by its id when a location is gone', async () => {
+		const s = setup({ accounts: [account('bank_hdfc', { locationIds: ['loc_bar', 'loc_gone'] })] });
+		const [row] = (await s.service.list(manager)).items;
+		expect(row?.usedAt).toEqual([
+			{ id: 'loc_bar', name: 'Barasat' },
+			{ id: 'loc_gone', name: 'loc_gone' },
+		]);
+		expect((await s.service.get('bank_hdfc', manager)).usedAt).toHaveLength(2);
+	});
+});
+
+describe('switching an account off (B8)', () => {
+	const off = (a: BankAccount) => writeOf(a, { active: false, locationIds: a.locationIds });
+
+	it('refuses while it is linked to a location, money lands in it, or approved claims pay from it', async () => {
+		const linked = account('bank_hdfc', { locationIds: ['loc_bar'], locationId: 'loc_bar' });
+		const s = setup({
+			accounts: [linked],
+			landing: { receivedByUpi: 'led_bank_hdfc', paidByBank: 'led_bank_hdfc', receivedByGateway: 'led_other' },
+			claims: [
+				{ payBack: 'bank', bankLedgerId: 'led_bank_hdfc' },
+				{ payBack: 'bank', bankLedgerId: 'led_other' },
+				{ payBack: 'cash', bankLedgerId: null },
+			],
+		});
+		const error = await s.service.edit('bank_hdfc', off(linked), manager, NOW).catch((e: unknown) => e);
+		expect([status(error), code(error)]).toEqual([
+			409,
+			'bank_account_in_use:linked_to_locations,money_lands_here,claims_pay_from_it',
+		]);
+		expect(s.listClaims).toHaveBeenCalledWith({
+			from: '2020-01-01',
+			to: '9999-12-31',
+			chip: 'approved',
+			search: '',
+			locationIds: null,
+			page: 1,
+			pageSize: 500,
+		});
+		expect(await s.service.inUse(account('bank_sbi'))).toEqual([]);
+	});
+
+	it('switches off an account nothing uses, and one already off; without the claims store, claims aren’t asked', async () => {
+		const s = setup({ accounts: [account('bank_sbi')], claims: null });
+		expect((await s.service.edit('bank_sbi', off(account('bank_sbi')), manager, NOW)).active).toBe(false);
+		// Already off: saved again without asking what uses it.
+		const already = setup({ accounts: [account('bank_sbi', { active: false, locationIds: ['loc_bar'] })] });
+		await already.service.edit('bank_sbi', off(account('bank_sbi', { locationIds: ['loc_bar'] })), manager, NOW);
+		expect(already.listClaims).not.toHaveBeenCalled();
+	});
+});
+
+describe('the accounts a location uses, from its form (B7)', () => {
+	it('adds the location to the accounts ticked and takes it off the rest, leaving the others alone', async () => {
+		const s = setup({
+			accounts: [
+				// Used at Barasat and Gariahat, booked at Gariahat: Gariahat is unticked.
+				account('bank_hdfc', { locationIds: ['loc_bar', 'loc_shop'], locationId: 'loc_shop' }),
+				// Not used at Gariahat yet: ticked.
+				account('bank_sbi', { locationIds: [], locationId: null }),
+				// Untouched: not at Gariahat and not ticked.
+				account('bank_axis', { locationIds: ['loc_salt'], locationId: 'loc_salt' }),
+			],
+		});
+		const saved = await s.service.linkLocation('loc_shop', ['bank_sbi'], manager, NOW);
+		expect(saved.map((a) => [a.id, a.locationIds, a.locationId, a.updatedBy])).toEqual([
+			['bank_hdfc', ['loc_bar'], 'loc_bar', 'adm_owner'],
+			['bank_sbi', ['loc_shop'], 'loc_shop', 'adm_owner'],
+		]);
+		expect(s.saved.map((x) => x.version)).toEqual([2, 2]);
+	});
+
+	it('refuses an unknown location or account, and saves as no one when no one is signed in', async () => {
+		const s = setup({ accounts: [account('bank_hdfc')] });
+		const refused = (locationId: string, ids: string[]) =>
+			s.service.linkLocation(locationId, ids, manager, NOW).catch((e: unknown) => code(e));
+		expect(await refused('loc_gone', [])).toBe('location_unknown');
+		expect(await refused('loc_bar', ['bank_gone'])).toBe('bank_account_not_found');
+		const [saved] = await s.service.linkLocation('loc_bar', ['bank_hdfc'], undefined);
+		expect(saved?.updatedBy).toBeNull();
+	});
+});
+
+describe('moving money between two accounts (B6)', () => {
+	const transfer = (over: Record<string, unknown> = {}) =>
+		({
+			fromId: 'bank_hdfc',
+			toId: 'bank_sbi',
+			amountPaise: 50_000_00,
+			date: '2026-11-27',
+			reference: 'UTR 9981',
+			note: 'Rent float',
+			...over,
+		}) as never;
+
+	it('posts one contra: the receiving account debited, the paying one credited, where the paying one is booked', async () => {
+		const s = setup({
+			accounts: [
+				account('bank_hdfc', { locationId: 'loc_shop' }),
+				account('bank_sbi', { locationId: 'loc_salt' }),
+			],
+		});
+		expect(await s.service.transfer(transfer(), manager)).toEqual({ id: 'jv_contra' });
+		const [request, context, by] = s.ledger.post.mock.calls[0] as unknown as [
+			Record<string, unknown>,
+			unknown,
+			string,
+		];
+		expect(request).toMatchObject({
+			kind: 'contra',
+			date: '2026-11-27',
+			narration: 'Transfer from HDFC to SBI · UTR 9981 · Rent float',
+			lines: [
+				{ ledger: { id: 'led_bank_sbi' }, debitPaise: 50_000_00, locationId: 'loc_shop' },
+				{ ledger: { id: 'led_bank_hdfc' }, creditPaise: 50_000_00, locationId: 'loc_shop' },
+			],
+			source: { type: 'bankTransfer', number: 'UTR 9981' },
+		});
+		expect(String(request['idempotencyKey'])).toMatch(/^bankTransfer:btr_/);
+		expect([context, by]).toEqual([{ session: 'tx' }, 'adm_owner']);
+	});
+
+	it('books at the receiving account, else the default stock location; no reference, no note', async () => {
+		const at = async (accounts: BankAccount[]) => {
+			const s = setup({ accounts });
+			await s.service.transfer(transfer({ reference: '', note: '' }), undefined);
+			const [request, , by] = s.ledger.post.mock.calls[0] as unknown as [
+				{ narration: string; lines: { locationId: string }[]; source: { number: string | null } },
+				unknown,
+				string | null,
+			];
+			return [request.lines[0]?.locationId, request.narration, request.source.number, by];
+		};
+		expect(await at([account('bank_hdfc'), account('bank_sbi', { locationId: 'loc_salt' })])).toEqual([
+			'loc_salt',
+			'Transfer from HDFC to SBI',
+			null,
+			null,
+		]);
+		expect((await at([account('bank_hdfc'), account('bank_sbi')]))[0]).toBe('loc_bar');
+	});
+
+	it('refuses an account missing or switched off, and books nowhere without any location', async () => {
+		const refused = async (accounts: BankAccount[], locations?: unknown[]) =>
+			setup({ accounts, ...(locations ? { locations } : {}) })
+				.service.transfer(transfer(), manager)
+				.catch((e: unknown) => [status(e), code(e)]);
+		expect(await refused([account('bank_hdfc')])).toEqual([404, 'bank_account_not_found']);
+		expect(await refused([account('bank_sbi')])).toEqual([404, 'bank_account_not_found']);
+		expect(await refused([account('bank_hdfc', { active: false }), account('bank_sbi')])).toEqual([
+			400,
+			'bank_account_off',
+		]);
+		expect(await refused([account('bank_hdfc'), account('bank_sbi', { active: false })])).toEqual([
+			400,
+			'bank_account_off',
+		]);
+		expect(await refused([account('bank_hdfc'), account('bank_sbi')], [])).toEqual([400, 'books_need_a_location']);
+	});
+});
+
+describe('the bank routes (B6, B7)', () => {
+	it('hand transfers and a location’s accounts on, for those who manage the accounts', () => {
+		const banks = { transfer: vi.fn(() => 'moved'), linkLocation: vi.fn(() => 'linked') };
+		const c = new BanksController(banks as never, {} as never, {} as never);
+		const body = {
+			fromId: 'bank_hdfc',
+			toId: 'bank_sbi',
+			amountPaise: 100,
+			date: '2026-11-27',
+			reference: '',
+			note: '',
+		};
+		expect(c.transfer(body, manager)).toBe('moved');
+		expect(banks.transfer).toHaveBeenCalledWith(body, manager);
+		expect(c.linkLocation('loc_shop', { bankIds: ['bank_sbi'] }, manager)).toBe('linked');
+		expect(banks.linkLocation).toHaveBeenCalledWith('loc_shop', ['bank_sbi'], manager);
+		for (const m of ['transfer', 'linkLocation'] as const)
+			expect(new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m])).toEqual(['accounts.edit']);
+		expect(Reflect.getMetadata('path', BanksController.prototype.transfer)).toBe('transfer');
+		expect(Reflect.getMetadata('path', BanksController.prototype.linkLocation)).toBe('location/:locationId');
+	});
+});

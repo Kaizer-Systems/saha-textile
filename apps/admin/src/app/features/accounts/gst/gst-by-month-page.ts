@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -34,6 +35,8 @@ export class GstByMonthPage {
 	private readonly gateway = inject(GstReturnsGateway);
 	private readonly company = inject(CompanyGateway);
 	private readonly transloco = inject(TranslocoService);
+	/** "April 2026" for 2026-04, as the payroll screens name months. */
+	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 
 	readonly inr = (paise: number) => rupees(paise);
 	readonly registrationId = signal('');

@@ -198,9 +198,9 @@ describe('TDS payable (B3)', () => {
 	it('lists each month and section with what was deducted, when it is due and the challans that paid it', async () => {
 		const { el, rows } = await payable();
 		expect(rows('tds_payable').map((row) => row.slice(0, 5))).toEqual([
-			['2026-10', '194C', '₹1,500.00', '2026-11-07', '—'],
-			['2026-11', '194J', '₹2,000.40', '2026-12-07', '₹500.00 · CIN 0510308 20112026 00042 · 2026-11-20'],
-			['2026-09', '194I', '₹900.00', '2026-10-07', '₹900.00 · CIN 0510308 06102026 00011 · 2026-10-06'],
+			['October 2026', '194C', '₹1,500.00', '7 Nov 2026', '—'],
+			['November 2026', '194J', '₹2,000.40', '7 Dec 2026', '₹500.00 · CIN 0510308 20112026 00042 · 20 Nov 2026'],
+			['September 2026', '194I', '₹900.00', '7 Oct 2026', '₹900.00 · CIN 0510308 06102026 00011 · 6 Oct 2026'],
 		]);
 		// Only an unpaid month past its due date is in red.
 		const due = [...el.querySelectorAll('#tds_payable tbody tr')].map((row) =>
@@ -342,7 +342,7 @@ describe('the 26Q working (B3)', () => {
 		]);
 		expect(rows('tds_26q')).toEqual([
 			[
-				'2026-10-12',
+				'12 Oct 2026',
 				'Nila Tailors',
 				'AAAPN1234K',
 				'194C · Contractors',
@@ -352,7 +352,7 @@ describe('the 26Q working (B3)', () => {
 				'PV/26-27/014',
 			],
 			[
-				'2026-10-12',
+				'12 Oct 2026',
 				'Ghosh, Associates',
 				'tds_no_pan',
 				'194C · Contractors',

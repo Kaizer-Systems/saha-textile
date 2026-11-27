@@ -11099,6 +11099,7 @@
 	"payroll_scheme_next_pf_not_yet": "Turn PF on for someone to join voluntarily",
 	"payroll_scheme_next_esi_applies": "Those {{n}} are covered",
 	"payroll_scheme_next_esi_not_yet": "Register when you reach the headcount",
+	"payroll_scheme_next_esi_voluntary": "Deducted from {{n}} below the headcount: make sure the business is registered with ESIC",
 	"payroll_scheme_next_bonus_applies": "Pay the year's bonus within 8 months of year end",
 	"payroll_scheme_next_bonus_soon": "Close to the headcount: plan for bonus",
 	"payroll_scheme_next_bonus_not_yet": "Warns as headcount nears",

@@ -124,7 +124,7 @@ describe('the bank accounts list (BA1)', () => {
 		const data = page.tableConfig().data;
 		expect(data.map((r) => [r['kindText'], r['balanceText'], r['statementText']])).toEqual([
 			['bank_kind_current', '₹3,12,000.00 Dr', '—'],
-			['bank_kind_overdraft', '₹1.00 Cr', '2026-11-20'],
+			['bank_kind_overdraft', '₹1.00 Cr', '20 Nov 2026'],
 			['bank_kind_fixed_deposit', '₹3,12,000.00 Dr', '—'],
 		]);
 		expect(data[0]!['accountHtml']).toContain('bank_lands_receivedByGateway');

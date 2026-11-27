@@ -73,7 +73,8 @@ export interface SchemeLine {
 
 /** S2: which schemes apply this month, from the headcount and pay. */
 export function schemeLines(
-	input: { headcount: number; esiEligible: number; pfOnAny: boolean },
+	/** `esiOnAny`: someone within the ESI wage limit has ESI on (brief 26 B13: the run then deducts it). */
+	input: { headcount: number; esiEligible: number; pfOnAny: boolean; esiOnAny?: boolean },
 	s: PayrollSchemes,
 ): SchemeLine[] {
 	const { headcount } = input;
@@ -87,7 +88,14 @@ export function schemeLines(
 			eligible: null,
 			status: headcount >= s.pfHeadcount ? 'applies' : input.pfOnAny ? 'voluntary' : 'not_yet',
 		},
-		{ scheme: 'esi', startsAt: s.esiHeadcount, headcount, eligible: input.esiEligible, status: at(s.esiHeadcount) },
+		{
+			scheme: 'esi',
+			startsAt: s.esiHeadcount,
+			headcount,
+			eligible: input.esiEligible,
+			// Below the headcount the run still deducts ESI from those who have it on: say so, as for PF.
+			status: headcount >= s.esiHeadcount ? 'applies' : input.esiOnAny ? 'voluntary' : 'not_yet',
+		},
 		{
 			scheme: 'bonus',
 			startsAt: s.bonusHeadcount,

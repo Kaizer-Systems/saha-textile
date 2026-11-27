@@ -6,8 +6,8 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
-				{{ 'cash_sheet_title' | transloco: { box: data.box.name, date: (view()?.sheet?.date ?? data.today) } }}
-				@if (view(); as v) {
+				{{ 'cash_sheet_title' | transloco: { box: data.box.name, date: day(view()?.sheet?.date ?? data.today) }
+				}} @if (view(); as v) {
 				<div
 					class="d-inline-block ms-2"
 					[class]="pill[v.sheet.status]"

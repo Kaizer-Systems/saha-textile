@@ -220,7 +220,9 @@ describe('Upload from the biometric machine (B1)', () => {
 		const { page, modal, text, open } = await biometric();
 		await open();
 		expect(page.bio()).toEqual({ fileName: '', fileBase64: '', columns: null, replaceHand: false, preview: null });
-		expect(text(modal('h5'))).toBe(`Biometric report for Barasat, ${page.month()}`);
+		// The month is named in words ("November 2026"), as the brief's pop-up draws it.
+		expect(text(modal('h5'))).toBe(`Biometric report for Barasat, ${page.monthText(page.month())}`);
+		expect(page.monthText('2026-11')).toBe('November 2026');
 		expect(modal<HTMLInputElement>('#att_bio_file')?.accept).toBe('.xlsx,.csv');
 		const confirm = modal<HTMLButtonElement>('#att_bio_confirm') as HTMLButtonElement;
 		expect([confirm.disabled, text(confirm), modal('#att_bio_people'), text(modal('small.help-text'))]).toEqual([

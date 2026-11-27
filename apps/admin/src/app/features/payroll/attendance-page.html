@@ -850,7 +850,9 @@
 	>
 		@if (bio(); as b) {
 		<div class="modal-header">
-			<h5 class="mb-0">{{ 'att_bio_title' | transloco: { store: storeName(locationId()), month: month() } }}</h5>
+			<h5 class="mb-0">
+				{{ 'att_bio_title' | transloco: { store: storeName(locationId()), month: monthText(month()) } }}
+			</h5>
 			<button
 				type="button"
 				class="btn btn-close"

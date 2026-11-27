@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { CASH_KEYS, CashGateway, cashProblemKey } from '@core/cash/cash.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -48,6 +48,8 @@ export class CashTodayPage {
 
 	readonly arrives = ARRIVES;
 	readonly pill = SHEET_PILL;
+	/** "28 Nov 2026" in the sheet's title. */
+	readonly day = shortDate;
 	readonly boxId = signal<string | null>(inject(ActivatedRoute).snapshot.queryParamMap.get('box'));
 	readonly busy = signal(false);
 	readonly inr = (paise: number) => rupees(paise);

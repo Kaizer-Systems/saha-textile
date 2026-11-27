@@ -11099,6 +11099,7 @@
 	"payroll_scheme_next_pf_not_yet": "স্বেচ্ছায় যোগ দিতে কারও PF চালু করুন",
 	"payroll_scheme_next_esi_applies": "ওই {{n}} জন আওতায় আছেন",
 	"payroll_scheme_next_esi_not_yet": "কর্মী সংখ্যায় পৌঁছলে নিবন্ধন করুন",
+	"payroll_scheme_next_esi_voluntary": "কর্মী সংখ্যার নিচেও {{n}} জনের কাছ থেকে কাটা হচ্ছে: ব্যবসাটি ESIC-তে নিবন্ধিত কি না দেখে নিন",
 	"payroll_scheme_next_bonus_applies": "বছর শেষের 8 মাসের মধ্যে বছরের বোনাস দিন",
 	"payroll_scheme_next_bonus_soon": "কর্মী সংখ্যার কাছাকাছি: বোনাসের পরিকল্পনা করুন",
 	"payroll_scheme_next_bonus_not_yet": "কর্মী সংখ্যা কাছে এলে সতর্ক করবে",

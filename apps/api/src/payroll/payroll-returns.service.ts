@@ -148,11 +148,13 @@ export class PayrollReturnsService {
 		const onRoll = (await this.employees.list()).filter(
 			(e) => e.joinedOn <= end && (!e.leftOn || e.leftOn >= start),
 		);
+		const esiEligible = onRoll.filter((e) => structureTotal(structurePaise(e)) <= pay.esiGrossLimitPaise);
 		return schemeLines(
 			{
 				headcount: onRoll.length,
-				esiEligible: onRoll.filter((e) => structureTotal(structurePaise(e)) <= pay.esiGrossLimitPaise).length,
+				esiEligible: esiEligible.length,
 				pfOnAny: onRoll.some((e) => e.pfOn),
+				esiOnAny: esiEligible.some((e) => e.esiOn),
 			},
 			schemes,
 		);

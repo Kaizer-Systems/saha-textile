@@ -71,6 +71,13 @@ describe('which schemes apply', () => {
 		Object.fromEntries(schemeLines({ headcount, esiEligible: 6, pfOnAny }, S).map((l) => [l.scheme, l.status]));
 
 	it('shows the S2 picture for 14 people: PF voluntary, ESI, gratuity, PT and LWF apply, bonus not yet', () => {
+		// Brief 26 B13: below ESI's headcount, someone with ESI on has it deducted: voluntary, as for PF.
+		expect(schemeLines({ headcount: 2, esiEligible: 1, pfOnAny: true, esiOnAny: true }, S)[1]?.status).toBe(
+			'voluntary',
+		);
+		expect(schemeLines({ headcount: 2, esiEligible: 1, pfOnAny: true, esiOnAny: false }, S)[1]?.status).toBe(
+			'not_yet',
+		);
 		expect(schemeLines({ headcount: 14, esiEligible: 6, pfOnAny: true }, S)).toEqual([
 			{ scheme: 'pf', startsAt: 20, headcount: 14, eligible: null, status: 'voluntary' },
 			{ scheme: 'esi', startsAt: 10, headcount: 14, eligible: 6, status: 'applies' },

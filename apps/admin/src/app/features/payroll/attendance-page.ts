@@ -21,6 +21,7 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 
 import { AttendanceCalendar, type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
+import { monthLabel } from './payroll-format';
 
 import type {
 	AttendanceDay,
@@ -234,6 +235,8 @@ export class AttendancePage {
 
 	readonly dayNumber = (day: string) => Number(day.slice(8));
 	readonly storeName = (id: string) => this.stores.data()?.find((s) => s.id === id)?.name ?? id;
+	/** "November 2026", as the biometric pop-up's title names the month (brief 26 B1). */
+	readonly monthText = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 
 	/** AT2's reports, from the month on screen. */
 	readonly exportSource = (): ExportSource | null => {

@@ -8,10 +8,11 @@ import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
-import { apiProblem, downloadCsv } from '@core/purchasing/purchasing-format';
+import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
@@ -46,6 +47,9 @@ export class TdsPayablePage {
 	private modal: NgbModalRef | null = null;
 
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
+	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
+	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	readonly day = shortDate;
 	readonly today = indiaToday();
 	readonly rows = injectQuery(() => ({
 		queryKey: TDS_KEYS.payable,

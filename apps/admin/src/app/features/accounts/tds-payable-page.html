@@ -21,13 +21,13 @@
 			<tbody>
 				@for (r of rows.data() ?? []; track r.month + r.code) {
 				<tr>
-					<td>{{ r.month }}</td>
+					<td>{{ month(r.month) }}</td>
 					<td>{{ r.code }}</td>
 					<td class="text-end">{{ inr(r.deductedINR) }}</td>
-					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ r.dueOn }}</td>
+					<td [class.text-danger]="r.paidINR < r.deductedINR && r.dueOn < today">{{ day(r.dueOn) }}</td>
 					<td>
 						@for (c of r.challans; track c.cin) {
-						<small class="d-block">{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ c.paidOn }}</small>
+						<small class="d-block">{{ inr(c.amountINR) }} · CIN {{ c.cin }} · {{ day(c.paidOn) }}</small>
 						} @empty { — }
 					</td>
 					<td class="text-end">
@@ -105,7 +105,7 @@
 			<tbody>
 				@for (d of deductions.data() ?? []; track d.id) {
 				<tr>
-					<td>{{ d.date }}</td>
+					<td>{{ day(d.date) }}</td>
 					<td>{{ d.partyName }}</td>
 					<td [class.text-danger]="!d.partyPan">{{ d.partyPan || ('tds_no_pan' | transloco) }}</td>
 					<td>{{ d.code }} · {{ d.name }}</td>

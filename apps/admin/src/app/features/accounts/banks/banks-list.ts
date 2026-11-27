@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_CHIPS, BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { escapeHtml } from '@core/purchasing/purchasing-format';
+import { escapeHtml, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -97,7 +97,7 @@ export class BanksListPage {
 							.join('')
 					: `<span class="text-muted">${escapeHtml(t('bank_used_nowhere'))}</span>`,
 				balanceText: drCr(row.balancePaise),
-				statementText: row.lastStatementOn ?? '—',
+				statementText: shortDate(row.lastStatementOn),
 			})),
 			total: items.length,
 		};

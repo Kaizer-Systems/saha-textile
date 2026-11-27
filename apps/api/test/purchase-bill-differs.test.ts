@@ -12,16 +12,19 @@ import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 
 /**
- * Brief 26 B12: a supplier's bill line as billed (their own wording), our product's own GST rate beside the bill's,
- * a warning when the rates differ, and Post waiting for a reason on each line whose HSN or rate differs from our
- * product. On Post the supplier's wording is remembered beside their item codes.
+ * Brief 26 B12: a supplier's bill line as billed (their own wording), the GST rate our product's HSN calls for at the
+ * bill's price beside the bill's own rate, a warning when the rates differ, and Post waiting for a reason on each line
+ * whose HSN or rate differs from our product. On Post the supplier's wording is remembered beside their item codes.
  */
 
 const TODAY = '2026-11-24';
 const issues = (error: unknown) =>
 	(error as { response?: { issues?: { code: string }[] } }).response?.issues?.map((i) => i.code) ?? [];
 
-/** A silk saree (5% GST), a kurta under ₹2,500 (5%), a kurta above it (18%), and a piece with no HSN yet. */
+/**
+ * A silk saree (5% GST at any price), two kurtas (5% up to ₹2,500 a piece on the bill, 18% above; what we sell them
+ * for doesn't matter), and a piece with no HSN yet.
+ */
 const fact = (variantId: string, hsnCode: string | null, sellingPriceINR: number) => ({
 	variantId,
 	productId: `p_${variantId}`,
@@ -147,7 +150,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 }
 
 describe('a bill line against our product (B12)', () => {
-	it('carries our product’s own GST rate on each line, and warns when the bill charges another', async () => {
+	it('carries the rate our product’s HSN calls for at the bill’s price, and warns when the bill charges another', async () => {
 		const { builder } = build();
 		const { entry, math } = await builder.build(
 			write([

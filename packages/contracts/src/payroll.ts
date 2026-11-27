@@ -174,6 +174,8 @@ export const EmployeeWrite = z.object({
 	skillLevel: SkillLevel.nullable().optional(),
 	/** PN2: the person's own shift; none (null or left out) follows their store's shift. */
 	shift: PersonShift.nullable().optional(),
+	/** Brief 26 N4: the named shift of their location they work (its first when none is picked). */
+	shiftKey: z.string().trim().max(8).nullable().optional(),
 	/** PN2: the penalty rule set they follow: a set's key, none (null), or the State's default (left out or ''). */
 	penaltySet: z.string().trim().max(8).nullable().optional(),
 	/** OB1, OB2: leave on the day the person was added, per type. */
@@ -205,11 +207,26 @@ export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().non
 export type EmployeeEdit = z.infer<typeof EmployeeEdit>;
 
 /** S8: a month's paid days per person, locked before the run. */
+/** Brief 26 N6: what working an extra day pays: a multiple of a day's pay, a fixed amount, a % of a day's pay. */
+export const ExtraDayPay = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('multiple'), times: z.number().min(0.5).max(10) }),
+	z.object({ kind: z.literal('fixed'), amountINR: z.number().positive().max(1_000_000) }),
+	z.object({ kind: z.literal('percent'), percent: z.number().positive().max(1000) }),
+]);
+export type ExtraDayPay = z.infer<typeof ExtraDayPay>;
+
 export const AttendanceRow = z.object({
 	employeeId: Id,
 	paidDays: z.number().min(0).max(31),
 	leaveTaken: z.number().min(0).max(31).default(0),
 	note: z.string().trim().max(200).default(''),
+	/** N6: the extra working days the person worked this month and what each pays (a half day earns half). */
+	extraDays: z
+		.array(
+			z.object({ day: IsoDate, reason: z.string().max(120), pay: ExtraDayPay, share: z.number().min(0).max(1) }),
+		)
+		.max(62)
+		.optional(),
 });
 export type AttendanceRow = z.infer<typeof AttendanceRow>;
 
@@ -301,6 +318,9 @@ export const AttendanceMonthGrid = z.object({
 	/** The store's weekly offs and holidays in the month, which days nobody marked fall back to. */
 	offDays: z.array(IsoDate).default([]),
 	holidays: z.array(z.object({ day: IsoDate, name: z.string() })).default([]),
+	/** Brief 26 N5, N7: days closed by the company (paid as a holiday, or not) and extra working days (N6). */
+	closures: z.array(z.object({ day: IsoDate, reason: z.string(), paid: z.boolean() })).default([]),
+	extraDays: z.array(z.object({ day: IsoDate, reason: z.string() })).default([]),
 	/** The active leave types of the store's State, for setting a leave day (AT3). */
 	leaveTypes: z.array(z.object({ key: z.string(), name: z.string() })).default([]),
 	lockedAt: IsoDateTime.nullable(),
@@ -440,6 +460,9 @@ export const PayrollRow = z.object({
 	arrearsPaise: z.number().int().nonnegative().optional(),
 	arrearsFor: z.array(z.object({ month: YearMonth, paise: z.number().int() })).optional(),
 	arrearsPfWagesPaise: z.number().int().nonnegative().optional(),
+	/** Brief 26 N6: pay for extra working days (inside the gross, not in PF wages), day by day. */
+	extraDayPaise: z.number().int().nonnegative().optional(),
+	extraDays: z.array(z.object({ day: IsoDate, reason: z.string(), paise: z.number().int() })).optional(),
 	/** Brief 26 PE2: an edited payslip: what changed, the payslip by the rules, its checks, and added lines' totals. */
 	edits: PayslipEditsInput.optional(),
 	byRules: PayslipByRules.optional(),
@@ -1298,6 +1321,8 @@ export const PenaltyMonth = z.object({
 		.object({ leaveByType: z.record(z.string(), z.number()), withoutPay: z.number().nonnegative() })
 		.nullable()
 		.default(null),
+	/** Brief 26 N6: compensatory days off earned on extra working days, by leave type, kept at the lock. */
+	credited: z.record(z.string(), z.number()).default({}),
 	version: z.number().int().nonnegative().default(0),
 });
 export type PenaltyMonth = z.infer<typeof PenaltyMonth>;
@@ -1327,3 +1352,60 @@ export const PenaltyMonthView = z.object({
 	),
 });
 export type PenaltyMonthView = z.infer<typeof PenaltyMonthView>;
+
+/**
+ * Brief 26 N6: one pay rule of an extra working day: what it pays (or a compensatory day off of a leave type) and to
+ * whom: everyone at the location, only some, or everyone except some.
+ */
+export const ExtraDayRule = z.object({
+	pay: z.union([
+		ExtraDayPay,
+		z.object({
+			kind: z.literal('comp_off'),
+			leaveKey: z.string().trim().min(1).max(6),
+			days: z.number().min(0.5).max(3).multipleOf(0.5),
+		}),
+	]),
+	who: z.enum(['all', 'only', 'except']),
+	employeeIds: z.array(Id).max(500).default([]),
+});
+export type ExtraDayRule = z.infer<typeof ExtraDayRule>;
+
+/** N6, N7: a day marked on a location's calendar: an extra working day with its pay rules, or closed by the company. */
+export const CalendarDayWrite = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('extra'),
+		locationId: Id,
+		reason: z.string().trim().min(3).max(120),
+		rules: z.array(ExtraDayRule).min(1).max(10),
+	}),
+	z.object({
+		kind: z.literal('closed'),
+		/** One location, several or all of them. */
+		locationIds: z.array(Id).min(1).max(200),
+		reason: z.string().trim().min(3).max(120),
+		paid: z.boolean().default(true),
+	}),
+]);
+export type CalendarDayWrite = z.infer<typeof CalendarDayWrite>;
+
+export const CalendarDay = z.object({
+	id: z.string(),
+	locationId: Id,
+	day: IsoDate,
+	kind: z.enum(['extra', 'closed']),
+	reason: z.string(),
+	paid: z.boolean().default(true),
+	rules: z.array(ExtraDayRule).default([]),
+	by: Id.nullable().default(null),
+	at: IsoDateTime,
+	version: z.number().int().nonnegative().default(0),
+});
+export type CalendarDay = z.infer<typeof CalendarDay>;
+
+/** N8: one click for a day nobody (or someone) marked: everyone not yet marked that day gets this status. */
+export const MarkEveryone = z.object({
+	status: z.enum(['present', 'absent']),
+	reason: z.string().trim().min(3).max(300),
+});
+export type MarkEveryone = z.infer<typeof MarkEveryone>;

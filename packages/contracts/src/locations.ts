@@ -15,6 +15,30 @@ export const LocationShortCode = z
 	.transform((value) => value.toUpperCase())
 	.pipe(z.string().regex(/^[A-Z0-9]{2,6}$/, { message: 'short_code_shape' }));
 
+const Clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+/** Brief 26 N4: a location's day of the week: open or closed, and its hours (India's time). */
+export const LocationHours = z.object({
+	day: z.number().int().min(0).max(6),
+	open: z.boolean(),
+	from: Clock,
+	to: Clock,
+});
+export type LocationHours = z.infer<typeof LocationHours>;
+
+/** Brief 26 N4: a named shift at a location, which employees there pick (a night shift crosses midnight). */
+export const LocationShift = z
+	.object({
+		key: z.string().trim().min(1).max(8),
+		name: z.string().trim().min(1).max(40),
+		start: Clock,
+		end: Clock,
+		fullDayHours: z.number().positive().max(24),
+		graceMinutes: z.number().int().min(0).max(240).default(0),
+	})
+	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
+export type LocationShift = z.infer<typeof LocationShift>;
+
 export const Location = z.object({
 	id: Id,
 	name: z.string().trim().min(2).max(80),
@@ -40,6 +64,18 @@ export const Location = z.object({
 	stateCode: GstStateCode,
 	phone: z.string().trim().max(30).default(''),
 	openingHours: z.string().trim().max(120).default(''),
+	/** Brief 26 N4: the days it is open and its hours (closed days are its weekly offs); none set reads as before. */
+	hours: z
+		.array(LocationHours)
+		.max(7)
+		.refine((days) => new Set(days.map((d) => d.day)).size === days.length, { message: 'hours_day_twice' })
+		.optional(),
+	/** N4: its named shifts; the first is everyone's unless they pick another or have their own times. */
+	shifts: z
+		.array(LocationShift)
+		.max(10)
+		.refine((list) => new Set(list.map((x) => x.key)).size === list.length, { message: 'shift_key_twice' })
+		.optional(),
 	shopsEstablishmentNo: z.string().trim().max(60).default(''),
 	/** The GST registration it bills under; must be in its State (J2). */
 	gstRegistrationId: Id.nullable().default(null),

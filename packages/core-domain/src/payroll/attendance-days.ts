@@ -55,6 +55,19 @@ export interface StoreCalendar {
 	/** The store's weekly offs in the month. */
 	offDays: string[];
 	holidays: { day: string; name: string }[];
+	/** Brief 26 N7: days the company closed the location: a holiday when paid, a day without pay when not. */
+	closures?: { day: string; reason: string; paid: boolean }[];
+	/** Brief 26 N6: extra working days: worked by some, a day off for the rest. */
+	extraDays?: { day: string; reason: string }[];
+}
+
+/** N6, N7: a day marked on a location's calendar. */
+export interface MarkedDay {
+	locationId: string;
+	day: string;
+	kind: 'extra' | 'closed';
+	reason: string;
+	paid: boolean;
 }
 
 /** AT2: a store's month: its weekly offs by its shift, and the holidays of its State that apply to it. */
@@ -63,14 +76,47 @@ export function storeCalendar(
 	locationId: string,
 	shift: Shift,
 	holidays: readonly Holiday[],
+	marked: readonly MarkedDay[] = [],
 ): StoreCalendar {
 	const off = shift.weeklyOff ?? [0];
+	const here = marked.filter((m) => m.locationId === locationId && m.day.startsWith(`${month}-`));
 	return {
 		offDays: daysOfMonth(month).filter((d) => off.includes(new Date(`${d}T00:00:00Z`).getUTCDay())),
 		holidays: holidays
 			.filter((h) => h.day.startsWith(`${month}-`) && (h.locationId === null || h.locationId === locationId))
 			.map((h) => ({ day: h.day, name: h.name })),
+		closures: here.filter((m) => m.kind === 'closed').map((m) => ({ day: m.day, reason: m.reason, paid: m.paid })),
+		extraDays: here.filter((m) => m.kind === 'extra').map((m) => ({ day: m.day, reason: m.reason })),
 	};
+}
+
+/** Brief 26 N4: a location's hours and named shifts, as far as a shift needs them. */
+export interface LocationTimes {
+	hours?: readonly { day: number; open: boolean }[];
+	shifts?: readonly { key: string; start: string; end: string; fullDayHours: number; graceMinutes: number }[];
+}
+
+/**
+ * N4: the shift a person works at a location: the named shift they picked, else the location's first, else the
+ * store's shift from the payroll rules; the location's closed days are its weekly offs once its hours are set.
+ */
+export function locationShift(
+	location: LocationTimes | undefined,
+	shiftKey: string | null | undefined,
+	fallback: Shift,
+): Shift {
+	const named = location?.shifts?.find((s) => s.key === shiftKey) ?? location?.shifts?.[0];
+	const closed = location?.hours?.length ? location.hours.filter((h) => !h.open).map((h) => h.day) : null;
+	const base: Shift = named
+		? {
+				start: named.start,
+				end: named.end,
+				fullDayHours: named.fullDayHours,
+				graceMinutes: named.graceMinutes,
+				weeklyOff: fallback.weeklyOff ?? [0],
+			}
+		: fallback;
+	return closed ? { ...base, weeklyOff: closed } : base;
 }
 
 const minutesOf = (hhmm: string) => {
@@ -186,7 +232,9 @@ export function settledMonth(
 ): { days: DayRecord[]; unmarked: number; unmarkedDays: string[] } {
 	const own = new Map(records.map((r) => [r.day, r]));
 	const holidays = new Set(calendar.holidays.map((h) => h.day));
-	const off = new Set(calendar.offDays);
+	const closed = new Map((calendar.closures ?? []).map((c) => [c.day, c.paid]));
+	// N6: an extra working day not worked is the person's day off, never an absence.
+	const off = new Set([...calendar.offDays, ...(calendar.extraDays ?? []).map((x) => x.day)]);
 	const unmarkedDays: string[] = [];
 	const days = daysOfMonth(month)
 		.filter((day) => day >= roll.joinedOn && (!roll.leftOn || day <= roll.leftOn))
@@ -194,9 +242,60 @@ export function settledMonth(
 			const record = own.get(day);
 			if (record) return record;
 			if (holidays.has(day)) return { day, status: 'holiday' };
+			// N7: closed by the company: a holiday when paid; when not, a day without pay that nobody had to mark.
+			if (closed.has(day)) return { day, status: closed.get(day) ? 'holiday' : 'absent' };
 			if (off.has(day)) return { day, status: 'weekly_off' };
 			unmarkedDays.push(day);
 			return { day, status: 'absent' };
 		});
 	return { days, unmarked: unmarkedDays.length, unmarkedDays };
+}
+
+/** Brief 26 N6: one pay rule of an extra working day, as the rules read it. */
+export interface ExtraRule {
+	pay:
+		| { kind: 'multiple'; times: number }
+		| { kind: 'fixed'; amountINR: number }
+		| { kind: 'percent'; percent: number }
+		| { kind: 'comp_off'; leaveKey: string; days: number };
+	who: 'all' | 'only' | 'except';
+	employeeIds: readonly string[];
+}
+
+/** N6: whether a rule is for a person. */
+export const ruleIsFor = (rule: ExtraRule, employeeId: string) =>
+	rule.who === 'all' || (rule.who === 'only') === rule.employeeIds.includes(employeeId);
+
+/**
+ * N6: what a person earns for an extra working day by its rules: only a day worked earns (a half day half): its pay
+ * lines, and compensatory days off by leave type.
+ */
+export function extraDayEarned(
+	rules: readonly ExtraRule[],
+	employeeId: string,
+	status: DayStatus | null,
+): { pay: Exclude<ExtraRule['pay'], { kind: 'comp_off' }>[]; share: number; compOff: Record<string, number> } {
+	const share = status === 'present' ? 1 : status === 'half' ? 0.5 : 0;
+	const mine = share ? rules.filter((r) => ruleIsFor(r, employeeId)) : [];
+	const compOff: Record<string, number> = {};
+	const pay: Exclude<ExtraRule['pay'], { kind: 'comp_off' }>[] = [];
+	for (const r of mine)
+		if (r.pay.kind === 'comp_off') compOff[r.pay.leaveKey] = (compOff[r.pay.leaveKey] ?? 0) + r.pay.days * share;
+		else pay.push(r.pay);
+	return { pay, share, compOff };
+}
+
+/** N6: an extra day's pay in paise, from a day's pay (the month's gross over its days). */
+export function extraDayPaise(
+	pay: Exclude<ExtraRule['pay'], { kind: 'comp_off' }>,
+	dayPayPaise: number,
+	share: number,
+): number {
+	const whole =
+		pay.kind === 'multiple'
+			? dayPayPaise * pay.times
+			: pay.kind === 'fixed'
+				? pay.amountINR * 100
+				: (dayPayPaise * pay.percent) / 100;
+	return Math.round(whole * share);
 }

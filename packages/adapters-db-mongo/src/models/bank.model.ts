@@ -153,6 +153,14 @@ const PenaltyMonthSchema = new Schema<AggregateDoc>(
 PenaltyMonthSchema.index({ month: 1, employeeId: 1 });
 PenaltyMonthSchema.index({ 'corrections.status': 1, locationId: 1 });
 export const PenaltyMonthModel = reuse('PenaltyMonth', PenaltyMonthSchema);
+
+/** Brief 26 N6, N7: a day marked on a location's calendar (an extra working day or a closure). */
+const CalendarDaySchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.CalendarDay },
+);
+CalendarDaySchema.index({ day: 1, locationId: 1 });
+export const CalendarDayModel = reuse('CalendarDay', CalendarDaySchema);
 /** S5: one run a month; the unique month keeps two people preparing the same month at once from making two runs. */
 const PayrollRunSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, month: String },

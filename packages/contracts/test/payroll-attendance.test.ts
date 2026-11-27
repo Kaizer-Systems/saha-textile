@@ -160,6 +160,8 @@ describe('a store’s month', () => {
 			offDays: [],
 			holidays: [],
 			leaveTypes: [],
+			closures: [],
+			extraDays: [],
 		});
 		expect(AttendanceMonthGrid.parse({ ...grid, lockedAt: '2026-12-01T05:00:00.000Z' }).lockedAt).toBe(
 			'2026-12-01T05:00:00.000Z',
@@ -186,6 +188,9 @@ describe('a store’s month', () => {
 				{ key: 'EL', name: 'Earned leave' },
 				{ key: 'CL', name: 'Casual leave' },
 			],
+			// Brief 26 N5-N7: a day closed by the company and an extra working day.
+			closures: [{ day: '2026-11-11', reason: 'Waterlogging', paid: true }],
+			extraDays: [{ day: '2026-11-15', reason: 'Diwali week' }],
 		};
 		expect(AttendanceMonthGrid.parse(locked)).toEqual(locked);
 		refused(AttendanceMonthGrid.safeParse({ ...locked, leaveTypes: [{ key: 'EL' }] }).success);

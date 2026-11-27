@@ -108,6 +108,8 @@ export interface PayInput {
 	 * the month's (within the ceiling), so PF and ESI are worked on them too.
 	 */
 	arrears?: { grossPaise: number; pfWagesPaise: number };
+	/** Brief 26 N6: pay for extra working days: added to the gross (so ESI is worked on it), not to PF wages. */
+	extraPaise?: number;
 }
 
 export interface PayResult {
@@ -127,7 +129,8 @@ export interface PayResult {
 /** A month's pay: each head paid for the days worked, then PF, ESI, professional tax, TDS and the advance. */
 export function monthPay(input: PayInput): PayResult {
 	const share = input.daysInMonth > 0 ? Math.min(input.paidDays, input.daysInMonth) / input.daysInMonth : 0;
-	const grossPaise = rupee(structureTotal(input.structure) * share) + (input.arrears?.grossPaise ?? 0);
+	const grossPaise =
+		rupee(structureTotal(input.structure) * share) + (input.arrears?.grossPaise ?? 0) + (input.extraPaise ?? 0);
 	const r = input.rules;
 	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const pfWagesPaise = rupee(codeWages(input.structure, pfHeads) * share) + (input.arrears?.pfWagesPaise ?? 0);

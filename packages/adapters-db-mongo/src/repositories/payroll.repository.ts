@@ -3,6 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import {
 	Attendance,
 	AttendanceDay,
+	CalendarDay,
 	Employee,
 	PayrollAdvance,
 	PayrollRulesVersion,
@@ -14,6 +15,7 @@ import {
 import type {
 	AttendanceDayRepository,
 	AttendanceRepository,
+	CalendarDayRepository,
 	EmployeeRepository,
 	PayrollAdvanceRepository,
 	PayrollRulesRepository,
@@ -28,6 +30,7 @@ import type {
 
 import {
 	AttendanceDayModel,
+	CalendarDayModel,
 	EmployeeModel,
 	PayrollAdvanceModel,
 	PayrollAttendanceModel,
@@ -226,6 +229,46 @@ export class MongoPenaltyMonthRepository implements PenaltyMonthRepository {
 		).exec();
 		if (!result.matchedCount) throw new Error('penalty_month_changed');
 		return { ...record, version: expectedVersion + 1 };
+	}
+}
+
+/** Brief 26 N6, N7: days marked on a location's calendar, `<locationId>_<day>`. */
+export class MongoCalendarDayRepository implements CalendarDayRepository {
+	private static read(doc: AggregateDoc): CalendarDay {
+		const { _id, ...rest } = doc;
+		return CalendarDay.parse({ ...rest, id: _id });
+	}
+
+	async month(month: string, locationIds?: readonly string[] | null): Promise<CalendarDay[]> {
+		const query: Record<string, unknown> = { day: { $gte: `${month}-01`, $lte: `${month}-31` } };
+		if (locationIds) query['locationId'] = { $in: [...locationIds] };
+		const docs = await CalendarDayModel.find(query).sort({ day: 1, locationId: 1 }).lean<AggregateDoc[]>().exec();
+		return docs.map((d) => MongoCalendarDayRepository.read(d));
+	}
+
+	async get(locationId: string, day: string): Promise<CalendarDay | null> {
+		const doc = await CalendarDayModel.findById(`${locationId}_${day}`).lean<AggregateDoc>().exec();
+		return doc ? MongoCalendarDayRepository.read(doc) : null;
+	}
+
+	async save(day: CalendarDay, expectedVersion: number | null): Promise<CalendarDay> {
+		const { id, ...rest } = day;
+		if (expectedVersion === null) {
+			await CalendarDayModel.create({ _id: id, ...rest, version: 0 }).catch((error: { code?: number }) => {
+				throw error.code === 11000 ? new Error('calendar_day_changed', { cause: error }) : error;
+			});
+			return { ...day, version: 0 };
+		}
+		const result = await CalendarDayModel.updateOne(
+			{ _id: id, version: expectedVersion },
+			{ $set: { ...rest, version: expectedVersion + 1 } },
+		).exec();
+		if (!result.matchedCount) throw new Error('calendar_day_changed');
+		return { ...day, version: expectedVersion + 1 };
+	}
+
+	async remove(locationId: string, day: string): Promise<void> {
+		await CalendarDayModel.deleteOne({ _id: `${locationId}_${day}` }).exec();
 	}
 }
 

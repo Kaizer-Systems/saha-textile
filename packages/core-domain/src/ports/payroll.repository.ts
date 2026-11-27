@@ -1,6 +1,7 @@
 import type {
 	Attendance,
 	AttendanceDay,
+	CalendarDay,
 	Employee,
 	IncrementPlan,
 	PayrollAdvance,
@@ -55,6 +56,16 @@ export interface PenaltyMonthRepository {
 	range(employeeId: string, fromMonth: string, toMonth: string): Promise<PenaltyMonth[]>;
 	/** A first save (null) or over the version read; refused with `penalty_month_changed`. */
 	save(record: PenaltyMonth, expectedVersion: number | null): Promise<PenaltyMonth>;
+}
+
+/** Brief 26 N6, N7: days marked on a location's calendar (extra working days, closures), `<locationId>_<day>`. */
+export interface CalendarDayRepository {
+	/** A month's marked days, at some locations (all when none named). */
+	month(month: string, locationIds?: readonly string[] | null): Promise<CalendarDay[]>;
+	get(locationId: string, day: string): Promise<CalendarDay | null>;
+	/** A first save (null) or over the version read; refused with `calendar_day_changed`. */
+	save(day: CalendarDay, expectedVersion: number | null): Promise<CalendarDay>;
+	remove(locationId: string, day: string): Promise<void>;
 }
 
 /** Payroll runs (S5), one per month. */

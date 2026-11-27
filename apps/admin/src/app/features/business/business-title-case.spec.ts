@@ -17,7 +17,8 @@ import { BusinessForm } from './business-form';
 
 /**
  * Names and addresses start each word with a capital when left (brief 26 B10), on the business form: the legal
- * name, the billing address line and its city. The GSTIN and the PIN code are left as typed.
+ * name, the trade name, each contact’s name, the billing address line and its city. The PIN code and a contact’s
+ * email are left as typed.
  */
 
 function businessForm() {
@@ -73,6 +74,30 @@ describe('the business form on leaving a field (B10)', () => {
 			city: 'Kolkata',
 		});
 		expect(typeAndLeave(control('legalName'), 'IIT kharagpur traders')).toBe('IIT Kharagpur Traders');
+	});
+
+	it('capitalises the trade name and each contact’s name, and leaves a contact’s email as typed', () => {
+		const { fixture, page } = businessForm();
+		const find = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLInputElement;
+		// Add contact, the link under the contacts.
+		const add = [...fixture.nativeElement.querySelectorAll('a.fw-bold')].find((link) =>
+			link.textContent?.includes('biz_add_contact'),
+		) as HTMLAnchorElement;
+		add.click();
+		fixture.detectChanges();
+		expect([
+			typeAndLeave(find('#biz_trade_name'), 'bose boutique'),
+			typeAndLeave(find('#biz_contact_0'), 'priya sen'),
+			typeAndLeave(find('#biz_contact_1'), 'rafiq ali'),
+			typeAndLeave(find('input[formControlName="email"]'), 'accounts@bose.test'),
+		]).toEqual(['Bose Boutique', 'Priya Sen', 'Rafiq Ali', 'accounts@bose.test']);
+		expect(page.form.getRawValue()).toMatchObject({
+			tradeName: 'Bose Boutique',
+			contacts: [
+				{ name: 'Priya Sen', email: 'accounts@bose.test' },
+				{ name: 'Rafiq Ali', email: '' },
+			],
+		});
 	});
 
 	it('leaves the PIN code as typed', () => {

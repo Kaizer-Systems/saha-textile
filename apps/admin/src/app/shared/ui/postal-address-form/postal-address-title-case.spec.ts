@@ -9,9 +9,9 @@ import { GeoGateway } from '@core/geo/geo.gateway';
 import { PostalAddressForm } from './postal-address-form';
 
 /**
- * Names and addresses start each word with a capital when left (brief 26 B10): the full name, the first address
- * line, the area and the city of the address form used at checkout and in the address books. A PIN code or a
- * mobile number is left as typed.
+ * Names and addresses start each word with a capital when left (brief 26 B10): the full name, both address lines,
+ * the area and the city of the address form used at checkout and in the address books. A PIN code or a mobile
+ * number is left as typed.
  */
 
 vi.mock('@core/geo/geo.gateway', async (original) => ({
@@ -62,17 +62,19 @@ function addressForm() {
 }
 
 describe('the address form’s names and lines on leaving (B10)', () => {
-	it('capitalises each word of the full name, the first line, the area and the city, keeping the rest as typed', () => {
+	it('capitalises each word of the full name, both lines, the area and the city, keeping the rest as typed', () => {
 		const { form, typeAndLeave } = addressForm();
 		expect([
 			typeAndLeave('name', 'priya das'),
 			typeAndLeave('line1', '12 lake road, salt lake'),
+			typeAndLeave('line2', 'second floor, flat b'),
 			typeAndLeave('landmark', 'near IIT gate'),
 			typeAndLeave('city', 'kolkata'),
-		]).toEqual(['Priya Das', '12 Lake Road, Salt Lake', 'Near IIT Gate', 'Kolkata']);
+		]).toEqual(['Priya Das', '12 Lake Road, Salt Lake', 'Second Floor, Flat B', 'Near IIT Gate', 'Kolkata']);
 		expect(form.draft()).toMatchObject({
 			fullName: 'Priya Das',
 			line1: '12 Lake Road, Salt Lake',
+			line2: 'Second Floor, Flat B',
 			landmark: 'Near IIT Gate',
 			city: 'Kolkata',
 		});

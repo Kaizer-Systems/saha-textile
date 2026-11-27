@@ -155,6 +155,7 @@ export class ShopCheckoutService {
 			const next: Order = {
 				...current,
 				holdUntil: holdUntilFrom(now),
+				lastPayAt: at,
 				lines: current.lines.map((line) => ({ ...line, held: keepsStock(line) })),
 				history: [...current.history, historyEntry(SHOPPER, at, 'payment', { detail: { hold: 'set' } })],
 			};
@@ -262,6 +263,8 @@ export class ShopCheckoutService {
 			paymentStatus: 'unpaid',
 			placedWith: null,
 			holdUntil: holdUntilFrom(now),
+			// Pay pressed now: still unpaid a day later, the sweep cancels it (owner, 2026-11-27).
+			lastPayAt: at,
 			openedAt: null,
 			closedAt: null,
 			eInvoice: null,

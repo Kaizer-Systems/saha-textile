@@ -95,6 +95,30 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect(await orders.countPlacedByCustomer(`${P}cust`)).toBe(1);
 	});
 
+	it('finds shop orders still unpaid since Pay, older rows by when they were made (owner, 2026-11-27)', async () => {
+		const OLD = '2001-01-01T00:00:00.000Z';
+		const shop = (key: string, over: Record<string, unknown> = {}) =>
+			order(key, { channel: 'shop', status: 'awaiting_payment', ...over });
+		await orders.create(shop('unpaidOld', { lastPayAt: OLD }), null);
+		await orders.create(shop('unpaidRecent', { lastPayAt: now }), null);
+		await orders.create(shop('legacyOld'), null);
+		await orders.create(shop('legacyRecent'), null);
+		await orders.create(shop('adminOld', { channel: 'admin', lastPayAt: OLD }), null);
+		await orders.create(shop('placedOld', { status: 'placed', lastPayAt: OLD }), null);
+		await orders.create(shop('reviewOld', { lastPayAt: OLD }), null, undefined, { attention: ['paymentReview'] });
+		await OrderModel.collection.updateOne(
+			{ _id: `${P}legacyOld` as never },
+			{ $set: { createdAt: new Date(OLD) } },
+		);
+		const found = (await orders.listUnpaidShopOrders(new Date('2001-06-01T00:00:00.000Z'), 500)).map(
+			(row) => row.id,
+		);
+		expect(found).toEqual(expect.arrayContaining([`${P}unpaidOld`, `${P}legacyOld`]));
+		for (const key of ['unpaidRecent', 'legacyRecent', 'adminOld', 'placedOld', 'reviewOld'])
+			expect(found).not.toContain(`${P}${key}`);
+		expect((await orders.findById(`${P}unpaidOld`))?.lastPayAt).toBe(OLD);
+	});
+
 	it('lists a business’s open orders on account, with and without a due date', async () => {
 		await OrderModel.collection.insertMany([
 			{

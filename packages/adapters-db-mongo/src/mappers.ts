@@ -219,6 +219,7 @@ export function toOrder(doc: OrderDoc): Order {
 		placedWith: (row.placedWith ?? null) as Order['placedWith'],
 		onAccountDueOn: (row.onAccountDueOn ?? null) as Order['onAccountDueOn'],
 		holdUntil: (row.holdUntil ?? null) as Order['holdUntil'],
+		lastPayAt: (row.lastPayAt ?? null) as Order['lastPayAt'],
 		paymentReview: (row.paymentReview ?? null) as Order['paymentReview'],
 		openedAt: (row.openedAt ?? null) as Order['openedAt'],
 		closedAt: (row.closedAt ?? null) as Order['closedAt'],

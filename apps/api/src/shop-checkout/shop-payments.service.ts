@@ -9,12 +9,13 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
-import type {
-	CheckoutConfirm,
-	CheckoutPaymentOutcome,
-	Order,
-	OrderPayment,
-	PaymentAttempt,
+import {
+	OrderSettings,
+	type CheckoutConfirm,
+	type CheckoutPaymentOutcome,
+	type Order,
+	type OrderPayment,
+	type PaymentAttempt,
 } from '@saha-textile/contracts';
 import {
 	CouponUsedUpError,
@@ -27,6 +28,7 @@ import {
 	type CartRepository,
 	type CouponRepository,
 	type OrderPaymentRepository,
+	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
 	type PaymentReport,
 	type PaymentRequestRepository,
@@ -53,6 +55,7 @@ import {
 	CHECKOUT_GATEWAYS,
 	COUPON_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_ATTEMPT_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	SHIPPING_RULE_REPOSITORY,
@@ -96,6 +99,12 @@ export function reasonOf(error: unknown): string {
 	return error instanceof Error ? error.message : 'unknown';
 }
 
+/** Cancelled by the sweep because it was not paid in time (owner, 2026-11-27), not by a person. */
+export function cancelledAsUnpaid(order: Order): boolean {
+	const last = order.history.findLast((entry) => entry.kind === 'status' && entry.to === 'cancelled');
+	return last?.detail['reason'] === 'notPaid' && last.detail['auto'] === true;
+}
+
 @Injectable()
 export class ShopPaymentsService {
 	private readonly logger = new Logger('ShopPayments');
@@ -121,6 +130,10 @@ export class ShopPaymentsService {
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
 		/** The shop's own refunds get their RF voucher (accounts brief C, D6); last for the same reason. */
 		@Optional() @Inject(RefundVouchersService) private readonly refundVouchers: RefundVouchersService | null = null,
+		/** How long a shop order may wait for payment before it is cancelled (Settings › Orders); last, like the two above. */
+		@Optional()
+		@Inject(ORDER_SETTINGS_REPOSITORY)
+		private readonly orderSettings: OrderSettingsRepository | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ starting a payment */
@@ -289,8 +302,17 @@ export class ShopPaymentsService {
 	 * decides `duplicate`, and a payment is recorded once by its gateway reference.
 	 */
 	async settle(attempt: PaymentAttempt, claim: PaymentReport | undefined, now = new Date()): Promise<PaymentAttempt> {
+		return (await this.ask(attempt, claim, now)).attempt;
+	}
+
+	/** `settle`, also saying whether the gateway left the question unanswered (it could not be reached). */
+	private async ask(
+		attempt: PaymentAttempt,
+		claim: PaymentReport | undefined,
+		now: Date,
+	): Promise<{ attempt: PaymentAttempt; unanswered: boolean }> {
 		const port = gatewayNamed(this.gateways, attempt.gateway);
-		if (!port) return attempt;
+		if (!port) return { attempt, unanswered: false };
 		let status: PaymentReport | null;
 		try {
 			status = await port.fetchPaymentStatus({
@@ -299,8 +321,18 @@ export class ShopPaymentsService {
 			});
 		} catch (error) {
 			this.logger.warn(`Status of ${attempt.id} could not be read: ${reasonOf(error)}`);
-			return this.attempts.save(this.checked(attempt, now));
+			return { attempt: await this.attempts.save(this.checked(attempt, now)), unanswered: true };
 		}
+		return { attempt: await this.decide(attempt, status, claim, now), unanswered: false };
+	}
+
+	/** Applies core's decision on the gateway's answer to one attempt. */
+	private async decide(
+		attempt: PaymentAttempt,
+		status: PaymentReport | null,
+		claim: PaymentReport | undefined,
+		now: Date,
+	): Promise<PaymentAttempt> {
 		// PayPal's return carries only its order id, not a state: identification, not a claim.
 		const decision = decidePaymentResult(
 			{
@@ -372,24 +404,42 @@ export class ShopPaymentsService {
 	private async paid(attempt: PaymentAttempt, status: PaymentReport, now: Date): Promise<PaymentAttempt> {
 		const order = await this.orders.get(attempt.orderId);
 		const reference = attempt.gatewayReference ?? attempt.id;
-		if (order.status === 'cancelled') return this.refund(attempt, status, order, [], 'orderCancelled', now);
+		if (order.status === 'cancelled') {
+			// Cancelled as not paid, then paid after all (owner, 2026-11-27): OD1, as for a payment after the hold.
+			if (cancelledAsUnpaid(order)) return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
+			return this.refund(attempt, status, order, [], 'orderCancelled', now);
+		}
 		if (
 			order.status === 'awaiting_payment' &&
 			!holdIsLive(order.holdUntil, now) &&
 			!order.lines.some((l) => l.held)
 		) {
-			// Paid after the hold ended (OD1): keep the pieces again if every one is still free.
-			const soldOut = await this.stock.unavailableLines(order);
-			if (soldOut.length) return this.refund(attempt, status, order, soldOut, 'soldOutBeforePayment', now);
-			try {
-				return await this.record(attempt, status, order, reference, now, true);
-			} catch (error) {
-				if (!(error instanceof ConflictException)) throw error;
-				const raced = await this.stock.unavailableLines(order);
-				return this.refund(attempt, status, order, raced, 'soldOutBeforePayment', now);
-			}
+			return this.keepAgainOrRefund(attempt, status, order, reference, now, false);
 		}
 		return this.record(attempt, status, order, reference, now, false);
+	}
+
+	/**
+	 * Paid after the hold ended (OD1): the pieces are kept again if every one is still free and the order goes ahead
+	 * (`reopen`: out of the not-paid cancel); otherwise the whole payment is refunded and the sold lines named.
+	 */
+	private async keepAgainOrRefund(
+		attempt: PaymentAttempt,
+		status: PaymentReport,
+		order: Order,
+		reference: string,
+		now: Date,
+		reopen: boolean,
+	): Promise<PaymentAttempt> {
+		const soldOut = await this.stock.unavailableLines(order);
+		if (soldOut.length) return this.refund(attempt, status, order, soldOut, 'soldOutBeforePayment', now);
+		try {
+			return await this.record(attempt, status, order, reference, now, true, reopen);
+		} catch (error) {
+			if (!(error instanceof ConflictException)) throw error;
+			const raced = await this.stock.unavailableLines(order);
+			return this.refund(attempt, status, order, raced, 'soldOutBeforePayment', now);
+		}
 	}
 
 	/** Records the payment once, keeps the pieces when asked, and places the order (settle). */
@@ -400,9 +450,10 @@ export class ShopPaymentsService {
 		reference: string,
 		now: Date,
 		reserveAgain: boolean,
+		reopen = false,
 	): Promise<PaymentAttempt> {
 		const at = now.toISOString();
-		const placedBefore = order.status !== 'awaiting_payment';
+		const placedBefore = order.status !== 'awaiting_payment' && !reopen;
 		const saved = await this.transactions.withTransaction(async (context) => {
 			const savedAttempt = await this.attempts.save(attempt, context);
 			if (await this.payments.findByGatewayReference(attempt.gateway, reference)) return savedAttempt;
@@ -411,6 +462,9 @@ export class ShopPaymentsService {
 			// The customer has paid: kept even when the books can't take it (AP-D2), for Post them.
 			await this.books?.paymentReceived(payment, order, context, null);
 			let current = await this.orders.get(order.id);
+			// Cancelled as not paid, paid now with every piece free: it waits for this payment again, which places it.
+			if (reopen && current.status === 'cancelled')
+				current = { ...current, status: 'awaiting_payment', closedAt: null };
 			if (current.status === 'awaiting_payment') {
 				if (reserveAgain) await this.stock.reserve(current, current.lines, null, context, at);
 				current = {
@@ -424,7 +478,13 @@ export class ShopPaymentsService {
 			}
 			await this.orders.settle(current, current.revision, SYSTEM, at, context, {
 				kind: 'payment',
-				detail: { gateway: attempt.gateway, reference, attempt: attempt.id, amountINR: attempt.amountINR },
+				detail: {
+					gateway: attempt.gateway,
+					reference,
+					attempt: attempt.id,
+					amountINR: attempt.amountINR,
+					...(reopen ? { afterCancel: true } : {}),
+				},
 			});
 			return savedAttempt;
 		});
@@ -575,7 +635,24 @@ export class ShopPaymentsService {
 					: current;
 			await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
 				kind: 'payment',
-				detail: { refund: refundReference, outcome, attempt: attempt.id },
+				// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
+				messages:
+					cancelled === current && refunded
+						? this.orders.told(current, [
+								reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed',
+							])
+						: [],
+				detail: {
+					refund: refundReference,
+					outcome,
+					attempt: attempt.id,
+					gateway: attempt.gateway,
+					amountINR: attempt.amountINR,
+					// Cancelled earlier as not paid: this row names what sold (a cancel made here names it itself).
+					...(cancelled === current && soldOutLineIds.length
+						? { soldOutLines: soldOutLineIds.join(',') }
+						: {}),
+				},
 			});
 			return next;
 		});
@@ -669,12 +746,14 @@ export class ShopPaymentsService {
 
 	/**
 	 * One pass of the shop's payment sweep: pending attempts whose next enquiry is due are asked again,
-	 * and holds whose 15 minutes ran out are let go, after one last enquiry so a payment made in the
-	 * last seconds still lands on its held pieces. A failure on one never stops the rest.
+	 * holds whose 15 minutes ran out are let go, after one last enquiry so a payment made in the last
+	 * seconds still lands on its held pieces, and orders still unpaid a day after Pay are cancelled
+	 * (owner, 2026-11-27). A failure on one never stops the rest.
 	 */
-	async sweep(now = new Date(), batch = 25): Promise<{ checked: number; released: number }> {
+	async sweep(now = new Date(), batch = 25): Promise<{ checked: number; released: number; cancelled: number }> {
 		let checked = 0;
 		let released = 0;
+		let cancelled = 0;
 		for (const attempt of await this.attempts.listDue(now, batch)) {
 			try {
 				await this.settle(attempt, undefined, now);
@@ -701,7 +780,62 @@ export class ShopPaymentsService {
 				this.logger.warn(`Hold on ${order.orderNumber}: ${reasonOf(error)}`);
 			}
 		}
-		return { checked, released };
+		const hours = ((await this.orderSettings?.get()) ?? OrderSettings.parse({})).cancelUnpaidShopOrdersAfterHours;
+		if (hours !== null) {
+			const cutoff = new Date(now.getTime() - hours * 3_600_000);
+			for (const order of await this.orderRepo.listUnpaidShopOrders(cutoff, batch)) {
+				try {
+					if (await this.cancelUnpaid(order, hours, cutoff, now)) cancelled += 1;
+				} catch (error) {
+					this.logger.warn(`Unpaid ${order.orderNumber}: ${reasonOf(error)}`);
+				}
+			}
+		}
+		return { checked, released, cancelled };
+	}
+
+	/**
+	 * A shop order still unpaid `hours` after Pay (owner, 2026-11-27: "Cancel after 24 hours"): the gateway is asked
+	 * once more about every attempt, and a payment it has after all settles the order instead. Otherwise the order is
+	 * cancelled, reason "Not paid", and nothing is sent to the shopper; its pieces went back on sale when the hold
+	 * ended. A later payment follows OD1 (`paid`). Waits when Pay was pressed again inside the day, when the gateway
+	 * gave no answer (asked again next round), or while staff are to look at a payment on it.
+	 */
+	private async cancelUnpaid(order: Order, hours: number, cutoff: Date, now: Date): Promise<boolean> {
+		if (order.paymentReview) return false;
+		const attempts = await this.attempts.listByOrder(order.id);
+		if (attempts.some((attempt) => new Date(attempt.createdAt) > cutoff)) return false;
+		for (const attempt of attempts) {
+			// A refunded attempt's money is already settled either way.
+			if (attempt.state === 'refunded' || attempt.refund) continue;
+			if ((await this.ask(attempt, undefined, now)).unanswered) return false;
+		}
+		const at = now.toISOString();
+		return this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
+			// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
+			const held = current.lines.filter((line) => line.held);
+			if (held.length) await this.stock.release(current, held, null, context, at);
+			const next: Order = {
+				...current,
+				status: 'cancelled',
+				holdUntil: null,
+				closedAt: at,
+				lines: current.lines.map((line) => ({ ...line, held: false })),
+				statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+				history: [
+					...current.history,
+					historyEntry(SYSTEM, at, 'status', {
+						from: current.status,
+						to: 'cancelled',
+						detail: { reason: 'notPaid', auto: true, hours },
+					}),
+				],
+			};
+			await this.orderRepo.update(next, current.revision, context, metaOf(next));
+			return true;
+		});
 	}
 
 	async localeOf(attempt: PaymentAttempt): Promise<string> {

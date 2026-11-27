@@ -92,6 +92,8 @@ Order history renders from the snapshot, not from the current product.
 
 `OrderStatus`: `open` (an admin order kept open to add pieces), `awaiting_payment`, `placed`, `processing`, `packed`, `shipped`, `out_for_delivery` (set only by a connected courier), `delivered` and `cancelled`. The status machine in `packages/core-domain/src/orders/status-machine.ts` offers only the next steps an order can take and names the reason a step is blocked (for example Packed without a needed invoice address). Every change is kept in the order's history with who made it and the comment.
 
+A shop order still `awaiting_payment` 24 hours after Pay was last pressed is cancelled by the shop payment sweep, with the reason "Not paid". Before it cancels, the sweep asks the gateway about every attempt on the order once more, and a payment the gateway has after all places the order instead. Nothing is sent to the shopper; the order's history reads "Cancelled · automatically: not paid within 24 hours", and the shopper's order page says it was cancelled because it wasn't paid. The hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels). Admin orders follow their payment request's expiry instead, and open orders never cancel by themselves.
+
 The payment status sits beside it (`OrderPaymentStatus`): `unpaid`, `request_sent`, `pending_at_bank`, `paid`, `part_paid`, `paid_ahead`, `due_on_delivery`, `on_account`, `refunded` and `part_refunded`. It is worked out again from every payment after each change.
 
 ### Payment attempt
@@ -172,6 +174,8 @@ Customers can read only their own orders. A mismatch returns not-found. An admin
 | Amount mismatch                 | Not fulfilled                       | Flagged or failed              | Safe generic message; operator alert   |
 | Duplicate callback              | No duplicate transition             | Existing result returned       | Stable confirmation                    |
 | Stock changed before initiation | Not initiated                       | None                           | Return to corrected checkout           |
+| Never paid                      | Cancelled 24 hours after Pay        | Asked once more, none taken    | No message; order page says "not paid" |
+| Paid after the not-paid cancel  | Placed if every piece is still free | Kept, or refunded in full      | Order confirmed, or sold-out refund    |
 
 ## Limitations
 

@@ -24,6 +24,12 @@ export const OrderSettings = z.object({
 	businessAccounts: z.boolean().default(true),
 	/** How long a payment request and its link work. */
 	paymentLinkDays: z.number().int().min(1).max(30).default(7),
+	/**
+	 * A shop order still awaiting payment this many hours after Pay was last pressed is cancelled ("Not paid"), once
+	 * the gateway has been asked one last time about every attempt; null never cancels it (owner, 2026-11-27: "Cancel
+	 * after 24 hours"). Admin orders follow their payment request's expiry instead, and open orders never cancel.
+	 */
+	cancelUnpaidShopOrdersAfterHours: z.number().int().min(1).max(720).nullable().default(24),
 	/** Pieces on admin orders: held from save until removed or cancelled (K7), or only while a request is open. */
 	holdAdminOrderPieces: z.enum(['fromSave', 'whileRequestOpen']).default('fromSave'),
 	/**

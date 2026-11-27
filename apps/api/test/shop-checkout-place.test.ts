@@ -163,6 +163,8 @@ describe('shop checkout Pay: a new order', () => {
 			gateway: 'ccavenue',
 			shipsFromLocationId: 'loc_main',
 			buyer: { name: 'Ananya Das', email: null },
+			// Pay pressed now: still unpaid a day later, the sweep cancels it.
+			lastPayAt: NOW.toISOString(),
 		});
 		expect(order.shipping?.ruleSets).toEqual([{ id: 'rs_1', version: 2, name: '' }]);
 		expect(order.currencyRecord).toMatchObject({ source: 'home', inrPerUnit: 1 });

@@ -346,6 +346,48 @@ describe('the order page: words', () => {
 		expect(line({ kind: 'note' }).by).toBe('ord_by_system');
 	});
 
+	it('words the shop’s own cancels, a refund and a payment after the not-paid cancel (owner, 2026-11-27)', () => {
+		const lines = [
+			line({ lineId: 'l1', title: { en: 'Silk' } }),
+			line({ lineId: 'l2', title: { en: 'Cotton' } }),
+			// Saved without an id: named by its SKU.
+			line({ lineId: null, sku: 'SAR-9', title: { en: 'Linen' } } as never),
+		];
+		data.set(detail({ channel: 'shop', lines }));
+		const { page } = render();
+		const entry = (kind: string, detail: Record<string, unknown>) =>
+			page.historyLine({ at: 'x', by: null, byName: null, messages: [], kind, to: 'cancelled', detail } as never);
+		expect(entry('status', { reason: 'notPaid', auto: true, hours: 24 })).toMatchObject({
+			lead: 'ord_status_cancelled',
+			text: 'ord_hist_cancel_not_paid(24)',
+		});
+		// A person's "not paid" isn't the sweep's.
+		expect(entry('status', { reason: 'notPaid' }).text).toBe('');
+		expect(entry('status', { reason: 'soldOutBeforePayment', soldOutLines: 'l2' }).text).toBe(
+			'ord_hist_sold_before_payment(Cotton)',
+		);
+		const refund = { refund: 'R1', gateway: 'ccavenue', amountINR: 900 };
+		expect(entry('payment', { ...refund, outcome: 'accepted', soldOutLines: 'l1,l2,SAR-9' }).text).toBe(
+			'ord_hist_refunded(₹900|ord_req_gateway_ccavenue) · ord_hist_sold_before_payment(Silk, Cotton, Linen)',
+		);
+		expect(entry('payment', { ...refund, outcome: 'duplicate' }).text).toBe(
+			'ord_hist_refunded(₹900|ord_req_gateway_ccavenue)',
+		);
+		expect(entry('payment', { ...refund, outcome: 'refused' }).text).toBe(
+			'ord_hist_refund_unconfirmed(₹900|ord_req_gateway_ccavenue)',
+		);
+		// Older refund rows kept no amount or gateway.
+		expect(entry('payment', { refund: 'R1', outcome: 'accepted' }).text).toBe('ord_history_payment');
+		expect(entry('payment', { gateway: 'paypal', amountINR: 900, afterCancel: true }).text).toBe(
+			'ord_hist_paid_via(₹900|ord_req_gateway_paypal) · ord_hist_after_not_paid_cancel',
+		);
+		// No order read yet: no lines to name.
+		data.set(undefined);
+		expect(entry('status', { reason: 'soldOutBeforePayment', soldOutLines: 'l2' }).text).toBe(
+			'ord_hist_sold_before_payment()',
+		);
+	});
+
 	it('words payment requests: amounts, who it went to, how long it lasts, attempts and checks', () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date('2026-11-20T10:00:00.000Z'));

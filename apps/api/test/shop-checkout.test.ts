@@ -157,8 +157,8 @@ describe('shop checkout Pay (place)', () => {
 			{} as never,
 			{ reserve: async () => void calls.push('reserve') } as never,
 			{
-				start: async (order: { holdUntil: string }, locale: string) => {
-					calls.push(`start:${locale}:${order.holdUntil}`);
+				start: async (order: { holdUntil: string; lastPayAt: string }, locale: string) => {
+					calls.push(`start:${locale}:${order.holdUntil}:${order.lastPayAt}`);
 					return { handoff: { kind: 'redirect', url: 'https://gateway.test' } };
 				},
 			} as never,
@@ -182,7 +182,8 @@ describe('shop checkout Pay (place)', () => {
 			new Date('2026-11-20T10:00:00.000Z'),
 		);
 		expect(handoff).toMatchObject({ orderNumber: 'ST-2611-482190', handoff: { kind: 'redirect' } });
-		expect(calls).toEqual(['reserve', 'start:bn:2026-11-20T10:15:00.000Z']);
+		// Pay pressed again: the hold and the time Pay was last pressed start over.
+		expect(calls).toEqual(['reserve', 'start:bn:2026-11-20T10:15:00.000Z:2026-11-20T10:00:00.000Z']);
 	});
 });
 

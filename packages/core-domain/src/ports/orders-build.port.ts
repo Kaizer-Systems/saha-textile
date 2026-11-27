@@ -101,6 +101,11 @@ export interface AdminOrderRepository {
 	countPlacedByCustomer(customerId: string): Promise<number>;
 	/** Shop orders still waiting for payment whose 15-minute hold has run out (OD1), oldest first. */
 	listHoldsEnded(now: Date, limit: number): Promise<Order[]>;
+	/**
+	 * Shop orders still waiting for payment whose Pay was last pressed at or before `cutoff` (older rows: made by then),
+	 * leaving out any staff are to look at, oldest first: the ones the sweep cancels as not paid (owner, 2026-11-27).
+	 */
+	listUnpaidShopOrders(cutoff: Date, limit: number): Promise<Order[]>;
 }
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */

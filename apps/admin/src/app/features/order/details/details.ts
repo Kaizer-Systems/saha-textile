@@ -274,6 +274,12 @@ export class Details {
 			const parts: string[] = [];
 			if (str('courier')) parts.push([str('courier'), str('tracking')].filter(Boolean).join(' '));
 			if (str('proof')) parts.push(t('ord_hist_proof', { proof: str('proof') }));
+			// The shop's own cancels (owner, 2026-11-27): not paid in time, or paid after pieces had sold (OD1).
+			if (str('reason') === 'notPaid' && detail['auto'] === true) {
+				parts.push(t('ord_hist_cancel_not_paid', { hours: num('hours') }));
+			}
+			const sold = str('soldOutLines');
+			if (sold) parts.push(t('ord_hist_sold_before_payment', { items: this.lineTitles(sold) }));
 			text = parts.join(' · ');
 		} else if (entry.kind === 'created' && str('items')) {
 			text = t(str('method') === 'keepOpen' ? 'ord_hist_opened' : 'ord_hist_created_items', {
@@ -294,6 +300,14 @@ export class Details {
 		} else if (entry.kind === 'comment') {
 			text = t('ord_hist_comment', { comment: entry.comment ?? '' });
 			comment = null;
+		} else if (entry.kind === 'payment' && str('refund') && str('gateway') && num('amountINR') !== null) {
+			// A payment that went back in full (OD1): refunded, or still waiting for the gateway to confirm it.
+			const words = { amount: rupees(num('amountINR')), via: t(`ord_req_gateway_${str('gateway')}`) };
+			const refunded = str('outcome') === 'accepted' || str('outcome') === 'duplicate';
+			const parts = [t(refunded ? 'ord_hist_refunded' : 'ord_hist_refund_unconfirmed', words)];
+			const sold = str('soldOutLines');
+			if (sold) parts.push(t('ord_hist_sold_before_payment', { items: this.lineTitles(sold) }));
+			text = parts.join(' · ');
 		} else if (entry.kind === 'payment' && (str('gateway') || num('amountINR') !== null)) {
 			const gateway = str('gateway');
 			const method = str('method');
@@ -304,6 +318,7 @@ export class Details {
 				text = requestAt
 					? t('ord_hist_paid_request', { amount: rupees(amount), via, date: this.day(requestAt) })
 					: t('ord_hist_paid_via', { amount: rupees(amount), via });
+				if (detail['afterCancel'] === true) text = `${text} · ${t('ord_hist_after_not_paid_cancel')}`;
 			} else if (amount !== null) {
 				text = t('ord_hist_payment_recorded', {
 					amount: rupees(amount),
@@ -320,6 +335,15 @@ export class Details {
 			(entry.by ? this.staffNames().get(entry.by) : undefined) ??
 			(entry.byName ? firstName(entry.byName) : t(order?.channel === 'shop' ? 'ord_by_shop' : 'ord_by_system'));
 		return { at: entry.at, lead, text, comment, by, messages: entry.messages };
+	}
+
+	/** The order's lines named by their ids (a comma list kept in the history), in the order's own order. */
+	private lineTitles(ids: string): string {
+		const wanted = ids.split(',');
+		return (this.order()?.lines ?? [])
+			.filter((line) => wanted.includes(line.lineId ?? line.sku))
+			.map((line) => line.title.en)
+			.join(', ');
 	}
 
 	/* ------------------------------------------------------------------ payment requests (pl01–pl05) */

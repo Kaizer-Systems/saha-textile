@@ -11,6 +11,10 @@ function setTotal(order: Order, lineId: string | undefined): number {
 	);
 }
 
+function titleOf(row: Order['lines'][number]): string {
+	return row.title['en'] ?? Object.values(row.title)[0] ?? row.sku;
+}
+
 function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
 	const isSet = row.role === 'bundle';
 	const total = isSet ? setTotal(order, row.lineId) : row.lineTotalPaid;
@@ -23,7 +27,7 @@ function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
 		lineId: row.lineId ?? row.sku,
 		parentLineId: row.parentLineId,
 		role: row.role,
-		title: row.title['en'] ?? Object.values(row.title)[0] ?? row.sku,
+		title: titleOf(row),
 		details: [
 			...Object.values(row.attributes ?? {}),
 			...(row.addons ?? []).map((addon) => `${addon.label ?? addon.code}: ${addon.value}`),
@@ -69,6 +73,26 @@ function thumbs(order: Order): string[] {
 	return out;
 }
 
+/**
+ * Why the shop cancelled the order itself (owner, 2026-11-27): not paid in time, or a payment that came in after pieces
+ * had sold and went back in full (OD1), on the cancel itself or after a not-paid one. A person's reasons stay theirs.
+ */
+function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 'soldTitles'> {
+	if (order.status !== 'cancelled') return { cancelReason: null, soldTitles: [] };
+	const cancel = order.history.findLast((entry) => entry.kind === 'status' && entry.to === 'cancelled');
+	const refund =
+		order.history.findLast((entry) => entry.kind === 'payment' && 'soldOutLines' in entry.detail) ??
+		(cancel?.detail['reason'] === 'soldOutBeforePayment' ? cancel : undefined);
+	if (refund) {
+		const ids = String(refund.detail['soldOutLines'] ?? '').split(',');
+		return {
+			cancelReason: 'soldOutBeforePayment',
+			soldTitles: order.lines.filter((row) => ids.includes(row.lineId ?? row.sku)).map(titleOf),
+		};
+	}
+	return { cancelReason: cancel?.detail['reason'] === 'notPaid' ? 'notPaid' : null, soldTitles: [] };
+}
+
 /** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
 export function shopOrderView(order: Order): ShopOrderView {
 	const delivery = order.addresses?.delivery ?? null;
@@ -92,5 +116,6 @@ export function shopOrderView(order: Order): ShopOrderView {
 					phone,
 				}
 			: null,
+		...cancelledBecause(order),
 	};
 }

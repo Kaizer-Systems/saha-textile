@@ -95,6 +95,10 @@ export interface Options {
 	noCart?: boolean;
 	/** Recording a coupon's use fails with this. */
 	couponFails?: unknown;
+	/** The order settings repository, passed last (how long a shop order may wait for payment). */
+	orderSettings?: unknown;
+	/** Runs when the pieces are checked before being kept again (to change the order meanwhile). */
+	beforeKeep?: (orders: Map<string, Order>) => void;
 }
 
 export function harness(options: Options = {}) {
@@ -110,6 +114,8 @@ export function harness(options: Options = {}) {
 		// What the customer was told: status moves (order_confirmed) and the messages sent directly.
 		told: [] as string[],
 		checked: [] as unknown[],
+		// What each settle wrote to the order's history (kind, messages, detail).
+		entries: [] as Array<{ kind: string; messages?: unknown[]; detail?: Record<string, unknown> }>,
 	};
 	const cart = {
 		id: 'cart_1',
@@ -136,6 +142,13 @@ export function harness(options: Options = {}) {
 			[...orders.values()].filter(
 				(order) => order.status === 'awaiting_payment' && order.holdUntil && new Date(order.holdUntil) <= now,
 			),
+		listUnpaidShopOrders: async (cutoff: Date) =>
+			[...orders.values()].filter(
+				(order) =>
+					order.status === 'awaiting_payment' &&
+					order.channel === 'shop' &&
+					new Date(order.lastPayAt ?? order.createdAt ?? 0) <= cutoff,
+			),
 	};
 	const adminOrders = {
 		get: async (id: string) => {
@@ -144,7 +157,15 @@ export function harness(options: Options = {}) {
 		},
 		tell: async (before: Order, after: Order) => void calls.told.push(`${before.status}→${after.status}`),
 		told: () => [],
-		settle: async (order: Order, revision: number) => {
+		settle: async (
+			order: Order,
+			revision: number,
+			_actor?: unknown,
+			_at?: string,
+			_context?: unknown,
+			entry?: { kind: string; messages?: unknown[]; detail?: Record<string, unknown> },
+		) => {
+			if (entry) calls.entries.push(entry);
 			const paid = payments
 				.filter((row) => row.state === 'received')
 				.reduce((sum, row) => sum + row.amountINR, 0);
@@ -175,8 +196,10 @@ export function harness(options: Options = {}) {
 		release: async () => {
 			calls.release += 1;
 		},
-		unavailableLines: async () =>
-			options.race === 'soldOut' && calls.reserve > 0 ? ['l1'] : (options.soldOut ?? []),
+		unavailableLines: async () => {
+			options.beforeKeep?.(orders);
+			return options.race === 'soldOut' && calls.reserve > 0 ? ['l1'] : (options.soldOut ?? []);
+		},
 	};
 	const report = (attempt: { id: string; amountMinor: number; currency: string }): PaymentReport => ({
 		gateway: 'ccavenue',
@@ -301,6 +324,7 @@ export function harness(options: Options = {}) {
 		{ send: async (_order: Order, templates: string[]) => void calls.told.push(...templates) } as never,
 		(options.books ?? null) as never,
 		(options.refundVouchers ?? null) as never,
+		(options.orderSettings ?? null) as never,
 	);
 	const shopper = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 	return {

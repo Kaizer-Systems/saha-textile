@@ -2779,3 +2779,24 @@ rule set builder" (https://claude.ai/artifact/3mjx6XT5w8cpiZkYtgAUNh).
 - **EB-D1:** bills for services and expenses are a document under Purchases (Expense bills), paid by payment voucher and
   counted in statements, rule 37, GSTR-2B and, for an ISD, GSTR-6.
 - Import formats wait for a later conversation (owner, same message round).
+
+## Owner decision round (2026-11-27) — unpaid shop orders cancel after 24 hours
+
+**Owner (27 Nov):** "Cancel after 24 hours (Recommended)", on the open point that a shop order whose payment never
+came stayed "Awaiting payment" with no rule to end it.
+
+- A shop order still **Awaiting payment** 24 hours after Pay was last pressed becomes **Cancelled**, reason "Not paid"
+  (English and বাংলা), from the existing one-minute shop payment sweep; no new scheduler.
+- The 24 hours are the named order setting `cancelUnpaidShopOrdersAfterHours` (null never cancels), so another business
+  can change it.
+- Its pieces went back on sale when the 15-minute hold ended (OD1); anything still kept is let go with the cancel.
+- No message goes to the shopper. The history reads "Cancelled · automatically: not paid within 24 hours", and the
+  shopper's order page says it was cancelled because it wasn't paid.
+- Before cancelling, the gateway is asked once more about every attempt on the order; a captured payment settles it as
+  paid instead. The cancel waits a round while the gateway gives no answer, while staff are to look at a payment on
+  the order, or when Pay was pressed again inside the day.
+- A payment after the cancel follows OD1: every piece still free, they are held again and the order is placed;
+  otherwise the whole payment is refunded with the sold lines named. The admin order page's history and the shopper's
+  order page show what happened.
+- Admin-created orders are left alone (they follow their payment request's expiry), and open orders never cancel by
+  themselves.

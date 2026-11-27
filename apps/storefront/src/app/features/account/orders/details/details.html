@@ -78,7 +78,15 @@
 				</span>
 				}
 			</div>
-			@if (hasTree()) {
+			<!-- Why the shop cancelled it itself (owner, 27 Nov 2026): not paid in time, or paid after a piece had sold. -->
+			@if (o.cancelReason === 'notPaid') {
+			<p class="st-order-note">{{ 'my_order_cancel_not_paid' | transloco }}</p>
+			} @if (o.cancelReason === 'soldOutBeforePayment') {
+			<p class="st-order-note">
+				{{ (o.soldTitles.length ? 'my_order_cancel_sold_out' : 'my_order_cancel_sold_out_any') | transloco: {
+				items: o.soldTitles.join(', ') } }}
+			</p>
+			} @if (hasTree()) {
 			<p class="st-order-note">{{ 'my_order_tree_note' | transloco }}</p>
 			}
 			<!-- Phones and tablets: each line a card, what came with it on a rail beneath (owner, 22 Nov 2026). -->

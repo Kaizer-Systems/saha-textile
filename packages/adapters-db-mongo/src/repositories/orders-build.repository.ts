@@ -330,6 +330,25 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
+	async listUnpaidShopOrders(cutoff: Date, limit: number): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			status: 'awaiting_payment',
+			channel: 'shop',
+			// One staff are to look at waits for them, so it never holds a place in the round.
+			attention: { $ne: 'paymentReview' },
+			$or: [
+				{ lastPayAt: { $type: 'string', $lte: cutoff.toISOString() } },
+				// Made before Pay was timed: counted from when the order was made.
+				{ lastPayAt: null, createdAt: { $lte: cutoff } },
+			],
+		})
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
 	async countPlacedByCustomer(customerId: string): Promise<number> {
 		return OrderModel.countDocuments({
 			$or: [{ 'buyer.customerId': customerId }, { userId: customerId }],

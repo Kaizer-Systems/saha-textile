@@ -399,6 +399,11 @@ export const Order = z.object({
 	 */
 	holdUntil: IsoDateTime.nullable().optional(),
 	/**
+	 * Shop orders: when Pay was last pressed. Still awaiting payment `cancelUnpaidShopOrdersAfterHours` later, the
+	 * order is cancelled as not paid (owner, 2026-11-27); rows from before then count from when they were made.
+	 */
+	lastPayAt: IsoDateTime.nullable().optional(),
+	/**
 	 * A shop payment staff must look at: a gateway answer that didn't add up (core `decidePaymentResult`
 	 * review), or a refund the gateway refused. Shown under Needs attention until cleared.
 	 */

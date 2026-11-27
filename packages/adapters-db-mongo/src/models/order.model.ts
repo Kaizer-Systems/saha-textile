@@ -25,6 +25,7 @@ export interface OrderDoc {
 	idempotencyKey?: string;
 	attention?: string[];
 	holdUntil?: string | null;
+	lastPayAt?: string | null;
 	buyer?: Record<string, unknown>;
 	balance?: Record<string, unknown>;
 	createdAt?: Date;
@@ -68,6 +69,8 @@ const OrderSchema = new Schema<OrderDoc>(
 		balance: { type: Schema.Types.Mixed },
 		/** Shop orders: the 15-minute hold from Pay (OD1); the hold sweep looks for ones that ran out. */
 		holdUntil: { type: String, default: null },
+		/** Shop orders: when Pay was last pressed; the sweep cancels one still unpaid a day later (owner, 2026-11-27). */
+		lastPayAt: { type: String, default: null },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );
@@ -91,6 +94,8 @@ OrderSchema.index({ channel: 1, createdAt: -1 });
 OrderSchema.index({ paymentStatus: 1, createdAt: -1 });
 OrderSchema.index({ attention: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, holdUntil: 1 }, { partialFilterExpression: { holdUntil: { $type: 'string' } } });
+/** The unpaid-order sweep: shop orders still awaiting payment, by when Pay was last pressed. */
+OrderSchema.index({ status: 1, channel: 1, lastPayAt: 1 });
 OrderSchema.index({ 'buyer.businessId': 1, createdAt: -1 });
 OrderSchema.index({ 'buyer.customerId': 1, createdAt: -1 });
 

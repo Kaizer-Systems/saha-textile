@@ -119,6 +119,62 @@ describe('an order as its shopper sees it: the remaining cases', () => {
 	});
 });
 
+describe('why the shop cancelled an order itself (owner, 2026-11-27)', () => {
+	const AT = '2026-11-21T10:30:00.000Z';
+	const status = (detail: Record<string, string | number | boolean>) => ({
+		at: AT,
+		by: null,
+		kind: 'status',
+		from: 'awaiting_payment',
+		to: 'cancelled',
+		detail,
+	});
+	const lines = [
+		row({ lineId: 'l1', title: { en: 'Red Saree' } }),
+		row({ lineId: 'l2', title: { en: 'Blue Saree' } }),
+	];
+	const cancelled = (history: unknown[]) => shopOrderView(order(lines, { status: 'cancelled', history }));
+
+	it('says nothing for an order that isn’t cancelled, or that a person cancelled', () => {
+		expect(shopOrderView(order(lines))).toMatchObject({ cancelReason: null, soldTitles: [] });
+		expect(cancelled([status({ reason: 'customerAsked' })])).toMatchObject({ cancelReason: null, soldTitles: [] });
+		expect(cancelled([])).toMatchObject({ cancelReason: null, soldTitles: [] });
+	});
+
+	it('says it was not paid', () => {
+		expect(cancelled([status({ reason: 'notPaid', auto: true, hours: 24 })])).toMatchObject({
+			cancelReason: 'notPaid',
+			soldTitles: [],
+		});
+	});
+
+	it('names the lines that sold before the payment came in, on the cancel or on a refund after a not-paid cancel', () => {
+		expect(cancelled([status({ reason: 'soldOutBeforePayment', soldOutLines: 'l2' })])).toMatchObject({
+			cancelReason: 'soldOutBeforePayment',
+			soldTitles: ['Blue Saree'],
+		});
+		const late = cancelled([
+			status({ reason: 'notPaid', auto: true, hours: 24 }),
+			{ at: AT, by: null, kind: 'payment', detail: { refund: 'R1', outcome: 'accepted', soldOutLines: 'l1,l2' } },
+		]);
+		expect(late).toMatchObject({ cancelReason: 'soldOutBeforePayment', soldTitles: ['Red Saree', 'Blue Saree'] });
+		// A line saved without an id is named by its SKU.
+		expect(
+			shopOrderView(
+				order([row()], {
+					status: 'cancelled',
+					history: [status({ reason: 'soldOutBeforePayment', soldOutLines: 'SAR-1' })],
+				}),
+			).soldTitles,
+		).toEqual(['Red Saree']);
+		// An older cancel that kept no lines: the reason, with no names.
+		expect(cancelled([status({ reason: 'soldOutBeforePayment' })])).toMatchObject({
+			cancelReason: 'soldOutBeforePayment',
+			soldTitles: [],
+		});
+	});
+});
+
 describe('expired payment requests: the remaining cases', () => {
 	it('sweeps on a timer outside tests until shutdown, and never while the documentation is built', async () => {
 		vi.useFakeTimers();

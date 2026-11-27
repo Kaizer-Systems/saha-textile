@@ -241,39 +241,32 @@ describe('a GST rate on the bill other than our product’s (B12)', () => {
 		printedTotal: '',
 	};
 	const SETTINGS = { priceChangeWarnPct: 10, marginFloorPct: 20 };
-	// Same HSN on the bill as on our product, and the price as last time: only the rate can differ.
-	const line = (gstRatePct: number, productRatePct?: number | null): EntryFormLine => ({
-		...lineFromItem(item({ productRatePct }), 6, 8600),
+	// Same HSN on the bill as on our product, and the price as last time: only the rate can differ. The rate the bill
+	// should carry is worked out from our product's HSN at the bill's price for a piece (5007, silk: 5% at any price).
+	const line = (gstRatePct: number, hsnCode: string | null = '5007', price = 8600): EntryFormLine => ({
+		...lineFromItem(item({ hsnCode }), 6, price),
 		key: 'k',
 		gstRatePct,
+		hsnOnBill: hsnCode ?? '',
 	});
 	const codes = (one: EntryFormLine) => previewEntry(HEADER, [one], SETTINGS).warnings.map((w) => [w.code, w.values]);
 
-	it('carries our product’s rate from the line search and from a saved line', () => {
-		expect([
-			lineFromItem(item({ productRatePct: 5 }), 1, 100).productRatePct,
-			lineFromItem(item({ productRatePct: null }), 1, 100).productRatePct,
-			lineFromItem(item(), 1, 100).productRatePct,
-			lineFromEntry(savedLine({ productRatePct: 12 })).productRatePct,
-			lineFromEntry(savedLine({ productRatePct: null })).productRatePct,
-		]).toEqual([5, null, undefined, 12, null]);
+	it('warns while typing when the bill charges another rate, and not for the same rate, an unknown one or no GST', () => {
+		expect(codes(line(12))).toEqual([['rate_mismatch', { rateOnBill: 12, productRatePct: 5 }]]);
+		expect([codes(line(5)), codes(line(12, null)), codes(line(0))]).toEqual([[], [], []]);
 	});
 
-	it('warns while typing when the bill charges another rate, and not for the same rate, an unknown one or no GST', () => {
-		expect(codes(line(12, 5))).toEqual([['rate_mismatch', { rateOnBill: 12, productRatePct: 5 }]]);
-		expect([codes(line(5, 5)), codes(line(12, null)), codes(line(12)), codes(line(0, 5))]).toEqual([
-			[],
-			[],
-			[],
-			[],
-		]);
+	it('judges a garment’s rate by the price on the bill, not by what we sell it for', () => {
+		// A kurta (6211) bought at 2,000 a piece is 5%; at 3,000 a piece it is 18%, whatever its selling price.
+		expect(codes(line(5, '6211', 2000))).toEqual([]);
+		expect(codes(line(5, '6211', 3000))).toEqual([['rate_mismatch', { rateOnBill: 5, productRatePct: 18 }]]);
 	});
 
 	it('asks the reason on a line whose rate alone differs, in red until given, and not where the rate is ours', () => {
 		const { page, show, box, type } = entryForm();
 		show([
-			{ ...line(12, 5), key: 'k_rate' },
-			{ ...line(5, 5), key: 'k_same' },
+			{ ...line(12), key: 'k_rate' },
+			{ ...line(5), key: 'k_same' },
 		]);
 		expect([page.differs('k_rate'), page.differs('k_same')]).toEqual([true, false]);
 		const reason = box(0, 'pe_differ_reason') as HTMLInputElement;

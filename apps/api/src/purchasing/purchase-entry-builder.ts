@@ -18,12 +18,12 @@ import {
 	type StockItemFacts,
 	type StockReadRepository,
 	type SupplierRepository,
+	billRateFor,
 	booksClosedProblem,
 	computePurchaseEntry,
 	entryDateWarnings,
 	entryDueOn,
 	formatQuantity,
-	gstRateFor,
 } from '@saha-textile/core-domain';
 
 import {
@@ -166,7 +166,12 @@ export class PurchaseEntryBuilder {
 					lastPriceINR: last.get(line.variantId)?.unitPriceExGstINR ?? null,
 					hsnOnBill: line.hsnOnBill,
 					productHsn: fact.hsnCode,
-					productRatePct: gstRateFor(fact.hsnCode, fact.sellingPriceINR),
+					productRatePct: billRateFor(
+						fact.hsnCode,
+						line.unitPriceINR,
+						write.pricesIncludeGst,
+						line.gstRatePct,
+					),
 					disabled: fact.productStatus === 'disabled',
 					notOrdered: Boolean(order) && !orderLine,
 				};
@@ -236,7 +241,7 @@ export class PurchaseEntryBuilder {
 				gstRatePct: supplier.taxType === 'none' ? 0 : line.gstRatePct,
 				// Brief 26 B12: the line as billed, our product's own rate, and why they differ.
 				descriptionOnBill: line.descriptionOnBill,
-				productRatePct: gstRateFor(fact.hsnCode, fact.sellingPriceINR),
+				productRatePct: billRateFor(fact.hsnCode, line.unitPriceINR, write.pricesIncludeGst, line.gstRatePct),
 				differReason: line.differReason,
 				quantity: line.quantity,
 				unitPriceINR: line.unitPriceINR,

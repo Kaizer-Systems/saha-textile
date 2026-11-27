@@ -1,4 +1,5 @@
 import {
+	billRateFor,
 	booksClosedProblem,
 	computePurchaseEntry,
 	entryDateWarnings,
@@ -38,8 +39,6 @@ export interface EntryFormLine {
 	imageUrl: string | null;
 	supplierItemCode: string | null;
 	productHsn: string | null;
-	/** Brief 26 B12: our product's GST rate, so a bill charging another rate asks for a reason. */
-	productRatePct?: number | null;
 	sellingPriceINR: number;
 	lastCostINR: number | null;
 	/** The entry the last price came from, named in the price warning (p06). */
@@ -78,7 +77,6 @@ export function lineFromItem(option: PurchaseItemOption, quantity: number | null
 		imageUrl: option.imageUrl,
 		supplierItemCode: option.supplierItemCode,
 		productHsn: option.hsnCode,
-		productRatePct: option.productRatePct,
 		sellingPriceINR: option.sellingPriceINR,
 		lastCostINR: option.lastCostINR,
 		lastEntryNumber: option.lastEntryNumber,
@@ -108,7 +106,6 @@ export function lineFromEntry(line: PurchaseEntryLine): EntryFormLine {
 		imageUrl: line.imageUrl,
 		supplierItemCode: line.supplierItemCode,
 		productHsn: line.productHsn,
-		productRatePct: line.productRatePct,
 		sellingPriceINR: line.sellingPriceINR,
 		lastCostINR: line.lastCostINR,
 		lastEntryNumber: null,
@@ -198,7 +195,13 @@ export function previewEntry(
 				lastPriceINR: line.lastCostINR,
 				hsnOnBill: write.hsnOnBill,
 				productHsn: line.productHsn,
-				productRatePct: line.productRatePct,
+				// Brief 26 B12: the rate this bill should carry, worked out as the API's Post works it out.
+				productRatePct: billRateFor(
+					line.productHsn,
+					write.unitPriceINR,
+					header.pricesIncludeGst,
+					line.gstRatePct,
+				),
 				disabled: line.disabled,
 				notOrdered: line.notOrdered,
 			};

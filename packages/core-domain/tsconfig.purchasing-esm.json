@@ -5,7 +5,7 @@
 		"target": "ES2023",
 		"lib": ["ES2023"],
 		"outDir": "./dist/esm/purchasing",
-		"rootDir": "./src/purchasing",
+		"rootDir": "./src",
 		"strict": true,
 		"skipLibCheck": true,
 		"declaration": false,

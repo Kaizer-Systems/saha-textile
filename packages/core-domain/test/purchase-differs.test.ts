@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { computePurchaseEntry, linesNeedingReason } from '../src';
+import { billRateFor, computePurchaseEntry, linesNeedingReason } from '../src';
 
 /** Brief 26 B12: a supplier's bill whose HSN or GST rate differs from our product's needs a reason. */
 
@@ -73,5 +73,18 @@ describe('a bill that differs from our product (B12)', () => {
 			{ lineId: 'blank', hsnOnBill: null, productHsn: null, gstRatePct: 5 },
 		];
 		expect(linesNeedingReason(lines)).toEqual(['hsn', 'rate']);
+	});
+});
+
+describe('the rate a supplier’s bill should carry (brief 26 B12)', () => {
+	it('follows our product’s HSN at the bill’s price for a piece before GST', () => {
+		// Silk is 5% at any price; a garment is 5% up to 2,500 a piece and 18% above; no HSN, no rate.
+		expect(billRateFor('5007', 9_000, false, 5)).toBe(5);
+		expect(billRateFor('6211', 2_000, false, 5)).toBe(5);
+		expect(billRateFor('6211', 3_000, false, 5)).toBe(18);
+		expect(billRateFor(null, 2_000, false, 5)).toBeNull();
+		// 2,700 with 18% in is 2,288.14 before GST: 5% is due.
+		expect(billRateFor('6211', 2_700, true, 18)).toBe(5);
+		expect(billRateFor('6211', 3_150, true, 5)).toBe(18);
 	});
 });

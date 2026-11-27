@@ -153,13 +153,17 @@ describe('a bill line against our product (B12)', () => {
 			write([
 				writeLine('v_silk', { gstRatePct: 12, descriptionOnBill: 'SILK SAREE  KANJI 5.5M' }),
 				writeLine('v_kurta'),
-				writeLine('v_kurta_fine', { gstRatePct: 5, differReason: 'Bill raised before the price went up' }),
+				writeLine('v_kurta_fine', {
+					gstRatePct: 5,
+					unitPriceINR: 3_000,
+					differReason: 'Bill raised before the price went up',
+				}),
 				writeLine('v_loose', { gstRatePct: 12 }),
 			]),
 			null,
 			'adm_a',
 		);
-		// A garment's rate follows its price; no HSN, no rate to compare.
+		// A garment's rate follows the bill's price for a piece (1,000: 5%; 3,000: 18%); no HSN, no rate to compare.
 		expect(entry.lines.map((line) => line.productRatePct)).toEqual([5, 5, 18, null]);
 		const [silk, kurta, fine] = entry.lines.map((line) => line.lineId);
 		const rates = entry.warnings.filter((warning) => warning.code === 'rate_mismatch');
@@ -181,6 +185,22 @@ describe('a bill line against our product (B12)', () => {
 			[null, 'Bill raised before the price went up'],
 			[null, null],
 		]);
+	});
+
+	it('judges a garment by the price on the bill, not by what we sell it for', async () => {
+		const { builder } = build();
+		// We sell this kurta at 3,200 (18%), but it was bought at 2,000 a piece: the supplier's 5% is right.
+		const cheap = await builder.build(write([writeLine('v_kurta_fine', { unitPriceINR: 2_000 })]), null, null);
+		expect(cheap.entry.lines[0]?.productRatePct).toBe(5);
+		expect(cheap.entry.warnings.map((warning) => warning.code)).not.toContain('rate_mismatch');
+		// Prices with GST in: 2,700 with 18% is 2,288.14 a piece before GST, so 5% is due and 18% differs.
+		const included = await builder.build(
+			{ ...write([writeLine('v_kurta_fine', { unitPriceINR: 2_700, gstRatePct: 18 })]), pricesIncludeGst: true },
+			null,
+			null,
+		);
+		expect(included.entry.lines[0]?.productRatePct).toBe(5);
+		expect(included.entry.warnings.map((warning) => warning.code)).toContain('rate_mismatch');
 	});
 
 	it('finds no rate to differ on a bill from a supplier outside GST', async () => {
@@ -515,36 +535,5 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 		const pipe = new ZodValidationPipe(PurchaseDifferenceQuery);
 		expect(pipe.transform(query)).toEqual(query);
 		expect(() => pipe.transform({ from: '1 Oct', to: '2026-11-30' })).toThrow('Validation failed');
-	});
-});
-
-describe('the item search carries our product’s own GST rate (B12)', () => {
-	it('gives the rate its HSN and price set, and none without an HSN', async () => {
-		const service = new PurchaseItemsService(
-			{} as never,
-			{ lastPurchases: async () => new Map() } as never,
-			{} as never,
-			{} as never,
-			{} as never,
-			{} as never,
-			{ thumbnails: async () => new Map() } as never,
-			{} as never,
-		);
-		// Silk is 5% at any price; a kurta is 5% up to ₹2,500 and 18% above.
-		const facts = [
-			fact('v_silk_plain', '5007', 900),
-			FACTS.get('v_silk'),
-			FACTS.get('v_kurta'),
-			FACTS.get('v_kurta_fine'),
-			FACTS.get('v_loose'),
-		];
-		const options = await service.options(facts as never, null);
-		expect(options.map((option) => [option.variantId, option.productRatePct])).toEqual([
-			['v_silk_plain', 5],
-			['v_silk', 5],
-			['v_kurta', 5],
-			['v_kurta_fine', 18],
-			['v_loose', null],
-		]);
 	});
 });

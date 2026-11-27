@@ -1,3 +1,4 @@
+import { gstRateFor } from '../invoicing/tax-invoice-rules';
 import { formatRupees, fromPaise, roundPaise, roundUnitCost, toPaise, type SoldBy } from './money';
 
 /**
@@ -299,6 +300,20 @@ function entryWarnings(input: EntryMathInput, lines: readonly EntryMathLine[]): 
 }
 
 /** B12: a taxed line whose GST rate differs from the rate our product carries. */
+/**
+ * Brief 26 B12: the GST rate a supplier's bill should charge on our product: by its HSN, at the bill's price for one
+ * piece before GST. A garment's band (5% up to ₹2,500 a piece, 18% above) follows what we paid, never what we sell it
+ * for: a kurta bought at ₹2,000 is billed at 5% though we sell it at ₹3,200 and 18%.
+ */
+export function billRateFor(
+	hsn: string | null,
+	unitPriceINR: number,
+	pricesIncludeGst: boolean,
+	gstRatePct: number,
+): number | null {
+	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR);
+}
+
 const rateDiffers = (line: Pick<EntryMathLineInput, 'gstRatePct' | 'productRatePct'>) =>
 	typeof line.productRatePct === 'number' && line.gstRatePct > 0 && line.gstRatePct !== line.productRatePct;
 

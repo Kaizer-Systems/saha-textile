@@ -217,8 +217,6 @@ export const PurchaseItemOption = z.object({
 	/** Shown greyed with a warning: disabled products can still take stock. */
 	disabled: z.boolean(),
 	hsnCode: z.string().nullable(),
-	/** Brief 26 B12: the GST rate our product sells at, so a bill charging another rate asks for a reason while typing. */
-	productRatePct: z.number().nullable().optional(),
 	sellingPriceINR: PriceINR,
 	mrpINR: PriceINR.nullable(),
 	onHand: StockUnits,

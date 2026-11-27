@@ -20,7 +20,6 @@ import {
 	type StockItemFacts,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
-	gstRateFor,
 	selectionHash,
 	supplierItemName,
 } from '@saha-textile/core-domain';
@@ -130,7 +129,6 @@ export class PurchaseItemsService {
 			blocked: blockedReason(fact),
 			disabled: fact.productStatus === 'disabled',
 			hsnCode: fact.hsnCode,
-			productRatePct: gstRateFor(fact.hsnCode, fact.sellingPriceINR),
 			sellingPriceINR: fact.sellingPriceINR,
 			mrpINR: fact.mrpINR,
 			onHand: fact.onHand,

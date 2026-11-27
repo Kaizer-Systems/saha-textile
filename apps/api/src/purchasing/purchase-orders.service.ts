@@ -303,6 +303,9 @@ export class PurchaseOrdersService {
 					gstRatePct: line.gstRatePct,
 					supplierItemCode: line.supplierItemCode,
 					purchaseOrderLineId: line.lineId,
+					// Brief 26 B12: the bill's own wording and any reason are typed on the entry.
+					descriptionOnBill: null,
+					differReason: null,
 				})),
 		};
 	}

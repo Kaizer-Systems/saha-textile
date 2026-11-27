@@ -45,6 +45,9 @@ export interface EntryFormLine {
 	disabled: boolean;
 	gstRatePct: number;
 	hsnOnBill: string;
+	/** Brief 26 B12: the line as the supplier billed it, and why it differs from our product. */
+	descriptionOnBill?: string;
+	differReason?: string;
 	quantity: string;
 	price: string;
 	freeOnBill: boolean;
@@ -108,6 +111,8 @@ export function lineFromEntry(line: PurchaseEntryLine): EntryFormLine {
 		disabled: false,
 		gstRatePct: line.gstRatePct,
 		hsnOnBill: line.hsnOnBill ?? '',
+		descriptionOnBill: line.descriptionOnBill ?? '',
+		differReason: line.differReason ?? '',
 		quantity: units(line.quantity, line.soldBy),
 		price: String(line.unitPriceINR),
 		freeOnBill: line.freeOnBill,
@@ -133,6 +138,8 @@ export function lineWrite(line: EntryFormLine): PurchaseEntryLineWrite | null {
 		gstRatePct: line.gstRatePct,
 		supplierItemCode: line.supplierItemCode,
 		purchaseOrderLineId: line.purchaseOrderLineId,
+		descriptionOnBill: line.descriptionOnBill?.trim() || null,
+		differReason: line.differReason?.trim() || null,
 	};
 }
 

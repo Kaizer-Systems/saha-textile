@@ -322,6 +322,14 @@ export function linesNeedingReason(
 		.map((line) => line.lineId);
 }
 
+/**
+ * Brief 26 B12: a supplier's own wording of an item, kept beside its item codes so the next bill with the same words
+ * fills in our product: case and spacing don't matter ("SILK SAREE  KANJI 5.5M" is "silk saree kanji 5.5m").
+ */
+export function supplierItemName(description: string): string {
+	return `name:${description.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+}
+
 /** Which tax a supplier's bills carry (never typed: from its kind and State). */
 export function purchaseTaxType(
 	kind: 'regular' | 'composition' | 'unregistered',

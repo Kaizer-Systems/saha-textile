@@ -46,6 +46,8 @@ import {
 	purchaseOrderStatusOf,
 	samePersonProblem,
 	voidBlockers,
+	linesNeedingReason,
+	supplierItemName,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -488,6 +490,13 @@ export class PurchaseEntriesService {
 		);
 		if (lines.length !== built.entry.lines.length)
 			throw refuse('goods_check_missing_line', 'Every line must be counted.');
+		// Brief 26 B12: a bill whose HSN or GST rate differs from our product's posts once each such line has a reason.
+		const unexplained = linesNeedingReason(lines);
+		if (unexplained.length)
+			throw refuse(
+				'differs_needs_reason',
+				'Give the reason on each line whose HSN or rate differs from our product.',
+			);
 
 		// Products that had nothing to sell before: their back-in-stock badge starts (14-day rule).
 		const productIds = [...new Set(lines.map((line) => line.productId))];
@@ -555,6 +564,14 @@ export class PurchaseEntriesService {
 					}
 					if (line.supplierItemCode)
 						await this.itemCodes.remember(entry.supplierId, line.supplierItemCode, line.variantId, context);
+					// B12: the supplier's own wording is remembered too, so their next bill fills in by itself.
+					if (line.descriptionOnBill)
+						await this.itemCodes.remember(
+							entry.supplierId,
+							supplierItemName(line.descriptionOnBill),
+							line.variantId,
+							context,
+						);
 					postedLines.push({ ...line, costLayerId });
 				}
 

@@ -427,6 +427,12 @@ export const PurchaseEntryLine = z.object({
 	hsnOnBill: z.string().nullable(),
 	productHsn: z.string().nullable(),
 	gstRatePct: z.number().min(0).max(40),
+	/** Brief 26 B12: the line as the supplier described it on the bill. */
+	descriptionOnBill: z.string().nullable().default(null),
+	/** B12: the GST rate our product carries (its HSN and price); null when unknown. */
+	productRatePct: z.number().nullable().default(null),
+	/** B12: why the bill's HSN or rate differs from our product's (needed before Post; read by the CA). */
+	differReason: z.string().nullable().default(null),
 	quantity: PositiveUnits,
 	/** As on the bill: before GST, or including GST when the entry says so. */
 	unitPriceINR: PriceINR,
@@ -539,6 +545,9 @@ export const PurchaseEntryLineWrite = z.object({
 	gstRatePct: z.number().min(0).max(40),
 	supplierItemCode: OptionalText(60),
 	purchaseOrderLineId: Id.nullable().default(null),
+	/** Brief 26 B12: the line as billed, and why it differs from our product when it does. */
+	descriptionOnBill: OptionalText(200),
+	differReason: OptionalText(300),
 });
 export type PurchaseEntryLineWrite = z.infer<typeof PurchaseEntryLineWrite>;
 

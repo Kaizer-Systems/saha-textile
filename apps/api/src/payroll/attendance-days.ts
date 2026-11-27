@@ -263,7 +263,7 @@ export class AttendanceDaysService {
 
 	/** AT1: My attendance: today, the month so far and the leave left. */
 	async summary(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<MyAttendance> {
-		const { e } = await this.me(principal);
+		const { e } = await this.me(principal, now);
 		const today = istDay(now);
 		const context = await this.monthContext(monthOf(today));
 		const shift = context.shiftFor(e);
@@ -445,9 +445,12 @@ export class AttendanceDaysService {
 	}
 
 	/** The employee a login belongs to (AT-D1: the employee's user), and the login. */
-	private async me(principal: AuthenticatedPrincipal | undefined): Promise<{ e: Employee; userId: string }> {
+	private async me(
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<{ e: Employee; userId: string }> {
 		const userId = principal?.userId;
-		const today = istDay(new Date());
+		const today = istDay(now);
 		// Someone serving notice (leaving later) is still here until their last day.
 		const mine = (await this.employees.list()).find(
 			(e) => !!userId && e.userId === userId && (!e.leftOn || e.leftOn >= today),
@@ -487,7 +490,7 @@ export class AttendanceDaysService {
 
 	/** AT1: mark in, once a day, at the server's time. */
 	async markIn(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<AttendanceDay> {
-		const { e, userId } = await this.me(principal);
+		const { e, userId } = await this.me(principal, now);
 		const day = istDay(now);
 		await this.refuseLocked(monthOf(day));
 		const saved = await this.days.get(e.id, day);
@@ -509,7 +512,7 @@ export class AttendanceDaysService {
 
 	/** AT1: mark out after marking in; the day's status follows the hours. */
 	async markOut(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<AttendanceDay> {
-		const { e } = await this.me(principal);
+		const { e } = await this.me(principal, now);
 		const today = istDay(now);
 		const shift0 = (await this.monthContext(monthOf(today))).shiftFor(e);
 		// Brief 26 PN-D3: after midnight, Mark out closes a shift begun the evening before when it is still open.
@@ -536,7 +539,7 @@ export class AttendanceDaysService {
 		ask: LeaveAsk,
 		now = new Date(),
 	): Promise<AttendanceDay[]> {
-		const { e, userId } = await this.me(principal);
+		const { e, userId } = await this.me(principal, now);
 		return this.leaveFor(e, userId, ask, false, now);
 	}
 

@@ -52,4 +52,18 @@ describe('the payroll gateway’s pay revision', () => {
 		letter.flush(new Blob(['%PDF']));
 		http.verify();
 	});
+
+	it('lists the revision letters kept as issued for the person named', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(PayrollGateway);
+		const http = TestBed.inject(HttpTestingController);
+		gateway.revisionLetters('emp/1').subscribe();
+		http.expectOne(
+			(req) =>
+				req.method === 'GET' &&
+				req.urlWithParams === `${runtimeConfig.apiUrl}/admin/payroll/employees/emp%2F1/revision/letters`,
+		).flush([]);
+		http.verify();
+	});
 });

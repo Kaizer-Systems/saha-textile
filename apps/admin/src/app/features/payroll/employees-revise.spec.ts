@@ -246,27 +246,61 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect(fixture.nativeElement.querySelector('#emp_letter_e1')).toBeNull();
 		});
 
-		it('downloads the letter of the latest revision, or says why it could not', async () => {
+		it('lists a person’s revision letters newest first, each as kept when issued, and downloads one', async () => {
 			watchDownloads();
 			const pdf = new Blob(['%PDF'], { type: 'application/pdf' });
-			const { fixture, page, gateway, notifier } = await employees(undefined, undefined, false, {
-				staff: [revised],
-				gateway: { revisionLetterPdf: vi.fn(() => of(pdf)) },
+			const three = person({
+				salaryHistory: [version('2026-04-01'), version('2026-09-01'), version('2026-12-01')],
 			});
+			const kept = [{ ref: '2026-12-01', issuedAt: '2026-12-01', issuedBy: 'adm_1', formatName: 'Letter A' }];
+			const { fixture, page, gateway, notifier, redraw } = await employees(undefined, undefined, false, {
+				staff: [three],
+				gateway: { revisionLetterPdf: vi.fn(() => of(pdf)), revisionLetters: vi.fn(() => of(kept)) },
+			});
+			expect(page.letterRows()).toEqual([]);
+			// No letters are read until a person's are opened.
+			expect(gateway['revisionLetters']).not.toHaveBeenCalled();
 			(fixture.nativeElement.querySelector('#emp_letter_e1') as HTMLButtonElement).click();
+			await redraw();
 			await new Promise((resolve) => setTimeout(resolve, 0));
-			expect(gateway['revisionLetterPdf']).toHaveBeenCalledWith('e1', '2026-12-01');
-			expect([downloads, URL.createObjectURL]).toEqual([
-				['revision-letter-2026-12-01.pdf'],
-				expect.any(Function),
+			await redraw();
+			expect(gateway['revisionLetters']).toHaveBeenCalledWith('e1');
+			expect(page.letterRows()).toEqual([
+				{ from: '2026-12-01', issued: kept[0] },
+				{ from: '2026-09-01', issued: null },
 			]);
+			expect(modal('.modal-title')?.textContent?.trim()).toBe('emp_letters_title');
+			const rows = [...(modal('tbody')?.querySelectorAll('tr') ?? [])].map((tr) =>
+				[...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent?.trim()),
+			);
+			expect(rows).toEqual([
+				['emp_letter_from', page.day('2026-12-01'), 'Letter A'],
+				['emp_letter_from', 'emp_letter_not_kept', 'emp_letter_current'],
+			]);
+			(modal('#emp_letter_download_2026-09-01') as HTMLButtonElement).click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(gateway['revisionLetterPdf']).toHaveBeenCalledWith('e1', '2026-09-01');
+			expect(downloads).toEqual(['revision-letter-2026-09-01.pdf']);
 			expect(URL.createObjectURL).toHaveBeenCalledWith(pdf);
 			(gateway['revisionLetterPdf'] as ReturnType<typeof vi.fn>).mockReturnValueOnce(
 				throwError(() => ({ error: { message: 'revision_letter_not_found' } })),
 			);
-			await page.letter(revised, '2026-12-01');
+			await page.letter(three, '2026-12-01');
 			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_revision_letter_not_found');
 			expect(downloads).toHaveLength(1);
+		});
+
+		it('lists no letters for a first salary alone, or no history, and reads none for no one', async () => {
+			const { page, gateway } = await employees(undefined, undefined, false, {
+				gateway: { revisionLetters: vi.fn(() => of([])) },
+			});
+			page.lettersOf.set(first);
+			expect(page.letterRows()).toEqual([]);
+			page.lettersOf.set(person());
+			expect(page.letterRows()).toEqual([]);
+			page.lettersOf.set(null);
+			await page.issued.refetch();
+			expect(gateway['revisionLetters']).toHaveBeenLastCalledWith('');
 		});
 	});
 

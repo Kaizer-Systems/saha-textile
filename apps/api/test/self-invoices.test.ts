@@ -327,6 +327,7 @@ describe('paying it: a payment voucher (D3)', () => {
 		reference: 'NEFT 7712',
 		paidFromLedgerId: null,
 		version: 1,
+		tds: null,
 		...patch,
 	});
 
@@ -473,7 +474,14 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 		const s = setup();
 		const paid = await s.service.payPurchaseEntry(
 			'pe_31',
-			{ amountINR: 48_400, paidOn: '2026-11-20', mode: 'upi', reference: '8821 1092', proofAssetId: null },
+			{
+				amountINR: 48_400,
+				paidOn: '2026-11-20',
+				mode: 'upi',
+				reference: '8821 1092',
+				proofAssetId: null,
+				tds: null,
+			},
 			owner,
 			NOW,
 		);
@@ -492,7 +500,7 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 		});
 		const unknown = await s.service.payPurchaseEntry(
 			'pe_unknown',
-			{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null },
+			{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null, tds: null },
 			undefined,
 			NOW,
 		);
@@ -500,7 +508,7 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 		await expect(
 			s.service.payPurchaseEntry(
 				'pe_lost',
-				{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null },
+				{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null, tds: null },
 				owner,
 				NOW,
 			),
@@ -549,6 +557,7 @@ describe('prints and routes', () => {
 				reference: 'NEFT 7712',
 				paidFromLedgerId: null,
 				version: 1,
+				tds: null,
 			},
 			owner,
 			NOW,
@@ -577,7 +586,15 @@ describe('prints and routes', () => {
 		const draft = await s.service.create(write() as never, owner, NOW);
 		const { voucher } = await s.service.pay(
 			issued.id,
-			{ amountINR: 1, paidOn: '2026-11-21', mode: 'cash', reference: null, paidFromLedgerId: null, version: 1 },
+			{
+				amountINR: 1,
+				paidOn: '2026-11-21',
+				mode: 'cash',
+				reference: null,
+				paidFromLedgerId: null,
+				version: 1,
+				tds: null,
+			},
 			owner,
 			NOW,
 		);
@@ -606,6 +623,7 @@ describe('prints and routes', () => {
 						reference: null,
 						paidFromLedgerId: null,
 						version: 1,
+						tds: null,
 					},
 					owner,
 				)
@@ -647,7 +665,7 @@ describe('prints and routes', () => {
 		});
 		const bill = await bills.pay(
 			'pe_31',
-			{ amountINR: 5, paidOn: '2026-11-20', mode: 'upi', reference: null, proofAssetId: null },
+			{ amountINR: 5, paidOn: '2026-11-20', mode: 'upi', reference: null, proofAssetId: null, tds: null },
 			owner,
 		);
 		expect(await bills.paymentVouchers('pe_31')).toEqual([bill.voucher]);
@@ -664,6 +682,7 @@ describe('cancelling a payment voucher', () => {
 		reference: 'NEFT 7712',
 		paidFromLedgerId: null,
 		version: 1,
+		tds: null,
 		...patch,
 	});
 
@@ -722,7 +741,7 @@ describe('cancelling a payment voucher', () => {
 		const s = setup();
 		const { voucher } = await s.service.payPurchaseEntry(
 			'pe_31',
-			{ amountINR: 100, paidOn: '2026-11-20', mode: 'upi', reference: null, proofAssetId: null },
+			{ amountINR: 100, paidOn: '2026-11-20', mode: 'upi', reference: null, proofAssetId: null, tds: null },
 			owner,
 			NOW,
 		);
@@ -745,7 +764,14 @@ describe('cancelling a payment voucher', () => {
 		const locked = setup({ locked: true });
 		const paid = await locked.service.payPurchaseEntry(
 			'pe_31',
-			{ amountINR: 100, paidOn: '2026-11-20', mode: 'bank_transfer', reference: null, proofAssetId: null },
+			{
+				amountINR: 100,
+				paidOn: '2026-11-20',
+				mode: 'bank_transfer',
+				reference: null,
+				proofAssetId: null,
+				tds: null,
+			},
 			owner,
 			NOW,
 		);
@@ -758,7 +784,7 @@ describe('cancelling a payment voucher', () => {
 		const s = setup();
 		const { voucher } = await s.service.payPurchaseEntry(
 			'pe_31',
-			{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null },
+			{ amountINR: 1, paidOn: '2026-11-20', mode: 'cash', reference: null, proofAssetId: null, tds: null },
 			owner,
 			NOW,
 		);

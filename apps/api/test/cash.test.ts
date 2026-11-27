@@ -553,7 +553,7 @@ describe('moving cash on the sheet', () => {
 			['box_move', 'Petty cash · Gariahat store', 'loc_gar'],
 		]);
 		// Someone with no name on record is named by their id.
-		const nameless = { ...cashier, userId: 'adm_new' } as never;
+		const nameless = { ...(cashier as object), userId: 'adm_new' } as never;
 		const named = await s.cash.move(
 			opened.sheet.id,
 			{ kind: 'bank_deposit', amountPaise: 1_000, toId: 'led_hdfc', slip: '', note: '' },
@@ -734,7 +734,7 @@ describe('moving cash on the sheet', () => {
 			expect(await s.moves.rows(cashier, DAY)).toEqual([]);
 			expect(await s.moves.mine(undefined)).toEqual([]);
 			// A manager of Barasat only: its limit is for the whole business's accountants, so not theirs.
-			const farManager = { ...far, permissions: ['cash.count', 'cash.manage'] } as never;
+			const farManager = { ...(far as object), permissions: ['cash.count', 'cash.manage'] } as never;
 			expect(await s.moves.rows(farManager, DAY)).toEqual([]);
 			// Told to its own accountants first: Barasat is under its limit; with no active box, nothing to say.
 			delete PLACES[1]!['cashLimitTell' as never];

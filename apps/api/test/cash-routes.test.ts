@@ -37,6 +37,7 @@ describe('cash routes', () => {
 			]) as never,
 			service(['check', 'list', 'pay', 'refillPreview', 'refill']) as never,
 			service(['list', 'create', 'get', 'decide']) as never,
+			service(['receive']) as never,
 		);
 		const body = { any: true } as never;
 		expect(await controller.settings()).toBe('settingsView');

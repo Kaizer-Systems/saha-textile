@@ -201,7 +201,7 @@ export class ReturnsService {
 				.map((s) => s.deliveredOn)
 				.filter((d): d is string => !!d)
 				.sort()
-				.at(-1) ?? (order.channel === 'counter' ? istDay(new Date(order.createdAt)) : null);
+				.at(-1) ?? (order.channel === 'counter' && order.createdAt ? istDay(new Date(order.createdAt)) : null);
 		const window = returnWindow(deliveredOn, settings.windowDays, today);
 		const asked = this.piecesAsked(returns);
 		return {

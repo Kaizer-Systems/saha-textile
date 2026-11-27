@@ -499,6 +499,8 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		gstRatePct: 5,
 		supplierItemCode: null,
 		purchaseOrderLineId: null,
+		descriptionOnBill: null,
+		differReason: null,
 		...extra,
 	});
 	const entryWrite = (overrides: Partial<PurchaseEntryWrite> = {}): PurchaseEntryWrite => ({
@@ -793,14 +795,28 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				await refusalCode(
 					entries.recordPayment(
 						first.id,
-						{ amountINR: total + 1, paidOn: today, mode: 'upi', reference: null, proofAssetId: null },
+						{
+							amountINR: total + 1,
+							paidOn: today,
+							mode: 'upi',
+							reference: null,
+							proofAssetId: null,
+							tds: null,
+						},
 						OWNER,
 					),
 				),
 			).toBe('overpayment');
 			let paid = await entries.recordPayment(
 				first.id,
-				{ amountINR: 50_000, paidOn: today, mode: 'bank_transfer', reference: 'UTR1', proofAssetId: null },
+				{
+					amountINR: 50_000,
+					paidOn: today,
+					mode: 'bank_transfer',
+					reference: 'UTR1',
+					proofAssetId: null,
+					tds: null,
+				},
 				OWNER,
 			);
 			expect(paid.paymentStatus).toBe('part_paid');

@@ -281,6 +281,52 @@ export const CashSheetRow = z.object({
 });
 export type CashSheetRow = z.infer<typeof CashSheetRow>;
 
+/**
+ * Brief 26 B5: a bank deposit from a box, or cash moved to another location's box, made by one person and approved by
+ * a second who is never the same person and never junior to the first. A deposit posts when approved; a move posts when
+ * the receiving location confirms what arrived, any shortfall shown on both sheets.
+ */
+export const CashMoveStatus = z.enum(['waiting', 'approved', 'rejected', 'received']);
+export type CashMoveStatus = z.infer<typeof CashMoveStatus>;
+
+export const CashMoveRequest = z.object({
+	id: Id,
+	kind: z.enum(['bank_deposit', 'box_move']),
+	boxId: Id,
+	boxName: z.string(),
+	locationId: Id,
+	/** The bank ledger (deposit) or the receiving box (move). */
+	toId: Id,
+	toName: z.string(),
+	/** A move: the receiving box's location. */
+	toLocationId: Id.nullable().default(null),
+	amountPaise: Paise,
+	slip: z.string().max(40).default(''),
+	note: z.string().max(200).default(''),
+	status: CashMoveStatus,
+	madeBy: Id,
+	madeByName: z.string(),
+	/** 0 staff, 1 manager, 2 accountant, 3 super admin: the approver's must be at least this. */
+	makerRank: z.number().int().min(0).max(3),
+	madeAt: IsoDateTime,
+	decidedBy: Id.nullable().default(null),
+	decidedAt: IsoDateTime.nullable().default(null),
+	reason: z.string().max(300).default(''),
+	receivedBy: Id.nullable().default(null),
+	receivedAt: IsoDateTime.nullable().default(null),
+	receivedPaise: Paise.nullable().default(null),
+	voucherId: Id.nullable().default(null),
+	version: z.number().int().nonnegative().default(0),
+});
+export type CashMoveRequest = z.infer<typeof CashMoveRequest>;
+
+/** B5: the receiving location counts what arrived. */
+export const CashMoveReceiveWrite = z.object({
+	receivedPaise: Paise,
+	version: z.number().int().nonnegative(),
+});
+export type CashMoveReceiveWrite = z.infer<typeof CashMoveReceiveWrite>;
+
 export const CashSheetView = z.object({
 	sheet: CashSheet,
 	box: CashBox,
@@ -299,6 +345,10 @@ export const CashSheetView = z.object({
 	 * are off there until one is linked, and the sheet says so.
 	 */
 	banksHere: z.array(z.object({ id: Id, name: z.string() })).default([]),
+	/** B5: deposits and moves made from this box still waiting for approval, or (a move) for the other end. */
+	waiting: z.array(CashMoveRequest).default([]),
+	/** B5: cash approved to come into this box, to count and confirm. */
+	arriving: z.array(CashMoveRequest).default([]),
 });
 export type CashSheetView = z.infer<typeof CashSheetView>;
 
@@ -633,6 +683,8 @@ export const CashChoices = z.object({
 	ledgers: z.array(z.object({ id: Id, name: z.string() })),
 	staff: z.array(z.object({ id: Id, name: z.string() })),
 	locations: z.array(z.object({ id: Id, name: z.string() })),
+	/** Brief 26 B5: every active box cash can be moved to, at any location. */
+	moveTo: z.array(z.object({ id: Id, name: z.string(), locationName: z.string() })).default([]),
 	manager: z.boolean(),
 	superAdmin: z.boolean(),
 	userId: Id.nullable(),

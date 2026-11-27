@@ -542,6 +542,47 @@
 								/>
 							</div>
 						</div>
+						<!-- Brief 26 B4: above this much cash, "Deposit to bank" goes on the worklist. -->
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_cash_limit"
+							>
+								{{ 'location_cash_limit' | transloco }}
+							</label>
+							<div class="input-group">
+								<span class="input-group-text">₹</span>
+								<input
+									class="form-control"
+									type="number"
+									min="0"
+									id="location_cash_limit"
+									[disabled]="!canEdit()"
+									[ngModel]="f.cashLimitINR ?? null"
+									(ngModelChange)="setCashLimit($event)"
+								/>
+							</div>
+							<small class="help-text d-block">{{ 'location_cash_limit_help' | transloco }}</small>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="location_cash_tell"
+							>
+								{{ 'location_cash_tell' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								id="location_cash_tell"
+								[disabled]="!canEdit() || f.cashLimitINR === null || f.cashLimitINR === undefined"
+								[ngModel]="f.cashLimitTell ?? 'location_first'"
+								(ngModelChange)="set('cashLimitTell', $event)"
+							>
+								@for (option of ['location_first', 'business']; track option) {
+								<option [value]="option">{{ 'location_cash_tell_' + option | transloco }}</option>
+								}
+							</select>
+						</div>
 						@if (canLinkBanks() && bankChoices().length) {
 						<!-- Brief 26 B7: the bank accounts used here; deposits and cash moves need one. -->
 						<div class="col-12">

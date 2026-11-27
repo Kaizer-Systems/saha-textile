@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import {
 	CashBox,
+	CashMoveRequest,
 	CashSheetLine,
 	DEFAULT_CASH_RULES,
 	DEFAULT_DENOMINATIONS,
@@ -39,6 +40,7 @@ import {
 import {
 	banksAt,
 	cashMovePosting,
+	cashRank,
 	closeOutcome,
 	countOf,
 	countingOrder,
@@ -52,6 +54,7 @@ import {
 	suspenseUntil,
 	type AdminUserRepository,
 	type BankRepository,
+	type CashMoveRepository,
 	type CashPostingLine,
 	type GeneralLedgerRepository,
 	type CashRepository,
@@ -64,6 +67,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
 	BANK_REPOSITORY,
+	CASH_MOVE_REPOSITORY,
 	CASH_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -88,6 +92,8 @@ export interface CashAccess {
 	locationIds: readonly string[];
 	manager: boolean;
 	superAdmin: boolean;
+	/** Brief 26 B5: 0 staff, 1 manager, 2 accountant, 3 super admin, for approving deposits and moves. */
+	rank: number;
 }
 
 /**
@@ -111,6 +117,8 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		private readonly log: EditLogService,
 		/** Brief 26 B6, B7: the bank accounts linked to each location (deposits only into one linked here). */
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
+		/** Brief 26 B5: deposits and moves waiting for a second person. */
+		@Optional() @Inject(CASH_MOVE_REPOSITORY) private readonly moveStore: CashMoveRepository | null = null,
 	) {}
 
 	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
@@ -165,6 +173,7 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 			locationIds: [...scope.ids],
 			manager: superAdmin || !!principal?.permissions.includes('cash.manage'),
 			superAdmin,
+			rank: cashRank({ superAdmin, permissions: principal?.permissions }),
 		};
 	}
 
@@ -242,6 +251,9 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 				return name ? [{ id: u.id, name }] : [];
 			}),
 			locations: pick(places.filter((p) => p.active && this.inScope(access, p.id))),
+			moveTo: (await this.repo.boxes())
+				.filter((b) => b.active)
+				.map((b) => ({ id: b.id, name: b.name, locationName: placeName.get(b.locationId) ?? '' })),
 			manager: access.manager,
 			superAdmin: access.superAdmin,
 			userId: access.userId,
@@ -550,10 +562,18 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		// B7: deposits and moves are off until the location has a bank account linked.
 		await this.bankHere(box, write.kind === 'box_move' ? null : write.toId);
 		let other = write.toId;
+		let target: CashBox | null = null;
 		if (write.kind === 'box_move') {
-			const target = await this.boxIn(write.toId, access);
+			// B5: to any active box, at this location or another.
+			target = await this.repo.box(write.toId);
+			if (!target) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
 			if (target.id === box.id || !target.active) throw refuse('cash_move_same_box');
 			other = target.ledgerId;
+		}
+		// B5: a deposit or a move waits for a second person; cash from the bank still comes in at once.
+		if (write.kind !== 'bank_withdrawal') {
+			await this.requestMove(write, box, target, access, principal, now);
+			return this.view(id, principal);
 		}
 		const words = { bank_deposit: 'Bank deposit', bank_withdrawal: 'Cash from the bank', box_move: 'Cash moved' };
 		const source = { bank_deposit: 'bankDeposit', bank_withdrawal: 'bankWithdrawal', box_move: 'cashMove' };
@@ -574,6 +594,57 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 			),
 		);
 		return this.view(id, principal);
+	}
+
+	/** B5: a deposit or move made by this person, waiting for a second; nothing posts yet. */
+	private async requestMove(
+		write: CashMoveWrite,
+		box: CashBox,
+		target: CashBox | null,
+		access: CashAccess,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+	): Promise<void> {
+		if (!this.moveStore) throw conflict('cash_move_needs_approval');
+		const placeName = new Map((await this.locationRepo.list()).map((p) => [p.id, p.name]));
+		const bankName = (await this.banksHere(box))
+			.filter((b) => b.id === write.toId)
+			.map((b) => b.name)
+			.join('');
+		// Signed in to reach here: the controller's guard sees to it.
+		const madeBy = String(access.userId);
+		const request = CashMoveRequest.parse({
+			id: `cmv_${randomUUID()}`,
+			kind: write.kind,
+			boxId: box.id,
+			boxName: box.name,
+			locationId: box.locationId,
+			toId: write.toId,
+			toName: target ? `${target.name} · ${String(placeName.get(target.locationId))}` : bankName,
+			toLocationId: target?.locationId ?? null,
+			amountPaise: write.amountPaise,
+			slip: write.slip,
+			note: write.note,
+			status: 'waiting',
+			madeBy,
+			madeByName: (await this.nameOf(madeBy)) ?? madeBy,
+			makerRank: access.rank,
+			madeAt: now.toISOString(),
+		});
+		await this.moveStore.insert(request);
+		await this.log.append(access.userId, 'cash.move.request', 'cashMove', request.id, [
+			{ field: 'amount', before: null, after: request.amountPaise / 100 },
+			{ field: 'to', before: null, after: request.toName },
+		]);
+	}
+
+	/** B5: the requests from this box not yet done, and the cash approved to come into it. */
+	private async movesOf(box: CashBox): Promise<{ waiting: CashMoveRequest[]; arriving: CashMoveRequest[] }> {
+		const open = (await this.moveStore?.list({ statuses: ['waiting', 'approved'], boxIds: [box.id] })) ?? [];
+		return {
+			waiting: open.filter((r) => r.boxId === box.id && (r.status === 'waiting' || r.kind === 'box_move')),
+			arriving: open.filter((r) => r.toId === box.id && r.kind === 'box_move' && r.status === 'approved'),
+		};
 	}
 
 	/** Posts a cash voucher at the box's location (lines of other ledgers too). */
@@ -651,12 +722,13 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 
 	private async viewOf(sheet: CashSheet, box: CashBox, access: CashAccess): Promise<CashSheetView> {
 		const amounts = access.manager || sheet.status !== 'open';
-		const [lines, settings, places, unsettled, banksHere] = await Promise.all([
+		const [lines, settings, places, unsettled, banksHere, moves] = await Promise.all([
 			this.repo.linesOf(sheet.id),
 			this.settings(),
 			this.locationRepo.list(),
 			this.repo.unsettled(box.id),
 			this.banksHere(box),
+			this.movesOf(box),
 		]);
 		const stillCarried = new Set(unsettled.map((s) => s.id));
 		const carried = sheet.carried.filter((row) => stillCarried.has(row.sheetId));
@@ -681,6 +753,7 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 			expectedPaise: access.manager ? expectedNow : null,
 			denominations: countingOrder(settings.denominations),
 			banksHere,
+			...moves,
 		};
 	}
 

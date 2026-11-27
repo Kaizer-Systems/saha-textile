@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	CashCountWrite,
+	CashMoveReceiveWrite,
 	CashMoveWrite,
 	CashSettingsWrite,
 	CashSettleWrite,
@@ -22,6 +23,7 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
+import { CashMovesService } from './cash-moves.service';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
 import { PettyService } from './petty.service';
@@ -38,6 +40,7 @@ export class CashController {
 		private readonly cash: CashService,
 		private readonly petty: PettyService,
 		private readonly claims: ClaimsService,
+		private readonly moves: CashMovesService,
 	) {}
 
 	@Get('settings')
@@ -142,6 +145,20 @@ export class CashController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.cash.move(id, body, principal);
+	}
+
+	@Post('moves/:id/receive')
+	@RequirePermissions('cash.count')
+	@ApiOperation({
+		operationId: 'receiveCashMove',
+		summary: 'The receiving location confirms what arrived of a cash move (brief 26 B5)',
+	})
+	receive(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(CashMoveReceiveWrite)) body: CashMoveReceiveWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.moves.receive(id, body, principal);
 	}
 
 	@Post('sheets/:id/settle')

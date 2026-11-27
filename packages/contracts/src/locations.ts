@@ -85,6 +85,12 @@ export const Location = z.object({
 	numberSeries: z.enum(['gstin', 'location']).default('gstin'),
 	counterCashBox: z.boolean().default(false),
 	pettyCashFloatINR: z.number().nonnegative().max(10_000_000).default(0),
+	/**
+	 * Brief 26 B4: above this much cash in its boxes, "Deposit to bank" goes on the worklist (none: no limit). Who sees
+	 * it: the accountants of this location first (and those of the whole business), or only the whole business's.
+	 */
+	cashLimitINR: z.number().nonnegative().max(100_000_000).nullable().optional(),
+	cashLimitTell: z.enum(['location_first', 'business']).optional(),
 	/** Never deleted once used: switched off instead. */
 	active: z.boolean().default(true),
 	createdAt: IsoDateTime,

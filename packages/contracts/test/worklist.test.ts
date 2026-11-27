@@ -25,7 +25,7 @@ describe('the worklist', () => {
 		expect(contracts.WorklistKind).toBe(WorklistKind);
 	});
 
-	it('knows ten kinds of item today (brief 26 N2 added transfers and expense claims, B7 setup steps)', () => {
+	it('knows fourteen kinds of item today (N2 transfers and claims, B7 setup steps, B4-B5 cash)', () => {
 		expect(WorklistKind.options).toEqual([
 			'attendance_change',
 			'leave_asked',
@@ -37,6 +37,10 @@ describe('the worklist', () => {
 			'transfer_request',
 			'expense_claim',
 			'setup',
+			'cash_over_limit',
+			'cash_deposit',
+			'cash_move',
+			'cash_receive',
 		]);
 	});
 

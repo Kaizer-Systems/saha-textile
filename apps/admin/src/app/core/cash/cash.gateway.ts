@@ -6,6 +6,8 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import type {
 	CashChoices,
 	CashCountWrite,
+	CashMoveReceiveWrite,
+	CashMoveRequest,
 	CashMoveWrite,
 	CashSettingsView,
 	CashSettingsWrite,
@@ -60,6 +62,11 @@ export class CashGateway {
 
 	choices(): Observable<CashChoices> {
 		return this.http.get<CashChoices>(this.api('choices'));
+	}
+
+	/** Brief 26 B5: the receiving location confirms what arrived of a cash move. */
+	receive(id: string, write: CashMoveReceiveWrite): Observable<CashMoveRequest> {
+		return this.http.post<CashMoveRequest>(this.api(`moves/${this.id(id)}/receive`), write);
 	}
 
 	today(boxId: string | null): Observable<TodaysSheet> {
@@ -150,6 +157,11 @@ const CASH_CODES = new Set([
 	'cash_move_needs_bank',
 	'cash_no_bank_linked',
 	'cash_bank_not_linked_here',
+	'cash_move_needs_approval',
+	'cash_move_not_on_its_way',
+	'cash_move_changed',
+	'cash_move_more_than_sent',
+	'cash_move_not_found',
 	'cash_move_same_box',
 	'cash_no_denomination_on',
 	'cash_nothing_to_settle',

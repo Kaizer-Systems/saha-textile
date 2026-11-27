@@ -20,6 +20,11 @@ export const WorklistKind = z.enum([
 	'expense_claim',
 	// Brief 26 B7: a setup step still to finish (a location without a bank account, a State without payroll rules…).
 	'setup',
+	// Brief 26 B4, B5: cash above a location's limit; a deposit or move to approve; cash arriving to confirm.
+	'cash_over_limit',
+	'cash_deposit',
+	'cash_move',
+	'cash_receive',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

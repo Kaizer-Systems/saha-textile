@@ -31,6 +31,8 @@ const sheetView = (status = 'open', amounts = false) =>
 		openedByName: 'Priya Sen',
 		amounts,
 		banksHere: [{ id: 'led_hdfc', name: 'HDFC' }],
+		waiting: [],
+		arriving: [],
 		rows: [
 			{
 				id: 'o',

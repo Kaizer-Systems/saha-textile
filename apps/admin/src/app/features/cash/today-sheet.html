@@ -92,6 +92,99 @@
 			<a [routerLink]="['/setting/locations', data.box.locationId]">{{ 'cash_link_bank' | transloco }}</a>
 		</span>
 	</div>
+	} @if (v.waiting.length || v.arriving.length) {
+	<!-- Brief 26 B5: deposits and moves waiting for a second person, and cash on its way here to count. -->
+	<div class="card">
+		<div class="card-body">
+			@if (v.waiting.length) {
+			<div class="title-header">
+				<h5>{{ 'cash_waiting_title' | transloco }}</h5>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table mb-3">
+				<table
+					class="all-package theme-table no-footer table"
+					id="cash_waiting"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'cash_move_what' | transloco }}</th>
+							<th>{{ 'bank_transfer_to' | transloco }}</th>
+							<th class="text-end">{{ 'amount' | transloco }}</th>
+							<th>{{ 'cash_waiting_made_by' | transloco }}</th>
+							<th>{{ 'status' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (r of v.waiting; track r.id) {
+						<tr>
+							<td>{{ 'cash_move_' + r.kind | transloco }}</td>
+							<td>{{ r.toName }}</td>
+							<td class="text-end">{{ inr(r.amountPaise) }}</td>
+							<td>{{ r.madeByName }}</td>
+							<td>{{ 'cash_move_status_' + r.status | transloco }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			} @if (v.arriving.length) {
+			<div class="title-header">
+				<h5>{{ 'cash_arriving_title' | transloco }}</h5>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="cash_arriving"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'cash_arriving_from' | transloco }}</th>
+							<th class="text-end">{{ 'cash_arriving_sent' | transloco }}</th>
+							<th>{{ 'cash_arriving_counted' | transloco }}</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (r of v.arriving; track r.id) {
+						<tr>
+							<td>
+								{{ r.boxName }}
+								<small class="d-block text-muted">{{ r.madeByName }} · {{ r.note }}</small>
+							</td>
+							<td class="text-end">{{ inr(r.amountPaise) }}</td>
+							<td>
+								<div class="input-group">
+									<span class="input-group-text">₹</span>
+									<input
+										class="form-control"
+										inputmode="decimal"
+										[id]="'cash_counted_' + r.id"
+										[attr.aria-label]="'cash_arriving_counted' | transloco"
+										[ngModel]="counted()[r.id] ?? ''"
+										(ngModelChange)="setCounted(r.id, $event)"
+									/>
+								</div>
+							</td>
+							<td class="text-end">
+								<button
+									type="button"
+									class="btn btn-theme btn-sm"
+									[id]="'cash_receive_' + r.id"
+									[disabled]="busy() || countedPaise(r.id) === null"
+									(click)="receive(r)"
+								>
+									{{ 'cash_arriving_confirm' | transloco }}
+								</button>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<small class="help-text d-block mt-2">{{ 'cash_arriving_help' | transloco }}</small>
+			}
+		</div>
+	</div>
 	}
 	<div class="row g-3">
 		<div [class]="v.amounts ? 'col-12' : 'col-xl-8'">

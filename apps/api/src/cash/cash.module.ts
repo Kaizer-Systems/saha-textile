@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { CashMovesService } from './cash-moves.service';
 import { CashController } from './cash.controller';
 import { CashService } from './cash.service';
 import { ClaimsService } from './claims.service';
@@ -13,7 +14,7 @@ import { PettyService } from './petty.service';
 @Module({
 	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule],
 	controllers: [CashController],
-	providers: [CashService, PettyService, ClaimsService],
-	exports: [CashService, ClaimsService],
+	providers: [CashService, PettyService, ClaimsService, CashMovesService],
+	exports: [CashService, ClaimsService, CashMovesService],
 })
 export class CashModule {}

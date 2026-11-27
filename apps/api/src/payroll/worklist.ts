@@ -39,6 +39,7 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { CashMovesService } from '../cash/cash-moves.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
@@ -76,6 +77,10 @@ export class WorklistService {
 		@Optional() @Inject(ClaimsService) private readonly claims: Pick<ClaimsService, 'list'> | null = null,
 		/** Brief 26 B7: the "Setup to finish" tab, for administrators. */
 		@Optional() @Inject(SetupChecksService) private readonly setup: Pick<SetupChecksService, 'rows'> | null = null,
+		/** Brief 26 B4, B5: cash above a limit, deposits and moves to approve, cash arriving. */
+		@Optional()
+		@Inject(CashMovesService)
+		private readonly cashMoves: Pick<CashMovesService, 'rows' | 'mine' | 'decide'> | null = null,
 	) {}
 
 	/** N2: a wide period for lists that page by dates. */
@@ -226,6 +231,8 @@ export class WorklistService {
 		if (may('transfer.approve')) out.push(...(await this.transferRows(principal, today)));
 		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
+		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
+			out.push(...(await this.cashMoves.rows(principal, now)));
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 
@@ -301,6 +308,8 @@ export class WorklistService {
 			if (row.askedBy === me) out.push({ ...row, needs: 'waiting', answerable: false });
 		for (const row of await this.claimRows(principal, today))
 			if (row.askedBy === me) out.push({ ...row, needs: 'waiting' });
+		// Brief 26 B5: deposits and moves this person made, still waiting.
+		if (this.cashMoves) out.push(...(await this.cashMoves.mine(principal)));
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 
@@ -419,6 +428,11 @@ export class WorklistService {
 				{ approve, reason: reason || '', version: Number(t.params['version']) },
 				principal,
 			);
+			return { done: true };
+		}
+		// Brief 26 B5: a deposit or a move made by someone else.
+		if ((kind === 'cash_deposit' || kind === 'cash_move') && ref && this.cashMoves) {
+			await this.cashMoves.decide(ref, approve, reason, principal);
 			return { done: true };
 		}
 		if (kind === 'penalty_correction' && ref) {

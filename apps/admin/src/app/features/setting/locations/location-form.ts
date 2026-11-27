@@ -147,6 +147,12 @@ export class LocationFormPage {
 		});
 	}
 
+	/** Brief 26 B4: the cash limit typed; empty means none. */
+	setCashLimit(typed: unknown): void {
+		const value = typed === null || typed === '' ? null : Math.max(0, Number(typed) || 0);
+		this.set('cashLimitINR', value);
+	}
+
 	/* ------------------------------------------------------------------ brief 26 N4: days, hours and shifts */
 
 	/** N4: the details, or the days and hours with the shifts. */

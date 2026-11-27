@@ -152,6 +152,8 @@ export const COLLECTION_NAMES = {
 	CashSetting: 'cashSettings',
 	CashBox: 'cashBoxes',
 	CashSheet: 'cashSheets',
+	/** Brief 26 B5: deposits and cash moves waiting for a second person. */
+	CashMoveRequest: 'cashMoveRequests',
 	CashSheetLine: 'cashSheetLines',
 	PettyExpense: 'pettyExpenses',
 	ExpenseClaim: 'expenseClaims',
@@ -350,6 +352,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'cashSettings',
 	'cashBoxes',
 	'cashSheets',
+	'cashMoveRequests',
 	'cashSheetLines',
 	'pettyExpenses',
 	'expenseClaims',

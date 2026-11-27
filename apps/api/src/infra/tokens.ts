@@ -146,6 +146,8 @@ export const ACCOUNTS_LISTS_READER = Symbol('AccountsListsReader');
 export const SELF_INVOICE_REPOSITORY = Symbol('SelfInvoiceRepository');
 /** Cash boxes, sheets, petty expenses and claims (accounts brief O). */
 export const CASH_REPOSITORY = Symbol('CashRepository');
+/** Brief 26 B5: deposits and cash moves waiting for a second person. */
+export const CASH_MOVE_REPOSITORY = Symbol('CashMoveRepository');
 export const TRANSFER_REPOSITORY = Symbol('TransferRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');

@@ -1,7 +1,8 @@
-import type { CashBox, CashSettingsWrite, CashSheet, JournalVoucher } from '@saha-textile/contracts';
+import type { CashBox, CashMoveRequest, CashSettingsWrite, CashSheet, JournalVoucher } from '@saha-textile/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cashGroup, groupPlays, isBank, personName, stateOf } from '../src/cash/cash-books';
+import { CashMovesService } from '../src/cash/cash-moves.service';
 import { CASH_SWEEP_MS, CashService } from '../src/cash/cash.service';
 import { ClaimsService } from '../src/cash/claims.service';
 import { PettyService } from '../src/cash/petty.service';
@@ -65,8 +66,33 @@ const BANKS = [
 	{ id: 'bank_sbi', ledgerId: 'led_sbi', shortName: 'SBI', active: false, locationIds: ['loc_gar', 'loc_bar'] },
 ];
 
-function setup(options: { limit?: number | null; banks?: boolean } = {}) {
+/** Brief 26 B5: deposits and moves waiting for a second person, in memory. */
+class MemoryMoves {
+	items = new Map<string, CashMoveRequest>();
+	async insert(r: CashMoveRequest) {
+		this.items.set(r.id, r);
+	}
+	async get(id: string) {
+		return this.items.get(id) ?? null;
+	}
+	async save(r: CashMoveRequest, expected: number) {
+		if (this.items.get(r.id)?.version !== expected) throw new Error('cash_move_changed');
+		const next = { ...r, version: expected + 1 };
+		this.items.set(r.id, next);
+		return next;
+	}
+	async list(query: { statuses: readonly string[]; boxIds?: readonly string[] | null }) {
+		return [...this.items.values()].filter(
+			(r) =>
+				query.statuses.includes(r.status) &&
+				(!query.boxIds || query.boxIds.includes(r.boxId) || query.boxIds.includes(r.toId)),
+		);
+	}
+}
+
+function setup(options: { limit?: number | null; banks?: boolean; moves?: boolean } = {}) {
 	const repo = new MemoryCash();
+	const moveStore = new MemoryMoves();
 	const ledger = new MemoryLedger();
 	const logged: unknown[][] = [];
 	const log = { append: async (...args: unknown[]) => void logged.push(args) };
@@ -94,8 +120,18 @@ function setup(options: { limit?: number | null; banks?: boolean } = {}) {
 		locations as never,
 		log as never,
 		options.banks === false ? undefined : { list: async () => BANKS as never },
+		options.moves === false ? undefined : (moveStore as never),
 	);
 	cash.onModuleInit();
+	const moves = new CashMovesService(
+		moveStore as never,
+		repo as never,
+		places as never,
+		tx as never,
+		cash,
+		ledger as never,
+		log as never,
+	);
 	let n = 0;
 	const numbers = {
 		issue: async (type: string) => `${type === 'pettyExpense' ? 'PC' : 'EC'}/26-27/${String(++n).padStart(6, '0')}`,
@@ -129,7 +165,7 @@ function setup(options: { limit?: number | null; banks?: boolean } = {}) {
 		numbers as never,
 		log as never,
 	);
-	return { repo, ledger, logged, cash, petty, claims };
+	return { repo, ledger, logged, cash, petty, claims, moves, moveStore };
 }
 
 const rules = { billPhotoOverPaise: 50_000, suspenseDays: 30, autoAcceptUpToPaise: 0 };
@@ -475,12 +511,12 @@ describe('today’s sheet: open, lines, close (O2–O7, O14)', () => {
 });
 
 describe('moving cash on the sheet', () => {
-	it('deposits to a bank, takes cash from it, and moves cash to another box', async () => {
+	it('takes cash from the bank at once, and leaves a deposit or a move waiting for a second person (brief 26 B5)', async () => {
 		const s = setup();
 		const { till, petty } = await withBoxes(s);
 		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
 		await sale(s, till, 500_000);
-		await s.cash.move(
+		const deposit = await s.cash.move(
 			opened.sheet.id,
 			{ kind: 'bank_deposit', amountPaise: 300_000, toId: 'led_hdfc', slip: '4471', note: '' },
 			cashier,
@@ -488,28 +524,228 @@ describe('moving cash on the sheet', () => {
 		);
 		await s.cash.move(
 			opened.sheet.id,
-			{ kind: 'bank_withdrawal', amountPaise: 50_000, toId: 'led_od', slip: '', note: 'change' },
+			{ kind: 'bank_withdrawal', amountPaise: 40_000, toId: 'led_od', slip: '12', note: '' },
 			cashier,
 			DAY,
 		);
 		await s.cash.move(
 			opened.sheet.id,
+			{ kind: 'bank_withdrawal', amountPaise: 10_000, toId: 'led_od', slip: '', note: 'change' },
+			cashier,
+			DAY,
+		);
+		expect(s.ledger.vouchers.at(-2)?.narration).toBe('Cash from the bank · slip 12');
+		const moved = await s.cash.move(
+			opened.sheet.id,
 			{ kind: 'box_move', amountPaise: 20_000, toId: petty.id, slip: '', note: '' },
 			cashier,
 			DAY,
 		);
-		expect(s.ledger.balance(till.ledgerId)).toBe(230_000);
-		expect(s.ledger.balance('led_hdfc')).toBe(300_000);
-		expect(s.ledger.vouchers.at(-3)?.narration).toBe('Bank deposit · slip 4471');
-		expect(s.ledger.vouchers.at(-2)?.narration).toBe('Cash from the bank · change');
-		// The petty box had no open sheet: its line waits, and the next sheet takes it.
-		expect(s.repo.lines.filter((l) => l.boxId === petty.id && l.sheetId === null)).toHaveLength(1);
-		const pettySheet = await s.cash.open(
-			{ boxId: petty.id, count: notes(0, 2), carryDifference: false },
+		// Only the withdrawal posted; the deposit and the move wait.
+		expect(s.ledger.balance(till.ledgerId)).toBe(550_000);
+		expect(s.ledger.balance('led_hdfc')).toBe(0);
+		expect(s.ledger.vouchers.at(-1)?.narration).toBe('Cash from the bank · change');
+		expect(deposit.waiting.map((r) => [r.kind, r.status, r.toName, r.madeByName, r.makerRank])).toEqual([
+			['bank_deposit', 'waiting', 'HDFC', 'Priya Sen', 0],
+		]);
+		expect(moved.waiting.map((r) => [r.kind, r.toName, r.toLocationId])).toEqual([
+			['bank_deposit', 'HDFC', null],
+			['box_move', 'Petty cash · Gariahat store', 'loc_gar'],
+		]);
+		// Someone with no name on record is named by their id.
+		const nameless = { ...cashier, userId: 'adm_new' } as never;
+		const named = await s.cash.move(
+			opened.sheet.id,
+			{ kind: 'bank_deposit', amountPaise: 1_000, toId: 'led_hdfc', slip: '', note: '' },
+			nameless,
+			DAY,
+		);
+		expect(named.waiting.at(-1)?.madeByName).toBe('adm_new');
+		expect(s.logged.filter((l) => l[1] === 'cash.move.request')).toHaveLength(3);
+		// Without the store for them, a deposit can't be made at all.
+		const bare = setup({ moves: false });
+		const { till: t2 } = await withBoxes(bare);
+		const o2 = await bare.cash.open({ boxId: t2.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		expect(o2.waiting).toEqual([]);
+		await expect(
+			bare.cash.move(
+				o2.sheet.id,
+				{ kind: 'bank_deposit', amountPaise: 100, toId: 'led_hdfc', slip: '', note: '' },
+				cashier,
+				DAY,
+			),
+		).rejects.toMatchObject({ response: { message: 'cash_move_needs_approval' } });
+	});
+
+	it('posts a deposit when a second person at least as senior approves it, never the maker (brief 26 B5)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, manager, DAY);
+		await sale(s, till, 500_000);
+		await s.cash.move(
+			opened.sheet.id,
+			{ kind: 'bank_deposit', amountPaise: 300_000, toId: 'led_hdfc', slip: '4471', note: 'Monday' },
 			manager,
 			DAY,
 		);
-		expect(await s.repo.linesOf(pettySheet.sheet.id)).toHaveLength(1);
+		const [request] = [...s.moveStore.items.values()] as [CashMoveRequest];
+		expect(request.makerRank).toBe(1);
+		// The maker can't approve their own; staff never approve; the request isn't on their worklist.
+		await expect(s.moves.decide(request.id, true, '', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_self_approval' },
+		});
+		await expect(s.moves.decide(request.id, true, '', other, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_needs_manager' },
+		});
+		expect(await s.moves.rows(manager, DAY)).toEqual([]);
+		expect((await s.moves.mine(manager)).map((r) => [r.kind, r.needs])).toEqual([['cash_deposit', 'waiting']]);
+		// The owner (super admin) sees it and approves: it posts, and leaves the waiting list.
+		const rows = await s.moves.rows(owner, DAY);
+		expect(rows.map((r) => [r.kind, r.answerable, r.params['amount']])).toEqual([['cash_deposit', true, 3000]]);
+		const approved = await s.moves.decide(request.id, true, '', owner, DAY);
+		expect([approved.status, approved.voucherId]).toEqual(['approved', s.ledger.vouchers.at(-1)?.id]);
+		expect(s.ledger.balance('led_hdfc')).toBe(300_000);
+		expect(s.ledger.vouchers.at(-1)?.narration).toBe('Bank deposit · slip 4471 · Monday');
+		expect((await s.cash.view(opened.sheet.id, manager)).waiting).toEqual([]);
+		await expect(s.moves.decide(request.id, true, '', owner, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_not_waiting' },
+		});
+		await expect(s.moves.decide('cmv_none', true, '', owner, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_not_found' },
+		});
+		// One with no slip posts with none.
+		await s.cash.move(
+			opened.sheet.id,
+			{ kind: 'bank_deposit', amountPaise: 5_000, toId: 'led_hdfc', slip: '', note: '' },
+			manager,
+			DAY,
+		);
+		const plain = [...s.moveStore.items.values()].find((r) => r.status === 'waiting') as CashMoveRequest;
+		await s.moves.decide(plain.id, true, '', owner, DAY);
+		expect([s.ledger.vouchers.at(-1)?.narration, s.ledger.vouchers.at(-1)?.source?.number]).toEqual([
+			'Bank deposit',
+			null,
+		]);
+	});
+
+	it('turns one down with a reason, refuses a junior approver, and a bank no longer linked (brief 26 B5)', async () => {
+		const s = setup();
+		const { till } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, owner, DAY);
+		const deposit = (amountPaise: number) =>
+			s.cash.move(
+				opened.sheet.id,
+				{ kind: 'bank_deposit', amountPaise, toId: 'led_hdfc', slip: '', note: '' },
+				owner,
+				DAY,
+			);
+		await deposit(100);
+		const [first] = [...s.moveStore.items.values()] as [CashMoveRequest];
+		expect(first.makerRank).toBe(3);
+		await expect(s.moves.decide(first.id, true, '', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_approver_junior' },
+		});
+		await expect(s.moves.decide(first.id, false, '  ', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_approver_junior' },
+		});
+		// A manager's own deposit, turned down by another manager with a reason.
+		await s.moveStore.save({ ...first, makerRank: 1 }, first.version);
+		await expect(s.moves.decide(first.id, false, '  ', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_move_reason_needed' },
+		});
+		const rejected = await s.moves.decide(first.id, false, ' Wrong slip ', manager, DAY);
+		expect([rejected.status, rejected.reason, rejected.decidedBy]).toEqual(['rejected', 'Wrong slip', 'adm_meera']);
+		// A bank unlinked from the location since: refused on approval.
+		await deposit(200);
+		const second = [...s.moveStore.items.values()].find((r) => r.status === 'waiting') as CashMoveRequest;
+		await s.moveStore.save({ ...second, makerRank: 1, toId: 'led_sbi' }, second.version);
+		await expect(s.moves.decide(second.id, true, '', manager, DAY)).rejects.toMatchObject({
+			response: { message: 'cash_bank_not_linked_here' },
+		});
+	});
+
+	it('moves cash to another location: approved, then counted where it arrives, a shortfall to cash short and over (brief 26 B5)', async () => {
+		const s = setup();
+		const { till, barasat } = await withBoxes(s);
+		const opened = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		await sale(s, till, 500_000);
+		await s.cash.move(
+			opened.sheet.id,
+			{ kind: 'box_move', amountPaise: 100_000, toId: barasat.id, slip: '', note: 'for change' },
+			cashier,
+			DAY,
+		);
+		const [request] = [...s.moveStore.items.values()] as [CashMoveRequest];
+		expect([request.toName, request.toLocationId]).toEqual(['Barasat till · Barasat warehouse', 'loc_bar']);
+		await expect(
+			s.moves.receive(request.id, { receivedPaise: 100_000, version: request.version }, owner, DAY),
+		).rejects.toMatchObject({ response: { message: 'cash_move_not_on_its_way' } });
+		expect((await s.moves.rows(manager, DAY)).map((r) => r.kind)).toEqual(['cash_move']);
+		const approved = await s.moves.decide(request.id, true, '', manager, DAY);
+		expect([approved.status, s.ledger.balance(till.ledgerId)]).toEqual(['approved', 500_000]);
+		// Still the maker's, on its way; the receiving end sees it to count.
+		expect((await s.moves.mine(cashier)).map((r) => r.kind)).toEqual(['cash_move']);
+		expect((await s.moves.rows(far, DAY)).map((r) => [r.kind, r.needs])).toEqual([['cash_receive', 'check']]);
+		const there = await s.cash.open({ boxId: barasat.id, count: notes(0), carryDifference: false }, far, DAY);
+		expect(there.arriving.map((r) => r.id)).toEqual([request.id]);
+		await expect(
+			s.moves.receive(request.id, { receivedPaise: 100_000, version: 0 }, far, DAY),
+		).rejects.toMatchObject({ response: { message: 'cash_move_changed' } });
+		await expect(
+			s.moves.receive(request.id, { receivedPaise: 100_100, version: approved.version }, far, DAY),
+		).rejects.toMatchObject({ response: { message: 'cash_move_more_than_sent' } });
+		const received = await s.moves.receive(
+			request.id,
+			{ receivedPaise: 95_000, version: approved.version },
+			far,
+			DAY,
+		);
+		expect([received.status, received.receivedPaise, received.receivedBy]).toEqual(['received', 95_000, 'adm_far']);
+		expect([s.ledger.balance(till.ledgerId), s.ledger.balance(barasat.ledgerId)]).toEqual([400_000, 95_000]);
+		const voucher = s.ledger.vouchers.at(-1) as JournalVoucher;
+		expect(
+			voucher.lines.map((l) => [l.ledgerId === barasat.ledgerId, l.locationId, l.debitPaise, l.creditPaise]),
+		).toEqual([
+			[true, 'loc_bar', 95_000, 0],
+			[false, 'loc_gar', 5_000, 0],
+			[false, 'loc_gar', 0, 100_000],
+		]);
+		expect(await s.moves.rows(far, DAY)).toEqual([]);
+		// The sending box gone since: refused.
+		await s.moveStore.save({ ...received, status: 'approved', boxId: 'box_gone' }, received.version);
+		await expect(
+			s.moves.receive(request.id, { receivedPaise: 1, version: received.version + 1 }, far, DAY),
+		).rejects.toMatchObject({ response: { message: 'cash_box_not_found' } });
+	});
+
+	it('puts "Deposit to bank" on the worklist when a location holds more than its limit (brief 26 B4)', async () => {
+		const s = setup();
+		const { till, barasat } = await withBoxes(s);
+		PLACES[0]!['cashLimitINR' as never] = 1_000 as never;
+		PLACES[1]!['cashLimitINR' as never] = 1_000 as never;
+		PLACES[1]!['cashLimitTell' as never] = 'business' as never;
+		try {
+			await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+			await sale(s, till, 150_000);
+			// A manager of every location sees Gariahat over its limit; staff never.
+			expect(
+				(await s.moves.rows(manager, DAY)).map((r) => [r.kind, r.params['held'], r.params['limit']]),
+			).toEqual([['cash_over_limit', 1500, 1000]]);
+			expect(await s.moves.rows(cashier, DAY)).toEqual([]);
+			expect(await s.moves.mine(undefined)).toEqual([]);
+			// A manager of Barasat only: its limit is for the whole business's accountants, so not theirs.
+			const farManager = { ...far, permissions: ['cash.count', 'cash.manage'] } as never;
+			expect(await s.moves.rows(farManager, DAY)).toEqual([]);
+			// Told to its own accountants first: Barasat is under its limit; with no active box, nothing to say.
+			delete PLACES[1]!['cashLimitTell' as never];
+			expect(await s.moves.rows(farManager, DAY)).toEqual([]);
+			await s.repo.saveBox({ ...barasat, active: false });
+			expect(await s.moves.rows(farManager, DAY)).toEqual([]);
+		} finally {
+			delete PLACES[0]!['cashLimitINR' as never];
+			delete PLACES[1]!['cashLimitINR' as never];
+			delete PLACES[1]!['cashLimitTell' as never];
+		}
 	});
 
 	it('refuses a move to the same box, a switched-off box, a ledger that isn’t a bank, or on a closed sheet', async () => {
@@ -524,6 +760,7 @@ describe('moving cash on the sheet', () => {
 				DAY,
 			);
 		await expect(move({})).rejects.toMatchObject({ response: { message: 'cash_move_same_box' } });
+		await expect(move({ toId: 'box_none' })).rejects.toMatchObject({ response: { message: 'cash_box_not_found' } });
 		await s.repo.saveBox({ ...petty, active: false });
 		await expect(move({ toId: petty.id })).rejects.toMatchObject({ response: { message: 'cash_move_same_box' } });
 		await expect(move({ kind: 'bank_deposit', toId: 'led_ref' })).rejects.toMatchObject({

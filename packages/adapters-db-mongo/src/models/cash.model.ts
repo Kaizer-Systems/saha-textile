@@ -64,3 +64,13 @@ const ExpenseClaimSchema = new Schema<AggregateDoc>(
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
+
+/** Brief 26 B5: deposits and cash moves made by one person, waiting for a second. */
+const CashMoveRequestSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true }, boxId: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.CashMoveRequest },
+);
+CashMoveRequestSchema.index({ status: 1, madeAt: -1 });
+CashMoveRequestSchema.index({ boxId: 1, status: 1 });
+CashMoveRequestSchema.index({ toId: 1, status: 1 });
+export const CashMoveRequestModel = reuse('CashMoveRequest', CashMoveRequestSchema);

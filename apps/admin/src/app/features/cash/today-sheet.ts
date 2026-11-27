@@ -18,7 +18,7 @@ import { CashCountPopup, type CountPopupOptions } from './count-popup';
 import { CashMovePopup } from './move-popup';
 import { CashPettyPopup } from './petty-popup';
 
-import type { CashCountWrite, CashSheetRow, TodaysSheet } from '@saha-textile/contracts';
+import type { CashCountWrite, CashMoveRequest, CashSheetRow, TodaysSheet } from '@saha-textile/contracts';
 
 /** What "Arrives by itself" lists (O3), in order: the first three come from other screens, the last is typed here. */
 export const ARRIVES = [
@@ -180,7 +180,11 @@ export class CashTodayPage {
 			box: data.box,
 			// Brief 26 B6: only the bank accounts linked to this box's location.
 			banks: this.view()?.banksHere ?? [],
-			boxes: this.choices.data()?.boxes ?? [],
+			// B5: a move goes to any active box, at this location or another.
+			boxes: (this.choices.data()?.moveTo ?? []).map((b) => ({
+				id: b.id,
+				name: `${b.name} · ${b.locationName}`,
+			})),
 		});
 		if (await popup.result.catch(() => null)) await this.refresh('cash_move_done');
 	}
@@ -192,6 +196,30 @@ export class CashTodayPage {
 
 	chooseBox(id: string): void {
 		this.boxId.set(id);
+	}
+
+	/* ------------------------------------------------------------------ brief 26 B5: cash arriving */
+
+	/** What was counted of each move on its way here, as typed. */
+	readonly counted = signal<Record<string, string>>({});
+
+	setCounted(id: string, typed: string): void {
+		this.counted.update((all) => ({ ...all, [id]: typed }));
+	}
+
+	/** The rupees typed, zero allowed (nothing arrived); null when it can't be read. */
+	countedPaise(id: string): number | null {
+		const typed = (this.counted()[id] ?? '').replace(/[,\s₹]/g, '');
+		const value = Number(typed);
+		return typed !== '' && Number.isFinite(value) && value >= 0 ? Math.round(value * 100) : null;
+	}
+
+	/** B5: confirm what arrived; the move posts, any shortfall shown on both sheets. */
+	async receive(r: CashMoveRequest): Promise<void> {
+		const receivedPaise = this.countedPaise(r.id);
+		if (receivedPaise === null) return;
+		const done = await this.run(() => this.gateway.receive(r.id, { receivedPaise, version: r.version }));
+		if (done) await this.refresh('cash_move_received');
 	}
 
 	/** Runs a step, says why when it is refused, and reloads the sheet. */

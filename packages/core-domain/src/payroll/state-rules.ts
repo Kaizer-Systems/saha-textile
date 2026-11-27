@@ -1,5 +1,6 @@
 import type { Holiday } from './attendance-days';
 import type { LeaveType } from './leave';
+import type { PenaltySet } from './penalty-rules';
 import type { MinimumWages } from './salary-revision';
 
 /**
@@ -39,6 +40,8 @@ export interface StateRules {
 	minimumWages?: readonly MinimumWages[];
 	/** Brief 26 LV1, AT2: the State's holidays, for every store in it or one; a holiday never uses up leave. */
 	holidays?: readonly Holiday[];
+	/** Brief 26 PN1, PN2: the State's penalty rule sets; the default one applies to people with none chosen. */
+	penaltySets?: readonly PenaltySet[];
 	/** Months a half-yearly or yearly tax is deducted in. */
 	ptMonths: readonly number[];
 	ptDueDay: number;

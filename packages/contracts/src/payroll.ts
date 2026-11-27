@@ -107,6 +107,20 @@ export const OpeningLeave = z.object({
 });
 export type OpeningLeave = z.infer<typeof OpeningLeave>;
 
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
+/** Brief 26 PN2: a person's own shift, when it differs from their store's (a night shift crosses midnight). */
+export const PersonShift = z
+	.object({
+		start: ClockTime,
+		end: ClockTime,
+		fullDayHours: z.number().positive().max(24),
+		graceMinutes: z.number().int().min(0).max(240).default(0),
+		weeklyOff: z.array(z.number().int().min(0).max(6)).max(7).default([0]),
+	})
+	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
+export type PersonShift = z.infer<typeof PersonShift>;
+
 export const EmployeeWrite = z.object({
 	name: z.string().trim().min(2).max(120),
 	code: z.string().trim().max(20).default(''),
@@ -158,6 +172,10 @@ export const EmployeeWrite = z.object({
 	ctcYearINR: Rupees.nullable().optional(),
 	/** SR4: the skill level the State's minimum wages are checked at. */
 	skillLevel: SkillLevel.nullable().optional(),
+	/** PN2: the person's own shift; none (null or left out) follows their store's shift. */
+	shift: PersonShift.nullable().optional(),
+	/** PN2: the penalty rule set they follow: a set's key, none (null), or the State's default (left out or ''). */
+	penaltySet: z.string().trim().max(8).nullable().optional(),
 	/** OB1, OB2: leave on the day the person was added, per type. */
 	openingLeave: z.array(OpeningLeave).max(20).optional(),
 	/** An advance still to be recovered, and how much a month (S9). */
@@ -311,6 +329,10 @@ export const MyAttendance = z.object({
 			noticeDays: z.number().int().nullable(),
 		}),
 	),
+	/** Brief 26 PN2: what the penalty rules gave this month so far, warnings included. */
+	penalties: z
+		.array(z.object({ ruleName: z.string(), on: IsoDate, action: z.object({ kind: z.string() }).passthrough() }))
+		.optional(),
 });
 export type MyAttendance = z.infer<typeof MyAttendance>;
 
@@ -601,6 +623,64 @@ export const StoreShift = z
 	.refine((s) => s.start !== s.end, { message: 'shift_ends_before_start' });
 export type StoreShift = z.infer<typeof StoreShift>;
 
+/** Brief 26 PN1: what a penalty rule counts, over what span, and what it does. */
+export const PenaltyEvent = z.enum(['late', 'early_out', 'short_hours', 'incomplete', 'absent']);
+export type PenaltyEvent = z.infer<typeof PenaltyEvent>;
+export const PenaltyWindow = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('in_a_row') }),
+	z.object({ kind: z.literal('month') }),
+	z.object({ kind: z.literal('days'), n: z.number().int().min(2).max(366) }),
+	z.object({ kind: z.literal('year') }),
+]);
+export type PenaltyWindow = z.infer<typeof PenaltyWindow>;
+const PenaltyDays = z.number().positive().max(31).multipleOf(0.5);
+export const PenaltyAction = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('warning') }),
+	z.object({
+		kind: z.literal('leave'),
+		leaveKey: z.string().trim().min(1).max(6),
+		days: PenaltyDays,
+		thenWithoutPay: z.boolean().default(true),
+	}),
+	z.object({ kind: z.literal('without_pay'), days: PenaltyDays }),
+]);
+export type PenaltyAction = z.infer<typeof PenaltyAction>;
+export const PenaltyStep = z.object({
+	count: z.number().int().min(1).max(100),
+	window: PenaltyWindow,
+	action: PenaltyAction,
+});
+export const PenaltyCondition = z.object({
+	field: z.enum(['locationId', 'designation', 'department', 'weekday']),
+	values: z.array(z.string().trim().min(1).max(80)).min(1).max(50),
+});
+export const PenaltyRule = z.object({
+	key: z.string().trim().min(1).max(8),
+	name: z.string().trim().min(1).max(80),
+	active: z.boolean().default(true),
+	counts: z.object({
+		events: z.array(PenaltyEvent).min(1).max(5),
+		minutes: z.number().int().min(0).max(600).default(0),
+	}),
+	when: z.array(PenaltyCondition).max(10).default([]),
+	/** If, then Else if…; Else is nothing. */
+	steps: z.array(PenaltyStep).min(1).max(5),
+	restart: z.boolean().default(true),
+});
+export type PenaltyRule = z.infer<typeof PenaltyRule>;
+export const PenaltySet = z.object({
+	key: z.string().trim().min(1).max(8),
+	name: z.string().trim().min(1).max(80),
+	isDefault: z.boolean().default(false),
+	rules: z
+		.array(PenaltyRule)
+		.max(20)
+		.refine((rules) => new Set(rules.map((r) => r.key)).size === rules.length, {
+			message: 'penalty_rule_key_twice',
+		}),
+});
+export type PenaltySet = z.infer<typeof PenaltySet>;
+
 /**
  * One State's professional tax and labour welfare fund (brief 25 ST1). Slabs are on the gross for the period: a
  * month's gross for `monthly`, six times it for `half_yearly` and twelve for `yearly`, deducted in `ptMonths`.
@@ -627,6 +707,15 @@ export const StatePayrollRules = z
 		minimumWages: z.array(MinimumWagesSet).max(20).optional(),
 		/** Brief 26 LV1, AT2: the State's holidays, for every store in it (null) or one; none in versions saved before. */
 		holidays: z.array(Holiday).max(60).optional(),
+		/** Brief 26 PN1, PN2: the State's penalty rule sets; at most one is the default for people with none chosen. */
+		penaltySets: z
+			.array(PenaltySet)
+			.max(10)
+			.refine((sets) => new Set(sets.map((x) => x.key)).size === sets.length, {
+				message: 'penalty_set_key_twice',
+			})
+			.refine((sets) => sets.filter((x) => x.isDefault).length <= 1, { message: 'penalty_set_two_defaults' })
+			.optional(),
 		ptMonths: z.array(z.number().int().min(1).max(12)).max(12).default([]),
 		ptDueDay: DueDay.default(21),
 		lwfEmployeePaise: Paise.default(0),
@@ -1166,3 +1255,75 @@ export type IncrementRowPreview = z.infer<typeof IncrementRowPreview>;
 /** SR3: what Accept did with each row: saved, or the refusal. */
 export const IncrementRowResult = z.object({ employeeId: Id, ok: z.boolean(), problem: z.string().nullable() });
 export type IncrementRowResult = z.infer<typeof IncrementRowResult>;
+
+/** Brief 26 PN3: a correction to a month's penalties: add one, change one's days, or cancel one; always with a reason. */
+const CorrectionReason = z.string().trim().min(3).max(300);
+export const PenaltyCorrectionWrite = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('add'),
+		leaveKey: z.string().trim().min(1).max(6).nullable(),
+		days: PenaltyDays,
+		reason: CorrectionReason,
+	}),
+	z.object({
+		kind: z.literal('reduce'),
+		penaltyId: z.string().min(1).max(40),
+		days: z.number().min(0).max(31).multipleOf(0.5),
+		reason: CorrectionReason,
+	}),
+	z.object({ kind: z.literal('cancel'), penaltyId: z.string().min(1).max(40), reason: CorrectionReason }),
+]);
+export type PenaltyCorrectionWrite = z.infer<typeof PenaltyCorrectionWrite>;
+
+export const PenaltyCorrection = z.object({
+	id: z.string(),
+	change: PenaltyCorrectionWrite,
+	askedBy: Id,
+	askedAt: IsoDateTime,
+	/** Applied at once by someone who may change days; otherwise waiting for approval (PN-D2). */
+	status: z.enum(['applied', 'waiting', 'turned_down']),
+	decidedBy: Id.nullable().default(null),
+	decidedAt: IsoDateTime.nullable().default(null),
+});
+export type PenaltyCorrection = z.infer<typeof PenaltyCorrection>;
+
+/** PN3: one person's month of corrections, and what the lock took for penalties (leave by type, days without pay). */
+export const PenaltyMonth = z.object({
+	id: z.string(),
+	employeeId: Id,
+	month: YearMonth,
+	locationId: Id,
+	corrections: z.array(PenaltyCorrection).max(100).default([]),
+	taken: z
+		.object({ leaveByType: z.record(z.string(), z.number()), withoutPay: z.number().nonnegative() })
+		.nullable()
+		.default(null),
+	version: z.number().int().nonnegative().default(0),
+});
+export type PenaltyMonth = z.infer<typeof PenaltyMonth>;
+
+/** PN3: the Penalties tab: each person at the store with what the rules gave, the corrections, and what is taken. */
+export const PenaltyFired = z.object({
+	id: z.string(),
+	ruleName: z.string(),
+	on: IsoDate,
+	days: z.array(IsoDate),
+	action: PenaltyAction,
+});
+export const PenaltyMonthView = z.object({
+	month: YearMonth,
+	locationId: Id,
+	lockedAt: IsoDateTime.nullable(),
+	leaveTypes: z.array(z.object({ key: z.string(), name: z.string() })),
+	people: z.array(
+		z.object({
+			employeeId: Id,
+			name: z.string(),
+			setName: z.string().nullable(),
+			fired: z.array(PenaltyFired),
+			corrections: z.array(PenaltyCorrection),
+			taken: z.object({ leaveByType: z.record(z.string(), z.number()), withoutPay: z.number() }),
+		}),
+	),
+});
+export type PenaltyMonthView = z.infer<typeof PenaltyMonthView>;

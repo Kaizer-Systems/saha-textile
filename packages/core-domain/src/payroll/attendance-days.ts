@@ -112,6 +112,26 @@ export function lateMinutes(inAt: string, shift: Shift): number {
 	return Math.max(0, since - minutesOf(shift.start) - shift.graceMinutes);
 }
 
+/**
+ * PN1: minutes a mark out came before the shift's end (0 when at or after it). For a shift crossing midnight, a mark
+ * out in the evening is before the end the next morning.
+ */
+export function earlyMinutes(outAt: string, shift: Shift): number {
+	const at = minutesOf(istTime(outAt));
+	const end = minutesOf(shift.end);
+	const start = minutesOf(shift.start);
+	// A day shift left after midnight was left late, never early.
+	if (!crossesMidnight(shift) && at < start) return 0;
+	const evening = crossesMidnight(shift) && at >= start;
+	return Math.max(0, (evening ? end + 24 * 60 : end) - at);
+}
+
+/** PN1: minutes a marked day fell short of the shift's full day (0 for a full day or a day not marked out). */
+export function shortMinutes(inAt: string | null, outAt: string | null, shift: Shift): number {
+	if (!inAt || !outAt) return 0;
+	return Math.max(0, Math.round(shift.fullDayHours * 60 - (Date.parse(outAt) - Date.parse(inAt)) / 60_000));
+}
+
 export interface DayRecord {
 	day: string;
 	status: DayStatus;

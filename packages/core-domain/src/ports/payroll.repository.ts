@@ -8,6 +8,7 @@ import type {
 	PayrollRun,
 	SalaryTemplate,
 	StatutoryKind,
+	PenaltyMonth,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -41,6 +42,19 @@ export interface AttendanceDayRepository {
 	/** One person's days between two days, both counted, in order (AT1: leave taken across a leave year). */
 	range(employeeId: string, from: string, to: string): Promise<AttendanceDay[]>;
 	save(day: AttendanceDay, expectedVersion: number | null): Promise<AttendanceDay>;
+}
+
+/** Brief 26 PN3: one person's month of penalty corrections and what the lock took, `<employeeId>_<month>`. */
+export interface PenaltyMonthRepository {
+	get(employeeId: string, month: string): Promise<PenaltyMonth | null>;
+	/** A month's records, for some people (all when none named). */
+	month(month: string, employeeIds?: readonly string[]): Promise<PenaltyMonth[]>;
+	/** Records with a correction waiting on approval, for some stores (all when none named). */
+	waiting(locationIds: readonly string[] | null): Promise<PenaltyMonth[]>;
+	/** One person's months from one to another, both counted (leave taken by penalties across a leave year). */
+	range(employeeId: string, fromMonth: string, toMonth: string): Promise<PenaltyMonth[]>;
+	/** A first save (null) or over the version read; refused with `penalty_month_changed`. */
+	save(record: PenaltyMonth, expectedVersion: number | null): Promise<PenaltyMonth>;
 }
 
 /** Payroll runs (S5), one per month. */

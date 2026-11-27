@@ -182,6 +182,8 @@ export const COLLECTION_NAMES = {
 	Employee: 'employees',
 	PayrollAttendance: 'payrollAttendance',
 	AttendanceDay: 'attendanceDays',
+	/** Brief 26 PN3: one person's month of penalty corrections, `<employeeId>_<month>`. */
+	PenaltyMonth: 'attendancePenalties',
 	PayrollRun: 'payrollRuns',
 	/** Dated payroll rule versions (S1), salary structure templates (S4), returns marked filed (S7), advances (S9). */
 	PayrollRules: 'payrollRules',
@@ -372,6 +374,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'expenseBills',
 	'attendanceDays',
 	'incrementPlans',
+	'attendancePenalties',
 ] as const;
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */

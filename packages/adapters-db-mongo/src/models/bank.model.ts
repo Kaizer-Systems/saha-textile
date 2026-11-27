@@ -144,6 +144,15 @@ const AttendanceDaySchema = new Schema<AggregateDoc>(
 AttendanceDaySchema.index({ employeeId: 1, day: 1 });
 AttendanceDaySchema.index({ locationId: 1, day: 1 });
 export const AttendanceDayModel = reuse('AttendanceDay', AttendanceDaySchema);
+
+/** Brief 26 PN3: one person's month of penalty corrections and what the lock took. */
+const PenaltyMonthSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.PenaltyMonth },
+);
+PenaltyMonthSchema.index({ month: 1, employeeId: 1 });
+PenaltyMonthSchema.index({ 'corrections.status': 1, locationId: 1 });
+export const PenaltyMonthModel = reuse('PenaltyMonth', PenaltyMonthSchema);
 /** S5: one run a month; the unique month keeps two people preparing the same month at once from making two runs. */
 const PayrollRunSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, month: String },

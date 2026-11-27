@@ -13,6 +13,8 @@ export const WorklistKind = z.enum([
 	'salary_below_minimum',
 	'opening_leave_over_cap',
 	'stock_approval',
+	// Brief 26 PN4: a penalty correction asked for by a manager who may only ask.
+	'penalty_correction',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

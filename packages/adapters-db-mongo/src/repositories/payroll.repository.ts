@@ -6,6 +6,7 @@ import {
 	Employee,
 	PayrollAdvance,
 	PayrollRulesVersion,
+	PenaltyMonth,
 	PayrollRun,
 	IncrementPlan,
 	SalaryTemplate,
@@ -16,6 +17,7 @@ import type {
 	EmployeeRepository,
 	PayrollAdvanceRepository,
 	PayrollRulesRepository,
+	PenaltyMonthRepository,
 	PayrollRunRepository,
 	IncrementPlanRepository,
 	SalaryTemplateRepository,
@@ -31,6 +33,7 @@ import {
 	PayrollAttendanceModel,
 	PayrollRulesModel,
 	PayrollRunModel,
+	PenaltyMonthModel,
 	IncrementPlanModel,
 	SalaryTemplateModel,
 	StatutoryFilingModel,
@@ -170,6 +173,59 @@ export class MongoAttendanceDayRepository implements AttendanceDayRepository {
 		).exec();
 		if (!result.matchedCount) throw new Error('attendance_day_changed');
 		return { ...day, version: expectedVersion + 1 };
+	}
+}
+
+/** Brief 26 PN3: one person's month of penalty corrections, `<employeeId>_<month>`. */
+export class MongoPenaltyMonthRepository implements PenaltyMonthRepository {
+	private static read(doc: AggregateDoc): PenaltyMonth {
+		const { _id, ...rest } = doc;
+		return PenaltyMonth.parse({ ...rest, id: _id });
+	}
+
+	private static async find(query: Record<string, unknown>): Promise<PenaltyMonth[]> {
+		const docs = await PenaltyMonthModel.find(query)
+			.sort({ month: 1, employeeId: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((d) => MongoPenaltyMonthRepository.read(d));
+	}
+
+	async get(employeeId: string, month: string): Promise<PenaltyMonth | null> {
+		const doc = await PenaltyMonthModel.findById(`${employeeId}_${month}`).lean<AggregateDoc>().exec();
+		return doc ? MongoPenaltyMonthRepository.read(doc) : null;
+	}
+
+	month(month: string, employeeIds?: readonly string[]): Promise<PenaltyMonth[]> {
+		return MongoPenaltyMonthRepository.find(
+			employeeIds ? { month, employeeId: { $in: [...employeeIds] } } : { month },
+		);
+	}
+
+	waiting(locationIds: readonly string[] | null): Promise<PenaltyMonth[]> {
+		const query: Record<string, unknown> = { 'corrections.status': 'waiting' };
+		if (locationIds) query['locationId'] = { $in: [...locationIds] };
+		return MongoPenaltyMonthRepository.find(query);
+	}
+
+	range(employeeId: string, fromMonth: string, toMonth: string): Promise<PenaltyMonth[]> {
+		return MongoPenaltyMonthRepository.find({ employeeId, month: { $gte: fromMonth, $lte: toMonth } });
+	}
+
+	async save(record: PenaltyMonth, expectedVersion: number | null): Promise<PenaltyMonth> {
+		const { id, ...rest } = record;
+		if (expectedVersion === null) {
+			await PenaltyMonthModel.create({ _id: id, ...rest, version: 0 }).catch((error: { code?: number }) => {
+				throw error.code === 11000 ? new Error('penalty_month_changed', { cause: error }) : error;
+			});
+			return { ...record, version: 0 };
+		}
+		const result = await PenaltyMonthModel.updateOne(
+			{ _id: id, version: expectedVersion },
+			{ $set: { ...rest, version: expectedVersion + 1 } },
+		).exec();
+		if (!result.matchedCount) throw new Error('penalty_month_changed');
+		return { ...record, version: expectedVersion + 1 };
 	}
 }
 

@@ -97,7 +97,11 @@ export const SHORT_SETTLEMENTS: readonly CashSettlementHow[] = [
 	'theft',
 	'counterfeit',
 ];
-export const EXCESS_SETTLEMENTS: readonly CashSettlementHow[] = ['counting_mistake', 'missed_money_in', 'excess_suspense'];
+export const EXCESS_SETTLEMENTS: readonly CashSettlementHow[] = [
+	'counting_mistake',
+	'missed_money_in',
+	'excess_suspense',
+];
 
 /** The ways a manager may settle this difference: those for a short, or those for an excess. */
 export function settlementsFor(differencePaise: number): readonly CashSettlementHow[] {

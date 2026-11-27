@@ -1565,6 +1565,7 @@
 	"look_name_colour_chip": "Colour chip",
 	"gap_category": "Choose at least one category",
 	"gap_price": "Add a price",
+	"gap_hsn": "Add an HSN code (on the product, each variant or its main category)",
 	"gap_primary_image": "Add a primary image",
 	"gap_image_alt": "Alt text for image 1",
 	"attribute_default_role": "Default role",

@@ -211,3 +211,27 @@ describe('variantMatrix', () => {
 		expect(selectionHash([b, a])).toBe(selectionHash([a, b]));
 	});
 });
+
+describe('the HSN before Go Live (brief 26 B8)', () => {
+	const gaps = (
+		over: Record<string, unknown>,
+		rows: { taxProfile?: { hsnCode: string } }[],
+		categoryHsn?: string | null,
+	) =>
+		goLiveGaps({
+			product: complete(over),
+			variants: rows.map((row) => ({ priceINR: 100, ...row })) as never,
+			locales: ['en', 'bn'],
+			assetAlt: () => both,
+			primaryRoles: null,
+			categoryHsn,
+		}).filter((gap) => gap.field === 'hsn');
+	it('needs an HSN on every variant, the product or its main category, once the category is known', () => {
+		expect(gaps({ hsnCode: null }, [{}], null)).toEqual([{ field: 'hsn', locale: null }]);
+		expect(gaps({ hsnCode: null }, [{}], '5007')).toEqual([]);
+		expect(gaps({ hsnCode: '5007' }, [{}], null)).toEqual([]);
+		expect(gaps({ hsnCode: null }, [{ taxProfile: { hsnCode: '5007' } }], null)).toEqual([]);
+		expect(gaps({ hsnCode: null, type: 'bundle' }, [{}], null)).toEqual([]);
+		expect(gaps({ hsnCode: null }, [{}])).toEqual([]);
+	});
+});

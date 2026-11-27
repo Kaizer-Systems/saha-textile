@@ -129,6 +129,8 @@ describe('ProductBuilderService', () => {
 			record: vi.fn(async () => undefined),
 			syncSearch: vi.fn(async () => undefined),
 			productFaq: vi.fn(async () => [{ question: { en: 'Silk?' }, answer: { en: 'Yes' } }]),
+			// Brief 26 B8: the main category's HSN, which an empty product HSN follows.
+			mainCategoryOf: vi.fn(async () => ({ hsnCode: '5007' })),
 		};
 		const products = {
 			findBySlug: vi.fn(async (slug: string) => rows.find((row) => row.slug === slug) ?? null),

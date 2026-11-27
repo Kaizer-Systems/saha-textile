@@ -165,6 +165,8 @@ export class ProductBuilderService {
 			assetAlt: () => assetAlt(asset),
 			primaryRoles: asset ? asset.derivatives.map((row) => row.role) : null,
 			faq: product.faqEnabled ? await this.catalog.productFaq(product.id) : [],
+			// Brief 26 B8: an empty product HSN follows its main category's.
+			categoryHsn: (await this.catalog.mainCategoryOf(product))?.hsnCode ?? null,
 		});
 		return gaps;
 	}

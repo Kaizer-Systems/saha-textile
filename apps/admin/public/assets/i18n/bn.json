@@ -1565,6 +1565,7 @@
 	"look_name_colour_chip": "রঙের চিপ",
 	"gap_category": "অন্তত একটি ক্যাটাগরি বেছে নিন",
 	"gap_price": "দাম দিন",
+	"gap_hsn": "HSN কোড দিন (পণ্যে, প্রতিটি ভ্যারিয়েন্টে বা তার মূল ক্যাটাগরিতে)",
 	"gap_primary_image": "প্রধান ছবি দিন",
 	"gap_image_alt": "ছবি 1-এর বিবরণ (alt)",
 	"attribute_default_role": "ডিফল্ট ভূমিকা",

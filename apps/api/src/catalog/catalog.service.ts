@@ -220,7 +220,7 @@ export class CatalogService {
 	}
 
 	/** The main category's HSN and returnability, the defaults the form shows (F02, PD3). */
-	private async mainCategoryOf(product: Product) {
+	async mainCategoryOf(product: Product) {
 		const id = mainCategoryId(product.categoryIds);
 		const category = id ? await this.categories.findById(id) : null;
 		return category

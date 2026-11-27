@@ -149,6 +149,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		aadhaar: e.aadhaar,
 		uan: e.uan,
 		esiNumber: e.esiNumber,
+		machineId: e.machineId ?? '',
 		ptState: e.ptState,
 		gender: e.gender ?? '',
 		disability: e.disability ?? false,

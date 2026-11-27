@@ -54,6 +54,18 @@
 				{{ 'att_leave_for' | transloco }}
 			</button>
 			@if (!locked()) {
+			<!-- Brief 26 B1: mark the month from the store's biometric machine report. -->
+			<button
+				*hasPermission="'attendance.edit'"
+				type="button"
+				class="btn btn-outline"
+				id="att_bio_open"
+				[disabled]="busy() || !locationId()"
+				(click)="openBiometric(bioModal)"
+			>
+				<i class="ri-fingerprint-line"></i>
+				{{ 'att_bio_open' | transloco }}
+			</button>
 			<button
 				*hasPermission="'attendance.edit'"
 				type="button"
@@ -827,6 +839,176 @@
 				(click)="saveExtra()"
 			>
 				{{ 'att_extra_save' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+	<!-- Brief 26 B1: the machine's report, previewed, then marked on Confirm. -->
+	<ng-template
+		#bioModal
+		let-modal
+	>
+		@if (bio(); as b) {
+		<div class="modal-header">
+			<h5 class="mb-0">{{ 'att_bio_title' | transloco: { store: storeName(locationId()), month: month() } }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body theme-form theme-form-2">
+			<label
+				class="form-label-title"
+				for="att_bio_file"
+			>
+				{{ 'att_bio_file' | transloco }}
+			</label>
+			<input
+				class="form-control mb-2"
+				type="file"
+				accept=".xlsx,.csv"
+				id="att_bio_file"
+				(change)="pickReport($any($event.target).files?.[0])"
+			/>
+			@if (b.preview; as p) { @if (p.headings.length) {
+			<label class="form-label-title d-block mt-2">{{ 'att_bio_columns' | transloco }}</label>
+			<div class="row g-2">
+				@for (key of columnKeys; track key) {
+				<div class="col-md-3">
+					<label
+						class="small text-muted"
+						[for]="'att_bio_col_' + key"
+					>
+						{{ 'att_bio_col_' + key | transloco }}
+					</label>
+					<select
+						class="form-select"
+						[id]="'att_bio_col_' + key"
+						[ngModel]="b.columns?.[key] ?? ''"
+						(ngModelChange)="setColumn(key, $event)"
+					>
+						<option value="">—</option>
+						@for (h of p.headings; track $index) {
+						<option [value]="h">{{ h }}</option>
+						}
+					</select>
+				</div>
+				}
+				<div class="col-md-6">
+					<label
+						class="small text-muted"
+						for="att_bio_order"
+					>
+						{{ 'att_bio_date_order' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="att_bio_order"
+						[ngModel]="b.columns?.dateOrder ?? 'dmy'"
+						(ngModelChange)="setColumn('dateOrder', $event)"
+					>
+						@for (o of dateOrders; track o) {
+						<option [value]="o">{{ 'att_bio_order_' + o | transloco }}</option>
+						}
+					</select>
+				</div>
+				<div class="col-md-6 d-flex align-items-end">
+					<button
+						type="button"
+						class="btn btn-outline"
+						id="att_bio_read"
+						[disabled]="busy() || !columnsReady()"
+						(click)="readReport(false)"
+					>
+						{{ 'att_bio_read' | transloco }}
+					</button>
+				</div>
+			</div>
+			} @if (!p.columns) {
+			<div class="alert alert-info mt-3 mb-0 py-2">{{ 'att_bio_match_first' | transloco }}</div>
+			} @else {
+			<div class="table-responsive datatable-wrapper border-table mt-3">
+				<table
+					class="all-package theme-table no-footer table"
+					id="att_bio_people"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'att_bio_person' | transloco }}</th>
+							<th class="text-end">{{ 'att_bio_days' | transloco }}</th>
+							<th class="text-end">{{ 'att_bio_late' | transloco }}</th>
+							<th>{{ 'att_bio_problems' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (row of p.people; track row.employeeId) {
+						<tr>
+							<td>
+								{{ row.name }}
+								<small class="text-muted">(ID {{ row.machineId }})</small>
+							</td>
+							<td class="text-end">{{ row.days }}</td>
+							<td class="text-end">{{ row.late }}</td>
+							<td>
+								@for (problem of row.problems; track problem.day + problem.kind) {
+								<small class="d-block">
+									{{ 'att_bio_problem_' + problem.kind | transloco: { day: problem.day } }}
+								</small>
+								} @empty { — }
+							</td>
+						</tr>
+						} @for (u of p.unknown; track u.machineId) {
+						<tr>
+							<td class="text-danger">ID {{ u.machineId }}</td>
+							<td class="text-end">{{ u.days }}</td>
+							<td></td>
+							<td class="text-danger">{{ 'att_bio_unknown' | transloco }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (p.outsideMonth) {
+			<small class="help-text d-block">
+				{{ 'att_bio_outside' | transloco: { count: p.outsideMonth, month: month() } }}
+			</small>
+			}
+			<label
+				class="form-label-title d-block mt-3"
+				for="att_bio_hand"
+			>
+				{{ 'att_bio_hand' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="att_bio_hand"
+				[ngModel]="b.replaceHand ? 'replace' : 'keep'"
+				(ngModelChange)="setReplaceHand($event === 'replace')"
+			>
+				<option value="keep">{{ 'att_bio_keep' | transloco }}</option>
+				<option value="replace">{{ 'att_bio_replace' | transloco }}</option>
+			</select>
+			} }
+			<small class="help-text d-block mt-2">{{ 'att_bio_help' | transloco }}</small>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="att_bio_confirm"
+				[disabled]="busy() || !b.preview?.toMark"
+				(click)="readReport(true)"
+			>
+				{{ 'att_bio_confirm' | transloco: { count: b.preview?.toMark ?? 0 } }}
 			</button>
 		</div>
 		}

@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	BiometricUploadWrite,
 	DayChange,
 	IsoDate,
 	CalendarDayWrite,
@@ -31,6 +32,7 @@ import {
 	type AttendanceDay,
 	type AttendanceMonthGrid,
 	type AttendanceRow,
+	type BiometricPreview,
 	type CalendarDay,
 	type Employee,
 	type MyAttendance,
@@ -39,6 +41,7 @@ import {
 	type PenaltyMonthView,
 } from '@saha-textile/contracts';
 import {
+	biometricPlan,
 	crossesMidnight,
 	extraDayEarned,
 	locationShift,
@@ -47,6 +50,8 @@ import {
 	leaveLeft,
 	markedStatus,
 	monthFromDays,
+	readDay,
+	readTime,
 	ruleFor,
 	settledMonth,
 	shiftOf,
@@ -60,6 +65,7 @@ import {
 	type LeaveType,
 	type LocationRepository,
 	type PayrollRunRepository,
+	type PunchRow,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -78,6 +84,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PenaltiesService } from './penalties';
+import { readReport } from './biometric-report';
 import { PayrollRulesService } from './payroll-rules.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -143,7 +150,7 @@ export class AttendanceDaysService {
 		@Inject(ATTENDANCE_DAY_REPOSITORY) private readonly days: AttendanceDayRepository,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(LOCATION_REPOSITORY)
-		private readonly locations: Pick<LocationRepository, 'adminUserLocations' | 'list'>,
+		private readonly locations: Pick<LocationRepository, 'adminUserLocations' | 'list' | 'save'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(ATTENDANCE_REPOSITORY) private readonly months: AttendanceRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get'>,
@@ -927,6 +934,101 @@ export class AttendanceDaysService {
 	}
 
 	/**
+	 * Brief 26 B1: a location's month from its biometric machine's report. The first call (no columns yet) returns the
+	 * report's headings to match; a preview lists each person's days, late days and problems, machine IDs nobody has
+	 * and days outside the month; Confirm marks the days against each person's shift and keeps the matched columns on
+	 * the location. A day already marked by hand is kept unless replaced; a locked month refuses an upload.
+	 */
+	async biometric(
+		principal: AuthenticatedPrincipal | undefined,
+		write: BiometricUploadWrite,
+		now = new Date(),
+	): Promise<BiometricPreview> {
+		const who = await this.inScope(principal, write.locationId);
+		if (!who.permissions.includes('attendance.edit'))
+			throw new ForbiddenException(accountsRefusal('attendance_biometric_needs_edit'));
+		await this.refuseLocked(write.month);
+		const table = await readReport(write.fileName, write.fileBase64);
+		if (typeof table === 'string') throw refuse(table);
+		const [heading = [], ...body] = table;
+		const headings = heading.map((h) => String(h ?? '').trim());
+		const location = (await this.locations.list()).find((l) => l.id === write.locationId);
+		if (!location) throw refuse('location_unknown');
+		const columns = write.columns ?? location.biometricColumns ?? null;
+		if (!columns)
+			return { headings, columns: null, people: [], unknown: [], outsideMonth: 0, toMark: 0, marked: 0 };
+		const at = (name: string) => {
+			const index = headings.findIndex((h) => h.toLowerCase() === name.trim().toLowerCase());
+			if (index < 0) throw refuse(`biometric_column_missing:${name}`);
+			return index;
+		};
+		const index = {
+			id: at(columns.machineId),
+			day: at(columns.day),
+			in: at(columns.firstIn),
+			out: at(columns.lastOut),
+		};
+		const rows: PunchRow[] = body.flatMap((cells) => {
+			const day = readDay(cells[index.day], columns.dateOrder);
+			const machineId = String(cells[index.id] ?? '').trim();
+			return day && machineId
+				? [{ machineId, day, firstIn: readTime(cells[index.in]), lastOut: readTime(cells[index.out]) }]
+				: [];
+		});
+		const today = istDay(now);
+		const [ctx, staff, saved] = await Promise.all([
+			this.monthContext(write.month),
+			this.employees.list(),
+			this.days.month(write.month, { locationId: write.locationId }),
+		]);
+		const people = staff.flatMap((e) =>
+			e.locationId === write.locationId && e.machineId && (!e.leftOn || e.leftOn >= today)
+				? [{ employeeId: e.id, name: e.name, machineId: e.machineId, shift: ctx.shiftFor(e) }]
+				: [],
+		);
+		const kept = new Map(saved.map((d) => [d.id, d] as const));
+		const plan = biometricPlan({
+			rows,
+			month: write.month,
+			people,
+			saved: new Map(saved.map((d) => [d.id, { biometric: d.via === 'biometric' }] as const)),
+			replaceHand: write.replaceHand,
+		});
+		const { days, ...found } = plan;
+		const preview = { headings, columns, ...found, toMark: days.length, marked: 0 };
+		if (!write.confirm) return preview;
+		for (const d of days) {
+			const before = kept.get(`${d.employeeId}_${d.day}`);
+			await this.saveOrConflict(
+				{
+					// Everyone read is at this location.
+					...(before ?? blankDay({ id: d.employeeId, locationId: write.locationId }, d.day)),
+					status: d.status,
+					leaveKey: null,
+					inAt: d.inAt,
+					outAt: d.outAt,
+					lateMinutes: d.lateMinutes,
+					markedBy: who.userId,
+					pending: null,
+					via: 'biometric',
+				},
+				before ? before.version : null,
+			);
+		}
+		if (write.columns)
+			await this.locations.save({ ...location, biometricColumns: write.columns }, location.updatedAt);
+		await this.log(
+			who.userId,
+			'attendance.biometric.upload',
+			{ type: 'attendanceMonth', id: `${write.locationId}_${write.month}` },
+			[],
+			{ fileName: write.fileName, marked: days.length, replaceHand: write.replaceHand, via: 'biometric' },
+			now,
+		);
+		return { ...preview, marked: days.length };
+	}
+
+	/**
 	 * N8: one click for a day: everyone at the location on the roll and not yet marked that day gets the status, with
 	 * the reason; only someone who may change days at once.
 	 */
@@ -1321,6 +1423,19 @@ export class AttendanceDaysController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.markEveryone(principal, p.locationId, p.day, body);
+	}
+
+	@Post('biometric')
+	@RequirePermissions('attendance.edit')
+	@ApiOperation({
+		operationId: 'attendanceBiometric',
+		summary: 'Preview, then mark, a month from the biometric machine’s report (brief 26 B1)',
+	})
+	biometric(
+		@Body(new ZodValidationPipe(BiometricUploadWrite)) body: BiometricUploadWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.biometric(principal, body);
 	}
 
 	@Get('penalties')

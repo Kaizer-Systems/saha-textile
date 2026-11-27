@@ -22,7 +22,14 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 import { AttendanceCalendar, type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
 
-import type { AttendanceDay, AttendanceMonthGrid, CalendarDayWrite, DayStatus } from '@saha-textile/contracts';
+import type {
+	AttendanceDay,
+	AttendanceMonthGrid,
+	BiometricColumns,
+	BiometricPreview,
+	CalendarDayWrite,
+	DayStatus,
+} from '@saha-textile/contracts';
 
 /** Brief 26 N3: the pop-up for leave applied for someone else. */
 export interface LeaveForm {
@@ -117,6 +124,16 @@ const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time
  * user's charge, each person's totals, the reports in the Export menu, and Lock the month. A day opens its pop-up:
  * someone who may edit changes it at once; a manager asks for the change, which waits for approval.
  */
+/** Brief 26 B1: a picked file's bytes as base64, for the report upload. */
+export function fileBase64(file: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+		reader.onerror = () => reject(reader.error);
+		reader.readAsDataURL(file);
+	});
+}
+
 @Component({
 	selector: 'app-attendance-page',
 	imports: [
@@ -336,6 +353,91 @@ export class AttendancePage {
 			reason: '',
 		});
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/* ------------------------------------------------------------------ brief 26 B1: the biometric machine's report */
+
+	readonly bio = signal<{
+		fileName: string;
+		fileBase64: string;
+		columns: BiometricColumns | null;
+		replaceHand: boolean;
+		preview: BiometricPreview | null;
+	} | null>(null);
+	readonly columnKeys = ['machineId', 'day', 'firstIn', 'lastOut'] as const;
+	readonly dateOrders = ['dmy', 'ymd', 'mdy'] as const;
+	/** All four columns matched. */
+	readonly columnsReady = computed(() => {
+		const columns = this.bio()?.columns;
+		return !!columns && this.columnKeys.every((key) => !!columns[key]);
+	});
+
+	openBiometric(template: TemplateRef<unknown>): void {
+		this.bio.set({ fileName: '', fileBase64: '', columns: null, replaceHand: false, preview: null });
+		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+	}
+
+	/** B1: the report picked: read as base64 and previewed with the location's saved columns, if any. */
+	async pickReport(file: File | undefined): Promise<void> {
+		if (!file) return;
+		const base64 = await fileBase64(file);
+		if (base64.length > 990_000) {
+			this.notifier.showError(this.transloco.translate('att_bio_too_big'));
+			return;
+		}
+		this.bio.update((b) => (b ? { ...b, fileName: file.name, fileBase64: base64, preview: null } : b));
+		await this.readReport(false);
+	}
+
+	setColumn(key: keyof BiometricColumns, value: string): void {
+		this.bio.update((b) =>
+			b
+				? {
+						...b,
+						columns: {
+							...(b.columns ?? { machineId: '', day: '', firstIn: '', lastOut: '', dateOrder: 'dmy' }),
+							[key]: value,
+						},
+					}
+				: b,
+		);
+	}
+
+	setReplaceHand(replace: boolean): void {
+		this.bio.update((b) => (b ? { ...b, replaceHand: replace } : b));
+		void this.readReport(false);
+	}
+
+	/** B1: preview the report, or (confirm) mark its days; the columns typed are sent once all four are matched. */
+	async readReport(confirm: boolean): Promise<void> {
+		const b = this.bio();
+		if (!b?.fileBase64) return;
+		this.busy.set(true);
+		try {
+			const preview = await firstValueFrom(
+				this.gateway.biometric({
+					locationId: this.locationId(),
+					month: this.month(),
+					fileName: b.fileName,
+					fileBase64: b.fileBase64,
+					columns: this.columnsReady() ? b.columns : null,
+					replaceHand: b.replaceHand,
+					confirm,
+				}),
+			);
+			this.bio.update((now) => (now ? { ...now, preview, columns: now.columns ?? preview.columns } : now));
+			if (confirm) {
+				this.modal?.close();
+				this.notifier.showSuccess(this.transloco.translate('att_bio_done', { count: preview.marked }));
+				await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
+			}
+		} catch (error) {
+			const code = apiProblem(error, 'failed');
+			const [what, column = ''] = code.split(':');
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${what}`, { column }));
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	setLeave(patch: Partial<LeaveForm>): void {

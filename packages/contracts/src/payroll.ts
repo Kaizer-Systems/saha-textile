@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { YearMonth } from './ledger';
+import { BiometricColumns } from './locations';
 import { IsoDate } from './purchasing';
 
 /**
@@ -147,6 +148,8 @@ export const EmployeeWrite = z.object({
 		.default(''),
 	uan: z.string().trim().max(12).default(''),
 	esiNumber: z.string().trim().max(17).default(''),
+	/** Brief 26 B1: the person's number on the store's biometric machine. */
+	machineId: z.string().trim().max(20).optional(),
 	ptState: z
 		.string()
 		.regex(/^\d{2}$/)
@@ -281,8 +284,50 @@ export const AttendanceDay = z.object({
 	reason: z.string().nullable().default(null),
 	pending: DayChange.extend({ askedBy: Id, askedAt: IsoDateTime }).nullable().default(null),
 	version: z.number().int().nonnegative().default(0),
+	/** Brief 26 B1: marked from the biometric machine's report (a later upload may replace it). */
+	via: z.enum(['biometric']).nullable().optional(),
 });
 export type AttendanceDay = z.infer<typeof AttendanceDay>;
+
+/**
+ * Brief 26 B1: the machine's Excel (or CSV) report for a location's month: previewed first, then confirmed. Days already
+ * marked by hand are kept unless `replaceHand`; the columns, once matched, are saved on the location.
+ */
+export const BiometricUploadWrite = z.object({
+	locationId: Id,
+	month: YearMonth,
+	fileName: z.string().trim().min(1).max(200),
+	/** The file, base64: up to about 700 KB, inside the API's 1 MB request limit (a month's report is far smaller). */
+	fileBase64: z.string().min(1).max(990_000),
+	columns: BiometricColumns.nullable().default(null),
+	replaceHand: z.boolean().default(false),
+	confirm: z.boolean().default(false),
+});
+export type BiometricUploadWrite = z.infer<typeof BiometricUploadWrite>;
+
+export const BiometricPreview = z.object({
+	/** The report's headings, to match the columns. */
+	headings: z.array(z.string()),
+	/** The columns used; null until they are matched. */
+	columns: BiometricColumns.nullable(),
+	people: z.array(
+		z.object({
+			employeeId: Id,
+			name: z.string(),
+			machineId: z.string(),
+			days: z.number().int().nonnegative(),
+			late: z.number().int().nonnegative(),
+			problems: z.array(z.object({ day: IsoDate, kind: z.enum(['no_in', 'no_out', 'hand_kept']) })),
+		}),
+	),
+	/** Machine IDs no employee at the location has. */
+	unknown: z.array(z.object({ machineId: z.string(), days: z.number().int().nonnegative() })),
+	outsideMonth: z.number().int().nonnegative(),
+	toMark: z.number().int().nonnegative(),
+	/** After Confirm: the days marked. */
+	marked: z.number().int().nonnegative(),
+});
+export type BiometricPreview = z.infer<typeof BiometricPreview>;
 
 /** AT1: asking for leave from My attendance: the type, the days (inclusive), and a half day for a single day. */
 export const LeaveAsk = z

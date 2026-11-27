@@ -337,6 +337,22 @@
 						(ngModelChange)="patch({ esiNumber: $event })"
 					/>
 				</div>
+				<!-- Brief 26 B1: the person's number on the store's biometric machine. -->
+				<div class="col-md-3">
+					<label
+						class="form-label-title"
+						for="emp_machine"
+					>
+						{{ 'payroll_machine_id' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="emp_machine"
+						maxlength="20"
+						[ngModel]="f.machineId ?? ''"
+						(ngModelChange)="patch({ machineId: $event })"
+					/>
+				</div>
 				<div class="col-md-3">
 					<label
 						class="form-label-title"

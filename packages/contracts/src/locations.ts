@@ -17,6 +17,19 @@ export const LocationShortCode = z
 
 const Clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
+/**
+ * Brief 26 B1: the columns of a store's biometric machine report, by their headings ("Emp No", "Date", "First Punch",
+ * "Last Punch"), and the order the report writes a day's date in. Set once per machine; saved on its location.
+ */
+export const BiometricColumns = z.object({
+	machineId: z.string().trim().min(1).max(60),
+	day: z.string().trim().min(1).max(60),
+	firstIn: z.string().trim().min(1).max(60),
+	lastOut: z.string().trim().min(1).max(60),
+	dateOrder: z.enum(['dmy', 'ymd', 'mdy']).default('dmy'),
+});
+export type BiometricColumns = z.infer<typeof BiometricColumns>;
+
 /** Brief 26 N4: a location's day of the week: open or closed, and its hours (India's time). */
 export const LocationHours = z.object({
 	day: z.number().int().min(0).max(6),
@@ -91,6 +104,8 @@ export const Location = z.object({
 	 */
 	cashLimitINR: z.number().nonnegative().max(100_000_000).nullable().optional(),
 	cashLimitTell: z.enum(['location_first', 'business']).optional(),
+	/** Brief 26 B1: how this location's biometric machine report is read. */
+	biometricColumns: BiometricColumns.nullable().optional(),
 	/** Never deleted once used: switched off instead. */
 	active: z.boolean().default(true),
 	createdAt: IsoDateTime,

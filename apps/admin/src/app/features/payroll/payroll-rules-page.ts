@@ -1516,9 +1516,28 @@ export class PayrollRulesPage {
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.rules });
 			this.modal?.close();
 		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+			this.notifier.showError(this.problemText(apiProblem(error, 'failed')));
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/**
+	 * A refusal in words. Brief 26 B8: `leave_type_in_use:<key>:<penalty rules>|<extra days>|<people>` and
+	 * `penalty_set_in_use:<key>:<people>` name what still uses the leave type or set the new version drops.
+	 */
+	problemText(code: string): string {
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		const [what, key = '', rest = ''] = code.split(':');
+		if (what === 'penalty_set_in_use')
+			return t('payroll_problem_penalty_set_in_use', { key, people: rest.split(';').join(', ') });
+		if (what !== 'leave_type_in_use') return t(`payroll_problem_${code}`);
+		const [rules = '', extra = '0', opening = '0'] = rest.split('|');
+		const uses = [
+			...(rules ? [t('payroll_leave_used_by_rules', { rules: rules.split(';').join(', ') })] : []),
+			...(Number(extra) ? [t('payroll_leave_used_by_extra', { count: extra })] : []),
+			...(Number(opening) ? [t('payroll_leave_used_by_opening', { count: opening })] : []),
+		];
+		return t('payroll_problem_leave_type_in_use', { key, uses: uses.join('; ') });
 	}
 }

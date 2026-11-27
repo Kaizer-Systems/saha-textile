@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	Location,
 	type LocationChip,
@@ -10,13 +17,21 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminUserRoleAssignmentRepository,
+	type BankRepository,
+	type CashRepository,
 	type CompanyRepository,
+	type EmployeeRepository,
 	firstLocationFromShop,
+	istDay,
+	locationInUse,
+	locationsNeedingBank,
+	type LocationUsePort,
 	locationProblems,
 	locationScope,
 	type LocationRepository,
 	type LocationScope,
 	normaliseKinds,
+	shiftsInUse,
 	type RoleRepository,
 	type ShopDetailsRepository,
 	SUPER_ADMIN_ROLE_KEY,
@@ -25,8 +40,12 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	BANK_REPOSITORY,
+	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	LOCATION_USE,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
@@ -34,6 +53,8 @@ import {
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
 	people: number;
+	/** Brief 26 B7: an active store or cash location with no bank account linked ("Needs a bank account"). */
+	needsBank: boolean;
 }
 
 /**
@@ -53,7 +74,45 @@ export class LocationsService {
 		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'>,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'>,
+		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
+		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
+		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		@Optional()
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
 	) {}
+
+	/** B8: a named shift people at this location still work can't be removed; refused naming the shift and them. */
+	private async shiftsKept(id: string, before: Location, after: Pick<LocationWrite, 'shifts'>): Promise<void> {
+		if (!this.employees) return;
+		const today = istDay(new Date());
+		const people = (await this.employees.list())
+			.filter((e) => e.locationId === id && (!e.leftOn || e.leftOn >= today))
+			.map((e) => ({ name: e.name, shiftKey: e.shiftKey ?? null }));
+		const [first] = shiftsInUse(before.shifts ?? [], after.shifts ?? [], people);
+		if (first)
+			throw new BadRequestException(`location_problem:shift_in_use:${first.name}=${first.people.join(';')}`);
+	}
+
+	/**
+	 * B7: the active locations that need a bank account: a store, or anywhere with an active cash box, with no active
+	 * bank account linked to it.
+	 */
+	async needingBank(locations: readonly Location[]): Promise<Set<string>> {
+		const [accounts, boxes] = await Promise.all([this.banks?.list() ?? [], this.cash?.boxes() ?? []]);
+		return locationsNeedingBank(locations, accounts, boxes);
+	}
+
+	/** B8: refused while anything is still open or held there, naming each with its count. */
+	private async mayStop(id: string): Promise<void> {
+		if (!this.use) return;
+		const reasons = locationInUse(await this.use.usage(id, istDay(new Date())));
+		if (reasons.length)
+			throw new BadRequestException(
+				`location_problem:in_use:${reasons.map((r) => `${r.reason}=${r.count}`).join(',')}`,
+			);
+	}
 
 	/**
 	 * A super admin holds the active system Administrator role, as everywhere else in admin. The coarse
@@ -114,9 +173,10 @@ export class LocationsService {
 			this.scope(principal),
 		]);
 		const count = (id: string) => people.filter((u) => u.worksAt.includes(id)).length;
+		const needs = await this.needingBank(locations);
 		return locations
 			.filter((l) => scope.all || scope.ids.includes(l.id) || !l.active)
-			.map((l) => ({ ...l, people: count(l.id) }));
+			.map((l) => ({ ...l, people: count(l.id), needsBank: needs.has(l.id) }));
 	}
 
 	private async check(write: LocationWrite, id: string | null): Promise<LocationWrite> {
@@ -164,15 +224,18 @@ export class LocationsService {
 		const current = await this.repo.get(id);
 		if (!current) throw new NotFoundException('location_not_found');
 		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
+		if (current.active && !rest.active) await this.mayStop(id);
+		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
 		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
 		return next;
 	}
 
-	/** Never deleted once used: switched off or on (K2 rules). Refusals for stock and open work arrive with F4. */
+	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
 	async setActive(id: string, active: boolean, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw new NotFoundException('location_not_found');
+		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
 		await this.repo.save(next, current.updatedAt);
 		return next;

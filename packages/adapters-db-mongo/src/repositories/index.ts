@@ -69,3 +69,4 @@ export * from './payroll.repository';
 export * from './year-close.repository';
 export * from './expense-bill.repository';
 export * from './books-import.repository';
+export * from './location-use.repository';

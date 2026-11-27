@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, viewChild, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -36,7 +36,7 @@ export const ARRIVES = [
  */
 @Component({
 	selector: 'app-cash-today',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
 	templateUrl: './today-sheet.html',
 })
 export class CashTodayPage {
@@ -178,7 +178,8 @@ export class CashTodayPage {
 		(popup.componentInstance as CashMovePopup).use({
 			sheetId,
 			box: data.box,
-			banks: this.choices.data()?.banks ?? [],
+			// Brief 26 B6: only the bank accounts linked to this box's location.
+			banks: this.view()?.banksHere ?? [],
 			boxes: this.choices.data()?.boxes ?? [],
 		});
 		if (await popup.result.catch(() => null)) await this.refresh('cash_move_done');

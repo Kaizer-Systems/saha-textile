@@ -150,7 +150,7 @@ describe('the worklist (WL1)', () => {
 		const { find } = await worklist();
 		expect([[...WORKLIST_NEEDS], [...WORKLIST_AREAS]]).toEqual([
 			['approve', 'fix', 'check'],
-			['attendance', 'payroll', 'stock', 'purchases', 'content', 'access'],
+			['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'setup'],
 		]);
 		expect(text(find('small.text-muted'))).toBe('wl_sub');
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
@@ -189,7 +189,22 @@ describe('the worklist (WL1)', () => {
 			'0',
 			'0',
 			'0',
+			'0',
 		]);
+		// Brief 26 B7: a setup row names its own missing step.
+		expect(
+			page.what({
+				id: 'setup:location_no_bank:loc_lake',
+				kind: 'setup',
+				needs: 'fix',
+				area: 'setup',
+				params: { check: 'location_no_bank', name: 'Lake Mall' },
+				askedBy: null,
+				since: '2026-11-28',
+				open: { path: ['/setting/locations', 'loc_lake'], query: {} },
+				answerable: false,
+			}),
+		).toBe('wl_setup_location_no_bank');
 		expect([page.countIn(''), page.countIn('payroll'), tab('all').classList.contains('btn-theme')]).toEqual([
 			3,
 			2,

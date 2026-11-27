@@ -6,9 +6,11 @@ import {
 	BankLayoutWrite,
 	BankLineLink,
 	BankLineQuery,
+	BankTransferWrite,
 	BookEntryQuery,
 	BrsQuery,
 	IfscQuery,
+	LocationBanksWrite,
 	MatchRuleWrite,
 	ReconcilePeriod,
 	ReconcileQuery,
@@ -227,5 +229,32 @@ export class BanksController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.banks.edit(id, body, principal);
+	}
+
+	@Post('transfer')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'bankTransfer',
+		summary: 'Move money between two bank accounts: one contra (brief 26 B6)',
+	})
+	transfer(
+		@Body(new ZodValidationPipe(BankTransferWrite)) body: BankTransferWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.banks.transfer(body, principal);
+	}
+
+	@Put('location/:locationId')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({
+		operationId: 'bankLocationLinks',
+		summary: 'The bank accounts used at a location, from its form (brief 26 B7)',
+	})
+	linkLocation(
+		@Param('locationId') locationId: string,
+		@Body(new ZodValidationPipe(LocationBanksWrite)) body: LocationBanksWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.banks.linkLocation(locationId, body.bankIds, principal);
 	}
 }

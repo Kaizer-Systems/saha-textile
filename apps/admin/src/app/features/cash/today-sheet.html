@@ -51,7 +51,7 @@
 				type="button"
 				class="btn btn-outline"
 				id="cash_move_open"
-				[disabled]="busy()"
+				[disabled]="busy() || !v.banksHere.length"
 				(click)="move(data, v.sheet.id)"
 			>
 				<i class="ri-bank-line"></i>
@@ -80,7 +80,19 @@
 			}
 		</div>
 	</div>
-	@if (view(); as v) {
+	@if (view(); as v) { @if (!v.banksHere.length) {
+	<!-- Brief 26 B7: deposits and cash moves wait for a bank account linked to this location. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		id="cash_no_bank"
+	>
+		<i class="ri-bank-line"></i>
+		<span>
+			{{ 'cash_no_bank_notice' | transloco }}
+			<a [routerLink]="['/setting/locations', data.box.locationId]">{{ 'cash_link_bank' | transloco }}</a>
+		</span>
+	</div>
+	}
 	<div class="row g-3">
 		<div [class]="v.amounts ? 'col-12' : 'col-xl-8'">
 			<div class="card">

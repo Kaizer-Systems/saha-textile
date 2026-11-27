@@ -5,9 +5,11 @@ import { BankAccountModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
+/** An account saved before brief 26 B6 had one location; it reads as used at that one. */
 const accountOf = (doc: AggregateDoc): BankAccount => {
 	const { _id, ...rest } = doc;
-	return BankAccount.parse({ ...rest, id: _id });
+	const locationIds = rest['locationIds'] ?? (rest['locationId'] ? [rest['locationId']] : []);
+	return BankAccount.parse({ ...rest, locationIds, id: _id });
 };
 const docOf = (account: BankAccount) => {
 	const { id, ...rest } = account;

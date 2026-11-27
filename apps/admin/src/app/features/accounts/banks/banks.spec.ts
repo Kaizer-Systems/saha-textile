@@ -44,6 +44,7 @@ const account = (patch: Record<string, unknown> = {}) => ({
 	ratePercent: null,
 	maturesOn: null,
 	locationId: null,
+	locationIds: [],
 	openingINR: 3_12_000,
 	openingOn: '2026-11-01',
 	chequeFrom: '000401',
@@ -59,6 +60,7 @@ const account = (patch: Record<string, unknown> = {}) => ({
 	lastStatementOn: null,
 	toMatch: 0,
 	lands: ['receivedByGateway'],
+	usedAt: [],
 	...patch,
 });
 
@@ -108,7 +110,12 @@ describe('the bank accounts list (BA1)', () => {
 				bankName: 'ICICI Bank',
 				lastStatementOn: '2026-11-20',
 			}),
-			account({ id: 'b3', kind: 'fixed_deposit', lands: [] }),
+			account({
+				id: 'b3',
+				kind: 'fixed_deposit',
+				lands: [],
+				usedAt: [{ id: 'loc_gar', name: 'Gariahat <store>' }],
+			}),
 		];
 		const { fixture, page, navigate } = mount(BanksListPage, {
 			list: vi.fn(() => of({ items, counts: { all: 3, current: 1, credit: 1, deposits: 1 }, manage: true })),
@@ -122,6 +129,9 @@ describe('the bank accounts list (BA1)', () => {
 		]);
 		expect(data[0]!['accountHtml']).toContain('bank_lands_receivedByGateway');
 		expect(data[1]!['accountHtml']).toContain('ICICI Bank');
+		// Brief 26 B6: the locations an account is used at, or none.
+		expect(data[0]!['usedAtHtml']).toContain('bank_used_nowhere');
+		expect(data[2]!['usedAtHtml']).toContain('Gariahat &lt;store&gt;');
 		page.chip.set('credit');
 		expect(page.tableConfig().data.map((r) => r.id)).toEqual(['b2']);
 		page.onAction({ actionToPerform: 'view', data: data[0] } as never);

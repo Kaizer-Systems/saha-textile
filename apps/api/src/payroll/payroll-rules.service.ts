@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
 import type { PayrollRulesVersion, PayrollRulesWrite } from '@saha-textile/contracts';
 import {
 	BONUS_2026,
@@ -11,8 +11,13 @@ import {
 	PT_YEAR_CAP_PAISE,
 	ptYearMost,
 	RENT_CITIES_2026,
+	rulesInUse,
+	rulesInUseCode,
 	stateRulesOf,
 	type AuditLogRepository,
+	type CalendarDayRepository,
+	type EmployeeRepository,
+	type LocationRepository,
 	type BonusRules,
 	type StoreShift,
 	type IncomeTaxRules,
@@ -24,7 +29,14 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { AUDIT_LOG_REPOSITORY, PAYROLL_RULES_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	CALENDAR_DAY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	LOCATION_REPOSITORY,
+	PAYROLL_RULES_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -130,7 +142,56 @@ export class PayrollRulesService {
 		@Inject(PAYROLL_RULES_REPOSITORY) private readonly store: PayrollRulesRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		/** Brief 26 B8: who and what still uses a leave type or a penalty rule set. */
+		@Optional()
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(CALENDAR_DAY_REPOSITORY)
+		private readonly calendar: Pick<CalendarDayRepository, 'month'> | null = null,
 	) {}
+
+	/**
+	 * B8: a version may not switch off a leave type or drop a penalty set still in use (against the version in force
+	 * before it starts): refused with the first one found, naming what uses it.
+	 */
+	private async stillUsed(write: PayrollRulesWrite, now: Date): Promise<void> {
+		if (!this.employees || !this.locations) return;
+		const before = (await this.list()).filter((v) => v.from < write.from).at(-1) ?? BUILT_IN_PAYROLL_RULES;
+		const today = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		const [people, places] = await Promise.all([this.employees.list(), this.locations.list()]);
+		const stateOf = new Map(places.map((l) => [l.id, l.stateCode]));
+		const month = today.slice(0, 7);
+		const next = new Date(`${month}-01T00:00:00Z`);
+		next.setUTCMonth(next.getUTCMonth() + 1);
+		const days = this.calendar
+			? [...(await this.calendar.month(month)), ...(await this.calendar.month(next.toISOString().slice(0, 7)))]
+			: [];
+		const uses = rulesInUse(before.states, write.states, {
+			people: people
+				.filter((e) => !e.leftOn || e.leftOn >= today)
+				.map((e) => ({
+					name: e.name,
+					stateCode: stateOf.get(e.locationId) ?? e.ptState,
+					penaltySet: e.penaltySet ?? null,
+					openingKeys: (e.openingLeave ?? []).map((o) => o.typeKey),
+				})),
+			compOff: days
+				.filter((d) => d.kind === 'extra' && d.day >= today)
+				.flatMap((d) =>
+					d.rules.flatMap((r) =>
+						r.pay.kind === 'comp_off'
+							? [{ stateCode: stateOf.get(d.locationId) ?? '', leaveKey: r.pay.leaveKey }]
+							: [],
+					),
+				),
+		});
+		const [first] = uses;
+		if (first) throw new ConflictException(accountsRefusal(rulesInUseCode(first)));
+	}
 
 	/** Every version, oldest first, the built-in one included. */
 	async list(): Promise<PayrollRulesVersion[]> {
@@ -154,6 +215,7 @@ export class PayrollRulesService {
 		if (closed.some((end) => write.from <= end)) throw refuse('payroll_rules_before_approved');
 		// Brief 26 PT1: no State's professional tax may pass the Constitution's ₹2,500 a year.
 		if (write.states.some((st) => ptYearMost(st) > PT_YEAR_CAP_PAISE)) throw refuse('pt_over_year_cap');
+		await this.stillUsed(write, now);
 		const version: PayrollRulesVersion = {
 			...write,
 			id: `prs_${write.from}`,

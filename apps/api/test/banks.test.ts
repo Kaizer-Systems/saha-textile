@@ -23,6 +23,7 @@ const write = (patch: Record<string, unknown> = {}) =>
 		ratePercent: null,
 		maturesOn: null,
 		locationId: 'loc_bar',
+		locationIds: [],
 		openingINR: 3_12_000,
 		openingOn: '2026-11-01',
 		chequeFrom: '000401',

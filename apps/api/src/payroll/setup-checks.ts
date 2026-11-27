@@ -1,0 +1,101 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { WorklistRow } from '@saha-textile/contracts';
+import {
+	locationsNeedingBank,
+	setupItems,
+	type BankRepository,
+	type CashRepository,
+	type EmployeeRepository,
+	type LocationRepository,
+	type PayrollRunRepository,
+	type SetupItem,
+} from '@saha-textile/core-domain';
+
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { payPalConfigOf } from '../infra/payment-gateway-factory';
+import {
+	BANK_REPOSITORY,
+	CASH_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	LOCATION_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+} from '../infra/tokens';
+import { PayrollRulesService } from './payroll-rules.service';
+
+/** India's date today. */
+const indiaDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/** Where each kind of setup row opens. */
+const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
+	location_no_bank: (item) => ['/setting/locations', item.recordId as string],
+	store_no_gst: (item) => ['/setting/locations', item.recordId as string],
+	state_no_payroll_rules: () => ['/setting/payroll-rules'],
+	gateway_keys_missing: () => ['/setting'],
+	paypal_keys_missing: () => ['/setting'],
+	messages_not_set_up: () => ['/setting/communications'],
+	pf_numbers_missing: () => ['/payroll/employees'],
+	esi_numbers_missing: () => ['/payroll/employees'],
+};
+
+/**
+ * Brief 26 B7, B8: the "Setup to finish" tab of the worklist, for administrators. Every step found missing, whatever
+ * order things were set up in: a location or store without a bank account, a store without its GST registration,
+ * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing.
+ */
+@Injectable()
+export class SetupChecksService {
+	constructor(
+		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
+		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
+		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+	) {}
+
+	async items(now = new Date()): Promise<SetupItem[]> {
+		const today = indiaDay(now);
+		const [places, people, runs, rules, accounts, boxes] = await Promise.all([
+			this.locations.list(),
+			this.employees.list(),
+			this.runs.list(),
+			this.rules.forMonth(today.slice(0, 7)),
+			this.banks?.list() ?? [],
+			this.cash?.boxes() ?? [],
+		]);
+		const needs = locationsNeedingBank(places, accounts, boxes);
+		const stateOf = new Map(places.map((l) => [l.id, l.stateCode]));
+		const onBooks = people.filter((e) => !e.leftOn || e.leftOn >= today);
+		// PF and ESI numbers: the people the latest run took them from.
+		const latest = [...runs].sort((a, b) => b.month.localeCompare(a.month))[0];
+		const person = new Map(people.map((e) => [e.id, e]));
+		const rows = latest?.rows ?? [];
+		const notifications = this.config.notifications;
+		return setupItems({
+			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
+			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
+			ruleStates: rules.states.map((s) => s.stateCode),
+			gateway: { inr: this.config.payments.ccavenue.configured, paypal: payPalConfigOf(this.config).configured },
+			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
+			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
+			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
+		});
+	}
+
+	/** The worklist rows of the "Setup to finish" tab. */
+	async rows(now = new Date()): Promise<WorklistRow[]> {
+		const since = indiaDay(now);
+		return (await this.items(now)).map((item) => ({
+			id: `setup:${item.check}:${item.key}`,
+			kind: 'setup',
+			needs: 'fix',
+			area: 'setup',
+			params: { check: item.check, ...item.params },
+			askedBy: null,
+			since,
+			open: { path: OPENS[item.check](item), query: {} },
+			answerable: false,
+		}));
+	}
+}

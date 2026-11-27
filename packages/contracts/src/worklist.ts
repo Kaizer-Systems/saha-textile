@@ -18,6 +18,8 @@ export const WorklistKind = z.enum([
 	// Brief 26 N2: a transfer between locations to approve, and a staff expense claim to decide.
 	'transfer_request',
 	'expense_claim',
+	// Brief 26 B7: a setup step still to finish (a location without a bank account, a State without payroll rules…).
+	'setup',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 
@@ -28,7 +30,7 @@ export const WorklistRow = z.object({
 	/** `waiting`: a row of "Asked by me" (N1), still waiting on someone else. */
 	needs: z.enum(['approve', 'fix', 'check', 'waiting']),
 	/** N1: the tab the row is under. */
-	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts']),
+	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts', 'setup']),
 	params: z.record(z.string(), z.union([z.string(), z.number()])),
 	askedBy: z.string().nullable(),
 	since: z.string(),

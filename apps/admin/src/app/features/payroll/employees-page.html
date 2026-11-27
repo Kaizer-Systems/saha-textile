@@ -158,6 +158,15 @@
 						[ngModel]="f.name"
 						(ngModelChange)="patch({ name: $event })"
 					/>
+					@if (editing() && !f.userId) {
+					<!-- Brief 26 B8: My attendance needs the employee linked to a login. -->
+					<small
+						class="help-text d-block"
+						id="emp_no_login"
+					>
+						{{ 'payroll_emp_no_login' | transloco }}
+					</small>
+					}
 				</div>
 				<div class="col-md-3">
 					<label

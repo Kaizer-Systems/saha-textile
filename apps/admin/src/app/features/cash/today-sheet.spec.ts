@@ -30,6 +30,7 @@ const sheetView = (status = 'open', amounts = false) =>
 		locationName: 'Gariahat store',
 		openedByName: 'Priya Sen',
 		amounts,
+		banksHere: [{ id: 'led_hdfc', name: 'HDFC' }],
 		rows: [
 			{
 				id: 'o',

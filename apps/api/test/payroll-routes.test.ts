@@ -42,6 +42,7 @@ import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
+import { SetupChecksService } from '../src/payroll/setup-checks';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
 import { CashModule } from '../src/cash/cash.module';
 import { TransfersModule } from '../src/transfers/transfers.module';
@@ -172,6 +173,7 @@ describe('the payroll module', () => {
 			PayslipEditsService,
 			PayrollDraftsService,
 			WorklistService,
+			SetupChecksService,
 			{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
 			{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 			{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },

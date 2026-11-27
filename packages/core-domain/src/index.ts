@@ -32,3 +32,4 @@ export * from './gst/index';
 export * from './reports/index';
 export * from './assets/index';
 export * from './payroll/index';
+export * from './setup/index';

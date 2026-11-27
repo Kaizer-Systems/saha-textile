@@ -8,6 +8,7 @@ import {
 	Injectable,
 	Logger,
 	NotFoundException,
+	Optional,
 	type OnApplicationBootstrap,
 	type OnApplicationShutdown,
 	type OnModuleInit,
@@ -36,6 +37,7 @@ import {
 	type TodaysSheet,
 } from '@saha-textile/contracts';
 import {
+	banksAt,
 	cashMovePosting,
 	closeOutcome,
 	countOf,
@@ -49,6 +51,7 @@ import {
 	suspenseRelease,
 	suspenseUntil,
 	type AdminUserRepository,
+	type BankRepository,
 	type CashPostingLine,
 	type GeneralLedgerRepository,
 	type CashRepository,
@@ -60,6 +63,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADMIN_USER_REPOSITORY,
+	BANK_REPOSITORY,
 	CASH_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
@@ -69,7 +73,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
-import { cashGroup, isBank, ledgersUnder, personName } from './cash-books';
+import { cashGroup, ledgersUnder, personName } from './cash-books';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const conflict = (code: string) => new ConflictException(accountsRefusal(code));
@@ -105,7 +109,24 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
+		/** Brief 26 B6, B7: the bank accounts linked to each location (deposits only into one linked here). */
+		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
 	) {}
+
+	/** B7: the bank ledgers a box's location may deposit into; none means deposits and moves are off there. */
+	async banksHere(box: CashBox): Promise<{ id: string; name: string }[]> {
+		return banksAt((await this.banks?.list()) ?? [], box.locationId).map((a) => ({
+			id: a.ledgerId,
+			name: a.shortName,
+		}));
+	}
+
+	/** B7: a bank named on a sheet must be one linked to the box's location. */
+	private async bankHere(box: CashBox, ledgerId: string | null): Promise<void> {
+		const here = await this.banksHere(box);
+		if (!here.length) throw conflict('cash_no_bank_linked');
+		if (ledgerId !== null && !here.some((b) => b.id === ledgerId)) throw refuse('cash_bank_not_linked_here');
+	}
 
 	/** Every voucher that touches a box's ledger writes its line on that box's sheet, in the voucher's transaction. */
 	onModuleInit(): void {
@@ -526,14 +547,13 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		const access = await this.access(principal);
 		const { sheet, box } = await this.sheetFor(id, access);
 		if (sheet.status !== 'open') throw conflict('cash_sheet_not_open');
-		let other: string;
+		// B7: deposits and moves are off until the location has a bank account linked.
+		await this.bankHere(box, write.kind === 'box_move' ? null : write.toId);
+		let other = write.toId;
 		if (write.kind === 'box_move') {
 			const target = await this.boxIn(write.toId, access);
 			if (target.id === box.id || !target.active) throw refuse('cash_move_same_box');
 			other = target.ledgerId;
-		} else {
-			if (!isBank(await this.ledger.chart(), write.toId)) throw refuse('cash_move_needs_bank');
-			other = write.toId;
 		}
 		const words = { bank_deposit: 'Bank deposit', bank_withdrawal: 'Cash from the bank', box_move: 'Cash moved' };
 		const source = { bank_deposit: 'bankDeposit', bank_withdrawal: 'bankWithdrawal', box_move: 'cashMove' };
@@ -631,11 +651,12 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 
 	private async viewOf(sheet: CashSheet, box: CashBox, access: CashAccess): Promise<CashSheetView> {
 		const amounts = access.manager || sheet.status !== 'open';
-		const [lines, settings, places, unsettled] = await Promise.all([
+		const [lines, settings, places, unsettled, banksHere] = await Promise.all([
 			this.repo.linesOf(sheet.id),
 			this.settings(),
 			this.locationRepo.list(),
 			this.repo.unsettled(box.id),
+			this.banksHere(box),
 		]);
 		const stillCarried = new Set(unsettled.map((s) => s.id));
 		const carried = sheet.carried.filter((row) => stillCarried.has(row.sheetId));
@@ -659,6 +680,7 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 			amounts,
 			expectedPaise: access.manager ? expectedNow : null,
 			denominations: countingOrder(settings.denominations),
+			banksHere,
 		};
 	}
 
@@ -765,8 +787,7 @@ export class CashService implements OnModuleInit, OnApplicationBootstrap, OnAppl
 		if (box.reviewedBy === 'owner' && !access.superAdmin)
 			throw new ForbiddenException(accountsRefusal('cash_owner_settles'));
 		if (sheet.status !== 'difference') throw conflict('cash_nothing_to_settle');
-		if (write.bankLedgerId && !isBank(await this.ledger.chart(), write.bankLedgerId))
-			throw refuse('cash_move_needs_bank');
+		if (write.bankLedgerId) await this.bankHere(box, write.bankLedgerId);
 		const today = istDay(now);
 		const input = {
 			how: write.how,

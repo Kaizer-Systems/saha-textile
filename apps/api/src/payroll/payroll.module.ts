@@ -43,6 +43,7 @@ import { PayrollService } from './payroll.service';
 import { IncrementsController, IncrementsService } from './increments';
 import { PayrollDraftsService } from './payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
+import { SetupChecksService } from './setup-checks';
 import { WorklistController, WorklistService } from './worklist';
 import { PenaltiesService } from './penalties';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
@@ -79,6 +80,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		PayslipEditsService,
 		PayrollDraftsService,
 		WorklistService,
+		SetupChecksService,
 		{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
 		{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 		{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },

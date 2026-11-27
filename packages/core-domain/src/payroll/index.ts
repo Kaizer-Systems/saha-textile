@@ -8,3 +8,4 @@ export * from './attendance-days';
 export * from './salary-revision';
 export * from './payslip-edits';
 export * from './penalty-rules';
+export * from './rules-in-use';

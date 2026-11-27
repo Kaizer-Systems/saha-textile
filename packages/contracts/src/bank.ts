@@ -36,7 +36,13 @@ export const BankAccountWrite = z.object({
 	/** Fixed deposit: the rate and the day it matures. */
 	ratePercent: z.number().nonnegative().max(100).nullable().default(null),
 	maturesOn: IsoDate.nullable().default(null),
+	/** The location its own vouchers (the opening, bank charges) are booked at; the first it is used at when set. */
 	locationId: Id.nullable().default(null),
+	/**
+	 * Brief 26 B6: the locations it is used at, whose cash sheets may deposit into it (none: not linked to any). A
+	 * location with none of its own can't deposit or move cash (B7).
+	 */
+	locationIds: z.array(Id).max(200).default([]),
 	/** Money in it on the opening day: negative for an overdrawn or borrowed balance. */
 	openingINR: z.number().default(0),
 	openingOn: IsoDate.nullable().default(null),
@@ -77,6 +83,8 @@ export const BankAccountRow = BankAccount.extend({
 	toMatch: z.number().int().nonnegative().default(0),
 	/** What lands here, from Where money lands. */
 	lands: z.array(z.string()).default([]),
+	/** B6 "Used at": the locations it is linked to, by name. */
+	usedAt: z.array(z.object({ id: Id, name: z.string() })).default([]),
 });
 export type BankAccountRow = z.infer<typeof BankAccountRow>;
 
@@ -95,3 +103,23 @@ export type BankAccountList = z.infer<typeof BankAccountList>;
 /** BA2's IFSC lookup: the bank the code's first four letters name, from the app's own list. */
 export const IfscLookup = z.object({ ifsc: z.string(), bankName: z.string().nullable() });
 export type IfscLookup = z.infer<typeof IfscLookup>;
+
+/** Brief 26 B6: money moved from one bank account to another, posted as one contra. */
+export const BankTransferWrite = z
+	.object({
+		fromId: Id,
+		toId: Id,
+		amountPaise: z
+			.number()
+			.int()
+			.refine((value) => value > 0, { message: 'amount_required' }),
+		date: IsoDate,
+		reference: z.string().trim().max(60).default(''),
+		note: z.string().trim().max(200).default(''),
+	})
+	.refine((t) => t.fromId !== t.toId, { message: 'bank_transfer_same_account', path: ['toId'] });
+export type BankTransferWrite = z.infer<typeof BankTransferWrite>;
+
+/** B7: the location form's "Bank accounts" section: the accounts used at this location. */
+export const LocationBanksWrite = z.object({ bankIds: z.array(Id).max(200) });
+export type LocationBanksWrite = z.infer<typeof LocationBanksWrite>;

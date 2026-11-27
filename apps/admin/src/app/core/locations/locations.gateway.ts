@@ -14,7 +14,8 @@ import type {
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
-export type LocationRow = Location & { people: number };
+/** A location as the list shows it: the people there, and whether it still needs a bank account (brief 26 B7). */
+export type LocationRow = Location & { people: number; needsBank?: boolean };
 
 export const LOCATION_KEYS = {
 	list: ['locations', 'list'] as const,

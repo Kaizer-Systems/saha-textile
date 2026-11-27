@@ -11,6 +11,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts';
 
@@ -32,11 +33,24 @@ const BANK_CODES = new Set([
 	'bank_line_not_found',
 	'bank_link_entry_taken',
 	'bank_link_entry_not_on_account',
+	'bank_transfer_same_account',
+	'bank_account_off',
+	'location_unknown',
 ]);
 
 /** A refusal in the bank screens' words; anything else is the general failure. */
 export function bankProblemKey(code: string): string {
 	return BANK_CODES.has(code) ? `bank_problem_${code}` : 'bank_problem_failed';
+}
+
+/** Brief 26 B8: `bank_account_in_use:<reason>,…`, the reasons an account can't be switched off, each a word key. */
+export function bankInUseKeys(code: string): string[] {
+	return code.startsWith('bank_account_in_use:')
+		? code
+				.slice('bank_account_in_use:'.length)
+				.split(',')
+				.map((reason) => `bank_in_use_${reason}`)
+		: [];
 }
 
 export const BANK_KINDS: readonly BankAccountKind[] = [
@@ -59,6 +73,7 @@ const blank = (): BankAccountWrite => ({
 	ratePercent: null,
 	maturesOn: null,
 	locationId: null,
+	locationIds: [],
 	openingINR: 0,
 	openingOn: null,
 	chequeFrom: '',
@@ -74,7 +89,7 @@ const blank = (): BankAccountWrite => ({
  */
 @Component({
 	selector: 'app-bank-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, AdvancedDropdown],
 	templateUrl: './bank-form.html',
 })
 export class BankFormPage {
@@ -90,7 +105,13 @@ export class BankFormPage {
 		queryKey: ['locations', 'list'],
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
+	/** Brief 26 B6: the locations it can be used at, for the "Used at" search. */
+	readonly placeOptions = computed(() =>
+		(this.locations.data() ?? []).filter((l) => l.active).map((l) => ({ id: l.id, name: l.name })),
+	);
 	readonly form = signal<BankAccountWrite>(blank());
+	/** B8: why the account couldn't be switched off, as word keys. */
+	readonly inUse = signal<string[]>([]);
 	readonly version = signal(0);
 	readonly upiText = signal('');
 	readonly busy = signal(false);
@@ -129,6 +150,7 @@ export class BankFormPage {
 			ratePercent: a.ratePercent,
 			maturesOn: a.maturesOn,
 			locationId: a.locationId,
+			locationIds: a.locationIds,
 			openingINR: a.openingINR,
 			openingOn: a.openingOn,
 			chequeFrom: a.chequeFrom,
@@ -142,6 +164,12 @@ export class BankFormPage {
 
 	set<K extends keyof BankAccountWrite>(key: K, value: BankAccountWrite[K]): void {
 		this.form.update((f) => ({ ...f, [key]: value }));
+	}
+
+	/** B6 "Used at": the locations picked; its own vouchers book at the first. */
+	pickPlaces(ids: unknown[]): void {
+		const locationIds = ids.map(String);
+		this.form.update((f) => ({ ...f, locationIds, locationId: locationIds[0] ?? f.locationId }));
 	}
 
 	/** The IFSC fills the bank, from the app's own list, when it knows it. */
@@ -164,6 +192,7 @@ export class BankFormPage {
 		};
 		this.busy.set(true);
 		this.problem.set(null);
+		this.inUse.set([]);
 		try {
 			const id = this.id();
 			const saved = await firstValueFrom(
@@ -172,7 +201,9 @@ export class BankFormPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.router.navigate(['/accounts/banks', saved.id]);
 		} catch (error) {
-			this.problem.set(bankProblemKey(apiProblem(error, '')));
+			const code = apiProblem(error, '');
+			this.inUse.set(bankInUseKeys(code));
+			this.problem.set(this.inUse().length ? 'bank_problem_in_use' : bankProblemKey(code));
 		} finally {
 			this.busy.set(false);
 		}

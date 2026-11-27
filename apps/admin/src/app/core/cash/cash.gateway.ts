@@ -148,6 +148,8 @@ const CASH_CODES = new Set([
 	'cash_difference_unsettled',
 	'cash_limit_exceeded',
 	'cash_move_needs_bank',
+	'cash_no_bank_linked',
+	'cash_bank_not_linked_here',
 	'cash_move_same_box',
 	'cash_no_denomination_on',
 	'cash_nothing_to_settle',

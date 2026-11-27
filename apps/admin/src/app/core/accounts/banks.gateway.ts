@@ -14,9 +14,11 @@ import type {
 	BankLine,
 	BankLinePage,
 	BankLineQuery,
+	BankTransferWrite,
 	BookEntry,
 	Brs,
 	IfscLookup,
+	JournalVoucher,
 	MatchRule,
 	MatchRuleWrite,
 	ReconcilePeriod,
@@ -67,6 +69,16 @@ export class BanksGateway {
 
 	edit(id: string, write: BankAccountWrite & { version: number }): Observable<BankAccount> {
 		return this.http.put<BankAccount>(this.api(`/${encodeURIComponent(id)}`), write);
+	}
+
+	/** Brief 26 B6: money moved between two bank accounts, posted as one contra. */
+	transfer(write: BankTransferWrite): Observable<JournalVoucher> {
+		return this.http.post<JournalVoucher>(this.api('/transfer'), write);
+	}
+
+	/** B7: exactly these bank accounts are used at the location (from its form). */
+	linkLocation(locationId: string, bankIds: readonly string[]): Observable<BankAccount[]> {
+		return this.http.put<BankAccount[]>(this.api(`/location/${encodeURIComponent(locationId)}`), { bankIds });
 	}
 
 	layouts(): Observable<BankLayout[]> {

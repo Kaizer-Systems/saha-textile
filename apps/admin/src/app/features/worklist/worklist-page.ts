@@ -17,7 +17,8 @@ import type { WorklistRow } from '@saha-textile/contracts';
 
 export const WORKLIST_NEEDS = ['approve', 'fix', 'check'] as const;
 /** Brief 26 N1: the tabs, each with its count. */
-export const WORKLIST_AREAS = ['attendance', 'payroll', 'stock', 'purchases', 'content', 'access'] as const;
+// Brief 26 B7: "Setup to finish" last, for administrators.
+export const WORKLIST_AREAS = ['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'setup'] as const;
 
 /**
  * The worklist (brief 26 WL1, approved 2026-11-26): every item waiting on the signed-in person, from anywhere in
@@ -73,6 +74,8 @@ export class WorklistPage {
 
 	/** What a row says, in the reader's words. */
 	what(r: WorklistRow): string {
+		// Brief 26 B7: a setup row names its own missing step.
+		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
 		// Brief 26 PN4: a penalty correction names its change in the reader's words.
 		const params =
 			r.kind === 'penalty_correction'

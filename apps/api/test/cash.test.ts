@@ -58,7 +58,14 @@ const notes = (five: number, hundred = 0) => ({
 	],
 });
 
-function setup(options: { limit?: number | null } = {}) {
+/** Brief 26 B6: HDFC and the overdraft are used at Gariahat; the SBI account is switched off; Barasat has none. */
+const BANKS = [
+	{ id: 'bank_hdfc', ledgerId: 'led_hdfc', shortName: 'HDFC', active: true, locationIds: ['loc_gar'] },
+	{ id: 'bank_od', ledgerId: 'led_od', shortName: 'HDFC overdraft', active: true, locationIds: ['loc_gar'] },
+	{ id: 'bank_sbi', ledgerId: 'led_sbi', shortName: 'SBI', active: false, locationIds: ['loc_gar', 'loc_bar'] },
+];
+
+function setup(options: { limit?: number | null; banks?: boolean } = {}) {
 	const repo = new MemoryCash();
 	const ledger = new MemoryLedger();
 	const logged: unknown[][] = [];
@@ -86,6 +93,7 @@ function setup(options: { limit?: number | null } = {}) {
 		ledger as never,
 		locations as never,
 		log as never,
+		options.banks === false ? undefined : { list: async () => BANKS as never },
 	);
 	cash.onModuleInit();
 	let n = 0;
@@ -519,12 +527,44 @@ describe('moving cash on the sheet', () => {
 		await s.repo.saveBox({ ...petty, active: false });
 		await expect(move({ toId: petty.id })).rejects.toMatchObject({ response: { message: 'cash_move_same_box' } });
 		await expect(move({ kind: 'bank_deposit', toId: 'led_ref' })).rejects.toMatchObject({
-			response: { message: 'cash_move_needs_bank' },
+			response: { message: 'cash_bank_not_linked_here' },
+		});
+		// Brief 26 B6: a switched-off account isn't offered, even where it is linked.
+		await expect(move({ kind: 'bank_deposit', toId: 'led_sbi' })).rejects.toMatchObject({
+			response: { message: 'cash_bank_not_linked_here' },
 		});
 		await s.cash.count(opened.sheet.id, notes(0), cashier, DAY);
 		await expect(move({ kind: 'bank_deposit', toId: 'led_hdfc' })).rejects.toMatchObject({
 			response: { message: 'cash_sheet_not_open' },
 		});
+	});
+
+	it('keeps deposits and moves off at a location with no bank account linked, and says which banks a sheet may use (brief 26 B7)', async () => {
+		const s = setup();
+		const { till, barasat } = await withBoxes(s);
+		const here = await s.cash.open({ boxId: till.id, count: notes(0), carryDifference: false }, cashier, DAY);
+		expect(here.banksHere).toEqual([
+			{ id: 'led_hdfc', name: 'HDFC' },
+			{ id: 'led_od', name: 'HDFC overdraft' },
+		]);
+		const there = await s.cash.open({ boxId: barasat.id, count: notes(0), carryDifference: false }, far, DAY);
+		expect(there.banksHere).toEqual([]);
+		for (const write of [
+			{ kind: 'bank_deposit', toId: 'led_hdfc' },
+			{ kind: 'box_move', toId: till.id },
+		] as const)
+			await expect(
+				s.cash.move(there.sheet.id, { amountPaise: 100, slip: '', note: '', ...write }, far, DAY),
+			).rejects.toMatchObject({ response: { message: 'cash_no_bank_linked' } });
+		// Without the bank accounts at all, no location has one.
+		const bare = setup({ banks: false });
+		const { till: bareTill } = await withBoxes(bare);
+		const opened = await bare.cash.open(
+			{ boxId: bareTill.id, count: notes(0), carryDifference: false },
+			cashier,
+			DAY,
+		);
+		expect(opened.banksHere).toEqual([]);
 	});
 
 	it('writes no line for a voucher that touches no box, and names a line by its voucher when there is no source', async () => {
@@ -758,7 +798,7 @@ describe('settling a difference (O8)', () => {
 				manager,
 				NEXT,
 			),
-		).rejects.toMatchObject({ response: { message: 'cash_move_needs_bank' } });
+		).rejects.toMatchObject({ response: { message: 'cash_bank_not_linked_here' } });
 		await expect(s.cash.settle(sheet.id, write({ how: 'theft' }), manager, NEXT)).rejects.toMatchObject({
 			response: { message: 'police_report_required' },
 		});

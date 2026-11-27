@@ -25,7 +25,7 @@ describe('the worklist', () => {
 		expect(contracts.WorklistKind).toBe(WorklistKind);
 	});
 
-	it('knows nine kinds of item today (brief 26 N2 added transfers and expense claims)', () => {
+	it('knows ten kinds of item today (brief 26 N2 added transfers and expense claims, B7 setup steps)', () => {
 		expect(WorklistKind.options).toEqual([
 			'attendance_change',
 			'leave_asked',
@@ -36,6 +36,7 @@ describe('the worklist', () => {
 			'penalty_correction',
 			'transfer_request',
 			'expense_claim',
+			'setup',
 		]);
 	});
 

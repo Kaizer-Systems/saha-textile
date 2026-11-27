@@ -43,6 +43,7 @@ import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
+import { SetupChecksService } from './setup-checks';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -73,6 +74,8 @@ export class WorklistService {
 		@Inject(TransfersService)
 		private readonly transfers: Pick<TransfersService, 'list' | 'decide'> | null = null,
 		@Optional() @Inject(ClaimsService) private readonly claims: Pick<ClaimsService, 'list'> | null = null,
+		/** Brief 26 B7: the "Setup to finish" tab, for administrators. */
+		@Optional() @Inject(SetupChecksService) private readonly setup: Pick<SetupChecksService, 'rows'> | null = null,
 	) {}
 
 	/** N2: a wide period for lists that page by dates. */
@@ -222,6 +225,7 @@ export class WorklistService {
 		const today = istDay(now);
 		if (may('transfer.approve')) out.push(...(await this.transferRows(principal, today)));
 		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
+		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 

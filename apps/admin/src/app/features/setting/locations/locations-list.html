@@ -47,6 +47,9 @@
 						<span class="badge bg-light text-dark me-1">{{ 'location_office' | transloco }}</span>
 						} @if (l.shipsOnline) {
 						<span class="badge bg-light text-dark me-1">{{ 'location_ships_online' | transloco }}</span>
+						} @if (l.needsBank) {
+						<!-- Brief 26 B7: a store or cash location with no bank account linked. -->
+						<span class="badge bg-danger me-1">{{ 'location_needs_bank' | transloco }}</span>
 						}
 					</td>
 					<td>

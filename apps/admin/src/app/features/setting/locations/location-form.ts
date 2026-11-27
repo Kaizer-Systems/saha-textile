@@ -8,6 +8,7 @@ import { GST_STATES } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -67,6 +68,7 @@ export class LocationFormPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly router = inject(Router);
 	private readonly auth = inject(AuthStore);
+	private readonly banksGateway = inject(BanksGateway);
 
 	readonly states = GST_STATES.filter((s) => !s.retired);
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
@@ -85,6 +87,29 @@ export class LocationFormPage {
 	readonly current = computed(() =>
 		this.isNew() ? null : (this.list.data()?.find((l) => l.id === this.id()) ?? null),
 	);
+	/** Brief 26 B7: who may link bank accounts here, the accounts to choose from, and those ticked. */
+	readonly canLinkBanks = computed(() => this.auth.permissions().includes('accounts.edit'));
+	readonly banks = injectQuery(() => ({
+		queryKey: BANK_KEYS.list,
+		queryFn: () => firstValueFrom(this.banksGateway.list()),
+		enabled: this.canLinkBanks(),
+	}));
+	readonly bankChoices = computed(() => (this.banks.data()?.items ?? []).filter((b) => b.active));
+	/** Null until a tick changes: the location's links as saved. */
+	readonly bankTicks = signal<string[] | null>(null);
+	readonly ticked = computed(
+		() =>
+			this.bankTicks() ??
+			this.bankChoices()
+				.filter((b) => !!this.id() && b.locationIds.includes(this.id() as string))
+				.map((b) => b.id),
+	);
+
+	tickBank(id: string, on: boolean): void {
+		const rest = this.ticked().filter((x) => x !== id);
+		this.bankTicks.set(on ? [...rest, id] : rest);
+	}
+
 	/** Only registrations in this location's State (J2): another State needs its own. */
 	readonly registrationChoices = computed(() =>
 		(this.registrations.data() ?? []).filter((r) => r.stateCode === this.form().stateCode),
@@ -101,8 +126,9 @@ export class LocationFormPage {
 				void id;
 				void createdAt;
 				void updatedBy;
-				const { people, ...write } = rest as typeof rest & { people?: number };
+				const { people, needsBank, ...write } = rest as typeof rest & { people?: number; needsBank?: boolean };
 				void people;
+				void needsBank;
 				this.form.set({ ...write, expectedUpdatedAt: updatedAt });
 			});
 		});
@@ -186,29 +212,57 @@ export class LocationFormPage {
 		this.saving.set(true);
 		try {
 			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
-			if (this.isNew()) await firstValueFrom(this.gateway.create(body));
-			else await firstValueFrom(this.gateway.save(this.id()!, body));
+			const saved = this.isNew()
+				? await firstValueFrom(this.gateway.create(body))
+				: await firstValueFrom(this.gateway.save(this.id()!, body));
+			// B7: the bank accounts ticked, once the location exists.
+			const ticks = this.bankTicks();
+			if (ticks && this.canLinkBanks()) {
+				await firstValueFrom(this.banksGateway.linkLocation(saved.id, ticks));
+				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.list });
+			}
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
 			this.notifier.showSuccess(this.transloco.translate('location_saved'));
 			await this.router.navigate(['/setting/locations']);
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			this.notifier.showError(
-				this.transloco.translate(
-					code.startsWith('location_problem:')
-						? `location_problem_${code.split(':')[1]}`
-						: 'location_save_failed',
-				),
-			);
+			this.notifier.showError(this.problemText(error, 'location_save_failed'));
 		} finally {
 			this.saving.set(false);
 		}
 	}
 
+	/**
+	 * A refusal in words: `location_problem:<what>`, and brief 26 B8's `location_problem:in_use:<reason>=<n>,…`
+	 * listing everything still open or held there, and `shift_in_use` naming who still works a removed shift.
+	 */
+	problemText(error: unknown, fallback: string): string {
+		const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
+		if (!code.startsWith('location_problem:')) return this.transloco.translate(fallback);
+		const [, what, list = ''] = code.split(':');
+		// B8: a named shift people still work: `shift_in_use:<shift>=<person>;<person>`.
+		if (what === 'shift_in_use') {
+			const [shift, people = ''] = list.split('=');
+			return this.transloco.translate('location_problem_shift_in_use', {
+				shift,
+				people: people.split(';').join(', '),
+			});
+		}
+		if (what !== 'in_use') return this.transloco.translate(`location_problem_${what}`);
+		const items = list
+			.split(',')
+			.map((pair) => pair.split('='))
+			.map(([reason, count]) => this.transloco.translate(`location_in_use_${reason}`, { count }));
+		return this.transloco.translate('location_problem_in_use', { list: items.join(', ') });
+	}
+
 	async toggleActive(): Promise<void> {
 		const current = this.current();
 		if (!current || !this.canEdit()) return;
-		await firstValueFrom(this.gateway.setActive(current.id, !current.active));
-		await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+		try {
+			await firstValueFrom(this.gateway.setActive(current.id, !current.active));
+			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+		} catch (error) {
+			this.notifier.showError(this.problemText(error, 'location_save_failed'));
+		}
 	}
 }

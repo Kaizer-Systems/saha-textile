@@ -1,0 +1,85 @@
+/**
+ * Brief 26 B7, B8: the setup steps still to finish, whichever order things were set up in. Each is one row on the
+ * worklist's "Setup to finish" tab for administrators, naming what is missing; the facts are read where they are kept.
+ */
+
+export type SetupCheck =
+	| 'location_no_bank'
+	| 'store_no_gst'
+	| 'state_no_payroll_rules'
+	| 'gateway_keys_missing'
+	| 'paypal_keys_missing'
+	| 'messages_not_set_up'
+	| 'pf_numbers_missing'
+	| 'esi_numbers_missing';
+
+export interface SetupFacts {
+	locations: readonly {
+		id: string;
+		name: string;
+		active: boolean;
+		store: boolean;
+		gstRegistrationId: string | null;
+		/** No bank account linked where one is needed (B7). */
+		needsBank: boolean;
+	}[];
+	/** Employees still on the books, each with their work location's State. */
+	people: readonly { stateCode: string }[];
+	/** The States the payroll rules in force cover. */
+	ruleStates: readonly string[];
+	/** Online payment in rupees, and PayPal for other currencies: whether their keys are set. */
+	gateway: { inr: boolean; paypal: boolean };
+	/** Messages really go out (MSG91 set up), not only to the server's log. */
+	messages: boolean;
+	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
+	pfMissing: number;
+	esiMissing: number;
+}
+
+export interface SetupItem {
+	check: SetupCheck;
+	/** Stable: the same missing step keeps its key until it is done. */
+	key: string;
+	params: Record<string, string | number>;
+	/** The record the row opens, when it names one. */
+	recordId: string | null;
+}
+
+export function setupItems(facts: SetupFacts): SetupItem[] {
+	const items: SetupItem[] = [];
+	for (const l of facts.locations.filter((x) => x.active)) {
+		if (l.needsBank) items.push({ check: 'location_no_bank', key: l.id, params: { name: l.name }, recordId: l.id });
+		if (l.store && !l.gstRegistrationId)
+			items.push({ check: 'store_no_gst', key: l.id, params: { name: l.name }, recordId: l.id });
+	}
+	const covered = new Set(facts.ruleStates);
+	const missing = new Map<string, number>();
+	for (const p of facts.people)
+		if (!covered.has(p.stateCode)) missing.set(p.stateCode, (missing.get(p.stateCode) ?? 0) + 1);
+	for (const [state, count] of [...missing].sort(([a], [b]) => a.localeCompare(b)))
+		items.push({ check: 'state_no_payroll_rules', key: state, params: { state, count }, recordId: null });
+	if (!facts.gateway.inr) items.push({ check: 'gateway_keys_missing', key: 'inr', params: {}, recordId: null });
+	if (!facts.gateway.paypal) items.push({ check: 'paypal_keys_missing', key: 'paypal', params: {}, recordId: null });
+	if (!facts.messages) items.push({ check: 'messages_not_set_up', key: 'msg91', params: {}, recordId: null });
+	if (facts.pfMissing)
+		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });
+	if (facts.esiMissing)
+		items.push({ check: 'esi_numbers_missing', key: 'esi', params: { count: facts.esiMissing }, recordId: null });
+	return items;
+}
+
+/**
+ * B7: the active locations that need a bank account: a store, or anywhere with an active cash box, with no active
+ * bank account linked to it.
+ */
+export function locationsNeedingBank(
+	locations: readonly { id: string; active: boolean; store: boolean }[],
+	accounts: readonly { active: boolean; locationIds: readonly string[] }[],
+	boxes: readonly { active: boolean; locationId: string }[],
+): Set<string> {
+	const withCash = new Set(boxes.filter((b) => b.active).map((b) => b.locationId));
+	const linked = new Set(accounts.filter((a) => a.active).flatMap((a) => a.locationIds));
+	return new Set(
+		locations.filter((l) => l.active && (l.store || withCash.has(l.id)) && !linked.has(l.id)).map((l) => l.id),
+	);
+}

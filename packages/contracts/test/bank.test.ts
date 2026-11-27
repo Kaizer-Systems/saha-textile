@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { BANK_CHIPS, BankAccountEdit, BankAccountWrite, Ifsc, IfscQuery } from '../src/bank';
+import {
+	BANK_CHIPS,
+	BankAccountEdit,
+	BankAccountWrite,
+	BankTransferWrite,
+	Ifsc,
+	IfscQuery,
+	LocationBanksWrite,
+} from '../src/bank';
 import { BankLayoutWrite, BankLineQuery, StatementPreviewWrite, StatementSaveWrite } from '../src/bank-statement';
 
 /** Bank accounts and statements (accounts brief BA1–BA6): what the screens send. */
@@ -54,5 +62,17 @@ describe('bank account contracts', () => {
 			page: 1,
 			pageSize: 50,
 		});
+	});
+});
+
+describe('bank accounts at locations, and transfers between them (brief 26 B6, B7)', () => {
+	it('reads a transfer between two different accounts, and the accounts a location uses', () => {
+		const transfer = { fromId: 'bank_1', toId: 'bank_2', amountPaise: 20_000_000, date: '2026-11-28' };
+		expect(BankTransferWrite.parse(transfer)).toEqual({ ...transfer, reference: '', note: '' });
+		expect(BankTransferWrite.safeParse({ ...transfer, toId: 'bank_1' }).error?.issues[0]?.message).toBe(
+			'bank_transfer_same_account',
+		);
+		expect(BankTransferWrite.safeParse({ ...transfer, amountPaise: 0 }).success).toBe(false);
+		expect(LocationBanksWrite.parse({ bankIds: ['bank_1'] })).toEqual({ bankIds: ['bank_1'] });
 	});
 });

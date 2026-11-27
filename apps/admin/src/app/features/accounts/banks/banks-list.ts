@@ -3,7 +3,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_CHIPS, BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -12,6 +13,8 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Table } from '@shared/ui/table/table';
+
+import { BankTransferPopup } from './transfer-popup';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { BankAccountRow } from '@saha-textile/contracts';
@@ -41,6 +44,8 @@ export class BanksListPage {
 	private readonly gateway = inject(BanksGateway);
 	private readonly router = inject(Router);
 	private readonly transloco = inject(TranslocoService);
+	private readonly modals = inject(NgbModal);
+	private readonly queries = inject(QueryClient);
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
 	readonly chips = BANK_CHIPS;
@@ -62,11 +67,19 @@ export class BanksListPage {
 				{ title: 'bank_account', dataField: 'accountHtml' },
 				{ title: 'bank_kind', dataField: 'kindText' },
 				{ title: 'bank_number', dataField: 'numberShown' },
+				// Brief 26 B6: the locations it is used at, or that it is linked to none.
+				{ title: 'bank_used_at', dataField: 'usedAtHtml' },
 				{ title: 'bank_in_books', dataField: 'balanceText', align: 'end' },
 				{ title: 'bank_last_statement', dataField: 'statementText' },
 			],
 			rowActions: [
 				{ label: 'al_view', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'accounts.index' },
+				{
+					label: 'bank_transfer',
+					actionToPerform: 'transfer',
+					icon: 'ri-arrow-left-right-line',
+					permission: 'accounts.edit',
+				},
 			],
 			data: items.map((row) => ({
 				...row,
@@ -75,6 +88,14 @@ export class BanksListPage {
 					row.lands.map((key) => t(`bank_lands_${key}`)).join(', ') || row.bankName,
 				)}</small>`,
 				kindText: t(`bank_kind_${row.kind}`),
+				usedAtHtml: row.usedAt.length
+					? row.usedAt
+							.map(
+								(p) =>
+									`<span class="badge bg-light text-dark me-1 border">${escapeHtml(p.name)}</span>`,
+							)
+							.join('')
+					: `<span class="text-muted">${escapeHtml(t('bank_used_nowhere'))}</span>`,
 				balanceText: drCr(row.balancePaise),
 				statementText: row.lastStatementOn ?? '—',
 			})),
@@ -89,6 +110,19 @@ export class BanksListPage {
 	onAction(action: ITableClickedAction): void {
 		const row = action.data as BankTableRow | undefined;
 		if (action.actionToPerform === 'view' && row) this.open(row);
+		if (action.actionToPerform === 'transfer' && row) void this.transfer(row);
+	}
+
+	/** B6: move money from this account to another; one contra. */
+	async transfer(row: BankTableRow): Promise<void> {
+		const popup = this.modals.open(BankTransferPopup, {
+			centered: true,
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'bank_transfer_title',
+		});
+		(popup.componentInstance as BankTransferPopup).start(this.list.data()?.items ?? [], row.id);
+		const done = await popup.result.catch(() => false);
+		if (done) await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 	}
 
 	add(): void {

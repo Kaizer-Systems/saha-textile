@@ -542,6 +542,27 @@
 								/>
 							</div>
 						</div>
+						@if (canLinkBanks() && bankChoices().length) {
+						<!-- Brief 26 B7: the bank accounts used here; deposits and cash moves need one. -->
+						<div class="col-12">
+							<label class="form-label-title d-block">{{ 'location_banks' | transloco }}</label>
+							@for (b of bankChoices(); track b.id) {
+							<label class="form-check d-block">
+								<input
+									class="form-check-input"
+									type="checkbox"
+									[id]="'location_bank_' + b.id"
+									[disabled]="!canEdit()"
+									[checked]="ticked().includes(b.id)"
+									(change)="tickBank(b.id, $any($event.target).checked)"
+								/>
+								{{ b.shortName }}
+								<small class="text-muted">{{ b.numberShown }}</small>
+							</label>
+							}
+							<small class="help-text d-block">{{ 'location_banks_help' | transloco }}</small>
+						</div>
+						}
 					</div>
 				</div>
 			</div>

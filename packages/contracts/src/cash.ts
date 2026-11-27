@@ -294,6 +294,11 @@ export const CashSheetView = z.object({
 	expectedPaise: SignedPaise.nullable(),
 	/** The notes and coins to count, in order. */
 	denominations: z.array(Denomination),
+	/**
+	 * Brief 26 B6, B7: the bank accounts (their ledgers) linked to the box's location. Empty: deposits and cash moves
+	 * are off there until one is linked, and the sheet says so.
+	 */
+	banksHere: z.array(z.object({ id: Id, name: z.string() })).default([]),
 });
 export type CashSheetView = z.infer<typeof CashSheetView>;
 
@@ -404,7 +409,11 @@ export type CashSheetList = z.infer<typeof CashSheetList>;
 /* ------------------------------------------------------------------ petty expenses and refills (O4, O13) */
 
 export const PettyGstBill = z.object({
-	supplierGstin: z.string().trim().toUpperCase().regex(/^\d{2}[A-Z0-9]{13}$/, { message: 'gstin_shape' }),
+	supplierGstin: z
+		.string()
+		.trim()
+		.toUpperCase()
+		.regex(/^\d{2}[A-Z0-9]{13}$/, { message: 'gstin_shape' }),
 	supplierName: z.string().trim().max(120).default(''),
 	billNumber: z.string().trim().min(1).max(16),
 	billDate: IsoDate,

@@ -242,3 +242,23 @@ export function locationFromStore(
 		active: true,
 	};
 }
+
+/** Brief 26 B8: why a location can't be switched off yet, each with how many; empty when it can. */
+export type LocationInUse = 'open_cash_sheet' | 'stock_held' | 'staff_there' | 'open_transfers' | 'open_orders';
+
+export function locationInUse(use: {
+	openSheets: number;
+	stockUnits: number;
+	staff: number;
+	openTransfers: number;
+	openOrders: number;
+}): { reason: LocationInUse; count: number }[] {
+	const all: [LocationInUse, number][] = [
+		['open_cash_sheet', use.openSheets],
+		['stock_held', use.stockUnits],
+		['staff_there', use.staff],
+		['open_transfers', use.openTransfers],
+		['open_orders', use.openOrders],
+	];
+	return all.filter(([, count]) => count > 0).map(([reason, count]) => ({ reason, count }));
+}

@@ -1,0 +1,101 @@
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { injectQuery } from '@tanstack/angular-query-experimental';
+import { firstValueFrom } from 'rxjs';
+
+import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
+import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { rupees } from '@features/accounts/ledger-helpers';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+
+import type { GstMonthRow } from '@saha-textile/contracts';
+
+/** The financial year's first and last months for a day: April to March. */
+export function financialYearMonths(day: string): { from: string; to: string } {
+	const year = Number(day.slice(0, 4));
+	const start = Number(day.slice(5, 7)) >= 4 ? year : year - 1;
+	return { from: `${start}-04`, to: `${start + 1}-03` };
+}
+
+/**
+ * Accounts › GST › Input and output tax by month (brief 26 B11): for one GSTIN, each month's output tax, input credit
+ * (beside what its GSTR-2B allows), credit reversed, tax paid in cash and credit carried, split CGST, SGST and IGST,
+ * from the books, exported like every report.
+ */
+@Component({
+	selector: 'app-gst-by-month-page',
+	imports: [PageWrapper, TranslocoModule, FormsModule],
+	templateUrl: './gst-by-month-page.html',
+})
+export class GstByMonthPage {
+	private readonly gateway = inject(GstReturnsGateway);
+	private readonly company = inject(CompanyGateway);
+	private readonly transloco = inject(TranslocoService);
+
+	readonly inr = (paise: number) => rupees(paise);
+	readonly registrationId = signal('');
+	readonly from = signal(financialYearMonths(new Date(Date.now() + 330 * 60_000).toISOString()).from);
+	readonly to = signal(financialYearMonths(new Date(Date.now() + 330 * 60_000).toISOString()).to);
+	readonly registrations = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.registrations,
+		queryFn: () => firstValueFrom(this.company.registrations()),
+	}));
+	readonly active = computed(() => (this.registrations.data() ?? []).filter((r) => r.active !== false));
+	readonly rows = injectQuery(() => {
+		const query = { gstRegistrationId: this.registrationId(), from: this.from(), to: this.to() };
+		return {
+			queryKey: GST_KEYS.byMonth(query),
+			queryFn: () => firstValueFrom(this.gateway.byMonth(query)),
+			enabled: !!query.gstRegistrationId && !!query.from && !!query.to && query.from <= query.to,
+		};
+	});
+
+	constructor() {
+		effect(() => {
+			const [first] = this.active();
+			if (first && !this.registrationId()) this.registrationId.set(first.id);
+		});
+	}
+
+	/** "CGST · SGST · IGST" under a total. */
+	split(part: GstMonthRow['output']): string {
+		return `${rupees(part.cgst)} · ${rupees(part.sgst)} · ${rupees(part.igst)}`;
+	}
+
+	exportRows(): void {
+		const t = (key: string) => this.transloco.translate(key);
+		const gstin = this.active().find((r) => r.id === this.registrationId())?.gstin ?? '';
+		downloadCsv(
+			`gst-by-month-${gstin}-${this.from()}-${this.to()}.csv`,
+			[
+				t('gst_month'),
+				`${t('gst_output')} CGST`,
+				`${t('gst_output')} SGST`,
+				`${t('gst_output')} IGST`,
+				`${t('gst_input')} CGST`,
+				`${t('gst_input')} SGST`,
+				`${t('gst_input')} IGST`,
+				t('gst_in_2b'),
+				t('gst_reversed'),
+				t('gst_paid_cash'),
+				t('gst_carried'),
+			],
+			(this.rows.data() ?? []).map((r) => [
+				r.month,
+				r.output.cgst / 100,
+				r.output.sgst / 100,
+				r.output.igst / 100,
+				r.input.cgst / 100,
+				r.input.sgst / 100,
+				r.input.igst / 100,
+				r.in2b ? r.in2b.total / 100 : null,
+				r.reversed.total / 100,
+				r.paidInCashPaise / 100,
+				r.carried.total / 100,
+			]),
+		);
+	}
+}

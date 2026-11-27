@@ -1,0 +1,100 @@
+<!-- Brief 26 B11: a GSTIN's input and output tax by month, from the books. -->
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'gst_by_month_title'"
+>
+	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
+		<input
+			class="form-control w-auto"
+			id="gst_month_from"
+			type="month"
+			[attr.aria-label]="'gst_from' | transloco"
+			[ngModel]="from()"
+			(ngModelChange)="from.set($event)"
+		/>
+		<input
+			class="form-control w-auto"
+			id="gst_month_to"
+			type="month"
+			[attr.aria-label]="'gst_to' | transloco"
+			[ngModel]="to()"
+			(ngModelChange)="to.set($event)"
+		/>
+		<select
+			class="form-select w-auto"
+			id="gst_month_registration"
+			[attr.aria-label]="'gst_registration' | transloco"
+			[ngModel]="registrationId()"
+			(ngModelChange)="registrationId.set($event)"
+		>
+			@for (r of active(); track r.id) {
+			<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+			}
+		</select>
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="gst_month_export"
+			[disabled]="!(rows.data() ?? []).length"
+			(click)="exportRows()"
+		>
+			<i class="ri-download-2-line"></i>
+			{{ 'export' | transloco }}
+		</button>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="gst_by_month"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'gst_month' | transloco }}</th>
+					<th class="text-end">{{ 'gst_output' | transloco }}</th>
+					<th class="text-end">{{ 'gst_input' | transloco }}</th>
+					<th class="text-end">{{ 'gst_reversed' | transloco }}</th>
+					<th class="text-end">{{ 'gst_paid_cash' | transloco }}</th>
+					<th class="text-end">{{ 'gst_carried' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of rows.data() ?? []; track r.month) {
+				<tr>
+					<td>{{ r.month }}</td>
+					<td class="text-end">
+						{{ inr(r.output.total) }}
+						<small class="d-block text-muted">{{ split(r.output) }}</small>
+					</td>
+					<td class="text-end">
+						{{ inr(r.input.total) }}
+						<small
+							class="d-block"
+							[class.text-muted]="!r.in2b || r.in2b.total === r.input.total"
+							[class.text-danger]="!!r.in2b && r.in2b.total !== r.input.total"
+						>
+							@if (r.in2b; as twoB) { {{ 'gst_in_2b' | transloco }} {{ inr(twoB.total) }} } @else { {{
+							'gst_no_2b' | transloco }} }
+						</small>
+					</td>
+					<td class="text-end">{{ inr(r.reversed.total) }}</td>
+					<td class="text-end">{{ inr(r.paidInCashPaise) }}</td>
+					<td class="text-end">
+						{{ inr(r.carried.total) }}
+						<small class="d-block text-muted">{{ split(r.carried) }}</small>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted text-center"
+					>
+						{{ 'gst_by_month_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block">{{ 'gst_by_month_help' | transloco }}</small>
+</app-page-wrapper>

@@ -32,6 +32,32 @@ export type GstReturnProblem = z.infer<typeof GstReturnProblem>;
 export const GstTaxHeads = z.object({ igst: z.number().int(), cgst: z.number().int(), sgst: z.number().int() });
 export type GstTaxHeads = z.infer<typeof GstTaxHeads>;
 
+/** Brief 26 B11: tax split by head, with the total, in paise. */
+const GstSplit = z.object({
+	cgst: z.number().int(),
+	sgst: z.number().int(),
+	igst: z.number().int(),
+	total: z.number().int(),
+});
+
+/** B11: one month of a GSTIN's GST from the books (Accounts › GST › Input and output tax by month). */
+export const GstMonthRow = z.object({
+	month: YearMonth,
+	output: GstSplit,
+	input: GstSplit,
+	reversed: GstSplit,
+	paidInCashPaise: z.number().int(),
+	carried: GstSplit,
+	/** The credit the month's GSTR-2B allows (its accepted lines); null until one is imported. */
+	in2b: GstSplit.nullable(),
+});
+export type GstMonthRow = z.infer<typeof GstMonthRow>;
+
+export const GstMonthQuery = z
+	.object({ gstRegistrationId: Id, from: YearMonth, to: YearMonth })
+	.refine((q) => q.from <= q.to, { message: 'months_backwards' });
+export type GstMonthQuery = z.infer<typeof GstMonthQuery>;
+
 /** Q7: each credit's use against output tax (s.49, rule 88A), what is paid in cash and what is carried forward. */
 export const GstSetOff = z.object({
 	liability: GstTaxHeads,

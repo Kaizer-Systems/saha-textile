@@ -17,6 +17,8 @@ import type {
 	Gstr2bImportWrite,
 	Gstr2bQuery,
 	Gstr2bView,
+	GstMonthQuery,
+	GstMonthRow,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -26,6 +28,7 @@ export const GST_KEYS = {
 	one: (id: string) => ['gst-returns', 'one', id] as const,
 	twoB: (query: Gstr2bQuery) => ['gst-returns', '2b', query] as const,
 	annual: (query: GstAnnualQuery) => ['gst-returns', 'annual', query] as const,
+	byMonth: (query: GstMonthQuery) => ['gst-returns', 'by-month', query] as const,
 };
 
 /** GST returns from the books (accounts brief G3, G4, G6) and GSTR-2B against our purchases (G5). */
@@ -70,6 +73,13 @@ export class GstReturnsGateway {
 	}
 
 	private readonly twoBApi = (path = '') => `${runtimeConfig.apiUrl}/admin/accounts/gst/2b${path}`;
+
+	/** Brief 26 B11: a GSTIN's input and output tax by month, from the books. */
+	byMonth(query: GstMonthQuery): Observable<GstMonthRow[]> {
+		return this.http.get<GstMonthRow[]>(`${runtimeConfig.apiUrl}/admin/accounts/gst/by-month`, {
+			params: { ...query },
+		});
+	}
 
 	twoB(query: Gstr2bQuery): Observable<Gstr2bView> {
 		return this.http.get<Gstr2bView>(this.twoBApi(), { params: { ...query } });

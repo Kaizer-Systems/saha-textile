@@ -4,3 +4,4 @@ export * from './gstr3b-rules';
 export * from './gst-annual';
 export * from './gst-calendar';
 export * from './gst-schemes';
+export * from './gst-by-month';

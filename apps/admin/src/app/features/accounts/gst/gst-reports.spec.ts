@@ -60,8 +60,8 @@ const cells = (fixture: { nativeElement: HTMLElement }) =>
 	);
 
 describe('who a GST report is for', () => {
-	it('lists the fifteen reports in the drawn order, each named by its form or in words', () => {
-		expect(GST_REPORTS).toHaveLength(15);
+	it('lists the sixteen reports in the drawn order, each named by its form or in words', () => {
+		expect(GST_REPORTS).toHaveLength(16);
 		expect(GST_REPORTS.map((r) => r.key)).toEqual([
 			'gstr1',
 			'gstr1a',
@@ -78,12 +78,15 @@ describe('who a GST report is for', () => {
 			'edocs',
 			'ledgers',
 			'books',
+			// Brief 26 B11.
+			'by_month',
 		]);
 		expect(GST_REPORTS.filter((r) => r.name === null).map((r) => r.key)).toEqual([
 			'gstr7',
 			'edocs',
 			'ledgers',
 			'books',
+			'by_month',
 		]);
 	});
 
@@ -132,7 +135,7 @@ describe('the GST reports page (G7)', () => {
 		expect(page.registrationId()).toBe('r1');
 		expect(page.terms()).toEqual(terms('regular', 'monthly'));
 		const rows = cells(fixture);
-		expect(rows).toHaveLength(15);
+		expect(rows).toHaveLength(16);
 		const gstr1 = rows[0]?.[0]?.querySelector('a');
 		expect([gstr1?.textContent?.trim(), gstr1?.getAttribute('href')]).toEqual([
 			'GSTR-1 / IFF',

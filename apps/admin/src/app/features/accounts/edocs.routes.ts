@@ -93,6 +93,8 @@ export default [
 	{ path: 'gst/returns/:id', loadComponent: () => import('./gst/gstr1-page').then((m) => m.Gstr1Page) },
 	// Input credit check: GSTR-2B against our purchases (G5).
 	{ path: 'gst/2b', loadComponent: () => import('./gst/gstr2b-page').then((m) => m.Gstr2bPage) },
+	// Brief 26 B11: input and output tax by month.
+	{ path: 'gst/by-month', loadComponent: () => import('./gst/gst-by-month-page').then((m) => m.GstByMonthPage) },
 	// GST reports (G7) and GSTR-9 against the books (G9).
 	{ path: 'gst/reports', loadComponent: () => import('./gst/gst-reports-page').then((m) => m.GstReportsPage) },
 	{ path: 'gst/annual', loadComponent: () => import('./gst/gstr9-page').then((m) => m.Gstr9Page) },

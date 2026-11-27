@@ -42,6 +42,8 @@ export const GST_REPORTS: readonly GstReport[] = [
 	{ key: 'edocs', name: null, forWhom: 'monthly', link: '/accounts/e-invoices' },
 	{ key: 'ledgers', name: null, forWhom: 'any_time', link: '/accounts/ledgers' },
 	{ key: 'books', name: null, forWhom: 'monthly', link: '/accounts/gst/annual' },
+	// Brief 26 B11: input and output tax by month, from the books.
+	{ key: 'by_month', name: null, forWhom: 'any_time', link: '/accounts/gst/by-month' },
 ];
 
 /** "For you": the report's cadence, or "not for you" when the GSTIN's terms rule it out. */

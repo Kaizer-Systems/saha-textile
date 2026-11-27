@@ -120,6 +120,17 @@ export function payslipData(input: PayslipInput): DocumentData {
 		},
 		zero: !row.arrearsPaise,
 	});
+	// Brief 26 N6: pay for extra working days, one line naming the days.
+	const extraDays = (row.extraDays ?? []).map((x) => Number(x.day.slice(8))).join(', ');
+	earnings.push({
+		cells: {
+			head: extraDays ? `Extra day pay (${extraDays} ${monthShort(input.month)})` : 'Extra day pay',
+			monthlyRate: money(0),
+			thisMonth: money(row.extraDayPaise ?? 0),
+			yearToDate: money(ytd((r) => r.extraDayPaise ?? 0)),
+		},
+		zero: !row.extraDayPaise,
+	});
 	const monthlyRate = Math.round(Object.values(employee?.structure ?? {}).reduce((s, v) => s + v, 0) * 100);
 	const deduction = (head: string, pick: (r: PayrollRow) => number) => {
 		const now = pick(row);

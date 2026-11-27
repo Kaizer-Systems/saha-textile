@@ -5,6 +5,7 @@ import {
 	Body,
 	ConflictException,
 	Controller,
+	Delete,
 	ForbiddenException,
 	Get,
 	Header,
@@ -21,13 +22,16 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	DayChange,
 	IsoDate,
+	CalendarDayWrite,
 	LeaveAsk,
+	MarkEveryone,
 	PenaltyCorrectionWrite,
 	YearMonth,
 	type Attendance,
 	type AttendanceDay,
 	type AttendanceMonthGrid,
 	type AttendanceRow,
+	type CalendarDay,
 	type Employee,
 	type MyAttendance,
 	type PenaltyCorrection,
@@ -36,6 +40,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	crossesMidnight,
+	extraDayEarned,
+	locationShift,
 	daysOfMonth,
 	lateMinutes,
 	leaveLeft,
@@ -48,6 +54,7 @@ import {
 	type AttendanceDayRepository,
 	type AttendanceRepository,
 	type AuditLogRepository,
+	type CalendarDayRepository,
 	type EmployeeRepository,
 	type LeaveRule,
 	type LeaveType,
@@ -63,6 +70,7 @@ import {
 	ATTENDANCE_DAY_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	CALENDAR_DAY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -110,6 +118,7 @@ const blankPenaltyMonth = (e: Pick<Employee, 'id' | 'locationId'>, month: string
 	locationId: e.locationId,
 	corrections: [],
 	taken: null,
+	credited: {},
 	version: 0,
 });
 
@@ -145,6 +154,10 @@ export class AttendanceDaysService {
 		@Optional()
 		@Inject(PenaltiesService)
 		private readonly penalties: PenaltiesService | null = null,
+		// Brief 26 N6, N7: extra working days and closures (optional, so an older composition still starts).
+		@Optional()
+		@Inject(CALENDAR_DAY_REPOSITORY)
+		private readonly calendarDays: CalendarDayRepository | null = null,
 	) {}
 
 	/**
@@ -181,18 +194,26 @@ export class AttendanceDaysService {
 
 	/** A month's rules for each store: its shift, its calendar (weekly offs and its State's holidays), leave paid. */
 	private async monthContext(month: string) {
-		const [{ states, shifts }, locations] = await Promise.all([this.rules.forMonth(month), this.locations.list()]);
-		const stateOf = (locationId: string) =>
-			states.find((s) => s.stateCode === locations.find((l) => l.id === locationId)?.stateCode);
-		// PN2: a person's own shift, else their store's.
-		const shiftFor = (e: Pick<Employee, 'locationId' | 'shift'>) => e.shift ?? shiftOf(shifts, e.locationId);
+		const [{ states, shifts }, locations, marked] = await Promise.all([
+			this.rules.forMonth(month),
+			this.locations.list(),
+			this.calendarDays?.month(month) ?? Promise.resolve([] as CalendarDay[]),
+		]);
+		const locationOf = (locationId: string) => locations.find((l) => l.id === locationId);
+		const stateOf = (locationId: string) => states.find((s) => s.stateCode === locationOf(locationId)?.stateCode);
+		// N4: the location's named shift (its first) and its closed days, else the store's shift in the rules.
+		const shift = (locationId: string) => locationShift(locationOf(locationId), null, shiftOf(shifts, locationId));
+		// PN2, N4: a person's own times, else the named shift they work, else their location's.
+		const shiftFor = (e: Pick<Employee, 'locationId' | 'shift' | 'shiftKey'>) =>
+			e.shift ?? locationShift(locationOf(e.locationId), e.shiftKey, shiftOf(shifts, e.locationId));
 		return {
-			shift: (locationId: string) => shiftOf(shifts, locationId),
+			marked,
+			shift,
 			shiftFor,
 			calendar: (locationId: string) =>
-				storeCalendar(month, locationId, shiftOf(shifts, locationId), stateOf(locationId)?.holidays ?? []),
-			calendarFor: (e: Pick<Employee, 'locationId' | 'shift'>) =>
-				storeCalendar(month, e.locationId, shiftFor(e), stateOf(e.locationId)?.holidays ?? []),
+				storeCalendar(month, locationId, shift(locationId), stateOf(locationId)?.holidays ?? [], marked),
+			calendarFor: (e: Pick<Employee, 'locationId' | 'shift' | 'shiftKey'>) =>
+				storeCalendar(month, e.locationId, shiftFor(e), stateOf(e.locationId)?.holidays ?? [], marked),
 			paidAs: (locationId: string) => {
 				const paid = new Map((stateOf(locationId)?.leaveTypes ?? []).map((t) => [t.key, t.paid] as const));
 				return (key: string) => paid.get(key) ?? 'unpaid';
@@ -213,7 +234,8 @@ export class AttendanceDaysService {
 		const byPenalty = (key: string, from: string, to: string) =>
 			penalised
 				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
-				.reduce((sum, m) => sum + (m.taken?.leaveByType[key] ?? 0), 0);
+				// N6: compensatory days off earned on extra working days count against the leave taken.
+				.reduce((sum, m) => sum + (m.taken?.leaveByType[key] ?? 0) - (m.credited[key] ?? 0), 0);
 		const taken = (key: string, waiting: boolean) => (from: string, to: string) =>
 			days
 				.filter((d) => d.day >= from && d.day <= to)
@@ -316,12 +338,25 @@ export class AttendanceDaysService {
 		e: Employee,
 		records: readonly AttendanceDay[],
 		context: Awaited<ReturnType<AttendanceDaysService['monthContext']>>,
-	): Promise<{ row: AttendanceRow; penalty: Awaited<ReturnType<AttendanceDaysService['penaltyTaken']>> }> {
+	): Promise<{
+		row: AttendanceRow;
+		penalty: Awaited<ReturnType<AttendanceDaysService['penaltyTaken']>>;
+		credited: Record<string, number>;
+	}> {
 		const counted = this.count(month, e, records, context);
 		const penalty = await this.penaltyTaken(e, month, context);
 		const leave = Object.entries(counted.leaveByType);
 		const penaltyLeave = Object.entries(penalty?.leaveByType ?? {});
 		const withoutPay = penalty?.withoutPay ?? 0;
+		// Brief 26 N6: the extra working days at the person's location they worked: pay lines and days off earned.
+		const extraDays: NonNullable<AttendanceRow['extraDays']> = [];
+		const credited: Record<string, number> = {};
+		for (const m of context.marked.filter((x) => x.kind === 'extra' && x.locationId === e.locationId)) {
+			const record = records.find((d) => d.day === m.day && isSet(d));
+			const earned = extraDayEarned(m.rules, e.id, record?.status ?? null);
+			for (const pay of earned.pay) extraDays.push({ day: m.day, reason: m.reason, pay, share: earned.share });
+			for (const [key, days] of Object.entries(earned.compOff)) credited[key] = (credited[key] ?? 0) + days;
+		}
 		return {
 			row: {
 				employeeId: e.id,
@@ -332,8 +367,10 @@ export class AttendanceDaysService {
 					...penaltyLeave.map(([key, n]) => `${key} ${n} penalty`),
 					...(withoutPay ? [`penalty without pay ${withoutPay}`] : []),
 				].join(' · '),
+				...(extraDays.length ? { extraDays } : {}),
 			},
 			penalty,
+			credited,
 		};
 	}
 
@@ -342,13 +379,15 @@ export class AttendanceDaysService {
 		e: Employee,
 		month: string,
 		penalty: Awaited<ReturnType<AttendanceDaysService['penaltyTaken']>>,
+		credited: Record<string, number> = {},
 	): Promise<void> {
-		if (!penalty || !this.penalties) return;
+		if (!penalty) return;
 		const taken = { leaveByType: penalty.leaveByType, withoutPay: penalty.withoutPay };
-		const nothing = !penalty.withoutPay && !Object.keys(penalty.leaveByType).length;
+		const nothing =
+			!penalty.withoutPay && !Object.keys(penalty.leaveByType).length && !Object.keys(credited).length;
 		if (!penalty.record && nothing) return;
 		const record: PenaltyMonth = penalty.record ?? blankPenaltyMonth(e, month);
-		await this.savePenalty({ ...record, taken }, penalty.record ? penalty.record.version : null);
+		await this.savePenalty({ ...record, taken, credited }, penalty.record ? penalty.record.version : null);
 	}
 
 	private async savePenalty(record: PenaltyMonth, expected: number | null): Promise<PenaltyMonth> {
@@ -382,8 +421,13 @@ export class AttendanceDaysService {
 	/** A changed day in a locked month counts its person's row again. */
 	private async recount(locked: Attendance, e: Employee): Promise<void> {
 		const records = await this.days.month(locked.month, { employeeIds: [e.id] });
-		const { row, penalty } = await this.row(locked.month, e, records, await this.monthContext(locked.month));
-		await this.keepPenalty(e, locked.month, penalty);
+		const { row, penalty, credited } = await this.row(
+			locked.month,
+			e,
+			records,
+			await this.monthContext(locked.month),
+		);
+		await this.keepPenalty(e, locked.month, penalty, credited);
 		const rows = locked.rows.some((r) => r.employeeId === e.id)
 			? locked.rows.map((r) => (r.employeeId === e.id ? row : r))
 			: [...locked.rows, row];
@@ -574,6 +618,8 @@ export class AttendanceDaysService {
 			lockedAt: (await this.months.get(month))?.lockedAt ?? null,
 			offDays: calendar.offDays,
 			holidays: calendar.holidays,
+			closures: calendar.closures ?? [],
+			extraDays: calendar.extraDays ?? [],
 			leaveTypes: context.leaveTypes(locationId).map((t) => ({ key: t.key, name: t.name })),
 			people: people.map((e) => {
 				const mine = days.filter((d) => d.employeeId === e.id);
@@ -604,6 +650,20 @@ export class AttendanceDaysService {
 		if (days.some((d) => d.pending)) throw refuse('attendance_requests_waiting');
 		if (days.some((d) => isSet(d) && d.status === 'incomplete')) throw refuse('attendance_days_incomplete');
 		const context = await this.monthContext(month);
+		// Brief 26 N8: a day with no answer is never guessed: every open day is marked, or the location closed, first.
+		const roll = (await this.employees.list()).filter((e) => onRoll(e, month));
+		if (
+			roll.some(
+				(e) =>
+					this.count(
+						month,
+						e,
+						days.filter((d) => d.employeeId === e.id),
+						context,
+					).unmarked > 0,
+			)
+		)
+			throw refuse('attendance_days_unmarked');
 		const counted = [];
 		for (const e of (await this.employees.list()).filter((x) => onRoll(x, month)))
 			counted.push({
@@ -627,7 +687,7 @@ export class AttendanceDaysService {
 			},
 			saved ? saved.version : null,
 		);
-		for (const c of counted) await this.keepPenalty(c.e, month, c.penalty);
+		for (const c of counted) await this.keepPenalty(c.e, month, c.penalty, c.credited);
 		await this.log(
 			locked.lockedBy,
 			'attendance.month.lock',
@@ -719,6 +779,172 @@ export class AttendanceDaysService {
 			now,
 		);
 		return done;
+	}
+
+	/* ------------------------------------------------------------ brief 26 N5-N8: the calendar and the lock */
+
+	private needCalendar(): CalendarDayRepository {
+		if (!this.calendarDays) throw new NotFoundException(accountsRefusal('calendar_not_set_up'));
+		return this.calendarDays;
+	}
+
+	/** N5: the days marked on a location's calendar in a month. */
+	async calendar(
+		principal: AuthenticatedPrincipal | undefined,
+		month: string,
+		locationId: string,
+	): Promise<CalendarDay[]> {
+		await this.inScope(principal, locationId);
+		return (await this.calendarDays?.month(month, [locationId])) ?? [];
+	}
+
+	/** A locked month's people at some locations counted again after their calendar changed. */
+	private async recountAt(locked: Attendance | null, locationIds: readonly string[]): Promise<void> {
+		if (!locked) return;
+		const people = (await this.employees.list()).filter(
+			(e) => locationIds.includes(e.locationId) && onRoll(e, locked.month),
+		);
+		let current = locked;
+		for (const e of people) {
+			await this.recount(current, e);
+			current = (await this.months.get(locked.month)) as Attendance;
+		}
+	}
+
+	/**
+	 * N6, N7: mark a day: an extra working day at one location with its pay rules, or closed by the company at one or
+	 * more. Only someone who may change days at once; a locked month only while its payroll run is a draft.
+	 */
+	async markDay(
+		principal: AuthenticatedPrincipal | undefined,
+		day: string,
+		write: CalendarDayWrite,
+		now = new Date(),
+	): Promise<CalendarDay[]> {
+		const store = this.needCalendar();
+		const locationIds = write.kind === 'extra' ? [write.locationId] : write.locationIds;
+		let who: AuthenticatedPrincipal | undefined;
+		for (const id of locationIds) who = await this.inScope(principal, id);
+		const by = who as AuthenticatedPrincipal;
+		const locked = await this.lockedFor(by, monthOf(day));
+		const at = now.toISOString();
+		const saved: CalendarDay[] = [];
+		for (const locationId of locationIds) {
+			const current = await store.get(locationId, day);
+			const entry: CalendarDay = {
+				id: `${locationId}_${day}`,
+				locationId,
+				day,
+				kind: write.kind,
+				reason: write.reason,
+				paid: write.kind === 'closed' ? write.paid : true,
+				rules: write.kind === 'extra' ? write.rules : [],
+				by: by.userId,
+				at,
+				version: current?.version ?? 0,
+			};
+			try {
+				saved.push(await store.save(entry, current ? current.version : null));
+			} catch (error) {
+				if (error instanceof Error && error.message === 'calendar_day_changed')
+					throw new ConflictException(accountsRefusal('calendar_day_changed'));
+				throw error;
+			}
+		}
+		await this.recountAt(locked, locationIds);
+		await this.log(
+			by.userId,
+			`attendance.calendar.${write.kind}`,
+			{ type: 'calendarDay', id: day },
+			[],
+			{ day, locationIds, reason: write.reason, afterLock: !!locked },
+			now,
+		);
+		return saved;
+	}
+
+	/** N6, N7: take a mark off a day. */
+	async unmarkDay(
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string,
+		day: string,
+		now = new Date(),
+	): Promise<{ done: true }> {
+		const store = this.needCalendar();
+		const who = await this.inScope(principal, locationId);
+		const locked = await this.lockedFor(who, monthOf(day));
+		const current = await store.get(locationId, day);
+		if (!current) throw new NotFoundException(accountsRefusal('calendar_day_not_found'));
+		await store.remove(locationId, day);
+		await this.recountAt(locked, [locationId]);
+		await this.log(
+			who.userId,
+			'attendance.calendar.remove',
+			{ type: 'calendarDay', id: current.id },
+			[],
+			{ day, locationId, was: current.kind, afterLock: !!locked },
+			now,
+		);
+		return { done: true };
+	}
+
+	/**
+	 * N8: one click for a day: everyone at the location on the roll and not yet marked that day gets the status, with
+	 * the reason; only someone who may change days at once.
+	 */
+	async markEveryone(
+		principal: AuthenticatedPrincipal | undefined,
+		locationId: string,
+		day: string,
+		write: MarkEveryone,
+		now = new Date(),
+	): Promise<{ marked: number }> {
+		const who = await this.inScope(principal, locationId);
+		if (!who.permissions.includes('attendance.edit')) throw new ForbiddenException(accountsRefusal('forbidden'));
+		const locked = await this.lockedFor(who, monthOf(day));
+		const records = await this.days.month(monthOf(day), { locationId });
+		const people = (await this.employees.list()).filter(
+			(e) =>
+				e.locationId === locationId &&
+				onRoll(e, monthOf(day)) &&
+				e.joinedOn <= day &&
+				(!e.leftOn || e.leftOn >= day),
+		);
+		const context = await this.monthContext(monthOf(day));
+		let marked = 0;
+		for (const e of people) {
+			const saved = records.find((d) => d.employeeId === e.id && d.day === day);
+			if (saved && isSet(saved)) continue;
+			// Only people who had to mark that day: their weekly off, a holiday or a closure needs no answer.
+			const calendar = context.calendarFor(e);
+			const free = [
+				...calendar.offDays,
+				...calendar.holidays.map((h) => h.day),
+				...(calendar.closures ?? []).map((c) => c.day),
+			];
+			if (free.includes(day)) continue;
+			await this.saveOrConflict(
+				{
+					...(saved ?? blankDay(e, day)),
+					status: write.status,
+					changedBy: who.userId,
+					reason: write.reason,
+					pending: null,
+				},
+				saved ? saved.version : null,
+			);
+			marked += 1;
+		}
+		await this.recountAt(locked, [locationId]);
+		await this.log(
+			who.userId,
+			'attendance.day.everyone',
+			{ type: 'attendanceDay', id: `${locationId}_${day}` },
+			[],
+			{ locationId, day, status: write.status, marked, reason: write.reason, afterLock: !!locked },
+			now,
+		);
+		return { marked };
 	}
 
 	private need(): PenaltiesService {
@@ -863,6 +1089,7 @@ export class AttendanceDaysService {
 
 const DayParams = z.object({ employeeId: z.string().min(1), day: IsoDate });
 const PenaltyParams = z.object({ employeeId: z.string().min(1), month: YearMonth });
+const CalendarParams = z.object({ locationId: z.string().min(1), day: IsoDate });
 const PenaltyDecision = PenaltyParams.extend({ correctionId: z.string().min(1).max(60) });
 const GridQuery = z.object({ month: YearMonth, locationId: z.string().min(1) });
 
@@ -978,6 +1205,49 @@ export class AttendanceDaysController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.decide(principal, p.employeeId, p.day, false);
+	}
+
+	@Get('calendar')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('attendance.index')
+	@ApiOperation({ operationId: 'attendanceCalendar', summary: 'Days marked on a location’s calendar (N5)' })
+	calendar(
+		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.calendar(principal, q.month, q.locationId);
+	}
+
+	@Post('calendar/:day')
+	@RequirePermissions('attendance.edit')
+	@ApiOperation({ operationId: 'attendanceMarkDay', summary: 'Mark an extra working day or a closure (N6, N7)' })
+	markDay(
+		@Param('day', new ZodValidationPipe(IsoDate)) day: string,
+		@Body(new ZodValidationPipe(CalendarDayWrite)) body: CalendarDayWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.markDay(principal, day, body);
+	}
+
+	@Delete('calendar/:locationId/:day')
+	@RequirePermissions('attendance.edit')
+	@ApiOperation({ operationId: 'attendanceUnmarkDay', summary: 'Take a mark off a calendar day (N6, N7)' })
+	unmarkDay(
+		@Param(new ZodValidationPipe(CalendarParams)) p: z.infer<typeof CalendarParams>,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.unmarkDay(principal, p.locationId, p.day);
+	}
+
+	@Post('everyone/:locationId/:day')
+	@RequirePermissions('attendance.edit')
+	@ApiOperation({ operationId: 'attendanceMarkEveryone', summary: 'Mark everyone not yet marked on a day (N8)' })
+	markEveryone(
+		@Param(new ZodValidationPipe(CalendarParams)) p: z.infer<typeof CalendarParams>,
+		@Body(new ZodValidationPipe(MarkEveryone)) body: MarkEveryone,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.markEveryone(principal, p.locationId, p.day, body);
 	}
 
 	@Get('penalties')

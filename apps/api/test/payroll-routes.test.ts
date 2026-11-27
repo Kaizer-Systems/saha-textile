@@ -4,6 +4,7 @@ import { Reflector } from '@nestjs/core';
 import {
 	MongoAttendanceDayRepository,
 	MongoPenaltyMonthRepository,
+	MongoCalendarDayRepository,
 	MongoIncrementPlanRepository,
 	MongoAttendanceRepository,
 	MongoEmployeeRepository,
@@ -22,6 +23,7 @@ import { PersistenceModule } from '../src/infra/persistence.module';
 import {
 	ATTENDANCE_DAY_REPOSITORY,
 	PENALTY_MONTH_REPOSITORY,
+	CALENDAR_DAY_REPOSITORY,
 	INCREMENT_PLAN_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
@@ -173,6 +175,7 @@ describe('the payroll module', () => {
 			// Brief 26 AT: attendance day by day.
 			{ provide: ATTENDANCE_DAY_REPOSITORY, useClass: MongoAttendanceDayRepository },
 			{ provide: PENALTY_MONTH_REPOSITORY, useClass: MongoPenaltyMonthRepository },
+			{ provide: CALENDAR_DAY_REPOSITORY, useClass: MongoCalendarDayRepository },
 			// Brief 26 SR3: increment plans.
 			{ provide: INCREMENT_PLAN_REPOSITORY, useClass: MongoIncrementPlanRepository },
 		]);

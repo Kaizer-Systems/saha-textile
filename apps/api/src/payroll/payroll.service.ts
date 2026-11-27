@@ -19,6 +19,8 @@ import type {
 import {
 	ageBand,
 	arrearsDue,
+	extraDayPaise,
+	structureTotal,
 	BASIC_DA_HEADS,
 	bonusDue,
 	bonusOn,
@@ -657,11 +659,20 @@ export class PayrollService {
 			});
 			// SR4: arrears of a revision dated back, for months already paid on the older salary.
 			const owed = this.arrearsFor(e, month, allRuns, rules);
+			// Brief 26 N6: extra working days, each paid from a day's pay (the month's salary over its days).
+			const dayPay = structureTotal(structure) / attendance.daysInMonth;
+			const extraDays = (a.extraDays ?? []).map((x) => ({
+				day: x.day,
+				reason: x.reason,
+				paise: extraDayPaise(x.pay, dayPay, x.share),
+			}));
+			const extraPaise = extraDays.reduce((sum, x) => sum + x.paise, 0);
 			const pay = monthPay({
 				...base,
 				paidDays: a.paidDays,
 				tdsPaise: tax.monthPaise,
 				...(owed.paise ? { arrears: { grossPaise: owed.paise, pfWagesPaise: owed.pfWagesPaise } } : {}),
+				...(extraPaise ? { extraPaise } : {}),
 			});
 			const lwf = stateRules
 				? stateLwf(month, pay.grossPaise, stateRules)
@@ -677,7 +688,13 @@ export class PayrollService {
 				lwfEmployeePaise: lwf.employeePaise,
 				lwfEmployerPaise: lwf.employerPaise,
 				gratuityPaise: gratuityProvision(structure, gratuityApplies, schemes),
-				headsPaise: payslipHeads(structure, attendance.daysInMonth, a.paidDays, pay.grossPaise - owed.paise),
+				headsPaise: payslipHeads(
+					structure,
+					attendance.daysInMonth,
+					a.paidDays,
+					pay.grossPaise - owed.paise - extraPaise,
+				),
+				...(extraPaise ? { extraDayPaise: extraPaise, extraDays } : {}),
 				...(owed.paise
 					? { arrearsPaise: owed.paise, arrearsFor: owed.byMonth, arrearsPfWagesPaise: owed.pfWagesPaise }
 					: {}),

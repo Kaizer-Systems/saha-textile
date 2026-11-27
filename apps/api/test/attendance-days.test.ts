@@ -1,5 +1,5 @@
 import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contracts';
-import { WEST_BENGAL_LEAVE, type LeaveType } from '@saha-textile/core-domain';
+import { WEST_BENGAL_LEAVE, daysOfMonth, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
@@ -416,7 +416,21 @@ describe('a store’s own shift', () => {
 	});
 });
 
+/** Brief 26 N8: every open day answered before a lock: the days nobody marked set absent, one click a day. */
+async function answerRest(service: AttendanceDaysService, month = '2026-11'): Promise<void> {
+	for (const loc of ['loc_gariahat', 'loc_far', 'loc_night'])
+		for (const d of daysOfMonth(month))
+			await service.markEveryone(accountant, loc, d, { status: 'absent', reason: 'Not worked' });
+}
+
 describe('locking the month from the days (AT2)', () => {
+	it('refuses a month with a day nobody answered (N8)', async () => {
+		const { service } = build({ access: { maySeeAll: true } });
+		await expect(service.lock(accountant, '2026-11')).rejects.toSatisfy(
+			(e) => code(e) === 'attendance_days_unmarked',
+		);
+	});
+
 	it('counts everyone on the roll, leave by type in the note, for the payroll run', async () => {
 		const { service, months } = build({ access: { maySeeAll: true } });
 		await service.markIn(staff('priya'), at('10:00'));
@@ -426,6 +440,7 @@ describe('locking the month from the days (AT2)', () => {
 		// A request turned down leaves a record nobody set: the day falls back to the calendar.
 		await service.change(manager, 'amit', '2026-11-12', present);
 		await service.decide(accountant, 'amit', '2026-11-12', false);
+		await answerRest(service);
 		const locked = await service.lock(accountant, '2026-11', new Date('2026-12-01T05:00:00Z'));
 		expect(locked).toMatchObject({ daysInMonth: 30, lockedBy: 'adm_accountant', version: 0 });
 		expect(locked.rows).toEqual([
@@ -451,14 +466,20 @@ describe('locking the month from the days (AT2)', () => {
 		await expect(half.service.lock(accountant, '2026-11')).rejects.toSatisfy(
 			(e) => code(e) === 'attendance_days_incomplete',
 		);
-		const ok = build({ month: open });
+		const ok = build({ month: open, access: { maySeeAll: true } });
+		await answerRest(ok.service);
 		expect(await ok.service.lock(undefined, '2026-11')).toMatchObject({ version: 3, lockedBy: null });
 	});
 
 	it('answers 409 when the month was saved meanwhile, and passes any other failure on', async () => {
-		const conflict = build({ monthSaveFails: new Error('attendance_changed') }).service;
+		const conflict = build({
+			monthSaveFails: new Error('attendance_changed'),
+			access: { maySeeAll: true },
+		}).service;
+		await answerRest(conflict);
 		await expect(conflict.lock(accountant, '2026-11')).rejects.toSatisfy((e) => status(e) === 409);
-		const broken = build({ monthSaveFails: new Error('disk full') }).service;
+		const broken = build({ monthSaveFails: new Error('disk full'), access: { maySeeAll: true } }).service;
+		await answerRest(broken);
 		await expect(broken.lock(accountant, '2026-11')).rejects.toThrow('disk full');
 	});
 });
@@ -741,6 +762,8 @@ describe('attendance in the audit trail (AT3, AU1)', () => {
 		await locked.service.change(accountant, 'priya', '2026-11-10', present);
 		expect(logged(locked.audit)[0]?.metadata).toMatchObject({ afterLock: true });
 		const open = build({ access: { maySeeAll: true }, audited: true });
+		await answerRest(open.service);
+		open.audit.append.mockClear();
 		await open.service.lock(accountant, '2026-11', at('09:00'));
 		await open.service.askLeave(
 			staff('priya'),

@@ -143,4 +143,22 @@ describe('the attendance gateway', () => {
 		post.flush([]);
 		http.verify();
 	});
+
+	it('previews or marks a month from the biometric machine’s report (B1)', () => {
+		const { gateway, http } = setUp();
+		const write = {
+			locationId: 'loc_b',
+			month: '2026-11',
+			fileName: 'november.csv',
+			fileBase64: 'eA==',
+			columns: null,
+			replaceHand: false,
+			confirm: false,
+		};
+		gateway.biometric(write).subscribe();
+		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/biometric`);
+		expect(post.request.body).toEqual(write);
+		post.flush({});
+		http.verify();
+	});
 });

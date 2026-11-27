@@ -512,4 +512,30 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
 		});
 	});
+
+	describe('the biometric machine ID (B1)', () => {
+		it('shows a person’s machine ID on their form, takes a new one, and saves it with the rest', async () => {
+			const updateEmployee = vi.fn((_id: string, _write: unknown) => of(person()));
+			const { redraw } = await employees(
+				undefined,
+				{ snapshot: { queryParamMap: convertToParamMap({ employeeId: 'e1' }) } },
+				false,
+				{ staff: [person({ machineId: '0042' })], gateway: { updateEmployee } },
+			);
+			const machine = modal<HTMLInputElement>('#emp_machine') as HTMLInputElement;
+			expect([machine.value, machine.maxLength]).toEqual(['0042', 20]);
+			machine.value = '0077';
+			machine.dispatchEvent(new Event('input'));
+			await redraw();
+			modal<HTMLButtonElement>('#emp_save')?.click();
+			await vi.waitFor(() => expect(updateEmployee).toHaveBeenCalled());
+			expect(updateEmployee.mock.calls[0]?.[1]).toMatchObject({ machineId: '0077', version: 3 });
+		});
+
+		it('reads a person without one as no machine ID', async () => {
+			expect(employeeWrite(person()).machineId).toBe('');
+			await employees(undefined, { snapshot: { queryParamMap: convertToParamMap({ employeeId: 'e1' }) } });
+			expect(modal<HTMLInputElement>('#emp_machine')?.value).toBe('');
+		});
+	});
 });

@@ -3493,6 +3493,7 @@
 	"warn_price_jump_entry": "{{pct}}% dearer than last time ({{price}} on {{entry}}). Check the bill.",
 	"warn_margin_floor": "Margin {{margin}}%: under your {{floor}}% floor. Selling price {{price}}.",
 	"warn_hsn_mismatch": "Supplier's bill says HSN {{bill}}; this product uses {{product}}. Check which is right.",
+	"warn_rate_mismatch": "Supplier's bill charges {{bill}}% GST; this product carries {{product}}%. Give the reason.",
 	"warn_disabled_product": "The product is disabled: it takes stock but the shop doesn't show it.",
 	"warn_not_ordered": "Not on the purchase order.",
 	"warn_lookalike_bill": "This supplier has another bill with the same total on the same day: {{bill}}. Check it isn't the same bill.",

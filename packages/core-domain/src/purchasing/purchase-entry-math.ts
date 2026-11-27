@@ -28,6 +28,8 @@ export interface EntryMathLineInput {
 	lastPriceINR: number | null;
 	hsnOnBill: string | null;
 	productHsn: string | null;
+	/** Brief 26 B12: the GST rate our product carries (from its HSN and price); null when unknown. */
+	productRatePct?: number | null;
 	disabled: boolean;
 	notOrdered: boolean;
 }
@@ -65,7 +67,7 @@ export interface EntryMathLine {
 }
 
 export interface EntryMathWarning {
-	code: 'price_jump' | 'margin_floor' | 'hsn_mismatch' | 'disabled_product' | 'not_ordered';
+	code: 'price_jump' | 'margin_floor' | 'hsn_mismatch' | 'rate_mismatch' | 'disabled_product' | 'not_ordered';
 	lineId: string;
 	detail: string;
 	values: Record<string, string | number | null>;
@@ -283,8 +285,41 @@ function entryWarnings(input: EntryMathInput, lines: readonly EntryMathLine[]): 
 				values: { hsnOnBill: line.hsnOnBill, productHsn: line.productHsn },
 			});
 		}
+		// Brief 26 B12: credit follows the bill's rate; a rate other than our product's needs a reason.
+		if (rateDiffers(line)) {
+			warnings.push({
+				code: 'rate_mismatch',
+				lineId: line.lineId,
+				detail: `Supplier's bill charges ${line.gstRatePct}% GST; this product carries ${line.productRatePct}%. Give the reason.`,
+				values: { rateOnBill: line.gstRatePct, productRatePct: line.productRatePct ?? null },
+			});
+		}
 	});
 	return warnings;
+}
+
+/** B12: a taxed line whose GST rate differs from the rate our product carries. */
+const rateDiffers = (line: Pick<EntryMathLineInput, 'gstRatePct' | 'productRatePct'>) =>
+	typeof line.productRatePct === 'number' && line.gstRatePct > 0 && line.gstRatePct !== line.productRatePct;
+
+/**
+ * Brief 26 B12: the lines whose bill differs from our product (its HSN or its GST rate) with no reason given yet; a
+ * purchase entry posts only once each has one, and they make the CA's review list.
+ */
+export function linesNeedingReason(
+	lines: readonly (Pick<
+		EntryMathLineInput,
+		'lineId' | 'hsnOnBill' | 'productHsn' | 'gstRatePct' | 'productRatePct'
+	> & {
+		differReason?: string | null;
+	})[],
+): string[] {
+	return lines
+		.filter((line) => {
+			const hsn = !!line.hsnOnBill && !!line.productHsn && line.hsnOnBill !== line.productHsn;
+			return (hsn || rateDiffers(line)) && !line.differReason?.trim();
+		})
+		.map((line) => line.lineId);
 }
 
 /** Which tax a supplier's bills carry (never typed: from its kind and State). */

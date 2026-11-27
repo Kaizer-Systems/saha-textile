@@ -281,6 +281,9 @@ export function warningText(
 			});
 		case 'hsn_mismatch':
 			return t('warn_hsn_mismatch', { bill: v['hsnOnBill'], product: v['productHsn'] });
+		// Brief 26 B12: the bill's GST rate differs from our product's.
+		case 'rate_mismatch':
+			return t('warn_rate_mismatch', { bill: v['rateOnBill'], product: v['productRatePct'] });
 		case 'lookalike_bill':
 			return t('warn_lookalike_bill', { bill: v['billNumber'] });
 		default:

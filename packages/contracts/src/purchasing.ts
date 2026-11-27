@@ -398,6 +398,8 @@ export const PurchaseWarning = z.object({
 		'price_jump',
 		'margin_floor',
 		'hsn_mismatch',
+		/** Brief 26 B12: the bill's GST rate is not the one our product carries. */
+		'rate_mismatch',
 		'disabled_product',
 		'not_ordered',
 		'date_order',

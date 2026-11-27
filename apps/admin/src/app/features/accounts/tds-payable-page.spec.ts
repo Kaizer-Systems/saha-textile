@@ -1,0 +1,430 @@
+import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { NEVER, Subject, of, throwError } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+import { menu } from '@shared/data/menu';
+
+import routes from './edocs.routes';
+import { TdsPayablePage, quarterOf } from './tds-payable-page';
+
+import type { TdsDeduction, TdsPayableRow } from '@saha-textile/contracts';
+
+/**
+ * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
+ * bank, and a quarter's deductions as the 26Q working for the CA.
+ */
+
+const WORDS = { tds_challan_title: '{{code}} for {{month}}' };
+
+const ROWS: TdsPayableRow[] = [
+	// Unpaid and past its due date.
+	{ month: '2026-10', code: '194C', deductedINR: 1_500, dueOn: '2026-11-07', paidINR: 0, challans: [] },
+	// Part paid, not yet due.
+	{
+		month: '2026-11',
+		code: '194J',
+		deductedINR: 2_000.4,
+		dueOn: '2026-12-07',
+		paidINR: 500,
+		challans: [{ cin: '0510308 20112026 00042', paidOn: '2026-11-20', amountINR: 500 }],
+	},
+	// Paid in full, though its due date is past.
+	{
+		month: '2026-09',
+		code: '194I',
+		deductedINR: 900,
+		dueOn: '2026-10-07',
+		paidINR: 900,
+		challans: [{ cin: '0510308 06102026 00011', paidOn: '2026-10-06', amountINR: 900 }],
+	},
+];
+const deduction = (id: string, over: Partial<TdsDeduction> = {}) =>
+	({
+		id,
+		date: '2026-10-12',
+		supplierId: 'sup_1',
+		partyName: 'Nila Tailors',
+		partyPan: 'AAAPN1234K',
+		key: 'contract',
+		code: '194C',
+		name: 'Contractors',
+		baseINR: 50_000,
+		ratePercent: 1,
+		amountINR: 500,
+		noPan: false,
+		source: { type: 'supplierPayment', id: 'sp_1', number: 'PV/26-27/014' },
+		challanId: null,
+		reversed: false,
+		createdAt: '2026-10-12T06:00:00.000Z',
+		createdBy: null,
+		...over,
+	}) as TdsDeduction;
+const DEDUCTIONS = [
+	deduction('d1'),
+	deduction('d2', { partyName: 'Ghosh, Associates', partyPan: '', ratePercent: 20, amountINR: 2_000, noPan: true }),
+];
+const CHART = {
+	groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+	ledgers: [
+		{ id: 'led_hdfc', name: 'HDFC current', active: true, groupId: 'g_bank' },
+		{ id: 'led_sbi', name: 'SBI current', active: true, groupId: 'g_bank' },
+	],
+};
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+interface Options {
+	rows?: TdsPayableRow[];
+	deductions?: (quarter: string) => unknown;
+	chart?: unknown;
+	challan?: () => unknown;
+	permissions?: string[];
+}
+
+async function payable(options: Options = {}) {
+	TestBed.resetTestingModule();
+	document.body.querySelectorAll('.tds-test-modal').forEach((node) => node.remove());
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-11-28T06:00:00.000Z'));
+	const views: EmbeddedViewRef<unknown>[] = [];
+	const ref = { close: vi.fn(), dismiss: vi.fn() };
+	const modals = {
+		dismissAll: vi.fn(),
+		open: vi.fn((content: TemplateRef<unknown>) => {
+			const view = content.createEmbeddedView({});
+			TestBed.inject(ApplicationRef).attachView(view);
+			view.detectChanges();
+			const holder = document.createElement('div');
+			holder.className = 'tds-test-modal';
+			holder.append(...(view.rootNodes as Node[]));
+			document.body.append(holder);
+			views.push(view);
+			return ref;
+		}),
+	};
+	const gateway = {
+		payable: vi.fn(() => of(options.rows ?? ROWS)),
+		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
+		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
+	};
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const invalidate = vi.spyOn(queries, 'invalidateQueries');
+	TestBed.configureTestingModule({
+		imports: [
+			TdsPayablePage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: WORDS },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			provideRouter([]),
+			provideTanStackQuery(queries),
+			{ provide: TdsGateway, useValue: gateway },
+			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of(options.chart ?? CHART)) } },
+			{ provide: NgbModal, useValue: modals },
+			{ provide: NotificationService, useValue: notifier },
+			{
+				provide: AuthStore,
+				useValue: { permissions: signal(options.permissions ?? ['accounts.index', 'accounts.edit']) },
+			},
+		],
+	});
+	const fixture = TestBed.createComponent(TdsPayablePage);
+	const settle = async () => {
+		for (let i = 0; i < 6; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			fixture.detectChanges();
+			views.forEach((view) => view.detectChanges());
+		}
+	};
+	fixture.detectChanges();
+	await settle();
+	const el = fixture.nativeElement as HTMLElement;
+	const rows = (table: string) =>
+		[...el.querySelectorAll(`#${table} tbody tr`)].map((row) =>
+			[...row.querySelectorAll('td')].map((td) => td.textContent?.replace(/\s+/g, ' ').trim()),
+		);
+	const modal = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
+		document.querySelector(`.tds-test-modal ${selector}`) as T | null;
+	const enter = async (selector: string, value: string) => {
+		const box = modal(selector) as HTMLInputElement;
+		box.value = value;
+		box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		await settle();
+	};
+	return {
+		fixture,
+		page: fixture.componentInstance,
+		el,
+		rows,
+		modal,
+		enter,
+		settle,
+		gateway,
+		modals,
+		ref,
+		notifier,
+		invalidate,
+	};
+}
+
+describe('the quarter a day falls in (B3)', () => {
+	it('counts quarters of the financial year from April, January to March closing the year before', () => {
+		expect(
+			['2026-04-01', '2026-06-30', '2026-07-01', '2026-11-28', '2026-12-31', '2027-01-01', '2027-03-31'].map(
+				quarterOf,
+			),
+		).toEqual(['2026-Q1', '2026-Q1', '2026-Q2', '2026-Q3', '2026-Q3', '2026-Q4', '2026-Q4']);
+	});
+});
+
+describe('TDS payable (B3)', () => {
+	it('lists each month and section with what was deducted, when it is due and the challans that paid it', async () => {
+		const { el, rows } = await payable();
+		expect(rows('tds_payable').map((row) => row.slice(0, 5))).toEqual([
+			['2026-10', '194C', '₹1,500.00', '2026-11-07', '—'],
+			['2026-11', '194J', '₹2,000.40', '2026-12-07', '₹500.00 · CIN 0510308 20112026 00042 · 2026-11-20'],
+			['2026-09', '194I', '₹900.00', '2026-10-07', '₹900.00 · CIN 0510308 06102026 00011 · 2026-10-06'],
+		]);
+		// Only an unpaid month past its due date is in red.
+		const due = [...el.querySelectorAll('#tds_payable tbody tr')].map((row) =>
+			row.querySelectorAll('td')[3]?.classList.contains('text-danger'),
+		);
+		expect(due).toEqual([true, false, false]);
+		expect([...el.querySelectorAll('[id^="tds_challan_"]')].map((b) => b.id)).toEqual([
+			'tds_challan_2026-10_194C',
+			'tds_challan_2026-11_194J',
+		]);
+		expect(el.textContent).toContain('tds_payable_help');
+	});
+
+	it('says when nothing is payable, and offers no challan to someone who may only read', async () => {
+		const empty = await payable({ rows: [] });
+		expect(empty.rows('tds_payable')).toEqual([['tds_none']]);
+		const reader = await payable({ permissions: ['accounts.index'] });
+		expect(reader.el.querySelectorAll('[id^="tds_challan_"]')).toHaveLength(0);
+	});
+
+	it('opens a challan for what is still due, today, from the first bank, ready once its CIN is typed', async () => {
+		const { page, el, modal, enter, settle } = await payable();
+		(el.querySelector('#tds_challan_2026-11_194J') as HTMLButtonElement).click();
+		await settle();
+		expect(page.challan()).toEqual({
+			row: ROWS[1],
+			amount: '1500.4',
+			paidOn: '2026-11-28',
+			cin: '',
+			bank: 'led_hdfc',
+		});
+		expect(modal('h5')?.textContent?.trim()).toBe('194J for 2026-11');
+		expect(
+			[...(modal<HTMLSelectElement>('#tds_challan_bank')?.options ?? [])].map((o) => o.textContent?.trim()),
+		).toEqual(['HDFC current', 'SBI current']);
+		const save = () => (modal<HTMLButtonElement>('#tds_challan_save') as HTMLButtonElement).disabled;
+		expect([page.ready(), save()]).toEqual([false, true]);
+		await enter('#tds_challan_cin', '0510');
+		expect(page.ready()).toBe(false);
+		await enter('#tds_challan_cin', ' 0510308 28112026 00007 ');
+		expect([page.ready(), save()]).toEqual([true, false]);
+		await enter('#tds_challan_bank', 'led_sbi');
+		await enter('#tds_challan_on', '2026-11-27');
+		await enter('#tds_challan_amount', '1500');
+		expect(page.challan()).toMatchObject({ amount: 1500, paidOn: '2026-11-27', bank: 'led_sbi' });
+		for (const fields of [{ amount: '0' }, { amount: 'lots' }, { paidOn: '' }, { bank: '' }]) {
+			page.setChallan({ amount: '1500', paidOn: '2026-11-27', bank: 'led_sbi', ...fields });
+			expect(page.ready()).toBe(false);
+		}
+		page.setChallan({ amount: '1500', paidOn: '2026-11-27', bank: 'led_sbi' });
+		page.busy.set(true);
+		expect(page.ready()).toBe(false);
+	});
+
+	it('records the challan from the bank, says so and reads TDS again', async () => {
+		const done = new Subject<{ id: string }>();
+		const { page, el, modal, enter, settle, gateway, ref, notifier, invalidate } = await payable({
+			challan: () => done,
+		});
+		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
+		await settle();
+		await enter('#tds_challan_cin', ' 0510308 28112026 00007 ');
+		invalidate.mockClear();
+		modal<HTMLButtonElement>('#tds_challan_save')?.click();
+		expect(gateway.challan.mock.calls).toEqual([
+			[
+				{
+					month: '2026-10',
+					code: '194C',
+					amountINR: 1_500,
+					paidOn: '2026-11-28',
+					cin: '0510308 28112026 00007',
+					paidFromLedgerId: 'led_hdfc',
+				},
+			],
+		]);
+		expect(page.busy()).toBe(true);
+		done.next({ id: 'ch_1' });
+		done.complete();
+		await settle();
+		expect([ref.close.mock.calls.length, notifier.showSuccess.mock.calls, page.busy()]).toEqual([
+			1,
+			[['tds_challan_recorded']],
+			false,
+		]);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: TDS_KEYS.all });
+	});
+
+	it('says why a challan was refused, keeping the pop-up open, and records nothing before it is ready', async () => {
+		const answers = [
+			throwError(() => ({ error: { message: 'challan_more_than_due' } })),
+			throwError(() => new Error('offline')),
+		];
+		const { page, el, settle, gateway, ref, notifier } = await payable({ challan: () => answers.shift() });
+		await page.record();
+		page.setChallan({ cin: '0510308 28112026 00007' });
+		expect(page.challan()).toBeNull();
+		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
+		await settle();
+		await page.record();
+		expect(gateway.challan).not.toHaveBeenCalled();
+		page.setChallan({ cin: '0510308 28112026 00007' });
+		await page.record();
+		await page.record();
+		expect([notifier.showError.mock.calls, ref.close.mock.calls, page.busy()]).toEqual([
+			[['tds_problem_challan_more_than_due'], ['tds_problem_failed']],
+			[],
+			false,
+		]);
+	});
+
+	it('offers no bank before one is in the books, and closes from the cross or Cancel', async () => {
+		const { page, el, modal, settle, modals } = await payable({ chart: { groups: [], ledgers: [] } });
+		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
+		await settle();
+		expect([page.challan()?.bank, modal<HTMLSelectElement>('#tds_challan_bank')?.options.length]).toEqual(['', 0]);
+		modal<HTMLButtonElement>('.btn-close')?.click();
+		const cancel = [...document.querySelectorAll('.tds-test-modal .modal-footer button')].find(
+			(b) => b.textContent?.trim() === 'cancel',
+		) as HTMLButtonElement;
+		cancel.click();
+		expect(modals.dismissAll).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('the 26Q working (B3)', () => {
+	it('shows this quarter’s deductions, a missing PAN in red, and offers this year’s and last year’s quarters', async () => {
+		const { page, el, rows, gateway } = await payable();
+		expect([page.quarter(), gateway.quarter.mock.calls]).toEqual(['2026-Q3', [['2026-Q3']]]);
+		expect(page.quarters()).toEqual([
+			'2026-Q4',
+			'2026-Q3',
+			'2026-Q2',
+			'2026-Q1',
+			'2025-Q4',
+			'2025-Q3',
+			'2025-Q2',
+			'2025-Q1',
+		]);
+		expect(rows('tds_26q')).toEqual([
+			[
+				'2026-10-12',
+				'Nila Tailors',
+				'AAAPN1234K',
+				'194C · Contractors',
+				'₹50,000.00',
+				'1%',
+				'₹500.00',
+				'PV/26-27/014',
+			],
+			[
+				'2026-10-12',
+				'Ghosh, Associates',
+				'tds_no_pan',
+				'194C · Contractors',
+				'₹50,000.00',
+				'20%',
+				'₹2,000.00',
+				'PV/26-27/014',
+			],
+		]);
+		const pan = [...el.querySelectorAll('#tds_26q tbody tr')].map((row) =>
+			row.querySelectorAll('td')[2]?.classList.contains('text-danger'),
+		);
+		expect(pan).toEqual([false, true]);
+		expect([
+			(el.querySelector('#tds_26q_export') as HTMLButtonElement).disabled,
+			el.textContent?.includes('tds_26q_help'),
+		]).toEqual([false, true]);
+	});
+
+	it('reads another quarter when picked, and says when it has no deductions', async () => {
+		const { el, rows, settle, gateway } = await payable({
+			deductions: (quarter: string) => of(quarter === '2026-Q3' ? DEDUCTIONS : []),
+		});
+		const pick = el.querySelector('#tds_quarter') as HTMLSelectElement;
+		expect(pick.getAttribute('aria-label')).toBe('tds_quarter');
+		pick.value = '2025-Q4';
+		pick.dispatchEvent(new Event('change'));
+		await settle();
+		expect([gateway.quarter.mock.lastCall, rows('tds_26q')]).toEqual([['2025-Q4'], [['tds_26q_none']]]);
+		expect((el.querySelector('#tds_26q_export') as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('exports the quarter as a spreadsheet for the CA, naming a missing PAN', async () => {
+		const { el } = await payable();
+		const files: Blob[] = [];
+		URL.createObjectURL = vi.fn((blob: Blob) => {
+			files.push(blob);
+			return 'blob:26q';
+		});
+		URL.revokeObjectURL = vi.fn();
+		const names: string[] = [];
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			names.push(this.download);
+		});
+		(el.querySelector('#tds_26q_export') as HTMLButtonElement).click();
+		expect(names).toEqual(['26Q-2026-Q3.csv']);
+		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toEqual([
+			'date,tds_deductee,PAN,tds_section,tds_base,tds_rate,tds_deducted,tds_payment',
+			'2026-10-12,Nila Tailors,AAAPN1234K,194C · Contractors,50000,1,500,PV/26-27/014',
+			'2026-10-12,"Ghosh, Associates",tds_no_pan,194C · Contractors,50000,20,2000,PV/26-27/014',
+		]);
+	});
+
+	it('exports only the headings before the quarter is read', async () => {
+		const { page } = await payable({ deductions: () => NEVER });
+		const files: Blob[] = [];
+		URL.createObjectURL = vi.fn((blob: Blob) => {
+			files.push(blob);
+			return 'blob:26q';
+		});
+		URL.revokeObjectURL = vi.fn();
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+		page.exportQuarter();
+		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toHaveLength(1);
+	});
+});
+
+describe('where TDS payable is found (B3)', () => {
+	it('is Accounts › TDS payable in the menu, for someone who may read the accounts, at /accounts/tds', async () => {
+		const entry = menu.flatMap((m) => m.children ?? []).find((m) => m.title === 'accounts_tds_payable');
+		expect(entry).toMatchObject({ path: '/accounts/tds', type: 'link', level: 2, permission: ['accounts.index'] });
+		const route = routes.find((r) => r.path === 'tds');
+		expect(await route?.loadComponent?.()).toBe(TdsPayablePage);
+	});
+});

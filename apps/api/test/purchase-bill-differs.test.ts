@@ -1,6 +1,11 @@
-import type { PurchaseEntry, PurchaseEntryWrite } from '@saha-textile/contracts';
+import { RequestMethod } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { PurchaseDifferenceQuery, type PurchaseEntry, type PurchaseEntryWrite } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { ZodValidationPipe } from '../src/common/zod-validation.pipe';
+import { PurchaseEntriesController } from '../src/purchasing/purchase-entries.controller';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
@@ -387,5 +392,128 @@ describe('the line search finds the supplier’s item by their code or their wor
 		expect(kurta.map((option) => [option.variantId, option.supplierItemCode])).toEqual([['v_kurta', null]]);
 		expect(itemCodes.findVariant).not.toHaveBeenCalled();
 		expect(itemCodes.codesFor).not.toHaveBeenCalled();
+	});
+});
+
+describe('the CA’s list of posted bill lines that differ from our products (B12)', () => {
+	const posted = (id: string, number: string, lines: Record<string, unknown>[]) => ({
+		id,
+		number,
+		status: 'posted',
+		supplierName: 'Bishnupur Weavers',
+		billNumber: `BW/${id}`,
+		billDate: '2026-11-20',
+		lines: lines.map((line) => ({ title: `Item ${String(line['lineId'])}`, ...line })),
+	});
+	/** A bill under another HSN, one at another rate, and the lines that don't differ: none of those are listed. */
+	const NOVEMBER = posted('pe_1', 'PE/26-27/000007', [
+		{
+			lineId: 'l_hsn',
+			hsnOnBill: '5208',
+			productHsn: '6204',
+			gstRatePct: 5,
+			productRatePct: 5,
+			descriptionOnBill: 'COTTON KURTA',
+			differReason: 'Supplier codes it as cotton fabric',
+		},
+		{
+			lineId: 'l_rate',
+			hsnOnBill: null,
+			productHsn: '5007',
+			gstRatePct: 12,
+			productRatePct: 5,
+			descriptionOnBill: null,
+			differReason: 'Old rate on the bill',
+		},
+		// The same HSN and rate; no GST charged; no product HSN and no rate known.
+		{ lineId: 'l_same', hsnOnBill: '5007', productHsn: '5007', gstRatePct: 5, productRatePct: 5 },
+		{ lineId: 'l_untaxed', hsnOnBill: null, productHsn: '5007', gstRatePct: 0, productRatePct: 5 },
+		{ lineId: 'l_unknown', hsnOnBill: '6204', productHsn: null, gstRatePct: 12, productRatePct: null },
+	]);
+	/** An entry posted before the bill's wording and our rate were kept: its line has neither. */
+	const OCTOBER = posted('pe_2', 'PE/26-27/000002', [
+		{ lineId: 'l_old', hsnOnBill: '5208', productHsn: '5007', gstRatePct: 5 },
+	]);
+
+	it('lists each differing line of the entries posted between the dates, with its reason', async () => {
+		const postedBetween = vi.fn(async () => [OCTOBER, NOVEMBER]);
+		const unused = {} as never;
+		const service = new PurchaseEntriesService(
+			{ postedBetween } as never,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+			unused,
+		);
+		const rows = await service.differences({ from: '2026-10-01', to: '2026-11-30' });
+		expect(postedBetween).toHaveBeenCalledWith('2026-10-01', '2026-11-30');
+		expect(rows).toEqual([
+			{
+				entryId: 'pe_2',
+				entryNumber: 'PE/26-27/000002',
+				supplierName: 'Bishnupur Weavers',
+				billNumber: 'BW/pe_2',
+				billDate: '2026-11-20',
+				lineId: 'l_old',
+				title: 'Item l_old',
+				descriptionOnBill: null,
+				hsnOnBill: '5208',
+				rateOnBill: 5,
+				productHsn: '5007',
+				productRatePct: null,
+				differReason: null,
+			},
+			expect.objectContaining({
+				entryId: 'pe_1',
+				lineId: 'l_hsn',
+				descriptionOnBill: 'COTTON KURTA',
+				hsnOnBill: '5208',
+				productHsn: '6204',
+				rateOnBill: 5,
+				productRatePct: 5,
+				differReason: 'Supplier codes it as cotton fabric',
+			}),
+			expect.objectContaining({
+				entryId: 'pe_1',
+				lineId: 'l_rate',
+				descriptionOnBill: null,
+				hsnOnBill: null,
+				rateOnBill: 12,
+				productRatePct: 5,
+				differReason: 'Old rate on the bill',
+			}),
+		]);
+	});
+
+	it('is GET admin/purchases/entries/differences for those who see purchases, from one date to another', () => {
+		const entries = { differences: vi.fn(() => 'rows') };
+		const controller = new PurchaseEntriesController(entries as never);
+		const query = { from: '2026-10-01', to: '2026-11-30' };
+		expect(controller.differences(query)).toBe('rows');
+		expect(entries.differences).toHaveBeenCalledWith(query);
+		const handler = PurchaseEntriesController.prototype.differences;
+		expect(new Reflector().get(PERMISSIONS_KEY, handler)).toEqual(['purchase.index']);
+		expect([
+			Reflect.getMetadata('path', PurchaseEntriesController),
+			Reflect.getMetadata('path', handler),
+			Reflect.getMetadata('method', handler),
+			Reflect.getMetadata('__headers__', handler),
+		]).toEqual([
+			'admin/purchases/entries',
+			'differences',
+			RequestMethod.GET,
+			[{ name: 'Cache-Control', value: 'no-store' }],
+		]);
+		const pipe = new ZodValidationPipe(PurchaseDifferenceQuery);
+		expect(pipe.transform(query)).toEqual(query);
+		expect(() => pipe.transform({ from: '1 Oct', to: '2026-11-30' })).toThrow('Validation failed');
 	});
 });

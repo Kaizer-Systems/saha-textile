@@ -31,6 +31,7 @@ import { CashModule } from '../cash/cash.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
 import { LedgerModule } from '../ledger/ledger.module';
+import { LocationsModule } from '../locations/locations.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 
 import { AttendanceDaysController, AttendanceDaysService } from './attendance-days';
@@ -57,7 +58,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 
 /** Payroll (accounts brief S). */
 @Module({
-	imports: [LedgerModule, DocumentsModule, OrdersSetupModule, TransfersModule, CashModule],
+	imports: [LedgerModule, LocationsModule, DocumentsModule, OrdersSetupModule, TransfersModule, CashModule],
 	controllers: [
 		PayrollController,
 		PayrollSetupController,

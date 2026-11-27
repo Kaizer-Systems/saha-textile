@@ -37,6 +37,7 @@ import {
 } from '../src/infra/tokens';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
+import { LocationsModule } from '../src/locations/locations.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
@@ -146,6 +147,7 @@ describe('the payroll module', () => {
 	it('provides the service and its stores, needs the ledger, and is wired into the app', () => {
 		expect(Reflect.getMetadata('imports', PayrollModule)).toEqual([
 			LedgerModule,
+			LocationsModule,
 			DocumentsModule,
 			OrdersSetupModule,
 			TransfersModule,

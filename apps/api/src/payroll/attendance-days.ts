@@ -82,6 +82,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { LocationsService } from '../locations/locations.service';
 import { API_TAGS } from '../openapi-tags';
 import { PenaltiesService } from './penalties';
 import { readReport } from './biometric-report';
@@ -165,6 +166,10 @@ export class AttendanceDaysService {
 		@Optional()
 		@Inject(CALENDAR_DAY_REPOSITORY)
 		private readonly calendarDays: CalendarDayRepository | null = null,
+		// Brief 26 B13: whose stores these are, as every other screen works it out (a super admin's are all of them).
+		@Optional()
+		@Inject(LocationsService)
+		private readonly reach: Pick<LocationsService, 'scope'> | null = null,
 	) {}
 
 	/**
@@ -469,6 +474,10 @@ export class AttendanceDaysService {
 	/** The stores a user is in charge of; null for every store. */
 	private async scope(principal: AuthenticatedPrincipal | undefined): Promise<string[] | null> {
 		if (!principal) return [];
+		if (this.reach) {
+			const reach = await this.reach.scope(principal);
+			return reach.all ? null : [...reach.ids];
+		}
 		const access = await this.locations.adminUserLocations(principal.userId);
 		if (access?.maySeeAll) return null;
 		return access?.worksAt ?? [];

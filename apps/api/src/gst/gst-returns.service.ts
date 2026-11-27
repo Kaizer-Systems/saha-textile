@@ -172,9 +172,29 @@ export class GstReturnsService {
 				gstr1Portal,
 				...books,
 				adjustments: write.adjustments,
+				carriedIn: await this.carriedInto(registration.id, write.month),
 			}),
 			deposited: null,
 		};
+	}
+
+	/**
+	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
+	 * set-off uses before cash. None when no earlier 3B was worked out here.
+	 */
+	private async carriedInto(gstRegistrationId: string, month: string) {
+		const earlier = (await this.drafts.listForRegistration(gstRegistrationId))
+			.filter(
+				(d): d is GstReturnDraft & { setOff: NonNullable<GstReturnDraft['setOff']> } =>
+					d.returnType === 'GSTR-3B' &&
+					d.month < month &&
+					d.setOff !== null &&
+					(d.status === 'approved' || d.status === 'filed'),
+			)
+			.sort((a, b) => b.month.localeCompare(a.month))[0];
+		if (!earlier) return undefined;
+		const { igst, cgst, sgst } = earlier.setOff.carried;
+		return { igst, cgst, sgst };
 	}
 
 	/** What a return holds once worked out: GSTR-1, GSTR-3B, or one of the other taxpayers' returns. */

@@ -156,6 +156,11 @@ export interface Gstr3bInput {
 	adjustments: readonly Gstr3bAdjustment[];
 	/** Credit an input service distributor passed to this GSTIN in the period (4A(4)). */
 	isdCredit?: TaxHeads;
+	/**
+	 * Brief 26 B13: the credit the last 3B left in the electronic credit ledger. It is used before cash, as s.49 allows;
+	 * without it a month's own credit was all the set-off saw and carried credit was paid again in cash.
+	 */
+	carriedIn?: TaxHeads;
 }
 
 export type Gstr3bTable = '3.1a' | '3.1b' | '3.1d' | '4A' | '4B' | '4C' | '6';
@@ -200,7 +205,10 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		cgst: Math.max(0, -net.cgst),
 		sgst: Math.max(0, -net.sgst),
 	});
-	const credit = { igst: Math.max(0, net.igst), cgst: Math.max(0, net.cgst), sgst: Math.max(0, net.sgst) };
+	const credit = add(
+		{ igst: Math.max(0, net.igst), cgst: Math.max(0, net.cgst), sgst: Math.max(0, net.sgst) },
+		input.carriedIn ?? zero(),
+	);
 	const result = setOff(liability, credit);
 
 	const problems: Gstr3bResult['problems'] = [];

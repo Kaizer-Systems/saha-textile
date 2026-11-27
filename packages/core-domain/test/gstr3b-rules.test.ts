@@ -331,6 +331,18 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 		expect(owing.summary.find((row) => row.table === '4C')?.tax).toBe(-55);
 		expect(owing.summary.find((row) => row.table === '6')?.tax).toBe(55);
 	});
+
+	it('uses the credit the last 3B carried before any cash (brief 26 B13)', () => {
+		// The month's own credit (500 CGST) and 1,250 carried, against 1,500 of CGST owed: no cash, 250 carried on.
+		const carried = gstr3b({
+			...bare,
+			itc2b: heads(0, 500, 0),
+			reversedInBooks: ZERO,
+			carriedIn: heads(0, 1_250, 0),
+		});
+		expect(carried.setOff.credit).toEqual(heads(0, 1_750, 0));
+		expect(gstr3b({ ...bare, itc2b: heads(0, 500, 0) }).setOff.credit).toEqual(heads(0, 500, 0));
+	});
 });
 
 describe('credit taken back in the books (s.17(5)(h))', () => {

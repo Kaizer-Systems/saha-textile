@@ -459,6 +459,16 @@
 				>
 					{{ 'payroll_section_wages' | transloco }}
 				</button>
+				<button
+					type="button"
+					class="btn btn-sm"
+					id="pr_section_penalty"
+					[class.btn-theme]="stateSection() === 'penalty'"
+					[class.btn-outline]="stateSection() !== 'penalty'"
+					(click)="stateSection.set('penalty')"
+				>
+					{{ 'payroll_section_penalty' | transloco }}
+				</button>
 			</div>
 			@if (stateSection() === 'leave') {
 			<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
@@ -1121,7 +1131,424 @@
 					</tbody>
 				</table>
 			</div>
-			} @if (stateSection() === 'pt') {
+			} @if (stateSection() === 'penalty') {
+			<!-- Brief 26 PN1: the State's penalty rule sets, and the open set's rules (If, And, Then, Else if, Else). -->
+			<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+				<small class="text-muted">{{ 'pn_sub' | transloco: { state: stateName(st.stateCode) } }}</small>
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="pr_pn_add_set"
+					(click)="addPenaltySet()"
+				>
+					<i class="ri-add-line"></i>
+					{{ 'pn_add_set' | transloco }}
+				</button>
+			</div>
+			<div class="table-responsive datatable-wrapper border-table mb-3">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'pn_set' | transloco }}</th>
+							<th>{{ 'pn_default' | transloco }}</th>
+							<th>{{ 'pn_rules' | transloco }}</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (set of st.penaltySets; track set.key) {
+						<tr>
+							<td>
+								<input
+									class="form-control"
+									[id]="'pr_pn_set_name_' + set.key"
+									[attr.aria-label]="'pn_set' | transloco"
+									[placeholder]="'pn_set_name_hint' | transloco"
+									[ngModel]="set.name"
+									(ngModelChange)="setPenaltySet(set.key, { name: $event })"
+								/>
+							</td>
+							<td>
+								<input
+									class="form-check-input"
+									type="radio"
+									name="pr_pn_default"
+									[id]="'pr_pn_default_' + set.key"
+									[attr.aria-label]="'pn_default' | transloco"
+									[checked]="set.isDefault"
+									(change)="setPenaltySet(set.key, { isDefault: true })"
+								/>
+							</td>
+							<td>{{ set.rules.length }}</td>
+							<td class="text-end text-nowrap">
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'pr_pn_open_' + set.key"
+									(click)="penaltyOpen.set(penaltyOpen() === set.key ? '' : set.key)"
+								>
+									{{ (penaltyOpen() === set.key ? 'pn_close' : 'pn_rules_button') | transloco }}
+								</button>
+								<button
+									type="button"
+									class="btn btn-sm btn-outline ms-2"
+									[id]="'pr_pn_remove_' + set.key"
+									[title]="'remove' | transloco"
+									(click)="removePenaltySet(set.key)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</button>
+							</td>
+						</tr>
+						} @empty {
+						<tr>
+							<td
+								colspan="4"
+								class="text-muted"
+							>
+								{{ 'pn_none' | transloco }}
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (openPenaltySet(); as set) {
+			<div class="row g-3">
+				<div class="col-lg-8">
+					@for (rule of set.rules; track rule.key; let i = $index) {
+					<div class="card mb-3">
+						<div class="card-body">
+							<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+								<strong>{{ 'pn_rule' | transloco: { n: i + 1 } }}</strong>
+								<input
+									class="form-control flex-grow-1"
+									[id]="'pr_pn_rule_name_' + i"
+									[attr.aria-label]="'pn_rule_name' | transloco"
+									[placeholder]="'pn_rule_name_hint' | transloco"
+									[ngModel]="rule.name"
+									(ngModelChange)="setPenaltyRule(i, { name: $event })"
+								/>
+								<div class="form-check form-switch m-0">
+									<input
+										class="form-check-input"
+										type="checkbox"
+										[id]="'pr_pn_rule_on_' + i"
+										[checked]="rule.active"
+										(change)="setPenaltyRule(i, { active: !rule.active })"
+									/>
+									<label
+										class="form-check-label"
+										[for]="'pr_pn_rule_on_' + i"
+									>
+										{{ 'pn_on' | transloco }}
+									</label>
+								</div>
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'pr_pn_rule_remove_' + i"
+									[title]="'remove' | transloco"
+									(click)="removePenaltyRule(i)"
+								>
+									<i class="ri-delete-bin-line"></i>
+								</button>
+							</div>
+							<div class="table-responsive">
+								<table class="mb-0 table">
+									<tbody>
+										<tr>
+											<th>{{ 'pn_counts' | transloco }}</th>
+											<td>
+												<div class="d-flex align-items-center flex-wrap gap-3">
+													@for (ev of penaltyEvents; track ev) {
+													<div class="form-check m-0">
+														<input
+															class="form-check-input"
+															type="checkbox"
+															[id]="'pr_pn_ev_' + i + '_' + ev"
+															[checked]="rule.counts.events.includes(ev)"
+															(change)="togglePenaltyEvent(i, ev)"
+														/>
+														<label
+															class="form-check-label"
+															[for]="'pr_pn_ev_' + i + '_' + ev"
+														>
+															{{ 'pn_ev_' + ev | transloco }}
+														</label>
+													</div>
+													}
+													<span class="d-flex align-items-center gap-2">
+														{{ 'pn_by_more_than' | transloco }}
+														<input
+															class="form-control"
+															type="number"
+															min="0"
+															[id]="'pr_pn_minutes_' + i"
+															[attr.aria-label]="'pn_minutes' | transloco"
+															[ngModel]="rule.counts.minutes"
+															(ngModelChange)="setPenaltyRule(i, { minutes: $event })"
+														/>
+														{{ 'pn_minutes' | transloco }}
+													</span>
+												</div>
+											</td>
+										</tr>
+										@for (step of rule.steps; track $index; let j = $index) {
+										<tr>
+											<th>{{ (j === 0 ? 'pn_if' : 'pn_else_if') | transloco }}</th>
+											<td>
+												<div class="d-flex align-items-center flex-wrap gap-2">
+													<input
+														class="form-control"
+														type="number"
+														min="1"
+														[id]="'pr_pn_count_' + i + '_' + j"
+														[attr.aria-label]="'pn_count' | transloco"
+														[ngModel]="step.count"
+														(ngModelChange)="setPenaltyStep(i, j, { count: $event })"
+													/>
+													<span>{{ 'pn_such_days' | transloco }}</span>
+													<select
+														class="form-select"
+														[id]="'pr_pn_window_' + i + '_' + j"
+														[attr.aria-label]="'pn_window' | transloco"
+														[ngModel]="step.window.kind"
+														(ngModelChange)="setPenaltyStep(i, j, { window: $event })"
+													>
+														@for (w of penaltyWindows; track w) {
+														<option [value]="w">{{ 'pn_window_' + w | transloco }}</option>
+														}
+													</select>
+													@if (step.window.kind === 'days') {
+													<input
+														class="form-control"
+														type="number"
+														min="2"
+														[id]="'pr_pn_n_' + i + '_' + j"
+														[attr.aria-label]="'pn_window_days_n' | transloco"
+														[ngModel]="step.window.n"
+														(ngModelChange)="setPenaltyStep(i, j, { n: $event })"
+													/>
+													}
+													<span>{{ 'pn_then' | transloco }}</span>
+													<select
+														class="form-select"
+														[id]="'pr_pn_action_' + i + '_' + j"
+														[attr.aria-label]="'pn_then' | transloco"
+														[ngModel]="step.action.kind"
+														(ngModelChange)="setPenaltyStep(i, j, { action: $event })"
+													>
+														<option value="leave">
+															{{ 'pn_action_leave' | transloco }}
+														</option>
+														<option value="without_pay">
+															{{ 'pn_action_without_pay' | transloco }}
+														</option>
+														<option value="warning">
+															{{ 'pn_action_warning' | transloco }}
+														</option>
+													</select>
+													@if (step.action.kind !== 'warning') {
+													<input
+														class="form-control"
+														type="number"
+														min="0.5"
+														step="0.5"
+														[id]="'pr_pn_days_' + i + '_' + j"
+														[attr.aria-label]="'pn_days' | transloco"
+														[ngModel]="step.action.days"
+														(ngModelChange)="setPenaltyStep(i, j, { days: $event })"
+													/>
+													<span>{{ 'pn_days' | transloco }}</span>
+													} @if (step.action.kind === 'leave') {
+													<select
+														class="form-select"
+														[id]="'pr_pn_leave_' + i + '_' + j"
+														[attr.aria-label]="'pn_leave_type' | transloco"
+														[ngModel]="step.action.leaveKey"
+														(ngModelChange)="setPenaltyStep(i, j, { leaveKey: $event })"
+													>
+														@for (t of st.leaveTypes; track t.key) {
+														<option [value]="t.key">{{ t.name }}</option>
+														}
+													</select>
+													<div class="form-check m-0">
+														<input
+															class="form-check-input"
+															type="checkbox"
+															[id]="'pr_pn_then_lop_' + i + '_' + j"
+															[checked]="step.action.thenWithoutPay"
+															(change)="setPenaltyStep(i, j, { thenWithoutPay: !step.action.thenWithoutPay })"
+														/>
+														<label
+															class="form-check-label"
+															[for]="'pr_pn_then_lop_' + i + '_' + j"
+														>
+															{{ 'pn_then_without_pay' | transloco }}
+														</label>
+													</div>
+													} @if (rule.steps.length > 1) {
+													<button
+														type="button"
+														class="btn btn-sm btn-outline"
+														[id]="'pr_pn_step_remove_' + i + '_' + j"
+														[title]="'remove' | transloco"
+														(click)="removePenaltyStep(i, j)"
+													>
+														<i class="ri-close-line"></i>
+													</button>
+													}
+												</div>
+											</td>
+										</tr>
+										}
+										<tr>
+											<th>{{ 'pn_else' | transloco }}</th>
+											<td class="text-muted">
+												{{ 'pn_else_nothing' | transloco }}
+												<button
+													type="button"
+													class="btn btn-sm btn-outline ms-2"
+													[id]="'pr_pn_step_add_' + i"
+													(click)="addPenaltyStep(i)"
+												>
+													{{ 'pn_add_else_if' | transloco }}
+												</button>
+											</td>
+										</tr>
+										<tr>
+											<th>{{ 'pn_and' | transloco }}</th>
+											<td>
+												@for (c of rule.when; track $index; let k = $index) {
+												<div class="d-flex mb-2 flex-wrap gap-2">
+													<select
+														class="form-select"
+														[id]="'pr_pn_cond_field_' + i + '_' + k"
+														[attr.aria-label]="'pn_and' | transloco"
+														[ngModel]="c.field"
+														(ngModelChange)="setPenaltyCondition(i, k, { field: $event })"
+													>
+														@for (fld of penaltyFields; track fld) {
+														<option [value]="fld">
+															{{ 'pn_field_' + fld | transloco }}
+														</option>
+														}
+													</select>
+													<input
+														class="form-control flex-grow-1"
+														[id]="'pr_pn_cond_values_' + i + '_' + k"
+														[attr.aria-label]="'pn_values' | transloco"
+														[placeholder]="'pn_values_hint_' + c.field | transloco"
+														[ngModel]="conditionText(c)"
+														(ngModelChange)="setPenaltyCondition(i, k, { values: $event })"
+													/>
+													<button
+														type="button"
+														class="btn btn-sm btn-outline"
+														[id]="'pr_pn_cond_remove_' + i + '_' + k"
+														[title]="'remove' | transloco"
+														(click)="removePenaltyCondition(i, k)"
+													>
+														<i class="ri-close-line"></i>
+													</button>
+												</div>
+												}
+												<button
+													type="button"
+													class="btn btn-sm btn-outline"
+													[id]="'pr_pn_cond_add_' + i"
+													(click)="addPenaltyCondition(i)"
+												>
+													{{ 'pn_add_condition' | transloco }}
+												</button>
+											</td>
+										</tr>
+										<tr>
+											<th>{{ 'pn_counted_again' | transloco }}</th>
+											<td>
+												<div class="form-check m-0">
+													<input
+														class="form-check-input"
+														type="checkbox"
+														[id]="'pr_pn_restart_' + i"
+														[checked]="rule.restart"
+														(change)="setPenaltyRule(i, { restart: !rule.restart })"
+													/>
+													<label
+														class="form-check-label"
+														[for]="'pr_pn_restart_' + i"
+													>
+														{{ 'pn_restart' | transloco }}
+													</label>
+												</div>
+											</td>
+										</tr>
+									</tbody>
+								</table>
+							</div>
+						</div>
+					</div>
+					}
+					<button
+						type="button"
+						class="btn btn-sm btn-outline"
+						id="pr_pn_add_rule"
+						(click)="addPenaltyRule()"
+					>
+						<i class="ri-add-line"></i>
+						{{ 'pn_add_rule' | transloco }}
+					</button>
+				</div>
+				<div class="col-lg-4">
+					<div class="card">
+						<div class="card-body">
+							<h6>{{ 'pn_try' | transloco }}</h6>
+							<label
+								class="form-label"
+								for="pr_pn_try_late"
+							>
+								{{ 'pn_try_late' | transloco }}
+							</label>
+							<input
+								class="form-control mb-2"
+								id="pr_pn_try_late"
+								[placeholder]="'pn_try_hint' | transloco"
+								[ngModel]="tryLateDays()"
+								(ngModelChange)="tryLateDays.set($event)"
+							/>
+							<label
+								class="form-label"
+								for="pr_pn_try_early"
+							>
+								{{ 'pn_try_early' | transloco }}
+							</label>
+							<input
+								class="form-control mb-2"
+								id="pr_pn_try_early"
+								[placeholder]="'pn_try_hint' | transloco"
+								[ngModel]="tryEarlyDays()"
+								(ngModelChange)="tryEarlyDays.set($event)"
+							/>
+							<ul
+								class="list-unstyled mb-0"
+								id="pr_pn_try_result"
+							>
+								@for (p of tryPenalties(); track p.id) {
+								<li>
+									{{ day(p.on) }} · {{ p.ruleName || p.ruleKey }} · {{ 'pn_gives_' + p.action.kind |
+									transloco: { days: p.action.kind === 'warning' ? 0 : p.action.days, leave:
+									p.action.kind === 'leave' ? p.action.leaveKey : '' } }}
+								</li>
+								} @empty {
+								<li class="text-muted">{{ 'pn_try_nothing' | transloco }}</li>
+								}
+							</ul>
+						</div>
+					</div>
+				</div>
+			</div>
+			} } @if (stateSection() === 'pt') {
 			<div class="row g-3">
 				<div class="col-md-4">
 					<label
@@ -2203,7 +2630,7 @@
 			<button
 				type="button"
 				class="btn btn-theme"
-				[disabled]="busy() || !f.from || unnamedHoliday()"
+				[disabled]="busy() || !f.from || unnamedHoliday() || unnamedPenalty()"
 				(click)="save()"
 			>
 				{{ 'payroll_rules_save' | transloco }}

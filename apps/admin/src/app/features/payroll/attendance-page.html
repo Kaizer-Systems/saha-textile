@@ -56,6 +56,35 @@
 			}
 		</div>
 	</div>
+	<!-- Brief 26 PN3: the month's days, or its penalties. -->
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="att_view_grid"
+			[class.btn-theme]="view() === 'grid'"
+			[class.btn-outline]="view() !== 'grid'"
+			(click)="view.set('grid')"
+		>
+			{{ 'att_view_grid' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="att_view_penalties"
+			[class.btn-theme]="view() === 'penalties'"
+			[class.btn-outline]="view() !== 'penalties'"
+			(click)="view.set('penalties')"
+		>
+			{{ 'att_view_penalties' | transloco }}
+		</button>
+	</div>
+	@if (view() === 'penalties') {
+	<app-attendance-penalties
+		[month]="month()"
+		[locationId]="locationId()"
+	/>
+	} @if (view() === 'grid') {
 	<div class="table-responsive datatable-wrapper border-table mb-2">
 		<table class="all-package theme-table no-footer table-sticky-first table">
 			<thead>
@@ -132,6 +161,7 @@
 		</table>
 	</div>
 	<small class="text-muted d-block mt-2">{{ 'att_scope_note' | transloco }}</small>
+	}
 	<ng-template
 		#dayModal
 		let-modal

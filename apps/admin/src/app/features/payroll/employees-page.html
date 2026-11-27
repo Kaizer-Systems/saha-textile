@@ -601,6 +601,134 @@
 			</div>
 			<p class="help-text mt-1">{{ 'payroll_opening_help' | transloco }}</p>
 			}
+			<!-- Brief 26 PN2: the person's shift (their store's, or their own times) and the penalty rules they follow. -->
+			<h6 class="mt-4 mb-2">{{ 'emp_attendance_title' | transloco }}</h6>
+			<div class="row g-3">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="emp_shift_kind"
+					>
+						{{ 'emp_shift' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="emp_shift_kind"
+						[ngModel]="f.shift ? 'own' : 'store'"
+						(ngModelChange)="setOwnShift($event === 'own')"
+					>
+						<option value="store">
+							{{ 'emp_shift_store' | transloco: { start: storeShift().start, end: storeShift().end } }}
+						</option>
+						<option value="own">{{ 'emp_shift_own' | transloco }}</option>
+					</select>
+				</div>
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="emp_penalty_set"
+					>
+						{{ 'emp_penalty_set' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="emp_penalty_set"
+						[ngModel]="penaltyChoice()"
+						(ngModelChange)="setPenaltyChoice($event)"
+					>
+						<option value="">
+							{{ 'emp_penalty_default' | transloco: { name: defaultPenaltySet()?.name ||
+							('emp_penalty_none' | transloco) } }}
+						</option>
+						<option value="__none">{{ 'emp_penalty_none' | transloco }}</option>
+						@for (set of penaltySets(); track set.key) {
+						<option [value]="set.key">{{ set.name }}</option>
+						}
+					</select>
+				</div>
+				@if (f.shift; as sh) {
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						for="emp_shift_start"
+					>
+						{{ 'emp_shift_start' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="time"
+						id="emp_shift_start"
+						[ngModel]="sh.start"
+						(ngModelChange)="patchShift({ start: $event })"
+					/>
+				</div>
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						for="emp_shift_end"
+					>
+						{{ 'emp_shift_end' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="time"
+						id="emp_shift_end"
+						[ngModel]="sh.end"
+						(ngModelChange)="patchShift({ end: $event })"
+					/>
+				</div>
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						for="emp_shift_hours"
+					>
+						{{ 'emp_shift_full_day' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="number"
+						min="0.5"
+						step="0.5"
+						id="emp_shift_hours"
+						[ngModel]="sh.fullDayHours"
+						(ngModelChange)="patchShift({ fullDayHours: $event })"
+					/>
+				</div>
+				<div class="col-md-3 col-6">
+					<label
+						class="form-label-title"
+						for="emp_shift_grace"
+					>
+						{{ 'emp_shift_grace' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="number"
+						min="0"
+						id="emp_shift_grace"
+						[ngModel]="sh.graceMinutes"
+						(ngModelChange)="patchShift({ graceMinutes: $event })"
+					/>
+				</div>
+				<div class="col-12">
+					<span class="form-label-title d-block">{{ 'emp_shift_off' | transloco }}</span>
+					<div class="d-flex flex-wrap gap-2">
+						@for (d of weekdays; track d) {
+						<button
+							type="button"
+							class="btn btn-sm"
+							[id]="'emp_shift_off_' + d"
+							[class.btn-theme]="(sh.weeklyOff ?? []).includes(d)"
+							[class.btn-outline]="!(sh.weeklyOff ?? []).includes(d)"
+							(click)="toggleShiftOff(d)"
+						>
+							{{ 'payroll_weekday_' + d | transloco }}
+						</button>
+						}
+					</div>
+				</div>
+				}
+			</div>
 			<!-- Brief 26 PT3: read only where the work location's State asks (women's slabs, its exemptions). -->
 			<h6 class="mt-4 mb-2">{{ 'payroll_pt_person_title' | transloco }}</h6>
 			<div class="row g-3">

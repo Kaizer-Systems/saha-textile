@@ -58,7 +58,15 @@ export class WorklistPage {
 
 	/** What a row says, in the reader's words. */
 	what(r: WorklistRow): string {
-		return this.transloco.translate(`wl_what_${r.kind}`, r.params);
+		// Brief 26 PN4: a penalty correction names its change in the reader's words.
+		const params =
+			r.kind === 'penalty_correction'
+				? {
+						...r.params,
+						change: this.transloco.translate(`pnc_change_${String(r.params['change'])}`, r.params),
+					}
+				: r.params;
+		return this.transloco.translate(`wl_what_${r.kind}`, params);
 	}
 
 	/** ✓ approves at once. */

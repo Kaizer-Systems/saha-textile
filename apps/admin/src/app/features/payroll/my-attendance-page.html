@@ -61,6 +61,18 @@
 						{{ leaveLine() || '—' }}
 					</td>
 				</tr>
+				<!-- Brief 26 PN2: what the penalty rules gave this month so far, warnings included. -->
+				@if (penaltyLine(); as line) {
+				<tr>
+					<td>{{ 'att_my_penalties' | transloco }}</td>
+					<td
+						class="text-end"
+						id="att_penalty_line"
+					>
+						{{ line }}
+					</td>
+				</tr>
+				}
 			</tbody>
 		</table>
 	</div>

@@ -8,7 +8,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
@@ -40,6 +40,20 @@ export class MyAttendancePage {
 		queryKey: ATTENDANCE_KEYS.me,
 		queryFn: () => firstValueFrom(this.gateway.me()),
 	}));
+
+	/** Brief 26 PN2: this month's penalties and warnings, "6 Nov: Late three days running (½ day)". */
+	readonly penaltyLine = computed(() =>
+		(this.me.data()?.penalties ?? [])
+			.map((p) => {
+				const days = (p.action as { days?: number }).days;
+				const what =
+					p.action.kind === 'warning'
+						? this.transloco.translate('pn_gives_warning')
+						: this.transloco.translate('att_penalty_days', { days });
+				return `${shortDate(p.on)}: ${p.ruleName} (${what})`;
+			})
+			.join(' · '),
+	);
 	readonly days = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.myMonth(this.me.data()?.today.slice(0, 7) ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.myMonth((this.me.data()?.today ?? '').slice(0, 7))),

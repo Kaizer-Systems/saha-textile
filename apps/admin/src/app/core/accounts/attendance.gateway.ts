@@ -10,6 +10,9 @@ import type {
 	DayChange,
 	LeaveAsk,
 	MyAttendance,
+	PenaltyCorrectionWrite,
+	PenaltyMonth,
+	PenaltyMonthView,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -20,6 +23,7 @@ export const ATTENDANCE_KEYS = {
 	stores: ['attendance', 'stores'] as const,
 	grid: (month: string, locationId: string) => ['attendance', 'grid', month, locationId] as const,
 	pending: ['attendance', 'pending'] as const,
+	penalties: (month: string, locationId: string) => ['attendance', 'penalties', month, locationId] as const,
 };
 
 /** Attendance day by day (brief 26 AT1-AT3). */
@@ -75,5 +79,15 @@ export class AttendanceGateway {
 
 	lock(month: string): Observable<Attendance> {
 		return this.http.post<Attendance>(this.api(`lock/${month}`), {});
+	}
+
+	/** Brief 26 PN3: a store's penalties for a month. */
+	penalties(month: string, locationId: string): Observable<PenaltyMonthView> {
+		return this.http.get<PenaltyMonthView>(this.api('penalties'), { params: { month, locationId } });
+	}
+
+	/** PN3: correct a month's penalties (applied at once, or asked for). */
+	correctPenalty(employeeId: string, month: string, write: PenaltyCorrectionWrite): Observable<PenaltyMonth> {
+		return this.http.post<PenaltyMonth>(this.api(`penalties/${encodeURIComponent(employeeId)}/${month}`), write);
 	}
 }

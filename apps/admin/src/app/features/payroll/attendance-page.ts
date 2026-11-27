@@ -18,6 +18,8 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
+import { AttendancePenalties } from './attendance-penalties';
+
 import type { AttendanceDay, AttendanceMonthGrid, DayStatus } from '@saha-textile/contracts';
 
 /** This month in India, `YYYY-MM`. */
@@ -73,7 +75,7 @@ const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time
  */
 @Component({
 	selector: 'app-attendance-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, AttendancePenalties],
 	templateUrl: './attendance-page.html',
 })
 export class AttendancePage {
@@ -88,6 +90,8 @@ export class AttendancePage {
 	readonly month = signal(currentMonth());
 	readonly locationId = signal('');
 	readonly report = signal<AttendanceReport>('grid');
+	/** Brief 26 PN3: the month as a grid of days, or its penalties. */
+	readonly view = signal<'grid' | 'penalties'>('grid');
 	readonly reports = ATTENDANCE_REPORTS;
 	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
@@ -112,6 +116,7 @@ export class AttendancePage {
 		const q = this.route.snapshot?.queryParamMap;
 		if (q?.get('month')) this.month.set(q.get('month') as string);
 		if (q?.get('locationId')) this.locationId.set(q.get('locationId') as string);
+		if (q?.get('tab') === 'penalties') this.view.set('penalties');
 		if (q?.get('employeeId') && q.get('day'))
 			this.wanted.set({ employeeId: q.get('employeeId') as string, day: q.get('day') as string });
 		// The first store in the user's charge until they pick another.

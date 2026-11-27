@@ -168,6 +168,9 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		...(e.templateId ? { templateId: e.templateId } : {}),
 		...(e.ctcYearINR ? { ctcYearINR: e.ctcYearINR } : {}),
 		...(e.skillLevel ? { skillLevel: e.skillLevel } : {}),
+		// Brief 26 PN2: the person's own shift and penalty rule set, carried as saved.
+		...(e.shift ? { shift: { ...e.shift, weeklyOff: [...e.shift.weeklyOff] } } : {}),
+		...(e.penaltySet !== undefined ? { penaltySet: e.penaltySet } : {}),
 		...(e.openingLeave?.length ? { openingLeave: e.openingLeave.map((o) => ({ ...o })) } : {}),
 	};
 }
@@ -309,6 +312,76 @@ export class EmployeesPage {
 	}));
 	private readonly taxRules = computed(() => inForce(this.rules.data() ?? [], istToday())?.incomeTax ?? null);
 	readonly rentCities = computed(() => this.taxRules()?.rentCities ?? RENT_CITIES_2026);
+
+	/* ------------------------------------------------------------------ brief 26 PN2: shift and penalty rules */
+
+	readonly weekdays = [0, 1, 2, 3, 4, 5, 6] as const;
+	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], istToday()));
+	/** PN2: the shift of the store the person works at (the default one until it is set). */
+	readonly storeShift = computed(() => {
+		const locationId = this.form().locationId;
+		return (
+			this.rulesToday()?.shifts?.find((sh) => sh.locationId === locationId) ?? {
+				start: '10:00',
+				end: '19:00',
+				fullDayHours: 8,
+				graceMinutes: 0,
+				weeklyOff: [0],
+			}
+		);
+	});
+	/** PN2: the penalty rule sets of the State the person's store is in. */
+	readonly penaltySets = computed(() => {
+		const stateCode = this.locations.data()?.find((l) => l.id === this.form().locationId)?.stateCode;
+		return this.rulesToday()?.states?.find((st) => st.stateCode === stateCode)?.penaltySets ?? [];
+	});
+	readonly defaultPenaltySet = computed(() => this.penaltySets().find((set) => set.isDefault) ?? null);
+
+	/** PN2: their own times (starting from the store's), or back to the store's shift. */
+	setOwnShift(own: boolean): void {
+		const { start, end, fullDayHours, graceMinutes, weeklyOff } = this.storeShift();
+		this.patch({ shift: own ? { start, end, fullDayHours, graceMinutes, weeklyOff: [...weeklyOff] } : null });
+	}
+
+	patchShift(fields: { start?: string; end?: string; fullDayHours?: unknown; graceMinutes?: unknown }): void {
+		const shift = this.form().shift;
+		if (!shift) return;
+		this.patch({
+			shift: {
+				...shift,
+				...(fields.start ? { start: fields.start } : {}),
+				...(fields.end ? { end: fields.end } : {}),
+				...(fields.fullDayHours === undefined
+					? {}
+					: { fullDayHours: Math.min(24, Math.max(0.5, Number(fields.fullDayHours) || 0)) }),
+				...(fields.graceMinutes === undefined
+					? {}
+					: { graceMinutes: Math.min(240, Math.max(0, Math.round(Number(fields.graceMinutes) || 0))) }),
+			},
+		});
+	}
+
+	toggleShiftOff(weekday: number): void {
+		const shift = this.form().shift;
+		if (!shift) return;
+		const off = shift.weeklyOff ?? [];
+		this.patch({
+			shift: {
+				...shift,
+				weeklyOff: off.includes(weekday) ? off.filter((d) => d !== weekday) : [...off, weekday].sort(),
+			},
+		});
+	}
+
+	/** PN2: the set picked: '' for the State's default, '__none' for none, else a set's key. */
+	penaltyChoice(): string {
+		const chosen = this.form().penaltySet;
+		return chosen === null ? '__none' : (chosen ?? '');
+	}
+
+	setPenaltyChoice(value: string): void {
+		this.patch({ penaltySet: value === '__none' ? null : value });
+	}
 
 	/** TX5: the rent city as picked; a declaration saved before shows its yes/no as "a metro city". */
 	readonly rentCityValue = computed(() => {

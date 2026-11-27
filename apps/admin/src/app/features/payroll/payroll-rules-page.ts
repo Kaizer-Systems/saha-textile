@@ -14,6 +14,7 @@ import {
 	ptYearMost,
 	WEST_BENGAL_LEAVE,
 	creditSoFar,
+	penaltiesOf,
 	type LeaveRule as CoreLeaveRule,
 	type PtSlab,
 	type PtStartingSet,
@@ -85,6 +86,8 @@ export interface StateForm {
 	holidays: Holiday[];
 	/** Brief 26 SR4: the State's minimum wages a month by skill level, in rupees, each set from its notification's date. */
 	minimumWages: WageSetForm[];
+	/** Brief 26 PN1: the State's penalty rule sets, as the contract holds them. */
+	penaltySets: NonNullable<StatePayrollRules['penaltySets']>;
 	ptMonths: string;
 	ptDueDay: number;
 	lwfEmployee: number;
@@ -185,6 +188,7 @@ export function startingForm(stateCode: string, start: PtStartingSet | undefined
 		leaveTypes: [],
 		holidays: [],
 		minimumWages: [],
+		penaltySets: [],
 		ptMonths: (rules?.ptMonths ?? []).join(', '),
 		ptDueDay: rules?.ptDueDay ?? 21,
 		lwfEmployee: 0,
@@ -192,6 +196,86 @@ export function startingForm(stateCode: string, start: PtStartingSet | undefined
 		lwfMonths: '',
 		lwfDueDay: 15,
 	};
+}
+
+/** Brief 26 PN1: a penalty rule as the contract (and the form) holds it. */
+export type FormPenaltyRule = NonNullable<StatePayrollRules['penaltySets']>[number]['rules'][number];
+
+/** Brief 26 PN1: what a penalty rule can count, over what span, and the person's fields it can be held to. */
+export const PENALTY_EVENTS = ['late', 'early_out', 'short_hours', 'incomplete', 'absent'] as const;
+export const PENALTY_WINDOWS = ['in_a_row', 'month', 'days', 'year'] as const;
+export const PENALTY_FIELDS = ['locationId', 'designation', 'department', 'weekday'] as const;
+
+/** The next free key with a prefix: P1, P2… */
+export function nextKey(prefix: string, taken: readonly string[]): string {
+	let n = taken.length + 1;
+	while (taken.includes(`${prefix}${n}`)) n += 1;
+	return `${prefix}${n}`;
+}
+
+/** PN1's first rule: late by more than 15 minutes three days running takes half a day of leave, a warning at two. */
+export function starterRule(key: string, leaveKey: string): FormPenaltyRule {
+	return {
+		key,
+		name: '',
+		active: true,
+		counts: { events: ['late'], minutes: 15 },
+		when: [],
+		steps: [
+			{
+				count: 3,
+				window: { kind: 'in_a_row' },
+				action: { kind: 'leave', leaveKey, days: 0.5, thenWithoutPay: true },
+			},
+			{ count: 2, window: { kind: 'in_a_row' }, action: { kind: 'warning' } },
+		],
+		restart: true,
+	};
+}
+
+/** PN1: a step with one of its parts changed from the builder's fields. */
+export function stepWith(
+	s: FormPenaltyRule['steps'][number],
+	f: {
+		count?: unknown;
+		window?: string;
+		n?: unknown;
+		action?: string;
+		leaveKey?: string;
+		days?: unknown;
+		thenWithoutPay?: boolean;
+	},
+	leaveKey: string,
+): FormPenaltyRule['steps'][number] {
+	const whole = (v: unknown, least: number) => Math.max(least, Math.round(Number(v) || 0));
+	const half = (v: unknown) => Math.max(0.5, Math.round((Number(v) || 0) * 2) / 2);
+	const window: FormPenaltyRule['steps'][number]['window'] =
+		f.window === 'days'
+			? { kind: 'days', n: s.window.kind === 'days' ? s.window.n : 7 }
+			: f.window
+				? { kind: f.window as 'in_a_row' | 'month' | 'year' }
+				: f.n !== undefined && s.window.kind === 'days'
+					? { kind: 'days', n: whole(f.n, 2) }
+					: s.window;
+	const days = s.action.kind === 'warning' ? 0.5 : s.action.days;
+	const action: FormPenaltyRule['steps'][number]['action'] =
+		f.action === 'warning'
+			? { kind: 'warning' }
+			: f.action === 'without_pay'
+				? { kind: 'without_pay', days }
+				: f.action === 'leave'
+					? { kind: 'leave', leaveKey, days, thenWithoutPay: true }
+					: s.action.kind === 'leave'
+						? {
+								...s.action,
+								...(f.leaveKey === undefined ? {} : { leaveKey: f.leaveKey }),
+								...(f.days === undefined ? {} : { days: half(f.days) }),
+								...(f.thenWithoutPay === undefined ? {} : { thenWithoutPay: f.thenWithoutPay }),
+							}
+						: s.action.kind === 'without_pay' && f.days !== undefined
+							? { kind: 'without_pay', days: half(f.days) }
+							: s.action;
+	return { count: f.count === undefined ? s.count : whole(f.count, 1), window, action };
 }
 
 export function stateToForm(s: StatePayrollRules): StateForm {
@@ -206,6 +290,7 @@ export function stateToForm(s: StatePayrollRules): StateForm {
 		ptExemptDisability: s.ptExemptDisability ?? false,
 		leaveTypes: (s.leaveTypes ?? []).map((t) => structuredClone(t)),
 		holidays: (s.holidays ?? []).map((h) => ({ ...h })),
+		penaltySets: (s.penaltySets ?? []).map((set) => structuredClone(set)),
 		minimumWages: (s.minimumWages ?? []).map((w) => ({
 			from: w.from,
 			levels: Object.fromEntries(
@@ -233,6 +318,7 @@ export function stateToWrite(s: StateForm): StatePayrollRules {
 		...(s.ptExemptDisability ? { ptExemptDisability: true } : {}),
 		...(s.leaveTypes.length ? { leaveTypes: s.leaveTypes } : {}),
 		...(s.holidays.length ? { holidays: s.holidays } : {}),
+		...(s.penaltySets.length ? { penaltySets: s.penaltySets } : {}),
 		...(s.minimumWages.length
 			? {
 					minimumWages: s.minimumWages.map((w) => ({
@@ -735,7 +821,218 @@ export class PayrollRulesPage {
 	/* ------------------------------------------------------------------ brief 26 LV1, LV2: leave per State */
 
 	/** LV1: which part of the State's set is shown: professional tax and the welfare fund, or leave. */
-	readonly stateSection = signal<'pt' | 'leave' | 'holidays' | 'wages'>('pt');
+	readonly stateSection = signal<'pt' | 'leave' | 'holidays' | 'wages' | 'penalty'>('pt');
+
+	/* ------------------------------------------------------------------ brief 26 PN1: penalty rules per State */
+
+	readonly penaltyEvents = PENALTY_EVENTS;
+	readonly penaltyWindows = PENALTY_WINDOWS;
+	readonly penaltyFields = PENALTY_FIELDS;
+	/** PN1: the rule set open in the builder, by key ('' for none). */
+	readonly penaltyOpen = signal('');
+	readonly openPenaltySet = computed(
+		() => this.picked()?.penaltySets.find((set) => set.key === this.penaltyOpen()) ?? null,
+	);
+
+	private patchSets(change: (sets: StateForm['penaltySets']) => StateForm['penaltySets']): void {
+		const st = this.picked();
+		if (st) this.patchState({ penaltySets: change(st.penaltySets) });
+	}
+
+	/** PN1: a new rule set with one starting rule (late three days running → half a day of the first leave type). */
+	addPenaltySet(): void {
+		const st = this.picked();
+		if (!st) return;
+		const key = nextKey(
+			'P',
+			st.penaltySets.map((x) => x.key),
+		);
+		const leaveKey = st.leaveTypes.find((t) => t.active)?.key ?? 'CL';
+		this.patchState({
+			penaltySets: [
+				...st.penaltySets,
+				{
+					key,
+					name: '',
+					isDefault: !st.penaltySets.some((x) => x.isDefault),
+					rules: [starterRule('R1', leaveKey)],
+				},
+			],
+		});
+		this.penaltyOpen.set(key);
+	}
+
+	setPenaltySet(key: string, fields: { name?: string; isDefault?: boolean }): void {
+		this.patchSets((sets) =>
+			sets.map((x) => (x.key === key ? { ...x, ...fields } : fields.isDefault ? { ...x, isDefault: false } : x)),
+		);
+	}
+
+	removePenaltySet(key: string): void {
+		this.patchSets((sets) => sets.filter((x) => x.key !== key));
+		if (this.penaltyOpen() === key) this.penaltyOpen.set('');
+	}
+
+	private patchRules(change: (rules: FormPenaltyRule[]) => FormPenaltyRule[]): void {
+		const open = this.penaltyOpen();
+		this.patchSets((sets) => sets.map((x) => (x.key === open ? { ...x, rules: change(x.rules) } : x)));
+	}
+
+	private patchRule(index: number, change: (rule: FormPenaltyRule) => FormPenaltyRule): void {
+		this.patchRules((rules) => rules.map((r, i) => (i === index ? change(r) : r)));
+	}
+
+	addPenaltyRule(): void {
+		const set = this.openPenaltySet();
+		if (!set) return;
+		const leaveKey = this.picked()?.leaveTypes.find((t) => t.active)?.key ?? 'CL';
+		const key = nextKey(
+			'R',
+			set.rules.map((r) => r.key),
+		);
+		this.patchRules((rules) => [...rules, starterRule(key, leaveKey)]);
+	}
+
+	removePenaltyRule(index: number): void {
+		this.patchRules((rules) => rules.filter((_, i) => i !== index));
+	}
+
+	setPenaltyRule(
+		index: number,
+		fields: { name?: string; active?: boolean; restart?: boolean; minutes?: unknown },
+	): void {
+		this.patchRule(index, (r) => ({
+			...r,
+			...(fields.name === undefined ? {} : { name: fields.name }),
+			...(fields.active === undefined ? {} : { active: fields.active }),
+			...(fields.restart === undefined ? {} : { restart: fields.restart }),
+			...(fields.minutes === undefined
+				? {}
+				: { counts: { ...r.counts, minutes: Math.max(0, Math.round(Number(fields.minutes) || 0)) } }),
+		}));
+	}
+
+	/** PN1: an event counted or not (at least one always stays). */
+	togglePenaltyEvent(index: number, event: (typeof PENALTY_EVENTS)[number]): void {
+		this.patchRule(index, (r) => {
+			const has = r.counts.events.includes(event);
+			const events = has ? r.counts.events.filter((e) => e !== event) : [...r.counts.events, event];
+			return events.length ? { ...r, counts: { ...r.counts, events } } : r;
+		});
+	}
+
+	/** PN1: If and Else if: an added step warns at two days in a row until changed. */
+	addPenaltyStep(index: number): void {
+		this.patchRule(index, (r) => ({
+			...r,
+			steps: [...r.steps, { count: 2, window: { kind: 'in_a_row' }, action: { kind: 'warning' } }],
+		}));
+	}
+
+	removePenaltyStep(index: number, step: number): void {
+		this.patchRule(index, (r) => (r.steps.length > 1 ? { ...r, steps: r.steps.filter((_, j) => j !== step) } : r));
+	}
+
+	setPenaltyStep(
+		index: number,
+		step: number,
+		fields: {
+			count?: unknown;
+			window?: string;
+			n?: unknown;
+			action?: string;
+			leaveKey?: string;
+			days?: unknown;
+			thenWithoutPay?: boolean;
+		},
+	): void {
+		const leaveKey = this.picked()?.leaveTypes.find((t) => t.active)?.key ?? 'CL';
+		this.patchRule(index, (r) => ({
+			...r,
+			steps: r.steps.map((s, j) => (j === step ? stepWith(s, fields, leaveKey) : s)),
+		}));
+	}
+
+	addPenaltyCondition(index: number): void {
+		this.patchRule(index, (r) => ({ ...r, when: [...r.when, { field: 'designation', values: [] }] }));
+	}
+
+	/** PN1: a condition's values as typed: stores by name, the rest as kept. */
+	conditionText(c: { field: string; values: readonly string[] }): string {
+		const stores = this.locations.data() ?? [];
+		return c.values
+			.map((v) => (c.field === 'locationId' ? (stores.find((l) => l.id === v)?.name ?? v) : v))
+			.join(', ');
+	}
+
+	setPenaltyCondition(index: number, at: number, fields: { field?: string; values?: string }): void {
+		const stores = this.locations.data() ?? [];
+		const storeId = (v: string) =>
+			stores.find(
+				(l) => l.name.toLowerCase() === v.toLowerCase() || l.shortCode.toLowerCase() === v.toLowerCase(),
+			)?.id ?? v;
+		this.patchRule(index, (r) => ({
+			...r,
+			when: r.when.map((c, k) =>
+				k !== at
+					? c
+					: {
+							field: (fields.field as (typeof PENALTY_FIELDS)[number] | undefined) ?? c.field,
+							values:
+								fields.values === undefined
+									? c.values
+									: fields.values
+											.split(',')
+											.map((v) => v.trim())
+											.filter(Boolean)
+											.map((v) => ((fields.field ?? c.field) === 'locationId' ? storeId(v) : v)),
+						},
+			),
+		}));
+	}
+
+	removePenaltyCondition(index: number, at: number): void {
+		this.patchRule(index, (r) => ({ ...r, when: r.when.filter((_, k) => k !== at) }));
+	}
+
+	/** PN1 Try it: days of this month late and days left early (by day number), and what each rule gives. */
+	readonly tryLateDays = signal('');
+	readonly tryEarlyDays = signal('');
+	readonly tryPenalties = computed(() => {
+		const set = this.openPenaltySet();
+		if (!set) return [];
+		const month = this.today.slice(0, 7);
+		const numbers = (text: string) =>
+			new Set(
+				text
+					.split(',')
+					.map((n) => Number(n.trim()))
+					.filter((n) => Number.isInteger(n) && n >= 1 && n <= 31),
+			);
+		const late = numbers(this.tryLateDays());
+		const early = numbers(this.tryEarlyDays());
+		const days = [...new Set([...late, ...early])]
+			.sort((a, b) => a - b)
+			.map((n) => ({
+				day: `${month}-${String(n).padStart(2, '0')}`,
+				lateMinutes: late.has(n) ? 600 : 0,
+				earlyMinutes: early.has(n) ? 600 : 0,
+				shortMinutes: 0,
+				incomplete: false,
+				absent: false,
+			}));
+		return set.rules.flatMap((rule) =>
+			// The admin's compiler reads nested contract fields as optional; the rule is the contract's, so it is whole.
+			penaltiesOf(rule as unknown as Parameters<typeof penaltiesOf>[0], days, month, `${month}-01`),
+		);
+	});
+
+	/** A rule set or rule without a name can't be saved. */
+	readonly unnamedPenalty = computed(() =>
+		(this.form()?.states ?? []).some((st) =>
+			st.penaltySets.some((set) => !set.name.trim() || set.rules.some((r) => !r.name.trim())),
+		),
+	);
 	readonly skillLevels = SKILL_LEVELS;
 
 	/** SR4: a new set of minimum wages, from today until its notification's date is typed. */

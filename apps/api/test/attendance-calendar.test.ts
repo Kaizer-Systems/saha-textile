@@ -131,7 +131,7 @@ function build(options: Options = {}) {
 		range: vi.fn(async (employeeId: string, from: string, to: string) =>
 			[...store.values()].filter((d) => d.employeeId === employeeId && d.day >= from && d.day <= to),
 		),
-		pending: vi.fn(async () => []),
+		pending: vi.fn(async (_stores: readonly string[] | null) => [...store.values()].filter((d) => d.pending)),
 		save: vi.fn(async (d: AttendanceDay, expected: number | null) => {
 			const saved = { ...d, version: expected === null ? 0 : expected + 1 };
 			store.set(d.id, saved);
@@ -174,7 +174,9 @@ function build(options: Options = {}) {
 	const penaltyStore = {
 		get: async (employeeId: string, month: string) => kept.get(`${employeeId}_${month}`) ?? null,
 		month: async () => [],
-		waiting: async () => [],
+		waiting: vi.fn(async (_stores: readonly string[] | null) =>
+			[...kept.values()].filter((m) => m.corrections.some((c) => c.status === 'waiting')),
+		),
 		range: async (employeeId: string) => [...kept.values()].filter((m) => m.employeeId === employeeId),
 		save: vi.fn(async (m: PenaltyMonth, expected: number | null) => {
 			const saved = { ...m, version: expected === null ? 0 : expected + 1 };
@@ -205,7 +207,7 @@ function build(options: Options = {}) {
 			: new PenaltiesService(days as never, locations as never, rules as never, penaltyStore as never),
 		options.calendar === null ? null : (calendarStore as never),
 	);
-	return { service, store, marked, calendarStore, penaltyStore, kept, months, monthStore, audit };
+	return { service, store, days, marked, calendarStore, penaltyStore, kept, months, monthStore, audit };
 }
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
 const accountant = {
@@ -515,6 +517,118 @@ describe('marking everyone not yet marked on a day (N8)', () => {
 		const { service, monthStore } = build({ month: NOV_LOCKED() });
 		await service.markEveryone(accountant, 'loc_gariahat', '2026-11-18', { status: 'present', reason }, now);
 		expect(monthStore.save).toHaveBeenCalledTimes(6);
+	});
+});
+
+describe('leave applied for someone else (N3)', () => {
+	/** Tuesday 1 and Wednesday 2 December: two days of CL. */
+	const ask = { leaveKey: 'CL', from: '2026-12-01', to: '2026-12-02', half: false, reason: 'Family wedding' };
+
+	it('takes the leave at once for someone who may change days, logged', async () => {
+		const { service, store, audit } = build();
+		const days = await service.leaveForOther(accountant, 'priya', ask, now);
+		expect(days.map((d) => [d.day, d.status, d.leaveKey, d.changedBy, d.pending])).toEqual([
+			['2026-12-01', 'leave', 'CL', 'adm_accountant', null],
+			['2026-12-02', 'leave', 'CL', 'adm_accountant', null],
+		]);
+		expect(store.get('priya_2026-12-01')?.reason).toBe('Family wedding');
+		expect(auditOf(audit)).toMatchObject({
+			action: 'attendance.leave.apply',
+			entityId: 'priya',
+			metadata: { leaveKey: 'CL', from: '2026-12-01', to: '2026-12-02', days: 2, reason: 'Family wedding' },
+		});
+	});
+
+	it('asks for it, waiting for approval, when applied by someone who may not change days', async () => {
+		const { service, audit } = build();
+		const [half] = await service.leaveForOther(
+			manager,
+			'priya',
+			{ ...ask, to: '2026-12-01', half: true, reason: '' },
+			now,
+		);
+		expect(half).toMatchObject({
+			status: 'absent',
+			pending: { status: 'half', leaveKey: 'CL', reason: 'Leave asked for', askedBy: 'adm_manager' },
+		});
+		expect(auditOf(audit)).toMatchObject({ action: 'attendance.leave.ask', metadata: { days: 0.5 } });
+	});
+
+	it('refuses someone unknown or gone, a store not in your charge, and leave the rules don’t allow', async () => {
+		const far = person('far', { locationId: 'loc_far' });
+		const { service } = build({ people: [...PEOPLE, far] });
+		const refused = (employeeId: string, write = ask) =>
+			service.leaveForOther(accountant, employeeId, write, now).catch((e: unknown) => [status(e), code(e)]);
+		expect(await refused('nobody')).toEqual([404, 'employee_not_found']);
+		expect(await refused('leaving')).toEqual([404, 'employee_not_found']);
+		expect(await refused('far')).toEqual([403, 'attendance_not_your_store']);
+		expect(await refused('priya', { ...ask, leaveKey: 'ZZ' })).toEqual([400, 'leave_type_unknown']);
+	});
+});
+
+describe('what I asked for that still waits (N1)', () => {
+	const ask = () => ({ leaveKey: 'CL', from: '2026-12-01', to: '2026-12-01', half: false, reason });
+	const asked = (employeeId: string, day: string, askedBy: string) =>
+		record(employeeId, day, {
+			status: 'absent',
+			inAt: null,
+			outAt: null,
+			markedBy: null,
+			pending: {
+				status: 'present',
+				leaveKey: null,
+				inAt: null,
+				outAt: null,
+				reason,
+				askedBy,
+				askedAt: '2026-11-20T06:00:00.000Z',
+			},
+		});
+	const correction = (id: string, askedBy: string, status: 'waiting' | 'applied' = 'waiting') => ({
+		id,
+		change: { kind: 'add' as const, leaveKey: null, days: 1, reason },
+		askedBy,
+		askedAt: '2026-11-20T06:00:00.000Z',
+		status,
+		decidedBy: null,
+		decidedAt: null,
+	});
+
+	it('lists the days I asked to change across every store, and only mine', async () => {
+		const { service, days } = build({
+			records: [asked('amit', '2026-11-18', 'adm_manager'), asked('salt', '2026-11-19', 'adm_other')],
+		});
+		expect((await service.myRequests(manager)).map((d) => d.id)).toEqual(['amit_2026-11-18']);
+		expect(days.pending).toHaveBeenCalledWith(null);
+		expect(await service.myRequests(undefined)).toEqual([]);
+	});
+
+	it('lists the penalty corrections I asked for still waiting, and none without penalty rules', async () => {
+		const kept = [
+			penaltyMonth('amit', '2026-11', {
+				corrections: [
+					correction('pc_1', 'adm_manager'),
+					correction('pc_2', 'adm_other'),
+					correction('pc_3', 'adm_manager', 'applied'),
+				],
+			}),
+		];
+		const { service, penaltyStore } = build({ kept });
+		expect((await service.myPenaltyRequests(manager)).map((r) => r.correction.id)).toEqual(['pc_1']);
+		expect(penaltyStore.waiting).toHaveBeenCalledWith(null);
+		expect(await service.myPenaltyRequests(undefined)).toEqual([]);
+		expect(await build({ kept, penalties: false }).service.myPenaltyRequests(manager)).toEqual([]);
+	});
+
+	it('is applied for someone at POST leave/:employeeId by those who see attendance', () => {
+		const attendance = { leaveForOther: vi.fn(() => 'done') };
+		const c = new AttendanceDaysController(attendance as never);
+		expect(c.leaveFor('priya', ask(), manager)).toBe('done');
+		expect(attendance.leaveForOther).toHaveBeenCalledWith(manager, 'priya', ask());
+		expect(new Reflector().get(PERMISSIONS_KEY, AttendanceDaysController.prototype.leaveFor)).toEqual([
+			'attendance.index',
+		]);
+		expect(Reflect.getMetadata('path', AttendanceDaysController.prototype.leaveFor)).toBe('leave/:employeeId');
 	});
 });
 

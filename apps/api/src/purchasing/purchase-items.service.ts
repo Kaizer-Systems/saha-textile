@@ -21,6 +21,7 @@ import {
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	selectionHash,
+	supplierItemName,
 } from '@saha-textile/core-domain';
 
 import {
@@ -141,7 +142,11 @@ export class PurchaseItemsService {
 	/** p03: one box for SKU, name, barcode and the supplier's own code; a scanner types into it. */
 	async search(query: PurchaseItemSearchQuery): Promise<PurchaseItemOption[]> {
 		const supplierId = query.supplierId ?? null;
-		const byCode = supplierId ? await this.itemCodes.findVariant(supplierId, query.q) : null;
+		// Brief 26 B12: the supplier's own code, else the wording their bills use for it.
+		const byCode = supplierId
+			? ((await this.itemCodes.findVariant(supplierId, query.q)) ??
+				(await this.itemCodes.findVariant(supplierId, supplierItemName(query.q))))
+			: null;
 		const found = await this.stock.search(query.q, query.limit);
 		const facts = [...found];
 		if (byCode && !facts.some((fact) => fact.variantId === byCode)) {

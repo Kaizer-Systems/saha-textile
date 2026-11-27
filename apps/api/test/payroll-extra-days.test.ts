@@ -156,6 +156,18 @@ describe('extra day pay on the payslip (N6)', () => {
 		});
 	});
 
+	it('names a day with two pay rules once', () => {
+		const line = payslip({
+			extraDayPaise: 1_650_00,
+			extraDays: [
+				{ day: '2026-11-15', reason: 'Diwali sale', paise: 800_00 },
+				{ day: '2026-11-15', reason: 'Diwali sale', paise: 250_00 },
+				{ day: '2026-11-22', reason: 'Wedding season', paise: 600_00 },
+			],
+		});
+		expect(line?.cells).toMatchObject({ head: 'Extra day pay (15, 22 Nov 2026)', thisMonth: '₹1,650.00' });
+	});
+
 	it('shows the line as nothing when the month has no extra day', () => {
 		expect(payslip({})).toEqual({
 			cells: { head: 'Extra day pay', monthlyRate: '₹0.00', thisMonth: '₹0.00', yearToDate: '₹0.00' },

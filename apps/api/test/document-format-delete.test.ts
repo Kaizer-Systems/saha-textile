@@ -44,6 +44,7 @@ describe('deleting a format (N12)', () => {
 		format('dfm_invoice_standard', 'taxInvoice', true),
 		format('dfm_invoice_compact', 'taxInvoice', false),
 		format('dfm_payslip_old', 'payslip', false),
+		format('dfm_taxInvoice_counter', 'taxInvoice', false, { seeded: true }),
 	];
 
 	it('deletes a format not in use when its document keeps another', async () => {
@@ -58,6 +59,7 @@ describe('deleting a format (N12)', () => {
 		const refused = (id: string) => formats.remove(id).catch((e: unknown) => [status(e), codeOf(e)]);
 		expect(await refused('dfm_invoice_standard')).toEqual([409, 'document_format_delete_active']);
 		expect(await refused('dfm_payslip_old')).toEqual([409, 'document_format_delete_only_format']);
+		expect(await refused('dfm_taxInvoice_counter')).toEqual([409, 'document_format_delete_seeded']);
 		expect(await refused('dfm_gone')).toEqual([404, 'document_format_not_found']);
 		expect(repo.remove).not.toHaveBeenCalled();
 	});

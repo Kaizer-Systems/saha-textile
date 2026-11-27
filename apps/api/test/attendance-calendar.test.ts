@@ -554,6 +554,28 @@ describe('leave applied for someone else (N3)', () => {
 		expect(auditOf(audit)).toMatchObject({ action: 'attendance.leave.ask', metadata: { days: 0.5 } });
 	});
 
+	it('counts the days on the person’s own calendar: Rina’s Wednesday off is no leave', async () => {
+		const { service, audit } = build();
+		// Monday 7 to Friday 11 December; Wednesday the 9th is her own day off.
+		const days = await service.leaveForOther(
+			accountant,
+			'rina',
+			{ ...ask, from: '2026-12-07', to: '2026-12-11' },
+			now,
+		);
+		expect(days.map((d) => d.day)).toEqual(['2026-12-07', '2026-12-08', '2026-12-10', '2026-12-11']);
+		expect(auditOf(audit).metadata).toMatchObject({ days: 4 });
+	});
+
+	it('applies leave for someone serving their notice, still here until their last day', async () => {
+		const notice = person('notice', { leftOn: '2026-12-31' });
+		const days = await build({ people: [...PEOPLE, notice] }).service.leaveForOther(accountant, 'notice', ask, now);
+		expect(days.map((d) => [d.day, d.status])).toEqual([
+			['2026-12-01', 'leave'],
+			['2026-12-02', 'leave'],
+		]);
+	});
+
 	it('refuses someone unknown or gone, a store not in your charge, and leave the rules don’t allow', async () => {
 		const far = person('far', { locationId: 'loc_far' });
 		const { service } = build({ people: [...PEOPLE, far] });
@@ -563,6 +585,26 @@ describe('leave applied for someone else (N3)', () => {
 		expect(await refused('leaving')).toEqual([404, 'employee_not_found']);
 		expect(await refused('far')).toEqual([403, 'attendance_not_your_store']);
 		expect(await refused('priya', { ...ask, leaveKey: 'ZZ' })).toEqual([400, 'leave_type_unknown']);
+	});
+});
+
+describe('marking one’s own day while serving notice (N3)', () => {
+	it('lets someone leaving later mark their day, and not someone already gone', async () => {
+		// me() reads the clock: fixed to 25 November, so the test means the same on any day.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(now);
+		try {
+			const notice = person('notice', { leftOn: '2026-12-31' });
+			const { service } = build({ people: [...PEOPLE, notice] });
+			const marked = await service.markIn({ userId: 'adm_notice', permissions: [] } as never, now);
+			expect(marked).toMatchObject({ employeeId: 'notice', day: '2026-11-25', markedBy: 'adm_notice' });
+			const gone = await service
+				.markIn({ userId: 'adm_leaving', permissions: [] } as never, now)
+				.catch((e: unknown) => [status(e), code(e)]);
+			expect(gone).toEqual([404, 'attendance_no_employee']);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

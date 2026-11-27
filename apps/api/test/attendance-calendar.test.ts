@@ -590,21 +590,20 @@ describe('leave applied for someone else (N3)', () => {
 
 describe('marking one’s own day while serving notice (N3)', () => {
 	it('lets someone leaving later mark their day, and not someone already gone', async () => {
-		// me() reads the clock: fixed to 25 November, so the test means the same on any day.
-		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(now);
-		try {
-			const notice = person('notice', { leftOn: '2026-12-31' });
-			const { service } = build({ people: [...PEOPLE, notice] });
-			const marked = await service.markIn({ userId: 'adm_notice', permissions: [] } as never, now);
-			expect(marked).toMatchObject({ employeeId: 'notice', day: '2026-11-25', markedBy: 'adm_notice' });
-			const gone = await service
-				.markIn({ userId: 'adm_leaving', permissions: [] } as never, now)
-				.catch((e: unknown) => [status(e), code(e)]);
-			expect(gone).toEqual([404, 'attendance_no_employee']);
-		} finally {
-			vi.useRealTimers();
-		}
+		// Judged on 25 November, the moment of the request.
+		const notice = person('notice', { leftOn: '2026-12-31' });
+		const { service } = build({ people: [...PEOPLE, notice] });
+		const marked = await service.markIn({ userId: 'adm_notice', permissions: [] } as never, now);
+		expect(marked).toMatchObject({ employeeId: 'notice', day: '2026-11-25', markedBy: 'adm_notice' });
+		const gone = await service
+			.markIn({ userId: 'adm_leaving', permissions: [] } as never, now)
+			.catch((e: unknown) => [status(e), code(e)]);
+		expect(gone).toEqual([404, 'attendance_no_employee']);
+		// On New Year's Day she has gone too.
+		const later = await service
+			.markIn({ userId: 'adm_notice', permissions: [] } as never, new Date('2027-01-01T04:30:00.000Z'))
+			.catch((e: unknown) => [status(e), code(e)]);
+		expect(later).toEqual([404, 'attendance_no_employee']);
 	});
 });
 

@@ -126,6 +126,8 @@ interface Options {
 	stored?: ExpenseBill | null;
 	saveFails?: unknown;
 	original?: unknown;
+	/** TDS deducted with a payment: worked out at this amount (none without it). */
+	tdsINR?: number;
 }
 
 function build(options: Options = {}) {
@@ -148,6 +150,8 @@ function build(options: Options = {}) {
 		forDocument: vi.fn(async () => ['pv']),
 	};
 	const log = { append: vi.fn(async (..._args: unknown[]) => undefined) };
+	const keep = vi.fn(async (..._args: unknown[]) => ({}));
+	const tds = { prepare: vi.fn(async () => ({ amountINR: options.tdsINR ?? 0, keep })) };
 	const numbers = {
 		issue: vi.fn(async (kind: string, _context?: unknown, _at?: Date) =>
 			kind === 'paymentVoucher' ? 'PV/26-27/000011' : 'EB/26-27/000003',
@@ -166,8 +170,9 @@ function build(options: Options = {}) {
 		transactions as never,
 		vouchers as never,
 		log as never,
+		...(options.tdsINR === undefined ? [] : [tds as never]),
 	);
-	return { service, bills, ledger, numbers, transactions, company, vouchers, log };
+	return { service, bills, ledger, numbers, transactions, company, vouchers, log, tds, keep };
 }
 
 describe('reading expense bills', () => {
@@ -598,6 +603,47 @@ describe('paying a bill (EB2)', () => {
 		const { service, vouchers } = build();
 		expect(await service.paymentVouchers('eb_1')).toEqual(['pv']);
 		expect(vouchers.forDocument).toHaveBeenCalledWith('expenseBill', 'eb_1');
+	});
+});
+
+describe('TDS deducted with a bill’s payment (B2)', () => {
+	const rent = { key: 'rent_building', baseINR: 20_000 };
+
+	it('settles the bill with what is paid and what is deducted, the TDS kept with the voucher', async () => {
+		const { service, ledger, tds, keep, bills } = build({ stored: POSTED(), chart: ONE_BANK, tdsINR: 2_000 });
+		const { bill: paid, voucher } = await service.pay('eb_1', pay({ amountINR: 11_600, tds: rent }), ca, now);
+		expect(tds.prepare).toHaveBeenCalledWith(rent, 'sup_wb', '2026-11-24');
+		// The supplier debited with both, the bank and TDS payable credited.
+		expect((ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
+			{ ledger: { role: 'creditors_control' }, debitPaise: 13_600_00, locationId: 'loc_bar' },
+			{ ledger: { id: 'led_hdfc' }, creditPaise: 11_600_00, locationId: 'loc_bar' },
+			{ ledger: { role: 'tds_payable' }, creditPaise: 2_000_00, locationId: 'loc_bar' },
+		]);
+		expect(voucher.tdsINR).toBe(2_000);
+		expect(keep).toHaveBeenCalledWith(
+			{ type: 'expenseBillPayment', id: voucher.id, number: 'PV/26-27/000011' },
+			'adm_ca',
+			{ session: 'tx' },
+		);
+		expect(paid.paidINR).toBe(23_600);
+		expect(bills.save).toHaveBeenCalledOnce();
+	});
+
+	it('counts the TDS against what is owed, and can’t deduct without the TDS service', async () => {
+		// ₹12,000 paid and ₹2,000 deducted is more than the ₹13,600 left.
+		await expect(
+			build({ stored: POSTED(), chart: ONE_BANK, tdsINR: 2_000 }).service.pay(
+				'eb_1',
+				pay({ amountINR: 12_000, tds: rent }),
+				ca,
+				now,
+			),
+		).rejects.toMatchObject(refusal('overpayment'));
+		const none = build({ stored: POSTED(), chart: ONE_BANK }).service.pay('eb_1', pay({ tds: rent }), ca, now);
+		await expect(none).rejects.toBeInstanceOf(BadRequestException);
+		await expect(
+			build({ stored: POSTED(), chart: ONE_BANK }).service.pay('eb_1', pay({ tds: rent }), ca, now),
+		).rejects.toMatchObject(refusal('tds_unavailable'));
 	});
 });
 

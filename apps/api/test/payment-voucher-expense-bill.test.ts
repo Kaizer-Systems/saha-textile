@@ -63,8 +63,20 @@ const BILL = ExpenseBill.parse({
 	version: 4,
 });
 
-function build(options: { voucher?: PaymentVoucher; bill?: ExpenseBill | null; saveFails?: unknown } = {}) {
-	const invoices = { get: vi.fn(async () => null) };
+function build(
+	options: {
+		voucher?: PaymentVoucher;
+		bill?: ExpenseBill | null;
+		saveFails?: unknown;
+		invoice?: Record<string, unknown>;
+		tds?: boolean;
+	} = {},
+) {
+	const invoices = {
+		get: vi.fn(async () => options.invoice ?? null),
+		save: vi.fn(async (next: unknown, _version: number, _context?: unknown) => next),
+	};
+	const tds = { prepare: vi.fn(), reverse: vi.fn(async (..._args: unknown[]) => undefined) };
 	const vouchers = {
 		get: async () => options.voucher ?? voucher(),
 		cancel: vi.fn(async (_next: PaymentVoucher, _context?: unknown) => undefined),
@@ -98,8 +110,9 @@ function build(options: { voucher?: PaymentVoucher; bill?: ExpenseBill | null; s
 		unused,
 		{ list: async () => [] } as never,
 		expenseBills as never,
+		...(options.tds ? [tds as never] : []),
 	);
-	return { service, invoices, vouchers, expenseBills, ledger, log };
+	return { service, invoices, vouchers, expenseBills, ledger, log, tds };
 }
 const cancel = (service: SelfInvoicesService) =>
 	service.cancelPaymentVoucher('pv_11', { reason: 'Paid twice' }, owner, now);
@@ -163,5 +176,45 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 		const diskFull = new Error('disk full');
 		await expect(cancel(build({ saveFails: diskFull }).service)).rejects.toBe(diskFull);
 		await expect(cancel(build({ saveFails: 'odd' }).service)).rejects.toBe('odd');
+	});
+});
+
+describe('a cancelled voucher’s TDS (B2)', () => {
+	it('takes an expense bill’s deduction back, and owes the bill what was paid and deducted', async () => {
+		const { service, tds, ledger, expenseBills } = build({ tds: true, voucher: voucher({ tdsINR: 1_000 }) });
+		await cancel(service);
+		expect(tds.reverse).toHaveBeenCalledWith('expenseBillPayment', 'pv_11', { session: 'tx' });
+		// The TDS payable line goes back too.
+		expect((ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
+			{ ledger: { role: 'creditors_control' }, locationId: 'loc_bar', creditPaise: 14_600_00 },
+			{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', debitPaise: 13_600_00 },
+			{ ledger: { role: 'tds_payable' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
+		]);
+		expect(expenseBills.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 9_000 });
+	});
+
+	it('takes a self-invoice’s deduction back, and owes the self-invoice what was paid and deducted', async () => {
+		const invoice = {
+			id: 'si_1',
+			number: 'SI/26-27/000003',
+			paidINR: 15_000,
+			version: 2,
+			paymentVouchers: [{ id: 'pv_11', number: 'PV/26-27/000011' }],
+		};
+		const { service, tds, invoices } = build({
+			tds: true,
+			invoice,
+			voucher: voucher({
+				tdsINR: 1_400,
+				against: { kind: 'selfInvoice', id: 'si_1', number: 'SI/26-27/000003', detail: 'Transport' },
+			}),
+		});
+		await cancel(service);
+		expect(tds.reverse).toHaveBeenCalledWith('selfInvoicePayment', 'pv_11', { session: 'tx' });
+		expect(invoices.save).toHaveBeenCalledWith(
+			expect.objectContaining({ paidINR: 0, paymentVouchers: [], updatedBy: 'adm_owner' }),
+			2,
+			{ session: 'tx' },
+		);
 	});
 });

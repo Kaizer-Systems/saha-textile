@@ -85,10 +85,13 @@ export function selfInvoicePosting(invoice: Pick<SelfInvoice, 'rule' | 'taxableI
 export function supplierPaymentPosting(
 	amountINR: number,
 	paidFrom: { role: string } | { id: string },
+	tdsINR = 0,
 ): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
+	// Brief 26 B2: TDS deducted settles the bill too; it waits in TDS payable for the challan.
 	return [
-		{ ledger: { role: 'creditors_control' }, debitPaise: paise(amountINR) },
+		{ ledger: { role: 'creditors_control' }, debitPaise: paise(amountINR) + paise(tdsINR) },
 		{ ledger: paidFrom, creditPaise: paise(amountINR) },
+		...(tdsINR > 0 ? [{ ledger: { role: 'tds_payable' }, creditPaise: paise(tdsINR) }] : []),
 	];
 }
 

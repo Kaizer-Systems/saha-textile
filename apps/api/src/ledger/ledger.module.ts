@@ -18,6 +18,8 @@ import { ReportPreviewController, ReportPreviewService } from './report-preview'
 import { RolesController, RolesService } from './roles';
 import { TemplateUpdatesController, TemplateUpdatesService } from './template-updates';
 import { BooksImportController, BooksImportService } from './books-import';
+import { TdsController } from './tds.controller';
+import { TdsService } from './tds.service';
 import { YearCloseController, YearCloseService } from './year-close';
 
 /** The general ledger (accounts brief Q, T, D10): later documents post through LedgerService.post. */
@@ -37,6 +39,7 @@ import { YearCloseController, YearCloseService } from './year-close';
 		AccountsOverviewController,
 		YearCloseController,
 		BooksImportController,
+		TdsController,
 	],
 	providers: [
 		LedgerService,
@@ -53,7 +56,8 @@ import { YearCloseController, YearCloseService } from './year-close';
 		AccountsOverviewService,
 		YearCloseService,
 		BooksImportService,
+		TdsService,
 	],
-	exports: [LedgerService, EditLogService, MoneyLandingService, BooksPostingService],
+	exports: [LedgerService, EditLogService, MoneyLandingService, BooksPostingService, TdsService],
 })
 export class LedgerModule {}

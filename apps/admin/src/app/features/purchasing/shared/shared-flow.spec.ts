@@ -405,7 +405,15 @@ describe('supplier actions', () => {
 		expect(started[0]).toEqual([
 			expect.objectContaining({ id: 'eb_1', number: 'EB/eb_1', leftINR: 680, expenseBillVersion: 3 }),
 			expect.objectContaining({ id: 'eb_2', number: '', expenseBillVersion: 3 }),
-			{ id: 'pe_1', number: 'PE/1', billNumber: 'B1', totalINR: 500, paidINR: 0, leftINR: 500 },
+			{
+				id: 'pe_1',
+				number: 'PE/1',
+				billNumber: 'B1',
+				totalINR: 500,
+				paidINR: 0,
+				leftINR: 500,
+				supplierId: 'sup_1',
+			},
 		]);
 	});
 });

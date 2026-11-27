@@ -698,6 +698,16 @@ export type DraftProductFromLine = z.infer<typeof DraftProductFromLine>;
 
 /* ------------------------------------------------------------------ payments */
 
+/**
+ * Brief 26 B2: a payment's TDS as the pay pop-ups send it: the section (any of its entries in the TDS sections rule
+ * set, RS-TDS) and what it is worked on (the bill before GST). The server works out the rate and the amount.
+ */
+export const TdsOnPayment = z.object({
+	key: z.string().trim().min(1).max(60),
+	baseINR: PriceINR.refine((value) => value > 0, { message: 'tds_base_positive' }),
+});
+export type TdsOnPayment = z.infer<typeof TdsOnPayment>;
+
 export const PaymentMode = z.enum(['bank_transfer', 'upi', 'cheque', 'cash']);
 export type PaymentMode = z.infer<typeof PaymentMode>;
 
@@ -715,6 +725,8 @@ export const SupplierPayment = z.object({
 	reversedAt: IsoDateTime.nullable(),
 	reversedBy: Id.nullable(),
 	reverseReason: z.string().nullable(),
+	/** Brief 26 B2: TDS deducted on top of what was paid; the bill is settled by both. */
+	tdsINR: PriceINR.default(0),
 });
 export type SupplierPayment = z.infer<typeof SupplierPayment>;
 
@@ -724,6 +736,8 @@ export const SupplierPaymentWrite = z.object({
 	mode: PaymentMode,
 	reference: OptionalText(80),
 	proofAssetId: Id.nullable().default(null),
+	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the supplier. */
+	tds: TdsOnPayment.nullable().default(null),
 });
 export type SupplierPaymentWrite = z.infer<typeof SupplierPaymentWrite>;
 

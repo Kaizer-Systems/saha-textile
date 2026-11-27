@@ -148,6 +148,8 @@ export const SELF_INVOICE_REPOSITORY = Symbol('SelfInvoiceRepository');
 export const CASH_REPOSITORY = Symbol('CashRepository');
 /** Brief 26 B5: deposits and cash moves waiting for a second person. */
 export const CASH_MOVE_REPOSITORY = Symbol('CashMoveRepository');
+/** Brief 26 B2, B3: TDS deducted on payments and its challans. */
+export const TDS_REPOSITORY = Symbol('TdsRepository');
 export const TRANSFER_REPOSITORY = Symbol('TransferRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');

@@ -980,7 +980,14 @@ describe('paying a bill', () => {
 	});
 
 	it('reverses a payment with its posting, and refuses one gone, of another bill, reversed or in closed books', async () => {
-		const pay = { id: 'pay_1', purchaseEntryId: 'pe_1', amountINR: 500, paidOn: '2026-11-22', reversedAt: null };
+		const pay = {
+			id: 'pay_1',
+			purchaseEntryId: 'pe_1',
+			amountINR: 500,
+			paidOn: '2026-11-22',
+			reversedAt: null,
+			tdsINR: 0,
+		};
 		const e = [posted({ paidINR: 500 })];
 		expect(await refusal(setupEntries({ entries: e }).service.reversePayment('pe_1', 'pay_x', 'x', null))).toEqual([
 			'Payment not found',

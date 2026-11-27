@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { TemplateCode } from './accounts-templates';
 import { Id, IsoDateTime, PriceINR } from './common';
 import { RoleKey } from './ledger';
-import { IsoDate, PaymentMode } from './purchasing';
+import { IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
 
 /**
  * Reverse charge (accounts brief D, Rules 47A and 52): something bought from a supplier without a GSTIN on which we pay
@@ -120,6 +120,8 @@ export const SelfInvoicePayWrite = z.object({
 	/** The bank ledger paid from, when the books have more than one; cash uses the cash ledger. */
 	paidFromLedgerId: Id.nullable().default(null),
 	version: z.number().int().nonnegative(),
+	/** Brief 26 B2: TDS to deduct; `amountINR` is then what reaches the payee. */
+	tds: TdsOnPayment.nullable().default(null),
 });
 export type SelfInvoicePayWrite = z.infer<typeof SelfInvoicePayWrite>;
 
@@ -150,6 +152,8 @@ export const PaymentVoucher = z.object({
 	reverseChargeTaxINR: PriceINR.nullable(),
 	/** Purchase entries: the supplier payment the purchases page recorded. */
 	supplierPaymentId: Id.nullable(),
+	/** Brief 26 B2: TDS deducted with this payment (the bill settled by the amount and this). */
+	tdsINR: PriceINR.default(0),
 	journalVoucherId: Id.nullable(),
 	locationId: Id.nullable(),
 	createdAt: IsoDateTime,

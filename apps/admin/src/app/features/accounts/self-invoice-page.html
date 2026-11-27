@@ -359,6 +359,13 @@
 				</div>
 				}
 			</div>
+			<app-tds-deduct
+				class="d-block mt-3"
+				[supplierId]="v.supplierId"
+				[day]="paidOn()"
+				[base]="owed()"
+				(picked)="pickTds($event)"
+			/>
 			<p class="text-muted small mt-3 mb-1">{{ 'accounts_what_changes' | transloco }}</p>
 			<ul class="list-unstyled small mb-0">
 				<li class="d-flex border-bottom gap-2 py-2">

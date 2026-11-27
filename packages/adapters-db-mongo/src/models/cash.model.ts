@@ -74,3 +74,20 @@ CashMoveRequestSchema.index({ status: 1, madeAt: -1 });
 CashMoveRequestSchema.index({ boxId: 1, status: 1 });
 CashMoveRequestSchema.index({ toId: 1, status: 1 });
 export const CashMoveRequestModel = reuse('CashMoveRequest', CashMoveRequestSchema);
+
+/** Brief 26 B2: TDS deducted on payments; one per payment at most. */
+const TdsDeductionSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.TdsDeduction },
+);
+TdsDeductionSchema.index({ 'source.type': 1, 'source.id': 1 }, { unique: true });
+TdsDeductionSchema.index({ date: 1 });
+export const TdsDeductionModel = reuse('TdsDeduction', TdsDeductionSchema);
+
+/** Brief 26 B3: challans paying a month's TDS of one section. */
+const TdsChallanSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.TdsChallan },
+);
+TdsChallanSchema.index({ month: -1, code: 1 });
+export const TdsChallanModel = reuse('TdsChallan', TdsChallanSchema);

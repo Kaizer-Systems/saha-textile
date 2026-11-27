@@ -156,6 +156,9 @@ export class EntryView {
 				totalINR: entry.totals.totalINR,
 				paidINR: entry.paidINR,
 				leftINR: this.left(),
+				// Brief 26 B2: TDS on the bill before GST.
+				supplierId: entry.supplierId,
+				taxableINR: entry.totals.taxableINR,
 			},
 		]);
 		if (await popup.result.catch(() => null)) {

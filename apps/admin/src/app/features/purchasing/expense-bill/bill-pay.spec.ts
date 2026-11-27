@@ -317,6 +317,7 @@ describe('paying an expense bill (EB2)', () => {
 			reference: 'NEFT 77',
 			paidFromLedgerId: 'hdfc',
 			version: 3,
+			tds: null,
 		});
 		expect(popup.close).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('eb_paid_done');

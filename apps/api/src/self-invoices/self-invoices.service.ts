@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	PaymentVoucher,
 	SelfInvoice,
@@ -54,6 +61,7 @@ import {
 } from '../infra/tokens';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { TdsService } from '../ledger/tds.service';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PurchaseEntriesService } from '../purchasing/purchase-entries.service';
@@ -89,7 +97,16 @@ export class SelfInvoicesService {
 		private readonly purchases: PurchaseEntriesService,
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list'>,
 		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save'>,
+		/** Brief 26 B2: TDS deducted with a payment. */
+		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
 	) {}
+
+	/** B2: a payment's TDS, worked out now and kept with its voucher. */
+	private async tdsFor(write: SelfInvoicePayWrite, supplierId: string) {
+		if (!write.tds) return null;
+		if (!this.tds) throw new BadRequestException(accountsRefusal('tds_unavailable'));
+		return this.tds.prepare(write.tds, supplierId, write.paidOn);
+	}
 
 	async get(id: string): Promise<SelfInvoice> {
 		const invoice = await this.invoices.get(id);
@@ -331,7 +348,9 @@ export class SelfInvoicesService {
 		const invoice = await this.get(id);
 		if (invoice.status !== 'issued') throw new ConflictException(accountsRefusal('self_invoice_not_issued'));
 		if (write.version !== invoice.version) throw new ConflictException(accountsRefusal('self_invoice_changed'));
-		if (write.amountINR > invoice.taxableINR - invoice.paidINR + 0.005)
+		const tds = await this.tdsFor(write, invoice.supplierId);
+		const tdsINR = tds?.amountINR ?? 0;
+		if (write.amountINR + tdsINR > invoice.taxableINR - invoice.paidINR + 0.005)
 			throw new BadRequestException(accountsRefusal('overpayment'));
 		if (write.paidOn > istDay(now)) throw new BadRequestException(accountsRefusal('paid_in_future'));
 		if (write.paidOn < (invoice.date as string))
@@ -346,7 +365,7 @@ export class SelfInvoicesService {
 				{
 					date: write.paidOn,
 					narration: `Payment voucher ${number} · ${invoice.supplierName} · ${invoice.number}`,
-					lines: supplierPaymentPosting(write.amountINR, from).map((line) => ({
+					lines: supplierPaymentPosting(write.amountINR, from, tdsINR).map((line) => ({
 						...line,
 						locationId: invoice.locationId,
 					})),
@@ -370,13 +389,15 @@ export class SelfInvoicesService {
 				paidFromLedgerId: 'id' in from ? from.id : null,
 				reverseChargeTaxINR: invoice.taxINR,
 				supplierPaymentId: null,
+				tdsINR,
 				journalVoucherId: posted.id,
 				locationId: invoice.locationId,
 				createdAt: at,
 				createdBy: actor,
 			});
 			await this.vouchers.insert(voucher, context);
-			const paidINR = Math.round((invoice.paidINR + write.amountINR) * 100) / 100;
+			if (tds) await tds.keep({ type: 'selfInvoicePayment', id: voucherId, number }, actor, context);
+			const paidINR = Math.round((invoice.paidINR + write.amountINR + tdsINR) * 100) / 100;
 			const saved = await this.saveOrConflict(
 				{
 					...invoice,
@@ -497,6 +518,7 @@ export class SelfInvoicesService {
 				paidFromLedgerId: null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: payment.id,
+				tdsINR: payment.tdsINR,
 				journalVoucherId: null,
 				locationId: null,
 				createdAt: now.toISOString(),
@@ -555,12 +577,14 @@ export class SelfInvoicesService {
 							{
 								date: istDay(now),
 								narration: `Cancelled payment voucher ${voucher.number} · ${write.reason}`,
-								lines: supplierPaymentPosting(voucher.amountINR, paidFrom).map((line) => ({
-									ledger: line.ledger,
-									locationId: voucher.locationId as string,
-									debitPaise: line.creditPaise,
-									creditPaise: line.debitPaise,
-								})),
+								lines: supplierPaymentPosting(voucher.amountINR, paidFrom, voucher.tdsINR).map(
+									(line) => ({
+										ledger: line.ledger,
+										locationId: voucher.locationId as string,
+										debitPaise: line.creditPaise,
+										creditPaise: line.debitPaise,
+									}),
+								),
 								source: { type: 'paymentVoucher', id, number: voucher.number },
 								idempotencyKey: `paymentVoucher:${id}:cancel`,
 							},
@@ -569,6 +593,8 @@ export class SelfInvoicesService {
 						);
 						const next = { ...cancelled, reversalVoucherId: posted.id };
 						await this.vouchers.cancel(next, context);
+						// B2: its TDS leaves with it.
+						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
 						if (!invoice) {
 							await this.unpayExpenseBill(voucher, at, context);
 							return next;
@@ -576,7 +602,7 @@ export class SelfInvoicesService {
 						await this.saveOrConflict(
 							{
 								...invoice,
-								paidINR: Math.round((invoice.paidINR - voucher.amountINR) * 100) / 100,
+								paidINR: Math.round((invoice.paidINR - voucher.amountINR - voucher.tdsINR) * 100) / 100,
 								paymentVouchers: invoice.paymentVouchers.filter((pv) => pv.id !== id),
 								updatedAt: at,
 								updatedBy: actor,
@@ -605,7 +631,7 @@ export class SelfInvoicesService {
 			await this.expenseBills.save(
 				{
 					...bill,
-					paidINR: Math.round((bill.paidINR - voucher.amountINR) * 100) / 100,
+					paidINR: Math.round((bill.paidINR - voucher.amountINR - voucher.tdsINR) * 100) / 100,
 					paymentVouchers: bill.paymentVouchers.filter((pv) => pv.id !== voucher.id),
 					updatedAt: at,
 				},

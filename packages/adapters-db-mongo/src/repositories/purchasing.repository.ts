@@ -498,18 +498,24 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 
 /* ------------------------------------------------------------------ payments */
 
+/** A payment saved before brief 26 B2 had no TDS: it reads as none. */
+const paymentOf = (doc: AggregateDoc): SupplierPayment => {
+	const payment = fromDoc<SupplierPayment>(doc) as Omit<SupplierPayment, 'tdsINR'> & { tdsINR?: number };
+	return { ...payment, tdsINR: payment.tdsINR ?? 0 };
+};
+
 export class MongoSupplierPaymentRepository implements SupplierPaymentRepository {
 	async forEntry(entryId: string): Promise<SupplierPayment[]> {
 		const docs = await SupplierPaymentModel.find({ purchaseEntryId: entryId })
 			.sort({ paidOn: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
-		return docs.map((doc) => fromDoc<SupplierPayment>(doc) as SupplierPayment);
+		return docs.map(paymentOf);
 	}
 
 	async forSupplier(supplierId: string): Promise<SupplierPayment[]> {
 		const docs = await SupplierPaymentModel.find({ supplierId }).sort({ paidOn: 1 }).lean<AggregateDoc[]>().exec();
-		return docs.map((doc) => fromDoc<SupplierPayment>(doc) as SupplierPayment);
+		return docs.map(paymentOf);
 	}
 
 	async save(payment: SupplierPayment, context?: TransactionContext): Promise<void> {
@@ -522,7 +528,8 @@ export class MongoSupplierPaymentRepository implements SupplierPaymentRepository
 	}
 
 	async findById(id: string): Promise<SupplierPayment | null> {
-		return fromDoc<SupplierPayment>(await SupplierPaymentModel.findById(id).lean<AggregateDoc>().exec());
+		const doc = await SupplierPaymentModel.findById(id).lean<AggregateDoc>().exec();
+		return doc ? paymentOf(doc) : null;
 	}
 }
 

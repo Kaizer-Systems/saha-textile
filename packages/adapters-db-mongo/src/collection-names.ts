@@ -154,6 +154,9 @@ export const COLLECTION_NAMES = {
 	CashSheet: 'cashSheets',
 	/** Brief 26 B5: deposits and cash moves waiting for a second person. */
 	CashMoveRequest: 'cashMoveRequests',
+	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
+	TdsDeduction: 'tdsDeductions',
+	TdsChallan: 'tdsChallans',
 	CashSheetLine: 'cashSheetLines',
 	PettyExpense: 'pettyExpenses',
 	ExpenseClaim: 'expenseClaims',
@@ -353,6 +356,8 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'cashBoxes',
 	'cashSheets',
 	'cashMoveRequests',
+	'tdsDeductions',
+	'tdsChallans',
 	'cashSheetLines',
 	'pettyExpenses',
 	'expenseClaims',

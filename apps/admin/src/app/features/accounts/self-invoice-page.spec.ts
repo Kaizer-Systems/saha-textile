@@ -183,6 +183,7 @@ describe('an issued self-invoice (D3)', () => {
 			reference: 'NEFT 7712',
 			paidFromLedgerId: 'led_1',
 			version: 1,
+			tds: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith(expect.stringContaining('si_paid_done'));
 		page.mode.set('cash');

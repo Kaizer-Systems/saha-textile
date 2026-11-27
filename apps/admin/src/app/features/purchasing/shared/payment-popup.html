@@ -196,7 +196,15 @@
 			}
 		</div>
 	</div>
-	}
+	} @if (bill(); as chosen) { @if (chosen.supplierId) {
+	<app-tds-deduct
+		class="d-block mt-3"
+		[supplierId]="chosen.supplierId"
+		[day]="paidOn()"
+		[base]="tdsBase()"
+		(picked)="pickTds($event)"
+	/>
+	} }
 	<div class="alert alert-info d-flex align-items-center mt-3 mb-0 gap-2">
 		<i class="ri-information-line"></i>
 		<span>{{ 'pv_entry_note' | transloco }}</span>

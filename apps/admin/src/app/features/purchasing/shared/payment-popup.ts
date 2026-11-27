@@ -11,6 +11,7 @@ import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 
 import type { Ledger, PaymentMode } from '@saha-textile/contracts';
@@ -28,6 +29,10 @@ export interface PayableBill {
 	 * takes the bank it was paid from. A purchase entry leaves it out.
 	 */
 	expenseBillVersion?: number;
+	/** Brief 26 B2: the payee, for TDS; without it the pop-up offers no TDS. */
+	supplierId?: string;
+	/** B2: the bill before GST, so TDS is offered on the share of it this payment settles. */
+	taxableINR?: number;
 }
 
 export const PAYMENT_MODES: readonly PaymentMode[] = ['bank_transfer', 'upi', 'cheque', 'cash'];
@@ -49,7 +54,7 @@ export function parseRupees(text: string): number | null {
 @Component({
 	selector: 'app-payment-popup',
 	templateUrl: './payment-popup.html',
-	imports: [FormsModule, RupeesPipe, TranslocoModule],
+	imports: [FormsModule, RupeesPipe, TranslocoModule, TdsDeduct],
 })
 export class PaymentPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -78,14 +83,30 @@ export class PaymentPopup {
 	/** "Paid from" shows only for an expense bill, when a transfer could come from more than one bank. */
 	readonly choosesBank = computed(() => this.isExpenseBill() && this.mode() !== 'cash' && this.banks().length > 1);
 	readonly amountValue = computed(() => parseRupees(this.amount()));
+	/** Brief 26 B2: the TDS deducted with this payment; the bill is settled by both. */
+	readonly tds = signal<TdsPicked | null>(null);
 	readonly amountProblem = computed(() => {
 		const value = this.amountValue();
 		const bill = this.bill();
 		if (!this.amount().trim()) return null;
 		if (value === null || value <= 0) return 'payment_amount_invalid';
-		if (bill && value > bill.leftINR + 0.005) return 'payment_amount_over';
+		if (bill && value + (this.tds()?.amountINR ?? 0) > bill.leftINR + 0.005) return 'payment_amount_over';
 		return null;
 	});
+	/** B2: the share of the bill before GST that what is left to pay settles. */
+	readonly tdsBase = computed(() => {
+		const bill = this.bill();
+		if (!bill) return 0;
+		const share = bill.taxableINR === undefined ? 1 : bill.taxableINR / bill.totalINR;
+		return Math.round(bill.leftINR * share * 100) / 100;
+	});
+
+	/** B2: TDS chosen: what reaches the payee is what is left less the TDS. */
+	pickTds(picked: TdsPicked | null): void {
+		this.tds.set(picked);
+		const bill = this.bill();
+		if (bill) this.amount.set(String(Math.round((bill.leftINR - (picked?.amountINR ?? 0)) * 100) / 100));
+	}
 
 	start(bills: readonly PayableBill[], billId: string | null = null): void {
 		this.bills.set(bills);
@@ -149,11 +170,13 @@ export class PaymentPopup {
 		if (!bill || amount === null || !this.canSave()) return;
 		this.saving.set(true);
 		this.error.set(null);
+		const picked = this.tds();
 		const write = {
 			amountINR: amount,
 			paidOn: this.paidOn(),
 			mode: this.mode(),
 			reference: this.reference().trim() || null,
+			tds: picked ? { key: picked.key, baseINR: picked.baseINR } : null,
 		};
 		try {
 			if (bill.expenseBillVersion === undefined) {

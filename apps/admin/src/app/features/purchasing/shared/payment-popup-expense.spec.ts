@@ -144,6 +144,7 @@ describe('paying an expense bill from the payment pop-up (EB2)', () => {
 			reference: 'NEFT 77',
 			paidFromLedgerId: 'hdfc',
 			version: 4,
+			tds: null,
 		});
 		expect(close).toHaveBeenCalledWith({ id: 'eb_1', paidINR: 59_000 });
 	});

@@ -14,6 +14,7 @@ import type {
 	PurchaseWarning,
 	SupplierPayment,
 	SupplierPaymentWrite,
+	TdsOnPayment,
 } from '@saha-textile/contracts';
 import {
 	type EntryMathResult,
@@ -62,6 +63,7 @@ import {
 	SUPPLIER_PAYMENT_REPOSITORY,
 } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
+import { TdsService } from '../ledger/tds.service';
 import { PurchaseEntryBuilder, warningKey } from './purchase-entry-builder';
 import { PurchasingSupport, actorOf, canSeeCost, missing, refuse, refuseAll } from './purchasing-support';
 
@@ -112,6 +114,8 @@ export class PurchaseEntriesService {
 		private readonly support: PurchasingSupport,
 		private readonly books: BooksPostingService,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
+		/** Brief 26 B2: TDS deducted with a payment. */
+		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
 	) {}
 
 	private async load(id: string): Promise<PurchaseEntry> {
@@ -858,7 +862,10 @@ export class PurchaseEntriesService {
 		const entry = await this.load(id);
 		if (entry.status !== 'posted') throw refuse('wrong_status', 'Payments are recorded against a posted entry.');
 		const left = entryOutstanding(entry);
-		if (write.amountINR > left + 0.005) {
+		// Brief 26 B2: TDS deducted settles the bill with what is paid.
+		const tds = write.tds ? await this.tdsFor(write.tds, entry.supplierId, write.paidOn) : null;
+		const tdsINR = tds?.amountINR ?? 0;
+		if (write.amountINR + tdsINR > left + 0.005) {
 			throw refuse(
 				'overpayment',
 				`Only ${formatRupees(Math.max(0, left))} is left to pay on this bill.`,
@@ -893,12 +900,20 @@ export class PurchaseEntriesService {
 			reversedAt: null,
 			reversedBy: null,
 			reverseReason: null,
+			tdsINR,
 		};
 		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
 				await this.payments.save(payment, context);
+				// A posted entry always has its number.
+				if (tds)
+					await tds.keep(
+						{ type: 'supplierPayment', id: payment.id, number: String(entry.number) },
+						actor,
+						context,
+					);
 				await this.books.supplierPaid(payment, entry, context, actor);
-				const paidINR = Math.round((entry.paidINR + write.amountINR) * 100) / 100;
+				const paidINR = Math.round((entry.paidINR + write.amountINR + tdsINR) * 100) / 100;
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
 				const version = await this.entries.save(next, entry.version, context);
@@ -924,6 +939,12 @@ export class PurchaseEntriesService {
 		);
 	}
 
+	/** B2: the TDS on a payment, worked out now and kept in the payment's own transaction. */
+	private async tdsFor(write: TdsOnPayment, supplierId: string, day: string) {
+		if (!this.tds) throw refuse('tds_unavailable', 'TDS can’t be deducted here.');
+		return this.tds.prepare(write, supplierId, day);
+	}
+
 	async reversePayment(id: string, paymentId: string, reason: string, actor: string | null): Promise<PurchaseEntry> {
 		const entry = await this.load(id);
 		const payment = await this.payments.findById(paymentId);
@@ -938,7 +959,11 @@ export class PurchaseEntriesService {
 				const reversed = { ...payment, reversedAt: now, reversedBy: actor, reverseReason: reason };
 				await this.payments.save(reversed, context);
 				await this.books.supplierPaymentReversed(reversed, context, actor);
-				const paidINR = Math.max(0, Math.round((entry.paidINR - payment.amountINR) * 100) / 100);
+				await this.tds?.reverse('supplierPayment', payment.id, context);
+				const paidINR = Math.max(
+					0,
+					Math.round((entry.paidINR - payment.amountINR - payment.tdsINR) * 100) / 100,
+				);
 				const next: PurchaseEntry = { ...entry, paidINR, updatedAt: now, updatedBy: actor };
 				next.paymentStatus = entryPaymentStatus(next);
 				const version = await this.entries.save(next, entry.version, context);

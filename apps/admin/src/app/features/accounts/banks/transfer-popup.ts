@@ -62,7 +62,7 @@ export class BankTransferPopup {
 				this.gateway.transfer({
 					fromId: this.fromId(),
 					toId: this.toId(),
-					amountPaise: Math.round((this.amount() ?? 0) * 100),
+					amountPaise: Math.round(Number(this.amount()) * 100),
 					date: this.date(),
 					reference: this.reference().trim(),
 					note: this.note().trim(),

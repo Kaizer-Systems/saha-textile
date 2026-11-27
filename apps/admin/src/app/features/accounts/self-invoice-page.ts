@@ -22,6 +22,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { bankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
+import { TdsDeduct, type TdsPicked } from './tds-deduct';
 
 import type { Ledger, PaymentMode, SelfInvoice } from '@saha-textile/contracts';
 
@@ -32,7 +33,7 @@ import type { Ledger, PaymentMode, SelfInvoice } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-self-invoice-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
 	templateUrl: './self-invoice-page.html',
 })
 export class SelfInvoicePage {
@@ -111,18 +112,27 @@ export class SelfInvoicePage {
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	/** "Paid from" shows only when a transfer could come from more than one bank. */
 	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Brief 26 B2: TDS deducted with this payment (rent, professional fees); the invoice is settled by both. */
+	readonly tds = signal<TdsPicked | null>(null);
+
+	/** B2: what reaches the payee is what is owed less the TDS. */
+	pickTds(picked: TdsPicked | null): void {
+		this.tds.set(picked);
+		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+	}
+
 	readonly canConfirm = computed(() => {
 		const value = this.amountValue();
 		return (
 			!this.busy() &&
 			value !== null &&
 			value > 0 &&
-			value <= this.owed() + 0.005 &&
+			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
 			(!this.choosesBank() || !!this.paidFrom())
 		);
 	});
-	readonly settles = computed(() => (this.amountValue() ?? 0) >= this.owed() - 0.005);
+	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
 
 	day(iso: string): string {
 		return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
@@ -169,8 +179,14 @@ export class SelfInvoicePage {
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');
+		this.tds.set(null);
 		if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	private tdsWrite(): { key: string; baseINR: number } | null {
+		const picked = this.tds();
+		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
 	}
 
 	pay(invoice: SelfInvoice): Promise<void> {
@@ -183,6 +199,7 @@ export class SelfInvoicePage {
 					reference: this.reference().trim() || null,
 					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
 					version: invoice.version,
+					tds: this.tdsWrite(),
 				}),
 			);
 			this.notifier.showSuccess(this.transloco.translate('si_paid_done', { number: voucher.number }));

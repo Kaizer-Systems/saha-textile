@@ -258,7 +258,7 @@ export class BooksPostingService {
 		if (!(await this.templates.booksSetUp())) return null;
 		const from = await this.lands((landing) => supplierPaymentFrom(payment.mode, landing));
 		return this.post(
-			supplierPaymentPosting(payment.amountINR, from),
+			supplierPaymentPosting(payment.amountINR, from, payment.tdsINR),
 			{
 				date: payment.paidOn,
 				narration: `Payment to ${entry.supplierName} for ${entry.number}`,

@@ -19,6 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { rupees } from '@features/accounts/ledger-helpers';
+import { TdsDeduct, type TdsPicked } from '@features/accounts/tds-deduct';
 import { GST_RATES } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -78,7 +79,7 @@ export function expenseLineWrite(line: ExpenseFormLine, composition: boolean): E
  */
 @Component({
 	selector: 'app-expense-bill-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, ShortDatePipe],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, ShortDatePipe, TdsDeduct],
 	templateUrl: './bill-form.html',
 })
 export class ExpenseBillFormPage {
@@ -339,18 +340,33 @@ export class ExpenseBillFormPage {
 	readonly amountValue = computed(() => parseRupees(this.amount()));
 	/** "Paid from" shows only when a transfer could come from more than one bank. */
 	readonly choosesBank = computed(() => this.mode() !== 'cash' && this.banks().length > 1);
+	/** Brief 26 B2: TDS deducted with this payment; the bill is settled by both. */
+	readonly tds = signal<TdsPicked | null>(null);
+	/** B2: the share of the bill before GST that what is owed settles. */
+	readonly tdsBase = computed(() => {
+		const bill = this.bill.data();
+		const share = bill && bill.totalINR > 0 ? bill.taxableINR / bill.totalINR : 1;
+		return Math.round(this.owed() * share * 100) / 100;
+	});
+
+	/** B2: what reaches the payee is what is owed less the TDS. */
+	pickTds(picked: TdsPicked | null): void {
+		this.tds.set(picked);
+		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
+	}
+
 	readonly canConfirm = computed(() => {
 		const value = this.amountValue();
 		return (
 			!this.busy() &&
 			value !== null &&
 			value > 0 &&
-			value <= this.owed() + 0.005 &&
+			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
 			(!this.choosesBank() || !!this.paidFrom())
 		);
 	});
-	readonly settles = computed(() => (this.amountValue() ?? 0) >= this.owed() - 0.005);
+	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
 
 	async openPay(template: TemplateRef<unknown>): Promise<void> {
 		this.amount.set(String(this.owed()));
@@ -358,6 +374,7 @@ export class ExpenseBillFormPage {
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');
+		this.tds.set(null);
 		try {
 			if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
 		} catch (error) {
@@ -365,6 +382,11 @@ export class ExpenseBillFormPage {
 			return;
 		}
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	private tdsWrite(): { key: string; baseINR: number } | null {
+		const picked = this.tds();
+		return picked ? { key: picked.key, baseINR: picked.baseINR } : null;
 	}
 
 	pay(bill: ExpenseBill): Promise<void> {
@@ -377,6 +399,7 @@ export class ExpenseBillFormPage {
 					reference: this.reference().trim() || null,
 					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
 					version: bill.version,
+					tds: this.tdsWrite(),
 				}),
 			);
 			this.modal?.close();

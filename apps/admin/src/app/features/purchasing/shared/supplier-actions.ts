@@ -70,6 +70,8 @@ export async function recordSupplierPayment(
 					totalINR: row.totalINR,
 					paidINR: row.paidINR,
 					leftINR: row.leftINR,
+					// Brief 26 B2: the payee, for TDS.
+					supplierId,
 				},
 			}));
 		const expenses = expenseBills
@@ -86,6 +88,8 @@ export async function recordSupplierPayment(
 					paidINR: row.paidINR,
 					leftINR,
 					expenseBillVersion: row.version,
+					supplierId,
+					taxableINR: row.taxableINR,
 				},
 			}));
 		const bills: PayableBill[] = [...entries, ...expenses]

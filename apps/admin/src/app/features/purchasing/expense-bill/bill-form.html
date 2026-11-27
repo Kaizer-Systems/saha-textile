@@ -517,6 +517,13 @@
 				</div>
 				}
 			</div>
+			<app-tds-deduct
+				class="d-block mt-3"
+				[supplierId]="v.supplierId"
+				[day]="paidOn()"
+				[base]="tdsBase()"
+				(picked)="pickTds($event)"
+			/>
 			<p class="small text-muted mt-3 mb-0">
 				{{ (settles() ? 'eb_pay_settled' : 'eb_pay_part') | transloco: { amount: inr(amountValue() ?? 0), left:
 				inr(owed() - (amountValue() ?? 0)) } }}

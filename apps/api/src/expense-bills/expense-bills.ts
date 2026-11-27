@@ -11,6 +11,7 @@ import {
 	Injectable,
 	Module,
 	NotFoundException,
+	Optional,
 	Param,
 	Post,
 	Put,
@@ -60,6 +61,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LedgerService } from '../ledger/ledger.service';
+import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
@@ -103,7 +105,16 @@ export class ExpenseBillsService {
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
 		private readonly vouchers: Pick<PaymentVoucherRepository, 'insert' | 'forDocument'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		/** Brief 26 B2: TDS deducted with a payment (rent, professional fees…). */
+		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare'> | null = null,
 	) {}
+
+	/** B2: a payment's TDS, worked out now and kept with its voucher. */
+	private async tdsFor(write: ExpenseBillPayWrite, supplierId: string) {
+		if (!write.tds) return null;
+		if (!this.tds) throw refuse('tds_unavailable');
+		return this.tds.prepare(write.tds, supplierId, write.paidOn);
+	}
 
 	list(query: z.infer<typeof ExpenseBillQuery>): Promise<ExpenseBill[]> {
 		return this.bills.list(query);
@@ -317,7 +328,9 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
-		if (write.amountINR > bill.totalINR - bill.paidINR + 0.005) throw refuse('overpayment');
+		const tds = await this.tdsFor(write, bill.supplierId);
+		const tdsINR = tds?.amountINR ?? 0;
+		if (write.amountINR + tdsINR > bill.totalINR - bill.paidINR + 0.005) throw refuse('overpayment');
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write);
@@ -331,7 +344,7 @@ export class ExpenseBillsService {
 				{
 					date: write.paidOn,
 					narration: `Payment voucher ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
-					lines: supplierPaymentPosting(write.amountINR, from).map((line) => ({
+					lines: supplierPaymentPosting(write.amountINR, from, tdsINR).map((line) => ({
 						...line,
 						locationId: bill.locationId,
 					})),
@@ -364,16 +377,18 @@ export class ExpenseBillsService {
 				paidFromLedgerId: 'id' in from ? from.id : null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
+				tdsINR,
 				journalVoucherId: posted.id,
 				locationId: bill.locationId,
 				createdAt: at,
 				createdBy: by,
 			});
 			await this.vouchers.insert(voucher, context);
+			if (tds) await tds.keep({ type: 'expenseBillPayment', id: voucherId, number }, by, context);
 			const saved = await this.saved(
 				{
 					...bill,
-					paidINR: Math.round((bill.paidINR + write.amountINR) * 100) / 100,
+					paidINR: Math.round((bill.paidINR + write.amountINR + tdsINR) * 100) / 100,
 					paymentVouchers: [...bill.paymentVouchers, { id: voucher.id, number: voucher.number }],
 					updatedAt: at,
 				},

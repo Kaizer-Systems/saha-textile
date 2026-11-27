@@ -204,6 +204,8 @@ export const COLLECTION_NAMES = {
 	LocationStock: 'locationStock',
 	/** Settings › Document formats (bundle builder brief F, 2026-11-22): one active format per document. */
 	DocumentFormat: 'documentFormats',
+	/** Brief 26 N12: documents as issued (salary revision letters), with their format and figures. */
+	IssuedDocument: 'issuedDocuments',
 	Sequence: 'sequences',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
@@ -378,6 +380,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'incrementPlans',
 	'attendancePenalties',
 	'attendanceCalendar',
+	'issuedDocuments',
 ] as const;
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */

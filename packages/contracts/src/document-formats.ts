@@ -202,3 +202,22 @@ export const DocumentFormatProblem = z.object({
 	field: z.string().nullable(),
 });
 export type DocumentFormatProblem = z.infer<typeof DocumentFormatProblem>;
+
+/**
+ * Brief 26 N12: a document as it was issued (a salary revision letter): the format it was made on and its figures,
+ * kept, so a later change of format never changes a letter already given.
+ */
+export const IssuedDocument = z.object({
+	id: z.string(),
+	employeeId: z.string(),
+	kind: DocumentKind,
+	/** The revision's day, for a revision letter. */
+	ref: z.string(),
+	issuedAt: z.string(),
+	issuedBy: z.string().nullable(),
+	formatName: z.string(),
+	paper: DocumentPaper,
+	blocks: z.array(DocumentBlock),
+	data: z.record(z.string(), z.unknown()),
+});
+export type IssuedDocument = z.infer<typeof IssuedDocument>;

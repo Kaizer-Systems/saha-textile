@@ -122,6 +122,15 @@ export class PayrollGateway {
 		return this.http.post<EmployeeView>(this.api(`employees/${encodeURIComponent(employeeId)}/revision`), input);
 	}
 
+	/** Brief 26 N12: the revision letters issued to a person (kept as issued). */
+	revisionLetters(
+		employeeId: string,
+	): Observable<{ ref: string; issuedAt: string; issuedBy: string | null; formatName: string }[]> {
+		return this.http.get<{ ref: string; issuedAt: string; issuedBy: string | null; formatName: string }[]>(
+			this.api(`employees/${encodeURIComponent(employeeId)}/revision/letters`),
+		);
+	}
+
 	/** SR2: the revision letter for the revision saved from a day, on the active format. */
 	revisionLetterPdf(employeeId: string, from: string): Observable<Blob> {
 		return this.http.get(this.api(`employees/${encodeURIComponent(employeeId)}/revision/letter/${from}`), {

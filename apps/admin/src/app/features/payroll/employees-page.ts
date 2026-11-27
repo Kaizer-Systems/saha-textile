@@ -484,6 +484,28 @@ export class EmployeesPage {
 	}
 
 	/** SR2: download the letter of the person's latest revision. */
+	/** Brief 26 N12: the person whose letters are listed, and the letters kept as issued. */
+	readonly lettersOf = signal<EmployeeView | null>(null);
+	readonly issued = injectQuery(() => ({
+		queryKey: [...PAYROLL_KEYS.all, 'letters', this.lettersOf()?.id ?? ''],
+		queryFn: () => firstValueFrom(this.gateway.revisionLetters(this.lettersOf()?.id ?? '')),
+		enabled: !!this.lettersOf(),
+	}));
+	/** N12: each revision after the first salary, newest first, with how its letter was issued when it was. */
+	readonly letterRows = computed(() => {
+		const [, ...later] = this.lettersOf()?.salaryHistory ?? [];
+		return [...later].reverse().map((v) => ({
+			from: v.from,
+			issued: (this.issued.data() ?? []).find((d) => d.ref === v.from) ?? null,
+		}));
+	});
+
+	/** N12: the person's revision letters, in a pop-up. */
+	openLetters(template: TemplateRef<unknown>, employee: EmployeeView): void {
+		this.lettersOf.set(employee);
+		this.modals.open(template, { centered: true });
+	}
+
 	async letter(employee: EmployeeView, from: string): Promise<void> {
 		try {
 			saveBlob(

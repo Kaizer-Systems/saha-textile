@@ -68,7 +68,7 @@
 							class="btn btn-sm ms-2 p-0"
 							[id]="'emp_letter_' + e.id"
 							[title]="'payroll_revision_letter' | transloco"
-							(click)="letter(e, from)"
+							(click)="openLetters(lettersModal, e)"
 						>
 							<i class="ri-file-text-line"></i>
 						</button>
@@ -1098,5 +1098,56 @@
 				{{ 'save' | transloco }}
 			</button>
 		</div>
+	</ng-template>
+	<!-- Brief 26 N12: a person's revision letters, each kept as it was issued. -->
+	<ng-template
+		#lettersModal
+		let-modal
+	>
+		@if (lettersOf(); as e) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'emp_letters_title' | transloco: { name: e.name } }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body">
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'emp_letter' | transloco }}</th>
+							<th>{{ 'emp_letter_issued' | transloco }}</th>
+							<th>{{ 'emp_letter_format' | transloco }}</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (row of letterRows(); track row.from) {
+						<tr>
+							<td>{{ 'emp_letter_from' | transloco: { day: day(row.from) } }}</td>
+							<td>{{ row.issued ? day(row.issued.issuedAt) : ('emp_letter_not_kept' | transloco) }}</td>
+							<td>{{ row.issued?.formatName ?? ('emp_letter_current' | transloco) }}</td>
+							<td class="text-end">
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'emp_letter_download_' + row.from"
+									(click)="letter(e, row.from)"
+								>
+									{{ 'docf_download' | transloco }}
+								</button>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		}
 	</ng-template>
 </app-page-wrapper>

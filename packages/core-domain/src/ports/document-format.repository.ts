@@ -1,4 +1,4 @@
-import type { DocumentFormat, DocumentKind } from '@saha-textile/contracts';
+import type { DocumentFormat, DocumentKind, IssuedDocument } from '@saha-textile/contracts';
 
 /**
  * Settings › Document formats (`documentFormats`; bundle builder brief F, approved 2026-11-22). Exactly one active
@@ -15,4 +15,10 @@ export interface DocumentFormatRepository {
 	switchOn(id: string, by: string): Promise<{ on: DocumentFormat; off: DocumentFormat | null } | null>;
 	/** Brief 26 N12: a format no longer wanted (never the active one or a document's last). */
 	remove(id: string): Promise<void>;
+}
+
+/** Brief 26 N12: documents as issued, by person, newest first. */
+export interface IssuedDocumentRepository {
+	listFor(employeeId: string): Promise<IssuedDocument[]>;
+	save(document: IssuedDocument): Promise<IssuedDocument>;
 }

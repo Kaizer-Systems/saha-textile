@@ -219,6 +219,24 @@ export class DocumentFormatsService {
 		return this.renderActiveCopies(doc, [data]);
 	}
 
+	/** Brief 26 N12: the format a document prints with now, to keep with a document as issued. */
+	async activeFormat(doc: DocumentKind): Promise<{ name: string; paper: DocumentPaper; blocks: DocumentBlock[] }> {
+		const format = await this.formats.findActive(doc);
+		return {
+			name: format?.name ?? 'Saha Textile standard',
+			paper: format?.paper ?? 'a4',
+			blocks: [...(format?.blocks ?? ourBlocks(doc))],
+		};
+	}
+
+	/** N12: a document drawn on the format it was issued with. */
+	renderWith(
+		format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
+		data: DocumentData,
+	): Promise<Uint8Array> {
+		return this.pdf(format, [data]);
+	}
+
 	/** Several copies of one real document in one PDF, each from a new page (tax invoice copies, EI10). */
 	async renderActiveCopies(
 		doc: DocumentKind,

@@ -161,6 +161,7 @@ export const ATTENDANCE_REPOSITORY = Symbol('AttendanceRepository');
 export const ATTENDANCE_DAY_REPOSITORY = Symbol('AttendanceDayRepository');
 export const PENALTY_MONTH_REPOSITORY = Symbol('PenaltyMonthRepository');
 export const CALENDAR_DAY_REPOSITORY = Symbol('CalendarDayRepository');
+export const ISSUED_DOCUMENT_REPOSITORY = Symbol('IssuedDocumentRepository');
 export const PAYROLL_RUN_REPOSITORY = Symbol('PayrollRunRepository');
 export const PAYROLL_RULES_REPOSITORY = Symbol('PayrollRulesRepository');
 export const SALARY_TEMPLATE_REPOSITORY = Symbol('SalaryTemplateRepository');

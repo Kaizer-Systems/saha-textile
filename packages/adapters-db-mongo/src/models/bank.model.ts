@@ -161,6 +161,14 @@ const CalendarDaySchema = new Schema<AggregateDoc>(
 );
 CalendarDaySchema.index({ day: 1, locationId: 1 });
 export const CalendarDayModel = reuse('CalendarDay', CalendarDaySchema);
+
+/** Brief 26 N12: a document as issued (a salary revision letter), with its format and figures. */
+const IssuedDocumentSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.IssuedDocument },
+);
+IssuedDocumentSchema.index({ employeeId: 1, issuedAt: -1 });
+export const IssuedDocumentModel = reuse('IssuedDocument', IssuedDocumentSchema);
 /** S5: one run a month; the unique month keeps two people preparing the same month at once from making two runs. */
 const PayrollRunSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, month: String },

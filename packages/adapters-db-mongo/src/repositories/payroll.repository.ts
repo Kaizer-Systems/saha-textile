@@ -5,6 +5,7 @@ import {
 	AttendanceDay,
 	CalendarDay,
 	Employee,
+	IssuedDocument,
 	PayrollAdvance,
 	PayrollRulesVersion,
 	PenaltyMonth,
@@ -17,6 +18,7 @@ import type {
 	AttendanceRepository,
 	CalendarDayRepository,
 	EmployeeRepository,
+	IssuedDocumentRepository,
 	PayrollAdvanceRepository,
 	PayrollRulesRepository,
 	PenaltyMonthRepository,
@@ -32,6 +34,7 @@ import {
 	AttendanceDayModel,
 	CalendarDayModel,
 	EmployeeModel,
+	IssuedDocumentModel,
 	PayrollAdvanceModel,
 	PayrollAttendanceModel,
 	PayrollRulesModel,
@@ -269,6 +272,23 @@ export class MongoCalendarDayRepository implements CalendarDayRepository {
 
 	async remove(locationId: string, day: string): Promise<void> {
 		await CalendarDayModel.deleteOne({ _id: `${locationId}_${day}` }).exec();
+	}
+}
+
+/** Brief 26 N12: documents as issued, by person, newest first. */
+export class MongoIssuedDocumentRepository implements IssuedDocumentRepository {
+	async listFor(employeeId: string): Promise<IssuedDocument[]> {
+		const docs = await IssuedDocumentModel.find({ employeeId })
+			.sort({ issuedAt: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(({ _id, ...rest }) => IssuedDocument.parse({ ...rest, id: _id }));
+	}
+
+	async save(document: IssuedDocument): Promise<IssuedDocument> {
+		const { id, ...rest } = document;
+		await IssuedDocumentModel.create({ _id: id, ...rest });
+		return document;
 	}
 }
 

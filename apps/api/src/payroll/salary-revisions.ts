@@ -6,6 +6,7 @@ import {
 	ConflictException,
 	Controller,
 	Get,
+	Header,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -40,6 +41,7 @@ import {
 	type CtcComponent,
 	type CtcSplit,
 	type EmployeeRepository,
+	type IssuedDocumentRepository,
 	type EmployerCost,
 	type LocationRepository,
 	type PayrollRunRepository,
@@ -59,6 +61,7 @@ import {
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 	SALARY_TEMPLATE_REPOSITORY,
+	ISSUED_DOCUMENT_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { previewDocument } from '../documents/document-previews';
@@ -131,8 +134,58 @@ export class SalaryRevisionsService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Optional()
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActive'> | null = null,
+		private readonly formats: Pick<
+			DocumentFormatsService,
+			'seller' | 'renderActive' | 'activeFormat' | 'renderWith'
+		> | null = null,
+		// Brief 26 N12: each revision's letter kept as issued.
+		@Optional()
+		@Inject(ISSUED_DOCUMENT_REPOSITORY)
+		private readonly issued: IssuedDocumentRepository | null = null,
 	) {}
+
+	/** N12: a revision's letter as it is now (the person's details, the salary before and after). */
+	private async letterData(e: Employee, before: SalaryVersion, version: SalaryVersion) {
+		const formats = this.formats as NonNullable<SalaryRevisionsService['formats']>;
+		const location = (await this.locations.list()).find((l) => l.id === e.locationId);
+		return revisionLetterData({
+			seller: await formats.seller(previewDocument('revisionLetter').seller),
+			employee: e,
+			locationName: location?.name ?? '',
+			before: before.structure,
+			version,
+			ctcYearBeforeINR: before.ctcYearINR,
+		});
+	}
+
+	/** N12: keep the letter of a revision just accepted, on the format in use, as issued. */
+	private async issueLetter(e: Employee, before: SalaryVersion, version: SalaryVersion): Promise<void> {
+		if (!this.issued || !this.formats) return;
+		const format = await this.formats.activeFormat('revisionLetter');
+		await this.issued.save({
+			id: `idoc_${randomUUID()}`,
+			employeeId: e.id,
+			kind: 'revisionLetter',
+			ref: version.from,
+			issuedAt: version.acceptedAt,
+			issuedBy: version.acceptedBy,
+			formatName: format.name,
+			paper: format.paper,
+			blocks: format.blocks,
+			data: (await this.letterData(e, before, version)) as unknown as Record<string, unknown>,
+		});
+	}
+
+	/** N12: the letters issued to a person, newest first. */
+	async letters(
+		employeeId: string,
+	): Promise<{ ref: string; issuedAt: string; issuedBy: string | null; formatName: string }[]> {
+		await this.employee(employeeId);
+		const issued = (await this.issued?.listFor(employeeId)) ?? [];
+		return issued
+			.filter((d) => d.kind === 'revisionLetter')
+			.map((d) => ({ ref: d.ref, issuedAt: d.issuedAt, issuedBy: d.issuedBy, formatName: d.formatName }));
+	}
 
 	private async employee(id: string): Promise<Employee> {
 		const e = await this.employees.get(id);
@@ -327,6 +380,7 @@ export class SalaryRevisionsService {
 			userAgentHash: null,
 			createdAt: at,
 		});
+		await this.issueLetter(saved, history.at(-1) as SalaryVersion, version);
 		return saved;
 	}
 
@@ -342,18 +396,22 @@ export class SalaryRevisionsService {
 		if (!this.formats || at < 1 || !before)
 			throw new NotFoundException(accountsRefusal('revision_letter_not_found'));
 		const version = history[at] as SalaryVersion;
-		const location = (await this.locations.list()).find((l) => l.id === e.locationId);
-		const data = revisionLetterData({
-			seller: await this.formats.seller(previewDocument('revisionLetter').seller),
-			employee: e,
-			locationName: location?.name ?? '',
-			before: before.structure,
-			version,
-			ctcYearBeforeINR: before.ctcYearINR,
-		});
+		const fileName = `revision-letter-${from}-${e.name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+		// N12: a letter already issued prints exactly as it was given.
+		const kept = ((await this.issued?.listFor(e.id)) ?? []).find(
+			(d) => d.kind === 'revisionLetter' && d.ref === from,
+		);
+		if (kept)
+			return {
+				fileName,
+				data: await this.formats.renderWith(
+					{ name: kept.formatName, paper: kept.paper, blocks: kept.blocks },
+					kept.data as unknown as Parameters<DocumentFormatsService['renderWith']>[1],
+				),
+			};
 		return {
-			fileName: `revision-letter-${from}-${e.name.replace(/[^A-Za-z0-9]+/g, '-')}.pdf`,
-			data: await this.formats.renderActive('revisionLetter', data),
+			fileName,
+			data: await this.formats.renderActive('revisionLetter', await this.letterData(e, before, version)),
 		};
 	}
 }
@@ -369,6 +427,14 @@ export class SalaryRevisionsController {
 	@ApiOperation({ operationId: 'payrollRevisionPreview', summary: 'Work out a pay revision (SR2)' })
 	preview(@Param('id') id: string, @Body(new ZodValidationPipe(SalaryRevisionInput)) body: SalaryRevisionInput) {
 		return this.revisions.preview(id, body);
+	}
+
+	@Get('letters')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'payrollRevisionLetters', summary: 'The revision letters issued to a person (N12)' })
+	letters(@Param('id') id: string) {
+		return this.revisions.letters(id);
 	}
 
 	@Get('letter/:from')

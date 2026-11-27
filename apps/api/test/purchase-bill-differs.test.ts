@@ -517,3 +517,34 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 		expect(() => pipe.transform({ from: '1 Oct', to: '2026-11-30' })).toThrow('Validation failed');
 	});
 });
+
+describe('the item search carries our product’s own GST rate (B12)', () => {
+	it('gives the rate its HSN and price set, and none without an HSN', async () => {
+		const service = new PurchaseItemsService(
+			{} as never,
+			{ lastPurchases: async () => new Map() } as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{ thumbnails: async () => new Map() } as never,
+			{} as never,
+		);
+		// Silk is 5% at any price; a kurta is 5% up to ₹2,500 and 18% above.
+		const facts = [
+			fact('v_silk_plain', '5007', 900),
+			FACTS.get('v_silk'),
+			FACTS.get('v_kurta'),
+			FACTS.get('v_kurta_fine'),
+			FACTS.get('v_loose'),
+		];
+		const options = await service.options(facts as never, null);
+		expect(options.map((option) => [option.variantId, option.productRatePct])).toEqual([
+			['v_silk_plain', 5],
+			['v_silk', 5],
+			['v_kurta', 5],
+			['v_kurta_fine', 18],
+			['v_loose', null],
+		]);
+	});
+});

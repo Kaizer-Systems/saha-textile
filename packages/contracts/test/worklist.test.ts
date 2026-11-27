@@ -25,7 +25,7 @@ describe('the worklist', () => {
 		expect(contracts.WorklistKind).toBe(WorklistKind);
 	});
 
-	it('knows six kinds of item today', () => {
+	it('knows seven kinds of item today', () => {
 		expect(WorklistKind.options).toEqual([
 			'attendance_change',
 			'leave_asked',
@@ -33,6 +33,7 @@ describe('the worklist', () => {
 			'salary_below_minimum',
 			'opening_leave_over_cap',
 			'stock_approval',
+			'penalty_correction',
 		]);
 	});
 

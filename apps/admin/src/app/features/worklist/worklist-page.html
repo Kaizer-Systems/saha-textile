@@ -4,43 +4,58 @@
 >
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
 		<small class="text-muted">{{ 'wl_sub' | transloco: { n: countOf('') } }}</small>
-		<app-export-menu
-			id="wl_export"
-			[source]="exportSource"
-		/>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<!-- Brief 26 N1: what waits on me, or what I asked for. -->
+			<button
+				type="button"
+				class="btn btn-sm"
+				id="wl_scope_waiting"
+				[class.btn-theme]="scope() === 'waiting'"
+				[class.btn-outline]="scope() !== 'waiting'"
+				(click)="scope.set('waiting')"
+			>
+				{{ 'wl_waiting_on_me' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-sm"
+				id="wl_scope_asked"
+				[class.btn-theme]="scope() === 'asked'"
+				[class.btn-outline]="scope() !== 'asked'"
+				(click)="scope.set('asked')"
+			>
+				{{ 'wl_asked_by_me' | transloco }}
+			</button>
+			<app-export-menu
+				id="wl_export"
+				[source]="exportSource"
+			/>
+		</div>
 	</div>
+	<!-- N1: a tab per area, each with its count; 0 stays visible so it reads as clear. -->
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		<button
 			type="button"
 			class="btn btn-sm"
-			id="wl_need_all"
-			[class.btn-theme]="!need()"
-			[class.btn-outline]="need()"
-			(click)="need.set('')"
+			id="wl_area_all"
+			[class.btn-theme]="!area()"
+			[class.btn-outline]="area()"
+			(click)="area.set('')"
 		>
-			{{ 'wl_all' | transloco }} {{ countOf('') }}
+			{{ 'wl_all' | transloco }}
+			<b>{{ countIn('') }}</b>
 		</button>
-		@for (n of needs; track n) {
-		<button
-			type="button"
-			class="btn btn-sm"
-			[id]="'wl_need_' + n"
-			[class.btn-theme]="need() === n"
-			[class.btn-outline]="need() !== n"
-			(click)="need.set(n)"
-		>
-			{{ 'wl_needs_' + n | transloco }} {{ countOf(n) }}
-		</button>
-		} @for (a of areas; track a) {
+		@for (a of areas; track a) {
 		<button
 			type="button"
 			class="btn btn-sm"
 			[id]="'wl_area_' + a"
 			[class.btn-theme]="area() === a"
 			[class.btn-outline]="area() !== a"
-			(click)="area.set(area() === a ? '' : a)"
+			(click)="area.set(a)"
 		>
 			{{ 'wl_area_' + a | transloco }}
+			<b>{{ countIn(a) }}</b>
 		</button>
 		}
 	</div>
@@ -61,7 +76,7 @@
 				<tr>
 					<td>
 						<span
-							[class]="'badge ' + (r.needs === 'fix' ? 'bg-danger' : r.needs === 'check' ? 'bg-warning text-dark' : 'badge-theme')"
+							[class]="'badge ' + (r.needs === 'fix' ? 'bg-danger' : r.needs === 'check' ? 'bg-warning text-dark' : r.needs === 'waiting' ? 'bg-secondary' : 'badge-theme')"
 						>
 							{{ 'wl_needs_' + r.needs | transloco }}
 						</span>

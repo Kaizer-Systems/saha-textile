@@ -19,6 +19,8 @@ describe('the worklist gateway', () => {
 			all: ['worklist'],
 			rows: ['worklist', 'rows'],
 			count: ['worklist', 'count'],
+			// Brief 26 N1: what the signed-in person asked for.
+			mine: ['worklist', 'mine'],
 		});
 	});
 

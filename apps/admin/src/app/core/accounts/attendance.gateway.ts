@@ -84,6 +84,11 @@ export class AttendanceGateway {
 		return this.http.post<Attendance>(this.api(`lock/${month}`), {});
 	}
 
+	/** Brief 26 N3: leave applied for someone else (at once with attendance.edit, else asked for). */
+	leaveFor(employeeId: string, ask: LeaveAsk): Observable<AttendanceDay[]> {
+		return this.http.post<AttendanceDay[]>(this.api(`leave/${encodeURIComponent(employeeId)}`), ask);
+	}
+
 	/** Brief 26 N6, N7: mark a day an extra working day or closed by the company. */
 	markDay(day: string, write: CalendarDayWrite): Observable<CalendarDay[]> {
 		return this.http.post<CalendarDay[]>(this.api(`calendar/${day}`), write);

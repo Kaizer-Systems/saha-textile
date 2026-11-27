@@ -16,7 +16,8 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 import type { WorklistRow } from '@saha-textile/contracts';
 
 export const WORKLIST_NEEDS = ['approve', 'fix', 'check'] as const;
-export const WORKLIST_AREAS = ['payroll', 'stock', 'accounts'] as const;
+/** Brief 26 N1: the tabs, each with its count. */
+export const WORKLIST_AREAS = ['attendance', 'payroll', 'stock', 'purchases', 'content', 'access'] as const;
 
 /**
  * The worklist (brief 26 WL1, approved 2026-11-26): every item waiting on the signed-in person, from anywhere in
@@ -40,6 +41,8 @@ export class WorklistPage {
 	readonly areas = WORKLIST_AREAS;
 	readonly need = signal<(typeof WORKLIST_NEEDS)[number] | ''>('');
 	readonly area = signal<(typeof WORKLIST_AREAS)[number] | ''>('');
+	/** N1: what waits on me, or what I asked for that waits on someone else. */
+	readonly scope = signal<'waiting' | 'asked'>('waiting');
 	readonly busy = signal('');
 	readonly when = shortDateTime;
 
@@ -47,11 +50,23 @@ export class WorklistPage {
 		queryKey: WORKLIST_KEYS.rows,
 		queryFn: () => firstValueFrom(this.gateway.rows()),
 	}));
+	readonly mineList = injectQuery(() => ({
+		queryKey: WORKLIST_KEYS.mine,
+		queryFn: () => firstValueFrom(this.gateway.mine()),
+		enabled: this.scope() === 'asked',
+	}));
+	/** The rows of the scope picked. */
+	readonly source = computed(() => (this.scope() === 'asked' ? this.mineList.data() : this.list.data()) ?? []);
 	readonly rows = computed(() =>
-		(this.list.data() ?? []).filter(
+		this.source().filter(
 			(r) => (!this.need() || r.needs === this.need()) && (!this.area() || r.area === this.area()),
 		),
 	);
+
+	/** N1: a tab's count ('' for All). */
+	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number {
+		return this.source().filter((r) => !area || r.area === area).length;
+	}
 	countOf(need: (typeof WORKLIST_NEEDS)[number] | ''): number {
 		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;
 	}

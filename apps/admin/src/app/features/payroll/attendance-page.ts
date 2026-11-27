@@ -24,6 +24,16 @@ import { AttendancePenalties } from './attendance-penalties';
 
 import type { AttendanceDay, AttendanceMonthGrid, CalendarDayWrite, DayStatus } from '@saha-textile/contracts';
 
+/** Brief 26 N3: the pop-up for leave applied for someone else. */
+export interface LeaveForm {
+	employeeId: string;
+	leaveKey: string;
+	from: string;
+	to: string;
+	half: boolean;
+	reason: string;
+}
+
 /** Brief 26 N7: the closure pop-up's fields. */
 export interface ClosureForm {
 	day: string;
@@ -303,6 +313,54 @@ export class AttendancePage {
 			this.notifier.showSuccess(this.transloco.translate('payroll_attendance_locked'));
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/* ------------------------------------------------------------ brief 26 N3: leave for someone else */
+
+	readonly leave = signal<LeaveForm | null>(null);
+
+	openLeave(template: TemplateRef<unknown>): void {
+		const g = this.grid.data();
+		const first = this.days()[0] ?? '';
+		this.leave.set({
+			employeeId: g?.people[0]?.employeeId ?? '',
+			leaveKey: g?.leaveTypes[0]?.key ?? '',
+			from: first,
+			to: first,
+			half: false,
+			reason: '',
+		});
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	setLeave(patch: Partial<LeaveForm>): void {
+		this.leave.update((l) => (l ? { ...l, ...patch } : l));
+	}
+
+	async saveLeave(): Promise<void> {
+		const l = this.leave();
+		if (!l) return;
+		this.busy.set(true);
+		try {
+			await firstValueFrom(
+				this.gateway.leaveFor(l.employeeId, {
+					leaveKey: l.leaveKey,
+					from: l.from,
+					to: l.half ? l.from : l.to,
+					half: l.half,
+					reason: l.reason.trim(),
+				}),
+			);
+			this.notifier.showSuccess(
+				this.transloco.translate(this.mayEdit() ? 'att_leave_applied' : 'att_leave_asked_for'),
+			);
+			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
+			this.modal?.close();
 		} catch (error) {
 			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
 		} finally {

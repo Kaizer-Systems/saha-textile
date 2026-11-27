@@ -42,6 +42,17 @@
 				id="att_export"
 				[source]="exportSource"
 			/>
+			<!-- Brief 26 N3: leave for someone without a login, applied at once or asked for. -->
+			<button
+				*hasPermission="'attendance.index'"
+				type="button"
+				class="btn btn-outline"
+				id="att_leave_for"
+				[disabled]="!g?.people?.length"
+				(click)="openLeave(leaveModal)"
+			>
+				{{ 'att_leave_for' | transloco }}
+			</button>
 			@if (!locked()) {
 			<button
 				*hasPermission="'attendance.edit'"
@@ -354,6 +365,148 @@
 				(click)="saveDay()"
 			>
 				{{ (mayEdit() ? 'save' : 'att_ask_change') | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+	<!-- Brief 26 N3: leave applied for someone else. -->
+	<ng-template
+		#leaveModal
+		let-modal
+	>
+		@if (leave(); as l) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'att_leave_for' | transloco }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body">
+			<div class="mb-3">
+				<label
+					class="form-label-title"
+					for="att_leave_person"
+				>
+					{{ 'pnc_person' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="att_leave_person"
+					[ngModel]="l.employeeId"
+					(ngModelChange)="setLeave({ employeeId: $event })"
+				>
+					@for (p of g?.people ?? []; track p.employeeId) {
+					<option [value]="p.employeeId">{{ p.name }}</option>
+					}
+				</select>
+			</div>
+			<div class="row g-2 mb-3">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="att_leave_type"
+					>
+						{{ 'pn_leave_type' | transloco }}
+					</label>
+					<select
+						class="form-select"
+						id="att_leave_type"
+						[ngModel]="l.leaveKey"
+						(ngModelChange)="setLeave({ leaveKey: $event })"
+					>
+						@for (t of g?.leaveTypes ?? []; track t.key) {
+						<option [value]="t.key">{{ t.name }}</option>
+						}
+					</select>
+				</div>
+				<div class="col-md-6 d-flex align-items-end">
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="att_leave_half"
+							[checked]="l.half"
+							(change)="setLeave({ half: !l.half })"
+						/>
+						<label
+							class="form-check-label"
+							for="att_leave_half"
+						>
+							{{ 'att_leave_half' | transloco }}
+						</label>
+					</div>
+				</div>
+				<div class="col-6">
+					<label
+						class="form-label-title"
+						for="att_leave_from"
+					>
+						{{ 'location_from' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="date"
+						id="att_leave_from"
+						[ngModel]="l.from"
+						(ngModelChange)="setLeave({ from: $event })"
+					/>
+				</div>
+				@if (!l.half) {
+				<div class="col-6">
+					<label
+						class="form-label-title"
+						for="att_leave_to"
+					>
+						{{ 'location_to' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						type="date"
+						id="att_leave_to"
+						[ngModel]="l.to"
+						(ngModelChange)="setLeave({ to: $event })"
+					/>
+				</div>
+				}
+			</div>
+			<div class="mb-2">
+				<label
+					class="form-label-title"
+					for="att_leave_reason"
+				>
+					{{ 'att_reason' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="att_leave_reason"
+					[ngModel]="l.reason"
+					(ngModelChange)="setLeave({ reason: $event })"
+				/>
+			</div>
+			<p class="help-text mb-0">
+				{{ (mayEdit() ? 'att_leave_for_help_edit' : 'att_leave_for_help_ask') | transloco }}
+			</p>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="att_leave_save"
+				[disabled]="busy() || !l.employeeId || !l.leaveKey || !l.from || (!l.half && l.to < l.from)"
+				(click)="saveLeave()"
+			>
+				{{ (mayEdit() ? 'att_leave_apply' : 'att_leave_ask') | transloco }}
 			</button>
 		</div>
 		}

@@ -13,6 +13,7 @@ export const WORKLIST_KEYS = {
 	all: ['worklist'] as const,
 	rows: ['worklist', 'rows'] as const,
 	count: ['worklist', 'count'] as const,
+	mine: ['worklist', 'mine'] as const,
 };
 
 /** The worklist (brief 26 WL1): everything waiting on the signed-in person. */
@@ -23,6 +24,11 @@ export class WorklistGateway {
 
 	rows(): Observable<WorklistRow[]> {
 		return this.http.get<WorklistRow[]>(this.api(''));
+	}
+
+	/** Brief 26 N1: what the signed-in person asked for that still waits on someone else. */
+	mine(): Observable<WorklistRow[]> {
+		return this.http.get<WorklistRow[]>(this.api('/mine'));
 	}
 
 	count(): Observable<{ count: number }> {

@@ -7,10 +7,12 @@ import { TitleCaseDirective } from './title-case.directive';
 @Component({
 	selector: 'app-title-case-host',
 	imports: [TitleCaseDirective],
-	template: `<input
-		appTitleCase
-		(input)="seen.push($any($event.target).value)"
-	/>`,
+	template: `
+		<input
+			appTitleCase
+			(input)="seen.push($any($event.target).value)"
+		/>
+	`,
 })
 class Host {
 	readonly seen: string[] = [];

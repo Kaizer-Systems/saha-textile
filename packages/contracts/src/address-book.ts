@@ -187,5 +187,8 @@ export type SavedAddressRow = z.infer<typeof SavedAddressRow>;
  * "McDonald", "D'Souza" and "IIT" stay as typed; words begin after a space, a hyphen, a comma, a full stop or a slash.
  */
 export function titleCaseWords(text: string): string {
-	return text.replace(/(^|[\s\-,./(])(\p{Ll})/gu, (_, before: string, letter: string) => before + letter.toUpperCase());
+	return text.replace(
+		/(^|[\s\-,./(])(\p{Ll})/gu,
+		(_, before: string, letter: string) => before + letter.toUpperCase(),
+	);
 }

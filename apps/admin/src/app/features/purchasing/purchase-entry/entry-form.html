@@ -389,6 +389,26 @@
 							<option [ngValue]="rate">{{ 'gst_rate_pct' | transloco: { rate } }}</option>
 							}
 						</select>
+						<!-- Brief 26 B12: the line as billed, and why it differs from our product when it does. -->
+						<input
+							class="form-control form-control-sm mt-1"
+							maxlength="200"
+							[attr.aria-label]="'pe_as_billed' | transloco"
+							[placeholder]="'pe_as_billed' | transloco"
+							[value]="line.descriptionOnBill ?? ''"
+							(input)="setLine(i, 'descriptionOnBill', $any($event.target).value)"
+						/>
+						@if (differs(line.key)) {
+						<input
+							class="form-control form-control-sm mt-1"
+							maxlength="300"
+							[attr.aria-label]="'pe_differ_reason' | transloco"
+							[placeholder]="'pe_differ_reason' | transloco"
+							[class.is-invalid]="!(line.differReason ?? '').trim()"
+							[value]="line.differReason ?? ''"
+							(input)="setLine(i, 'differReason', $any($event.target).value)"
+						/>
+						}
 					</td>
 					<td class="text-end">
 						<div class="input-group input-group-sm justify-content-end">

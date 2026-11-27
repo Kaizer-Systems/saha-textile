@@ -520,7 +520,18 @@ export class EntryForm {
 		this.changed();
 	}
 
-	setLine<K extends 'quantity' | 'price' | 'hsnOnBill'>(index: number, field: K, value: string): void {
+	/** Brief 26 B12: the line's bill differs from our product (its HSN or GST rate), so a reason is asked for. */
+	differs(key: string): boolean {
+		return (this.warningsByLine().get(key) ?? []).some(
+			(w) => w.code === 'hsn_mismatch' || w.code === 'rate_mismatch',
+		);
+	}
+
+	setLine<K extends 'quantity' | 'price' | 'hsnOnBill' | 'descriptionOnBill' | 'differReason'>(
+		index: number,
+		field: K,
+		value: string,
+	): void {
 		this.lines.update((lines) => lines.map((line, i) => (i === index ? { ...line, [field]: value } : line)));
 		this.changed();
 	}

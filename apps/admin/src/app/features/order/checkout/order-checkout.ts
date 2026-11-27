@@ -16,6 +16,7 @@ import { buyerLabel } from '@features/order/create-order/order-buyer-card';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
 
 import { OrderCouponPopup } from './order-coupon-popup';
@@ -71,7 +72,7 @@ function newKey(): string {
 @Component({
 	selector: 'app-order-checkout',
 	templateUrl: './order-checkout.html',
-	imports: [HasPermissionDirective, PostalAddressForm, RouterModule, RupeesPipe, TranslocoModule],
+	imports: [HasPermissionDirective, PostalAddressForm, RouterModule, RupeesPipe, TranslocoModule, TitleCaseDirective],
 })
 export class OrderCheckout {
 	readonly draft = inject(OrderDraftStore);

@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import type { PinLookup, PostalAddressInput } from '@saha-textile/contracts';
 
@@ -80,7 +81,7 @@ const digits = (text: string): string => text.replace(/\D/g, '').replace(/^0+/, 
 @Component({
 	selector: 'app-postal-address-form',
 	templateUrl: './postal-address-form.html',
-	imports: [TranslocoModule],
+	imports: [TranslocoModule, TitleCaseDirective],
 })
 export class PostalAddressForm {
 	private readonly geo = inject(GeoGateway);

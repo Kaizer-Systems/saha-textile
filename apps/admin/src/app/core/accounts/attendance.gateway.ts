@@ -100,12 +100,12 @@ export class AttendanceGateway {
 		return this.http.delete<{ done: true }>(this.api(`calendar/${encodeURIComponent(locationId)}/${day}`));
 	}
 
-	/** N8: everyone not yet marked that day gets the status. */
 	/** Brief 26 B1: preview, then mark, a month from the biometric machine's report. */
 	biometric(write: BiometricUploadWrite): Observable<BiometricPreview> {
 		return this.http.post<BiometricPreview>(this.api('biometric'), write);
 	}
 
+	/** N8: everyone not yet marked that day gets the status. */
 	markEveryone(locationId: string, day: string, write: MarkEveryone): Observable<{ marked: number }> {
 		return this.http.post<{ marked: number }>(this.api(`everyone/${encodeURIComponent(locationId)}/${day}`), write);
 	}

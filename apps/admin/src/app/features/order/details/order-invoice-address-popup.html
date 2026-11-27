@@ -25,6 +25,7 @@
 				maxlength="120"
 				autocomplete="off"
 				ngbAutofocus
+				appTitleCase
 				[ngModel]="fullName()"
 				(ngModelChange)="fullName.set($event)"
 			/>
@@ -41,6 +42,7 @@
 				id="inv_street"
 				maxlength="200"
 				autocomplete="off"
+				appTitleCase
 				[ngModel]="line1()"
 				(ngModelChange)="line1.set($event)"
 			/>
@@ -57,6 +59,7 @@
 				id="inv_city"
 				maxlength="80"
 				autocomplete="off"
+				appTitleCase
 				[ngModel]="city()"
 				(ngModelChange)="city.set($event)"
 			/>

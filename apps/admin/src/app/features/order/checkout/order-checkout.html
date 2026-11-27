@@ -360,6 +360,7 @@
 													class="form-control"
 													id="inv_ck_name"
 													maxlength="120"
+													appTitleCase
 													[value]="invoice().fullName"
 													(input)="setInvoice('fullName', $any($event.target).value)"
 												/>
@@ -376,6 +377,7 @@
 													id="inv_ck_street"
 													maxlength="200"
 													[placeholder]="'ord_street_placeholder' | transloco"
+													appTitleCase
 													[value]="invoice().line1"
 													(input)="setInvoice('line1', $any($event.target).value)"
 												/>
@@ -391,6 +393,7 @@
 													class="form-control"
 													id="inv_ck_city"
 													maxlength="80"
+													appTitleCase
 													[value]="invoice().city"
 													(input)="setInvoice('city', $any($event.target).value)"
 												/>

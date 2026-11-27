@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { titleCaseWords } from '@saha-textile/contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -275,6 +276,9 @@ export class Checkout {
 	setIndia(field: keyof AddressInIndiaInput, value: string): void {
 		this.india.update((current) => ({ ...current, [field]: value }));
 	}
+
+	/** Brief 26 B10: names and address lines start each word with a capital when left. */
+	readonly titleCase = titleCaseWords;
 
 	applyCoupon(): void {
 		const code = this.couponInput().trim().toUpperCase();

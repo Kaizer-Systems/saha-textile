@@ -364,3 +364,23 @@ describe('ShopAddressForm', () => {
 		});
 	});
 });
+
+describe('names and addresses in capitals (brief 26 B10)', () => {
+	it('starts each word of the name and address lines with a capital when the field is left', () => {
+		const { form } = render();
+		form.draft.set({
+			...EMPTY_ADDRESS,
+			fullName: 'priya das',
+			line1: '12 lake road, salt lake',
+			landmark: "near d'souza park",
+			city: 'kolkata',
+		});
+		for (const field of ['fullName', 'line1', 'landmark', 'city'] as const) form.capitalise(field);
+		expect(form.draft()).toMatchObject({
+			fullName: 'Priya Das',
+			line1: '12 Lake Road, Salt Lake',
+			landmark: "Near D'souza Park",
+			city: 'Kolkata',
+		});
+	});
+});

@@ -35,6 +35,7 @@ import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import * as data from '@shared/data/country-code';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
@@ -84,7 +85,17 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	selector: 'app-form-customer',
 	templateUrl: './form-customer.html',
 	styleUrls: ['./form-customer.scss'],
-	imports: [ReactiveFormsModule, FormFields, Select2, Button, TranslocoModule, DeleteModal, AsyncPipe, Table],
+	imports: [
+		ReactiveFormsModule,
+		FormFields,
+		Select2,
+		Button,
+		TranslocoModule,
+		DeleteModal,
+		AsyncPipe,
+		Table,
+		TitleCaseDirective,
+	],
 })
 export class FormCustomer {
 	private readonly route = inject(ActivatedRoute);

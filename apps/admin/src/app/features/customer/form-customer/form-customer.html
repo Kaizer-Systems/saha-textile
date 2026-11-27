@@ -46,6 +46,7 @@
 			type="text"
 			placeholder="{{ 'enter_name' | transloco }}"
 			name="displayName"
+			appTitleCase
 			formControlName="displayName"
 		/>
 		@if (form.controls['displayName'].touched && form.controls['displayName'].errors?.['required']) {
@@ -420,6 +421,7 @@
 						id="address_fullName"
 						type="text"
 						placeholder="{{ 'enter_full_name' | transloco }}"
+						appTitleCase
 						formControlName="fullName"
 					/>
 					@if (addressForm.controls['fullName'].touched &&
@@ -485,6 +487,7 @@
 						id="address_line1"
 						type="text"
 						placeholder="{{ 'enter_address' | transloco }}"
+						appTitleCase
 						formControlName="line1"
 					/>
 					@if (addressForm.controls['line1'].touched && addressForm.controls['line1'].errors?.['required']) {
@@ -503,6 +506,7 @@
 						id="address_line2"
 						type="text"
 						placeholder="{{ 'enter_address' | transloco }}"
+						appTitleCase
 						formControlName="line2"
 					/>
 				</div>
@@ -519,6 +523,7 @@
 						id="address_city"
 						type="text"
 						placeholder="{{ 'enter_city' | transloco }}"
+						appTitleCase
 						formControlName="city"
 					/>
 					@if (addressForm.controls['city'].touched && addressForm.controls['city'].errors?.['required']) {

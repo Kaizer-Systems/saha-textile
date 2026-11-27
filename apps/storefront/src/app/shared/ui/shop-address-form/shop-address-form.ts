@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { titleCaseWords } from '@saha-textile/contracts';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
@@ -190,6 +191,11 @@ export class ShopAddressForm {
 
 	set<K extends keyof PostalAddressDraft>(field: K, value: PostalAddressDraft[K]): void {
 		this.draft.update((d) => ({ ...d, [field]: value }));
+	}
+
+	/** Brief 26 B10: a name or address field starts each word with a capital when it is left. */
+	capitalise(field: 'fullName' | 'line1' | 'landmark' | 'city'): void {
+		this.draft.update((d) => ({ ...d, [field]: titleCaseWords(String(d[field] ?? '')) }));
 	}
 
 	/** A new country brings its own phone code and State list; the old State no longer applies. */

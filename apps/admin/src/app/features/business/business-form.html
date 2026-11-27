@@ -13,6 +13,7 @@
 				class="form-control"
 				id="biz_legal_name"
 				type="text"
+				appTitleCase
 				formControlName="legalName"
 			/>
 			<p class="help-text">{{ 'biz_legal_name_help' | transloco }}</p>
@@ -131,6 +132,7 @@
 				class="form-control mb-2"
 				id="biz_line"
 				type="text"
+				appTitleCase
 				formControlName="line"
 				[attr.aria-label]="'addr_line1' | transloco"
 			/>
@@ -139,6 +141,7 @@
 					<input
 						class="form-control"
 						type="text"
+						appTitleCase
 						formControlName="city"
 						[placeholder]="'addr_city' | transloco"
 						[attr.aria-label]="'addr_city' | transloco"

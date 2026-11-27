@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import type { Order, PhoneNumber } from '@saha-textile/contracts';
 
@@ -23,7 +24,7 @@ export type InvoiceConfirmedHow = (typeof INVOICE_CONFIRMED_HOW)[number];
 @Component({
 	selector: 'app-order-invoice-address-popup',
 	templateUrl: './order-invoice-address-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, TranslocoModule, TitleCaseDirective],
 })
 export class OrderInvoiceAddressPopup {
 	readonly modal = inject(NgbActiveModal);

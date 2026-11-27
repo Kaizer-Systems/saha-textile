@@ -40,6 +40,8 @@ import type {
 	SupplierPaymentWrite,
 	SupplierSummary,
 	SupplierWrite,
+	PurchaseDifference,
+	PurchaseDifferenceQuery,
 } from '@saha-textile/contracts';
 
 /**
@@ -116,6 +118,11 @@ export function tablePage(table: Record<string, unknown>): { page: number; pageS
 export class PurchasingGateway {
 	private readonly http = inject(HttpClient);
 	private readonly api = (path: string) => `${runtimeConfig.apiUrl}/admin/${path}`;
+
+	/** Brief 26 B12: posted bill lines whose HSN or GST rate differs from our product, for the CA. */
+	differences(query: PurchaseDifferenceQuery): Observable<PurchaseDifference[]> {
+		return this.http.get<PurchaseDifference[]>(this.api('purchases/entries/differences'), { params: { ...query } });
+	}
 	private readonly id = (value: string) => encodeURIComponent(value);
 
 	/* suppliers (s01–s03) */

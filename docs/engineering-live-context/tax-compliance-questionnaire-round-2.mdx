@@ -3,7 +3,7 @@ title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 2'
 description: 'Open tax and compliance questions for the CA and accountant, each with options, for and against, and a recommended answer.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-11-19'
+last_verified: '2026-11-28'
 search_keywords: 'gst tax compliance clarifications round 2 ca accountant hsn place of supply loyalty gift card credit note rounding purchase stock'
 ---
 
@@ -28,44 +28,52 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 - **(a) A discount.** GST is charged on the reduced price. For: lower tax on loyalty orders, and it matches how coins feel to customers. Against: it only holds if Section 15(3)(a) is met (shown on the invoice, terms agreed before the sale), so the coin terms must be published.
 - **(b) A payment, like gift cards (Recommended).** GST is charged on the full price; coins pay part of it. For: the same rule as gift cards (CBIC Circular 243/37/2024-GST), one simple code path, and the safest position in an audit. Against: we pay GST on money we never received, so it costs us more.
 - **(c) Something else.** Please state it and the authority.
+- **(d) Custom.**
 
 **A1.2** Which worked invoice do we hard-code for a Rs 5,250 saree (GST included, 5%) with Rs 500 of coins spent?
 
 - **(a) Discount version.** Taxable value Rs 4,523.81, GST Rs 226.19, coins shown as a Rs 500 discount, total payable Rs 4,750. For: matches A1.1 (a). Against: wrong if the ruling is (b).
 - **(b) Payment version (Recommended).** Taxable value Rs 5,000.00, GST Rs 250.00, invoice total Rs 5,250, then "Paid by coins −Rs 500", paid by card Rs 4,750. For: matches A1.1 (b). Against: wrong if the ruling is (a).
 - **(c) Your own figures.** Please also confirm the 5% rate.
+- **(d) Custom.**
 
 **A1.3** Coins earned on an order are held until that item's return window has passed, and only then credited. If we later accept a return as an exception, we take back the coins earned on those items (the balance may go negative). Does taking coins back create any GST event?
 
 - **(a) No GST event (Recommended).** It is an adjustment in our coin ledger only. For: nothing extra on any invoice or return. Against: only true if A1.1 is (b) or coins issued carry no GST.
 - **(b) Yes.** Please state the document and how it is reported. For: covers us if A1.1 is (a). Against: an extra document on every exception return.
+- **(c) Custom.**
 
 **A1.4** Is there any GST when coins are earned (issued)?
 
 - **(a) No GST when issued (Recommended).** For: no extra tax line when coins are earned. Against: if wrong, every past order needs fixing, so we need it in writing.
 - **(b) Yes.** Please state the value and the document.
+- **(c) Custom.**
 
 **A1.5** How do we carry the unspent coin balance in the books?
 
 - **(a) Liability at face value (Recommended).** Every coin carried as deferred revenue at its rupee value. For: cautious and easy to reconcile with the coin ledger. Against: the liability keeps growing because coins never expire.
 - **(b) Liability at expected use.** Only the part we expect to be spent. For: a truer picture. Against: needs history we don't have yet, and an estimate you must sign off.
 - **(c) Marketing expense when spent.** For: nothing to track. Against: probably not acceptable under accounting standards.
+- **(d) Custom.**
 - Please also say when, if ever, the liability may be released.
 
 **A1.6** Only if A1.1 is (a): must the coin terms be published on the site, and who writes them?
 
 - **(a) Publish; we draft and you review (Recommended).** For: the safest way to keep the discount claim valid. Against: waits on your time.
 - **(b) Publish; we write alone.** For: fast. Against: wording that misses a Section 15(3)(a) condition could fail in an audit.
+- **(c) Custom.**
 
 **A1.7** Only if A1.1 is (b): confirm GST stays on the full Rs 5,250, the customer pays Rs 4,750, and the Rs 500 is not our income or expense when spent.
 
 - **(a) Confirmed (Recommended).** For: matches the gift-card rule exactly. Against: none.
 - **(b) Not confirmed.** Please state the treatment.
+- **(c) Custom.**
 
 **A1.8** One order paid with coins, a gift card and a card. In what order are they applied?
 
 - **(a) Coins, then gift card, then card (Recommended).** For: if coins turn out to be a discount they must reduce the price before any payment, so this works under both rulings. Against: customers keep more gift-card balance than they might expect.
 - **(b) Gift card, then coins, then card.** For: uses up gift-card balance first. Against: muddles the taxable value if coins are a discount.
+- **(c) Custom.**
 - Please also confirm the payment mix never changes the taxable value.
 
 ### A2. Refund method and timelines (consumer law)
@@ -75,18 +83,32 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 - **(a) Yes, store balance only.** For: money stays in the store, simple. Against: the E-Commerce Rules 2020 point refunds back to the original method, so this may not be allowed for the card or UPI part.
 - **(b) No; split by how it was paid (Recommended).** The store-balance part goes back to store balance, the card/UPI part to the original method. For: fair, mirrors the payment, common practice, safe under consumer law. Against: two refund legs to track.
 - **(c) No; everything to the original method on request.** For: the safest legally. Against: the store-balance part would be paid out as cash.
+- **(d) Custom.**
 
 **A2.4** What refund timeline do we publish, and from what starting point?
 
 - **(a) Refund started within 7 days after the returned item passes our quality check (Recommended).** For: realistic, and the clock starts when we have the goods. Against: the bank may take a few more days to show it.
 - **(b) 5–7 working days from receipt of the returned goods.** For: a common promise. Against: tight if a check is slow.
 - **(c) 14 days after approval.** For: comfortable margin. Against: slower than most stores.
+- **(d) Custom.**
 - Please tell us if an RBI or consumer-law limit makes any of these unlawful.
 
 **A2.5** A PayPal order paid in foreign currency is refunded. Who bears the exchange-rate difference, and how is it booked?
 
-- **(a) We refund the same foreign-currency amount and absorb the difference (Recommended).** For: fair to the customer, few disputes. Against: we carry the currency risk.
+- **(a) We refund the same foreign-currency amount and absorb the difference (Recommended, built).** Built (owner, 27 Nov): every refund goes back in the currency and amount the buyer paid (a part refund is the same share of it): the shop's automatic refunds, Cancel and refund, and a credit note's Refund now. Not built: posting the rupee difference to Exchange gain or loss waits on your answer here. For: fair to the customer, few disputes. Against: we carry the currency risk.
 - **(b) We refund the original INR value at today's rate.** For: no FX loss for us. Against: the customer may get back less than they paid, which invites chargebacks.
+- **(c) Custom.**
+
+**A2.7** (owner, 28 Nov) A shopper may cancel until Shipped. Cancelling is free for orders paid in rupees; for orders
+paid by PayPal in a foreign currency we keep a cancellation charge for "PayPal charges", 6% of the order for now (the
+figure is a setting the owner may change), shown before payment and on the cancel screen. Consumer Protection
+(E-Commerce) Rules 2020, rule 4(5), allows a cancellation charge only if the seller bears a similar charge when it
+cancels. Is this charge allowed as set?
+
+- **(a) Allowed, because it is disclosed before payment and matches a real cost (PayPal keeps its fee and the conversion back costs about 4%); and when we cancel we bear the same cost ourselves (Recommended; being built as a setting).** For: covers a real loss on foreign orders. Against: the rule's "similar charge" wording may need us to refund in full whenever we cancel.
+- **(b) Allowed only as the actual PayPal fee kept on that payment, not a flat %.** For: closest to a real cost. Against: the figure differs per order.
+- **(c) Not allowed; cancellations are free for everyone.** For: no consumer-law risk. Against: we carry the loss.
+- **(d) Custom.**
 
 ### A3. TCS and TDS on our sales
 
@@ -94,26 +116,31 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 
 - **(a) Confirmed, not applicable (Recommended).** For: nothing to build. Against: none while we stay single-seller.
 - **(b) It applies.** Please state why and what we must do.
+- **(c) Custom.**
 
 **A3.2** Income-tax TDS under Section 194-O does not apply to us either.
 
 - **(a) Confirmed, not applicable (Recommended).** For: nothing to build. Against: none while we stay single-seller.
 - **(b) It applies.** Please state why.
+- **(c) Custom.**
 
 **A3.3** Income-tax TCS under Section 206C does not apply to our apparel retail sales.
 
 - **(a) Confirmed, not applicable (Recommended).** For: nothing to build. Against: 206C has had sale-of-goods clauses before, so we want it in writing.
 - **(b) It applies.** Please state the clause and the trigger.
+- **(c) Custom.**
 
 **A3.4** If we ever also sell on Amazon, Myntra, Nykaa Fashion or Ajio, what changes?
 
 - **(a) Not now; answer only when we plan it (Recommended).** For: one less item today. Against: we will need to ask again then.
 - **(b) Tell us the triggers now.** For: we know before it happens. Against: more of your time on something we don't do.
+- **(c) Custom.**
 
 **A3.5** Any other collection or withholding obligation on our sales (payment aggregators, one customer crossing a yearly value)?
 
 - **(a) None (Recommended, if true).** For: nothing to build. Against: only you can confirm this.
 - **(b) Yes.** Please list them.
+- **(c) Custom.**
 
 ### A4. E-commerce disclosures and labelling
 
@@ -122,6 +149,7 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 - **(a) All required; we draft the wording and you review (Recommended).** For: no waiting, safe assumption, legally checked. Against: waits on your review.
 - **(b) All required; we draft alone.** For: fastest. Against: no legal check.
 - **(c) All required; you write the wording.** For: legally checked from the start. Against: slowest.
+- **(d) Custom.**
 - Please add any disclosure we have missed. (Country of origin will be a shop-wide "India" with a per-product override.)
 
 **A4.2** Who is the grievance officer shown on the site (name, designation, phone, email)?
@@ -129,22 +157,26 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 - **(a) The owner (Recommended for launch).** For: no extra person, fastest answers. Against: the owner's details are public.
 - **(b) A named manager.** For: keeps the owner's details private. Against: needs a reliable staff member resident in India.
 - **(c) An outside service.** For: no staff time. Against: cost, and they know less about orders.
+- **(d) Custom.**
 
 **A4.3** Do we need a separate nodal contact or any other officer at our size?
 
 - **(a) No (Recommended, if true).** For: nothing to set up. Against: please confirm.
 - **(b) Yes.** Please name the rule and the role.
+- **(c) Custom.**
 
 **A4.4** Legal Metrology (Packaged Commodities) Rules for a saree in a polybag, a stitched garment in a polybag, an unstitched fabric piece, fabric cut by the metre, a made-to-measure garment and a gift box: which are "pre-packaged", and what must be declared where?
 
 - **(a) Treat every packed ready item as pre-packaged: MRP including taxes, net quantity (pieces or metres), packer name and address, month and year of packing, and consumer-care contact on the label and on the product page; made-to-measure and cut-to-order fabric exempt (Recommended).** For: the safe reading; the product page and MRP already exist. Against: label printing for every piece.
 - **(b) Online declaration only.** For: no physical labels. Against: likely not enough for packed goods.
 - **(c) Your rule per item.** Please also say how MRP sits beside a lower website price during a sale.
+- **(d) Custom.**
 
 **A4.5** Any textile-specific labelling (fibre composition, care instructions, size, BIS)?
 
 - **(a) Fibre and care on the product page and label, voluntary; nothing mandatory (Recommended, if true).** For: good practice, little cost. Against: please confirm nothing is mandatory.
 - **(b) Mandatory items exist.** Please list them.
+- **(c) Custom.**
 
 ---
 
@@ -157,26 +189,31 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 - **(a) The delivery address, so place of supply is always the delivery State (Recommended).** For: one rule, matches the parcel, common practice. Against: tax follows where the goods go, not where the buyer lives.
 - **(b) The billing address, so place of supply is always the billing State.** For: follows the buyer. Against: differs from the shipment, harder to defend if questioned.
 - **(c) Another rule.** Please state which stored field decides it.
+- **(d) Custom.**
 
 **B1.3** A buyer in Delhi sends a saree as a gift to a relative in Assam. Which rule applies, and does it change if the buyer is GST-registered?
 
 - **(a) Our normal B2C rule from B1.1 (Recommended).** For: no special case in code. Against: please confirm Section 10(1)(b) does not apply.
 - **(b) Section 10(1)(b): place of supply is the buyer's State.** For: follows the person who directed delivery. Against: a separate path for gift orders.
+- **(c) Custom.**
 
 **B1.4** B2B customer with a GSTIN: place of supply is the ship-to State, and the invoice carries their GSTIN and registered name. If the GSTIN State differs from the ship-to State (GSTIN Gujarat, delivery Rajasthan):
 
 - **(a) Place of supply = ship-to State (Recommended).** For: matches "where the movement terminates". Against: please confirm.
 - **(b) Place of supply = GSTIN State.** For: matches the buyer's registration. Against: contradicts the movement rule.
+- **(c) Custom.**
 
 **B1.5** Our whole domestic tax rule: place of supply West Bengal → CGST + SGST; every other State and every Union Territory → IGST; CGST + UTGST never arises.
 
 - **(a) Confirmed, no exception (Recommended).** For: simplest code. Against: none known.
 - **(b) There is an exception.** Please state it.
+- **(c) Custom.**
 
 **B1.6** State codes: we load the GST portal's official State and UT code list (including 38 Ladakh, 25/26 merged into Dadra and Nagar Haveli and Daman and Diu, and 97 Other Territory) and store the two-digit code on every order.
 
 - **(a) Confirmed (Recommended).** For: one official source. Against: none.
 - **(b) Use another list or rule.** Please name it, and the treatment of Ladakh, J&K, Chandigarh, Andaman and Nicobar, Lakshadweep, the merged Dadra/Daman UT and Puducherry.
+- **(c) Custom.**
 
 ### B2. HSN codes and rates
 
@@ -184,21 +221,25 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 
 - **(a) 6 digits on every invoice from day one (Recommended).** For: never needs changing as we grow. Against: please confirm there is no downside.
 - **(b) 4 digits until turnover crosses Rs 5 crore.** For: the legal minimum. Against: a switch-over later.
+- **(c) Custom.**
 
 **B2.2** HSN on B2C invoices:
 
 - **(a) Print it on every invoice (Recommended).** For: one template, ready for B2B. Against: none.
 - **(b) Leave it off B2C invoices.** For: simpler invoice. Against: two templates.
+- **(c) Custom.**
 
 **B2.3** GSTR-1 Table 12 HSN summary: digit length and coverage of our monthly export.
 
 - **(a) 6 digits, B2B and B2C reported separately (Recommended).** For: matches the current Table 12 split. Against: please confirm.
 - **(b) Your specification.** Please state it.
+- **(c) Custom.**
 
 **B2.4** HSN, digits and GST rate for each category. Each product takes these from its category, with a per-product override.
 
 - **(a) You fill in the table below (Recommended).** For: correct from the start. Against: none.
 - **(b) We propose codes from our suppliers' bills and you correct them.** For: less of your time. Against: suppliers' codes are sometimes wrong.
+- **(c) Custom.**
 
 | Category                           | HSN/SAC | Digits | GST rate | Notes |
 | ---------------------------------- | ------- | ------ | -------- | ----- |
@@ -226,17 +267,20 @@ Coins are earned on purchases, issued by us, usable only on our store, never sol
 
 - **(a) Our reading is correct (Recommended, if true).** For: we can build the rate rule now. Against: please give the effective date.
 - **(b) Correct it.** Please state: the rates below and above, the threshold, what it is tested on (sale value, MRP or taxable value), per piece or per line, and whether a saree, a fabric length and a stitched garment are tested the same way.
+- **(c) Custom.**
 
 **B2.6** Because our prices include tax, the threshold test is circular near the line. Is it tested on:
 
 - **(a) The tax-exclusive taxable value per piece (Recommended reading).** For: matches "value of supply". Against: a displayed Rs 2,625 garment (Rs 2,500 + 5%) would sit right at the line.
 - **(b) The tax-inclusive displayed price.** For: simple to check. Against: please confirm it is lawful.
+- **(c) Custom.**
 - Please show the worked invoice for a garment displayed at the threshold plus Rs 1. We will keep prices away from the boundary.
 
 **B2.8** Who signs off the HSN of a new product before it goes live?
 
 - **(a) We assign it through the category; you review a monthly list of new or overridden HSNs (Recommended).** For: no launch delay, still checked. Against: a wrong code can be live for a few weeks.
 - **(b) You approve every new product's HSN before it goes live.** For: nothing wrong ever goes live. Against: every launch waits on you.
+- **(c) Custom.**
 
 **B2.9** New (22 Nov). Sets and the Rs 2,500 band for ready-made garments. We sell sets (a saree with a ready-made blouse, two garments together) at one set price. The owner has decided that each piece is billed on its own line at its share of the set price, the share in proportion to each piece's price in the set, so every piece keeps its own HSN and rate. A garment's share is lower than its own price whenever the set is discounted, so the share can cross the Rs 2,500 line of B2.5.
 
@@ -245,6 +289,7 @@ Example: a saree (fabric, 5%) at Rs 16,400 and a ready-made blouse at Rs 3,400, 
 - **(a) Test the band on each piece's share in the set, as billed (Recommended).** For: the rate follows the value actually charged and shown on the invoice, tested per piece as in B2.5. Against: the same blouse carries 5% in a set and 18% alone; please confirm this is not read as splitting a price to lower the rate.
 - **(b) Test the band on the piece's own selling price, and bill its share at that rate.** For: a garment's rate never changes with the set. Against: the rate on the line does not match the value on the same line.
 - **(c) Keep the set from moving a garment across the line: the set builder refuses a set where a garment's share and its own price fall on different sides.** For: the question never arises. Against: some discounted sets with garments cannot be made.
+- **(d) Custom.**
 - Whichever you choose, the set builder will show each garment's share and rate before a set goes live, and flag a share that sits within Rs 100 of the line.
 
 ### B3. Paid parcels sent abroad (export off)
@@ -254,6 +299,7 @@ Example: a saree (fabric, 5%) at Rs 16,400 and a ready-made blouse at Rs 3,400, 
 - **(a) Acceptable as described.** For: no change to today's practice. Against: a sample is normally free of charge, so customs may question a paid parcel declared as one.
 - **(b) Acceptable, but declare it as a gift or a commercial parcel, not a sample.** For: the declaration matches what happened. Against: a commercial declaration may bring export paperwork with it.
 - **(c) Not acceptable: it is an export and needs export paperwork (Recommended to ask).** For: fully by the book. Against: the export path is not built (export is off); it would have to be built first.
+- **(d) Custom.**
 
 ### B4. Gift cards and store credit
 
@@ -263,11 +309,13 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 - **(a) None (Recommended, if true).** Against: please confirm in writing.
 - **(b) GST is due.** Please state when and on what value.
+- **(c) Custom.**
 
 **B4.2** Books for unspent card balances:
 
 - **(a) A liability; breakage recognised as income when a card expires, in that financial year (Recommended).** For: simple and cautious. Against: none.
 - **(b) Your treatment.** Please state the head and timing.
+- **(c) Custom.**
 
 **B4.3** Validity and RBI:
 
@@ -279,31 +327,37 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 - **(a) A receipt in its own number series, no tax shown (Recommended).** For: clear record, no GST implied. Against: one more series.
 - **(b) Order confirmation only.** For: nothing new. Against: weak record.
 - **(c) A tax invoice at nil tax.** For: familiar. Against: may imply a taxable supply.
+- **(d) Custom.**
 
 **B4.5** When does card money count in our GST turnover?
 
 - **(a) In the month the card is spent, through the goods invoice (Recommended reading).** For: no double count. Against: please confirm.
 - **(b) In the month of sale.** Please confirm, if so.
+- **(c) Custom.**
 
 **B4.6** A Rs 1,000 card sold for Rs 900 in a promotion: GST at redemption is charged on:
 
 - **(a) The full goods value; the Rs 100 is a marketing cost (Recommended reading).** For: same as other cards. Against: please confirm.
 - **(b) Rs 900.** Please confirm, if so.
+- **(c) Custom.**
 
 **B4.7** Goods paid by card are returned and refunded into a new card: the credit note is at full taxable value, and the refund into a card has no GST effect.
 
 - **(a) Confirmed (Recommended).** Against: none.
 - **(b) Not confirmed.** Please state the treatment.
+- **(c) Custom.**
 
 **B4.8** Cards given free (service apology, giveaway):
 
 - **(a) Same as sold cards at redemption; cost booked as marketing (Recommended).** For: one rule. Against: please confirm.
 - **(b) Different.** Please state the treatment.
+- **(c) Custom.**
 
 **B4.9** New. Store credit issued only on refunds (not sold, usable only on our store): same GST treatment as gift cards (a payment when spent, no GST when issued)?
 
 - **(a) Yes, same as gift cards (Recommended).** For: one code path; lets customers take a refund as store credit. Against: please confirm, and the validity we may set.
 - **(b) Different.** Please state it.
+- **(c) Custom.**
 
 ### B5. Advance payment and time of supply
 
@@ -311,41 +365,49 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 - **(a) Required: issue one, in its own series (Recommended, safe reading).** For: never short of a document. Against: one more document per order.
 - **(b) Not required for goods.** For: less paperwork. Against: please confirm in writing.
+- **(c) Custom.**
 
 **B5.2** What is the order confirmation we send at payment, in GST terms?
 
 - **(a) A commercial document showing the total only (Recommended, if B5.1 is b).** For: no GST meaning. Against: none.
 - **(b) The receipt voucher itself, with a GST break-up (if B5.1 is a).**
+- **(c) Custom.**
 
 **B5.3** Time of supply for our goods:
 
 - **(a) Invoice date, which is the dispatch date, because we invoice at dispatch (Recommended).** For: one date decides the month. Against: please confirm.
 - **(b) Payment date.** For: earlier. Against: splits a sale across months.
+- **(c) Custom.**
 
 **B5.4** Customer pays, then cancels before dispatch, no invoice raised:
 
 - **(a) A refund voucher if a receipt voucher was issued; nothing reported otherwise (Recommended).** Please confirm the series.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **B5.5** GST rate changes between payment and dispatch:
 
 - **(a) The rate on the invoice/dispatch date; we store payment, invoice and dispatch dates (Recommended reading).** Against: please confirm under Section 14.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **B5.6** One order shipped in two parcels on different dates:
 
 - **(a) One invoice per dispatch (Recommended).** For: matches time of supply. Against: two invoices for one order.
 - **(b) One invoice for the order.** For: simpler for the customer. Against: the second parcel goes without its own invoice.
+- **(c) Custom.**
 
 **B5.7** Made-to-order garment paid up front, delivered six weeks later; customer cancels mid-production and we keep a cancellation charge.
 
 - **(a) Time of supply as B5.3; the kept charge is taxable at the garment rate (Recommended reading).** Against: please confirm.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **B5.8** Must advances outstanding at month end be reported for a goods-only business?
 
 - **(a) No (Recommended, if true).** For: nothing to build. Against: please confirm.
 - **(b) Yes.** We will build the report; please give the fields.
+- **(c) Custom.**
 
 ### B6. Document numbering
 
@@ -353,54 +415,64 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 - **(a) Cancel the invoice (number kept, marked cancelled in GSTR-1 Table 13) if GSTR-1 for that month is not yet filed; otherwise issue a credit note (Recommended).** For: no needless credit notes. Against: two paths.
 - **(b) Always a credit note.** For: one path. Against: more documents.
+- **(c) Custom.**
 
 **B6.5** Copy designations on goods invoices:
 
 - **(a) Emailed PDF marked "Original for recipient"; the copy in the parcel marked "Duplicate for transporter" (Recommended).** Against: please confirm.
 - **(b) Not needed for courier B2C.** Please confirm, if so.
+- **(c) Custom.**
 
 **B6.6** When must we raise a delivery challan?
 
 - **(a) Goods sent back to a supplier, goods sent to an outside tailor (job work), stock sent to an exhibition; not for normal courier sales or return pickups (Recommended reading).**
 - **(b) Your list.**
+- **(c) Custom.**
 
 ### B7. Credit notes and returns
 
 **B7.1** Credit note contents (Rule 53):
 
-- **(a) Our template: our details and GSTIN, credit-note number and date, the original invoice number and date, the customer, line items with taxable value and tax reversed, the reason (Recommended).** Against: please add anything missing.
+- **(a) Our template: our details and GSTIN, credit-note number and date, the original invoice number and date, the customer, line items with taxable value and tax reversed, the reason (Recommended, built).** Built: the credit note print (Accounts › Credit notes) shows all of these, with HSN, rate, the tax per line and the CGST/SGST/IGST totals. Against: please add anything missing.
 - **(b) Your field list.**
+- **(c) Custom.**
 
 **B7.2** One invoice with three items, one returned: a credit note for that one line referencing the invoice, and several credit notes over time against one invoice are allowed.
 
-- **(a) Confirmed (Recommended).**
+- **(a) Confirmed (Recommended, built).** Built: each return gets its own credit note quoting the invoice; later notes take only what earlier ones left, never more pieces or money than invoiced (order page › Returns, Accounts › Credit notes).
 - **(b) Not confirmed.** Please state the rule.
+- **(c) Custom.**
 
 **B7.3** Delivery charge on a partial return (Rs 100 across three items, one returned):
 
 - **(a) Reverse a share in proportion to value (Recommended).** For: fair and consistent with C2.2. Against: small odd amounts.
 - **(b) Reverse all of it.** For: simple. Against: over-refunds.
 - **(c) Reverse none.** For: simplest. Against: the customer may object.
+- **(d) Custom.**
 
 **B7.4** A return accepted after the credit-note deadline: we cannot reduce GST, we issue a commercial credit note with no GST, we refund the full amount and absorb the tax.
 
-- **(a) Confirmed, and our published return window stays well inside the deadline (Recommended).** Against: exceptions cost us the tax.
+- **(a) Confirmed, and our published return window stays well inside the deadline (Recommended; not built yet).** Today a return after the deadline is refused; the commercial note with no GST is still to build. Against: exceptions cost us the tax.
 - **(b) Not confirmed.** Please state the rule.
+- **(c) Custom.**
 
 **B7.5** B2B return: is our tax reduction conditional on the buyer reversing their ITC?
 
-- **(a) Yes; we get the buyer's written confirmation before issuing the credit note, and the system holds it until then (Recommended reading).** Against: slower B2B refunds.
+- **(a) Yes; we get the buyer's written confirmation before issuing the credit note, and the system holds it until then (Recommended reading; not built yet).** Against: slower B2B refunds.
 - **(b) No.** Please confirm.
+- **(c) Custom.**
 
 **B7.6** Returned goods put back on sale, or written off as damaged:
 
-- **(a) Back on sale: no extra entry. Written off: input credit reversed on those goods (Recommended reading).** Against: please confirm.
+- **(a) Back on sale: no extra entry. Written off: input credit reversed on those goods (Recommended reading, built).** Built: a piece checked as written off takes back its input tax (cost × its GST rate, as CGST and SGST until B8.3 says otherwise); pieces back on sale or held as damaged go back to stock at cost with no tax entry. Against: please confirm.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **B7.8** A parcel returned by the courier undelivered (customer unreachable), and we refund:
 
-- **(a) A sale that happened and is reversed by credit note, because the invoice was raised at dispatch (Recommended).** For: one automatic rule. Against: a credit note for every failed delivery.
+- **(a) A sale that happened and is reversed by credit note, because the invoice was raised at dispatch (Recommended, built).** Built: the order page's "Parcel came back" makes the parcel's credit note, every piece back in stock, the money due back the way it was paid. For: one automatic rule. Against: a credit note for every failed delivery.
 - **(b) A sale that never happened; the invoice is cancelled.** Against: only possible before GSTR-1 is filed.
+- **(c) Custom.**
 
 ### B8. Purchases and input tax credit
 
@@ -408,32 +480,38 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 - **(a) We raise a debit note when the goods leave and reverse ITC in that month; the supplier's credit note settles it later (Recommended).** For: our books are right at once. Against: please confirm.
 - **(b) We wait for the supplier's credit note and reverse ITC then.** For: one document. Against: our books are wrong until it arrives.
+- **(c) Custom.**
 
 **B8.2** ITC on a supplier bill unpaid after 180 days is reversed, and re-claimed when paid.
 
 - **(a) Confirmed; our system already warns at 150 days (Recommended).**
 - **(b) Not confirmed.** Please state the rule.
+- **(c) Custom.**
 
 **B8.3** Purchases on which we must not claim ITC. Our list: motor vehicles, food and drink, staff welfare, gifts and free samples, goods lost, stolen or written off, construction or fit-out of our premises.
 
 - **(a) The list is complete (Recommended, if true).**
 - **(b) Add or remove items.**
+- **(c) Custom.**
 
 **B8.4** Purchases on which we may claim ITC: courier and freight outward, packaging, payment-gateway charges, professional and audit fees, rent, advertising and digital marketing, photography, software subscriptions, website and hosting.
 
 - **(a) All yes (Recommended, if true).**
 - **(b) Mark any as no or conditional.**
+- **(c) Custom.**
 
 **B8.5** Reconciling our purchase register with GSTR-2B:
 
 - **(a) Your office, monthly, from an Excel export in GSTR-2B column order; unfiled suppliers flagged and their ITC held (Recommended).**
 - **(b) Our accountant, monthly.** Please give the export format.
+- **(c) Custom.**
 
 **B8.7** Buying from the Kolkata stores' company. The website company buys stock from the stores' company, a separate legal entity under the same brand, on the stores' tax invoice, with or without our purchase order. Do we claim input credit as with any supplier, and is a related-party valuation rule needed on the price?
 
 - **(a) Like any supplier, at the invoice price, with input credit (Recommended, if you agree).** For: no special path. Against: please confirm the related-person rules don't apply.
 - **(b) As (a), but at market value under the related-person rules.** For: safe if the two companies count as related persons. Against: a valuation step on every purchase from the stores.
 - **(c) Something else.** Please say.
+- **(d) Custom.**
 
 **B8.8** A supplier charges the wrong GST rate on a line (for example 12% on a dupatta that is 5% under its HSN). How much input credit do we claim?
 
@@ -464,17 +542,20 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 - **(a) We keep everything for 8 financial years, the longest applicable (Recommended).**
 - **(b) Your period.**
+- **(c) Custom.**
 
 **B9.3** Electronic records, and where they live (our servers are in Bengaluru; media files in Singapore):
 
 - **(a) Digital only is fine; keep a backup copy of books and invoices on servers in India (Recommended).** For: covers any location rule. Against: one more backup.
 - **(b) Digital anywhere is fine.**
 - **(c) Some records must be kept on paper or signed.** Please list them.
+- **(d) Custom.**
 
 **B9.4** In scope for retention:
 
 - **(a) Invoices, books, order data, customer billing details, gateway settlements, courier proofs of delivery, gift-card and coin ledgers (Recommended).** For: everything an audit can ask for. Against: more data kept against deletion requests (see D16).
 - **(b) Invoices and books only.**
+- **(c) Custom.**
 
 ---
 
@@ -493,28 +574,33 @@ Gift cards may come later; store credit issued only on refunds may come at launc
 
 Round-off Rs 0.00; payable Rs 8,348 (eight thousand three hundred and forty-eight rupees).
 
-- **(a) Correct as shown (Recommended, if true).**
+- **(a) Correct as shown (Recommended, if true; partly built).** Built: no document for a failed payment; refund vouchers before any invoice; refused at the door and returns in the window by credit note; partial returns by credit note for the returned lines; exchange at the shop counter (credit note and a new bill). Not built yet: cancelling after an invoice but before dispatch, returns after the deadline, exchange for online orders, lost parcels, and replacement on a challan.
 - **(b) Correct it.** Please show your version.
+- **(c) Custom.**
 
 **C1.2** The same order delivered to Karnataka: IGST 5% Rs 397.52 on taxable Rs 7,950.48; total Rs 8,348.00.
 
 - **(a) Correct (Recommended, if true).**
 - **(b) Correct it.**
+- **(c) Custom.**
 
 **C1.3** Rounding sequence for the reverse calculation:
 
 - **(a) Taxable value = line total ÷ (1 + rate), rounded to 2 decimals; tax = line total − taxable value (split equally for CGST/SGST) (Recommended).** For: every line ties to the displayed price exactly. Against: tax can differ by a paisa from rate × taxable value.
 - **(b) Compute taxable value and tax unrounded; round only at the end.** For: purer arithmetic. Against: lines may not add up to the displayed price.
+- **(c) Custom.**
 
 **C1.4** Quantity above one:
 
 - **(a) Compute on the line total (Recommended).** For: one rounding per line. Against: unit tax may not multiply exactly.
 - **(b) Compute per unit and multiply.** For: per-unit figures exact. Against: the line can drift by a rupee.
+- **(c) Custom.**
 
 **C1.5** The invoice total must equal what the customer was charged.
 
 - **(a) The amount charged never moves; any difference goes to the round-off line (Recommended).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 ### C2. Delivery charge in a cart
 
@@ -522,28 +608,33 @@ Round-off Rs 0.00; payable Rs 8,348 (eight thousand three hundred and forty-eigh
 
 - **(a) Yes, inclusive (Recommended).** For: the customer pays exactly what they see. Against: none.
 - **(b) No, tax added on top.** Against: the total changes at checkout.
+- **(c) Custom.**
 
 **C2.2** One item at 5%, one at 18%, one Rs 100 delivery charge:
 
 - **(a) Share the Rs 100 across lines by taxable value and tax each share at that line's rate (Recommended).** For: fair, automatic. Against: odd paise.
 - **(b) Tax all of it at the highest rate in the cart.** For: simple, never short. Against: overcharges.
 - **(c) Tax it at the rate of the principal supply.** Against: needs a rule to pick the principal item.
+- **(d) Custom.**
 - Please show the arithmetic for the option you choose.
 
 **C2.3** Free delivery above an order value: nothing is shown and no delivery value is imputed.
 
 - **(a) Confirmed (Recommended).**
 - **(b) Not confirmed.**
+- **(c) Custom.**
 
 **C2.4** Gift-wrapping charge:
 
 - **(a) Part of the composite supply, shared and taxed like delivery (Recommended).**
 - **(b) A separate supply at its own rate.**
+- **(c) Custom.**
 
 **C2.6** Express delivery at a higher fee:
 
 - **(a) Same treatment as standard delivery (Recommended).**
 - **(b) Different.** Please state it.
+- **(c) Custom.**
 
 ### C3. Rounding
 
@@ -552,17 +643,20 @@ Round-off Rs 0.00; payable Rs 8,348 (eight thousand three hundred and forty-eigh
 - **(a) Round-off is a separate non-taxable line; GSTR-1 reports unrounded taxable value and tax (Recommended).**
 - **(b) Adjust the tax amounts so everything ties.**
 - **(c) Your rule.**
+- **(d) Custom.**
 
 **C3.2** Rounding level:
 
 - **(a) Invoice level only (Recommended).** For: one round-off line. Against: none.
 - **(b) Per rate slab.** For: matches GSTR-1 slabs. Against: several round-offs.
+- **(c) Custom.**
 
 **C3.5** Credit note for part of an invoice that carried a round-off:
 
 - **(a) The original round-off is not reversed; the credit note has its own (Recommended).**
 - **(b) Reverse it proportionately.**
 - **(c) Recompute.**
+- **(d) Custom.**
 
 ---
 
@@ -574,21 +668,25 @@ Round-off Rs 0.00; payable Rs 8,348 (eight thousand three hundred and forty-eigh
 
 - **(a) Shared across lines by value, reducing each line's taxable value at its own rate, the same for both coupon types (Recommended).** Please show the arithmetic on a two-rate cart.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D1.3** A discount shown on the invoice at the time of sale reduces taxable value under Section 15(3)(a).
 
 - **(a) Confirmed; coupon terms are published on the site (Recommended).**
 - **(b) Terms need not be published.**
+- **(c) Custom.**
 
 **D1.4** A goodwill credit given after delivery:
 
 - **(a) A commercial credit note with no GST reduction (Recommended).** For: no agreement needed. Against: we bear the tax.
 - **(b) A GST credit note.** Against: only if agreed before the sale.
+- **(c) Custom.**
 
 **D1.5** A discount that takes a garment across the Rs 2,500 threshold: rate tested on
 
 - **(a) The value after discount (Recommended reading).**
 - **(b) The value before discount.**
+- **(c) Custom.**
 
 ### D2. Free items and gifts
 
@@ -596,21 +694,25 @@ Round-off Rs 0.00; payable Rs 8,348 (eight thousand three hundred and forty-eigh
 
 - **(a) One supply; the price is spread across both items on the invoice (Recommended).** For: no ITC reversal. Against: both lines show half prices.
 - **(b) The second item at zero value.** Against: may need ITC reversal on it.
+- **(c) Custom.**
 
 **D2.2** A free dupatta added to orders above Rs 5,000:
 
 - **(a) The order value is spread across all items including the dupatta; no ITC reversal (Recommended reading).**
 - **(b) The dupatta at zero value with ITC reversed.**
+- **(c) Custom.**
 
 **D2.3** Samples and influencer gifting (goods leaving with no payment):
 
 - **(a) A delivery challan, no GST, ITC reversed on those goods (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D2.4** Staff purchases at a discount, and the owner's personal use:
 
 - **(a) Staff: a normal invoice at the discounted price. Owner: ITC reversed on the goods taken (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D2.5** New (22 Nov). Free items given with a product or a set. In admin a product, or a piece inside a set, can carry free items: real stocked products such as a cotton petticoat, given always or chosen by the shopper ("choose 1 of 3 colours"). The shopper sees them as "Free" in the cart and the order. Purchases of these items carry ITC. How is a free item invoiced?
 
@@ -619,6 +721,7 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(a) The paid price is spread across the saree and the petticoat in proportion to their own selling prices, each on its own line at its own rate; the petticoat line is marked "Free" (Recommended).** Saree Rs 26,257.46, petticoat Rs 442.54, total Rs 26,700. For: this is "two goods for one price", which Circular 92/11/2019-GST treats as no free supply, so ITC stays; each item keeps its own HSN and rate, the same method as set pieces; it matches the readings in D2.1 (a) and D2.2 (a). Against: the saree's line shows less than its price tag.
 - **(b) The petticoat printed at Rs 0 with its HSN; the full Rs 26,700 on the saree; no ITC reversal; the petticoat's cost booked as promotion in a monthly journal voucher.** For: the invoice reads as the shopper sees it. Against: if the free item's rate were higher than the main item's, one price for both could be read as a mixed supply at the higher rate; please confirm ITC needs no reversal here.
 - **(c) The petticoat at Rs 0, treated as a gift, with ITC on it reversed (section 17(5)(h)).** For: simple. Against: ITC is lost on every free item.
+- **(d) Custom.**
 - Please also say whether the answer changes when the shopper chooses the free item (a choice of colours) rather than getting a fixed one.
 
 ### D3. Tailoring, customisation and alteration
@@ -628,25 +731,30 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(a) A composite supply of goods at the fabric or garment rate (Recommended).** For: one rate, one line. Against: please confirm.
 - **(b) A mixed supply at the highest rate.**
 - **(c) Goods plus a separate stitching service.**
+- **(d) Custom.**
 
 **D3.2** Alteration of a garment the customer already owns:
 
 - **(a) A separate service line.** Please give the SAC and rate.
+- **(b) Custom.**
 
 **D3.3** Fabric sent to an outside tailor and finished garments received back:
 
 - **(a) Job work under Section 143 with a delivery challan; the tailor's charge is their taxable service to us (Recommended reading).** Please give the documents and the rate on the tailor's charge.
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D3.4** Do the customer's measurements or customer-supplied material change D3.1–D3.3?
 
 - **(a) No (Recommended, if true).**
 - **(b) Yes.** Please state how.
+- **(c) Custom.**
 
 **D3.5** Stitching charge on the invoice:
 
 - **(a) Merged into the garment line if D3.1 is (a); a separate line if (c) (Recommended).**
 - **(b) Always a separate line.**
+- **(c) Custom.**
 
 ### D4. E-invoicing
 
@@ -654,21 +762,25 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Confirmed (Recommended, if true).**
 - **(b) Correct it.**
+- **(c) Custom.**
 
 **D4.2** Turnover alarm:
 
 - **(a) Warn at 80% of the threshold (Recommended).**
 - **(b) Your percentage.**
+- **(c) Custom.**
 
 **D4.3, D4.5** When it applies: IRN, signed QR code, reporting time limit, effect on numbering.
 
 - **(a) We build the IRN connection now and keep it switched off until the alarm (Recommended).** For: no rush later. Against: work before it is needed.
 - **(b) Build it only when needed.**
+- **(c) Custom.**
 
 **D4.4** Dynamic QR code on B2C invoices at our size:
 
 - **(a) Not required (Recommended, if true).**
 - **(b) Required.**
+- **(c) Custom.**
 
 ### D5. E-way bills
 
@@ -677,21 +789,25 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(a) Confirmed; our system flags such orders at packing (Recommended).**
 - **(b) The courier generates it.**
 - **(c) Another value or rule.**
+- **(d) Custom.**
 
 **D5.3** West Bengal movement inside the State: same threshold?
 
 - **(a) Same (Recommended, if true).**
 - **(b) Different.** Please give it.
+- **(c) Custom.**
 
 **D5.4** Goods sent to a tailor or to an exhibition:
 
 - **(a) E-way bill whatever the value for inter-State job work; otherwise the same threshold (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D5.5** Build e-way bill generation now?
 
 - **(a) Store the data and flag the orders now; generate on the portal by hand until volume grows (Recommended).**
 - **(b) Build generation now.**
+- **(c) Custom.**
 
 ### D6. Reverse charge on our purchases
 
@@ -699,11 +815,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Import of services under reverse charge at 18% (Recommended reading).**
 - **(b) Not reverse charge where the provider charges Indian GST.** Please list which.
+- **(c) Custom.**
 
 **D6.2** Transport:
 
 - **(a) Courier: forward charge. Goods transport agency: reverse charge unless the GTA charges GST (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D6.3** Which apply to us: advocate's fees, sponsorship, rent from an unregistered landlord, director's pay? Please mark each yes or no.
 
@@ -711,11 +829,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) A self-invoice plus a payment voucher (series PV/), within 30 days (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D6.5** ITC on reverse-charge GST:
 
 - **(a) Claimable in the same month it is paid (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D6.6** Please give a short monthly reverse-charge checklist for our expense ledger.
 
@@ -725,21 +845,25 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Confirmed (Recommended).**
 - **(b) Not confirmed.**
+- **(c) Custom.**
 
 **D7.2** Settlement reconciliation:
 
 - **(a) We send a monthly report matching each settlement to its orders, fees and tax (Recommended).** Please give the entry chain you want.
 - **(b) Your format.**
+- **(c) Custom.**
 
 **D7.3** A chargeback after the goods have shipped:
 
 - **(a) The sale stands; the chargeback is a loss; a credit note only if the goods come back (Recommended reading).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 **D7.4** Payment taken in one month for an order invoiced in the next:
 
 - **(a) Held as an advance until the invoice at dispatch (Recommended).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 ### D8. Invoice form
 
@@ -747,32 +871,38 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) A digital signature applied automatically with the owner's certificate (Recommended, safe reading).** For: meets Rule 46. Against: needs a certificate.
 - **(b) None needed for a computer-generated invoice.** Please confirm, if so.
+- **(c) Custom.**
 
 **D8.2** Invoice template sign-off:
 
 - **(a) We send you a sample PDF before launch for sign-off on fields, layout and declarations (Recommended).**
 - **(b) No sign-off needed.**
+- **(c) Custom.**
 
 **D8.3** Invoice language:
 
 - **(a) English only (Recommended).** For: no question for an auditor. Against: Bengali-reading customers see English.
 - **(b) English with Bengali alongside.**
+- **(c) Custom.**
 
 **D8.4** Mandatory fields: our GSTIN, the customer's GSTIN where given, place of supply, HSN, taxable value, rate and tax per component, total, round-off, and any declaration.
 
 - **(a) Complete (Recommended, if true).**
 - **(b) Add the missing ones.**
+- **(c) Custom.**
 
 **D8.5** We email the invoice, offer it in the customer's account, and put a copy in the parcel.
 
 - **(a) Enough (Recommended).**
 - **(b) Something else is required.**
+- **(c) Custom.**
 
 **D8.6** New (owner and CA). A buyer abroad pays through PayPal in a foreign currency, and the GST invoice is made out to an Indian address (the buyer's Indian delivery address, or an Indian address the buyer gives for the invoice; export is off). In which currency is that order invoiced, and on how many documents? The order stores the exchange rate it was priced at and PayPal's own rate for the payment.
 
 - **(a) One GST tax invoice in rupees to the Indian address, plus a receipt in the payment currency to the buyer's own billing address, marked "not a tax invoice" and showing the tax invoice number and the rate used (Recommended).** For: one tax invoice per sale, GST values in rupees as filed, and the buyer still sees what they paid. Against: two documents to design.
 - **(b) One GST tax invoice in rupees only.** For: simplest. Against: the buyer sees rupee amounts and an Indian address they may not recognise.
 - **(c) Two tax invoices: one in the foreign currency to the buyer's billing address, one in rupees to the Indian address.** For: each side gets its own version. Against: two tax invoices for one sale can read as a duplicate invoice in an audit.
+- **(d) Custom.**
 - Please also say which exchange rate sets the rupee value: the rate the order was priced at, PayPal's rate for the payment, or a reference rate (Rule 34).
 
 ### D9. Registration footprint
@@ -781,12 +911,14 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Confirmed (Recommended).**
 - **(b) Not confirmed.**
+- **(c) Custom.**
 
 **D9.2** What would need another registration: stock in a warehouse or 3PL in another State, a fulfilment service holding our stock, an exhibition in another State? Please give the trigger for each.
 
 **D9.3** Other registrations for our model (professional tax, shops and establishments, trade licence, Udyam, IEC):
 
 - **(a) Please list what is done, what is pending, and who does each.**
+- **(b) Custom.**
 
 ### D10. Returns filing
 
@@ -796,16 +928,19 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Monthly (Recommended).** For: faster credit for B2B buyers. Against: twelve filings.
 - **(b) QRMP.** For: fewer filings. Against: slower credit for B2B buyers.
+- **(c) Custom.**
 
 **D10.3** Who prepares and files, and our monthly cut-off:
 
 - **(a) Our accountant prepares, you file; we send the data by the 5th (Recommended).**
 - **(b) You do both; give us the cut-off.**
+- **(c) Custom.**
 
 **D10.4** Monthly files we send you: sales register, credit/debit note register, purchase register, advances outstanding (if B5.8 is yes), gift-card ledger, coin ledger, gateway settlement reconciliation, HSN summary, stock value at month end.
 
 - **(a) This list (Recommended).**
 - **(b) Add or remove items.**
+- **(c) Custom.**
 
 **D10.5** Please give the income-tax and other filing calendar (advance tax, TDS returns, annual return, audit) with who does each.
 
@@ -817,11 +952,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Warn at 80% and again at 95% (Recommended).**
 - **(b) Your percentages.**
+- **(c) Custom.**
 
 **D11.3** Aggregate turnover for these tests includes delivery charges and excludes gift-card sales.
 
 - **(a) Correct (Recommended reading).**
 - **(b) Correct it.**
+- **(c) Custom.**
 
 ### D12. TDS on our payments, MSME rule
 
@@ -831,11 +968,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Apply when the first TDS-liable payment is near (Recommended).**
 - **(b) Apply now.**
+- **(c) Custom.**
 
 **D12.3** The 45-day MSME payment rule:
 
 - **(a) An MSME flag and Udyam number on each supplier; bills due within 45 days get a warning (Recommended).** Please confirm the deadline and the consequence of missing it.
 - **(b) Not needed.**
+- **(c) Custom.**
 
 ### D13. B2B orders on the website
 
@@ -843,18 +982,44 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Yes, with an optional GSTIN field (Recommended).** For: saree shops and boutiques buy from us; they need a GST invoice. Against: B2B credit-note rules (B7.5) and validation (D13.2) to build.
 - **(b) Not at launch.** For: simpler checkout. Against: business buyers go elsewhere.
+- **(c) Custom.**
 
 **D13.2** GSTIN validation at checkout:
 
 - **(a) Check the GSTIN against the GST portal and print the legal name from the portal (Recommended).** For: correct B2B invoices. Against: depends on a portal lookup.
 - **(b) Format check only; print the name typed.**
+- **(c) Custom.**
 
 **D13.3** A customer asks to change a B2C invoice to B2B after the fact (forgot the GSTIN):
 
 - **(a) Credit note against the B2C invoice and a fresh B2B invoice, allowed until that month's GSTR-1 deadline (Recommended reading).** Please confirm the time limit.
 - **(b) Not allowed.**
+- **(c) Custom.**
 
 **D13.4** Extra invoice fields for B2B beyond B2C: please list them.
+
+**D13.5** (owner, 27 Nov) At shop checkout a buyer may choose **Business**. In India they may type a GSTIN (checked
+for format, check digit and that its State code matches the billing State) and the business name as typed. A business
+**outside India** types its business name and its own country's tax ID (for example a VAT or EIN number) for the
+invoice. Saha Textile does not export (export is switched off): such an order is paid by PayPal and invoiced with GST
+to an Indian address, as for any buyer abroad (D8.6). How should that invoice treat the foreign business?
+
+- **(a) A normal B2C tax invoice with GST, showing the business name and "Tax ID (country): …" as plain text (Recommended).** For: the foreign tax ID gives no input credit in India, so in GST terms the buyer is unregistered; the buyer still gets a document with its name and ID for its own books. Against: the buyer cannot claim Indian GST back.
+- **(b) A B2C invoice that leaves the foreign tax ID out.** For: nothing on it that GST does not need. Against: foreign businesses often need their tax ID on the bill.
+- **(c) Refuse business checkout for buyers abroad.** For: simplest. Against: turns away overseas boutiques.
+- **(d) Custom.**
+
+**D13.6** How is that sale reported?
+
+- **(a) In GSTR-1 as B2C (B2CS, or B2CL above the limit for an inter-State sale), by the place of supply of the Indian address, like any other buyer abroad paying in foreign currency (Recommended).** For: the same rule as every export-off sale abroad. Against: none we know of.
+- **(b) In another table you name.** Please say which.
+- **(c) Custom.**
+
+**D13.7** Is a business buyer abroad with only a foreign tax ID a B2C buyer for GST (an unregistered person), so no GSTIN appears and no input credit passes?
+
+- **(a) Yes, B2C (Recommended).** For: only a GSTIN makes a buyer registered under GST. Against: none we know of.
+- **(b) No.** Please give the rule.
+- **(c) Custom.**
 
 ### D14. Cancellation and fulfilment matrix
 
@@ -876,16 +1041,19 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Correct as shown (Recommended, if true).**
 - **(b) Correct any row.**
+- **(c) Custom.**
 
 **D14.1** Exchange for a different size:
 
-- **(a) Credit note plus a fresh invoice (Recommended).** For: clean records. Against: two documents.
+- **(a) Credit note plus a fresh invoice (Recommended, built at the counter).** Built: Cash › Exchange makes the credit note and a new bill in one step. Not built yet: the same for online orders. For: clean records. Against: two documents.
 - **(b) Amend the original invoice.** Against: only possible before filing.
+- **(c) Custom.**
 
 **D14.2** Courier compensation for goods lost in transit, and the lost stock:
 
-- **(a) Compensation is non-taxable income; ITC on the lost goods reversed (Recommended reading).**
+- **(a) Compensation is non-taxable income; ITC on the lost goods reversed (Recommended reading; not built yet).**
 - **(b) Your rule.**
+- **(c) Custom.**
 
 ### D15. Stock, valuation and write-offs
 
@@ -893,32 +1061,38 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) ITC reversed on them; our write-off record (reason, note, photos, who approved, cost) is the evidence (Recommended).**
 - **(b) Other evidence needed.** Please list it.
+- **(c) Custom.**
 
 **D15.3** Physical stock count:
 
 - **(a) A full count every 31 March plus rolling category counts each month; we send a variance report by value (Recommended).**
 - **(b) Your frequency and format.**
+- **(c) Custom.**
 
 **D15.4** Stock register:
 
 - **(a) Our movement history export (every movement with date, document, quantity and balance) serves as the stock register (Recommended).**
 - **(b) A prescribed form is needed.** Please name it.
+- **(c) Custom.**
 
 **D15.5** Cost of stock. We value purchased stock before GST where the input credit is claimable, and at the full price including GST where it is not (composition or unregistered suppliers, blocked credits), following AS 2.
 
 - **(a) Confirmed (Recommended).**
 - **(b) Your treatment.**
+- **(c) Custom.**
 
 **D15.6** Freight inward. Transport on a supplier's bill is added to the cost of those goods and shared across the bill's lines by line value.
 
 - **(a) Confirmed: shared by value (Recommended).** For: dearer pieces carry more, like their insurance. Against: cheap items carry less than their real share.
 - **(b) Shared by quantity or weight.**
+- **(c) Custom.**
 - Please also give the treatment when a separate transporter bills us for the freight.
 
 **D15.7** Units. Most products are sold by the piece; some fabric by the metre, in steps of 0.1 m.
 
 - **(a) Report PCS and MTR as the unit codes (UQC) in the GSTR-1 HSN summary; the invoice shows the quantity with its unit (Recommended).**
 - **(b) Other codes or invoice wording.**
+- **(c) Custom.**
 
 ### D16. Data and privacy
 
@@ -926,11 +1100,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) Keep what is on invoices (name, billing address, GSTIN, items, amounts) for the retention period; delete or anonymise everything else (Recommended).**
 - **(b) Your list of fields to keep.**
+- **(c) Custom.**
 
 **D16.2** Data-protection duties at our size (privacy notice, named contact, consent wording, breach reporting):
 
 - **(a) Outside your scope; we follow the DPDP Act 2023 with separate legal advice (Recommended, if true).**
 - **(b) You advise.** Please list them.
+- **(c) Custom.**
 
 ### D17. Website legal pages
 
@@ -938,11 +1114,13 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 
 - **(a) We draft all; you review the tax and consumer-law parts (Recommended).**
 - **(b) You supply some.** Please say which.
+- **(c) Custom.**
 
 **D17.2** By when must the owner settle the commercial terms in these pages (return window, who pays return shipping, refund timeline, gift-card validity)?
 
 - **(a) Four weeks before launch, so you have two weeks to review (Recommended).**
 - **(b) Your date.**
+- **(c) Custom.**
 
 ### D18. Anything else
 
@@ -955,6 +1133,7 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(a) Exactly to the cent (US$120.07).** For: precise. Against: looks like a converted price.
 - **(b) Up to the next .99 (US$120.99).** For: familiar retail look. Against: reads as discount pricing.
 - **(c) Up to the next whole unit (US$121) (Recommended).** For: clean, never below the computed price, covers PayPal's fixed fee on most orders. Against: up to one unit more per item; please confirm the rounded amount is what the payment-currency documents show.
+- **(d) Custom.**
 
 **D12.4** TDS on our vendor payments, as we will build it (brief 26 B2): 194C contractors 1% (individual or HUF) or 2% (others), above ₹30,000 a bill or ₹1,00,000 a year; 194J professional fees 10% (technical services 2%) above ₹50,000 a year; 194H commission 2% above ₹20,000; 194I rent 2% (plant) or 10% (land and building) above ₹50,000 a month; 194Q purchase of goods 0.1% above ₹50 lakh from a supplier, only if our turnover was above ₹10 crore; 20% without the payee's PAN (206AA). Every rate and limit stays editable by date.
 
@@ -1063,6 +1242,7 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(a) Offer "Take all 4.5 m" or "Keep 4.0 m" and let the shopper choose (Recommended).** For: the shopper decides; scraps often sell. Against: some scraps stay on the shelf to hold or write off.
 - **(b) Allow only "Take all".** For: no scraps ever. Against: lost sales when the shopper wants less.
 - **(c) Allow any cut silently.** For: simplest. Against: unsellable scraps pile up.
+- **(d) Custom.**
 
 **O3** The partnership deed (the owner and his parents): the profit-sharing ratio, interest on capital, remuneration and drawings allowed, so the year close can split profit as the deed says (G1).
 

@@ -460,6 +460,14 @@ describe('the audit trail as a kind of data (brief 26 AU2)', () => {
 			'changePercent:percent',
 			'reason:text',
 			'changes:number+',
+			// Brief 26 N9-N11: who asked, the sign-in's device, network and method, and three yes/no facts.
+			'askedBy:text',
+			'device:text',
+			'network:text',
+			'method:text',
+			'oddHours:text',
+			'selfApproved:text',
+			'saleLive:text',
 		]);
 	});
 

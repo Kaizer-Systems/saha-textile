@@ -262,18 +262,22 @@ describe('revoking', () => {
 		expect(h.sessions.revoke).toHaveBeenCalledTimes(1);
 	});
 
-	it('falls back to the access cookie, and survives a bad one', async () => {
-		await h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never);
+	it('falls back to the access cookie, and survives a bad one, saying whose session it was when known', async () => {
+		h.auth.verifyToken.mockResolvedValueOnce({ sid: 'ses_1', sub: 'adm_1' });
+		// Brief 26 N10: the sign-out record names the person when the token says who.
+		await expect(h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never)).resolves.toBe('adm_1');
 		expect(h.sessions.revoke).toHaveBeenCalledTimes(1);
+		h.auth.verifyToken.mockResolvedValueOnce({ sid: 'ses_1', sub: 7 });
+		await expect(h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never)).resolves.toBeNull();
 		h.auth.verifyToken.mockResolvedValueOnce({});
 		await h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never);
-		expect(h.sessions.revoke).toHaveBeenCalledTimes(1);
+		expect(h.sessions.revoke).toHaveBeenCalledTimes(2);
 		h.auth.verifyToken.mockRejectedValueOnce(new Error('expired'));
-		await expect(h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never)).resolves.toBeUndefined();
+		await expect(h.service.revoke(request({ [names.access]: 'jwt' }), reply() as never)).resolves.toBeNull();
 	});
 
 	it('still clears cookies with nothing to revoke', async () => {
-		await expect(h.service.revoke(request(), reply() as never)).resolves.toBeUndefined();
+		await expect(h.service.revoke(request(), reply() as never)).resolves.toBeNull();
 	});
 
 	it('counts and revokes everything for a user', async () => {

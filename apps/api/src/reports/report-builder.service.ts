@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
 	VoucherKind,
+	type AuditLogEntry,
 	type ReportCatalogue,
 	type ReportDataset,
 	type ReportDefinition,
@@ -62,6 +63,32 @@ const AUDIT_PERMISSION = 'audit.index';
 const BUILT_IN_PREFIX = 'rpt_audit_';
 const mayAudit = (principal: AuthenticatedPrincipal | undefined) => !!principal?.permissions.includes(AUDIT_PERMISSION);
 
+/**
+ * Brief 26 N9: whether a sale was live at each record's moment, from the sales started, ended and cancelled in the
+ * same trail: a sale ended in the period with no start in it was live from the period's start.
+ */
+export function saleTimeline(entries: readonly AuditLogEntry[]): (e: AuditLogEntry) => boolean {
+	const sorted = [...entries].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const ends = (a: string) => a === 'event.sale.end' || a === 'event.sale.cancel';
+	let live = 0;
+	let before = 0;
+	for (const e of sorted) {
+		if (e.action === 'event.sale.start') live += 1;
+		else if (ends(e.action)) {
+			if (live > 0) live -= 1;
+			else before += 1;
+		}
+	}
+	const liveAt = new Map<string, boolean>();
+	live = before;
+	for (const e of sorted) {
+		if (e.action === 'event.sale.start') live += 1;
+		else if (ends(e.action)) live = Math.max(0, live - 1);
+		liveAt.set(e.id, live > 0);
+	}
+	return (e) => liveAt.get(e.id) === true;
+}
+
 /** AU2: the starting audit reports as saved reports, for this month (a moving period), never edited or deleted. */
 export function auditTemplates(now: Date): ReportDefinition[] {
 	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
@@ -70,7 +97,12 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 	return AUDIT_REPORT_TEMPLATES.map((t) => ({
 		id: `${BUILT_IN_PREFIX}${t.code.slice(3).toLowerCase()}`,
 		name: `${t.code} · ${t.name}`,
-		folder: t.kind === 'business' ? 'Audit: for this business' : 'Audit: for any business',
+		folder:
+			t.kind === 'business'
+				? 'Audit: for this business'
+				: t.kind === 'any'
+					? 'Audit: for any business'
+					: 'Audit: software usage',
 		spec: {
 			dataset: 'auditLines',
 			columns: [...t.columns],
@@ -281,9 +313,9 @@ export class ReportBuilderService {
 	 */
 	private async auditLines(from: string, to: string): Promise<ReportRow[]> {
 		if (!this.audit) return [];
-		const rows: ReportRow[] = [];
 		const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 		const names = new Map<string, string>();
+		const entries: AuditLogEntry[] = [];
 		for (let page = 1; page <= 25; page++) {
 			const found = await this.audit.list({
 				audience: 'admin',
@@ -292,38 +324,52 @@ export class ReportBuilderService {
 				page,
 				pageSize: 200,
 			});
-			for (const e of found.items) {
-				const ist = new Date(Date.parse(e.createdAt) + 5.5 * 3_600_000).toISOString();
-				const reason = typeof e.metadata['reason'] === 'string' ? (e.metadata['reason'] as string) : '';
-				const base = {
-					date: ist.slice(0, 10),
-					month: ist.slice(0, 7),
-					time: ist.slice(11, 16),
-					weekday: days[new Date(ist).getUTCDay()] as string,
-					who: await this.nameOf(e.actorUserId, names),
-					module: e.action.split('.')[0] as string,
-					action: e.action,
-					record: `${e.entityType ?? ''} ${e.entityId ?? ''}`.trim(),
-					reason,
-					changes: 1,
-				};
-				const diffs = e.diffs.length ? e.diffs : [{ field: '', before: undefined, after: undefined }];
-				for (const d of diffs) {
-					const before = typeof d.before === 'number' ? d.before : null;
-					const after = typeof d.after === 'number' ? d.after : null;
-					rows.push({
-						...base,
-						field: d.field,
-						before: d.before === undefined || d.before === null ? '' : String(d.before),
-						after: d.after === undefined || d.after === null ? '' : String(d.after),
-						changePercent:
-							before !== null && after !== null && before !== 0
-								? Math.round(((after - before) / before) * 1000) / 10
-								: null,
-					});
-				}
-			}
+			entries.push(...found.items);
 			if (page * 200 >= found.total) break;
+		}
+		const saleLive = saleTimeline(entries);
+		const rows: ReportRow[] = [];
+		for (const e of entries) {
+			const ist = new Date(Date.parse(e.createdAt) + 5.5 * 3_600_000).toISOString();
+			const text = (key: string) => (typeof e.metadata[key] === 'string' ? (e.metadata[key] as string) : '');
+			const askedBy = text('askedBy');
+			const weekday = days[new Date(ist).getUTCDay()] as string;
+			const hour = Number(ist.slice(11, 13));
+			const base = {
+				date: ist.slice(0, 10),
+				month: ist.slice(0, 7),
+				time: ist.slice(11, 16),
+				weekday,
+				who: await this.nameOf(e.actorUserId, names),
+				module: e.action.split('.')[0] as string,
+				action: e.action,
+				record: `${e.entityType ?? ''} ${e.entityId ?? ''}`.trim(),
+				reason: text('reason'),
+				changes: 1,
+				// Brief 26 N9-N11.
+				askedBy: await this.nameOf(askedBy || null, names),
+				device: text('device'),
+				network: text('networkMark'),
+				method: text('method'),
+				oddHours: hour < 7 || hour >= 21 || weekday === 'Sun' ? 'yes' : 'no',
+				selfApproved: askedBy && askedBy === e.actorUserId ? 'yes' : 'no',
+				saleLive: saleLive(e) ? 'yes' : 'no',
+			};
+			const diffs = e.diffs.length ? e.diffs : [{ field: '', before: undefined, after: undefined }];
+			for (const d of diffs) {
+				const before = typeof d.before === 'number' ? d.before : null;
+				const after = typeof d.after === 'number' ? d.after : null;
+				rows.push({
+					...base,
+					field: d.field,
+					before: d.before === undefined || d.before === null ? '' : String(d.before),
+					after: d.after === undefined || d.after === null ? '' : String(d.after),
+					changePercent:
+						before !== null && after !== null && before !== 0
+							? Math.round(((after - before) / before) * 1000) / 10
+							: null,
+				});
+			}
 		}
 		return rows;
 	}

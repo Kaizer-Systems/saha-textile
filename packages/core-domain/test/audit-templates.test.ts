@@ -19,15 +19,26 @@ const row = (over: Partial<Record<string, string | number | null>>): ReportRow =
 	changePercent: null,
 	reason: '',
 	changes: 1,
+	saleLive: 'no',
+	selfApproved: 'no',
+	oddHours: 'no',
 	...over,
 });
 const byCode = (code: string) => AUDIT_REPORT_TEMPLATES.find((t) => t.code === code);
 
 describe('the starting audit reports', () => {
-	it('are fourteen, eight for this business and six for any, each code once and each spec valid', () => {
-		expect(AUDIT_REPORT_TEMPLATES).toHaveLength(14);
+	it('are twenty, eight for this business, six for any and six on software usage, each code once and valid', () => {
+		expect(AUDIT_REPORT_TEMPLATES).toHaveLength(20);
 		expect(AUDIT_REPORT_TEMPLATES.filter((t) => t.kind === 'business')).toHaveLength(8);
-		expect(new Set(AUDIT_REPORT_TEMPLATES.map((t) => t.code)).size).toBe(14);
+		expect(AUDIT_REPORT_TEMPLATES.filter((t) => t.kind === 'usage').map((t) => t.code)).toEqual([
+			'AR-ACCESS',
+			'AR-SIGNIN',
+			'AR-FAILED',
+			'AR-ODD',
+			'AR-DEVICE',
+			'AR-SESSION',
+		]);
+		expect(new Set(AUDIT_REPORT_TEMPLATES.map((t) => t.code)).size).toBe(20);
 		for (const t of AUDIT_REPORT_TEMPLATES) expect(specProblems('auditLines', t)).toEqual([]);
 		expect(byCode('AR-STOCK')?.sort).toEqual({ field: 'date', direction: 'desc' });
 	});
@@ -42,6 +53,8 @@ describe('the starting audit reports', () => {
 				row({ field: 'SKU-2: price', before: 500, after: 800, changePercent: 60 }),
 				row({ field: 'status', before: 'draft', after: 'live' }),
 				row({ action: 'catalog.category.save', field: 'price band' }),
+				// Brief 26 N9: changed while a sale was live: left out.
+				row({ field: 'SKU-3: price', before: 100, after: 900, changePercent: 800, saleLive: 'yes' }),
 			],
 			spec as NonNullable<typeof spec>,
 			50,
@@ -85,5 +98,30 @@ describe('the starting audit reports', () => {
 				50,
 			).count,
 		).toBe(1);
+	});
+});
+
+describe('the software usage and self-approval reports (brief 26 N9-N11)', () => {
+	it('finds sign-ins at odd hours, approvals by the asker, and failures', () => {
+		const run = (code: string, rows: ReportRow[]) => {
+			const spec = byCode(code);
+			return runReport('auditLines', rows, spec as NonNullable<typeof spec>, 50).count;
+		};
+		expect(
+			run('AR-ODD', [
+				row({ action: 'signin.success', oddHours: 'yes' }),
+				row({ action: 'signin.success' }),
+				row({ action: 'signin.failed', oddHours: 'yes' }),
+			]),
+		).toBe(1);
+		expect(run('AR-SELF', [row({ selfApproved: 'yes' }), row({})])).toBe(1);
+		expect(
+			run('AR-FAILED', [
+				row({ action: 'signin.failed' }),
+				row({ action: 'signin.locked' }),
+				row({ action: 'signin.success' }),
+			]),
+		).toBe(2);
+		expect(run('AR-CANCEL', [row({ action: 'order.cancel' }), row({ action: 'creditNote.cancel' })])).toBe(2);
 	});
 });

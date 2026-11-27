@@ -8,8 +8,8 @@ import type { ReportFilterOp } from './report-engine';
 export interface AuditReportTemplate {
 	code: string;
 	name: string;
-	/** For this business, or for any business. */
-	kind: 'business' | 'any';
+	/** For this business, for any business, or software usage (no business figures; brief 26 N11). */
+	kind: 'business' | 'any' | 'usage';
 	columns: readonly string[];
 	filters: readonly { field: string; op: ReportFilterOp; values: readonly string[] }[];
 	groupBy: readonly string[];
@@ -47,6 +47,8 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 		[
 			{ field: 'action', op: 'is', values: ['catalog.product.save'] },
 			{ field: 'field', op: 'contains', values: ['price'] },
+			// Brief 26 N9: and no sale was live at the time.
+			{ field: 'saleLive', op: 'is', values: ['no'] },
 		],
 		{
 			columns: ['date', 'time', 'who', 'record', 'field', 'before', 'after', 'changePercent'],
@@ -72,6 +74,9 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'stock.adjustment.reverse',
 			'transfer.cancel',
 			'event.sale.cancel',
+			// Brief 26 N10: orders (with their tax invoices) and credit notes cancelled.
+			'order.cancel',
+			'creditNote.cancel',
 		),
 	),
 	template(
@@ -105,7 +110,7 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 	template(
 		'AR-ACCESS',
 		'Passwords, PINs and invitations',
-		'any',
+		'usage',
 		actionIn(
 			'admin.security.password.change',
 			'admin.security.pin.set',
@@ -149,6 +154,16 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 	template('AR-DELETE', 'Deleted records', 'any', [{ field: 'action', op: 'contains', values: ['delete'] }], {
 		columns: ['date', 'time', 'who', 'action', 'record', 'reason'],
 	}),
+	// Brief 26 N9: anything approved by the person who asked for it (should be none).
+	template(
+		'AR-SELF',
+		'Approved by the person who asked',
+		'any',
+		[{ field: 'selfApproved', op: 'is', values: ['yes'] }],
+		{
+			columns: ['date', 'time', 'who', 'action', 'record', 'askedBy'],
+		},
+	),
 	template(
 		'AR-SETTING',
 		'Settings changed',
@@ -175,5 +190,53 @@ export const AUDIT_REPORT_TEMPLATES: readonly AuditReportTemplate[] = [
 			'accounts.template.install',
 			'accounts.role.point',
 		),
+	),
+	// Brief 26 N11: software usage, with no business figures.
+	template(
+		'AR-SIGNIN',
+		'Sign-ins, by person and device',
+		'usage',
+		[{ field: 'action', op: 'is', values: ['signin.success'] }],
+		{
+			columns: ['date', 'time', 'who', 'device', 'network', 'method'],
+		},
+	),
+	template('AR-FAILED', 'Failed sign-ins and lock-outs', 'usage', actionIn('signin.failed', 'signin.locked'), {
+		columns: ['date', 'time', 'who', 'device', 'network', 'method', 'reason'],
+	}),
+	template(
+		'AR-ODD',
+		'Sign-ins at odd hours (21:00–07:00, or Sundays)',
+		'usage',
+		[
+			{ field: 'action', op: 'is', values: ['signin.success'] },
+			{ field: 'oddHours', op: 'is', values: ['yes'] },
+		],
+		{ columns: ['date', 'time', 'weekday', 'who', 'device', 'network'] },
+	),
+	template(
+		'AR-DEVICE',
+		'Devices used to sign in, by person',
+		'usage',
+		[{ field: 'action', op: 'is', values: ['signin.success'] }],
+		{
+			columns: ['who', 'device', 'changes'],
+			groupBy: ['who', 'device'],
+			totals: ['changes'],
+			sort: { field: 'who', direction: 'asc' },
+		},
+	),
+	template(
+		'AR-SESSION',
+		'Sign-outs, and passwords and PINs changed',
+		'usage',
+		actionIn(
+			'signin.signout',
+			'admin.security.password.change',
+			'admin.security.pin.set',
+			'admin.security.pin.change',
+			'admin.security.pin.remove',
+		),
+		{ columns: ['date', 'time', 'who', 'action', 'device'] },
 	),
 ];

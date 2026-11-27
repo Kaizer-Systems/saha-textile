@@ -6,6 +6,7 @@ import {
 	HttpCode,
 	HttpStatus,
 	Inject,
+	Optional,
 	Param,
 	Patch,
 	Post,
@@ -44,6 +45,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ROLE_REPOSITORY, ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY } from '../infra/tokens';
+import { SignInAuditService, type SignInEvent } from './sign-in-audit';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
@@ -89,7 +91,26 @@ export class AdminAuthController {
 		private readonly security: AdminSecurityService,
 		@Inject(ROLE_REPOSITORY) private readonly roles: RoleRepository,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY) private readonly assignments: AdminUserRoleAssignmentRepository,
+		// Brief 26 N10: sign-ins, failures, lock-outs and sign-outs in the audit trail (optional for older setups).
+		@Optional() @Inject(SignInAuditService) private readonly signIns: SignInAuditService | null = null,
 	) {}
+
+	/** N10: one sign-in record for this request. */
+	private async signIn(
+		request: FastifyRequest,
+		event: SignInEvent,
+		userId: string | null,
+		method: 'password' | 'pin' | null,
+		reason?: string,
+	): Promise<void> {
+		await this.signIns?.record(event, {
+			userId,
+			method,
+			...(reason ? { reason } : {}),
+			userAgent: request.headers['user-agent'],
+			ip: request.ip,
+		});
+	}
 
 	/**
 	 * The admin's CSRF token. Same policy as `GET /auth/csrf`, but bound to the admin session's
@@ -131,6 +152,7 @@ export class AdminAuthController {
 		const scopes = { identifier: body.identifier.toLowerCase(), ip: request.ip };
 		const limit = await this.auth.checkRateLimit('admin_login', scopes);
 		if (!limit.allowed) {
+			await this.signIn(request, 'locked', null, 'password', 'too_many_attempts');
 			if (limit.scope === 'ip') throw tooManyRequests(limit, reply);
 			throw new UnauthorizedException('Invalid credentials');
 		}
@@ -142,12 +164,20 @@ export class AdminAuthController {
 		// looks identical to a wrong password.
 		if (!user || !valid || user.status !== 'active') {
 			await this.auth.recordRateLimitFailure('admin_login', scopes);
+			await this.signIn(
+				request,
+				'failed',
+				user?.id ?? null,
+				'password',
+				!user ? 'no_such_login' : !valid ? 'wrong_password' : 'account_off',
+			);
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		await this.auth.clearRateLimitIdentifier('admin_login', scopes.identifier);
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.signIn(request, 'success', user.id, 'password');
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -204,10 +234,12 @@ export class AdminAuthController {
 		if (outcome === 'revalidation_required') {
 			// Named separately from the brute-force lock: this one does not expire, and the
 			// operator needs to know the password is the only way to clear it.
+			await this.signIn(request, 'failed', user.id, 'pin', 'pin_suspended');
 			throw new UnauthorizedException('PIN use is suspended; sign in with your password to re-enable it');
 		}
 		if (outcome === 'locked') {
 			// Named explicitly: the operator needs to know password login still works.
+			await this.signIn(request, 'locked', user.id, 'pin', 'pin_locked');
 			throw new UnauthorizedException('PIN is temporarily locked; sign in with your password');
 		}
 		if (outcome !== 'ok') {
@@ -215,10 +247,12 @@ export class AdminAuthController {
 			// above are already-decided states rather than fresh guesses, so they do not add
 			// to it.
 			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
+			await this.signIn(request, 'failed', user.id, 'pin', 'wrong_pin');
 			throw new UnauthorizedException('Invalid credentials');
 		}
 
 		await this.auth.adminAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
+		await this.signIn(request, 'success', user.id, 'pin');
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -438,7 +472,8 @@ export class AdminAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutAdmin', summary: 'Revoke the admin session' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-		await this.sessions.revoke(request, reply, 'logout');
+		const userId = await this.sessions.revoke(request, reply, 'logout');
+		await this.signIn(request, 'signout', userId, null);
 	}
 
 	@Get('me')

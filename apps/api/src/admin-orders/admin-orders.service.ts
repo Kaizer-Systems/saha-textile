@@ -42,6 +42,7 @@ import {
 	istDay,
 	openTooLong,
 	type AdminOrderRepository,
+	type AuditLogRepository,
 	type OrderNotice,
 	type AdminUserRepository,
 	type BusinessRepository,
@@ -66,6 +67,7 @@ import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	EINVOICE_PORT,
 	EWAYBILL_PORT,
@@ -79,7 +81,7 @@ import {
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
 import { OrderStock } from './order-stock';
-import { refuseStale } from '../orders-setup/orders-audit';
+import { auditOrdersChange, refuseStale } from '../orders-setup/orders-audit';
 
 export interface Actor {
 	id: string | null;
@@ -245,6 +247,8 @@ export class AdminOrdersService {
 		@Optional() @Inject(InvoicesService) private readonly invoicesSvc: InvoicesService | null = null,
 		/** Received payments post to the books in the same transaction (Postings and Convert brief P1). */
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
+		/** Brief 26 N10: an order cancelled (and its tax invoice with it) goes into the audit trail. */
+		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
 
 	/** Without the e-document settings (tests), the old rule stands: business orders need an IRN. */
@@ -630,6 +634,13 @@ export class AdminOrdersService {
 					}
 				: {}),
 		});
+		if (input.to === 'cancelled')
+			await auditOrdersChange(this.audit, actor.id, 'order.cancel', 'order', id, {
+				orderNumber: order.orderNumber,
+				reason: input.cancel?.reason ?? '',
+				note: input.cancel?.note ?? '',
+				totalINR: order.totalINR,
+			});
 		return this.detail(id, now);
 	}
 

@@ -480,11 +480,20 @@ export class SessionService {
 		return { session: sessionForCookies, csrfToken };
 	}
 
-	async revoke(request: FastifyRequest, reply: FastifyReply, reason: SessionRevokeReason = 'logout'): Promise<void> {
+	/** Revokes the request's session; the person it belonged to, when known (brief 26 N10's sign-out record). */
+	async revoke(
+		request: FastifyRequest,
+		reply: FastifyReply,
+		reason: SessionRevokeReason = 'logout',
+	): Promise<string | null> {
+		let userId: string | null = null;
 		const presented = this.readCookie(request, cookieNames(this.config, requestCookieAudience(request)).refresh);
 		if (presented) {
 			const session = (await this.sessionByRefreshToken(presented))?.session;
-			if (session) await this.sessions.revoke(session.id, reason, new Date().toISOString());
+			if (session) {
+				await this.sessions.revoke(session.id, reason, new Date().toISOString());
+				userId = session.userId;
+			}
 		} else {
 			// Access-only logout: still revoke the sid so the access JWT dies immediately.
 			const access = this.readCookie(request, cookieNames(this.config, requestCookieAudience(request)).access);
@@ -493,12 +502,14 @@ export class SessionService {
 					const claims = (await this.auth.verifyToken(access)) as unknown as Record<string, unknown>;
 					const sessionId = String(claims.sid ?? '');
 					if (sessionId) await this.sessions.revoke(sessionId, reason, new Date().toISOString());
+					userId = typeof claims.sub === 'string' ? claims.sub : null;
 				} catch {
 					// Invalid access token — nothing left to revoke server-side.
 				}
 			}
 		}
 		this.clearCookies(reply);
+		return userId;
 	}
 
 	/** Revokes every session a user holds — used by password change, disable, and logout-all. */

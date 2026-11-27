@@ -353,7 +353,10 @@ export class EmployeesPage {
 
 	setShiftChoice(value: string): void {
 		if (value === 'own') this.setOwnShift(true);
-		else this.patch({ shift: null, shiftKey: value === 'store' ? null : value });
+		else {
+			this.setOwnShift(false);
+			this.patch({ shiftKey: value === 'store' ? null : value });
+		}
 	}
 
 	/** PN2: their own times (starting from the store's), or back to the store's shift. */

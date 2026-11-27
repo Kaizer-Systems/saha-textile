@@ -131,9 +131,12 @@ describe('who, by name (AU1)', () => {
 describe('the starting audit reports (AU2)', () => {
 	const now = new Date('2026-11-26T20:00:00.000Z');
 
-	it('are fourteen saved reports on the audit trail for this month, in two folders', () => {
+	it('are twenty saved reports on the audit trail for this month, in three folders', () => {
 		const all = auditTemplates(now);
-		expect(all).toHaveLength(14);
+		expect(all).toHaveLength(20);
+		expect(new Set(all.map((t) => t.folder))).toEqual(
+			new Set(['Audit: for this business', 'Audit: for any business', 'Audit: software usage']),
+		);
 		expect(all[0]).toMatchObject({
 			id: 'rpt_audit_price',
 			name: 'AR-PRICE · Price changes',
@@ -144,7 +147,8 @@ describe('the starting audit reports (AU2)', () => {
 			createdBy: null,
 			spec: { dataset: 'auditLines', sort: { field: 'changePercent', direction: 'desc' } },
 		});
-		expect(all.at(-1)?.folder).toBe('Audit: for any business');
+		expect(all.at(-1)?.folder).toBe('Audit: software usage');
+		expect(all.find((t) => t.id === 'rpt_audit_self')?.folder).toBe('Audit: for any business');
 		// The month in India: past midnight there on the 1st, it is already December.
 		expect(auditTemplates(new Date('2026-11-30T19:00:00.000Z'))[0]).toMatchObject({
 			from: '2026-12-01',
@@ -156,7 +160,7 @@ describe('the starting audit reports (AU2)', () => {
 		const mine = { id: 'rpt_1', openTo: 'all', createdBy: 'adm_acc', roleIds: [] };
 		const { service } = build([], true, [mine]);
 		const listed = await service.list(auditor, now);
-		expect(listed).toHaveLength(15);
+		expect(listed).toHaveLength(21);
 		expect(listed.at(-1)).toBe(mine);
 		expect(await service.list(accountant)).toEqual([mine]);
 		expect((await service.get('rpt_audit_cash', auditor, now)).name).toBe(
@@ -186,5 +190,53 @@ describe('the starting audit reports (AU2)', () => {
 		const none = await service.run(run, undefined).catch((e: unknown) => e);
 		expect(status(none)).toBe(403);
 		expect((await service.run(run, auditor)).count).toBe(0);
+	});
+});
+
+describe('sign-ins, approvals and sales in the audit source (brief 26 N9-N11)', () => {
+	it('reads the device, network and method, odd hours, approvals by the asker and whether a sale was live', async () => {
+		const { rows: read } = build([
+			[
+				entry('s0', { action: 'event.sale.end', createdAt: '2026-11-02T04:30:00.000Z' }),
+				entry('p0', { action: 'catalog.product.save', createdAt: '2026-11-01T04:30:00.000Z' }),
+				entry('st', { action: 'event.sale.start', createdAt: '2026-11-10T04:30:00.000Z' }),
+				entry('p1', { action: 'catalog.product.save', createdAt: '2026-11-11T04:30:00.000Z' }),
+				entry('sc', { action: 'event.sale.cancel', createdAt: '2026-11-12T04:30:00.000Z' }),
+				entry('extra', { action: 'event.sale.cancel', createdAt: '2026-11-13T04:30:00.000Z' }),
+				entry('p2', { action: 'catalog.product.save', createdAt: '2026-11-14T04:30:00.000Z' }),
+				entry('in', {
+					action: 'signin.success',
+					createdAt: '2026-11-15T17:00:00.000Z',
+					metadata: { device: 'Chrome on macOS · 3c9e', networkMark: 'a41f0b2c', method: 'pin' },
+				}),
+				entry('ok', {
+					action: 'attendance.day.approve',
+					createdAt: '2026-11-16T06:00:00.000Z',
+					metadata: { askedBy: 'adm_acc' },
+				}),
+				entry('other', {
+					action: 'attendance.day.approve',
+					createdAt: '2026-11-17T06:00:00.000Z',
+					metadata: { askedBy: 'adm_user' },
+				}),
+			],
+		]);
+		const found = (await read('auditLines', '2026-11-01', '2026-11-30', new Map())) as Record<string, unknown>[];
+		const by = (action: string) => found.filter((r) => r['action'] === action);
+		// A sale ended on the 2nd with no start in the period was live from its start; one ran 10th to 12th.
+		expect(by('catalog.product.save').map((r) => r['saleLive'])).toEqual(['yes', 'yes', 'no']);
+		const signIn = by('signin.success')[0];
+		expect(signIn).toMatchObject({
+			device: 'Chrome on macOS · 3c9e',
+			network: 'a41f0b2c',
+			method: 'pin',
+			oddHours: 'yes',
+			weekday: 'Sun',
+		});
+		expect(by('attendance.day.approve').map((r) => [r['selfApproved'], r['askedBy']])).toEqual([
+			['yes', 'Asha Das'],
+			['no', 'mitali'],
+		]);
+		expect(found.find((r) => r['action'] === 'event.sale.start')).toMatchObject({ oddHours: 'no', askedBy: '' });
 	});
 });

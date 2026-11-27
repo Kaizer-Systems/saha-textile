@@ -57,6 +57,14 @@ export const REPORT_DATASETS: Readonly<Record<ReportDatasetKey, readonly ReportF
 		{ key: 'changePercent', type: 'percent', summable: false },
 		text('reason'),
 		number('changes'),
+		// Brief 26 N9-N11: who asked (for approvals), the sign-in's device, network mark and method, and yes/no facts.
+		text('askedBy'),
+		text('device'),
+		text('network'),
+		text('method'),
+		text('oddHours'),
+		text('selfApproved'),
+		text('saleLive'),
 	],
 	ledgerLines: [
 		date('date'),

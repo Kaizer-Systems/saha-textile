@@ -1,0 +1,309 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { of, throwError } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { CompanyGateway } from '@core/company/company.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { LocationFormPage } from './location-form';
+import { LocationsListPage } from './locations-list';
+
+/**
+ * A location's bank accounts (brief 26 B7) and why it can't be switched off or lose a shift (B8): the accounts used
+ * there are ticked on its form, a location without one is flagged on the list, and each refusal lists what remains.
+ */
+
+const WORDS = {
+	location_problem_in_use: 'Still open here: {{list}}',
+	location_in_use_cash_sheet: '{{count}} cash sheet',
+	location_in_use_stock: '{{count}} items in stock',
+	location_problem_shift_in_use: 'Shift {{shift}} is still worked by {{people}}',
+	location_problem_short_code_taken: 'That short code is taken',
+	location_save_failed: 'Could not save',
+};
+
+const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
+	for (let i = 0; i < 6; i++) {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await fixture.whenStable();
+		fixture.detectChanges();
+	}
+};
+
+const place = (over: Record<string, unknown> = {}) => ({
+	id: 'loc_b',
+	name: 'Barasat',
+	shortCode: 'BRS',
+	warehouse: true,
+	store: true,
+	office: false,
+	courierPickup: false,
+	shipsOnline: false,
+	showOnStoresPage: false,
+	storeLocationId: null,
+	address: '12 Station Road',
+	pin: '700124',
+	city: 'Barasat',
+	stateCode: '19',
+	phone: '',
+	openingHours: '',
+	shopsEstablishmentNo: '',
+	gstRegistrationId: null,
+	invoiceIdentity: 'location',
+	numberSeries: 'gstin',
+	counterCashBox: false,
+	pettyCashFloatINR: 0,
+	active: true,
+	createdAt: '2026-11-01T00:00:00.000Z',
+	updatedAt: '2026-11-20T00:00:00.000Z',
+	updatedBy: null,
+	people: 4,
+	needsBank: false,
+	...over,
+});
+
+const bank = (id: string, locationIds: string[], active = true) => ({
+	id,
+	shortName: `Bank ${id}`,
+	numberShown: `XXXX${id}`,
+	active,
+	locationIds,
+});
+const BANKS = { items: [bank('b1', ['loc_b']), bank('b2', ['loc_g']), bank('b3', ['loc_b'], false)] };
+
+interface Options {
+	id?: string | null;
+	permissions?: string[];
+	banks?: unknown;
+	gateway?: Record<string, unknown>;
+}
+
+async function locationForm(options: Options = {}) {
+	TestBed.resetTestingModule();
+	const id = options.id === undefined ? 'loc_b' : options.id;
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const invalidate = vi.spyOn(queries, 'invalidateQueries');
+	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
+	const locations = {
+		list: vi.fn(() => of([place()])),
+		create: vi.fn(() => of({ id: 'loc_new' })),
+		save: vi.fn((saveId: string) => of({ id: saveId })),
+		setActive: vi.fn(() => of({})),
+		...options.gateway,
+	};
+	const banks = {
+		list: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
+		linkLocation: vi.fn(() => of([])),
+	};
+	TestBed.configureTestingModule({
+		imports: [
+			LocationFormPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: WORDS },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			provideRouter([]),
+			provideTanStackQuery(queries),
+			{ provide: LocationsGateway, useValue: locations },
+			{ provide: BanksGateway, useValue: banks },
+			{ provide: CompanyGateway, useValue: { registrations: () => of([]) } },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: signal(options.permissions ?? ['setting.index', 'location.edit', 'accounts.edit']),
+				},
+			},
+			{ provide: NotificationService, useValue: notifier },
+			{
+				provide: ActivatedRoute,
+				useValue: { paramMap: of(convertToParamMap(id ? { id } : {})) },
+			},
+		],
+	});
+	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+	const fixture = TestBed.createComponent(LocationFormPage);
+	fixture.detectChanges();
+	await settle(fixture);
+	const el = fixture.nativeElement as HTMLElement;
+	const tick = (bankId: string) => el.querySelector(`#location_bank_${bankId}`) as HTMLInputElement | null;
+	return { fixture, page: fixture.componentInstance, el, tick, locations, banks, notifier, invalidate, navigate };
+}
+
+describe('the bank accounts used at a location (B7)', () => {
+	it('offers the accounts in use to tick, those used here already ticked', async () => {
+		const { page, el, tick } = await locationForm();
+		expect(page.bankChoices().map((b) => b.id)).toEqual(['b1', 'b2']);
+		expect([tick('b1')?.checked, tick('b2')?.checked, tick('b3'), tick('b1')?.disabled]).toEqual([
+			true,
+			false,
+			null,
+			false,
+		]);
+		const label = tick('b2')?.closest('label') as HTMLElement;
+		expect(label.textContent?.replace(/\s+/g, ' ').trim()).toBe('Bank b2 XXXXb2');
+		expect(el.textContent).toContain('location_banks_help');
+	});
+
+	it('ticks none on a new location, and only shows the ticks to someone who may change them', async () => {
+		const fresh = await locationForm({ id: null });
+		expect([fresh.page.isNew(), fresh.page.ticked(), fresh.tick('b1')?.checked]).toEqual([true, [], false]);
+		const reader = await locationForm({ permissions: ['setting.index', 'accounts.edit'] });
+		expect([reader.tick('b1')?.disabled, reader.tick('b2')?.disabled]).toEqual([true, true]);
+		const noAccounts = await locationForm({ permissions: ['setting.index', 'location.edit'] });
+		expect([noAccounts.banks.list.mock.calls.length, noAccounts.tick('b1'), noAccounts.page.bankChoices()]).toEqual(
+			[0, null, []],
+		);
+		expect(noAccounts.el.textContent).not.toContain('location_banks_help');
+	});
+
+	it('shows no ticks when there are no accounts in use', async () => {
+		for (const banks of [{}, { items: [bank('b3', ['loc_b'], false)] }]) {
+			const { page, el } = await locationForm({ banks });
+			expect([page.bankChoices(), el.textContent?.includes('location_banks_help')]).toEqual([[], false]);
+		}
+	});
+
+	it('ticks and unticks, then links exactly those once the location is saved, and reads the accounts again', async () => {
+		const { fixture, page, tick, locations, banks, invalidate, notifier, navigate } = await locationForm();
+		tick('b2')?.click();
+		await settle(fixture);
+		expect(page.bankTicks()).toEqual(['b1', 'b2']);
+		tick('b1')?.click();
+		await settle(fixture);
+		expect([page.bankTicks(), page.ticked(), tick('b1')?.checked, tick('b2')?.checked]).toEqual([
+			['b2'],
+			['b2'],
+			false,
+			true,
+		]);
+		(fixture.nativeElement.querySelector('#location_save') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(locations.save.mock.calls[0]?.[0]).toBe('loc_b');
+		expect(banks.linkLocation.mock.calls).toEqual([['loc_b', ['b2']]]);
+		expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([BANK_KEYS.list, ['locations']]);
+		expect([notifier.showSuccess.mock.calls, navigate.mock.calls]).toEqual([
+			[['location_saved']],
+			[[['/setting/locations']]],
+		]);
+	});
+
+	it('links a new location’s accounts under the id it was saved as', async () => {
+		const { page, locations, banks } = await locationForm({ id: 'new' });
+		page.form.update((f) => ({ ...f, name: 'Lake Mall', shortCode: 'LKM' }));
+		page.tickBank('b2', true);
+		await page.save();
+		expect([locations.create.mock.calls.length, banks.linkLocation.mock.calls]).toEqual([1, [['loc_new', ['b2']]]]);
+	});
+
+	it('links nothing when no tick changed, or for someone who may not change the accounts', async () => {
+		const untouched = await locationForm();
+		await untouched.page.save();
+		expect([untouched.locations.save.mock.calls.length, untouched.banks.linkLocation.mock.calls]).toEqual([1, []]);
+		const other = await locationForm({ permissions: ['setting.index', 'location.edit'] });
+		other.page.tickBank('b1', true);
+		await other.page.save();
+		expect([other.page.bankTicks(), other.banks.linkLocation.mock.calls]).toEqual([['b1'], []]);
+	});
+});
+
+describe('a location’s refusals in words (B8)', () => {
+	const refusal = (message: string) => ({ error: { error: { message } } });
+
+	it('lists everything still open there, names who still works a shift, and words any other refusal', async () => {
+		const { page } = await locationForm();
+		expect(page.problemText(refusal('location_problem:in_use:cash_sheet=1,stock=12'), 'location_save_failed')).toBe(
+			'Still open here: 1 cash sheet, 12 items in stock',
+		);
+		expect(
+			page.problemText(refusal('location_problem:shift_in_use:S1=Priya Sen;Amit Das'), 'location_save_failed'),
+		).toBe('Shift S1 is still worked by Priya Sen, Amit Das');
+		expect(page.problemText(refusal('location_problem:shift_in_use:S2'), 'location_save_failed')).toBe(
+			'Shift S2 is still worked by ',
+		);
+		expect(page.problemText(refusal('location_problem:short_code_taken'), 'location_save_failed')).toBe(
+			'That short code is taken',
+		);
+		expect([
+			page.problemText(refusal('boom'), 'location_save_failed'),
+			page.problemText(new Error('offline'), 'location_save_failed'),
+		]).toEqual(['Could not save', 'Could not save']);
+	});
+
+	it('says why a save was refused', async () => {
+		const { page, notifier, banks } = await locationForm({
+			gateway: { save: vi.fn(() => throwError(() => refusal('location_problem:shift_in_use:S1=Priya Sen'))) },
+		});
+		page.tickBank('b2', true);
+		await page.save();
+		expect([notifier.showError.mock.calls, banks.linkLocation.mock.calls, page.saving()]).toEqual([
+			[['Shift S1 is still worked by Priya Sen']],
+			[],
+			false,
+		]);
+	});
+
+	it('keeps a location on when switching it off is refused, and says what is still open there', async () => {
+		const setActive = vi.fn(() => throwError(() => refusal('location_problem:in_use:stock=3')));
+		const { fixture, notifier, invalidate } = await locationForm({ gateway: { setActive } });
+		invalidate.mockClear();
+		(fixture.nativeElement.querySelector('#location_toggle_active') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect([setActive.mock.calls, notifier.showError.mock.calls, invalidate.mock.calls]).toEqual([
+			[['loc_b', false]],
+			[['Still open here: 3 items in stock']],
+			[],
+		]);
+	});
+});
+
+describe('the locations list flags a location without a bank account (B7)', () => {
+	it('marks only the locations that still need one', async () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				LocationsListPage,
+				TranslocoTestingModule.forRoot({
+					langs: { en: {} },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+			providers: [
+				provideRouter([]),
+				provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+				{
+					provide: LocationsGateway,
+					useValue: {
+						list: vi.fn(() =>
+							of([
+								place({ id: 'loc_l', name: 'Lake Mall', needsBank: true }),
+								place(),
+								place({ id: 'loc_x', needsBank: undefined }),
+							]),
+						),
+					},
+				},
+				{ provide: CompanyGateway, useValue: { registrations: () => of([]) } },
+				{ provide: AuthStore, useValue: { permissions: signal(['setting.index']) } },
+			],
+		});
+		const fixture = TestBed.createComponent(LocationsListPage);
+		fixture.detectChanges();
+		await settle(fixture);
+		const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')];
+		expect(
+			rows.map((row) => [...row.querySelectorAll('.badge.bg-danger')].map((b) => b.textContent?.trim())),
+		).toEqual([['location_needs_bank'], [], []]);
+	});
+});

@@ -491,4 +491,25 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect('shiftKey' in employeeWrite(person({ shiftKey: null }))).toBe(false);
 		});
 	});
+
+	describe('the login note (B8)', () => {
+		it('says, on a person’s form, when they have no login yet for My attendance', async () => {
+			const landing = (employeeId: string) => ({
+				snapshot: { queryParamMap: convertToParamMap({ employeeId }) },
+			});
+			await employees(undefined, landing('e1'));
+			expect(modal('#emp_no_login')?.textContent?.trim()).toBe('payroll_emp_no_login');
+			await employees(undefined, landing('e2'), false, {
+				staff: [person({ id: 'e2', userId: 'adm_7' })],
+			});
+			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
+		});
+
+		it('says nothing of a login on a new person’s form', async () => {
+			const { fixture, redraw } = await employees();
+			(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+			await redraw();
+			expect([document.querySelectorAll('.rev-test-modal').length, modal('#emp_no_login')]).toEqual([1, null]);
+		});
+	});
 });

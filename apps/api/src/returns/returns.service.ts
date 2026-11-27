@@ -194,12 +194,14 @@ export class ReturnsService {
 			]);
 		const invoices = allInvoices.filter((i) => i.status === 'issued');
 		const invoice = invoices[0] ?? null;
+		// A counter sale has no parcel: it is handed over at the counter, so it counts as delivered on the day of its bill
+		// (brief 26 B13: without this the return window never opened and no counter exchange could be made).
 		const deliveredOn =
 			shipments
 				.map((s) => s.deliveredOn)
 				.filter((d): d is string => !!d)
 				.sort()
-				.at(-1) ?? null;
+				.at(-1) ?? (order.channel === 'counter' ? istDay(new Date(order.createdAt)) : null);
 		const window = returnWindow(deliveredOn, settings.windowDays, today);
 		const asked = this.piecesAsked(returns);
 		return {

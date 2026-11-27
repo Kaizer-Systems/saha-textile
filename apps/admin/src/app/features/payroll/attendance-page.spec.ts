@@ -9,11 +9,13 @@ import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
-import { AttendancePage, currentMonth } from './attendance-page';
+import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
@@ -121,6 +123,8 @@ interface Options {
 	grid?: AttendanceMonthGrid | null;
 	permissions?: string[];
 	confirm?: boolean | 'dismissed';
+	/** The reason typed into a reason pop-up, which then runs its action. */
+	reason?: string;
 	gateway?: Record<string, unknown>;
 	/** The route the page was opened by (the worklist's Open), when not the router's own. */
 	route?: unknown;
@@ -142,6 +146,9 @@ async function attendance(options: Options = {}) {
 		),
 		lock: vi.fn(() => of({})),
 		change: vi.fn(() => of({})),
+		markDay: vi.fn(() => of({})),
+		unmarkDay: vi.fn(() => of({})),
+		markEveryone: vi.fn(() => of({})),
 		...options.gateway,
 	};
 	TestBed.configureTestingModule({
@@ -168,14 +175,26 @@ async function attendance(options: Options = {}) {
 				useValue: {
 					open: vi.fn((content: unknown) => {
 						const ref = { close: vi.fn(), dismiss: vi.fn() };
-						if (!(content instanceof TemplateRef))
+						if (!(content instanceof TemplateRef)) {
+							let given: { act?: (reason: string) => Promise<unknown> } | undefined;
+							// A reason pop-up runs its action with the reason typed; a question answers as told.
+							const result = (async () => {
+								await Promise.resolve();
+								if (options.confirm === 'dismissed') throw new Error('dismissed');
+								return given?.act
+									? given.act(options.reason ?? 'Everyone came in')
+									: (options.confirm ?? true);
+							})();
 							return {
-								componentInstance: { start: (ask: unknown) => asked.push(ask) },
-								result:
-									options.confirm === 'dismissed'
-										? Promise.reject(new Error('dismissed'))
-										: Promise.resolve(options.confirm ?? true),
+								componentInstance: {
+									start: (ask: typeof given) => {
+										given = ask;
+										asked.push(ask);
+									},
+								},
+								result,
 							};
+						}
 						refs.push(ref);
 						const view = content.createEmbeddedView({ $implicit: ref });
 						TestBed.inject(ApplicationRef).attachView(view);
@@ -194,7 +213,7 @@ async function attendance(options: Options = {}) {
 	// The Export menu is its own component; this page hands it the source.
 	TestBed.overrideComponent(AttendancePage, {
 		// The Export menu and the Penalties tab are their own components; this page hands them what they show.
-		remove: { imports: [ExportMenu, AttendancePenalties] },
+		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.bare) TestBed.overrideComponent(AttendancePage, { set: { template: '' } });
@@ -693,5 +712,217 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		expect(asked.page.view()).toBe('penalties');
 		const other = await attendance({ route: { snapshot: { queryParamMap: convertToParamMap({ tab: 'grid' }) } } });
 		expect(other.page.view()).toBe('grid');
+	});
+
+	describe('the calendar, the lock’s open days, closures and extra days (N5-N8)', () => {
+		const nobodyOn27 = () => grid({ people: [ASHA, { ...RAFIQ, unmarkedDays: ['2026-11-27'] }] });
+		const actions = async (h: Awaited<ReturnType<typeof attendance>>, day: string) => {
+			h.find<HTMLButtonElement>('#att_view_calendar')?.click();
+			await h.settle();
+			h.find<HTMLButtonElement>(`#att_cal_${day}`)?.click();
+			await h.redraw();
+		};
+
+		it('shows the month as a calendar on its chip, and names the days that wait for an answer', async () => {
+			const h = await attendance({ grid: nobodyOn27() });
+			expect(h.page.blockers().map((b) => [b.day, b.nobody, b.names])).toEqual([
+				['2026-11-06', false, 'Asha Das'],
+				['2026-11-07', false, 'Asha Das'],
+				['2026-11-27', true, 'Asha Das, Rafiq Ali'],
+			]);
+			expect(text(h.find('#att_blockers b'))).toBe('att_blockers_title');
+			expect([h.find('#att_blocker_closed_2026-11-06'), h.find('#att_blocker_open_2026-11-06') === null]).toEqual(
+				[null, false],
+			);
+			expect([
+				h.find('#att_blocker_closed_2026-11-27') === null,
+				h.find('#att_blocker_everyone_2026-11-27') === null,
+			]).toEqual([false, false]);
+			h.find<HTMLButtonElement>('#att_view_calendar')?.click();
+			await h.settle();
+			expect([h.page.view(), h.find('#att_calendar') === null, h.find('#att_cell_emp_1_2026-11-02')]).toEqual([
+				'calendar',
+				false,
+				null,
+			]);
+			const loading = await attendance({ grid: null });
+			expect(loading.page.blockers()).toEqual([]);
+			const locked = await attendance({ grid: grid({ lockedAt: '2026-12-01T05:30:00.000Z' }) });
+			expect(locked.find('#att_blockers')).toBeNull();
+			const manager = await attendance({ grid: nobodyOn27(), permissions: ['attendance.index'] });
+			expect([
+				manager.find('#att_blocker_closed_2026-11-27'),
+				manager.find('#att_blocker_open_2026-11-27') === null,
+			]).toEqual([null, false]);
+		});
+
+		it('offers a day clicked on the calendar to open, or to mark closed or extra, or to take a mark off', async () => {
+			const h = await attendance({
+				grid: grid({ closures: [{ day: '2026-11-16', reason: 'Flooded', paid: true }] }),
+			});
+			await actions(h, '2026-11-02');
+			expect(h.page.picked()?.day).toBe('2026-11-02');
+			expect([
+				inModal('#att_action_open') === null,
+				inModal('#att_action_closed') === null,
+				inModal('#att_action_extra') === null,
+				inModal('#att_action_unmark'),
+			]).toEqual([false, false, false, null]);
+			await actions(h, '2026-11-16');
+			expect([inModal('#att_action_unmark') === null, inModal('#att_action_closed')]).toEqual([false, null]);
+			(inModal('#att_action_unmark') as HTMLButtonElement).click();
+			await h.settle();
+			expect(h.gateway.unmarkDay).toHaveBeenCalledWith('loc_b', '2026-11-16');
+			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_unmarked');
+			h.gateway.unmarkDay.mockReturnValueOnce(throwError(() => refusal('attendance_month_locked')));
+			await h.page.unmark('2026-11-16');
+			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_attendance_month_locked');
+			expect(h.page.busy()).toBe(false);
+		});
+
+		it('opens a waiting day in the grid with its first unmarked person, else the first person', async () => {
+			const h = await attendance();
+			await actions(h, '2026-11-06');
+			(inModal('#att_action_open') as HTMLButtonElement).click();
+			await h.settle();
+			expect([h.page.view(), h.page.form()?.person.employeeId, h.page.form()?.day]).toEqual([
+				'grid',
+				'emp_1',
+				'2026-11-06',
+			]);
+			expect(h.refs[0]?.close).toHaveBeenCalled();
+			h.page.openInGrid('2026-11-02');
+			expect(h.page.form()?.person.employeeId).toBe('emp_1');
+			h.find<HTMLButtonElement>('#att_blocker_open_2026-11-07')?.click();
+			expect(h.page.form()?.day).toBe('2026-11-07');
+			const loading = await attendance({ grid: null });
+			loading.page.openInGrid('2026-11-02');
+			expect(loading.page.form()).toBeNull();
+			const bare = await attendance({ bare: true });
+			bare.page.openInGrid('2026-11-02');
+			expect(bare.page.form()).toBeNull();
+		});
+
+		it('marks a day closed by the company, paid or not, at the stores ticked, with its reason', async () => {
+			const h = await attendance({ grid: nobodyOn27() });
+			h.find<HTMLButtonElement>('#att_blocker_closed_2026-11-27')?.click();
+			await h.redraw();
+			expect(h.page.closure()).toEqual({ day: '2026-11-27', reason: '', paid: true, locationIds: ['loc_b'] });
+			expect(text(inModal('.modal-title'))).toBe('att_closure_title');
+			const save = inModal<HTMLButtonElement>('#att_closure_save') as HTMLButtonElement;
+			expect(save.disabled).toBe(true);
+			await enter(h.redraw, inModal('#att_closure_reason'), '  Flooded  ');
+			expect(save.disabled).toBe(false);
+			(inModal('#att_closure_store_loc_b') as HTMLInputElement).click();
+			await h.redraw();
+			expect([h.page.closure()?.locationIds, save.disabled]).toEqual([[], true]);
+			(inModal('#att_closure_store_loc_s') as HTMLInputElement).click();
+			(inModal('#att_closure_store_loc_b') as HTMLInputElement).click();
+			await enter(h.redraw, inModal('#att_closure_paid'), 'unpaid');
+			save.click();
+			await h.settle();
+			expect(h.gateway.markDay).toHaveBeenCalledWith('2026-11-27', {
+				kind: 'closed',
+				locationIds: ['loc_s', 'loc_b'],
+				reason: 'Flooded',
+				paid: false,
+			});
+			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_cal_saved');
+			h.gateway.markDay.mockReturnValueOnce(throwError(() => refusal('calendar_day_answered')));
+			await h.page.saveClosure();
+			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_calendar_day_answered');
+			await actions(h, '2026-11-02');
+			(inModal('#att_action_closed') as HTMLButtonElement).click();
+			expect(h.page.closure()?.day).toBe('2026-11-02');
+		});
+
+		it('marks an extra working day with its pay rules, each kind of pay and for whom', async () => {
+			const h = await attendance();
+			await actions(h, '2026-11-02');
+			(inModal('#att_action_extra') as HTMLButtonElement).click();
+			await h.redraw();
+			expect(h.page.extra()).toEqual({ day: '2026-11-02', reason: '', rules: [blankRule()] });
+			expect(blankRule()).toEqual({ kind: 'multiple', value: 2, leaveKey: '', who: 'all', employeeIds: [] });
+			const save = inModal<HTMLButtonElement>('#att_extra_save') as HTMLButtonElement;
+			expect([save.disabled, inModal('#att_extra_rule_remove_0'), inModal('app-advanced-dropdown')]).toEqual([
+				true,
+				null,
+				null,
+			]);
+			await enter(h.redraw, inModal('#att_extra_reason'), ' Wedding season ');
+			expect(save.disabled).toBe(false);
+			for (let i = 0; i < 3; i++) (inModal('#att_extra_rule_add') as HTMLButtonElement).click();
+			await h.redraw();
+			await enter(h.redraw, inModal('#att_extra_kind_1'), 'fixed');
+			await enter(h.redraw, inModal('#att_extra_value_1'), '500');
+			await enter(h.redraw, inModal('#att_extra_kind_2'), 'percent');
+			await enter(h.redraw, inModal('#att_extra_value_2'), '150');
+			await enter(h.redraw, inModal('#att_extra_kind_3'), 'comp_off');
+			expect(inModal('#att_extra_leave_0')).toBeNull();
+			await enter(h.redraw, inModal('#att_extra_leave_3'), 'CL');
+			await enter(h.redraw, inModal('#att_extra_value_3'), '1');
+			(inModal('#att_extra_who_3_only') as HTMLInputElement).click();
+			await h.redraw();
+			expect(inModal('app-advanced-dropdown')).not.toBeNull();
+			h.page.pickPeople(3, ['emp_1', 2]);
+			h.page.setExtraRule(0, { who: 'except', employeeIds: ['emp_2'] });
+			h.page.setExtraRule(0, { who: 'all' });
+			await h.page.saveExtra();
+			expect(h.gateway.markDay).toHaveBeenLastCalledWith('2026-11-02', {
+				kind: 'extra',
+				locationId: 'loc_b',
+				reason: 'Wedding season',
+				rules: [
+					{ pay: { kind: 'multiple', times: 2 }, who: 'all', employeeIds: [] },
+					{ pay: { kind: 'fixed', amountINR: 500 }, who: 'all', employeeIds: [] },
+					{ pay: { kind: 'percent', percent: 150 }, who: 'all', employeeIds: [] },
+					{ pay: { kind: 'comp_off', leaveKey: 'CL', days: 1 }, who: 'only', employeeIds: ['emp_1', '2'] },
+				],
+			});
+			(inModal('#att_extra_rule_remove_3') as HTMLButtonElement).click();
+			expect(h.page.extra()?.rules).toHaveLength(3);
+			for (const i of [0, 0, 0]) h.page.removeExtraRule(i);
+			expect(h.page.extra()?.rules).toHaveLength(1);
+		});
+
+		it('changes nothing with no closure or extra day open', async () => {
+			const h = await attendance();
+			h.page.toggleClosureStore('loc_s');
+			h.page.setClosure({ reason: 'x' });
+			h.page.setExtra({ reason: 'x' });
+			h.page.addExtraRule();
+			h.page.removeExtraRule(0);
+			h.page.setExtraRule(0, { value: 3 });
+			await h.page.saveClosure();
+			await h.page.saveExtra();
+			expect([h.page.closure(), h.page.extra(), h.gateway.markDay.mock.calls.length]).toEqual([null, null, 0]);
+		});
+
+		it('marks everyone not yet marked present on a day, with a reason', async () => {
+			const h = await attendance({ grid: nobodyOn27(), reason: 'Stock-taking, everyone in' });
+			h.find<HTMLButtonElement>('#att_blocker_everyone_2026-11-27')?.click();
+			await h.settle();
+			expect(h.asked[0]).toMatchObject({
+				title: 'att_everyone_title',
+				body: 'att_everyone_body',
+				label: 'att_reason',
+				confirm: 'att_everyone_confirm',
+			});
+			expect(h.gateway.markEveryone).toHaveBeenCalledWith('loc_b', '2026-11-27', {
+				status: 'present',
+				reason: 'Stock-taking, everyone in',
+			});
+		});
+
+		it('offers the people at the location by name, and writes a day short', async () => {
+			const h = await attendance();
+			expect(h.page.peopleOptions()).toEqual([
+				{ id: 'emp_1', name: 'Asha Das' },
+				{ id: 'emp_2', name: 'Rafiq Ali' },
+			]);
+			expect(h.page.shortDay('2026-11-02')).toBe(shortDate('2026-11-02'));
+			const loading = await attendance({ grid: null });
+			expect(loading.page.peopleOptions()).toEqual([]);
+		});
 	});
 });

@@ -110,4 +110,27 @@ describe('the attendance gateway', () => {
 		post.flush({});
 		http.verify();
 	});
+
+	it('marks a day closed or extra, takes the mark off, and marks everyone not yet marked', () => {
+		const { gateway, http } = setUp();
+		const closed = { kind: 'closed' as const, locationIds: ['loc_b'], reason: 'Flooded', paid: true };
+		gateway.markDay('2026-11-15', closed).subscribe();
+		const mark = http.expectOne(
+			(req) => req.method === 'POST' && req.urlWithParams === `${api}/calendar/2026-11-15`,
+		);
+		expect(mark.request.body).toEqual(closed);
+		mark.flush([]);
+		gateway.unmarkDay('loc/b', '2026-11-15').subscribe();
+		http.expectOne(
+			(req) => req.method === 'DELETE' && req.urlWithParams === `${api}/calendar/loc%2Fb/2026-11-15`,
+		).flush({ done: true });
+		const everyone = { status: 'present' as const, reason: 'Stock-taking' };
+		gateway.markEveryone('loc/b', '2026-11-27', everyone).subscribe();
+		const all = http.expectOne(
+			(req) => req.method === 'POST' && req.urlWithParams === `${api}/everyone/loc%2Fb/2026-11-27`,
+		);
+		expect(all.request.body).toEqual(everyone);
+		all.flush({ marked: 2 });
+		http.verify();
+	});
 });

@@ -419,5 +419,42 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			const plain = employeeWrite(person());
 			expect(['shift' in plain, 'penaltySet' in plain]).toEqual([false, false]);
 		});
+
+		it('works to the location’s named shifts: its first as the store’s, another by its code, or the person’s own', async () => {
+			const SHIFTS = [
+				{ key: 'S1', name: 'Morning', start: '09:00', end: '17:00', fullDayHours: 8, graceMinutes: 10 },
+				{ key: 'S2', name: 'Evening', start: '14:00', end: '22:00', fullDayHours: 8, graceMinutes: 10 },
+			];
+			const harness = await employees(undefined, undefined, false, {
+				gateway: { rules: rules() },
+				locations: [
+					{ id: 'l1', name: 'Barasat', active: true, stateCode: '19', shifts: SHIFTS },
+					{ id: 'l2', name: 'Warehouse', active: true },
+				],
+			});
+			(harness.fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
+			await harness.redraw();
+			const { page, redraw } = harness;
+			expect([page.locationShifts(), page.storeShift()]).toEqual([SHIFTS, { ...SHIFTS[0], weeklyOff: [0] }]);
+			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
+			expect([...kind.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+				['store', 'emp_shift_store'],
+				['S2', 'Evening (14:00–22:00)'],
+				['own', 'emp_shift_own'],
+			]);
+			expect(page.shiftChoice()).toBe('store');
+			kind.value = 'S2';
+			kind.dispatchEvent(new Event('change'));
+			await redraw();
+			expect([page.form().shiftKey, page.form().shift, page.shiftChoice()]).toEqual(['S2', null, 'S2']);
+			page.setShiftChoice('own');
+			expect([page.shiftChoice(), page.form().shift?.start]).toEqual(['own', '09:00']);
+			page.setShiftChoice('store');
+			expect([page.form().shiftKey, page.form().shift, page.shiftChoice()]).toEqual([null, null, 'store']);
+			page.patch({ locationId: 'l2' });
+			expect(page.locationShifts()).toEqual([]);
+			expect(employeeWrite(person({ shiftKey: 'S2' })).shiftKey).toBe('S2');
+			expect('shiftKey' in employeeWrite(person({ shiftKey: null }))).toBe(false);
+		});
 	});
 });

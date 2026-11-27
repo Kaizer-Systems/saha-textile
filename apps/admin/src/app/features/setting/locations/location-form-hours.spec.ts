@@ -1,0 +1,175 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { TranslocoTestingModule } from '@jsverse/transloco';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { of } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
+
+import { CompanyGateway } from '@core/company/company.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
+import { AuthStore } from '@core/state/auth.store';
+import { NotificationService } from '@data-access/services/notification.service';
+
+import { DEFAULT_HOURS, LocationFormPage } from './location-form';
+
+/** A location's days, hours and named shifts (brief 26 N4), on their own tab beside its details. */
+
+async function location() {
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		imports: [
+			LocationFormPage,
+			TranslocoTestingModule.forRoot({
+				langs: { en: {} },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
+		providers: [
+			provideRouter([]),
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+			{
+				provide: LocationsGateway,
+				useValue: {
+					list: vi.fn(() => of([])),
+					create: vi.fn(() => of({})),
+					save: vi.fn(() => of({})),
+					setActive: vi.fn(() => of({})),
+				},
+			},
+			{ provide: CompanyGateway, useValue: { registrations: () => of([]) } },
+			{ provide: AuthStore, useValue: { permissions: signal(['setting.index', 'location.edit']) } },
+			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
+		],
+	});
+	const fixture = TestBed.createComponent(LocationFormPage);
+	const settle = async () => {
+		for (let i = 0; i < 4; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			fixture.detectChanges();
+		}
+	};
+	await settle();
+	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
+		fixture.nativeElement.querySelector(selector) as T | null;
+	const enter = async (selector: string, value: string) => {
+		const box = find(selector) as HTMLInputElement;
+		box.value = value;
+		box.dispatchEvent(new Event('input'));
+		await settle();
+	};
+	return { fixture, page: fixture.componentInstance, find, enter, settle };
+}
+
+describe('a location’s days, hours and shifts (N4)', () => {
+	it('shows the details first, and the days and hours on their own tab', async () => {
+		const { page, find, settle } = await location();
+		const details = find<HTMLButtonElement>('#location_tab_details') as HTMLButtonElement;
+		const hours = find<HTMLButtonElement>('#location_tab_hours') as HTMLButtonElement;
+		expect([page.tab(), details.classList.contains('btn-theme'), find('#location_open_1')]).toEqual([
+			'details',
+			true,
+			null,
+		]);
+		hours.click();
+		await settle();
+		expect([page.tab(), hours.classList.contains('btn-theme'), find('#location_shift_add') === null]).toEqual([
+			'hours',
+			true,
+			false,
+		]);
+		details.click();
+		await settle();
+		expect([page.tab(), find('#location_shift_add')]).toEqual(['details', null]);
+	});
+
+	it('opens Monday to Saturday 10:00 to 20:00 with Sunday closed, and changes a day from there', async () => {
+		const { page, find, enter, settle } = await location();
+		expect(DEFAULT_HOURS.map((h) => [h.day, h.open, h.from, h.to])).toEqual([
+			[0, false, '10:00', '20:00'],
+			...[1, 2, 3, 4, 5, 6].map((d) => [d, true, '10:00', '20:00']),
+		]);
+		expect([page.hours(), page.form().hours]).toEqual([DEFAULT_HOURS, undefined]);
+		page.tab.set('hours');
+		await settle();
+		expect([find('#location_open_0')?.checked, find('#location_open_1')?.checked]).toEqual([false, true]);
+		find('#location_open_0')?.click();
+		await settle();
+		await enter('#location_from_1', '09:30');
+		await enter('#location_to_1', '21:00');
+		expect(page.form().hours?.slice(0, 3)).toEqual([
+			{ day: 0, open: true, from: '10:00', to: '20:00' },
+			{ day: 1, open: true, from: '09:30', to: '21:00' },
+			{ day: 2, open: true, from: '10:00', to: '20:00' },
+		]);
+	});
+
+	it('adds named shifts under the next free code, kept within a day and the grace allowed, and removes them', async () => {
+		const { page, find, enter, settle } = await location();
+		page.tab.set('hours');
+		await settle();
+		find<HTMLButtonElement>('#location_shift_add')?.click();
+		await settle();
+		expect(page.form().shifts).toEqual([
+			{ key: 'S1', name: '', start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 10 },
+		]);
+		find<HTMLButtonElement>('#location_shift_add')?.click();
+		await settle();
+		await enter('#location_shift_name_1', 'Evening');
+		await enter('#location_shift_start_1', '14:00');
+		await enter('#location_shift_end_1', '22:00');
+		await enter('#location_shift_hours_1', '30');
+		await enter('#location_shift_grace_1', '300');
+		expect(page.form().shifts?.[1]).toEqual({
+			key: 'S2',
+			name: 'Evening',
+			start: '14:00',
+			end: '22:00',
+			fullDayHours: 24,
+			graceMinutes: 240,
+		});
+		page.setShift(1, { start: '', end: '', fullDayHours: 0, graceMinutes: -5 });
+		expect(page.form().shifts?.[1]).toMatchObject({
+			start: '14:00',
+			end: '22:00',
+			fullDayHours: 0.5,
+			graceMinutes: 0,
+		});
+		page.setShift(1, { fullDayHours: 'long', graceMinutes: 'some' });
+		expect(page.form().shifts?.[1]).toMatchObject({ fullDayHours: 0.5, graceMinutes: 0 });
+		// The first shift is left as it was.
+		expect(page.form().shifts?.[0]?.name).toBe('');
+		find<HTMLButtonElement>('#location_shift_remove_0')?.click();
+		await settle();
+		expect(page.form().shifts?.map((sh) => sh.key)).toEqual(['S2']);
+		page.addShift();
+		expect(page.form().shifts?.map((sh) => sh.key)).toEqual(['S2', 'S3']);
+	});
+
+	it('changes or removes no shift on a location without any', async () => {
+		const { page } = await location();
+		page.setShift(0, { name: 'Morning' });
+		expect(page.form().shifts).toEqual([]);
+		page.form.update((f) => ({ ...f, shifts: undefined }));
+		page.removeShift(0);
+		expect(page.form().shifts).toEqual([]);
+	});
+
+	it('holds Save while a shift has no name', async () => {
+		const { page, find, settle } = await location();
+		page.form.update((f) => ({ ...f, name: 'Barasat', shortCode: 'BRS' }));
+		await settle();
+		const save = find<HTMLButtonElement>('#location_save') as HTMLButtonElement;
+		expect([page.unnamedShift(), save.disabled]).toEqual([false, false]);
+		page.addShift();
+		await settle();
+		expect([page.unnamedShift(), save.disabled]).toEqual([true, true]);
+		page.setShift(0, { name: '  ' });
+		expect(page.unnamedShift()).toBe(true);
+		page.setShift(0, { name: 'Morning' });
+		await settle();
+		expect([page.unnamedShift(), save.disabled]).toEqual([false, false]);
+	});
+});

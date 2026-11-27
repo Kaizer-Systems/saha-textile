@@ -94,6 +94,11 @@ async function worklist(options: Options = {}) {
 						pnc_change_cancel: 'cancel it',
 						wl_what_transfer_request: '{{ from }} to {{ to }}',
 						wl_what_expense_claim: '{{ name }} claims {{ amount }}',
+						wl_what_cash_over_limit:
+							'{{name}} holds ₹{{held}}, above its ₹{{limit}} cash limit: deposit to bank',
+						wl_what_cash_deposit: 'Bank deposit of ₹{{amount}} from {{from}} to {{to}}',
+						wl_what_cash_move: 'Cash move of ₹{{amount}} from {{from}} to {{to}}',
+						wl_what_cash_receive: '₹{{amount}} on its way from {{from}} to {{to}}: count it and confirm',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -372,5 +377,23 @@ describe('the worklist (WL1)', () => {
 		};
 		const { page } = await worklist({ rows: [correction] });
 		expect(page.what(correction)).toBe('Asha Das: cancel it');
+	});
+
+	it('words the cash rows: over the limit, a deposit or a move to approve, and cash on its way to count (B4, B5)', async () => {
+		const { page } = await worklist();
+		const cash = (kind: WorklistRow['kind'], params: WorklistRow['params']) =>
+			({ ...(ROWS[0] as WorklistRow), kind, needs: 'approve', area: 'stock', params }) as WorklistRow;
+		const move = { amount: '15,000', from: 'Barasat till', to: 'Counter till' };
+		expect([
+			page.what(cash('cash_over_limit', { name: 'Gariahat store', held: '62,000', limit: '50,000' })),
+			page.what(cash('cash_deposit', { ...move, to: 'HDFC Gariahat' })),
+			page.what(cash('cash_move', move)),
+			page.what(cash('cash_receive', move)),
+		]).toEqual([
+			'Gariahat store holds ₹62,000, above its ₹50,000 cash limit: deposit to bank',
+			'Bank deposit of ₹15,000 from Barasat till to HDFC Gariahat',
+			'Cash move of ₹15,000 from Barasat till to Counter till',
+			'₹15,000 on its way from Barasat till to Counter till: count it and confirm',
+		]);
 	});
 });

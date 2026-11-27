@@ -267,6 +267,73 @@ describe('a location’s refusals in words (B8)', () => {
 	});
 });
 
+describe('a location’s cash limit (B4)', () => {
+	it('keeps the limit typed, never below nothing, and no limit when emptied', async () => {
+		const { fixture, page, el } = await locationForm();
+		const limit = el.querySelector('#location_cash_limit') as HTMLInputElement;
+		const enter = async (value: string) => {
+			limit.value = value;
+			limit.dispatchEvent(new Event('input'));
+			await settle(fixture);
+		};
+		expect([page.form().cashLimitINR, limit.value, limit.disabled]).toEqual([undefined, '', false]);
+		await enter('25000');
+		expect(page.form().cashLimitINR).toBe(25_000);
+		await enter('-10');
+		expect(page.form().cashLimitINR).toBe(0);
+		await enter('');
+		expect(page.form().cashLimitINR).toBeNull();
+		page.setCashLimit('');
+		expect(page.form().cashLimitINR).toBeNull();
+		page.setCashLimit('lots');
+		expect(page.form().cashLimitINR).toBe(0);
+		page.setCashLimit('1200.5');
+		expect(page.form().cashLimitINR).toBe(1_200.5);
+	});
+
+	it('asks who is told only once there is a limit, the location’s accountants first unless picked otherwise', async () => {
+		const { fixture, page, el } = await locationForm();
+		const tell = el.querySelector('#location_cash_tell') as HTMLSelectElement;
+		expect([tell.disabled, tell.value, [...tell.options].map((o) => [o.value, o.textContent?.trim()])]).toEqual([
+			true,
+			'location_first',
+			[
+				['location_first', 'location_cash_tell_location_first'],
+				['business', 'location_cash_tell_business'],
+			],
+		]);
+		page.setCashLimit(null);
+		await settle(fixture);
+		expect(tell.disabled).toBe(true);
+		page.setCashLimit(10_000);
+		await settle(fixture);
+		expect(tell.disabled).toBe(false);
+		tell.value = 'business';
+		tell.dispatchEvent(new Event('change'));
+		await settle(fixture);
+		expect(page.form().cashLimitTell).toBe('business');
+	});
+
+	it('shows a saved limit and who is told, and lets only someone who may edit change them', async () => {
+		const saved = { list: vi.fn(() => of([place({ cashLimitINR: 50_000, cashLimitTell: 'business' })])) };
+		const editor = await locationForm({ gateway: saved });
+		const shown = (el: HTMLElement) =>
+			['#location_cash_limit', '#location_cash_tell'].map((id) => {
+				const box = el.querySelector(id) as HTMLInputElement;
+				return [box.value, box.disabled];
+			});
+		expect(shown(editor.el)).toEqual([
+			['50000', false],
+			['business', false],
+		]);
+		const reader = await locationForm({ gateway: saved, permissions: ['setting.index'] });
+		expect(shown(reader.el)).toEqual([
+			['50000', true],
+			['business', true],
+		]);
+	});
+});
+
 describe('the locations list flags a location without a bank account (B7)', () => {
 	it('marks only the locations that still need one', async () => {
 		TestBed.resetTestingModule();

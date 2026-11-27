@@ -249,7 +249,9 @@ describe('a GST rate on the bill other than our product’s (B12)', () => {
 		gstRatePct,
 		hsnOnBill: hsnCode ?? '',
 	});
-	const codes = (one: EntryFormLine) => previewEntry(HEADER, [one], SETTINGS).warnings.map((w) => [w.code, w.values]);
+	const codes = (one: EntryFormLine, header: EntryHeader = HEADER) =>
+		previewEntry(header, [one], SETTINGS).warnings.map((w) => [w.code, w.values]);
+	const withGst = { ...HEADER, pricesIncludeGst: true };
 
 	it('warns while typing when the bill charges another rate, and not for the same rate, an unknown one or no GST', () => {
 		expect(codes(line(12))).toEqual([['rate_mismatch', { rateOnBill: 12, productRatePct: 5 }]]);
@@ -260,6 +262,25 @@ describe('a GST rate on the bill other than our product’s (B12)', () => {
 		// A kurta (6211) bought at 2,000 a piece is 5%; at 3,000 a piece it is 18%, whatever its selling price.
 		expect(codes(line(5, '6211', 2000))).toEqual([]);
 		expect(codes(line(5, '6211', 3000))).toEqual([['rate_mismatch', { rateOnBill: 5, productRatePct: 18 }]]);
+		// The band ends at 2,500 a piece: 2,500 is still 5%, a paisa over is 18%.
+		expect([codes(line(5, '6211', 2500)), codes(line(5, '6211', 2500.01))]).toEqual([
+			[],
+			[['rate_mismatch', { rateOnBill: 5, productRatePct: 18 }]],
+		]);
+	});
+
+	it('takes the GST out of a price that includes it before judging a garment’s band', () => {
+		// 2,700 with 18% in is 2,288 a piece: the band says 5%.
+		expect(codes(line(18, '6211', 2700), withGst)).toEqual([
+			['rate_mismatch', { rateOnBill: 18, productRatePct: 5 }],
+		]);
+		// 2,600 with 5% in is 2,476: 5% is right. 3,000 with 18% in is 2,542: 18% is right.
+		expect([codes(line(5, '6211', 2600), withGst), codes(line(18, '6211', 3000), withGst)]).toEqual([[], []]);
+	});
+
+	it('asks nothing of a product whose HSN the GST rules don’t place', () => {
+		// Cosmetics (3304) and an HSN that isn't four, six or eight digits carry no rate to compare.
+		expect([codes(line(18, '3304')), codes(line(12, '62'))]).toEqual([[], []]);
 	});
 
 	it('asks the reason on a line whose rate alone differs, in red until given, and not where the rate is ours', () => {

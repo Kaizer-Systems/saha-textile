@@ -634,11 +634,13 @@ export class AdminOrdersService {
 					}
 				: {}),
 		});
-		if (input.to === 'cancelled')
+		// Refused above without `cancel`, so a cancelled order always carries its reason.
+		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
+		if (cancel)
 			await auditOrdersChange(this.audit, actor.id, 'order.cancel', 'order', id, {
 				orderNumber: order.orderNumber,
-				reason: input.cancel?.reason ?? '',
-				note: input.cancel?.note ?? '',
+				reason: cancel.reason,
+				note: cancel.note ?? '',
 				totalINR: order.totalINR,
 			});
 		return this.detail(id, now);

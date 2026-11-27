@@ -138,7 +138,10 @@ export function monthPay(input: PayInput): PayResult {
 	const pfEmployeePaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
 	const epsPaise = input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0;
 	const pfEmployerPaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
-	const esiDue = input.esiOn && grossPaise > 0 && grossPaise <= r.esiGrossLimitPaise;
+	// Brief 26 N6: coverage is judged on the month's own pay; extra-day pay and arrears are wages for the
+	// contribution but don't take a person out of ESI.
+	const coveredOn = grossPaise - (input.extraPaise ?? 0) - (input.arrears?.grossPaise ?? 0);
+	const esiDue = input.esiOn && grossPaise > 0 && coveredOn <= r.esiGrossLimitPaise;
 	const esiEmployeePaise = esiDue ? rupeeUp((grossPaise * r.esiEmployeePct) / 100) : 0;
 	const esiEmployerPaise = esiDue ? rupeeUp((grossPaise * r.esiEmployerPct) / 100) : 0;
 	const ptPaise =

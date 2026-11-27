@@ -222,11 +222,15 @@ export class AdminAuthController {
 		// per-address five let any five failures lock PIN login for every operator sharing a
 		// carrier-grade NAT address.
 		const limit = await this.auth.checkRateLimit('admin_pin_login', { ip: request.ip });
-		if (!limit.allowed) throw tooManyRequests(limit, reply);
+		if (!limit.allowed) {
+			await this.signIn(request, 'locked', null, 'pin', 'too_many_attempts');
+			throw tooManyRequests(limit, reply);
+		}
 
 		const user = await this.auth.findAuthUserByIdentifier(body.identifier);
 		if (!user || user.status !== 'active') {
 			await this.auth.recordRateLimitFailure('admin_pin_login', { ip: request.ip });
+			await this.signIn(request, 'failed', user?.id ?? null, 'pin', user ? 'account_off' : 'no_such_login');
 			throw new UnauthorizedException('Invalid credentials');
 		}
 

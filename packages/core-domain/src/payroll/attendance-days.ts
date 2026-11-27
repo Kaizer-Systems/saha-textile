@@ -77,7 +77,7 @@ export function storeCalendar(
 	shift: Shift,
 	holidays: readonly Holiday[],
 	marked: readonly MarkedDay[] = [],
-): StoreCalendar {
+): Required<StoreCalendar> {
 	const off = shift.weeklyOff ?? [0];
 	const here = marked.filter((m) => m.locationId === locationId && m.day.startsWith(`${month}-`));
 	return {

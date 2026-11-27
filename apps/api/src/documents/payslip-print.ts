@@ -121,7 +121,8 @@ export function payslipData(input: PayslipInput): DocumentData {
 		zero: !row.arrearsPaise,
 	});
 	// Brief 26 N6: pay for extra working days, one line naming the days.
-	const extraDays = (row.extraDays ?? []).map((x) => Number(x.day.slice(8))).join(', ');
+	// A day with two pay rules is named once.
+	const extraDays = [...new Set((row.extraDays ?? []).map((x) => Number(x.day.slice(8))))].join(', ');
 	earnings.push({
 		cells: {
 			head: extraDays ? `Extra day pay (${extraDays} ${monthShort(input.month)})` : 'Extra day pay',

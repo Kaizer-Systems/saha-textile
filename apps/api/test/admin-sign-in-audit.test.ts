@@ -119,7 +119,7 @@ describe('PIN sign-in records', () => {
 		expect(h.signIns.record.mock.calls).toEqual([['success', { userId: 'adm_1', method: 'pin', ...seen }]]);
 	});
 
-	it('records nothing for an unknown or switched-off login, or an address over its limit, by PIN', async () => {
+	it('records an unknown or switched-off login, and an address over its limit, by PIN too', async () => {
 		const h = harness();
 		h.auth.findAuthUserByIdentifier.mockResolvedValueOnce(null);
 		await expect(h.controller.pinLogin(pin as never, request, reply())).rejects.toBeInstanceOf(
@@ -131,7 +131,12 @@ describe('PIN sign-in records', () => {
 		);
 		h.auth.checkRateLimit.mockResolvedValueOnce({ allowed: false, scope: 'ip', retryAfterSeconds: 60 });
 		await expect(h.controller.pinLogin(pin as never, request, reply())).rejects.toBeInstanceOf(HttpException);
-		expect(h.signIns.record).not.toHaveBeenCalled();
+		// Brief 26 N10: PIN sign-ins leave the same trace as password ones.
+		expect(h.signIns.record.mock.calls).toEqual([
+			['failed', { userId: null, method: 'pin', reason: 'no_such_login', ...seen }],
+			['failed', { userId: user.id, method: 'pin', reason: 'account_off', ...seen }],
+			['locked', { userId: null, method: 'pin', reason: 'too_many_attempts', ...seen }],
+		]);
 	});
 });
 

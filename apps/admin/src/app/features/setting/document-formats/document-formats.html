@@ -125,7 +125,7 @@
 									</a>
 								</li>
 								<!-- Brief 26 N12: a format not in use can go, when its document keeps another. -->
-								@if (!format.active && item.formats.length > 1) {
+								@if (!format.active && !format.seeded && item.formats.length > 1) {
 								<li *hasPermission="'setting.edit'">
 									<a
 										href="javascript:void(0)"

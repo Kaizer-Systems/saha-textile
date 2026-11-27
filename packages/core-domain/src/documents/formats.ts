@@ -137,9 +137,14 @@ export function switchOffRefusal(formats: readonly DocumentFormat[], id: string)
 export const MULTI_ACTIVE_DOCS: readonly DocumentKind[] = [];
 
 /** N12: why a format can't be deleted: it is the one in use, or the last one the document has; null when it can. */
-export function deleteRefusal(formats: readonly DocumentFormat[], id: string): 'active' | 'only_format' | null {
+export function deleteRefusal(
+	formats: readonly DocumentFormat[],
+	id: string,
+): 'active' | 'only_format' | 'seeded' | null {
 	const format = formats.find((row) => row.id === id);
 	if (!format) return null;
+	// Ours, written by the release step: copied and switched off, never deleted (it would only come back).
+	if (format.seeded) return 'seeded';
 	if (format.active && !MULTI_ACTIVE_DOCS.includes(format.doc)) return 'active';
 	return formats.filter((row) => row.doc === format.doc).length <= 1 ? 'only_format' : null;
 }

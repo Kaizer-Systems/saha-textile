@@ -447,7 +447,11 @@ export class AttendanceDaysService {
 	/** The employee a login belongs to (AT-D1: the employee's user), and the login. */
 	private async me(principal: AuthenticatedPrincipal | undefined): Promise<{ e: Employee; userId: string }> {
 		const userId = principal?.userId;
-		const mine = (await this.employees.list()).find((e) => !!userId && e.userId === userId && !e.leftOn);
+		const today = istDay(new Date());
+		// Someone serving notice (leaving later) is still here until their last day.
+		const mine = (await this.employees.list()).find(
+			(e) => !!userId && e.userId === userId && (!e.leftOn || e.leftOn >= today),
+		);
 		if (!mine || !userId) throw new NotFoundException(accountsRefusal('attendance_no_employee'));
 		return { e: mine, userId };
 	}
@@ -547,7 +551,8 @@ export class AttendanceDaysService {
 		ask: LeaveAsk,
 		now = new Date(),
 	): Promise<AttendanceDay[]> {
-		const e = (await this.employees.list()).find((x) => x.id === employeeId && !x.leftOn);
+		const today = istDay(now);
+		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.inScope(principal, e.locationId);
 		return this.leaveFor(e, who.userId, ask, who.permissions.includes('attendance.edit'), now);
@@ -621,7 +626,8 @@ export class AttendanceDaysService {
 		for (let d = ask.from; d <= ask.to; d = nextDay(d)) {
 			if (!rule.taking.countOffsBetween) {
 				const month = monthOf(d);
-				const calendar = calendars.get(month) ?? (await this.monthContext(month)).calendar(e.locationId);
+				// The person's own weekly offs (their own shift), not only the store's.
+				const calendar = calendars.get(month) ?? (await this.monthContext(month)).calendarFor(e);
 				calendars.set(month, calendar);
 				if (calendar.offDays.includes(d) || calendar.holidays.some((h) => h.day === d)) continue;
 			}
@@ -647,8 +653,8 @@ export class AttendanceDaysService {
 			lockedAt: (await this.months.get(month))?.lockedAt ?? null,
 			offDays: calendar.offDays,
 			holidays: calendar.holidays,
-			closures: calendar.closures ?? [],
-			extraDays: calendar.extraDays ?? [],
+			closures: calendar.closures,
+			extraDays: calendar.extraDays,
 			leaveTypes: context.leaveTypes(locationId).map((t) => ({ key: t.key, name: t.name })),
 			people: people.map((e) => {
 				const mine = days.filter((d) => d.employeeId === e.id);
@@ -949,7 +955,7 @@ export class AttendanceDaysService {
 			const free = [
 				...calendar.offDays,
 				...calendar.holidays.map((h) => h.day),
-				...(calendar.closures ?? []).map((c) => c.day),
+				...calendar.closures.map((c) => c.day),
 			];
 			if (free.includes(day)) continue;
 			await this.saveOrConflict(
@@ -994,14 +1000,17 @@ export class AttendanceDaysService {
 		const rows = [];
 		for (const e of people) {
 			const { set, fired } = await penalties.fired(e, month);
-			const taken = await this.penaltyTaken(e, month, context);
+			// need() above makes sure the penalties service is there, so this is always worked out.
+			const taken = (await this.penaltyTaken(e, month, context)) as NonNullable<
+				Awaited<ReturnType<AttendanceDaysService['penaltyTaken']>>
+			>;
 			rows.push({
 				employeeId: e.id,
 				name: e.name,
 				setName: set?.name ?? null,
 				fired,
-				corrections: taken?.record?.corrections ?? [],
-				taken: { leaveByType: taken?.leaveByType ?? {}, withoutPay: taken?.withoutPay ?? 0 },
+				corrections: taken.record?.corrections ?? [],
+				taken: { leaveByType: taken.leaveByType, withoutPay: taken.withoutPay },
 			});
 		}
 		return {

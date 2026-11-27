@@ -14,6 +14,6 @@ import { PettyService } from './petty.service';
 	imports: [AccountsTemplatesModule, LedgerModule, LocationsModule, OrdersSetupModule],
 	controllers: [CashController],
 	providers: [CashService, PettyService, ClaimsService],
-	exports: [CashService],
+	exports: [CashService, ClaimsService],
 })
 export class CashModule {}

@@ -25,7 +25,9 @@ import {
 	SALARY_TEMPLATE_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
+import { CashModule } from '../cash/cash.module';
 import { DocumentsModule } from '../documents/documents.module';
+import { TransfersModule } from '../transfers/transfers.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 
@@ -52,7 +54,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 
 /** Payroll (accounts brief S). */
 @Module({
-	imports: [LedgerModule, DocumentsModule, OrdersSetupModule],
+	imports: [LedgerModule, DocumentsModule, OrdersSetupModule, TransfersModule, CashModule],
 	controllers: [
 		PayrollController,
 		PayrollSetupController,

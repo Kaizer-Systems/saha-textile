@@ -41,6 +41,8 @@ import { IncrementsController, IncrementsService } from '../src/payroll/incremen
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
+import { CashModule } from '../src/cash/cash.module';
+import { TransfersModule } from '../src/transfers/transfers.module';
 import { PenaltiesService } from '../src/payroll/penalties';
 import { SalaryRevisionsController, SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
@@ -143,6 +145,8 @@ describe('the payroll module', () => {
 			LedgerModule,
 			DocumentsModule,
 			OrdersSetupModule,
+			TransfersModule,
+			CashModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,

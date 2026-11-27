@@ -835,7 +835,7 @@ describe('penalty corrections on the worklist (PN3, WL)', () => {
 		expect(rows[0]).toMatchObject({
 			kind: 'penalty_correction',
 			needs: 'approve',
-			area: 'payroll',
+			area: 'attendance',
 			askedBy: 'adm_manager',
 			since: '2026-11-20T06:00:00.000Z',
 			answerable: true,

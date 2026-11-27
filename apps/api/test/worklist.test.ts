@@ -186,17 +186,19 @@ describe('the worklist (WL1, WL2)', () => {
 	});
 
 	it('hands each route to the service', () => {
-		const svc = { rows: vi.fn(), count: vi.fn(), answer: vi.fn() };
+		const svc = { rows: vi.fn(), count: vi.fn(), answer: vi.fn(), mine: vi.fn() };
 		const c = new WorklistController(svc as never);
 		c.rows(everyone);
 		c.count(everyone);
+		c.mine(everyone);
 		c.approve('attendance_change:amit_2026-11-07', everyone);
+		// Brief 26 N2: the reason given with ✕ reaches the item (a transfer's refusal keeps it).
 		c.reject('attendance_change:amit_2026-11-07', { reason: 'No' }, everyone);
 		expect(svc.answer.mock.calls).toEqual([
 			[everyone, 'attendance_change:amit_2026-11-07', true],
-			[everyone, 'attendance_change:amit_2026-11-07', false],
+			[everyone, 'attendance_change:amit_2026-11-07', false, 'No'],
 		]);
-		expect([svc.rows, svc.count].map((f) => f.mock.calls.length)).toEqual([1, 1]);
+		expect([svc.rows, svc.count, svc.mine].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
 	});
 });
 

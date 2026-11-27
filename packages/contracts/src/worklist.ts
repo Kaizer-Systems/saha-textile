@@ -15,6 +15,9 @@ export const WorklistKind = z.enum([
 	'stock_approval',
 	// Brief 26 PN4: a penalty correction asked for by a manager who may only ask.
 	'penalty_correction',
+	// Brief 26 N2: a transfer between locations to approve, and a staff expense claim to decide.
+	'transfer_request',
+	'expense_claim',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 
@@ -22,8 +25,10 @@ export const WorklistRow = z.object({
 	/** `<kind>:<the item's own id>`. */
 	id: z.string(),
 	kind: WorklistKind,
-	needs: z.enum(['approve', 'fix', 'check']),
-	area: z.enum(['payroll', 'stock', 'accounts']),
+	/** `waiting`: a row of "Asked by me" (N1), still waiting on someone else. */
+	needs: z.enum(['approve', 'fix', 'check', 'waiting']),
+	/** N1: the tab the row is under. */
+	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts']),
 	params: z.record(z.string(), z.union([z.string(), z.number()])),
 	askedBy: z.string().nullable(),
 	since: z.string(),

@@ -533,6 +533,33 @@ export class AttendanceDaysService {
 		now = new Date(),
 	): Promise<AttendanceDay[]> {
 		const { e, userId } = await this.me(principal);
+		return this.leaveFor(e, userId, ask, false, now);
+	}
+
+	/**
+	 * Brief 26 N3: leave applied for someone else (a person without a login): with "attendance.edit" it is taken at
+	 * once; otherwise it is asked for and waits on the worklist, like a day's change. The same rules as asking for it
+	 * oneself: the type in force, half days, notice, the balance.
+	 */
+	async leaveForOther(
+		principal: AuthenticatedPrincipal | undefined,
+		employeeId: string,
+		ask: LeaveAsk,
+		now = new Date(),
+	): Promise<AttendanceDay[]> {
+		const e = (await this.employees.list()).find((x) => x.id === employeeId && !x.leftOn);
+		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
+		const who = await this.inScope(principal, e.locationId);
+		return this.leaveFor(e, who.userId, ask, who.permissions.includes('attendance.edit'), now);
+	}
+
+	private async leaveFor(
+		e: Employee,
+		userId: string,
+		ask: LeaveAsk,
+		direct: boolean,
+		now: Date,
+	): Promise<AttendanceDay[]> {
 		await this.refuseLocked(monthOf(ask.from));
 		await this.refuseLocked(monthOf(ask.to));
 		const today = istDay(now);
@@ -566,17 +593,19 @@ export class AttendanceDaysService {
 			};
 			out.push(
 				await this.saveOrConflict(
-					{
-						...(saved ?? blankDay(e, d)),
-						pending: { ...change, askedBy: userId, askedAt: now.toISOString() },
-					},
+					direct
+						? { ...(saved ?? blankDay(e, d)), ...change, changedBy: userId, pending: null }
+						: {
+								...(saved ?? blankDay(e, d)),
+								pending: { ...change, askedBy: userId, askedAt: now.toISOString() },
+							},
 					saved ? saved.version : null,
 				),
 			);
 		}
 		await this.log(
 			userId,
-			'attendance.leave.ask',
+			direct ? 'attendance.leave.apply' : 'attendance.leave.ask',
 			{ type: 'employee', id: e.id },
 			[],
 			{ leaveKey: ask.leaveKey, from: ask.from, to: ask.to, days: asking, reason: ask.reason },
@@ -1034,6 +1063,27 @@ export class AttendanceDaysService {
 		return (await penalties.store.get(e.id, month)) as PenaltyMonth;
 	}
 
+	/** Brief 26 N1: the days the signed-in person asked to change, or leave they asked for, still waiting. */
+	async myRequests(principal: AuthenticatedPrincipal | undefined): Promise<AttendanceDay[]> {
+		const me = principal?.userId;
+		if (!me) return [];
+		return (await this.days.pending(null)).filter((d) => d.pending?.askedBy === me);
+	}
+
+	/** N1: the penalty corrections the signed-in person asked for, still waiting. */
+	async myPenaltyRequests(
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ record: PenaltyMonth; correction: PenaltyCorrection }[]> {
+		const me = principal?.userId;
+		if (!me || !this.penalties) return [];
+		const records = await this.penalties.store.waiting(null);
+		return records.flatMap((record) =>
+			record.corrections
+				.filter((c) => c.status === 'waiting' && c.askedBy === me)
+				.map((correction) => ({ record, correction })),
+		);
+	}
+
 	/** PN3, WL: the penalty corrections waiting on approval in the user's stores. */
 	async waitingPenalties(
 		principal: AuthenticatedPrincipal | undefined,
@@ -1137,6 +1187,17 @@ export class AttendanceDaysController {
 	@ApiOperation({ operationId: 'attendanceAskLeave', summary: 'Ask for leave (AT1)' })
 	askLeave(@Body(new ZodValidationPipe(LeaveAsk)) body: LeaveAsk, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.attendance.askLeave(principal, body);
+	}
+
+	@Post('leave/:employeeId')
+	@RequirePermissions('attendance.index')
+	@ApiOperation({ operationId: 'attendanceLeaveFor', summary: 'Apply leave for someone, or ask for it (N3)' })
+	leaveFor(
+		@Param('employeeId') employeeId: string,
+		@Body(new ZodValidationPipe(LeaveAsk)) body: LeaveAsk,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.attendance.leaveForOther(principal, employeeId, body);
 	}
 
 	@Get('grid')

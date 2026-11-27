@@ -10,6 +10,7 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	Optional,
 	Param,
 	Post,
 } from '@nestjs/common';
@@ -38,6 +39,8 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { ClaimsService } from '../cash/claims.service';
+import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
 import { PayrollRulesService } from './payroll-rules.service';
 
@@ -57,7 +60,7 @@ export class WorklistService {
 		@Inject(AttendanceDaysService)
 		private readonly attendance: Pick<
 			AttendanceDaysService,
-			'pending' | 'decide' | 'waitingPenalties' | 'decidePenalty'
+			'pending' | 'decide' | 'waitingPenalties' | 'decidePenalty' | 'myRequests' | 'myPenaltyRequests'
 		>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list' | 'get' | 'save'>,
@@ -65,7 +68,55 @@ export class WorklistService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY) private readonly stock: Pick<AdjustmentRequestRepository, 'list'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		// Brief 26 N2: transfers to approve and expense claims to decide (optional, so older compositions start).
+		@Optional()
+		@Inject(TransfersService)
+		private readonly transfers: Pick<TransfersService, 'list' | 'decide'> | null = null,
+		@Optional() @Inject(ClaimsService) private readonly claims: Pick<ClaimsService, 'list'> | null = null,
 	) {}
+
+	/** N2: a wide period for lists that page by dates. */
+	private static readonly SINCE = '2020-01-01';
+
+	/** N2: transfers asked for between locations, waiting for approval. */
+	private async transferRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
+		if (!this.transfers) return [];
+		const page = await this.transfers.list(
+			{ from: WorklistService.SINCE, to: today, chip: 'requested', search: '', page: 1, pageSize: 100 },
+			principal,
+		);
+		return page.items.map((t) => ({
+			id: `transfer_request:${t.id}`,
+			kind: 'transfer_request',
+			needs: 'approve',
+			area: 'stock',
+			params: { number: t.number, from: t.fromName, to: t.toName, version: t.version },
+			askedBy: t.requestedBy,
+			since: t.createdAt,
+			open: { path: ['/transfers'], query: { id: t.id } },
+			answerable: true,
+		}));
+	}
+
+	/** N2: staff expense claims waiting for a decision (decided on their page, where the pay-back is chosen). */
+	private async claimRows(principal: AuthenticatedPrincipal | undefined, today: string): Promise<WorklistRow[]> {
+		if (!this.claims) return [];
+		const page = await this.claims.list(
+			{ from: WorklistService.SINCE, to: today, chip: 'waiting', search: '', page: 1, pageSize: 100 },
+			principal,
+		);
+		return page.items.map((c) => ({
+			id: `expense_claim:${c.id}`,
+			kind: 'expense_claim',
+			needs: 'approve',
+			area: 'purchases',
+			params: { number: c.number, name: c.staffName, amount: c.amountPaise / 100, what: c.whatFor },
+			askedBy: c.staffUserId,
+			since: c.spentOn,
+			open: { path: ['/cash/claims'], query: { id: c.id } },
+			answerable: false,
+		}));
+	}
 
 	async rows(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
 		const may = (code: string) => !!principal?.permissions.includes(code);
@@ -80,7 +131,7 @@ export class WorklistService {
 					id: `${leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
 					kind: leave ? 'leave_asked' : 'attendance_change',
 					needs: 'approve',
-					area: 'payroll',
+					area: 'attendance',
 					params: {
 						name: name(d.employeeId),
 						day: d.day,
@@ -109,7 +160,7 @@ export class WorklistService {
 					id: `penalty_correction:${record.employeeId}.${record.month}.${correction.id}`,
 					kind: 'penalty_correction',
 					needs: 'approve',
-					area: 'payroll',
+					area: 'attendance',
 					params: {
 						name: name(record.employeeId),
 						month: record.month,
@@ -168,6 +219,84 @@ export class WorklistService {
 					answerable: false,
 				});
 		}
+		const today = istDay(now);
+		if (may('transfer.approve')) out.push(...(await this.transferRows(principal, today)));
+		if (may('cash.manage')) out.push(...(await this.claimRows(principal, today)));
+		return out.sort((a, b) => b.since.localeCompare(a.since));
+	}
+
+	/**
+	 * N1 "Asked by me": what the signed-in person asked for that still waits on someone else: days changed and leave
+	 * asked, penalty corrections, stock write-offs and counts, transfers and expense claims.
+	 */
+	async mine(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<WorklistRow[]> {
+		const me = principal?.userId;
+		if (!me) return [];
+		const out: WorklistRow[] = [];
+		const waiting = (
+			id: string,
+			kind: WorklistRow['kind'],
+			area: WorklistRow['area'],
+			params: WorklistRow['params'],
+			since: string,
+			open: WorklistRow['open'],
+		): WorklistRow => ({ id, kind, needs: 'waiting', area, params, askedBy: me, since, open, answerable: false });
+		const people = await this.employees.list();
+		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
+		for (const d of await this.attendance.myRequests(principal)) {
+			const p = d.pending as NonNullable<typeof d.pending>;
+			const leave = !!p.leaveKey && (p.status === 'leave' || p.status === 'half');
+			out.push(
+				waiting(
+					`${leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
+					leave ? 'leave_asked' : 'attendance_change',
+					'attendance',
+					{ name: name(d.employeeId), day: d.day, from: d.status, to: p.status, leave: p.leaveKey ?? '' },
+					p.askedAt,
+					{ path: ['/payroll/attendance'], query: { month: d.day.slice(0, 7), locationId: d.locationId } },
+				),
+			);
+		}
+		for (const { record, correction } of await this.attendance.myPenaltyRequests(principal)) {
+			const c = correction.change;
+			out.push(
+				waiting(
+					`penalty_correction:${record.employeeId}.${record.month}.${correction.id}`,
+					'penalty_correction',
+					'attendance',
+					{
+						name: name(record.employeeId),
+						month: record.month,
+						change: c.kind,
+						days: c.kind === 'cancel' ? 0 : c.days,
+						leave: c.kind === 'add' ? (c.leaveKey ?? '') : '',
+						reason: c.reason,
+					},
+					correction.askedAt,
+					{
+						path: ['/payroll/attendance'],
+						query: { month: record.month, locationId: record.locationId, tab: 'penalties' },
+					},
+				),
+			);
+		}
+		const stock = await this.stock.list({ status: 'pending', page: 1, pageSize: 100 });
+		for (const a of stock.items.filter((x) => x.requestedBy === me))
+			out.push(
+				waiting(
+					`stock_approval:${a.id}`,
+					'stock_approval',
+					'stock',
+					{ title: a.title, quantity: a.quantity, kind: a.kind },
+					a.requestedAt,
+					{ path: ['/stock/approvals'], query: { id: a.id } },
+				),
+			);
+		const today = istDay(now);
+		for (const row of await this.transferRows(principal, today))
+			if (row.askedBy === me) out.push({ ...row, needs: 'waiting', answerable: false });
+		for (const row of await this.claimRows(principal, today))
+			if (row.askedBy === me) out.push({ ...row, needs: 'waiting' });
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 
@@ -270,9 +399,24 @@ export class WorklistService {
 	}
 
 	/** ✓ or ✕ in a row: only yes-or-no items (attendance changes and leave asked for, by day). */
-	async answer(principal: AuthenticatedPrincipal | undefined, id: string, approve: boolean): Promise<{ done: true }> {
+	async answer(
+		principal: AuthenticatedPrincipal | undefined,
+		id: string,
+		approve: boolean,
+		reason = '',
+	): Promise<{ done: true }> {
 		const [kind, ref] = id.split(':') as [string, string | undefined];
 		const at = ref?.lastIndexOf('_') ?? -1;
+		if (kind === 'transfer_request' && ref && this.transfers) {
+			const t = (await this.rows(principal)).find((r) => r.id === id);
+			if (!t) throw new NotFoundException(accountsRefusal('worklist_item_gone'));
+			await this.transfers.decide(
+				ref,
+				{ approve, reason: reason || '', version: Number(t.params['version']) },
+				principal,
+			);
+			return { done: true };
+		}
 		if (kind === 'penalty_correction' && ref) {
 			const [employeeId, month, correctionId] = ref.split('.') as [
 				string,
@@ -324,9 +468,16 @@ export class WorklistController {
 	@ApiOperation({ operationId: 'worklistReject', summary: 'Answer a yes-or-no row with ✕, with a reason (WL1)' })
 	reject(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(WorklistAnswer)) _body: WorklistAnswer,
+		@Body(new ZodValidationPipe(WorklistAnswer)) body: WorklistAnswer,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.worklist.answer(principal, id, false);
+		return this.worklist.answer(principal, id, false, body.reason);
+	}
+
+	@Get('mine')
+	@Header('Cache-Control', 'no-store')
+	@ApiOperation({ operationId: 'worklistMine', summary: 'What I asked for that still waits (N1)' })
+	mine(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.worklist.mine(principal);
 	}
 }

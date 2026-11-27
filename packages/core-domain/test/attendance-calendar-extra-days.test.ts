@@ -177,4 +177,27 @@ describe('a month’s pay with extra working days (N6)', () => {
 		expect([plain.esiEmployeePaise, extra.esiEmployeePaise]).toEqual([113_00, 120_00]);
 		expect(monthPay({ ...base, extraPaise: 0 })).toEqual(plain);
 	});
+
+	const nearLimit = { ...base, structure: { ...base.structure, basic: 14_500_00, special: 6_000_00 } };
+
+	it('keeps someone covered by ESI when extra-day pay takes the month over ₹21,000, on the full gross', () => {
+		// ₹20,500 a month: covered, ₹154 at 0.75%.
+		expect(monthPay(nearLimit).esiEmployeePaise).toBe(154_00);
+		const extra = monthPay({ ...nearLimit, extraPaise: 1_000_00 });
+		// ₹21,500 with ₹1,000 of extra-day pay: still covered, ESI on all of it (₹161.25 and ₹698.75, up to the rupee).
+		expect(extra.grossPaise).toBe(21_500_00);
+		expect([extra.esiEmployeePaise, extra.esiEmployerPaise]).toEqual([162_00, 699_00]);
+	});
+
+	it('keeps someone covered when arrears take the month over, and leaves out someone whose own pay is over', () => {
+		const arrears = monthPay({ ...nearLimit, arrears: { grossPaise: 2_000_00, pfWagesPaise: 1_000_00 } });
+		expect(arrears.grossPaise).toBe(22_500_00);
+		expect(arrears.esiEmployeePaise).toBe(169_00);
+		const over = { ...base, structure: { ...base.structure, basic: 16_000_00, special: 6_000_00 } };
+		expect(monthPay(over).esiEmployeePaise).toBe(0);
+		expect(monthPay({ ...over, extraPaise: 1_000_00 }).esiEmployeePaise).toBe(0);
+		// At exactly ₹21,000 of the month's own pay, still covered: ₹161.25 on ₹21,500, up to the rupee.
+		const atLimit = { ...base, structure: { ...base.structure, basic: 15_000_00, special: 6_000_00 } };
+		expect(monthPay({ ...atLimit, extraPaise: 500_00 }).esiEmployeePaise).toBe(162_00);
+	});
 });

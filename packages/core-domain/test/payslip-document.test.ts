@@ -8,6 +8,7 @@ import {
 	ourBlocks,
 	seedDocumentFormats,
 } from '../src/documents/index';
+import { deleteRefusal } from '../src/documents/formats';
 import { isGstDocument, renderSeriesNumber, seriesKey } from '../src/orders/numbering';
 
 /**
@@ -135,5 +136,17 @@ describe('the payslip’s number', () => {
 		expect(renderSeriesNumber(PS, '2026-27', 1)).toBe('PS/26-27/000001');
 		expect(seriesKey('payslip', PS, '2026-27')).toEqual({ series: 'doc:payslip', period: '2026-27' });
 		expect(isGstDocument('payslip')).toBe(false);
+	});
+});
+
+describe('deleting a seeded payslip format', () => {
+	it('refuses to delete one of ours, even switched off, since the release step would only write it back', () => {
+		const seeds = seedDocumentFormats().filter((row) => row.doc === 'payslip');
+		const compact = seeds.find((row) => row.paper === 'a5');
+		expect(compact).toMatchObject({ seeded: true, active: false });
+		expect(deleteRefusal(seeds, compact?.id as string)).toBe('seeded');
+		// A copy of it is the shop's own, and may go once another format stays.
+		const copy = { ...(compact as (typeof seeds)[number]), id: 'dfm_payslip_copy', seeded: false };
+		expect(deleteRefusal([...seeds, copy], 'dfm_payslip_copy')).toBeNull();
 	});
 });

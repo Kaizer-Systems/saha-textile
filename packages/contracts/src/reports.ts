@@ -68,16 +68,66 @@ const FieldKey = z.string().trim().min(1).max(40);
 
 export const ReportFilter = z.object({
 	field: FieldKey,
-	op: z.enum(['is', 'isNot', 'in', 'contains', 'gt', 'lt', 'between']),
+	op: z.enum([
+		'is',
+		'isNot',
+		'in',
+		'contains',
+		'gt',
+		'lt',
+		'between',
+		// Brief 26 N9 (approved 2026-11-27): the wider set of tests.
+		'notIn',
+		'notContains',
+		'startsWith',
+		'endsWith',
+		'empty',
+		'notEmpty',
+		'gte',
+		'lte',
+		'notBetween',
+		'lastDays',
+		'thisMonth',
+		'prevMonth',
+		'timeBetween',
+		'sameAs',
+		'notSameAs',
+	]),
 	values: z.array(z.string().max(80)).max(50),
 });
 export type ReportFilter = z.infer<typeof ReportFilter>;
+
+/** N9: how a group's conditions join. */
+export const ReportMatch = z.enum(['all', 'any', 'none']);
+export type ReportMatch = z.infer<typeof ReportMatch>;
+
+/** N9: conditions joined by all, any or none, with groups inside; a report's groups nest up to three deep. */
+export interface ReportConditionGroup {
+	match: ReportMatch;
+	filters: ReportFilter[];
+	groups?: ReportConditionGroup[];
+}
+const depthOf = (group: ReportConditionGroup): number => 1 + Math.max(0, ...(group.groups ?? []).map(depthOf));
+export const ReportConditionGroup: z.ZodType<ReportConditionGroup> = z.lazy(() =>
+	z.object({
+		match: ReportMatch,
+		filters: z.array(ReportFilter).max(10),
+		groups: z.array(ReportConditionGroup).max(10).optional(),
+	}),
+);
 
 /** What a report shows: the data, the columns, filters, groups, totals and sort (never the figures). */
 export const ReportSpec = z.object({
 	dataset: ReportDataset,
 	columns: z.array(FieldKey).min(1).max(20),
 	filters: z.array(ReportFilter).max(10).default([]),
+	/** N9: how the report's own conditions join (all when not said, as saved reports read), and its groups. */
+	match: ReportMatch.default('all'),
+	groups: z
+		.array(ReportConditionGroup)
+		.max(10)
+		.refine((groups) => groups.every((g) => depthOf(g) <= 3), { message: 'report_groups_too_deep' })
+		.default([]),
 	groupBy: z.array(FieldKey).max(3).default([]),
 	totals: z.array(FieldKey).max(12).default([]),
 	sort: z

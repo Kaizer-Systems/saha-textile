@@ -114,6 +114,22 @@
 					<div class="title-header">
 						<h5>{{ 'report_step_filters' | transloco }}</h5>
 					</div>
+					<!-- Brief 26 N9: the report's own conditions join by all, any or none; groups add their own. -->
+					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+						<span>{{ 'report_keep_rows' | transloco }}</span>
+						<select
+							class="form-select w-auto"
+							id="report_match"
+							[attr.aria-label]="'report_keep_rows' | transloco"
+							[ngModel]="match()"
+							(ngModelChange)="match.set($event)"
+						>
+							@for (m of matches; track m) {
+							<option [value]="m">{{ 'report_match_' + m | transloco }}</option>
+							}
+						</select>
+						<span>{{ 'report_of' | transloco }}</span>
+					</div>
 					@for (f of filters(); track $index; let i = $index) {
 					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 						<select
@@ -132,17 +148,31 @@
 							[ngModel]="f.op"
 							(ngModelChange)="setFilter(i, { op: $event })"
 						>
-							@for (op of ops; track op) {
+							@for (op of opsFor(f.field); track op) {
 							<option [value]="op">{{ 'report_op_' + op | transloco }}</option>
 							}
 						</select>
+						@if (compares(f.op)) {
+						<select
+							class="form-select w-auto"
+							[attr.aria-label]="'report_filter_values' | transloco"
+							[ngModel]="f.values[0] ?? ''"
+							(ngModelChange)="setFilter(i, { values: [$event] })"
+						>
+							<option value="">—</option>
+							@for (field of fields(); track field.key) {
+							<option [value]="field.key">{{ label(field.key) }}</option>
+							}
+						</select>
+						} @if (!compares(f.op) && !valueless(f.op)) {
 						<input
 							class="form-control w-auto flex-grow-1"
 							[attr.aria-label]="'report_filter_values' | transloco"
-							[placeholder]="(f.op === 'in' || f.op === 'between' ? 'report_values_commas' : 'report_value') | transloco"
+							[placeholder]="(f.op === 'in' || f.op === 'notIn' || f.op === 'between' || f.op === 'notBetween' || f.op === 'timeBetween' ? 'report_values_commas' : 'report_value') | transloco"
 							[ngModel]="f.values.join(', ')"
 							(ngModelChange)="typed(i, $event)"
 						/>
+						}
 						<button
 							type="button"
 							class="btn btn-sm p-0"
@@ -152,16 +182,116 @@
 							<i class="ri-close-line"></i>
 						</button>
 					</div>
-					}
-					<button
-						type="button"
-						class="btn btn-sm btn-outline mb-3"
-						id="report_add_filter"
-						(click)="addFilter()"
+					} @for (g of groups(); track $index; let gi = $index) {
+					<div
+						class="ms-3 mb-2 rounded border p-2"
+						[id]="'report_group_' + gi"
 					>
-						<i class="ri-add-line"></i>
-						{{ 'report_add_filter' | transloco }}
-					</button>
+						<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+							<select
+								class="form-select w-auto"
+								[attr.aria-label]="'report_group' | transloco"
+								[ngModel]="g.match"
+								(ngModelChange)="setGroupMatch(gi, $event)"
+							>
+								@for (m of matches; track m) {
+								<option [value]="m">{{ 'report_match_' + m | transloco }}</option>
+								}
+							</select>
+							<span>{{ 'report_of' | transloco }}</span>
+							<button
+								type="button"
+								class="btn btn-sm btn-outline ms-auto"
+								[title]="'report_remove_group' | transloco"
+								(click)="removeGroup(gi)"
+							>
+								<i class="ri-delete-bin-line"></i>
+							</button>
+						</div>
+						@for (f of g.filters; track $index; let i = $index) {
+						<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+							<select
+								class="form-select w-auto"
+								[attr.aria-label]="'report_filter_field' | transloco"
+								[ngModel]="f.field"
+								(ngModelChange)="setGroupFilter(gi, i, { field: $event })"
+							>
+								@for (field of fields(); track field.key) {
+								<option [value]="field.key">{{ label(field.key) }}</option>
+								}
+							</select>
+							<select
+								class="form-select w-auto"
+								[attr.aria-label]="'report_filter_op' | transloco"
+								[ngModel]="f.op"
+								(ngModelChange)="setGroupFilter(gi, i, { op: $event })"
+							>
+								@for (op of opsFor(f.field); track op) {
+								<option [value]="op">{{ 'report_op_' + op | transloco }}</option>
+								}
+							</select>
+							@if (compares(f.op)) {
+							<select
+								class="form-select w-auto"
+								[attr.aria-label]="'report_filter_values' | transloco"
+								[ngModel]="f.values[0] ?? ''"
+								(ngModelChange)="setGroupFilter(gi, i, { values: [$event] })"
+							>
+								<option value="">—</option>
+								@for (field of fields(); track field.key) {
+								<option [value]="field.key">{{ label(field.key) }}</option>
+								}
+							</select>
+							} @if (!compares(f.op) && !valueless(f.op)) {
+							<input
+								class="form-control w-auto flex-grow-1"
+								[attr.aria-label]="'report_filter_values' | transloco"
+								[placeholder]="(f.op === 'in' || f.op === 'notIn' || f.op === 'between' || f.op === 'notBetween' || f.op === 'timeBetween' ? 'report_values_commas' : 'report_value') | transloco"
+								[ngModel]="f.values.join(', ')"
+								(ngModelChange)="typedIn(gi, i, $event)"
+							/>
+							}
+							<button
+								type="button"
+								class="btn btn-sm p-0"
+								[title]="'report_remove_filter' | transloco"
+								(click)="removeGroupFilter(gi, i)"
+							>
+								<i class="ri-close-line"></i>
+							</button>
+						</div>
+						}
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							[id]="'report_group_add_filter_' + gi"
+							(click)="addGroupFilter(gi)"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'report_add_filter' | transloco }}
+						</button>
+					</div>
+					}
+					<div class="d-flex mb-3 gap-2">
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="report_add_filter"
+							(click)="addFilter()"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'report_add_filter' | transloco }}
+						</button>
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="report_add_group"
+							(click)="addGroup()"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'report_add_group' | transloco }}
+						</button>
+					</div>
 					<div class="row g-3">
 						<div class="col-md-6">
 							<span class="form-label-title d-block">{{ 'report_group_by' | transloco }}</span>

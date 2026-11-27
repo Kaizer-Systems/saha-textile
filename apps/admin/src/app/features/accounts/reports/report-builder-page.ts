@@ -29,12 +29,49 @@ import type {
 	ReportDefinition,
 	ReportFieldType,
 	ReportFilter,
+	ReportMatch,
 	ReportSpecInput,
 	ReportTable,
 } from '@saha-textile/contracts';
 
 export const REPORT_DATASETS: readonly ReportDataset[] = ['invoices', 'invoiceLines', 'ledgerLines'];
 export const FILTER_OPS: readonly ReportFilter['op'][] = ['is', 'isNot', 'in', 'contains', 'gt', 'lt', 'between'];
+
+/** Brief 26 N9 (approved 2026-11-27): the tests each kind of field offers. */
+export const OPS_BY_TYPE: Readonly<Record<ReportFieldType, readonly ReportFilter['op'][]>> = {
+	text: [
+		'is',
+		'isNot',
+		'in',
+		'notIn',
+		'contains',
+		'notContains',
+		'startsWith',
+		'endsWith',
+		'empty',
+		'notEmpty',
+		'sameAs',
+		'notSameAs',
+	],
+	number: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'between', 'notBetween', 'empty', 'notEmpty'],
+	money: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'between', 'notBetween', 'empty', 'notEmpty'],
+	percent: ['is', 'isNot', 'gt', 'gte', 'lt', 'lte', 'between', 'notBetween', 'empty', 'notEmpty'],
+	date: ['is', 'gt', 'lt', 'between', 'lastDays', 'thisMonth', 'prevMonth', 'empty', 'notEmpty'],
+};
+/** N9: tests that need no value typed. */
+export const VALUELESS_OPS: readonly ReportFilter['op'][] = ['empty', 'notEmpty', 'thisMonth', 'prevMonth'];
+/** N9: tests that take several values, typed with commas between. */
+const LIST_OPS: readonly ReportFilter['op'][] = ['in', 'notIn', 'between', 'notBetween', 'timeBetween'];
+
+/** N9: a group of conditions as the builder edits it (deeper groups kept as they were saved). */
+export interface GroupForm {
+	match: ReportMatch;
+	filters: ReportFilter[];
+	groups?: GroupForm[];
+}
+
+/** N9: a condition worth sending: one that needs no value, or has one. */
+export const keptFilter = (f: ReportFilter) => VALUELESS_OPS.includes(f.op) || f.values.some((v) => v !== '');
 
 /** A cell as the table shows it. */
 export function cellText(value: string | number | null, type: ReportFieldType): string {
@@ -47,7 +84,7 @@ export function cellText(value: string | number | null, type: ReportFieldType): 
 
 /** A filter's typed values: several for "in" and "between", split at commas; one otherwise. */
 export function filterValues(op: ReportFilter['op'], typed: string): string[] {
-	return op === 'in' || op === 'between'
+	return LIST_OPS.includes(op)
 		? typed
 				.split(',')
 				.map((v) => v.trim())
@@ -93,6 +130,65 @@ export class ReportBuilderPage {
 
 	readonly datasets = REPORT_DATASETS;
 	readonly ops = FILTER_OPS;
+	/** N9: how the report's own conditions join, and its groups. */
+	readonly match = signal<ReportMatch>('all');
+	readonly groups = signal<GroupForm[]>([]);
+	readonly matches: readonly ReportMatch[] = ['all', 'any', 'none'];
+
+	/** N9: the tests a field offers, by its kind; a time of day also offers "between two times". */
+	opsFor(key: string): readonly ReportFilter['op'][] {
+		const type = this.fields().find((f) => f.key === key)?.type ?? 'text';
+		return key === 'time' ? [...OPS_BY_TYPE.text, 'timeBetween'] : OPS_BY_TYPE[type];
+	}
+
+	readonly valueless = (op: ReportFilter['op']) => VALUELESS_OPS.includes(op);
+	readonly compares = (op: ReportFilter['op']) => op === 'sameAs' || op === 'notSameAs';
+
+	addGroup(): void {
+		const first = this.fields()[0];
+		if (first)
+			this.groups.update((list) => [
+				...list,
+				{ match: 'any', filters: [{ field: first.key, op: 'is', values: [''] }] },
+			]);
+	}
+
+	removeGroup(index: number): void {
+		this.groups.update((list) => list.filter((_, i) => i !== index));
+	}
+
+	private patchGroup(index: number, change: (g: GroupForm) => GroupForm): void {
+		this.groups.update((list) => list.map((g, i) => (i === index ? change(g) : g)));
+	}
+
+	setGroupMatch(index: number, match: ReportMatch): void {
+		this.patchGroup(index, (g) => ({ ...g, match }));
+	}
+
+	addGroupFilter(index: number): void {
+		const first = this.fields()[0];
+		if (first)
+			this.patchGroup(index, (g) => ({
+				...g,
+				filters: [...g.filters, { field: first.key, op: 'is', values: [''] }],
+			}));
+	}
+
+	setGroupFilter(index: number, at: number, patch: Partial<ReportFilter>): void {
+		this.patchGroup(index, (g) => ({
+			...g,
+			filters: g.filters.map((f, i) => (i === at ? { ...f, ...patch } : f)),
+		}));
+	}
+
+	removeGroupFilter(index: number, at: number): void {
+		this.patchGroup(index, (g) => ({ ...g, filters: g.filters.filter((_, i) => i !== at) }));
+	}
+
+	typedIn(index: number, at: number, text: string): void {
+		const filter = this.groups()[index]?.filters[at];
+		if (filter) this.setGroupFilter(index, at, { values: filterValues(filter.op, text) });
+	}
 	readonly presets = ACCOUNTS_PRESETS;
 	readonly cell = cellText;
 	readonly id = toSignal(this.route.paramMap.pipe(map((p) => p.get('id'))), { initialValue: null });
@@ -125,7 +221,11 @@ export class ReportBuilderPage {
 	readonly spec = computed<ReportSpecInput>(() => ({
 		dataset: this.dataset(),
 		columns: this.columns(),
-		filters: this.filters().filter((f) => f.values.some((v) => v !== '')),
+		filters: this.filters().filter(keptFilter),
+		match: this.match(),
+		groups: this.groups()
+			.map((g) => ({ ...g, filters: g.filters.filter(keptFilter) }))
+			.filter((g) => g.filters.length || g.groups?.length),
 		groupBy: this.groupBy(),
 		totals: this.totals(),
 		sort: this.sort(),
@@ -176,6 +276,8 @@ export class ReportBuilderPage {
 		this.dataset.set(d.spec.dataset);
 		this.columns.set([...d.spec.columns]);
 		this.filters.set(d.spec.filters.map((f) => ({ ...f, values: [...f.values] })));
+		this.match.set(d.spec.match ?? 'all');
+		this.groups.set(structuredClone(d.spec.groups ?? []) as GroupForm[]);
 		this.groupBy.set([...d.spec.groupBy]);
 		this.totals.set([...d.spec.totals]);
 		this.sort.set(d.spec.sort);
@@ -207,6 +309,8 @@ export class ReportBuilderPage {
 		this.dataset.set(dataset);
 		this.columns.set((this.catalogue.data()?.[dataset] ?? []).slice(0, 5).map((f) => f.key));
 		this.filters.set([]);
+		this.match.set('all');
+		this.groups.set([]);
 		this.groupBy.set([]);
 		this.totals.set([]);
 		this.sort.set(null);

@@ -107,6 +107,8 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 			dataset: 'auditLines',
 			columns: [...t.columns],
 			filters: t.filters.map((f) => ({ ...f, values: [...f.values] })),
+			match: 'all',
+			groups: [],
 			groupBy: [...t.groupBy],
 			totals: [...t.totals],
 			sort: t.sort,
@@ -393,7 +395,9 @@ export class ReportBuilderService {
 		const problems = specProblems(run.spec.dataset, run.spec);
 		if (problems.length) throw refuse(problems[0] as string);
 		const rows = await this.rows(run.spec.dataset, run.from, run.to, await this.visible(principal));
-		return runReport(run.spec.dataset, rows, run.spec, run.preview ? PREVIEW_LIMIT : RUN_LIMIT);
+		// Brief 26 N9: "in the last N days", this month and last month count from India's today.
+		const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+		return runReport(run.spec.dataset, rows, run.spec, run.preview ? PREVIEW_LIMIT : RUN_LIMIT, today);
 	}
 
 	/** Whether a person may open a saved report: its maker, a holder of one of its roles, or anyone when open to all. */

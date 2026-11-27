@@ -127,6 +127,9 @@ describe('the custom report builder', () => {
 			dataset: 'invoices',
 			columns: ['document'],
 			filters: [],
+			// Brief 26 N9: a saved report's conditions read as one "all" group.
+			match: 'all',
+			groups: [],
 			groupBy: [],
 			totals: [],
 			sort: null,
@@ -135,6 +138,18 @@ describe('the custom report builder', () => {
 		refused(ReportSpec.safeParse({ dataset: 'invoices', columns: [] }).success);
 		refused(ReportSpec.safeParse({ dataset: 'invoices', columns: keys(21) }).success);
 		refused(ReportSpec.safeParse({ dataset: 'stock', columns: ['document'] }).success);
+		// N9: groups nest up to three deep.
+		const leaf = { match: 'any', filters: [{ field: 'buyer', op: 'notEmpty', values: [] }] };
+		const three = { match: 'all', filters: [], groups: [{ match: 'none', filters: [], groups: [leaf] }] };
+		accepted(ReportSpec.safeParse({ dataset: 'invoices', columns: ['document'], groups: [three] }).success);
+		expect(
+			ReportSpec.safeParse({
+				dataset: 'invoices',
+				columns: ['document'],
+				groups: [{ match: 'all', filters: [], groups: [three] }],
+			}).error?.issues[0]?.message,
+		).toBe('report_groups_too_deep');
+		refused(ReportSpec.safeParse({ dataset: 'invoices', columns: ['document'], match: 'some' }).success);
 	});
 
 	it('takes at most 10 filters, 3 groups and 12 totals, and a sort up or down', () => {

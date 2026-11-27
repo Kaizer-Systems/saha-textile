@@ -123,11 +123,51 @@ export const REPORT_DATASETS: Readonly<Record<ReportDatasetKey, readonly ReportF
 	],
 };
 
-export type ReportFilterOp = 'is' | 'isNot' | 'in' | 'contains' | 'gt' | 'lt' | 'between';
+export type ReportFilterOp =
+	| 'is'
+	| 'isNot'
+	| 'in'
+	| 'contains'
+	| 'gt'
+	| 'lt'
+	| 'between'
+	// Brief 26 N9 (approved 2026-11-27): the wider set of tests.
+	| 'notIn'
+	| 'notContains'
+	| 'startsWith'
+	| 'endsWith'
+	| 'empty'
+	| 'notEmpty'
+	| 'gte'
+	| 'lte'
+	| 'notBetween'
+	| 'lastDays'
+	| 'thisMonth'
+	| 'prevMonth'
+	| 'timeBetween'
+	| 'sameAs'
+	| 'notSameAs';
+
+/** N9: one test of a row; `sameAs` and `notSameAs` compare with another field named in `values[0]`. */
+export interface ReportCondition {
+	field: string;
+	op: ReportFilterOp;
+	values: readonly string[];
+}
+
+/** N9: conditions joined by all, any or none, with groups inside (up to three deep). */
+export interface ReportConditionGroup {
+	match: 'all' | 'any' | 'none';
+	filters: readonly ReportCondition[];
+	groups?: readonly ReportConditionGroup[];
+}
 
 export interface ReportSpecLike {
 	columns: readonly string[];
-	filters: readonly { field: string; op: ReportFilterOp; values: readonly string[] }[];
+	filters: readonly ReportCondition[];
+	/** N9: how the spec's own conditions join (all when not said, as saved reports read), and its groups. */
+	match?: 'all' | 'any' | 'none';
+	groups?: readonly ReportConditionGroup[];
 	groupBy: readonly string[];
 	totals: readonly string[];
 	sort: { field: string; direction: 'asc' | 'desc' } | null;
@@ -146,7 +186,12 @@ export interface ReportTable {
 /** The fields a spec names that its kind of data doesn't have, as `report_field_unknown:<key>`. */
 export function specProblems(dataset: ReportDatasetKey, spec: ReportSpecLike): string[] {
 	const known = new Set(REPORT_DATASETS[dataset].map((f) => f.key));
-	const named = [...spec.columns, ...spec.filters.map((f) => f.field), ...spec.groupBy, ...spec.totals];
+	const named = [
+		...spec.columns,
+		...conditionFields({ match: 'all', filters: spec.filters, groups: spec.groups ?? [] }),
+		...spec.groupBy,
+		...spec.totals,
+	];
 	if (spec.sort) named.push(spec.sort.field);
 	const unknown = [...new Set(named.filter((key) => !known.has(key)))];
 	const summed = spec.totals.filter(
@@ -163,6 +208,60 @@ const comparable = (value: ReportValue, type: ReportFieldType): number | string 
 	if (type === 'text' || type === 'date') return String(value).toLowerCase();
 	return typeof value === 'number' ? value : Number(value);
 };
+
+/** N9: every field a group's conditions name, the compared field of `sameAs` included. */
+function conditionFields(group: ReportConditionGroup): string[] {
+	return [
+		...group.filters.flatMap((f) =>
+			f.op === 'sameAs' || f.op === 'notSameAs' ? [f.field, f.values[0] ?? ''] : [f.field],
+		),
+		...(group.groups ?? []).flatMap(conditionFields),
+	];
+}
+
+const shiftDays = (day: string, n: number) =>
+	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const previousMonth = (day: string) => {
+	const [y, m] = day.split('-').map(Number) as [number, number];
+	return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+};
+
+/** N9: the tests that read the row's own text or another field, or the day the report is run. */
+function passesMore(row: ReportRow, field: ReportField, f: ReportCondition, today: string): boolean | null {
+	const raw = row[field.key] ?? null;
+	const text = raw === null ? '' : String(raw).toLowerCase();
+	const first = (f.values[0] ?? '').toLowerCase();
+	switch (f.op) {
+		case 'empty':
+			return text === '';
+		case 'notEmpty':
+			return text !== '';
+		case 'startsWith':
+			return text.startsWith(first);
+		case 'endsWith':
+			return text.endsWith(first);
+		case 'notContains':
+			return !text.includes(first);
+		case 'lastDays':
+			return text !== '' && text >= shiftDays(today, -Math.max(0, Number(f.values[0]) || 0)) && text <= today;
+		case 'thisMonth':
+			return text.slice(0, 7) === today.slice(0, 7);
+		case 'prevMonth':
+			return text.slice(0, 7) === previousMonth(today);
+		case 'timeBetween': {
+			const [from = '', to = ''] = f.values;
+			return from <= to ? text >= from && text <= to : text >= from || text <= to;
+		}
+		case 'sameAs':
+		case 'notSameAs': {
+			// The compared field is known: specProblems refuses a spec naming one the data lacks.
+			const same = text === String(row[f.values[0] as string] ?? '').toLowerCase();
+			return f.op === 'sameAs' ? same : !same;
+		}
+		default:
+			return null;
+	}
+}
 
 /** Whether a row passes one filter; typed values are compared as their type (money in rupees as typed). */
 function passes(row: ReportRow, field: ReportField, op: ReportFilterOp, values: readonly string[]): boolean {
@@ -186,13 +285,22 @@ function passes(row: ReportRow, field: ReportField, op: ReportFilterOp, values: 
 		case 'lt':
 			return value !== null && wanted[0] !== undefined && value < wanted[0];
 		case 'between':
-			return (
+		case 'notBetween': {
+			const inside =
 				value !== null &&
 				wanted[0] !== undefined &&
 				wanted[1] !== undefined &&
 				value >= wanted[0] &&
-				value <= wanted[1]
-			);
+				value <= wanted[1];
+			return op === 'between' ? inside : value !== null && !inside;
+		}
+		case 'notIn':
+			return !wanted.includes(value as never);
+		case 'gte':
+			return value !== null && wanted[0] !== undefined && value >= wanted[0];
+		default:
+			// lte
+			return value !== null && wanted[0] !== undefined && value <= wanted[0];
 	}
 }
 
@@ -206,12 +314,30 @@ export function runReport(
 	rows: readonly ReportRow[],
 	spec: ReportSpecLike,
 	limit: number,
+	/** N9: the day the report is run (`YYYY-MM-DD`), for "in the last N days", this month and last month. */
+	today = new Date().toISOString().slice(0, 10),
 ): ReportTable {
 	const problems = specProblems(dataset, spec);
 	if (problems.length) throw new Error(problems[0]);
 	const fields = new Map(REPORT_DATASETS[dataset].map((f) => [f.key, f]));
 	const field = (key: string) => fields.get(key) as ReportField;
-	const kept = rows.filter((row) => spec.filters.every((f) => passes(row, field(f.field), f.op, f.values)));
+	const test = (row: ReportRow, f: ReportCondition) =>
+		passesMore(row, field(f.field), f, today) ?? passes(row, field(f.field), f.op, f.values);
+	const matches = (row: ReportRow, group: ReportConditionGroup): boolean => {
+		const results = [
+			...group.filters.map((f) => test(row, f)),
+			...(group.groups ?? []).map((g) => matches(row, g)),
+		];
+		if (group.match === 'any') return !results.length || results.some(Boolean);
+		if (group.match === 'none') return !results.some(Boolean);
+		return results.every(Boolean);
+	};
+	const where: ReportConditionGroup = {
+		match: spec.match ?? 'all',
+		filters: spec.filters,
+		groups: spec.groups ?? [],
+	};
+	const kept = rows.filter((row) => matches(row, where));
 
 	const columns = spec.groupBy.length
 		? [

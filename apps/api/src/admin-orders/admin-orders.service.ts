@@ -814,6 +814,20 @@ export class AdminOrdersService {
 		if (order.status === 'cancelled') {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
+		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
+		const due = manualPaymentPrefill(
+			orderBalance({
+				lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+				couponINR: order.balance?.couponINR ?? 0,
+				shippingINR: order.balance?.shippingINR ?? 0,
+				payments: await this.payments.listByOrder(id),
+			}),
+		);
+		if (input.amountINR > due + 0.005 && !input.advance) {
+			throw new ConflictException(
+				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR'),
+			);
+		}
 		const at = now.toISOString();
 		// od08: a payment received on an order already placed gets a receipt email; a payment that
 		// places the order is in its Order confirmed message instead.

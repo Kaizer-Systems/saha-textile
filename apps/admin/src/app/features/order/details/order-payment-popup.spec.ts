@@ -108,6 +108,7 @@ describe('Record payment on an order', () => {
 			proofMediaId: null,
 			collector: null,
 			collectedBy: null,
+			advance: false,
 			revision: 4,
 		});
 		expect(modal.close).toHaveBeenCalledWith({ id: 'ord_1', paid: true });

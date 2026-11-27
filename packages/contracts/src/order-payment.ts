@@ -109,6 +109,8 @@ export const ManualPaymentWrite = z.object({
 	collector: z.enum(['staff', 'courier']).nullable().default(null),
 	/** od08: who collected the cash, typed by staff. */
 	collectedBy: z.string().trim().max(120).nullable().default(null),
+	/** Brief 26 B9: more than the balance is taken only as an advance (kept for later on the order). */
+	advance: z.boolean().optional(),
 	revision: z.number().int().nonnegative(),
 });
 export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;

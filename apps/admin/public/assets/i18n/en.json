@@ -6460,6 +6460,7 @@
 	"ord_pay_lead_less": "{{amount}} stays due",
 	"ord_pay_rest_less": "after this payment.",
 	"ord_pay_lead_more": "{{amount}} more than is due now.",
+	"ord_pay_advance": "Take the extra as an advance, kept on this order for later",
 	"ord_pay_rest_more": "It stays on the order as “paid ahead”.",
 	"ord_pay_rest_more_open": "It stays on the order as “paid ahead” and is used first by pieces added later or by the shipping at close. If the order ends with money left over, it is refunded (or, for a business, kept on its account).",
 	"search_hint_businesses": "Businesses that buy from us or sell to us: credit, standing, zone and both accounts.",

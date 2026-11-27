@@ -79,9 +79,20 @@ export class OrderPaymentPopup {
 		this.amount.set(String(this.dueINR()));
 	}
 
+	/** Brief 26 B9: more than the balance is taken only when ticked as an advance. */
+	readonly advance = signal(false);
+	readonly overBalance = computed(() => (this.amountValue() ?? 0) > this.dueINR() + 0.005);
+
 	canSave(): boolean {
 		const value = this.amountValue();
-		return !this.busy() && value !== null && value > 0 && !!this.reference().trim() && !!this.receivedOn();
+		return (
+			!this.busy() &&
+			value !== null &&
+			value > 0 &&
+			!!this.reference().trim() &&
+			!!this.receivedOn() &&
+			(!this.overBalance() || this.advance())
+		);
 	}
 
 	async save(): Promise<void> {
@@ -102,6 +113,7 @@ export class OrderPaymentPopup {
 					proofMediaId: null,
 					collector: this.method() === 'cashOnDelivery' ? 'staff' : null,
 					collectedBy: this.method() === 'cashOnDelivery' ? this.collectedBy().trim() || null : null,
+					advance: this.overBalance() && this.advance(),
 					revision: order.revision,
 				}),
 			);

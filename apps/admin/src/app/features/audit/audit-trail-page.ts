@@ -21,6 +21,10 @@ export const AUDIT_MODULES = [
 	'products',
 	'accounts',
 	'payroll',
+	// Brief 26 B13 browser check: attendance, cash and banks write their own actions, so the picker names them.
+	'attendance',
+	'cash',
+	'bank',
 	'customers',
 	'admin_user',
 	'role',

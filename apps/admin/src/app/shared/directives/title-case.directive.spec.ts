@@ -1,6 +1,8 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
+import { describe, expect, it } from 'vitest';
+
 import { TitleCaseDirective } from './title-case.directive';
 
 /** Brief 26 B10: a name or address field starts each word with a capital when it is left. */

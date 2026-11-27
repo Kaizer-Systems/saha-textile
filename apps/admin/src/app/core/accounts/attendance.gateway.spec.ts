@@ -133,4 +133,14 @@ describe('the attendance gateway', () => {
 		all.flush({ marked: 2 });
 		http.verify();
 	});
+
+	it('applies leave for someone, the person named', () => {
+		const { gateway, http } = setUp();
+		const ask = { leaveKey: 'CL', from: '2026-11-10', to: '2026-11-10', half: true, reason: 'Fever' };
+		gateway.leaveFor('emp/2', ask).subscribe();
+		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/leave/emp%2F2`);
+		expect(post.request.body).toEqual(ask);
+		post.flush([]);
+		http.verify();
+	});
 });

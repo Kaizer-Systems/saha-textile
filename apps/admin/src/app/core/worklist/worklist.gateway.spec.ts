@@ -66,4 +66,14 @@ describe('the worklist gateway', () => {
 		});
 		http.verify();
 	});
+
+	it('reads what the person asked for that waits on someone else', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(WorklistGateway);
+		const http = TestBed.inject(HttpTestingController);
+		gateway.mine().subscribe();
+		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/mine`).flush([]);
+		http.verify();
+	});
 });

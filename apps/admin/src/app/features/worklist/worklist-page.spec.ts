@@ -80,6 +80,7 @@ async function worklist(options: Options = {}) {
 		rows: vi.fn(() => of(options.rows ?? ROWS)),
 		approve: vi.fn(() => of({ done: true })),
 		reject: vi.fn(() => of({ done: true })),
+		mine: vi.fn(() => of([])),
 		...options.gateway,
 	};
 	TestBed.configureTestingModule({
@@ -91,6 +92,8 @@ async function worklist(options: Options = {}) {
 						wl_what_leave_asked: '{{ name }} asks for {{ days }} days',
 						wl_what_penalty_correction: '{{ name }}: {{ change }}',
 						pnc_change_cancel: 'cancel it',
+						wl_what_transfer_request: '{{ from }} to {{ to }}',
+						wl_what_expense_claim: '{{ name }} claims {{ amount }}',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -147,7 +150,7 @@ describe('the worklist (WL1)', () => {
 		const { find } = await worklist();
 		expect([[...WORKLIST_NEEDS], [...WORKLIST_AREAS]]).toEqual([
 			['approve', 'fix', 'check'],
-			['payroll', 'stock', 'accounts'],
+			['attendance', 'payroll', 'stock', 'purchases', 'content', 'access'],
 		]);
 		expect(text(find('small.text-muted'))).toBe('wl_sub');
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
@@ -175,33 +178,86 @@ describe('the worklist (WL1)', () => {
 		expect(find<HTMLButtonElement>(`#wl_yes_${id('stock_approval:sa9')}`)?.title).toBe('wl_approve');
 	});
 
-	it('filters by what an item needs and where it is from, a second click on an area clearing it', async () => {
+	it('shows a tab per area with its count, All clearing the tab, and still narrows by what an item needs', async () => {
 		const { page, find, settle } = await worklist();
-		expect([page.countOf(''), page.countOf('approve'), page.countOf('fix'), page.countOf('check')]).toEqual([
-			3, 1, 1, 1,
+		const tab = (a: string) => find<HTMLButtonElement>(`#wl_area_${a}`) as HTMLButtonElement;
+		expect(['all', ...WORKLIST_AREAS].map((a) => text(tab(a)?.querySelector('b')))).toEqual([
+			'3',
+			'0',
+			'2',
+			'1',
+			'0',
+			'0',
+			'0',
 		]);
-		expect(text(find('#wl_need_all'))).toBe('wl_all 3');
-		expect(find('#wl_need_all')?.classList.contains('btn-theme')).toBe(true);
-		find<HTMLButtonElement>('#wl_need_fix')?.click();
-		await settle();
-		expect([page.rows().map((r) => r.id), find('#wl_need_fix')?.classList.contains('btn-theme')]).toEqual([
-			['payslip_blocking:2026-11/e2'],
+		expect([page.countIn(''), page.countIn('payroll'), tab('all').classList.contains('btn-theme')]).toEqual([
+			3,
+			2,
 			true,
 		]);
-		expect(find('#wl_need_all')?.classList.contains('btn-outline')).toBe(true);
-		find<HTMLButtonElement>('#wl_need_all')?.click();
-		find<HTMLButtonElement>('#wl_area_stock')?.click();
+		tab('stock').click();
 		await settle();
-		expect([page.rows().map((r) => r.id), find('#wl_area_stock')?.classList.contains('btn-theme')]).toEqual([
+		expect([page.rows().map((r) => r.id), tab('stock').classList.contains('btn-theme')]).toEqual([
 			['stock_approval:sa9'],
 			true,
 		]);
-		find<HTMLButtonElement>('#wl_area_stock')?.click();
+		// A second click keeps the tab; All clears it.
+		tab('stock').click();
+		await settle();
+		expect(page.area()).toBe('stock');
+		tab('all').click();
 		await settle();
 		expect([page.area(), page.rows()]).toEqual(['', ROWS]);
-		find<HTMLButtonElement>('#wl_area_accounts')?.click();
+		tab('access').click();
 		await settle();
 		expect(text(find('td[colspan="6"]'))).toBe('wl_none');
+		page.area.set('');
+		page.need.set('fix');
+		expect(page.rows().map((r) => r.id)).toEqual(['payslip_blocking:2026-11/e2']);
+		expect([page.countOf(''), page.countOf('approve'), page.countOf('fix'), page.countOf('check')]).toEqual([
+			3, 1, 1, 1,
+		]);
+	});
+
+	it('shows what the person asked for that waits on someone else, read only when asked for', async () => {
+		const asked: WorklistRow = {
+			id: 'transfer_request:tr1',
+			kind: 'transfer_request',
+			needs: 'waiting',
+			area: 'stock',
+			params: { from: 'Barasat', to: 'Sodepur' },
+			askedBy: null,
+			since: '2026-11-26T06:00:00.000Z',
+			open: { path: ['/stock', 'transfers'], query: {} },
+			answerable: false,
+		};
+		const { page, gateway, find, settle } = await worklist({ gateway: { mine: vi.fn(() => of([asked])) } });
+		const waiting = find<HTMLButtonElement>('#wl_scope_waiting') as HTMLButtonElement;
+		const mine = find<HTMLButtonElement>('#wl_scope_asked') as HTMLButtonElement;
+		expect([page.scope(), waiting.classList.contains('btn-theme')]).toEqual(['waiting', true]);
+		// Nothing is read for Asked by me until it is picked.
+		expect(gateway['mine']).not.toHaveBeenCalled();
+		mine.click();
+		await settle();
+		expect([page.scope(), mine.classList.contains('btn-theme'), page.source()]).toEqual(['asked', true, [asked]]);
+		expect([page.countIn(''), page.countIn('stock'), page.countIn('payroll')]).toEqual([1, 1, 0]);
+		expect(find('tbody .badge')?.className).toBe('badge bg-secondary');
+		expect(find(`#wl_yes_${id(asked.id)}`)).toBeNull();
+		waiting.click();
+		await settle();
+		expect(page.source()).toEqual(ROWS);
+		const unread = await worklist({ gateway: { mine: vi.fn(() => throwError(() => new Error('offline'))) } });
+		unread.page.scope.set('asked');
+		await unread.settle();
+		expect(unread.page.source()).toEqual([]);
+	});
+
+	it('words a stock transfer and an expense claim from their figures', async () => {
+		const { page } = await worklist();
+		const row = (kind: WorklistRow['kind'], params: WorklistRow['params']) =>
+			({ ...(ROWS[0] as WorklistRow), kind, params }) as WorklistRow;
+		expect(page.what(row('transfer_request', { from: 'Barasat', to: 'Sodepur' }))).toBe('Barasat to Sodepur');
+		expect(page.what(row('expense_claim', { name: 'Asha Das', amount: '₹450' }))).toBe('Asha Das claims ₹450');
 	});
 
 	it('approves an item at once, holding its buttons meanwhile, and names a refusal', async () => {

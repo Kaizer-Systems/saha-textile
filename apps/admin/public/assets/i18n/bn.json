@@ -10010,6 +10010,7 @@
 	"tds_no_pan_rate": "সাপ্লায়ারের PAN নেই: অন্তত 20% (ধারা 206AA)।",
 	"tds_under_limits": "ধারার সীমার নিচে (এ বছর এ পর্যন্ত {{paid}} দেওয়া হয়েছে): এই পেমেন্টে TDS নেই।",
 	"search_hint_accounts_gst_reports": "সব জিএসটি রিপোর্ট: GSTR-1, 1A, 2A, 2B, IMS, 3B, PMT-06, CMP-08, GSTR-4, 6, 7, 8, 9, 9C, ITC-04, রেজিস্টার, লেজার আর রিটার্নের সঙ্গে খাতা।",
+	"search_hint_accounts_tds": "সাপ্লায়ারদের পেমেন্ট থেকে কাটা TDS, মাস ও ধারা অনুযায়ী, জমার শেষ দিন, চালান আর ত্রৈমাসিকের 26Q-র হিসাব।",
 	"gst_reports_title": "জিএসটি রিপোর্ট",
 	"gst_reports_col_report": "রিপোর্ট",
 	"gst_reports_col_what": "কী",

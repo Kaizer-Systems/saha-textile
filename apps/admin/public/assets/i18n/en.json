@@ -10010,6 +10010,7 @@
 	"tds_no_pan_rate": "No PAN on the supplier: at least 20% (section 206AA).",
 	"tds_under_limits": "Under the section's limits (paid {{paid}} so far this year): no TDS on this payment.",
 	"search_hint_accounts_gst_reports": "Every GST report: GSTR-1, 1A, 2A, 2B, IMS, 3B, PMT-06, CMP-08, GSTR-4, 6, 7, 8, 9, 9C, ITC-04, registers, ledgers and books against returns.",
+	"search_hint_accounts_tds": "TDS deducted on payments to suppliers by month and section, its due dates, challans and the quarter's 26Q working.",
 	"gst_reports_title": "GST reports",
 	"gst_reports_col_report": "Report",
 	"gst_reports_col_what": "What it is",

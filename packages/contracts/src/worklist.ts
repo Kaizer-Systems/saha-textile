@@ -25,6 +25,11 @@ export const WorklistKind = z.enum([
 	'cash_deposit',
 	'cash_move',
 	'cash_receive',
+	// Brief 26 N2: a page layout asked for review, a Go Live waiting for pictures, and a release asked of someone
+	// holding a document open.
+	'layout_review',
+	'layout_waiting',
+	'document_release',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

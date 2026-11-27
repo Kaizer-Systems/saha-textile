@@ -22,6 +22,7 @@ import {
 	stateRulesFor,
 	type AdjustmentRequestRepository,
 	type AuditLogRepository,
+	type DocumentLockRepository,
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
@@ -33,12 +34,14 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	DOCUMENT_LOCK_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
+import { PageGoLiveService } from '../page-builder/page-go-live.service';
 import { CashMovesService } from '../cash/cash-moves.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
@@ -81,7 +84,80 @@ export class WorklistService {
 		@Optional()
 		@Inject(CashMovesService)
 		private readonly cashMoves: Pick<CashMovesService, 'rows' | 'mine' | 'decide'> | null = null,
+		/** Brief 26 N2: page layouts asked for review or waiting to go live (the Content tab). */
+		@Optional()
+		@Inject(PageGoLiveService)
+		private readonly pages: Pick<PageGoLiveService, 'alerts' | 'waiting' | 'reviewsAskedBy'> | null = null,
+		/** Brief 26 N2: a release asked of the person holding a document open (the Access tab). */
+		@Optional()
+		@Inject(DOCUMENT_LOCK_REPOSITORY)
+		private readonly locks: Pick<DocumentLockRepository, 'heldBy'> | null = null,
 	) {}
+
+	/** N2: where a page layout opens: its page in the builder. */
+	private static layoutOpen(pageType: string, layoutId: string): WorklistRow['open'] {
+		return { path: ['/page-builder', pageType, 'layouts', layoutId], query: {} };
+	}
+
+	/** N2: layouts asked for review on the pages this person may go live on, and Go Lives waiting for pictures. */
+	private async layoutRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		if (!this.pages || !principal) return [];
+		const [{ reviews }, waiting] = await Promise.all([
+			this.pages.alerts(principal.permissions),
+			this.pages.waiting(principal.permissions),
+		]);
+		return [
+			...reviews.map((r): WorklistRow => ({
+				id: `layout_review:${r.layoutId}`,
+				kind: 'layout_review',
+				needs: 'approve',
+				area: 'content',
+				params: { name: r.layoutName, page: r.pageType, note: r.note },
+				askedBy: r.byName,
+				since: r.at,
+				open: WorklistService.layoutOpen(r.pageType, r.layoutId),
+				answerable: false,
+			})),
+			...waiting.map((w): WorklistRow => ({
+				id: `layout_waiting:${w.layoutId}:${w.at}`,
+				kind: 'layout_waiting',
+				needs: 'check',
+				area: 'content',
+				params: { name: w.layoutName, page: w.pageType },
+				askedBy: w.by,
+				since: w.at,
+				open: WorklistService.layoutOpen(w.pageType, w.layoutId),
+				answerable: false,
+			})),
+		];
+	}
+
+	/** N2: documents this person holds open that someone asked them to let go of (asked after they took them). */
+	private async releaseRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		if (!this.locks || !principal) return [];
+		const held = await this.locks.heldBy(principal.userId);
+		return held.flatMap((lock): WorklistRow[] =>
+			lock.releaseAskedAt && lock.releaseAskedAt >= lock.since
+				? [
+						{
+							id: `document_release:${lock.documentType}:${lock.documentId}`,
+							kind: 'document_release',
+							needs: 'check',
+							area: 'access',
+							params: { document: lock.documentType, askedBy: lock.releaseAskedBy ?? '' },
+							askedBy: lock.releaseAskedBy,
+							since: lock.releaseAskedAt,
+							// Credit notes are the documents held open today; any other opens the accounts.
+							open:
+								lock.documentType === 'creditNote'
+									? { path: ['/accounts/credit-notes', lock.documentId], query: {} }
+									: { path: ['/accounts/overview'], query: {} },
+							answerable: false,
+						},
+					]
+				: [],
+		);
+	}
 
 	/** N2: a wide period for lists that page by dates. */
 	private static readonly SINCE = '2020-01-01';
@@ -233,6 +309,7 @@ export class WorklistService {
 		if (may('setting.edit') && this.setup) out.push(...(await this.setup.rows(now)));
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
 			out.push(...(await this.cashMoves.rows(principal, now)));
+		out.push(...(await this.layoutRows(principal)), ...(await this.releaseRows(principal)));
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 
@@ -310,6 +387,31 @@ export class WorklistService {
 			if (row.askedBy === me) out.push({ ...row, needs: 'waiting' });
 		// Brief 26 B5: deposits and moves this person made, still waiting.
 		if (this.cashMoves) out.push(...(await this.cashMoves.mine(principal)));
+		// Brief 26 N2: reviews this person asked for, and their Go Lives waiting for pictures.
+		if (this.pages) {
+			for (const r of await this.pages.reviewsAskedBy(me))
+				out.push(
+					waiting(
+						`layout_review:${r.layoutId}`,
+						'layout_review',
+						'content',
+						{ name: r.layoutName, page: r.pageType, note: '' },
+						r.at,
+						WorklistService.layoutOpen(r.pageType, r.layoutId),
+					),
+				);
+			for (const w of await this.pages.waiting([], me))
+				out.push(
+					waiting(
+						`layout_waiting:${w.layoutId}:${w.at}`,
+						'layout_waiting',
+						'content',
+						{ name: w.layoutName, page: w.pageType },
+						w.at,
+						WorklistService.layoutOpen(w.pageType, w.layoutId),
+					),
+				);
+		}
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 

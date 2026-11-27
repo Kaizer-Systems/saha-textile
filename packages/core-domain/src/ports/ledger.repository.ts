@@ -84,6 +84,8 @@ export interface DocumentLockRepository {
 	release(documentType: string, documentId: string, holderId: string): Promise<void>;
 	/** B7: records that someone asked the holder to let it go; false when nobody holds it. */
 	askRelease(documentType: string, documentId: string, askedBy: string, at: string): Promise<boolean>;
+	/** Brief 26 N2: the documents a person holds, for the worklist row of a release asked of them. */
+	heldBy(holderId: string): Promise<DocumentLock[]>;
 }
 
 /** Returns marked filed (G8): one per GSTIN, return and month. */

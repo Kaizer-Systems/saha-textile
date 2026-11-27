@@ -76,6 +76,19 @@ export class WorklistPage {
 	what(r: WorklistRow): string {
 		// Brief 26 B7: a setup row names its own missing step.
 		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
+		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
+		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
+			return this.transloco.translate(`wl_what_${r.kind}`, {
+				...r.params,
+				page: this.transloco.translate(`pb_page_${String(r.params['page'])}`),
+			});
+		if (r.kind === 'document_release')
+			return this.transloco.translate('wl_what_document_release', {
+				...r.params,
+				document: this.transloco.translate(
+					r.params['document'] === 'creditNote' ? 'wl_doc_credit_note' : 'wl_doc_other',
+				),
+			});
 		// Brief 26 PN4: a penalty correction names its change in the reader's words.
 		const params =
 			r.kind === 'penalty_correction'

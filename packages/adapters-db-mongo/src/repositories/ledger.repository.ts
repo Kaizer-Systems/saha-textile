@@ -320,6 +320,11 @@ export class MongoDocumentLockRepository implements DocumentLockRepository {
 		return current;
 	}
 
+	async heldBy(holderId: string): Promise<DocumentLock[]> {
+		const docs = await DocumentLockModel.find({ holderId }).lean<AggregateDoc[]>().exec();
+		return docs.map((doc) => DocumentLock.parse(strip(doc)));
+	}
+
 	async takeOver(lock: DocumentLockClaim): Promise<DocumentLock> {
 		const _id = this.key(lock.documentType, lock.documentId);
 		await DocumentLockModel.replaceOne({ _id }, { _id, ...lock }, { upsert: true }).exec();

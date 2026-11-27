@@ -630,6 +630,51 @@ export class PageGoLiveService {
 		await this.builder.record(actor, 'page_layout.review_closed', id, {});
 	}
 
+	/**
+	 * Brief 26 N2: the Go Lives waiting for pictures on the pages these permissions may go live on, for the worklist,
+	 * or the ones a person asked for (`by`), for their "Asked by me".
+	 */
+	async waiting(
+		permissions: readonly string[],
+		by: string | null = null,
+	): Promise<{ layoutId: string; layoutName: string; pageType: string; by: string | null; at: string }[]> {
+		const rows: { layoutId: string; layoutName: string; pageType: string; by: string | null; at: string }[] = [];
+		for (const rules of registeredPageTypes()) {
+			const pageType = rules.key as PageTypeKey;
+			if (!by && !mayGoLivePage(permissions, pageType)) continue;
+			const page = await this.layouts.page(pageType, WHOLE_PAGE);
+			for (const pending of page?.pending ?? []) {
+				if (by && pending.entry.by !== by) continue;
+				const layout = await this.layouts.layout(pending.entry.layoutId);
+				rows.push({
+					layoutId: pending.entry.layoutId,
+					layoutName: layout?.name ?? pending.entry.layoutId,
+					pageType,
+					by: pending.entry.by,
+					at: pending.requestedAt,
+				});
+			}
+		}
+		return rows;
+	}
+
+	/** Brief 26 N2: the reviews a person asked for and nobody has answered yet. */
+	async reviewsAskedBy(
+		userId: string,
+	): Promise<{ layoutId: string; layoutName: string; pageType: string; at: string }[]> {
+		return (await this.layouts.reviewRequests())
+			.filter(
+				(layout): layout is PageLayout & { reviewRequest: NonNullable<PageLayout['reviewRequest']> } =>
+					layout.reviewRequest?.by === userId,
+			)
+			.map((layout) => ({
+				layoutId: layout.id,
+				layoutName: layout.name,
+				pageType: layout.pageType,
+				at: layout.reviewRequest.at,
+			}));
+	}
+
 	async alerts(permissions: readonly string[]): Promise<PageBuilderAlerts> {
 		// Each reviewer sees the requests on the pages they may go live on (SG-19).
 		const requests = (await this.layouts.reviewRequests()).filter((layout) =>

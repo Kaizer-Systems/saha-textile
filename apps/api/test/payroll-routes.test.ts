@@ -38,6 +38,7 @@ import {
 import { DocumentsModule } from '../src/documents/documents.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LocationsModule } from '../src/locations/locations.module';
+import { PageBuilderModule } from '../src/page-builder/page-builder.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
@@ -148,6 +149,7 @@ describe('the payroll module', () => {
 		expect(Reflect.getMetadata('imports', PayrollModule)).toEqual([
 			LedgerModule,
 			LocationsModule,
+			PageBuilderModule,
 			DocumentsModule,
 			OrdersSetupModule,
 			TransfersModule,

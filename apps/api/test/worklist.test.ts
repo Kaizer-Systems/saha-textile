@@ -60,6 +60,8 @@ function build() {
 			pending('rina', '2026-11-08', { status: 'present', leaveKey: 'CL', askedAt: '2026-11-08T09:00:00.000Z' }),
 		]),
 		decide: vi.fn(async () => ({})),
+		waitingPenalties: vi.fn(async () => []),
+		decidePenalty: vi.fn(async () => ({})),
 	};
 	const saved: unknown[] = [];
 	const employees = {

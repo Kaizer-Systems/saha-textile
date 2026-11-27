@@ -54,7 +54,11 @@ const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOStr
 @Injectable()
 export class WorklistService {
 	constructor(
-		@Inject(AttendanceDaysService) private readonly attendance: Pick<AttendanceDaysService, 'pending' | 'decide'>,
+		@Inject(AttendanceDaysService)
+		private readonly attendance: Pick<
+			AttendanceDaysService,
+			'pending' | 'decide' | 'waitingPenalties' | 'decidePenalty'
+		>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list' | 'get' | 'save'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -93,6 +97,36 @@ export class WorklistService {
 							locationId: d.locationId,
 							employeeId: d.employeeId,
 							day: d.day,
+						},
+					},
+					answerable: true,
+				});
+			}
+		if (may('attendance.approve'))
+			for (const { record, correction } of await this.attendance.waitingPenalties(principal)) {
+				const c = correction.change;
+				out.push({
+					id: `penalty_correction:${record.employeeId}.${record.month}.${correction.id}`,
+					kind: 'penalty_correction',
+					needs: 'approve',
+					area: 'payroll',
+					params: {
+						name: name(record.employeeId),
+						month: record.month,
+						change: c.kind,
+						days: c.kind === 'cancel' ? 0 : c.days,
+						leave: c.kind === 'add' ? (c.leaveKey ?? '') : '',
+						reason: c.reason,
+					},
+					askedBy: correction.askedBy,
+					since: correction.askedAt,
+					open: {
+						path: ['/payroll/attendance'],
+						query: {
+							month: record.month,
+							locationId: record.locationId,
+							employeeId: record.employeeId,
+							tab: 'penalties',
 						},
 					},
 					answerable: true,
@@ -239,6 +273,16 @@ export class WorklistService {
 	async answer(principal: AuthenticatedPrincipal | undefined, id: string, approve: boolean): Promise<{ done: true }> {
 		const [kind, ref] = id.split(':') as [string, string | undefined];
 		const at = ref?.lastIndexOf('_') ?? -1;
+		if (kind === 'penalty_correction' && ref) {
+			const [employeeId, month, correctionId] = ref.split('.') as [
+				string,
+				string | undefined,
+				string | undefined,
+			];
+			if (!month || !correctionId) throw new BadRequestException(accountsRefusal('worklist_not_answerable'));
+			await this.attendance.decidePenalty(principal, employeeId, month, correctionId, approve);
+			return { done: true };
+		}
 		if (kind === 'opening_leave_over_cap' && ref && at > 0) {
 			if (!approve) throw new BadRequestException(accountsRefusal('worklist_correct_on_page'));
 			return this.acceptOpening(principal, ref.slice(0, at), ref.slice(at + 1));

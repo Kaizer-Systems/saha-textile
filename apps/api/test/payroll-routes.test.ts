@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { Reflector } from '@nestjs/core';
 import {
 	MongoAttendanceDayRepository,
+	MongoPenaltyMonthRepository,
 	MongoIncrementPlanRepository,
 	MongoAttendanceRepository,
 	MongoEmployeeRepository,
@@ -20,6 +21,7 @@ import { APP_CONFIG, loadConfig } from '../src/config/app-config';
 import { PersistenceModule } from '../src/infra/persistence.module';
 import {
 	ATTENDANCE_DAY_REPOSITORY,
+	PENALTY_MONTH_REPOSITORY,
 	INCREMENT_PLAN_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
@@ -37,6 +39,7 @@ import { IncrementsController, IncrementsService } from '../src/payroll/incremen
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from '../src/payroll/payslip-edits';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
+import { PenaltiesService } from '../src/payroll/penalties';
 import { SalaryRevisionsController, SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
@@ -156,6 +159,7 @@ describe('the payroll module', () => {
 			PayrollAdvancesService,
 			AttendanceDaysService,
 			SalaryRevisionsService,
+			PenaltiesService,
 			IncrementsService,
 			PayslipEditsService,
 			PayrollDraftsService,
@@ -168,6 +172,7 @@ describe('the payroll module', () => {
 			{ provide: ATTENDANCE_REPOSITORY, useClass: MongoAttendanceRepository },
 			// Brief 26 AT: attendance day by day.
 			{ provide: ATTENDANCE_DAY_REPOSITORY, useClass: MongoAttendanceDayRepository },
+			{ provide: PENALTY_MONTH_REPOSITORY, useClass: MongoPenaltyMonthRepository },
 			// Brief 26 SR3: increment plans.
 			{ provide: INCREMENT_PLAN_REPOSITORY, useClass: MongoIncrementPlanRepository },
 		]);

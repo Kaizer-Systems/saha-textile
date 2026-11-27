@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import {
 	MongoAttendanceDayRepository,
+	MongoPenaltyMonthRepository,
 	MongoIncrementPlanRepository,
 	MongoAttendanceRepository,
 	MongoEmployeeRepository,
@@ -13,6 +14,7 @@ import {
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	ATTENDANCE_DAY_REPOSITORY,
+	PENALTY_MONTH_REPOSITORY,
 	INCREMENT_PLAN_REPOSITORY,
 	ATTENDANCE_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
@@ -36,6 +38,7 @@ import { IncrementsController, IncrementsService } from './increments';
 import { PayrollDraftsService } from './payroll-drafts';
 import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
 import { WorklistController, WorklistService } from './worklist';
+import { PenaltiesService } from './penalties';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
 import { SalaryTemplatesService } from './salary-templates.service';
 
@@ -65,6 +68,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		PayrollAdvancesService,
 		AttendanceDaysService,
 		SalaryRevisionsService,
+		PenaltiesService,
 		IncrementsService,
 		PayslipEditsService,
 		PayrollDraftsService,
@@ -76,6 +80,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		{ provide: ATTENDANCE_REPOSITORY, useClass: MongoAttendanceRepository },
 		{ provide: ATTENDANCE_DAY_REPOSITORY, useClass: MongoAttendanceDayRepository },
+		{ provide: PENALTY_MONTH_REPOSITORY, useClass: MongoPenaltyMonthRepository },
 		// Brief 26 SR3: increment plans.
 		{ provide: INCREMENT_PLAN_REPOSITORY, useClass: MongoIncrementPlanRepository },
 	],

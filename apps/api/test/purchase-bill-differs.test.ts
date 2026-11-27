@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseEntryBuilder, warningKey } from '../src/purchasing/purchase-entry-builder';
+import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 
 /**
@@ -320,5 +321,71 @@ describe('receiving goods against a purchase order (B12)', () => {
 				differReason: null,
 			},
 		]);
+	});
+});
+
+describe('the line search finds the supplier’s item by their code or their wording (B12)', () => {
+	/** Bishnupur Weavers' code for the silk saree, and the wording their bills use for it, remembered on Post. */
+	const REMEMBERED = new Map([
+		['sup_bw|BW-SILK-55', 'v_silk'],
+		['sup_bw|name:silk saree kanji 5.5m', 'v_silk'],
+	]);
+	function items() {
+		const itemCodes = {
+			findVariant: vi.fn(
+				async (supplierId: string, key: string) => REMEMBERED.get(`${supplierId}|${key}`) ?? null,
+			),
+			codesFor: vi.fn(async () => new Map([['v_silk', 'BW-SILK-55']])),
+		};
+		// The shop's own search finds the kurta by words alone, never the supplier's code or wording.
+		const stock = {
+			search: vi.fn(async (q: string) => (q === 'kurta' ? [FACTS.get('v_kurta')] : [])),
+			items: async (ids: readonly string[]) => new Map(ids.map((id) => [id, FACTS.get(id)])),
+		};
+		const service = new PurchaseItemsService(
+			stock as never,
+			{ lastPurchases: async () => new Map() } as never,
+			itemCodes as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			{ thumbnails: async () => new Map() } as never,
+			{} as never,
+		);
+		const search = (q: string, supplierId?: string) =>
+			service.search({ q, limit: 20, ...(supplierId ? { supplierId } : {}) } as never);
+		return { search, itemCodes };
+	}
+
+	it('finds by the supplier’s code first, without reading their wording', async () => {
+		const { search, itemCodes } = items();
+		const found = await search('BW-SILK-55', 'sup_bw');
+		expect(found.map((option) => [option.variantId, option.supplierItemCode])).toEqual([['v_silk', 'BW-SILK-55']]);
+		expect(itemCodes.findVariant.mock.calls).toEqual([['sup_bw', 'BW-SILK-55']]);
+	});
+
+	it('finds by the wording on their bills, whatever its case and spacing', async () => {
+		const { search, itemCodes } = items();
+		const found = await search('Silk Saree  KANJI 5.5M', 'sup_bw');
+		expect(found.map((option) => option.variantId)).toEqual(['v_silk']);
+		expect(itemCodes.findVariant.mock.calls).toEqual([
+			['sup_bw', 'Silk Saree  KANJI 5.5M'],
+			['sup_bw', 'name:silk saree kanji 5.5m'],
+		]);
+	});
+
+	it('falls back to the shop’s own search when neither is remembered', async () => {
+		const { search, itemCodes } = items();
+		expect((await search('kurta', 'sup_bw')).map((option) => option.variantId)).toEqual(['v_kurta']);
+		expect(itemCodes.findVariant).toHaveBeenCalledTimes(2);
+	});
+
+	it('reads neither code nor wording without a supplier', async () => {
+		const { search, itemCodes } = items();
+		expect(await search('BW-SILK-55')).toEqual([]);
+		const kurta = await search('kurta');
+		expect(kurta.map((option) => [option.variantId, option.supplierItemCode])).toEqual([['v_kurta', null]]);
+		expect(itemCodes.findVariant).not.toHaveBeenCalled();
+		expect(itemCodes.codesFor).not.toHaveBeenCalled();
 	});
 });

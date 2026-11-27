@@ -13,7 +13,15 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { EntryForm } from './entry-form';
-import { lineFromEntry, lineFromItem, lineWrite, warningText, type EntryFormLine } from './entry-lines';
+import {
+	lineFromEntry,
+	lineFromItem,
+	lineWrite,
+	previewEntry,
+	warningText,
+	type EntryFormLine,
+	type EntryHeader,
+} from './entry-lines';
 import { LineSearch } from '../shared/line-search';
 
 import type { PurchaseEntryLine, PurchaseItemOption } from '@saha-textile/contracts';
@@ -218,6 +226,62 @@ describe('the entry form’s lines as billed (B12)', () => {
 		expect([box(0, 'pe_as_billed')?.value, box(0, 'pe_differ_reason')?.value]).toEqual([
 			'Katan silk saree red',
 			'Supplier bills it as a garment',
+		]);
+	});
+});
+
+describe('a GST rate on the bill other than our product’s (B12)', () => {
+	const HEADER: EntryHeader = {
+		taxType: 'inter_state',
+		itcClaimable: true,
+		pricesIncludeGst: false,
+		freight: '',
+		freightGstRatePct: 0,
+		roundOff: '',
+		printedTotal: '',
+	};
+	const SETTINGS = { priceChangeWarnPct: 10, marginFloorPct: 20 };
+	// Same HSN on the bill as on our product, and the price as last time: only the rate can differ.
+	const line = (gstRatePct: number, productRatePct?: number | null): EntryFormLine => ({
+		...lineFromItem(item({ productRatePct }), 6, 8600),
+		key: 'k',
+		gstRatePct,
+	});
+	const codes = (one: EntryFormLine) => previewEntry(HEADER, [one], SETTINGS).warnings.map((w) => [w.code, w.values]);
+
+	it('carries our product’s rate from the line search and from a saved line', () => {
+		expect([
+			lineFromItem(item({ productRatePct: 5 }), 1, 100).productRatePct,
+			lineFromItem(item({ productRatePct: null }), 1, 100).productRatePct,
+			lineFromItem(item(), 1, 100).productRatePct,
+			lineFromEntry(savedLine({ productRatePct: 12 })).productRatePct,
+			lineFromEntry(savedLine({ productRatePct: null })).productRatePct,
+		]).toEqual([5, null, undefined, 12, null]);
+	});
+
+	it('warns while typing when the bill charges another rate, and not for the same rate, an unknown one or no GST', () => {
+		expect(codes(line(12, 5))).toEqual([['rate_mismatch', { rateOnBill: 12, productRatePct: 5 }]]);
+		expect([codes(line(5, 5)), codes(line(12, null)), codes(line(12)), codes(line(0, 5))]).toEqual([
+			[],
+			[],
+			[],
+			[],
+		]);
+	});
+
+	it('asks the reason on a line whose rate alone differs, in red until given, and not where the rate is ours', () => {
+		const { page, show, box, type } = entryForm();
+		show([
+			{ ...line(12, 5), key: 'k_rate' },
+			{ ...line(5, 5), key: 'k_same' },
+		]);
+		expect([page.differs('k_rate'), page.differs('k_same')]).toEqual([true, false]);
+		const reason = box(0, 'pe_differ_reason') as HTMLInputElement;
+		expect([reason.classList.contains('is-invalid'), box(1, 'pe_differ_reason')]).toEqual([true, null]);
+		type(reason, 'Supplier charges the garment rate');
+		expect([box(0, 'pe_differ_reason')?.classList.contains('is-invalid'), page.lines()[0]?.differReason]).toEqual([
+			false,
+			'Supplier charges the garment rate',
 		]);
 	});
 });

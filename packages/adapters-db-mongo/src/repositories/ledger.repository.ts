@@ -387,7 +387,13 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	}
 
 	async listForOrder(orderId: string): Promise<TaxInvoice[]> {
-		const docs = await TaxInvoiceModel.find({ orderId }).sort({ createdAt: 1 }).lean<AggregateDoc[]>().exec();
+		// Joins the transaction in progress: a counter sale issues its invoice and posts its payments in one, and the
+		// payments must see the invoice (brief 26 B13, found by the proprietorship's year of books).
+		const docs = await TaxInvoiceModel.find({ orderId })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(invoiceOf);
 	}
 

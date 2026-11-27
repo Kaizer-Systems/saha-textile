@@ -19,7 +19,10 @@ import {
 	REPORT_DATASETS,
 	ReportBuilderPage,
 	cellText,
+	OPS_BY_TYPE,
+	VALUELESS_OPS,
 	filterValues,
+	keptFilter,
 	tableCsv,
 } from './report-builder-page';
 
@@ -238,6 +241,8 @@ describe('starting a new report', () => {
 				groupBy: [],
 				totals: [],
 				sort: null,
+				match: 'all',
+				groups: [],
 			},
 			...accountsRange({ period: 'this_month' }),
 			preview: true,
@@ -342,7 +347,11 @@ describe('choosing what the report shows', () => {
 		expect(page.filters()).toEqual([{ field: 'number', op: 'is', values: [''] }]);
 		await settle(fixture);
 		expect(page.spec().filters).toEqual([]);
-		const row = () => all(card(fixture, 'report_step_filters'), '.d-flex')[0] as HTMLElement;
+		// The first condition's row (the row above it says how the conditions join).
+		const row = () =>
+			all(card(fixture, 'report_step_filters'), '.d-flex').filter((d) =>
+				d.querySelector('select[aria-label="report_filter_field"]'),
+			)[0] as HTMLElement;
 		const [fieldSelect, opSelect] = all(row(), 'select');
 		pick(fieldSelect, 'city');
 		pick(opSelect, 'in');
@@ -661,5 +670,175 @@ describe('a starting audit report (brief 26 AU2)', () => {
 		);
 		await builtIn.page.save();
 		expect(builtIn.notifier.showError).toHaveBeenCalledWith('report_problem_report_definition_built_in');
+	});
+});
+
+describe('conditions in groups of all, any or none (brief 26 N9)', () => {
+	const groupRows = (fixture: { nativeElement: HTMLElement }, gi: number) =>
+		all(el(fixture, `#report_group_${gi}`) as HTMLElement, '.d-flex').filter((d) =>
+			d.querySelector('select[aria-label="report_filter_field"]'),
+		);
+
+	it('offers each kind of field its own tests, keeps only conditions worth sending, and splits lists at commas', () => {
+		expect(OPS_BY_TYPE.date).toEqual([
+			'is',
+			'gt',
+			'lt',
+			'between',
+			'lastDays',
+			'thisMonth',
+			'prevMonth',
+			'empty',
+			'notEmpty',
+		]);
+		expect(VALUELESS_OPS).toEqual(['empty', 'notEmpty', 'thisMonth', 'prevMonth']);
+		expect([
+			keptFilter({ field: 'city', op: 'empty', values: [] }),
+			keptFilter({ field: 'city', op: 'is', values: [''] }),
+			keptFilter({ field: 'city', op: 'is', values: ['Barasat'] }),
+		]).toEqual([true, false, true]);
+		for (const op of ['in', 'notIn', 'between', 'notBetween', 'timeBetween'] as const)
+			expect(filterValues(op, ' a , , b ')).toEqual(['a', 'b']);
+		expect(filterValues('contains', ' a, b ')).toEqual(['a, b']);
+	});
+
+	it('gives a field the tests of its kind, text for one not known, and a time of day “between two times” too', async () => {
+		const { page } = await builder();
+		expect([page.opsFor('city'), page.opsFor('taxable'), page.opsFor('date'), page.opsFor('nowhere')]).toEqual([
+			OPS_BY_TYPE.text,
+			OPS_BY_TYPE.money,
+			OPS_BY_TYPE.date,
+			OPS_BY_TYPE.text,
+		]);
+		expect(page.opsFor('time')).toEqual([...OPS_BY_TYPE.text, 'timeBetween']);
+		expect([
+			page.valueless('empty'),
+			page.valueless('is'),
+			page.compares('notSameAs'),
+			page.compares('is'),
+		]).toEqual([true, false, true, false]);
+	});
+
+	it('joins the report’s own conditions by all, any or none, compares a field with another, and asks no value of a valueless test', async () => {
+		const { fixture, page, calls } = await builder();
+		pick(el(fixture, '#report_match'), 'none');
+		expect(page.match()).toBe('none');
+		(el(fixture, '#report_add_filter') as HTMLButtonElement).click();
+		await settle(fixture);
+		const row = () =>
+			all(card(fixture, 'report_step_filters'), '.d-flex').filter((d) =>
+				d.querySelector('select[aria-label="report_filter_field"]'),
+			)[0] as HTMLElement;
+		pick(all(row(), 'select')[1], 'sameAs');
+		await settle(fixture);
+		const compare = all(row(), 'select')[2] as HTMLSelectElement;
+		// A blank first choice, then every field of the data.
+		expect([...compare.options].map((o) => o.value)).toEqual(['', ...CATALOGUE.invoices.map((f) => f.key)]);
+		pick(compare, 'customer');
+		expect(page.filters()[0]).toEqual({ field: 'number', op: 'sameAs', values: ['customer'] });
+		expect(all(row(), 'input')).toHaveLength(0);
+		page.setFilter(0, { op: 'empty', values: [] });
+		await settle(fixture);
+		expect([all(row(), 'input').length, all(row(), 'select').length]).toEqual([0, 2]);
+		page.setFilter(0, { op: 'notBetween', values: [''] });
+		await settle(fixture);
+		expect((all(row(), 'input')[0] as HTMLInputElement).placeholder).toBe('report_values_commas');
+		page.setFilter(0, { op: 'empty', values: [] });
+		await settle(fixture);
+		expect(calls.run).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				spec: expect.objectContaining({
+					match: 'none',
+					filters: [{ field: 'number', op: 'empty', values: [] }],
+				}),
+			}),
+		);
+	});
+
+	it('adds groups of conditions with their own join, edits and removes their conditions, and drops an empty group', async () => {
+		const { fixture, page } = await builder();
+		(el(fixture, '#report_add_group') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(page.groups()).toEqual([{ match: 'any', filters: [{ field: 'number', op: 'is', values: [''] }] }]);
+		// A group with nothing typed yet is left out of the report.
+		expect(page.spec().groups).toEqual([]);
+		const groupSelect = all(el(fixture, '#report_group_0') as HTMLElement, 'select')[0] as HTMLSelectElement;
+		expect(groupSelect.value).toBe('any');
+		pick(groupSelect, 'all');
+		(el(fixture, '#report_group_add_filter_0') as HTMLButtonElement).click();
+		await settle(fixture);
+		const [first, second] = groupRows(fixture, 0) as [HTMLElement, HTMLElement];
+		pick(all(first, 'select')[0], 'city');
+		pick(all(first, 'select')[1], 'in');
+		await settle(fixture);
+		const values = all(groupRows(fixture, 0)[0] as HTMLElement, 'input')[0] as HTMLInputElement;
+		expect(values.placeholder).toBe('report_values_commas');
+		pick(values, 'Kolkata, Barasat', 'input');
+		pick(all(second, 'select')[1], 'notSameAs');
+		await settle(fixture);
+		pick(all(groupRows(fixture, 0)[1] as HTMLElement, 'select')[2], 'customer');
+		expect(page.groups()[0]).toEqual({
+			match: 'all',
+			filters: [
+				{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] },
+				{ field: 'number', op: 'notSameAs', values: ['customer'] },
+			],
+		});
+		page.setGroupFilter(0, 1, { op: 'thisMonth', values: [] });
+		await settle(fixture);
+		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input')).toHaveLength(0);
+		page.setGroupFilter(0, 1, { op: 'is', values: [''] });
+		await settle(fixture);
+		expect((all(groupRows(fixture, 0)[1] as HTMLElement, 'input')[0] as HTMLInputElement).placeholder).toBe(
+			'report_value',
+		);
+		page.addGroup();
+		expect(page.spec().groups).toEqual([
+			{ match: 'all', filters: [{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] }] },
+		]);
+		// Unknown groups and conditions are left alone.
+		page.typedIn(9, 0, 'x');
+		page.typedIn(0, 9, 'x');
+		expect(page.groups()).toHaveLength(2);
+		const removeFilter = all(groupRows(fixture, 0)[1] as HTMLElement, 'button').at(-1) as HTMLButtonElement;
+		expect(removeFilter.title).toBe('report_remove_filter');
+		removeFilter.click();
+		expect(page.groups()[0]?.filters).toHaveLength(1);
+		await settle(fixture);
+		const removeGroup = el(fixture, '#report_group_1 button[title="report_remove_group"]') as HTMLButtonElement;
+		removeGroup.click();
+		expect(page.groups()).toHaveLength(1);
+	});
+
+	it('keeps a group that holds only groups of its own, and adds nothing to a dataset without fields', async () => {
+		const { page } = await builder();
+		page.groups.set([
+			{
+				match: 'none',
+				filters: [],
+				groups: [{ match: 'any', filters: [{ field: 'city', op: 'empty', values: [] }] }],
+			},
+		]);
+		expect(page.spec().groups).toHaveLength(1);
+		page.setDataset('ledgerLines');
+		expect([page.match(), page.groups()]).toEqual(['all', []]);
+		page.addGroup();
+		page.groups.set([{ match: 'any', filters: [] }]);
+		page.addGroupFilter(0);
+		expect(page.groups()).toEqual([{ match: 'any', filters: [] }]);
+	});
+
+	it('opens a saved report with its join and its groups (copied), or all and none for one saved before groups', async () => {
+		const groups = [
+			{ match: 'any' as const, filters: [{ field: 'city', op: 'is' as const, values: ['Barasat'] }] },
+		];
+		const saved = await builder(
+			{ one: vi.fn(() => of({ ...SAVED, spec: { ...SAVED.spec, match: 'any', groups } })) },
+			{ id: 'rep1' },
+		);
+		expect([saved.page.match(), saved.page.groups()]).toEqual(['any', groups]);
+		expect(saved.page.groups()[0]).not.toBe(groups[0]);
+		const older = await builder({}, { id: 'rep1' });
+		expect([older.page.match(), older.page.groups()]).toEqual(['all', []]);
 	});
 });

@@ -67,6 +67,7 @@ function build(options: { employees?: Employee[]; attendance?: Attendance[]; run
 		groups: [
 			{ id: 'g_ind', systemKey: 'indirect_expenses' },
 			{ id: 'g_cl', systemKey: 'current_liabilities' },
+			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
 		],
 		ledgers: [

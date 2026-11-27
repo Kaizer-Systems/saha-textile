@@ -85,6 +85,8 @@ export interface ReportColumn {
 
 const PERIOD = new Set(['income', 'expense']);
 const CREDIT = new Set(['liability', 'equity', 'income']);
+/** What a balance sheet holds: every ledger of these natures belongs on one of its lines. */
+const BALANCE_SHEET = new Set(['asset', 'liability', 'equity']);
 
 /** The ledgers a source adds up in this company's books, or null when the books have nothing by that key. */
 function ledgersOf(source: ReportSource, books: ReportBooks): Ledger[] | null {
@@ -149,6 +151,13 @@ export function reportRows(
 		}
 		own.set(line.key, found);
 	}
+	// Brief 26 B13: a report that holds balance-sheet ledgers holds them all. One with a balance that no line reads (a
+	// ledger made straight under Current liabilities, say) is named, so the statement never silently fails to balance.
+	const read = new Set([...own.values()].flatMap((found) => [...found.keys()]));
+	if (books.ledgers.some((ledger) => read.has(ledger.id) && BALANCE_SHEET.has(ledger.nature)))
+		for (const ledger of books.ledgers)
+			if (BALANCE_SHEET.has(ledger.nature) && !read.has(ledger.id) && figure(ledger, thisYear) !== 0)
+				problems.add(`report_ledger_left_out:${ledger.name}`);
 	const order = reportOrder(content.lines);
 	const all = (key: string): Map<string, Ledger> => {
 		const ledgers = new Map(own.get(key));

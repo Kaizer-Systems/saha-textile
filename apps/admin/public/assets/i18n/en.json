@@ -10150,6 +10150,7 @@
 	"statement_problem": "The report could not be worked out. Check that the books are set up in Settings › Company.",
 	"statement_compared": "Compared with {{date}}",
 	"statement_source_missing": "A line reads from something the books don't have: {{source}}",
+	"statement_ledger_left_out": "{{ledger}} has a balance but no line of this statement reads its group, so the totals leave it out. Move it into a group the statement reads.",
 	"statement_particulars": "Particulars",
 	"trial_balance_as_at": "Trial balance as at {{date}}",
 	"trial_balance_level": "Level",

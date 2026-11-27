@@ -120,6 +120,8 @@ function build(options: Options = {}) {
 		groups: [
 			{ id: 'g_ind', systemKey: 'indirect_expenses' },
 			{ id: 'g_cl', systemKey: 'current_liabilities' },
+			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
+			{ id: 'g_prov', systemKey: 'provisions' },
 		],
 		ledgers: [
 			{ id: 'led_salaries', groupId: 'g_ind', name: 'Salaries and wages', roles: [] },
@@ -586,6 +588,8 @@ describe('approving, posting and paying the run (S5)', () => {
 				groups: [
 					{ id: 'g_ind', systemKey: 'indirect_expenses' },
 					{ id: 'g_cl', systemKey: 'current_liabilities' },
+					{ id: 'g_dt', systemKey: 'duties_and_taxes' },
+					{ id: 'g_prov', systemKey: 'provisions' },
 				],
 				ledgers: [],
 			},

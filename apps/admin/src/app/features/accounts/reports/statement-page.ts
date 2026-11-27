@@ -77,6 +77,14 @@ export class StatementPage {
 		};
 	});
 
+	/** A problem in words: a ledger no line reads (brief 26 B13), or a source the books don't have. */
+	problemText(problem: string): string {
+		const leftOut = 'report_ledger_left_out:';
+		return problem.startsWith(leftOut)
+			? this.transloco.translate('statement_ledger_left_out', { ledger: problem.slice(leftOut.length) })
+			: this.transloco.translate('statement_source_missing', { source: problem });
+	}
+
 	day(date: string): string {
 		return shortDate(date);
 	}

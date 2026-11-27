@@ -94,19 +94,21 @@ export const PAYROLL_LEDGERS = {
 	salaries: { name: 'Salaries and wages', group: 'indirect_expenses' },
 	employerPf: { name: 'Employer PF contribution', group: 'indirect_expenses' },
 	employerEsi: { name: 'Employer ESI contribution', group: 'indirect_expenses' },
-	salaryPayable: { name: 'Salary payable', group: 'current_liabilities' },
-	pfPayable: { name: 'PF payable', group: 'current_liabilities' },
-	esiPayable: { name: 'ESI payable', group: 'current_liabilities' },
-	ptPayable: { name: 'Professional tax payable', group: 'current_liabilities' },
+	// Brief 26 B13: in groups the balance sheet reads (Other current liabilities, Provisions), never straight under
+	// Current liabilities, where no line of the statement found them.
+	salaryPayable: { name: 'Salary payable', group: 'provisions' },
+	pfPayable: { name: 'PF payable', group: 'duties_and_taxes' },
+	esiPayable: { name: 'ESI payable', group: 'duties_and_taxes' },
+	ptPayable: { name: 'Professional tax payable', group: 'duties_and_taxes' },
 	employerLwf: { name: 'Employer labour welfare fund', group: 'indirect_expenses' },
-	lwfPayable: { name: 'Labour welfare fund payable', group: 'current_liabilities' },
+	lwfPayable: { name: 'Labour welfare fund payable', group: 'duties_and_taxes' },
 	gratuity: { name: 'Gratuity', group: 'indirect_expenses' },
 	gratuityProvision: { name: 'Provision for gratuity', group: 'provisions' },
 	bonus: { name: 'Bonus', group: 'indirect_expenses' },
 	bonusPayable: { name: 'Bonus payable', group: 'provisions' },
 	// Brief 26 PE2: lines added to payslips: reimbursements paid beside the wages, and other deductions held.
 	reimbursements: { name: 'Staff reimbursements', group: 'indirect_expenses' },
-	otherDeductions: { name: 'Other salary deductions payable', group: 'current_liabilities' },
+	otherDeductions: { name: 'Other salary deductions payable', group: 'provisions' },
 } as const;
 
 /** One person's pay so far in the financial year, from the runs before this month (TX). */

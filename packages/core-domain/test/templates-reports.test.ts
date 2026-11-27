@@ -234,3 +234,34 @@ describe('Preview with this company', () => {
 		expect(rows[0]).toMatchObject({ side: 'debit', thisYearPaise: 0, lastYearPaise: 0 });
 	});
 });
+
+describe('a balance sheet that leaves a ledger out (brief 26 B13)', () => {
+	const withPayable: ReportBooks = {
+		groups: [...books.groups, group('current_liabilities', 'liability')],
+		ledgers: [
+			...books.ledgers,
+			ledgerOf('salary_payable', 'current_liabilities', 'liability'),
+			ledgerOf('loan_payable', 'current_liabilities', 'liability'),
+		],
+	};
+	const balances = {
+		closing: { ...thisYear.closing, salary_payable: -5_000, loan_payable: 0 },
+		opening: thisYear.opening,
+	};
+	const sheet = report([
+		line('cash', { sources: [{ kind: 'group', key: 'cash_in_hand' }] }),
+		line('funds', { sources: [{ kind: 'group', key: 'capital_account' }] }),
+		line('creditors', { sources: [{ kind: 'group', key: 'sundry_creditors' }] }),
+	]);
+
+	it('names a balance-sheet ledger with a balance that no line reads, and none with nothing in it', () => {
+		expect(reportRows(sheet, withPayable, balances, null).problems).toEqual([
+			'report_ledger_left_out:Ledger salary_payable',
+		]);
+	});
+
+	it('asks nothing of a report that holds no balance-sheet ledger (a profit and loss)', () => {
+		const pl = report([line('profit', { sources: [{ kind: 'group', key: 'sales_accounts' }] })]);
+		expect(reportRows(pl, withPayable, balances, null).problems).toEqual([]);
+	});
+});

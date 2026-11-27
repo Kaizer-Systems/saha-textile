@@ -54,7 +54,7 @@
 	} @if (statement.data(); as s) { @if (s.lastAsAt) {
 	<small class="text-muted d-block mb-2">{{ 'statement_compared' | transloco: { date: day(s.lastAsAt) } }}</small>
 	} @for (p of s.problems; track p) {
-	<div class="alert alert-warning py-2">{{ 'statement_source_missing' | transloco: { source: p } }}</div>
+	<div class="alert alert-warning py-2">{{ problemText(p) }}</div>
 	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">

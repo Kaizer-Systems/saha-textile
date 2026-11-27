@@ -452,5 +452,6 @@ export const CASH_LEDGERS: ChartTemplateLedger[] = [
 	roleLedger('loss_by_theft', 'Loss by theft', 'indirect_expenses'),
 	roleLedger('counterfeit_loss', 'Counterfeit note loss', 'indirect_expenses'),
 	roleLedger('insurance_claim_receivable', 'Insurance claims receivable', 'loans_and_advances'),
-	roleLedger('employee_payable', 'Staff reimbursements payable', 'current_liabilities'),
+	// In Provisions, which the balance sheet reads (brief 26 B13), not straight under Current liabilities.
+	roleLedger('employee_payable', 'Staff reimbursements payable', 'provisions'),
 ];

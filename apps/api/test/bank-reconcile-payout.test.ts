@@ -81,7 +81,7 @@ function build(lines: BankLine[], vouchers: Voucher[]) {
 		{ list: async () => [] } as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: vi.fn(async () => undefined) } as never,
-		{ post: vi.fn() } as never,
+		{ post: vi.fn(), chart: async () => ({ groups: [], ledgers: [] }) } as never,
 	);
 	return { service, payments };
 }

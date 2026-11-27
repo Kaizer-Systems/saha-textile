@@ -160,3 +160,46 @@ describe('entries made by a rule, and rules as written', () => {
 		expect(ruleProblem({ when: 'amount_party', then: 'suggest', words: [], gstPercent: null })).toBeNull();
 	});
 });
+
+describe('counter UPI money waiting in UPI and card clearing (brief 26 B13)', () => {
+	const counter = entry({
+		voucherId: 'jv_counter',
+		inPaise: 1_506_000,
+		text: 'RV/1 Payment received on order 101',
+		references: [{ kind: 'upi', value: 'UPI 602914' }],
+		clearing: true,
+	});
+	const upiLine = line({ description: 'UPI SETTLEMENT UPI 602914', inPaise: 1_506_000, outPaise: 0 });
+
+	it('suggests moving it to the bank when the bank line carries its UPI reference', () => {
+		expect(suggestMatch(upiLine, [counter], rules)).toEqual({
+			kind: 'new',
+			entry: 'upi_settlement',
+			gstPercent: null,
+			why: 'upi_ref',
+			ruleId: 'rule_upi_ref',
+			settles: 'jv_counter',
+		});
+	});
+
+	it('prefers an entry already on the account with the same reference', () => {
+		const onAccount = { ...counter, voucherId: 'jv_bank', clearing: false };
+		expect(suggestMatch(upiLine, [counter, onAccount], rules)).toMatchObject({
+			kind: 'entries',
+			voucherIds: ['jv_bank'],
+		});
+	});
+
+	it('is never offered by amount and party alone', () => {
+		const named = line({ description: 'NEFT SHREYA GHOSH', inPaise: 1_506_000, outPaise: 0 });
+		const party = { ...counter, references: [], text: 'RV/1 Shreya Ghosh' };
+		expect(suggestMatch(named, [party], rules)).toBeNull();
+		expect(suggestMatch(named, [{ ...party, clearing: false }], rules)).toMatchObject({ why: 'amount_party' });
+	});
+
+	it('posts the money out of the clearing', () => {
+		expect(ruleEntryRows('upi_settlement', 1_506_000, null)).toEqual([
+			{ ledger: { role: 'upi_card_clearing' }, creditPaise: 1_506_000 },
+		]);
+	});
+});

@@ -69,7 +69,8 @@ export const BankLine = z.object({
 			sure: z.boolean(),
 			by: Id.nullable(),
 			at: IsoDateTime.nullable(),
-			entry: z.enum(['bank_charge', 'interest']).nullable().default(null),
+			/** Brief 26 B13: `upi_settlement` moves a counter UPI payment from UPI and card clearing to the bank. */
+			entry: z.enum(['bank_charge', 'interest', 'upi_settlement']).nullable().default(null),
 			gstPercent: z.number().nonnegative().max(28).nullable().default(null),
 			ruleId: Id.nullable().default(null),
 		})

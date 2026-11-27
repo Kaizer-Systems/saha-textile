@@ -9657,6 +9657,7 @@
 	"bank_why_none": "No entry in the books",
 	"bank_new_bank_charge": "New: bank charges {{taxable}} + GST {{tax}}",
 	"bank_new_interest": "New: interest received {{amount}}",
+	"bank_new_upi_settlement": "New: counter UPI money {{amount}} moved from UPI and card clearing to this account",
 	"bank_accept": "Accept",
 	"bank_reject": "Turn down",
 	"bank_relink": "Link elsewhere",

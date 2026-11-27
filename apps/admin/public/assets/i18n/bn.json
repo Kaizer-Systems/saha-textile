@@ -9657,6 +9657,7 @@
 	"bank_why_none": "খাতায় কোনো এন্ট্রি নেই",
 	"bank_new_bank_charge": "নতুন: ব্যাংক চার্জ {{taxable}} + GST {{tax}}",
 	"bank_new_interest": "নতুন: পাওয়া সুদ {{amount}}",
+	"bank_new_upi_settlement": "নতুন: কাউন্টারের UPI টাকা {{amount}} UPI ও কার্ড ক্লিয়ারিং থেকে এই অ্যাকাউন্টে",
 	"bank_accept": "মেনে নিন",
 	"bank_reject": "বাতিল করুন",
 	"bank_relink": "অন্য কিছুর সঙ্গে যুক্ত করুন",

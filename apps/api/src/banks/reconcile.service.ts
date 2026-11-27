@@ -21,6 +21,7 @@ import {
 	defaultStockLocation,
 	istDay,
 	normalText,
+	rolesOf,
 	ruleEntryRows,
 	ruleProblem,
 	suggestMatch,
@@ -208,6 +209,37 @@ export class ReconcileService {
 		return payment?.reference ? [{ kind: 'upi', value: payment.reference }] : [];
 	}
 
+	/**
+	 * Brief 26 B13: counter UPI payments still in UPI and card clearing, of an amount some line has. The bank credits
+	 * each one with its UPI reference, and accepting the line moves it from the clearing to the bank.
+	 */
+	private async clearing(amounts: ReadonlySet<number>, period: ReconcilePeriod): Promise<Candidate[]> {
+		const ledger = (await this.ledger.chart()).ledgers.find(
+			(l) => l.active && rolesOf(l).includes('upi_card_clearing'),
+		);
+		if (!ledger) return [];
+		const rows = await this.books.statementLines(
+			ledger.id,
+			shift(period.from, -WINDOW_DAYS),
+			shift(period.to, WINDOW_DAYS),
+			[],
+		);
+		const found: Candidate[] = [];
+		for (const row of rows) {
+			if (!row.debitPaise || !amounts.has(row.debitPaise)) continue;
+			found.push({
+				voucherId: row.voucherId,
+				date: row.date,
+				inPaise: row.debitPaise,
+				outPaise: 0,
+				text: `${row.number} ${row.narration}`,
+				references: await this.references(row.voucherId),
+				clearing: true,
+			});
+		}
+		return found;
+	}
+
 	/** Every line of the period and the suggestion for each one not matched yet, in date order. */
 	private async suggestions(account: BankAccount, period: ReconcilePeriod) {
 		const lines = await this.repo.inPeriod(account.id, period.from, period.to);
@@ -226,6 +258,7 @@ export class ReconcileService {
 				: [];
 			candidates.push({ ...entry, text: `${entry.number} ${entry.narration}`, references });
 		}
+		candidates.push(...(await this.clearing(amounts, period)));
 		const taken = new Set(held);
 		const found = new Map<string, Suggestion | null>();
 		for (const line of open) {
@@ -466,30 +499,37 @@ export class ReconcileService {
 		const by = principal?.userId ?? null;
 		const at = new Date().toISOString();
 		const locationId = found.kind === 'new' ? await this.location(account) : null;
+		// The clearing is emptied where the counter took the money; the bank's side stays at the account's location.
+		const entryAt =
+			found.kind === 'new' && found.settles ? await this.paidAt(found.settles, locationId) : locationId;
 		return this.tx.withTransaction(async (context) => {
 			let match = matchOf(found, by, at);
 			if (found.kind === 'new') {
 				const amount = line.inPaise || line.outPaise;
-				const bank =
-					found.entry === 'interest'
-						? { ledger: { id: account.ledgerId }, debitPaise: amount }
-						: { ledger: { id: account.ledgerId }, creditPaise: amount };
+				const moneyIn = found.entry !== 'bank_charge';
+				const bank = moneyIn
+					? { ledger: { id: account.ledgerId }, debitPaise: amount }
+					: { ledger: { id: account.ledgerId }, creditPaise: amount };
 				const voucher = await this.ledger.post(
 					{
-						kind: found.entry === 'interest' ? 'receipt' : 'payment',
+						kind: moneyIn ? 'receipt' : 'payment',
 						date: line.date,
 						narration: `${line.description} (bank statement)`,
 						source: { type: 'bankLine', id: line.id, number: null },
 						idempotencyKey: `bankLine:${line.id}`,
-						lines: [bank, ...ruleEntryRows(found.entry, amount, found.gstPercent)].map((row) => ({
-							...row,
-							locationId: locationId as string,
-						})),
+						lines: [
+							{ ...bank, locationId: locationId as string },
+							...ruleEntryRows(found.entry, amount, found.gstPercent).map((row) => ({
+								...row,
+								locationId: entryAt as string,
+							})),
+						],
 					},
 					context,
 					by,
 				);
-				match = { ...match, voucherIds: [voucher.id] };
+				// A UPI settlement also holds the counter payment it cleared, so no other line is offered it again.
+				match = { ...match, voucherIds: found.settles ? [voucher.id, found.settles] : [voucher.id] };
 			}
 			const next: BankLine = { ...line, status: 'accepted', match };
 			await this.repo.saveLine(next, context);
@@ -503,6 +543,12 @@ export class ReconcileService {
 			);
 			return next;
 		});
+	}
+
+	/** Where a counter payment came in: the location of its receipt's money line, else the account's. */
+	private async paidAt(voucherId: string, fallback: string | null): Promise<string | null> {
+		const receipt = await this.books.getVoucher(voucherId);
+		return receipt?.lines.find((line) => line.debitPaise > 0)?.locationId ?? fallback;
 	}
 
 	/** Where a rule's entry posts: the account's location, else where stock is kept by default. */

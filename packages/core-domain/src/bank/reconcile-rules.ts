@@ -17,11 +17,24 @@ export interface Candidate {
 	text: string;
 	/** References the books hold for it: a gateway payout's, a UPI or bank reference, a cheque number. */
 	references: readonly { kind: 'payout' | 'upi' | 'other'; value: string }[];
+	/**
+	 * Brief 26 B13: a counter UPI payment still in UPI and card clearing, not an entry on the account. Only its UPI
+	 * reference finds it, and accepting moves the money from the clearing to the bank.
+	 */
+	clearing?: boolean;
 }
 
 export type Suggestion =
 	| { kind: 'entries'; voucherIds: string[]; why: string; sure: boolean; ruleId: string }
-	| { kind: 'new'; entry: 'bank_charge' | 'interest'; gstPercent: number | null; why: string; ruleId: string };
+	| {
+			kind: 'new';
+			entry: 'bank_charge' | 'interest' | 'upi_settlement';
+			gstPercent: number | null;
+			why: string;
+			ruleId: string;
+			/** A UPI settlement: the counter payment it clears. */
+			settles?: string;
+	  };
 
 type Rule = Omit<MatchRule, 'updatedAt'>;
 
@@ -176,11 +189,27 @@ function tryRule(
 		const hits = open.filter((c) =>
 			c.references.some((r) => r.kind === kind && r.value.length >= 6 && text.includes(normalText(r.value))),
 		);
-		return hits.length ? entries(hits, rule.when) : undefined;
+		const onAccount = hits.filter((c) => !c.clearing);
+		if (onAccount.length) return entries(onAccount, rule.when);
+		// Otherwise a counter payment waiting in UPI and card clearing (money in, so only a line of money in reaches it).
+		const [counter] = hits;
+		return counter
+			? {
+					kind: 'new',
+					entry: 'upi_settlement',
+					gstPercent: null,
+					why: rule.when,
+					ruleId: rule.id,
+					settles: counter.voucherId,
+				}
+			: undefined;
 	}
 	if (rule.when === 'amount_party') {
 		const hits = open
-			.filter((c) => dayGap(c.date, date) <= 3 && partyWords(c.text).some((word) => text.includes(word)))
+			.filter(
+				(c) =>
+					!c.clearing && dayGap(c.date, date) <= 3 && partyWords(c.text).some((word) => text.includes(word)),
+			)
 			.sort((a, b) => dayGap(a.date, date) - dayGap(b.date, date));
 		if (!hits.length) return undefined;
 		// A party with one entry of that amount is sure; several leave the nearest as a guess.
@@ -199,11 +228,12 @@ function tryRule(
  * their GST taken out of the amount (input tax, CGST and SGST), or interest received.
  */
 export function ruleEntryRows(
-	entry: 'bank_charge' | 'interest',
+	entry: 'bank_charge' | 'interest' | 'upi_settlement',
 	amountPaise: number,
 	gstPercent: number | null,
 ): MoneyRow[] {
 	if (entry === 'interest') return [{ ledger: { role: 'interest_received' }, creditPaise: amountPaise }];
+	if (entry === 'upi_settlement') return [{ ledger: { role: 'upi_card_clearing' }, creditPaise: amountPaise }];
 	const rate = gstPercent ?? 0;
 	const taxable = Math.round((amountPaise * 100) / (100 + rate));
 	const tax = amountPaise - taxable;

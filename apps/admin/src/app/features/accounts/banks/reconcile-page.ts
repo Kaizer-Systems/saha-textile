@@ -115,6 +115,8 @@ export class ReconcilePage {
 		}
 		if (match?.entry === 'interest')
 			return this.transloco.translate('bank_new_interest', { amount: rupees(row.inPaise) });
+		if (match?.entry === 'upi_settlement')
+			return this.transloco.translate('bank_new_upi_settlement', { amount: rupees(row.inPaise) });
 		return row.entries.map((e) => `${e.number} · ${e.narration}`).join('; ') || '—';
 	}
 

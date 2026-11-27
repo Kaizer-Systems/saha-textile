@@ -145,6 +145,8 @@ function build(
 				posted.push(request);
 				return { id: `jv_new${posted.length}` };
 			}),
+			// Brief 26 B13: no UPI and card clearing in these books, so no counter payment waits in it.
+			chart: async () => ({ groups: [], ledgers: [] }),
 		} as never,
 	);
 	return { service, store, posted, audit, repo };

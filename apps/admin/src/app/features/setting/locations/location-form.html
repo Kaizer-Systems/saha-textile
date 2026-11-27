@@ -24,13 +24,223 @@
 			type="button"
 			class="btn btn-theme"
 			id="location_save"
-			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim()"
+			[disabled]="saving() || !f.name.trim() || !f.shortCode.trim() || unnamedShift()"
 			(click)="save()"
 		>
 			{{ 'location_save' | transloco }}
 		</button>
 		}
 	</div>
+	<!-- Brief 26 N4: the location's details, or its days and hours with its shifts. -->
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="location_tab_details"
+			[class.btn-theme]="tab() === 'details'"
+			[class.btn-outline]="tab() !== 'details'"
+			(click)="tab.set('details')"
+		>
+			{{ 'location_tab_details' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="location_tab_hours"
+			[class.btn-theme]="tab() === 'hours'"
+			[class.btn-outline]="tab() !== 'hours'"
+			(click)="tab.set('hours')"
+		>
+			{{ 'location_tab_hours' | transloco }}
+		</button>
+	</div>
+	@if (tab() === 'hours') {
+	<div class="row g-3">
+		<div class="col-xl-6">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'location_open' | transloco }}</h5>
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'location_day' | transloco }}</th>
+									<th>{{ 'location_open_col' | transloco }}</th>
+									<th>{{ 'location_from' | transloco }}</th>
+									<th>{{ 'location_to' | transloco }}</th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (h of hours(); track h.day) {
+								<tr>
+									<td>{{ 'payroll_weekday_' + h.day | transloco }}</td>
+									<td>
+										<input
+											class="form-check-input"
+											type="checkbox"
+											[id]="'location_open_' + h.day"
+											[attr.aria-label]="'location_open_col' | transloco"
+											[disabled]="!canEdit()"
+											[checked]="h.open"
+											(change)="setHour(h.day, { open: !h.open })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_from_' + h.day"
+											[attr.aria-label]="'location_from' | transloco"
+											[disabled]="!canEdit() || !h.open"
+											[ngModel]="h.from"
+											(ngModelChange)="setHour(h.day, { from: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_to_' + h.day"
+											[attr.aria-label]="'location_to' | transloco"
+											[disabled]="!canEdit() || !h.open"
+											[ngModel]="h.to"
+											(ngModelChange)="setHour(h.day, { to: $event })"
+										/>
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="help-text mt-2 mb-0">{{ 'location_open_help' | transloco }}</p>
+				</div>
+			</div>
+		</div>
+		<div class="col-xl-6">
+			<div class="card">
+				<div class="card-body">
+					<div class="title-header option-title d-flex justify-content-between align-items-center">
+						<h5>{{ 'location_shifts' | transloco }}</h5>
+						@if (canEdit()) {
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="location_shift_add"
+							(click)="addShift()"
+						>
+							<i class="ri-add-line"></i>
+							{{ 'location_shift_add' | transloco }}
+						</button>
+						}
+					</div>
+					<div class="table-responsive datatable-wrapper border-table">
+						<table class="all-package theme-table no-footer table">
+							<thead>
+								<tr>
+									<th>{{ 'location_shift' | transloco }}</th>
+									<th>{{ 'location_from' | transloco }}</th>
+									<th>{{ 'location_to' | transloco }}</th>
+									<th>{{ 'emp_shift_full_day' | transloco }}</th>
+									<th>{{ 'emp_shift_grace' | transloco }}</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody>
+								@for (sh of f.shifts ?? []; track sh.key; let i = $index) {
+								<tr>
+									<td>
+										<input
+											class="form-control"
+											[id]="'location_shift_name_' + i"
+											[attr.aria-label]="'location_shift' | transloco"
+											[placeholder]="'location_shift_hint' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.name"
+											(ngModelChange)="setShift(i, { name: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_shift_start_' + i"
+											[attr.aria-label]="'location_from' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.start"
+											(ngModelChange)="setShift(i, { start: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="time"
+											[id]="'location_shift_end_' + i"
+											[attr.aria-label]="'location_to' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.end"
+											(ngModelChange)="setShift(i, { end: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="number"
+											min="0.5"
+											step="0.5"
+											[id]="'location_shift_hours_' + i"
+											[attr.aria-label]="'emp_shift_full_day' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.fullDayHours"
+											(ngModelChange)="setShift(i, { fullDayHours: $event })"
+										/>
+									</td>
+									<td>
+										<input
+											class="form-control"
+											type="number"
+											min="0"
+											[id]="'location_shift_grace_' + i"
+											[attr.aria-label]="'emp_shift_grace' | transloco"
+											[disabled]="!canEdit()"
+											[ngModel]="sh.graceMinutes"
+											(ngModelChange)="setShift(i, { graceMinutes: $event })"
+										/>
+									</td>
+									<td class="text-end">
+										@if (canEdit()) {
+										<button
+											type="button"
+											class="btn btn-sm btn-outline"
+											[id]="'location_shift_remove_' + i"
+											[title]="'remove' | transloco"
+											(click)="removeShift(i)"
+										>
+											<i class="ri-delete-bin-line"></i>
+										</button>
+										}
+									</td>
+								</tr>
+								} @empty {
+								<tr>
+									<td
+										colspan="6"
+										class="text-muted"
+									>
+										{{ 'location_shifts_none' | transloco }}
+									</td>
+								</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="help-text mt-2 mb-0">{{ 'location_shifts_help' | transloco }}</p>
+				</div>
+			</div>
+		</div>
+	</div>
+	} @if (tab() === 'details') {
 	<div class="row g-3">
 		<div class="col-xl-8">
 			<div class="card">
@@ -354,5 +564,5 @@
 			</div>
 		</div>
 	</div>
-	}
+	} }
 </app-page-wrapper>

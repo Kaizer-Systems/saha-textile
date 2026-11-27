@@ -10,17 +10,51 @@ import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { PAYROLL_KEYS } from '@core/accounts/payroll.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { askConfirm } from '@features/purchasing/shared/popups';
+import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
+import { AttendanceCalendar, type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
 
-import type { AttendanceDay, AttendanceMonthGrid, DayStatus } from '@saha-textile/contracts';
+import type { AttendanceDay, AttendanceMonthGrid, CalendarDayWrite, DayStatus } from '@saha-textile/contracts';
+
+/** Brief 26 N7: the closure pop-up's fields. */
+export interface ClosureForm {
+	day: string;
+	reason: string;
+	paid: boolean;
+	locationIds: string[];
+}
+
+/** Brief 26 N6: one pay rule as the pop-up edits it. */
+export interface ExtraRuleForm {
+	kind: 'multiple' | 'fixed' | 'percent' | 'comp_off';
+	value: number;
+	leaveKey: string;
+	who: 'all' | 'only' | 'except';
+	employeeIds: string[];
+}
+
+export interface ExtraForm {
+	day: string;
+	reason: string;
+	rules: ExtraRuleForm[];
+}
+
+/** N6: a new pay rule: twice a day's pay, for everyone at the location. */
+export const blankRule = (): ExtraRuleForm => ({
+	kind: 'multiple',
+	value: 2,
+	leaveKey: '',
+	who: 'all',
+	employeeIds: [],
+});
 
 /** This month in India, `YYYY-MM`. */
 export function currentMonth(now = new Date()): string {
@@ -75,7 +109,16 @@ const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time
  */
 @Component({
 	selector: 'app-attendance-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, AttendancePenalties],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ExportMenu,
+		AttendancePenalties,
+		AttendanceCalendar,
+		AdvancedDropdown,
+	],
 	templateUrl: './attendance-page.html',
 })
 export class AttendancePage {
@@ -91,7 +134,7 @@ export class AttendancePage {
 	readonly locationId = signal('');
 	readonly report = signal<AttendanceReport>('grid');
 	/** Brief 26 PN3: the month as a grid of days, or its penalties. */
-	readonly view = signal<'grid' | 'penalties'>('grid');
+	readonly view = signal<'grid' | 'calendar' | 'penalties'>('grid');
 	readonly reports = ATTENDANCE_REPORTS;
 	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
@@ -231,19 +274,29 @@ export class AttendancePage {
 	};
 
 	/** AT2: lock the month from the days; days nobody marked are named first, as they count absent. */
+	/**
+	 * Brief 26 N8: the days that need an answer before the lock: a day nobody marked, or the people not marked on a
+	 * day; the lock waits until none is left.
+	 */
+	readonly blockers = computed(() => {
+		const g = this.grid.data();
+		if (!g) return [];
+		return this.days().flatMap((day) => {
+			const missing = g.people.filter((p) => p.unmarkedDays.includes(day));
+			if (!missing.length) return [];
+			return [
+				{
+					day,
+					nobody: missing.length === g.people.length,
+					people: missing,
+					names: missing.map((p) => p.name).join(', '),
+				},
+			];
+		});
+	});
+
 	async lock(): Promise<void> {
-		const unmarked = this.unmarked();
-		if (
-			unmarked &&
-			!(await askConfirm(this.modals, {
-				icon: 'ri-lock-line',
-				title: 'att_lock_title',
-				body: 'att_lock_unmarked',
-				params: { n: unmarked },
-				yes: 'att_lock',
-			}))
-		)
-			return;
+		if (this.blockers().length) return;
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.lock(this.month()));
@@ -256,6 +309,169 @@ export class AttendancePage {
 			this.busy.set(false);
 		}
 	}
+
+	/* ------------------------------------------------------------ brief 26 N5-N8: the calendar's days */
+
+	readonly picked = signal<CalendarCell | null>(null);
+	readonly closure = signal<ClosureForm | null>(null);
+	readonly extra = signal<ExtraForm | null>(null);
+	readonly payKinds = ['multiple', 'fixed', 'percent', 'comp_off'] as const;
+	readonly whoChoices = ['all', 'only', 'except'] as const;
+	/** N6: the people at the location, for "only these" and "everyone except". */
+	readonly peopleOptions = computed(() =>
+		(this.grid.data()?.people ?? []).map((p) => ({ id: p.employeeId, name: p.name })),
+	);
+
+	/** N5: a day clicked on the calendar: what can be done with it. */
+	pickDay(template: TemplateRef<unknown>, cell: CalendarCell): void {
+		this.picked.set(cell);
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/** N5: the day in the grid, with the first person who still needs an answer opened. */
+	openInGrid(day: string): void {
+		this.modal?.close();
+		this.view.set('grid');
+		const g = this.grid.data();
+		const template = this.dayModal();
+		const person = g?.people.find((p) => p.unmarkedDays.includes(day)) ?? g?.people[0];
+		if (person && template) this.openDay(template, person, day);
+	}
+
+	/** N7: closed by the company: paid as a holiday by default, at this store (more can be ticked). */
+	openClosure(template: TemplateRef<unknown>, day: string): void {
+		this.modal?.close();
+		this.closure.set({ day, reason: '', paid: true, locationIds: [this.locationId()] });
+		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	toggleClosureStore(id: string): void {
+		this.closure.update((c) =>
+			c
+				? {
+						...c,
+						locationIds: c.locationIds.includes(id)
+							? c.locationIds.filter((x) => x !== id)
+							: [...c.locationIds, id],
+					}
+				: c,
+		);
+	}
+
+	setClosure(patch: Partial<ClosureForm>): void {
+		this.closure.update((c) => (c ? { ...c, ...patch } : c));
+	}
+
+	async saveClosure(): Promise<void> {
+		const c = this.closure();
+		if (!c) return;
+		await this.markDay(c.day, {
+			kind: 'closed',
+			locationIds: c.locationIds,
+			reason: c.reason.trim(),
+			paid: c.paid,
+		});
+	}
+
+	/** N6: an extra working day with one pay rule to start: twice a day's pay for everyone here. */
+	openExtra(template: TemplateRef<unknown>, day: string): void {
+		this.modal?.close();
+		this.extra.set({ day, reason: '', rules: [blankRule()] });
+		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+	}
+
+	setExtra(patch: Partial<ExtraForm>): void {
+		this.extra.update((x) => (x ? { ...x, ...patch } : x));
+	}
+
+	addExtraRule(): void {
+		this.extra.update((x) => (x ? { ...x, rules: [...x.rules, blankRule()] } : x));
+	}
+
+	removeExtraRule(index: number): void {
+		this.extra.update((x) =>
+			x && x.rules.length > 1 ? { ...x, rules: x.rules.filter((_, i) => i !== index) } : x,
+		);
+	}
+
+	setExtraRule(index: number, patch: Partial<ExtraRuleForm>): void {
+		this.extra.update((x) =>
+			x ? { ...x, rules: x.rules.map((r, i) => (i === index ? { ...r, ...patch } : r)) } : x,
+		);
+	}
+
+	/** N6: the people picked for a rule ("only these" or "everyone except"). */
+	pickPeople(index: number, ids: unknown[]): void {
+		this.setExtraRule(index, { employeeIds: ids.map(String) });
+	}
+
+	async saveExtra(): Promise<void> {
+		const x = this.extra();
+		if (!x) return;
+		await this.markDay(x.day, {
+			kind: 'extra',
+			locationId: this.locationId(),
+			reason: x.reason.trim(),
+			rules: x.rules.map((r) => ({
+				pay:
+					r.kind === 'multiple'
+						? { kind: 'multiple', times: r.value }
+						: r.kind === 'fixed'
+							? { kind: 'fixed', amountINR: r.value }
+							: r.kind === 'percent'
+								? { kind: 'percent', percent: r.value }
+								: { kind: 'comp_off', leaveKey: r.leaveKey, days: r.value },
+				who: r.who,
+				employeeIds: r.who === 'all' ? [] : r.employeeIds,
+			})),
+		});
+	}
+
+	private async markDay(day: string, write: CalendarDayWrite): Promise<void> {
+		this.busy.set(true);
+		try {
+			await firstValueFrom(this.gateway.markDay(day, write));
+			this.notifier.showSuccess(this.transloco.translate('att_cal_saved'));
+			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
+			this.modal?.close();
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/** N6, N7: take the mark off a day. */
+	async unmark(day: string): Promise<void> {
+		this.busy.set(true);
+		try {
+			await firstValueFrom(this.gateway.unmarkDay(this.locationId(), day));
+			this.notifier.showSuccess(this.transloco.translate('att_cal_unmarked'));
+			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
+			this.modal?.close();
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/** N8: everyone not yet marked that day marked present, with a reason. */
+	async everyonePresent(day: string): Promise<void> {
+		await askReason(this.modals, {
+			title: 'att_everyone_title',
+			body: 'att_everyone_body',
+			params: { day: shortDate(day) },
+			label: 'att_reason',
+			confirm: 'att_everyone_confirm',
+			act: async (reason) => {
+				await firstValueFrom(this.gateway.markEveryone(this.locationId(), day, { status: 'present', reason }));
+				await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
+			},
+		});
+	}
+
+	readonly shortDay = (day: string) => shortDate(day);
 
 	readonly form = signal<DayForm | null>(null);
 

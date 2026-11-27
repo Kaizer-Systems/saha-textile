@@ -7,8 +7,11 @@ import type {
 	Attendance,
 	AttendanceDay,
 	AttendanceMonthGrid,
+	CalendarDay,
+	CalendarDayWrite,
 	DayChange,
 	LeaveAsk,
+	MarkEveryone,
 	MyAttendance,
 	PenaltyCorrectionWrite,
 	PenaltyMonth,
@@ -79,6 +82,20 @@ export class AttendanceGateway {
 
 	lock(month: string): Observable<Attendance> {
 		return this.http.post<Attendance>(this.api(`lock/${month}`), {});
+	}
+
+	/** Brief 26 N6, N7: mark a day an extra working day or closed by the company. */
+	markDay(day: string, write: CalendarDayWrite): Observable<CalendarDay[]> {
+		return this.http.post<CalendarDay[]>(this.api(`calendar/${day}`), write);
+	}
+
+	unmarkDay(locationId: string, day: string): Observable<{ done: true }> {
+		return this.http.delete<{ done: true }>(this.api(`calendar/${encodeURIComponent(locationId)}/${day}`));
+	}
+
+	/** N8: everyone not yet marked that day gets the status. */
+	markEveryone(locationId: string, day: string, write: MarkEveryone): Observable<{ marked: number }> {
+		return this.http.post<{ marked: number }>(this.api(`everyone/${encodeURIComponent(locationId)}/${day}`), write);
 	}
 
 	/** Brief 26 PN3: a store's penalties for a month. */

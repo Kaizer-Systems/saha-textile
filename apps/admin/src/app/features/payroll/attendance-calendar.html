@@ -1,0 +1,44 @@
+<!-- Brief 26 N5: the month at one location, a week a row, each day coloured by what it is; a click asks what to do. -->
+<div class="table-responsive datatable-wrapper border-table mb-2">
+	<table
+		class="table-bordered mb-0 table"
+		id="att_calendar"
+	>
+		<thead>
+			<tr>
+				@for (d of weekdays; track d) {
+				<th class="text-center">{{ 'payroll_weekday_' + d | transloco }}</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			@for (week of weeks(); track $index) {
+			<tr>
+				@for (cell of week; track $index) { @if (cell) {
+				<td [class]="classOf(cell.kind)">
+					<button
+						type="button"
+						class="btn btn-link text-reset text-decoration-none w-100 p-1 text-start"
+						[id]="'att_cal_' + cell.day"
+						[title]="'att_cal_kind_' + cell.kind | transloco"
+						(click)="pick.emit(cell)"
+					>
+						<b>{{ cell.number }}</b>
+						<small class="d-block text-truncate">
+							{{ cell.label || ('att_cal_kind_' + cell.kind | transloco) }}
+						</small>
+					</button>
+				</td>
+				} @if (!cell) {
+				<td></td>
+				} }
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+<div class="d-flex mb-3 flex-wrap gap-2">
+	@for (k of kinds; track k) {
+	<span [class]="'badge text-dark border ' + classOf(k)">{{ 'att_cal_kind_' + k | transloco }}</span>
+	}
+</div>

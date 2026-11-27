@@ -171,6 +171,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		// Brief 26 PN2: the person's own shift and penalty rule set, carried as saved.
 		...(e.shift ? { shift: { ...e.shift, weeklyOff: [...e.shift.weeklyOff] } } : {}),
 		...(e.penaltySet !== undefined ? { penaltySet: e.penaltySet } : {}),
+		...(e.shiftKey ? { shiftKey: e.shiftKey } : {}),
 		...(e.openingLeave?.length ? { openingLeave: e.openingLeave.map((o) => ({ ...o })) } : {}),
 	};
 }
@@ -320,6 +321,8 @@ export class EmployeesPage {
 	/** PN2: the shift of the store the person works at (the default one until it is set). */
 	readonly storeShift = computed(() => {
 		const locationId = this.form().locationId;
+		const first = this.locationShifts()[0];
+		if (first) return { ...first, weeklyOff: [0] };
 		return (
 			this.rulesToday()?.shifts?.find((sh) => sh.locationId === locationId) ?? {
 				start: '10:00',
@@ -336,6 +339,22 @@ export class EmployeesPage {
 		return this.rulesToday()?.states?.find((st) => st.stateCode === stateCode)?.penaltySets ?? [];
 	});
 	readonly defaultPenaltySet = computed(() => this.penaltySets().find((set) => set.isDefault) ?? null);
+
+	/** N4: the named shifts at the person's location. */
+	readonly locationShifts = computed(
+		() => this.locations.data()?.find((l) => l.id === this.form().locationId)?.shifts ?? [],
+	);
+
+	/** N4: which shift: 'store' (the location's first), a named shift's key, or 'own' times. */
+	shiftChoice(): string {
+		const f = this.form();
+		return f.shift ? 'own' : (f.shiftKey ?? 'store');
+	}
+
+	setShiftChoice(value: string): void {
+		if (value === 'own') this.setOwnShift(true);
+		else this.patch({ shift: null, shiftKey: value === 'store' ? null : value });
+	}
 
 	/** PN2: their own times (starting from the store's), or back to the store's shift. */
 	setOwnShift(own: boolean): void {

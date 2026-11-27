@@ -48,7 +48,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="att_lock"
-				[disabled]="busy() || !g"
+				[disabled]="busy() || !g || blockers().length > 0"
 				(click)="lock()"
 			>
 				{{ 'att_lock' | transloco }}
@@ -71,6 +71,16 @@
 		<button
 			type="button"
 			class="btn btn-sm"
+			id="att_view_calendar"
+			[class.btn-theme]="view() === 'calendar'"
+			[class.btn-outline]="view() !== 'calendar'"
+			(click)="view.set('calendar')"
+		>
+			{{ 'att_view_calendar' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
 			id="att_view_penalties"
 			[class.btn-theme]="view() === 'penalties'"
 			[class.btn-outline]="view() !== 'penalties'"
@@ -79,7 +89,66 @@
 			{{ 'att_view_penalties' | transloco }}
 		</button>
 	</div>
-	@if (view() === 'penalties') {
+	<!-- Brief 26 N8: the days that need an answer before the month can be locked. -->
+	@if (!locked() && blockers().length) {
+	<div
+		class="alert alert-danger"
+		id="att_blockers"
+	>
+		<b>{{ 'att_blockers_title' | transloco: { n: blockers().length } }}</b>
+		<div class="table-responsive mt-2">
+			<table class="mb-0 table">
+				<tbody>
+					@for (b of blockers(); track b.day) {
+					<tr>
+						<td class="text-nowrap">{{ shortDay(b.day) }}</td>
+						<td>
+							{{ (b.nobody ? 'att_blocker_nobody' : 'att_blocker_some') | transloco: { n: b.people.length,
+							names: b.names } }}
+						</td>
+						<td class="text-end text-nowrap">
+							@if (b.nobody) {
+							<button
+								*hasPermission="'attendance.edit'"
+								type="button"
+								class="btn btn-sm btn-outline"
+								[id]="'att_blocker_closed_' + b.day"
+								(click)="openClosure(closureModal, b.day)"
+							>
+								{{ 'att_mark_closed' | transloco }}
+							</button>
+							<button
+								*hasPermission="'attendance.edit'"
+								type="button"
+								class="btn btn-sm btn-outline ms-2"
+								[id]="'att_blocker_everyone_' + b.day"
+								(click)="everyonePresent(b.day)"
+							>
+								{{ 'att_everyone_confirm' | transloco }}
+							</button>
+							}
+							<button
+								type="button"
+								class="btn btn-sm btn-outline ms-2"
+								[id]="'att_blocker_open_' + b.day"
+								(click)="openInGrid(b.day)"
+							>
+								{{ 'att_open_day' | transloco }}
+							</button>
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
+	} @if (view() === 'calendar') {
+	<app-attendance-calendar
+		[grid]="g"
+		[month]="month()"
+		(pick)="pickDay(actionsModal, $event)"
+	/>
+	} @if (view() === 'penalties') {
 	<app-attendance-penalties
 		[month]="month()"
 		[locationId]="locationId()"
@@ -285,6 +354,326 @@
 				(click)="saveDay()"
 			>
 				{{ (mayEdit() ? 'save' : 'att_ask_change') | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+	<!-- Brief 26 N5: what can be done with a day picked on the calendar. -->
+	<ng-template
+		#actionsModal
+		let-modal
+	>
+		@if (picked(); as cell) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ shortDay(cell.day) }} · {{ storeName(locationId()) }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body d-grid gap-2">
+			<p class="text-muted mb-1">
+				{{ 'att_cal_kind_' + cell.kind | transloco }}{{ cell.label ? ' · ' + cell.label : '' }}
+			</p>
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="att_action_open"
+				(click)="openInGrid(cell.day)"
+			>
+				{{ 'att_open_day' | transloco }}
+			</button>
+			@if (cell.kind === 'closed' || cell.kind === 'extra') {
+			<button
+				*hasPermission="'attendance.edit'"
+				type="button"
+				class="btn btn-outline"
+				id="att_action_unmark"
+				[disabled]="busy()"
+				(click)="unmark(cell.day)"
+			>
+				{{ 'att_unmark_' + cell.kind | transloco }}
+			</button>
+			} @if (cell.kind !== 'closed' && cell.kind !== 'extra') {
+			<button
+				*hasPermission="'attendance.edit'"
+				type="button"
+				class="btn btn-outline"
+				id="att_action_closed"
+				(click)="openClosure(closureModal, cell.day)"
+			>
+				{{ 'att_mark_closed' | transloco }}
+			</button>
+			<button
+				*hasPermission="'attendance.edit'"
+				type="button"
+				class="btn btn-outline"
+				id="att_action_extra"
+				(click)="openExtra(extraModal, cell.day)"
+			>
+				{{ 'att_mark_extra' | transloco }}
+			</button>
+			}
+		</div>
+		}
+	</ng-template>
+	<!-- Brief 26 N7: closed by the company. -->
+	<ng-template
+		#closureModal
+		let-modal
+	>
+		@if (closure(); as c) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'att_closure_title' | transloco: { day: shortDay(c.day) } }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body">
+			<div class="mb-3">
+				<label
+					class="form-label-title"
+					for="att_closure_reason"
+				>
+					{{ 'att_reason' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="att_closure_reason"
+					[placeholder]="'att_closure_hint' | transloco"
+					[ngModel]="c.reason"
+					(ngModelChange)="setClosure({ reason: $event })"
+				/>
+			</div>
+			<div class="mb-3">
+				<label
+					class="form-label-title"
+					for="att_closure_paid"
+				>
+					{{ 'att_closure_paid' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="att_closure_paid"
+					[ngModel]="c.paid ? 'paid' : 'unpaid'"
+					(ngModelChange)="setClosure({ paid: $event === 'paid' })"
+				>
+					<option value="paid">{{ 'att_closure_paid_yes' | transloco }}</option>
+					<option value="unpaid">{{ 'att_closure_paid_no' | transloco }}</option>
+				</select>
+			</div>
+			<span class="form-label-title d-block">{{ 'att_closure_where' | transloco }}</span>
+			@for (st of stores.data() ?? []; track st.id) {
+			<div class="form-check">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					[id]="'att_closure_store_' + st.id"
+					[checked]="c.locationIds.includes(st.id)"
+					(change)="toggleClosureStore(st.id)"
+				/>
+				<label
+					class="form-check-label"
+					[for]="'att_closure_store_' + st.id"
+				>
+					{{ st.name }}
+				</label>
+			</div>
+			}
+			<p class="help-text mt-2 mb-0">{{ 'att_closure_help' | transloco }}</p>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="att_closure_save"
+				[disabled]="busy() || c.reason.trim().length < 3 || !c.locationIds.length"
+				(click)="saveClosure()"
+			>
+				{{ 'att_closure_save' | transloco }}
+			</button>
+		</div>
+		}
+	</ng-template>
+	<!-- Brief 26 N6: an extra working day and its pay rules. -->
+	<ng-template
+		#extraModal
+		let-modal
+	>
+		@if (extra(); as x) {
+		<div class="modal-header">
+			<h5 class="modal-title">
+				{{ 'att_extra_title' | transloco: { day: shortDay(x.day), store: storeName(locationId()) } }}
+			</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body">
+			<div class="mb-3">
+				<label
+					class="form-label-title"
+					for="att_extra_reason"
+				>
+					{{ 'att_reason' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="att_extra_reason"
+					[placeholder]="'att_extra_hint' | transloco"
+					[ngModel]="x.reason"
+					(ngModelChange)="setExtra({ reason: $event })"
+				/>
+			</div>
+			@for (r of x.rules; track $index; let i = $index) {
+			<div class="card mb-3">
+				<div class="card-body">
+					<div class="d-flex justify-content-between align-items-center mb-2">
+						<b>{{ 'att_extra_rule' | transloco: { n: i + 1 } }}</b>
+						@if (x.rules.length > 1) {
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							[id]="'att_extra_rule_remove_' + i"
+							[title]="'remove' | transloco"
+							(click)="removeExtraRule(i)"
+						>
+							<i class="ri-delete-bin-line"></i>
+						</button>
+						}
+					</div>
+					<div class="row g-2 mb-2">
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								[for]="'att_extra_kind_' + i"
+							>
+								{{ 'att_extra_pay' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								[id]="'att_extra_kind_' + i"
+								[ngModel]="r.kind"
+								(ngModelChange)="setExtraRule(i, { kind: $event })"
+							>
+								@for (k of payKinds; track k) {
+								<option [value]="k">{{ 'att_extra_pay_' + k | transloco }}</option>
+								}
+							</select>
+						</div>
+						<div class="col-md-3">
+							<label
+								class="form-label-title"
+								[for]="'att_extra_value_' + i"
+							>
+								{{ 'att_extra_value_' + r.kind | transloco }}
+							</label>
+							<input
+								class="form-control"
+								type="number"
+								min="0.5"
+								step="0.5"
+								[id]="'att_extra_value_' + i"
+								[ngModel]="r.value"
+								(ngModelChange)="setExtraRule(i, { value: +$event })"
+							/>
+						</div>
+						@if (r.kind === 'comp_off') {
+						<div class="col-md-3">
+							<label
+								class="form-label-title"
+								[for]="'att_extra_leave_' + i"
+							>
+								{{ 'pn_leave_type' | transloco }}
+							</label>
+							<select
+								class="form-select"
+								[id]="'att_extra_leave_' + i"
+								[ngModel]="r.leaveKey"
+								(ngModelChange)="setExtraRule(i, { leaveKey: $event })"
+							>
+								@for (t of grid.data()?.leaveTypes ?? []; track t.key) {
+								<option [value]="t.key">{{ t.name }}</option>
+								}
+							</select>
+						</div>
+						}
+					</div>
+					<span class="form-label-title d-block">{{ 'att_extra_for' | transloco }}</span>
+					@for (w of whoChoices; track w) {
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="radio"
+							[name]="'att_extra_who_' + i"
+							[id]="'att_extra_who_' + i + '_' + w"
+							[checked]="r.who === w"
+							(change)="setExtraRule(i, { who: w })"
+						/>
+						<label
+							class="form-check-label"
+							[for]="'att_extra_who_' + i + '_' + w"
+						>
+							{{ 'att_extra_who_' + w | transloco }}
+						</label>
+					</div>
+					} @if (r.who !== 'all') {
+					<div class="mt-2">
+						<app-advanced-dropdown
+							[options]="peopleOptions()"
+							[selectedOption]="r.employeeIds"
+							(selectedItem)="pickPeople(i, $event)"
+						/>
+					</div>
+					}
+				</div>
+			</div>
+			}
+			<button
+				type="button"
+				class="btn btn-sm btn-outline"
+				id="att_extra_rule_add"
+				(click)="addExtraRule()"
+			>
+				<i class="ri-add-line"></i>
+				{{ 'att_extra_rule_add' | transloco }}
+			</button>
+			<p class="help-text mt-2 mb-0">{{ 'att_extra_help' | transloco }}</p>
+		</div>
+		<div class="modal-footer">
+			<button
+				type="button"
+				class="btn btn-outline"
+				(click)="modal.dismiss()"
+			>
+				{{ 'cancel' | transloco }}
+			</button>
+			<button
+				type="button"
+				class="btn btn-theme"
+				id="att_extra_save"
+				[disabled]="busy() || x.reason.trim().length < 3"
+				(click)="saveExtra()"
+			>
+				{{ 'att_extra_save' | transloco }}
 			</button>
 		</div>
 		}

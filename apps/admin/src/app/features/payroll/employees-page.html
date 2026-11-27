@@ -614,12 +614,15 @@
 					<select
 						class="form-select"
 						id="emp_shift_kind"
-						[ngModel]="f.shift ? 'own' : 'store'"
-						(ngModelChange)="setOwnShift($event === 'own')"
+						[ngModel]="shiftChoice()"
+						(ngModelChange)="setShiftChoice($event)"
 					>
 						<option value="store">
 							{{ 'emp_shift_store' | transloco: { start: storeShift().start, end: storeShift().end } }}
 						</option>
+						@for (sh of locationShifts().slice(1); track sh.key) {
+						<option [value]="sh.key">{{ sh.name }} ({{ sh.start }}–{{ sh.end }})</option>
+						}
 						<option value="own">{{ 'emp_shift_own' | transloco }}</option>
 					</select>
 				</div>

@@ -14,7 +14,15 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
-import type { LocationWrite } from '@saha-textile/contracts';
+import type { LocationHours, LocationWrite } from '@saha-textile/contracts';
+
+/** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
+export const DEFAULT_HOURS: LocationHours[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+	day,
+	open: day !== 0,
+	from: '10:00',
+	to: '20:00',
+}));
 
 const blank = (): LocationWrite => ({
 	name: '',
@@ -111,6 +119,66 @@ export class LocationFormPage {
 			if (key === 'stateCode' && f.gstRegistrationId) Object.assign(next, { gstRegistrationId: null });
 			return next;
 		});
+	}
+
+	/* ------------------------------------------------------------------ brief 26 N4: days, hours and shifts */
+
+	/** N4: the details, or the days and hours with the shifts. */
+	readonly tab = signal<'details' | 'hours'>('details');
+	readonly hours = computed(() => this.form().hours ?? DEFAULT_HOURS);
+	/** A shift without a name can't be saved. */
+	readonly unnamedShift = computed(() => (this.form().shifts ?? []).some((sh) => !sh.name.trim()));
+
+	setHour(day: number, fields: Partial<Pick<LocationHours, 'open' | 'from' | 'to'>>): void {
+		const hours = this.hours().map((h) => (h.day === day ? { ...h, ...fields } : h));
+		this.form.update((f) => ({ ...f, hours }));
+	}
+
+	addShift(): void {
+		const shifts = this.form().shifts ?? [];
+		let n = shifts.length + 1;
+		while (shifts.some((sh) => sh.key === `S${n}`)) n += 1;
+		this.form.update((f) => ({
+			...f,
+			shifts: [
+				...shifts,
+				{ key: `S${n}`, name: '', start: '10:00', end: '19:00', fullDayHours: 8, graceMinutes: 10 },
+			],
+		}));
+	}
+
+	setShift(
+		index: number,
+		fields: { name?: string; start?: string; end?: string; fullDayHours?: unknown; graceMinutes?: unknown },
+	): void {
+		this.form.update((f) => ({
+			...f,
+			shifts: (f.shifts ?? []).map((sh, i) =>
+				i !== index
+					? sh
+					: {
+							...sh,
+							...(fields.name === undefined ? {} : { name: fields.name }),
+							...(fields.start ? { start: fields.start } : {}),
+							...(fields.end ? { end: fields.end } : {}),
+							...(fields.fullDayHours === undefined
+								? {}
+								: { fullDayHours: Math.min(24, Math.max(0.5, Number(fields.fullDayHours) || 0)) }),
+							...(fields.graceMinutes === undefined
+								? {}
+								: {
+										graceMinutes: Math.min(
+											240,
+											Math.max(0, Math.round(Number(fields.graceMinutes) || 0)),
+										),
+									}),
+						},
+			),
+		}));
+	}
+
+	removeShift(index: number): void {
+		this.form.update((f) => ({ ...f, shifts: (f.shifts ?? []).filter((_, i) => i !== index) }));
 	}
 
 	async save(): Promise<void> {

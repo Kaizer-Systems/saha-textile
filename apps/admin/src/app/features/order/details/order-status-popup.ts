@@ -175,6 +175,8 @@ export class OrderStatusPopup {
 							trackingNumber: this.trackingNumber().trim(),
 							trackingUrl: url || null,
 							shippedOn: this.shippedOn(),
+							// OD11: one parcel with every piece until the split screens are approved.
+							extraDeliveryINR: 0,
 						}
 					: null,
 			delivered:

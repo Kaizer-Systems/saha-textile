@@ -10,3 +10,4 @@ export * from './shop-payment';
 export * from './order-notices';
 export * from './set-lines';
 export * from './pack-list';
+export * from './shipments';

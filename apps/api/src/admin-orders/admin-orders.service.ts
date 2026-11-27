@@ -23,8 +23,13 @@ import {
 	type OrderListRow,
 	type OrderPayment,
 	type OrderSettings,
+	type ParcelProgress,
+	type ParcelStatusWrite,
+	type ParcelWrite,
 	type PaymentRequest,
 	type RaiseEDocumentResult,
+	type Shipment,
+	type ShippedWrite,
 	type StatusChangeWrite,
 } from '@saha-textile/contracts';
 import {
@@ -36,8 +41,13 @@ import {
 	eDocumentsRequired,
 	isPlaceable,
 	STATUS_MESSAGES,
+	itemsIn,
 	packLines,
 	packListIncomplete,
+	parcelCanMove,
+	parcelProblem,
+	shipmentProgress,
+	shipmentStatusOf,
 	isRequestActive,
 	istDay,
 	openTooLong,
@@ -89,7 +99,8 @@ export interface Actor {
 }
 
 /** The status machine's view of an order. */
-export function machineOrder(order: Order): StatusMachineOrder {
+export function machineOrder(order: Order, shipments: readonly Shipment[] = []): StatusMachineOrder {
+	const progress = shipmentProgress(order.lines, shipments);
 	return {
 		status: order.status,
 		buyerKind: order.buyer?.kind ?? 'person',
@@ -100,6 +111,23 @@ export function machineOrder(order: Order): StatusMachineOrder {
 		hasEWayBill: !!order.eWayBill,
 		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
 		packListIncomplete: packListIncomplete(order),
+		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
+		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
+		undeliveredParcels: progress.undeliveredShipments,
+	};
+}
+
+/** OD11: the parcels' progress for the order page ("2 of 5 items shipped", and whether another parcel can leave). */
+export function parcelProgressOf(order: Order, shipments: readonly Shipment[]): ParcelProgress {
+	const progress = shipmentProgress(order.lines, shipments);
+	return {
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
+		unshippedLineIds: progress.unshippedLineIds,
+		itemsByShipment: Object.fromEntries(shipments.map((s) => [s.id, itemsIn(order.lines, s.lineIds)])),
+		canAddParcel:
+			(order.status === 'shipped' || order.status === 'out_for_delivery') && progress.unshippedLineIds.length > 0,
 	};
 }
 
@@ -426,13 +454,14 @@ export class AdminOrdersService {
 			this.settings.get(),
 			this.shipments.courierNames(20),
 		]);
-		const machine = machineOrder(order);
+		const machine = machineOrder(order, shipments);
 		const rules = machineSettings(settings, await this.eInvoiceEnabled());
 		return {
 			order,
 			payments,
 			requests,
 			shipments,
+			parcels: parcelProgressOf(order, shipments),
 			allowedNext: allowedNextStatuses(machine, rules),
 			attention: attentionOf(order, requests, settings, now),
 			credit: await this.credit(order),
@@ -485,8 +514,9 @@ export class AdminOrdersService {
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const settings = await this.settings.get();
+		const parcelsBefore = await this.shipments.listByOrder(id);
 		const verdict = canMoveTo(
-			machineOrder(order),
+			machineOrder(order, parcelsBefore),
 			input.to,
 			machineSettings(settings, await this.eInvoiceEnabled()),
 		);
@@ -506,12 +536,18 @@ export class AdminOrdersService {
 		if (input.to === 'cancelled' && !input.cancel) {
 			throw new BadRequestException(codedRefusal('cancel_reason_needed', 'Give a reason', 'cancel'));
 		}
+		// Picked pieces the order no longer has are dropped, as the Shipped step always did; one already sent is refused.
+		const physical = new Set(packLines(order.lines).flatMap((line) => (line.lineId ? [line.lineId] : [])));
+		const picked = input.shipped?.lineIds?.filter((lineId) => physical.has(lineId));
+		if (picked) this.refuseParcel(order, parcelsBefore, picked);
 		const at = now.toISOString();
 		// What the customer is told on reaching this status: the same list the menu's row shows for it.
 		const tells = [...STATUS_MESSAGES[input.to]];
 		// od06: "Customer told · Email · SMS": the messages that have somewhere to go (Settings ›
 		// Communications can still hold one back when it is sent).
 		const told = this.notices?.plan(order, tells) ?? [];
+		// The parcel that left with this step, if any (set inside the transaction).
+		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
 			let lines = order.lines;
 			if (input.to === 'cancelled') {
@@ -520,69 +556,24 @@ export class AdminOrdersService {
 				lines = lines.map((line) => ({ ...line, held: false }));
 			}
 			if (input.shipped) {
-				// Shipped: the kept pieces leave on-hand, costed from the oldest layers.
-				const costs = await this.stock.sell(order, lines, actor.id, context, at);
-				lines = lines.map((line) => ({
-					...line,
-					held: false,
-					unitCostINR: (line.lineId ? costs.get(line.lineId) : undefined) ?? line.unitCostINR ?? null,
-				}));
-				const existing = await this.shipments.listByOrder(id);
-				// A parcel holds physical pieces: a set's own line carries nothing, its pieces are lines of their own.
-				const physical = order.lines.flatMap((line) =>
-					line.lineId && line.role !== 'bundle' ? [line.lineId] : [],
-				);
-				const shipmentId = `shp_${randomUUID()}`;
-				const parcelLineIds = (input.shipped.lineIds ?? physical).filter((lineId) => physical.includes(lineId));
-				await this.shipments.save(
-					{
-						id: shipmentId,
-						orderId: id,
-						number: await this.numbers.childNumber('parcel', order.orderNumber, existing.length + 1),
-						lineIds: parcelLineIds,
-						mode: 'manual',
-						provider: null,
-						courierName: input.shipped.courierName,
-						trackingNumber: input.shipped.trackingNumber,
-						trackingUrl: input.shipped.trackingUrl,
-						shippedOn: input.shipped.shippedOn,
-						deliveredOn: null,
-						pod: null,
-						events: [{ at, status: 'shipped', note: input.comment }],
-						createdBy: actor.id,
-						createdAt: at,
-					},
+				const write = picked ? { ...input.shipped, lineIds: picked } : input.shipped;
+				leaving.parcel = await this.shipParcel(
+					order,
+					lines,
+					parcelsBefore,
+					write,
+					input.comment,
+					actor,
+					at,
 					context,
 				);
-				// The parcel's tax invoice, when Tax invoices at dispatch is on (accounts brief D1, D3), dated the day
-				// the goods left (CGST s.31): a shipment recorded late still belongs to that day's month and return.
-				await this.invoicesSvc?.issueAtDispatch(
-					{
-						order: { ...order, lines },
-						shipmentId,
-						lineIds: parcelLineIds,
-						actorId: actor.id,
-						at: dispatchedAt(input.shipped.shippedOn, at),
-					},
-					context,
-				);
+				lines = leaving.parcel.lines;
 			}
 			if (input.delivered) {
-				const latest = (await this.shipments.listByOrder(id)).at(-1);
-				if (latest) {
+				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too.
+				for (const open of parcelsBefore.filter((shipment) => shipmentStatusOf(shipment) !== 'delivered')) {
 					await this.shipments.save(
-						{
-							...latest,
-							deliveredOn: input.delivered.deliveredOn,
-							pod: {
-								source: 'staff',
-								reference: input.delivered.podReference,
-								receivedBy: input.delivered.receivedBy,
-								url: null,
-								note: null,
-							},
-							events: [...latest.events, { at, status: 'delivered', note: input.comment }],
-						},
+						this.delivered(open, input.delivered, 'staff', input.comment, at),
 						context,
 					);
 				}
@@ -618,22 +609,15 @@ export class AdminOrdersService {
 					}),
 				],
 			};
-			return refuseStale(
+			const updated = await refuseStale(
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
 			);
+			return leaving.parcel && leaving.parcel.shipment.extraDeliveryINR > 0
+				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
+				: updated;
 		});
-		await this.notices?.send(saved, tells, {
-			...(input.shipped
-				? {
-						shipment: {
-							courierName: input.shipped.courierName,
-							trackingNumber: input.shipped.trackingNumber,
-							trackingUrl: input.shipped.trackingUrl ?? null,
-						},
-					}
-				: {}),
-		});
+		await this.notices?.send(saved, tells, await this.parcelFacts(saved, leaving.parcel?.shipment ?? null));
 		// Refused above without `cancel`, so a cancelled order always carries its reason.
 		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
 		if (cancel)
@@ -950,6 +934,313 @@ export class AdminOrdersService {
 		return refuseStale(
 			() => this.orders.update(next, revision, context, metaOf(next)),
 			'Someone else changed this order first',
+		);
+	}
+
+	/* ------------------------------------------------------------------ split shipments (OD11) */
+
+	/** A parcel may take only pieces of the order that no parcel holds yet. */
+	private refuseParcel(order: Order, shipments: readonly Shipment[], lineIds: readonly string[]): void {
+		const problem = parcelProblem(order.lines, shipments, lineIds);
+		if (problem) {
+			throw new BadRequestException(
+				codedRefusal(`parcel_${problem}`, 'Those pieces can’t go in this parcel', 'lineIds'),
+			);
+		}
+	}
+
+	/**
+	 * One parcel leaves (the Shipped step, or another parcel later): its pieces leave on-hand costed from the oldest
+	 * layers, its number hangs off the order (/P1, /P2), and its tax invoice is made when that is on. One parcel with
+	 * every piece is the default; a split sells only the pieces in it.
+	 */
+	private async shipParcel(
+		order: Order,
+		lines: Order['lines'],
+		existing: readonly Shipment[],
+		shipped: ShippedWrite,
+		comment: string | null,
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
+		const unshipped = shipmentProgress(order.lines, existing).unshippedLineIds;
+		const parcelLineIds = shipped.lineIds ?? unshipped;
+		const inParcel = new Set(parcelLineIds);
+		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces.
+		const whole = unshipped.every((lineId) => inParcel.has(lineId));
+		const leaving = whole ? lines : lines.filter((line) => !!line.lineId && inParcel.has(line.lineId));
+		const costs = await this.stock.sell(order, leaving, actor.id, context, at);
+		const next = lines.map((line) =>
+			leaving.includes(line)
+				? {
+						...line,
+						held: false,
+						unitCostINR: (line.lineId ? costs.get(line.lineId) : undefined) ?? line.unitCostINR ?? null,
+					}
+				: line,
+		);
+		const shipment: Shipment = {
+			id: `shp_${randomUUID()}`,
+			orderId: order.id,
+			number: await this.numbers.childNumber('parcel', order.orderNumber, existing.length + 1),
+			lineIds: parcelLineIds,
+			mode: shipped.mode,
+			provider: null,
+			courierName: shipped.courierName,
+			trackingNumber: shipped.trackingNumber,
+			trackingUrl: shipped.trackingUrl,
+			shippedOn: shipped.shippedOn,
+			deliveredOn: null,
+			pod: null,
+			events: [{ at, status: 'shipped', note: comment }],
+			status: 'shipped',
+			extraDeliveryINR: shipped.extraDeliveryINR,
+			createdBy: actor.id,
+			createdAt: at,
+		};
+		await this.shipments.save(shipment, context);
+		// The parcel's tax invoice, when Tax invoices at dispatch is on (accounts brief D1, D3), dated the day the goods
+		// left (CGST s.31): a shipment recorded late still belongs to that day's month and return.
+		await this.invoicesSvc?.issueAtDispatch(
+			{
+				order: { ...order, lines: next },
+				shipmentId: shipment.id,
+				lineIds: parcelLineIds,
+				actorId: actor.id,
+				at: dispatchedAt(shipped.shippedOn, at),
+			},
+			context,
+		);
+		return { shipment, lines: next };
+	}
+
+	/** OD11: the extra delivery charge for a split goes on the order's delivery, and the balance is worked out again. */
+	private chargeSplit(
+		order: Order,
+		parcel: { shipment: Shipment },
+		actor: Actor,
+		at: string,
+		context: TransactionContext,
+	): Promise<Order> {
+		const extra = parcel.shipment.extraDeliveryINR;
+		const balance =
+			order.balance ?? orderBalance({ lineTotalsINR: [], couponINR: 0, shippingINR: 0, payments: [] });
+		return this.settle(
+			{ ...order, balance: { ...balance, shippingINR: balance.shippingINR + extra } },
+			order.revision,
+			actor,
+			at,
+			context,
+			{ kind: 'shipment', detail: { parcel: parcel.shipment.number, extraDeliveryINR: extra } },
+		);
+	}
+
+	/** A parcel marked delivered, by staff or by its courier. */
+	private delivered(
+		shipment: Shipment,
+		proof: { deliveredOn: string; receivedBy: string | null; podReference: string | null },
+		source: 'staff' | 'courier',
+		comment: string | null,
+		at: string,
+	): Shipment {
+		return {
+			...shipment,
+			status: 'delivered',
+			deliveredOn: proof.deliveredOn,
+			pod: { source, reference: proof.podReference, receivedBy: proof.receivedBy, url: null, note: null },
+			events: [...shipment.events, { at, status: 'delivered', note: comment }],
+		};
+	}
+
+	/** What the parcel messages carry: this parcel and the order ("2 of 5 items shipped"). */
+	private async parcelFacts(order: Order, parcel: Shipment | null): Promise<OrderNoticeFacts> {
+		if (!parcel) return {};
+		const progress = shipmentProgress(order.lines, await this.shipments.listByOrder(order.id));
+		return {
+			shipment: {
+				courierName: parcel.courierName,
+				trackingNumber: parcel.trackingNumber,
+				trackingUrl: parcel.trackingUrl ?? null,
+			},
+			parcel: {
+				number: parcel.number,
+				items: itemsIn(order.lines, parcel.lineIds),
+				orderItems: progress.orderItems,
+				shippedItems: progress.shippedItems,
+				deliveredItems: progress.deliveredItems,
+			},
+		};
+	}
+
+	/** OD11: another parcel leaves for pieces still at the shop, once the order has shipped. */
+	async addParcel(id: string, input: ParcelWrite, actor: Actor, now = new Date()): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const existing = await this.shipments.listByOrder(id);
+		if (!parcelProgressOf(order, existing).canAddParcel) {
+			throw new ConflictException(codedRefusal('parcel_not_now', 'No pieces are waiting for a parcel', 'id'));
+		}
+		this.refuseParcel(order, existing, input.shipped.lineIds);
+		const at = now.toISOString();
+		const sent: { shipment: Shipment | null } = { shipment: null };
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const parcel = await this.shipParcel(
+				order,
+				order.lines,
+				existing,
+				input.shipped,
+				input.comment,
+				actor,
+				at,
+				context,
+			);
+			sent.shipment = parcel.shipment;
+			const next: Order = {
+				...order,
+				lines: parcel.lines,
+				history: [
+					...order.history,
+					historyEntry(actor, at, 'shipment', {
+						comment: input.comment,
+						messages: this.notices?.plan(order, ['order_shipped']) ?? [],
+						detail: {
+							parcel: parcel.shipment.number,
+							courier: input.shipped.courierName,
+							tracking: input.shipped.trackingNumber,
+							items: itemsIn(order.lines, parcel.shipment.lineIds),
+						},
+					}),
+				],
+			};
+			const updated = await refuseStale(
+				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+			return parcel.shipment.extraDeliveryINR > 0
+				? this.chargeSplit(updated, parcel, actor, at, context)
+				: updated;
+		});
+		await this.notices?.send(
+			saved,
+			['order_shipped'],
+			await this.parcelFacts(saved, sent.shipment),
+			`parcel:${existing.length + 1}`,
+		);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * OD11: one parcel moves on, by staff or by a connected courier: both come through here, so the manual and the
+	 * courier paths converge. The order becomes Delivered by itself once every piece has shipped and every parcel is
+	 * delivered.
+	 */
+	async moveParcel(
+		id: string,
+		shipmentId: string,
+		input: ParcelStatusWrite,
+		actor: Actor,
+		now = new Date(),
+		source: 'staff' | 'courier' = 'staff',
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		const shipments = await this.shipments.listByOrder(id);
+		const shipment = shipments.find((row) => row.id === shipmentId);
+		if (!shipment)
+			throw new NotFoundException(codedRefusal('parcel_missing', 'No such parcel on this order', 'shipmentId'));
+		if (!parcelCanMove(shipmentStatusOf(shipment), input.to)) {
+			throw new ConflictException(codedRefusal('parcel_cannot_move', 'That parcel can’t go back a step', 'to'));
+		}
+		const settings = await this.settings.get();
+		if (input.to === 'out_for_delivery' && source === 'staff' && settings.outForDeliveryOnlyFromCourier) {
+			throw new ConflictException(
+				codedRefusal('status_blocked', 'Only the courier says this', 'to', { reason: 'onlyFromCourier' }),
+			);
+		}
+		if (input.to === 'delivered' && !input.deliveredOn) {
+			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
+		}
+		const at = now.toISOString();
+		const moved: Shipment =
+			input.to === 'delivered'
+				? this.delivered(
+						shipment,
+						{
+							deliveredOn: input.deliveredOn as string,
+							receivedBy: input.receivedBy,
+							podReference: input.podReference,
+						},
+						source,
+						input.comment,
+						at,
+					)
+				: {
+						...shipment,
+						status: 'out_for_delivery',
+						events: [...shipment.events, { at, status: 'out_for_delivery', note: input.comment }],
+					};
+		const after = shipments.map((row) => (row.id === shipmentId ? moved : row));
+		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
+		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.shipments.save(moved, context);
+			const entry = historyEntry(actor, at, 'shipment', {
+				comment: input.comment,
+				messages: this.notices?.plan(order, tells) ?? [],
+				detail: { parcel: shipment.number, to: input.to, source },
+			});
+			const next: Order = allDelivered
+				? {
+						...order,
+						status: 'delivered',
+						closedAt: at,
+						statusTimeline: [...order.statusTimeline, { status: 'delivered', at }],
+						history: [
+							...order.history,
+							entry,
+							historyEntry(actor, at, 'status', { from: order.status, to: 'delivered' }),
+						],
+					}
+				: { ...order, history: [...order.history, entry] };
+			return refuseStale(
+				() => this.orders.update(next, input.revision, context, metaOf(next)),
+				'Someone else changed this order first',
+			);
+		});
+		if (tells.length)
+			await this.notices?.send(
+				saved,
+				tells,
+				await this.parcelFacts(saved, moved),
+				`parcel:${shipmentId}:delivered`,
+			);
+		return this.detail(id, now);
+	}
+
+	/**
+	 * The courier path (OD11): a connected courier's tracking event for one of our parcels goes through the same step
+	 * as staff, recorded as from the courier. No courier is connected yet; its webhook will call this.
+	 */
+	async courierParcelEvent(
+		id: string,
+		shipmentId: string,
+		event: { to: ParcelStatusWrite['to']; deliveredOn: string | null; reference: string | null },
+		now = new Date(),
+	): Promise<AdminOrderDetail> {
+		const order = await this.get(id);
+		return this.moveParcel(
+			id,
+			shipmentId,
+			{
+				to: event.to,
+				deliveredOn: event.deliveredOn,
+				receivedBy: null,
+				podReference: event.reference,
+				comment: null,
+				revision: order.revision,
+			},
+			{ id: null, name: 'Courier' },
+			now,
+			'courier',
 		);
 	}
 

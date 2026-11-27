@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
 	type AppliedPromotion,
@@ -16,6 +16,7 @@ import {
 	type Paginated,
 	type ProductRepository,
 	type PromotionRepository,
+	type ShipmentRepository,
 	type TransactionManagerPort,
 	applyDiscountINR,
 	convertFromINR,
@@ -31,6 +32,7 @@ import {
 	ORDER_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PROMOTION_REPOSITORY,
+	SHIPMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
@@ -54,6 +56,10 @@ export class OrdersService {
 		@Inject(PROMOTION_REPOSITORY) private readonly promotions: PromotionRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly carts: CartService,
+		/** OD11: the order's parcels, for the shopper's tracking. */
+		@Optional()
+		@Inject(SHIPMENT_REPOSITORY)
+		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
 	) {}
 
 	/**
@@ -154,7 +160,8 @@ export class OrdersService {
 		const typed = orderNumber.trim();
 		const order =
 			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
-		return ownOrderView(order, userId);
+		const own = ownOrder(order, userId);
+		return shopOrderView(own, (await this.shipments?.listByOrder(own.id)) ?? []);
 	}
 
 	listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>> {
@@ -224,7 +231,7 @@ export class OrdersService {
  * The shopper's own order as the shop shows it; anyone else's is "not found". Kept out of the async method: V8
  * counted the else of an if-throw right after an await as never run (or less than never).
  */
-function ownOrderView(order: Order | null, userId: string): ShopOrderView {
+function ownOrder(order: Order | null, userId: string): Order {
 	if (!order || order.userId !== userId) throw new NotFoundException('Order not found');
-	return shopOrderView(order);
+	return order;
 }

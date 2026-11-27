@@ -2824,3 +2824,25 @@ came stayed "Awaiting payment" with no rule to end it.
   account (its receivable ledger, which is not store balance). No store-balance option is shown anywhere. When gift
   cards arrive, store balance joins that list behind its own setting, as one more refund record per method; the
   15 Nov answer on A2.3 (the customer may choose store balance for card, UPI or netbanking orders) applies then.
+
+## Owner decision round (2026-11-27) — split shipments (OD11)
+
+**Owner (27 Nov, relayed by the developer):** "yes your recommended route only which is together. staff may split. extra
+charge or not that can be a discretionary at the time of splitting with 0 rupees prefilled (meaning no extra charge).
+… update order status as a whole and update multiple shipments' status separately and when only when all shipments
+delivered can the order be marked delivered. manual routes and automated courier adapter routes all to be take care of
+… email and sms templates should carry the dynamic information of number of items shipped …"
+
+- **Default:** one parcel with every piece. Staff may split: a parcel takes only the pieces picked, and an extra delivery
+  charge (₹0 unless staff type more) goes on the order's delivery and shows as due.
+- **Status:** the order keeps one status as a whole (Shipped once the first parcel leaves); each parcel has its own
+  (Shipped, Out for delivery, Delivered). Delivered for the whole order stays off while pieces are in no parcel, and
+  while more than one parcel is still out; the last parcel delivered makes the order Delivered by itself. Orders shipped
+  before parcels were recorded are never held back.
+- **Routes:** staff and a connected courier move a parcel through the same step (the courier's is recorded as from the
+  courier); Out for delivery from staff follows the existing "only from the courier" setting.
+- **Messages:** order_shipped and order_delivered carry the parcel's number, its items, the order's items and how many
+  have shipped or been delivered so far ("2 of 5 items").
+- **Screens wait for a picture brief (owner, 28 Nov):** "Before you build or change any split-shipment screen, make me a
+  picture brief for approval … Keep going with the non-screen parts meanwhile." The server side is built; the admin and
+  shop screens and the message wording are in the brief.

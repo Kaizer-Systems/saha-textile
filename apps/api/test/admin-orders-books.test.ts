@@ -568,7 +568,7 @@ describe('status steps', () => {
 	it('delivers with proof on the last parcel, or with no parcel recorded', async () => {
 		const shippedOrder = makeOrder({ status: 'shipped', paymentStatus: 'paid' });
 		const withParcel = harness({ order: shippedOrder });
-		withParcel.shipments.push({ id: 'shp_1', events: [] } as never);
+		withParcel.shipments.push({ id: 'shp_1', events: [], lineIds: ['l1'] } as never);
 		await withParcel.service.changeStatus(
 			'ord_1',
 			{

@@ -416,6 +416,10 @@ export const StatusBlockReason = z.enum([
 	'eDocumentsMissing',
 	/** A set or a free item is on the order and the Pack list has pieces still unticked (brief E08). */
 	'packListIncomplete',
+	/** OD11: Delivered waits while pieces of the order are in no parcel yet. */
+	'piecesNotShipped',
+	/** OD11: Delivered as a whole waits while more than one parcel is still on its way (mark each parcel). */
+	'parcelsNotDelivered',
 ]);
 export type StatusBlockReason = z.infer<typeof StatusBlockReason>;
 
@@ -431,20 +435,24 @@ export const AllowedNextStatus = z.object({
 });
 export type AllowedNextStatus = z.infer<typeof AllowedNextStatus>;
 
+/** A parcel leaving: who carries it, and (OD11) which pieces go in it and any extra delivery charge for splitting. */
+export const ShippedWrite = z.object({
+	mode: z.enum(['manual', 'provider']).default('manual'),
+	courierName: z.string().trim().min(1).max(80),
+	trackingNumber: z.string().trim().min(1).max(60),
+	trackingUrl: z.string().trim().url().max(500).nullable().default(null),
+	shippedOn: IsoDate,
+	/** The pieces in this parcel; left out = every piece not yet in a parcel (one parcel, the default). */
+	lineIds: z.array(Id).optional(),
+	/** OD11: an extra delivery charge for splitting the order, prefilled ₹0 and changeable by staff. */
+	extraDeliveryINR: PriceINR.max(100_000).default(0),
+});
+export type ShippedWrite = z.infer<typeof ShippedWrite>;
+
 export const StatusChangeWrite = z.object({
 	to: OrderStatus,
 	comment: z.string().trim().max(1000).nullable().default(null),
-	shipped: z
-		.object({
-			mode: z.enum(['manual', 'provider']).default('manual'),
-			courierName: z.string().trim().min(1).max(80),
-			trackingNumber: z.string().trim().min(1).max(60),
-			trackingUrl: z.string().trim().url().max(500).nullable().default(null),
-			shippedOn: IsoDate,
-			lineIds: z.array(Id).optional(),
-		})
-		.nullable()
-		.default(null),
+	shipped: ShippedWrite.nullable().default(null),
 	delivered: z
 		.object({
 			deliveredOn: IsoDate,
@@ -465,6 +473,39 @@ export const StatusChangeWrite = z.object({
 	revision: z.number().int().nonnegative(),
 });
 export type StatusChangeWrite = z.infer<typeof StatusChangeWrite>;
+
+/** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
+export const ParcelWrite = z.object({
+	shipped: ShippedWrite.extend({ lineIds: z.array(Id).min(1) }),
+	comment: z.string().trim().max(1000).nullable().default(null),
+	revision: z.number().int().nonnegative(),
+});
+export type ParcelWrite = z.infer<typeof ParcelWrite>;
+
+/** OD11: one parcel moves on (staff, or a connected courier through the same rule). */
+export const ParcelStatusWrite = z.object({
+	to: z.enum(['out_for_delivery', 'delivered']),
+	deliveredOn: IsoDate.nullable().default(null),
+	receivedBy: z.string().trim().max(120).nullable().default(null),
+	podReference: z.string().trim().max(120).nullable().default(null),
+	comment: z.string().trim().max(1000).nullable().default(null),
+	revision: z.number().int().nonnegative(),
+});
+export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;
+
+/** OD11: how far the parcels have gone ("2 of 5 items shipped"), worked out on the server. */
+export const ParcelProgress = z.object({
+	orderItems: z.number().int().nonnegative(),
+	shippedItems: z.number().int().nonnegative(),
+	deliveredItems: z.number().int().nonnegative(),
+	/** Lines no parcel holds yet. */
+	unshippedLineIds: z.array(z.string()),
+	/** Items in each parcel, by shipment id. */
+	itemsByShipment: z.record(z.string(), z.number().int().nonnegative()),
+	/** Another parcel can leave now (the order has shipped and pieces are left). */
+	canAddParcel: z.boolean(),
+});
+export type ParcelProgress = z.infer<typeof ParcelProgress>;
 
 export const InvoiceAddressWrite = z.object({
 	address: PostalAddressInput,
@@ -573,6 +614,8 @@ export const AdminOrderDetail = z.object({
 	payments: z.array(OrderPayment),
 	requests: z.array(PaymentRequest),
 	shipments: z.array(Shipment),
+	/** OD11: the parcels' progress; older clients may ignore it. */
+	parcels: ParcelProgress.optional(),
 	allowedNext: z.array(AllowedNextStatus),
 	attention: z.array(AttentionReason),
 	/** Business orders: the credit picture and standing at a glance. */

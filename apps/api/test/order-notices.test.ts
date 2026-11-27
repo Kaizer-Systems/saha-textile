@@ -163,6 +163,14 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 			),
 		).toMatchObject({ courier_name: 'DTDC', tracking_number: 'D47512398', has_tracking_url: false });
 		expect(svc.variables(placed, sms, {}).order_number).toBe('ST2611482190');
+		// OD11: delivered carries the parcel's counts; a template with nothing of its own gets the order number and link.
+		expect(svc.variables(placed, { channel: 'email', template: 'order_delivered' }, {})).toMatchObject({
+			is_split: false,
+		});
+		expect(Object.keys(svc.variables(placed, { channel: 'email', template: 'order_processing' }, {}))).toEqual([
+			'order_number',
+			'order_url',
+		]);
 		const paid = order({
 			balance: {
 				goodsINR: 22_850,

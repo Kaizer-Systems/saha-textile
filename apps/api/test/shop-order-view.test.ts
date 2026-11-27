@@ -144,4 +144,50 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		await expect(svc.shopView('cus_2', 'ST-2611-482190')).rejects.toMatchObject({ status: 404 });
 		await expect(svc.shopView('cus_1', 'ST-2611-482190')).resolves.toMatchObject({ orderNumber: 'ST-2611-482190' });
 	});
+
+	it('shows each parcel with its own status and how many items have shipped (OD11)', async () => {
+		const svc = new OrdersService(
+			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
+				typeof OrdersService
+			>),
+		);
+		const parcel = {
+			id: 'shp_1',
+			orderId: order.id,
+			number: 'ST-2611-482190/P1',
+			lineIds: ['p'],
+			mode: 'manual',
+			provider: null,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			trackingUrl: null,
+			shippedOn: '2026-11-25',
+			deliveredOn: '2026-11-27',
+			pod: null,
+			events: [],
+			status: null,
+			extraDeliveryINR: 0,
+			createdBy: null,
+			createdAt: '2026-11-25T05:00:00.000Z',
+		};
+		Object.assign(svc, {
+			orders: { findByOrderNumber: async () => order },
+			shipments: { listByOrder: async () => [parcel] },
+		});
+		const view = await svc.shopView('cus_1', 'ST-2611-482190');
+		expect(view.parcels).toEqual([
+			{
+				number: 'ST-2611-482190/P1',
+				status: 'delivered',
+				courierName: 'DTDC',
+				trackingNumber: 'D1',
+				trackingUrl: null,
+				shippedOn: '2026-11-25',
+				deliveredOn: '2026-11-27',
+				items: view.lines.find((row) => row.lineId === 'p')?.quantity,
+			},
+		]);
+		expect(view.shippedItems).toBeLessThanOrEqual(view.orderItems);
+		expect(shopOrderView(order)).toMatchObject({ parcels: [], shippedItems: 0 });
+	});
 });

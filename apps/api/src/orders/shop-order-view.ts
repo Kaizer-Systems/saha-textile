@@ -1,4 +1,5 @@
-import type { Order, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
+import type { Order, Shipment, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
+import { itemsIn, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -94,7 +95,8 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 }
 
 /** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
-export function shopOrderView(order: Order): ShopOrderView {
+export function shopOrderView(order: Order, shipments: readonly Shipment[] = []): ShopOrderView {
+	const progress = shipmentProgress(order.lines, shipments);
 	const delivery = order.addresses?.delivery ?? null;
 	const phone = delivery?.mobile ? `+${delivery.mobile.countryCallingCode} ${delivery.mobile.number}` : null;
 	const goods = round2(order.lines.reduce((sum, row) => sum + row.lineTotalPaid, 0));
@@ -117,5 +119,18 @@ export function shopOrderView(order: Order): ShopOrderView {
 				}
 			: null,
 		...cancelledBecause(order),
+		// OD11: every parcel with its own status and tracking, and "2 of 5 items shipped".
+		parcels: shipments.map((shipment) => ({
+			number: shipment.number,
+			status: shipmentStatusOf(shipment),
+			courierName: shipment.courierName,
+			trackingNumber: shipment.trackingNumber,
+			trackingUrl: shipment.trackingUrl,
+			shippedOn: shipment.shippedOn,
+			deliveredOn: shipment.deliveredOn,
+			items: itemsIn(order.lines, shipment.lineIds),
+		})),
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
 	};
 }

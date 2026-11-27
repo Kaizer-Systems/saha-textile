@@ -362,6 +362,10 @@ export const ProofOfDelivery = z.object({
 });
 export type ProofOfDelivery = z.infer<typeof ProofOfDelivery>;
 
+/** A parcel's own status (OD11): the order keeps one status as a whole beside it. */
+export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered']);
+export type ShipmentStatus = z.infer<typeof ShipmentStatus>;
+
 export const Shipment = z.object({
 	id: Id,
 	orderId: Id,
@@ -378,6 +382,10 @@ export const Shipment = z.object({
 	deliveredOn: IsoDate.nullable().default(null),
 	pod: ProofOfDelivery.nullable().default(null),
 	events: z.array(z.object({ at: IsoDateTime, status: z.string(), note: z.string().nullable() })).default([]),
+	/** Null on parcels saved before OD11: they read Delivered once they have a delivery day, Shipped before. */
+	status: ShipmentStatus.nullable().default(null),
+	/** OD11: the extra delivery charge staff added when splitting the order into this parcel (₹0 when none). */
+	extraDeliveryINR: z.number().nonnegative().default(0),
 	createdBy: z.string().nullable(),
 	createdAt: IsoDateTime,
 });

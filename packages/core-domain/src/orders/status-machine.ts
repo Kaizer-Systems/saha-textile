@@ -11,6 +11,8 @@ import type { AllowedNextStatus, OrderStatus, StatusBlockReason, StatusNeed } fr
  *   or Cancelled.
  * - Awaiting payment → Placed (the gateway's confirmation, or staff recording the money), Cancelled.
  * - Placed → Processing → Packed → Shipped → (Out for delivery, from a connected courier only) → Delivered.
+ * - Split shipments (OD11): Shipped once the first parcel leaves; Delivered only when every piece is in a parcel and,
+ *   marked as a whole, at most one parcel is still on its way (the rest are marked parcel by parcel).
  * - Packed needs a complete invoice address when the order needs one.
  * - Cancelled: never after Shipped; made-to-order pieces not after Processing; ready pieces not after
  *   Packed (OD12, Processing = Accepted).
@@ -34,6 +36,10 @@ export interface StatusMachineOrder {
 	goodsINR: number;
 	/** Packed waits for every Pack list tick when the order holds a set or free items (brief E08). */
 	packListIncomplete?: boolean;
+	/** OD11: items in no parcel yet (Delivered waits for them). */
+	unshippedItems?: number;
+	/** OD11: parcels not delivered yet (Delivered as a whole delivers at most the one left; more are marked one by one). */
+	undeliveredParcels?: number;
 }
 
 export interface StatusMachineSettings {
@@ -141,6 +147,8 @@ function blockFor(
 	if (to === 'out_for_delivery' && settings.outForDeliveryOnlyFromCourier && !settings.courierConnected)
 		return 'onlyFromCourier';
 	if (to === 'shipped' && eDocumentsMissing(order, settings)) return 'eDocumentsMissing';
+	if (to === 'delivered' && (order.unshippedItems ?? 0) > 0) return 'piecesNotShipped';
+	if (to === 'delivered' && (order.undeliveredParcels ?? 0) > 1) return 'parcelsNotDelivered';
 	// Cancelled follows only statuses before Shipped (NEXT), so a shipped order never gets here.
 	if (to === 'cancelled') {
 		if (RANK[from] > RANK.processing && order.lines.some((line) => !line.madeToOrder)) return 'readyPastPacked';

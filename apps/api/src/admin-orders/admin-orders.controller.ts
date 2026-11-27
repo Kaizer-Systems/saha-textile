@@ -24,6 +24,8 @@ import {
 	PaymentRequestPreviewQuery,
 	PaymentRequestSendWrite,
 	PaymentRequestWrite,
+	ParcelStatusWrite,
+	ParcelWrite,
 	StatusChangeWrite,
 } from '@saha-textile/contracts';
 
@@ -198,6 +200,37 @@ export class AdminOrdersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.orders.changeStatus(id, body, actorOf(principal));
+	}
+
+	@Post(':id/parcels')
+	@HttpCode(200)
+	@RequirePermissions('order.update')
+	@ApiOperation({
+		operationId: 'addAdminOrderParcel',
+		summary: 'Send another parcel with pieces still at the shop (OD11)',
+	})
+	addParcel(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ParcelWrite)) body: ParcelWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.addParcel(id, body, actorOf(principal));
+	}
+
+	@Post(':id/parcels/:shipmentId/status')
+	@HttpCode(200)
+	@RequirePermissions('order.update')
+	@ApiOperation({
+		operationId: 'moveAdminOrderParcel',
+		summary: 'Mark one parcel out for delivery or delivered (OD11)',
+	})
+	moveParcel(
+		@Param('id') id: string,
+		@Param('shipmentId') shipmentId: string,
+		@Body(new ZodValidationPipe(ParcelStatusWrite)) body: ParcelStatusWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.moveParcel(id, shipmentId, body, actorOf(principal));
 	}
 
 	@Post(':id/comments')

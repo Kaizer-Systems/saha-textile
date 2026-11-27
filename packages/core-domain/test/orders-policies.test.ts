@@ -126,6 +126,21 @@ describe('order status machine (st01–st05, K4)', () => {
 		});
 	});
 
+	it('delivers a split order only when every piece has left and at most one parcel is still out (OD11)', () => {
+		const shipped = (extra: object) => order({ status: 'shipped', ...extra });
+		expect(canMoveTo(shipped({ unshippedItems: 2 }), 'delivered', settings)).toEqual({
+			allowed: false,
+			reason: 'piecesNotShipped',
+		});
+		expect(canMoveTo(shipped({ undeliveredParcels: 2 }), 'delivered', settings)).toEqual({
+			allowed: false,
+			reason: 'parcelsNotDelivered',
+		});
+		expect(canMoveTo(shipped({ unshippedItems: 0, undeliveredParcels: 1 }), 'delivered', settings)).toEqual({
+			allowed: true,
+		});
+	});
+
 	it('places only paid, cash on delivery or on account orders', () => {
 		expect(canMoveTo(order({ status: 'awaiting_payment', placeable: false }), 'placed', settings)).toEqual({
 			allowed: false,

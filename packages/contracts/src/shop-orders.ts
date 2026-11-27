@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { IsoDateTime } from './common';
 import { OrderStatus } from './order';
+import { ShipmentStatus } from './order-payment';
 
 /**
  * A shopper's own orders (bundle builder brief E05–E06, approved 2026-11-22): only what the shopper may see, in the
@@ -48,6 +49,20 @@ export const ShopOrderSummary = z.object({
 });
 export type ShopOrderSummary = z.infer<typeof ShopOrderSummary>;
 
+/** OD11: one parcel of the order as the shopper sees it. */
+export const ShopOrderParcel = z.object({
+	number: z.string(),
+	status: ShipmentStatus,
+	courierName: z.string(),
+	trackingNumber: z.string(),
+	trackingUrl: z.string().nullable(),
+	shippedOn: z.string(),
+	deliveredOn: z.string().nullable(),
+	/** Items in this parcel. */
+	items: z.number().int().nonnegative(),
+});
+export type ShopOrderParcel = z.infer<typeof ShopOrderParcel>;
+
 export const ShopOrderView = ShopOrderSummary.extend({
 	lines: z.array(ShopOrderLine),
 	goods: z.number().nonnegative(),
@@ -62,6 +77,11 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	cancelReason: z.enum(['notPaid', 'soldOutBeforePayment']).nullable().default(null),
 	/** The titles of the lines that sold before the payment came in, named beside the refund. */
 	soldTitles: z.array(z.string()).default([]),
+	/** OD11: the order's parcels, first first; empty until one leaves. */
+	parcels: z.array(ShopOrderParcel).default([]),
+	/** OD11: items on the order and items shipped so far ("2 of 5 items shipped"). */
+	orderItems: z.number().int().nonnegative().default(0),
+	shippedItems: z.number().int().nonnegative().default(0),
 });
 export type ShopOrderView = z.infer<typeof ShopOrderView>;
 

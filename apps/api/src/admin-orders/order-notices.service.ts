@@ -18,6 +18,8 @@ import { NOTIFICATION_PORT } from '../infra/tokens';
 export interface OrderNoticeFacts {
 	/** order_shipped: the parcel as staff typed it. */
 	shipment?: { courierName: string; trackingNumber: string; trackingUrl?: string | null };
+	/** OD11, order_shipped and order_delivered: this parcel and the order ("2 of 5 items shipped"). */
+	parcel?: { number: string; items: number; orderItems: number; shippedItems: number; deliveredItems: number };
 	/** payment_receipt: the payment just recorded. */
 	payment?: OrderPayment;
 	/** order_refunded_sold_out, refund_processed: the lines that sold out and the amount refunded. */
@@ -83,6 +85,26 @@ export function shippingNote(trace: readonly string[]): string {
 	const unit = first.unitAmountINR ?? (first.amountINR as number);
 	const words = `${units} discounted ${units === 1 ? 'piece' : 'pieces'} × ${noticeMoney(unit, 'INR')}`;
 	return entries.some((entry) => entry.result === 'free') ? `${words}; full-price pieces ship free` : words;
+}
+
+/**
+ * OD11: the parcel's counts for order_shipped and order_delivered. `parcel_items` items in this parcel, `order_items`
+ * on the order, `done_items` shipped (or delivered) so far; `is_split` when the order goes in more than one parcel, so
+ * the message can say "2 of 5 items". Without a parcel (an older change) the message reads as one parcel.
+ */
+export function parcelVariables(
+	parcel: OrderNoticeFacts['parcel'],
+	stage: 'shipped' | 'delivered',
+): Record<string, NotificationVariable> {
+	if (!parcel) return { parcel_number: '', parcel_items: '', order_items: '', done_items: '', is_split: false };
+	const done = stage === 'shipped' ? parcel.shippedItems : parcel.deliveredItems;
+	return {
+		parcel_number: parcel.number,
+		parcel_items: String(parcel.items),
+		order_items: String(parcel.orderItems),
+		done_items: String(done),
+		is_split: parcel.items < parcel.orderItems,
+	};
 }
 
 const oneLine = (address: OrderAddress | undefined): string =>
@@ -196,7 +218,10 @@ export class OrderNoticesService {
 					tracking_number: facts.shipment?.trackingNumber ?? '',
 					has_tracking_url: !!facts.shipment?.trackingUrl,
 					tracking_url: facts.shipment?.trackingUrl ?? '',
+					...parcelVariables(facts.parcel, 'shipped'),
 				};
+			case 'order_delivered':
+				return { ...base, ...parcelVariables(facts.parcel, 'delivered') };
 			case 'order_cancelled': {
 				const paidINR = order.balance?.paidINR ?? 0;
 				return {

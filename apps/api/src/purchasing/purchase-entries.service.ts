@@ -15,6 +15,8 @@ import type {
 	SupplierPayment,
 	SupplierPaymentWrite,
 	TdsOnPayment,
+	PurchaseDifference,
+	PurchaseDifferenceQuery,
 } from '@saha-textile/contracts';
 import {
 	type EntryMathResult,
@@ -1000,6 +1002,36 @@ export class PurchaseEntriesService {
 	}
 
 	/* ------------------------------------------------------------------ list and activity */
+
+	/** Brief 26 B12: the CA's list: posted lines whose HSN or GST rate differs from our product's, with the reason. */
+	async differences(query: PurchaseDifferenceQuery): Promise<PurchaseDifference[]> {
+		const posted = await this.entries.postedBetween(query.from, query.to);
+		return posted.flatMap((entry) =>
+			entry.lines
+				.filter(
+					(line) =>
+						(!!line.hsnOnBill && !!line.productHsn && line.hsnOnBill !== line.productHsn) ||
+						(typeof line.productRatePct === 'number' &&
+							line.gstRatePct > 0 &&
+							line.gstRatePct !== line.productRatePct),
+				)
+				.map((line) => ({
+					entryId: entry.id,
+					entryNumber: String(entry.number),
+					supplierName: entry.supplierName,
+					billNumber: entry.billNumber,
+					billDate: entry.billDate,
+					lineId: line.lineId,
+					title: line.title,
+					descriptionOnBill: line.descriptionOnBill ?? null,
+					hsnOnBill: line.hsnOnBill,
+					rateOnBill: line.gstRatePct,
+					productHsn: line.productHsn,
+					productRatePct: line.productRatePct ?? null,
+					differReason: line.differReason ?? null,
+				})),
+		);
+	}
 
 	async list(query: PurchaseEntryListQuery): Promise<PurchaseEntryListResponse> {
 		const today = this.support.today();

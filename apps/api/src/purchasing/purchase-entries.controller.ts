@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	DraftProductDefaultsQuery,
 	DraftProductFromLine,
+	PurchaseDifferenceQuery,
 	PurchaseEntryListQuery,
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
@@ -120,6 +121,17 @@ export class PurchaseEntriesController {
 	})
 	list(@Query(new ZodValidationPipe(PurchaseEntryListQuery)) query: PurchaseEntryListQuery) {
 		return this.entries.list(query);
+	}
+
+	@Get('differences')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('purchase.index')
+	@ApiOperation({
+		operationId: 'purchaseDifferences',
+		summary: 'Posted bill lines whose HSN or GST rate differs from our product, with the reason (brief 26 B12)',
+	})
+	differences(@Query(new ZodValidationPipe(PurchaseDifferenceQuery)) query: PurchaseDifferenceQuery) {
+		return this.entries.differences(query);
 	}
 
 	@Get(':id')

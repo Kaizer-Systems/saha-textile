@@ -551,6 +551,27 @@ export const PurchaseEntryLineWrite = z.object({
 });
 export type PurchaseEntryLineWrite = z.infer<typeof PurchaseEntryLineWrite>;
 
+/** Brief 26 B12: the CA's review list: posted bill lines whose HSN or GST rate differs from our product's. */
+export const PurchaseDifferenceQuery = z.object({ from: IsoDate, to: IsoDate });
+export type PurchaseDifferenceQuery = z.infer<typeof PurchaseDifferenceQuery>;
+
+export const PurchaseDifference = z.object({
+	entryId: Id,
+	entryNumber: z.string(),
+	supplierName: z.string(),
+	billNumber: z.string(),
+	billDate: IsoDate,
+	lineId: Id,
+	title: z.string(),
+	descriptionOnBill: z.string().nullable(),
+	hsnOnBill: z.string().nullable(),
+	rateOnBill: z.number(),
+	productHsn: z.string().nullable(),
+	productRatePct: z.number().nullable(),
+	differReason: z.string().nullable(),
+});
+export type PurchaseDifference = z.infer<typeof PurchaseDifference>;
+
 export const PurchaseEntryWrite = z.object({
 	supplierId: Id,
 	purchaseOrderId: Id.nullable().default(null),

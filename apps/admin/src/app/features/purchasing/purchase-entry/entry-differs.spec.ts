@@ -270,10 +270,12 @@ describe('a GST rate on the bill other than our product’s (B12)', () => {
 	});
 
 	it('takes the GST out of a price that includes it before judging a garment’s band', () => {
-		// 2,700 with 18% in is 2,288 a piece: the band says 5%.
-		expect(codes(line(18, '6211', 2700), withGst)).toEqual([
+		// 2,400 with 18% in is 2,034 a piece: the band says 5%.
+		expect(codes(line(18, '6211', 2400), withGst)).toEqual([
 			['rate_mismatch', { rateOnBill: 18, productRatePct: 5 }],
 		]);
+		// CA B8.11: 2,700 with GST in agrees with neither rate (2,571 at 5%, 2,288 at 18%), so either is accepted.
+		expect([codes(line(18, '6211', 2700), withGst), codes(line(5, '6211', 2700), withGst)]).toEqual([[], []]);
 		// 2,600 with 5% in is 2,476: 5% is right. 3,000 with 18% in is 2,542: 18% is right.
 		expect([codes(line(5, '6211', 2600), withGst), codes(line(18, '6211', 3000), withGst)]).toEqual([[], []]);
 	});

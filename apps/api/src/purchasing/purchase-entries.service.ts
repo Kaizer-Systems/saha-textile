@@ -19,6 +19,7 @@ import type {
 	PurchaseDifferenceQuery,
 } from '@saha-textile/contracts';
 import {
+	EITHER_RATE_NOTE,
 	type EntryMathResult,
 	type InventoryCostLayerRepository,
 	type NumberAllocatorPort,
@@ -1003,7 +1004,10 @@ export class PurchaseEntriesService {
 
 	/* ------------------------------------------------------------------ list and activity */
 
-	/** Brief 26 B12: the CA's list: posted lines whose HSN or GST rate differs from our product's, with the reason. */
+	/**
+	 * Brief 26 B12: the CA's list: posted lines whose HSN or GST rate differs from our product's, with the reason, and
+	 * garments billed in the band where either rate is arguable (B8.11).
+	 */
 	async differences(query: PurchaseDifferenceQuery): Promise<PurchaseDifference[]> {
 		const posted = await this.entries.postedBetween(query.from, query.to);
 		return posted.flatMap((entry) =>
@@ -1013,7 +1017,9 @@ export class PurchaseEntriesService {
 						(!!line.hsnOnBill && !!line.productHsn && line.hsnOnBill !== line.productHsn) ||
 						(typeof line.productRatePct === 'number' &&
 							line.gstRatePct > 0 &&
-							line.gstRatePct !== line.productRatePct),
+							line.gstRatePct !== line.productRatePct) ||
+						// B8.11: a garment in the band where either rate is arguable, accepted as billed, noted for the CA.
+						line.differReason === EITHER_RATE_NOTE,
 				)
 				.map((line) => ({
 					entryId: entry.id,

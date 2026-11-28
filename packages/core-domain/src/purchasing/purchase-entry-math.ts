@@ -311,8 +311,31 @@ export function billRateFor(
 	pricesIncludeGst: boolean,
 	gstRatePct: number,
 ): number | null {
+	if (eitherRateArguable(hsn, unitPriceINR, pricesIncludeGst, gstRatePct)) return gstRatePct;
 	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR);
 }
+
+/**
+ * CA round 2 B8.11, built on the recommended reading (a): a ready-made garment priced with GST included between ₹2,625
+ * and ₹2,950 a piece agrees with neither rate (taken out at 5% it is above ₹2,500, so 18%; taken out at 18% it is
+ * below, so 5%). Whichever of the two the supplier charged is accepted without a reason, and the line still goes on the
+ * CA's list with a note saying so.
+ */
+export function eitherRateArguable(
+	hsn: string | null,
+	unitPriceINR: number,
+	pricesIncludeGst: boolean,
+	gstRatePct: number,
+): boolean {
+	if (!pricesIncludeGst) return false;
+	const rate = gstRateFor(hsn, unitPriceINR / (1 + gstRatePct / 100));
+	if (rate === null || rate === gstRatePct) return false;
+	return gstRateFor(hsn, unitPriceINR / (1 + rate / 100)) === gstRatePct;
+}
+
+/** B8.11: the note a line in the garment band carries to the CA's list when no one gave a reason of their own. */
+export const EITHER_RATE_NOTE =
+	'Either rate is arguable at this GST-inclusive price (a garment between ₹2,625 and ₹2,950 a piece; CA round 2 B8.11).';
 
 const rateDiffers = <L extends Pick<EntryMathLineInput, 'gstRatePct' | 'productRatePct'>>(
 	line: L,

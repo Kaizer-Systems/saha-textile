@@ -19,6 +19,8 @@ import {
 	type StockReadRepository,
 	type SupplierRepository,
 	billRateFor,
+	EITHER_RATE_NOTE,
+	eitherRateArguable,
 	booksClosedProblem,
 	computePurchaseEntry,
 	entryDateWarnings,
@@ -242,7 +244,12 @@ export class PurchaseEntryBuilder {
 				// Brief 26 B12: the line as billed, our product's own rate, and why they differ.
 				descriptionOnBill: line.descriptionOnBill,
 				productRatePct: billRateFor(fact.hsnCode, line.unitPriceINR, write.pricesIncludeGst, line.gstRatePct),
-				differReason: line.differReason,
+				// B8.11: a garment in the band where either rate is arguable reaches the CA's list with a note.
+				differReason:
+					!line.differReason?.trim() &&
+					eitherRateArguable(fact.hsnCode, line.unitPriceINR, write.pricesIncludeGst, line.gstRatePct)
+						? EITHER_RATE_NOTE
+						: line.differReason,
 				quantity: line.quantity,
 				unitPriceINR: line.unitPriceINR,
 				freeOnBill: line.freeOnBill,

@@ -1,6 +1,7 @@
 import { RequestMethod } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PurchaseDifferenceQuery, type PurchaseEntry, type PurchaseEntryWrite } from '@saha-textile/contracts';
+import { EITHER_RATE_NOTE } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -196,14 +197,38 @@ describe('a bill line against our product (B12)', () => {
 		const cheap = await builder.build(write([writeLine('v_kurta_fine', { unitPriceINR: 2_000 })]), null, null);
 		expect(cheap.entry.lines[0]?.productRatePct).toBe(5);
 		expect(cheap.entry.warnings.map((warning) => warning.code)).not.toContain('rate_mismatch');
-		// Prices with GST in: 2,700 with 18% is 2,288.14 a piece before GST, so 5% is due and 18% differs.
+		// Prices with GST in: 2,400 with 18% is 2,033.90 a piece before GST, so 5% is due and 18% differs.
 		const included = await builder.build(
-			{ ...write([writeLine('v_kurta_fine', { unitPriceINR: 2_700, gstRatePct: 18 })]), pricesIncludeGst: true },
+			{ ...write([writeLine('v_kurta_fine', { unitPriceINR: 2_400, gstRatePct: 18 })]), pricesIncludeGst: true },
 			null,
 			null,
 		);
 		expect(included.entry.lines[0]?.productRatePct).toBe(5);
 		expect(included.entry.warnings.map((warning) => warning.code)).toContain('rate_mismatch');
+	});
+
+	it('accepts either rate on a garment priced with GST in between 2,625 and 2,950, noting it for the CA (B8.11)', async () => {
+		const { builder } = build();
+		const band = await builder.build(
+			{
+				...write([
+					writeLine('v_kurta_fine', { unitPriceINR: 2_700, gstRatePct: 18 }),
+					writeLine('v_kurta_fine', {
+						unitPriceINR: 2_700,
+						gstRatePct: 5,
+						differReason: 'Their own reading',
+					}),
+				]),
+				pricesIncludeGst: true,
+			},
+			null,
+			null,
+		);
+		expect(band.entry.lines.map((line) => [line.productRatePct, line.differReason])).toEqual([
+			[18, EITHER_RATE_NOTE],
+			[5, 'Their own reading'],
+		]);
+		expect(band.entry.warnings.map((warning) => warning.code)).not.toContain('rate_mismatch');
 	});
 
 	it('finds no rate to differ on a bill from a supplier outside GST', async () => {
@@ -453,13 +478,24 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 		{ lineId: 'l_untaxed', hsnOnBill: null, productHsn: '5007', gstRatePct: 0, productRatePct: 5 },
 		{ lineId: 'l_unknown', hsnOnBill: '6204', productHsn: null, gstRatePct: 12, productRatePct: null },
 	]);
+	/** B8.11: a garment billed in the band, accepted at its rate, carries the note to the list. */
+	const BAND = posted('pe_3', 'PE/26-27/000011', [
+		{
+			lineId: 'l_band',
+			hsnOnBill: null,
+			productHsn: '6211',
+			gstRatePct: 18,
+			productRatePct: 18,
+			differReason: EITHER_RATE_NOTE,
+		},
+	]);
 	/** An entry posted before the bill's wording and our rate were kept: its line has neither. */
 	const OCTOBER = posted('pe_2', 'PE/26-27/000002', [
 		{ lineId: 'l_old', hsnOnBill: '5208', productHsn: '5007', gstRatePct: 5 },
 	]);
 
 	it('lists each differing line of the entries posted between the dates, with its reason', async () => {
-		const postedBetween = vi.fn(async () => [OCTOBER, NOVEMBER]);
+		const postedBetween = vi.fn(async () => [OCTOBER, NOVEMBER, BAND]);
 		const unused = {} as never;
 		const service = new PurchaseEntriesService(
 			{ postedBetween } as never,
@@ -512,6 +548,12 @@ describe('the CA’s list of posted bill lines that differ from our products (B1
 				rateOnBill: 12,
 				productRatePct: 5,
 				differReason: 'Old rate on the bill',
+			}),
+			expect.objectContaining({
+				entryId: 'pe_3',
+				lineId: 'l_band',
+				rateOnBill: 18,
+				differReason: EITHER_RATE_NOTE,
 			}),
 		]);
 	});

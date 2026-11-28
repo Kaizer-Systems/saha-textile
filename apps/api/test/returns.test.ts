@@ -64,13 +64,14 @@ const order = {
 	id: 'ord_1',
 	orderNumber: 'ST-2611-482190',
 	lines: [
-		{ lineId: 'a', productId: 'p_a', variationId: 'v_a', sku: 'BAN-3', unitCostINR: 3_120 },
-		{ lineId: 'b', productId: 'p_b', variationId: null, sku: 'COT-1', unitCostINR: null },
-		{ lineId: 'c', productId: 'p_c', variationId: null, sku: 'NOV-1', returnable: false },
+		{ lineId: 'a', productId: 'p_a', variationId: 'v_a', sku: 'BAN-3', unitCostINR: 3_120, quantity: 2 },
+		{ lineId: 'b', productId: 'p_b', variationId: null, sku: 'COT-1', unitCostINR: null, quantity: 1 },
+		{ lineId: 'c', productId: 'p_c', variationId: null, sku: 'NOV-1', returnable: false, quantity: 1 },
 	],
 };
 
 interface Options {
+	shipments?: unknown[];
 	payments?: unknown[];
 	gateway?: null | { outcome: string; refusalCode?: string | null };
 	paypal?: boolean;
@@ -113,18 +114,36 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			listByOrder: async () =>
-				options.delivered === null
-					? [{ id: 'shp_1', number: 'P1', courierName: 'DTDC', trackingNumber: '', deliveredOn: null }]
+				options.shipments ??
+				(options.delivered === null
+					? [
+							{
+								id: 'shp_1',
+								number: 'P1',
+								lineIds: ['a', 'b', 'c'],
+								courierName: 'DTDC',
+								trackingNumber: '',
+								deliveredOn: null,
+							},
+						]
 					: [
 							{
 								id: 'shp_1',
 								number: 'P1',
+								lineIds: ['a', 'b', 'c'],
 								courierName: 'DTDC',
 								trackingNumber: 'D475',
 								deliveredOn: options.delivered ?? '2026-11-21',
 							},
-							{ id: 'shp_2', number: 'P2', courierName: '', trackingNumber: '', deliveredOn: null },
-						],
+							{
+								id: 'shp_2',
+								number: 'P2',
+								lineIds: [],
+								courierName: '',
+								trackingNumber: '',
+								deliveredOn: null,
+							},
+						]),
 		} as never,
 		{
 			listForOrder: async () => invoices,
@@ -221,6 +240,7 @@ const startWrite = (lines: { lineId: string; quantity: number }[]) => ({
 	how: 'pickup' as const,
 	refundTo: 'original_payment' as const,
 	note: '',
+	shipmentId: null as string | null,
 });
 
 /** A return asked, received and checked; then its credit note draft. */
@@ -242,8 +262,30 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 			deadline: '2027-11-30',
 		});
 		expect(view.parcels).toEqual([
-			{ shipmentId: 'shp_1', number: 'P1', courier: 'DTDC · D475', delivered: true },
-			{ shipmentId: 'shp_2', number: 'P2', courier: '', delivered: false },
+			{
+				shipmentId: 'shp_1',
+				number: 'P1',
+				courier: 'DTDC · D475',
+				delivered: true,
+				deliveredOn: '2026-11-21',
+				windowEnds: '2026-11-28',
+				windowOpen: true,
+				pieces: [
+					{ lineId: 'a', quantity: 2 },
+					{ lineId: 'b', quantity: 1 },
+					{ lineId: 'c', quantity: 1 },
+				],
+			},
+			{
+				shipmentId: 'shp_2',
+				number: 'P2',
+				courier: '',
+				delivered: false,
+				deliveredOn: null,
+				windowEnds: null,
+				windowOpen: false,
+				pieces: [],
+			},
 		]);
 		expect(view.returnable.map((r) => [r.lineId, r.bought, r.returnable])).toEqual([
 			['a', 2, true],
@@ -252,6 +294,53 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 		const none = await setup({ invoices: [], delivered: null, windowDays: 3 }).service.view('ord_1', '2026-11-25');
 		expect(none).toMatchObject({ invoiceId: null, deadline: null, windowOpen: false, returnable: [] });
 		await expect(setup({ noOrder: true }).service.view('ord_1')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
+	it('counts a split order’s window from each parcel’s own delivery day (OD11 Q3)', async () => {
+		const parcel = (id: string, deliveredOn: string | null, pieces: { lineId: string; quantity: number }[]) => ({
+			id,
+			number: id.toUpperCase(),
+			lineIds: pieces.map((p) => p.lineId),
+			pieces,
+			courierName: 'DTDC',
+			trackingNumber: id,
+			deliveredOn,
+		});
+		const made = setup({
+			shipments: [
+				parcel('p1', '2026-11-18', [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		const view = await made.service.view('ord_1', '2026-11-26');
+		expect(view.parcels.map((p) => [p.number, p.windowEnds, p.windowOpen])).toEqual([
+			['P1', '2026-11-25', false],
+			['P2', '2026-12-01', true],
+		]);
+		const at = new Date('2026-11-26T05:00:00Z');
+		// P1's Cotton is past its window; one Banarasi came in P2 and can still come back, but not two.
+		await expect(made.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), null, at)).rejects.toThrow(
+			'return_window_closed:COT-1',
+		);
+		await expect(made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), null, at)).rejects.toThrow(
+			'return_window_closed:BAN-3',
+		);
+		await expect(
+			made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p1' }, null, at),
+		).rejects.toThrow('return_window_closed:BAN-3');
+		await expect(
+			made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'zz' }, null, at),
+		).rejects.toThrow('return_parcel_unknown');
+		const back = await made.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p2' },
+			null,
+			at,
+		);
+		expect(back.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1 })]);
 	});
 
 	it('starts a return within the window, numbering it R1, R2…', async () => {

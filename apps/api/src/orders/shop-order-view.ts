@@ -1,5 +1,5 @@
 import type { Order, Shipment, ShopOrderLine, ShopOrderSummary, ShopOrderView } from '@saha-textile/contracts';
-import { itemsIn, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
+import { itemsIn, piecesOf, shipmentProgress, shipmentStatusOf } from '@saha-textile/core-domain';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -128,9 +128,11 @@ export function shopOrderView(order: Order, shipments: readonly Shipment[] = [])
 			trackingUrl: shipment.trackingUrl,
 			shippedOn: shipment.shippedOn,
 			deliveredOn: shipment.deliveredOn,
-			items: itemsIn(order.lines, shipment.lineIds),
+			items: itemsIn(order.lines, shipment),
+			pieces: piecesOf(order.lines, shipment),
 		})),
 		orderItems: progress.orderItems,
 		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
 	};
 }

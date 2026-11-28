@@ -2846,3 +2846,15 @@ delivered can the order be marked delivered. manual routes and automated courier
 - **Screens wait for a picture brief (owner, 28 Nov):** "Before you build or change any split-shipment screen, make me a
   picture brief for approval … Keep going with the non-screen parts meanwhile." The server side is built; the admin and
   shop screens and the message wording are in the brief.
+- **Brief approved (28 Nov, developer):** "Approved as recommended" (brief v2, pictures A1–A11, S1–S2, M1–M5, four SMS).
+  Q1 = A: the order stays "Shipped" while part shipped, with a progress line ("2 of 5 items shipped"), no new status.
+  Q2 = B: once a parcel has left, staff may cancel pieces in no parcel yet; they go back on sale; the money comes back
+  with a refund voucher before any invoice, or a credit note once one exists. Q3 = A: a split order's return window
+  counts from each parcel's own delivery day. Q4 = A: two new SMS templates for the earlier parcels (first parcel
+  shipped, part delivered); the two approved texts stay; until DLT and MSG91 approve them, earlier parcels send email
+  only.
+- **Built after approval (server):** a parcel takes pieces by quantity (`Shipment.pieces`; older parcels hold their
+  lines whole), each sold and costed as it leaves (a line split over parcels keeps a weighted cost, and stays held for
+  the pieces still here); a line split over parcels is invoiced whole with its first parcel (an invoice may come before
+  the goods leave, never after). A parcel's courier, number and link can be corrected until it is delivered, telling
+  no one. The messages get `all_done`. Q3: each parcel's return window, and a return from one parcel.

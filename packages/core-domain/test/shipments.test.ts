@@ -4,7 +4,9 @@ import {
 	itemsIn,
 	parcelCanMove,
 	parcelLines,
+	parcelPieces,
 	parcelProblem,
+	piecesOf,
 	shipmentProgress,
 	shipmentStatusOf,
 } from '../src/orders/shipments';
@@ -26,7 +28,16 @@ describe('split shipments (OD11)', () => {
 
 	it('counts pieces, never a set’s own line or a line without an id', () => {
 		expect(parcelLines(lines).map((line) => line.lineId)).toEqual(['a', 'b', 'c']);
-		expect(itemsIn(lines, ['a', 'set', 'zz'])).toBe(2);
+		expect(itemsIn(lines, { lineIds: ['a', 'set', 'zz'] })).toBe(2);
+		expect(
+			itemsIn(lines, {
+				lineIds: ['a', 'c'],
+				pieces: [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'c', quantity: 2 },
+				],
+			}),
+		).toBe(3);
 	});
 
 	it('says how far the parcels have gone: "2 of 5 items shipped"', () => {
@@ -35,6 +46,7 @@ describe('split shipments (OD11)', () => {
 			shippedItems: 0,
 			deliveredItems: 0,
 			unshippedLineIds: ['a', 'b', 'c'],
+			leftByLine: { a: 2, b: 1, c: 2 },
 			undeliveredShipments: 0,
 			allShipped: false,
 			allDelivered: false,
@@ -55,12 +67,88 @@ describe('split shipments (OD11)', () => {
 		expect(shipmentProgress(lines, done)).toMatchObject({ shippedItems: 5, allShipped: true, allDelivered: true });
 	});
 
-	it('refuses a parcel with no pieces, an unknown piece or one already sent', () => {
-		const sent = [{ lineIds: ['a'], status: null, deliveredOn: null }];
+	it('refuses a parcel with no pieces, an unknown piece or more than is left', () => {
+		const sent = [{ lineIds: ['a'], pieces: [{ lineId: 'a', quantity: 1 }], status: null, deliveredOn: null }];
+		const take = (lineId: string, quantity = 1) => ({ lineId, quantity });
 		expect(parcelProblem(lines, sent, [])).toBe('noLines');
-		expect(parcelProblem(lines, sent, ['set'])).toBe('lineUnknown');
-		expect(parcelProblem(lines, sent, ['a', 'b'])).toBe('lineAlreadyShipped');
-		expect(parcelProblem(lines, sent, ['b', 'c'])).toBeNull();
+		expect(parcelProblem(lines, sent, [take('set')])).toBe('lineUnknown');
+		expect(parcelProblem(lines, sent, [take('a', 2)])).toBe('lineAlreadyShipped');
+		expect(parcelProblem(lines, sent, [take('a'), take('a')])).toBe('lineAlreadyShipped');
+		expect(parcelProblem(lines, sent, [take('a'), take('b'), take('c', 2)])).toBeNull();
+	});
+
+	it('counts parcels by quantity: 1 of the 2 sarees now, the other later', () => {
+		const first = {
+			lineIds: ['a', 'b'],
+			pieces: [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'b', quantity: 1 },
+			],
+			status: 'delivered' as const,
+			deliveredOn: '2026-11-22',
+		};
+		expect(shipmentProgress(lines, [first])).toMatchObject({
+			shippedItems: 2,
+			deliveredItems: 2,
+			unshippedLineIds: ['a', 'c'],
+			leftByLine: { a: 1, b: 0, c: 2 },
+		});
+		const second = {
+			lineIds: ['a', 'c'],
+			pieces: [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'c', quantity: 2 },
+			],
+			status: null,
+			deliveredOn: null,
+		};
+		expect(shipmentProgress(lines, [first, second])).toMatchObject({
+			shippedItems: 5,
+			deliveredItems: 2,
+			allShipped: true,
+		});
+	});
+
+	it('reads an old parcel as its lines whole, and drops lines the order no longer has', () => {
+		expect(piecesOf(lines, { lineIds: ['a', 'zz'] })).toEqual([{ lineId: 'a', quantity: 2 }]);
+		expect(
+			piecesOf(lines, {
+				lineIds: ['a'],
+				pieces: [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'zz', quantity: 1 },
+				],
+			}),
+		).toEqual([{ lineId: 'a', quantity: 1 }]);
+	});
+
+	it('works out a new parcel: the counts given, the lines named, or everything still waiting', () => {
+		const sent = [{ lineIds: ['a'], pieces: [{ lineId: 'a', quantity: 1 }], status: null, deliveredOn: null }];
+		expect(
+			parcelPieces(lines, sent, {
+				pieces: [
+					{ lineId: 'c', quantity: 1 },
+					{ lineId: 'b', quantity: 0 },
+				],
+			}),
+		).toEqual([{ lineId: 'c', quantity: 1 }]);
+		expect(parcelPieces(lines, sent, { lineIds: ['a', 'zz'] })).toEqual([
+			{ lineId: 'a', quantity: 1 },
+			{ lineId: 'zz', quantity: 0 },
+		]);
+		const allOfA = [{ lineIds: ['a'], status: null, deliveredOn: null }];
+		expect(parcelProblem(lines, allOfA, parcelPieces(lines, allOfA, { lineIds: ['a'] }))).toBe(
+			'lineAlreadyShipped',
+		);
+		expect(parcelPieces(lines, allOfA, {})).toEqual([
+			{ lineId: 'b', quantity: 1 },
+			{ lineId: 'c', quantity: 2 },
+		]);
+		expect(parcelPieces(lines, sent, {})).toEqual([
+			{ lineId: 'a', quantity: 1 },
+			{ lineId: 'b', quantity: 1 },
+			{ lineId: 'c', quantity: 2 },
+		]);
 	});
 
 	it('moves a parcel only forward', () => {

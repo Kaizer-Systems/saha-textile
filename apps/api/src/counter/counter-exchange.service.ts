@@ -128,6 +128,8 @@ export class CounterExchangeService {
 					reason: write.reason,
 					how: 'customer_sends',
 					refundTo: 'original_payment',
+					// A counter sale has no parcel: the sale's own window decides.
+					shipmentId: null,
 					note: 'Exchange at the counter',
 				},
 				actorId,

@@ -29,6 +29,7 @@ import {
 	type PaymentRequest,
 	type RaiseEDocumentResult,
 	type Shipment,
+	type ParcelPiece,
 	type ShippedWrite,
 	type StatusChangeWrite,
 } from '@saha-textile/contracts';
@@ -45,7 +46,9 @@ import {
 	packLines,
 	packListIncomplete,
 	parcelCanMove,
+	parcelPieces,
 	parcelProblem,
+	piecesOf,
 	shipmentProgress,
 	shipmentStatusOf,
 	isRequestActive,
@@ -125,10 +128,27 @@ export function parcelProgressOf(order: Order, shipments: readonly Shipment[]): 
 		shippedItems: progress.shippedItems,
 		deliveredItems: progress.deliveredItems,
 		unshippedLineIds: progress.unshippedLineIds,
-		itemsByShipment: Object.fromEntries(shipments.map((s) => [s.id, itemsIn(order.lines, s.lineIds)])),
+		leftByLine: progress.leftByLine,
+		itemsByShipment: Object.fromEntries(shipments.map((s) => [s.id, itemsIn(order.lines, s)])),
+		piecesByShipment: Object.fromEntries(shipments.map((s) => [s.id, piecesOf(order.lines, s)])),
 		canAddParcel:
 			(order.status === 'shipped' || order.status === 'out_for_delivery') && progress.unshippedLineIds.length > 0,
 	};
+}
+
+/**
+ * A line's cost per piece once some of its pieces have left: the pieces sold earlier and these, weighted by count. The
+ * first sale (or a line never costed) takes this sale's cost; a sale that drew no costed layer keeps what it had.
+ */
+function blendedCost(
+	line: Order['lines'][number],
+	before: number,
+	count: number,
+	cost: number | undefined,
+): number | null {
+	if (cost === undefined) return line.unitCostINR ?? null;
+	if (!before || line.unitCostINR == null) return cost;
+	return Math.round(((line.unitCostINR * before + cost * count) / (before + count)) * 100) / 100;
 }
 
 /**
@@ -536,9 +556,15 @@ export class AdminOrdersService {
 		if (input.to === 'cancelled' && !input.cancel) {
 			throw new BadRequestException(codedRefusal('cancel_reason_needed', 'Give a reason', 'cancel'));
 		}
-		// Picked pieces the order no longer has are dropped, as the Shipped step always did; one already sent is refused.
+		// Picked pieces the order no longer has are dropped, as the Shipped step always did; more than is left is refused.
 		const physical = new Set(packLines(order.lines).flatMap((line) => (line.lineId ? [line.lineId] : [])));
-		const picked = input.shipped?.lineIds?.filter((lineId) => physical.has(lineId));
+		const picked =
+			input.shipped?.pieces || input.shipped?.lineIds
+				? parcelPieces(order.lines, parcelsBefore, {
+						lineIds: input.shipped.lineIds?.filter((lineId) => physical.has(lineId)),
+						pieces: input.shipped.pieces?.filter((piece) => physical.has(piece.lineId)),
+					})
+				: undefined;
 		if (picked) this.refuseParcel(order, parcelsBefore, picked);
 		const at = now.toISOString();
 		// What the customer is told on reaching this status: the same list the menu's row shows for it.
@@ -556,12 +582,12 @@ export class AdminOrdersService {
 				lines = lines.map((line) => ({ ...line, held: false }));
 			}
 			if (input.shipped) {
-				const write = picked ? { ...input.shipped, lineIds: picked } : input.shipped;
 				leaving.parcel = await this.shipParcel(
 					order,
 					lines,
 					parcelsBefore,
-					write,
+					input.shipped,
+					picked ?? parcelPieces(order.lines, parcelsBefore, {}),
 					input.comment,
 					actor,
 					at,
@@ -958,8 +984,8 @@ export class AdminOrdersService {
 	/* ------------------------------------------------------------------ split shipments (OD11) */
 
 	/** A parcel may take only pieces of the order that no parcel holds yet. */
-	private refuseParcel(order: Order, shipments: readonly Shipment[], lineIds: readonly string[]): void {
-		const problem = parcelProblem(order.lines, shipments, lineIds);
+	private refuseParcel(order: Order, shipments: readonly Shipment[], pieces: readonly ParcelPiece[]): void {
+		const problem = parcelProblem(order.lines, shipments, pieces);
 		if (problem) {
 			throw new BadRequestException(
 				codedRefusal(`parcel_${problem}`, 'Those pieces can’t go in this parcel', 'lineIds'),
@@ -977,32 +1003,41 @@ export class AdminOrdersService {
 		lines: Order['lines'],
 		existing: readonly Shipment[],
 		shipped: ShippedWrite,
+		pieces: readonly ParcelPiece[],
 		comment: string | null,
 		actor: Actor,
 		at: string,
 		context: TransactionContext,
 	): Promise<{ shipment: Shipment; lines: Order['lines'] }> {
-		const unshipped = shipmentProgress(order.lines, existing).unshippedLineIds;
-		const parcelLineIds = shipped.lineIds ?? unshipped;
-		const inParcel = new Set(parcelLineIds);
-		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces.
-		const whole = unshipped.every((lineId) => inParcel.has(lineId));
-		const leaving = whole ? lines : lines.filter((line) => !!line.lineId && inParcel.has(line.lineId));
+		const left = new Map(Object.entries(shipmentProgress(order.lines, existing).leftByLine));
+		const taking = new Map<string, number>();
+		for (const piece of pieces) taking.set(piece.lineId, (taking.get(piece.lineId) ?? 0) + piece.quantity);
+		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
+		// quantity (1 of 2 sarees now, the other later).
+		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
+		const sold = (line: Order['lines'][number]): number =>
+			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		const leaving = lines.flatMap((line) => (sold(line) ? [{ ...line, quantity: sold(line) }] : []));
 		const costs = await this.stock.sell(order, leaving, actor.id, context, at);
-		const next = lines.map((line) =>
-			leaving.includes(line)
-				? {
-						...line,
-						held: false,
-						unitCostINR: (line.lineId ? costs.get(line.lineId) : undefined) ?? line.unitCostINR ?? null,
-					}
-				: line,
-		);
+		const next = lines.map((line) => {
+			const count = sold(line);
+			if (!count) return line;
+			const here = line.lineId ? left.get(line.lineId) : undefined;
+			const cost = line.lineId ? costs.get(line.lineId) : undefined;
+			return {
+				...line,
+				// A line with pieces still here stays held for them.
+				held: here !== undefined && here > count ? line.held : false,
+				// Pieces of this line sold with earlier parcels (none for a line no parcel counts, such as a set's own).
+				unitCostINR: blendedCost(line, line.quantity - (here ?? line.quantity), count, cost),
+			};
+		});
 		const shipment: Shipment = {
 			id: `shp_${randomUUID()}`,
 			orderId: order.id,
 			number: await this.numbers.childNumber('parcel', order.orderNumber, existing.length + 1),
-			lineIds: parcelLineIds,
+			lineIds: [...taking.keys()],
+			pieces: [...taking].map(([lineId, quantity]) => ({ lineId, quantity })),
 			mode: shipped.mode,
 			provider: null,
 			courierName: shipped.courierName,
@@ -1024,7 +1059,9 @@ export class AdminOrdersService {
 			{
 				order: { ...order, lines: next },
 				shipmentId: shipment.id,
-				lineIds: parcelLineIds,
+				// A line split across parcels is invoiced whole with its first parcel (an invoice may come before the
+				// goods leave, never after: CGST s.31).
+				lineIds: shipment.lineIds,
 				actorId: actor.id,
 				at: dispatchedAt(shipped.shippedOn, at),
 			},
@@ -1083,7 +1120,7 @@ export class AdminOrdersService {
 			},
 			parcel: {
 				number: parcel.number,
-				items: itemsIn(order.lines, parcel.lineIds),
+				items: itemsIn(order.lines, parcel),
 				orderItems: progress.orderItems,
 				shippedItems: progress.shippedItems,
 				deliveredItems: progress.deliveredItems,
@@ -1098,7 +1135,8 @@ export class AdminOrdersService {
 		if (!parcelProgressOf(order, existing).canAddParcel) {
 			throw new ConflictException(codedRefusal('parcel_not_now', 'No pieces are waiting for a parcel', 'id'));
 		}
-		this.refuseParcel(order, existing, input.shipped.lineIds);
+		const pieces = parcelPieces(order.lines, existing, input.shipped);
+		this.refuseParcel(order, existing, pieces);
 		const at = now.toISOString();
 		const sent: { shipment: Shipment | null } = { shipment: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
@@ -1107,6 +1145,7 @@ export class AdminOrdersService {
 				order.lines,
 				existing,
 				input.shipped,
+				pieces,
 				input.comment,
 				actor,
 				at,
@@ -1125,7 +1164,7 @@ export class AdminOrdersService {
 							parcel: parcel.shipment.number,
 							courier: input.shipped.courierName,
 							tracking: input.shipped.trackingNumber,
-							items: itemsIn(order.lines, parcel.shipment.lineIds),
+							items: itemsIn(order.lines, parcel.shipment),
 						},
 					}),
 				],
@@ -1165,7 +1204,12 @@ export class AdminOrdersService {
 		const shipment = shipments.find((row) => row.id === shipmentId);
 		if (!shipment)
 			throw new NotFoundException(codedRefusal('parcel_missing', 'No such parcel on this order', 'shipmentId'));
-		if (!parcelCanMove(shipmentStatusOf(shipment), input.to)) {
+		const status = shipmentStatusOf(shipment);
+		// The courier, number and link can be corrected on any parcel not yet delivered.
+		if (input.courier && status === 'delivered') {
+			throw new ConflictException(codedRefusal('parcel_delivered', 'That parcel has been delivered', 'courier'));
+		}
+		if (input.to && !parcelCanMove(status, input.to)) {
 			throw new ConflictException(codedRefusal('parcel_cannot_move', 'That parcel can’t go back a step', 'to'));
 		}
 		const settings = await this.settings.get();
@@ -1178,10 +1222,11 @@ export class AdminOrdersService {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
 		}
 		const at = now.toISOString();
+		const corrected: Shipment = input.courier ? { ...shipment, ...input.courier } : shipment;
 		const moved: Shipment =
 			input.to === 'delivered'
 				? this.delivered(
-						shipment,
+						corrected,
 						{
 							deliveredOn: input.deliveredOn as string,
 							receivedBy: input.receivedBy,
@@ -1191,11 +1236,13 @@ export class AdminOrdersService {
 						input.comment,
 						at,
 					)
-				: {
-						...shipment,
-						status: 'out_for_delivery',
-						events: [...shipment.events, { at, status: 'out_for_delivery', note: input.comment }],
-					};
+				: input.to === 'out_for_delivery'
+					? {
+							...corrected,
+							status: 'out_for_delivery',
+							events: [...shipment.events, { at, status: 'out_for_delivery', note: input.comment }],
+						}
+					: corrected;
 		const after = shipments.map((row) => (row.id === shipmentId ? moved : row));
 		const allDelivered = shipmentProgress(order.lines, after).allDelivered && order.status !== 'delivered';
 		const tells = input.to === 'delivered' ? ['order_delivered'] : [];
@@ -1204,7 +1251,18 @@ export class AdminOrdersService {
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				messages: this.notices?.plan(order, tells) ?? [],
-				detail: { parcel: shipment.number, to: input.to, source },
+				detail: {
+					parcel: shipment.number,
+					to: input.to,
+					source,
+					...(input.courier
+						? {
+								corrected: true,
+								courier: input.courier.courierName,
+								tracking: input.courier.trackingNumber,
+							}
+						: {}),
+				},
 			});
 			const next: Order = allDelivered
 				? {
@@ -1241,7 +1299,7 @@ export class AdminOrdersService {
 	async courierParcelEvent(
 		id: string,
 		shipmentId: string,
-		event: { to: ParcelStatusWrite['to']; deliveredOn: string | null; reference: string | null },
+		event: { to: 'out_for_delivery' | 'delivered'; deliveredOn: string | null; reference: string | null },
 		now = new Date(),
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
@@ -1250,6 +1308,7 @@ export class AdminOrdersService {
 			shipmentId,
 			{
 				to: event.to,
+				courier: null,
 				deliveredOn: event.deliveredOn,
 				receivedBy: null,
 				podReference: event.reference,

@@ -185,8 +185,10 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 				shippedOn: '2026-11-25',
 				deliveredOn: '2026-11-27',
 				items: view.lines.find((row) => row.lineId === 'p')?.quantity,
+				pieces: [{ lineId: 'p', quantity: view.lines.find((row) => row.lineId === 'p')?.quantity }],
 			},
 		]);
+		expect(view.deliveredItems).toBe(view.shippedItems);
 		expect(view.shippedItems).toBeLessThanOrEqual(view.orderItems);
 		expect(shopOrderView(order)).toMatchObject({ parcels: [], shippedItems: 0 });
 	});

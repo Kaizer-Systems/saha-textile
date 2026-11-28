@@ -368,12 +368,19 @@ export type ProofOfDelivery = z.infer<typeof ProofOfDelivery>;
 export const ShipmentStatus = z.enum(['shipped', 'out_for_delivery', 'delivered']);
 export type ShipmentStatus = z.infer<typeof ShipmentStatus>;
 
+/** OD11: how many of one line's pieces a parcel holds. */
+export const ParcelPiece = z.object({ lineId: Id, quantity: z.number().int().positive() });
+export type ParcelPiece = z.infer<typeof ParcelPiece>;
+
 export const Shipment = z.object({
 	id: Id,
 	orderId: Id,
 	/** `ST-48213-90761/P1`. */
 	number: z.string(),
+	/** The lines with pieces in this parcel. */
 	lineIds: z.array(Id),
+	/** OD11: how many of each line's pieces; empty on parcels saved before it, which hold their lines whole. */
+	pieces: z.array(ParcelPiece).default([]),
 	/** `manual`: courier details typed in; `provider`: a connected courier (none connected yet). */
 	mode: z.enum(['manual', 'provider']),
 	provider: z.string().nullable().default(null),

@@ -14,6 +14,7 @@ const BILLED = '2026-08-14T07:00:00.000Z';
 const parcel = (id: string, deliveredOn: string | null) => ({
 	id,
 	number: `P-${id}`,
+	lineIds: [] as string[],
 	courierName: 'DTDC',
 	trackingNumber: '',
 	shippedOn: '2026-08-15',

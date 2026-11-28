@@ -96,7 +96,17 @@ export function parcelVariables(
 	parcel: OrderNoticeFacts['parcel'],
 	stage: 'shipped' | 'delivered',
 ): Record<string, NotificationVariable> {
-	if (!parcel) return { parcel_number: '', parcel_items: '', order_items: '', done_items: '', is_split: false };
+	// No parcel recorded: the order went (or arrived) whole, so the message speaks for all of it.
+	if (!parcel) {
+		return {
+			parcel_number: '',
+			parcel_items: '',
+			order_items: '',
+			done_items: '',
+			is_split: false,
+			all_done: true,
+		};
+	}
 	const done = stage === 'shipped' ? parcel.shippedItems : parcel.deliveredItems;
 	return {
 		parcel_number: parcel.number,
@@ -104,6 +114,8 @@ export function parcelVariables(
 		order_items: String(parcel.orderItems),
 		done_items: String(done),
 		is_split: parcel.items < parcel.orderItems,
+		// Every item has now shipped (or been delivered): the last parcel's message speaks for the whole order.
+		all_done: done >= parcel.orderItems,
 	};
 }
 

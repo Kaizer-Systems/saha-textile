@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { ParcelPiece } from './order-payment';
 import { IsoDate } from './purchasing';
 import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
 
@@ -85,6 +86,8 @@ export const ReturnStart = z.object({
 	how: ReturnHow,
 	refundTo: RefundTo,
 	note: z.string().trim().max(500).default(''),
+	/** OD11 Q3: a return from one parcel of a split order; its window counts from that parcel's delivery day. */
+	shipmentId: Id.nullable().default(null),
 });
 export type ReturnStart = z.infer<typeof ReturnStart>;
 
@@ -327,8 +330,22 @@ export const OrderReturnsView = z.object({
 			unitPriceINR: z.number().nonnegative(),
 		}),
 	),
-	/** The order's parcels: one not delivered can be brought back with a credit note (B11). */
-	parcels: z.array(z.object({ shipmentId: Id, number: z.string(), courier: z.string(), delivered: z.boolean() })),
+	/**
+	 * The order's parcels: one not delivered can be brought back with a credit note (B11). OD11 Q3: each delivered
+	 * parcel has its own return window, from its own delivery day, and holds its own pieces.
+	 */
+	parcels: z.array(
+		z.object({
+			shipmentId: Id,
+			number: z.string(),
+			courier: z.string(),
+			delivered: z.boolean(),
+			deliveredOn: IsoDate.nullable().default(null),
+			windowEnds: IsoDate.nullable().default(null),
+			windowOpen: z.boolean().default(false),
+			pieces: z.array(ParcelPiece).default([]),
+		}),
+	),
 	returns: z.array(OrderReturn),
 	creditNotes: z.array(CreditNote),
 	debitNotes: z.array(DebitNote),

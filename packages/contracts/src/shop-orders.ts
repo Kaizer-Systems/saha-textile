@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { IsoDateTime } from './common';
 import { OrderStatus } from './order';
-import { ShipmentStatus } from './order-payment';
+import { ParcelPiece, ShipmentStatus } from './order-payment';
 
 /**
  * A shopper's own orders (bundle builder brief E05–E06, approved 2026-11-22): only what the shopper may see, in the
@@ -60,6 +60,8 @@ export const ShopOrderParcel = z.object({
 	deliveredOn: z.string().nullable(),
 	/** Items in this parcel. */
 	items: z.number().int().nonnegative(),
+	/** How many of each line's pieces it holds ("1 in parcel 1 · 1 waiting to ship"). */
+	pieces: z.array(ParcelPiece).default([]),
 });
 export type ShopOrderParcel = z.infer<typeof ShopOrderParcel>;
 
@@ -82,6 +84,7 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	/** OD11: items on the order and items shipped so far ("2 of 5 items shipped"). */
 	orderItems: z.number().int().nonnegative().default(0),
 	shippedItems: z.number().int().nonnegative().default(0),
+	deliveredItems: z.number().int().nonnegative().default(0),
 });
 export type ShopOrderView = z.infer<typeof ShopOrderView>;
 

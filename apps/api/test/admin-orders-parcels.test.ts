@@ -57,8 +57,13 @@ const order = (status = 'packed') =>
 		createdAt: '2026-11-20T05:00:00.000Z',
 	});
 
-function build(options: { status?: string; settings?: object; noBalance?: boolean; noNotices?: boolean } = {}) {
+function build(
+	options: { status?: string; settings?: object; noBalance?: boolean; noNotices?: boolean; withSet?: boolean } = {},
+) {
 	let stored = order(options.status);
+	// A set's own line: no parcel counts it, and it leaves with the last of the order's pieces.
+	if (options.withSet)
+		stored = { ...stored, lines: [...stored.lines, { ...stored.lines[0]!, lineId: 'set', role: 'bundle' }] };
 	if (options.noBalance) stored = { ...stored, balance: undefined };
 	const shipments: Shipment[] = [];
 	const sold: string[][] = [];
@@ -144,6 +149,7 @@ const move = (
 		shipmentId,
 		{
 			to,
+			courier: null,
 			deliveredOn: to === 'delivered' ? '2026-11-30' : null,
 			receivedBy: 'Ananya',
 			podReference: null,
@@ -206,6 +212,121 @@ describe('the first parcel', () => {
 });
 
 describe('more parcels and each parcel’s status', () => {
+	it('splits by quantity: 1 of the 2 sarees now, the other later, each sold and costed as it leaves', async () => {
+		const made = build();
+		const counts: number[][] = [];
+		const costs = [
+			new Map([['a', 700]]),
+			new Map([
+				['a', 900],
+				['c', 400],
+			]),
+			new Map(),
+		];
+		Object.assign(made.service, {
+			stock: {
+				release: async () => undefined,
+				sell: async (_order: Order, lines: Order['lines']) => (
+					counts.push(lines.map((line) => line.quantity)),
+					costs.shift()
+				),
+			},
+		});
+		await toShipped(made.service, {
+			pieces: [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'b', quantity: 1 },
+			],
+		});
+		expect(counts.at(-1)).toEqual([1, 1]);
+		expect(made.shipments[0]?.pieces).toEqual([
+			{ lineId: 'a', quantity: 1 },
+			{ lineId: 'b', quantity: 1 },
+		]);
+		const afterFirst = made.stored().lines;
+		// The Banarasi line keeps one piece held; the Georgette has all gone.
+		expect(afterFirst.map((line) => [line.lineId, line.held, line.unitCostINR])).toEqual([
+			['a', true, 700],
+			['b', false, null],
+			['c', true, undefined],
+		]);
+		const detail = await made.service.detail('ord_1', NOW);
+		expect(detail.parcels).toMatchObject({
+			shippedItems: 2,
+			leftByLine: { a: 1, b: 0, c: 2 },
+			piecesByShipment: {
+				[made.shipments[0]?.id as string]: [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				],
+			},
+		});
+		// More than is left is refused; the rest goes as the last parcel, which sells the remaining pieces.
+		const write = (pieces: { lineId: string; quantity: number }[]) => ({
+			shipped: { ...shipped(), pieces },
+			comment: null,
+			revision: made.stored().revision,
+		});
+		await expect(
+			made.service.addParcel('ord_1', write([{ lineId: 'a', quantity: 2 }]), STAFF, NOW),
+		).rejects.toMatchObject(refusal('parcel_lineAlreadyShipped'));
+		await made.service.addParcel(
+			'ord_1',
+			write([
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'c', quantity: 2 },
+			]),
+			STAFF,
+			NOW,
+		);
+		expect(counts.at(-1)).toEqual([1, 2]);
+		expect(made.stored().lines.map((line) => [line.lineId, line.held, line.unitCostINR])).toEqual([
+			['a', false, 800],
+			['b', false, null],
+			['c', false, 400],
+		]);
+		expect(machineOrder(made.stored(), made.shipments).unshippedItems).toBe(0);
+	});
+
+	it('keeps a line’s cost when a later parcel draws no costed layer, and costs an uncosted line from its next sale', async () => {
+		const made = build();
+		const costs = [new Map(), new Map([['a', 500]])];
+		Object.assign(made.service, {
+			stock: { release: async () => undefined, sell: async () => costs.shift() },
+		});
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		expect(made.stored().lines[0]?.unitCostINR).toBeNull();
+		await made.service.addParcel(
+			'ord_1',
+			{
+				shipped: { ...shipped(), pieces: [{ lineId: 'a', quantity: 1 }] },
+				comment: null,
+				revision: made.stored().revision,
+			},
+			STAFF,
+			NOW,
+		);
+		expect(made.stored().lines[0]).toMatchObject({ held: false, unitCostINR: 500 });
+	});
+
+	it('sends a set’s own line with the last parcel, never with an earlier one', async () => {
+		const made = build({ withSet: true });
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		expect(made.sold.at(-1)).toEqual(['a']);
+		await made.service.addParcel(
+			'ord_1',
+			{
+				shipped: { ...shipped(), lineIds: ['a', 'b', 'c'] },
+				comment: null,
+				revision: made.stored().revision,
+			},
+			STAFF,
+			NOW,
+		);
+		expect(made.sold.at(-1)).toEqual(['a', 'b', 'c', 'set']);
+		expect(made.stored().lines.find((line) => line.lineId === 'set')?.held).toBe(false);
+	});
+
 	it('sends the rest in another parcel, only once the order has shipped', async () => {
 		const made = build();
 		const write = { shipped: { ...shipped(), lineIds: ['b'] }, comment: 'second box', revision: 0 };
@@ -223,6 +344,7 @@ describe('more parcels and each parcel’s status', () => {
 		const detail = await made.service.addParcel('ord_1', { ...write, revision }, STAFF, NOW);
 		expect(made.shipments.map((s) => s.number)).toEqual(['ST-2611-482190/P1', 'ST-2611-482190/P2']);
 		expect(made.sold.at(-1)).toEqual(['b']);
+		expect(made.shipments[1]?.pieces).toEqual([{ lineId: 'b', quantity: 1 }]);
 		expect(made.stored().history.at(-1)).toMatchObject({
 			kind: 'shipment',
 			detail: { parcel: 'ST-2611-482190/P2', items: 1 },
@@ -391,12 +513,54 @@ describe('parcel facts for the status machine and the messages', () => {
 			order_items: '5',
 			done_items: '2',
 			is_split: true,
+			all_done: false,
 		});
 		expect(parcelVariables({ ...parcel, items: 5 }, 'delivered')).toMatchObject({
 			done_items: '0',
 			is_split: false,
+			all_done: false,
 		});
-		expect(parcelVariables(undefined, 'shipped')).toMatchObject({ is_split: false, parcel_items: '' });
+		expect(parcelVariables({ ...parcel, deliveredItems: 5 }, 'delivered')).toMatchObject({ all_done: true });
+		expect(parcelVariables(undefined, 'shipped')).toMatchObject({
+			is_split: false,
+			parcel_items: '',
+			all_done: true,
+		});
+	});
+
+	it('corrects a parcel’s courier, number and link until it is delivered, telling no one', async () => {
+		const made = build();
+		await toShipped(made.service, { lineIds: ['a'] });
+		const first = made.shipments[0] as Shipment;
+		const courier = { courierName: 'Delhivery', trackingNumber: 'DL9', trackingUrl: 'https://track.example/DL9' };
+		const fix = (to: 'delivered' | null) =>
+			made.service.moveParcel(
+				'ord_1',
+				first.id,
+				{
+					to,
+					courier,
+					deliveredOn: to ? '2026-11-30' : null,
+					receivedBy: null,
+					podReference: null,
+					comment: null,
+					revision: made.stored().revision,
+				},
+				STAFF,
+				NOW,
+			);
+		const sent = made.notices.send.mock.calls.length;
+		await fix(null);
+		expect(made.shipments[0]).toMatchObject({ ...courier, status: 'shipped' });
+		expect(made.notices.send.mock.calls.length).toBe(sent);
+		expect(made.stored().history.at(-1)).toMatchObject({
+			kind: 'shipment',
+			detail: { parcel: first.number, to: null, corrected: true, courier: 'Delhivery', tracking: 'DL9' },
+		});
+		// Corrected and delivered in one go; after that the details stay as they are.
+		await fix('delivered');
+		expect(made.shipments[0]).toMatchObject({ courierName: 'Delhivery', status: 'delivered' });
+		await expect(fix(null)).rejects.toMatchObject(refusal('parcel_delivered'));
 	});
 
 	it('works the same with messages switched off', async () => {

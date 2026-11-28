@@ -66,6 +66,7 @@ import {
 	type ProductVariantRepository,
 	type RefundVoucherRepository,
 	restockCost,
+	piecesOf,
 	returnWindow,
 	writeOffInputTax,
 	type ShipmentRepository,
@@ -227,12 +228,20 @@ export class ReturnsService {
 					};
 				}),
 			),
-			parcels: shipments.map((s) => ({
-				shipmentId: s.id,
-				number: s.number,
-				courier: [s.courierName, s.trackingNumber].filter(Boolean).join(' · '),
-				delivered: !!s.deliveredOn,
-			})),
+			parcels: shipments.map((s) => {
+				// OD11 Q3: a parcel's pieces can come back within the window from its own delivery day.
+				const own = returnWindow(s.deliveredOn, settings.windowDays, today);
+				return {
+					shipmentId: s.id,
+					number: s.number,
+					courier: [s.courierName, s.trackingNumber].filter(Boolean).join(' · '),
+					delivered: !!s.deliveredOn,
+					deliveredOn: s.deliveredOn,
+					windowEnds: own.ends,
+					windowOpen: own.open,
+					pieces: piecesOf(order.lines, s),
+				};
+			}),
 			returns,
 			creditNotes,
 			debitNotes,
@@ -271,6 +280,24 @@ export class ReturnsService {
 		};
 	}
 
+	/**
+	 * OD11 Q3: the pieces whose own parcel's window is still open, per order line any parcel holds (only that parcel's
+	 * when one is named; 0 when its windows have closed). Null when the order has no parcels (a counter sale), and a
+	 * line no parcel holds is not in the map: the order's own window decides for them.
+	 */
+	private piecesInWindow(view: OrderReturnsView, shipmentId: string | null): Map<string, number> | null {
+		if (!view.parcels.length) return null;
+		const parcels = shipmentId ? view.parcels.filter((p) => p.shipmentId === shipmentId) : view.parcels;
+		if (!parcels.length) throw new BadRequestException(accountsRefusal('return_parcel_unknown'));
+		const open = new Map<string, number>();
+		for (const parcel of view.parcels)
+			for (const piece of parcel.pieces) {
+				const counts = parcels.includes(parcel) && parcel.windowOpen;
+				open.set(piece.lineId, (open.get(piece.lineId) ?? 0) + (counts ? piece.quantity : 0));
+			}
+		return open;
+	}
+
 	/** Pieces already asked back, per order line, across returns not cancelled. */
 	private piecesAsked(returns: readonly OrderReturn[]): Map<string, number> {
 		const asked = new Map<string, number>();
@@ -285,6 +312,7 @@ export class ReturnsService {
 		if (!view.windowOpen) throw new BadRequestException(accountsRefusal('return_window_closed'));
 		const picked = write.lines.filter((l) => l.quantity > 0);
 		if (!picked.length) throw new BadRequestException(accountsRefusal('return_nothing_picked'));
+		const inWindow = this.piecesInWindow(view, write.shipmentId);
 		const invoices = (await this.invoices.listForOrder(orderId)).filter((i) => i.status === 'issued');
 		const invoiceOf = (lineId: string) => invoices.find((inv) => inv.lines.some((l) => l.lineId === lineId));
 		const invoice = invoiceOf(picked[0]!.lineId);
@@ -296,6 +324,9 @@ export class ReturnsService {
 			if (!row.returnable) throw new BadRequestException(accountsRefusal(`return_not_returnable:${row.sku}`));
 			if (pick.quantity > row.bought - row.returnedBefore)
 				throw new BadRequestException(accountsRefusal(`return_too_many:${row.sku}`));
+			const open = inWindow?.get(pick.lineId);
+			if (open !== undefined && pick.quantity > open)
+				throw new BadRequestException(accountsRefusal(`return_window_closed:${row.sku}`));
 			lines.push({
 				lineId: row.lineId,
 				sku: row.sku,

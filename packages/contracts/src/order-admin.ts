@@ -8,7 +8,14 @@ import { Id, IsoDateTime, PriceINR } from './common';
 import { AppliedCoupon } from './coupon';
 import { Order, OrderChannel, OrderPaymentStatus, OrderStatus, PaymentGateway } from './order';
 import { EWayBillNumber } from './edocs';
-import { ManualPaymentWrite, OrderPayment, PaymentMethod, PaymentRequest, Shipment } from './order-payment';
+import {
+	ManualPaymentWrite,
+	OrderPayment,
+	ParcelPiece,
+	PaymentMethod,
+	PaymentRequest,
+	Shipment,
+} from './order-payment';
 import { ZoneLinePrice } from './price-zone';
 import { IsoDate } from './purchasing';
 
@@ -442,8 +449,10 @@ export const ShippedWrite = z.object({
 	trackingNumber: z.string().trim().min(1).max(60),
 	trackingUrl: z.string().trim().url().max(500).nullable().default(null),
 	shippedOn: IsoDate,
-	/** The pieces in this parcel; left out = every piece not yet in a parcel (one parcel, the default). */
+	/** The lines in this parcel, each with every piece still waiting; left out = all of them (one parcel, the default). */
 	lineIds: z.array(Id).optional(),
+	/** OD11: how many of each line's pieces go in this parcel; given, it wins over `lineIds`. */
+	pieces: z.array(ParcelPiece).optional(),
 	/** OD11: an extra delivery charge for splitting the order, prefilled ₹0 and changeable by staff. */
 	extraDeliveryINR: PriceINR.max(100_000).default(0),
 });
@@ -476,21 +485,41 @@ export type StatusChangeWrite = z.infer<typeof StatusChangeWrite>;
 
 /** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
 export const ParcelWrite = z.object({
-	shipped: ShippedWrite.extend({ lineIds: z.array(Id).min(1) }),
+	shipped: ShippedWrite.refine((shipped) => !!shipped.lineIds?.length || !!shipped.pieces?.length, {
+		message: 'Pick the pieces in this parcel',
+		path: ['pieces'],
+	}),
 	comment: z.string().trim().max(1000).nullable().default(null),
 	revision: z.number().int().nonnegative(),
 });
 export type ParcelWrite = z.infer<typeof ParcelWrite>;
 
-/** OD11: one parcel moves on (staff, or a connected courier through the same rule). */
-export const ParcelStatusWrite = z.object({
-	to: z.enum(['out_for_delivery', 'delivered']),
-	deliveredOn: IsoDate.nullable().default(null),
-	receivedBy: z.string().trim().max(120).nullable().default(null),
-	podReference: z.string().trim().max(120).nullable().default(null),
-	comment: z.string().trim().max(1000).nullable().default(null),
-	revision: z.number().int().nonnegative(),
+/** OD11: a parcel's courier, tracking number and link, corrected on a parcel not yet delivered. */
+export const ParcelCourierWrite = z.object({
+	courierName: z.string().trim().min(1).max(80),
+	trackingNumber: z.string().trim().min(1).max(60),
+	trackingUrl: z.string().trim().url().max(500).nullable().default(null),
 });
+export type ParcelCourierWrite = z.infer<typeof ParcelCourierWrite>;
+
+/**
+ * OD11: one parcel moves on (staff, or a connected courier through the same rule), and/or its courier details are
+ * corrected. `to` null = the status stays.
+ */
+export const ParcelStatusWrite = z
+	.object({
+		to: z.enum(['out_for_delivery', 'delivered']).nullable().default(null),
+		courier: ParcelCourierWrite.nullable().default(null),
+		deliveredOn: IsoDate.nullable().default(null),
+		receivedBy: z.string().trim().max(120).nullable().default(null),
+		podReference: z.string().trim().max(120).nullable().default(null),
+		comment: z.string().trim().max(1000).nullable().default(null),
+		revision: z.number().int().nonnegative(),
+	})
+	.refine((write) => write.to !== null || write.courier !== null, {
+		message: 'Change the status or the courier details',
+		path: ['to'],
+	});
 export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;
 
 /** OD11: how far the parcels have gone ("2 of 5 items shipped"), worked out on the server. */
@@ -498,10 +527,14 @@ export const ParcelProgress = z.object({
 	orderItems: z.number().int().nonnegative(),
 	shippedItems: z.number().int().nonnegative(),
 	deliveredItems: z.number().int().nonnegative(),
-	/** Lines no parcel holds yet. */
+	/** Lines with pieces no parcel holds yet. */
 	unshippedLineIds: z.array(z.string()),
+	/** Pieces of each line still waiting for a parcel, by line id. */
+	leftByLine: z.record(z.string(), z.number().int().nonnegative()).default({}),
 	/** Items in each parcel, by shipment id. */
 	itemsByShipment: z.record(z.string(), z.number().int().nonnegative()),
+	/** Each parcel's pieces, by shipment id (parcels saved before OD11 read as their lines whole). */
+	piecesByShipment: z.record(z.string(), z.array(ParcelPiece)).default({}),
 	/** Another parcel can leave now (the order has shipped and pieces are left). */
 	canAddParcel: z.boolean(),
 });

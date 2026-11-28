@@ -85,7 +85,7 @@ const deduction = (id: string, date: string, over: Partial<TdsDeduction> = {}): 
 	...over,
 });
 
-function build(options: { found?: TdsDeduction | null; locations?: unknown[] } = {}) {
+function build(options: { found?: TdsDeduction | null; locations?: unknown[]; runs?: unknown[] } = {}) {
 	const store = {
 		insertDeduction: vi.fn(async (_d: TdsDeduction, _context?: unknown) => undefined),
 		deductions: vi.fn(async (_from: string, _to: string) => [
@@ -129,6 +129,7 @@ function build(options: { found?: TdsDeduction | null; locations?: unknown[] } =
 				],
 		} as never,
 		log as never,
+		{ list: async () => options.runs ?? [] } as never,
 	);
 	return { service, store, templates, ledger, log };
 }
@@ -258,6 +259,21 @@ describe('TDS payable and its challans (B3)', () => {
 		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR])).toEqual([
 			['2026-11', '194-I', 2_000, '2026-12-07', 0],
 			['2026-10', '194J', 5_000, '2026-11-07', 5_000],
+		]);
+	});
+
+	it('lists a posted payroll run’s salary TDS as section 392 of its month (REQUEST-37)', async () => {
+		const { service } = build({
+			runs: [
+				{ month: '2026-10', status: 'paid', rows: [{ tdsPaise: 7_345_00 }, { tdsPaise: 0 }] },
+				{ month: '2026-11', status: 'draft', rows: [{ tdsPaise: 7_345_00 }] },
+			],
+		});
+		const rows = await service.payable();
+		expect(rows.map((r) => [r.month, r.code, r.deductedINR, r.dueOn, r.paidINR])).toEqual([
+			['2026-11', '194-I', 2_000, '2026-12-07', 0],
+			['2026-10', '194J', 5_000, '2026-11-07', 5_000],
+			['2026-10', '392', 7_345, '2026-11-07', 0],
 		]);
 	});
 

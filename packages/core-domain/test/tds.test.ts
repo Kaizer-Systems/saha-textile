@@ -4,6 +4,8 @@ import {
 	financialYearStart,
 	panOf,
 	quarterMonths,
+	salaryTdsCode,
+	salaryTdsDeductions,
 	supplierPaymentPosting,
 	tdsChallanPosting,
 	tdsChoiceFor,
@@ -148,6 +150,49 @@ describe('postings, due dates and quarters (B2, B3)', () => {
 			['2026-11', '194C', 1_995, '2026-12-07', 0, 0],
 			['2026-11', '194J', 100, '2026-12-07', 0, 0],
 			['2026-10', '194J', 5_000, '2026-11-07', 5_000, 1],
+		]);
+	});
+});
+
+describe('salary TDS on TDS payable (REQUEST-37)', () => {
+	const run = (month: string, status: 'draft' | 'approved' | 'posted' | 'paid', tds: number[]) => ({
+		month,
+		status,
+		rows: tds.map((tdsPaise) => ({ tdsPaise })) as never,
+	});
+
+	it('names section 392 from April 2026 and 192 before it', () => {
+		expect(salaryTdsCode('2026-03')).toBe('192');
+		expect(salaryTdsCode('2026-04')).toBe('392');
+		expect(salaryTdsCode('2027-01')).toBe('392');
+	});
+
+	it('takes each posted or paid run’s TDS as one deduction of its month, leaving out drafts, approvals and nothing', () => {
+		const deductions = salaryTdsDeductions([
+			run('2026-03', 'paid', [1_200_00, 300_50]),
+			run('2026-09', 'posted', [7_345_00, 0]),
+			run('2026-10', 'approved', [7_345_00]),
+			run('2026-11', 'draft', [7_345_00]),
+			run('2026-08', 'paid', [0, 0]),
+		]);
+		expect(deductions).toEqual([
+			{ date: '2026-03-01', code: '192', amountINR: 1_500.5, reversed: false },
+			{ date: '2026-09-01', code: '392', amountINR: 7_345, reversed: false },
+		]);
+		expect(
+			tdsPayableRows(deductions, [
+				{ month: '2026-09', code: '392', cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 },
+			]),
+		).toEqual([
+			{
+				month: '2026-09',
+				code: '392',
+				deductedINR: 7_345,
+				dueOn: '2026-10-07',
+				paidINR: 7_345,
+				challans: [{ cin: 'C1', paidOn: '2026-10-07', amountINR: 7_345 }],
+			},
+			{ month: '2026-03', code: '192', deductedINR: 1_500.5, dueOn: '2026-04-30', paidINR: 0, challans: [] },
 		]);
 	});
 });

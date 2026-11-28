@@ -872,7 +872,6 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			['PF payable', 7_115, 'EPF challan TRRN 1001'],
 			['ESI payable', 720, 'ESIC challan 2002'],
 			['Professional tax payable', 330, 'WB PT GRN 3003'],
-			['TDS payable', 7_345, 'Challan 281 salary TDS'],
 		] as const;
 		for (const [name, rupees, narration] of dues)
 			await service(app, LedgerService).postByHand(
@@ -888,6 +887,22 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				}),
 				owner,
 			);
+		// REQUEST-37: salary TDS sits on TDS payable as section 392 of September, paid by challan like any section.
+		const tds = service(app, TdsService);
+		const salaryRow = async () => (await tds.payable()).find((r) => r.month === '2026-09' && r.code === '392');
+		expect(await salaryRow()).toMatchObject({ deductedINR: 7_345, paidINR: 0, dueOn: '2026-10-07' });
+		await tds.challan(
+			TdsChallanWrite.parse({
+				month: '2026-09',
+				code: '392',
+				amountINR: 7_345,
+				paidOn: '2026-10-07',
+				cin: '0510308 07102026 00281',
+				paidFromLedgerId: hdfc,
+			}),
+			owner,
+		);
+		expect(await salaryRow()).toMatchObject({ deductedINR: 7_345, paidINR: 7_345 });
 		const trial = await books.trial('2026-10-31');
 		// Hand-worked: HDFC 62,742 - 15,510 = 47,232; every payroll due back to nil.
 		expect([
@@ -1127,7 +1142,17 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			await payment(`${next(month)}-15`, 'PF payable', 7_115, 'EPF challan');
 			await payment(`${next(month)}-15`, 'ESI payable', 720, 'ESIC challan');
 			await payment(`${next(month)}-15`, 'Professional tax payable', 330, 'WB PT challan');
-			await payment(`${next(month)}-15`, 'TDS payable', 7_345, 'Challan 281 salary TDS');
+			await service(app, TdsService).challan(
+				TdsChallanWrite.parse({
+					month,
+					code: '392',
+					amountINR: 7_345,
+					paidOn: `${next(month)}-07`,
+					cin: `0510308 ${month.replace('-', '')}07 00281`,
+					paidFromLedgerId: hdfc,
+				}),
+				owner,
+			);
 			if (lwf) {
 				// The welfare fund's ledgers are made when December posts.
 				await books.load();

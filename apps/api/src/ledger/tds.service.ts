@@ -20,6 +20,7 @@ import {
 	financialYearStart,
 	panOf,
 	quarterMonths,
+	salaryTdsDeductions,
 	tdsChallanPosting,
 	tdsChoiceFor,
 	tdsChoices,
@@ -27,6 +28,7 @@ import {
 	tdsQuote,
 	type LocationRepository,
 	type PaymentVoucherRepository,
+	type PayrollRunRepository,
 	type SupplierRepository,
 	type TdsRepository,
 	type TransactionContext,
@@ -39,6 +41,7 @@ import { isBank } from '../cash/cash-books';
 import {
 	LOCATION_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TDS_REPOSITORY,
 	TRANSACTION_MANAGER,
@@ -78,6 +81,8 @@ export class TdsService {
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		/** REQUEST-37: salary TDS from the posted payroll runs joins TDS payable. */
+		@Inject(PAYROLL_RUN_REPOSITORY) private readonly payroll: Pick<PayrollRunRepository, 'list'>,
 	) {}
 
 	private async entries(day: string) {
@@ -189,13 +194,14 @@ export class TdsService {
 		if (found && !found.reversed) await this.store.markReversed(found.id, context);
 	}
 
-	/** B3: each month and section, due date and challans. */
+	/** B3: each month and section, due date and challans; salary TDS (392, or 192 before April 2026) as its own section. */
 	async payable(): Promise<TdsPayableRow[]> {
-		const [deductions, challans] = await Promise.all([
+		const [deductions, challans, runs] = await Promise.all([
 			this.store.deductions('2000-01-01', '9999-12-31'),
 			this.store.challans(),
+			this.payroll.list(),
 		]);
-		return tdsPayableRows(deductions, challans);
+		return tdsPayableRows([...deductions, ...salaryTdsDeductions(runs)], challans);
 	}
 
 	/** B3: a challan paid: TDS payable against the bank, booked where the stock is kept by default. */

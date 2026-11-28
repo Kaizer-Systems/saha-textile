@@ -1,4 +1,5 @@
 import type {
+	PayrollRun,
 	TaxRuleEntry,
 	TdsChallan,
 	TdsChoice,
@@ -103,6 +104,29 @@ export function quarterMonths(quarter: string): string[] {
 export function financialYearStart(day: string): string {
 	const year = Number(day.slice(0, 4));
 	return `${Number(day.slice(5, 7)) >= 4 ? year : year - 1}-04-01`;
+}
+
+/** Salary TDS's section: 392 of the Income-tax Act 2025 from April 2026, 192 of the 1961 Act before it. */
+export function salaryTdsCode(month: string): string {
+	return month >= '2026-04' ? '392' : '192';
+}
+
+/**
+ * REQUEST-37: each posted payroll run's TDS as one deduction of its month, so TDS payable lists salary TDS beside the
+ * payments' and its challan is recorded the same way (a draft or merely approved run has posted nothing yet).
+ */
+export function salaryTdsDeductions(
+	runs: readonly Pick<PayrollRun, 'month' | 'status' | 'rows'>[],
+): Pick<TdsDeduction, 'date' | 'code' | 'amountINR' | 'reversed'>[] {
+	return runs
+		.filter((run) => run.status === 'posted' || run.status === 'paid')
+		.map((run) => ({
+			date: `${run.month}-01`,
+			code: salaryTdsCode(run.month),
+			amountINR: run.rows.reduce((sum, row) => sum + row.tdsPaise, 0) / 100,
+			reversed: false,
+		}))
+		.filter((deduction) => deduction.amountINR > 0);
 }
 
 /** B3: each month and section's TDS, what is due, and the challans that paid it, newest first. */

@@ -10072,7 +10072,7 @@
 	"tds_paid": "Paid (challan)",
 	"tds_record_challan": "Record the challan",
 	"tds_none": "No TDS deducted yet.",
-	"tds_payable_help": "TDS deducted on payments to suppliers, by month and section, due by the 7th of the next month (March's by 30 April). Recording a challan pays TDS payable from the bank. Salary TDS (24Q) stays on Payroll.",
+	"tds_payable_help": "TDS deducted on payments to suppliers, and salary TDS from each posted payroll month (section 392; 192 before April 2026), by month and section, due by the 7th of the next month (March's by 30 April). Recording a challan pays TDS payable from the bank. The salary 24Q file stays on Payroll › Statutory returns.",
 	"tds_26q_title": "26Q working",
 	"tds_quarter": "Quarter",
 	"tds_deductee": "Deductee",

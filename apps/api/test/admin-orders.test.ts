@@ -124,6 +124,7 @@ const shipped = {
 		trackingNumber: 'D47512398',
 		trackingUrl: null,
 		shippedOn: '2026-11-20',
+		extraDeliveryINR: 0,
 	},
 	delivered: null,
 	cancel: null,

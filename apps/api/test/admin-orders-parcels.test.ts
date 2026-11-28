@@ -508,6 +508,7 @@ describe('more parcels and each parcel’s status', () => {
 				(made.shipments[0] as Shipment).id,
 				{
 					to: 'delivered',
+					courier: null,
 					deliveredOn: null,
 					receivedBy: null,
 					podReference: null,

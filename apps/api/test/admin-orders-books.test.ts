@@ -641,6 +641,7 @@ describe('status steps', () => {
 					trackingNumber: 'D1',
 					trackingUrl: 'https://track.example/D1',
 					shippedOn: '2026-11-20',
+					extraDeliveryINR: 0,
 					lineIds: ['l1', 'gone'],
 				},
 			},

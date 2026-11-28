@@ -234,7 +234,7 @@ export class PayrollService {
 		@Inject(ATTENDANCE_REPOSITORY) private readonly attendance: AttendanceRepository,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: PayrollRunRepository,
 		@Inject(LedgerService)
-		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'post' | 'voucherByKey'>,
+		private readonly ledger: Pick<LedgerService, 'chart' | 'addLedger' | 'saveLedger' | 'post' | 'voucherByKey'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
@@ -763,6 +763,18 @@ export class PayrollService {
 		if (!holder) throw refuse('books_not_set_up');
 		const found = chart.ledgers.find((l) => l.groupId === holder.id && l.name === name);
 		if (found) return found.id;
+		// Brief 26 B13: books made before the payables moved to Duties and taxes and Provisions hold the same ledger
+		// straight under Current liabilities, where the balance sheet never read it: move it, balance and all.
+		const before = chart.groups.find((g) => g.systemKey === 'current_liabilities');
+		const old = before && chart.ledgers.find((l) => l.groupId === before.id && l.name === name);
+		if (old) {
+			await this.ledger.saveLedger(
+				old.id,
+				{ name, groupId: holder.id, active: old.active, expectedUpdatedAt: null },
+				by,
+			);
+			return old.id;
+		}
 		return (await this.ledger.addLedger({ name, groupId: holder.id, active: true, expectedUpdatedAt: null }, by))
 			.id;
 	}

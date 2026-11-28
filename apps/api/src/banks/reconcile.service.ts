@@ -264,6 +264,8 @@ export class ReconcileService {
 		for (const line of open) {
 			const suggestion = suggestMatch(line, candidates, rules, taken);
 			if (suggestion?.kind === 'entries') suggestion.voucherIds.forEach((id) => taken.add(id));
+			// A counter payment a UPI settlement would clear is offered to one line only.
+			if (suggestion?.kind === 'new' && suggestion.settles) taken.add(suggestion.settles);
 			found.set(line.id, suggestion);
 		}
 		return { lines, found, entries };

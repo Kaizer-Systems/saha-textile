@@ -46,7 +46,11 @@ export class MongoOrderReturnRepository implements OrderReturnRepository {
 	}
 
 	async listForOrder(orderId: string): Promise<OrderReturn[]> {
-		const docs = await OrderReturnModel.find({ orderId }).sort({ createdAt: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await OrderReturnModel.find({ orderId })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(returnOf);
 	}
 
@@ -88,7 +92,11 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 	}
 
 	async listForOrder(orderId: string): Promise<CreditNote[]> {
-		const docs = await CreditNoteModel.find({ orderId }).sort({ createdAt: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await CreditNoteModel.find({ orderId })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(creditNoteOf);
 	}
 
@@ -166,7 +174,11 @@ export class MongoDebitNoteRepository implements DebitNoteRepository {
 	}
 
 	async listForOrder(orderId: string): Promise<DebitNote[]> {
-		const docs = await DebitNoteModel.find({ orderId }).sort({ createdAt: 1 }).lean<AggregateDoc[]>().exec();
+		const docs = await DebitNoteModel.find({ orderId })
+			.sort({ createdAt: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(debitNoteOf);
 	}
 }

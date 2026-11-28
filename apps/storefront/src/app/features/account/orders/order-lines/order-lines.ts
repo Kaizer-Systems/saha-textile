@@ -5,6 +5,7 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { orderMoney } from '../order-money';
 import { orderLineGroups } from './order-line-groups';
 
+import type { Phrase } from '../order-parcels';
 import type { ShopOrderView } from '@saha-textile/contracts';
 
 /**
@@ -21,6 +22,8 @@ import type { ShopOrderView } from '@saha-textile/contracts';
 })
 export class OrderLines {
 	readonly order = input.required<ShopOrderView>();
+	/** OD11: where each line's pieces are, for a split order ("1 in parcel 1 · 1 waiting to ship"). */
+	readonly where = input<Record<string, Phrase[]>>({});
 
 	readonly groups = computed(() => orderLineGroups(this.order().lines));
 	readonly money = orderMoney;

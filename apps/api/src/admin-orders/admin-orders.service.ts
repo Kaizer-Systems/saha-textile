@@ -137,6 +137,21 @@ export function parcelProgressOf(order: Order, shipments: readonly Shipment[]): 
 	};
 }
 
+/** OD11 A9: the orders list's parcel line, only for an order in several parcels or with pieces still waiting. */
+export function listParcels(order: Order, shipments: readonly Shipment[]): OrderListRow['parcels'] {
+	if (!shipments.length) return null;
+	const progress = shipmentProgress(order.lines, shipments);
+	const waiting = progress.unshippedLineIds.length > 0;
+	if (shipments.length < 2 && !waiting) return null;
+	return {
+		sent: shipments.length,
+		waiting,
+		orderItems: progress.orderItems,
+		shippedItems: progress.shippedItems,
+		deliveredItems: progress.deliveredItems,
+	};
+}
+
 /**
  * A line's cost per piece once some of its pieces have left: the pieces sold earlier and these, weighted by count. The
  * first sale (or a line never costed) takes this sale's cost; a sale that drew no costed layer keeps what it had.
@@ -418,9 +433,11 @@ export class AdminOrdersService {
 	}
 
 	private async row(order: Order, settings: OrderSettings, now: Date): Promise<OrderListRow> {
-		const [payments, requests] = await Promise.all([
+		const shipped = ['shipped', 'out_for_delivery', 'delivered'].includes(order.status);
+		const [payments, requests, shipments] = await Promise.all([
 			this.payments.listByOrder(order.id),
 			this.requests.listByOrder(order.id),
+			shipped ? this.shipments.listByOrder(order.id) : Promise.resolve([]),
 		]);
 		const balance = order.balance;
 		const attention = attentionOf(order, requests, settings, now);
@@ -444,6 +461,7 @@ export class AdminOrdersService {
 				null,
 			attention,
 			attentionAt: attentionTimesOf(order, attention, payments, requests),
+			parcels: listParcels(order, shipments),
 			open:
 				order.status === 'open' && order.openedAt
 					? {
@@ -571,8 +589,12 @@ export class AdminOrdersService {
 		// What the customer is told on reaching this status: the same list the menu's row shows for it.
 		const tells = [...STATUS_MESSAGES[input.to]];
 		// od06: "Customer told · Email · SMS": the messages that have somewhere to go (Settings ›
-		// Communications can still hold one back when it is sent).
-		const told = this.notices?.plan(order, tells) ?? [];
+		// Communications can still hold one back when it is sent). OD11 Q4: the first parcel of a split sends email only.
+		const before = shipmentProgress(order.lines, parcelsBefore);
+		const splitting =
+			!!picked &&
+			picked.reduce((sum, piece) => sum + piece.quantity, 0) < before.orderItems - before.shippedItems;
+		const told = this.notices?.plan(order, tells, splitting) ?? [];
 		// The parcel that left with this step, if any (set inside the transaction).
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
@@ -625,6 +647,13 @@ export class AdminOrdersService {
 							...(input.cancel ? { reason: input.cancel.reason } : {}),
 							...(input.shipped
 								? { courier: input.shipped.courierName, tracking: input.shipped.trackingNumber }
+								: {}),
+							// OD11 A8: the parcel that left with this step and how many items it holds.
+							...(leaving.parcel
+								? {
+										parcel: leaving.parcel.shipment.number,
+										items: itemsIn(order.lines, leaving.parcel.shipment),
+									}
 								: {}),
 							...(input.delivered
 								? {
@@ -1160,7 +1189,13 @@ export class AdminOrdersService {
 					...order.history,
 					historyEntry(actor, at, 'shipment', {
 						comment: input.comment,
-						messages: this.notices?.plan(order, ['order_shipped']) ?? [],
+						// OD11 Q4: a parcel before the last sends email only.
+						messages:
+							this.notices?.plan(
+								order,
+								['order_shipped'],
+								!shipmentProgress(order.lines, [...existing, parcel.shipment]).allShipped,
+							) ?? [],
 						detail: {
 							parcel: parcel.shipment.number,
 							courier: input.shipped.courierName,
@@ -1251,7 +1286,8 @@ export class AdminOrdersService {
 			await this.shipments.save(moved, context);
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
-				messages: this.notices?.plan(order, tells) ?? [],
+				// OD11 Q4: a parcel delivered before the last sends email only.
+				messages: this.notices?.plan(order, tells, !shipmentProgress(order.lines, after).allDelivered) ?? [],
 				detail: {
 					parcel: shipment.number,
 					to: input.to,

@@ -148,6 +148,27 @@ export interface OrderTableRow {
 }
 
 /** One row of the orders list as ol02 draws it; open orders fill their own columns (oo01). */
+/**
+ * OD11 A9: under the status, how far a split order's parcels have gone: "1 of 2 parcels shipped · 2 of 21 items"
+ * while pieces wait, "2 of 2 parcels shipped · 2 of 5 items delivered" once all have left. Nothing for one parcel.
+ */
+export function parcelLine(parcels: OrderListRow['parcels'], t: Translate): string {
+	if (!parcels) return '';
+	const text = parcels.waiting
+		? t('ord_list_parcels_waiting', {
+				sent: parcels.sent,
+				parcels: parcels.sent + 1,
+				shipped: parcels.shippedItems,
+				total: parcels.orderItems,
+			})
+		: t('ord_list_parcels_sent', {
+				sent: parcels.sent,
+				delivered: parcels.deliveredItems,
+				total: parcels.orderItems,
+			});
+	return `<div class="small text-muted mt-1">${escapeHtml(text)}</div>`;
+}
+
 export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string, now = new Date()): OrderTableRow {
 	const invoiceNeeded = row.attention.includes('invoiceAddressNeeded');
 	const businessChip =
@@ -183,7 +204,7 @@ export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string,
 			? `${escapeHtml(money(row.total, row.currency, locale))}<div class="small text-muted">${escapeHtml(rupees(row.totalINR))}</div>`
 			: escapeHtml(rupees(row.totalINR)),
 		payment: `${pill(PAYMENT_STATUS_PILL[row.paymentStatus], t(`ord_pay_${row.paymentStatus}`))}${detail ? `<div class="small text-muted mt-1">${escapeHtml(detail)}</div>` : ''}`,
-		status: `${pill(ORDER_STATUS_PILL[row.status], t(`ord_status_${row.status}`))}${flag}`,
+		status: `${pill(ORDER_STATUS_PILL[row.status], t(`ord_status_${row.status}`))}${flag}${parcelLine(row.parcels, t)}`,
 		openSince: open ? escapeHtml(`${shortDate(open.openedAt)} · ${t('ord_days', { days })}`) : '',
 		pieces: open ? String(open.piecesHeld) : '',
 		goods: open ? escapeHtml(rupees(open.goodsINR)) : '',

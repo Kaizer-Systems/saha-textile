@@ -24,7 +24,7 @@ import { OrderRequestPopup } from './order-request-popup';
 import { OrderReturnsCard } from './order-returns';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
-import { OrderStatusPopup } from './order-status-popup';
+import { OrderStatusPopup, parcelShort, parcelStatusOf } from './order-status-popup';
 
 import type {
 	AdminOrderDetail,
@@ -34,6 +34,7 @@ import type {
 	OrderLine,
 	OrderPayment,
 	PaymentRequest,
+	Shipment,
 } from '@saha-textile/contracts';
 
 /** The steps across the top of the order (od05): the theme's tracking icons, in the status machine's order. */
@@ -272,7 +273,13 @@ export class Details {
 		if (entry.kind === 'status' && entry.to) {
 			lead = t(`ord_status_${entry.to}`);
 			const parts: string[] = [];
+			// OD11 A8: "Shipped · ST-2611-482190/P1 · DTDC D47512398 · 2 items".
+			const parcel = str('parcel');
+			if (parcel) parts.push(parcel);
 			if (str('courier')) parts.push([str('courier'), str('tracking')].filter(Boolean).join(' '));
+			const items = num('items');
+			if (parcel && items !== null)
+				parts.push(t(items === 1 ? 'ord_hist_parcel_items_one' : 'ord_hist_parcel_items', { count: items }));
 			if (str('proof')) parts.push(t('ord_hist_proof', { proof: str('proof') }));
 			// The shop's own cancels (owner, 2026-11-27): not paid in time, or paid after pieces had sold (OD1).
 			if (str('reason') === 'notPaid' && detail['auto'] === true) {
@@ -297,6 +304,25 @@ export class Details {
 					amount: rupees(num('amountINR') ?? 0),
 				},
 			);
+		} else if (entry.kind === 'shipment' && str('parcel')) {
+			// OD11: one parcel left, moved on, or took an extra delivery charge for the split.
+			lead = str('parcel');
+			const extra = num('extraDeliveryINR');
+			const items = num('items');
+			const corrected = entry.detail['corrected'] === true;
+			const to = str('to');
+			text = [
+				corrected && !to ? '' : t(`ord_status_${to ?? 'shipped'}`),
+				corrected ? t('ord_hist_parcel_corrected') : '',
+				[str('courier'), str('tracking')].filter(Boolean).join(' '),
+				items !== null
+					? t(items === 1 ? 'ord_hist_parcel_items_one' : 'ord_hist_parcel_items', { count: items })
+					: '',
+				extra ? t('ord_hist_parcel_extra', { amount: rupees(extra) }) : '',
+				str('source') === 'courier' ? t('ord_hist_parcel_by_courier') : '',
+			]
+				.filter(Boolean)
+				.join(' · ');
 		} else if (entry.kind === 'comment') {
 			text = t('ord_hist_comment', { comment: entry.comment ?? '' });
 			comment = null;
@@ -488,6 +514,103 @@ export class Details {
 		});
 		(popup.componentInstance as OrderStatusPopup).start(detail);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_status_saved');
+	}
+
+	/** OD11 A8: where a line's pieces are, one chip per parcel holding some and one for those still waiting. */
+	lineChips(line: OrderLine): { pill: string; key: string; params: Record<string, unknown> }[] | null {
+		const detail = this.detail();
+		const progress = detail?.parcels;
+		if (!detail?.shipments.length || !progress || !line.lineId || line.role === 'bundle') return null;
+		const lineId = line.lineId;
+		const places = detail.shipments.flatMap((shipment) => {
+			const count =
+				(progress.piecesByShipment[shipment.id] ?? []).find((p) => p.lineId === lineId)?.quantity ?? 0;
+			return count ? [{ shipment, count }] : [];
+		});
+		const left = progress.leftByLine[lineId] ?? 0;
+		const split = places.length + (left ? 1 : 0) > 1;
+		const chips: { pill: string; key: string; params: Record<string, unknown> }[] = places.map(
+			({ shipment, count }) => {
+				const at = this.parcelStatus(shipment);
+				return {
+					pill: at === 'delivered' ? 'delivered' : 'completed',
+					key: split ? 'ord_line_in_parcel_count' : 'ord_line_in_parcel',
+					params: { count, status: this.t(`ord_status_${at}`), parcel: parcelShort(shipment.number) },
+				};
+			},
+		);
+		if (left)
+			chips.push({
+				pill: 'pending',
+				key: split ? 'ord_line_waiting_count' : 'ord_line_waiting',
+				params: { count: left },
+			});
+		return chips;
+	}
+
+	/** OD11 A8: a parcel's pieces, "2 items: 1 × Red Banarasi Katan Silk Saree, 1 × …". */
+	parcelPieces(shipment: Shipment): string {
+		const detail = this.detail();
+		const pieces = detail?.parcels?.piecesByShipment[shipment.id] ?? [];
+		const items = pieces.reduce((sum, piece) => sum + piece.quantity, 0);
+		const names = pieces.map((piece) => `${piece.quantity} × ${this.lineTitle(piece.lineId)}`).join(', ');
+		return this.t(items === 1 ? 'ord_parcel_items_one' : 'ord_parcel_items', { count: items, names });
+	}
+
+	/** OD11 A8: what no parcel holds yet ("1 × Red Banarasi Katan Silk Saree, 2 × …"), or null. */
+	readonly waitingPieces = computed(() => {
+		const left = this.detail()?.parcels?.leftByLine ?? {};
+		const names = Object.entries(left)
+			.filter(([, count]) => count > 0)
+			.map(([lineId, count]) => `${count} × ${this.lineTitle(lineId)}`);
+		return names.length ? names.join(', ') : null;
+	});
+
+	private lineTitle(lineId: string): string {
+		const line = this.detail()?.order.lines.find((row) => row.lineId === lineId);
+		return line ? (line.title['en'] ?? line.sku) : lineId;
+	}
+
+	/** OD11 Q2: once a parcel has left, pieces still at the shop can be cancelled from the returns card. */
+	readonly canCancelWaiting = computed(() => {
+		const detail = this.detail();
+		const status = detail?.order.status;
+		return !!detail?.shipments.length && (status === 'shipped' || status === 'out_for_delivery');
+	});
+
+	/** OD11 A11 (Q2 B): the status popup in its cancel-pieces mode. */
+	async cancelPiecesPopup(): Promise<void> {
+		const detail = this.detail();
+		if (!detail) return;
+		const popup = this.modals.open(OrderStatusPopup, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'order_status_popup_title',
+		});
+		(popup.componentInstance as OrderStatusPopup).startCancelPieces(detail);
+		if (await popup.result.catch(() => null)) await this.refresh('ord_pieces_cancelled');
+	}
+
+	/** OD11: another parcel for the pieces still waiting, or one parcel updated; the status popup in that mode. */
+	async parcelPopup(parcel: Shipment | null): Promise<void> {
+		const detail = this.detail();
+		if (!detail) return;
+		const popup = this.modals.open(OrderStatusPopup, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+			ariaLabelledBy: 'order_status_popup_title',
+		});
+		const instance = popup.componentInstance as OrderStatusPopup;
+		if (parcel) instance.startUpdateParcel(detail, parcel);
+		else instance.startParcel(detail);
+		if (await popup.result.catch(() => null)) await this.refresh('ord_status_saved');
+	}
+
+	/** OD11: a parcel's own status ("Delivered"), read the same way for parcels saved before it had one. */
+	parcelStatus(parcel: Shipment): 'shipped' | 'out_for_delivery' | 'delivered' {
+		return parcelStatusOf(parcel);
 	}
 
 	async addComment(): Promise<void> {

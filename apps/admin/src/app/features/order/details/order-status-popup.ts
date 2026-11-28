@@ -9,11 +9,39 @@ import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 
 import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 
-import type { AdminOrderDetail, AllowedNextStatus, Ledger, StatusChangeWrite } from '@saha-textile/contracts';
+import type {
+	AdminOrderDetail,
+	AllowedNextStatus,
+	Ledger,
+	ParcelPiece,
+	Shipment,
+	ShippedWrite,
+	StatusChangeWrite,
+} from '@saha-textile/contracts';
+
+/** OD11: one line of the pieces table — on the order, in earlier parcels, and what is still here to send. */
+export interface PieceRow {
+	lineId: string;
+	title: string;
+	sku: string;
+	imageUrl: string | null;
+	onOrder: number;
+	earlier: number;
+	left: number;
+	/** What the line charged for each piece (Q2: the value of pieces cancelled). */
+	unitINR: number;
+}
+
+/** A parcel's short name on buttons: `ST-2611-482190/P2` → `P2`. */
+export const parcelShort = (number: string): string => number.slice(number.lastIndexOf('/') + 1);
+
+/** A parcel's own status; parcels saved before OD11 have none and read from their delivery day. */
+export const parcelStatusOf = (parcel: Pick<Shipment, 'status' | 'deliveredOn'>): NonNullable<Shipment['status']> =>
+	parcel.status ?? (parcel.deliveredOn ? 'delivered' : 'shipped');
 
 /** Today in India, as the date fields take it. */
 export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -58,21 +86,148 @@ export class OrderStatusPopup {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly today = indiaToday();
+	readonly rupees = rupees;
+	/**
+	 * OD11 (brief approved 28 Nov): `status` moves the order; `parcel` sends another parcel once it has shipped;
+	 * `updateParcel` moves one parcel on and corrects its courier, number and link. The same fields serve all three.
+	 */
+	readonly mode = signal<'status' | 'parcel' | 'updateParcel' | 'cancelPieces'>('status');
+	readonly parcel = signal<Shipment | null>(null);
+	/** What a parcel moves to; null = its status stays (a correction only). */
+	readonly parcelTo = signal<'out_for_delivery' | 'delivered' | null>(null);
+	/** Pieces in this parcel, by line: every piece still here by default (one parcel). */
+	readonly counts = signal<Readonly<Record<string, number>>>({});
+	readonly extraINR = signal(0);
+
+	/** Every line a parcel can hold, with what earlier parcels took and what is left. */
+	readonly pieceRows = computed<PieceRow[]>(() => {
+		const detail = this.detail();
+		const left = detail?.parcels?.leftByLine ?? {};
+		return (detail?.order.lines ?? []).flatMap((line) => {
+			if (!line.lineId || line.role === 'bundle') return [];
+			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : line.quantity);
+			return [
+				{
+					lineId: line.lineId,
+					title: line.title['en'] ?? line.sku,
+					sku: line.sku,
+					imageUrl: line.imageUrl ?? null,
+					onOrder: line.quantity,
+					earlier: line.quantity - here,
+					left: here,
+					unitINR: line.lineTotalINR / line.quantity,
+				},
+			];
+		});
+	});
+	/** Pieces of a line going in this parcel: what was typed, kept between 0 and what is left; all of it by default. */
+	private countOf(row: PieceRow): number {
+		return Math.min(row.left, Math.max(0, Math.floor(Number(this.counts()[row.lineId] ?? row.left)) || 0));
+	}
+	readonly pieces = computed<ParcelPiece[]>(() =>
+		this.pieceRows().flatMap((row) => {
+			const quantity = this.countOf(row);
+			return quantity ? [{ lineId: row.lineId, quantity }] : [];
+		}),
+	);
+	readonly parcelItems = computed(() => this.pieces().reduce((sum, piece) => sum + piece.quantity, 0));
+	/** Some pieces still here were left out: this parcel splits the order. */
+	readonly split = computed(() => this.parcelItems() < this.pieceRows().reduce((sum, row) => sum + row.left, 0));
+	readonly shipping = computed(
+		() => this.mode() === 'parcel' || (this.mode() === 'status' && this.chosen()?.to === 'shipped'),
+	);
+	/** The pieces table: shipping a parcel, or cancelling pieces still at the shop (Q2). */
+	readonly choosingPieces = computed(() => this.shipping() || this.mode() === 'cancelPieces');
+	/** The cancel reason and note: cancelling the order, or pieces still at the shop. */
+	readonly cancelling = computed(
+		() => this.mode() === 'cancelPieces' || (this.mode() === 'status' && this.chosen()?.to === 'cancelled'),
+	);
+	/** Q2: what the pieces being cancelled were charged, at their line's price each. */
+	readonly piecesValue = computed(() =>
+		this.pieceRows().reduce((sum, row) => sum + row.unitINR * this.countOf(row), 0),
+	);
+	readonly delivering = computed(() =>
+		this.mode() === 'updateParcel'
+			? this.parcelTo() === 'delivered'
+			: this.mode() === 'status' && this.chosen()?.to === 'delivered',
+	);
+
+	/** Items in the parcel being updated. */
+	readonly parcelItemsOf = computed(() => {
+		const parcel = this.parcel();
+		return (parcel && this.detail()?.parcels?.itemsByShipment[parcel.id]) || 0;
+	});
+	/** The next parcel's short name: P2 after P1. */
+	readonly nextParcel = computed(() => `P${(this.detail()?.shipments.length ?? 0) + 1}`);
+
+	setCount(lineId: string, value: unknown): void {
+		this.counts.set({ ...this.counts(), [lineId]: Number(value) });
+	}
+
+	/** A4: Out for delivery from staff follows the setting "only from a connected courier". */
+	readonly outForDeliveryBlocked = computed(
+		() =>
+			this.detail()?.allowedNext.find((option) => option.to === 'out_for_delivery')?.reason === 'onlyFromCourier',
+	);
+	/** A4: the parcel's own next steps (it only moves forward). */
+	readonly parcelOptions = computed(() => {
+		const parcel = this.parcel();
+		if (!parcel) return [];
+		const at = parcelStatusOf(parcel);
+		return [
+			...(at === 'shipped' ? [{ to: 'out_for_delivery' as const, allowed: !this.outForDeliveryBlocked() }] : []),
+			...(at !== 'delivered' ? [{ to: 'delivered' as const, allowed: true }] : []),
+		];
+	});
+	/** A7: Delivered for the whole order with one parcel still out marks that parcel delivered too. */
+	readonly deliversParcel = computed(() => {
+		const open = (this.detail()?.shipments ?? []).filter((s) => parcelStatusOf(s) !== 'delivered');
+		const [only, ...more] = open;
+		return only && !more.length ? parcelShort(only.number) : null;
+	});
 
 	private readonly t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 
 	/** The last line: what the customer is told for the chosen step (st01–st04). */
 	readonly toldLine = computed(() => {
+		// Q2: cancelling pieces tells the customer through the refund, never through a status message.
+		if (this.mode() === 'cancelPieces') return null;
+		const progress = this.detail()?.parcels;
+		const total = progress?.orderItems ?? this.parcelItems();
+		if (this.mode() === 'updateParcel') {
+			if (this.parcelTo() !== 'delivered') return null;
+			const parcel = this.parcel();
+			const count = (parcel && progress?.itemsByShipment[parcel.id]) || 0;
+			return this.t(count === 1 ? 'ord_told_parcel_delivered_one' : 'ord_told_parcel_delivered', {
+				count,
+				done: (progress?.deliveredItems ?? 0) + count,
+				total,
+			});
+		}
+		if (this.shipping()) {
+			const shippedBefore = progress?.shippedItems ?? 0;
+			const done = shippedBefore + this.parcelItems();
+			if (shippedBefore > 0)
+				return this.t(this.parcelItems() === 1 ? 'ord_told_parcel_more_one' : 'ord_told_parcel_more', {
+					count: this.parcelItems(),
+					done,
+					total,
+				});
+			if (this.split()) return this.t('ord_told_parcel_first', { done, total });
+			return this.t('ord_told_shipped');
+		}
 		const chosen = this.chosen();
 		if (!chosen) {
-			// st02: Packed waits for the invoice address.
-			return this.options().some((option) => option.reason === 'addInvoiceAddressFirst')
-				? this.t('ord_told_add_invoice_first')
-				: null;
+			// st02: Packed waits for the invoice address; OD11: Delivered waits for parcels.
+			const reasons = this.options().map((option) => option.reason);
+			if (reasons.includes('addInvoiceAddressFirst')) return this.t('ord_told_add_invoice_first');
+			if (reasons.includes('piecesNotShipped')) return this.t('ord_told_pieces_waiting');
+			if (reasons.includes('parcelsNotDelivered')) return this.t('ord_told_parcels_each');
+			return null;
 		}
 		if (chosen.to === 'cancelled') return null;
-		if (chosen.to === 'shipped') return this.t('ord_told_shipped');
-		if (chosen.to === 'delivered') return this.t('ord_told_delivered');
+		if (chosen.to === 'delivered')
+			return this.t(this.detail()?.shipments.length ? 'ord_told_delivered_all' : 'ord_told_delivered', { total });
 		return this.t('ord_told_nothing_for', { status: this.t(`ord_status_${chosen.to}`) });
 	});
 
@@ -122,7 +277,7 @@ export class OrderStatusPopup {
 		};
 	});
 	/** C1 applies when the order is being cancelled with money to give back. */
-	readonly refundsOnCancel = computed(() => this.chosen()?.to === 'cancelled' && this.refunding().paidINR > 0);
+	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
 
 	async chooseRefund(how: 'gateway' | 'bank_transfer'): Promise<void> {
 		this.refundHow.set(how);
@@ -144,41 +299,155 @@ export class OrderStatusPopup {
 		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
 	}
 
+	/** A3: another parcel, with every piece still here filled in. */
+	startParcel(detail: AdminOrderDetail): void {
+		this.mode.set('parcel');
+		this.detail.set(detail);
+	}
+
+	/** A11 (Q2 B): pieces still at the shop, all of them filled in, cancelled with their money given back. */
+	startCancelPieces(detail: AdminOrderDetail): void {
+		this.mode.set('cancelPieces');
+		this.detail.set(detail);
+		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+	}
+
+	/** A4: one parcel moves on, or its courier details are corrected. */
+	startUpdateParcel(detail: AdminOrderDetail, parcel: Shipment): void {
+		this.mode.set('updateParcel');
+		this.detail.set(detail);
+		this.parcel.set(parcel);
+		this.courierName.set(parcel.courierName);
+		this.trackingNumber.set(parcel.trackingNumber);
+		this.trackingUrl.set(parcel.trackingUrl ?? '');
+		this.parcelTo.set(this.parcelOptions().find((option) => option.allowed)?.to ?? null);
+	}
+
+	/** A4: picking the chosen step again leaves the status as it is. */
+	chooseParcelTo(to: 'out_for_delivery' | 'delivered'): void {
+		this.parcelTo.set(this.parcelTo() === to ? null : to);
+	}
+
+	/** The button: "Mark P2 delivered", "Mark P2 out for delivery", or Save for a correction. */
+	readonly parcelButton = computed(() => {
+		const parcel = this.parcel();
+		const short = parcel ? parcelShort(parcel.number) : '';
+		const to = this.parcelTo();
+		return to ? this.t(`ord_parcel_mark_${to}`, { parcel: short }) : this.t('save');
+	});
+
 	needs(field: string): boolean {
 		return this.chosen()?.needs.includes(field as never) ?? false;
 	}
 
+	/** An order whose lines carry no ids ships whole; otherwise at least one piece goes. */
+	private piecesReady(): boolean {
+		return !this.pieceRows().length || this.parcelItems() > 0;
+	}
+
+	private courierReady(): boolean {
+		return !!this.courierName().trim() && !!this.trackingNumber().trim();
+	}
+
 	canSave(): boolean {
+		if (this.busy()) return false;
+		if (this.mode() === 'parcel') return this.courierReady() && !!this.shippedOn() && this.piecesReady();
+		if (this.mode() === 'updateParcel')
+			return this.courierReady() && (this.parcelTo() !== 'delivered' || !!this.deliveredOn());
+		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();
 		const chosen = this.chosen();
-		if (!chosen?.allowed || this.busy()) return false;
-		if (chosen.to === 'shipped')
-			return !!this.courierName().trim() && !!this.trackingNumber().trim() && !!this.shippedOn();
+		if (!chosen?.allowed) return false;
+		if (chosen.to === 'shipped') return this.courierReady() && !!this.shippedOn() && this.piecesReady();
 		if (chosen.to === 'delivered') return !!this.deliveredOn();
-		if (this.refundsOnCancel() && this.refundHow() === 'bank_transfer')
-			return !!this.refundLedger() && this.refundReference().trim().length >= 4;
-		return true;
+		return this.refundReady();
+	}
+
+	/** The parcel as typed: a split names its pieces and its extra delivery charge (₹0 unless staff change it). */
+	private shippedWrite(): ShippedWrite {
+		const split = this.split();
+		return {
+			mode: 'manual',
+			courierName: this.courierName().trim(),
+			trackingNumber: this.trackingNumber().trim(),
+			trackingUrl: this.trackingUrl().trim() || null,
+			shippedOn: this.shippedOn(),
+			...(split || this.mode() === 'parcel' ? { pieces: this.pieces() } : {}),
+			extraDeliveryINR: split ? Math.max(0, Number(this.extraINR()) || 0) : 0,
+		};
+	}
+
+	/** A bank-transfer refund names the ledger it is paid from and its reference. */
+	private refundReady(): boolean {
+		if (!this.refundsOnCancel() || this.refundHow() !== 'bank_transfer') return true;
+		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
+	}
+
+	private refundWrite() {
+		return this.refundHow() === 'gateway'
+			? ({ how: 'gateway' } as const)
+			: ({
+					how: 'bank_transfer',
+					ledgerId: this.refundLedger(),
+					reference: this.refundReference().trim(),
+				} as const);
+	}
+
+	/** OD11: another parcel, one parcel moved on or corrected, or pieces still at the shop cancelled (Q2). */
+	private async saveParcel(detail: AdminOrderDetail): Promise<void> {
+		const comment = this.comment().trim() || null;
+		if (this.mode() === 'cancelPieces') {
+			const result = await firstValueFrom(
+				this.refunds.cancelWaitingPieces(detail.order.id, {
+					comment,
+					cancel: { reason: this.cancelReason(), note: this.cancelNote().trim() || null },
+					revision: detail.order.revision,
+					refund: this.refundWrite(),
+					pieces: this.pieces(),
+				}),
+			);
+			this.modal.close(result);
+			return;
+		}
+		const parcel = this.parcel();
+		const order =
+			this.mode() === 'updateParcel' && parcel
+				? await firstValueFrom(
+						this.gateway.moveParcel(detail.order.id, parcel.id, {
+							to: this.parcelTo(),
+							courier: {
+								courierName: this.courierName().trim(),
+								trackingNumber: this.trackingNumber().trim(),
+								trackingUrl: this.trackingUrl().trim() || null,
+							},
+							deliveredOn: this.parcelTo() === 'delivered' ? this.deliveredOn() : null,
+							receivedBy: this.parcelTo() === 'delivered' ? this.receivedBy().trim() || null : null,
+							podReference: null,
+							comment,
+							revision: detail.order.revision,
+						}),
+					)
+				: await firstValueFrom(
+						this.gateway.addParcel(detail.order.id, {
+							shipped: this.shippedWrite(),
+							comment,
+							revision: detail.order.revision,
+						}),
+					);
+		this.modal.close(order);
 	}
 
 	async save(): Promise<void> {
 		const detail = this.detail();
+		if (detail && this.mode() !== 'status' && this.canSave()) {
+			await this.run(() => this.saveParcel(detail));
+			return;
+		}
 		const chosen = this.chosen();
 		if (!detail || !chosen || !this.canSave()) return;
-		const url = this.trackingUrl().trim();
 		const body: StatusChangeWrite = {
 			to: chosen.to,
 			comment: this.comment().trim() || null,
-			shipped:
-				chosen.to === 'shipped'
-					? {
-							mode: 'manual',
-							courierName: this.courierName().trim(),
-							trackingNumber: this.trackingNumber().trim(),
-							trackingUrl: url || null,
-							shippedOn: this.shippedOn(),
-							// OD11: one parcel with every piece until the split screens are approved.
-							extraDeliveryINR: 0,
-						}
-					: null,
+			shipped: chosen.to === 'shipped' ? this.shippedWrite() : null,
 			delivered:
 				chosen.to === 'delivered'
 					? {
@@ -194,19 +463,10 @@ export class OrderStatusPopup {
 			lineIds: [],
 			revision: detail.order.revision,
 		};
-		this.busy.set(true);
-		this.error.set(null);
-		try {
+		await this.run(async () => {
 			if (this.refundsOnCancel() && body.cancel) {
 				// C1: the same cancel step on the server, then each payment back with its refund voucher.
-				const refund =
-					this.refundHow() === 'gateway'
-						? ({ how: 'gateway' } as const)
-						: ({
-								how: 'bank_transfer',
-								ledgerId: this.refundLedger(),
-								reference: this.refundReference().trim(),
-							} as const);
+				const refund = this.refundWrite();
 				const vouchers = await firstValueFrom(
 					this.refunds.cancelAndRefund(detail.order.id, {
 						comment: body.comment,
@@ -220,7 +480,22 @@ export class OrderStatusPopup {
 			}
 			const order = await firstValueFrom(this.gateway.changeStatus(detail.order.id, body));
 			this.modal.close(order);
+		});
+	}
+
+	/** Busy while the call runs; a refusal is shown in the popup's own words. */
+	private async run(work: () => Promise<void>): Promise<void> {
+		this.busy.set(true);
+		this.error.set(null);
+		try {
+			await work();
 		} catch (error) {
+			// OD11: a parcel refusal in the admin's own words.
+			const code = apiIssues(error)[0]?.code ?? '';
+			if (code.startsWith('parcel_')) {
+				this.error.set(this.t(`ord_problem_${code}`));
+				return;
+			}
 			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
 			const problem = invoiceProblemKey(message);
 			const refusal = refundProblemKey(message);

@@ -14,6 +14,7 @@ describe('refund vouchers gateway (C1, C2)', () => {
 		const http = TestBed.inject(HttpTestingController);
 		const cases: [Observable<unknown>, string, string][] = [
 			[gateway.cancelAndRefund('o/1', {} as never), 'POST', '/admin/orders/o%2F1/cancel-and-refund'],
+			[gateway.cancelWaitingPieces('o/1', {} as never), 'POST', '/admin/orders/o%2F1/cancel-waiting-pieces'],
 			[gateway.get('r1'), 'GET', '/admin/accounts/refund-vouchers/r1'],
 			[gateway.log('r1'), 'GET', '/admin/accounts/refund-vouchers/r1/log'],
 			[gateway.pdf('r1'), 'GET', '/admin/accounts/refund-vouchers/r1/pdf'],

@@ -191,5 +191,9 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		expect(view.deliveredItems).toBe(view.shippedItems);
 		expect(view.shippedItems).toBeLessThanOrEqual(view.orderItems);
 		expect(shopOrderView(order)).toMatchObject({ parcels: [], shippedItems: 0 });
+		// Two parcels make it a split order even once everything has shipped.
+		const half = { ...parcel, id: 'shp_2', lineIds: [] as string[] };
+		expect(shopOrderSummary(order, [parcel, half] as never).split).toMatchObject({ total: view.orderItems });
+		expect(shopOrderSummary(order, [parcel] as never).split).toMatchObject({ shipped: 1 });
 	});
 });

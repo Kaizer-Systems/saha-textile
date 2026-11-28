@@ -151,8 +151,16 @@ export class OrderNoticesService {
 	}
 
 	/** What the history records as "Customer told": only messages that have somewhere to go. */
-	plan(order: Order, templates: readonly string[]): OrderNotice[] {
-		return plannedNotices(templates, this.contactOf(order));
+	plan(order: Order, templates: readonly string[], earlierParcel = false): OrderNotice[] {
+		return plannedNotices(templates, this.contactOf(order), earlierParcel);
+	}
+
+	/** OD11 Q4: this parcel is part of a split order and not its last for this message. */
+	private earlierParcel(facts: OrderNoticeFacts, template: string): boolean {
+		const parcel = facts.parcel;
+		if (!parcel) return false;
+		const done = template === 'order_delivered' ? parcel.deliveredItems : parcel.shippedItems;
+		return parcel.items < parcel.orderItems && done < parcel.orderItems;
 	}
 
 	/** The messages a saved status change tells; nothing when the status didn't move. */
@@ -172,7 +180,10 @@ export class OrderNoticesService {
 		key: string = String(order.statusTimeline.length),
 	): Promise<void> {
 		const contact = this.contactOf(order);
-		for (const notice of this.plan(order, templates)) {
+		const notices = templates.flatMap((template) =>
+			this.plan(order, [template], this.earlierParcel(facts, template)),
+		);
+		for (const notice of notices) {
 			// The plan keeps only messages with somewhere to go.
 			const destination = (notice.channel === 'email' ? contact.email : contact.mobile) as string;
 			try {

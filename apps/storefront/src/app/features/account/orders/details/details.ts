@@ -12,6 +12,7 @@ import { ORDER_STEPS, orderStepRank } from '@shared/ui/order-progress/order-step
 import { orderSaved } from '../order-lines/order-line-groups';
 import { OrderLines } from '../order-lines/order-lines';
 import { orderMoney, orderPill } from '../order-money';
+import { isSplit, parcelBlocks, splitFact, wherePieces } from '../order-parcels';
 
 import type { OrderStatus, ShopOrderLine } from '@saha-textile/contracts';
 
@@ -43,6 +44,32 @@ export class OrderDetails {
 		const rank = orderStepRank(step);
 		return at !== null && rank !== null && rank <= at;
 	}
+
+	/** OD11 S1–S2: a parcel's own steps (the order's tracking panel, smaller). */
+	readonly parcelSteps = [
+		{ status: 'shipped', icon: 'out-for-delivery' },
+		{ status: 'out_for_delivery', icon: 'shipped' },
+		{ status: 'delivered', icon: 'delivered' },
+	] as const;
+	/** One block per parcel, and one for pieces still being packed. */
+	readonly blocks = computed(() => {
+		const order = this.order();
+		return order ? parcelBlocks(order) : [];
+	});
+	readonly split = computed(() => {
+		const order = this.order();
+		return !!order && isSplit(order);
+	});
+	/** Which parcel holds each line's pieces, for a split order. */
+	readonly where = computed(() => {
+		const order = this.order();
+		return order ? wherePieces(order) : {};
+	});
+	/** "2 of 5 items shipped · 2 parcels" in place of "in one parcel". */
+	readonly splitFact = computed(() => {
+		const order = this.order();
+		return order ? splitFact(order) : null;
+	});
 
 	/** The order holds a set or free items, so some lines sit under others. */
 	readonly hasTree = computed(() => (this.order()?.lines ?? []).some((line) => line.parentLineId));

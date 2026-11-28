@@ -38,6 +38,13 @@ const CHANNELS: Readonly<Record<string, readonly OrderNoticeChannel[]>> = {
 	payment_receipt: ['email'],
 };
 
+/**
+ * OD11 Q4 (brief approved 28 Nov): an earlier parcel of a split order has SMS texts of its own ("2 of 5 items in your
+ * order … have been shipped / delivered"), two new DLT templates. Until DLT and MSG91 approve them, those parcels send
+ * email only; the last parcel, and an order in one parcel, keep the approved texts.
+ */
+export const PARCEL_SMS_AWAITING_DLT: ReadonlySet<string> = new Set(['order_shipped', 'order_delivered']);
+
 /** Our SMS goes only to Indian mobile numbers (DLT): +91 and ten digits starting 6–9. */
 export function isIndianMobile(value: string | null | undefined): boolean {
 	const digits = (value ?? '').replace(/[\s-]/g, '');
@@ -52,12 +59,18 @@ export function statusNotices(from: OrderStatus, to: OrderStatus): string[] {
 /**
  * The messages that will actually be tried for these templates: email when the customer has an
  * email address, SMS when the billing mobile is an Indian mobile number. The order history lists
- * exactly these, so it never claims a message that had nowhere to go.
+ * exactly these, so it never claims a message that had nowhere to go. `earlierParcel`: a parcel of a split order
+ * before the last (OD11 Q4).
  */
-export function plannedNotices(templates: readonly string[], contact: OrderNoticeContact): OrderNotice[] {
+export function plannedNotices(
+	templates: readonly string[],
+	contact: OrderNoticeContact,
+	earlierParcel = false,
+): OrderNotice[] {
 	return templates.flatMap((template) =>
 		(CHANNELS[template] ?? []).flatMap((channel): OrderNotice[] => {
 			if (channel === 'email') return contact.email ? [{ channel, template }] : [];
+			if (earlierParcel && PARCEL_SMS_AWAITING_DLT.has(template)) return [];
 			return isIndianMobile(contact.mobile) ? [{ channel, template }] : [];
 		}),
 	);

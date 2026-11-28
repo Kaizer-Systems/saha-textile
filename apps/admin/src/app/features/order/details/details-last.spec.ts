@@ -103,7 +103,12 @@ const request = (over: Record<string, unknown> = {}): PaymentRequest =>
 
 function render(options: { lang?: string; popups?: unknown[] } = {}) {
 	const answers = [...(options.popups ?? [])];
-	const instance = { start: vi.fn(async () => undefined) };
+	const instance = {
+		start: vi.fn(async () => undefined),
+		startParcel: vi.fn(),
+		startUpdateParcel: vi.fn(),
+		startCancelPieces: vi.fn(),
+	};
 	const modals = {
 		open: vi.fn(() => {
 			const answer = answers.length > 1 ? answers.shift() : answers[0];
@@ -760,5 +765,180 @@ describe('the order page: actions', () => {
 		await page.eDocument('eWayBill');
 		expect(instance.start).toHaveBeenLastCalledWith(expect.anything(), 'eWayBill', 'TI/2');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_edoc_saved');
+	});
+});
+
+describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => {
+	const ship = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		number: `ST-1/${id.toUpperCase()}`,
+		status: 'shipped',
+		deliveredOn: null,
+		...over,
+	});
+	const split = (status = 'shipped') =>
+		detail(
+			{
+				status,
+				lines: [
+					line({ lineId: 'a', quantity: 2, title: { en: 'Banarasi' } }),
+					line({ lineId: 'b', quantity: 1, title: {}, sku: 'GEO-1' } as never),
+					line({ lineId: 'c', quantity: 2, title: { en: 'Tant' } }),
+					line({ lineId: 'set', role: 'bundle' }),
+					line({ lineId: undefined } as never),
+				],
+			},
+			{
+				shipments: [ship('p1'), ship('p2', { status: 'delivered', deliveredOn: '2026-11-22' }), ship('p3')],
+				parcels: {
+					leftByLine: { a: 0, b: 0, c: 2 },
+					piecesByShipment: {
+						p1: [{ lineId: 'a', quantity: 1 }],
+						p2: [
+							{ lineId: 'a', quantity: 1 },
+							{ lineId: 'b', quantity: 1 },
+						],
+					},
+					itemsByShipment: { p1: 1, p2: 2 },
+				},
+			},
+		);
+
+	it('opens the popup to send another parcel, update one or cancel pieces, and refreshes on an answer', async () => {
+		data.set(undefined);
+		const empty = render({ popups: [true] });
+		await empty.page.parcelPopup(null);
+		await empty.page.cancelPiecesPopup();
+		expect(empty.modals.open).not.toHaveBeenCalled();
+		data.set(detail());
+		const { page, instance, notifier } = render({ popups: [true] });
+		await page.parcelPopup(null);
+		expect(instance.startParcel).toHaveBeenCalled();
+		const parcel = { id: 'shp_1', number: 'P1', status: null, deliveredOn: null } as never;
+		await page.parcelPopup(parcel);
+		expect(instance.startUpdateParcel).toHaveBeenCalledWith(expect.anything(), parcel);
+		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_status_saved');
+		await page.cancelPiecesPopup();
+		expect(instance.startCancelPieces).toHaveBeenCalled();
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_pieces_cancelled');
+		const closed = render({ popups: [new Error('closed')] });
+		await closed.page.parcelPopup(null);
+		await closed.page.cancelPiecesPopup();
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+	});
+
+	it('reads each parcel’s status, older parcels from their delivery day', () => {
+		data.set(detail());
+		const { page } = render();
+		expect(
+			[
+				{ status: 'out_for_delivery', deliveredOn: null },
+				{ status: null, deliveredOn: '2026-11-27' },
+				{ status: null, deliveredOn: null },
+			].map((parcel) => page.parcelStatus(parcel as never)),
+		).toEqual(['out_for_delivery', 'delivered', 'shipped']);
+	});
+
+	it('says where each line’s pieces are, parcel by parcel (A8)', () => {
+		data.set(split());
+		const { page } = render();
+		const [a, b, c, set, loose] = page.detail()?.order.lines ?? [];
+		expect(page.lineChips(a as OrderLine)).toEqual([
+			{
+				pill: 'completed',
+				key: 'ord_line_in_parcel_count',
+				params: { count: 1, status: 'ord_status_shipped', parcel: 'P1' },
+			},
+			{
+				pill: 'delivered',
+				key: 'ord_line_in_parcel_count',
+				params: { count: 1, status: 'ord_status_delivered', parcel: 'P2' },
+			},
+		]);
+		expect(page.lineChips(b as OrderLine)).toEqual([
+			{
+				pill: 'delivered',
+				key: 'ord_line_in_parcel',
+				params: { count: 1, status: 'ord_status_delivered', parcel: 'P2' },
+			},
+		]);
+		expect(page.lineChips(c as OrderLine)).toEqual([
+			{ pill: 'pending', key: 'ord_line_waiting', params: { count: 2 } },
+		]);
+		expect([page.lineChips(set as OrderLine), page.lineChips(loose as OrderLine)]).toEqual([null, null]);
+		const partly = {
+			...split().parcels,
+			leftByLine: { a: 1 },
+			piecesByShipment: { p1: [{ lineId: 'a', quantity: 1 }] },
+		};
+		data.set(detail(split().order as never, { shipments: [ship('p1')], parcels: partly }));
+		expect(page.lineChips(a as OrderLine)?.map((chip) => chip.key)).toEqual([
+			'ord_line_in_parcel_count',
+			'ord_line_waiting_count',
+		]);
+		expect(page.lineChips(b as OrderLine)).toEqual([]);
+		data.set(detail(split().order as never, { shipments: [], parcels: partly }));
+		expect(page.lineChips(a as OrderLine)).toBeNull();
+		data.set(detail(split().order as never, { shipments: [ship('p1')] }));
+		expect(page.lineChips(a as OrderLine)).toBeNull();
+	});
+
+	it('lists each parcel’s pieces and what is still to send (A8)', () => {
+		data.set(split());
+		const { page } = render();
+		expect(page.parcelPieces(ship('p1') as never)).toBe('ord_parcel_items_one(1|1 × Banarasi)');
+		expect(page.parcelPieces(ship('p2') as never)).toBe('ord_parcel_items(2|1 × Banarasi, 1 × GEO-1)');
+		expect(page.parcelPieces(ship('p9') as never)).toBe('ord_parcel_items(0|)');
+		expect(page.waitingPieces()).toBe('2 × Tant');
+		expect(page.canCancelWaiting()).toBe(true);
+		data.set(detail({}, { parcels: { leftByLine: { zz: 1 } } }));
+		expect([page.waitingPieces(), page.canCancelWaiting()]).toEqual(['1 × zz', false]);
+		data.set(detail());
+		expect([page.waitingPieces(), page.parcelPieces(ship('p1') as never)]).toEqual([null, 'ord_parcel_items(0|)']);
+		data.set(split('out_for_delivery'));
+		expect(page.canCancelWaiting()).toBe(true);
+		data.set(split('delivered'));
+		expect(page.canCancelWaiting()).toBe(false);
+		data.set(undefined);
+		expect([page.canCancelWaiting(), page.waitingPieces()]).toEqual([false, null]);
+	});
+
+	it('words a parcel in the history: left, moved on, corrected, split charge, from the courier', () => {
+		data.set(detail());
+		const { page } = render();
+		const entry = (detail: Record<string, unknown>) =>
+			page.historyLine({ at: 'x', by: null, byName: null, messages: [], kind: 'shipment', detail } as never);
+		expect(entry({ parcel: 'P2', courier: 'DTDC', tracking: 'D1', items: 3 })).toMatchObject({
+			lead: 'P2',
+			text: 'ord_status_shipped · DTDC D1 · ord_hist_parcel_items(3)',
+		});
+		expect(entry({ parcel: 'P1', items: 1 }).text).toBe('ord_status_shipped · ord_hist_parcel_items_one(1)');
+		expect(entry({ parcel: 'P1', extraDeliveryINR: 150 }).text).toBe(
+			'ord_status_shipped · ord_hist_parcel_extra(₹150)',
+		);
+		expect(entry({ parcel: 'P1', to: 'delivered', source: 'courier' }).text).toBe(
+			'ord_status_delivered · ord_hist_parcel_by_courier',
+		);
+		expect(entry({ parcel: 'P1', to: null, corrected: true, courier: 'Delhivery', tracking: 'DL9' }).text).toBe(
+			'ord_hist_parcel_corrected · Delhivery DL9',
+		);
+		const shippedRow = (detail: Record<string, unknown>) =>
+			page.historyLine({
+				at: 'x',
+				by: null,
+				byName: null,
+				messages: [],
+				kind: 'status',
+				to: 'shipped',
+				detail,
+			} as never).text;
+		expect(shippedRow({ parcel: 'ST-1/P1', courier: 'DTDC', tracking: 'D1', items: 2 })).toBe(
+			'ST-1/P1 · DTDC D1 · ord_hist_parcel_items(2)',
+		);
+		expect(shippedRow({ parcel: 'ST-1/P1', items: 1 })).toBe('ST-1/P1 · ord_hist_parcel_items_one(1)');
+		expect(shippedRow({ parcel: 'ST-1/P1' })).toBe('ST-1/P1');
+		expect(entry({ parcel: 'P1', to: 'delivered', corrected: true }).text).toBe(
+			'ord_status_delivered · ord_hist_parcel_corrected',
+		);
 	});
 });

@@ -24,9 +24,9 @@ const view = {
 	deadline: '2027-11-30',
 	returnable: [],
 	parcels: [
-		{ shipmentId: 'shp_1', number: 'P1', courier: '', delivered: false },
-		{ shipmentId: 'shp_2', number: 'P2', courier: '', delivered: false },
-		{ shipmentId: 'shp_3', number: 'P3', courier: '', delivered: true },
+		{ shipmentId: 'shp_1', number: 'P1', courier: '', delivered: false, pieces: [] },
+		{ shipmentId: 'shp_2', number: 'P2', courier: '', delivered: false, pieces: [] },
+		{ shipmentId: 'shp_3', number: 'P3', courier: '', delivered: true, pieces: [] },
 	],
 	returns: [],
 	creditNotes: [{ id: 'cn_1', shipmentId: 'shp_2', status: 'draft' }],
@@ -34,11 +34,11 @@ const view = {
 	documents: [],
 };
 
-function setup(fail = false) {
+function setup(fail = false, shown: unknown = view) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const close = vi.fn();
 	const gateway = {
-		view: () => of(view),
+		view: () => of(shown),
 		start: vi.fn(() =>
 			fail
 				? throwError(() => ({ error: { error: { message: 'return_too_many:BAN-3' } } }))
@@ -131,5 +131,96 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		await card.adjust();
 		expect(notifier.showError).toHaveBeenCalledTimes(2);
 		expect(card.busy()).toBe(false);
+	});
+});
+
+describe('a split order’s returns card (OD11 A10–A11, Q3)', () => {
+	const piece = (lineId: string, quantity: number) => ({ lineId, quantity });
+	const splitView = {
+		...view,
+		returnable: [
+			{
+				lineId: 'a',
+				sku: 'BAN-3',
+				title: 'Banarasi',
+				bought: 2,
+				returnedBefore: 0,
+				unit: 'PCS',
+				returnable: true,
+			},
+			{
+				lineId: 'b',
+				sku: 'GEO-1',
+				title: 'Georgette',
+				bought: 1,
+				returnedBefore: 0,
+				unit: 'PCS',
+				returnable: true,
+			},
+		],
+		parcels: [
+			{
+				shipmentId: 'shp_1',
+				number: 'ST-1/P1',
+				courier: 'DTDC · D475',
+				delivered: true,
+				deliveredOn: '2026-11-22',
+				windowEnds: '2026-11-29',
+				windowOpen: true,
+				pieces: [piece('a', 1), piece('b', 1)],
+			},
+			{
+				shipmentId: 'shp_2',
+				number: 'ST-1/P2',
+				courier: 'Delhivery',
+				delivered: true,
+				deliveredOn: '2026-11-10',
+				windowEnds: '2026-11-17',
+				windowOpen: false,
+				pieces: [piece('a', 1)],
+			},
+			{
+				shipmentId: 'shp_3',
+				number: 'ST-1/P3',
+				courier: '',
+				delivered: false,
+				deliveredOn: null,
+				windowEnds: null,
+				windowOpen: false,
+				pieces: [],
+			},
+		],
+		creditNotes: [],
+	};
+
+	it('lists each parcel, its own window and its pieces, and starts a return from one parcel', async () => {
+		const { fixture, card, gateway } = setup(false, splitView);
+		expect([card.split(), card.parcelWindows(), card.returnRows()]).toEqual([false, '', []]);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.view.data()).toBeTruthy());
+		expect(card.split()).toBe(true);
+		expect(card.parcelWindows()).toBe('en.ret_parcel_window_open en.ret_parcel_window_closed');
+		expect(card.parcelItems(splitView.parcels[0] as never)).toBe(2);
+		expect(card.returnRows().map((row) => [row.lineId, row.bought])).toEqual([
+			['a', 2],
+			['b', 1],
+		]);
+		card.open({} as never, splitView.parcels[1] as never);
+		expect(card.returnRows().map((row) => [row.lineId, row.bought])).toEqual([['a', 1]]);
+		card.setQuantity('a', 1);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith('ord_1', expect.objectContaining({ shipmentId: 'shp_2' }));
+		card.open({} as never);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith('ord_1', expect.objectContaining({ shipmentId: null }));
+	});
+
+	it('shows the card for pieces still at the shop, and lists one parcel as before', async () => {
+		const one = setup(false, { ...view, parcels: [view.parcels[2]] });
+		one.fixture.detectChanges();
+		await vi.waitFor(() => expect(one.card.view.data()).toBeTruthy());
+		expect(one.card.split()).toBe(false);
+		one.fixture.componentRef.setInput('waitingPieces', '2 × Tant');
+		expect(one.card.split()).toBe(true);
 	});
 });

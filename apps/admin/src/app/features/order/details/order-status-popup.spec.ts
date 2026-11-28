@@ -42,6 +42,7 @@ const detail = (patch: { status?: string; payments?: unknown[]; lines?: number[]
 			lines: (patch.lines ?? [1]).map((quantity) => ({ quantity })),
 		},
 		payments: patch.payments ?? [],
+		shipments: [],
 		allowedNext: patch.allowedNext ?? [option('processing'), option('cancelled')],
 	}) as unknown as AdminOrderDetail;
 
@@ -49,9 +50,12 @@ function setup(fail: unknown = null) {
 	const close = vi.fn();
 	const orders = {
 		changeStatus: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
+		addParcel: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
+		moveParcel: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
 	};
 	const refunds = {
 		cancelAndRefund: vi.fn(() => (fail ? throwError(() => fail) : of([{ id: 'rf_1' }]))),
+		cancelWaitingPieces: vi.fn(() => (fail ? throwError(() => fail) : of({ vouchers: [], creditNoteId: null }))),
 	};
 	const chart = vi.fn(() =>
 		of({
@@ -268,5 +272,336 @@ describe('Cancel and refund a paid order (C1)', () => {
 		expect(unpaid.refunding()).toMatchObject({ paidINR: 0, viaGateway: false });
 		unpaid.start(detail({ payments: [{ ...gatewayPayment, amountINR: 0 }] }));
 		expect([unpaid.refunding().viaGateway, unpaid.refundsOnCancel()]).toEqual([false, false]);
+	});
+
+	describe('split shipments (OD11, brief approved 28 Nov)', () => {
+		const line = (lineId: string | undefined, quantity: number, patch: Record<string, unknown> = {}) => ({
+			lineId,
+			quantity,
+			title: { en: `Saree ${lineId}` },
+			sku: `SKU-${lineId}`,
+			lineTotalINR: 1_000 * quantity,
+			...patch,
+		});
+		const parcel = (id: string, patch: Record<string, unknown> = {}) => ({
+			id,
+			number: `ST-2611-482190/${id.toUpperCase()}`,
+			status: 'shipped',
+			deliveredOn: null,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			trackingUrl: null,
+			...patch,
+		});
+		const parcelDetail = (
+			patch: { status?: string; shipments?: unknown[]; parcels?: unknown; allowedNext?: unknown[] } = {},
+		) =>
+			({
+				order: {
+					id: 'ord_1',
+					orderNumber: 'ST-2611-482190',
+					status: patch.status ?? 'packed',
+					revision: 4,
+					lines: [
+						line('a', 2),
+						line('b', 1, { title: {} }),
+						line('set', 1, { role: 'bundle' }),
+						line(undefined, 1),
+					],
+				},
+				payments: [gatewayPayment],
+				shipments: patch.shipments ?? [],
+				parcels: 'parcels' in patch ? patch.parcels : { leftByLine: { a: 2, b: 1 }, itemsByShipment: {} },
+				allowedNext: patch.allowedNext ?? [option('shipped')],
+			}) as unknown as AdminOrderDetail;
+		const afterP1 = {
+			shipments: [parcel('p1')],
+			status: 'shipped',
+			parcels: {
+				leftByLine: { a: 1 },
+				itemsByShipment: { p1: 2 },
+				shippedItems: 2,
+				deliveredItems: 0,
+				orderItems: 3,
+			},
+		};
+		const typed = (popup: OrderStatusPopup) => {
+			popup.courierName.set('DTDC');
+			popup.trackingNumber.set('D475');
+		};
+
+		it('fills in every piece still here, so one parcel is the default (A1)', async () => {
+			const { popup, orders } = setup();
+			popup.start(parcelDetail());
+			expect(popup.pieceRows()).toEqual([
+				expect.objectContaining({
+					lineId: 'a',
+					title: 'Saree a',
+					onOrder: 2,
+					earlier: 0,
+					left: 2,
+					unitINR: 1_000,
+				}),
+				expect.objectContaining({ lineId: 'b', title: 'SKU-b', onOrder: 1, earlier: 0, left: 1 }),
+			]);
+			expect([popup.shipping(), popup.split(), popup.parcelItems()]).toEqual([true, false, 3]);
+			expect(popup.toldLine()).toContain('ord_told_shipped');
+			typed(popup);
+			await popup.save();
+			const shipped = orders.changeStatus.mock.lastCall?.[1].shipped;
+			expect(shipped).toMatchObject({ extraDeliveryINR: 0 });
+			expect(shipped).not.toHaveProperty('pieces');
+		});
+
+		it('splits by lowering a number, with the extra charge prefilled ₹0 (A2)', async () => {
+			const { popup, orders } = setup();
+			popup.start(parcelDetail());
+			typed(popup);
+			popup.setCount('a', 1);
+			popup.setCount('b', 'x');
+			expect([popup.split(), popup.pieces()]).toEqual([true, [{ lineId: 'a', quantity: 1 }]]);
+			expect(popup.toldLine()).toContain('ord_told_parcel_first');
+			popup.extraINR.set(-5);
+			await popup.save();
+			expect(orders.changeStatus.mock.lastCall?.[1].shipped).toMatchObject({
+				pieces: [{ lineId: 'a', quantity: 1 }],
+				extraDeliveryINR: 0,
+			});
+			popup.extraINR.set('150' as never);
+			await popup.save();
+			expect(orders.changeStatus.mock.lastCall?.[1].shipped.extraDeliveryINR).toBe(150);
+			popup.extraINR.set('x' as never);
+			await popup.save();
+			expect(orders.changeStatus.mock.lastCall?.[1].shipped.extraDeliveryINR).toBe(0);
+			// A number above what is left is kept to it; nothing at all can't leave.
+			popup.setCount('a', 9);
+			expect(popup.pieces()[0]).toEqual({ lineId: 'a', quantity: 2 });
+			popup.setCount('a', -1);
+			expect(popup.canSave()).toBe(false);
+		});
+
+		it('ships an order whose lines carry no ids whole', () => {
+			const { popup } = setup();
+			popup.start(detail({ allowedNext: [option('shipped')] }));
+			typed(popup);
+			expect([popup.pieceRows(), popup.canSave()]).toEqual([[], true]);
+		});
+
+		it('reads lines the order page sent no counts for: none left once a parcel has gone', () => {
+			const { popup } = setup();
+			popup.start(parcelDetail({ parcels: undefined }));
+			expect(popup.pieceRows().map((row) => row.left)).toEqual([2, 1]);
+			popup.start(parcelDetail({ ...afterP1, parcels: undefined }));
+			expect(popup.pieceRows().map((row) => row.left)).toEqual([0, 0]);
+			expect(popup.toldLine()).toContain('ord_told_shipped');
+			popup.detail.set(null);
+			expect([popup.pieceRows(), popup.nextParcel(), popup.deliversParcel()]).toEqual([[], 'P1', null]);
+		});
+
+		it('sends another parcel with the rest filled in (A3)', async () => {
+			const { popup, orders, close } = setup();
+			popup.startParcel(parcelDetail(afterP1));
+			expect([popup.mode(), popup.nextParcel(), popup.parcelItems()]).toEqual(['parcel', 'P2', 1]);
+			expect(popup.toldLine()).toContain('ord_told_parcel_more_one');
+			expect(popup.canSave()).toBe(false);
+			typed(popup);
+			popup.comment.set(' second box ');
+			await popup.save();
+			expect(orders.addParcel).toHaveBeenCalledWith('ord_1', {
+				shipped: expect.objectContaining({ courierName: 'DTDC', pieces: [{ lineId: 'a', quantity: 1 }] }),
+				comment: 'second box',
+				revision: 4,
+			});
+			expect(close).toHaveBeenCalledWith({ id: 'ord_1' });
+			popup.startParcel(
+				parcelDetail({ ...afterP1, parcels: { ...afterP1.parcels, leftByLine: { a: 1, b: 1 } } }),
+			);
+			expect(popup.toldLine()).toContain('ord_told_parcel_more');
+			expect(popup.toldLine()).not.toContain('_one');
+		});
+
+		it('updates one parcel: its next steps, its courier and the button (A4)', async () => {
+			const { popup, orders } = setup();
+			const blocked = [option('out_for_delivery', { allowed: false, reason: 'onlyFromCourier' })];
+			popup.startUpdateParcel(
+				parcelDetail({ ...afterP1, allowedNext: blocked }),
+				parcel('p1', { trackingUrl: 'https://t.example/D1' }) as never,
+			);
+			expect(popup.parcelOptions()).toEqual([
+				{ to: 'out_for_delivery', allowed: false },
+				{ to: 'delivered', allowed: true },
+			]);
+			expect([popup.parcelTo(), popup.courierName(), popup.trackingUrl(), popup.parcelItemsOf()]).toEqual([
+				'delivered',
+				'DTDC',
+				'https://t.example/D1',
+				2,
+			]);
+			expect([popup.delivering(), popup.parcelButton(), popup.toldLine()]).toEqual([
+				true,
+				expect.stringContaining('ord_parcel_mark_delivered'),
+				expect.stringContaining('ord_told_parcel_delivered'),
+			]);
+			popup.deliveredOn.set('');
+			expect(popup.canSave()).toBe(false);
+			popup.deliveredOn.set('2026-11-24');
+			popup.receivedBy.set(' R. Das ');
+			await popup.save();
+			expect(orders.moveParcel).toHaveBeenLastCalledWith('ord_1', 'p1', {
+				to: 'delivered',
+				courier: { courierName: 'DTDC', trackingNumber: 'D1', trackingUrl: 'https://t.example/D1' },
+				deliveredOn: '2026-11-24',
+				receivedBy: 'R. Das',
+				podReference: null,
+				comment: null,
+				revision: 4,
+			});
+			// Picking Delivered again keeps the status: a correction only, telling no one.
+			popup.chooseParcelTo('delivered');
+			popup.trackingNumber.set('D2');
+			popup.trackingUrl.set('');
+			popup.receivedBy.set('');
+			expect([popup.parcelTo(), popup.toldLine(), popup.parcelButton()]).toEqual([
+				null,
+				null,
+				expect.stringContaining('save'),
+			]);
+			await popup.save();
+			expect(orders.moveParcel.mock.lastCall?.[2]).toMatchObject({
+				to: null,
+				deliveredOn: null,
+				receivedBy: null,
+				courier: { trackingNumber: 'D2', trackingUrl: null },
+			});
+			popup.chooseParcelTo('out_for_delivery');
+			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
+			popup.parcel.set(null);
+			expect(popup.parcelButton()).toContain('ord_parcel_mark_out_for_delivery');
+			popup.trackingNumber.set(' ');
+			expect(popup.canSave()).toBe(false);
+		});
+
+		it('offers a parcel only its forward steps, and Out for delivery when staff may set it', async () => {
+			const { popup } = setup();
+			const page = parcelDetail({ ...afterP1, allowedNext: [] });
+			popup.startUpdateParcel(page, parcel('p1') as never);
+			expect(popup.parcelOptions()).toEqual([
+				{ to: 'out_for_delivery', allowed: true },
+				{ to: 'delivered', allowed: true },
+			]);
+			expect(popup.parcelTo()).toBe('out_for_delivery');
+			popup.parcel.set(parcel('p1', { status: 'out_for_delivery' }) as never);
+			expect(popup.parcelOptions()).toEqual([{ to: 'delivered', allowed: true }]);
+			popup.parcel.set(parcel('p1', { status: null, deliveredOn: '2026-11-22' }) as never);
+			expect(popup.parcelOptions()).toEqual([]);
+			popup.parcel.set(parcel('p1', { status: null }) as never);
+			expect(popup.parcelOptions()).toHaveLength(2);
+			popup.parcel.set(null);
+			expect([popup.parcelOptions(), popup.parcelItemsOf()]).toEqual([[], 0]);
+			// A delivered parcel has no step left: its details only (refused on the server).
+			popup.startUpdateParcel(page, parcel('p1', { status: 'delivered' }) as never);
+			expect(popup.parcelTo()).toBeNull();
+			// One item in the parcel, delivered with no proof typed.
+			const one = setup();
+			one.popup.startUpdateParcel(
+				parcelDetail({ ...afterP1, parcels: { ...afterP1.parcels, itemsByShipment: { p1: 1 } } }),
+				parcel('p1') as never,
+			);
+			one.popup.chooseParcelTo('delivered');
+			expect(one.popup.toldLine()).toContain('ord_told_parcel_delivered_one');
+			await one.popup.save();
+			expect(one.orders.moveParcel.mock.lastCall?.[2]).toMatchObject({ to: 'delivered', receivedBy: null });
+			// A parcel the page has no count for, and a page with no parcel facts.
+			popup.startUpdateParcel(parcelDetail({ ...afterP1, parcels: undefined }), parcel('p9') as never);
+			popup.chooseParcelTo('delivered');
+			expect([popup.parcelItemsOf(), popup.toldLine()]).toEqual([0, expect.stringContaining('_delivered')]);
+		});
+
+		it('delivers the whole order with one parcel out, and says why Delivered waits (A5–A7)', () => {
+			const { popup } = setup();
+			popup.start(parcelDetail({ ...afterP1, allowedNext: [option('delivered')] }));
+			expect([popup.deliversParcel(), popup.toldLine()]).toEqual([
+				'P1',
+				expect.stringContaining('ord_told_delivered_all'),
+			]);
+			popup.start(
+				parcelDetail({
+					shipments: [
+						parcel('p1'),
+						parcel('p2', { status: null, deliveredOn: null }),
+						parcel('p3', { status: null, deliveredOn: '2026-11-22' }),
+					],
+					allowedNext: [option('delivered', { allowed: false, reason: 'parcelsNotDelivered' })],
+				}),
+			);
+			expect([popup.deliversParcel(), popup.toldLine()]).toEqual([
+				null,
+				expect.stringContaining('ord_told_parcels_each'),
+			]);
+			popup.start(
+				parcelDetail({ allowedNext: [option('delivered', { allowed: false, reason: 'piecesNotShipped' })] }),
+			);
+			expect(popup.toldLine()).toContain('ord_told_pieces_waiting');
+			popup.start(parcelDetail({ allowedNext: [option('delivered', { allowed: false, reason: 'notYet' })] }));
+			expect(popup.toldLine()).toBeNull();
+		});
+
+		it('cancels pieces still at the shop with their money back (A11, Q2 B)', async () => {
+			const { popup, refunds, close } = setup();
+			popup.startCancelPieces(parcelDetail(afterP1));
+			expect([popup.mode(), popup.choosingPieces(), popup.cancelling(), popup.shipping()]).toEqual([
+				'cancelPieces',
+				true,
+				true,
+				false,
+			]);
+			expect([popup.piecesValue(), popup.refundsOnCancel(), popup.canSave()]).toEqual([1_000, true, true]);
+			expect(popup.toldLine()).toBeNull();
+			popup.cancelNote.set(' changed her mind ');
+			await popup.save();
+			expect(refunds.cancelWaitingPieces).toHaveBeenCalledWith('ord_1', {
+				comment: null,
+				cancel: { reason: 'customerAsked', note: 'changed her mind' },
+				revision: 4,
+				refund: { how: 'gateway' },
+				pieces: [{ lineId: 'a', quantity: 1 }],
+			});
+			expect(close).toHaveBeenCalledWith({ vouchers: [], creditNoteId: null });
+			await popup.chooseRefund('bank_transfer');
+			expect(popup.canSave()).toBe(false);
+			popup.refundLedger.set('led_hdfc');
+			popup.refundReference.set('UTR123456');
+			popup.cancelNote.set('');
+			await popup.save();
+			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({
+				cancel: { note: null },
+				refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' },
+			});
+			popup.setCount('a', 0);
+			expect(popup.canSave()).toBe(false);
+		});
+
+		it('asks for a bank transfer by hand when the money didn’t come by a gateway', () => {
+			const { popup } = setup();
+			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);
+			expect([popup.refundsOnCancel(), popup.refundHow(), popup.canSave()]).toEqual([
+				false,
+				'bank_transfer',
+				true,
+			]);
+		});
+
+		it('says why a parcel was refused, in words', async () => {
+			const { popup } = setup({ error: { issues: [{ code: 'parcel_lineAlreadyShipped' }] } });
+			popup.startParcel(parcelDetail(afterP1));
+			typed(popup);
+			await popup.save();
+			expect(popup.error()).toContain('ord_problem_parcel_lineAlreadyShipped');
+			const none = setup({ status: 0 });
+			none.popup.startParcel(parcelDetail(afterP1));
+			typed(none.popup);
+			await none.popup.save();
+			expect(none.popup.error()).toContain('ord_action_failed');
+		});
 	});
 });

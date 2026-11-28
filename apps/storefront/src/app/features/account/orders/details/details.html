@@ -64,8 +64,8 @@
 						class="ri-archive-line"
 						aria-hidden="true"
 					></i>
-					{{ (o.pieces === 1 ? 'my_order_one_parcel_one' : 'my_order_one_parcel') | transloco: { count:
-					o.pieces } }}
+					@if (splitFact(); as fact) { {{ fact.key | transloco: fact.params }} } @else { {{ (o.pieces === 1 ?
+					'my_order_one_parcel_one' : 'my_order_one_parcel') | transloco: { count: o.pieces } }} }
 				</span>
 				@if (o.freeItems) {
 				<span class="st-piece-chip is-free">
@@ -88,11 +88,86 @@
 			</p>
 			} @if (hasTree()) {
 			<p class="st-order-note">{{ 'my_order_tree_note' | transloco }}</p>
+			} @if (split()) {
+			<p class="st-order-note">{{ 'my_order_parcels_note' | transloco: { count: blocks().length } }}</p>
+			} @if (blocks().length) {
+			<!-- OD11 S1–S2: one block per parcel with its own steps and tracking (the tracking panel reused). -->
+			<div class="mt-3">
+				@for (block of blocks(); track block.n) {
+				<div class="rounded-3 mb-3 border p-3">
+					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
+						<h4 class="fw-semibold fs-6 mb-0">
+							{{ 'my_order_parcel_n' | transloco: { n: block.n, of: block.of } }}
+						</h4>
+						<span class="st-piece-chip">
+							{{ (block.items === 1 ? 'my_order_item_count_one' : 'my_order_item_count') | transloco: {
+							count: block.items } }}
+						</span>
+						@if (block.courierName) {
+						<span class="text-content small">{{ block.courierName }} · {{ block.trackingNumber }}</span>
+						@if (block.trackingUrl) {
+						<a
+							class="fw-bold small text-theme"
+							target="_blank"
+							rel="noopener noreferrer"
+							[href]="block.trackingUrl"
+						>
+							{{ 'my_order_track' | transloco }}
+							<i
+								class="ri-external-link-line"
+								aria-hidden="true"
+							></i>
+						</a>
+						} } @if (block.day; as day) {
+						<span class="text-content small ms-auto">
+							{{ day.key | transloco: { date: (day.date | date: 'd MMM') } }}
+						</span>
+						}
+					</div>
+					@if (block.status; as status) {
+					<div class="d-none d-md-block">
+						<div class="tracking-panel">
+							<ul>
+								@for (step of parcelSteps; track step.status) {
+								<li [class.active]="$index <= block.at">
+									<div class="panel-content">
+										<div class="icon">
+											<img
+												[src]="'assets/svg/tracking/' + step.icon + '.svg'"
+												class="img-fluid"
+												alt=""
+											/>
+										</div>
+										<div class="status">{{ 'shop_order_status_' + step.status | transloco }}</div>
+									</div>
+								</li>
+								}
+							</ul>
+						</div>
+					</div>
+					<div class="d-md-none">
+						<span [class]="'status-' + pill(status)">
+							<span>{{ 'shop_order_status_' + status | transloco }}</span>
+						</span>
+					</div>
+					} @else {
+					<p class="text-content mb-0">
+						<i
+							class="ri-time-line"
+							aria-hidden="true"
+						></i>
+						{{ 'my_order_parcel_packing' | transloco }}
+					</p>
+					}
+				</div>
+				}
+			</div>
 			}
 			<!-- Phones and tablets: each line a card, what came with it on a rail beneath (owner, 22 Nov 2026). -->
 			<app-order-lines
 				class="d-xl-none"
 				[order]="o"
+				[where]="where()"
 			/>
 			<!-- Laptops: the theme's tracking table as a tree (E05). -->
 			<div class="tracking-wrapper table-responsive d-none d-xl-block">
@@ -122,6 +197,11 @@
 								<span>@if (line.role === 'piece') { {{ pieceNumber(line) }}. }{{ line.title }}</span>
 								} @else {
 								<h6>{{ line.title }}</h6>
+								} @if (where()[line.lineId]; as parts) {
+								<span class="st-piece-chip mt-1">
+									@for (part of parts; track $index) { {{ part.key | transloco: part.params }}@if
+									(!$last) { · } }
+								</span>
 								} @if (line.role === 'bundle' && line.set) { @let counts = childCounts(line);
 								<span class="st-piece-chip is-set">
 									{{ (line.set.heading === 'choose' ? 'choose_your_set' : 'bundle_components') |

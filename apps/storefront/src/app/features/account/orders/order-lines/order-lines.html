@@ -21,7 +21,12 @@
 				<span class="st-piece-chip is-set">{{ 'cart_set_chip' | transloco }}</span>
 				}
 				<h6 class="st-order-line-name">{{ line.title }}</h6>
-				@if (line.details.length) {
+				@if (where()[line.lineId]; as parts) {
+				<!-- OD11 S1–S2: which parcel holds the piece. -->
+				<span class="st-piece-chip">
+					@for (part of parts; track $index) { {{ part.key | transloco: part.params }}@if (!$last) { · } }
+				</span>
+				} @if (line.details.length) {
 				<div class="st-order-line-tags">
 					@for (detail of line.details; track $index) {
 					<span>{{ detail }}</span>

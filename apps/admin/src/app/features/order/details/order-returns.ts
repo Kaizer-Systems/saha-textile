@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, input, output, signal, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
@@ -52,6 +52,12 @@ export class OrderReturnsCard {
 
 	readonly orderId = input.required<string>();
 	readonly orderNumber = input<string>('');
+	/** OD11 A11 (Q2 B): pieces still at the shop, "2 × Bengal Cotton Tant Saree", when a parcel has left. */
+	readonly waitingPieces = input<string | null>(null);
+	/** "Cancel these pieces": the order page opens the cancel popup. */
+	readonly cancelWaiting = output<void>();
+	/** OD11 A10: the parcel a return was started from (its pieces only, its own window); null = the whole order. */
+	readonly fromParcel = signal<OrderReturnsView['parcels'][number] | null>(null);
 	readonly reasons = RETURN_REASONS;
 	readonly adjustmentReasons = ADJUSTMENT_REASONS;
 	readonly canEdit = computed(() => this.auth.permissions().includes('order.edit'));
@@ -69,6 +75,36 @@ export class OrderReturnsCard {
 				!p.delivered && !v.creditNotes.some((n) => n.shipmentId === p.shipmentId && n.status !== 'cancelled'),
 		);
 	});
+	/** OD11: a split order lists each parcel; one parcel keeps the card as it was. */
+	readonly split = computed(() => (this.view.data()?.parcels.length ?? 0) > 1 || !!this.waitingPieces());
+	/** OD11 Q3: each delivered parcel's own window, "P1 delivered 22 Nov: open until 29 Nov". */
+	readonly parcelWindows = computed(() =>
+		(this.view.data()?.parcels ?? [])
+			.filter((p) => p.deliveredOn)
+			.map((p) =>
+				this.transloco.translate(p.windowOpen ? 'ret_parcel_window_open' : 'ret_parcel_window_closed', {
+					parcel: p.number.split('/').at(-1),
+					delivered: this.day(p.deliveredOn),
+					date: this.day(p.windowEnds),
+				}),
+			)
+			.join(' '),
+	);
+	/** The lines the return form lists: the parcel's own pieces when started from one. */
+	readonly returnRows = computed(() => {
+		const rows = this.view.data()?.returnable ?? [];
+		const parcel = this.fromParcel();
+		if (!parcel) return rows;
+		return rows.flatMap((row) => {
+			const inParcel = parcel.pieces.find((p) => p.lineId === row.lineId)?.quantity ?? 0;
+			return inParcel ? [{ ...row, bought: Math.min(row.bought, inParcel) }] : [];
+		});
+	});
+	/** A parcel's items, "2 items". */
+	parcelItems(parcel: OrderReturnsView['parcels'][number]): number {
+		return parcel.pieces.reduce((sum, p) => sum + p.quantity, 0);
+	}
+
 	readonly empty = computed(() => {
 		const v = this.view.data();
 		return !v || v.returns.length + v.creditNotes.length + v.debitNotes.length === 0;
@@ -118,7 +154,8 @@ export class OrderReturnsCard {
 	readonly picked = computed(() => Object.values(this.quantities()).some((q) => q > 0));
 	readonly lowered = computed(() => Object.values(this.lowerBy()).some((q) => q > 0));
 
-	open(template: TemplateRef<unknown>): void {
+	open(template: TemplateRef<unknown>, parcel: OrderReturnsView['parcels'][number] | null = null): void {
+		this.fromParcel.set(parcel);
 		this.quantities.set({});
 		this.lowerBy.set({});
 		this.note.set('');
@@ -150,6 +187,7 @@ export class OrderReturnsCard {
 					how: this.how(),
 					refundTo: this.refundTo(),
 					note: this.note(),
+					shipmentId: this.fromParcel()?.shipmentId ?? null,
 				}),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.view(this.orderId()) });

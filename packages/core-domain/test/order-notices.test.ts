@@ -26,6 +26,12 @@ describe('order messages (orders brief: status table, od06, od08)', () => {
 			{ channel: 'sms', template: 'order_shipped' },
 		]);
 		expect(plannedNotices(['order_shipped'], { email: null, mobile: null })).toEqual([]);
+		// OD11 Q4: an earlier parcel of a split order sends email only until its own SMS texts are approved.
+		expect(plannedNotices(['order_shipped', 'order_cancelled'], both, true)).toEqual([
+			{ channel: 'email', template: 'order_shipped' },
+			{ channel: 'email', template: 'order_cancelled' },
+			{ channel: 'sms', template: 'order_cancelled' },
+		]);
 	});
 
 	it('sends the receipt by email only, and plans nothing for a template it doesn’t know', () => {

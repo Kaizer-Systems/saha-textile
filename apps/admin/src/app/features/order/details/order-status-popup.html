@@ -1,8 +1,11 @@
 @let d = detail();
 <div class="modal-header">
 	<h2 id="order_status_popup_title">
-		@if (cancelView()) { {{ 'ord_cancel_order_title' | transloco: { number: detail()?.order?.orderNumber } }} }
-		@else { {{ 'ord_update_status' | transloco }} }
+		@if (mode() === 'parcel') { {{ 'ord_parcel_add_title' | transloco }} } @else if (mode() === 'updateParcel') { {{
+		(parcelItemsOf() === 1 ? 'ord_parcel_update_title_one' : 'ord_parcel_update_title') | transloco: { number:
+		parcel()?.number, count: parcelItemsOf() } }} } @else if (mode() === 'cancelPieces') { {{
+		'ord_cancel_pieces_title' | transloco }} } @else if (cancelView()) { {{ 'ord_cancel_order_title' | transloco: {
+		number: detail()?.order?.orderNumber } }} } @else { {{ 'ord_update_status' | transloco }} }
 	</h2>
 	<button
 		type="button"
@@ -14,7 +17,7 @@
 	</button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (d) {
+	@if (d) { @if (mode() === 'status') {
 	<p class="small text-muted mb-3">
 		{{ 'ord_status_now' | transloco: { status: ('ord_status_' + d.order.status | transloco) } }}
 	</p>
@@ -44,13 +47,39 @@
 				<small class="text-muted ms-3">{{ 'ord_block_' + option.warning | transloco }}</small>
 				} @else if (option.to === 'cancelled' && cancelHint()) {
 				<small class="text-muted ms-3">{{ cancelHint() }}</small>
+				} @else if (option.to === 'delivered' && deliversParcel()) {
+				<small class="text-muted ms-3">
+					{{ 'ord_hint_delivers_parcel' | transloco: { parcel: deliversParcel() } }}
+				</small>
 				}
 			</button>
 		</li>
 		}
 	</ul>
-
-	@if (chosen()?.to === 'shipped') {
+	} @if (mode() === 'updateParcel') {
+	<!-- OD11 A4: the parcel's own next steps; picking the chosen one again leaves its status as it is. -->
+	<label class="form-label">{{ 'ord_parcel_status_label' | transloco }}</label>
+	<ul class="dropdown-menu show position-static mt-1 mb-3 w-100 border shadow-none">
+		@for (option of parcelOptions(); track option.to) {
+		<li>
+			<button
+				type="button"
+				class="dropdown-item d-flex justify-content-between align-items-center"
+				[class.active]="parcelTo() === option.to"
+				[class.disabled]="!option.allowed"
+				[class.text-muted]="!option.allowed"
+				[disabled]="!option.allowed"
+				[attr.aria-pressed]="parcelTo() === option.to"
+				(click)="chooseParcelTo(option.to)"
+			>
+				{{ 'ord_status_' + option.to | transloco }} @if (!option.allowed) {
+				<small class="text-danger ms-3">{{ 'ord_block_onlyFromCourier' | transloco }}</small>
+				}
+			</button>
+		</li>
+		}
+	</ul>
+	} @if (shipping() || mode() === 'updateParcel') {
 	<label class="form-label">{{ 'ord_ship_with' | transloco }}</label>
 	<div class="row g-2 mb-3">
 		<div class="col-sm-6">
@@ -131,7 +160,7 @@
 				(ngModelChange)="trackingNumber.set($event)"
 			/>
 		</div>
-		<div class="col-md-8">
+		<div [class]="shipping() ? 'col-md-8' : 'col-12'">
 			<label
 				class="form-label"
 				for="ship_link"
@@ -147,7 +176,11 @@
 				[ngModel]="trackingUrl()"
 				(ngModelChange)="trackingUrl.set($event)"
 			/>
+			@if (!shipping()) {
+			<p class="help-text mb-0">{{ 'ord_parcel_courier_help' | transloco }}</p>
+			}
 		</div>
+		@if (shipping()) {
 		<div class="col-md-4">
 			<label
 				class="form-label"
@@ -164,8 +197,88 @@
 				(ngModelChange)="shippedOn.set($event)"
 			/>
 		</div>
+		}
 	</div>
-	} @if (chosen()?.to === 'delivered') {
+	} @if (choosingPieces()) {
+	<!-- OD11 A1–A3: the Start a return popup's quantity table; every piece still here is filled in (one parcel). -->
+	<label class="form-label">{{ (shipping() ? 'ord_parcel_pieces' : 'ord_cancel_pieces_label') | transloco }}</label>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'ord_col_item' | transloco }}</th>
+					<th class="text-center">{{ 'ord_parcel_on_order' | transloco }}</th>
+					<th class="text-center">{{ 'ord_parcel_earlier' | transloco }}</th>
+					<th>{{ (shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of pieceRows(); track row.lineId) {
+				<tr>
+					<td>
+						<div class="d-flex align-items-center gap-2">
+							@if (row.imageUrl) {
+							<img
+								class="rounded"
+								width="40"
+								height="52"
+								alt=""
+								[src]="row.imageUrl"
+							/>
+							}
+							<div>
+								{{ row.title }}
+								<small class="d-block text-muted">{{ row.sku }}</small>
+							</div>
+						</div>
+					</td>
+					<td class="text-center">{{ row.onOrder }}</td>
+					<td class="text-center">{{ row.earlier || '—' }}</td>
+					<td>
+						<input
+							class="form-control form-control-sm"
+							type="number"
+							min="0"
+							[max]="row.left"
+							[id]="'parcel_count_' + row.lineId"
+							[attr.aria-label]="(shipping() ? 'ord_parcel_in_this' : 'ord_cancel_now') | transloco"
+							[disabled]="!row.left"
+							[ngModel]="counts()[row.lineId] ?? row.left"
+							(ngModelChange)="setCount(row.lineId, $event)"
+						/>
+						<small class="text-muted">{{ 'ord_parcel_of_left' | transloco: { count: row.left } }}</small>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<p class="help-text">
+		{{ (shipping() ? 'ord_parcel_pieces_help' : 'ord_cancel_pieces_help') | transloco: { amount:
+		rupees(piecesValue()) } }}
+	</p>
+	@if (shipping() && split()) {
+	<div class="row g-3 mb-3">
+		<div class="col-md-5">
+			<label
+				class="form-label"
+				for="parcel_extra"
+			>
+				{{ 'ord_parcel_extra_charge' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="parcel_extra"
+				type="number"
+				min="0"
+				step="1"
+				[ngModel]="extraINR()"
+				(ngModelChange)="extraINR.set($event)"
+			/>
+			<p class="help-text mb-0">{{ 'ord_parcel_extra_charge_help' | transloco }}</p>
+		</div>
+	</div>
+	} } @if (delivering()) {
 	<div class="row g-3 mb-3">
 		<div class="col-md-5">
 			<label
@@ -201,7 +314,7 @@
 			/>
 		</div>
 	</div>
-	} @if (chosen()?.to === 'cancelled') {
+	} @if (cancelling()) {
 	<div class="row g-3 mb-3">
 		<div class="col-12">
 			<label
@@ -239,6 +352,7 @@
 		</div>
 		@if (refundsOnCancel()) { @let r = refunding();
 		<!-- C1 (accounts brief): a paid order not yet invoiced is refunded with a refund voucher. -->
+		@if (mode() === 'status') {
 		<div class="col-12">
 			<div class="row g-2 small">
 				<div class="col-md-4">
@@ -255,6 +369,7 @@
 				</div>
 			</div>
 		</div>
+		}
 		<div class="col-12">
 			<p class="form-label mb-1">{{ 'rf_refund' | transloco }}</p>
 			<label class="form-check d-block">
@@ -267,7 +382,8 @@
 					[checked]="refundHow() === 'gateway'"
 					(change)="chooseRefund('gateway')"
 				/>
-				{{ 'rf_choose_gateway' | transloco: { amount: r.amount } }}
+				{{ 'rf_choose_gateway' | transloco: { amount: mode() === 'cancelPieces' ? rupees(piecesValue()) :
+				r.amount } }}
 			</label>
 			<label class="form-check d-block">
 				<input
@@ -319,6 +435,7 @@
 			</div>
 			}
 		</div>
+		@if (mode() === 'status') {
 		<div class="col-12">
 			<p class="form-label mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
 			<ul class="list-unstyled small mb-0">
@@ -359,7 +476,7 @@
 				</li>
 			</ul>
 		</div>
-		} @else if (cancelView(); as view) {
+		} } @else if (cancelView(); as view) {
 		<!-- st05: what cancelling does, before it is confirmed. -->
 		<ul class="list-unstyled small mb-0">
 			@if (view.refund) {
@@ -426,14 +543,16 @@
 		<button
 			type="button"
 			class="btn"
-			[class.btn-theme]="chosen()?.to !== 'cancelled'"
-			[class.btn-danger]="chosen()?.to === 'cancelled'"
+			[class.btn-theme]="!cancelling()"
+			[class.btn-danger]="cancelling()"
 			[disabled]="!canSave()"
 			(click)="save()"
 		>
-			@if (cancelView(); as view) { {{ view.button }} } @else if (chosen(); as option) { {{ 'ord_mark_as' |
-			transloco: { status: ('ord_status_' + option.to | transloco) } }} } @else { {{ 'ord_choose_status' |
-			transloco }} }
+			@if (mode() === 'cancelPieces') { {{ 'ret_cancel_pieces' | transloco }} } @else if (mode() ===
+			'updateParcel') { {{ parcelButton() }} } @else if (mode() === 'parcel') { {{ 'ord_parcel_send' | transloco:
+			{ parcel: nextParcel() } }} } @else if (cancelView(); as view) { {{ view.button }} } @else if (chosen(); as
+			option) { {{ 'ord_mark_as' | transloco: { status: ('ord_status_' + option.to | transloco) } }} } @else { {{
+			'ord_choose_status' | transloco }} }
 		</button>
 	</div>
 </div>

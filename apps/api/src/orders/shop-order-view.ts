@@ -42,8 +42,10 @@ function line(order: Order, row: Order['lines'][number]): ShopOrderLine {
 	};
 }
 
-/** What the list shows of one order. */
-export function shopOrderSummary(order: Order): ShopOrderSummary {
+/** What the list shows of one order; a split order says how many of its items have shipped (OD11). */
+export function shopOrderSummary(order: Order, shipments: readonly Shipment[] = []): ShopOrderSummary {
+	const progress = shipmentProgress(order.lines, shipments);
+	const split = shipments.length > 1 || (shipments.length > 0 && !progress.allShipped);
 	const first = order.lines.find((row) => !row.parentLineId);
 	const count = (role: string) => order.lines.filter((row) => row.role === role).length;
 	return {
@@ -60,6 +62,7 @@ export function shopOrderSummary(order: Order): ShopOrderSummary {
 		firstImageUrl: first?.imageUrl ?? null,
 		thumbs: thumbs(order),
 		statusAt: order.statusTimeline.findLast((event) => event.status === order.status)?.at ?? null,
+		split: split ? { shipped: progress.shippedItems, total: progress.orderItems } : null,
 	};
 }
 
@@ -102,7 +105,7 @@ export function shopOrderView(order: Order, shipments: readonly Shipment[] = [])
 	const goods = round2(order.lines.reduce((sum, row) => sum + row.lineTotalPaid, 0));
 	const shipping = order.shipping?.value ?? 0;
 	return {
-		...shopOrderSummary(order),
+		...shopOrderSummary(order, shipments),
 		lines: order.lines.map((row) => line(order, row)),
 		goods,
 		// Coupons are kept in rupees; in the currency paid they are what the goods and delivery came to less the total.

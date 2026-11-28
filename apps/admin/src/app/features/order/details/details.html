@@ -252,7 +252,16 @@
 										<div class="status-pending">
 											<span>{{ 'ord_line_held' | transloco }}</span>
 										</div>
-										} @else {
+										} @else if (lineChips(line); as chips) {
+										<!-- OD11 A8: where the line's pieces are, parcel by parcel. -->
+										@for (chip of chips; track $index) {
+										<div
+											[class]="'status-' + chip.pill"
+											[class.mt-1]="!$first"
+										>
+											<span>{{ chip.key | transloco: chip.params }}</span>
+										</div>
+										} } @else {
 										<div [class]="'status-' + statusPill()">
 											<span>{{ 'ord_status_' + o.status | transloco }}</span>
 										</div>
@@ -751,6 +760,8 @@
 			<app-order-returns
 				[orderId]="o.id"
 				[orderNumber]="o.orderNumber"
+				[waitingPieces]="canCancelWaiting() ? waitingPieces() : null"
+				(cancelWaiting)="cancelPiecesPopup()"
 			/>
 
 			@if (d.eDocuments.shown) {
@@ -855,50 +866,100 @@
 				</div>
 			</div>
 			} @if (d.shipments.length) {
+			<!-- OD11 A8: each parcel with its pieces, status, courier and tracking, dates and proof; what is still to send. -->
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">
 						<div class="d-flex align-items-center">
 							<h5>{{ 'ord_shipments' | transloco }}</h5>
 						</div>
+						@if (d.parcels?.canAddParcel) {
+						<button
+							*hasPermission="'order.update'"
+							type="button"
+							class="btn btn-outline btn-sm"
+							(click)="parcelPopup(null)"
+						>
+							<i class="ri-add-line me-1"></i>
+							{{ 'ord_parcel_add' | transloco }}
+						</button>
+						}
 					</div>
+					@if (d.parcels; as p) {
+					<p class="small text-muted mb-2">
+						{{ (p.deliveredItems ? 'ord_parcel_progress_delivered' : 'ord_parcel_progress') | transloco: {
+						shipped: p.shippedItems, delivered: p.deliveredItems, total: p.orderItems } }}
+					</p>
+					}
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
 								<tr>
-									<th>{{ 'ord_col_courier' | transloco }}</th>
-									<th>{{ 'ord_col_tracking' | transloco }}</th>
+									<th>{{ 'ord_col_parcel' | transloco }}</th>
+									<th>{{ 'ord_col_status' | transloco }}</th>
+									<th>{{ 'ord_col_courier_tracking' | transloco }}</th>
 									<th>{{ 'ord_col_shipped' | transloco }}</th>
 									<th>{{ 'ord_col_delivered' | transloco }}</th>
-									<th>{{ 'ord_col_proof' | transloco }}</th>
+									<th><span class="visually-hidden">{{ 'ord_parcel_update' | transloco }}</span></th>
 								</tr>
 							</thead>
 							<tbody>
-								@for (shipment of d.shipments; track shipment.id) {
+								@for (shipment of d.shipments; track shipment.id) { @let at = parcelStatus(shipment);
 								<tr>
+									<td>
+										<b>{{ shipment.number }}</b>
+										<div class="small text-muted">{{ parcelPieces(shipment) }}</div>
+									</td>
+									<td>
+										<div [class]="at === 'delivered' ? 'status-delivered' : 'status-completed'">
+											<span>{{ 'ord_status_' + at | transloco }}</span>
+										</div>
+									</td>
 									<td>
 										{{ shipment.mode === 'manual' ? ('ord_courier_typed_in' | transloco: { courier:
 										shipment.courierName }) : shipment.courierName }}
-									</td>
-									<td>
-										@if (shipment.trackingUrl) {
-										<a
-											[href]="shipment.trackingUrl"
-											target="_blank"
-											rel="noopener noreferrer"
-										>
-											{{ shipment.trackingNumber }}
-										</a>
-										} @else { {{ shipment.trackingNumber }} }
+										<div class="small">
+											@if (shipment.trackingUrl) {
+											<a
+												[href]="shipment.trackingUrl"
+												target="_blank"
+												rel="noopener noreferrer"
+											>
+												{{ shipment.trackingNumber }}
+											</a>
+											} @else { {{ shipment.trackingNumber }} }
+										</div>
 									</td>
 									<td>{{ day(shipment.shippedOn) }}</td>
-									<td>{{ shipment.deliveredOn ? day(shipment.deliveredOn) : '—' }}</td>
-									<td>{{ shipment.pod?.receivedBy ?? shipment.pod?.reference ?? '—' }}</td>
+									<td>
+										@if (shipment.deliveredOn) { {{ day(shipment.deliveredOn) }}
+										<div class="small text-muted">
+											{{ shipment.pod?.receivedBy ?? shipment.pod?.reference ?? '' }}
+										</div>
+										} @else { — }
+									</td>
+									<td>
+										@if (at !== 'delivered') {
+										<button
+											*hasPermission="'order.update'"
+											type="button"
+											class="btn btn-link p-0"
+											[title]="'ord_parcel_update' | transloco"
+											[attr.aria-label]="'ord_parcel_update' | transloco"
+											(click)="parcelPopup(shipment)"
+										>
+											<i class="ri-truck-line"></i>
+										</button>
+										}
+									</td>
 								</tr>
 								}
 							</tbody>
 						</table>
 					</div>
+					@if (waitingPieces(); as waiting) {
+					<p class="help-text mt-2 mb-0">{{ 'ord_parcel_waiting' | transloco: { pieces: waiting } }}</p>
+					}
 				</div>
 			</div>
 			}

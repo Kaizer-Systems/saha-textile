@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-21'
+last_verified: '2026-11-28'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -115,6 +115,39 @@ A failed or cancelled attempt can still turn out paid, because money that really
 ### Shipment
 
 Quote, label, pickup, transit, delivery, failure and cancellation are shipment events, not order or payment fields.
+
+#### Split shipments
+
+An order ships as one parcel by default. Staff may split it: the Shipped step lists every piece still at the shop
+with how many go in this parcel (all of them by default), and lowering a number leaves those pieces for a later
+parcel. A split can carry an extra delivery charge, prefilled ₹0; anything above ₹0 is added to the order's delivery
+and shows as due.
+
+- **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
+  `pieces` (`{ lineId, quantity }`). Parcels saved before quantities were recorded hold their lines whole
+  (`piecesOf` in `core-domain/orders/shipments.ts`). Each parcel takes only its own pieces out of stock, at their
+  recorded cost; a line split over parcels keeps a weighted cost and stays held for the pieces still at the shop. A
+  line split over parcels is invoiced whole with its first parcel.
+- **Status.** The order keeps one status: Shipped once the first parcel leaves. Delivered for the whole order is
+  refused while pieces wait for a parcel (`piecesNotShipped`) or while two or more parcels are out
+  (`parcelsNotDelivered`); with one parcel left it delivers that parcel too. The last parcel delivered makes the
+  order Delivered by itself.
+- **Routes.** `POST admin/orders/:id/parcels` sends another parcel; `POST admin/orders/:id/parcels/:shipmentId/status`
+  moves one parcel forward and/or corrects its courier, number and link (refused once delivered). A connected
+  courier's tracking event goes through the same step (`courierParcelEvent`), recorded as from the courier.
+- **Pieces still at the shop.** Once a parcel has left, `POST admin/orders/:id/cancel-waiting-pieces` cancels pieces
+  in no parcel: they go back on sale, their line shrinks or goes, and their money comes back on refund vouchers
+  (a credit note draft for pieces already on a tax invoice). Refund vouchers refund part of a payment; a later
+  Cancel and refund gives back only what is left.
+- **Returns.** Each delivered parcel has its own return window, from its own delivery day; a return may name its
+  parcel (`ReturnStart.shipmentId`).
+- **Messages.** `order_shipped` and `order_delivered` carry the parcel's number, its items, the order's items and
+  how many have shipped or been delivered (`is_split`, `all_done`). Parcels before the last send email only until
+  their own SMS templates are approved (`PARCEL_SMS_AWAITING_DLT`).
+- **Screens.** The admin order page lists each parcel with its pieces, status, courier and tracking, dates and
+  proof; the orders list shows "1 of 2 parcels shipped · 2 of 21 items" under the status. The shop's order page
+  shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
+  `e2e/split-shipments.admin.spec.ts` walks the whole flow.
 
 ## Idempotency and callback safety
 

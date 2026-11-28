@@ -32,6 +32,10 @@ describe('one of my orders (bundle builder brief E05)', () => {
 			orderNumber: 'ST-1',
 			status: 'shipped',
 			coupon: 500,
+			parcels: [],
+			orderItems: 0,
+			shippedItems: 0,
+			deliveredItems: 0,
 			lines: [
 				line({ lineId: 's', role: 'bundle', set: { heading: 'components', saved: 3500 } }),
 				line({ lineId: 's~a', role: 'piece', parentLineId: 's' }),
@@ -56,5 +60,35 @@ describe('one of my orders (bundle builder brief E05)', () => {
 		expect(page.hasTree()).toBe(true);
 		expect(page.saved()).toBe(4799);
 		expect(page.telOf('+91 98300 12345')).toBe('+919830012345');
+		// OD11: an order in one parcel or none shows no split; a split one has its blocks, places and chip.
+		expect([page.blocks(), page.split(), page.where(), page.splitFact()]).toEqual([[], false, {}, null]);
+		order.set({
+			...(order() as object),
+			parcels: [
+				{
+					number: 'ST-1/P1',
+					status: 'shipped',
+					courierName: 'DTDC',
+					trackingNumber: 'D1',
+					trackingUrl: null,
+					shippedOn: '2026-11-20',
+					deliveredOn: null,
+					items: 1,
+					pieces: [{ lineId: 'p', quantity: 1 }],
+				},
+			],
+			orderItems: 3,
+			shippedItems: 1,
+			deliveredItems: 0,
+		});
+		expect([page.blocks().length, page.split(), page.where()['p'], page.splitFact()?.key]).toEqual([
+			2,
+			true,
+			[{ key: 'my_order_where_in', params: { n: 1 } }],
+			'my_order_split_shipped',
+		]);
+		expect(page.parcelSteps.map((step) => step.status)).toEqual(['shipped', 'out_for_delivery', 'delivered']);
+		order.set(undefined);
+		expect([page.blocks(), page.split(), page.where(), page.splitFact()]).toEqual([[], false, {}, null]);
 	});
 });

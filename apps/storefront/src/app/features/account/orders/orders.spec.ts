@@ -30,6 +30,7 @@ const summary = (over: Partial<ShopOrderSummary>): ShopOrderSummary => ({
 	firstImageUrl: null,
 	thumbs: [],
 	statusAt: null,
+	split: null,
 	...over,
 });
 const t = (key: string, params?: Record<string, unknown>) => `${key}${params ? JSON.stringify(params) : ''}`;

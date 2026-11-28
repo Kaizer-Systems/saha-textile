@@ -149,6 +149,20 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 	});
 
+	it('sends an earlier parcel of a split order by email only, and the last by email and SMS (OD11 Q4)', async () => {
+		const parcel = { number: 'P1', items: 2, orderItems: 5, shippedItems: 2, deliveredItems: 0 };
+		const channels = async (template: string, facts: object) => {
+			const { svc, sent } = harness();
+			await svc.send(order(), [template], { parcel: { ...parcel, ...facts } } as never);
+			return sent.map((message) => message.channel);
+		};
+		expect(await channels('order_shipped', {})).toEqual(['email']);
+		expect(await channels('order_shipped', { items: 3, shippedItems: 5 })).toEqual(['email', 'sms']);
+		expect(await channels('order_delivered', { deliveredItems: 2 })).toEqual(['email']);
+		expect(await channels('order_delivered', { deliveredItems: 5 })).toEqual(['email', 'sms']);
+		expect(await channels('order_shipped', { items: 5, shippedItems: 5 })).toEqual(['email', 'sms']);
+	});
+
 	it('words shipped, cancelled and the sold-out refund from the facts given', async () => {
 		const { svc } = harness();
 		const placed = order();

@@ -4,6 +4,7 @@ import {
 	attentionTileLine,
 	attentionWhy,
 	couponWhy,
+	parcelLine,
 	paymentLine,
 	shippingReason,
 	toOrderTableRow,
@@ -253,5 +254,19 @@ describe('coupon line (cp07)', () => {
 			'ord_coupon_why_percent(10|Blush Pink Georgette Saree); ord_coupon_why_on_sale(Maroon Temple Border Silk)',
 		);
 		expect(couponWhy({ ...coupon, kind: 'freeDelivery' }, title, tr)).toBe('ord_coupon_why_free_delivery');
+	});
+});
+
+describe('the orders list’s parcel line (OD11 A9)', () => {
+	it('says how far a split order’s parcels have gone, and nothing for one parcel', () => {
+		const parcels = { sent: 1, waiting: true, orderItems: 21, shippedItems: 2, deliveredItems: 0 };
+		expect(parcelLine(parcels, t)).toBe(
+			'<div class="small text-muted mt-1">ord_list_parcels_waiting(1,2,2,21)</div>',
+		);
+		expect(parcelLine({ ...parcels, sent: 2, waiting: false, orderItems: 5, deliveredItems: 2 }, t)).toBe(
+			'<div class="small text-muted mt-1">ord_list_parcels_sent(2,2,5)</div>',
+		);
+		expect(parcelLine(null, t)).toBe('');
+		expect(toOrderTableRow(row({ parcels }), t, 'en-IN').status).toContain('ord_list_parcels_waiting');
 	});
 });

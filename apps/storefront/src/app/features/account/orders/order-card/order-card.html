@@ -55,6 +55,9 @@
 		<span class="st-order-card-since">
 			{{ (settled() ? 'my_orders_on' : 'my_orders_since') | transloco: { date: (o.statusAt | date: 'd MMM') } }}
 		</span>
+		} @if (o.split; as split) {
+		<!-- OD11: a split order says how many of its items have shipped. -->
+		<span class="st-order-card-since">{{ 'my_order_list_split' | transloco: split }}</span>
 		}
 	</span>
 	<app-order-progress

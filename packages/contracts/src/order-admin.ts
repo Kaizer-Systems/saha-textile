@@ -114,6 +114,20 @@ export const OrderListRow = z.object({
 	 * said “pending” at 18:44…"). A reason without a known time has no entry.
 	 */
 	attentionAt: z.partialRecord(AttentionReason, IsoDateTime).default({}),
+	/**
+	 * OD11 A9: an order in more than one parcel, or with pieces still waiting for one ("1 of 2 parcels shipped · 2 of
+	 * 21 items"); null for an order in one parcel or not shipped.
+	 */
+	parcels: z
+		.object({
+			sent: z.number().int().nonnegative(),
+			waiting: z.boolean(),
+			orderItems: z.number().int().nonnegative(),
+			shippedItems: z.number().int().nonnegative(),
+			deliveredItems: z.number().int().nonnegative(),
+		})
+		.nullable()
+		.default(null),
 	/** Open orders: pieces held, goods so far, paid, balance. */
 	open: z
 		.object({

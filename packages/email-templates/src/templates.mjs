@@ -316,9 +316,12 @@ export const TEMPLATES = [
 		sample: { ...ORDER, amount: '₹23,050', sold_out_items: [ITEMS[0]], similar_url: '#' },
 	},
 	{
+		// OD11 (split shipments, brief approved 28 Nov, M1–M3): one parcel reads as before with its counts; each
+		// parcel of a split order says how many of the order's items it holds, and the last says the rest has left.
 		name: 'order_shipped',
 		group: 'Orders',
-		subject: 'Your Saha Textile order {{order_number}} has shipped',
+		subject:
+			'{{#if is_split}}{{parcel_items}} of {{order_items}} items from order {{order_number}} have shipped{{else}}Your Saha Textile order {{order_number}} has shipped{{/if}}',
 		preheader: 'It’s on its way. Tracking details inside.',
 		variables: {
 			order_number: 'order number',
@@ -327,42 +330,93 @@ export const TEMPLATES = [
 			has_tracking_url: 'true when a tracking link was given',
 			tracking_url: 'tracking link',
 			order_url: 'link to the order page',
+			parcel_number: 'this parcel’s number (ST-2611-482190/P1)',
+			parcel_items: 'items in this parcel',
+			order_items: 'items on the order',
+			done_items: 'items shipped so far',
+			is_split: 'true when the order goes in more than one parcel',
+			all_done: 'true when every item has now shipped',
 		},
 		body:
+			'{{#if is_split}}' +
+			h1('{{#if all_done}}The rest of your order is on its way{{else}}Part of your order is on its way{{/if}}') +
+			p(
+				'Order <b>{{order_number}}</b> is going in more than one parcel. This one holds <b>{{parcel_items}}</b> of your <b>{{order_items}}</b> items.',
+			) +
+			'{{else}}' +
 			h1('Your order is on its way') +
 			p('Order <b>{{order_number}}</b> has left our shop.') +
+			'{{/if}}' +
 			panel(
 				rows([
+					['Parcel', '{{parcel_number}}'],
 					['Courier', '{{courier_name}}'],
 					['Tracking number', '<b>{{tracking_number}}</b>'],
+					['Shipped so far', '{{done_items}} of {{order_items}} items'],
 				]),
 			) +
+			'{{#if is_split}}{{#if all_done}}' +
+			small('Every item has now left our shop. Each parcel has its own tracking on your order page.') +
+			'{{else}}' +
+			small('We’ll email and text you again when the rest leave.') +
+			'{{/if}}{{/if}}' +
 			'{{#if has_tracking_url}}' +
-			button('{{tracking_url}}', 'Track your parcel') +
+			button('{{tracking_url}}', 'Track this parcel') +
 			'{{else}}' +
 			button('{{order_url}}', 'View your order') +
-			'{{/if}}' +
-			small('Tracking can take a day to show the first update.'),
+			'{{/if}}',
 		sample: {
 			...ORDER,
 			courier_name: 'DTDC',
 			tracking_number: 'D47512398',
 			has_tracking_url: true,
 			tracking_url: '#',
+			parcel_number: 'ST-2611-482190/P1',
+			parcel_items: 2,
+			order_items: 5,
+			done_items: 2,
+			is_split: true,
+			all_done: false,
 		},
 	},
 	{
+		// OD11 (M4–M5): a parcel of a split order says how many items have arrived; the last says the whole order has.
 		name: 'order_delivered',
 		group: 'Orders',
-		subject: 'Your Saha Textile order {{order_number}} was delivered',
+		subject:
+			'{{#if all_done}}Your Saha Textile order {{order_number}} was delivered{{else}}{{done_items}} of {{order_items}} items from order {{order_number}} delivered{{/if}}',
 		preheader: 'We hope you love it.',
-		variables: { order_number: 'order number', order_url: 'link to the order page' },
+		variables: {
+			order_number: 'order number',
+			order_url: 'link to the order page',
+			parcel_number: 'this parcel’s number',
+			order_items: 'items on the order',
+			done_items: 'items delivered so far',
+			is_split: 'true when the order went in more than one parcel',
+			all_done: 'true when every item has now been delivered',
+		},
 		body:
+			'{{#if all_done}}' +
 			h1('Delivered. We hope you love it!') +
-			p('Order <b>{{order_number}}</b> has been delivered. Thank you for shopping with Saha Textile.') +
+			p(
+				'{{#if is_split}}The last parcel of order <b>{{order_number}}</b> has arrived: all <b>{{order_items}}</b> items are with you.{{else}}Order <b>{{order_number}}</b> has been delivered. Thank you for shopping with Saha Textile.{{/if}}',
+			) +
+			'{{else}}' +
+			h1('Part of your order has arrived') +
+			p(
+				'Parcel <b>{{parcel_number}}</b> of order <b>{{order_number}}</b> was delivered: <b>{{done_items}}</b> of your <b>{{order_items}}</b> items are with you. The rest are on their way.',
+			) +
+			'{{/if}}' +
 			p('If anything isn’t right, reply to this email and we’ll help.') +
 			button('{{order_url}}', 'View your order'),
-		sample: ORDER,
+		sample: {
+			...ORDER,
+			parcel_number: 'ST-2611-482190/P1',
+			order_items: 5,
+			done_items: 2,
+			is_split: true,
+			all_done: false,
+		},
 	},
 	{
 		name: 'order_cancelled',

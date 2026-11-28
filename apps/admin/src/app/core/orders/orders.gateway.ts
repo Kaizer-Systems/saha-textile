@@ -35,6 +35,8 @@ import type {
 	PackTickWrite,
 	OrderListQuery,
 	OrderListResponse,
+	ParcelStatusWrite,
+	ParcelWrite,
 	StatusChangeWrite,
 	PaymentRequest,
 	PaymentRequestCheck,
@@ -134,6 +136,20 @@ export class OrdersGateway {
 
 	changeStatus(id: string, body: StatusChangeWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/status`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** OD11: another parcel for pieces still at the shop. */
+	addParcel(id: string, body: ParcelWrite): Observable<Order> {
+		return this.http.post<Order>(this.api(`/${this.id(id)}/parcels`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** OD11: one parcel marked out for delivery or delivered. */
+	moveParcel(id: string, shipmentId: string, body: ParcelStatusWrite): Observable<Order> {
+		return this.http.post<Order>(
+			this.api(`/${this.id(id)}/parcels/${this.id(shipmentId)}/status`),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
 	}
 
 	comment(id: string, body: OrderCommentWrite): Observable<Order> {

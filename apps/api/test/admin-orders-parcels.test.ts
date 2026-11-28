@@ -2,7 +2,12 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { Order, OrderSettings, type Shipment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AdminOrdersService, machineOrder, parcelProgressOf } from '../src/admin-orders/admin-orders.service';
+import {
+	AdminOrdersService,
+	listParcels,
+	machineOrder,
+	parcelProgressOf,
+} from '../src/admin-orders/admin-orders.service';
 import { parcelVariables } from '../src/admin-orders/order-notices.service';
 
 /** Split shipments (owner OD11, 27 Nov): one parcel by default; staff may split, each parcel with its own status. */
@@ -695,5 +700,91 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			NOW,
 		);
 		expect(saved.lines.map((line) => line.lineId)).toEqual(['a', 'c']);
+	});
+});
+
+describe('the orders list’s parcel line (OD11 A9)', () => {
+	const sent = (lineIds: string[], status: Shipment['status'] = 'shipped') =>
+		({ lineIds, pieces: [], status, deliveredOn: null }) as unknown as Shipment;
+
+	it('speaks only for an order in several parcels or with pieces still waiting', () => {
+		expect(listParcels(order('shipped'), [])).toBeNull();
+		expect(listParcels(order('shipped'), [sent(['a', 'b', 'c'])])).toBeNull();
+		expect(listParcels(order('shipped'), [sent(['a'])])).toEqual({
+			sent: 1,
+			waiting: true,
+			orderItems: 5,
+			shippedItems: 2,
+			deliveredItems: 0,
+		});
+		expect(listParcels(order('shipped'), [sent(['a'], 'delivered'), sent(['b', 'c'])])).toMatchObject({
+			sent: 2,
+			waiting: false,
+			deliveredItems: 2,
+		});
+	});
+});
+
+describe('the orders list asks for parcels only of shipped orders (OD11 A9)', () => {
+	it('reads a split order’s parcels into its row', async () => {
+		const made = build();
+		await toShipped(made.service, { lineIds: ['a'] });
+		const list = (status: string) => {
+			Object.assign(made.service, {
+				orders: {
+					list: async () => ({ orders: [{ ...made.stored(), status }], total: 1 }),
+					counts: async () => ({}),
+				},
+			});
+			return made.service.list({} as never, NOW);
+		};
+		expect((await list('shipped')).items[0]?.parcels).toMatchObject({ sent: 1, waiting: true, shippedItems: 2 });
+		expect((await list('packed')).items[0]?.parcels).toBeNull();
+	});
+});
+
+describe('what the history says was sent for a split (OD11 Q4)', () => {
+	it('plans email only for parcels before the last', async () => {
+		const made = build();
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], true);
+		await made.service.addParcel(
+			'ord_1',
+			{
+				shipped: { ...shipped(), pieces: [{ lineId: 'a', quantity: 1 }] },
+				comment: null,
+				revision: made.stored().revision,
+			},
+			STAFF,
+			NOW,
+		);
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], true);
+		await made.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false);
+		const [first] = made.shipments;
+		await move(made.service, (first as Shipment).id, 'delivered', made.stored().revision);
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_delivered'], true);
+		const whole = build();
+		await toShipped(whole.service);
+		expect(whole.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false);
+	});
+});
+
+describe('the Shipped history row names its parcel (OD11 A8)', () => {
+	it('records the parcel number and its items with the courier', async () => {
+		const made = build();
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		expect(
+			made.stored().history.find((entry) => entry.kind === 'status' && entry.to === 'shipped')?.detail,
+		).toMatchObject({
+			courier: 'DTDC',
+			parcel: 'ST-2611-482190/P1',
+			items: 1,
+		});
 	});
 });

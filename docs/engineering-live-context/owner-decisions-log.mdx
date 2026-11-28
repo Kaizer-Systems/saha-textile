@@ -2862,3 +2862,9 @@ delivered can the order be marked delivered. manual routes and automated courier
   for pieces not yet invoiced comes back on refund vouchers (a part refund leaves the payment open; a later cancel
   gives back only the rest); pieces already on a tax invoice get a price-adjustment credit note draft. A piece of a
   set, or a line with a free item beneath it, is not cancelled this way.
+- **Screens and messages built (28 Nov)** as drawn in the approved brief (admin A1–A11, shop S1–S2, emails M1–M5).
+  The "Cancel these pieces" popup was not drawn: it reuses the Update status popup's cancel reason, note and refund
+  parts with the pieces table. Q4: parcels before the last send email only until the two new SMS templates are
+  approved. Open for MSG91 before registering: the two new SMS have three and four variables (our own rule says two),
+  the first-parcel SMS is 166 characters at the longest values (140 without "The rest will follow soon."), and an
+  email subject with `{{#if}}`.

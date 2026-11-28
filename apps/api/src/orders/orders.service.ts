@@ -147,7 +147,17 @@ export class OrdersService {
 	async shopList(userId: string, query: PageQuery): Promise<ShopOrderPage> {
 		const page = await this.orders.listByUser(userId, query);
 		return {
-			items: page.items.map(shopOrderSummary),
+			// OD11: a shipped order's parcels, for "2 of 5 items shipped" on a split one.
+			items: await Promise.all(
+				page.items.map(async (order) =>
+					shopOrderSummary(
+						order,
+						['shipped', 'out_for_delivery', 'delivered'].includes(order.status)
+							? ((await this.shipments?.listByOrder(order.id)) ?? [])
+							: [],
+					),
+				),
+			),
 			total: page.total,
 			page: page.page,
 			pageSize: page.pageSize,

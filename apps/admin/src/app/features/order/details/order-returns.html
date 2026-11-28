@@ -1,9 +1,9 @@
-@if (view.data(); as v) { @if (v.invoiceId) {
+@if (view.data(); as v) { @if (v.invoiceId || waitingPieces()) {
 <div class="card">
 	<div class="card-body">
 		<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
 			<h5>{{ 'ret_card_title' | transloco }}</h5>
-			@if (canEdit()) {
+			@if (canEdit() && v.invoiceId) {
 			<div class="d-flex flex-wrap gap-2">
 				<button
 					type="button"
@@ -31,13 +31,62 @@
 		<div class="alert alert-info d-flex gap-2 py-2">
 			<i class="ri-time-line mt-1"></i>
 			<div>
-				@if (!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
+				@if (split() && parcelWindows()) { {{ 'ret_window_each_parcel' | transloco }} {{ parcelWindows() }} }
+				@else if (!v.deliveredOn) { {{ 'ret_window_not_delivered' | transloco }} } @else if (v.windowOpen) { {{
 				'ret_window_open' | transloco: { date: day(v.windowEnds) } }} } @else { {{ 'ret_window_closed' |
 				transloco: { date: day(v.windowEnds) } }} } {{ 'ret_deadline' | transloco: { invoice: v.invoiceNumber,
 				date: day(v.deadline) } }}
 			</div>
 		</div>
-		@for (parcel of openParcels(); track parcel.shipmentId) {
+		@if (split()) {
+		<!-- OD11 A10–A11: each parcel with its own action; pieces still at the shop can be cancelled (Q2 B). -->
+		@for (parcel of v.parcels; track parcel.shipmentId) { @let back = openParcels().includes(parcel);
+		<div class="d-flex align-items-center justify-content-between border-bottom mb-2 flex-wrap gap-2 pb-2">
+			<span>
+				<b>{{ parcel.number }}</b>
+				<small class="text-muted ms-1">
+					{{ parcel.courier.split(' · ')[0] }} · {{ (parcelItems(parcel) === 1 ? 'ret_parcel_items_one' :
+					'ret_parcel_items') | transloco: { count: parcelItems(parcel) } }} · {{ (parcel.delivered ?
+					'ret_parcel_delivered' : 'ret_parcel_shipped') | transloco }}
+				</small>
+			</span>
+			@if (canEdit() && v.invoiceId) { @if (parcel.delivered) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				[disabled]="!parcel.windowOpen"
+				(click)="open(startModal, parcel)"
+			>
+				{{ 'ret_start' | transloco }}
+			</button>
+			} @else if (back) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm"
+				[disabled]="busy()"
+				(click)="undelivered(parcel.shipmentId)"
+			>
+				{{ 'ret_parcel_back' | transloco }}
+			</button>
+			} }
+		</div>
+		} @if (waitingPieces(); as waiting) {
+		<div class="d-flex align-items-center justify-content-between border-bottom mb-2 flex-wrap gap-2 pb-2">
+			<span>
+				<b>{{ 'ret_still_at_shop' | transloco }}</b>
+				<small class="text-muted ms-1">{{ 'ret_not_in_parcel' | transloco: { pieces: waiting } }}</small>
+			</span>
+			@if (canEdit()) {
+			<button
+				type="button"
+				class="btn btn-outline btn-sm text-danger"
+				(click)="cancelWaiting.emit()"
+			>
+				{{ 'ret_cancel_pieces' | transloco }}
+			</button>
+			}
+		</div>
+		} } @else { @for (parcel of openParcels(); track parcel.shipmentId) {
 		<div class="d-flex align-items-center justify-content-between border-bottom mb-2 flex-wrap gap-2 pb-2">
 			<span>
 				<b>{{ parcel.number }}</b>
@@ -54,7 +103,7 @@
 			</button>
 			}
 		</div>
-		} @if (empty()) {
+		} } @if (empty()) {
 		<p class="text-muted mb-0">{{ 'ret_none_yet' | transloco }}</p>
 		} @else {
 		<div class="table-responsive datatable-wrapper border-table">
@@ -110,7 +159,7 @@
 	let-modal
 >
 	<div class="modal-header">
-		<h5 class="mb-0">{{ 'ret_start_title' | transloco: { number: orderNumber() } }}</h5>
+		<h5 class="mb-0">{{ 'ret_start_title' | transloco: { number: fromParcel()?.number ?? orderNumber() } }}</h5>
 		<button
 			type="button"
 			class="btn btn-close"
@@ -128,14 +177,14 @@
 				<thead>
 					<tr>
 						<th>{{ 'inv_item' | transloco }}</th>
-						<th>{{ 'ret_bought' | transloco }}</th>
+						<th>{{ (fromParcel() ? 'ret_in_this_parcel' : 'ret_bought') | transloco }}</th>
 						<th>{{ 'ret_returned_before' | transloco }}</th>
 						<th>{{ 'ret_return_now' | transloco }}</th>
 						<th class="text-end">{{ 'ret_price' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>
-					@for (row of v.returnable; track row.lineId) {
+					@for (row of returnRows(); track row.lineId) {
 					<tr>
 						<td>
 							{{ row.title }}

@@ -51,6 +51,12 @@
 							<div [class]="'status-' + pill(order.status)">
 								<span>{{ 'shop_order_status_' + order.status | transloco }}</span>
 							</div>
+							@if (order.split; as split) {
+							<!-- OD11: a split order says how many of its items have shipped. -->
+							<small class="d-block text-content mt-1">
+								{{ 'my_order_list_split' | transloco: split }}
+							</small>
+							}
 							<app-order-progress
 								class="mo-progress"
 								[status]="order.status"

@@ -154,5 +154,47 @@ describe('the shopper’s own orders over the shop’s routes', () => {
 			firstTitle: 'Red Saree',
 			firstImageUrl: 'saree.jpg',
 		});
+		expect(page.items[0]?.split).toBeNull();
+	});
+
+	it('says how many of a split order’s items have shipped, asking parcels only of shipped orders (OD11)', async () => {
+		const svc = new OrdersService(
+			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
+				typeof OrdersService
+			>),
+		);
+		const two = order([line({ lineId: 'l1', quantity: 2 })]);
+		const asked: string[] = [];
+		const parcel = {
+			lineIds: ['l1'],
+			pieces: [{ lineId: 'l1', quantity: 1 }],
+			status: 'shipped',
+			deliveredOn: null,
+		};
+		Object.assign(svc, {
+			orders: {
+				listByUser: async () => ({
+					items: [
+						{ ...two, id: 'o1', status: 'shipped' },
+						{ ...two, id: 'o2', status: 'placed' },
+						{ ...two, id: 'o3', status: 'delivered' },
+					],
+					total: 3,
+					page: 1,
+					pageSize: 5,
+				}),
+			},
+			shipments: {
+				listByOrder: async (id: string) => (
+					asked.push(id),
+					[id === 'o3' ? { ...parcel, pieces: [{ lineId: 'l1', quantity: 2 }] } : parcel]
+				),
+			},
+		});
+		const page = await svc.shopList('cus_1', { page: 1, pageSize: 5 });
+		expect(asked).toEqual(['o1', 'o3']);
+		expect(page.items.map((row) => row.split)).toEqual([{ shipped: 1, total: 2 }, null, null]);
+		Object.assign(svc, { shipments: null });
+		expect((await svc.shopList('cus_1', { page: 1, pageSize: 5 })).items[0]?.split).toBeNull();
 	});
 });

@@ -3,7 +3,14 @@ import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { CancelAndRefundWrite, EditLogEntry, RefundByHand, RefundVoucher } from '@saha-textile/contracts';
+import type {
+	CancelAndRefundWrite,
+	EditLogEntry,
+	RefundByHand,
+	RefundVoucher,
+	WaitingPiecesCancelResult,
+	WaitingPiecesCancelWrite,
+} from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
 export const REFUND_VOUCHER_KEYS = {
@@ -21,6 +28,13 @@ export class RefundVouchersGateway {
 	cancelAndRefund(orderId: string, write: CancelAndRefundWrite): Observable<RefundVoucher[]> {
 		return this.http.post<RefundVoucher[]>(
 			`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(orderId)}/cancel-and-refund`,
+			write,
+		);
+	}
+	/** OD11 Q2: pieces still waiting for a parcel cancelled once one has left, and their money given back. */
+	cancelWaitingPieces(orderId: string, write: WaitingPiecesCancelWrite): Observable<WaitingPiecesCancelResult> {
+		return this.http.post<WaitingPiecesCancelResult>(
+			`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(orderId)}/cancel-waiting-pieces`,
 			write,
 		);
 	}

@@ -46,6 +46,11 @@ export const ShopOrderSummary = z.object({
 	thumbs: z.array(z.string()).max(4).default([]),
 	/** When the order reached the status it is in now; null when its timeline holds no such step. */
 	statusAt: IsoDateTime.nullable().default(null),
+	/** OD11: a split order's "2 of 5 items shipped" under its status; null for an order in one parcel. */
+	split: z
+		.object({ shipped: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
+		.nullable()
+		.default(null),
 });
 export type ShopOrderSummary = z.infer<typeof ShopOrderSummary>;
 

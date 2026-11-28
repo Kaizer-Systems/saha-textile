@@ -292,7 +292,7 @@ function entryWarnings(input: EntryMathInput, lines: readonly EntryMathLine[]): 
 				code: 'rate_mismatch',
 				lineId: line.lineId,
 				detail: `Supplier's bill charges ${line.gstRatePct}% GST; this product carries ${line.productRatePct}%. Give the reason.`,
-				values: { rateOnBill: line.gstRatePct, productRatePct: line.productRatePct ?? null },
+				values: { rateOnBill: line.gstRatePct, productRatePct: line.productRatePct },
 			});
 		}
 	});
@@ -314,7 +314,9 @@ export function billRateFor(
 	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR);
 }
 
-const rateDiffers = (line: Pick<EntryMathLineInput, 'gstRatePct' | 'productRatePct'>) =>
+const rateDiffers = <L extends Pick<EntryMathLineInput, 'gstRatePct' | 'productRatePct'>>(
+	line: L,
+): line is L & { productRatePct: number } =>
 	typeof line.productRatePct === 'number' && line.gstRatePct > 0 && line.gstRatePct !== line.productRatePct;
 
 /**

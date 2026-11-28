@@ -960,7 +960,7 @@ export class AttendanceDaysService {
 		const table = await readReport(write.fileName, write.fileBase64);
 		if (typeof table === 'string') throw refuse(table);
 		const [heading = [], ...body] = table;
-		const headings = heading.map((h) => String(h ?? '').trim());
+		const headings = heading.map((h) => String(h).trim());
 		const location = (await this.locations.list()).find((l) => l.id === write.locationId);
 		if (!location) throw refuse('location_unknown');
 		const columns = write.columns ?? location.biometricColumns ?? null;

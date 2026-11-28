@@ -17,8 +17,8 @@ export async function readReport(fileName: string, base64: string): Promise<unkn
 	const [sheet] = book.worksheets;
 	const rows: unknown[][] = [];
 	sheet?.eachRow({ includeEmpty: false }, (row) => {
-		const values = Array.isArray(row.values) ? row.values.slice(1) : [];
-		rows.push(values.map(cellValue));
+		// Every cell up to the row's last, a blank one as '' (row.values leaves holes that map skips; brief 26 B1).
+		rows.push(Array.from({ length: row.cellCount }, (_, i) => cellValue(row.getCell(i + 1).value)));
 	});
 	return rows;
 }

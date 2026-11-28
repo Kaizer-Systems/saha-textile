@@ -105,6 +105,10 @@ interface Options {
 	bonusHeadcount?: number;
 	/** The pay heads the rules count as wages (the Code's list when absent). */
 	wageHeads?: PayrollRulesVersion['wageHeads'];
+	/** Payroll ledgers made before they moved out of Current liabilities (brief 26 B13). */
+	oldLedgers?: { id: string; groupId: string; name: string; active: boolean }[];
+	/** Books with no Current liabilities group at all. */
+	noCurrentLiabilities?: boolean;
 }
 
 function build(options: Options = {}) {
@@ -122,13 +126,14 @@ function build(options: Options = {}) {
 	const chart = {
 		groups: [
 			{ id: 'g_ind', systemKey: 'indirect_expenses' },
-			{ id: 'g_cl', systemKey: 'current_liabilities' },
+			{ id: 'g_cl', systemKey: options.noCurrentLiabilities ? 'loans_liability' : 'current_liabilities' },
 			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
 			{ id: 'g_prov', systemKey: 'provisions' },
 		],
 		ledgers: [
 			{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
 			{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
+			...(options.oldLedgers ?? []).map((l) => ({ ...l, roles: [] })),
 		] as { id: string; groupId: string; name: string; roles: string[] }[],
 	};
 	const posted: { idempotencyKey: string; id: string }[] = [];
@@ -143,6 +148,11 @@ function build(options: Options = {}) {
 			};
 			chart.ledgers.push(made);
 			return made;
+		}),
+		saveLedger: vi.fn(async (id: string, write: { groupId: string }, _by: string | null) => {
+			const moved = chart.ledgers.find((l) => l.id === id) as (typeof chart.ledgers)[number];
+			moved.groupId = write.groupId;
+			return moved;
 		}),
 		post: vi.fn(async (request: { idempotencyKey: string }, _context: unknown, _by: string | null) => {
 			const voucher = { idempotencyKey: request.idempotencyKey, id: `jv_${posted.length + 1}` };
@@ -419,5 +429,71 @@ describe('the bonus routes and rules (BN1)', () => {
 			['prs_built_in', BUILT_IN_PAYROLL_RULES.bonus],
 			['prs_2026_10', BONUS_2026],
 		]);
+	});
+});
+
+describe('payroll payables made before they moved out of Current liabilities (B13)', () => {
+	const posting = () => run('2026-11', 'approved', [row('emp_meera', { bonusPaise: MONTH_BONUS }), row('emp_sudip')]);
+	const post = (service: PayrollService) =>
+		service.step('2026-11', { to: 'posted', version: 3, bankLedgerId: null, paidOn: null }, ca, now);
+	const named = (ledger: ReturnType<typeof build>['ledger']) => ledger.addLedger.mock.calls.map(([w]) => w.name);
+	const credited = (ledger: ReturnType<typeof build>['ledger']) =>
+		ledger.post.mock.calls.flatMap(([request]) =>
+			(request as unknown as { lines: { ledger: { id: string }; creditPaise?: number }[] }).lines
+				.filter((line) => line.creditPaise)
+				.map((line) => line.ledger.id),
+		);
+
+	it('moves the old one, balance and all, into its new group instead of making a second', async () => {
+		const { service, ledger } = build({
+			runs: [posting()],
+			oldLedgers: [
+				{ id: 'led_old_salary', groupId: 'g_cl', name: 'Salary payable', active: false },
+				{ id: 'led_old_bonus', groupId: 'g_cl', name: 'Bonus payable', active: true },
+			],
+		});
+		await post(service);
+		expect(ledger.saveLedger.mock.calls).toEqual([
+			[
+				'led_old_salary',
+				{ name: 'Salary payable', groupId: 'g_prov', active: false, expectedUpdatedAt: null },
+				'adm_ca',
+			],
+			[
+				'led_old_bonus',
+				{ name: 'Bonus payable', groupId: 'g_prov', active: true, expectedUpdatedAt: null },
+				'adm_ca',
+			],
+		]);
+		expect(named(ledger)).not.toContain('Salary payable');
+		expect(named(ledger)).not.toContain('Bonus payable');
+		expect(credited(ledger)).toEqual(expect.arrayContaining(['led_old_salary', 'led_old_bonus']));
+	});
+
+	it('makes the ledger in its new group when the books have none of that name', async () => {
+		const { service, ledger } = build({ runs: [posting()] });
+		await post(service);
+		expect(ledger.saveLedger).not.toHaveBeenCalled();
+		expect(ledger.addLedger.mock.calls.map(([w]) => [w.name, w.groupId])).toEqual(
+			expect.arrayContaining([
+				['Salary payable', 'g_prov'],
+				['Bonus payable', 'g_prov'],
+			]),
+		);
+	});
+
+	it('makes it too in books with no Current liabilities group, leaving a same-named ledger elsewhere alone', async () => {
+		const { service, ledger } = build({
+			runs: [posting()],
+			noCurrentLiabilities: true,
+			oldLedgers: [{ id: 'led_loan_salary', groupId: 'g_cl', name: 'Salary payable', active: true }],
+		});
+		await post(service);
+		expect(ledger.saveLedger).not.toHaveBeenCalled();
+		expect(ledger.addLedger.mock.calls.map(([w]) => [w.name, w.groupId])).toContainEqual([
+			'Salary payable',
+			'g_prov',
+		]);
+		expect(credited(ledger)).not.toContain('led_loan_salary');
 	});
 });

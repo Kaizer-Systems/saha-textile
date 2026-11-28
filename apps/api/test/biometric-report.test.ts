@@ -108,3 +108,19 @@ describe('a CSV’s rows (B1)', () => {
 		expect(csvRows('\r\n\r\n')).toEqual([]);
 	});
 });
+
+describe('a blank cell in a workbook row (B1)', () => {
+	it('reads as empty in its place, never a gap, up to the row’s last cell', async () => {
+		const file = await workbook((book) => {
+			const sheet = book.addWorksheet('Punches');
+			sheet.addRow(['Emp No', null, 'Date']);
+			sheet.addRow([null, null, '02/11/2026', null]);
+		});
+		const rows = await readReport('November.xlsx', file);
+		expect(rows).toEqual([
+			['Emp No', '', 'Date'],
+			['', '', '02/11/2026'],
+		]);
+		expect((rows as unknown[][]).every((row) => row.every((_, i) => i in row))).toBe(true);
+	});
+});

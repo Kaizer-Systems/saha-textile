@@ -174,3 +174,36 @@ describe('a payment by hand against what is due (B9)', () => {
 		expect(paid.order.balance).toMatchObject({ couponINR: 0, shippingINR: 0, paidINR: 60_000, dueINR: 0 });
 	});
 });
+
+describe('a bank transfer recorded but not yet arrived (B9)', () => {
+	/** ₹20,000 by bank transfer, recorded as on its way: not yet received, but already promised. */
+	const PENDING: OrderPayment = {
+		...RECEIVED,
+		id: 'pay_neft',
+		method: 'bankTransfer',
+		state: 'pending',
+		reference: 'UTR 7781',
+		receivedOn: null,
+		receiptNumber: null,
+	};
+
+	it('counts against what is due, so a second payment can’t take the whole balance again', async () => {
+		// ₹35,500 due after the UPI; ₹20,000 more is on its way: ₹15,500 is left.
+		const { service, payments } = harness(order(), [RECEIVED, PENDING]);
+		const refused = await service.recordPayment('ord_1', pay(20_000), actor, NOW).catch((e: unknown) => e);
+		expect(issue(refused)).toMatchObject({ code: 'payment_over_balance', path: 'amountINR' });
+		expect(payments).toEqual([RECEIVED, PENDING]);
+		expect(
+			issue(await service.recordPayment('ord_1', pay(15_501), actor, NOW).catch((e: unknown) => e))?.code,
+		).toBe('payment_over_balance');
+	});
+
+	it('takes what is left, or more marked as an advance', async () => {
+		const left = harness(order(), [RECEIVED, PENDING]);
+		await left.service.recordPayment('ord_1', pay(15_500), actor, NOW);
+		expect(left.payments.at(-1)).toMatchObject({ amountINR: 15_500 });
+		const ahead = harness(order(), [RECEIVED, PENDING]);
+		await ahead.service.recordPayment('ord_1', pay(20_000, { advance: true }), actor, NOW);
+		expect(ahead.payments.at(-1)).toMatchObject({ amountINR: 20_000 });
+	});
+});

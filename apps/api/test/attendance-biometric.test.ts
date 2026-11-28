@@ -8,6 +8,7 @@ import {
 	type Employee,
 } from '@saha-textile/contracts';
 import { WEST_BENGAL_LEAVE } from '@saha-textile/core-domain';
+import ExcelJS from 'exceljs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
@@ -413,5 +414,32 @@ describe('the upload route (B1)', () => {
 			RequestMethod.POST,
 		]);
 		expect(Reflect.getMetadata('path', AttendanceDaysController)).toBe('admin/attendance');
+	});
+});
+
+describe('an Excel report with a blank heading (B1)', () => {
+	/** The machine's export leaves an unnamed column between the machine ID and the day. */
+	async function report(): Promise<string> {
+		const book = new ExcelJS.Workbook();
+		const sheet = book.addWorksheet('Punches');
+		sheet.addRow(['Emp No', null, 'Date', 'First Punch', 'Last Punch']);
+		sheet.addRow(['101', null, '02/11/2026', '09:58', '19:05']);
+		return Buffer.from(await book.xlsx.writeBuffer()).toString('base64');
+	}
+
+	it('shows the blank heading as empty, and matches the named ones around it', async () => {
+		const { service, store } = build();
+		const xlsx = { fileName: 'Gariahat November.xlsx', fileBase64: await report() };
+		const first = await service.biometric(accountant, upload({ ...xlsx, columns: null }), now);
+		expect(first.headings).toEqual(['Emp No', '', 'Date', 'First Punch', 'Last Punch']);
+		const columns = { ...COLUMNS, machineId: 'Emp No' };
+		const done = await service.biometric(accountant, upload({ ...xlsx, columns, confirm: true }), now);
+		expect(done).toMatchObject({ toMark: 1, marked: 1, unknown: [], outsideMonth: 0 });
+		expect(store.get('priya_2026-11-02')).toMatchObject({
+			status: 'present',
+			inAt: ist('2026-11-02', '09:58'),
+			outAt: ist('2026-11-02', '19:05'),
+			via: 'biometric',
+		});
 	});
 });

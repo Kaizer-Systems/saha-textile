@@ -231,3 +231,14 @@ describe('what the clearing never offers (B13)', () => {
 		expect(books.getVoucher.mock.calls.map(([id]) => id)).toEqual(['rv_small']);
 	});
 });
+
+describe('two bank lines with the same UPI reference (B13)', () => {
+	it('offers the counter payment to the first only, before either is accepted', async () => {
+		const { service } = build({ lines: [line('l_upi'), line('l_again', { date: '2026-11-24' })] });
+		const suggested = await service.view('bank_1', { ...period, tab: 'suggested' });
+		expect(suggested.counts).toEqual({ suggested: 1, unmatched: 1, accepted: 0 });
+		expect(suggested.items.map((i) => [i.id, i.match?.entry])).toEqual([['l_upi', 'upi_settlement']]);
+		const unmatched = await service.view('bank_1', { ...period, tab: 'unmatched' });
+		expect(unmatched.items.map((i) => i.id)).toEqual(['l_again']);
+	});
+});

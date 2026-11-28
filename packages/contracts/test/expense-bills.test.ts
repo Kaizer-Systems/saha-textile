@@ -196,7 +196,8 @@ describe('paying an expense bill (brief 25 EB2)', () => {
 	it('pays it as a self-invoice is paid, with a payment voucher against the bill', () => {
 		expect(ExpenseBillPayWrite).toBe(SelfInvoicePayWrite);
 		const pay = { amountINR: 30_000, paidOn: '2026-11-12', mode: 'bank_transfer', version: 1 };
-		expect(ExpenseBillPayWrite.parse(pay)).toEqual({ ...pay, reference: null, paidFromLedgerId: null });
+		// Brief 26 B2: no TDS unless one is asked for.
+		expect(ExpenseBillPayWrite.parse(pay)).toEqual({ ...pay, reference: null, paidFromLedgerId: null, tds: null });
 		expect(message(ExpenseBillPayWrite.safeParse({ ...pay, amountINR: 0 }))).toBe('amount_positive');
 		expect(PaymentVoucherAgainst.parse({ kind: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000001' })).toEqual({
 			kind: 'expenseBill',

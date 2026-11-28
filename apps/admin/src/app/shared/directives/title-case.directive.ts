@@ -1,6 +1,6 @@
 import { Directive, ElementRef, inject } from '@angular/core';
 
-import { titleCaseWords } from '@saha-textile/contracts';
+import { titleCaseWords } from '@saha-textile/core-domain/title-case';
 
 /**
  * Brief 26 B10: a name or address field starts each word with a capital when it is left ("priya das" → "Priya Das");

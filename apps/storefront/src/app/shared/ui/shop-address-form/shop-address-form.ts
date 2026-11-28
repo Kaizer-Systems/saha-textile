@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { titleCaseWords } from '@saha-textile/contracts';
+import { titleCaseWords } from '@saha-textile/core-domain/title-case';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';

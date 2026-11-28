@@ -19,6 +19,7 @@
 		"src/catalog/media-files.ts",
 		"src/catalog/media-placeholder.ts",
 		"src/catalog/photo-header.ts",
-		"src/catalog/set-price.ts"
+		"src/catalog/set-price.ts",
+		"src/catalog/title-case.ts"
 	]
 }

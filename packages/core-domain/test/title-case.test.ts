@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { titleCaseWords } from '../src/address-book';
+import { titleCaseWords } from '../src/catalog/title-case';
 
 /** Brief 26 B10: names and addresses start each word with a capital; the rest of each word stays as typed. */
 describe('titleCaseWords', () => {

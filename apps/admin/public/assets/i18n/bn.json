@@ -12049,5 +12049,17 @@
 	"gstr1_check_isd_bill_not_in_books": "GSTR-6A-র একটা ইনভয়েস এখনও ISD-র নামে খরচের বিল হিসেবে খাতায় ওঠেনি। Purchases › Expense bills-এ ISD-র লোকেশনের নামে তুলুন।",
 	"gstr1_check_isd_bill_tax_differs": "GSTR-6A-তে একটা ইনভয়েসের ট্যাক্স তার খরচের বিলের থেকে ₹1-এর বেশি আলাদা।",
 	"year_close_loss_title": "বছরের লোকসান: {{amount}}",
-	"accounts_delete_draft_body": "খসড়াটা চিরতরে মুছে যাবে; এটা থেকে কিছু পোস্ট হয়নি।"
+	"accounts_delete_draft_body": "খসড়াটা চিরতরে মুছে যাবে; এটা থেকে কিছু পোস্ট হয়নি।",
+	"choose_your_set": "নিজের সেট বেছে নিন",
+	"about": "পরিচিতি",
+	"about_us": "আমাদের কথা",
+	"add_content": "কনটেন্ট যোগ করুন",
+	"add_future": "ফিচার যোগ করুন",
+	"clients": "ক্লায়েন্ট",
+	"collection": "কালেকশন",
+	"enter_designation": "পদ লিখুন",
+	"enter_review": "রিভিউ লিখুন",
+	"seller": "বিক্রেতা",
+	"team": "টিম",
+	"testimonial": "গ্রাহকের মতামত"
 }

@@ -12049,5 +12049,17 @@
 	"gstr1_check_isd_bill_not_in_books": "An invoice in GSTR-6A isn't booked as an expense bill to the ISD yet. Book it in Purchases › Expense bills, billed to the ISD's location.",
 	"gstr1_check_isd_bill_tax_differs": "An invoice's tax in GSTR-6A differs from its expense bill by more than ₹1.",
 	"year_close_loss_title": "The year's loss: {{amount}}",
-	"accounts_delete_draft_body": "The draft goes for good; nothing was posted from it."
+	"accounts_delete_draft_body": "The draft goes for good; nothing was posted from it.",
+	"choose_your_set": "Choose your set",
+	"about": "About",
+	"about_us": "About Us",
+	"add_content": "Add Content",
+	"add_future": "Add Feature",
+	"clients": "Clients",
+	"collection": "Collection",
+	"enter_designation": "Enter Designation",
+	"enter_review": "Enter Review",
+	"seller": "Seller",
+	"team": "Team",
+	"testimonial": "Testimonial"
 }

@@ -21,11 +21,13 @@ import {
 	decideInvoiceAddress,
 	firstCurrencyFor,
 	holdIsLive,
+	businessBuyer,
 	holdUntilFrom,
 	isCompleteIndianAddress,
 	orderBalance,
 	warnIndiaBillingForeignCurrency,
 	type AdminOrderRepository,
+	type BusinessBuyerDetails,
 	type CouponContext,
 	type CouponDefinition,
 	type CouponRepository,
@@ -73,6 +75,8 @@ interface Built {
 	facts: Awaited<ReturnType<ZonePricingService['factsFor']>>;
 	conversion: { rateFromINR: number; markupPercent: number };
 	couponByLine: Map<string, number>;
+	/** Personal or Business (OD7): what the invoice bills. */
+	business: BusinessBuyerDetails;
 }
 
 /**
@@ -234,7 +238,7 @@ export class ShopCheckoutService {
 				name: built.customer.displayName ?? built.billing.fullName,
 				email: built.customer.email ?? null,
 				mobile: built.billing.mobile ?? null,
-				gstin: null,
+				...built.business,
 			},
 			addresses: {
 				billing: { ...built.billing, savedAddressId: savedId(input.billing ?? input.delivery) },
@@ -377,6 +381,20 @@ export class ShopCheckoutService {
 		const billing = input.billing ? await this.address(input.billing, customer, 'billing') : delivery;
 		const billingCountry = billing.countryCode ?? billing.country;
 		const deliveryCountry = delivery.countryCode ?? delivery.country;
+		const business = businessBuyer(
+			input.buyer,
+			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? null },
+			shippingSettings.homeCountry,
+		);
+		if ('problem' in business) {
+			throw new BadRequestException(
+				codedRefusal(
+					`buyer_${business.problem}`,
+					'Those business details do not fit the billing address',
+					'buyer',
+				),
+			);
+		}
 
 		let payBlocked: PayBlockedReason | null = view.lines.length ? null : 'cartEmpty';
 		if (!payBlocked && view.lines.some((line) => line.problem && line.problem !== 'limited'))
@@ -573,6 +591,7 @@ export class ShopCheckoutService {
 			facts,
 			conversion: { rateFromINR: conversion.rateFromINR, markupPercent: conversion.markupPercent },
 			couponByLine,
+			business: business.details,
 		};
 	}
 

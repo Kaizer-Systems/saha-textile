@@ -33,6 +33,7 @@ const row = (over: Partial<OrderListRow> = {}): OrderListRow => ({
 	attention: [],
 	attentionAt: {},
 	open: null,
+	parcels: null,
 	...over,
 });
 

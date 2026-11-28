@@ -39,6 +39,7 @@ const response = (over: Partial<OrderListResponse> = {}): OrderListResponse => (
 			attention: [],
 			attentionAt: {},
 			open: null,
+			parcels: null,
 		},
 	],
 	total: 1,

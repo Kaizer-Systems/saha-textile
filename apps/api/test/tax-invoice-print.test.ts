@@ -56,6 +56,16 @@ describe('tax invoice print (accounts brief D1, AE5)', () => {
 		expect(data.hsnSummary).toEqual([{ hsn: '5007', taxable: '₹34,761.90', rate: '5%', tax: '₹1,738.10' }]);
 	});
 
+	it('prints a buyer abroad’s own tax ID under its name (OD7)', () => {
+		const abroad = TaxInvoice.parse({
+			...invoice,
+			buyer: { name: 'Loom Ltd', taxId: 'GB123456789', address: 'London', stateCode: '96' },
+		});
+		const data = taxInvoiceData(abroad, { name: 'K.R. Marketing', lines: [] }, 'original', null);
+		expect(data.parties?.billTo?.lines).toContain('Tax ID GB123456789');
+		expect(data.parties?.shipTo?.lines).not.toContain('Tax ID GB123456789');
+	});
+
 	it('carries the IRN and QR for the band when the invoice has one', () => {
 		const data = taxInvoiceData(invoice, { name: 'K.R. Marketing', lines: [] }, 'original', {
 			irn: 'a'.repeat(64),

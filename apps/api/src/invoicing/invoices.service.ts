@@ -9,6 +9,7 @@ import {
 	type TaxInvoiceAccounting,
 } from '@saha-textile/contracts';
 import {
+	invoiceBuyerName,
 	buildInvoiceLines,
 	type CompanyRepository,
 	defaultStockLocation,
@@ -349,8 +350,9 @@ export class InvoicesService {
 				stateCode: sellerState,
 			},
 			buyer: {
-				name: order.buyer?.name ?? delivery?.fullName ?? 'Customer',
+				name: order.buyer ? invoiceBuyerName(order.buyer) : (delivery?.fullName ?? 'Customer'),
 				gstin: order.buyer?.gstin ?? null,
+				taxId: order.buyer?.taxId ?? null,
 				address: [delivery?.line1, delivery?.city, delivery?.postalCode].filter(Boolean).join(', '),
 				stateCode: placeOfSupply,
 			},

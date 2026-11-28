@@ -30,6 +30,8 @@ export type TaxInvoiceLine = z.infer<typeof TaxInvoiceLine>;
 export const TaxInvoiceParty = z.object({
 	name: z.string(),
 	gstin: z.string().nullable().default(null),
+	/** A buyer abroad's own tax ID (OD7); printed on the invoice, no GST input credit. Absent on older invoices. */
+	taxId: z.string().nullable().optional(),
 	address: z.string().default(''),
 	stateCode: z.string().regex(/^\d{2}$/),
 });

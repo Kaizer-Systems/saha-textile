@@ -138,6 +138,8 @@ export class Checkout {
 		const india = this.india();
 		const anyIndia = Object.values(india).some((value) => value.trim());
 		return {
+			// OD7: the Personal / Business choice waits for its approved picture brief; until then a person buys.
+			buyer: { kind: 'personal' as const },
 			delivery,
 			billing,
 			addressInIndia: anyIndia ? india : null,

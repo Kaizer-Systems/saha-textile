@@ -228,6 +228,10 @@ export const OrderBuyer = z.object({
 	email: z.string().nullable().default(null),
 	mobile: PhoneNumber.nullable().default(null),
 	gstin: z.string().nullable().default(null),
+	/** A shop order placed as a business (OD7): the name the invoice bills; null for a person. */
+	businessName: z.string().nullable().default(null),
+	/** A business billed abroad (OD7): its own tax ID for the invoice. */
+	taxId: z.string().nullable().default(null),
 });
 export type OrderBuyer = z.infer<typeof OrderBuyer>;
 

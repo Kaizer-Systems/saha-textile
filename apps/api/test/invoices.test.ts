@@ -156,6 +156,30 @@ describe('tax invoices at dispatch (accounts brief D1, D3)', () => {
 		expect(debit).toBe(credit);
 	});
 
+	it('bills a shop order placed as a business by the business’s name, with its own tax ID (OD7)', async () => {
+		const { service } = setup(true);
+		const shop = order('5007');
+		const invoice = await service.issueAtDispatch(
+			dispatch({
+				...shop,
+				buyer: {
+					...shop.buyer,
+					kind: 'person',
+					name: 'Kavya Sharma',
+					businessName: 'Loom Ltd',
+					taxId: 'GB123',
+				},
+			} as Order),
+			{} as never,
+		);
+		expect(invoice?.buyer).toMatchObject({ name: 'Loom Ltd', taxId: 'GB123' });
+		const nobody = await setup(true).service.issueAtDispatch(
+			dispatch({ ...shop, buyer: null } as unknown as Order),
+			{} as never,
+		);
+		expect(nobody?.buyer).toMatchObject({ name: 'Rang Mahal', gstin: null });
+	});
+
 	it('bills fabric sold by the metre in metres (MTR), keeping the order’s tenths of a metre inside', async () => {
 		const { service } = setup(true, { hsnCode: '5208', soldBy: 'metre' });
 		const fabric = order(null);

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PostalAddressInput } from './address-book';
 import { Id, PriceINR } from './common';
 import { AppliedCoupon, CouponRefusal } from './coupon';
+import { Gstin } from './gst';
 
 /**
  * The shop checkout (shipping brief shop01–shop06, approved 19 Nov; orders brief shop07–shop17,
@@ -36,7 +37,24 @@ export const AddressInIndiaInput = z.object({
 });
 export type AddressInIndiaInput = z.infer<typeof AddressInIndiaInput>;
 
+/**
+ * Personal or Business (owner OD7, 27 Nov). A business gives its name as typed; billed in India it may give its GSTIN
+ * (shape, State and check digit checked here; the API checks it matches the billing address's State); billed abroad
+ * it may give its own tax ID for the invoice instead. Old clients send nothing and buy as a person.
+ */
+export const CheckoutBuyer = z.discriminatedUnion('kind', [
+	z.object({ kind: z.literal('personal') }),
+	z.object({
+		kind: z.literal('business'),
+		businessName: z.string().trim().min(1).max(120),
+		gstin: Gstin.nullable().default(null),
+		taxId: z.string().trim().min(3).max(40).nullable().default(null),
+	}),
+]);
+export type CheckoutBuyer = z.infer<typeof CheckoutBuyer>;
+
 export const CheckoutRequest = z.object({
+	buyer: CheckoutBuyer.default({ kind: 'personal' }),
 	delivery: CheckoutAddressChoice,
 	/** Null when "Same as delivery address" stays ticked. */
 	billing: CheckoutAddressChoice.nullable(),

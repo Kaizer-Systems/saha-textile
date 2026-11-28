@@ -134,6 +134,7 @@ function harness(options: Options = {}) {
 const principal = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 const place = (currency = 'INR', saveAs: string | null = 'Home'): CheckoutPlace =>
 	({
+		buyer: { kind: 'personal' },
 		delivery: { kind: 'new', address: address('IN'), saveAs },
 		billing: { kind: 'new', address: address('IN'), saveAs: null },
 		addressInIndia: null,

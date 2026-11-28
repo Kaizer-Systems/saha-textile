@@ -866,6 +866,8 @@ export class AdminOrderCreateService {
 				email: customer.email ?? null,
 				mobile: built.billing.mobile ?? null,
 				gstin: null,
+				businessName: null,
+				taxId: null,
 			};
 		}
 		const business = built.buyer.business;
@@ -878,6 +880,8 @@ export class AdminOrderCreateService {
 			email: accounts?.email ?? null,
 			mobile: accounts?.mobile ?? built.billing.mobile ?? null,
 			gstin: business.gstin,
+			businessName: null,
+			taxId: null,
 		};
 	}
 

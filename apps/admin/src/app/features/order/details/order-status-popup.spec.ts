@@ -49,13 +49,21 @@ const detail = (patch: { status?: string; payments?: unknown[]; lines?: number[]
 function setup(fail: unknown = null) {
 	const close = vi.fn();
 	const orders = {
-		changeStatus: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
-		addParcel: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
-		moveParcel: vi.fn(() => (fail ? throwError(() => fail) : of({ id: 'ord_1' }))),
+		changeStatus: vi.fn((..._args: [string, { shipped?: { extraDeliveryINR?: number } }, ...unknown[]]) =>
+			fail ? throwError(() => fail) : of({ id: 'ord_1' }),
+		),
+		addParcel: vi.fn((..._args: [string, { shipped?: { extraDeliveryINR?: number } }, ...unknown[]]) =>
+			fail ? throwError(() => fail) : of({ id: 'ord_1' }),
+		),
+		moveParcel: vi.fn((..._args: [string, { shipped?: { extraDeliveryINR?: number } }, ...unknown[]]) =>
+			fail ? throwError(() => fail) : of({ id: 'ord_1' }),
+		),
 	};
 	const refunds = {
 		cancelAndRefund: vi.fn(() => (fail ? throwError(() => fail) : of([{ id: 'rf_1' }]))),
-		cancelWaitingPieces: vi.fn(() => (fail ? throwError(() => fail) : of({ vouchers: [], creditNoteId: null }))),
+		cancelWaitingPieces: vi.fn((..._args: [string, Record<string, unknown>]) =>
+			fail ? throwError(() => fail) : of({ vouchers: [], creditNoteId: null }),
+		),
 	};
 	const chart = vi.fn(() =>
 		of({

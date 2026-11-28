@@ -156,6 +156,7 @@ const shopper = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role:
 const typed = (country: string) => ({ kind: 'new', address: typedAddress(country), saveAs: null }) as never;
 const saved = (id: string) => ({ kind: 'saved', savedAddressId: id }) as never;
 const ask = (over: Partial<CheckoutRequest> = {}): CheckoutRequest => ({
+	buyer: { kind: 'personal' },
 	delivery: typed('IN'),
 	billing: null,
 	addressInIndia: null,
@@ -281,6 +282,7 @@ describe('shop checkout: the last cases', () => {
 					addressInIndia: indiaAddress,
 					currency: 'GBP',
 					couponCodes: ['TENOFF'],
+					buyer: { kind: 'business', businessName: 'Loom Ltd', gstin: null, taxId: 'GB123456789' },
 				}),
 				idempotencyKey: 'key-1',
 			} as never,
@@ -293,7 +295,13 @@ describe('shop checkout: the last cases', () => {
 			deliveryCountry: 'GB',
 			ruleSets: [{ id: 'rs_1', version: 1, name: '' }],
 		});
-		expect(order.buyer).toMatchObject({ mobile: null });
+		// OD7: a business billed abroad keeps its own tax ID for the invoice.
+		expect(order.buyer).toMatchObject({
+			mobile: null,
+			businessName: 'Loom Ltd',
+			gstin: null,
+			taxId: 'GB123456789',
+		});
 		expect(order.addresses).toMatchObject({
 			billing: { savedAddressId: 'adr_ldn' },
 			delivery: { savedAddressId: 'adr_ldn' },

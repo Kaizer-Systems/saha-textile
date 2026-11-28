@@ -58,8 +58,14 @@ export function taxInvoiceData(
 					{ label: 'CGST', value: money(invoice.cgstINR) },
 					{ label: 'SGST', value: money(invoice.sgstINR) },
 				];
-	const party = (name: string, gstin: string | null, address: string, code: string) =>
-		[name, address, state(code), ...(gstin ? [`GSTIN ${gstin}`] : [])].filter(Boolean);
+	const party = (name: string, gstin: string | null, address: string, code: string, taxId: string | null = null) =>
+		[
+			name,
+			address,
+			state(code),
+			...(gstin ? [`GSTIN ${gstin}`] : []),
+			...(taxId ? [`Tax ID ${taxId}`] : []),
+		].filter(Boolean);
 	return {
 		doc: 'taxInvoice',
 		title: invoice.billOfSupply ? 'Bill of supply' : 'Tax invoice',
@@ -83,7 +89,13 @@ export function taxInvoiceData(
 		parties: {
 			billTo: {
 				heading: 'Billed to',
-				lines: party(invoice.buyer.name, invoice.buyer.gstin, invoice.buyer.address, invoice.buyer.stateCode),
+				lines: party(
+					invoice.buyer.name,
+					invoice.buyer.gstin,
+					invoice.buyer.address,
+					invoice.buyer.stateCode,
+					invoice.buyer.taxId,
+				),
 			},
 			shipTo: {
 				heading: 'Shipped to',

@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-21'
+last_verified: '2026-11-29'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -36,6 +36,17 @@ The page is built from the theme's checkout markup (`checkout-section-2`, `check
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
 4. **Summary**: each line with its MRP note or coupon share, the shipping line with its reason, applied coupons with **Remove**, the total, and **Pay** naming the amount.
+
+## Buying as a business
+
+The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default, which older clients get without sending it) or `{ kind: 'business', businessName, gstin, taxId }`.
+
+| Billing address | What a business may give | Refused with |
+| --- | --- | --- |
+| In India | Business name and, optionally, a GSTIN. The GSTIN's shape, State code and check digit are checked by the contract (`Gstin`); its first two digits must be the billing address's GST State code. | `buyer_gstin_state_mismatch`, `buyer_tax_id_in_home_country` |
+| Abroad | Business name and, optionally, the business's own tax ID (3–40 characters). It is printed on the invoice; it gives no GST input credit. | `buyer_gstin_abroad` |
+
+The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1. Live GSTIN name lookup is not built yet. The shop's Personal / Business screens wait for their picture brief; until then the shop sends `personal`.
 
 ## Calculation sequence
 

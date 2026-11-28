@@ -83,6 +83,7 @@ function harness(options: { cantShip?: boolean; policy?: string; gateways?: stri
 
 const principal = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 const request = (delivery: string, billing: string | null, currency: string): CheckoutRequest => ({
+	buyer: { kind: 'personal' },
 	delivery: { kind: 'new', address: address(delivery) as never, saveAs: null },
 	billing: billing ? { kind: 'new', address: address(billing) as never, saveAs: null } : null,
 	addressInIndia: null,
@@ -132,6 +133,45 @@ describe('shop checkout quote (S1–S10, shop01–shop09)', () => {
 		expect(
 			(await harness({ gateways: ['ccavenue'] }).quote(request('GB', null, 'GBP'), principal)).payBlocked,
 		).toBe('noGateway');
+	});
+});
+
+describe('shop checkout: buying as a business (OD7)', () => {
+	const business = (gstin: string | null, taxId: string | null = null) =>
+		({ kind: 'business', businessName: 'Rang Mahal', gstin, taxId }) as const;
+	const billedIn = (countryCode: string, gstStateCode?: string): CheckoutRequest => ({
+		...request('IN', null, 'INR'),
+		billing: {
+			kind: 'new',
+			address: address(countryCode, gstStateCode ? { gstStateCode } : {}) as never,
+			saveAs: null,
+		},
+	});
+
+	it('takes a GSTIN of the billing State, and refuses one of another State or with no State known', async () => {
+		const ok = await harness().quote({ ...billedIn('IN', '19'), buyer: business('19AAAAA0000A1ZZ') }, principal);
+		expect(ok.payBlocked).toBeNull();
+		for (const ask of [
+			{ ...billedIn('IN', '27'), buyer: business('19AAAAA0000A1ZZ') },
+			{ ...billedIn('IN'), buyer: business('19AAAAA0000A1ZZ') },
+		]) {
+			await expect(harness().quote(ask, principal)).rejects.toMatchObject({
+				response: { issues: [{ code: 'buyer_gstin_state_mismatch', path: 'buyer' }] },
+			});
+		}
+	});
+
+	it('refuses a GSTIN abroad and a foreign tax ID in India, and takes a tax ID abroad', async () => {
+		await expect(
+			harness().quote({ ...billedIn('GB'), buyer: business('19AAAAA0000A1ZZ') }, principal),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'buyer_gstin_abroad' }] } });
+		await expect(
+			harness().quote({ ...billedIn('IN', '19'), buyer: business(null, 'GB123456789') }, principal),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'buyer_tax_id_in_home_country' }] } });
+		expect(
+			(await harness().quote({ ...billedIn('GB'), buyer: business(null, 'GB123456789') }, principal))
+				.currencyPicker,
+		).toEqual({ first: 'GBP' });
 	});
 });
 

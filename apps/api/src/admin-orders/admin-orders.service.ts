@@ -815,14 +815,18 @@ export class AdminOrdersService {
 			throw new ConflictException(codedRefusal('order_cancelled', 'This order is cancelled', 'id'));
 		}
 		// Brief 26 B9: split payments add up to the balance (worked out as settling does); more only as an advance.
-		const due = manualPaymentPrefill(
-			orderBalance({
-				lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
-				couponINR: order.balance?.couponINR ?? 0,
-				shippingINR: order.balance?.shippingINR ?? 0,
-				payments: await this.payments.listByOrder(id),
-			}),
-		);
+		// Payments recorded but not yet arrived count against it too, so two waiting transfers can't both take it all.
+		const recorded = await this.payments.listByOrder(id);
+		const waitingINR = recorded.filter((p) => p.state === 'pending').reduce((sum, p) => sum + p.amountINR, 0);
+		const due =
+			manualPaymentPrefill(
+				orderBalance({
+					lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
+					couponINR: order.balance?.couponINR ?? 0,
+					shippingINR: order.balance?.shippingINR ?? 0,
+					payments: recorded,
+				}),
+			) - waitingINR;
 		if (input.amountINR > due + 0.005 && !input.advance) {
 			throw new ConflictException(
 				codedRefusal('payment_over_balance', 'That is more than is due: mark it as an advance', 'amountINR'),

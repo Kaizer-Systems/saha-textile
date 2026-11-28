@@ -865,6 +865,8 @@ describe('payments typed by hand, posted to the books', () => {
 				collector: 'courier',
 				collectedBy: 'Delhivery',
 				revision: 1,
+				// The first is still waiting and counts against the balance (brief 26 B9), so this one is an advance.
+				advance: true,
 			} as never,
 			actor,
 			NOW,

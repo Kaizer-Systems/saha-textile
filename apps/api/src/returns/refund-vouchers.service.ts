@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import {
 	type CancelAndRefundWrite,
 	type Order,
@@ -8,6 +15,8 @@ import {
 	RefundVoucher,
 	type RefundByHand,
 	type RefundVoucherReason,
+	type WaitingPiecesCancelResult,
+	type WaitingPiecesCancelWrite,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -18,6 +27,8 @@ import {
 	type LocationRepository,
 	type OrderPaymentRepository,
 	refundablePayments,
+	refundInPaymentCurrency,
+	refundLeft,
 	refundStatusOf,
 	type RefundVoucherRepository,
 	refundVoucherPosting,
@@ -41,6 +52,9 @@ import {
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { ReturnsService } from './returns.service';
+
+const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 type Refunding = { how: 'gateway' } | ({ how: 'bank_transfer' } & RefundByHand);
 
@@ -65,6 +79,10 @@ export class RefundVouchersService {
 		private readonly numbers: DocumentNumbersService,
 		private readonly ledger: LedgerService,
 		private readonly log: EditLogService,
+		// OD11 Q2: invoiced pieces cancelled before they left are credited with a price-adjustment note.
+		@Optional()
+		@Inject(ReturnsService)
+		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment'> | null = null,
 	) {}
 
 	private async order(id: string): Promise<Order> {
@@ -96,11 +114,14 @@ export class RefundVouchersService {
 		await this.order(orderId);
 		const invoiced = (await this.invoices.listForOrder(orderId)).some((i) => i.status === 'issued');
 		if (invoiced) throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
-		const paid = refundablePayments(await this.payments.listByOrder(orderId));
+		// A payment part given back already (pieces cancelled, OD11 Q2) gives back only what is left.
+		const earlier = await this.vouchers.listForOrder(orderId);
+		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
+			(p) => refundLeft(p, earlier).inrPaise > 0,
+		);
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
+		this.refuseGatewayFor(paid, write.refund);
 		if (write.refund.how === 'bank_transfer') await this.refuseUnlessCashOrBank(write.refund.ledgerId);
-		else if (paid.some((p) => p.method !== 'gateway' || !p.gateway?.reference))
-			throw new BadRequestException(accountsRefusal('refund_payment_not_by_gateway'));
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -122,15 +143,73 @@ export class RefundVouchersService {
 		return made;
 	}
 
+	/** A gateway refund only for money that came by a gateway, with its reference. */
+	private refuseGatewayFor(paid: readonly OrderPayment[], refund: WaitingPiecesCancelWrite['refund']): void {
+		if (refund.how === 'gateway' && paid.some((p) => p.method !== 'gateway' || !p.gateway?.reference))
+			throw new BadRequestException(accountsRefusal('refund_payment_not_by_gateway'));
+	}
+
+	/**
+	 * OD11 Q2: pieces still waiting for a parcel are cancelled through the order's own step (back on sale, the balance
+	 * worked out again). Pieces already on a tax invoice get a price-adjustment credit note draft, refunded from it once
+	 * issued; the rest of what was paid ahead comes back now with refund vouchers, payment by payment.
+	 */
+	async cancelWaitingPieces(
+		orderId: string,
+		write: WaitingPiecesCancelWrite,
+		actor: Actor,
+		now = new Date(),
+	): Promise<WaitingPiecesCancelResult> {
+		const before = await this.order(orderId);
+		const invoiced = new Set(
+			(await this.invoices.listForOrder(orderId))
+				.filter((i) => i.status === 'issued')
+				.flatMap((i) => i.lines.map((l) => l.lineId)),
+		);
+		const made = await this.vouchers.listForOrder(orderId);
+		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
+			(p) => refundLeft(p, made).inrPaise > 0,
+		);
+		this.refuseGatewayFor(paid, write.refund);
+		if (write.refund.how === 'bank_transfer') await this.refuseUnlessCashOrBank(write.refund.ledgerId);
+		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
+		// Pieces already on a tax invoice are credited at what their line charged for each.
+		const credit = write.pieces.flatMap((piece) => {
+			const line = before.lines.find((row) => row.lineId === piece.lineId);
+			return line && invoiced.has(piece.lineId)
+				? [{ lineId: piece.lineId, lowerByINR: round2((line.lineTotalINR / line.quantity) * piece.quantity) }]
+				: [];
+		});
+		const note =
+			credit.length && this.creditNotes
+				? await this.creditNotes.priceAdjustment(
+						orderId,
+						{ lines: credit, reason: 'Pieces cancelled before they left', refundTo: 'original_payment' },
+						actor.id,
+						now,
+					)
+				: null;
+		const creditedINR = credit.reduce((sum, line) => sum + line.lowerByINR, 0);
+		let backPaise = Math.max(0, Math.round(((saved.balance?.paidAheadINR ?? 0) - creditedINR) * 100));
+		const vouchers = [];
+		for (const payment of paid) {
+			if (backPaise <= 0) break;
+			const part = Math.min(backPaise, refundLeft(payment, made).inrPaise);
+			vouchers.push(await this.refund(saved, payment, write.refund, 'line_cancelled', actor, now, part / 100));
+			backPaise -= part;
+		}
+		return { vouchers, creditNoteId: note?.id ?? null };
+	}
+
 	/** Asks the payment's gateway to give it back; null when it gave no answer (or there is no gateway to ask). */
-	private async askGateway(payment: OrderPayment, reference: string) {
+	private async askGateway(payment: OrderPayment, reference: string, amountMinor: number) {
 		const port = payment.gateway ? gatewayNamed(this.gateways, payment.gateway.id) : null;
 		if (!port || !payment.gateway?.reference) return { outcome: null, refusal: null };
 		try {
 			const result = await port.refundPayment({
 				gatewayReference: payment.gateway.reference,
 				refundReference: reference,
-				amountMinor: Math.round(payment.amount * 100),
+				amountMinor,
 				currency: payment.currency,
 			});
 			return { outcome: result.outcome, refusal: result.refusalReason };
@@ -145,7 +224,10 @@ export class RefundVouchersService {
 		return id;
 	}
 
-	/** One payment back in full, with its voucher; the books move only once the money has gone. */
+	/**
+	 * One payment back, with its voucher: what is left on it (all of it, unless part went back before), or `partINR` of
+	 * it, the same share in the currency it was paid in (FX8). The books move only once the money has gone.
+	 */
 	private async refund(
 		order: Order,
 		payment: OrderPayment,
@@ -153,15 +235,23 @@ export class RefundVouchersService {
 		reason: RefundVoucherReason,
 		actor: Actor,
 		now: Date,
+		partINR?: number,
 	): Promise<RefundVoucher> {
 		const locationId = await this.locationOf(order);
-		const reference = how.how === 'gateway' ? gatewayRefundReference('RF', payment.id) : how.reference;
+		const left = refundLeft(payment, await this.vouchers.listForOrder(order.id));
+		const rest = partINR === undefined || Math.round(partINR * 100) >= left.inrPaise;
+		const amount = rest
+			? { inr: left.inrPaise / 100, minor: left.minor }
+			: { inr: partINR, minor: refundInPaymentCurrency(payment, partINR).amountMinor };
+		// Each refund of a payment has its own reference: the first keeps the one it always had.
+		const prefix = left.count ? `RF${left.count + 1}` : 'RF';
+		const reference = how.how === 'gateway' ? gatewayRefundReference(prefix, payment.id) : how.reference;
 		const answer =
 			how.how === 'gateway'
-				? await this.askGateway(payment, reference)
+				? await this.askGateway(payment, reference, amount.minor)
 				: { outcome: 'accepted' as const, refusal: null };
 		return this.tx.withTransaction((context) =>
-			this.issue({ order, payment, how, reason, reference, answer, locationId }, actor, now, context),
+			this.issue({ order, payment, how, reason, reference, answer, locationId, amount }, actor, now, context),
 		);
 	}
 
@@ -213,6 +303,8 @@ export class RefundVouchersService {
 			reference: string;
 			answer: { outcome: 'accepted' | 'duplicate' | 'refused' | null; refusal: string | null };
 			locationId: string;
+			/** What goes back, in rupees and in the payment's currency (minor units); left out = the whole payment. */
+			amount?: { inr: number; minor: number };
 		},
 		actor: Actor,
 		now: Date,
@@ -231,9 +323,9 @@ export class RefundVouchersService {
 			receiptNumber: payment.receiptNumber,
 			receiptDate: payment.receivedOn,
 			payee: order.buyer?.name ?? order.orderNumber,
-			amountINR: payment.amountINR,
+			amountINR: input.amount?.inr ?? payment.amountINR,
 			currency: payment.currency,
-			amount: payment.amount,
+			amount: input.amount ? input.amount.minor / 100 : payment.amount,
 			how: how.how,
 			reference,
 			reason,
@@ -268,7 +360,10 @@ export class RefundVouchersService {
 		context: TransactionContext,
 	): Promise<RefundVoucher> {
 		if (voucher.status !== 'refunded') return voucher;
-		await this.payments.save({ ...payment, state: 'refunded' }, context);
+		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
+		const others = (await this.vouchers.listForOrder(voucher.orderId)).filter((v) => v.id !== voucher.id);
+		if (refundLeft(payment, [...others, voucher]).inrPaise <= 0)
+			await this.payments.save({ ...payment, state: 'refunded' }, context);
 		const posted = await this.ledger.post(
 			{
 				date: voucher.date,
@@ -318,7 +413,7 @@ export class RefundVouchersService {
 	async retry(id: string, actorId: string | null, now = new Date()): Promise<RefundVoucher> {
 		const { voucher, payment } = await this.open(id);
 		if (voucher.how !== 'gateway') throw new ConflictException(accountsRefusal('refund_voucher_not_by_gateway'));
-		const answer = await this.askGateway(payment, voucher.reference);
+		const answer = await this.askGateway(payment, voucher.reference, Math.round(voucher.amount * 100));
 		const next = {
 			...voucher,
 			status: refundStatusOf(answer.outcome),

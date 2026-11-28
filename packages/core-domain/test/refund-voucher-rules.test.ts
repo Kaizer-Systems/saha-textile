@@ -5,6 +5,7 @@ import {
 	gatewayRefundReference,
 	refundablePayments,
 	refundInPaymentCurrency,
+	refundLeft,
 	refundStatusOf,
 	refundVoucherPosting,
 } from '../src/invoicing/refund-voucher-rules';
@@ -69,5 +70,17 @@ describe('refundInPaymentCurrency (FX8: what they paid, in their currency)', () 
 		expect(refundInPaymentCurrency(dollars, 10_000.01).fits).toBe(false);
 		expect(refundInPaymentCurrency(dollars, 5_000, 6_100).fits).toBe(false);
 		expect(refundInPaymentCurrency(dollars, 5_000, 6_050).fits).toBe(true);
+	});
+});
+
+describe('refundLeft (OD11 Q2: a part refund leaves the rest)', () => {
+	it('takes off only this payment’s vouchers, in rupees and in its own currency', () => {
+		const dollars = { id: 'pay_1', amountINR: 10_000, amount: 121 };
+		expect(refundLeft(dollars, [])).toEqual({ inrPaise: 1_000_000, minor: 12_100, count: 0 });
+		const vouchers = [
+			{ paymentId: 'pay_1', amountINR: 2_500.5, amount: 30.25 },
+			{ paymentId: 'pay_2', amountINR: 900, amount: 900 },
+		];
+		expect(refundLeft(dollars, vouchers)).toEqual({ inrPaise: 749_950, minor: 9_075, count: 1 });
 	});
 });

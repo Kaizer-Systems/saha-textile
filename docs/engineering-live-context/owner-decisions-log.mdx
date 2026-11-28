@@ -2858,3 +2858,7 @@ delivered can the order be marked delivered. manual routes and automated courier
   the pieces still here); a line split over parcels is invoiced whole with its first parcel (an invoice may come before
   the goods leave, never after). A parcel's courier, number and link can be corrected until it is delivered, telling
   no one. The messages get `all_done`. Q3: each parcel's return window, and a return from one parcel.
+- **Q2 built (server):** pieces in no parcel can be cancelled once a parcel has left; they go back on sale; money paid
+  for pieces not yet invoiced comes back on refund vouchers (a part refund leaves the payment open; a later cancel
+  gives back only the rest); pieces already on a tax invoice get a price-adjustment credit note draft. A piece of a
+  set, or a line with a free item beneath it, is not cancelled this way.

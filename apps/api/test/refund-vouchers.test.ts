@@ -26,7 +26,7 @@ const payment = (patch: Record<string, unknown> = {}) => ({
 
 interface Options {
 	payments?: ReturnType<typeof payment>[];
-	invoices?: { status: string }[];
+	invoices?: { status: string; lines?: { lineId: string }[] }[];
 	answer?: 'accepted' | 'duplicate' | 'refused' | 'throw';
 	noGateways?: boolean;
 	shipsFrom?: string | null;
@@ -34,6 +34,9 @@ interface Options {
 	noBuyer?: boolean;
 	noOrder?: boolean;
 	staleSave?: boolean;
+	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
+	paidAheadINR?: number | null;
+	noCreditNotes?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -50,7 +53,9 @@ function setup(options: Options = {}) {
 		orderNumber: 'ST-2611-688796',
 		shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
 		...(options.noBuyer ? {} : { buyer: { name: 'Priya Sharma' } }),
+		lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 }],
 	};
+	const credited: unknown[] = [];
 	const port = {
 		gateway: 'ccavenue',
 		refundPayment: async (input: unknown) => {
@@ -64,7 +69,17 @@ function setup(options: Options = {}) {
 		},
 	};
 	const service = new RefundVouchersService(
-		{ changeStatus: async (...args: unknown[]) => void changed.push(args) } as never,
+		{
+			changeStatus: async (...args: unknown[]) => void changed.push(args),
+			cancelWaiting: async (...args: unknown[]) => (
+				changed.push(args),
+				{
+					...order,
+					balance:
+						options.paidAheadINR === null ? undefined : { paidAheadINR: options.paidAheadINR ?? 1_000 },
+				}
+			),
+		} as never,
 		{ findById: async (id: string) => (options.noOrder || id !== 'ord_1' ? null : order) } as never,
 		{
 			listByOrder: async () => payments,
@@ -101,8 +116,11 @@ function setup(options: Options = {}) {
 			}),
 		} as never,
 		{ append: async (actor: string | null, action: string) => void logged.push({ action, actor }) } as never,
+		(options.noCreditNotes
+			? null
+			: { priceAdjustment: async (...args: unknown[]) => (credited.push(args), { id: 'cn_1' }) }) as never,
 	);
-	return { service, vouchers, saved, posted, logged, changed, asked };
+	return { service, vouchers, saved, posted, logged, changed, asked, credited };
 }
 
 const cancel = { reason: 'customerAsked' as const, note: null };
@@ -352,6 +370,7 @@ describe('refund voucher routes and print', () => {
 		const principal = { userId: 'adm_1' } as never;
 		await cancel.cancelAndRefund('ord_1', write(), principal);
 		await cancel.cancelAndRefund('ord_1', write());
+		await cancel.cancelWaitingPieces('ord_1', write(), principal);
 		expect(await routes.get('rf_1')).toBe(voucher);
 		expect(await routes.log('rf_1')).toEqual(['refundVoucher', 'rf_1']);
 		const headers: Record<string, string> = {};
@@ -372,6 +391,7 @@ describe('refund voucher routes and print', () => {
 		expect(calls.map((c) => [c[0], c.at(-1)])).toEqual([
 			['cancelAndRefund', { id: 'adm_1', name: null }],
 			['cancelAndRefund', { id: null, name: null }],
+			['cancelWaitingPieces', { id: 'adm_1', name: null }],
 			['printed', 'adm_1'],
 			['printed', null],
 			['retry', 'adm_1'],
@@ -445,5 +465,109 @@ describe('the shop’s own refunds (OD1)', () => {
 			await nowhere.service.automatic(shopOrder(null), payment() as never, refund('accepted'), NOW),
 		).toBeNull();
 		expect(nowhere.vouchers).toEqual([]);
+	});
+});
+
+describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
+	const waiting = (refund: Record<string, unknown> = { how: 'gateway' }, pieces = [{ lineId: 'a', quantity: 1 }]) =>
+		({ comment: null, cancel, revision: 4, refund, pieces }) as never;
+
+	it('gives back what was paid for them, leaves the payment open, and later refunds only the rest', async () => {
+		const made = setup();
+		const result = await made.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW);
+		expect(result.creditNoteId).toBeNull();
+		expect(result.vouchers).toEqual([
+			expect.objectContaining({ amountINR: 1_000, amount: 1_000, reason: 'line_cancelled', status: 'refunded' }),
+		]);
+		expect(made.asked[0]).toMatchObject({ refundReference: 'RFpay1', amountMinor: 100_000 });
+		expect(made.saved).toEqual([]);
+		const [rest] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(rest).toMatchObject({ amountINR: 1_600, amount: 1_600 });
+		expect(made.asked[1]).toMatchObject({ refundReference: 'RF2pay1', amountMinor: 160_000 });
+		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_1', state: 'refunded' })]);
+		await expect(made.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('nothing_to_refund');
+	});
+
+	it('gives a foreign payment back the same share in its own currency (FX8)', async () => {
+		const made = setup({ payments: [payment({ currency: 'USD', amount: 31.2, amountINR: 2_600 })] });
+		const [voucher] = (await made.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers;
+		expect(voucher).toMatchObject({ amountINR: 1_000, currency: 'USD', amount: 12 });
+	});
+
+	it('drafts a credit note for invoiced pieces and refunds only what is left over from vouchers', async () => {
+		const made = setup({
+			invoices: [{ status: 'issued', lines: [{ lineId: 'a' }, { lineId: 'zz' }] }],
+			paidAheadINR: 1_500,
+		});
+		const result = await made.service.cancelWaitingPieces(
+			'ord_1',
+			waiting({ how: 'gateway' }, [
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'zz', quantity: 1 },
+			]),
+			actor,
+			NOW,
+		);
+		expect(result.creditNoteId).toBe('cn_1');
+		expect(made.credited[0]).toEqual([
+			'ord_1',
+			{
+				lines: [{ lineId: 'a', lowerByINR: 1_000 }],
+				reason: 'Pieces cancelled before they left',
+				refundTo: 'original_payment',
+			},
+			'adm_1',
+			NOW,
+		]);
+		expect(result.vouchers.map((v) => v.amountINR)).toEqual([500]);
+		const silent = setup({ invoices: [{ status: 'issued', lines: [{ lineId: 'a' }] }], noCreditNotes: true });
+		expect(await silent.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).toEqual({
+			vouchers: [],
+			creditNoteId: null,
+		});
+	});
+
+	it('spreads the money over payments in turn, and gives nothing back when nothing was paid ahead', async () => {
+		const two = setup({
+			payments: [
+				payment({ amountINR: 600, amount: 600 }),
+				payment({ id: 'pay_2', amountINR: 2_000, amount: 2_000 }),
+			],
+			paidAheadINR: 1_000,
+		});
+		const back = await two.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW);
+		expect(back.vouchers.map((v) => [v.paymentId, v.amountINR])).toEqual([
+			['pay_1', 600],
+			['pay_2', 400],
+		]);
+		const third = setup({
+			payments: [payment(), payment({ id: 'pay_2' })],
+			paidAheadINR: 200,
+		});
+		expect((await third.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers).toHaveLength(1);
+		const none = setup({ paidAheadINR: null });
+		expect((await none.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers).toEqual([]);
+	});
+
+	it('refuses a gateway refund for money that came another way, and a bank transfer from a ledger that isn’t one', async () => {
+		const upi = setup({ payments: [payment({ method: 'upi', gateway: null })] });
+		await expect(upi.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).rejects.toThrow(
+			'refund_payment_not_by_gateway',
+		);
+		await expect(
+			upi.service.cancelWaitingPieces(
+				'ord_1',
+				waiting({ how: 'bank_transfer', ledgerId: 'led_rent', reference: 'UTR123456' }),
+				actor,
+				NOW,
+			),
+		).rejects.toThrow('refund_needs_cash_or_bank');
+		const byHand = await upi.service.cancelWaitingPieces(
+			'ord_1',
+			waiting({ how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' }),
+			actor,
+			NOW,
+		);
+		expect(byHand.vouchers[0]).toMatchObject({ how: 'bank_transfer', reference: 'UTR123456', amountINR: 1_000 });
 	});
 });

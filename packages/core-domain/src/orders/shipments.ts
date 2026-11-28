@@ -1,4 +1,4 @@
-import type { ParcelPiece, Shipment, ShipmentStatus } from '@saha-textile/contracts';
+import type { OrderLine, ParcelPiece, Shipment, ShipmentStatus } from '@saha-textile/contracts';
 
 /**
  * Split shipments (owner OD11, 27 Nov). An order ships as one parcel by default; staff may split it into several,
@@ -141,4 +141,29 @@ const PARCEL_RANK: Readonly<Record<ShipmentStatus, number>> = { shipped: 0, out_
 /** A parcel only moves forward: Shipped → Out for delivery → Delivered (Out for delivery may be skipped). */
 export function parcelCanMove(from: ShipmentStatus, to: ShipmentStatus): boolean {
 	return PARCEL_RANK[to] > PARCEL_RANK[from];
+}
+
+const share = (amount: number, part: number, whole: number): number => Math.round((amount * part * 100) / whole) / 100;
+
+/**
+ * OD11 Q2: a line keeps `quantity` of its pieces after the rest, still waiting for a parcel, were cancelled. Its money,
+ * coupon and tax shrink by the same share; its unit prices stay. Null when no piece is left (the line goes).
+ */
+export function shrinkLine(line: OrderLine, quantity: number): OrderLine | null {
+	if (quantity <= 0) return null;
+	const tax = line.tax
+		? {
+				...line.tax,
+				taxableINR: line.tax.taxableINR === null ? null : share(line.tax.taxableINR, quantity, line.quantity),
+				taxINR: line.tax.taxINR === null ? null : share(line.tax.taxINR, quantity, line.quantity),
+			}
+		: undefined;
+	return {
+		...line,
+		quantity,
+		lineTotalINR: share(line.lineTotalINR, quantity, line.quantity),
+		lineTotalPaid: share(line.lineTotalPaid, quantity, line.quantity),
+		couponINR: share(line.couponINR, quantity, line.quantity),
+		...(tax ? { tax } : {}),
+	};
 }

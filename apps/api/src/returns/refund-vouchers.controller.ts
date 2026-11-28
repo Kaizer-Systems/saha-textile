@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CancelAndRefundWrite, RefundByHand } from '@saha-textile/contracts';
+import { CancelAndRefundWrite, RefundByHand, WaitingPiecesCancelWrite } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
@@ -32,6 +32,21 @@ export class CancelAndRefundController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.refunds.cancelAndRefund(id, body, actorOf(principal));
+	}
+
+	@Post(':id/cancel-waiting-pieces')
+	@HttpCode(200)
+	@RequirePermissions('order.edit', 'refund.action')
+	@ApiOperation({
+		operationId: 'cancelWaitingPieces',
+		summary: 'Cancel pieces still waiting for a parcel once one has left, and give their money back (OD11 Q2)',
+	})
+	cancelWaitingPieces(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(WaitingPiecesCancelWrite)) body: WaitingPiecesCancelWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.refunds.cancelWaitingPieces(id, body, actorOf(principal));
 	}
 }
 

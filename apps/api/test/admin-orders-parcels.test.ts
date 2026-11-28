@@ -58,9 +58,29 @@ const order = (status = 'packed') =>
 	});
 
 function build(
-	options: { status?: string; settings?: object; noBalance?: boolean; noNotices?: boolean; withSet?: boolean } = {},
+	options: {
+		status?: string;
+		settings?: object;
+		noBalance?: boolean;
+		noNotices?: boolean;
+		withSet?: boolean;
+		/** A free item under the Georgette, and a line saved before lines had ids. */
+		withLinked?: boolean;
+	} = {},
 ) {
 	let stored = order(options.status);
+	if (options.withLinked) {
+		const [first] = stored.lines;
+		const { lineId: _lineId, ...loose } = first!;
+		stored = {
+			...stored,
+			lines: [
+				...stored.lines,
+				{ ...first!, lineId: 'free', role: 'free', parentLineId: 'b', lineTotalINR: 0, lineTotalPaid: 0 },
+				{ ...loose, sku: 'OLD-1', lineTotalINR: 0, lineTotalPaid: 0 },
+			],
+		};
+	}
 	// A set's own line: no parcel counts it, and it leaves with the last of the order's pieces.
 	if (options.withSet)
 		stored = { ...stored, lines: [...stored.lines, { ...stored.lines[0]!, lineId: 'set', role: 'bundle' }] };
@@ -576,5 +596,104 @@ describe('parcel facts for the status machine and the messages', () => {
 			await move(made.service, parcel.id, 'delivered', made.stored().revision);
 		expect(made.stored().status).toBe('delivered');
 		expect(made.notices.send).not.toHaveBeenCalled();
+	});
+});
+
+describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () => {
+	const cancelWrite = (pieces: { lineId: string; quantity: number }[], revision: number) => ({
+		pieces,
+		cancel: { reason: 'customerAsked', note: 'Customer changed her mind' },
+		comment: null,
+		revision,
+	});
+
+	it('puts them back on sale, shrinks or drops their lines, and shows the money as paid ahead', async () => {
+		const made = build({ withLinked: true });
+		const released: number[][] = [];
+		Object.assign(made.service, {
+			stock: {
+				sell: async () => new Map(),
+				release: async (_order: Order, lines: Order['lines']) =>
+					void released.push(lines.map((l) => l.quantity)),
+			},
+		});
+		await expect(
+			made.service.cancelWaiting('ord_1', cancelWrite([{ lineId: 'c', quantity: 1 }], 0), STAFF, NOW),
+		).rejects.toMatchObject(refusal('parcel_cancel_not_now'));
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		await expect(
+			made.service.cancelWaiting(
+				'ord_1',
+				cancelWrite([{ lineId: 'a', quantity: 2 }], made.stored().revision),
+				STAFF,
+				NOW,
+			),
+		).rejects.toMatchObject(refusal('parcel_lineAlreadyShipped'));
+		for (const lineId of ['b', 'free']) {
+			await expect(
+				made.service.cancelWaiting(
+					'ord_1',
+					cancelWrite([{ lineId, quantity: 1 }], made.stored().revision),
+					STAFF,
+					NOW,
+				),
+			).rejects.toMatchObject(refusal('parcel_cancel_linked'));
+		}
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite(
+				[
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'c', quantity: 2 },
+				],
+				made.stored().revision,
+			),
+			STAFF,
+			NOW,
+		);
+		expect(released).toEqual([[1, 2]]);
+		expect(saved.lines.map((line) => [line.lineId, line.quantity, line.lineTotalINR])).toEqual([
+			['a', 1, 1_000],
+			['b', 1, 1_000],
+			['free', 2, 0],
+			[undefined, 2, 0],
+		]);
+		expect(saved.balance).toMatchObject({ goodsINR: 2_000, paidAheadINR: 3_000 });
+		expect(saved.history.at(-1)).toMatchObject({
+			kind: 'lineRemoved',
+			comment: 'Customer changed her mind',
+			detail: { waiting: true, sku: 'SAR-a,SAR-c', quantity: 3, amountINR: 3_000, reason: 'customerAsked' },
+		});
+	});
+
+	it('works while the order is out for delivery too', async () => {
+		const made = build({ status: 'out_for_delivery' });
+		made.shipments.push({
+			id: 'shp_old',
+			orderId: 'ord_1',
+			number: 'ST-2611-482190/P1',
+			lineIds: ['a'],
+			pieces: [{ lineId: 'a', quantity: 1 }],
+			mode: 'manual',
+			provider: null,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			trackingUrl: null,
+			shippedOn: '2026-11-27',
+			deliveredOn: null,
+			pod: null,
+			events: [],
+			status: 'out_for_delivery',
+			extraDeliveryINR: 0,
+			createdBy: null,
+			createdAt: '2026-11-27T05:00:00.000Z',
+		});
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite([{ lineId: 'b', quantity: 1 }], 0),
+			STAFF,
+			NOW,
+		);
+		expect(saved.lines.map((line) => line.lineId)).toEqual(['a', 'c']);
 	});
 });

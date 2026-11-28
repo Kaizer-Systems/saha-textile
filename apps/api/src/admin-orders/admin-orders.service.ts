@@ -50,6 +50,7 @@ import {
 	parcelProblem,
 	piecesOf,
 	shipmentProgress,
+	shrinkLine,
 	shipmentStatusOf,
 	isRequestActive,
 	istDay,
@@ -1290,6 +1291,84 @@ export class AdminOrdersService {
 				`parcel:${shipmentId}:delivered`,
 			);
 		return this.detail(id, now);
+	}
+
+	/**
+	 * OD11 Q2 (brief approved 28 Nov): once a parcel has left, pieces still waiting for one can be cancelled. They go
+	 * back on sale at once; the line keeps its other pieces (its money and tax shrink by the same share) or goes when
+	 * none are left; the balance is worked out again, so money paid for them shows as paid ahead for the refund.
+	 * A piece of a set, or a line with pieces beneath it, is not cancelled this way.
+	 */
+	async cancelWaiting(
+		id: string,
+		input: {
+			pieces: readonly ParcelPiece[];
+			cancel: { reason: string; note: string | null };
+			comment: string | null;
+			revision: number;
+		},
+		actor: Actor,
+		now = new Date(),
+	): Promise<Order> {
+		const order = await this.get(id);
+		const shipments = await this.shipments.listByOrder(id);
+		if (!shipments.length || (order.status !== 'shipped' && order.status !== 'out_for_delivery')) {
+			throw new ConflictException(
+				codedRefusal('parcel_cancel_not_now', 'Pieces can be cancelled here only once a parcel has left', 'id'),
+			);
+		}
+		this.refuseParcel(order, shipments, input.pieces);
+		const taking = new Map<string, number>();
+		for (const piece of input.pieces) taking.set(piece.lineId, (taking.get(piece.lineId) ?? 0) + piece.quantity);
+		const linked = order.lines.some(
+			(line) =>
+				!!line.lineId &&
+				taking.has(line.lineId) &&
+				(!!line.parentLineId || order.lines.some((child) => child.parentLineId === line.lineId)),
+		);
+		if (linked) {
+			throw new BadRequestException(
+				codedRefusal('parcel_cancel_linked', 'A piece of a set is cancelled with its set', 'pieces'),
+			);
+		}
+		const at = now.toISOString();
+		const cancelled = order.lines.flatMap((line) => {
+			const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
+			return count ? [{ line, count }] : [];
+		});
+		return this.transactions.withTransaction(async (context) => {
+			await this.stock.release(
+				order,
+				cancelled.map(({ line, count }) => ({ ...line, quantity: count })),
+				actor.id,
+				context,
+				at,
+			);
+			const lines = order.lines.flatMap((line) => {
+				const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
+				if (!count) return [line];
+				const kept = shrinkLine(line, line.quantity - count);
+				return kept ? [kept] : [];
+			});
+			return this.settle({ ...order, lines }, input.revision, actor, at, context, {
+				kind: 'lineRemoved',
+				comment: input.comment ?? input.cancel.note,
+				detail: {
+					reason: input.cancel.reason,
+					waiting: true,
+					sku: cancelled.map(({ line }) => line.sku).join(','),
+					quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
+					title: cancelled.map(({ line }) => line.title.en).join(', '),
+					amountINR:
+						Math.round(
+							cancelled.reduce(
+								(sum, { line, count }) => sum + (line.lineTotalINR * count) / line.quantity,
+								0,
+							) * 100,
+						) / 100,
+				},
+			});
+		});
 	}
 
 	/**

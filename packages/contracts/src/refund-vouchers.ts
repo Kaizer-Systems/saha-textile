@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { StatusChangeWrite } from './order-admin';
+import { ParcelPiece } from './order-payment';
 import { IsoDate } from './purchasing';
 
 /**
@@ -77,3 +78,18 @@ export const CancelAndRefundWrite = z.object({
 	refund: RefundHowWrite,
 });
 export type CancelAndRefundWrite = z.infer<typeof CancelAndRefundWrite>;
+
+/**
+ * OD11 Q2 (brief approved 28 Nov): once a parcel has left, pieces still waiting for one can be cancelled. They go back
+ * on sale; the money paid for them comes back with a refund voucher, or, for pieces already on a tax invoice, a credit
+ * note draft. The cancel reason and how the money goes back are the Cancel and refund fields.
+ */
+export const WaitingPiecesCancelWrite = CancelAndRefundWrite.extend({ pieces: z.array(ParcelPiece).min(1) });
+export type WaitingPiecesCancelWrite = z.infer<typeof WaitingPiecesCancelWrite>;
+
+/** What cancelling waiting pieces gave back: the vouchers made, and the credit note drafted for invoiced pieces. */
+export const WaitingPiecesCancelResult = z.object({
+	vouchers: z.array(RefundVoucher),
+	creditNoteId: Id.nullable(),
+});
+export type WaitingPiecesCancelResult = z.infer<typeof WaitingPiecesCancelResult>;

@@ -1,3 +1,4 @@
+import type { OrderLine } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -9,6 +10,7 @@ import {
 	piecesOf,
 	shipmentProgress,
 	shipmentStatusOf,
+	shrinkLine,
 } from '../src/orders/shipments';
 
 const lines = [
@@ -156,5 +158,51 @@ describe('split shipments (OD11)', () => {
 		expect(parcelCanMove('shipped', 'delivered')).toBe(true);
 		expect(parcelCanMove('delivered', 'out_for_delivery')).toBe(false);
 		expect(parcelCanMove('out_for_delivery', 'out_for_delivery')).toBe(false);
+	});
+});
+
+describe('cancelling pieces still waiting (OD11 Q2)', () => {
+	const line: OrderLine = {
+		lineId: 'a',
+		productId: 'p_a',
+		title: { en: 'Banarasi' },
+		sku: 'BAN-1',
+		variationId: null,
+		attributes: {},
+		addons: [],
+		categoryIds: [],
+		held: false,
+		role: 'product',
+		parentLineId: null,
+		set: null,
+		quantity: 3,
+		unitPriceINR: 1_000,
+		unitPricePaid: 12.1,
+		lineTotalINR: 3_000,
+		lineTotalPaid: 36.3,
+		couponINR: 300,
+		tax: { hsn: '5007', ratePercent: 5, taxableINR: 2_571.43, taxINR: 128.57 },
+	};
+
+	it('shrinks the money, coupon and tax by the same share, keeping unit prices', () => {
+		expect(shrinkLine(line, 1)).toMatchObject({
+			quantity: 1,
+			unitPriceINR: 1_000,
+			lineTotalINR: 1_000,
+			lineTotalPaid: 12.1,
+			couponINR: 100,
+			tax: { taxableINR: 857.14, taxINR: 42.86 },
+		});
+	});
+
+	it('drops a line with nothing left, and leaves tax unknown when it was', () => {
+		expect(shrinkLine(line, 0)).toBeNull();
+		const unknown = shrinkLine(
+			{ ...line, tax: { hsn: null, ratePercent: null, taxableINR: null, taxINR: null } },
+			2,
+		);
+		expect(unknown?.tax).toEqual({ hsn: null, ratePercent: null, taxableINR: null, taxINR: null });
+		const { tax: _tax, ...untaxed } = line;
+		expect(shrinkLine(untaxed, 2)).not.toHaveProperty('tax');
 	});
 });

@@ -1,4 +1,4 @@
-import type { OrderPayment, RefundVoucherStatus } from '@saha-textile/contracts';
+import type { OrderPayment, RefundVoucher, RefundVoucherStatus } from '@saha-textile/contracts';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -54,4 +54,21 @@ export function refundInPaymentCurrency(
 	const amountMinor = whole ? paidMinor : Math.round((refundINR / payment.amountINR) * paidMinor);
 	const fits = paise(refundINR) <= paise(payment.amountINR) && amountMinor <= paidMinor - alreadyRefundedMinor;
 	return { currency: payment.currency, amountMinor, fits };
+}
+
+/**
+ * OD11 Q2: what is still left to give back on one payment after the vouchers already made on it, in rupees and in the
+ * payment's own currency (minor units), and how many there were. A part refund (pieces cancelled) leaves the rest;
+ * cancelling the order later gives back only what is left, never the whole payment again.
+ */
+export function refundLeft(
+	payment: Pick<OrderPayment, 'id' | 'amountINR' | 'amount'>,
+	vouchers: readonly Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'amount'>[],
+): { inrPaise: number; minor: number; count: number } {
+	const own = vouchers.filter((voucher) => voucher.paymentId === payment.id);
+	return {
+		inrPaise: paise(payment.amountINR) - own.reduce((sum, voucher) => sum + paise(voucher.amountINR), 0),
+		minor: paise(payment.amount) - own.reduce((sum, voucher) => sum + paise(voucher.amount), 0),
+		count: own.length,
+	};
 }

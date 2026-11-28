@@ -28,6 +28,7 @@ export interface OrderDoc {
 	lastPayAt?: string | null;
 	buyer?: Record<string, unknown>;
 	balance?: Record<string, unknown>;
+	shipsFromLocationId?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -67,6 +68,11 @@ const OrderSchema = new Schema<OrderDoc>(
 		buyer: { type: Schema.Types.Mixed },
 		/** Running money in rupees (due, paid ahead…); declared so filters on its parts stay. */
 		balance: { type: Schema.Types.Mixed },
+		/**
+		 * The location the order ships from (a store's counter sale, a routed order); declared so a filter on it stays
+		 * under strictQuery (brief 26 B7: a location's open orders were counted across every location).
+		 */
+		shipsFromLocationId: { type: String, default: null },
 		/** Shop orders: the 15-minute hold from Pay (OD1); the hold sweep looks for ones that ran out. */
 		holdUntil: { type: String, default: null },
 		/** Shop orders: when Pay was last pressed; the sweep cancels one still unpaid a day later (owner, 2026-11-27). */
@@ -78,6 +84,7 @@ const OrderSchema = new Schema<OrderDoc>(
 OrderSchema.index({ orderNumber: 1 }, { unique: true });
 OrderSchema.index({ userId: 1, createdAt: -1 });
 OrderSchema.index({ status: 1 });
+OrderSchema.index({ shipsFromLocationId: 1, status: 1 });
 OrderSchema.index({ status: 1, createdAt: -1 });
 /** The admin home page's newest orders, in any status. */
 OrderSchema.index({ createdAt: -1 });

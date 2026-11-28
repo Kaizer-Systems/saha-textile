@@ -1,4 +1,4 @@
-import { StockTransfer, TRANSFER_CHIPS, type TransferChip } from '@saha-textile/contracts';
+import { StockTransfer, TRANSFER_CHIPS, type BranchInvoice, type TransferChip } from '@saha-textile/contracts';
 import type { TransactionContext, TransferRepository } from '@saha-textile/core-domain';
 
 import type { AggregateDoc } from '../models/purchasing.model';
@@ -130,6 +130,24 @@ export class MongoTransferRepository implements TransferRepository {
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(transferOf);
+	}
+
+	async branchInvoicesFrom(
+		gstin: string,
+		from: string,
+		to: string,
+	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>> {
+		const docs = await StockTransferModel.find({
+			'branchInvoice.fromGstin': gstin,
+			'branchInvoice.date': { $gte: from, $lte: to },
+		})
+			.sort({ 'branchInvoice.date': 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		// The query matched on the invoice, so every one has it.
+		return docs
+			.map(transferOf)
+			.filter((t): t is StockTransfer & { branchInvoice: BranchInvoice } => !!t.branchInvoice);
 	}
 }
 

@@ -3,8 +3,8 @@ title: Stock transfers
 description: Stock by location, requests between locations, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-24'
-search_keywords: stock transfer branch transfer location warehouse store request approve pack dispatch receive delivery challan rule 55 branch invoice IGST e-way bill stock in transit transit loss carrier claim seal checklist cost layer FIFO
+last_verified: '2026-11-29'
+search_keywords: stock transfer branch transfer location warehouse store request approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
     - packages/core-domain/src/locations/transfer-rules.ts
@@ -24,27 +24,28 @@ Stock › Stock by location lists each item's stock on hand at every active loca
 
 ## Steps
 
-| Step       | Who                                | What happens                                                                                                                                                                     |
-| ---------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Requested  | A person at the receiving location | `TR/26-27/000019`: which item, from which location (with what it has free), how many, needed by, a note. Nothing moves.                                                          |
-| Approved   | The sender (`transfer.manage`)     | The pieces are kept for the transfer at the sender (reserved: nobody else can sell them). Refused when the sender hasn't that many free. Or rejected with a reason.              |
-| Packing    | The sender                         | The stock-out checklist: tick or scan every piece, seal number, boxes, photos of the sealed boxes, vehicle or courier, the e-way bill. Saved as it goes.                         |
-| In transit | The sender: Dispatch               | Off until every piece is packed, the seal number is in, and the e-way bill number when the value at cost reaches the threshold (Settings › E-invoice and e-way bill). See below. |
-| Received   | The receiving location             | The stock-in checklist: what arrived and how much of it is damaged, per line.                                                                                                    |
-| Cancelled  | Either end, before dispatch        | With a reason; anything kept is let go.                                                                                                                                          |
+| Step       | Who                                | What happens                                                                                                                                                                                                                                   |
+| ---------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requested  | A person at the receiving location | `TR/26-27/000019`: which item, from which location (with what it has free), how many, needed by, a note. Nothing moves. Refused to or from another State when that end has no GST registration there.                                          |
+| Approved   | The sender (`transfer.manage`)     | The pieces are kept for the transfer at the sender (reserved: nobody else can sell them). Refused when the sender hasn't that many free. Or rejected with a reason.                                                                            |
+| Packing    | The sender                         | The stock-out checklist: tick or scan every piece, seal number, boxes, photos of the sealed boxes, vehicle or courier, the e-way bill. Saved as it goes.                                                                                       |
+| In transit | The sender: Dispatch               | Off until every piece is packed, the seal number is in, and the e-way bill number when the consignment's value reaches the threshold (Settings › E-invoice and e-way bill): at cost on a challan, with its tax on a branch invoice. See below. |
+| Received   | The receiving location             | The stock-in checklist: what arrived and how much of it is damaged, per line.                                                                                                                                                                  |
+| Cancelled  | Either end, before dispatch        | With a reason; anything kept is let go.                                                                                                                                                                                                        |
 
 ## Dispatch
 
 - The pieces leave the sender oldest first: its own cost layers, and layers from before locations when it is the default stock location. A piece with no recorded cost is refused.
 - **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax.
-- **To another GSTIN (N8):** two GSTINs are two persons under GST, so it is a supply at cost with IGST on a tax invoice from the sender's own series. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate.
+- **To another GSTIN (N8):** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate. The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
+- **Another State needs a registration at each end.** A location in another State with no GST registration of its own can't send or receive a transfer; within one State such a location shares the challan path.
 
 ## Receiving
 
 - What arrived (good or damaged) enters the receiver's stock at the cost it left at: the layers are made again at the receiver with their original dates. Damaged pieces are held, not for sale.
 - Short pieces are taken from the newest layers and become a **claim on the carrier** (Claims on carriers Dr) or a **transit loss** (Transit loss Dr), chosen on the checklist. The transfer reads "Received short".
-- Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr.
-- Across GSTINs: Stock-in-hand Dr · Input IGST Dr on what arrived · claim or loss Dr (cost and its IGST: no input credit on lost goods) · Branch account Cr. Company reports net the branch accounts and branch transfer sales out.
+- Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr. Short pieces are goods lost (s.17(5)(h)), so the input tax claimed when they were bought is taken back at each line's rate: Stock loss Dr · Input CGST Cr · Input SGST Cr. A short line with no HSN or rate is refused until the product has one.
+- Across GSTINs: Stock-in-hand Dr · Input IGST (or CGST and SGST) Dr on what arrived · claim or loss Dr (cost and its tax: no input credit on lost goods) · Branch account Cr. Company reports net the branch accounts and branch transfer sales out.
 
 Shared chart v4 adds the Transit loss and Claims on carriers ledgers; existing books receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
 

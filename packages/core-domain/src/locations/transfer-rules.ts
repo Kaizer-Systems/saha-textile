@@ -5,7 +5,8 @@ import { gstRateFor } from '../invoicing/tax-invoice-rules';
 /**
  * Stock transfers between locations (accounts brief N; owner-approved D15, D19). Pure: the API moves the stock and
  * posts with these. A transfer within one GSTIN only moves stock at cost through Stock in transit; to another GSTIN it is
- * a supply between two persons under GST, made at cost with IGST, the branch accounts cancelling out across the company.
+ * a supply between two persons under GST, made at cost with IGST (CGST and SGST between two GSTINs of one State), the
+ * branch accounts cancelling out across the company.
  */
 
 const paise = (inr: number): number => Math.round(inr * 100);
@@ -88,16 +89,33 @@ export interface BranchInvoiceLine {
 
 export type BranchInvoiceProblem = { sku: string; problem: 'hsn_missing' | 'hsn_rate_missing' };
 
-/** The branch transfer's taxable value and IGST, line by line; a line with no rate is a problem, not ₹0 tax. */
-export function branchInvoice(lines: readonly BranchInvoiceLine[]): {
-	problems: BranchInvoiceProblem[];
-	lines: Array<BranchInvoiceLine & { ratePercent: number; igstINR: number }>;
-	taxableINR: number;
+/** A branch invoice line's tax: IGST between States; CGST and SGST, half the rate each, between two GSTINs of one State. */
+export interface BranchTax {
 	igstINR: number;
+	cgstINR: number;
+	sgstINR: number;
+}
+
+/** REQUEST-37: two GSTINs are in one State when their first two digits (the State code) match. */
+export function gstinsInOneState(fromGstin: string, toGstin: string): boolean {
+	return fromGstin.slice(0, 2) === toGstin.slice(0, 2);
+}
+
+/**
+ * The branch transfer's taxable value and tax, line by line; a line with no rate is a problem, not ₹0 tax. Between two
+ * GSTINs of one State (`intraState`) the tax is CGST and SGST, each worked at half the rate; otherwise IGST.
+ */
+export function branchInvoice(
+	lines: readonly BranchInvoiceLine[],
+	intraState = false,
+): BranchTax & {
+	problems: BranchInvoiceProblem[];
+	lines: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }>;
+	taxableINR: number;
 	totalINR: number;
 } {
 	const problems: BranchInvoiceProblem[] = [];
-	const out: Array<BranchInvoiceLine & { ratePercent: number; igstINR: number }> = [];
+	const out: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }> = [];
 	for (const line of lines) {
 		if (!line.hsn) {
 			problems.push({ sku: line.sku, problem: 'hsn_missing' });
@@ -109,27 +127,50 @@ export function branchInvoice(lines: readonly BranchInvoiceLine[]): {
 			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
 			continue;
 		}
-		out.push({ ...line, ratePercent: rate, igstINR: rupees(Math.round((paise(line.valueINR) * rate) / 100)) });
+		const half = rupees(Math.round((paise(line.valueINR) * rate) / 200));
+		const whole = rupees(Math.round((paise(line.valueINR) * rate) / 100));
+		out.push({
+			...line,
+			ratePercent: rate,
+			igstINR: intraState ? 0 : whole,
+			cgstINR: intraState ? half : 0,
+			sgstINR: intraState ? half : 0,
+		});
 	}
-	const taxablePaise = out.reduce((sum, l) => sum + paise(l.valueINR), 0);
-	const igstPaise = out.reduce((sum, l) => sum + paise(l.igstINR), 0);
+	const total = (pick: (l: BranchTax & BranchInvoiceLine) => number) => out.reduce((s, l) => s + paise(pick(l)), 0);
+	const taxablePaise = total((l) => l.valueINR);
+	const igstPaise = total((l) => l.igstINR);
+	const cgstPaise = total((l) => l.cgstINR);
+	const sgstPaise = total((l) => l.sgstINR);
 	return {
 		problems,
 		lines: out,
 		taxableINR: rupees(taxablePaise),
 		igstINR: rupees(igstPaise),
-		totalINR: rupees(taxablePaise + igstPaise),
+		cgstINR: rupees(cgstPaise),
+		sgstINR: rupees(sgstPaise),
+		totalINR: rupees(taxablePaise + igstPaise + cgstPaise + sgstPaise),
 	};
 }
 
+const HEADS = ['igst', 'cgst', 'sgst'] as const;
+const headPaise = (input: { igstINR: number; cgstINR?: number; sgstINR?: number }) => ({
+	igst: paise(input.igstINR),
+	cgst: paise(input.cgstINR ?? 0),
+	sgst: paise(input.sgstINR ?? 0),
+});
+
 /**
  * Dispatch: within one GSTIN the pieces leave the sender's stock for Stock in transit at cost; to another GSTIN the
- * sender supplies them at cost with IGST against the branch account, and their cost leaves its stock.
+ * sender supplies them at cost with its tax (IGST, or CGST and SGST within one State) against the branch account, and
+ * their cost leaves its stock.
  */
 export function transferDispatchPosting(input: {
 	crossGstin: boolean;
 	costINR: number;
 	igstINR: number;
+	cgstINR?: number;
+	sgstINR?: number;
 }): TransferPostingRow[] {
 	const cost = paise(input.costINR);
 	if (!input.crossGstin)
@@ -137,11 +178,16 @@ export function transferDispatchPosting(input: {
 			{ role: 'stock_in_transit', at: 'sender', debitPaise: cost },
 			{ role: 'stock_in_hand', at: 'sender', creditPaise: cost },
 		];
-	const igst = paise(input.igstINR);
+	const tax = headPaise(input);
+	const taxTotal = tax.igst + tax.cgst + tax.sgst;
 	return [
-		{ role: 'branch_account', at: 'sender', debitPaise: cost + igst },
+		{ role: 'branch_account', at: 'sender', debitPaise: cost + taxTotal },
 		{ role: 'branch_transfer_sales', at: 'sender', creditPaise: cost },
-		...(igst ? [{ role: 'output_igst', at: 'sender' as const, creditPaise: igst }] : []),
+		...HEADS.filter((head) => tax[head]).map((head) => ({
+			role: `output_${head}`,
+			at: 'sender' as const,
+			creditPaise: tax[head],
+		})),
 		{ role: 'cost_of_goods_sold', at: 'sender', debitPaise: cost },
 		{ role: 'stock_in_hand', at: 'sender', creditPaise: cost },
 	];
@@ -149,14 +195,16 @@ export function transferDispatchPosting(input: {
 
 /**
  * Receipt: what arrived (good or damaged) enters the receiver's stock at the cost it left at; what is short becomes a
- * claim on the carrier or a transit loss. Across GSTINs the receiver takes input IGST only on what arrived (no credit
- * on goods lost), the short piece's tax going into the claim or the loss, against the branch account.
+ * claim on the carrier or a transit loss. Across GSTINs the receiver takes input tax only on what arrived (no credit
+ * on goods lost), each head's share of the short pieces going into the claim or the loss, against the branch account.
  */
 export function transferReceivePosting(input: {
 	crossGstin: boolean;
 	costINR: number;
 	arrivedCostINR: number;
 	igstINR: number;
+	cgstINR?: number;
+	sgstINR?: number;
 	short: ShortPieces;
 }): TransferPostingRow[] {
 	const cost = paise(input.costINR);
@@ -169,17 +217,63 @@ export function transferReceivePosting(input: {
 			...(shortCost ? [{ role: shortRole, at: 'receiver' as const, debitPaise: shortCost }] : []),
 			{ role: 'stock_in_transit', at: 'sender', creditPaise: cost },
 		];
-	const igst = paise(input.igstINR);
-	const arrivedIgst = cost ? Math.round((igst * arrived) / cost) : 0;
-	const shortIgst = igst - arrivedIgst;
+	const tax = headPaise(input);
+	const credit = HEADS.map((head) => ({ head, paise: cost ? Math.round((tax[head] * arrived) / cost) : 0 }));
+	const taxTotal = tax.igst + tax.cgst + tax.sgst;
+	const shortTax = taxTotal - credit.reduce((s, c) => s + c.paise, 0);
 	return [
 		...(arrived ? [{ role: 'stock_in_hand', at: 'receiver' as const, debitPaise: arrived }] : []),
-		...(arrivedIgst ? [{ role: 'input_igst', at: 'receiver' as const, debitPaise: arrivedIgst }] : []),
-		...(shortCost + shortIgst
-			? [{ role: shortRole, at: 'receiver' as const, debitPaise: shortCost + shortIgst }]
+		...credit
+			.filter((c) => c.paise)
+			.map((c) => ({ role: `input_${c.head}`, at: 'receiver' as const, debitPaise: c.paise })),
+		...(shortCost + shortTax
+			? [{ role: shortRole, at: 'receiver' as const, debitPaise: shortCost + shortTax }]
 			: []),
-		{ role: 'branch_account', at: 'receiver', creditPaise: cost + igst },
+		{ role: 'branch_account', at: 'receiver', creditPaise: cost + taxTotal },
 	];
+}
+
+/**
+ * REQUEST-37 (s.17(5)(h)): within one GSTIN, pieces short on arrival are goods lost, so the input tax claimed when they
+ * were bought is taken back: each line's short value at its GST rate. A short line with no HSN or rate is named, since
+ * its tax can't be worked out.
+ */
+export function transitLossInputTax(
+	lines: readonly { sku: string; hsn: string | null; shortQuantity: number; shortValueINR: number }[],
+): { taxINR: number; problems: BranchInvoiceProblem[] } {
+	const problems: BranchInvoiceProblem[] = [];
+	let tax = 0;
+	for (const line of lines) {
+		if (!line.shortQuantity || !line.shortValueINR) continue;
+		if (!line.hsn) {
+			problems.push({ sku: line.sku, problem: 'hsn_missing' });
+			continue;
+		}
+		// The rate of a piece at what the short pieces cost (a garment's rate follows its price).
+		const rate = gstRateFor(line.hsn, line.shortValueINR / line.shortQuantity);
+		if (rate === null) {
+			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
+			continue;
+		}
+		tax += Math.round((paise(line.shortValueINR) * rate) / 100);
+	}
+	return { taxINR: rupees(tax), problems };
+}
+
+/**
+ * REQUEST-37: goods moved to a location in another State travel between two GSTINs, so each end needs its own GST
+ * registration there; within one State a location without one simply shares the challan path.
+ */
+export function transferRegistrationProblem(input: {
+	fromStateCode: string | undefined;
+	toStateCode: string | undefined;
+	fromGstin: string | null;
+	toGstin: string | null;
+}): 'transfer_sender_unregistered' | 'transfer_receiver_unregistered' | null {
+	if (input.fromStateCode === input.toStateCode) return null;
+	if (!input.fromGstin) return 'transfer_sender_unregistered';
+	if (!input.toGstin) return 'transfer_receiver_unregistered';
+	return null;
 }
 
 /** N5: why Dispatch is off, one reason per unmet check; an empty list lets it go. */

@@ -98,6 +98,7 @@ function build(
 		{ findById: async () => null } as never,
 		{ collect: vi.fn() },
 		schemes as never,
+		{ branchInvoicesFrom: async () => [] } as never,
 	);
 	return { service, drafts, invoices, schemes };
 }

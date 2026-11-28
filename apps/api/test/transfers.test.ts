@@ -22,6 +22,7 @@ const LOCATIONS = [
 		shipsOnline: true,
 		createdAt: '2026-01-01',
 		gstRegistrationId: 'reg_wb',
+		stateCode: '19',
 	},
 	{
 		id: 'loc_sl',
@@ -31,6 +32,7 @@ const LOCATIONS = [
 		shipsOnline: false,
 		createdAt: '2026-02-01',
 		gstRegistrationId: 'reg_wb',
+		stateCode: '19',
 	},
 	{
 		id: 'loc_aga',
@@ -40,6 +42,7 @@ const LOCATIONS = [
 		shipsOnline: false,
 		createdAt: '2026-03-01',
 		gstRegistrationId: 'reg_tr',
+		stateCode: '16',
 	},
 	{
 		id: 'loc_nogst',
@@ -49,6 +52,28 @@ const LOCATIONS = [
 		shipsOnline: false,
 		createdAt: '2026-03-01',
 		gstRegistrationId: null,
+		stateCode: '19',
+	},
+	// REQUEST-37: a second GSTIN in West Bengal (another business vertical), and an Odisha store with no registration.
+	{
+		id: 'loc_wb2',
+		name: 'Gariahat studio',
+		active: true,
+		warehouse: false,
+		shipsOnline: false,
+		createdAt: '2026-04-01',
+		gstRegistrationId: 'reg_wb2',
+		stateCode: '19',
+	},
+	{
+		id: 'loc_od',
+		name: 'Bhubaneswar pop-up',
+		active: true,
+		warehouse: false,
+		shipsOnline: false,
+		createdAt: '2026-04-01',
+		gstRegistrationId: null,
+		stateCode: '21',
 	},
 	{
 		id: 'loc_old',
@@ -58,6 +83,7 @@ const LOCATIONS = [
 		shipsOnline: false,
 		createdAt: '2025-01-01',
 		gstRegistrationId: null,
+		stateCode: '19',
 	},
 ];
 const FACTS: Record<string, Record<string, unknown>> = {
@@ -202,6 +228,7 @@ function setup(
 				({
 					reg_wb: { id: 'reg_wb', gstin: '19DBYPS6736R1ZZ' },
 					reg_tr: { id: 'reg_tr', gstin: '16AAAAA0000A1Z5' },
+					reg_wb2: { id: 'reg_wb2', gstin: '19DBYPS6736R2ZY' },
 				})[id] ?? null,
 		} as never,
 		{
@@ -551,7 +578,7 @@ describe('receiving (N6)', () => {
 			{
 				lines: [
 					{ lineId: kan!.lineId, arrived: 1, damaged: 1, note: 'stained' },
-					{ lineId: mul!.lineId, arrived: 0, damaged: 0, note: '' },
+					{ lineId: mul!.lineId, arrived: 10, damaged: 0, note: '' },
 				],
 				short: 'transit_loss',
 				version: t.version,
@@ -570,10 +597,15 @@ describe('receiving (N6)', () => {
 			reason: 'damaged',
 			note: `Arrived damaged on ${t.number}: stained`,
 		});
+		// Hand-worked: arrived 4,000 (the oldest saree) + 10 x 12; short the 4,200 saree, whose 5% input tax (210) goes
+		// back as CGST and SGST (s.17(5)(h)).
 		expect(s.posted.at(-1)!.lines).toEqual([
-			{ ledger: { role: 'stock_in_hand' }, locationId: 'loc_sl', debitPaise: 400_000 },
-			{ ledger: { role: 'transit_loss' }, locationId: 'loc_sl', debitPaise: 432_000 },
+			{ ledger: { role: 'stock_in_hand' }, locationId: 'loc_sl', debitPaise: 412_000 },
+			{ ledger: { role: 'transit_loss' }, locationId: 'loc_sl', debitPaise: 420_000 },
 			{ ledger: { role: 'stock_in_transit' }, locationId: 'loc_bar', creditPaise: 832_000 },
+			{ ledger: { role: 'stock_loss' }, locationId: 'loc_sl', debitPaise: 21_000 },
+			{ ledger: { role: 'input_cgst' }, locationId: 'loc_sl', creditPaise: 10_500 },
+			{ ledger: { role: 'input_sgst' }, locationId: 'loc_sl', creditPaise: 10_500 },
 		]);
 		const noNote = setup();
 		const n = await inTransit(noNote);
@@ -588,6 +620,42 @@ describe('receiving (N6)', () => {
 			NOW,
 		);
 		expect(noNote.holds[0]).toMatchObject({ note: `Arrived damaged on ${n.number}` });
+		// A short piece with no HSN can't have its input tax worked out, so the count is refused.
+		const bare = setup();
+		const m = await inTransit(bare, ask({ lines: [{ variantId: 'v_mul', quantity: 10 }] }));
+		await expect(
+			bare.service.receive(
+				m.id,
+				{
+					lines: [{ lineId: m.lines[0]!.lineId, arrived: 8, damaged: 0, note: '' }],
+					short: 'transit_loss',
+					version: m.version,
+				},
+				bare.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_hsn_missing:MUL-WHT');
+		// Nothing arrived: the whole line is lost, and its input tax (5% of 8,200) taken back.
+		const none = setup();
+		const z = await inTransit(none);
+		await none.service.receive(
+			z.id,
+			{
+				lines: [{ lineId: z.lines[0]!.lineId, arrived: 0, damaged: 0, note: '' }],
+				short: 'carrier_claim',
+				version: z.version,
+			},
+			none.principal,
+			NOW,
+		);
+		expect(none.moves.filter((m) => m['reasonCode'] === 'transfer_in')).toEqual([]);
+		expect(none.posted.at(-1)!.lines.map((l) => [l.ledger.role, l.debitPaise ?? -(l.creditPaise ?? 0)])).toEqual([
+			['carrier_claims_receivable', 820_000],
+			['stock_in_transit', -820_000],
+			['stock_loss', 41_000],
+			['input_cgst', -20_500],
+			['input_sgst', -20_500],
+		]);
 	});
 
 	it('takes the receiver’s IGST credit across GSTINs, and refuses a count that is missing or impossible', async () => {
@@ -728,7 +796,14 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			NOW,
 		);
 		expect(view.here).toBe('loc_sl');
-		expect(view.locations.map((l) => l.id)).toEqual(['loc_sl', 'loc_bar', 'loc_aga', 'loc_nogst']);
+		expect(view.locations.map((l) => l.id)).toEqual([
+			'loc_sl',
+			'loc_bar',
+			'loc_aga',
+			'loc_nogst',
+			'loc_wb2',
+			'loc_od',
+		]);
 		expect(view.items[0]).toMatchObject({
 			title: 'Kanchipuram Saree · Peacock Blue',
 			byLocation: { loc_bar: { onHand: 6, free: 5 }, loc_sl: { onHand: 0, free: 0 } },
@@ -836,5 +911,77 @@ describe('transfer routes', () => {
 			Array(4).fill(['transfer.manage']),
 		);
 		expect(Reflect.getMetadata('providers', TransfersModule)).toContain(TransfersService);
+	});
+});
+
+describe('States and GSTINs (REQUEST-37)', () => {
+	it('refuses a move to or from another State when that end has no GST registration there', async () => {
+		const s = setup();
+		await expect(s.service.request(ask({ toLocationId: 'loc_od' }), s.principal, NOW)).rejects.toThrow(
+			'transfer_receiver_unregistered',
+		);
+		await expect(
+			s.service.request(ask({ fromLocationId: 'loc_od', toLocationId: 'loc_bar' }), s.principal, NOW),
+		).rejects.toThrow('transfer_sender_unregistered');
+		// Within West Bengal a location with no registration of its own still takes the challan path.
+		expect((await s.service.request(ask({ toLocationId: 'loc_nogst' }), s.principal, NOW)).status).toBe(
+			'requested',
+		);
+	});
+
+	it('bills another GSTIN in the same State with CGST and SGST, posts both heads, and prints them', async () => {
+		const s = setup();
+		const t = await packing(s, ask({ toLocationId: 'loc_wb2' }));
+		const sent = await s.service.pack(t.id, pack(t), s.principal, NOW);
+		// Hand-worked: 2 sarees at cost 4,000 + 4,200 = 8,200; 5% split 2.5% + 2.5% = 205 + 205.
+		expect(sent.branchInvoice).toMatchObject({
+			fromGstin: '19DBYPS6736R1ZZ',
+			toGstin: '19DBYPS6736R2ZY',
+			taxableINR: 8_200,
+			igstINR: 0,
+			cgstINR: 205,
+			sgstINR: 205,
+			totalINR: 8_610,
+		});
+		expect(s.posted[0]!.lines.map((l) => [l.ledger.role, l.debitPaise ?? -(l.creditPaise ?? 0)])).toEqual([
+			['branch_account', 861_000],
+			['branch_transfer_sales', -820_000],
+			['output_cgst', -20_500],
+			['output_sgst', -20_500],
+			['cost_of_goods_sold', 820_000],
+			['stock_in_hand', -820_000],
+		]);
+		await s.service.receive(
+			sent.id,
+			{
+				lines: [{ lineId: sent.lines[0]!.lineId, arrived: 2, damaged: 0, note: '' }],
+				short: 'carrier_claim',
+				version: sent.version,
+			},
+			s.principal,
+			NOW,
+		);
+		expect(
+			s.posted.at(-1)!.lines.map((l) => [l.ledger.role, l.locationId, l.debitPaise ?? -(l.creditPaise ?? 0)]),
+		).toEqual([
+			['stock_in_hand', 'loc_wb2', 820_000],
+			['input_cgst', 'loc_wb2', 20_500],
+			['input_sgst', 'loc_wb2', 20_500],
+			['branch_account', 'loc_wb2', -861_000],
+		]);
+		await s.service.print(sent.id, s.principal);
+		const [doc, data] = s.printed[0] as [string, { taxHeading: string }];
+		expect([doc, data.taxHeading]).toEqual(['taxInvoice', 'CGST + SGST']);
+	});
+
+	it('wants the e-way bill when the branch invoice with its tax reaches the limit, though the cost alone is below it', async () => {
+		// Cost 8,200 is under 8,500; with 5% IGST the consignment is 8,610.
+		const s = setup({ threshold: 8_500 });
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
+			'transfer_cannot_dispatch:eway_bill_missing',
+		);
+		const fresh = await s.service.pack(t.id, pack(t, { ewayBillNumber: '341012345678' }), s.principal, NOW);
+		expect(fresh.branchInvoice?.totalINR).toBe(8_610);
 	});
 });

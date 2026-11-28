@@ -5,9 +5,12 @@ import {
 	branchInvoice,
 	dispatchBlockers,
 	drawnValueINR,
+	gstinsInOneState,
 	splitArrived,
 	transferDispatchPosting,
 	transferReceivePosting,
+	transferRegistrationProblem,
+	transitLossInputTax,
 } from '../src/locations/transfer-rules';
 
 /** Stock transfers (accounts brief N): the postings, the branch invoice, the layers that travel, and Dispatch's checks. */
@@ -180,5 +183,101 @@ describe('why Dispatch is off (N5)', () => {
 			['transit_loss', 'indirect_expenses'],
 			['carrier_claims_receivable', 'loans_and_advances'],
 		]);
+	});
+});
+
+describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', () => {
+	it('reads one State from the GSTINs’ first two digits', () => {
+		expect(gstinsInOneState('19DBYPS6736R1ZZ', '19DBYPS6736R2ZY')).toBe(true);
+		expect(gstinsInOneState('19DBYPS6736R1ZZ', '21DBYPS6736R1ZX')).toBe(false);
+	});
+
+	it('bills a branch in the same State with CGST and SGST at half the rate each', () => {
+		const invoice = branchInvoice(
+			[
+				{ sku: 'SAREE', hsn: '5007', quantity: 2, valueINR: 6_000.5 },
+				{ sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			],
+			true,
+		);
+		// 2.5% of 6,000.50 = 150.0125 → 150.01 each; 9% of 3,000 = 270 each.
+		expect(invoice.lines.map((l) => [l.sku, l.ratePercent, l.cgstINR, l.sgstINR, l.igstINR])).toEqual([
+			['SAREE', 5, 150.01, 150.01, 0],
+			['KURTA', 18, 270, 270, 0],
+		]);
+		expect([invoice.taxableINR, invoice.cgstINR, invoice.sgstINR, invoice.igstINR, invoice.totalINR]).toEqual([
+			9_000.5, 420.01, 420.01, 0, 9_840.52,
+		]);
+	});
+
+	it('posts CGST and SGST out at dispatch, and in on what arrived, the short share into the claim', () => {
+		const out = transferDispatchPosting({
+			crossGstin: true,
+			costINR: 10_000,
+			igstINR: 0,
+			cgstINR: 250,
+			sgstINR: 250,
+		});
+		expect(out.map((r) => [r.role, r.debitPaise ?? -(r.creditPaise ?? 0)])).toEqual([
+			['branch_account', 1_050_000],
+			['branch_transfer_sales', -1_000_000],
+			['output_cgst', -25_000],
+			['output_sgst', -25_000],
+			['cost_of_goods_sold', 1_000_000],
+			['stock_in_hand', -1_000_000],
+		]);
+		const back = transferReceivePosting({
+			crossGstin: true,
+			costINR: 10_000,
+			arrivedCostINR: 8_000,
+			igstINR: 0,
+			cgstINR: 250,
+			sgstINR: 250,
+			short: 'carrier_claim',
+		});
+		expect(back.map((r) => [r.role, r.debitPaise ?? -(r.creditPaise ?? 0)])).toEqual([
+			['stock_in_hand', 800_000],
+			['input_cgst', 20_000],
+			['input_sgst', 20_000],
+			['carrier_claims_receivable', 210_000],
+			['branch_account', -1_050_000],
+		]);
+		expect(sum(back, 'debitPaise')).toBe(sum(back, 'creditPaise'));
+	});
+
+	it('takes back the input tax of pieces lost within one GSTIN, at each short line’s rate, naming a line it can’t price', () => {
+		expect(
+			transitLossInputTax([
+				{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200 },
+				{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000 },
+				{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0 },
+				{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0 },
+			]),
+		).toEqual({ taxINR: 750, problems: [] });
+		expect(
+			transitLossInputTax([
+				{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10 },
+				{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10 },
+			]),
+		).toEqual({
+			taxINR: 0,
+			problems: [
+				{ sku: 'NOHSN', problem: 'hsn_missing' },
+				{ sku: 'TOY', problem: 'hsn_rate_missing' },
+			],
+		});
+	});
+
+	it('needs a registration at each end only when the goods leave the State', () => {
+		const at = (
+			fromStateCode: string | undefined,
+			toStateCode: string | undefined,
+			fromGstin: string | null,
+			toGstin: string | null,
+		) => transferRegistrationProblem({ fromStateCode, toStateCode, fromGstin, toGstin });
+		expect(at('19', '19', null, null)).toBeNull();
+		expect(at('19', '21', '19DBYPS6736R1ZZ', '21DBYPS6736R1ZX')).toBeNull();
+		expect(at('19', '21', null, '21DBYPS6736R1ZX')).toBe('transfer_sender_unregistered');
+		expect(at('19', '21', '19DBYPS6736R1ZZ', null)).toBe('transfer_receiver_unregistered');
 	});
 });

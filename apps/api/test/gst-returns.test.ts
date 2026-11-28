@@ -39,7 +39,7 @@ const terms = (from: string, over: Record<string, unknown> = {}) => ({
 	...over,
 });
 const REGISTRATIONS: Record<string, unknown> = {
-	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', terms: [terms('2026-04-01')] },
+	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing', terms: [terms('2026-04-01')] },
 	// Registered from December: November has no terms of its own.
 	reg_late: { id: 'reg_late', gstin: '19AABCG1234A1Z5', stateCode: '19', terms: [terms('2026-12-01')] },
 	// Monthly from January, then QRMP from July with no annual return.
@@ -148,6 +148,8 @@ function build(
 		rules?: readonly TaxRuleEntry[];
 		/** GSTR-3B's figures from the books and 2B; nothing happened unless given. */
 		books?: typeof NO_BOOKS;
+		/** Stock sent to the company's other GSTINs on a branch invoice (REQUEST-37). */
+		branches?: unknown[];
 	} = {},
 ) {
 	const store = new Map((options.drafts ?? []).map((d) => [d.id, d]));
@@ -199,6 +201,7 @@ function build(
 			deposited: heads(100),
 		})),
 	};
+	const branches = { branchInvoicesFrom: vi.fn(async () => options.branches ?? []) };
 	const service = new GstReturnsService(
 		drafts as never,
 		{ list: async () => options.filings ?? [] } as never,
@@ -215,8 +218,9 @@ function build(
 		} as never,
 		inputs,
 		schemes,
+		branches as never,
 	);
-	return { service, drafts, store, invoices, credit, debit, templates, inputs, schemes };
+	return { service, drafts, store, invoices, credit, debit, templates, inputs, schemes, branches };
 }
 
 /** GSTR-3B's figures from the books when nothing happened in the month. */
@@ -323,6 +327,55 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 		]);
 		expect(prepared.summary.length).toBeGreaterThan(0);
 		expect(prepared.portal).toMatchObject({ gstin: GSTIN });
+	});
+
+	it('reports stock sent to another GSTIN of the company as B2B: CGST and SGST within West Bengal, IGST to Odisha (REQUEST-37)', async () => {
+		const transfer = (
+			number: string,
+			toGstin: string,
+			tax: { igstINR: number; cgstINR: number; sgstINR: number },
+		) => ({
+			id: `tr_${number}`,
+			number,
+			fromLocationId: 'loc_kolkata',
+			updatedAt: at,
+			lines: [
+				{ lineId: 'l1', sku: 'SAREE-1', title: 'Tant saree', hsn: '50072090', quantity: 2, valueINR: 6_000 },
+			],
+			branchInvoice: {
+				number: `TI/26-27/${number}`,
+				date: '2026-11-12',
+				fromGstin: GSTIN,
+				toGstin,
+				taxableINR: 6_000,
+				...tax,
+				totalINR: 6_300,
+			},
+		});
+		const { service, branches } = build({
+			branches: [
+				transfer('000101', '19DBYPS6736R2ZY', { igstINR: 0, cgstINR: 150, sgstINR: 150 }),
+				transfer('000102', '21DBYPS6736R1ZX', { igstINR: 300, cgstINR: 0, sgstINR: 0 }),
+			],
+		});
+		const prepared = await service.prepare(prepare(), accountant, now);
+		expect(branches.branchInvoicesFrom).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
+		const b2b = (
+			prepared.portal as {
+				b2b: {
+					ctin: string;
+					inv: { inum: string; pos: string; itms: { itm_det: Record<string, number> }[] }[];
+				}[];
+			}
+		).b2b;
+		expect(b2b.map((row) => [row.ctin, row.inv[0]?.inum, row.inv[0]?.pos])).toEqual([
+			['19DBYPS6736R2ZY', 'TI/26-27/000101', '19'],
+			['21DBYPS6736R1ZX', 'TI/26-27/000102', '21'],
+		]);
+		expect(b2b.map((row) => row.inv[0]?.itms[0]?.itm_det)).toEqual([
+			expect.objectContaining({ txval: 6_000, rt: 5, camt: 150, samt: 150, iamt: 0 }),
+			expect.objectContaining({ txval: 6_000, rt: 5, iamt: 300, camt: 0, samt: 0 }),
+		]);
 	});
 
 	it('asks for 4-digit HSN when the registration has no terms for the month', async () => {

@@ -142,6 +142,7 @@ function build(earlier: GstReturnDraft[]) {
 		{ findById: async () => ({ displayName: 'Sudip Ghosh' }) } as never,
 		{ collect: async () => NO_BOOKS } as never,
 		{} as never,
+		{ branchInvoicesFrom: async () => [] } as never,
 	);
 	return { service, drafts };
 }

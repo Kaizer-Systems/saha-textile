@@ -32,10 +32,14 @@ import {
 	dispatchBlockers,
 	drawnValueINR,
 	fifoDraw,
+	gstinsInOneState,
+	inputTaxReversalPosting,
 	istDay,
 	splitArrived,
 	transferDispatchPosting,
 	transferReceivePosting,
+	transferRegistrationProblem,
+	transitLossInputTax,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type CompanyRepository,
@@ -170,6 +174,7 @@ export class TransfersService {
 		const all = await this.locations.list();
 		const active = (id: string) => all.find((l) => l.id === id && l.active);
 		if (!active(write.fromLocationId) || !active(write.toLocationId)) throw refuse('location_unknown');
+		await this.registrations(all, write.fromLocationId, write.toLocationId);
 		const facts = await this.items.items(write.lines.map((l) => l.variantId));
 		const lines: TransferLine[] = write.lines.map((line) => {
 			const fact = facts.get(line.variantId);
@@ -406,6 +411,24 @@ export class TransfersService {
 		return location?.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null;
 	}
 
+	/** Each end's GST registration; a move to another State is refused unless both have one (REQUEST-37). */
+	private async registrations(all: readonly Location[], fromId: string, toId: string) {
+		const byId = new Map(all.map((l) => [l.id, l]));
+		const stateOf = new Map(all.map((l) => [l.id, l.stateCode]));
+		const [sender, receiver] = await Promise.all([
+			this.registrationOf(byId.get(fromId)),
+			this.registrationOf(byId.get(toId)),
+		]);
+		const problem = transferRegistrationProblem({
+			fromStateCode: stateOf.get(fromId),
+			toStateCode: stateOf.get(toId),
+			fromGstin: sender?.gstin ?? null,
+			toGstin: receiver?.gstin ?? null,
+		});
+		if (problem) throw refuse(problem);
+		return { sender, receiver };
+	}
+
 	/** Dispatch: the layers leave with the pieces, the documents are numbered, and the books move. */
 	private async dispatch(
 		transfer: StockTransfer,
@@ -458,19 +481,20 @@ export class TransfersService {
 			lines.push({ ...line, drawn, valueINR: drawnValueINR(drawn) });
 		}
 		const valueINR = Math.round(lines.reduce((sum, l) => sum + (l.valueINR as number) * 100, 0)) / 100;
-		const [sender, receiver] = await Promise.all([
-			this.registrationOf(all.find((l) => l.id === transfer.fromLocationId)),
-			this.registrationOf(all.find((l) => l.id === transfer.toLocationId)),
-		]);
+		const { sender, receiver } = await this.registrations(all, transfer.fromLocationId, transfer.toLocationId);
 		const crossGstin = !!sender && !!receiver && sender.gstin !== receiver.gstin;
 		let invoice: StockTransfer['branchInvoice'] = null;
 		let challanNumber: string | null = null;
 		if (crossGstin) {
 			const built = branchInvoice(
 				lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
+				gstinsInOneState(sender.gstin, receiver.gstin),
 			);
 			const problem = built.problems[0];
 			if (problem) throw refuse(`transfer_${problem.problem}:${problem.sku}`);
+			// The e-way bill is due on the consignment's value with its tax, which only the invoice knows.
+			if (built.totalINR >= threshold && !transfer.ewayBillNumber)
+				throw refuse('transfer_cannot_dispatch:eway_bill_missing');
 			invoice = {
 				number: await this.numbers.issue('taxInvoice', context, now, sender.id),
 				date: istDay(now),
@@ -478,12 +502,20 @@ export class TransfersService {
 				toGstin: receiver.gstin,
 				taxableINR: built.taxableINR,
 				igstINR: built.igstINR,
+				cgstINR: built.cgstINR,
+				sgstINR: built.sgstINR,
 				totalINR: built.totalINR,
 			};
 		} else challanNumber = await this.numbers.issue('deliveryChallan', context, now, sender?.id);
 		const voucher = await this.post(
 			transfer,
-			transferDispatchPosting({ crossGstin, costINR: valueINR, igstINR: invoice?.igstINR ?? 0 }),
+			transferDispatchPosting({
+				crossGstin,
+				costINR: valueINR,
+				igstINR: invoice?.igstINR ?? 0,
+				cgstINR: invoice?.cgstINR ?? 0,
+				sgstINR: invoice?.sgstINR ?? 0,
+			}),
 			'dispatch',
 			now,
 			by,
@@ -542,6 +574,7 @@ export class TransfersService {
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
 			const counted = new Map(write.lines.map((l) => [l.lineId, l]));
 			const lines: TransferLine[] = [];
+			const lost: { sku: string; hsn: string | null; shortQuantity: number; shortValueINR: number }[] = [];
 			let arrivedPaise = 0;
 			let short = false;
 			for (const line of transfer.lines) {
@@ -551,6 +584,12 @@ export class TransfersService {
 					throw refuse(`transfer_count_wrong:${line.sku}`);
 				short ||= count.arrived < line.quantity;
 				const split = splitArrived(line.drawn, count.arrived);
+				lost.push({
+					sku: line.sku,
+					hsn: line.hsn,
+					shortQuantity: line.quantity - count.arrived,
+					shortValueINR: split.shortValueINR,
+				});
 				for (const part of split.arrived)
 					await this.layers.createLayer(
 						{
@@ -614,15 +653,25 @@ export class TransfersService {
 				}
 				lines.push({ ...line, arrived: count.arrived, damaged: count.damaged, note: count.note, holdId });
 			}
+			// Within one GSTIN, pieces lost on the way take back the input tax claimed when they were bought (s.17(5)(h));
+			// across GSTINs the receiver never took credit on them.
+			const lostTax = transfer.crossGstin ? { taxINR: 0, problems: [] } : transitLossInputTax(lost);
+			const unpriced = lostTax.problems[0];
+			if (unpriced) throw refuse(`transfer_${unpriced.problem}:${unpriced.sku}`);
 			const voucher = await this.post(
 				transfer,
-				transferReceivePosting({
-					crossGstin: transfer.crossGstin,
-					costINR: transfer.valueINR,
-					arrivedCostINR: arrivedPaise / 100,
-					igstINR: transfer.branchInvoice?.igstINR ?? 0,
-					short: write.short,
-				}),
+				[
+					...transferReceivePosting({
+						crossGstin: transfer.crossGstin,
+						costINR: transfer.valueINR,
+						arrivedCostINR: arrivedPaise / 100,
+						igstINR: transfer.branchInvoice?.igstINR ?? 0,
+						cgstINR: transfer.branchInvoice?.cgstINR ?? 0,
+						sgstINR: transfer.branchInvoice?.sgstINR ?? 0,
+						short: write.short,
+					}),
+					...inputTaxReversalPosting(lostTax.taxINR).map((row) => ({ ...row, at: 'receiver' as const })),
+				],
 				'receive',
 				now,
 				scope.userId,

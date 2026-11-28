@@ -535,6 +535,8 @@ describe('the transfers gateway, words and routes', () => {
 			key: 'tr_problem_transfer_same_location',
 			params: {},
 		});
+		for (const code of ['transfer_sender_unregistered', 'transfer_receiver_unregistered'])
+			expect(transferProblemKey(code)).toEqual({ key: `tr_problem_${code}`, params: {} });
 		expect(transferProblemKey('location_out_of_scope')).toEqual({
 			key: 'cash_problem_location_out_of_scope',
 			params: {},

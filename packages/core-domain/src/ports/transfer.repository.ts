@@ -1,4 +1,4 @@
-import type { StockTransfer, TransferChip } from '@saha-textile/contracts';
+import type { BranchInvoice, StockTransfer, TransferChip } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -22,4 +22,10 @@ export interface TransferRepository {
 	inTransit(variantIds: readonly string[]): Promise<Record<string, number>>;
 	/** Transfers still on the way that left in the month (a month's lock lists them). */
 	inTransitFrom(month: string): Promise<StockTransfer[]>;
+	/** REQUEST-37: transfers whose branch invoice the GSTIN issued between two days, for its GSTR-1. */
+	branchInvoicesFrom(
+		gstin: string,
+		from: string,
+		to: string,
+	): Promise<Array<StockTransfer & { branchInvoice: BranchInvoice }>>;
 }

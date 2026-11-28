@@ -83,6 +83,9 @@ const TRANSFER_CODES = new Set([
 	'transfer_not_in_transit',
 	'transfer_changed',
 	'location_unknown',
+	// REQUEST-37: goods leaving the State need a GST registration at each end.
+	'transfer_sender_unregistered',
+	'transfer_receiver_unregistered',
 ]);
 
 export function transferProblemKey(message: string): { key: string; params: Record<string, string> } {

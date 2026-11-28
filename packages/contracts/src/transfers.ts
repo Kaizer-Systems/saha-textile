@@ -62,7 +62,7 @@ export const TransferStep = z.object({
 });
 export type TransferStep = z.infer<typeof TransferStep>;
 
-/** A transfer to another GSTIN is a supply at cost with IGST (N8). */
+/** A transfer to another GSTIN is a supply at cost (N8): IGST between States, CGST and SGST within one (REQUEST-37). */
 export const BranchInvoice = z.object({
 	number: z.string(),
 	date: IsoDate,
@@ -70,6 +70,8 @@ export const BranchInvoice = z.object({
 	toGstin: z.string(),
 	taxableINR: z.number(),
 	igstINR: z.number(),
+	cgstINR: z.number().default(0),
+	sgstINR: z.number().default(0),
 	totalINR: z.number(),
 });
 export type BranchInvoice = z.infer<typeof BranchInvoice>;

@@ -26,6 +26,7 @@ import {
 	type GstReturnDraftRepository,
 	type GstReturnRepository,
 	type TaxInvoiceRepository,
+	type TransferRepository,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -37,10 +38,12 @@ import {
 	GST_RETURN_DRAFT_REPOSITORY,
 	GST_RETURN_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSFER_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
+import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -81,6 +84,8 @@ export class GstReturnsService {
 		/** QRMP, composition and ISD returns (G1–G3, G7). */
 		@Inject(GstSchemesService)
 		private readonly schemes: Pick<GstSchemesService, 'work' | 'quarterGstr1' | 'quarterGstr3b'>,
+		/** REQUEST-37: branch invoices of stock sent to another GSTIN of the company, B2B supplies in GSTR-1. */
+		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
 	) {}
 
 	/** Who took a step, by name; the user id when the account has no name, '' with no one signed in. */
@@ -128,11 +133,25 @@ export class GstReturnsService {
 		month: string,
 		reportedInIff?: ReadonlySet<string>,
 	) {
-		const [invoices, creditNotes, debitNotes] = await Promise.all([
+		const [sales, creditNotes, debitNotes, branchTransfers] = await Promise.all([
 			this.invoices.listForGstin(registration.gstin, from, to),
 			this.creditNotes.listForGstin(registration.gstin, from, to),
 			this.debitNotes.listForGstin(registration.gstin, from, to),
+			this.transfers.branchInvoicesFrom(registration.gstin, from, to),
 		]);
+		const invoices = [
+			...sales,
+			...branchTransfers.map((transfer) =>
+				branchTaxInvoice(transfer, transfer.branchInvoice, {
+					sellerName: registration.legalName,
+					gstRegistrationId: registration.id,
+					fromLocationId: transfer.fromLocationId,
+					fromAddress: '',
+					toName: registration.legalName,
+					toAddress: '',
+				}),
+			),
+		];
 		const originals = new Map<string, TaxInvoice>();
 		for (const id of new Set([...creditNotes, ...debitNotes].map((n) => n.invoiceId))) {
 			const invoice = await this.invoices.get(id);

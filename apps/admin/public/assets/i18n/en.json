@@ -3726,6 +3726,7 @@
 	"movement_stock_count": "Count correction",
 	"movement_hold": "Moved to held",
 	"movement_release": "Released from held",
+	"movement_transfer": "Stock transfer",
 	"movements": "Movements",
 	"needs_approval": "Needs approval.",
 	"needs_approval_body": "Every write-off is approved by someone with Approve write-offs. Stock stays as it is until then.",

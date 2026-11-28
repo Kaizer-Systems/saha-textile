@@ -48,6 +48,8 @@ export const InventoryMovementSource = z.enum([
 	/** Pieces moved to or from held: on-hand does not change, free-to-sell does. */
 	'hold',
 	'release',
+	/** A stock transfer between locations: kept, let go, sent and received (accounts brief N; REQUEST-37). */
+	'transfer',
 ]);
 export type InventoryMovementSource = z.infer<typeof InventoryMovementSource>;
 

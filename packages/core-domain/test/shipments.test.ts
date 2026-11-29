@@ -7,6 +7,7 @@ import {
 	parcelLines,
 	parcelPieces,
 	parcelProblem,
+	parcelStateOf,
 	piecesOf,
 	shipmentProgress,
 	shipmentStatusOf,
@@ -158,6 +159,22 @@ describe('split shipments (OD11)', () => {
 		expect(parcelCanMove('shipped', 'delivered')).toBe(true);
 		expect(parcelCanMove('delivered', 'out_for_delivery')).toBe(false);
 		expect(parcelCanMove('out_for_delivery', 'out_for_delivery')).toBe(false);
+	});
+});
+
+describe('what the orders list filters by (OD11 version 5)', () => {
+	it('keeps pieces waiting and pieces delivered on the order, nothing before the first parcel', () => {
+		expect(parcelStateOf(lines, [])).toBeNull();
+		expect(
+			parcelStateOf(lines, [
+				{ lineIds: ['a'], status: 'delivered', deliveredOn: '2026-11-25' },
+				{ lineIds: ['b'], status: null, deliveredOn: null },
+			]),
+		).toEqual({ waiting: 2, delivered: 2 });
+		expect(parcelStateOf(lines, [{ lineIds: ['a', 'b', 'c'], status: 'shipped', deliveredOn: null }])).toEqual({
+			waiting: 0,
+			delivered: 0,
+		});
 	});
 });
 

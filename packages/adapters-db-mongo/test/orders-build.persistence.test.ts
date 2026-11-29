@@ -184,6 +184,25 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		expect(none.orders.some((row) => row.id === `${P}a`)).toBe(false);
 	});
 
+	it('lists Part shipped and Part delivered from the order’s parcel state, and counts them (OD11 version 5)', async () => {
+		const saved = (await orders.findById(`${P}a`)) as Order;
+		const part = await orders.update(
+			{ ...saved, status: 'shipped', parcelState: { waiting: 1, delivered: 2 } },
+			saved.revision,
+		);
+		expect(part.parcelState).toEqual({ waiting: 1, delivered: 2 });
+		const query = { q: 'test buyer', page: 1, pageSize: 50 } as const;
+		for (const filter of ['partShipped', 'partDelivered'] as const)
+			expect((await orders.list({ ...query, filter })).orders.some((row) => row.id === `${P}a`)).toBe(true);
+		const counts = await orders.counts({ ...query, filter: 'all' });
+		expect(counts.partShipped).toBeGreaterThanOrEqual(1);
+		expect(counts.partDelivered).toBeGreaterThanOrEqual(1);
+		const whole = await orders.update({ ...part, parcelState: { waiting: 0, delivered: 0 } }, part.revision);
+		for (const filter of ['partShipped', 'partDelivered'] as const)
+			expect((await orders.list({ ...query, filter })).orders.some((row) => row.id === `${P}a`)).toBe(false);
+		await orders.update({ ...whole, status: 'placed', parcelState: null }, whole.revision);
+	});
+
 	it('records a gateway payment once however often it is reported', async () => {
 		const payments = new MongoOrderPaymentRepository();
 		const payment = OrderPayment.parse({

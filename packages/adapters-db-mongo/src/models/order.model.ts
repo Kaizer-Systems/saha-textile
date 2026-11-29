@@ -28,6 +28,7 @@ export interface OrderDoc {
 	lastPayAt?: string | null;
 	buyer?: Record<string, unknown>;
 	balance?: Record<string, unknown>;
+	parcelState?: { waiting: number; delivered: number } | null;
 	shipsFromLocationId?: string | null;
 	createdAt?: Date;
 	updatedAt?: Date;
@@ -77,6 +78,8 @@ const OrderSchema = new Schema<OrderDoc>(
 		holdUntil: { type: String, default: null },
 		/** Shop orders: when Pay was last pressed; the sweep cancels one still unpaid a day later (owner, 2026-11-27). */
 		lastPayAt: { type: String, default: null },
+		/** OD11 version 5: pieces waiting for a parcel and pieces delivered; declared so the list's filters on it stay. */
+		parcelState: { type: Schema.Types.Mixed, default: null },
 	},
 	{ collection: 'orders', timestamps: true, strict: false },
 );

@@ -39,6 +39,9 @@ export const OrderListFilter = z.enum([
 	'processing',
 	'packed',
 	'shipped',
+	// OD11 version 5 (approved 29 Nov 2026): narrower views of Shipped, worked out from the parcels, no new status.
+	'partShipped',
+	'partDelivered',
 	'delivered',
 	'cancelled',
 ]);

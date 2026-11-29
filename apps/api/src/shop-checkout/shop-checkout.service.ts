@@ -329,6 +329,7 @@ export class ShopCheckoutService {
 			eInvoice: null,
 			eWayBill: null,
 			packTicks: [],
+			parcelState: null,
 			history: [historyEntry(actor, at, 'created', { detail: { channel: 'shop', currency: quote.currency } })],
 			revision: 0,
 			createdAt: at,

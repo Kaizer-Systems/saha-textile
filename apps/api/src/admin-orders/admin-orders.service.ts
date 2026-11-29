@@ -35,42 +35,43 @@ import {
 	type StatusChangeWrite,
 } from '@saha-textile/contracts';
 import {
+	type AdminOrderRepository,
+	type AdminUserRepository,
 	allowedNextStatuses,
+	type AuditLogRepository,
+	type BankRepository,
+	type BankStatementRepository,
+	type BusinessRepository,
 	canMoveTo,
 	derivePaymentStatus,
-	manualPaymentPrefill,
-	orderBalance,
 	eDocumentsRequired,
+	type EInvoicePort,
+	type EWayBillPort,
 	isPlaceable,
-	STATUS_MESSAGES,
+	isRequestActive,
+	istDay,
 	itemsIn,
+	type LedgerRepository,
+	manualPaymentPrefill,
+	openTooLong,
+	orderBalance,
+	type OrderNotice,
+	type OrderPaymentRepository,
+	type OrderSettingsRepository,
 	packLines,
 	packListIncomplete,
 	parcelCanMove,
 	parcelPieces,
 	parcelProblem,
-	piecesOf,
-	shipmentProgress,
-	shrinkLine,
-	shipmentStatusOf,
-	isRequestActive,
-	istDay,
-	openTooLong,
-	type AdminOrderRepository,
-	type AuditLogRepository,
-	type BankRepository,
-	type BankStatementRepository,
-	type SettlementRepository,
-	type OrderNotice,
-	type AdminUserRepository,
-	type BusinessRepository,
-	type EInvoicePort,
-	type EWayBillPort,
-	type LedgerRepository,
-	type OrderPaymentRepository,
-	type OrderSettingsRepository,
+	parcelStateOf,
 	type PaymentRequestRepository,
+	piecesOf,
+	type SettlementRepository,
+	shipmentProgress,
 	type ShipmentRepository,
+	shipmentStatusOf,
+	shrinkLine,
+	STATUS_MESSAGES,
 	type StatusMachineOrder,
 	type StatusMachineSettings,
 	type TransactionContext,
@@ -457,6 +458,8 @@ export class AdminOrdersService {
 					'processing',
 					'packed',
 					'shipped',
+					'partShipped',
+					'partDelivered',
 					'delivered',
 					'cancelled',
 				].map((key) => [key, count(key)]),
@@ -643,6 +646,7 @@ export class AdminOrdersService {
 		const leaving: { parcel: { shipment: Shipment; lines: Order['lines'] } | null } = { parcel: null };
 		const saved = await this.transactions.withTransaction(async (context) => {
 			let lines = order.lines;
+			let parcelsAfter: readonly Shipment[] = parcelsBefore;
 			if (input.to === 'cancelled') {
 				// Cancelled: the kept pieces go back on sale at once.
 				await this.stock.release(order, lines, actor.id, context, at);
@@ -661,19 +665,21 @@ export class AdminOrdersService {
 					context,
 				);
 				lines = leaving.parcel.lines;
+				parcelsAfter = [...parcelsAfter, leaving.parcel.shipment];
 			}
 			if (input.delivered) {
 				// Delivered as a whole: the parcel still on its way (the machine allows at most one) is delivered too.
 				for (const open of parcelsBefore.filter((shipment) => shipmentStatusOf(shipment) !== 'delivered')) {
-					await this.shipments.save(
-						this.delivered(open, input.delivered, 'staff', input.comment, at),
-						context,
-					);
+					const done = this.delivered(open, input.delivered, 'staff', input.comment, at);
+					await this.shipments.save(done, context);
+					parcelsAfter = parcelsAfter.map((shipment) => (shipment.id === done.id ? done : shipment));
 				}
 			}
 			const next: Order = {
 				...order,
 				lines,
+				// OD11 version 5: what the list's Part shipped and Part delivered read.
+				parcelState: parcelStateOf(lines, parcelsAfter),
 				status: input.to,
 				statusTimeline: [
 					...order.statusTimeline,
@@ -1229,6 +1235,7 @@ export class AdminOrdersService {
 			const next: Order = {
 				...order,
 				lines: parcel.lines,
+				parcelState: parcelStateOf(parcel.lines, [...existing, parcel.shipment]),
 				history: [
 					...order.history,
 					historyEntry(actor, at, 'shipment', {
@@ -1355,9 +1362,11 @@ export class AdminOrdersService {
 						: {}),
 				},
 			});
+			const parcelState = parcelStateOf(order.lines, after);
 			const next: Order = allDelivered
 				? {
 						...order,
+						parcelState,
 						status: 'delivered',
 						closedAt: at,
 						statusTimeline: [...order.statusTimeline, { status: 'delivered', at }],
@@ -1367,7 +1376,7 @@ export class AdminOrdersService {
 							historyEntry(actor, at, 'status', { from: order.status, to: 'delivered' }),
 						],
 					}
-				: { ...order, history: [...order.history, entry] };
+				: { ...order, parcelState, history: [...order.history, entry] };
 			return refuseStale(
 				() => this.orders.update(next, input.revision, context, metaOf(next)),
 				'Someone else changed this order first',
@@ -1448,7 +1457,7 @@ export class AdminOrdersService {
 				couponINR: round2(Math.max(0, order.balance.couponINR - (lineCoupons(order.lines) - couponINR))),
 			};
 			const settled = await this.settle(
-				{ ...order, lines, ...(balance ? { balance } : {}) },
+				{ ...order, lines, parcelState: parcelStateOf(lines, shipments), ...(balance ? { balance } : {}) },
 				input.revision,
 				actor,
 				at,

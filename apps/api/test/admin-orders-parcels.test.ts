@@ -221,6 +221,8 @@ describe('the first parcel', () => {
 		expect(lines.find((line) => line.lineId === 'a')).toMatchObject({ held: false, unitCostINR: 700 });
 		expect(lines.find((line) => line.lineId === 'b')).toMatchObject({ held: true });
 		expect(made.stored().balance).toMatchObject({ shippingINR: 150, totalINR: 5_150, dueINR: 150 });
+		// OD11 version 5: the list's Part shipped reads this.
+		expect(made.stored().parcelState).toEqual({ waiting: 3, delivered: 0 });
 		expect(made.stored().history.at(-1)).toMatchObject({
 			kind: 'shipment',
 			detail: { parcel: 'ST-2611-482190/P1', extraDeliveryINR: 150 },
@@ -427,9 +429,12 @@ describe('more parcels and each parcel’s status', () => {
 			STAFF,
 			NOW,
 		);
+		expect(made.stored().parcelState).toEqual({ waiting: 0, delivered: 0 });
 		const [first, second] = made.shipments as [Shipment, Shipment];
 		await move(made.service, first.id, 'delivered', made.stored().revision);
 		expect(made.stored().status).toBe('shipped');
+		// OD11 version 5: part delivered, nothing waiting.
+		expect(made.stored().parcelState).toEqual({ waiting: 0, delivered: 2 });
 		expect(made.shipments[0]).toMatchObject({
 			status: 'delivered',
 			deliveredOn: '2026-11-30',
@@ -447,6 +452,35 @@ describe('more parcels and each parcel’s status', () => {
 		const done = await move(made.service, second.id, 'delivered', made.stored().revision);
 		expect(done.order).toMatchObject({ status: 'delivered', closedAt: NOW.toISOString() });
 		expect(made.stored().history.at(-1)).toMatchObject({ kind: 'status', from: 'shipped', to: 'delivered' });
+		expect(made.stored().parcelState).toEqual({ waiting: 0, delivered: 5 });
+	});
+
+	it('delivers the parcel still out when the whole order is, keeping the ones delivered before (OD11 version 5)', async () => {
+		const made = build();
+		await toShipped(made.service, { lineIds: ['a'] });
+		await made.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
+			STAFF,
+			NOW,
+		);
+		const [first] = made.shipments as [Shipment, Shipment];
+		await move(made.service, first.id, 'delivered', made.stored().revision);
+		await made.service.changeStatus(
+			'ord_1',
+			{
+				to: 'delivered',
+				comment: null,
+				shipped: null,
+				delivered: { deliveredOn: '2026-11-30', receivedBy: null, podReference: 'POD-10' },
+				cancel: null,
+				lineIds: [],
+				revision: made.stored().revision,
+			},
+			STAFF,
+			NOW,
+		);
+		expect(made.stored()).toMatchObject({ status: 'delivered', parcelState: { waiting: 0, delivered: 5 } });
 	});
 
 	it('marks the last parcel delivered when the whole order is', async () => {

@@ -229,6 +229,7 @@ export function toOrder(doc: OrderDoc): Order {
 		shipsFromLocationId: (row.shipsFromLocationId ?? null) as Order['shipsFromLocationId'],
 		history: (row.history ?? []) as Order['history'],
 		packTicks: (row.packTicks ?? []) as Order['packTicks'],
+		parcelState: (row.parcelState ?? null) as Order['parcelState'],
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),
 		updatedAt: iso(doc.updatedAt),

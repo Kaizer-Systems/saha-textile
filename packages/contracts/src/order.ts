@@ -420,6 +420,14 @@ export const Order = z.object({
 	history: z.array(OrderHistoryEntry).default([]),
 	/** The Pack list's ticks (bundle builder brief E08): the lines already in the parcel, by line id. */
 	packTicks: z.array(z.string()).default([]),
+	/**
+	 * OD11 version 5 (approved 29 Nov 2026): pieces still waiting for a parcel and pieces delivered, kept on the order
+	 * so the orders list can filter Part shipped and Part delivered. Null before the first parcel.
+	 */
+	parcelState: z
+		.object({ waiting: z.number().int().nonnegative(), delivered: z.number().int().nonnegative() })
+		.nullable()
+		.default(null),
 	/** Raised on every change; a save with an older revision is refused. */
 	revision: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime.optional(),

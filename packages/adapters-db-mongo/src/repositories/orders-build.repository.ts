@@ -167,6 +167,15 @@ function baseOrderFilter(query: OrderListQuery): FilterQuery<OrderDoc> {
 function withListFilter(base: FilterQuery<OrderDoc>, listFilter: string): FilterQuery<OrderDoc> {
 	if (listFilter === 'all') return base;
 	if (listFilter === 'needsAttention') return { ...base, 'attention.0': { $exists: true } };
+	// OD11 version 5: some pieces still wait after a parcel left; some delivered while the order isn't yet.
+	if (listFilter === 'partShipped')
+		return { ...base, status: { $in: ['shipped', 'out_for_delivery'] }, 'parcelState.waiting': { $gt: 0 } };
+	if (listFilter === 'partDelivered')
+		return {
+			...base,
+			status: { $in: ['shipped', 'out_for_delivery'] },
+			'parcelState.delivered': { $gt: 0 },
+		};
 	return { ...base, status: { $in: [...(STATUS_BY_FILTER[listFilter] ?? [])] } };
 }
 
@@ -271,7 +280,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 
 	async counts(query: OrderListQuery): Promise<Record<string, number>> {
 		const base = baseOrderFilter(query);
-		const filters = ['all', 'needsAttention', ...Object.keys(STATUS_BY_FILTER)];
+		const filters = ['all', 'needsAttention', 'partShipped', 'partDelivered', ...Object.keys(STATUS_BY_FILTER)];
 		const counts = await Promise.all(
 			filters.map((name) => OrderModel.countDocuments(withListFilter(base, name)).exec()),
 		);

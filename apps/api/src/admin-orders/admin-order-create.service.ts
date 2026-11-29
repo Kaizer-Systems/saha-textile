@@ -456,6 +456,7 @@ export class AdminOrderCreateService {
 			eInvoice: null,
 			eWayBill: null,
 			packTicks: [],
+			parcelState: null,
 			history: [
 				historyEntry(actor, at, 'created', {
 					comment: input.comment,

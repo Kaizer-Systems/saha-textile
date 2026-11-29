@@ -256,6 +256,7 @@ export class CounterSalesService {
 			eInvoice: null,
 			eWayBill: null,
 			packTicks: [],
+			parcelState: null,
 			history: [
 				historyEntry({ id: actorId, name: null }, at, 'created', {
 					comment: null,

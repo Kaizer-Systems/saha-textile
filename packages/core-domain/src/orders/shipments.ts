@@ -94,6 +94,20 @@ export function shipmentProgress(lines: readonly ParcelLine[], shipments: readon
 	};
 }
 
+/**
+ * OD11 version 5 (approved 29 Nov 2026): what the orders list filters Part shipped and Part delivered by, kept on the
+ * order: pieces still waiting for a parcel, and pieces delivered. Null before the first parcel, so an order that hasn't
+ * shipped is in neither filter.
+ */
+export function parcelStateOf(
+	lines: readonly ParcelLine[],
+	shipments: readonly ParcelShipment[],
+): { waiting: number; delivered: number } | null {
+	if (!shipments.length) return null;
+	const progress = shipmentProgress(lines, shipments);
+	return { waiting: progress.orderItems - progress.shippedItems, delivered: progress.deliveredItems };
+}
+
 /** Items in one parcel. */
 export function itemsIn(lines: readonly ParcelLine[], shipment: Pick<ParcelShipment, 'lineIds' | 'pieces'>): number {
 	return piecesOf(lines, shipment).reduce((sum, piece) => sum + piece.quantity, 0);

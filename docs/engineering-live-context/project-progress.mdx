@@ -4326,6 +4326,14 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   (`9aaaad16`, `@ResolvePermissions`), Form 16's title and footer, the Received step of a transfer received short,
   and three wordings. C7 (TDS when a bill is booked) and G4 (tax balances by side) wait for the CA (D12.7, G4);
   F11 asks the CA for Form 16's number under the 2026 Rules.
+- 2026-11-30 — [DONE] **Company statement of profit and loss lists every expense ledger (owner, 29 Nov: "Yes, both")** on
+  feat/combined-after-pr6 (not pushed). `RP-SCH3-PL` version 2: employee benefits read payroll's expense heads by role
+  (`PAYROLL_EXPENSE_ROLES`), other expenses add staff reimbursements, composition tax, petty heads, theft/counterfeit,
+  transit loss and bad debts; `FIRST_USE_ROLES` are never a missing source. `reportRows` names an income or expense
+  ledger that moved but sits on no line above the profit (`report_ledger_not_itemised`, statement page words in en and
+  bn). Payroll makes its expense heads with their roles; data migration 0018 gives the old ones theirs. Revision 7 of
+  brief 26 (PayPal making up a balance below zero: a bank-line entry and a payout "Kept back" column) published for
+  approval.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

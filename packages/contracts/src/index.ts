@@ -51,7 +51,6 @@ export * from './notification';
 export * from './stock-alert';
 export * from './product-insight-set';
 export * from './dashboard';
-export * from './insights';
 export * from './blog';
 export * from './legal-page';
 export * from './page-builder';

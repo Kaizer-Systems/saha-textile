@@ -71,6 +71,10 @@ describe('where money lands card', () => {
 		await vi.waitFor(() => expect(card.form()).not.toBeNull());
 		expect(card.form()).not.toHaveProperty('updatedAt');
 		expect(card.form()?.receivedByBank).toBe('led_hdfc');
+		// Brief 26 revision 8 (E6): gateway money follows each gateway's own clearing, shown as words, not a chooser.
+		fixture.detectChanges();
+		const gatewayRow = (fixture.nativeElement as HTMLElement).querySelector('#ml_receivedByGateway');
+		expect([gatewayRow?.tagName, gatewayRow?.textContent?.trim()]).toEqual(['SPAN', 'en.ml_gateway_own_clearing']);
 		expect(card.options('bank').map((l) => l.id)).toEqual(['led_hdfc']);
 		expect(card.options('cash').map((l) => l.id)).toEqual(['led_cash']);
 		expect(card.options('any').map((l) => l.id)).toEqual(['led_cash', 'led_hdfc', 'led_rent']);

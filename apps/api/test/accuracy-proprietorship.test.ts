@@ -1246,7 +1246,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 					.filter((e) => e.inPaise === line.inPaise && e.outPaise === line.outPaise)
 					.sort((a, b) => Math.abs(Date.parse(a.date) - day) - Math.abs(Date.parse(b.date) - day));
 				expect(entry, line.description).toBeTruthy();
-				await reconcile.link(bankId, line.id, { voucherIds: [entry?.voucherId ?? ''] }, owner);
+				await reconcile.link(bankId, line.id, { voucherIds: [entry?.voucherId ?? ''], topUp: null }, owner);
 			}
 			return (await reconcile.view(bankId, { ...period, tab: 'accepted' })).counts;
 		};

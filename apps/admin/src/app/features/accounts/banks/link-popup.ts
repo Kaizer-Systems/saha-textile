@@ -10,6 +10,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 
+import { GATEWAY_NAMES, TOP_UP_GATEWAYS, type TopUpGateway } from './gateway-names';
 import { statementProblem } from './statement-import';
 
 import type { BankLine, BookEntry } from '@saha-textile/contracts';
@@ -38,6 +39,11 @@ export class LinkPopup {
 	readonly start$ = signal<LinkStart | null>(null);
 	readonly q = signal('');
 	readonly picked = signal<ReadonlySet<string>>(new Set());
+	/** Brief 26 revision 8 (E5): money going out paid to this gateway instead of linking entries ('' for none). */
+	readonly topUp = signal<'' | TopUpGateway>('');
+	readonly gateways = TOP_UP_GATEWAYS;
+	readonly names = GATEWAY_NAMES;
+	readonly outgoing = computed(() => (this.start$()?.line.outPaise ?? 0) > 0);
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
 
@@ -60,7 +66,7 @@ export class LinkPopup {
 			.filter((entry) => this.picked().has(entry.voucherId))
 			.reduce((sum, entry) => sum + entry.inPaise - entry.outPaise, 0),
 	);
-	readonly ready = computed(() => this.picked().size > 0 && this.pickedNet() === this.lineNet());
+	readonly ready = computed(() => !!this.topUp() || (this.picked().size > 0 && this.pickedNet() === this.lineNet()));
 
 	start(start: LinkStart): void {
 		this.start$.set(start);
@@ -89,7 +95,9 @@ export class LinkPopup {
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
-			await firstValueFrom(this.gateway.link(start.bankAccountId, start.line.id, [...this.picked()]));
+			const topUp = this.topUp() || null;
+			const voucherIds = topUp ? [] : [...this.picked()];
+			await firstValueFrom(this.gateway.link(start.bankAccountId, start.line.id, voucherIds, topUp));
 			this.modal.close(true);
 		} catch (error) {
 			this.problem.set(statementProblem(apiProblem(error, 'failed')));

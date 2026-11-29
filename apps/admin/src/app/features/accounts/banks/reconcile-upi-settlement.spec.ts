@@ -24,6 +24,7 @@ import type { ReconcileRow } from '@saha-textile/contracts';
 
 const WORDS = {
 	bank_new_upi_settlement: 'Move {{amount}} from UPI and card clearing to the bank',
+	bank_new_gateway_topup: 'New: {{amount}} paid to {{gateway}}',
 	bank_new_interest: 'Interest of {{amount}}',
 	bank_new_bank_charge: 'Bank charge {{taxable}} and GST {{tax}}',
 };
@@ -78,5 +79,17 @@ describe('a rule-made entry in words on the reconcile screen', () => {
 			) as Record<string, string>;
 			expect(words['bank_new_upi_settlement']).toMatch(/\{\{\s*amount\s*\}\}/);
 		}
+	});
+});
+
+describe('money paid to a payment gateway on the reconcile screen (brief 26 revision 8, E5)', () => {
+	it('names the gateway and the amount going out', () => {
+		const page = reconcile();
+		expect(page.matchText(line({ entry: 'gateway_topup', gateway: 'paypal' }, { outPaise: 105_000 }))).toBe(
+			'New: ₹1,050.00 paid to PayPal',
+		);
+		expect(page.matchText(line({ entry: 'gateway_topup', gateway: null }, { outPaise: 100 }))).toBe(
+			'New: ₹1.00 paid to ',
+		);
 	});
 });

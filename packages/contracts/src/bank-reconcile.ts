@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { BankLine } from './bank-statement';
 import { Id, IsoDateTime } from './common';
+import { PaymentGatewayId } from './fx';
 import { IsoDate } from './purchasing';
 
 /**
@@ -13,8 +14,11 @@ import { IsoDate } from './purchasing';
 export const MatchWhen = z.enum(['gateway_ref', 'upi_ref', 'amount_party', 'words']);
 export type MatchWhen = z.infer<typeof MatchWhen>;
 
-/** BA10 "Then": match the entry, suggest it, make a bank-charge or interest entry, or leave it for a person. */
-export const MatchThen = z.enum(['match', 'suggest', 'bank_charge', 'interest', 'leave']);
+/**
+ * BA10 "Then": match the entry, suggest it, make a bank-charge or interest entry, or leave it for a person. Brief 26
+ * revision 8 (E5): or suggest money paid to a payment gateway, on money going out, to cover its balance below zero.
+ */
+export const MatchThen = z.enum(['match', 'suggest', 'bank_charge', 'interest', 'leave', 'gateway_topup']);
 export type MatchThen = z.infer<typeof MatchThen>;
 
 export const MatchRuleWrite = z.object({
@@ -27,6 +31,8 @@ export const MatchRuleWrite = z.object({
 	then: MatchThen,
 	/** A bank-charge entry's GST rate, included in the line's amount. */
 	gstPercent: z.number().nonnegative().max(28).nullable().default(null),
+	/** Revision 8 (E5): the gateway money paid to it goes to (`gateway_topup`). */
+	gateway: PaymentGatewayId.nullable().default(null),
 	on: z.boolean().default(true),
 });
 export type MatchRuleWrite = z.infer<typeof MatchRuleWrite>;
@@ -73,8 +79,13 @@ export const ReconcileView = z.object({
 });
 export type ReconcileView = z.infer<typeof ReconcileView>;
 
-/** BA8: link a line to entries of the books (one, or several that add up to it). */
-export const BankLineLink = z.object({ voucherIds: z.array(Id).min(1).max(50) });
+/**
+ * BA8: link a line to entries of the books (one, or several that add up to it). Brief 26 revision 8 (E5): or, for money
+ * going out, make the entry of money paid to a payment gateway, for the line's whole amount.
+ */
+export const BankLineLink = z
+	.object({ voucherIds: z.array(Id).max(50).default([]), topUp: PaymentGatewayId.nullable().default(null) })
+	.refine((link) => link.voucherIds.length > 0 !== (link.topUp !== null), { message: 'bank_link_one_way' });
 export type BankLineLink = z.infer<typeof BankLineLink>;
 
 /** BA8 "Find what it pays": entries on the account not matched yet, by words or amount. */
@@ -89,14 +100,7 @@ export type ReconcilePeriod = z.infer<typeof ReconcilePeriod>;
 export const BrsQuery = z.object({ asAt: IsoDate });
 export type BrsQuery = z.infer<typeof BrsQuery>;
 
-export const BrsRowKind = z.enum([
-	'unpresented',
-	'uncredited',
-	'bank_in',
-	'bank_out',
-	'bank_charges',
-	'before_start',
-]);
+export const BrsRowKind = z.enum(['unpresented', 'uncredited', 'bank_in', 'bank_out', 'bank_charges', 'before_start']);
 export type BrsRowKind = z.infer<typeof BrsRowKind>;
 
 export const BrsItem = z.object({ date: IsoDate, text: z.string(), paise: z.number().int() });

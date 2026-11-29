@@ -552,7 +552,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				.filter((e) => e.inPaise === line.inPaise && e.outPaise === line.outPaise)
 				.sort((a, b) => Math.abs(Date.parse(a.date) - day) - Math.abs(Date.parse(b.date) - day));
 			expect(entry, line.description).toBeTruthy();
-			await reconcile.link(ids.hdfc, line.id, { voucherIds: [entry?.voucherId ?? ''] }, owner);
+			await reconcile.link(ids.hdfc, line.id, { voucherIds: [entry?.voucherId ?? ''], topUp: null }, owner);
 		}
 		expect((await reconcile.view(ids.hdfc, { ...period, tab: 'accepted' })).counts).toEqual({
 			suggested: 0,

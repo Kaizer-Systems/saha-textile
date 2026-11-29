@@ -120,8 +120,9 @@ export class BanksGateway {
 		return this.http.post<BankLine>(this.line(id, lineId, 'reject'), period);
 	}
 
-	link(id: string, lineId: string, voucherIds: readonly string[]): Observable<BankLine> {
-		return this.http.post<BankLine>(this.line(id, lineId, 'link'), { voucherIds });
+	/** BA8: link a line to entries; or, for money going out, make the entry of money paid to a gateway (revision 8, E5). */
+	link(id: string, lineId: string, voucherIds: readonly string[], topUp: string | null = null): Observable<BankLine> {
+		return this.http.post<BankLine>(this.line(id, lineId, 'link'), { voucherIds, topUp });
 	}
 
 	unmatch(id: string, lineId: string): Observable<BankLine> {

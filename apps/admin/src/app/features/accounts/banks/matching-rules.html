@@ -48,13 +48,11 @@
 						class="form-select"
 						id="bank_rule_then"
 						[disabled]="!!rule.id && rule.id.startsWith('rule_')"
-						[ngModel]="rule.then"
-						(ngModelChange)="set('then', $event)"
+						[ngModel]="thenValue(rule)"
+						(ngModelChange)="setThen($event)"
 					>
 						@for (t of thens; track t) {
-						<option [value]="t">
-							{{ 'bank_rule_then_' + t | transloco: { rate: rule.gstPercent ?? 0 } }}
-						</option>
+						<option [value]="t">{{ choiceText(t, rule) }}</option>
 						}
 					</select>
 				</div>

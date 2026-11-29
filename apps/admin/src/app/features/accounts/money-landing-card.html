@@ -24,6 +24,15 @@
 				>
 					{{ 'ml_' + item.field | transloco }}
 				</label>
+				<!-- Brief 26 revision 8 (E6): each gateway's own clearing decides gateway money now; the setting stays for payments before. -->
+				@if (item.field === 'receivedByGateway') {
+				<span
+					class="d-block pt-1"
+					[id]="'ml_' + item.field"
+				>
+					{{ 'ml_gateway_own_clearing' | transloco }}
+				</span>
+				} @else {
 				<select
 					class="form-select"
 					[id]="'ml_' + item.field"
@@ -38,6 +47,7 @@
 					<option [value]="l.id">{{ l.name }}</option>
 					}
 				</select>
+				}
 			</div>
 			}
 		</div>

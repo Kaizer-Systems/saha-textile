@@ -209,6 +209,7 @@ const LINES = () => [
 			at,
 			entry: null,
 			gstPercent: null,
+			gateway: null,
 			ruleId: null,
 		},
 	}),
@@ -233,6 +234,7 @@ describe('the matching rules (BA10)', () => {
 				onlyIn: true,
 				then: 'match',
 				gstPercent: 18,
+				gateway: null,
 				on: false,
 			},
 			poster,
@@ -248,7 +250,16 @@ describe('the matching rules (BA10)', () => {
 		});
 		expect(changed.words).toContain('ATM FEE');
 		const added = await service.saveRule(
-			{ id: null, when: 'words', words: ['CASH DEP'], onlyIn: false, then: 'leave', gstPercent: null, on: true },
+			{
+				id: null,
+				when: 'words',
+				words: ['CASH DEP'],
+				onlyIn: false,
+				then: 'leave',
+				gstPercent: null,
+				gateway: null,
+				on: true,
+			},
 			undefined,
 		);
 		expect([added.order, added.builtIn, added.id.startsWith('mr_')]).toEqual([5, false, true]);
@@ -264,6 +275,7 @@ describe('the matching rules (BA10)', () => {
 					onlyIn: false,
 					then: 'leave',
 					gstPercent: null,
+					gateway: null,
 					on: true,
 				},
 				poster,
@@ -271,7 +283,16 @@ describe('the matching rules (BA10)', () => {
 		).rejects.toMatchObject({ response: { message: 'match_rule_unknown' } });
 		await expect(
 			service.saveRule(
-				{ id: null, when: 'words', words: [], onlyIn: false, then: 'leave', gstPercent: null, on: true },
+				{
+					id: null,
+					when: 'words',
+					words: [],
+					onlyIn: false,
+					then: 'leave',
+					gstPercent: null,
+					gateway: null,
+					on: true,
+				},
 				poster,
 			),
 		).rejects.toMatchObject({ response: { message: 'match_rule_needs_words' } });
@@ -391,18 +412,18 @@ describe('linking by hand and breaking a match (BA8)', () => {
 	it('links a line to entries that come to its amount, never one already held, and breaks a match again', async () => {
 		const { service, store } = build(LINES(), BOOKS);
 		const refusal = (code: string) => ({ response: { message: code } });
-		await expect(service.link('bank_1', 'l_nadia', { voucherIds: ['jv_upi'] }, poster)).rejects.toMatchObject(
-			refusal('bank_link_amount_differs:150000'),
-		);
-		await expect(service.link('bank_1', 'l_nadia', { voucherIds: ['jv_old'] }, poster)).rejects.toMatchObject(
-			refusal('bank_link_entry_taken'),
-		);
-		await expect(service.link('bank_1', 'l_nadia', { voucherIds: ['jv_elsewhere'] }, poster)).rejects.toMatchObject(
-			refusal('bank_link_entry_not_on_account'),
-		);
-		await expect(service.link('bank_1', 'l_nadia', { voucherIds: ['jv_missing'] }, poster)).rejects.toMatchObject(
-			refusal('bank_link_entry_not_on_account'),
-		);
+		await expect(
+			service.link('bank_1', 'l_nadia', { voucherIds: ['jv_upi'], topUp: null }, poster),
+		).rejects.toMatchObject(refusal('bank_link_amount_differs:150000'));
+		await expect(
+			service.link('bank_1', 'l_nadia', { voucherIds: ['jv_old'], topUp: null }, poster),
+		).rejects.toMatchObject(refusal('bank_link_entry_taken'));
+		await expect(
+			service.link('bank_1', 'l_nadia', { voucherIds: ['jv_elsewhere'], topUp: null }, poster),
+		).rejects.toMatchObject(refusal('bank_link_entry_not_on_account'));
+		await expect(
+			service.link('bank_1', 'l_nadia', { voucherIds: ['jv_missing'], topUp: null }, poster),
+		).rejects.toMatchObject(refusal('bank_link_entry_not_on_account'));
 		const rent = voucher('jv_rent2', {
 			lines: [{ ledgerId: 'led_bank', debitPaise: 0, creditPaise: 1_200_000 }],
 		});
@@ -410,12 +431,12 @@ describe('linking by hand and breaking a match (BA8)', () => {
 		const linked = await withRent.service.link(
 			'bank_1',
 			'l_nadia',
-			{ voucherIds: ['jv_rent2', 'jv_rent2'] },
+			{ voucherIds: ['jv_rent2', 'jv_rent2'], topUp: null },
 			poster,
 		);
 		expect(linked.match).toMatchObject({ voucherIds: ['jv_rent2'], why: 'linked', sure: true, ruleId: null });
 		await expect(
-			withRent.service.link('bank_1', 'l_nadia', { voucherIds: ['jv_rent2'] }, poster),
+			withRent.service.link('bank_1', 'l_nadia', { voucherIds: ['jv_rent2'], topUp: null }, poster),
 		).rejects.toMatchObject(refusal('bank_line_already_matched'));
 		expect(await service.unmatch('bank_1', 'l_done', undefined)).toMatchObject({
 			status: 'unmatched',
@@ -463,7 +484,7 @@ describe('the reconcile routes', () => {
 			c.acceptSure('b', period, p),
 			c.acceptLine('b', 'l', period, p),
 			c.rejectLine('b', 'l', period, p),
-			c.linkLine('b', 'l', { voucherIds: ['v'] }, p),
+			c.linkLine('b', 'l', { voucherIds: ['v'], topUp: null }, p),
 			c.unmatchLine('b', 'l', p),
 		]).toEqual([
 			['rules'],
@@ -474,7 +495,7 @@ describe('the reconcile routes', () => {
 			['acceptSure', 'b', period, p],
 			['accept', 'b', 'l', period, p],
 			['reject', 'b', 'l', period, p],
-			['link', 'b', 'l', { voucherIds: ['v'] }, p],
+			['link', 'b', 'l', { voucherIds: ['v'], topUp: null }, p],
 			['unmatch', 'b', 'l', p],
 		]);
 		const perm = (m: keyof BanksController) => new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m]);
@@ -514,6 +535,7 @@ describe('the bank reconciliation statement (BA9)', () => {
 				at,
 				entry: null,
 				gstPercent: null,
+				gateway: null,
 				ruleId: null,
 			},
 		}),
@@ -567,5 +589,44 @@ describe('the bank reconciliation statement (BA9)', () => {
 			startsOn: '2026-11-01',
 		});
 		expect((await build([], BOOKS_BRS).service.brs('bank_1', '2026-11-30')).startsOn).toBeNull();
+	});
+});
+
+describe('money paid to a payment gateway (brief 26 revision 8, E5)', () => {
+	type Posted = { kind: string; lines: { ledger: unknown; debitPaise?: number; creditPaise?: number }[] };
+	const lines = () => [
+		...LINES().filter((l) => l.id === 'l_nadia'),
+		line('l_in', { description: 'NEFT CR PAYPAL', inPaise: 50_000, outPaise: 0 }),
+	];
+
+	it('makes the entry from Link for a line going out, into the gateway’s own clearing, never for money coming in', async () => {
+		const { service, posted } = build(lines(), BOOKS);
+		Object.assign(service, { postings: { gatewayClearing: async () => ({ id: 'led_paypal_clearing' }) } });
+		const linked = await service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'paypal' }, poster);
+		expect(linked).toMatchObject({ status: 'accepted', match: { entry: 'gateway_topup', gateway: 'paypal' } });
+		const entry = posted[0] as Posted;
+		expect(entry.kind).toBe('payment');
+		expect(entry.lines.map((l) => [l.ledger, l.debitPaise ?? 0, l.creditPaise ?? 0])).toEqual([
+			[{ id: 'led_bank' }, 0, 1_200_000],
+			[{ id: 'led_paypal_clearing' }, 1_200_000, 0],
+		]);
+		await expect(service.link('bank_1', 'l_in', { voucherIds: [], topUp: 'paypal' }, poster)).rejects.toMatchObject(
+			{
+				response: { message: 'bank_topup_money_out_only' },
+			},
+		);
+	});
+
+	it('fills where Where money lands puts gateway money while the gateway has no bank, or the shared clearing', async () => {
+		const shared = build(lines(), BOOKS);
+		Object.assign(shared.service, {
+			postings: { gatewayClearing: async () => null },
+			landing: { get: async () => ({ receivedByGateway: 'led_cc_old' }) },
+		});
+		await shared.service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'ccavenue' }, poster);
+		expect((shared.posted[0] as Posted).lines[1]?.ledger).toEqual({ id: 'led_cc_old' });
+		const bare = build(lines(), BOOKS);
+		await bare.service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'ccavenue' }, poster);
+		expect((bare.posted[0] as Posted).lines[1]?.ledger).toEqual({ role: 'gateway_clearing' });
 	});
 });

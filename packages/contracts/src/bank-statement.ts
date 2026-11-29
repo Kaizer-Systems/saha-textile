@@ -70,8 +70,10 @@ export const BankLine = z.object({
 			by: Id.nullable(),
 			at: IsoDateTime.nullable(),
 			/** Brief 26 B13: `upi_settlement` moves a counter UPI payment from UPI and card clearing to the bank. */
-			entry: z.enum(['bank_charge', 'interest', 'upi_settlement']).nullable().default(null),
+			entry: z.enum(['bank_charge', 'interest', 'upi_settlement', 'gateway_topup']).nullable().default(null),
 			gstPercent: z.number().nonnegative().max(28).nullable().default(null),
+			/** Brief 26 revision 8 (E5): the gateway a `gateway_topup` pays. */
+			gateway: z.enum(['ccavenue', 'razorpay', 'paypal']).nullable().default(null),
 			ruleId: Id.nullable().default(null),
 		})
 		.nullable()

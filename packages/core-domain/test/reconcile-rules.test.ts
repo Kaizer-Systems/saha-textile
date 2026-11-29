@@ -203,3 +203,47 @@ describe('counter UPI money waiting in UPI and card clearing (brief 26 B13)', ()
 		]);
 	});
 });
+
+describe('money paid to a payment gateway (brief 26 revision 8, E5)', () => {
+	const topUp = {
+		id: 'rule_paypal',
+		order: 9,
+		builtIn: false,
+		when: 'words' as const,
+		words: ['PAYPAL'],
+		onlyIn: false,
+		then: 'gateway_topup' as const,
+		gstPercent: null,
+		gateway: 'paypal' as const,
+		on: true,
+	};
+	const out = line({ description: 'PAYPAL INDIA AUTODEBIT 4471', inPaise: 0, outPaise: 105_000 });
+
+	it('suggests money paid to the named gateway on a line going out, never on money coming in', () => {
+		expect(suggestMatch(out, [], [topUp])).toEqual({
+			kind: 'new',
+			entry: 'gateway_topup',
+			gstPercent: null,
+			why: 'rule:PAYPAL',
+			ruleId: 'rule_paypal',
+			gateway: 'paypal',
+		});
+		expect(suggestMatch(line({ description: 'PAYPAL REFUND' }), [], [topUp])).toBeNull();
+		expect(suggestMatch(out, [], [{ ...topUp, gateway: null }])).toBeNull();
+	});
+
+	it('fills the gateway’s own clearing, or the shared one, with the whole amount', () => {
+		expect(ruleEntryRows('gateway_topup', 105_000, null, { id: 'led_paypal' })).toEqual([
+			{ ledger: { id: 'led_paypal' }, debitPaise: 105_000 },
+		]);
+		expect(ruleEntryRows('gateway_topup', 105_000, null)).toEqual([
+			{ ledger: { role: 'gateway_clearing' }, debitPaise: 105_000 },
+		]);
+	});
+
+	it('needs the gateway named', () => {
+		const rule = { when: 'words' as const, then: 'gateway_topup' as const, words: ['PAYPAL'], gstPercent: null };
+		expect(ruleProblem(rule)).toBe('match_rule_needs_gateway');
+		expect(ruleProblem({ ...rule, gateway: 'paypal' })).toBeNull();
+	});
+});

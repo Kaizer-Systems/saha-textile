@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
+import { GATEWAY_NAMES } from './gateway-names';
 import { LinkPopup } from './link-popup';
 import { statementProblem } from './statement-import';
 
@@ -117,6 +118,12 @@ export class ReconcilePage {
 			return this.transloco.translate('bank_new_interest', { amount: rupees(row.inPaise) });
 		if (match?.entry === 'upi_settlement')
 			return this.transloco.translate('bank_new_upi_settlement', { amount: rupees(row.inPaise) });
+		// Brief 26 revision 8 (E5): money paid to a gateway, to cover its balance below zero.
+		if (match?.entry === 'gateway_topup')
+			return this.transloco.translate('bank_new_gateway_topup', {
+				amount: rupees(row.outPaise),
+				gateway: GATEWAY_NAMES[match.gateway ?? ''] ?? '',
+			});
 		return row.entries.map((e) => `${e.number} · ${e.narration}`).join('; ') || '—';
 	}
 

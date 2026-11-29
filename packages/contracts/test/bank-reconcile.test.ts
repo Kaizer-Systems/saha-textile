@@ -50,7 +50,7 @@ const refused = (input: unknown) => expect(input).toBe(false);
 describe('matching rules', () => {
 	it('names the four ways a line is recognised and the five things a rule does with it', () => {
 		expect(MatchWhen.options).toEqual(['gateway_ref', 'upi_ref', 'amount_party', 'words']);
-		expect(MatchThen.options).toEqual(['match', 'suggest', 'bank_charge', 'interest', 'leave']);
+		expect(MatchThen.options).toEqual(['match', 'suggest', 'bank_charge', 'interest', 'leave', 'gateway_topup']);
 		refused(MatchWhen.safeParse('reference').success);
 		refused(MatchThen.safeParse('delete').success);
 	});
@@ -63,8 +63,14 @@ describe('matching rules', () => {
 			onlyIn: false,
 			then: 'match',
 			gstPercent: null,
+			gateway: null,
 			on: true,
 		});
+		// Brief 26 revision 8 (E5): money paid to a gateway names it.
+		expect(MatchRuleWrite.parse({ when: 'words', then: 'gateway_topup', gateway: 'paypal' }).gateway).toBe(
+			'paypal',
+		);
+		refused(MatchRuleWrite.safeParse({ when: 'words', then: 'gateway_topup', gateway: 'stripe' }).success);
 		expect(MatchRuleWrite.parse({ id: 'mr_1', when: 'words', then: 'leave', on: false })).toMatchObject({
 			id: 'mr_1',
 			on: false,
@@ -180,6 +186,11 @@ describe('the reconcile screens', () => {
 		refused(BankLineLink.safeParse({ voucherIds: [] }).success);
 		refused(BankLineLink.safeParse({ voucherIds: ids(51) }).success);
 		refused(BankLineLink.safeParse({ voucherIds: [''] }).success);
+		// Brief 26 revision 8 (E5): or money paid to a gateway, never both, never neither.
+		expect(BankLineLink.parse({ topUp: 'paypal' })).toEqual({ voucherIds: [], topUp: 'paypal' });
+		const both = BankLineLink.safeParse({ voucherIds: ids(1), topUp: 'paypal' });
+		expect([both.success, both.error?.issues[0]?.message]).toEqual([false, 'bank_link_one_way']);
+		refused(BankLineLink.safeParse({}).success);
 	});
 
 	it('finds entries by words or amount, an empty search when none is typed, trimmed and at most 80 letters', () => {
@@ -295,6 +306,7 @@ describe('bank statement lines: what reconciling added', () => {
 			...match,
 			entry: null,
 			gstPercent: null,
+			gateway: null,
 			ruleId: null,
 		});
 	});
@@ -308,6 +320,7 @@ describe('bank statement lines: what reconciling added', () => {
 			at: '2026-11-24T10:00:00.000Z',
 			entry: 'bank_charge',
 			gstPercent: 18,
+			gateway: null,
 			ruleId: 'mr_sms',
 		};
 		expect(BankLine.parse({ ...line, outPaise: 1_180, inPaise: 0, match: charge }).match).toEqual(charge);

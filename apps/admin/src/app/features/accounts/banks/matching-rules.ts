@@ -11,9 +11,10 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
+import { GATEWAY_NAMES, TOP_UP_GATEWAYS } from './gateway-names';
 import { statementProblem } from './statement-import';
 
-import type { MatchRule, MatchRuleWrite, MatchThen } from '@saha-textile/contracts';
+import type { MatchRule, MatchRuleWrite, MatchThen, PaymentGatewayId } from '@saha-textile/contracts';
 
 /** What a rule of words can do (BA10 Add rule). */
 export const WORD_THENS: readonly MatchThen[] = ['bank_charge', 'interest', 'leave'];
@@ -25,8 +26,15 @@ const writeOf = (rule: MatchRule): MatchRuleWrite => ({
 	onlyIn: rule.onlyIn,
 	then: rule.then,
 	gstPercent: rule.gstPercent,
+	gateway: rule.gateway,
 	on: rule.on,
 });
+
+/**
+ * Brief 26 revision 8 (E5): the "Then" choices of a words rule: one "Suggest money paid to …" per gateway, written
+ * `gateway_topup:<gateway>` in the chooser.
+ */
+export const THEN_CHOICES: readonly string[] = [...WORD_THENS, ...TOP_UP_GATEWAYS.map((g) => `gateway_topup:${g}`)];
 
 /**
  * Matching rules (accounts brief BA10): how statement lines are matched to the books or turned into entries, in the
@@ -44,7 +52,7 @@ export class MatchingRulesPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 
-	readonly thens = WORD_THENS;
+	readonly thens = THEN_CHOICES;
 	readonly rules = injectQuery(() => ({
 		queryKey: BANK_KEYS.rules,
 		queryFn: () => firstValueFrom(this.gateway.rules()),
@@ -60,8 +68,30 @@ export class MatchingRulesPage {
 		return this.transloco.translate(rule.onlyIn ? 'bank_rule_when_words_in' : 'bank_rule_when_words', { words });
 	}
 
-	thenText(rule: MatchRule): string {
-		return this.transloco.translate(`bank_rule_then_${rule.then}`, { rate: rule.gstPercent ?? 0 });
+	thenText(rule: Pick<MatchRule, 'then' | 'gstPercent' | 'gateway'>): string {
+		const gateway = GATEWAY_NAMES[rule.gateway ?? ''] ?? '';
+		return this.transloco.translate(`bank_rule_then_${rule.then}`, { rate: rule.gstPercent ?? 0, gateway });
+	}
+
+	/** Revision 8 (E5): a rule's "Then" as the chooser writes it, and a choice in words. */
+	thenValue(rule: MatchRuleWrite): string {
+		return rule.then === 'gateway_topup' ? `gateway_topup:${rule.gateway}` : rule.then;
+	}
+
+	choiceText(choice: string, rule: MatchRuleWrite): string {
+		const [then, gateway = null] = choice.split(':');
+		return this.thenText({
+			then: then as MatchThen,
+			gstPercent: rule.gstPercent,
+			gateway: gateway as PaymentGatewayId | null,
+		});
+	}
+
+	setThen(choice: string): void {
+		const [then, gateway = null] = choice.split(':');
+		this.editing.update((rule) =>
+			rule ? { ...rule, then: then as MatchThen, gateway: gateway as PaymentGatewayId | null } : rule,
+		);
 	}
 
 	resultText(rule: MatchRule): string {
@@ -81,6 +111,7 @@ export class MatchingRulesPage {
 			onlyIn: false,
 			then: 'bank_charge',
 			gstPercent: 18,
+			gateway: null,
 			on: true,
 		});
 		this.wordsText.set('');

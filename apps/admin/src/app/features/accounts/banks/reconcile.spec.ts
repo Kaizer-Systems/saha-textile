@@ -13,8 +13,10 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LinkPopup } from './link-popup';
-import { MatchingRulesPage } from './matching-rules';
+import { MatchingRulesPage, THEN_CHOICES } from './matching-rules';
 import { ReconcilePage, chargeSplit, sureness } from './reconcile-page';
+
+import type { MatchRuleWrite } from '@saha-textile/contracts';
 
 /** Reconciling a bank account (accounts brief BA7, BA8, BA10). */
 
@@ -313,7 +315,7 @@ describe('the link popup (BA8)', () => {
 			params: { amount: '₹4,000.00' },
 		});
 		await page.link();
-		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_w', ['jv_a', 'jv_b']);
+		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_w', ['jv_a', 'jv_b'], null);
 		expect(TestBed.inject(NgbActiveModal).close).toHaveBeenCalledWith(true);
 		expect(page.day('2026-11-27')).toBe('27 Nov 2026');
 	});
@@ -436,5 +438,61 @@ describe('the matching rules page (BA10)', () => {
 		expect(page.editing()).toBeNull();
 		page.set('then', 'leave');
 		expect(page.editing()).toBeNull();
+	});
+});
+
+describe('naming the gateway money is paid to (brief 26 revision 8, E5)', () => {
+	it('offers one "money paid to" choice per gateway, and keeps the gateway with the rule', async () => {
+		const { page } = mount(MatchingRulesPage, { rules: vi.fn(() => of([])) });
+		expect(THEN_CHOICES).toEqual([
+			'bank_charge',
+			'interest',
+			'leave',
+			'gateway_topup:ccavenue',
+			'gateway_topup:paypal',
+		]);
+		page.setThen('gateway_topup:paypal');
+		expect(page.editing()).toBeNull();
+		page.add();
+		page.setThen('gateway_topup:paypal');
+		const rule = page.editing() as MatchRuleWrite;
+		expect([rule.then, rule.gateway, page.thenValue(rule)]).toEqual([
+			'gateway_topup',
+			'paypal',
+			'gateway_topup:paypal',
+		]);
+		expect(page.choiceText('gateway_topup:ccavenue', rule)).toBe('bank_rule_then_gateway_topup');
+		page.setThen('interest');
+		expect([
+			page.editing()?.then,
+			page.editing()?.gateway,
+			page.thenValue(page.editing() as MatchRuleWrite),
+		]).toEqual(['interest', null, 'interest']);
+		expect(page.thenText({ then: 'gateway_topup', gstPercent: null, gateway: 'unknown' as never })).toBe(
+			'bank_rule_then_gateway_topup',
+		);
+	});
+
+	it('makes money going out paid to a gateway from Link, never for money coming in', async () => {
+		const link = vi.fn(() => of({}));
+		const { page } = mount(LinkPopup, { entries: vi.fn(() => of([])), link });
+		expect(page.outgoing()).toBe(false);
+		page.start({
+			bankAccountId: 'bank_1',
+			line: {
+				id: 'l_pp',
+				date: '2026-12-03',
+				description: 'PAYPAL INDIA AUTODEBIT',
+				inPaise: 0,
+				outPaise: 105_000,
+			},
+			removed: null,
+		});
+		expect([page.outgoing(), page.ready()]).toEqual([true, false]);
+		page.topUp.set('paypal');
+		expect(page.ready()).toBe(true);
+		await page.link();
+		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_pp', [], 'paypal');
+		expect([page.gateways, page.names['paypal']]).toEqual([['ccavenue', 'paypal'], 'PayPal']);
 	});
 });

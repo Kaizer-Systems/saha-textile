@@ -164,6 +164,13 @@ The pull request page (brief `E5WE6RSF2AJvpxDyDA1EJt`) replaced these on screen;
 | --- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | R61 | The shop word "Choose another currency to pay", no longer shown on Pay (C5) | `chk_pay_off_noGateway` in `apps/storefront/public/assets/i18n/en.json`, `bn.json` | The Payment box's notice `chk_online_payment_not_open`, with Pay showing its amount, off |
 
+## Brief 26 revision 8 (2026-11-30)
+
+| #   | Piece                                                                    | Files                                                                                                                                                                                                                                | Replaced by                                                                                                                                     |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| R81 | The Where money lands chooser for gateway money, now shown as words (E6) | `receivedByGateway` in `MoneyLanding` (`packages/contracts/src/ledger.ts`), its row in `money-landing-card`, the `receiptLanding('gateway', …)` fallbacks in `books-posting.ts`, `settlements.service.ts` and `reconcile.service.ts` | Each gateway's own clearing (`GATEWAY_CLEARING`, `BooksPostingService.gatewayClearing`), once every payment taken before revision 8 is paid out |
+| R82 | The shared "Payment gateway clearing" ledger                             | role `gateway_clearing` in CH-COMMON and the balance sheets' other current assets                                                                                                                                                    | The three gateway clearings, once the shared one holds nothing                                                                                  |
+
 ## Decided, so not on this list (2026-11-16)
 
 The owner chose to remove these with the Legal Pages build instead of keeping them for the end:

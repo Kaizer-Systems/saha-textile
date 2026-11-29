@@ -1,6 +1,6 @@
-import type { BankLine, MatchRule } from '@saha-textile/contracts';
+import type { BankLine, MatchRule, PaymentGatewayId } from '@saha-textile/contracts';
 
-import type { MoneyRow } from '../ledger/money-postings';
+import type { LedgerRef, MoneyRow } from '../ledger/money-postings';
 
 /**
  * Reconciling a bank account (accounts brief BA7, BA10). Pure: a statement line, the entries of the books on the
@@ -28,10 +28,12 @@ export type Suggestion =
 	| { kind: 'entries'; voucherIds: string[]; why: string; sure: boolean; ruleId: string }
 	| {
 			kind: 'new';
-			entry: 'bank_charge' | 'interest' | 'upi_settlement';
+			entry: 'bank_charge' | 'interest' | 'upi_settlement' | 'gateway_topup';
 			gstPercent: number | null;
 			why: string;
 			ruleId: string;
+			/** Brief 26 revision 8 (E5): the gateway a top-up pays. */
+			gateway?: PaymentGatewayId;
 			/** A UPI settlement: the counter payment it clears. */
 			settles?: string;
 	  };
@@ -49,6 +51,7 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		onlyIn: true,
 		then: 'match',
 		gstPercent: null,
+		gateway: null,
 		on: true,
 	},
 	{
@@ -60,6 +63,7 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		onlyIn: false,
 		then: 'match',
 		gstPercent: null,
+		gateway: null,
 		on: true,
 	},
 	{
@@ -71,6 +75,7 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		onlyIn: false,
 		then: 'suggest',
 		gstPercent: null,
+		gateway: null,
 		on: true,
 	},
 	{
@@ -82,6 +87,7 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		onlyIn: false,
 		then: 'bank_charge',
 		gstPercent: 18,
+		gateway: null,
 		on: true,
 	},
 	{
@@ -93,6 +99,7 @@ export const BUILT_IN_RULES: readonly Rule[] = [
 		onlyIn: true,
 		then: 'interest',
 		gstPercent: null,
+		gateway: null,
 		on: true,
 	},
 ];
@@ -220,6 +227,16 @@ function tryRule(
 	if (rule.then === 'leave') return null;
 	if ((rule.then === 'bank_charge' && !isIn) || (rule.then === 'interest' && isIn))
 		return { kind: 'new', entry: rule.then, gstPercent: rule.gstPercent, why: `rule:${word}`, ruleId: rule.id };
+	// Brief 26 revision 8 (E5): money going out to a gateway, to cover its balance below zero.
+	if (rule.then === 'gateway_topup' && !isIn && rule.gateway)
+		return {
+			kind: 'new',
+			entry: 'gateway_topup',
+			gstPercent: null,
+			why: `rule:${word}`,
+			ruleId: rule.id,
+			gateway: rule.gateway,
+		};
 	return undefined;
 }
 
@@ -228,10 +245,13 @@ function tryRule(
  * their GST taken out of the amount (input tax, CGST and SGST), or interest received.
  */
 export function ruleEntryRows(
-	entry: 'bank_charge' | 'interest' | 'upi_settlement',
+	entry: 'bank_charge' | 'interest' | 'upi_settlement' | 'gateway_topup',
 	amountPaise: number,
 	gstPercent: number | null,
+	/** Brief 26 revision 8 (E5): where the gateway's money waits, which a top-up fills. */
+	gatewayClearing: LedgerRef = { role: 'gateway_clearing' },
 ): MoneyRow[] {
+	if (entry === 'gateway_topup') return [{ ledger: gatewayClearing, debitPaise: amountPaise }];
 	if (entry === 'interest') return [{ ledger: { role: 'interest_received' }, creditPaise: amountPaise }];
 	if (entry === 'upi_settlement') return [{ ledger: { role: 'upi_card_clearing' }, creditPaise: amountPaise }];
 	const rate = gstPercent ?? 0;
@@ -246,11 +266,14 @@ export function ruleEntryRows(
 }
 
 /** A rule as a person may write it (BA10 Add rule): words need words; references and amounts match or suggest. */
-export function ruleProblem(rule: Pick<MatchRule, 'when' | 'then' | 'words' | 'gstPercent'>): string | null {
+export function ruleProblem(
+	rule: Pick<MatchRule, 'when' | 'then' | 'words' | 'gstPercent'> & { gateway?: PaymentGatewayId | null },
+): string | null {
 	if (rule.when === 'words') {
 		if (!rule.words.length) return 'match_rule_needs_words';
-		if (!['bank_charge', 'interest', 'leave'].includes(rule.then)) return 'match_rule_then_wrong';
-		return null;
+		if (!['bank_charge', 'interest', 'leave', 'gateway_topup'].includes(rule.then)) return 'match_rule_then_wrong';
+		// Brief 26 revision 8 (E5): money paid to a gateway names the gateway.
+		return rule.then === 'gateway_topup' && !rule.gateway ? 'match_rule_needs_gateway' : null;
 	}
 	return ['match', 'suggest'].includes(rule.then) ? null : 'match_rule_then_wrong';
 }

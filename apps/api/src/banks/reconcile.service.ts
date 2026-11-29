@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	BankAccount,
 	BankLine,
@@ -11,6 +11,7 @@ import type {
 	BrsRowKind,
 	MatchRule,
 	MatchRuleWrite,
+	PaymentGatewayId,
 	ReconcilePeriod,
 	ReconcileQuery,
 	ReconcileTab,
@@ -21,6 +22,7 @@ import {
 	defaultStockLocation,
 	istDay,
 	normalText,
+	receiptLanding,
 	rolesOf,
 	ruleEntryRows,
 	ruleProblem,
@@ -30,7 +32,9 @@ import {
 	type BankStatementRepository,
 	type Candidate,
 	type GeneralLedgerRepository,
+	type LedgerRef,
 	type LocationRepository,
+	type MoneyLandingRepository,
 	type OrderPaymentRepository,
 	type Suggestion,
 	type TransactionContext,
@@ -44,10 +48,12 @@ import {
 	BANK_STATEMENT_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
+	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -74,6 +80,7 @@ function matchOf(found: Found, by: string | null, at: string | null): NonNullabl
 				at,
 				entry: null,
 				gstPercent: null,
+				gateway: null,
 				ruleId: found.ruleId,
 			}
 		: {
@@ -84,6 +91,7 @@ function matchOf(found: Found, by: string | null, at: string | null): NonNullabl
 				at,
 				entry: found.entry,
 				gstPercent: found.gstPercent,
+				gateway: found.gateway ?? null,
 				ruleId: found.ruleId,
 			};
 }
@@ -106,7 +114,21 @@ export class ReconcileService {
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		private readonly ledger: LedgerService,
+		/** Brief 26 revision 8 (E5): where a gateway's money waits, for money paid to it; last, as they are optional. */
+		@Optional()
+		@Inject(BooksPostingService)
+		private readonly postings: Pick<BooksPostingService, 'gatewayClearing'> | null = null,
+		@Optional()
+		@Inject(MONEY_LANDING_REPOSITORY)
+		private readonly landing: Pick<MoneyLandingRepository, 'get'> | null = null,
 	) {}
+
+	/** Revision 8 (E5): the gateway's own clearing once it has a bank, else where Where money lands puts gateway money. */
+	private async clearingFor(gateway: PaymentGatewayId, by: string | null): Promise<LedgerRef | undefined> {
+		const own = await this.postings?.gatewayClearing(gateway, by);
+		if (own) return own;
+		return this.landing ? (receiptLanding('gateway', await this.landing.get()) as LedgerRef) : undefined;
+	}
 
 	/** BA10: the app's rules (as changed, where they were), then the ones people added, in order. */
 	async rules(): Promise<MatchRule[]> {
@@ -352,6 +374,19 @@ export class ReconcileService {
 		const account = await this.account(id);
 		const line = await this.lineOf(id, lineId);
 		if (line.status === 'accepted') throw refuse('bank_line_already_matched');
+		// Brief 26 revision 8 (E5): money going out to a gateway, for the line's whole amount.
+		if (write.topUp) {
+			if (line.inPaise > 0) throw refuse('bank_topup_money_out_only');
+			const found = {
+				kind: 'new' as const,
+				entry: 'gateway_topup' as const,
+				gstPercent: null,
+				why: 'linked',
+				ruleId: 'linked_topup',
+				gateway: write.topUp,
+			};
+			return this.apply(account, line, found, principal);
+		}
 		const voucherIds = [...new Set(write.voucherIds)];
 		const held = await this.repo.heldVoucherIds(id, ['accepted']);
 		if (voucherIds.some((v) => held.has(v))) throw refuse('bank_link_entry_taken');
@@ -504,11 +539,12 @@ export class ReconcileService {
 		// The clearing is emptied where the counter took the money; the bank's side stays at the account's location.
 		const entryAt =
 			found.kind === 'new' && found.settles ? await this.paidAt(found.settles, locationId) : locationId;
+		const clearing = found.kind === 'new' && found.gateway ? await this.clearingFor(found.gateway, by) : undefined;
 		return this.tx.withTransaction(async (context) => {
 			let match = matchOf(found, by, at);
 			if (found.kind === 'new') {
 				const amount = line.inPaise || line.outPaise;
-				const moneyIn = found.entry !== 'bank_charge';
+				const moneyIn = found.entry !== 'bank_charge' && found.entry !== 'gateway_topup';
 				const bank = moneyIn
 					? { ledger: { id: account.ledgerId }, debitPaise: amount }
 					: { ledger: { id: account.ledgerId }, creditPaise: amount };
@@ -521,7 +557,7 @@ export class ReconcileService {
 						idempotencyKey: `bankLine:${line.id}`,
 						lines: [
 							{ ...bank, locationId: locationId as string },
-							...ruleEntryRows(found.entry, amount, found.gstPercent).map((row) => ({
+							...ruleEntryRows(found.entry, amount, found.gstPercent, clearing).map((row) => ({
 								...row,
 								locationId: entryAt as string,
 							})),

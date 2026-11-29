@@ -296,6 +296,7 @@ describe('a credit note refunded outside Refund now (W11, review B9)', () => {
 			paymentId: 'pay_1',
 			currency: 'GBP',
 			amount: 94.34,
+			wallet: null,
 		};
 		const saved = await made.service.paidElsewhere(draft, refund, 'adm_1', NOW, {} as never);
 		expect(saved.refund).toMatchObject({ method: 'paypal', reference: '8AB12345CD678901E' });

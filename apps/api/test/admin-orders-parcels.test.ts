@@ -826,6 +826,7 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			events: [],
 			status: 'out_for_delivery',
 			extraDeliveryINR: 0,
+			extraBilledBy: null,
 			createdBy: null,
 			createdAt: '2026-11-27T05:00:00.000Z',
 		});

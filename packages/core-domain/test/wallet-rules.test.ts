@@ -1,10 +1,26 @@
 import { describe, expect, it } from 'vitest';
 
-import { cancelCharge, refundsToWallet, walletKey, walletPayment, walletTake } from '../src/wallet/wallet-rules';
+import {
+	cancelCharge,
+	refundsToWallet,
+	walletKey,
+	walletOwner,
+	walletPayment,
+	walletTake,
+} from '../src/wallet/wallet-rules';
 
 /** Customer wallet rules (owner, 29 Nov 2026). */
 
 describe('customer wallet rules', () => {
+	it('belongs to the customer account: the business for a business order, else the person (developer, 30 Nov)', () => {
+		expect(walletOwner({ kind: 'business', customerId: null, businessId: 'biz_1' })).toBe('biz_1');
+		expect(walletOwner({ kind: 'person', customerId: 'cus_1', businessId: null })).toBe('cus_1');
+		expect(walletOwner({ kind: 'business', customerId: 'cus_1', businessId: null })).toBeNull();
+		expect(walletOwner({ kind: 'person', customerId: null, businessId: null })).toBeNull();
+		expect(walletOwner(null)).toBeNull();
+		expect(walletOwner(undefined)).toBeNull();
+	});
+
 	it('sends PayPal payments and the wallet’s own share back to the wallet, and nothing else', () => {
 		expect(refundsToWallet({ method: 'gateway', gateway: { id: 'paypal' } } as never)).toBe(true);
 		expect(refundsToWallet({ method: 'wallet', gateway: null })).toBe(true);

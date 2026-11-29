@@ -42,6 +42,8 @@ interface Options {
 	/** The customer wallet (owner, 29 Nov): its moves, the buyer's customer id, the PayPal cancel charge setting. */
 	wallet?: boolean;
 	customerId?: string;
+	/** A business order made in the admin (developer, 30 Nov): its own wallet. */
+	businessId?: string;
 	percent?: number | null;
 }
 
@@ -58,7 +60,18 @@ function setup(options: Options = {}) {
 		id: 'ord_1',
 		orderNumber: 'ST-2611-688796',
 		shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
-		...(options.noBuyer ? {} : { buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null } }),
+		...(options.noBuyer
+			? {}
+			: options.businessId
+				? {
+						buyer: {
+							kind: 'business',
+							name: 'Bose Boutique',
+							customerId: null,
+							businessId: options.businessId,
+						},
+					}
+				: { buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null } }),
 		lines: options.lines ?? [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 }],
 	};
 	const credited: unknown[] = [];
@@ -656,6 +669,14 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 				note: 'PayPal charges kept: ₹636',
 				document: expect.objectContaining({ type: 'refundVoucher' }),
 			}),
+		]);
+	});
+
+	it('refunds a business order’s PayPal payment to the business account’s own wallet (developer, 30 Nov)', async () => {
+		const made = setup({ payments: [paypal()], wallet: true, businessId: 'biz_1' });
+		await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({ customerId: 'biz_1', kind: 'refund', amountINR: 9_964 }),
 		]);
 	});
 

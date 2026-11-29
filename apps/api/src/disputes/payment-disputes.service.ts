@@ -47,6 +47,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -236,7 +237,7 @@ export class PaymentDisputesService {
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
-		const customerId = order.buyer?.customerId ?? null;
+		const customerId = walletOwner(order.buyer);
 		if (write.outcome === 'won')
 			return this.tx.withTransaction(async (context) => {
 				const voucher = await this.post(
@@ -547,7 +548,7 @@ export class PaymentDisputesService {
 
 	/** The order's wallet money from refunds still in the wallet, held while the dispute is open. */
 	private async holdWallet(order: Order, context: TransactionContext): Promise<number> {
-		const customerId = order.buyer?.customerId;
+		const customerId = walletOwner(order.buyer);
 		if (!customerId) return 0;
 		const net = (await this.wallet.listForOrder(order.id))
 			.filter((e) => WALLET_IN_OUT.has(e.kind))

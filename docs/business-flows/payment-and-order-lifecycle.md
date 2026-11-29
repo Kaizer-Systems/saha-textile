@@ -158,7 +158,10 @@ closed: it is spent only on the shop's own orders, never cashed out, topped up o
 
 - **Record.** One balance per customer (`customerWallets`, in paise) and one entry per document and kind
   (`walletEntries`, unique `key`). The balance moves only together with an entry, by one conditional update that never
-  takes it below nothing. The shopper reads it at `GET storefront/wallet`, staff at `GET admin/customers/:id/wallet`.
+  takes it below nothing. The shopper reads it at `GET storefront/wallet`, staff at `GET admin/customers/:id/wallet`, and a business
+  account's at `GET admin/businesses/:id/wallet`. Whose wallet an order uses is `walletOwner(buyer)`: the business
+  account for an order made for a business, else the person's customer account; an order with neither (a counter
+  sale with no customer) refuses wallet money.
 - **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own
   automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. Cancelling a
   PayPal order keeps `OrderSettings.paypalCancelChargePercent` (6%, only a super admin changes it) as PayPal charges.

@@ -1,6 +1,7 @@
 import type {
 	ChartTemplateLedger,
 	Order,
+	OrderBuyer,
 	OrderPayment,
 	WalletDocumentType,
 	WalletEntryKind,
@@ -22,6 +23,18 @@ const rupees = (p: number): number => p / 100;
  */
 export function refundsToWallet(payment: Pick<OrderPayment, 'method' | 'gateway'>): boolean {
 	return payment.method === 'wallet' || (payment.method === 'gateway' && payment.gateway?.id === 'paypal');
+}
+
+/**
+ * Whose wallet an order's money goes to and comes from (developer, 30 Nov 2026: "wallet is tied to customer as a
+ * whole", "be it b2c or b2b"): the business account for an order made for a business, else the person's customer
+ * account. Null when the order has neither (a counter sale with no customer), so wallet money is refused for it.
+ */
+export function walletOwner(
+	buyer: Pick<OrderBuyer, 'kind' | 'customerId' | 'businessId'> | null | undefined,
+): string | null {
+	if (!buyer) return null;
+	return (buyer.kind === 'business' ? buyer.businessId : buyer.customerId) ?? null;
 }
 
 /** What the wallet takes off an order: the smaller of the balance and what is left to pay, never below nothing. */

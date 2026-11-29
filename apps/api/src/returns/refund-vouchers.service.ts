@@ -38,6 +38,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -180,9 +181,9 @@ export class RefundVouchersService {
 	 */
 	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding, order: Order): Promise<void> {
 		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
-		// Money bound for the wallet needs the buyer's customer account: refused before anything is cancelled, never
-		// halfway (a business order paid through PayPal has none; review B5).
-		if (own.some(({ how }) => how.how === 'wallet') && (!order.buyer?.customerId || !this.wallet))
+		// Money bound for the wallet needs a customer account, a person's or a business's (developer, 30 Nov): refused
+		// before anything is cancelled, never halfway (a counter sale with no customer has none).
+		if (own.some(({ how }) => how.how === 'wallet') && (!walletOwner(order.buyer) || !this.wallet))
 			throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
 		if (
 			own.some(
@@ -504,7 +505,7 @@ export class RefundVouchersService {
 		actorId: string | null,
 		context: TransactionContext,
 	): Promise<void> {
-		const customerId = order?.buyer?.customerId;
+		const customerId = walletOwner(order?.buyer);
 		if (!this.wallet || !customerId) throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
 		await this.wallet.move(
 			{

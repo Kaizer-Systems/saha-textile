@@ -39,6 +39,7 @@ import {
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 	walletPayment,
 } from '@saha-textile/core-domain';
 
@@ -175,7 +176,7 @@ export class ShopPaymentsService {
 		context: TransactionContext,
 		now: Date,
 	): Promise<OrderPayment> {
-		const customerId = order.buyer?.customerId;
+		const customerId = walletOwner(order.buyer);
 		if (!this.wallet || !this.ledger || !customerId)
 			throw new ConflictException(codedRefusal('wallet_unavailable', 'The wallet is not available', 'wallet'));
 		const ledgerId = await this.ledger.ensureRoleLedger(

@@ -81,6 +81,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 	writeOffInputTax,
 } from '@saha-textile/core-domain';
 
@@ -1212,7 +1213,7 @@ export class ReturnsService {
 		let customerId: string | null = null;
 		if (write.how === 'wallet') {
 			if (!walletBound) throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
-			customerId = (await this.order(note.orderId)).buyer?.customerId ?? null;
+			customerId = walletOwner((await this.order(note.orderId)).buyer);
 			if (!customerId || !this.wallet)
 				throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
 			reference = gatewayRefundReference('WCN', note.id);

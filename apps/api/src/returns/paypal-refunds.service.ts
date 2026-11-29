@@ -27,6 +27,7 @@ import {
 	type RefundVoucherRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 } from '@saha-textile/core-domain';
 
 import {
@@ -104,8 +105,8 @@ export class PaypalRefundsService {
 		const payment = (await this.payments.listByOrder(orderId)).find(isPaypal);
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
-		const walletOwner = owed.fromWallet ? order.buyer?.customerId : undefined;
-		if (owed.fromWallet && !walletOwner) throw refuse('refund_wallet_needs_customer');
+		const owner = owed.fromWallet ? walletOwner(order.buyer) : null;
+		if (owed.fromWallet && !owner) throw refuse('refund_wallet_needs_customer');
 		const takenFrom = await this.takenFrom(write, actorId);
 		const owedFrom =
 			owed.owedFrom === 'wallet'
@@ -158,11 +159,11 @@ export class PaypalRefundsService {
 			await this.records.insert(record, context).catch((error: unknown) => {
 				throw (error as Error).message === 'duplicate_paypal_refund' ? refuse('paypal_refund_recorded') : error;
 			});
-			if (walletOwner)
+			if (owner)
 				await this.wallet
 					.move(
 						{
-							customerId: walletOwner,
+							customerId: owner,
 							kind: 'paid_in_paypal',
 							amountINR: owed.owedINR,
 							order: { id: orderId, number: order.orderNumber },

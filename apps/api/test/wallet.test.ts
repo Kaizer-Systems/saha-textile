@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 import { ReturnsModule } from '../src/returns/returns.module';
 import { ShopCheckoutModule } from '../src/shop-checkout/shop-checkout.module';
-import { AdminWalletController, StorefrontWalletController } from '../src/wallet/wallet.controller';
+import {
+	AdminBusinessWalletController,
+	AdminWalletController,
+	StorefrontWalletController,
+} from '../src/wallet/wallet.controller';
 import { WalletModule } from '../src/wallet/wallet.module';
 import { WalletService } from '../src/wallet/wallet.service';
 
@@ -124,6 +128,13 @@ describe('customer wallet routes', () => {
 		const admin = new AdminWalletController(service as never);
 		expect(await admin.view('cus_7', query)).toBe('view');
 		expect(calls.at(-1)).toEqual(['cus_7', query]);
+	});
+
+	it('shows staff a business account’s wallet by its id (developer, 30 Nov)', async () => {
+		const admin = new AdminBusinessWalletController(service as never);
+		expect(await admin.view('biz_3', query)).toBe('view');
+		expect(calls.at(-1)).toEqual(['biz_3', query]);
+		expect(Reflect.getMetadata('controllers', WalletModule)).toContain(AdminBusinessWalletController);
 	});
 });
 

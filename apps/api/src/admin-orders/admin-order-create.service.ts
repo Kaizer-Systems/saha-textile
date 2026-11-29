@@ -52,6 +52,7 @@ import {
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	walletOwner,
 	walletPayment,
 	walletTake,
 	warnIndiaBillingForeignCurrency,
@@ -617,7 +618,7 @@ export class AdminOrderCreateService {
 		await (this.wallet as Pick<WalletService, 'move'>)
 			.move(
 				{
-					customerId: order.buyer?.customerId as string,
+					customerId: walletOwner(order.buyer) as string,
 					kind: 'spent',
 					amountINR: payment.amountINR,
 					order: { id: order.id, number: order.orderNumber },
@@ -842,8 +843,10 @@ export class AdminOrderCreateService {
 		}
 		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
-		// The customer's wallet (owner, 29 Nov): a person's own balance, taken off when staff leave it ticked.
-		const balanceINR = this.wallet && buyer.kind === 'person' ? await this.wallet.available(buyer.customer.id) : 0;
+		// The customer's wallet (owner, 29 Nov): the person's or the business's own balance (developer, 30 Nov), taken
+		// off when staff leave it ticked.
+		const owner = buyer.kind === 'person' ? buyer.customer.id : buyer.business.id;
+		const balanceINR = this.wallet ? await this.wallet.available(owner) : 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
 		const wallet: AdminCheckoutQuote['wallet'] =
 			balanceINR > 0

@@ -201,6 +201,7 @@ function harness(options: Options = {}) {
 	let lookups = 0;
 	const books = { paymentReceived: vi.fn(async () => null) };
 	const moves: unknown[] = [];
+	const walletOwners: string[] = [];
 	const svc = new AdminOrderCreateService(
 		{
 			price: async () => options.cart ?? cart(),
@@ -278,13 +279,13 @@ function harness(options: Options = {}) {
 		(options.walletBalance === undefined
 			? null
 			: {
-					available: async () => options.walletBalance,
+					available: async (owner: string) => (walletOwners.push(owner), options.walletBalance),
 					move: async (input: unknown) =>
 						options.walletMove ? options.walletMove() : (moves.push(input), input),
 				}) as never,
 		(options.walletBalance === undefined ? null : { ensureRoleLedger: async () => 'led_wallet' }) as never,
 	);
-	return { svc, created, ledger, payments, saved, uses, tried, books, moves };
+	return { svc, created, ledger, payments, saved, uses, tried, books, moves, walletOwners };
 }
 
 const toBusiness = { kind: 'business' as const, businessId: 'biz_1' };
@@ -751,13 +752,19 @@ describe('admin checkout: the customer’s wallet (owner, 29 Nov)', () => {
 	const withWallet = (over: Record<string, unknown> = {}) =>
 		input({ method: 'keepOpen' }, { buyer: toPerson, useWallet: true, ...over } as never);
 
-	it('shows a person’s balance and what it takes, and none for a business, an empty wallet or unticked', async () => {
-		const quote = await harness({ walletBalance: 3_000 }).svc.quote(withWallet(), rights);
+	it('shows the buyer’s balance and what it takes, a person’s or a business’s, and none empty or unticked', async () => {
+		const person = harness({ walletBalance: 3_000 });
+		const quote = await person.svc.quote(withWallet(), rights);
 		expect(quote.wallet).toMatchObject({ balanceINR: 3_000, takesINR: 3_000, takes: 3_000, inrPerUnit: null });
 		expect(quote.wallet?.toPay).toBe(quote.totals.total - 3_000);
-		expect(
-			(await harness({ walletBalance: 3_000 }).svc.quote(withWallet({ buyer: toBusiness }), rights)).wallet,
-		).toBeNull();
+		expect(person.walletOwners).toEqual(['cus_1']);
+		// Developer, 30 Nov: the wallet belongs to the customer account, so a business spends its own.
+		const business = harness({ walletBalance: 3_000 });
+		expect((await business.svc.quote(withWallet({ buyer: toBusiness }), rights)).wallet).toMatchObject({
+			balanceINR: 3_000,
+			takesINR: 3_000,
+		});
+		expect(business.walletOwners).toEqual(['biz_1']);
 		expect((await harness({ walletBalance: 0 }).svc.quote(withWallet(), rights)).wallet).toBeNull();
 		expect(
 			(await harness({ walletBalance: 3_000 }).svc.quote(withWallet({ useWallet: false }), rights)).wallet,
@@ -786,6 +793,17 @@ describe('admin checkout: the customer’s wallet (owner, 29 Nov)', () => {
 		expect(h.moves).toEqual([expect.objectContaining({ kind: 'spent', by: 'adm_1' })]);
 		expect(h.books.paymentReceived).toHaveBeenCalledOnce();
 		expect(order.status).toBe('placed');
+	});
+
+	it('spends a business account’s own wallet on its order (developer, 30 Nov)', async () => {
+		const h = harness({ walletBalance: 1_000_000, books: true });
+		await h.svc.create(
+			input({ method: 'paymentLink' }, { buyer: toBusiness, useWallet: true } as never),
+			actor,
+			rights,
+		);
+		expect(h.walletOwners).toEqual(['biz_1']);
+		expect(h.moves).toEqual([expect.objectContaining({ kind: 'spent', customerId: 'biz_1' })]);
 	});
 
 	it('takes a typed payment for at most what is left after the wallet’s share (review B10)', async () => {

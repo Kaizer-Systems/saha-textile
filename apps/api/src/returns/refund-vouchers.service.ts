@@ -28,6 +28,7 @@ import {
 	ledgerClass,
 	type LocationRepository,
 	type OrderPaymentRepository,
+	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
 	refundLeft,
@@ -247,11 +248,20 @@ export class RefundVouchersService {
 					),
 				);
 		const creditedINR = credit.reduce((sum, line) => sum + line.lowerByINR, 0);
-		let backPaise = Math.max(0, Math.round(((saved.balance?.paidAheadINR ?? 0) - creditedINR) * 100));
+		const backPaise = Math.max(0, Math.round(((saved.balance?.paidAheadINR ?? 0) - creditedINR) * 100));
+		// Wallet brief Q5 A: shared in the proportion the order was paid, each part back where it came from.
+		const byId = new Map(paid.map((payment) => [payment.id, payment]));
+		const parts = proRataParts(
+			paid.map((payment) => ({
+				id: payment.id,
+				paidPaise: Math.round(payment.amountINR * 100),
+				leftPaise: refundLeft(payment, made).inrPaise,
+			})),
+			backPaise,
+		);
 		const vouchers = [];
-		for (const payment of paid) {
-			if (backPaise <= 0) break;
-			const part = Math.min(backPaise, refundLeft(payment, made).inrPaise);
+		for (const part of parts) {
+			const payment = byId.get(part.id) as OrderPayment;
 			vouchers.push(
 				await this.refund(
 					saved,
@@ -260,10 +270,9 @@ export class RefundVouchersService {
 					'line_cancelled',
 					actor,
 					now,
-					part / 100,
+					part.paise / 100,
 				),
 			);
-			backPaise -= part;
 		}
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
 	}

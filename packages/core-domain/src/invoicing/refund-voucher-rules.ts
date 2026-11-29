@@ -79,3 +79,46 @@ export function refundLeft(
 		count: own.length,
 	};
 }
+
+/**
+ * Wallet brief Q5 A (approved 29 Nov 2026; CA A2.1–A2.2 (b)): a refund of an order paid in more than one way is shared
+ * in the same proportion as the order was paid, and each part goes back where it came from (the wallet's share to the
+ * wallet, a card's to the card). Each payment's part is capped at what can still go back through it; what a cap leaves
+ * over goes to the others in turn, so the parts add up to `backPaise` unless every payment is full. Paise throughout;
+ * a rounding paisa goes to the payment that paid the most. Parts of nothing are left out.
+ */
+export function proRataParts(
+	payments: readonly { id: string; paidPaise: number; leftPaise: number }[],
+	backPaise: number,
+): { id: string; paise: number }[] {
+	const open = payments.filter((p) => p.leftPaise > 0 && p.paidPaise > 0);
+	const paidTotal = open.reduce((sum, p) => sum + p.paidPaise, 0);
+	const want = Math.max(0, backPaise);
+	const parts = open.map((p) => ({
+		id: p.id,
+		paise: Math.floor((want * p.paidPaise) / paidTotal),
+		left: p.leftPaise,
+	}));
+	let rest = want - parts.reduce((sum, p) => sum + p.paise, 0);
+	const biggest = [...open].sort((a, b) => b.paidPaise - a.paidPaise)[0];
+	const first = parts.find((p) => p.id === biggest?.id);
+	if (first) {
+		first.paise += rest;
+		rest = 0;
+	}
+	for (const part of parts) {
+		const over = part.paise - part.left;
+		if (over > 0) {
+			part.paise = part.left;
+			rest += over;
+		}
+	}
+	for (const part of parts) {
+		if (rest <= 0) break;
+		const room = part.left - part.paise;
+		const take = Math.min(room, rest);
+		part.paise += take;
+		rest -= take;
+	}
+	return parts.filter((p) => p.paise > 0).map(({ id, paise }) => ({ id, paise }));
+}

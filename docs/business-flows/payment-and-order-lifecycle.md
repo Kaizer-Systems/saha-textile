@@ -166,6 +166,11 @@ closed: it is spent only on the shop's own orders, never cashed out, topped up o
   automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. Cancelling a
   PayPal order keeps `OrderSettings.paypalCancelChargePercent` (6%, only a super admin changes it) as PayPal charges.
   A problem with a shipment always refunds in full. Rupee payments go back the way they came.
+- **Paid more than one way.** A refund of an order paid partly from the wallet (or through PayPal) and partly another
+  way gives each share back where it came from, in the proportion it was paid (wallet brief Q5 A): cancelling waiting
+  pieces makes one refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share
+  to the wallet as a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back
+  through the gateway or is paid by hand.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
   Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A credit note refunded to the
   wallet posts Dr Customers, Cr Customer wallet balances. The ledger comes in the shared chart's version 6 (named "Shop

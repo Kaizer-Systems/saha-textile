@@ -144,6 +144,15 @@ export const CreditNoteRefund = z.object({
 	paymentId: Id.nullable().default(null),
 	currency: z.string().length(3).nullable().default(null),
 	amount: z.number().nonnegative().nullable().default(null),
+	/**
+	 * Wallet brief Q5 A (approved 29 Nov 2026): an order paid partly from the wallet (or through PayPal) and partly
+	 * another way gets each share back where it came from, in the proportion it was paid. This is the wallet's share, a
+	 * refund of its own with its own voucher; the fields above are the rest. Null when the note went back one way.
+	 */
+	wallet: z
+		.object({ amountINR: z.number().positive(), paymentId: Id, voucherId: Id, reference: z.string().min(1) })
+		.nullable()
+		.default(null),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 

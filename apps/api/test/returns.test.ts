@@ -1139,6 +1139,80 @@ describe('Refund now (B5)', () => {
 		}
 	});
 
+	it('gives each share of an order paid partly from the wallet back where it came from, in proportion (wallet brief Q5 A)', async () => {
+		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
+		const fromWallet = {
+			id: 'pm_wallet',
+			method: 'wallet',
+			gateway: null,
+			state: 'received',
+			currency: 'INR',
+			amount: 1_404,
+			amountINR: 1_404,
+		};
+		const card = {
+			id: 'pm_card',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-1' },
+			state: 'received',
+			currency: 'INR',
+			amount: 3_276,
+			amountINR: 3_276,
+		};
+		const made = setup({ payments: [fromWallet, card], refundCalls, customerId: 'cus_1', wallet: true });
+		const { note } = await issuedFrom(made);
+		// 30% was paid from the wallet: its share (to the nearest paisa) goes back there; the rest to the card.
+		const walletPaise = Math.round((Math.round(note.totalINR * 100) * 140_400) / 468_000);
+		const cardPaise = Math.round(note.totalINR * 100) - walletPaise;
+		await expect(made.service.refund(note.id, { how: 'wallet' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_mixed_rest',
+		);
+		const refunded = await made.service.refund(note.id, { how: 'gateway' }, 'adm_1', NOW);
+		expect(refundCalls).toEqual([expect.objectContaining({ gatewayReference: 'CCA-1', amountMinor: cardPaise })]);
+		expect(refunded.refund).toMatchObject({
+			method: 'gateway',
+			paymentId: 'pm_card',
+			amount: cardPaise / 100,
+			wallet: {
+				amountINR: walletPaise / 100,
+				paymentId: 'pm_wallet',
+				voucherId: expect.any(String),
+				reference: expect.stringMatching(/^WCN/),
+			},
+		});
+		const refunds = made.posted.filter((p) => p.source.type === 'creditNoteRefund');
+		expect(refunds.map((p) => p.lines.map((l) => [l.ledger, (l as { creditPaise?: number }).creditPaise]))).toEqual(
+			[
+				[
+					[{ role: 'debtors_control' }, undefined],
+					[{ role: 'gateway_clearing' }, cardPaise],
+				],
+				[
+					[{ role: 'debtors_control' }, undefined],
+					[{ id: 'led_wallet' }, walletPaise],
+				],
+			],
+		);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({ customerId: 'cus_1', kind: 'refund', amountINR: walletPaise / 100 }),
+		]);
+		// Paid back by hand instead: the card's share by UPI, the wallet's share still to the wallet.
+		const byHand = setup({ payments: [fromWallet, card], customerId: 'cus_1', wallet: true });
+		const handNote = (await issuedFrom(byHand)).note;
+		const hand = await byHand.service.refund(
+			handNote.id,
+			{ how: 'by_hand', method: 'upi', ledgerId: 'led_cash', reference: 'UTR000002' },
+			null,
+			NOW,
+		);
+		expect(hand.refund).toMatchObject({
+			method: 'upi',
+			paymentId: null,
+			amount: null,
+			wallet: { amountINR: walletPaise / 100 },
+		});
+	});
+
 	it('refunds a note with no return, or whose return was removed, and never a kept, draft or undone note', async () => {
 		const made = setup();
 		const price = await made.service.priceAdjustment(

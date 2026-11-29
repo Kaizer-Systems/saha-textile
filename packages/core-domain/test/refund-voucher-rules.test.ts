@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	gatewayRefundReference,
+	proRataParts,
 	refundablePayments,
 	refundInPaymentCurrency,
 	refundLeft,
@@ -90,5 +91,49 @@ describe('refundLeft (OD11 Q2: a part refund leaves the rest)', () => {
 			{ paymentId: 'pay_2', amountINR: 900, amount: 900 },
 		];
 		expect(refundLeft(dollars, vouchers)).toEqual({ inrPaise: 749_950, minor: 9_075, count: 1 });
+	});
+});
+
+describe('a refund of an order paid in more than one way (wallet brief Q5 A)', () => {
+	const pay = (id: string, paidPaise: number, leftPaise = paidPaise) => ({ id, paidPaise, leftPaise });
+
+	it('shares it in the proportion the order was paid, each part back where it came from', () => {
+		expect(proRataParts([pay('wallet', 300_000), pay('card', 700_000)], 100_000)).toEqual([
+			{ id: 'wallet', paise: 30_000 },
+			{ id: 'card', paise: 70_000 },
+		]);
+	});
+
+	it('gives a rounding paisa to the payment that paid the most', () => {
+		expect(proRataParts([pay('a', 100), pay('b', 200), pay('c', 100)], 100)).toEqual([
+			{ id: 'a', paise: 25 },
+			{ id: 'b', paise: 50 },
+			{ id: 'c', paise: 25 },
+		]);
+		expect(proRataParts([pay('a', 100), pay('b', 100), pay('c', 101)], 100)).toEqual([
+			{ id: 'a', paise: 33 },
+			{ id: 'b', paise: 33 },
+			{ id: 'c', paise: 34 },
+		]);
+	});
+
+	it('caps a part at what is left on its payment, the rest going to the others in turn', () => {
+		expect(proRataParts([pay('wallet', 500_000, 10_000), pay('card', 500_000)], 100_000)).toEqual([
+			{ id: 'wallet', paise: 10_000 },
+			{ id: 'card', paise: 90_000 },
+		]);
+		expect(proRataParts([pay('a', 100, 10), pay('b', 100, 20)], 500)).toEqual([
+			{ id: 'a', paise: 10 },
+			{ id: 'b', paise: 20 },
+		]);
+	});
+
+	it('leaves out payments with nothing left or nothing paid, and parts of nothing', () => {
+		expect(proRataParts([pay('done', 100, 0), pay('free', 0, 50), pay('card', 100)], 60)).toEqual([
+			{ id: 'card', paise: 60 },
+		]);
+		expect(proRataParts([pay('card', 100)], 0)).toEqual([]);
+		expect(proRataParts([pay('card', 100)], -5)).toEqual([]);
+		expect(proRataParts([], 100)).toEqual([]);
 	});
 });

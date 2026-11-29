@@ -586,7 +586,7 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(result.vouchers).toEqual([]);
 	});
 
-	it('spreads the money over payments in turn, and gives nothing back when nothing was paid ahead', async () => {
+	it('shares the money between payments in the proportion they paid (wallet brief Q5 A), and gives nothing back when nothing was paid ahead', async () => {
 		const two = setup({
 			payments: [
 				payment({ amountINR: 600, amount: 600 }),
@@ -595,15 +595,18 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 			paidAheadINR: 1_000,
 		});
 		const back = await two.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW);
+		// ₹1,000 back of ₹2,600 paid: ₹230.76 to the ₹600 payment, ₹769.24 to the ₹2,000 one (its rounding paisa).
 		expect(back.vouchers.map((v) => [v.paymentId, v.amountINR])).toEqual([
-			['pay_1', 600],
-			['pay_2', 400],
+			['pay_1', 230.76],
+			['pay_2', 769.24],
 		]);
 		const third = setup({
 			payments: [payment(), payment({ id: 'pay_2' })],
 			paidAheadINR: 200,
 		});
-		expect((await third.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers).toHaveLength(1);
+		expect(
+			(await third.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers.map((v) => v.amountINR),
+		).toEqual([100, 100]);
 		const none = setup({ paidAheadINR: null });
 		expect((await none.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers).toEqual([]);
 	});

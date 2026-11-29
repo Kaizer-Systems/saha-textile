@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
@@ -108,6 +109,18 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 				provide: BanksGateway,
 				useValue: { list: vi.fn(() => of({ items: [{ id: 'bank_1', shortName: 'HDFC 1234' }] })) },
 			},
+			{
+				provide: LocationsGateway,
+				useValue: {
+					list: vi.fn(() =>
+						of([
+							{ id: 'loc_gar', name: 'Gariahat store', active: true, store: true },
+							{ id: 'loc_bar', name: 'Barasat warehouse', active: true, store: false },
+							{ id: 'loc_old', name: 'Old store', active: false, store: true },
+						]),
+					),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
 			{ provide: NgbActiveModal, useValue: active },
@@ -146,7 +159,7 @@ describe('the Settlements page', () => {
 		const list = vi.fn(() => of(LIST));
 		const { fixture, page, opened } = mount(SettlementsPage, { list });
 		await settle(fixture);
-		expect([...SETTLEMENT_TABS]).toEqual(['gateway', 'cod']);
+		expect([...SETTLEMENT_TABS]).toEqual(['gateway', 'cod', 'card_machine']);
 		expect(list).toHaveBeenCalledWith({
 			kind: 'gateway',
 			...accountsRange({ period: 'this_month' }),
@@ -296,7 +309,15 @@ describe('importing a payout file', () => {
 		expect(page.problem()).toBeNull();
 		expect(page.headingAt()).toBe(1);
 		expect(page.heading()).toHaveLength(7);
-		expect(page.columns()).toEqual({ payoutReference: 1, date: 0, reference: 2, gross: 4, charges: 5, gst: 6 });
+		expect(page.columns()).toEqual({
+			payoutReference: 1,
+			date: 0,
+			reference: 2,
+			gross: 4,
+			charges: 5,
+			gst: 6,
+			salesDate: null,
+		});
 		expect(page.dateFormat()).toBe('YYYY-MM-DD');
 		expect(page.read().rows).toHaveLength(2);
 		expect(page.read().problems).toEqual([5]);
@@ -343,6 +364,7 @@ describe('importing a payout file', () => {
 			bankAccountId: 'bank_1',
 			fileName: 'ccavenue.csv',
 			rows: page.read().rows,
+			locationId: null,
 		});
 		expect(page.step()).toBe('check');
 		expect(page.preview()).toEqual(PREVIEW);
@@ -374,7 +396,7 @@ describe('importing a payout file', () => {
 	});
 
 	it('saves the new payouts, says how many, and closes', async () => {
-		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'] }));
+		const imported = vi.fn(() => of({ saved: [settlement()], skipped: ['UTR0'], unmatched: [] }));
 		const harness = mount(SettlementImportPopup, { preview: vi.fn(() => of(PREVIEW)), import: imported });
 		await settle(harness.fixture);
 		await harness.page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
@@ -387,6 +409,7 @@ describe('importing a payout file', () => {
 			expect.objectContaining({ bankAccountId: 'bank_1', fileName: 'ccavenue.csv' }),
 		);
 		expect(harness.notifier.showSuccess).toHaveBeenCalledWith('stl_saved');
+		expect(harness.notifier.showError).not.toHaveBeenCalled();
 		expect(harness.active.close).toHaveBeenCalledWith(true);
 	});
 
@@ -412,5 +435,91 @@ describe('importing a payout file', () => {
 		const { page } = mount(SettlementImportPopup, {});
 		expect(page.fresh()).toBe(0);
 		expect(page.heading()).toEqual([]);
+		// The stores aren't read yet, so there is none to choose.
+		expect(page.storeChoices()).toEqual([]);
+	});
+});
+
+describe('a store’s card machine payouts (revision 6, C2)', () => {
+	const CARD_FILE = [
+		'Settlement Date,UTR,Batch No,Txn Date,Gross,MDR,GST',
+		'2026-11-12,UTR441,0441,2026-11-11,"18,500.00",277.50,49.95',
+		'2026-11-13,UTR442,0442,2026-11-12,"6,200.00",92.00,16.56',
+	].join('\n');
+	const cardRow = (salesDate: string, cardSalesPaise: number) =>
+		payoutRow({ orderId: null, orderNumber: null, paymentId: null, salesDate, cardSalesPaise });
+	const CARD_PREVIEW = {
+		payouts: [
+			{
+				...settlement({ payoutReference: 'UTR441', rows: [cardRow('2026-11-11', 1_850_000)], matched: 1 }),
+				already: false,
+			},
+			{
+				...settlement({ payoutReference: 'UTR442', rows: [cardRow('2026-11-12', 0)], matched: 0 }),
+				already: false,
+			},
+		],
+	};
+
+	it('names the store’s machine, offers only active stores, and needs a store to be ready', async () => {
+		const preview = vi.fn(() => of(CARD_PREVIEW));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		(element(fixture, '#stl_kind_card_machine') as HTMLInputElement).dispatchEvent(new Event('change'));
+		fixture.detectChanges();
+		expect([page.kind(), page.provider()]).toEqual(['card_machine', 'Card machine']);
+		expect(page.storeChoices().map((l) => l.id)).toEqual(['loc_gar']);
+		expect(fixture.nativeElement.querySelectorAll('#stl_store option')).toHaveLength(2);
+		expect(fixture.nativeElement.textContent).toContain('stl_provider_card');
+		await page.readFile(csv('hdfc-pos.csv', CARD_FILE));
+		page.bankAccountId.set('bank_1');
+		expect(page.read().rows.map((r) => r.salesDate)).toEqual(['2026-11-11', '2026-11-12']);
+		expect(page.ready()).toBe(false);
+		page.locationId.set('loc_gar');
+		expect(page.ready()).toBe(true);
+		await page.check();
+		expect(preview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'card_machine', locationId: 'loc_gar' }));
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_card_sales_of');
+		expect(text).toContain('stl_card_no_sales');
+		expect(page.cardMatch(CARD_PREVIEW.payouts[0] as never)).toEqual({
+			key: 'stl_card_sales_of',
+			days: page.day('2026-11-11'),
+		});
+		expect(page.cardMatch(CARD_PREVIEW.payouts[1] as never)).toEqual({
+			key: 'stl_card_no_sales',
+			days: page.day('2026-11-12'),
+		});
+		// A payout of two batches, one with no card sales: only the day with none is named.
+		const mixed = {
+			...CARD_PREVIEW.payouts[0],
+			rows: [cardRow('2026-11-11', 1), cardRow('2026-11-12', 0)],
+			matched: 1,
+		};
+		expect(page.cardMatch(mixed as never).days).toBe(page.day('2026-11-12'));
+	});
+
+	it('says which payouts were left out, with no card sales on their day', async () => {
+		const harness = mount(SettlementImportPopup, {
+			preview: vi.fn(() => of(CARD_PREVIEW)),
+			import: vi.fn(() => of({ saved: [settlement()], skipped: [], unmatched: ['UTR442'] })),
+		});
+		harness.page.start('card_machine');
+		harness.page.locationId.set('loc_gar');
+		await harness.page.readFile(csv('hdfc-pos.csv', CARD_FILE));
+		harness.page.bankAccountId.set('bank_1');
+		await harness.page.check();
+		await harness.page.save();
+		expect(harness.notifier.showError).toHaveBeenCalledWith('stl_unmatched_left');
+		expect(harness.active.close).toHaveBeenCalledWith(true);
+	});
+
+	it('shows each batch’s card sales day in the payout’s view', () => {
+		const { fixture, page } = mount(SettlementView, {});
+		page.start(settlement({ kind: 'card_machine', rows: [cardRow('2026-11-11', 1_850_000)] }) as never, false);
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('stl_col_card_sales');
+		expect(fixture.nativeElement.textContent).toContain('stl_card_sales_of');
 	});
 });

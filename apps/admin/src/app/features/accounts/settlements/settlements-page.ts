@@ -19,7 +19,7 @@ import { SettlementView } from './settlement-view';
 
 import type { Settlement, SettlementKind } from '@saha-textile/contracts';
 
-export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod'];
+export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'card_machine'];
 
 /**
  * Settlements (accounts brief Q10): gateway payouts and courier COD remittances by period, each with its orders,

@@ -35,7 +35,8 @@ export class SettlementsGateway {
 		return this.http.post<SettlementPreview>(this.api('/preview'), write);
 	}
 
-	import(write: SettlementImportWrite): Observable<{ saved: Settlement[]; skipped: string[] }> {
-		return this.http.post<{ saved: Settlement[]; skipped: string[] }>(this.api(), write);
+	/** Revision 6, C2: a card machine's payouts with no card sales on their day come back unmatched, not posted. */
+	import(write: SettlementImportWrite): Observable<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }> {
+		return this.http.post<{ saved: Settlement[]; skipped: string[]; unmatched: string[] }>(this.api(), write);
 	}
 }

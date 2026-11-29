@@ -37,7 +37,7 @@
 			<thead>
 				<tr>
 					<th>{{ 'reference' | transloco }}</th>
-					<th>{{ 'stl_col_order' | transloco }}</th>
+					<th>{{ (s.kind === 'card_machine' ? 'stl_col_card_sales' : 'stl_col_order') | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
 				</tr>
@@ -46,7 +46,11 @@
 				@for (r of s.rows; track $index) {
 				<tr>
 					<td>{{ r.reference }}</td>
+					@if (s.kind === 'card_machine') {
+					<td>{{ 'stl_card_sales_of' | transloco: { days: day(r.salesDate ?? s.date) } }}</td>
+					} @else {
 					<td [class.text-danger]="!r.paymentId">{{ r.orderNumber ?? ('stl_not_matched' | transloco) }}</td>
+					}
 					<td class="text-end text-nowrap">{{ rupees(r.grossPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(r.chargesPaise + r.gstPaise) }}</td>
 				</tr>

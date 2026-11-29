@@ -387,8 +387,16 @@ export class MongoOrderPaymentRepository implements OrderPaymentRepository {
 	}
 
 	async listGatewayReceived(from: string, to: string): Promise<OrderPayment[]> {
+		return this.receivedBy('gateway', from, to);
+	}
+
+	async listCardReceived(from: string, to: string): Promise<OrderPayment[]> {
+		return this.receivedBy('card', from, to);
+	}
+
+	private async receivedBy(method: 'gateway' | 'card', from: string, to: string): Promise<OrderPayment[]> {
 		const docs = await PaymentModel.find({
-			method: 'gateway',
+			method,
 			state: { $in: ['received', 'refunded', 'partRefunded'] },
 			receivedOn: { $gte: from, $lte: to },
 		})

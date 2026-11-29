@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DATE_FORMATS, guessDateFormat } from '@features/accounts/banks/statement-columns';
@@ -23,8 +24,15 @@ import type {
 	StatementDateFormat,
 } from '@saha-textile/contracts';
 
-/** The provider a kind starts with; any other can be typed. */
-const PROVIDERS: Record<SettlementKind, string> = { gateway: 'CCAvenue', cod: 'Shiprocket' };
+/** The provider a kind starts with; any other can be typed (a card machine by its bank's name). */
+const PROVIDERS: Record<SettlementKind, string> = {
+	gateway: 'CCAvenue',
+	cod: 'Shiprocket',
+	card_machine: 'Card machine',
+};
+
+/** The kinds the pop-up offers, in order (revision 6, C2 adds the store's card machine). */
+export const SETTLEMENT_KINDS: readonly SettlementKind[] = ['gateway', 'cod', 'card_machine'];
 
 /**
  * Import payout file (accounts brief Q10): the gateway's payout file or the courier's COD remittance file as CSV,
@@ -40,6 +48,7 @@ export class SettlementImportPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(SettlementsGateway);
 	private readonly banks = inject(BanksGateway);
+	private readonly places = inject(LocationsGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 
@@ -50,7 +59,16 @@ export class SettlementImportPopup {
 		queryFn: () => firstValueFrom(this.banks.list()),
 	}));
 
+	/** A card machine belongs to a store: the active locations that sell at a counter. */
+	readonly stores = injectQuery(() => ({
+		queryKey: LOCATION_KEYS.list,
+		queryFn: () => firstValueFrom(this.places.list()),
+	}));
+	readonly storeChoices = computed(() => (this.stores.data() ?? []).filter((l) => l.active && l.store));
+	readonly kinds = SETTLEMENT_KINDS;
+
 	readonly kind = signal<SettlementKind>('gateway');
+	readonly locationId = signal('');
 	readonly provider = signal(PROVIDERS.gateway);
 	readonly bankAccountId = signal('');
 	readonly fileName = signal('');
@@ -66,7 +84,11 @@ export class SettlementImportPopup {
 	readonly heading = computed(() => this.table()[this.headingAt()] ?? []);
 	readonly read = computed(() => payoutRows(this.table(), this.headingAt(), this.columns(), this.dateFormat()));
 	readonly ready = computed(
-		() => !!this.bankAccountId() && this.provider().trim().length >= 2 && this.read().rows.length > 0,
+		() =>
+			!!this.bankAccountId() &&
+			this.provider().trim().length >= 2 &&
+			this.read().rows.length > 0 &&
+			(this.kind() !== 'card_machine' || !!this.locationId()),
 	);
 	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
 
@@ -113,7 +135,17 @@ export class SettlementImportPopup {
 			bankAccountId: this.bankAccountId(),
 			fileName: this.fileName(),
 			rows: this.read().rows,
+			locationId: this.kind() === 'card_machine' ? this.locationId() : null,
 		};
+	}
+
+	/** Revision 6, C2: a card payout's Matched cell: the card sales of its batches' days, or the days with none. */
+	cardMatch(payout: SettlementPreview['payouts'][number]): { key: string; days: string } {
+		const all = payout.matched === payout.rows.length;
+		const days = [
+			...new Set(payout.rows.filter((r) => all || !r.cardSalesPaise).map((r) => this.day(r.salesDate as string))),
+		];
+		return { key: all ? 'stl_card_sales_of' : 'stl_card_no_sales', days: days.join(', ') };
 	}
 
 	async check(): Promise<void> {
@@ -130,6 +162,10 @@ export class SettlementImportPopup {
 			this.notifier.showSuccess(
 				this.transloco.translate('stl_saved', { saved: done.saved.length, skipped: done.skipped.length }),
 			);
+			if (done.unmatched.length)
+				this.notifier.showError(
+					this.transloco.translate('stl_unmatched_left', { payouts: done.unmatched.join(', ') }),
+				);
 			this.modal.close(true);
 		});
 	}

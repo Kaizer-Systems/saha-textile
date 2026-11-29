@@ -21,25 +21,34 @@ const NO_COLUMNS: PayoutColumns = {
 	gross: null,
 	charges: null,
 	gst: null,
+	salesDate: null,
 };
 
 describe('guessing a payout file’s columns', () => {
 	it('names every field the reader fills, in order', () => {
-		expect([...PAYOUT_FIELDS]).toEqual(['payoutReference', 'date', 'reference', 'gross', 'charges', 'gst']);
+		expect([...PAYOUT_FIELDS]).toEqual([
+			'payoutReference',
+			'date',
+			'reference',
+			'gross',
+			'charges',
+			'gst',
+			'salesDate',
+		]);
 	});
 
 	it('finds CCAvenue’s heading under its title line and reads each field from its own column', () => {
 		const rows = [['CCAvenue settlement report', '', ' '], CCAVENUE_HEADING, ['24/11/2026', 'UTR1', 'T1']];
 		expect(guessPayoutColumns(rows)).toEqual({
 			headingAt: 1,
-			columns: { payoutReference: 1, date: 0, reference: 2, gross: 4, charges: 5, gst: 6 },
+			columns: { payoutReference: 1, date: 0, reference: 2, gross: 4, charges: 5, gst: 6, salesDate: null },
 		});
 	});
 
 	it('reads Shiprocket’s remittance headings and leaves GST empty when the file has none', () => {
 		expect(guessPayoutColumns([SHIPROCKET_HEADING])).toEqual({
 			headingAt: 0,
-			columns: { payoutReference: 0, date: 1, reference: 2, gross: 4, charges: 5, gst: null },
+			columns: { payoutReference: 0, date: 1, reference: 2, gross: 4, charges: 5, gst: null, salesDate: null },
 		});
 	});
 
@@ -51,6 +60,7 @@ describe('guessing a payout file’s columns', () => {
 			gst: 3,
 			charges: null,
 			gross: 4,
+			salesDate: null,
 		});
 		expect(guessPayoutColumns([['UTR', 'Date', 'Reference', 'Tax amount']]).columns.gross).toBeNull();
 	});
@@ -59,11 +69,11 @@ describe('guessing a payout file’s columns', () => {
 		expect(
 			guessPayoutColumns([['Payout ID', 'Payout Date', 'Payment ID', 'Processing fee', 'Service tax', 'Gross']])
 				.columns,
-		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: 4, gross: 5 });
+		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: 4, gross: 5, salesDate: null });
 		expect(
 			guessPayoutColumns([['Settlement Ref', 'Settled Date', 'Transaction ID', 'Commission', 'Txn Amount']])
 				.columns,
-		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: null, gross: 4 });
+		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: null, gross: 4, salesDate: null });
 	});
 
 	it('starts at the first row when no row has three cells, and finds nothing in an empty file', () => {
@@ -81,7 +91,15 @@ describe('guessing a payout file’s columns', () => {
 });
 
 describe('reading a payout file’s rows', () => {
-	const ccavenue: PayoutColumns = { payoutReference: 1, date: 0, reference: 2, gross: 4, charges: 5, gst: 6 };
+	const ccavenue: PayoutColumns = {
+		payoutReference: 1,
+		date: 0,
+		reference: 2,
+		gross: 4,
+		charges: 5,
+		gst: 6,
+		salesDate: null,
+	};
 
 	it('reads each row after the heading in paise, skipping blank rows', () => {
 		const rows = [
@@ -101,6 +119,7 @@ describe('reading a payout file’s rows', () => {
 					grossPaise: 118000,
 					chargesPaise: 2360,
 					gstPaise: 425,
+					salesDate: null,
 				},
 				{
 					payoutReference: 'UTR2',
@@ -109,6 +128,7 @@ describe('reading a payout file’s rows', () => {
 					grossPaise: 50000,
 					chargesPaise: 1000,
 					gstPaise: 180,
+					salesDate: null,
 				},
 			],
 			problems: [],
@@ -123,6 +143,7 @@ describe('reading a payout file’s rows', () => {
 			gross: 4,
 			charges: 5,
 			gst: null,
+			salesDate: null,
 		};
 		const rows = [SHIPROCKET_HEADING, ['RM-7', '2026-11-20', 'AWB9', 'SO-9', '2,499.00']];
 		expect(payoutRows(rows, 0, shiprocket, 'YYYY-MM-DD')).toEqual({
@@ -134,6 +155,7 @@ describe('reading a payout file’s rows', () => {
 					grossPaise: 249900,
 					chargesPaise: 0,
 					gstPaise: 0,
+					salesDate: null,
 				},
 			],
 			problems: [],
@@ -162,6 +184,7 @@ describe('reading a payout file’s rows', () => {
 				grossPaise: 10000,
 				chargesPaise: 200,
 				gstPaise: 36,
+				salesDate: null,
 			},
 		]);
 	});
@@ -180,6 +203,50 @@ describe('reading a payout file’s rows', () => {
 		).toEqual({
 			rows: [],
 			problems: [2],
+		});
+	});
+});
+
+describe('a card machine’s payout file (revision 6, C2)', () => {
+	const HDFC_POS = ['Settlement Date', 'UTR', 'Batch No', 'Txn Date', 'Gross', 'MDR', 'GST'];
+
+	it('finds each batch, its card sales day and the bank’s charges from the machine’s headings', () => {
+		expect(guessPayoutColumns([HDFC_POS]).columns).toEqual({
+			payoutReference: 1,
+			salesDate: 3,
+			date: 0,
+			reference: 2,
+			gst: 6,
+			charges: 5,
+			gross: 4,
+		});
+	});
+
+	it('reads each batch’s sales day, and names a row whose sales day can’t be read', () => {
+		const columns = guessPayoutColumns([HDFC_POS]).columns;
+		const read = payoutRows(
+			[
+				HDFC_POS,
+				['12/11/2026', 'UTR441', '0441', '11/11/2026', '18,500.00', '277.50', '49.95'],
+				['13/11/2026', 'UTR442', '0442', 'yesterday', '6,200.00', '92.00', '16.56'],
+			],
+			0,
+			columns,
+			'DD/MM/YYYY',
+		);
+		expect(read).toEqual({
+			rows: [
+				{
+					payoutReference: 'UTR441',
+					date: '2026-11-12',
+					reference: '0441',
+					grossPaise: 1_850_000,
+					chargesPaise: 27_750,
+					gstPaise: 4_995,
+					salesDate: '2026-11-11',
+				},
+			],
+			problems: [3],
 		});
 	});
 });

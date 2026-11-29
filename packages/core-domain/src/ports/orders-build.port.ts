@@ -124,6 +124,8 @@ export interface OrderPaymentRepository {
 	findByGatewayReference(gateway: string, reference: string): Promise<OrderPayment | null>;
 	/** Gateway payments that came in between two days (Q10's check for payments no payout has paid). */
 	listGatewayReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/** Card payments taken at a counter between two days (revision 6, C2: what a card machine's payout clears). */
+	listCardReceived(from: string, to: string): Promise<OrderPayment[]>;
 	save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment>;
 }
 

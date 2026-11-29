@@ -87,7 +87,11 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect((await repo.get('s1'))?.netPaise).toBe(98);
 		expect(await repo.get('nope')).toBeNull();
 		const page = await repo.list({ kind: 'gateway', from: '2026-11-01', to: '2026-11-30', page: 1, pageSize: 1 });
-		expect([page.items.map((s) => s.id), page.total, page.counts]).toEqual([['s1'], 2, { gateway: 2, cod: 1 }]);
+		expect([page.items.map((s) => s.id), page.total, page.counts]).toEqual([
+			['s1'],
+			2,
+			{ gateway: 2, cod: 1, card_machine: 0 },
+		]);
 		expect([...(await repo.payoutReferencesIn('gateway', 'CCAvenue', ['UTR_s1', 'UTR_x']))]).toEqual(['UTR_s1']);
 		expect([...(await repo.payoutReferencesIn('cod', 'CCAvenue', ['UTR_s1']))]).toEqual([]);
 		expect([...(await repo.settledPaymentIds(['pay_1', 'pay_2']))]).toEqual(['pay_1']);
@@ -100,5 +104,12 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		await payments.save(payment('stl_d', { state: 'failed' }));
 		const found = await payments.listGatewayReceived('2026-11-01', '2026-11-15');
 		expect(found.map((p) => p.id)).toEqual(['stl_a']);
+	});
+
+	it('lists counter card payments that came in between two days (revision 6, C2)', async () => {
+		await payments.save(payment('stl_card_a', { method: 'card', gateway: null, receivedOn: '2026-11-11' }));
+		await payments.save(payment('stl_card_b', { method: 'card', gateway: null, receivedOn: '2026-11-12' }));
+		await payments.save(payment('stl_card_c', { method: 'card', gateway: null, state: 'void' }));
+		expect((await payments.listCardReceived('2026-11-11', '2026-11-11')).map((p) => p.id)).toEqual(['stl_card_a']);
 	});
 });

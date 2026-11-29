@@ -4,19 +4,25 @@ import type { SettlementRowWrite, StatementDateFormat } from '@saha-textile/cont
 
 /**
  * Reading a payout file (accounts brief Q10): which column holds the payout's reference, its day, the payment it pays,
- * and the money; guessed from the gateway's or courier's own headings, changeable before reading.
+ * and the money; guessed from the gateway's or courier's own headings, changeable before reading. A card machine's file
+ * may also name each batch's sales day (revision 6, C2).
  */
 
-export const PAYOUT_FIELDS = ['payoutReference', 'date', 'reference', 'gross', 'charges', 'gst'] as const;
+export const PAYOUT_FIELDS = ['payoutReference', 'date', 'reference', 'gross', 'charges', 'gst', 'salesDate'] as const;
 export type PayoutField = (typeof PAYOUT_FIELDS)[number];
 export type PayoutColumns = Record<PayoutField, number | null>;
 
 const GUESSES: ReadonlyArray<[PayoutField, RegExp]> = [
 	['payoutReference', /utr|settlement\s*(id|ref)|payout\s*(id|ref)|remittance\s*(id|ref)/i],
+	// Revision 6, C2: a card machine's batch names the day of its card sales; guessed before the payout's own date.
+	['salesDate', /txn\s*date|transaction\s*date|sales?\s*date|batch\s*date/i],
 	['date', /settle\w*\s*date|payout\s*date|remit\w*\s*date|date/i],
-	['reference', /tracking|order\s*(no|number|id)|awb|txn\s*id|transaction\s*id|payment\s*id|reference/i],
+	[
+		'reference',
+		/tracking|order\s*(no|number|id)|awb|txn\s*id|transaction\s*id|payment\s*id|batch\s*(no|number|id)|reference/i,
+	],
 	['gst', /gst|tax/i],
-	['charges', /fee|charge|commission|tdr/i],
+	['charges', /fee|charge|commission|tdr|mdr/i],
 	['gross', /gross|cod\s*amount|txn\s*amount|amount/i],
 ];
 
@@ -55,12 +61,22 @@ export function payoutRows(
 	rows.forEach((row, at) => {
 		if (at <= headingAt || row.every((c) => !c.trim())) return;
 		const date = statementDate(cell(row, columns.date), format);
+		const salesDate = columns.salesDate === null ? null : statementDate(cell(row, columns.salesDate), format);
 		const gross = statementAmount(cell(row, columns.gross));
 		const charges = statementAmount(cell(row, columns.charges));
 		const gst = statementAmount(cell(row, columns.gst));
 		const payoutReference = cell(row, columns.payoutReference);
 		const reference = cell(row, columns.reference);
-		if (!date || gross === null || charges === null || gst === null || !payoutReference || !reference) {
+		const unreadable = columns.salesDate !== null && !salesDate;
+		if (
+			!date ||
+			gross === null ||
+			charges === null ||
+			gst === null ||
+			!payoutReference ||
+			!reference ||
+			unreadable
+		) {
 			problems.push(at + 1);
 			return;
 		}
@@ -71,6 +87,7 @@ export function payoutRows(
 			grossPaise: Math.abs(gross),
 			chargesPaise: Math.abs(charges),
 			gstPaise: Math.abs(gst),
+			salesDate,
 		});
 	});
 	return { rows: out, problems };

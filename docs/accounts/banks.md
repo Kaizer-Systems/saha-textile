@@ -3,7 +3,7 @@ title: Bank accounts
 description: Current, savings, cash credit, overdraft and fixed deposit accounts as ledgers with the bank's details, the opening balance posted on its day, the number shown whole only to those who manage accounts, and statements imported line by line.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-11-29'
 search_keywords: bank account ifsc current savings cash credit overdraft fixed deposit opening balance cheque book upi ledger masked number statement import csv layout columns bank lines reconcile matching rules suggested match accept link bank charges interest
 source_of_truth:
     - packages/contracts/src/bank.ts
@@ -107,11 +107,12 @@ Collections `bankLayouts`, `bankLines` (unique account and key; `match`, `reject
 
 ## Settlements
 
-Accounts › Settlements (Q10, D27, `/accounts/settlements`) lists gateway payouts and courier COD remittances by period: orders, gross, charges and GST, what reached the bank, and how many rows matched an order payment.
+Accounts › Settlements (Q10, D27, `/accounts/settlements`) lists gateway payouts, courier COD remittances and card machine payouts by period, a tab each: orders, gross, charges and GST, what reached the bank, and how many rows matched.
 
 - **Import payout file** reads the gateway's or courier's CSV in the browser (Excel is saved as CSV first). Columns are guessed from the headings (UTR or settlement id, settlement date, tracking id or order number, amount, fees or TDR, GST) and can be changed; days and amounts are read with the same reader as bank statements (`@saha-textile/core-domain/bank-statement`). Next shows each payout with its rows matched; payouts imported before are skipped.
 - **Matching a row:** a gateway payout's row by the gateway's own payment id (`findByGatewayReference`), else by the order number; a COD row by the order number, to the order's cash-on-delivery payment.
 - **Posting each payout** (`settlementRows`), in its own transaction, kind receipt, key `settlement:<kind>:<provider>:<UTR>`, source `settlement` with the UTR as its number: Bank Dr (net) · Gateway or Courier charges Dr · Input IGST Dr · Gateway clearing or COD receivable Cr (gross), each where "Where money lands" puts it. Refused: `settlement_empty:<UTR>`, `settlement_net_negative:<UTR>`, `books_need_a_location`. Before the books are set up the payout is kept without a voucher.
+- **Card machine payouts (revision 6, C2):** Payout from › Card machine adds a Store chooser (active locations that sell at a counter) and names the machine or bank. Each batch row is matched to the store's counter card payments on its sales day: the file's card sales date column (guessed from "Txn date", "Sales date" or "Batch date"), else the day before the payout. Each batch shows "Card sales of 11 Nov" or "No card sales on 12 Nov". A payout with a batch that has no card sales on its day is left out and named after Import, never posted silently. A matched payout posts at the store: Bank Dr (net) · Bank charges Dr · Input CGST (the odd paisa) and Input SGST Dr on the charges · UPI and card clearing Cr (gross). That clears the counter's card takings; UPI money already settles through bank matching, with no charges. The import needs `locationId` for this kind (`settlement_store_needed`), refused as `location_unknown` when it isn't an active location; the response lists the payouts left out in `unmatched`.
 - **Flag:** gateway payments that came in 7 to 90 days ago and are in no payout are listed above the table.
 - **Reconciling:** the payout's voucher carries its UTR, so the gateway-reference rule matches the bank's payout line.
 

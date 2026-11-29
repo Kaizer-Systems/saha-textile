@@ -4,8 +4,8 @@ import { receiptLanding, type LedgerRef, type MoneyRow } from '../ledger/money-p
 
 /**
  * Settlements (accounts brief Q10, D27). Pure: a payout file's rows grouped into its payouts, and a payout's posting:
- * Bank for what reached it, the gateway's or courier's charges and the input GST on them, against what the gateway
- * (Gateway clearing) or the courier (COD receivable) was holding for the shop.
+ * Bank for what reached it, the gateway's, courier's or bank's charges and the input GST on them, against what the
+ * gateway (Gateway clearing), the courier (COD receivable) or the card machine (UPI and card clearing) was holding.
  */
 
 /** A gateway payment no payout has paid this many days after it came in is flagged. */
@@ -55,9 +55,16 @@ export function payoutProblem(payout: Pick<Payout, 'grossPaise' | 'netPaise'>): 
 	return payout.netPaise < 0 ? 'settlement_net_negative' : null;
 }
 
+/** Revision 6, C2: the card sales a card machine's batch pays: its own day, else the day before the payout. */
+export function cardSalesDay(row: Pick<SettlementRowWrite, 'date' | 'salesDate'>): string {
+	return row.salesDate ?? new Date(Date.parse(`${row.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
  * Q10's posting: Bank Dr (net) · charges Dr · input GST on charges Dr (IGST: gateways and couriers bill from another
- * State) · Gateway clearing or COD receivable Cr (gross), each where "Where money lands" put it.
+ * State) · Gateway clearing or COD receivable Cr (gross), each where "Where money lands" put it. Revision 6, C2: a card
+ * machine's payout clears the counter's card takings out of UPI and card clearing; the bank charges its fee within the
+ * State, so the GST on it is CGST (the odd paisa) and SGST.
  */
 export function settlementRows(
 	kind: SettlementKind,
@@ -65,15 +72,27 @@ export function settlementRows(
 	bank: LedgerRef,
 	landing: MoneyLanding,
 ): MoneyRow[] {
-	const held = receiptLanding(kind === 'gateway' ? 'gateway' : 'cashOnDelivery', landing) as LedgerRef;
-	const rows: MoneyRow[] = [
-		{ ledger: bank, debitPaise: payout.netPaise },
-		{
-			ledger: { role: kind === 'gateway' ? 'gateway_charges' : 'courier_charges' },
-			debitPaise: payout.chargesPaise,
-		},
-		{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise },
-		{ ledger: held, creditPaise: payout.grossPaise },
-	];
+	const sgst = Math.floor(payout.gstPaise / 2);
+	const rows: MoneyRow[] =
+		kind === 'card_machine'
+			? [
+					{ ledger: bank, debitPaise: payout.netPaise },
+					{ ledger: { role: 'bank_charges' }, debitPaise: payout.chargesPaise },
+					{ ledger: { role: 'input_cgst' }, debitPaise: payout.gstPaise - sgst },
+					{ ledger: { role: 'input_sgst' }, debitPaise: sgst },
+					{ ledger: { role: 'upi_card_clearing' }, creditPaise: payout.grossPaise },
+				]
+			: [
+					{ ledger: bank, debitPaise: payout.netPaise },
+					{
+						ledger: { role: kind === 'gateway' ? 'gateway_charges' : 'courier_charges' },
+						debitPaise: payout.chargesPaise,
+					},
+					{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise },
+					{
+						ledger: receiptLanding(kind === 'gateway' ? 'gateway' : 'cashOnDelivery', landing) as LedgerRef,
+						creditPaise: payout.grossPaise,
+					},
+				];
 	return rows.filter((row) => (row.debitPaise ?? 0) + (row.creditPaise ?? 0) > 0);
 }

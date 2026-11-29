@@ -9,7 +9,8 @@ import { IsoDate } from './purchasing';
  * them against what the gateway or courier held. A gateway payment missing from every payout after 7 days is flagged.
  */
 
-export const SettlementKind = z.enum(['gateway', 'cod']);
+/** Revision 6, C2: a store's card machine pays out the counter's card takings, less the bank's charges and GST. */
+export const SettlementKind = z.enum(['gateway', 'cod', 'card_machine']);
 export type SettlementKind = z.infer<typeof SettlementKind>;
 
 /** One row of a payout file: the payment (gateway id or order number) and its money, in paise. */
@@ -20,23 +21,34 @@ export const SettlementRowWrite = z.object({
 	grossPaise: z.number().int().nonnegative(),
 	chargesPaise: z.number().int().nonnegative().default(0),
 	gstPaise: z.number().int().nonnegative().default(0),
+	/** A card machine's batch: the day of the card sales it pays (the payout's day before, when the file has none). */
+	salesDate: IsoDate.nullable().default(null),
 });
 export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 
-export const SettlementImportWrite = z.object({
-	kind: SettlementKind,
-	/** Who paid out: the gateway or the courier, as named on the screen ("CCAvenue", "Shiprocket"). */
-	provider: z.string().trim().min(2).max(40),
-	bankAccountId: Id,
-	fileName: z.string().trim().max(200).default(''),
-	rows: z.array(SettlementRowWrite).min(1).max(5000),
-});
+export const SettlementImportWrite = z
+	.object({
+		kind: SettlementKind,
+		/** Who paid out: the gateway or the courier, as named on the screen ("CCAvenue", "Shiprocket"). */
+		provider: z.string().trim().min(2).max(40),
+		bankAccountId: Id,
+		fileName: z.string().trim().max(200).default(''),
+		rows: z.array(SettlementRowWrite).min(1).max(5000),
+		/** A card machine's store: whose counter card sales the payout clears. */
+		locationId: Id.nullable().default(null),
+	})
+	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null, {
+		message: 'settlement_store_needed',
+		path: ['locationId'],
+	});
 export type SettlementImportWrite = z.infer<typeof SettlementImportWrite>;
 
 export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, date: true }).extend({
 	orderId: Id.nullable(),
 	orderNumber: z.string().nullable(),
 	paymentId: Id.nullable(),
+	/** A card machine's batch: what the store took by card on its sales day (0: none, so it is not matched). */
+	cardSalesPaise: z.number().int().nonnegative().nullable().default(null),
 });
 export type SettlementRow = z.infer<typeof SettlementRow>;
 
@@ -54,8 +66,10 @@ export const Settlement = z.object({
 	gstPaise: z.number().int(),
 	/** What reached the bank: gross less charges and their GST. */
 	netPaise: z.number().int(),
-	/** Rows matched to an order payment. */
+	/** Rows matched to an order payment (a card machine's: to card sales on their day). */
 	matched: z.number().int().nonnegative(),
+	/** A card machine's store. */
+	locationId: Id.nullable().default(null),
 	voucherId: Id.nullable(),
 	fileName: z.string(),
 	createdAt: IsoDateTime,

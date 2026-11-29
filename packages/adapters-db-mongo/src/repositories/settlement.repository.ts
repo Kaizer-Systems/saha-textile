@@ -25,7 +25,7 @@ export class MongoSettlementRepository implements SettlementRepository {
 	async list(query: SettlementListQuery) {
 		const range = { date: { $gte: query.from, $lte: query.to } };
 		const chosen = { ...range, kind: query.kind };
-		const [docs, total, gateway, cod] = await Promise.all([
+		const [docs, total, gateway, cod, cardMachine] = await Promise.all([
 			SettlementModel.find(chosen)
 				.sort({ date: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
@@ -35,8 +35,9 @@ export class MongoSettlementRepository implements SettlementRepository {
 			SettlementModel.countDocuments(chosen).exec(),
 			SettlementModel.countDocuments({ ...range, kind: 'gateway' }).exec(),
 			SettlementModel.countDocuments({ ...range, kind: 'cod' }).exec(),
+			SettlementModel.countDocuments({ ...range, kind: 'card_machine' }).exec(),
 		]);
-		const counts: Record<SettlementKind, number> = { gateway, cod };
+		const counts: Record<SettlementKind, number> = { gateway, cod, card_machine: cardMachine };
 		return { items: docs.map(withId), total, counts };
 	}
 

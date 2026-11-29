@@ -19,7 +19,7 @@
 	<div class="row g-3 mb-3">
 		<div class="col-md-3">
 			<span class="form-label-title d-block">{{ 'stl_kind' | transloco }}</span>
-			@for (k of ['gateway', 'cod']; track k) {
+			@for (k of kinds; track k) {
 			<div class="form-check">
 				<input
 					class="form-check-input"
@@ -43,7 +43,7 @@
 				class="form-label-title"
 				for="stl_provider"
 			>
-				{{ 'stl_provider' | transloco }}
+				{{ (kind() === 'card_machine' ? 'stl_provider_card' : 'stl_provider') | transloco }}
 			</label>
 			<input
 				class="form-control"
@@ -52,6 +52,27 @@
 				(ngModelChange)="provider.set($event)"
 			/>
 		</div>
+		@if (kind() === 'card_machine') {
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_store"
+			>
+				{{ 'store' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_store"
+				[ngModel]="locationId()"
+				(ngModelChange)="locationId.set($event)"
+			>
+				<option value="">—</option>
+				@for (l of storeChoices(); track l.id) {
+				<option [value]="l.id">{{ l.name }}</option>
+				}
+			</select>
+		</div>
+		}
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
@@ -160,7 +181,15 @@
 					<td class="text-end text-nowrap">{{ rupees(p.grossPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(p.chargesPaise + p.gstPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(p.netPaise) }}</td>
+					@if (kind() === 'card_machine') { @let m = cardMatch(p);
+					<td [class.text-danger]="p.matched < p.rows.length">
+						{{ m.key | transloco: { days: m.days } }} @if (p.matched === p.rows.length) {
+						<i class="ri-check-line text-success"></i>
+						}
+					</td>
+					} @else {
 					<td>{{ 'stl_matched_n' | transloco: { matched: p.matched, total: p.rows.length } }}</td>
+					}
 				</tr>
 				}
 			</tbody>

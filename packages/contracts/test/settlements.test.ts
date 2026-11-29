@@ -33,9 +33,11 @@ const saved = {
 			grossPaise: 1_250_000,
 			chargesPaise: 25_000,
 			gstPaise: 4_500,
+			salesDate: null,
 			orderId: 'ord_1',
 			orderNumber: 'ST-2611-482190',
 			paymentId: 'pay_1',
+			cardSalesPaise: null,
 		},
 	],
 	grossPaise: 1_250_000,
@@ -43,6 +45,7 @@ const saved = {
 	gstPaise: 4_500,
 	netPaise: 1_220_500,
 	matched: 1,
+	locationId: null,
 	voucherId: 'vch_41',
 	fileName: 'ccavenue-payout-24-nov.csv',
 	createdAt: '2026-11-24T10:00:00.000Z',
@@ -53,15 +56,17 @@ const accepted = (input: unknown) => expect(input).toBe(true);
 const refused = (input: unknown) => expect(input).toBe(false);
 
 describe('payout files', () => {
-	it('knows a gateway payout and a courier’s cash-on-delivery remittance, nothing else', () => {
-		expect(SettlementKind.options).toEqual(['gateway', 'cod']);
+	it('knows a gateway payout, a courier’s cash-on-delivery remittance and a store’s card machine, nothing else', () => {
+		expect(SettlementKind.options).toEqual(['gateway', 'cod', 'card_machine']);
 		refused(SettlementKind.safeParse('upi').success);
 	});
 
 	it('reads a row with no charges or GST as none, its references trimmed', () => {
 		expect(
 			SettlementRowWrite.parse({ ...row, payoutReference: '  UTR2611240001 ', reference: ' ST-2611-482190  ' }),
-		).toEqual({ ...row, chargesPaise: 0, gstPaise: 0 });
+		).toEqual({ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null });
+		expect(SettlementRowWrite.parse({ ...row, salesDate: '2026-11-23' }).salesDate).toBe('2026-11-23');
+		refused(SettlementRowWrite.safeParse({ ...row, salesDate: '23/11/2026' }).success);
 		expect(SettlementRowWrite.parse({ ...row, chargesPaise: 25_000, gstPaise: 4_500 })).toMatchObject({
 			chargesPaise: 25_000,
 			gstPaise: 4_500,
@@ -89,12 +94,24 @@ describe('payout files', () => {
 			provider: 'Shiprocket',
 			bankAccountId: 'ba_hdfc',
 			fileName: '',
-			rows: [{ ...row, chargesPaise: 0, gstPaise: 0 }],
+			rows: [{ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null }],
+			locationId: null,
 		});
 		expect(SettlementImportWrite.parse({ ...file, fileName: ' cod-nov.csv ' }).fileName).toBe('cod-nov.csv');
 		accepted(SettlementImportWrite.safeParse({ ...file, rows: Array.from({ length: 5000 }, () => row) }).success);
 		refused(SettlementImportWrite.safeParse({ ...file, rows: Array.from({ length: 5001 }, () => row) }).success);
 		refused(SettlementImportWrite.safeParse({ ...file, rows: [] }).success);
+	});
+
+	it('names the store a card machine belongs to (revision 6, C2)', () => {
+		const file = { kind: 'card_machine', provider: 'HDFC POS', bankAccountId: 'ba_hdfc', rows: [row] };
+		const missing = SettlementImportWrite.safeParse(file);
+		expect([missing.success, missing.error?.issues[0]?.message, missing.error?.issues[0]?.path]).toEqual([
+			false,
+			'settlement_store_needed',
+			['locationId'],
+		]);
+		expect(SettlementImportWrite.parse({ ...file, locationId: 'loc_gar' }).locationId).toBe('loc_gar');
 	});
 
 	it('refuses an import of an unknown kind, a provider name under 2 or over 40 letters, no bank account, or a long file name', () => {
@@ -113,7 +130,18 @@ describe('saved payouts', () => {
 	it('keeps each row with the order payment it pays, or none when it matched nothing', () => {
 		expect(SettlementRow.parse(saved.rows[0])).toEqual(saved.rows[0]);
 		const loose = { reference: 'pay_xyz', grossPaise: 100, orderId: null, orderNumber: null, paymentId: null };
-		expect(SettlementRow.parse(loose)).toEqual({ ...loose, chargesPaise: 0, gstPaise: 0 });
+		expect(SettlementRow.parse(loose)).toEqual({
+			...loose,
+			chargesPaise: 0,
+			gstPaise: 0,
+			salesDate: null,
+			cardSalesPaise: null,
+		});
+		expect(SettlementRow.parse({ ...loose, salesDate: '2026-11-11', cardSalesPaise: 1_850_000 })).toMatchObject({
+			salesDate: '2026-11-11',
+			cardSalesPaise: 1_850_000,
+		});
+		refused(SettlementRow.safeParse({ ...loose, cardSalesPaise: -1 }).success);
 		refused(SettlementRow.safeParse({ ...loose, orderId: undefined }).success);
 		refused(SettlementRow.safeParse({ ...loose, paymentId: '' }).success);
 	});
@@ -150,6 +178,7 @@ describe('saved payouts', () => {
 			fileName: _file,
 			createdAt: _at,
 			createdBy: _by,
+			locationId: _location,
 			...payout
 		} = saved;
 		const preview = SettlementPreview.parse({ payouts: [{ ...payout, already: true, id: 'ignored' }] });
@@ -191,7 +220,7 @@ describe('the settlements list', () => {
 		refused(SettlementListQuery.safeParse({ from: '2026-11-01' }).success);
 	});
 
-	it('lists payouts with the total, a count for both kinds, and gateway payments no payout has paid after 7 days', () => {
+	it('lists payouts with the total, a count for each kind, and gateway payments no payout has paid after 7 days', () => {
 		const unsettled = {
 			paymentId: 'pay_9',
 			orderId: 'ord_9',
@@ -200,14 +229,19 @@ describe('the settlements list', () => {
 			receivedOn: '2026-11-10',
 			amountINR: 1_499.5,
 		};
-		const list = { items: [saved], total: 1, counts: { gateway: 1, cod: 0 }, unsettled: [unsettled] };
+		const list = {
+			items: [saved],
+			total: 1,
+			counts: { gateway: 1, cod: 0, card_machine: 0 },
+			unsettled: [unsettled],
+		};
 		expect(SettlementList.parse(list)).toEqual(list);
 		expect(
 			SettlementList.parse({ ...list, unsettled: [{ ...unsettled, reference: 'CCA123' }] }).unsettled[0]
 				?.reference,
 		).toBe('CCA123');
 		refused(SettlementList.safeParse({ ...list, counts: { gateway: 1 } }).success);
-		refused(SettlementList.safeParse({ ...list, counts: { gateway: 1, cod: 0, upi: 0 } }).success);
+		refused(SettlementList.safeParse({ ...list, counts: { gateway: 1, cod: 0, card_machine: 0, upi: 0 } }).success);
 		refused(SettlementList.safeParse({ ...list, total: -1 }).success);
 		refused(SettlementList.safeParse({ ...list, unsettled: [{ ...unsettled, receivedOn: '10/11/2026' }] }).success);
 		refused(SettlementList.safeParse({ ...list, unsettled: [{ ...unsettled, orderId: '' }] }).success);

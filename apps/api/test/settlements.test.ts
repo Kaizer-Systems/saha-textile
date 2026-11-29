@@ -46,10 +46,20 @@ const payment = (id: string, over: Partial<Payment> = {}): Payment => ({
 	...over,
 });
 
-const ORDERS = [
+const ORDERS: { id: string; orderNumber: string; shipsFromLocationId?: string }[] = [
 	{ id: 'ord_1', orderNumber: 'ST-1' },
 	{ id: 'ord_2', orderNumber: 'ST-2' },
 	{ id: 'ord_3', orderNumber: 'ST-3' },
+	// Revision 6, C2: two counter sales at Gariahat and one at Lake Mall, by card.
+	{ id: 'ord_g1', orderNumber: 'ST-G1', shipsFromLocationId: 'loc_gar' },
+	{ id: 'ord_g2', orderNumber: 'ST-G2', shipsFromLocationId: 'loc_gar' },
+	{ id: 'ord_l1', orderNumber: 'ST-L1', shipsFromLocationId: 'loc_lake' },
+];
+const CARD_PAYMENTS = [
+	payment('card_1', { orderId: 'ord_g1', method: 'card', receivedOn: '2026-11-11', amountINR: 12_000 }),
+	payment('card_2', { orderId: 'ord_g2', method: 'card', receivedOn: '2026-11-11', amountINR: 6_500 }),
+	payment('card_3', { orderId: 'ord_l1', method: 'card', receivedOn: '2026-11-11', amountINR: 900 }),
+	payment('card_4', { orderId: 'ord_gone', method: 'card', receivedOn: '2026-11-11', amountINR: 1 }),
 ];
 const PAYMENTS = [
 	payment('pay_1', { gateway: { id: 'ccavenue', reference: 'tr_1' } }),
@@ -66,6 +76,7 @@ const row = (over: Partial<SettlementRowWrite> = {}): SettlementRowWrite => ({
 	grossPaise: 100_000,
 	chargesPaise: 2_000,
 	gstPaise: 360,
+	salesDate: null,
 	...over,
 });
 
@@ -75,6 +86,7 @@ const write = (over: Partial<SettlementImportWrite> = {}): SettlementImportWrite
 	bankAccountId: 'bank_1',
 	fileName: 'payouts.csv',
 	rows: [row()],
+	locationId: null,
 	...over,
 });
 
@@ -111,6 +123,9 @@ function build(
 		),
 		listByOrder: async (orderId: string) => PAYMENTS.filter((p) => p.orderId === orderId),
 		listGatewayReceived: vi.fn(async (_from: string, _to: string) => options.received ?? []),
+		listCardReceived: vi.fn(async (from: string, to: string) =>
+			CARD_PAYMENTS.filter((p) => (p.receivedOn as string) >= from && (p.receivedOn as string) <= to),
+		),
 	};
 	const orders = {
 		findById: async (id: string) => ORDERS.find((o) => o.id === id) ?? null,
@@ -162,6 +177,8 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 				grossPaise: 100_000,
 				chargesPaise: 2_000,
 				gstPaise: 360,
+				salesDate: null,
+				cardSalesPaise: null,
 				orderId: 'ord_1',
 				orderNumber: 'ST-1',
 				paymentId: 'pay_1',
@@ -279,6 +296,7 @@ describe('importing a payout file (Q10)', () => {
 		expect(await service.import(write({ rows: [row({ grossPaise: 0 })] }), poster, now)).toEqual({
 			saved: [],
 			skipped: ['UTR_1'],
+			unmatched: [],
 		});
 		expect(inserted).toEqual([]);
 	});
@@ -378,7 +396,11 @@ describe('importing a payout file (Q10)', () => {
 			refusal('books_need_a_location'),
 		);
 		const allImported = build({ ...noPlace, already: ['UTR_1'] });
-		expect(await allImported.service.import(write(), poster, now)).toEqual({ saved: [], skipped: ['UTR_1'] });
+		expect(await allImported.service.import(write(), poster, now)).toEqual({
+			saved: [],
+			skipped: ['UTR_1'],
+			unmatched: [],
+		});
 		// Before the books are set up a payout is saved with no voucher, by nobody when no one is signed in.
 		const { service, post, audit } = build({ ...noPlace, posts: false });
 		const result = await service.import(write(), undefined);
@@ -478,5 +500,83 @@ describe('the settlement routes', () => {
 		expect([perm('preview'), perm('import')]).toEqual([['accounts.edit'], ['accounts.edit']]);
 		expect(Reflect.getMetadata('providers', BanksModule)).toContain(SettlementsService);
 		expect(Reflect.getMetadata('controllers', BanksModule)).toContain(SettlementsController);
+	});
+});
+
+describe('a store’s card machine payouts (revision 6, C2)', () => {
+	const GARIAHAT = [
+		{ id: 'loc_bar', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-01-01' },
+		{ id: 'loc_gar', active: true, warehouse: false, shipsOnline: false, createdAt: '2026-02-01' },
+	];
+	const card = (rows: SettlementRowWrite[]) =>
+		write({ kind: 'card_machine', provider: 'HDFC POS', locationId: 'loc_gar', rows });
+	// The brief's batches: 12 Nov pays the card sales of 11 Nov (18,500 at Gariahat); 13 Nov's batch names 12 Nov.
+	const batches = [
+		row({ payoutReference: 'UTR_441', date: '2026-11-12', reference: 'batch 0441', grossPaise: 1_850_000 }),
+		row({
+			payoutReference: 'UTR_442',
+			date: '2026-11-13',
+			reference: 'batch 0442',
+			grossPaise: 620_000,
+			salesDate: '2026-11-12',
+		}),
+	].map((r) => ({ ...r, chargesPaise: 27_750, gstPaise: 4_995 }));
+
+	it('matches each batch to the store’s own card sales on its day, reading each day once', async () => {
+		const { service, payments } = build({ locations: GARIAHAT });
+		const preview = await service.preview(card([...batches, { ...batches[0]!, reference: 'batch 0441b' }]));
+		expect(
+			preview.payouts.map((p) => [
+				p.payoutReference,
+				p.matched,
+				p.rows.map((r) => [r.salesDate, r.cardSalesPaise]),
+			]),
+		).toEqual([
+			[
+				'UTR_441',
+				2,
+				[
+					['2026-11-11', 1_850_000],
+					['2026-11-11', 1_850_000],
+				],
+			],
+			['UTR_442', 0, [['2026-11-12', 0]]],
+		]);
+		expect(payments.listCardReceived.mock.calls).toEqual([
+			['2026-11-11', '2026-11-11'],
+			['2026-11-12', '2026-11-12'],
+		]);
+		expect(payments.findByGatewayReference).not.toHaveBeenCalled();
+	});
+
+	it('posts a matched payout at the store: Bank, bank charges, CGST and SGST against UPI and card clearing', async () => {
+		const { service, post, inserted } = build({ locations: GARIAHAT });
+		const result = await service.import(card(batches), poster, now);
+		// A batch with no card sales on its day is listed, never posted.
+		expect([result.saved.map((s) => s.payoutReference), result.unmatched]).toEqual([['UTR_441'], ['UTR_442']]);
+		expect(inserted[0]).toMatchObject({
+			kind: 'card_machine',
+			locationId: 'loc_gar',
+			matched: 1,
+			netPaise: 1_817_255,
+		});
+		expect(post.mock.calls[0]?.[0]).toMatchObject({
+			narration: 'HDFC POS payout UTR_441',
+			idempotencyKey: 'settlement:card_machine:HDFC POS:UTR_441',
+			lines: [
+				{ ledger: { id: 'led_bank' }, debitPaise: 1_817_255, locationId: 'loc_gar' },
+				{ ledger: { role: 'bank_charges' }, debitPaise: 27_750, locationId: 'loc_gar' },
+				{ ledger: { role: 'input_cgst' }, debitPaise: 2_498, locationId: 'loc_gar' },
+				{ ledger: { role: 'input_sgst' }, debitPaise: 2_497, locationId: 'loc_gar' },
+				{ ledger: { role: 'upi_card_clearing' }, creditPaise: 1_850_000, locationId: 'loc_gar' },
+			],
+		});
+	});
+
+	it('refuses a store that isn’t an active location', async () => {
+		const { service } = build({ locations: GARIAHAT });
+		await expect(service.import({ ...card(batches), locationId: 'loc_closed' }, poster, now)).rejects.toMatchObject(
+			refusal('location_unknown'),
+		);
 	});
 });

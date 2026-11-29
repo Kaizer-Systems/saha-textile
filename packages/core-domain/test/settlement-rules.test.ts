@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { payoutProblem, payoutsOf, settlementRows } from '../src/settlements/settlement-rules';
+import { cardSalesDay, payoutProblem, payoutsOf, settlementRows } from '../src/settlements/settlement-rules';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 
@@ -75,5 +75,34 @@ describe('a payout in the books', () => {
 				landing,
 			)[0],
 		).toEqual({ ledger: { role: 'courier_charges' }, debitPaise: 80 });
+	});
+});
+
+describe('a card machine’s payout (revision 6, C2)', () => {
+	it('clears the counter’s card takings, the bank’s charges with CGST and SGST split, the odd paisa to CGST', () => {
+		// Hand-worked (the brief's 12 Nov batch): 18,500 gross; charges 277.50 and 18% GST 49.95; 18,172.55 to the bank.
+		const payout = { grossPaise: 1_850_000, chargesPaise: 27_750, gstPaise: 4_995, netPaise: 1_817_255 };
+		expect(settlementRows('card_machine', payout, { id: 'led_hdfc' }, landing)).toEqual([
+			{ ledger: { id: 'led_hdfc' }, debitPaise: 1_817_255 },
+			{ ledger: { role: 'bank_charges' }, debitPaise: 27_750 },
+			{ ledger: { role: 'input_cgst' }, debitPaise: 2_498 },
+			{ ledger: { role: 'input_sgst' }, debitPaise: 2_497 },
+			{ ledger: { role: 'upi_card_clearing' }, creditPaise: 1_850_000 },
+		]);
+		// A machine that charges nothing posts the bank against the clearing alone.
+		expect(
+			settlementRows(
+				'card_machine',
+				{ grossPaise: 600_000, chargesPaise: 0, gstPaise: 0, netPaise: 600_000 },
+				{ id: 'b' },
+				landing,
+			).map((r) => r.ledger),
+		).toEqual([{ id: 'b' }, { role: 'upi_card_clearing' }]);
+	});
+
+	it('pays the card sales of the batch’s own day, else of the day before the payout', () => {
+		expect(cardSalesDay({ date: '2026-11-12', salesDate: '2026-11-10' })).toBe('2026-11-10');
+		expect(cardSalesDay({ date: '2026-11-12', salesDate: null })).toBe('2026-11-11');
+		expect(cardSalesDay({ date: '2026-12-01', salesDate: null })).toBe('2026-11-30');
 	});
 });

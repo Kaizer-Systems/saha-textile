@@ -14,6 +14,7 @@ import type {
 import {
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
+	cardSalesDay,
 	defaultStockLocation,
 	istDay,
 	payoutProblem,
@@ -53,10 +54,12 @@ const shift = (day: string, days: number) =>
 const GATEWAYS: Record<string, string> = { ccavenue: 'ccavenue', paypal: 'paypal' };
 
 /**
- * Settlements (accounts brief Q10, D27): a gateway's payout file or a courier's COD remittance file, read in the admin,
- * becomes one settlement per payout. Each row is matched to the order payment it pays (the gateway's own payment id,
- * else the order number), and each payout posts Bank, the charges and their input GST against Gateway clearing or COD
- * receivable. A payout is imported once per provider; gateway payments no payout has paid after 7 days are listed.
+ * Settlements (accounts brief Q10, D27): a gateway's payout file, a courier's COD remittance file or a store's card
+ * machine payouts (revision 6, C2), read in the admin, becomes one settlement per payout. Each row is matched to the
+ * order payment it pays (the gateway's own payment id, else the order number; a card batch to the store's card sales on
+ * its day), and each payout posts Bank, the charges and their input GST against Gateway clearing, COD receivable or UPI
+ * and card clearing. A payout is imported once per provider; gateway payments no payout has paid after 7 days are
+ * listed.
  */
 @Injectable()
 export class SettlementsService {
@@ -66,7 +69,7 @@ export class SettlementsService {
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<
 			OrderPaymentRepository,
-			'findByGatewayReference' | 'listByOrder' | 'listGatewayReceived'
+			'findByGatewayReference' | 'listByOrder' | 'listGatewayReceived' | 'listCardReceived'
 		>,
 		@Inject(ADMIN_ORDER_REPOSITORY)
 		private readonly orders: Pick<AdminOrderRepository, 'findById' | 'findByNumber'>,
@@ -78,6 +81,42 @@ export class SettlementsService {
 		private readonly books: BooksPostingService,
 	) {}
 
+	/** Revision 6, C2: what the store's counter took by card on a day, each day read once per file. */
+	private cardSales(locationId: string, day: string, read: Map<string, Promise<number>>): Promise<number> {
+		const known = read.get(day);
+		if (known) return known;
+		const work = (async () => {
+			let paise = 0;
+			for (const payment of await this.payments.listCardReceived(day, day)) {
+				const order = await this.orders.findById(payment.orderId);
+				if (order?.shipsFromLocationId === locationId) paise += Math.round(payment.amountINR * 100);
+			}
+			return paise;
+		})();
+		read.set(day, work);
+		return work;
+	}
+
+	/** A card machine's batch: matched when the store took card payments on its sales day. */
+	private async matchCardRow(
+		locationId: string,
+		row: SettlementRowWrite,
+		read: Map<string, Promise<number>>,
+	): Promise<SettlementRow> {
+		const salesDate = cardSalesDay(row);
+		return {
+			reference: row.reference,
+			grossPaise: row.grossPaise,
+			chargesPaise: row.chargesPaise,
+			gstPaise: row.gstPaise,
+			salesDate,
+			orderId: null,
+			orderNumber: null,
+			paymentId: null,
+			cardSalesPaise: await this.cardSales(locationId, salesDate, read),
+		};
+	}
+
 	/** A row's order payment: by the gateway's own payment id, else by the order number. */
 	private async matchRow(kind: SettlementKind, provider: string, row: SettlementRowWrite): Promise<SettlementRow> {
 		const base = {
@@ -85,6 +124,8 @@ export class SettlementsService {
 			grossPaise: row.grossPaise,
 			chargesPaise: row.chargesPaise,
 			gstPaise: row.gstPaise,
+			salesDate: row.salesDate,
+			cardSalesPaise: null,
 		};
 		const gateway = GATEWAYS[provider.trim().toLowerCase()];
 		const byGateway =
@@ -113,12 +154,15 @@ export class SettlementsService {
 			write.provider,
 			payouts.map((p) => p.payoutReference),
 		);
+		const read = new Map<string, Promise<number>>();
+		const match = (row: SettlementRowWrite) =>
+			write.kind === 'card_machine'
+				? this.matchCardRow(write.locationId as string, row, read)
+				: this.matchRow(write.kind, write.provider, row);
 		return {
 			payouts: await Promise.all(
 				payouts.map(async (payout) => {
-					const rows = await Promise.all(
-						payout.rows.map((row) => this.matchRow(write.kind, write.provider, row)),
-					);
+					const rows = await Promise.all(payout.rows.map(match));
 					return {
 						payoutReference: payout.payoutReference,
 						date: payout.date,
@@ -127,7 +171,7 @@ export class SettlementsService {
 						chargesPaise: payout.chargesPaise,
 						gstPaise: payout.gstPaise,
 						netPaise: payout.netPaise,
-						matched: rows.filter((r) => r.paymentId).length,
+						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise).length,
 						already: already.has(payout.payoutReference),
 					};
 				}),
@@ -135,19 +179,27 @@ export class SettlementsService {
 		};
 	}
 
-	/** Q10 Import: every payout not imported before is saved and posted, each in its own transaction. */
+	/**
+	 * Q10 Import: every payout not imported before is saved and posted, each in its own transaction. Revision 6, C2: a
+	 * card machine's payout whose batches have no card sales on their day is left out and listed, never posted.
+	 */
 	async import(write: SettlementImportWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const account = await this.banks.get(write.bankAccountId);
 		if (!account) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
+		const [landing, locations] = await Promise.all([this.landing.get(), this.locations.list()]);
+		if (write.locationId && !locations.some((l) => l.id === write.locationId && l.active))
+			throw refuse('location_unknown');
 		const preview = await this.preview(write);
-		const fresh = preview.payouts.filter((p) => !p.already);
+		const card = write.kind === 'card_machine';
+		const unmatched = preview.payouts.filter((p) => card && !p.already && p.matched < p.rows.length);
+		const fresh = preview.payouts.filter((p) => !p.already && !unmatched.includes(p));
 		for (const payout of fresh) {
 			const problem = payoutProblem(payout);
 			if (problem) throw refuse(`${problem}:${payout.payoutReference}`);
 		}
 		const posts = await this.books.willPost();
-		const [landing, locations] = await Promise.all([this.landing.get(), this.locations.list()]);
-		const locationId = account.locationId ?? defaultStockLocation(locations);
+		// A card machine's payout books at its store, whose counter took the card sales.
+		const locationId = write.locationId ?? account.locationId ?? defaultStockLocation(locations);
 		if (posts && fresh.length && !locationId) throw refuse('books_need_a_location');
 		const by = principal?.userId ?? null;
 		const saved: Settlement[] = [];
@@ -186,6 +238,7 @@ export class SettlementsService {
 					gstPaise: payout.gstPaise,
 					netPaise: payout.netPaise,
 					matched: payout.matched,
+					locationId: write.locationId,
 					voucherId: voucher?.id ?? null,
 					fileName: write.fileName,
 					createdAt: now.toISOString(),
@@ -221,7 +274,11 @@ export class SettlementsService {
 			});
 			saved.push(settlement);
 		}
-		return { saved, skipped: preview.payouts.filter((p) => p.already).map((p) => p.payoutReference) };
+		return {
+			saved,
+			skipped: preview.payouts.filter((p) => p.already).map((p) => p.payoutReference),
+			unmatched: unmatched.map((p) => p.payoutReference),
+		};
 	}
 
 	/** Q10's list: a kind's payouts in the period, and gateway payments no payout has paid after 7 days. */

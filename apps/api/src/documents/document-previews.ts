@@ -567,6 +567,8 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					voucherNo: 'PV/26-27/000021',
 					date: TODAY,
 					against: 'SI/26-27/000006',
+					billAmount: '₹9,690.00',
+					tdsDeducted: '₹190.00 · s.393 Contractor, others (2%) on ₹9,500.00',
 					amount: '₹9,500.00',
 					method: 'Bank transfer',
 					reference: 'NEFT 0098 1123',

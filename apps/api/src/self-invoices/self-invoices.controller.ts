@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	PaymentVoucherCancel,
@@ -20,6 +20,7 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { previewDocument } from '../documents/document-previews';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
 import { EditLogService } from '../ledger/edit-log';
+import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { SelfInvoicesService } from './self-invoices.service';
 
@@ -174,6 +175,7 @@ export class PaymentVouchersController {
 		private readonly selfInvoices: SelfInvoicesService,
 		private readonly formats: DocumentFormatsService,
 		private readonly editLog: EditLogService,
+		@Inject(TdsService) private readonly tds: Pick<TdsService, 'ofVoucher'>,
 	) {}
 
 	@Get()
@@ -222,7 +224,10 @@ export class PaymentVouchersController {
 	async pdf(@Param('id') id: string, @Res() reply: FastifyReply, @Principal() principal?: AuthenticatedPrincipal) {
 		const voucher = await this.selfInvoices.paymentVoucher(id);
 		const seller = await this.formats.seller(previewDocument('paymentVoucher').seller);
-		const pdf = await this.formats.renderActive('paymentVoucher', paymentVoucherData(voucher, seller));
+		const pdf = await this.formats.renderActive(
+			'paymentVoucher',
+			paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)),
+		);
 		await this.selfInvoices.printed('paymentVoucher', id, principal?.userId ?? null);
 		void reply
 			.header('Content-Type', 'application/pdf')

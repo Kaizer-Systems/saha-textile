@@ -572,6 +572,20 @@ describe('prints and routes', () => {
 			seller,
 		);
 		expect([plain.values['rcmTax'], plain.values['reference'], plain.values['method']]).toEqual(['', '', 'Cheque']);
+		expect([plain.values['billAmount'], plain.values['tdsDeducted']]).toEqual(['', '']);
+		// Revision 6, C4: with TDS, the bill it settles and the TDS with its section, rate and base.
+		const tds = paymentVoucherData({ ...voucher, amountINR: 41_200, tdsINR: 800 }, seller, {
+			code: '393',
+			name: 'Contractor, others',
+			ratePercent: 2,
+			baseINR: 40_000,
+			amountINR: 800,
+		} as never);
+		expect([tds.values['billAmount'], tds.values['tdsDeducted'], tds.values['amount']]).toEqual([
+			'₹42,000.00',
+			'₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00',
+			'₹41,200.00',
+		]);
 	});
 
 	it('passes each route to the service, prints and logs the print', async () => {
@@ -604,7 +618,8 @@ describe('prints and routes', () => {
 		};
 		const editLog = { entries: async (type: string, id: string) => [type, id] };
 		const routes = new SelfInvoicesController(s.service, formats as never, editLog as never);
-		const pvs = new PaymentVouchersController(s.service, formats as never, editLog as never);
+		const ofVoucher = vi.fn(async () => null);
+		const pvs = new PaymentVouchersController(s.service, formats as never, editLog as never, { ofVoucher });
 		const bills = new PurchasePaymentVouchersController(s.service);
 		expect((await routes.form({ receivedOn: '2026-11-01' }, owner)).placeOfSupply).toBe('19');
 		const made = await routes.create(write() as never, owner);
@@ -660,6 +675,7 @@ describe('prints and routes', () => {
 		expect(headers['Content-Disposition']).toBe('inline; filename="self-invoice-draft.pdf"');
 		await pvs.pdf(voucher.id, reply as never);
 		expect(headers['Content-Disposition']).toContain('PV-26-27-');
+		expect(ofVoucher).toHaveBeenCalledWith(expect.objectContaining({ id: voucher.id }));
 		expect(s.log).toHaveBeenCalledWith(null, 'paymentVoucher.print', 'paymentVoucher', voucher.id, [], {
 			format: 'pdf',
 		});
@@ -788,7 +804,7 @@ describe('cancelling a payment voucher', () => {
 			owner,
 			NOW,
 		);
-		const pvs = new PaymentVouchersController(s.service, {} as never, {} as never);
+		const pvs = new PaymentVouchersController(s.service, {} as never, {} as never, {} as never);
 		expect((await pvs.cancel(voucher.id, { reason: 'Typed twice' }, owner)).status).toBe('cancelled');
 	});
 });

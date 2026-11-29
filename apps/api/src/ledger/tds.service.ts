@@ -5,6 +5,7 @@ import {
 	TdsChallan,
 	TdsChallanWrite,
 	TdsQuoteQuery,
+	type PaymentVoucher,
 	type TdsChoice,
 	type TdsDeduction,
 	type TdsOnPayment,
@@ -183,6 +184,19 @@ export class TdsService {
 			amountINR: worked.amountINR,
 			keep: (source, by, context) => this.keep(worked, day, source, by, context),
 		};
+	}
+
+	/** Revision 6, C4: the deduction a payment voucher carries, for its print; none when nothing was deducted. */
+	async ofVoucher(voucher: PaymentVoucher): Promise<TdsDeduction | null> {
+		if (!voucher.tdsINR) return null;
+		// A purchase entry's payment keeps its TDS under the supplier payment; the others under the voucher itself.
+		const sources: Record<PaymentVoucher['against']['kind'], [TdsDeduction['source']['type'], string]> = {
+			expenseBill: ['expenseBillPayment', voucher.id],
+			selfInvoice: ['selfInvoicePayment', voucher.id],
+			purchaseEntry: ['supplierPayment', voucher.supplierPaymentId as string],
+		};
+		const [type, id] = sources[voucher.against.kind];
+		return this.store.forSource(type, id);
 	}
 
 	/** A reversed or cancelled payment takes its deduction with it. */

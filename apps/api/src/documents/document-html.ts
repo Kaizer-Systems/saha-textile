@@ -56,6 +56,8 @@ export const FIELD_LABELS: Record<string, string> = {
 	taxOnAdvance: 'Tax on this advance',
 	taxReversed: 'Tax reversed',
 	rcmTax: 'Reverse-charge tax',
+	billAmount: 'Bill amount',
+	tdsDeducted: 'TDS deducted',
 	refund: 'Refund',
 	reason: 'Reason',
 	noteToSupplier: 'Note to the supplier',

@@ -1,4 +1,4 @@
-import type { PaymentMode, PaymentVoucher, SelfInvoice } from '@saha-textile/contracts';
+import type { PaymentMode, PaymentVoucher, SelfInvoice, TdsDeduction } from '@saha-textile/contracts';
 import { gstStateName, rupeesInWords } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
@@ -65,8 +65,15 @@ export function selfInvoiceData(invoice: SelfInvoice, seller: { name: string; li
 	};
 }
 
-/** D3, D4 print (Rule 52): who was paid, how, against what; the reverse-charge tax where it applies. */
-export function paymentVoucherData(voucher: PaymentVoucher, seller: { name: string; lines: string[] }): DocumentData {
+/**
+ * D3, D4 print (Rule 52): who was paid, how, against what; the reverse-charge tax where it applies. Revision 6, C4:
+ * when TDS was deducted, the bill amount it settles and the TDS with its section, rate and base print above it.
+ */
+export function paymentVoucherData(
+	voucher: PaymentVoucher,
+	seller: { name: string; lines: string[] },
+	tds: TdsDeduction | null = null,
+): DocumentData {
 	return {
 		doc: 'paymentVoucher',
 		title: 'Payment voucher',
@@ -85,6 +92,10 @@ export function paymentVoucherData(voucher: PaymentVoucher, seller: { name: stri
 					? ''
 					: `${money(voucher.reverseChargeTaxINR)} paid by us under reverse charge`,
 			amountInWords: rupeesInWords(voucher.amountINR),
+			billAmount: tds ? money(Math.round((voucher.amountINR + tds.amountINR) * 100) / 100) : '',
+			tdsDeducted: tds
+				? `${money(tds.amountINR)} · s.${tds.code} ${tds.name} (${tds.ratePercent}%) on ${money(tds.baseINR)}`
+				: '',
 		},
 		parties: {
 			payee: { heading: 'Paid to', lines: [voucher.payeeName, voucher.payeeAddress].filter(Boolean) },

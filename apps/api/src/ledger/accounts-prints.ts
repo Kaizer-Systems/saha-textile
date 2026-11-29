@@ -30,6 +30,7 @@ import {
 } from '../infra/tokens';
 import { stockAdjustmentData } from '../purchasing/stock-adjustment-pages';
 import { accountsRefusal } from './accounts-refusal';
+import { TdsService } from './tds.service';
 
 type Seller = DocumentData['seller'];
 
@@ -63,6 +64,7 @@ export class AccountsPrints {
 		@Inject(SELF_INVOICE_REPOSITORY) private readonly selfInvoices: Pick<SelfInvoiceRepository, 'get'>,
 		@Inject(ADJUSTMENT_REQUEST_REPOSITORY)
 		private readonly adjustments: Pick<AdjustmentRequestRepository, 'findById'>,
+		@Inject(TdsService) private readonly tds: Pick<TdsService, 'ofVoucher'>,
 	) {}
 
 	async picked(tab: AccountsListTab, ids: readonly string[]): Promise<{ fileName: string; data: Uint8Array }> {
@@ -89,7 +91,7 @@ export class AccountsPrints {
 			}
 			case 'paymentVouchers': {
 				const voucher = await this.paymentVouchers.get(id);
-				return voucher ? paymentVoucherData(voucher, seller) : null;
+				return voucher ? paymentVoucherData(voucher, seller, await this.tds.ofVoucher(voucher)) : null;
 			}
 			case 'creditNotes': {
 				const note = await this.creditNotes.get(id);

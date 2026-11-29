@@ -7232,6 +7232,8 @@
 	"docf_field_rcmNote": "রিভার্স চার্জের নোট",
 	"docf_field_against": "যার বিপরীতে",
 	"docf_field_rcmTax": "রিভার্স চার্জের ট্যাক্স",
+	"docf_field_billAmount": "বিলের পরিমাণ",
+	"docf_field_tdsDeducted": "কাটা TDS",
 	"docf_field_shop": "আমাদের দোকান",
 	"docf_field_adjustmentNo": "সংশোধন নম্বর",
 	"docf_field_before": "আগে",

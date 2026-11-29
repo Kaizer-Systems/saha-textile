@@ -7232,6 +7232,8 @@
 	"docf_field_rcmNote": "Reverse-charge note",
 	"docf_field_against": "Against",
 	"docf_field_rcmTax": "Reverse-charge tax",
+	"docf_field_billAmount": "Bill amount",
+	"docf_field_tdsDeducted": "TDS deducted",
 	"docf_field_shop": "Our shop",
 	"docf_field_adjustmentNo": "Adjustment no.",
 	"docf_field_before": "Before",

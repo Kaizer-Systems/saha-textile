@@ -61,6 +61,9 @@ function setup() {
 			sa_2: { id: 'sa_2', kind: 'adjustment', number: null },
 			cnt_1: { id: 'cnt_1', kind: 'count', number: 'SC/1' },
 		}) as never,
+		{
+			ofVoucher: vi.fn(async (voucher: { id: string }) => (voucher.id === 'pv_1' ? { code: '393' } : null)),
+		} as never,
 	);
 	return { prints, formats };
 }
@@ -74,7 +77,11 @@ vi.mock('../src/documents/refund-voucher-print', () => ({
 }));
 vi.mock('../src/documents/self-invoice-print', () => ({
 	selfInvoiceData: (invoice: { id: string }) => ({ doc: 'selfInvoice', id: invoice.id }),
-	paymentVoucherData: (voucher: { id: string }) => ({ doc: 'paymentVoucher', id: voucher.id }),
+	paymentVoucherData: (voucher: { id: string }, _seller: unknown, tds: unknown) => ({
+		doc: 'paymentVoucher',
+		id: voucher.id,
+		tds,
+	}),
 }));
 vi.mock('../src/documents/record-prints', () => ({
 	orderReceiptData: (_order: unknown, payment: { id: string }) => ({ doc: 'receipt', id: payment.id }),
@@ -97,6 +104,10 @@ describe('printing the picked documents', () => {
 			ids: ['pay_1'],
 		});
 		expect((await pages('paymentVouchers', ['pv_1', 'jv_p'])).ids).toEqual(['pv_1']);
+		// Revision 6, C4: each voucher prints with the TDS deducted from it.
+		expect((formats.renderActiveCopies.mock.lastCall as [string, { tds: unknown }[]])[1][0]!.tds).toEqual({
+			code: '393',
+		});
 		expect((await pages('creditNotes', ['cn_2', 'cn_1'])).ids).toEqual(['cn_1']);
 		expect((await pages('debitNotes', ['dn_1', 'dn_x'])).ids).toEqual(['dn_1']);
 		expect((await pages('refundVouchers', ['rf_1', 'rf_x'])).ids).toEqual(['rf_1']);

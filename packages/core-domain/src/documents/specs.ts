@@ -304,7 +304,11 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			block('title', []),
 			block('facts', ['voucherNo', 'date', 'against'], { locked: ['voucherNo', 'date'], required: true }),
 			block('parties', ['payee'], { locked: ['payee'], required: true }),
-			block('payment', ['amount', 'method', 'reference', 'rcmTax'], { locked: ['amount'], required: true }),
+			// Revision 6, C4: the bill and the TDS deducted from it print above what was paid, only when there was TDS.
+			block('payment', ['billAmount', 'tdsDeducted', 'amount', 'method', 'reference', 'rcmTax'], {
+				locked: ['amount'],
+				required: true,
+			}),
 			text,
 			block('signature', ['signature'], { locked: ['signature'], required: true }),
 			footer,

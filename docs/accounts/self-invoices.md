@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-11-29'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -67,6 +67,10 @@ Every payment to a supplier gets a payment voucher (`PV/26-27/000007`), made wit
 
 - **Against a self-invoice**: issued by Pay, with the reverse-charge tax shown on it, and posted as above.
 - **Against a purchase entry**: Record payment saves through `POST /admin/purchases/entries/:id/pay-with-voucher`, which records the payment with the purchases step unchanged and then issues the voucher. Purchase bills don't post to the books, so neither does this voucher. The entry's Payments table shows each payment's voucher.
+
+### TDS on the voucher's print
+
+When TDS was deducted with the payment (any voucher: a self-invoice's, a purchase entry's or an expense bill's), its print adds two rows above the amount paid: **Bill amount** (what the payment settles: the amount paid plus the TDS) and **TDS deducted**, with the section, its name, the rate and the base it was worked on, for example `₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00`. The rows come from the deduction kept with the payment (`tdsDeductions`, under the voucher, or under the supplier payment for a purchase entry). A payment without TDS prints as before, since empty fields are left out. Settings › Document formats offers the two rows as fields of the payment block; data migration `0017-payment-voucher-tds-fields` adds them to every payment voucher format already stored, at the top of the block, and leaves the rest of each format as it was.
 
 ### Cancelling a payment voucher
 

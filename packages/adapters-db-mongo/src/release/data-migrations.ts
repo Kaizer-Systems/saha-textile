@@ -7,6 +7,7 @@ import { seedLegalPages } from '../migrations/legal-pages';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
+import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
 import {
 	addCardWidth600,
 	addProfileSizes,
@@ -145,5 +146,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Document formats (bundle builder brief F): our "Saha Textile standard" format for all 17 documents, switched on, and the tax invoice\'s Compact and Counter receipt, switched off',
 		half: 'expand',
 		up: () => seedDocumentFormatsStep(),
+	},
+	{
+		id: '0017-payment-voucher-tds-fields',
+		description:
+			'Payment voucher prints (brief 26 revision 6, C4): every payment voucher format gains Bill amount and TDS deducted above the amount paid; they print only when TDS was deducted',
+		half: 'expand',
+		up: () => addPaymentVoucherTdsFields(),
 	},
 ];

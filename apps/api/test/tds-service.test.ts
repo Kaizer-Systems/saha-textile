@@ -251,6 +251,28 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 	});
 });
 
+describe('the deduction a payment voucher prints (revision 6, C4)', () => {
+	it('finds it under the voucher, or under the supplier payment of a purchase entry, and none without TDS', async () => {
+		const found = deduction('tds_1', '2026-11-05');
+		const { service, store } = build({ found });
+		const voucher = (kind: string, tdsINR: number) =>
+			({
+				id: 'pv_1',
+				tdsINR,
+				supplierPaymentId: kind === 'purchaseEntry' ? 'pay_1' : null,
+				against: { kind },
+			}) as never;
+		expect(await service.ofVoucher(voucher('expenseBill', 800))).toBe(found);
+		expect(store.forSource).toHaveBeenLastCalledWith('expenseBillPayment', 'pv_1');
+		await service.ofVoucher(voucher('selfInvoice', 800));
+		expect(store.forSource).toHaveBeenLastCalledWith('selfInvoicePayment', 'pv_1');
+		await service.ofVoucher(voucher('purchaseEntry', 800));
+		expect(store.forSource).toHaveBeenLastCalledWith('supplierPayment', 'pay_1');
+		expect(await service.ofVoucher(voucher('expenseBill', 0))).toBeNull();
+		expect(store.forSource).toHaveBeenCalledTimes(3);
+	});
+});
+
 describe('TDS payable and its challans (B3)', () => {
 	it('lists each month and section with what was deducted, when it is due and the challans that paid it', async () => {
 		const { service, store } = build();

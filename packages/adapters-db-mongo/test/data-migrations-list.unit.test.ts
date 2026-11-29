@@ -25,6 +25,9 @@ vi.mock('../src/migrations/orders-businesses-zones', () => ({
 	prepareOrdersBusinessesAndZones: step('prepareOrdersBusinessesAndZones'),
 }));
 vi.mock('../src/migrations/mailbox-rights', () => ({ giveMailboxAccessRights: step('giveMailboxAccessRights') }));
+vi.mock('../src/migrations/payment-voucher-tds-fields', () => ({
+	addPaymentVoucherTdsFields: step('addPaymentVoucherTdsFields'),
+}));
 vi.mock('../src/migrations/media-versions', () => ({
 	addCardWidth600: step('addCardWidth600'),
 	addProfileSizes: step('addProfileSizes'),
@@ -57,6 +60,7 @@ describe('the release data migrations list', () => {
 			'convertBundlesToLevels',
 			'showProductsOnShop',
 			'seedDocumentFormatsStep',
+			'addPaymentVoucherTdsFields',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

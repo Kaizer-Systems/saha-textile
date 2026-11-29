@@ -58,15 +58,17 @@ export function form16Data(input: Form16Input): DocumentData {
 		...(balance > 0 ? [row('Tax still payable', balance)] : []),
 		...(balance < 0 ? [row('Tax deducted above the tax for the year', -balance)] : []),
 	];
+	const regime = `${w.regime === 'new' ? 'New' : 'Old'} regime`;
+	// The title block prints a document's number and date: the year and the regime stand in their places.
 	return {
 		doc: 'form16',
 		title: 'Form 16, Part B',
-		number: '',
-		date: '',
+		number: `Financial year ${input.year}`,
+		date: regime,
 		seller: input.seller,
 		values: {
 			financialYear: input.year,
-			taxRegime: `${w.regime === 'new' ? 'New' : 'Old'} regime`,
+			taxRegime: regime,
 			employeeName: input.employee.name,
 			employeeCode: input.employee.code,
 			employeePan: input.employee.pan,

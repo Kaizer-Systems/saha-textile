@@ -453,7 +453,9 @@ function blockHtml(
 				has(block, 'rulesUsed') && data.values['rulesUsed']
 					? `<span>${e(data.values['rulesUsed'])}</span>`
 					: '';
-			return `<footer class="dz-foot"><span>This is a computer-generated document.</span>${rules}${has(block, 'formatName') ? `<span>${e(data.number)} · ${e(formatName)}</span>` : ''}</footer>`;
+			// A document with no number of its own (a revision letter) names only its format.
+			const named = data.number ? `${e(data.number)} · ${e(formatName)}` : e(formatName);
+			return `<footer class="dz-foot"><span>This is a computer-generated document.</span>${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
 		}
 	}
 }

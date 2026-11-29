@@ -9854,7 +9854,7 @@
 	"stl_kind": "Payout from",
 	"stl_provider": "Gateway or courier",
 	"stl_bank": "Paid into",
-	"stl_file_help": "CSV from the gateway's or courier's dashboard. An Excel file: save it as CSV first.",
+	"stl_file_help": "CSV from the gateway's, courier's or card machine's dashboard. An Excel file: save it as CSV first.",
 	"stl_field_payoutReference": "Payout reference (UTR)",
 	"stl_field_date": "Payout date",
 	"stl_field_reference": "Payment or order",

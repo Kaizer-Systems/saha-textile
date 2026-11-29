@@ -69,6 +69,8 @@ describe('the Part B print', () => {
 		]);
 		expect(data.payTables?.taxWorking?.rows.at(-1)?.cells['value']).toBe('₹3.00');
 		expect(data.values).toMatchObject({ taxRegime: 'New regime', employerPan: '', employerTan: '' });
+		// The title shows the year and the regime where a document's number and date go.
+		expect([data.number, data.date]).toEqual(['Financial year 2026-27', 'New regime']);
 	});
 
 	it('says when more was deducted than the year’s tax, and leaves the balance out when they match', () => {

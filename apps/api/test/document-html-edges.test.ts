@@ -150,6 +150,13 @@ describe('document blocks, edges', () => {
 		expect(html).toContain('<footer class="dz-foot"><span>This is a computer-generated document.</span></footer>');
 	});
 
+	it('names the format alone in the footer of a document with no number (a revision letter, Form 16)', () => {
+		expect(page([block('footer', ['formatName'])], { number: '' })).toContain('<span>Plain</span></footer>');
+		expect(page([block('footer', ['formatName'])], { number: 'PV/26-27/000001' })).toContain(
+			'<span>PV/26-27/000001 · Plain</span></footer>',
+		);
+	});
+
 	it('makes an empty file of no copies', () => {
 		expect(documentHtmlCopies({ name: 'Plain', paper: 'a4', blocks: ourBlocks('taxInvoice') }, [], brand)).toBe(
 			'<body class="dz-paper-a4"></body></html>',

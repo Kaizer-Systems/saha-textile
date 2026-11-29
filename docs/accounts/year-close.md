@@ -3,8 +3,8 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
-search_keywords: year close closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
+last_verified: '2026-11-29'
+search_keywords: year close capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
     - packages/contracts/src/company.ts
@@ -88,6 +88,15 @@ The closing entries show on ledgers but never count in balances, so every report
 Statements and the trial balance export carry every earlier year's profit (income and expense up to the year's
 start) into the profit and loss account, where the choice above takes it out again: the balance sheet balances in
 every year, and the trial balance shows income and expense for the year so far.
+
+## The capital account on the balance sheet
+
+Revision 6, C3: Reports › Balance sheet reads the owners' funds as a capital account (`capitalAccount` on the statement, worked out by core `capitalAccountColumns`), so the year's result never shows as a separate row under a capital that already holds it.
+
+- **Proprietor:** under Owner's funds, in place of the "Profit (loss) for the year" line beneath it: Capital as on 1 April, Add: capital brought in, Add: profit or Less: loss for the year, Less: drawings, and Other entries only when something else touched the capital account. They add up to the Owner's funds line. K.R. Marketing at 31 March 2027: ₹4,00,000.00 + ₹10,00,000.00 − ₹10,28,226.24 − ₹25,000.00 = ₹3,46,773.76.
+- **Firm or LLP:** after the statement, a table with a column for each partner's capital and current account that holds or moved anything: opening, capital brought in, the year's share less TDS (the year close's sharing voucher), drawings and the balance on the day. The firm's current accounts at 31 March 2027: ₹3,61,247.41, ₹40,818.80 and ₹50,018.79.
+- How it's read: the year's entries on those ledgers at the locations in view (`LedgerService.entries`), leaving out the year close's sharing and closing vouchers; credits to capital are brought in, debits to drawings are drawings, and the profit is the year's income less expense. Companies show share capital as it is.
+- The Export menu's CSV and Excel files carry the same rows.
 
 ## API
 

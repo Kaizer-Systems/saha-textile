@@ -58,6 +58,7 @@ import {
 	reversalLines,
 	type RoleRepository,
 	StaleRevisionError,
+	type StatementLine,
 	type StockCountRepository,
 	type StoragePort,
 	SUPER_ADMIN_ROLE_KEY,
@@ -704,6 +705,23 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		const ids = only.filter((id) => scope.all || scope.ids.includes(id));
 		return ids.length ? this.books.balancesAt(day, ids) : {};
+	}
+
+	/**
+	 * Revision 6, C3: a ledger's entries between two days, at chosen locations within those the person may see (every
+	 * one they may see when none is chosen; none when the choice holds none of them), as the balances read them.
+	 */
+	async entries(
+		ledgerId: string,
+		from: string,
+		to: string,
+		principal: AuthenticatedPrincipal | undefined,
+		only: readonly string[],
+	): Promise<StatementLine[]> {
+		const scope = await this.locations.scope(principal);
+		if (!only.length) return this.books.statementLines(ledgerId, from, to, scope.all ? [] : [...scope.ids]);
+		const ids = only.filter((id) => scope.all || scope.ids.includes(id));
+		return ids.length ? this.books.statementLines(ledgerId, from, to, ids) : [];
 	}
 
 	/** Q2: opening, every entry with a running balance, closing; staff see only their locations. */

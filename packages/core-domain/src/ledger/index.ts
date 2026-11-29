@@ -9,3 +9,4 @@ export * from './books-import';
 export * from './profit-share';
 export * from './expense-bills';
 export * from './tds';
+export * from './capital-account';

@@ -57,8 +57,37 @@ describe('the financial statements', () => {
 			name: 'Profit and loss',
 			version: 1,
 		};
-		expect(FinancialStatement.parse(statement)).toEqual(statement);
+		expect(FinancialStatement.parse(statement)).toEqual({ ...statement, capitalAccount: null });
 		refused(FinancialStatement.safeParse({ ...statement, version: 1.5 }).success);
+		// Revision 6, C3: a balance sheet's owners' funds as a capital account, a column per owner or partner account.
+		const capitalAccount = {
+			style: 'rows',
+			underKey: 'owners_funds',
+			replaces: ['year_profit'],
+			openingOn: '2026-04-01',
+			columns: [
+				{
+					name: '',
+					openingPaise: 40_000_000,
+					broughtInPaise: 100_000_000,
+					profitPaise: -102_822_624,
+					drawingsPaise: 2_500_000,
+					otherPaise: 0,
+					closingPaise: 34_677_376,
+				},
+			],
+		};
+		expect(FinancialStatement.parse({ ...statement, capitalAccount }).capitalAccount).toEqual(capitalAccount);
+		refused(
+			FinancialStatement.safeParse({ ...statement, capitalAccount: { ...capitalAccount, style: 'tree' } })
+				.success,
+		);
+		refused(
+			FinancialStatement.safeParse({
+				...statement,
+				capitalAccount: { ...capitalAccount, columns: [{ ...capitalAccount.columns[0], otherPaise: 0.5 }] },
+			}).success,
+		);
 		refused(FinancialStatement.safeParse({ ...statement, code: undefined }).success);
 	});
 

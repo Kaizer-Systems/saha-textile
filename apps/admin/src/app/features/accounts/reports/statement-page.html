@@ -68,7 +68,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				@for (r of s.rows; track r.key) {
+				@for (r of s.rows; track r.key) { @if (!s.capitalAccount?.replaces?.includes(r.key)) {
 				<tr>
 					<td [class]="'text-start ' + indent(r.depth)">
 						@if (r.depth === 0) {
@@ -81,8 +81,52 @@
 					}
 				</tr>
 				}
+				<!-- Revision 6, C3: a proprietor's capital account, under the owner's funds it adds up to. -->
+				@if (s.capitalAccount; as ca) { @if (ca.style === 'rows' && ca.underKey === r.key) { @for (c of
+				capitalRows(ca, s.asAt); track c.key) {
+				<tr>
+					<td [class]="'text-start text-muted ' + indent(r.depth + 1)">
+						{{ c.label | transloco: c.params }}
+					</td>
+					<td class="text-muted text-nowrap">{{ ownerFigure(ca, c) }}</td>
+					@if (s.lastAsAt) {
+					<td></td>
+					}
+				</tr>
+				} } } }
 			</tbody>
 		</table>
 	</div>
-	}
+	<!-- Revision 6, C3: a firm's or an LLP's partners' capital and current accounts, a column each. -->
+	@if (s.capitalAccount; as ca) { @if (ca.style === 'columns') {
+	<div
+		class="table-responsive datatable-wrapper border-table mt-3"
+		id="statement_capital_accounts"
+	>
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'cap_partners_title' | transloco }}</th>
+					@for (c of ca.columns; track c.name) {
+					<th>{{ c.name }}</th>
+					}
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of capitalRows(ca, s.asAt); track row.key) {
+				<tr>
+					<td class="text-start">
+						@if (row.key === 'closing') {
+						<b>{{ row.label | transloco: row.params }}</b>
+						} @else { {{ row.label | transloco: row.params }} }
+					</td>
+					@for (c of ca.columns; track c.name) {
+					<td class="text-nowrap">{{ capitalFigure(row.paise(c)) }}</td>
+					}
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} } }
 </app-page-wrapper>

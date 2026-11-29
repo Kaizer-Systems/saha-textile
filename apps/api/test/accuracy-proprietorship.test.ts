@@ -1374,5 +1374,24 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			other_current_assets: 0,
 		});
 		expect([pl.problems, bs.problems]).toEqual([[], []]);
+		// Revision 6, C3: owner's funds as a capital account, in place of the loss row beneath it (hand-worked as above):
+		// capital 4,00,000 on 1 April, 10,00,000 brought in, the loss 10,28,226.24 and drawings 25,000 out: 3,46,773.76.
+		expect(bs.capitalAccount).toEqual({
+			style: 'rows',
+			underKey: 'owners_funds',
+			replaces: ['year_profit'],
+			openingOn: '2026-04-01',
+			columns: [
+				{
+					name: '',
+					openingPaise: rs(400_000),
+					broughtInPaise: rs(1_000_000),
+					profitPaise: rs(-1_028_226.24),
+					drawingsPaise: rs(25_000),
+					otherPaise: 0,
+					closingPaise: rs(346_773.76),
+				},
+			],
+		});
 	}, 300_000);
 });

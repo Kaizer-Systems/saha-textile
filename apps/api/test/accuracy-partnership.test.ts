@@ -670,5 +670,42 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			other_current_assets: 0,
 		});
 		expect([pl.problems, bs.problems]).toEqual([[], []]);
+		// Revision 6, C3: each partner's capital and current account, a column each. Partner One brought in 1,00,000;
+		// the current accounts take the year's share less TDS (4,21,247.41; 50,018.79; 60,818.80) and the drawings.
+		const account = (name: string, rest: Record<string, number>) => ({
+			name,
+			openingPaise: 0,
+			broughtInPaise: 0,
+			profitPaise: 0,
+			drawingsPaise: 0,
+			otherPaise: 0,
+			...rest,
+		});
+		expect(bs.capitalAccount).toEqual({
+			style: 'columns',
+			underKey: 'partners_capital',
+			replaces: [],
+			openingOn: '2026-04-01',
+			columns: [
+				account('Partner One capital', {
+					openingPaise: rs(500_000),
+					broughtInPaise: rs(100_000),
+					closingPaise: rs(600_000),
+				}),
+				account('Partner Three capital', { openingPaise: rs(200_000), closingPaise: rs(200_000) }),
+				account('Partner Two capital', { openingPaise: rs(300_000), closingPaise: rs(300_000) }),
+				account('Partner One current account', {
+					profitPaise: rs(421_247.41),
+					drawingsPaise: rs(60_000),
+					closingPaise: rs(361_247.41),
+				}),
+				account('Partner Three current account', { profitPaise: rs(50_018.79), closingPaise: rs(50_018.79) }),
+				account('Partner Two current account', {
+					profitPaise: rs(60_818.8),
+					drawingsPaise: rs(20_000),
+					closingPaise: rs(40_818.8),
+				}),
+			],
+		});
 	}, 300_000);
 });

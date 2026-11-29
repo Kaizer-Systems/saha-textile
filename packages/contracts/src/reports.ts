@@ -17,10 +17,39 @@ export const StatementQuery = z.object({ asAt: IsoDate.optional(), locationId: I
 export type StatementQuery = z.infer<typeof StatementQuery>;
 
 /** A statement from the installed layout for the kind of business, with the layout it came from. */
+/**
+ * Revision 6, C3: the owners' funds as a capital account (paise, credit positive; drawings positive as taken). A
+ * proprietor's reads in rows under the owner's funds line, in place of the year's profit row that capital already holds;
+ * a firm's or an LLP's has a column for each partner's capital and current account.
+ */
+export const CapitalAccountColumn = z.object({
+	name: z.string(),
+	openingPaise: z.number().int(),
+	broughtInPaise: z.number().int(),
+	profitPaise: z.number().int(),
+	drawingsPaise: z.number().int(),
+	/** Anything else posted to these accounts in the year; zero when every entry is one of the above. */
+	otherPaise: z.number().int(),
+	closingPaise: z.number().int(),
+});
+export type CapitalAccountColumn = z.infer<typeof CapitalAccountColumn>;
+
+export const CapitalAccount = z.object({
+	style: z.enum(['rows', 'columns']),
+	/** The balance sheet line it explains, and the lines it takes the place of. */
+	underKey: z.string(),
+	replaces: z.array(z.string()),
+	/** The first day of the year the opening balance is on. */
+	openingOn: IsoDate,
+	columns: z.array(CapitalAccountColumn),
+});
+export type CapitalAccount = z.infer<typeof CapitalAccount>;
+
 export const FinancialStatement = ReportPreview.extend({
 	code: z.string(),
 	name: z.string(),
 	version: z.number().int(),
+	capitalAccount: CapitalAccount.nullable().default(null),
 });
 export type FinancialStatement = z.infer<typeof FinancialStatement>;
 

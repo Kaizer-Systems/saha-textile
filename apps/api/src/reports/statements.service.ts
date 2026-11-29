@@ -1,18 +1,33 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type {
+	CapitalAccount,
 	CashFlow,
+	ChartOfAccounts,
 	FinancialStatement,
 	PeriodQuery,
 	Ratios,
 	PlByLocation,
 	PlByLocationQuery,
+	ReportTemplateContent,
 	StatementKind,
 	StatementQuery,
 } from '@saha-textile/contracts';
-import { cashFlowStatement, istDay, ratios, reportRows, type ReportColumn } from '@saha-textile/core-domain';
+import {
+	capitalAccountColumns,
+	capitalAccountPlan,
+	cashFlowStatement,
+	fiscalYearOf,
+	istDay,
+	ratios,
+	reportRows,
+	type CapitalEntry,
+	type ReportColumn,
+	type YearCloseRepository,
+} from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { YEAR_CLOSE_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
@@ -37,11 +52,68 @@ export function isLayoutFor(kind: StatementKind, code: string): boolean {
 @Injectable()
 export class StatementsService {
 	constructor(
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'chart' | 'balancesAtLocations'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'chart' | 'balancesAtLocations' | 'entries'>,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'installedReports'>,
+		private readonly templates: Pick<AccountsTemplatesService, 'installedReports' | 'kind'>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'list'>,
+		@Inject(YEAR_CLOSE_REPOSITORY) private readonly years: Pick<YearCloseRepository, 'get'>,
 	) {}
+
+	/**
+	 * Revision 6, C3: a balance sheet's owners' funds as a capital account, for a proprietor (rows under the owner's
+	 * funds line, in place of the year's profit lines beneath it, which capital already holds) or a firm or LLP (a column
+	 * per partner's account). None for a company, or a layout with no line for the owners' capital group.
+	 */
+	private async capitalAccount(
+		content: ReportTemplateContent,
+		chart: ChartOfAccounts,
+		day: { at: string; start: string },
+		balances: ReportColumn,
+		read: (ledgerId: string) => Promise<CapitalEntry[]>,
+	): Promise<CapitalAccount | null> {
+		const plan = capitalAccountPlan(await this.templates.kind(), chart);
+		const line = content.lines.find((l) =>
+			l.sources.some((source) => source.kind === 'group' && source.key === 'capital_account'),
+		);
+		if (!plan || !line || !plan.columns.length) return null;
+		const ids = plan.columns.flatMap((column) => column.ledgerIds);
+		const entries = Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await read(id)] as const)));
+		const record = await this.years.get(fiscalYearOf(day.at));
+		const nominal = chart.ledgers.filter((l) => l.nature === 'income' || l.nature === 'expense');
+		const movement = (column: Readonly<Record<string, number>>) =>
+			nominal.reduce((sum, l) => sum + (column[l.id] ?? 0), 0);
+		// A proprietor's profit lines under the owner's funds: lines reading only income and expense groups.
+		const nominalGroups = new Set(
+			chart.groups.filter((g) => g.nature === 'income' || g.nature === 'expense').map((g) => g.systemKey),
+		);
+		const replaces =
+			plan.style === 'rows'
+				? content.lines
+						.filter(
+							(l) =>
+								l.parentKey === line.key &&
+								l.sources.length > 0 &&
+								l.sources.every((source) => source.kind === 'group' && nominalGroups.has(source.key)),
+						)
+						.map((l) => l.key)
+				: [];
+		return {
+			style: plan.style,
+			underKey: line.key,
+			replaces,
+			openingOn: day.start,
+			columns: capitalAccountColumns(plan, {
+				opening: balances.opening,
+				closing: balances.closing,
+				entries,
+				profitVoucherId: record?.profitVoucherId ?? null,
+				closingVoucherId: record?.closingVoucherId ?? null,
+				yearProfitPaise: movement(balances.opening) - movement(balances.closing),
+				carriedPaise: 0 - movement(balances.opening),
+			}),
+		};
+	}
 
 	private async layout(kind: StatementKind) {
 		const found = (await this.templates.installedReports()).find((r) => isLayoutFor(kind, r.code));
@@ -67,6 +139,12 @@ export class StatementsService {
 				? { closing: opening, opening: await balances(dayBefore(`${Number(start.slice(0, 4)) - 1}-04-01`)) }
 				: null;
 		const { rows, problems } = reportRows(layout.content, chart, { closing, opening }, last);
+		const capitalAccount =
+			kind === 'balanceSheet'
+				? await this.capitalAccount(layout.content, chart, { at, start }, { closing, opening }, (id) =>
+						this.ledger.entries(id, start, at, principal, only),
+					)
+				: null;
 		return {
 			asAt: at,
 			lastAsAt: last ? lastEnd : null,
@@ -75,6 +153,7 @@ export class StatementsService {
 			code: layout.code,
 			name: layout.name,
 			version: layout.version,
+			capitalAccount,
 		};
 	}
 

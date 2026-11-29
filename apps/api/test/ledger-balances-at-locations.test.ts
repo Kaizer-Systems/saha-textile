@@ -7,7 +7,12 @@ import { LedgerService } from '../src/ledger/ledger.service';
 const owner = { userId: 'adm_1', permissions: ['accounts.index'] } as never;
 
 function build(scope: { all: boolean; ids: string[] }) {
-	const books = { balancesAt: vi.fn(async (_day: string, ids: readonly string[]) => ({ led_cash: ids.length })) };
+	const books = {
+		balancesAt: vi.fn(async (_day: string, ids: readonly string[]) => ({ led_cash: ids.length })),
+		statementLines: vi.fn(async (_id: string, _from: string, _to: string, ids: readonly string[]) => [
+			{ voucherId: `jv_${ids.length}`, debitPaise: 0, creditPaise: 100 },
+		]),
+	};
 	const unused = {} as never;
 	const service = new LedgerService(
 		books as never,
@@ -51,5 +56,25 @@ describe('balances at chosen locations', () => {
 		const everyone = build({ all: true, ids: [] });
 		await everyone.service.balancesAtLocations('2026-11-30', owner, ['loc_tr']);
 		expect(everyone.books.balancesAt).toHaveBeenCalledWith('2026-11-30', ['loc_tr']);
+	});
+});
+
+describe('a ledger’s entries at chosen locations (revision 6, C3)', () => {
+	it('reads the locations the person may see, only the chosen ones among them, and none when none is left', async () => {
+		const { service, books } = build({ all: false, ids: ['loc_bar', 'loc_shop'] });
+		await service.entries('cap', '2026-04-01', '2027-03-31', owner, []);
+		expect(books.statementLines).toHaveBeenLastCalledWith('cap', '2026-04-01', '2027-03-31', [
+			'loc_bar',
+			'loc_shop',
+		]);
+		await service.entries('cap', '2026-04-01', '2027-03-31', owner, ['loc_bar', 'loc_tr']);
+		expect(books.statementLines).toHaveBeenLastCalledWith('cap', '2026-04-01', '2027-03-31', ['loc_bar']);
+		expect(await service.entries('cap', '2026-04-01', '2027-03-31', owner, ['loc_tr'])).toEqual([]);
+		expect(books.statementLines).toHaveBeenCalledTimes(2);
+		const everyone = build({ all: true, ids: [] });
+		await everyone.service.entries('cap', '2026-04-01', '2027-03-31', owner, []);
+		expect(everyone.books.statementLines).toHaveBeenLastCalledWith('cap', '2026-04-01', '2027-03-31', []);
+		await everyone.service.entries('cap', '2026-04-01', '2027-03-31', owner, ['loc_tr']);
+		expect(everyone.books.statementLines).toHaveBeenLastCalledWith('cap', '2026-04-01', '2027-03-31', ['loc_tr']);
 	});
 });

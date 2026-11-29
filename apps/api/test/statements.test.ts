@@ -49,14 +49,29 @@ const BALANCES: Record<string, Record<string, number>> = {
 	'2026-03-31|loc_shop': { led_sales: -100_000, led_rent: 10_000 },
 };
 
-function build(options: { layouts?: unknown[] } = {}) {
+function build(
+	options: {
+		layouts?: unknown[];
+		kind?: string;
+		chart?: unknown;
+		year?: unknown;
+		entries?: Record<string, unknown[]>;
+		balances?: Record<string, Record<string, number>>;
+	} = {},
+) {
+	const balances = options.balances ?? BALANCES;
 	const ledger = {
-		chart: async () => CHART,
+		chart: async () => options.chart ?? CHART,
 		balancesAtLocations: vi.fn(
 			async (day: string, _principal: unknown, only: readonly string[]) =>
-				BALANCES[`${day}|${only.join(',')}`] ?? {},
+				balances[`${day}|${only.join(',')}`] ?? {},
+		),
+		entries: vi.fn(
+			async (id: string, _from: string, _to: string, _p: unknown, _only: readonly string[]) =>
+				(options.entries ?? {})[id] ?? [],
 		),
 	};
+	const years = { get: vi.fn(async (_year: string) => options.year ?? null) };
 	const locations = {
 		list: vi.fn(async () => [
 			{ id: 'loc_bar', name: 'Barasat', active: true },
@@ -66,10 +81,14 @@ function build(options: { layouts?: unknown[] } = {}) {
 	};
 	const service = new StatementsService(
 		ledger as never,
-		{ installedReports: async () => options.layouts ?? LAYOUTS } as never,
+		{
+			installedReports: async () => options.layouts ?? LAYOUTS,
+			kind: async () => options.kind ?? 'private_limited',
+		} as never,
 		locations as never,
+		years as never,
 	);
-	return { service, ledger, locations };
+	return { service, ledger, locations, years };
 }
 
 describe('which installed layout a statement uses', () => {
@@ -106,6 +125,9 @@ describe('a statement as at a day (U2)', () => {
 		expect(ledger.balancesAtLocations).toHaveBeenCalledWith('2025-03-31', owner, []);
 		const bs = await service.statement('balanceSheet', { asAt: '2026-11-30' }, owner, '2026-12-01');
 		expect(bs.code).toBe('RP-SCH3-BS');
+		// A company shows its share capital as it is: no capital account, and profit and loss never has one.
+		expect([bs.capitalAccount, pl.capitalAccount]).toEqual([null, null]);
+		expect(ledger.entries).not.toHaveBeenCalled();
 	});
 
 	it('reads today when no day is given, one location when asked, and only this year for a one-column layout', async () => {
@@ -124,6 +146,142 @@ describe('a statement as at a day (U2)', () => {
 		const refused = build({ layouts: [layout('RP-APPROP')] }).service.statement('balanceSheet', {}, owner);
 		await expect(refused).rejects.toBeInstanceOf(BadRequestException);
 		await expect(refused).rejects.toMatchObject(refusal('statement_not_installed'));
+	});
+});
+
+describe('the owners’ funds as a capital account (revision 6, C3)', () => {
+	const group = (id: string, systemKey: string, nature: string) => ({
+		id,
+		parentId: null,
+		systemKey,
+		nature,
+		roles: [],
+	});
+	const ledgerOf = (id: string, groupId: string, nature: string, systemKey: string | null = null) => ({
+		id,
+		name: id,
+		groupId,
+		nature,
+		systemKey,
+		roles: [],
+	});
+	const BOOKS = {
+		groups: [
+			group('g_cap', 'capital_account', 'equity'),
+			group('g_cur', 'partners_current', 'equity'),
+			group('g_sales', 'sales_accounts', 'income'),
+			group('g_exp', 'indirect_expenses', 'expense'),
+			group('g_cash', 'cash_in_hand', 'asset'),
+			group('g_spare', 'investments', 'asset'),
+		],
+		ledgers: [
+			ledgerOf('cap', 'g_cap', 'equity', 'capital'),
+			ledgerOf('draw', 'g_cap', 'equity', 'drawings'),
+			ledgerOf('sales', 'g_sales', 'income'),
+			ledgerOf('salaries', 'g_exp', 'expense'),
+			ledgerOf('cash', 'g_cash', 'asset'),
+			ledgerOf('spare', 'g_spare', 'asset', 'spare'),
+		],
+	};
+	const groups = (...keys: string[]) => keys.map((key) => ({ kind: 'group', key }));
+	const BS = {
+		code: 'RP-NCE-BS-PROP',
+		name: 'Balance sheet',
+		version: 1,
+		content: {
+			kind: 'report',
+			columns: 'thisYear',
+			notes: false,
+			level: null,
+			lines: [
+				{ key: 'funds', label: 'Funds', parentKey: null, sources: [] },
+				{ key: 'owners_funds', label: "Owner's funds", parentKey: 'funds', sources: groups('capital_account') },
+				{
+					key: 'year_profit',
+					label: 'Profit (loss) for the year',
+					parentKey: 'owners_funds',
+					sources: groups('sales_accounts', 'indirect_expenses'),
+				},
+				{ key: 'heading', label: 'A heading', parentKey: 'owners_funds', sources: [] },
+				// Lines that read other things are kept: a ledger, and a group that isn't income or expense.
+				{
+					key: 'spare_note',
+					label: 'Spare',
+					parentKey: 'owners_funds',
+					sources: [{ kind: 'ledger', key: 'spare' }],
+				},
+				{ key: 'mixed', label: 'Mixed', parentKey: 'owners_funds', sources: groups('investments') },
+				{ key: 'cash', label: 'Cash', parentKey: null, sources: groups('cash_in_hand') },
+			],
+		},
+	};
+	// Hand-worked: capital 4,000 on 1 April, 10,000 brought in, 250 drawn, a loss of 10,280: owner's funds 3,470.
+	const YEAR = {
+		'2027-03-31|': { cap: -1_400_000, draw: 25_000, sales: -50_000, salaries: 1_078_000, cash: 347_000 },
+		'2026-03-31|': { cap: -400_000, cash: 400_000 },
+		'2027-03-31|loc_bar': { cap: -1_400_000, cash: 1_400_000 },
+	};
+
+	it('reads a proprietor’s capital account under the owner’s funds, in place of the year’s profit line', async () => {
+		const { service, ledger, years } = build({
+			balances: YEAR,
+			layouts: [BS],
+			kind: 'proprietorship',
+			chart: BOOKS,
+			year: { profitVoucherId: 'jv_share', closingVoucherId: 'jv_close' },
+			entries: {
+				cap: [{ voucherId: 'jv_in', debitPaise: 0, creditPaise: 1_000_000 }],
+				draw: [{ voucherId: 'jv_d', debitPaise: 25_000, creditPaise: 0 }],
+			},
+		});
+		const bs = await service.statement('balanceSheet', { asAt: '2027-03-31' }, owner, '2027-04-20');
+		expect(bs.capitalAccount).toEqual({
+			style: 'rows',
+			underKey: 'owners_funds',
+			replaces: ['year_profit'],
+			openingOn: '2026-04-01',
+			columns: [
+				{
+					name: '',
+					openingPaise: 400_000,
+					broughtInPaise: 1_000_000,
+					profitPaise: -1_028_000,
+					drawingsPaise: 25_000,
+					otherPaise: 0,
+					closingPaise: 347_000,
+				},
+			],
+		});
+		expect(bs.problems).toEqual([]);
+		// The owner's funds line holds the same 3,470 the capital account ends at.
+		expect(bs.rows.find((r) => r.key === 'owners_funds')?.thisYearPaise).toBe(347_000);
+		expect(years.get).toHaveBeenCalledWith('2026-27');
+		expect(ledger.entries).toHaveBeenCalledWith('cap', '2026-04-01', '2027-03-31', owner, []);
+	});
+
+	it('gives a firm a column per partner’s account, a year not closed yet, and none without partners’ ledgers', async () => {
+		const FIRM = { ...BS, code: 'RP-NCE-BS-FIRM', content: { ...BS.content, lines: BS.content.lines.slice(0, 2) } };
+		const firm = build({ balances: YEAR, layouts: [FIRM], kind: 'partnership', chart: BOOKS });
+		const bs = await firm.service.statement('balanceSheet', { asAt: '2027-03-31', locationId: 'loc_bar' }, owner);
+		expect([
+			bs.capitalAccount?.style,
+			bs.capitalAccount?.replaces,
+			bs.capitalAccount?.columns.map((c) => c.name),
+			// The drawings ledger held and moved nothing at Barasat, so it has no column.
+		]).toEqual(['columns', [], ['cap']]);
+		expect(firm.ledger.entries).toHaveBeenCalledWith('cap', '2026-04-01', '2027-03-31', owner, ['loc_bar']);
+		const bare = build({ balances: YEAR, layouts: [FIRM], kind: 'llp', chart: { ...BOOKS, ledgers: [] } });
+		expect((await bare.service.statement('balanceSheet', { asAt: '2027-03-31' }, owner)).capitalAccount).toBeNull();
+		// A layout with no line for the owners' capital has nothing to explain.
+		const plain = build({
+			balances: YEAR,
+			layouts: [layout('RP-NCE-BS-PROP')],
+			kind: 'proprietorship',
+			chart: BOOKS,
+		});
+		expect(
+			(await plain.service.statement('balanceSheet', { asAt: '2027-03-31' }, owner)).capitalAccount,
+		).toBeNull();
 	});
 });
 
@@ -185,7 +343,7 @@ describe('cash flow and ratios for a period', () => {
 				async (day: string, _principal: unknown, _only: readonly string[]) => balances[day] ?? {},
 			),
 		};
-		return { service: new StatementsService(ledger as never, {} as never, {} as never), ledger };
+		return { service: new StatementsService(ledger as never, {} as never, {} as never, {} as never), ledger };
 	};
 
 	it('works the cash flow out from the balances the day before the period and on its last day, at every location', async () => {

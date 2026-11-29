@@ -50,7 +50,10 @@ import {
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type ShippingRuleRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
+	walletPayment,
+	walletTake,
 } from '@saha-textile/core-domain';
 
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
@@ -68,6 +71,8 @@ import {
 	SHIPPING_RULE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { LedgerService } from '../ledger/ledger.service';
+import { WalletService } from '../wallet/wallet.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
@@ -135,6 +140,13 @@ export class AdminOrderCreateService {
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
 		/** A payment typed at checkout posts to the books with the order (Postings and Convert brief P1). */
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
+		/** The customer's shop wallet as a way to pay (owner, 29 Nov). */
+		@Optional()
+		@Inject(WalletService)
+		private readonly wallet: Pick<WalletService, 'balance' | 'move'> | null = null,
+		@Optional()
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
 	) {}
 
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
@@ -341,6 +353,37 @@ export class AdminOrderCreateService {
 				}),
 			);
 		}
+		// Wallet brief Q7: the figures the screen showed must still hold.
+		const walletTakes = quote.wallet?.takes ?? 0;
+		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
+		if (
+			input.expected &&
+			(moved(input.expected.total, quote.totals.total) || moved(input.expected.walletTakes, walletTakes))
+		)
+			throw new ConflictException(
+				codedRefusal(
+					'checkout_amount_changed',
+					'The total changed; please check it and place it again',
+					'payment',
+					{
+						totalBefore: input.expected.total,
+						totalAfter: quote.totals.total,
+						walletTakesBefore: input.expected.walletTakes,
+						walletTakesAfter: walletTakes,
+						inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+					},
+				),
+			);
+		const walletShare = quote.wallet && quote.wallet.takesINR > 0 ? quote.wallet : null;
+		const walletLedger =
+			walletShare && this.ledger
+				? await this.ledger.ensureRoleLedger(
+						'customer_wallet',
+						'Shop wallet balances',
+						'current_liabilities',
+						actor.id,
+					)
+				: null;
 		const at = now.toISOString();
 		const lines = this.orderLines(built, at, actor.id);
 		const placedWith = method === 'manual' ? 'manual' : method === 'keepOpen' ? 'keepOpen' : method;
@@ -457,6 +500,20 @@ export class AdminOrderCreateService {
 						};
 						payments.push(payment);
 					}
+					// The wallet's share: a payment of its own, made with the order (a tender, never a discount).
+					if (walletShare && walletLedger)
+						payments.push(
+							walletPayment({
+								id: `pay_${randomUUID()}`,
+								order,
+								share: walletShare,
+								receiptNumber: await this.numbers.issue('receipt', context, now),
+								ledgerId: walletLedger,
+								receivedOn: istDay(now),
+								recordedBy: actor.id,
+								at,
+							}),
+						);
 					const balance = orderBalance({
 						lineTotalsINR: order.lines.map((line) => line.lineTotalINR),
 						couponINR: quote.totals.couponINR,
@@ -494,6 +551,7 @@ export class AdminOrderCreateService {
 					const saved = await this.orders.create(order, input.idempotencyKey, context, metaOf(order));
 					for (const payment of payments) {
 						await this.payments.save(payment, context);
+						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
 						await this.books?.paymentReceived(payment, saved, context, actor.id);
 					}
 					for (const coupon of built.coupons) {
@@ -534,6 +592,35 @@ export class AdminOrderCreateService {
 				throw error;
 			}
 		}
+	}
+
+	/** The wallet's share comes off the customer's balance in the order's transaction; a balance spent meanwhile stops it. */
+	private async spend(
+		order: Order,
+		payment: OrderPayment,
+		by: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		await (this.wallet as Pick<WalletService, 'move'>)
+			.move(
+				{
+					customerId: order.buyer?.customerId as string,
+					kind: 'spent',
+					amountINR: payment.amountINR,
+					order: { id: order.id, number: order.orderNumber },
+					document: { type: 'payment', id: payment.id, number: payment.receiptNumber },
+					by,
+				},
+				now,
+				context,
+			)
+			.catch((error: Error) => {
+				if (error.message !== 'wallet_balance_short') throw error;
+				throw new ConflictException(
+					codedRefusal('wallet_balance_changed', 'The wallet balance changed; please check again', 'payment'),
+				);
+			});
 	}
 
 	private overrideAllowed(input: AdminOrderCreate, rights: CheckoutRights): boolean {
@@ -743,7 +830,25 @@ export class AdminOrderCreateService {
 		}
 		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
+		// The customer's shop wallet (owner, 29 Nov): a person's own balance, taken off when staff leave it ticked.
+		const balanceINR = this.wallet && buyer.kind === 'person' ? await this.wallet.balance(buyer.customer.id) : 0;
+		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
+		const wallet: AdminCheckoutQuote['wallet'] =
+			balanceINR > 0
+				? {
+						balanceINR,
+						takesINR,
+						takes: convert(takesINR),
+						inrPerUnit:
+							view.currency === 'INR'
+								? null
+								: round2(1 / (rate.rateFromINR * (1 + rate.markupPercent / 100))),
+						toPay: round2(convert(totalINR) - convert(takesINR)),
+					}
+				: null;
+
 		const quote: AdminCheckoutQuote = {
+			wallet,
 			currency: view.currency,
 			lines: view.lines,
 			coupons: applied,

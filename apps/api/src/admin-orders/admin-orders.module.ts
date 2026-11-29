@@ -17,6 +17,7 @@ import {
 	PAYMENT_REQUEST_PORTS,
 } from '../infra/tokens';
 import { ShippingModule } from '../shipping/shipping.module';
+import { WalletModule } from '../wallet/wallet.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { AdminCartService } from './admin-cart.service';
 import { AdminOrderCreateService } from './admin-order-create.service';
@@ -52,6 +53,7 @@ import { PaymentRequestsService } from './payment-requests.service';
 		OrdersSetupModule,
 		AddressesModule,
 		ShippingModule,
+		WalletModule,
 	],
 	controllers: [
 		AdminOrdersController,

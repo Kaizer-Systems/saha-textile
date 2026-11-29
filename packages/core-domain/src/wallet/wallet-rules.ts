@@ -1,4 +1,10 @@
-import type { ChartTemplateLedger, OrderPayment, WalletDocumentType, WalletEntryKind } from '@saha-textile/contracts';
+import type {
+	ChartTemplateLedger,
+	Order,
+	OrderPayment,
+	WalletDocumentType,
+	WalletEntryKind,
+} from '@saha-textile/contracts';
 
 /**
  * Shop wallet rules (owner, 29 Nov 2026). Pure: the API asks them what a refund or an order does to a customer's
@@ -53,3 +59,41 @@ export const WALLET_LEDGERS: ChartTemplateLedger[] = [
 		source: '',
 	},
 ];
+
+/**
+ * The shop wallet's share of an order as a payment of its own (owner, 29 Nov): received at once, in the order's
+ * currency at what it took off, with its receipt and the Shop wallet balances ledger it came from. A tender, never a
+ * discount: the order and its invoice keep their full value.
+ */
+export function walletPayment(input: {
+	id: string;
+	order: Pick<Order, 'id' | 'currency'>;
+	share: { takesINR: number; takes: number };
+	receiptNumber: string;
+	ledgerId: string;
+	receivedOn: string;
+	recordedBy: string | null;
+	at: string;
+}): OrderPayment {
+	return {
+		id: input.id,
+		orderId: input.order.id,
+		method: 'wallet',
+		state: 'received',
+		amountINR: input.share.takesINR,
+		currency: input.order.currency,
+		amount: input.share.takes,
+		reference: null,
+		gateway: null,
+		paypal: null,
+		collector: null,
+		collectedBy: null,
+		receivedOn: input.receivedOn,
+		receiptNumber: input.receiptNumber,
+		ledgerId: input.ledgerId,
+		note: null,
+		proofMediaId: null,
+		recordedBy: input.recordedBy,
+		recordedAt: input.at,
+	};
+}

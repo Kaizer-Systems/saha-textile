@@ -36,6 +36,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	type PaymentGatewayPort,
+	walletPayment,
 } from '@saha-textile/core-domain';
 
 import { historyEntry, metaOf, type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
@@ -167,27 +168,16 @@ export class ShopPaymentsService {
 			'current_liabilities',
 			null,
 		);
-		const payment: OrderPayment = {
+		const payment = walletPayment({
 			id: `pay_${randomUUID()}`,
-			orderId: order.id,
-			method: 'wallet',
-			state: 'received',
-			amountINR: share.takesINR,
-			currency: order.currency,
-			amount: share.takes,
-			reference: null,
-			gateway: null,
-			paypal: null,
-			collector: null,
-			collectedBy: null,
-			receivedOn: istDay(now),
+			order,
+			share,
 			receiptNumber: await this.numbers.issue('receipt', context, now),
 			ledgerId,
-			note: null,
-			proofMediaId: null,
+			receivedOn: istDay(now),
 			recordedBy: null,
-			recordedAt: now.toISOString(),
-		};
+			at: now.toISOString(),
+		});
 		await this.payments.save(payment, context);
 		await this.wallet
 			.move(

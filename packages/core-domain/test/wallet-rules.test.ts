@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cancelCharge, refundsToWallet, walletKey, walletTake } from '../src/wallet/wallet-rules';
+import { cancelCharge, refundsToWallet, walletKey, walletPayment, walletTake } from '../src/wallet/wallet-rules';
 
 /** Shop wallet rules (owner, 29 Nov 2026). */
 
@@ -30,5 +30,28 @@ describe('shop wallet rules', () => {
 
 	it('keys an entry by its document and kind', () => {
 		expect(walletKey('creditNote', 'cn_1', 'refund')).toBe('creditNote:cn_1:refund');
+	});
+
+	it('makes the wallet’s share a received payment in the order’s currency, with its receipt and ledger', () => {
+		expect(
+			walletPayment({
+				id: 'pay_w',
+				order: { id: 'ord_1', currency: 'GBP' },
+				share: { takesINR: 5_000, takes: 49.82 },
+				receiptNumber: 'RC/26-27/000430',
+				ledgerId: 'led_wallet',
+				receivedOn: '2026-11-29',
+				recordedBy: null,
+				at: '2026-11-29T10:00:00.000Z',
+			}),
+		).toMatchObject({
+			method: 'wallet',
+			state: 'received',
+			amountINR: 5_000,
+			currency: 'GBP',
+			amount: 49.82,
+			ledgerId: 'led_wallet',
+			gateway: null,
+		});
 	});
 });

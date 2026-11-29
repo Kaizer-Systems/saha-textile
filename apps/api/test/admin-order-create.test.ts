@@ -74,6 +74,8 @@ const input = (payment: AdminOrderCreate['payment'], key = 'key-0000000000000001
 	payment,
 	comment: null,
 	idempotencyKey: key,
+	useWallet: false,
+	expected: null,
 });
 
 const tenOff = {

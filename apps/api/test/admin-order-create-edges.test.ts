@@ -190,6 +190,8 @@ const input = (payment: AdminOrderCreate['payment'], over: Partial<AdminOrderCre
 	payment,
 	comment: null,
 	idempotencyKey: 'key-0000000000000001',
+	useWallet: false,
+	expected: null,
 	...over,
 });
 const actor = { id: 'adm_1', name: null };

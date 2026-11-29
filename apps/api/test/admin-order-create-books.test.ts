@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import {
 	OrderSettings,
 	type AdminCartView,
@@ -184,6 +185,9 @@ interface Options {
 	firstByKey?: Order | null;
 	notices?: boolean;
 	books?: boolean;
+	/** The customer's shop wallet (owner, 29 Nov): its balance, and how a spend answers. */
+	walletBalance?: number;
+	walletMove?: () => Promise<unknown>;
 }
 
 function harness(options: Options = {}) {
@@ -196,6 +200,7 @@ function harness(options: Options = {}) {
 	const fails = [...(options.createFails ?? [])];
 	let lookups = 0;
 	const books = { paymentReceived: vi.fn(async () => null) };
+	const moves: unknown[] = [];
 	const svc = new AdminOrderCreateService(
 		{
 			price: async () => options.cart ?? cart(),
@@ -270,8 +275,16 @@ function harness(options: Options = {}) {
 				} as never)
 			: null,
 		options.books ? (books as never) : null,
+		(options.walletBalance === undefined
+			? null
+			: {
+					balance: async () => options.walletBalance,
+					move: async (input: unknown) =>
+						options.walletMove ? options.walletMove() : (moves.push(input), input),
+				}) as never,
+		(options.walletBalance === undefined ? null : { ensureRoleLedger: async () => 'led_wallet' }) as never,
 	);
-	return { svc, created, ledger, payments, saved, uses, tried, books };
+	return { svc, created, ledger, payments, saved, uses, tried, books, moves };
 }
 
 const toBusiness = { kind: 'business' as const, businessId: 'biz_1' };
@@ -297,6 +310,8 @@ const input = (
 		payment,
 		comment: null,
 		idempotencyKey: 'key-0000000000000001',
+		useWallet: false,
+		expected: null,
 		...rest,
 	};
 };
@@ -729,5 +744,83 @@ describe('placing the order', () => {
 			addedBy: 'adm_2',
 		});
 		expect(order.addresses?.billing).toMatchObject({ savedAddressId: 'adr_old', country: 'IN' });
+	});
+});
+
+describe('admin checkout: the customer’s shop wallet (owner, 29 Nov)', () => {
+	const withWallet = (over: Record<string, unknown> = {}) =>
+		input({ method: 'keepOpen' }, { buyer: toPerson, useWallet: true, ...over } as never);
+
+	it('shows a person’s balance and what it takes, and none for a business, an empty wallet or unticked', async () => {
+		const quote = await harness({ walletBalance: 3_000 }).svc.quote(withWallet(), rights);
+		expect(quote.wallet).toMatchObject({ balanceINR: 3_000, takesINR: 3_000, takes: 3_000, inrPerUnit: null });
+		expect(quote.wallet?.toPay).toBe(quote.totals.total - 3_000);
+		expect(
+			(await harness({ walletBalance: 3_000 }).svc.quote(withWallet({ buyer: toBusiness }), rights)).wallet,
+		).toBeNull();
+		expect((await harness({ walletBalance: 0 }).svc.quote(withWallet(), rights)).wallet).toBeNull();
+		expect(
+			(await harness({ walletBalance: 3_000 }).svc.quote(withWallet({ useWallet: false }), rights)).wallet,
+		).toMatchObject({
+			takesINR: 0,
+		});
+		expect((await harness().svc.quote(withWallet(), rights)).wallet).toBeNull();
+		const usd = cart([cartLine()], { currency: 'USD', markupPercent: 5 });
+		const dollars = await harness({ cart: usd, rateFromINR: 0.012, walletBalance: 1_000 }).svc.quote(
+			withWallet(),
+			rights,
+		);
+		expect(dollars.wallet).toMatchObject({ takesINR: 1_000, takes: 12.6, inrPerUnit: 79.37 });
+	});
+
+	it('pays the wallet’s share with the order, posted and spent once, and places an order it pays in full', async () => {
+		const h = harness({ walletBalance: 1_000_000, books: true });
+		const order = await h.svc.create(
+			input({ method: 'paymentLink' }, { buyer: toPerson, useWallet: true } as never),
+			actor,
+			rights,
+		);
+		expect(h.payments).toEqual([
+			expect.objectContaining({ method: 'wallet', ledgerId: 'led_wallet', recordedBy: 'adm_1' }),
+		]);
+		expect(h.moves).toEqual([expect.objectContaining({ kind: 'spent', by: 'adm_1' })]);
+		expect(h.books.paymentReceived).toHaveBeenCalledOnce();
+		expect(order.status).toBe('placed');
+	});
+
+	it('stops Place order when the figures moved, or the balance was spent meanwhile, and passes on anything else', async () => {
+		await expect(
+			harness({ walletBalance: 3_000 }).svc.create(
+				withWallet({ expected: { total: 1, walletTakes: 3_000 } }),
+				actor,
+				rights,
+			),
+		).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
+		});
+		const h = harness({ walletBalance: 3_000 });
+		const quoted = await h.svc.quote(withWallet(), rights);
+		await expect(
+			harness({ walletBalance: 3_000 }).svc.create(
+				withWallet({ expected: { total: quoted.totals.total, walletTakes: 2_000 } }),
+				actor,
+				rights,
+			),
+		).rejects.toBeInstanceOf(ConflictException);
+		await expect(
+			harness({
+				walletBalance: 3_000,
+				walletMove: async () => Promise.reject(new Error('wallet_balance_short')),
+			}).svc.create(withWallet({ expected: { total: quoted.totals.total, walletTakes: 3_000 } }), actor, rights),
+		).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'wallet_balance_changed' })] },
+		});
+		await expect(
+			harness({ walletBalance: 3_000, walletMove: async () => Promise.reject(new Error('db down')) }).svc.create(
+				withWallet(),
+				actor,
+				rights,
+			),
+		).rejects.toThrow('db down');
 	});
 });

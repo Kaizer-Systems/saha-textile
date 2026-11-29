@@ -76,6 +76,11 @@ export function settlementRows(
 	payout: Pick<Payout, 'grossPaise' | 'chargesPaise' | 'gstPaise' | 'keptBackPaise' | 'netPaise'>,
 	bank: LedgerRef,
 	landing: MoneyLanding,
+	/**
+	 * Brief 26 revision 8: a gateway payout clears, row by row, the clearing each payment waited in (a gateway's own, or
+	 * the shared one for payments taken before), what was not kept back from each. Without it, all from one landing.
+	 */
+	clearing: readonly { ledger: LedgerRef; paise: number }[] = [],
 ): MoneyRow[] {
 	const sgst = Math.floor(payout.gstPaise / 2);
 	const rows: MoneyRow[] =
@@ -94,10 +99,17 @@ export function settlementRows(
 						debitPaise: payout.chargesPaise,
 					},
 					{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise },
-					{
-						ledger: receiptLanding(kind === 'gateway' ? 'gateway' : 'cashOnDelivery', landing) as LedgerRef,
-						creditPaise: payout.grossPaise - payout.keptBackPaise,
-					},
+					...(clearing.length
+						? clearing.map((c) => ({ ledger: c.ledger, creditPaise: c.paise }))
+						: [
+								{
+									ledger: receiptLanding(
+										kind === 'gateway' ? 'gateway' : 'cashOnDelivery',
+										landing,
+									) as LedgerRef,
+									creditPaise: payout.grossPaise - payout.keptBackPaise,
+								},
+							]),
 				];
 	return rows.filter((row) => (row.debitPaise ?? 0) + (row.creditPaise ?? 0) > 0);
 }

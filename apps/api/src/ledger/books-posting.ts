@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type {
 	AdjustmentOutcome,
 	BusinessReceiptWrite,
@@ -6,11 +6,14 @@ import type {
 	MoneyLanding,
 	Order,
 	OrderPayment,
+	PaymentGatewayId,
 	PurchaseEntry,
 	PurchaseReturn,
 	SupplierPayment,
 } from '@saha-textile/contracts';
+import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
+	GATEWAY_CLEARING,
 	adjustmentInputTaxINR,
 	bankLanding,
 	billTotals,
@@ -34,6 +37,7 @@ import {
 	type MoneyRow,
 	type OrderPaymentRepository,
 	type RefundVoucherRepository,
+	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
@@ -43,6 +47,7 @@ import {
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -81,7 +86,23 @@ export class BooksPostingService {
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly refunds: Pick<RefundVoucherRepository, 'listForOrder'>,
 		/** The books take postings once they are set up (Settings › Company); before that, Post them catches up. */
 		private readonly templates: AccountsTemplatesService,
+		/** Brief 26 revision 8: each gateway's bank, from Settings › Payment method; last, as it is optional. */
+		@Optional()
+		@Inject(SITE_SETTINGS_REPOSITORY)
+		private readonly site: Pick<SiteSettingsRepository, 'get'> | null = null,
 	) {}
+
+	/**
+	 * Brief 26 revision 8 (owner, 30 Nov 2026): a gateway's money waits in its own clearing once the gateway has a bank
+	 * to pay into, the ledger made the first time it is needed. Null for a gateway set up before that, whose money still
+	 * lands where Where money lands puts gateway money.
+	 */
+	async gatewayClearing(gateway: PaymentGatewayId, by: string | null): Promise<LedgerRef | null> {
+		const routing = PaymentRoutingSettings.parse((await this.site?.get('payments.routing')) ?? {});
+		if (!routing.paysInto[gateway].length) return null;
+		const { role, name } = GATEWAY_CLEARING[gateway];
+		return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by) };
+	}
 
 	/** A rule reading "Where money lands"; a missing bank account refuses the step in words. */
 	private async lands<T>(pick: (landing: MoneyLanding) => T): Promise<T> {
@@ -371,9 +392,11 @@ export class BooksPostingService {
 		if (!CAME_IN.has(payment.state)) return null;
 		const work = async () => {
 			// A counter payment knows where it landed (its cash box, the UPI and card clearing).
+			// A gateway's own clearing once it has a bank (revision 8); else Where money lands.
+			const own = payment.gateway ? await this.gatewayClearing(payment.gateway.id, by) : null;
 			const landed = payment.ledgerId
 				? { id: payment.ledgerId }
-				: await this.lands((landing) => receiptLanding(payment.method, landing));
+				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));
 			if (!landed) return null;
 			const locationId = order.shipsFromLocationId ?? (await this.stockLocation());
 			return this.post(

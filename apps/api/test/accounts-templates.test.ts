@@ -257,7 +257,7 @@ describe('accounts templates library (T2)', () => {
 			['RS-RCM', 1, 'usr_owner'],
 			['RS-TDS', 1, 'usr_owner'],
 			['CH-PVT', 3, 'usr_owner'],
-			['RP-SCH3-BS', 3, 'usr_owner'],
+			['RP-SCH3-BS', 4, 'usr_owner'],
 			['RP-SCH3-PL', 2, 'usr_owner'],
 		]);
 		expect(await service.booksSetUp()).toBe(true);

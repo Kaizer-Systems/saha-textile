@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+	MoneyLanding,
+	PaymentGatewayId,
 	Settlement,
 	SettlementImportWrite,
 	SettlementKind,
@@ -19,7 +21,9 @@ import {
 	istDay,
 	payoutProblem,
 	payoutsOf,
+	receiptLanding,
 	settlementRows,
+	type LedgerRef,
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BankRepository,
@@ -95,6 +99,33 @@ export class SettlementsService {
 		})();
 		read.set(day, work);
 		return work;
+	}
+
+	/**
+	 * Brief 26 revision 8: what a gateway payout clears, row by row: the ledger the row's payment landed in (its receipt's
+	 * debit), else the gateway's own clearing once it has a bank, else Where money lands. What a row kept back is not
+	 * cleared again (revision 7, D2).
+	 */
+	private async clearingOf(
+		provider: string,
+		rows: readonly SettlementRow[],
+		landing: MoneyLanding,
+		by: string | null,
+	): Promise<{ ledger: LedgerRef; paise: number }[]> {
+		const gateway = GATEWAYS[provider.trim().toLowerCase()] as PaymentGatewayId | undefined;
+		const own = gateway ? await this.books.gatewayClearing(gateway, by) : null;
+		const otherwise = own ?? (receiptLanding('gateway', landing) as LedgerRef);
+		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
+		for (const row of rows) {
+			const receipt = row.paymentId ? await this.ledger.voucherByKey(`receipt:${row.paymentId}`) : null;
+			const landed = receipt?.lines.find((line) => line.debitPaise > 0)?.ledgerId;
+			const ledger: LedgerRef = landed ? { id: landed } : otherwise;
+			const key = JSON.stringify(ledger);
+			const found = byLedger.get(key) ?? { ledger, paise: 0 };
+			found.paise += row.grossPaise - row.keptBackPaise;
+			byLedger.set(key, found);
+		}
+		return [...byLedger.values()];
 	}
 
 	/** A card machine's batch: matched when the store took card payments on its sales day. */
@@ -208,6 +239,10 @@ export class SettlementsService {
 		const saved: Settlement[] = [];
 		for (const payout of fresh) {
 			const id = `stl_${randomUUID()}`;
+			const clearing =
+				posts && write.kind === 'gateway'
+					? await this.clearingOf(write.provider, payout.rows, landing, by)
+					: [];
 			const settlement = await this.tx.withTransaction(async (context) => {
 				const voucher = posts
 					? await this.ledger.post(
@@ -217,12 +252,16 @@ export class SettlementsService {
 								narration: `${write.provider} payout ${payout.payoutReference}`,
 								source: { type: 'settlement', id, number: payout.payoutReference },
 								idempotencyKey: `settlement:${write.kind}:${write.provider}:${payout.payoutReference}`,
-								lines: settlementRows(write.kind, payout, { id: account.ledgerId }, landing).map(
-									(row) => ({
-										...row,
-										locationId: locationId as string,
-									}),
-								),
+								lines: settlementRows(
+									write.kind,
+									payout,
+									{ id: account.ledgerId },
+									landing,
+									clearing,
+								).map((row) => ({
+									...row,
+									locationId: locationId as string,
+								})),
 							},
 							context,
 							by,

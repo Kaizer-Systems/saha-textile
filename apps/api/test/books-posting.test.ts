@@ -32,6 +32,9 @@ function setup(
 		advancesLedgers?: unknown[];
 		postFails?: Error;
 		notSetUp?: boolean;
+		/** Brief 26 revision 8: Settings › Payment method as stored (null: none stored). */
+		routing?: unknown;
+		noSite?: boolean;
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -41,6 +44,7 @@ function setup(
 			return { id: `jv_${request.idempotencyKey}`, number: 'JV/26-27/000013', lines: request.lines };
 		}),
 		voucherByKey: vi.fn(async (key: string) => vouchers.get(key) ?? null),
+		ensureRoleLedger: vi.fn(async (role: string) => `led_role_${role}`),
 		chart: vi.fn(async () => ({
 			ledgers: options.advancesLedgers ?? [{ id: 'led_adv', systemKey: 'customer_advances', active: true }],
 		})),
@@ -58,6 +62,7 @@ function setup(
 		{ listByOrder: async () => [{ id: 'pay_1' }, { id: 'pay_2' }] } as never,
 		{ listForOrder: async () => [{ id: 'rf_1' }] } as never,
 		{ booksSetUp: async () => !options.notSetUp } as never,
+		(options.noSite ? undefined : { get: async () => options.routing ?? null }) as never,
 	);
 	const posted = () => ledger.post.mock.calls.map(([request]) => request);
 	return { service, ledger, posted };
@@ -482,5 +487,51 @@ describe('stock adjustments in the books (D5)', () => {
 			lines: [{ ledger: { id: 'led_loss' }, debitPaise: 0, creditPaise: 62_000 }],
 		});
 		expect(await setup().service.stockAdjustmentReversed(reversal, ctx, null)).toBeNull();
+	});
+});
+
+describe('a gateway payment waits in its gateway’s own clearing (brief 26 revision 8)', () => {
+	const order = { id: 'ord_1', orderNumber: 'ST-1', shipsFromLocationId: 'loc_shop' } as never;
+	const paid = {
+		id: 'pay_9',
+		method: 'gateway',
+		state: 'received',
+		amountINR: 1_000,
+		gateway: { id: 'paypal', attemptId: 'att_9', reference: 'PP_9', requestId: null },
+		receivedOn: '2026-12-02',
+		recordedAt: '2026-12-02T05:00:00.000Z',
+		recordedBy: null,
+		receiptNumber: null,
+	};
+	const banked = {
+		paysInto: { ccavenue: [], razorpay: [], paypal: [{ bankAccountId: 'bank_1', from: '2026-11-30' }] },
+	};
+
+	it('lands in the gateway’s own clearing, made the first time, once the gateway has a bank', async () => {
+		const { service, ledger, posted } = setup({ routing: banked });
+		await service.paymentReceived(paid as never, order, ctx, 'adm_1');
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'gateway_clearing_paypal',
+			'PayPal clearing',
+			'current_assets',
+			'adm_1',
+		);
+		expect(posted()[0]?.lines[0]).toMatchObject({
+			ledger: { id: 'led_role_gateway_clearing_paypal' },
+			debitPaise: 100_000,
+		});
+	});
+
+	it('lands where Where money lands puts gateway money while the gateway has no bank, or none is stored', async () => {
+		for (const over of [
+			{ routing: null },
+			{ routing: { paysInto: { ccavenue: [], razorpay: [], paypal: [] } } },
+			{ noSite: true },
+		]) {
+			const { service, ledger, posted } = setup(over);
+			await service.paymentReceived(paid as never, order, ctx, null);
+			expect(ledger.ensureRoleLedger).not.toHaveBeenCalled();
+			expect(posted()[0]?.lines[0]).toMatchObject({ ledger: { role: 'gateway_clearing' } });
+		}
 	});
 });

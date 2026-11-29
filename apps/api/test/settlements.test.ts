@@ -100,6 +100,9 @@ function build(
 		settlements?: Settlement[];
 		received?: Payment[];
 		settled?: string[];
+		/** Revision 8: the gateway's own clearing, and where each payment's receipt landed. */
+		own?: { id: string } | null;
+		receipts?: Record<string, string>;
 	} = {},
 ) {
 	const inserted: Settlement[] = [];
@@ -159,8 +162,17 @@ function build(
 		} as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		{ append: audit } as never,
-		{ post } as never,
-		{ willPost: async () => options.posts ?? true } as never,
+		{
+			post,
+			voucherByKey: async (key: string) => {
+				const landed = options.receipts?.[key];
+				if (!landed) return null;
+				// A receipt with no debit line can't say where its money landed.
+				const lines = [{ ledgerId: 'led_adv', debitPaise: 0 }];
+				return { lines: landed === 'none' ? lines : [...lines, { ledgerId: landed, debitPaise: 1 }] };
+			},
+		} as never,
+		{ willPost: async () => options.posts ?? true, gatewayClearing: async () => options.own ?? null } as never,
 	);
 	return { service, repo, payments, orders, audit, post, inserted };
 }
@@ -390,6 +402,43 @@ describe('importing a payout file (Q10)', () => {
 				{ ledger: { role: 'cod_receivable' }, creditPaise: 100_000, locationId: 'loc_shop' },
 			],
 		});
+	});
+
+	it('clears each row where its payment landed, else the gateway’s own clearing (brief 26 revision 8)', async () => {
+		const { service, post } = build({
+			own: { id: 'led_cc_clearing' },
+			receipts: { 'receipt:pay_1': 'led_shared' },
+		});
+		await service.import(
+			write({
+				rows: [
+					row({ reference: 'tr_1' }),
+					row({ reference: 'tr_none', grossPaise: 50_000, keptBackPaise: 10_000 }),
+				],
+			}),
+			poster,
+			now,
+		);
+		const credits = (
+			post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }
+		).lines.filter((l) => l.creditPaise);
+		expect(credits.map((l) => [l.ledger, l.creditPaise])).toEqual([
+			[{ id: 'led_shared' }, 100_000],
+			[{ id: 'led_cc_clearing' }, 40_000],
+		]);
+	});
+
+	it('clears from Where money lands for a gateway it doesn’t know, or a receipt that says nothing', async () => {
+		const credited = (post: { mock: { calls: unknown[][] } }) =>
+			(post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }).lines
+				.filter((l) => l.creditPaise)
+				.map((l) => l.ledger);
+		const unknown = build({ own: { id: 'led_cc_clearing' } });
+		await unknown.service.import(write({ provider: 'Razorpay' }), poster, now);
+		expect(credited(unknown.post)).toEqual([{ role: 'gateway_clearing' }]);
+		const silent = build({ receipts: { 'receipt:pay_1': 'none' } });
+		await silent.service.import(write(), poster, now);
+		expect(credited(silent.post)).toEqual([{ role: 'gateway_clearing' }]);
 	});
 
 	it('pays the bank less what a gateway kept back, and clears the sales less it (revision 7, D2)', async () => {

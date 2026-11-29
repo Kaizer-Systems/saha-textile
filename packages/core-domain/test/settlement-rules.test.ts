@@ -113,6 +113,29 @@ describe('a payout the gateway kept some of back (revision 7, D2)', () => {
 	});
 });
 
+describe('a gateway payout clearing more than one account (brief 26 revision 8)', () => {
+	it('credits each clearing what its rows hold, the rest as before', () => {
+		const payout = {
+			grossPaise: 150_000,
+			chargesPaise: 3_000,
+			gstPaise: 540,
+			keptBackPaise: 10_000,
+			netPaise: 136_460,
+		};
+		const clearing = [
+			{ ledger: { id: 'led_shared' }, paise: 100_000 },
+			{ ledger: { id: 'led_paypal' }, paise: 40_000 },
+		];
+		expect(settlementRows('gateway', payout, { id: 'led_hdfc' }, landing, clearing)).toEqual([
+			{ ledger: { id: 'led_hdfc' }, debitPaise: 136_460 },
+			{ ledger: { role: 'gateway_charges' }, debitPaise: 3_000 },
+			{ ledger: { role: 'input_igst' }, debitPaise: 540 },
+			{ ledger: { id: 'led_shared' }, creditPaise: 100_000 },
+			{ ledger: { id: 'led_paypal' }, creditPaise: 40_000 },
+		]);
+	});
+});
+
 describe('a card machine’s payout (revision 6, C2)', () => {
 	it('clears the counter’s card takings, the bank’s charges with CGST and SGST split, the odd paisa to CGST', () => {
 		// Hand-worked (the brief's 12 Nov batch): 18,500 gross; charges 277.50 and 18% GST 49.95; 18,172.55 to the bank.

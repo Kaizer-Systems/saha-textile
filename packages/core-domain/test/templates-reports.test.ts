@@ -385,3 +385,25 @@ describe('a profit and loss that lists its expense ledgers one by one (owner, 29
 		expect(sourcesOf(versions[1]?.content, 'revenue')).toEqual(sourcesOf(versions[0]?.content, 'revenue'));
 	});
 });
+
+describe('balance sheets reading each gateway’s own clearing (brief 26 revision 8)', () => {
+	it('version 4 adds the three gateway clearings to other current assets, keeping version 3’s lines', () => {
+		for (const code of ['RP-NCE-BS-PROP', 'RP-NCE-BS-FIRM', 'RP-LLP-BS', 'RP-SCH3-BS']) {
+			const versions = byCode(code).versions;
+			const [third, fourth] = versions.slice(-2).map((v) => v.content as ReportTemplateContent);
+			const assets = (content: ReportTemplateContent | undefined) =>
+				content?.lines.find((l) => l.key === 'other_current_assets')?.sources.map((s) => s.key);
+			expect(
+				fourth?.lines.map((l) => l.key),
+				code,
+			).toEqual(third?.lines.map((l) => l.key));
+			expect(assets(fourth), code).toEqual([
+				...(assets(third) ?? []),
+				'gateway_clearing_ccavenue',
+				'gateway_clearing_razorpay',
+				'gateway_clearing_paypal',
+			]);
+			expect(versions[versions.length - 1]?.validFrom.slice(0, 10)).toBe('2026-12-01');
+		}
+	});
+});

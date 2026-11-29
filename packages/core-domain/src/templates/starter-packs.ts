@@ -574,6 +574,38 @@ const disputesVersion = (sheet: ReportTemplateContent) => ({
 	validFrom: '2026-11-30',
 });
 
+/**
+ * Version 4 of a balance sheet (brief 26 revision 8, owner 30 Nov 2026): each payment gateway's own clearing under
+ * other current assets, beside the shared one that payments taken before still clear from. Versions 1 to 3 stay.
+ */
+export function withGatewayClearings(sheet: ReportTemplateContent): ReportTemplateContent {
+	return {
+		...sheet,
+		lines: sheet.lines.map((l) =>
+			l.key === 'other_current_assets'
+				? {
+						...l,
+						sources: [
+							...l.sources,
+							...roles(
+								'gateway_clearing_ccavenue',
+								'gateway_clearing_razorpay',
+								'gateway_clearing_paypal',
+							),
+						],
+					}
+				: l,
+		),
+	};
+}
+const GATEWAYS_LINE =
+	"Adds each payment gateway's own clearing under other current assets (brief 26 revision 8, 30 Nov 2026); to be confirmed by the CA.";
+const gatewaysVersion = (sheet: ReportTemplateContent) => ({
+	content: withGatewayClearings(withWalletAndDisputes(sheet)),
+	source: GATEWAYS_LINE,
+	validFrom: '2026-12-01',
+});
+
 /** An LLP's balance sheet (ICAI guidance note on LLPs): partners' funds as contribution, current accounts and reserves. */
 export const LLP_BALANCE_SHEET = report([
 	line('funds_and_liabilities', "Partners' funds and liabilities", null),
@@ -706,6 +738,7 @@ export const STARTER_REPORTS: {
 		later: [
 			{ content: withWalletLine(NCE_BALANCE_SHEET_PROPRIETORSHIP), source: WALLET_LINE, validFrom: '2026-11-29' },
 			disputesVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
+			gatewaysVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 		],
 	},
 	{
@@ -717,6 +750,7 @@ export const STARTER_REPORTS: {
 		later: [
 			{ content: withWalletLine(NCE_BALANCE_SHEET_FIRM), source: WALLET_LINE, validFrom: '2026-11-29' },
 			disputesVersion(NCE_BALANCE_SHEET_FIRM),
+			gatewaysVersion(NCE_BALANCE_SHEET_FIRM),
 		],
 	},
 	{
@@ -742,6 +776,7 @@ export const STARTER_REPORTS: {
 		later: [
 			{ content: withWalletLine(LLP_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' },
 			disputesVersion(LLP_BALANCE_SHEET),
+			gatewaysVersion(LLP_BALANCE_SHEET),
 		],
 	},
 	{
@@ -760,6 +795,7 @@ export const STARTER_REPORTS: {
 		later: [
 			{ content: withWalletLine(SCHEDULE_III_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' },
 			disputesVersion(SCHEDULE_III_BALANCE_SHEET),
+			gatewaysVersion(SCHEDULE_III_BALANCE_SHEET),
 		],
 	},
 	{

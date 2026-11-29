@@ -257,7 +257,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			['RS-RCM', 1],
 			['RS-TDS', 1],
 			['CH-PVT', 3],
-			['RP-SCH3-BS', 3],
+			['RP-SCH3-BS', 4],
 			['RP-SCH3-PL', 2],
 		]);
 		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({ installedVersion: 1, locked: false });

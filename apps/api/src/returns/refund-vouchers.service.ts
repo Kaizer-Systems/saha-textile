@@ -26,8 +26,10 @@ import {
 	ledgerClass,
 	type LocationRepository,
 	type OrderPaymentRepository,
+	cancelCharge,
 	refundablePayments,
 	refundInPaymentCurrency,
+	refundsToWallet,
 	refundLeft,
 	refundStatusOf,
 	type RefundVoucherRepository,
@@ -52,11 +54,13 @@ import {
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { OrderSettingsService } from '../orders-setup/order-settings.service';
+import { WalletService } from '../wallet/wallet.service';
 import { ReturnsService } from './returns.service';
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
-type Refunding = { how: 'gateway' } | ({ how: 'bank_transfer' } & RefundByHand);
+type Refunding = { how: 'gateway' } | ({ how: 'bank_transfer' } & RefundByHand) | { how: 'wallet' };
 
 /**
  * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced. Cancel and refund
@@ -83,7 +87,28 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(ReturnsService)
 		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment'> | null = null,
+		// Owner, 29 Nov: PayPal payments (and the wallet's own share) go back to the shop wallet, never through PayPal.
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		@Optional()
+		@Inject(OrderSettingsService)
+		private readonly orderSettings: Pick<OrderSettingsService, 'getSettings'> | null = null,
 	) {}
+
+	/**
+	 * Where one payment goes back: the shop wallet for a PayPal payment or the wallet's own share, whatever was asked;
+	 * otherwise as asked. Asking for the wallet for a rupee payment is refused.
+	 */
+	private howFor(payment: OrderPayment, asked: Refunding): Refunding {
+		if (refundsToWallet(payment)) return { how: 'wallet' };
+		if (asked.how === 'wallet') throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
+		return asked;
+	}
+
+	/** The share kept when a PayPal payment is cancelled (a setting, 6%); a wallet share or a rupee payment keeps none. */
+	private async chargePercent(payment: OrderPayment): Promise<number> {
+		if (payment.method !== 'gateway' || payment.gateway?.id !== 'paypal' || !this.orderSettings) return 0;
+		return (await this.orderSettings.getSettings()).paypalCancelChargePercent;
+	}
 
 	private async order(id: string): Promise<Order> {
 		const order = await this.orders.findById(id);
@@ -120,8 +145,7 @@ export class RefundVouchersService {
 			(p) => refundLeft(p, earlier).inrPaise > 0,
 		);
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
-		this.refuseGatewayFor(paid, write.refund);
-		if (write.refund.how === 'bank_transfer') await this.refuseUnlessCashOrBank(write.refund.ledgerId);
+		await this.refuseFor(paid, write.refund);
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -139,14 +163,27 @@ export class RefundVouchersService {
 		const order = await this.order(orderId);
 		const made: RefundVoucher[] = [];
 		for (const payment of paid)
-			made.push(await this.refund(order, payment, write.refund, 'order_cancelled', actor, now));
+			made.push(
+				await this.refund(order, payment, this.howFor(payment, write.refund), 'order_cancelled', actor, now),
+			);
 		return made;
 	}
 
-	/** A gateway refund only for money that came by a gateway, with its reference. */
-	private refuseGatewayFor(paid: readonly OrderPayment[], refund: WaitingPiecesCancelWrite['refund']): void {
-		if (refund.how === 'gateway' && paid.some((p) => p.method !== 'gateway' || !p.gateway?.reference))
+	/**
+	 * Before anything moves: each payment's own destination must work. A gateway refund only for money that came by a
+	 * gateway with its reference; a bank transfer from a cash or bank ledger; the wallet only for PayPal money.
+	 */
+	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding): Promise<void> {
+		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
+		if (
+			own.some(
+				({ payment, how }) =>
+					how.how === 'gateway' && (payment.method !== 'gateway' || !payment.gateway?.reference),
+			)
+		)
 			throw new BadRequestException(accountsRefusal('refund_payment_not_by_gateway'));
+		if (refund.how === 'bank_transfer' && own.some(({ how }) => how.how === 'bank_transfer'))
+			await this.refuseUnlessCashOrBank(refund.ledgerId);
 	}
 
 	/**
@@ -170,8 +207,7 @@ export class RefundVouchersService {
 		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
 			(p) => refundLeft(p, made).inrPaise > 0,
 		);
-		this.refuseGatewayFor(paid, write.refund);
-		if (write.refund.how === 'bank_transfer') await this.refuseUnlessCashOrBank(write.refund.ledgerId);
+		await this.refuseFor(paid, write.refund);
 		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
 		// Pieces already on a tax invoice are credited at what their line charged for each.
 		const credit = write.pieces.flatMap((piece) => {
@@ -195,7 +231,17 @@ export class RefundVouchersService {
 		for (const payment of paid) {
 			if (backPaise <= 0) break;
 			const part = Math.min(backPaise, refundLeft(payment, made).inrPaise);
-			vouchers.push(await this.refund(saved, payment, write.refund, 'line_cancelled', actor, now, part / 100));
+			vouchers.push(
+				await this.refund(
+					saved,
+					payment,
+					this.howFor(payment, write.refund),
+					'line_cancelled',
+					actor,
+					now,
+					part / 100,
+				),
+			);
 			backPaise -= part;
 		}
 		return { vouchers, creditNoteId: note?.id ?? null };
@@ -245,13 +291,33 @@ export class RefundVouchersService {
 			: { inr: partINR, minor: refundInPaymentCurrency(payment, partINR).amountMinor };
 		// Each refund of a payment has its own reference: the first keeps the one it always had.
 		const prefix = left.count ? `RF${left.count + 1}` : 'RF';
-		const reference = how.how === 'gateway' ? gatewayRefundReference(prefix, payment.id) : how.reference;
+		const reference =
+			how.how === 'bank_transfer'
+				? how.reference
+				: gatewayRefundReference(how.how === 'wallet' ? `W${prefix}` : prefix, payment.id);
 		const answer =
 			how.how === 'gateway'
 				? await this.askGateway(payment, reference, amount.minor)
 				: { outcome: 'accepted' as const, refusal: null };
+		// Owner, 28–29 Nov: a cancelled PayPal payment keeps its charge; the rest goes to the wallet.
+		const charge = how.how === 'wallet' ? cancelCharge(amount.inr, await this.chargePercent(payment)) : null;
 		return this.tx.withTransaction((context) =>
-			this.issue({ order, payment, how, reason, reference, answer, locationId, amount }, actor, now, context),
+			this.issue(
+				{
+					order,
+					payment,
+					how,
+					reason,
+					reference,
+					answer,
+					locationId,
+					amount,
+					chargeINR: charge?.keptINR ?? 0,
+				},
+				actor,
+				now,
+				context,
+			),
 		);
 	}
 
@@ -280,7 +346,8 @@ export class RefundVouchersService {
 				{
 					order,
 					payment,
-					how: { how: 'gateway' },
+					// Sold out first, or paid after a cancel: our side, so PayPal money goes to the wallet in full.
+					how: refundsToWallet(payment) ? { how: 'wallet' } : { how: 'gateway' },
 					reason: refund.reason,
 					reference: refund.reference,
 					answer,
@@ -305,6 +372,8 @@ export class RefundVouchersService {
 			locationId: string;
 			/** What goes back, in rupees and in the payment's currency (minor units); left out = the whole payment. */
 			amount?: { inr: number; minor: number };
+			/** Kept as PayPal charges out of `amount` (a cancelled PayPal order); the rest goes back. */
+			chargeINR?: number;
 		},
 		actor: Actor,
 		now: Date,
@@ -323,7 +392,8 @@ export class RefundVouchersService {
 			receiptNumber: payment.receiptNumber,
 			receiptDate: payment.receivedOn,
 			payee: order.buyer?.name ?? order.orderNumber,
-			amountINR: input.amount?.inr ?? payment.amountINR,
+			amountINR: round2((input.amount?.inr ?? payment.amountINR) - (input.chargeINR ?? 0)),
+			chargeINR: input.chargeINR ?? 0,
 			currency: payment.currency,
 			amount: input.amount ? input.amount.minor / 100 : payment.amount,
 			how: how.how,
@@ -337,7 +407,7 @@ export class RefundVouchersService {
 			createdBy: actor.id,
 			updatedAt: at,
 		});
-		const done = await this.settle(voucher, payment, actor.id, context);
+		const done = await this.settle(voucher, payment, actor.id, context, order);
 		await this.vouchers.insert(done, context);
 		await this.log.append(actor.id, 'refundVoucher.issue', 'refundVoucher', id, [], {
 			number: done.number,
@@ -358,8 +428,10 @@ export class RefundVouchersService {
 		payment: OrderPayment,
 		actorId: string | null,
 		context: TransactionContext,
+		order?: Order,
 	): Promise<RefundVoucher> {
 		if (voucher.status !== 'refunded') return voucher;
+		if (voucher.how === 'wallet') await this.toWallet(voucher, order, actorId, context);
 		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
 		const others = (await this.vouchers.listForOrder(voucher.orderId)).filter((v) => v.id !== voucher.id);
 		if (refundLeft(payment, [...others, voucher]).inrPaise <= 0)
@@ -370,7 +442,12 @@ export class RefundVouchersService {
 				narration: `Refund voucher ${voucher.number} · receipt ${voucher.receiptNumber ?? '—'} · ${voucher.orderNumber}`,
 				lines: refundVoucherPosting(
 					voucher.amountINR,
-					voucher.ledgerId ? { id: voucher.ledgerId } : { role: 'gateway_clearing' },
+					voucher.how === 'wallet'
+						? { id: await this.walletLedger(actorId) }
+						: voucher.ledgerId
+							? { id: voucher.ledgerId }
+							: { role: 'gateway_clearing' },
+					voucher.chargeINR,
 				).map((line) => ({ ...line, locationId: voucher.locationId })),
 				source: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
 				idempotencyKey: `refundVoucher:${voucher.id}`,
@@ -379,6 +456,35 @@ export class RefundVouchersService {
 			actorId,
 		);
 		return { ...voucher, voucherId: posted.id };
+	}
+
+	/** The shop wallet's ledger; books set up before it existed get it at first use (no migration). */
+	private walletLedger(by: string | null): Promise<string> {
+		return this.ledger.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', by);
+	}
+
+	/** The voucher's money into the customer's wallet, in the voucher's transaction (once: keyed by the voucher). */
+	private async toWallet(
+		voucher: RefundVoucher,
+		order: Order | undefined,
+		actorId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const customerId = order?.buyer?.customerId;
+		if (!this.wallet || !customerId) throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+		await this.wallet.move(
+			{
+				customerId,
+				kind: 'refund',
+				amountINR: voucher.amountINR,
+				order: { id: voucher.orderId, number: voucher.orderNumber },
+				document: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
+				note: voucher.chargeINR ? `PayPal charges kept: ₹${voucher.chargeINR}` : '',
+				by: actorId,
+			},
+			new Date(voucher.createdAt),
+			context,
+		);
 	}
 
 	private async open(id: string): Promise<{ voucher: RefundVoucher; payment: OrderPayment }> {

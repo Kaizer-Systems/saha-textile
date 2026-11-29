@@ -2868,3 +2868,34 @@ delivered can the order be marked delivered. manual routes and automated courier
   approved. Open for MSG91 before registering: the two new SMS have three and four variables (our own rule says two),
   the first-parcel SMS is 166 characters at the longest values (140 without "The rest will follow soon."), and an
   email subject with `{{#if}}`.
+
+## Owner decision round (2026-11-29) — PayPal refunds go to the shop wallet
+
+**Owner (29 Nov, relayed by the developer):** refunds of PayPal payments never go back through PayPal; "it will always be
+a shop wallet refund, and they'll be free to buy any product again with that same amount". A refund made inside PayPal
+by hand stays possible for an exceptional complaint, recorded afterwards "so that the proper amounts are credited and
+debited in the books of accounts", internal only. **Developer's popup answers (29 Nov):** "PayPal-paid orders
+(Recommended)"; the wallet holds "the rupee value on the day the payment was made, basically the rupee value that was
+used for the transaction"; "Keep the 6% (Recommended)"; "Redraft both pages (Recommended)". Exact words: the orders
+brief's REQUEST.md, last two sections.
+
+- **FX8 superseded for PayPal payments (29 Nov).** Every refund of an order paid through PayPal goes to the customer's
+  shop wallet, wherever it was delivered: Cancel and refund, cancelling waiting pieces, a credit note's Refund now and
+  the shop's automatic refunds. Rupee payments keep FX8's rule (back the way they came). The refund destination for a
+  PayPal payment is "Shop wallet" only (`REFUND_DESTINATIONS`).
+- **The wallet holds rupees: the order's own rupee amounts as refunded** (a ₹10,000 saree refunds ₹10,000), never a
+  fresh conversion. It is spent on any later order, in full or in part; it is closed (our shop only, no cash-out, no
+  top-up, no transfer). On the tax invoice a wallet payment is a tender, never a discount; a refund to the wallet still
+  gets its credit note or refund voucher.
+- **`DEC-CUSTOMER-CREDIT` changes for PayPal orders only:** store balance (the shop wallet) arrives at launch for refunds
+  of PayPal payments, replacing "Later, with gift cards" for those orders. Gift cards and points stay later.
+- **6% kept on cancelling a PayPal order**, the same editable super-admin setting on both cancel paths, shown before
+  payment and on the cancel screen. A problem with a shipment (our fault or the courier's) always refunds in full.
+- **Manual PayPal refund record (internal):** PayPal's transaction id and date, the amount in the buyer's currency, the
+  rupees actually debited, PayPal's own rate on that transaction, PayPal's fee and its GST, the reason, and the document
+  it belongs to; posted to the books and linked to the order. Never shown to the customer or in the policy.
+- **Policy pages:** the refund page and the shipping page's international part are redrafted in calm wording (English
+  and বাংলা) for approval in the wallet picture brief; no page changes until approved.
+- **Screens wait for the picture brief** (https://claude.ai/artifact/56WG37q1nZgduKj4hXU7Hh, version 1, W1–W12, P1–P2,
+  Q1–Q9). The server side goes ahead. CA round 2: A2.5 rewritten (manual PayPal refunds only), A2.7's reasoning updated,
+  new A2.8 (wallet-only refunds under the E-Commerce Rules, FEMA, GST as a tender).

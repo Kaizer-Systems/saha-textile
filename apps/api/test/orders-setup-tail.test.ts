@@ -18,6 +18,39 @@ describe('orders setup: the last cases', () => {
 		expect(audit.append).toHaveBeenCalledOnce();
 	});
 
+	it('lets only a super admin change the PayPal cancellation charge (owner, 28 Nov)', async () => {
+		const stored = OrderSettings.parse({});
+		const save = vi.fn(async (next: OrderSettings) => next);
+		const roles = { findByKey: async () => ({ id: 'role_admin' }) };
+		const holds = (userId: string) => ({
+			findActive: async (id: string) => (id === userId ? { id: 'asg_1' } : null),
+		});
+		const changed = { ...stored, paypalCancelChargePercent: 5, revision: 0 } as never;
+		const make = (r: unknown, a: unknown) =>
+			new OrderSettingsService(
+				{ get: async () => stored, save } as never,
+				{} as never,
+				null,
+				r as never,
+				a as never,
+			);
+		await expect(make(roles, holds('adm_boss')).saveSettings(changed, 'adm_1')).rejects.toThrow(
+			'paypal_cancel_charge_super_admin_only',
+		);
+		await expect(make(roles, holds('adm_boss')).saveSettings(changed, null)).rejects.toThrow(
+			'paypal_cancel_charge_super_admin_only',
+		);
+		await expect(make(null, null).saveSettings(changed, 'adm_boss')).rejects.toThrow(
+			'paypal_cancel_charge_super_admin_only',
+		);
+		await expect(
+			make({ findByKey: async () => null }, holds('adm_boss')).saveSettings(changed, 'adm_boss'),
+		).rejects.toThrow('paypal_cancel_charge_super_admin_only');
+		expect(await make(roles, holds('adm_boss')).saveSettings(changed, 'adm_boss')).toMatchObject({
+			paypalCancelChargePercent: 5,
+		});
+	});
+
 	it('sends a bulk delete of coupons to its own route', () => {
 		const controller = new AdminCouponsController({ bulk: vi.fn() } as never);
 		expect(() => controller.bulkSwitch({ action: 'delete', ids: ['cpn_1'] } as never)).toThrow(BadRequestException);

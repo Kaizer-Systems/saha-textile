@@ -530,6 +530,23 @@ export const APPROPRIATION_V2 = report([
 	line('balance', 'Balance carried to the balance sheet', null, [...PROFIT, ...groups('appropriation')]),
 ]);
 
+/**
+ * Version 2 of a balance sheet (owner, 29 Nov 2026): the same lines, with the shop wallet's ledger read under other
+ * current liabilities, next to customer advances. Version 1 stays exactly as installed.
+ */
+export function withWalletLine(sheet: ReportTemplateContent): ReportTemplateContent {
+	return {
+		...sheet,
+		lines: sheet.lines.map((l) =>
+			l.key === 'other_current_liabilities'
+				? { ...l, sources: [...l.sources, { kind: 'ledger' as const, key: 'customer_wallet' }] }
+				: l,
+		),
+	};
+}
+const WALLET_LINE =
+	'Adds the shop wallet balances under other current liabilities (owner, 29 Nov 2026); to be confirmed by the CA.';
+
 /** An LLP's balance sheet (ICAI guidance note on LLPs): partners' funds as contribution, current accounts and reserves. */
 export const LLP_BALANCE_SHEET = report([
 	line('funds_and_liabilities', "Partners' funds and liabilities", null),
@@ -620,6 +637,9 @@ export const STARTER_REPORTS: {
 		kinds: ['proprietorship'],
 		source: 'ICAI Guidance Note on Financial Statements of Non-Corporate Entities; to be confirmed by the CA.',
 		content: NCE_BALANCE_SHEET_PROPRIETORSHIP,
+		later: [
+			{ content: withWalletLine(NCE_BALANCE_SHEET_PROPRIETORSHIP), source: WALLET_LINE, validFrom: '2026-11-29' },
+		],
 	},
 	{
 		code: 'RP-NCE-BS-FIRM',
@@ -627,6 +647,7 @@ export const STARTER_REPORTS: {
 		kinds: ['partnership'],
 		source: 'ICAI Guidance Note on Financial Statements of Non-Corporate Entities; to be confirmed by the CA.',
 		content: NCE_BALANCE_SHEET_FIRM,
+		later: [{ content: withWalletLine(NCE_BALANCE_SHEET_FIRM), source: WALLET_LINE, validFrom: '2026-11-29' }],
 	},
 	{
 		code: 'RP-APPROP',
@@ -648,6 +669,7 @@ export const STARTER_REPORTS: {
 		kinds: ['llp'],
 		source: 'ICAI Guidance Note on Financial Statements of LLPs; LLP Form 8; to be confirmed by the CA.',
 		content: LLP_BALANCE_SHEET,
+		later: [{ content: withWalletLine(LLP_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' }],
 	},
 	{
 		code: 'RP-LLP-PL',
@@ -662,6 +684,7 @@ export const STARTER_REPORTS: {
 		kinds: ['private_limited', 'private_limited_opc'],
 		source: SCHEDULE_III,
 		content: SCHEDULE_III_BALANCE_SHEET,
+		later: [{ content: withWalletLine(SCHEDULE_III_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' }],
 	},
 	{
 		code: 'RP-SCH3-PL',

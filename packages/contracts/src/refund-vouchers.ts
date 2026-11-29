@@ -18,7 +18,8 @@ export const RefundVoucherReason = z.enum([
 ]);
 export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
 
-export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer']);
+/** `wallet`: a PayPal payment, or the wallet's own share of an order, goes back to the shop wallet (owner, 29 Nov). */
+export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet']);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
 export const RefundVoucherStatus = z.enum(['refunded', 'waiting_for_gateway', 'failed']);
@@ -49,6 +50,8 @@ export const RefundVoucher = z.object({
 	refusal: z.string().nullable().default(null),
 	/** The cash or bank ledger a bank transfer was paid from. */
 	ledgerId: Id.nullable().default(null),
+	/** Rupees kept as "PayPal charges" on a cancelled PayPal order (6%, a setting); the rest went to the wallet. */
+	chargeINR: z.number().nonnegative().default(0),
 	locationId: Id,
 	voucherId: Id.nullable().default(null),
 	createdAt: IsoDateTime,
@@ -64,9 +67,14 @@ export const RefundByHand = z.object({
 });
 export type RefundByHand = z.infer<typeof RefundByHand>;
 
+/**
+ * How a rupee payment goes back. A PayPal payment (and the wallet's own share) always goes to the shop wallet, whatever
+ * is chosen here; `wallet` may be sent for an order paid only that way.
+ */
 export const RefundHowWrite = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
 	RefundByHand.extend({ how: z.literal('bank_transfer') }),
+	z.object({ how: z.literal('wallet') }),
 ]);
 export type RefundHowWrite = z.infer<typeof RefundHowWrite>;
 

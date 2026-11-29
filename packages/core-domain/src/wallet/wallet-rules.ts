@@ -1,4 +1,4 @@
-import type { OrderPayment, WalletDocumentType, WalletEntryKind } from '@saha-textile/contracts';
+import type { ChartTemplateLedger, OrderPayment, WalletDocumentType, WalletEntryKind } from '@saha-textile/contracts';
 
 /**
  * Shop wallet rules (owner, 29 Nov 2026). Pure: the API asks them what a refund or an order does to a customer's
@@ -36,3 +36,20 @@ export function cancelCharge(amountINR: number, percent: number): { keptINR: num
 export function walletKey(type: WalletDocumentType, id: string, kind: WalletEntryKind): string {
 	return `${type}:${id}:${kind}`;
 }
+
+/**
+ * The shop wallet's ledger, added to the shared chart as its own template version (CH-COMMON v6): what customers hold
+ * in their wallets, a current liability per customer, never mixed with an order's advance. Books set up earlier get it
+ * at first posting, and on the balance sheet once the new report versions are installed.
+ */
+export const WALLET_LEDGERS: ChartTemplateLedger[] = [
+	{
+		key: 'customer_wallet',
+		name: 'Shop wallet balances',
+		groupKey: 'current_liabilities',
+		handPosting: false,
+		roles: ['customer_wallet'],
+		ruleSetCode: null,
+		source: '',
+	},
+];

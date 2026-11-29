@@ -20,6 +20,7 @@ import {
 } from './starter-packs';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
+import { WALLET_LEDGERS } from '../wallet/wallet-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
@@ -176,6 +177,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		"Adds where a bank's interest goes and the other side of opening balances typed in one by one (accounts brief BA2); to be confirmed by the CA.";
 	const transfers =
 		'Adds where a piece lost between locations goes: transit loss, or a claim on the carrier (accounts brief N6); to be confirmed by the CA.';
+	const wallet =
+		'Adds the shop wallet: what customers hold from refunds of PayPal payments, a current liability (owner, 29 Nov 2026); to be confirmed by the CA.';
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -235,6 +238,21 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				},
 				banks,
 				'2026-11-25',
+			),
+			version(
+				6,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...WALLET_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP],
+				},
+				wallet,
+				'2026-11-29',
 			),
 		]),
 		...charts.map(({ kind, chart }) => {

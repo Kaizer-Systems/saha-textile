@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Optional } from '@nestjs/common';
 import {
 	DocumentNumberingSettings,
 	GST_DOCUMENT_TYPES,
@@ -13,12 +13,21 @@ import {
 	istDay,
 	numberingExamples,
 	seriesFormatProblems,
+	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	type DocumentNumberingRepository,
 	type OrderSettingsRepository,
+	type RoleRepository,
+	SUPER_ADMIN_ROLE_KEY,
 } from '@saha-textile/core-domain';
 
-import { AUDIT_LOG_REPOSITORY, DOCUMENT_NUMBERING_REPOSITORY, ORDER_SETTINGS_REPOSITORY } from '../infra/tokens';
+import {
+	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	DOCUMENT_NUMBERING_REPOSITORY,
+	ORDER_SETTINGS_REPOSITORY,
+	ROLE_REPOSITORY,
+} from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
 /**
@@ -32,13 +41,28 @@ export class OrderSettingsService {
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: OrderSettingsRepository,
 		@Inject(DOCUMENT_NUMBERING_REPOSITORY) private readonly numbering: DocumentNumberingRepository,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		@Optional() @Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'> | null = null,
+		@Optional()
+		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'> | null = null,
 	) {}
 
 	getSettings(): Promise<OrderSettings> {
 		return this.settings.get();
 	}
 
+	/** A super admin holds the active Administrator role (never the coarse session role). */
+	private async superAdmin(userId: string | null): Promise<boolean> {
+		if (!userId || !this.roles || !this.assignments) return false;
+		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
+		return !!role && !!(await this.assignments.findActive(userId, role.id));
+	}
+
+	/** Only a super admin changes the PayPal cancellation charge (owner, 28 Nov). */
 	async saveSettings(input: OrderSettingsWrite, actor: string | null): Promise<OrderSettings> {
+		const current = await this.settings.get();
+		if (input.paypalCancelChargePercent !== current.paypalCancelChargePercent && !(await this.superAdmin(actor)))
+			throw new ForbiddenException('paypal_cancel_charge_super_admin_only');
 		const next = OrderSettings.parse({ ...input, updatedAt: new Date().toISOString(), updatedBy: actor });
 		const saved = await refuseStale(
 			() => this.settings.save(next, input.revision),

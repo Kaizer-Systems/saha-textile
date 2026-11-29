@@ -37,6 +37,10 @@ interface Options {
 	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
 	paidAheadINR?: number | null;
 	noCreditNotes?: boolean;
+	/** The shop wallet (owner, 29 Nov): its moves, the buyer's customer id, the PayPal cancel charge setting. */
+	wallet?: boolean;
+	customerId?: string;
+	percent?: number | null;
 }
 
 function setup(options: Options = {}) {
@@ -52,10 +56,11 @@ function setup(options: Options = {}) {
 		id: 'ord_1',
 		orderNumber: 'ST-2611-688796',
 		shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
-		...(options.noBuyer ? {} : { buyer: { name: 'Priya Sharma' } }),
+		...(options.noBuyer ? {} : { buyer: { name: 'Priya Sharma', customerId: options.customerId ?? null } }),
 		lines: [{ lineId: 'a', quantity: 2, lineTotalINR: 2_000 }],
 	};
 	const credited: unknown[] = [];
+	const walletMoves: unknown[] = [];
 	const port = {
 		gateway: 'ccavenue',
 		refundPayment: async (input: unknown) => {
@@ -104,6 +109,7 @@ function setup(options: Options = {}) {
 		{ issue: async () => `RF/26-27/00000${++n}` } as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			ensureRoleLedger: async () => 'led_wallet',
 			chart: async () => ({
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'g_bank' },
@@ -119,8 +125,12 @@ function setup(options: Options = {}) {
 		(options.noCreditNotes
 			? null
 			: { priceAdjustment: async (...args: unknown[]) => (credited.push(args), { id: 'cn_1' }) }) as never,
+		(options.wallet ? { move: async (input: unknown) => (walletMoves.push(input), input) } : null) as never,
+		(options.percent === null
+			? null
+			: { getSettings: async () => ({ paypalCancelChargePercent: options.percent ?? 6 }) }) as never,
 	);
-	return { service, vouchers, saved, posted, logged, changed, asked, credited };
+	return { service, vouchers, saved, posted, logged, changed, asked, credited, walletMoves };
 }
 
 const cancel = { reason: 'customerAsked' as const, note: null };
@@ -569,5 +579,129 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 			NOW,
 		);
 		expect(byHand.vouchers[0]).toMatchObject({ how: 'bank_transfer', reference: 'UTR123456', amountINR: 1_000 });
+	});
+});
+
+describe('PayPal payments go back to the shop wallet (owner, 29 Nov)', () => {
+	const paypal = (patch: Record<string, unknown> = {}) =>
+		payment({
+			id: 'pay_pp',
+			currency: 'GBP',
+			amount: 100,
+			amountINR: 10_600,
+			gateway: { id: 'paypal', attemptId: 'att_pp', reference: 'CAP-77', requestId: null },
+			...patch,
+		});
+
+	it('cancels a PayPal order to the wallet, keeping 6% as PayPal charges, never asking PayPal', async () => {
+		const made = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1' });
+		const [voucher] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);
+		expect(made.asked).toEqual([]);
+		expect(voucher).toMatchObject({
+			how: 'wallet',
+			status: 'refunded',
+			amountINR: 9_964,
+			chargeINR: 636,
+			currency: 'GBP',
+			amount: 100,
+			reference: expect.stringMatching(/^WRF/),
+		});
+		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_pp', state: 'refunded' })]);
+		expect(made.posted[0]?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'customer_advances' }, debitPaise: 1_060_000 }),
+			expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: 996_400 }),
+			expect.objectContaining({ ledger: { role: 'other_income' }, creditPaise: 63_600 }),
+		]);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: 9_964,
+				note: 'PayPal charges kept: ₹636',
+				document: expect.objectContaining({ type: 'refundVoucher' }),
+			}),
+		]);
+	});
+
+	it('sends a PayPal payment to the wallet even when the gateway or a bank transfer was asked, and keeps nothing when the setting is unread', async () => {
+		const asked = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1', percent: null });
+		const [voucher] = await asked.service.cancelAndRefund(
+			'ord_1',
+			write({ how: 'bank_transfer', ledgerId: 'led_none', reference: 'UTR00001' }),
+			actor,
+			NOW,
+		);
+		expect(voucher).toMatchObject({ how: 'wallet', amountINR: 10_600, chargeINR: 0 });
+		expect(asked.walletMoves).toEqual([expect.objectContaining({ note: '' })]);
+	});
+
+	it('gives the wallet’s own share back to the wallet in full, and refuses the wallet for rupee money', async () => {
+		const share = setup({
+			payments: [payment({ id: 'pay_w', method: 'wallet', gateway: null })],
+			wallet: true,
+			customerId: 'cus_1',
+		});
+		const [voucher] = await share.service.cancelAndRefund('ord_1', write({ how: 'wallet' }), actor, NOW);
+		expect(voucher).toMatchObject({ how: 'wallet', amountINR: 2_600, chargeINR: 0 });
+		await expect(
+			setup({ wallet: true, customerId: 'cus_1' }).service.cancelAndRefund(
+				'ord_1',
+				write({ how: 'wallet' }),
+				actor,
+				NOW,
+			),
+		).rejects.toThrow('refund_wallet_only_for_paypal');
+	});
+
+	it('refuses the wallet with no customer to hold it, or no wallet to put it in', async () => {
+		await expect(
+			setup({ payments: [paypal()], wallet: true }).service.cancelAndRefund('ord_1', write(), actor, NOW),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		await expect(
+			setup({ payments: [paypal()], customerId: 'cus_1' }).service.cancelAndRefund('ord_1', write(), actor, NOW),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		await expect(
+			setup({ payments: [paypal()], wallet: true, noBuyer: true }).service.cancelAndRefund(
+				'ord_1',
+				write(),
+				actor,
+				NOW,
+			),
+		).rejects.toThrow('refund_wallet_needs_customer');
+	});
+
+	it('keeps 6% of the pieces cancelled on a PayPal order, the rest to the wallet', async () => {
+		const made = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1', paidAheadINR: 5_300 });
+		const result = await made.service.cancelWaitingPieces(
+			'ord_1',
+			{ ...(write() as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+			actor,
+			NOW,
+		);
+		expect(result.vouchers[0]).toMatchObject({
+			how: 'wallet',
+			amountINR: 4_982,
+			chargeINR: 318,
+			reason: 'line_cancelled',
+		});
+		expect(made.saved).toEqual([]);
+	});
+
+	it('puts the shop’s own refund of a PayPal payment in the wallet in full', async () => {
+		const made = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1' });
+		const order = {
+			id: 'ord_1',
+			orderNumber: 'ST-2611-688796',
+			shipsFromLocationId: 'loc_bar',
+			buyer: { name: 'Priya Sharma', customerId: 'cus_1' },
+		};
+		const voucher = await made.service.automatic(
+			order as never,
+			paypal() as never,
+			{ reference: 'Ratt_pp', outcome: 'accepted', reason: 'sold_out_before_payment' },
+			NOW,
+		);
+		expect(voucher).toMatchObject({ how: 'wallet', amountINR: 10_600, chargeINR: 0, status: 'refunded' });
+		expect(made.walletMoves).toHaveLength(1);
 	});
 });

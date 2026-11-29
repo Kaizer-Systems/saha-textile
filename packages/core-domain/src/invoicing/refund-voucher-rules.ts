@@ -30,11 +30,15 @@ export function refundablePayments(payments: readonly OrderPayment[]): OrderPaym
 export function refundVoucherPosting(
 	amountINR: number,
 	paidFrom: { role: string } | { id: string },
+	chargeINR = 0,
 ): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
-	return [
-		{ ledger: { role: 'customer_advances' }, debitPaise: paise(amountINR) },
+	const rows: { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] = [
+		{ ledger: { role: 'customer_advances' }, debitPaise: paise(amountINR) + paise(chargeINR) },
 		{ ledger: paidFrom, creditPaise: paise(amountINR) },
 	];
+	// The 6% kept on a cancelled PayPal order (owner, 29 Nov): income; its GST treatment waits for the CA (A2.7).
+	if (paise(chargeINR) > 0) rows.push({ ledger: { role: 'other_income' }, creditPaise: paise(chargeINR) });
+	return rows;
 }
 
 /**
@@ -63,11 +67,14 @@ export function refundInPaymentCurrency(
  */
 export function refundLeft(
 	payment: Pick<OrderPayment, 'id' | 'amountINR' | 'amount'>,
-	vouchers: readonly Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'amount'>[],
+	vouchers: readonly (Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'amount'> & { chargeINR?: number })[],
 ): { inrPaise: number; minor: number; count: number } {
 	const own = vouchers.filter((voucher) => voucher.paymentId === payment.id);
+	// A cancelled PayPal order's kept charge (owner, 29 Nov) is settled too: it never comes back later.
 	return {
-		inrPaise: paise(payment.amountINR) - own.reduce((sum, voucher) => sum + paise(voucher.amountINR), 0),
+		inrPaise:
+			paise(payment.amountINR) -
+			own.reduce((sum, voucher) => sum + paise(voucher.amountINR) + paise(voucher.chargeINR ?? 0), 0),
 		minor: paise(payment.amount) - own.reduce((sum, voucher) => sum + paise(voucher.amount), 0),
 		count: own.length,
 	};

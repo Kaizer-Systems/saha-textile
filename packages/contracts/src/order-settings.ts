@@ -54,6 +54,12 @@ export const OrderSettings = z.object({
 	 */
 	eInvoiceRequired: z.boolean().default(true),
 	eWayBillThresholdINR: z.number().int().nonnegative().default(50_000),
+	/**
+	 * Kept when an order paid through PayPal, or some of its pieces, is cancelled before it ships: "PayPal charges"
+	 * (owner, 28 Nov; kept 29 Nov). The rest goes to the shop wallet. Shown before payment and on the cancel screen;
+	 * only a super admin changes it. Rupee orders cancel free; a problem with a shipment always refunds in full.
+	 */
+	paypalCancelChargePercent: z.number().min(0).max(25).default(6),
 	/** "Out for delivery" shows only when a connected courier reports it. */
 	outForDeliveryOnlyFromCourier: z.boolean().default(true),
 	revision: z.number().int().nonnegative().default(0),

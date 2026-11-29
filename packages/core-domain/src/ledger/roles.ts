@@ -28,6 +28,9 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
 	ledger('debtors_control', 'taxInvoice', 'creditNote', 'debitNote', 'creditNoteRefund', 'receipt'),
 	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt'),
+	// The shop wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
+	// types, so books without the ledger yet still post every other refund (the ledger is made at first use).
+	ledger('customer_wallet', 'walletRefund', 'walletSpend'),
 	ledger('cost_of_goods_sold', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('stock_in_hand', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
 	ledger('stock_loss', 'inputTaxReversal'),
@@ -54,7 +57,7 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('staff_advance', 'cashSettlement'),
 	ledger('cash_short_over', 'cashSettlement'),
 	ledger('cash_over_suspense', 'cashSettlement'),
-	ledger('other_income', 'cashSettlement'),
+	ledger('other_income', 'cashSettlement', 'courierClaim', 'paypalCancelCharge'),
 	ledger('loss_by_theft', 'cashSettlement'),
 	ledger('counterfeit_loss', 'cashSettlement'),
 	ledger('insurance_claim_receivable', 'cashSettlement'),

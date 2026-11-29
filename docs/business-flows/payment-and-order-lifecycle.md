@@ -149,6 +149,29 @@ and shows as due.
   shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
   `e2e/split-shipments.admin.spec.ts` walks the whole flow.
 
+### Shop wallet
+
+Refunds of an order paid through PayPal never go back through PayPal. They go to the customer's shop wallet, at the
+order's own rupee value. The wallet is closed: it is spent only on the shop's own orders, never cashed out, topped up
+or transferred.
+
+- **Record.** One balance per customer (`customerWallets`, in paise) and one entry per document and kind
+  (`walletEntries`, unique `key`). The balance moves only together with an entry, by one conditional update that never
+  takes it below nothing. The shopper reads it at `GET storefront/wallet`, staff at `GET admin/customers/:id/wallet`.
+- **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own
+  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. Cancelling a
+  PayPal order keeps `OrderSettings.paypalCancelChargePercent` (6%, only a super admin changes it) as PayPal charges.
+  A problem with a shipment always refunds in full. Rupee payments go back the way they came.
+- **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
+  Dr Customer advances, Cr Shop wallet balances, with any kept charge to Other income. A credit note refunded to the
+  wallet posts Dr Customers, Cr Shop wallet balances. The ledger comes in the shared chart's version 6 and the four
+  balance sheets' version 2. Books set up earlier get the ledger at the first wallet posting
+  (`LedgerService.ensureRoleLedger`), but the balance sheet only reads it once the new report version is installed in
+  Settings › Accounts templates, where it shows as an update. Until then the statement page names "Shop wallet
+  balances" as a ledger no line reads: install the update.
+- **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
+  its full value.
+
 ## Idempotency and callback safety
 
 - Client retries reuse an idempotency key tied to the same priced snapshot.

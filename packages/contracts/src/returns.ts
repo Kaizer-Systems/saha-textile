@@ -131,8 +131,11 @@ export const CreditNoteRefund = z.object({
 	status: z.enum(['due', 'paid', 'kept']),
 	paidAt: IsoDateTime.nullable().default(null),
 	paidBy: Id.nullable().default(null),
-	/** How it was paid: the gateway's refund, a bank transfer or UPI typed by hand, or cash from a till (P3). */
-	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash']).nullable().default(null),
+	/**
+	 * How it was paid: the gateway's refund, a bank transfer or UPI typed by hand, cash from a till (P3), or the shop
+	 * wallet (an order paid through PayPal, owner 29 Nov).
+	 */
+	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet']).nullable().default(null),
 	reference: z.string().nullable().default(null),
 	voucherId: Id.nullable().default(null),
 	/** A gateway refund (FX8): the payment it went back to, and the money in that payment's own currency. */
@@ -157,7 +160,12 @@ export const CourierClaim = z.object({
 });
 export type CourierClaim = z.infer<typeof CourierClaim>;
 
-export const CourierClaimWrite = CourierClaim.pick({ amountINR: true, receivedOn: true, ledgerId: true, reference: true });
+export const CourierClaimWrite = CourierClaim.pick({
+	amountINR: true,
+	receivedOn: true,
+	ledgerId: true,
+	reference: true,
+});
 export type CourierClaimWrite = z.infer<typeof CourierClaimWrite>;
 
 /**
@@ -245,6 +253,8 @@ export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
  */
 export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
+	/** An order paid through PayPal: its refunds go only to the shop wallet, in full (owner, 29 Nov). */
+	z.object({ how: z.literal('wallet') }),
 	z.object({
 		how: z.literal('by_hand'),
 		method: z.enum(['bank_transfer', 'upi', 'cash']),

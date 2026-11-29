@@ -53,6 +53,8 @@ import {
 	deliveryShareLine,
 	gatewayRefundReference,
 	refundInPaymentCurrency,
+	refundsToWallet,
+	rolesOf,
 	inputTaxReversalPosting,
 	type LedgerRepository,
 	type GstReturnRepository,
@@ -108,6 +110,7 @@ import {
 import { REASON_WORDS } from '../documents/credit-note-print';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { WalletService } from '../wallet/wallet.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
 const backInStock = (line: CreditNoteLine): boolean =>
@@ -170,6 +173,8 @@ export class ReturnsService {
 		@Optional()
 		@Inject(CHECKOUT_GATEWAYS)
 		private readonly gateways: CheckoutGateways | null = null,
+		// Owner, 29 Nov: an order paid through PayPal is refunded to the shop wallet, never through PayPal.
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 	) {}
 
 	async returnSettings(): Promise<ReturnSettings> {
@@ -665,7 +670,9 @@ export class ReturnsService {
 		if (note.courierClaim) throw new ConflictException(accountsRefusal('credit_note_courier_claim_recorded'));
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === write.ledgerId);
-		if (!into || ledgerClass(into, chart.groups) === 'other')
+		// Cash, a bank, or the COD ledger when the courier nets it into a COD remittance (accounts chat, 29 Nov).
+		const cod = !!into && rolesOf(into).includes('cod_receivable');
+		if (!into || (ledgerClass(into, chart.groups) === 'other' && !cod))
 			throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
 		const amount = Math.round(write.amountINR * 100);
 		return this.tx.withTransaction(async (context) => {
@@ -1168,7 +1175,30 @@ export class ReturnsService {
 			currency: null,
 			amount: null,
 		};
-		if (write.how === 'gateway') {
+		// Owner, 29 Nov: money that came through PayPal (or from the wallet) goes back to the wallet, in full.
+		const walletBound = (await this.payments.listByOrder(note.orderId)).find(
+			(p) => refundsToWallet(p) && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
+		);
+		if (walletBound && write.how !== 'wallet')
+			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
+		let customerId: string | null = null;
+		if (write.how === 'wallet') {
+			if (!walletBound) throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
+			customerId = (await this.order(note.orderId)).buyer?.customerId ?? null;
+			if (!customerId || !this.wallet)
+				throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+			reference = gatewayRefundReference('WCN', note.id);
+			// Books set up before the wallet existed get its ledger at first use (no migration).
+			ledger = {
+				id: await this.ledger.ensureRoleLedger(
+					'customer_wallet',
+					'Shop wallet balances',
+					'current_liabilities',
+					actorId,
+				),
+			};
+			paidBack = { paymentId: walletBound.id, currency: 'INR', amount: note.totalINR };
+		} else if (write.how === 'gateway') {
 			const paid = (await this.payments.listByOrder(note.orderId)).find(
 				(p) =>
 					p.method === 'gateway' &&
@@ -1235,6 +1265,19 @@ export class ReturnsService {
 			);
 			const order = await this.order(note.orderId);
 			await this.account(order, note, 'refund', note.totalINR, actorId, at, context);
+			if (customerId && this.wallet)
+				await this.wallet.move(
+					{
+						customerId,
+						kind: 'refund',
+						amountINR: note.totalINR,
+						order: { id: note.orderId, number: note.orderNumber },
+						document: { type: 'creditNote', id: note.id, number: note.number },
+						by: actorId,
+					},
+					now,
+					context,
+				);
 			const next = await this.notes.save(
 				CreditNote.parse({
 					...note,
@@ -1242,7 +1285,7 @@ export class ReturnsService {
 						status: 'paid',
 						paidAt: at,
 						paidBy: actorId,
-						method: write.how === 'gateway' ? 'gateway' : write.method,
+						method: write.how === 'by_hand' ? write.method : write.how,
 						reference,
 						voucherId: voucher.id,
 						...paidBack,

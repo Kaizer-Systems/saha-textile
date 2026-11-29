@@ -86,6 +86,9 @@ interface Options {
 	noOrder?: boolean;
 	business?: boolean;
 	refunds?: unknown[];
+	/** The buyer's customer id, and the shop wallet's moves (owner, 29 Nov). */
+	customerId?: string;
+	wallet?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -99,6 +102,7 @@ function setup(options: Options = {}) {
 	const posted: { date: string; source: { type: string }; lines: { ledger: { role?: string } }[] }[] = [];
 	const entries: { kind: string; amountINR: number; documentNumber: string | null; by: string }[] = [];
 	const audit: string[] = [];
+	const walletMoves: unknown[] = [];
 	const logged: { action: string; entityType: string; diffs: unknown[]; metadata: Record<string, unknown> }[] = [];
 	let n = 0;
 	const answer = async (input: unknown) => (
@@ -110,7 +114,14 @@ function setup(options: Options = {}) {
 			findById: async (id: string) =>
 				options.noOrder || id !== 'ord_1'
 					? null
-					: { ...order, buyer: options.business ? { businessId: 'biz_1' } : null },
+					: {
+							...order,
+							buyer: options.business
+								? { businessId: 'biz_1' }
+								: options.customerId
+									? { customerId: options.customerId }
+									: null,
+						},
 		} as never,
 		{
 			listByOrder: async () =>
@@ -208,11 +219,13 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			ensureRoleLedger: async () => 'led_wallet',
 			isSuperAdmin: async (principal?: { userId: string }) => principal?.userId === 'adm_super',
 			chart: async () => ({
 				ledgers: [
 					{ id: 'led_cash', groupId: 'g_cash' },
 					{ id: 'led_rent', groupId: 'g_exp' },
+					{ id: 'led_cod', groupId: 'g_exp', systemKey: 'cod_receivable' },
 				],
 				groups: [
 					{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
@@ -229,8 +242,23 @@ function setup(options: Options = {}) {
 					inr: { gateway: 'ccavenue', refundPayment: answer },
 					paypal: options.paypal ? { gateway: 'paypal', refundPayment: answer } : null,
 				} as never),
+		options.wallet ? ({ move: async (input: unknown) => (walletMoves.push(input), input) } as never) : null,
 	);
-	return { service, returns, notes, debits, moves, consumed, holds, posted, audit, logged, invoices, entries };
+	return {
+		service,
+		returns,
+		notes,
+		debits,
+		moves,
+		consumed,
+		holds,
+		posted,
+		audit,
+		logged,
+		invoices,
+		entries,
+		walletMoves,
+	};
 }
 
 const NOW = new Date('2026-11-25T05:00:00.000Z');
@@ -873,8 +901,35 @@ describe('Refund now (B5)', () => {
 		}
 	});
 
-	it('gives a PayPal payment back in its own currency, as its share of what was paid (FX8)', async () => {
+	it('gives a gateway payment back its share, never more than is left on it (FX8, rupee payments)', async () => {
 		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
+		const rupees = {
+			id: 'pm_inr',
+			method: 'gateway',
+			gateway: { id: 'ccavenue', reference: 'CCA-9' },
+			state: 'received',
+			currency: 'INR',
+			amount: 4_680,
+			amountINR: 4_680,
+		};
+		const made = setup({ payments: [rupees], refundCalls });
+		const first = await issuedFrom(made);
+		const refunded = await made.service.refund(first.note.id, { how: 'gateway' }, null, NOW);
+		expect(refundCalls[0]).toMatchObject({ gatewayReference: 'CCA-9', currency: 'INR' });
+		expect(refunded.refund).toMatchObject({ paymentId: 'pm_inr', currency: 'INR', method: 'gateway' });
+		// Nothing left on that payment for a second note of the same size.
+		const second = await issuedFrom(made);
+		await expect(made.service.refund(second.note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_more_than_payment',
+		);
+		const off = setup({ payments: [rupees], gateway: null });
+		await expect(
+			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_gateway_unavailable');
+	});
+
+	it('refunds a PayPal-paid order only to the shop wallet, in full, never through PayPal (owner, 29 Nov)', async () => {
+		const refundCalls: unknown[] = [];
 		const dollars = {
 			id: 'pm_usd',
 			method: 'gateway',
@@ -884,25 +939,69 @@ describe('Refund now (B5)', () => {
 			amount: 100,
 			amountINR: 4_680,
 		};
-		const made = setup({ payments: [dollars], paypal: true, refundCalls });
-		const first = await issuedFrom(made);
-		const refunded = await made.service.refund(first.note.id, { how: 'gateway' }, null, NOW);
-		expect(refundCalls[0]).toMatchObject({ gatewayReference: 'CAP-9', currency: 'USD' });
-		expect(refunded.refund).toMatchObject({
-			paymentId: 'pm_usd',
-			currency: 'USD',
-			amount: refundCalls[0]!.amountMinor / 100,
-		});
-		expect(refundCalls[0]!.amountMinor).toBe(Math.round((first.note.totalINR / 4_680) * 10_000));
-		// Nothing left on that payment for a second note of the same size.
-		const second = await issuedFrom(made);
-		await expect(made.service.refund(second.note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
-			'credit_note_refund_more_than_payment',
+		const made = setup({ payments: [dollars], paypal: true, refundCalls, customerId: 'cus_1', wallet: true });
+		const { note } = await issuedFrom(made);
+		await expect(made.service.refund(note.id, { how: 'gateway' }, null, NOW)).rejects.toThrow(
+			'credit_note_refund_paypal_to_wallet',
 		);
-		const off = setup({ payments: [dollars] });
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000001',
+		};
+		await expect(made.service.refund(note.id, byHand, null, NOW)).rejects.toThrow(
+			'credit_note_refund_paypal_to_wallet',
+		);
+		const refunded = await made.service.refund(note.id, { how: 'wallet' }, 'adm_1', NOW);
+		expect(refundCalls).toEqual([]);
+		expect(refunded.refund).toMatchObject({
+			status: 'paid',
+			method: 'wallet',
+			paymentId: 'pm_usd',
+			currency: 'INR',
+			amount: note.totalINR,
+			reference: expect.stringMatching(/^WCN/),
+		});
+		expect(made.posted.at(-1)?.lines.map((l) => l.ledger)).toEqual([
+			{ role: 'debtors_control' },
+			{ id: 'led_wallet' },
+		]);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({
+				customerId: 'cus_1',
+				kind: 'refund',
+				amountINR: note.totalINR,
+				document: { type: 'creditNote', id: note.id, number: note.number },
+			}),
+		]);
+		// A refunded PayPal payment no longer binds; a rupee order can't ask for the wallet.
+		const rupeeOrder = setup({ customerId: 'cus_1', wallet: true });
 		await expect(
-			off.service.refund((await issuedFrom(off)).note.id, { how: 'gateway' }, null, NOW),
-		).rejects.toThrow('credit_note_refund_gateway_unavailable');
+			rupeeOrder.service.refund((await issuedFrom(rupeeOrder)).note.id, { how: 'wallet' }, null, NOW),
+		).rejects.toThrow('refund_wallet_only_for_paypal');
+		const refundedBefore = setup({
+			payments: [{ ...dollars, state: 'refunded' }],
+			customerId: 'cus_1',
+			wallet: true,
+		});
+		await expect(
+			refundedBefore.service.refund((await issuedFrom(refundedBefore)).note.id, { how: 'wallet' }, null, NOW),
+		).rejects.toThrow('refund_wallet_only_for_paypal');
+		const guest = setup({ payments: [dollars], wallet: true });
+		await expect(
+			guest.service.refund((await issuedFrom(guest)).note.id, { how: 'wallet' }, null, NOW),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		const noWallet = setup({ payments: [dollars], customerId: 'cus_1' });
+		await expect(
+			noWallet.service.refund((await issuedFrom(noWallet)).note.id, { how: 'wallet' }, null, NOW),
+		).rejects.toThrow('refund_wallet_needs_customer');
+		for (const state of ['failed', 'void']) {
+			const gone = setup({ payments: [{ ...dollars, state }], customerId: 'cus_1', wallet: true });
+			await expect(
+				gone.service.refund((await issuedFrom(gone)).note.id, { how: 'wallet' }, null, NOW),
+			).rejects.toThrow('refund_wallet_only_for_paypal');
+		}
 	});
 
 	it('refunds a note with no return, or whose return was removed, and never a kept, draft or undone note', async () => {
@@ -1020,6 +1119,19 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 		await expect(
 			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_none' }, null, NOW),
 		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+		const netted = setup();
+		const nettedNote = await netted.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			null,
+			NOW,
+		);
+		const nettedIssued = await netted.service.issue(nettedNote.id, 0, null, NOW);
+		expect(
+			(await netted.service.courierClaim(nettedIssued.id, { ...claim, ledgerId: 'led_cod' }, null, NOW))
+				.courierClaim?.ledgerId,
+		).toBe('led_cod');
 		const recorded = await made.service.courierClaim(issued.id, claim, 'adm_1', NOW);
 		expect(recorded.courierClaim).toMatchObject({ ...claim, voucherId: 'jv_3', by: 'adm_1' });
 		expect(made.posted[2]).toMatchObject({

@@ -588,20 +588,24 @@ export class ShopPaymentsService {
 				return row;
 			});
 		}
-		// Only settle() leads here, and it went on only because this gateway is set up.
-		const port = gatewayNamed(this.gateways, attempt.gateway) as PaymentGatewayPort;
+		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the shop wallet.
 		let outcome: NonNullable<PaymentAttempt['refund']>['outcome'] = 'unknown';
-		try {
-			outcome = (
-				await port.refundPayment({
-					gatewayReference: reference,
-					refundReference,
-					amountMinor: attempt.amountMinor,
-					currency: attempt.currency,
-				})
-			).outcome;
-		} catch (error) {
-			this.logger.warn(`Refund of ${attempt.id} got no answer: ${reasonOf(error)}`);
+		if (attempt.gateway === 'paypal') outcome = 'accepted';
+		else {
+			// Only settle() leads here, and it went on only because this gateway is set up.
+			const port = gatewayNamed(this.gateways, attempt.gateway) as PaymentGatewayPort;
+			try {
+				outcome = (
+					await port.refundPayment({
+						gatewayReference: reference,
+						refundReference,
+						amountMinor: attempt.amountMinor,
+						currency: attempt.currency,
+					})
+				).outcome;
+			} catch (error) {
+				this.logger.warn(`Refund of ${attempt.id} got no answer: ${reasonOf(error)}`);
+			}
 		}
 		const refunded = outcome === 'accepted' || outcome === 'duplicate';
 		const savedPayment = payment;

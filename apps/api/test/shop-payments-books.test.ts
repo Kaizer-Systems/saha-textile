@@ -205,6 +205,18 @@ describe('settling an attempt', () => {
 	});
 });
 
+describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
+	it('is never sent back through PayPal: its refund voucher puts it in the shop wallet', async () => {
+		const h = harness({ order: makeOrder({ currency: 'USD' }) });
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		expect(attempt.gateway).toBe('paypal');
+		h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), status: 'cancelled' });
+		await h.service.settle(attempt, undefined, NOW);
+		expect(h.calls.refunds).toEqual([]);
+		expect(h.calls.entries.at(-1)).toMatchObject({ detail: { outcome: 'accepted', gateway: 'paypal' } });
+	});
+});
+
 describe('the return page and the other answers', () => {
 	const start = async (h: ReturnType<typeof harness>) => h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
 

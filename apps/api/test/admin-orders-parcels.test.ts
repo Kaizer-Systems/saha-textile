@@ -2,6 +2,11 @@ import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/co
 import { Order, OrderSettings, type Shipment } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AdminOrdersModule } from '../src/admin-orders/admin-orders.module';
+import { PersistenceModule } from '../src/infra/persistence.module';
+import { TAX_INVOICE_REPOSITORY } from '../src/infra/tokens';
+import { BooksDocumentsService } from '../src/invoicing/books-documents.service';
+import { InvoicingModule } from '../src/invoicing/invoicing.module';
 import {
 	AdminOrdersService,
 	listParcels,
@@ -75,9 +80,12 @@ function build(
 		withCoupon?: boolean;
 		/** Q1: the invoice the dispatch step answers with (left out: no invoice service). */
 		invoice?: { id: string; extraDeliveryINR: number };
+		/** Q1 case B: the order's tax invoices, and a debit note service. */
+		heldInvoices?: { id: string; status: string; lines: { lineId: string; ratePercent: number }[] }[];
 	} = {},
 ) {
 	const dispatched: { extraDeliveryINR?: number }[] = [];
+	const debitNotes: unknown[][] = [];
 	let stored = order(options.status);
 	if (options.withCoupon)
 		stored = {
@@ -153,8 +161,16 @@ function build(
 				}
 			: null) as never,
 		null,
+		null,
+		null,
+		null,
+		null,
+		(options.heldInvoices
+			? { extraChargeDebitNote: async (...args: unknown[]) => (debitNotes.push(args), { id: 'dn_1' }) }
+			: null) as never,
+		(options.heldInvoices ? { listForOrder: async () => options.heldInvoices } : null) as never,
 	);
-	return { service, shipments, sold, notices, dispatched, stored: () => stored };
+	return { service, shipments, sold, notices, dispatched, debitNotes, stored: () => stored };
 }
 
 const shipped = (extra: object = {}) => ({
@@ -268,6 +284,61 @@ describe('the first parcel', () => {
 			NOW,
 		);
 		expect(earlier.shipments[0]).toMatchObject({ extraBilledBy: null });
+	});
+
+	it('puts the extra charge on a debit note when the parcel’s pieces were invoiced before (Q1 case B)', async () => {
+		const made = build({
+			invoice: { id: 'ti_8', extraDeliveryINR: 0 },
+			heldInvoices: [
+				{ id: 'ti_0', status: 'cancelled', lines: [{ lineId: 'b', ratePercent: 18 }] },
+				{
+					id: 'ti_1',
+					status: 'issued',
+					lines: [
+						{ lineId: 'a', ratePercent: 18 },
+						{ lineId: 'b', ratePercent: 5 },
+						{ lineId: 'c', ratePercent: 12 },
+					],
+				},
+			],
+		});
+		await toShipped(made.service, { lineIds: ['a'], extraDeliveryINR: 150 });
+		await made.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(made.debitNotes).toEqual([
+			[
+				expect.objectContaining({ invoiceId: 'ti_1', amountINR: 150, ratePercent: 12, orderId: 'ord_1' }),
+				'adm_1',
+				expect.anything(),
+				expect.any(Date),
+			],
+		]);
+		expect(made.shipments[0]).toMatchObject({ extraBilledBy: { kind: 'debitNote', id: 'dn_1' } });
+		// No issued invoice holds the parcel's pieces: nothing to note against, so it stays unbilled.
+		const none = build({ invoice: { id: 'ti_8', extraDeliveryINR: 0 }, heldInvoices: [] });
+		await toShipped(none.service, { lineIds: ['a'], extraDeliveryINR: 150 });
+		await none.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: none.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(none.debitNotes).toEqual([]);
+		expect(none.shipments[0]).toMatchObject({ extraBilledBy: null });
+	});
+
+	it('gets the debit note service and the invoices store from modules that provide them (Nest wiring)', () => {
+		const self = Reflect.getMetadata('self:paramtypes', AdminOrdersService) as { index: number; param: unknown }[];
+		expect(self.map((p) => p.param)).toEqual(
+			expect.arrayContaining([BooksDocumentsService, TAX_INVOICE_REPOSITORY]),
+		);
+		expect(Reflect.getMetadata('imports', AdminOrdersModule)).toContain(InvoicingModule);
+		expect(Reflect.getMetadata('exports', InvoicingModule)).toContain(BooksDocumentsService);
+		expect(Reflect.getMetadata('exports', PersistenceModule)).toContain(TAX_INVOICE_REPOSITORY);
 	});
 
 	it('starts a balance for an older order that had none', async () => {

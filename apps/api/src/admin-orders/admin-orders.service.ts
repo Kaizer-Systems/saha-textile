@@ -74,11 +74,13 @@ import {
 	STATUS_MESSAGES,
 	type StatusMachineOrder,
 	type StatusMachineSettings,
+	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { EDocsService } from '../edocs/edocs.service';
+import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
@@ -98,6 +100,7 @@ import {
 	PAYMENT_REQUEST_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
+	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -330,6 +333,13 @@ export class AdminOrdersService {
 		@Optional()
 		@Inject(BANK_STATEMENT_REPOSITORY)
 		private readonly statements: Pick<BankStatementRepository, 'acceptedDays'> | null = null,
+		/** Q1 case B (30 Nov): a split's extra charge on a debit note against the invoice that billed the parcel. */
+		@Optional()
+		@Inject(BooksDocumentsService)
+		private readonly debitNotes: Pick<BooksDocumentsService, 'extraChargeDebitNote'> | null = null,
+		@Optional()
+		@Inject(TAX_INVOICE_REPOSITORY)
+		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -1153,13 +1163,55 @@ export class AdminOrdersService {
 			context,
 		);
 		// Billed once: the parcels whose charge that invoice carries say so.
-		if (invoice?.extraDeliveryINR)
-			for (const parcel of unbilled)
-				await this.shipments.save(
-					{ ...parcel, extraBilledBy: { kind: 'taxInvoice', id: invoice.id } },
-					context,
-				);
+		const extraINR = unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0);
+		let billedBy: Shipment['extraBilledBy'] = invoice?.extraDeliveryINR
+			? { kind: 'taxInvoice', id: invoice.id }
+			: null;
+		if (!billedBy && extraINR > 0)
+			billedBy = await this.extraOnDebitNote(order, shipment, extraINR, actor, shipped, at, context);
+		if (billedBy)
+			for (const parcel of unbilled) await this.shipments.save({ ...parcel, extraBilledBy: billedBy }, context);
 		return { shipment, lines: next };
+	}
+
+	/**
+	 * Q1 case B (30 Nov; accounts side's design, CA D20.2): the parcel sent separately had nothing new to invoice, its
+	 * pieces billed on an earlier invoice, so the extra charge goes on a debit note against that invoice (s.34(3)) at
+	 * the highest rate of the parcel's goods on it. Null when no issued invoice holds the parcel's pieces.
+	 */
+	private async extraOnDebitNote(
+		order: Order,
+		shipment: Shipment,
+		extraINR: number,
+		actor: Actor,
+		shipped: ShippedWrite,
+		at: string,
+		context: TransactionContext,
+	): Promise<Shipment['extraBilledBy']> {
+		if (!this.debitNotes || !this.taxInvoices) return null;
+		const holding = (await this.taxInvoices.listForOrder(order.id)).find(
+			(invoice) =>
+				invoice.status === 'issued' && invoice.lines.some((line) => shipment.lineIds.includes(line.lineId)),
+		);
+		if (!holding) return null;
+		const ratePercent = Math.max(
+			0,
+			...holding.lines.filter((line) => shipment.lineIds.includes(line.lineId)).map((line) => line.ratePercent),
+		);
+		const note = await this.debitNotes.extraChargeDebitNote(
+			{
+				orderId: order.id,
+				invoiceId: holding.id,
+				shipmentId: shipment.id,
+				amountINR: extraINR,
+				ratePercent,
+				reason: `Extra delivery for parcel ${shipment.number}`,
+			},
+			actor.id,
+			context,
+			new Date(dispatchedAt(shipped.shippedOn, at)),
+		);
+		return { kind: 'debitNote', id: note.id };
 	}
 
 	/** OD11: the extra delivery charge for a split goes on the order's delivery, and the balance is worked out again. */

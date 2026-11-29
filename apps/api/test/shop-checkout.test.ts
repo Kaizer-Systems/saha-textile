@@ -89,6 +89,8 @@ const request = (delivery: string, billing: string | null, currency: string): Ch
 	addressInIndia: null,
 	currency,
 	couponCodes: [],
+	useWallet: false,
+	expected: null,
 });
 
 describe('shop checkout quote (S1–S10, shop01–shop09)', () => {

@@ -97,6 +97,9 @@ export interface Options {
 	couponFails?: unknown;
 	/** The order settings repository, passed last (how long a shop order may wait for payment). */
 	orderSettings?: unknown;
+	/** The shop wallet and the ledger service (owner, 29 Nov), passed after the order settings. */
+	wallet?: unknown;
+	ledger?: unknown;
 	/** Runs when the pieces are checked before being kept again (to change the order meanwhile). */
 	beforeKeep?: (orders: Map<string, Order>) => void;
 }
@@ -301,6 +304,7 @@ export function harness(options: Options = {}) {
 		{
 			findByGatewayReference: async (gateway: string, reference: string) =>
 				payments.find((row) => row.gateway?.id === gateway && row.reference === reference) ?? null,
+			listByOrder: async (orderId: string) => payments.filter((row) => row.orderId === orderId),
 			save: async (payment: OrderPayment) => {
 				const at = payments.findIndex((row) => row.id === payment.id);
 				if (at >= 0) payments[at] = payment;
@@ -325,6 +329,8 @@ export function harness(options: Options = {}) {
 		(options.books ?? null) as never,
 		(options.refundVouchers ?? null) as never,
 		(options.orderSettings ?? null) as never,
+		(options.wallet ?? null) as never,
+		(options.ledger ?? null) as never,
 	);
 	const shopper = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 	return {

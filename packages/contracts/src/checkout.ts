@@ -61,8 +61,27 @@ export const CheckoutRequest = z.object({
 	addressInIndia: AddressInIndiaInput.nullable().default(null),
 	currency: z.string().length(3),
 	couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
+	/** Owner, 29 Nov: take the shop wallet's balance off this order (the step starts ticked; the shopper may untick). */
+	useWallet: z.boolean().default(false),
+	/**
+	 * What the screen showed when Pay was pressed (wallet brief Q7): when the server's figures differ (our rate moved),
+	 * nothing is charged and Pay answers `checkout_amount_changed` with the new figures. Null skips the check.
+	 */
+	expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
 });
 export type CheckoutRequest = z.infer<typeof CheckoutRequest>;
+
+/** The shop wallet at checkout: its balance, what it takes off this order (in rupees and the order's currency). */
+export const CheckoutWallet = z.object({
+	balanceINR: z.number().nonnegative(),
+	takesINR: z.number().nonnegative(),
+	takes: z.number().nonnegative(),
+	/** Our rate today, ₹ per one unit of the order's currency (the shop's own prices' rate); null in rupees. */
+	inrPerUnit: z.number().positive().nullable(),
+	/** What is left to pay after the wallet. */
+	toPay: z.number().nonnegative(),
+});
+export type CheckoutWallet = z.infer<typeof CheckoutWallet>;
 
 /** Why Pay stays off. */
 export const PayBlockedReason = z.enum([
@@ -111,6 +130,8 @@ export const CheckoutQuote = z.object({
 	/** S5/S7 before HDFC takes cards issued abroad: the currency picker opens with this currency first. */
 	currencyPicker: z.object({ first: z.string().length(3) }).nullable(),
 	payBlocked: PayBlockedReason.nullable(),
+	/** The shopper's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
+	wallet: CheckoutWallet.nullable().default(null),
 });
 export type CheckoutQuote = z.infer<typeof CheckoutQuote>;
 
@@ -126,6 +147,8 @@ export const CheckoutHandoff = z.object({
 		z.object({ kind: z.literal('form-post'), url: z.string(), fields: z.record(z.string(), z.string()) }),
 		/** PayPal JS SDK v6 on the page: the server-made PayPal order id. */
 		z.object({ kind: z.literal('paypal-sdk'), paypalOrderId: z.string() }),
+		/** The shop wallet paid the whole order: it is placed, with nothing to pay at a gateway. */
+		z.object({ kind: z.literal('none') }),
 	]),
 });
 export type CheckoutHandoff = z.infer<typeof CheckoutHandoff>;

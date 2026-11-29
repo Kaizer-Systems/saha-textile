@@ -249,6 +249,7 @@ function harness(options: Options = {}) {
 		{
 			findByGatewayReference: async (gateway: string, reference: string) =>
 				payments.find((row) => row.gateway?.id === gateway && row.reference === reference) ?? null,
+			listByOrder: async (orderId: string) => payments.filter((row) => row.orderId === orderId),
 			save: async (payment: OrderPayment) => {
 				const at = payments.findIndex((row) => row.id === payment.id);
 				if (at >= 0) payments[at] = payment;

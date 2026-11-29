@@ -50,6 +50,9 @@ interface Options {
 	cantShip?: boolean;
 	groups?: unknown[];
 	current?: Partial<Order> | null;
+	/** The shop wallet (owner, 29 Nov): its balance, and what the order's wallet payments add up to. */
+	walletBalance?: number;
+	walletPaidINR?: number;
 }
 
 function harness(options: Options = {}) {
@@ -101,6 +104,9 @@ function harness(options: Options = {}) {
 			reserve: async () => void calls.push('reserve'),
 		} as never,
 		{
+			spendWallet: async (_order: Order, share: { takesINR: number }) =>
+				void calls.push(`spend:${share.takesINR}`),
+			placedByWallet: async (order: Order) => (calls.push('placedByWallet'), { ...order, status: 'placed' }),
 			start: async (order: Order, locale: string) => {
 				calls.push(`start:${locale}`);
 				return {
@@ -127,6 +133,15 @@ function harness(options: Options = {}) {
 			['paypal', {}],
 		]) as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
+		(options.walletBalance === undefined ? null : { balance: async () => options.walletBalance }) as never,
+		(options.walletPaidINR === undefined
+			? null
+			: {
+					listByOrder: async () => [
+						{ method: 'wallet', state: 'received', amountINR: options.walletPaidINR },
+						{ method: 'gateway', state: 'received', amountINR: 99 },
+					],
+				}) as never,
 	);
 	return { svc, calls };
 }
@@ -293,5 +308,76 @@ describe('shop checkout Pay: an order already made', () => {
 		});
 		await expect(live.svc.place(place(), principal, 'en')).resolves.toMatchObject({ orderNumber: 'ST-1' });
 		vi.useRealTimers();
+	});
+});
+
+describe('shop checkout: the shop wallet (owner, 29 Nov)', () => {
+	const withWallet = (over: Record<string, unknown> = {}) =>
+		({ ...(place() as object), useWallet: true, ...over }) as never;
+
+	it('shows the balance and what it takes in rupees, and nothing when unticked or empty', async () => {
+		const quote = await harness({ walletBalance: 5_000 }).svc.quote(withWallet(), principal, NOW);
+		expect(quote.wallet).toEqual({
+			balanceINR: 5_000,
+			takesINR: 5_000,
+			takes: 5_000,
+			inrPerUnit: null,
+			toPay: 15_200,
+		});
+		const off = await harness({ walletBalance: 5_000 }).svc.quote(
+			{ ...(place() as object) } as never,
+			principal,
+			NOW,
+		);
+		expect(off.wallet).toMatchObject({ takesINR: 0, takes: 0 });
+		expect((await harness({ walletBalance: 0 }).svc.quote(withWallet(), principal, NOW)).wallet).toBeNull();
+		expect((await harness().svc.quote(withWallet(), principal, NOW)).wallet).toBeNull();
+	});
+
+	it('takes pounds off at our rate today, with the rate per pound', async () => {
+		const quote = await harness({ walletBalance: 5_000 }).svc.quote(
+			withWallet({ currency: 'GBP' }),
+			principal,
+			NOW,
+		);
+		expect(quote.wallet).toMatchObject({ takesINR: 5_000, takes: 49.82, inrPerUnit: 100.36 });
+	});
+
+	it('pays the wallet’s share with the order, and starts the gateway for the rest', async () => {
+		const h = harness({ walletBalance: 5_000, walletPaidINR: 5_000 });
+		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
+		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:5000', 'start:en']);
+		expect(handoff.handoff).toEqual({ kind: 'redirect', url: 'https://gateway.test' });
+	});
+
+	it('places an order the wallet pays in full, with nothing to pay at a gateway', async () => {
+		const h = harness({ walletBalance: 30_000, walletPaidINR: 20_200 });
+		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
+		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:20200', 'placedByWallet']);
+		expect(handoff.handoff).toEqual({ kind: 'none' });
+	});
+
+	it('stops Pay when the total or the wallet’s share moved since the screen showed it (Q7)', async () => {
+		const h = harness({ walletBalance: 5_000 });
+		const moved = (expected: unknown) => h.svc.place(withWallet({ expected }), principal, 'en', NOW);
+		for (const expected of [
+			{ total: 20_100, walletTakes: 5_000 },
+			{ total: 20_200, walletTakes: 4_000 },
+		])
+			await expect(moved(expected)).rejects.toMatchObject({
+				response: { issues: [expect.objectContaining({ code: 'checkout_amount_changed' })] },
+			});
+		const same = harness({ walletBalance: 5_000, walletPaidINR: 5_000 });
+		await same.svc.place(withWallet({ expected: { total: 20_200, walletTakes: 5_000 } }), principal, 'en', NOW);
+		expect(same.calls).toContain('spend:5000');
+		const plain = harness();
+		await expect(
+			plain.svc.place(
+				{ ...(place() as object), expected: { total: 1, walletTakes: 0 } } as never,
+				principal,
+				'en',
+				NOW,
+			),
+		).rejects.toBeInstanceOf(ConflictException);
 	});
 });

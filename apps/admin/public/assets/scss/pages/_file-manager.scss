@@ -1360,7 +1360,9 @@ tr.is-disabled td:not(.fm-reason) {
 .fm-folder .fm-star + .fm-more {
 	margin-left: 4px;
 }
-.modal .table-responsive {
+/* Only the Media (and Media-style picker) popups: their tables hold menus a scroll box would cut off. Every other
+   popup keeps its table's own sideways scroll (split-shipments brief v4, fix (a), approved 29 Nov). */
+.media-modal .table-responsive {
 	overflow: visible !important;
 }
 .fm-table td.fm-path {

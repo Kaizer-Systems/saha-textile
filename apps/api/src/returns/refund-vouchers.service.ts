@@ -332,7 +332,7 @@ export class RefundVouchersService {
 		refund: {
 			reference: string;
 			outcome: 'accepted' | 'duplicate' | 'refused' | 'unknown';
-			reason: 'sold_out_before_payment' | 'paid_after_cancel';
+			reason: 'sold_out_before_payment' | 'paid_after_cancel' | 'order_cancelled';
 		},
 		now = new Date(),
 	): Promise<RefundVoucher | null> {

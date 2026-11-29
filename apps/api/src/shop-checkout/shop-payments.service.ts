@@ -40,6 +40,8 @@ import {
 
 import { historyEntry, metaOf, type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
+import { LedgerService } from '../ledger/ledger.service';
+import { WalletService } from '../wallet/wallet.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
 import { OrderStock } from '../admin-orders/order-stock';
@@ -134,7 +136,118 @@ export class ShopPaymentsService {
 		@Optional()
 		@Inject(ORDER_SETTINGS_REPOSITORY)
 		private readonly orderSettings: OrderSettingsRepository | null = null,
+		/** The shop wallet as a way to pay (owner, 29 Nov); last, like the ones above. */
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		@Optional()
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
 	) {}
+
+	/* ------------------------------------------------------------------ the shop wallet */
+
+	/**
+	 * The shop wallet's share of a new order (owner, 29 Nov): a received payment of its own (a tender, never a discount)
+	 * with its receipt, the spend on the customer's wallet, and its posting (Shop wallet balances to Customer advances),
+	 * all in the order's own transaction. A balance spent elsewhere meanwhile stops Pay with `wallet_balance_changed`.
+	 */
+	async spendWallet(
+		order: Order,
+		share: { takesINR: number; takes: number },
+		context: TransactionContext,
+		now: Date,
+	): Promise<OrderPayment> {
+		const customerId = order.buyer?.customerId;
+		if (!this.wallet || !this.ledger || !customerId)
+			throw new ConflictException(
+				codedRefusal('wallet_unavailable', 'The shop wallet is not available', 'wallet'),
+			);
+		const ledgerId = await this.ledger.ensureRoleLedger(
+			'customer_wallet',
+			'Shop wallet balances',
+			'current_liabilities',
+			null,
+		);
+		const payment: OrderPayment = {
+			id: `pay_${randomUUID()}`,
+			orderId: order.id,
+			method: 'wallet',
+			state: 'received',
+			amountINR: share.takesINR,
+			currency: order.currency,
+			amount: share.takes,
+			reference: null,
+			gateway: null,
+			paypal: null,
+			collector: null,
+			collectedBy: null,
+			receivedOn: istDay(now),
+			receiptNumber: await this.numbers.issue('receipt', context, now),
+			ledgerId,
+			note: null,
+			proofMediaId: null,
+			recordedBy: null,
+			recordedAt: now.toISOString(),
+		};
+		await this.payments.save(payment, context);
+		await this.wallet
+			.move(
+				{
+					customerId,
+					kind: 'spent',
+					amountINR: share.takesINR,
+					order: { id: order.id, number: order.orderNumber },
+					document: { type: 'payment', id: payment.id, number: payment.receiptNumber },
+					by: customerId,
+				},
+				now,
+				context,
+			)
+			.catch((error: Error) => {
+				if (error.message !== 'wallet_balance_short') throw error;
+				throw new ConflictException(
+					codedRefusal('wallet_balance_changed', 'Your wallet balance changed; please check again', 'wallet'),
+				);
+			});
+		await this.books?.paymentReceived(payment, order, context, null);
+		return payment;
+	}
+
+	/** The shop wallet paid the whole order: it is placed now, as a gateway payment would place it. */
+	async placedByWallet(order: Order, now: Date): Promise<Order> {
+		const at = now.toISOString();
+		await this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			const kept: Order = {
+				...current,
+				holdUntil: null,
+				lines: current.lines.map((line) => ({ ...line, held: line.role !== 'bundle' && !line.madeToOrder })),
+			};
+			await this.orders.settle(kept, kept.revision, SYSTEM, at, context, {
+				kind: 'payment',
+				detail: { method: 'wallet', amountINR: order.totalINR },
+			});
+		});
+		const after = await this.orders.get(order.id);
+		if (after.status === 'placed') {
+			await this.afterPlaced(after);
+			await this.orders.tell(order, after);
+		}
+		return after;
+	}
+
+	/** What the gateway still has to take: the order less the shop wallet's share (in rupees and in its currency). */
+	private async stillDue(order: Order): Promise<{ inr: number; amount: number }> {
+		const wallet = (await this.payments.listByOrder(order.id)).filter(
+			(p) => p.method === 'wallet' && p.state === 'received',
+		);
+		const inr = wallet.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		const own = wallet.reduce((sum, p) => sum + Math.round(p.amount * 100), 0);
+		const total = order.currency === 'INR' ? order.totalINR : order.totalPaid;
+		return {
+			inr: (Math.round(order.totalINR * 100) - inr) / 100,
+			amount: (Math.round(total * 100) - (order.currency === 'INR' ? inr : own)) / 100,
+		};
+	}
 
 	/* ------------------------------------------------------------------ starting a payment */
 
@@ -153,7 +266,9 @@ export class ShopPaymentsService {
 		if (!port) {
 			throw new ConflictException(codedRefusal('pay_blocked', 'Pay is off', 'currency', { reason: 'noGateway' }));
 		}
-		const amount = order.currency === 'INR' ? order.totalINR : order.totalPaid;
+		// The shop wallet's share is paid already; the gateway takes the rest.
+		const due = await this.stillDue(order);
+		const amount = due.amount;
 		const at = now.toISOString();
 		const attempt: PaymentAttempt = {
 			id: attemptIdFor(order.orderNumber, previous.length + 1),
@@ -161,7 +276,7 @@ export class ShopPaymentsService {
 			gateway: port.gateway,
 			currency: order.currency,
 			amountMinor: Math.round(amount * 100),
-			amountINR: order.totalINR,
+			amountINR: due.inr,
 			state: 'pending',
 			gatewayOrderId: null,
 			gatewayReference: null,
@@ -815,31 +930,56 @@ export class ShopPaymentsService {
 			if ((await this.ask(attempt, undefined, now)).unanswered) return false;
 		}
 		const at = now.toISOString();
-		return this.transactions.withTransaction(async (context) => {
-			const current = await this.orders.get(order.id);
-			if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
-			// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
-			const held = current.lines.filter((line) => line.held);
-			if (held.length) await this.stock.release(current, held, null, context, at);
-			const next: Order = {
-				...current,
-				status: 'cancelled',
-				holdUntil: null,
-				closedAt: at,
-				lines: current.lines.map((line) => ({ ...line, held: false })),
-				statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
-				history: [
-					...current.history,
-					historyEntry(SYSTEM, at, 'status', {
-						from: current.status,
-						to: 'cancelled',
-						detail: { reason: 'notPaid', auto: true, hours },
-					}),
-				],
-			};
-			await this.orderRepo.update(next, current.revision, context, metaOf(next));
-			return true;
-		});
+		return this.transactions
+			.withTransaction(async (context) => {
+				const current = await this.orders.get(order.id);
+				if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
+				// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
+				const held = current.lines.filter((line) => line.held);
+				if (held.length) await this.stock.release(current, held, null, context, at);
+				const next: Order = {
+					...current,
+					status: 'cancelled',
+					holdUntil: null,
+					closedAt: at,
+					lines: current.lines.map((line) => ({ ...line, held: false })),
+					statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+					history: [
+						...current.history,
+						historyEntry(SYSTEM, at, 'status', {
+							from: current.status,
+							to: 'cancelled',
+							detail: { reason: 'notPaid', auto: true, hours },
+						}),
+					],
+				};
+				await this.orderRepo.update(next, current.revision, context, metaOf(next));
+				return true;
+			})
+			.then(async (cancelled) => {
+				if (cancelled) await this.walletBack(order, now);
+				return cancelled;
+			});
+	}
+
+	/** A shop order cancelled as not paid gives its wallet share back to the wallet, in full (its own RF voucher). */
+	private async walletBack(order: Order, now: Date): Promise<void> {
+		const shares = (await this.payments.listByOrder(order.id)).filter(
+			(p) => p.method === 'wallet' && p.state === 'received',
+		);
+		const after = await this.orders.get(order.id);
+		for (const share of shares)
+			await this.refundVouchers
+				?.automatic(
+					after,
+					share,
+					{ reference: `W${share.id}`, outcome: 'accepted', reason: 'order_cancelled' },
+					now,
+				)
+				.catch((error: unknown) => {
+					this.logger.warn(`Wallet share of ${order.orderNumber} not given back: ${reasonOf(error)}`);
+					return null;
+				});
 	}
 
 	async localeOf(attempt: PaymentAttempt): Promise<string> {

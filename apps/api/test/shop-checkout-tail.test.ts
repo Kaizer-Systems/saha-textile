@@ -162,6 +162,8 @@ const ask = (over: Partial<CheckoutRequest> = {}): CheckoutRequest => ({
 	addressInIndia: null,
 	currency: 'INR',
 	couponCodes: [],
+	useWallet: false,
+	expected: null,
 	...over,
 });
 

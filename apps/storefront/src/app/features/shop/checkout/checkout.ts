@@ -145,6 +145,9 @@ export class Checkout {
 			addressInIndia: anyIndia ? india : null,
 			currency: this.currency(),
 			couponCodes: this.couponCodes(),
+			// The shop wallet step comes with its approved screens (wallet brief W1–W5); until then it isn't used.
+			useWallet: false,
+			expected: null,
 		};
 	});
 

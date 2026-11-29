@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	Optional,
+	UnauthorizedException,
+} from '@nestjs/common';
 import type {
 	CartView,
 	CheckoutAddressChoice,
@@ -32,9 +39,11 @@ import {
 	type CouponDefinition,
 	type CouponRepository,
 	type CustomerRepository,
+	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type ShippingRuleRepository,
 	type TransactionManagerPort,
+	walletTake,
 } from '@saha-textile/core-domain';
 
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
@@ -49,6 +58,7 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	COUPON_REPOSITORY,
 	CUSTOMER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_REQUEST_PORTS,
 	SHIPPING_RULE_REPOSITORY,
@@ -56,6 +66,7 @@ import {
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
+import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
 import { ShopPaymentsService } from './shop-payments.service';
@@ -108,6 +119,11 @@ export class ShopCheckoutService {
 		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** The shop wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'balance'> | null = null,
+		@Optional()
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly walletPayments: Pick<OrderPaymentRepository, 'listByOrder'> | null = null,
 	) {}
 
 	async quote(
@@ -134,11 +150,25 @@ export class ShopCheckoutService {
 		const order = existing
 			? await this.reuse(existing, now)
 			: await this.create(input, principal, key, locale, now);
+		// The shop wallet paid it all: placed now, nothing to pay at a gateway.
+		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
+			const placed = await this.payments.placedByWallet(order, now);
+			return { orderId: placed.id, orderNumber: placed.orderNumber, handoff: { kind: 'none' } };
+		}
 		const attempt = await this.payments.start(order, order.locale ?? locale, now);
 		if (!attempt.handoff) {
 			throw new ConflictException(codedRefusal('payment_not_started', 'The payment could not start', 'pay'));
 		}
 		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
+	}
+
+	/** Whether the shop wallet's share already pays the whole order. */
+	private async walletCovers(order: Order): Promise<boolean> {
+		if (!this.walletPayments) return false;
+		const paid = (await this.walletPayments.listByOrder(order.id))
+			.filter((p) => p.method === 'wallet' && p.state === 'received')
+			.reduce((sum, p) => sum + Math.round(p.amountINR * 100), 0);
+		return paid > 0 && paid >= Math.round(order.totalINR * 100);
 	}
 
 	private async reuse(order: Order, now: Date): Promise<Order> {
@@ -181,6 +211,23 @@ export class ShopCheckoutService {
 				codedRefusal('pay_blocked', 'Pay is off for this checkout', 'checkout', { reason: quote.payBlocked }),
 			);
 		}
+		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded.
+		const walletTakes = quote.wallet?.takes ?? 0;
+		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
+		if (
+			input.expected &&
+			(moved(input.expected.total, quote.totals.total) || moved(input.expected.walletTakes, walletTakes))
+		)
+			throw new ConflictException(
+				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'pay', {
+					totalBefore: input.expected.total,
+					totalAfter: quote.totals.total,
+					walletTakesBefore: input.expected.walletTakes,
+					walletTakesAfter: walletTakes,
+					// The popup's "from X to Y": our rate now (₹ per unit); 0 for a rupee order.
+					inrPerUnitAfter: quote.wallet?.inrPerUnit ?? 0,
+				}),
+			);
 		// "Save to my addresses" with "Name this address" (shop17): saved when Pay is pressed.
 		for (const choice of [input.delivery, input.billing]) {
 			if (choice?.kind === 'new' && choice.saveAs) {
@@ -292,7 +339,11 @@ export class ShopCheckoutService {
 					// Where it ships from (accounts brief M2), before its pieces are kept there.
 					order.shipsFromLocationId = await this.stock.route(order);
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
-					return this.orders.create(order, key, context, metaOf(order));
+					const created = await this.orders.create(order, key, context, metaOf(order));
+					// The wallet's share is paid with the order, in the same step (a tender, never a discount).
+					if (quote.wallet && quote.wallet.takesINR > 0)
+						await this.payments.spendWallet(created, quote.wallet, context, now);
+					return created;
 				});
 			} catch (error) {
 				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && retry < 4) continue;
@@ -544,7 +595,25 @@ export class ShopCheckoutService {
 					})()
 				: null;
 
+		// The shop wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
+		const balanceINR = this.wallet ? await this.wallet.balance(customer.id) : 0;
+		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
+		const wallet: CheckoutQuote['wallet'] =
+			balanceINR > 0
+				? {
+						balanceINR,
+						takesINR,
+						takes: convert(takesINR),
+						inrPerUnit:
+							code === 'INR'
+								? null
+								: round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100))),
+						toPay: round2(convert(totalINR) - convert(takesINR)),
+					}
+				: null;
+
 		const quote: CheckoutQuote = {
+			wallet,
 			currency: code,
 			lines: view.lines.map((line, index) => ({
 				lineId: line.id,

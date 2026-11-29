@@ -642,6 +642,12 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(page.taxHeads(done['branchInvoice'] as never).map((h) => h.rate)).toEqual([' 2.5%', ' 2.5%']);
 		expect(page.stepAt(done as never, 'requested')).toBe('21 Nov 2026');
 		expect(page.stepAt(done as never, 'received')).toBeNull();
+		// Received short is still received: its step shows the day.
+		const short = {
+			timeline: [{ status: 'received_short', at: '2026-11-06T05:00:00.000Z', by: null, byName: null }],
+		};
+		expect(page.stepAt(short as never, 'received')).toBe('6 Nov 2026');
+		expect(page.stepAt(short as never, 'in_transit')).toBeNull();
 		expect([page.text(null, 'piece'), page.date(null)]).toEqual(['—', '—']);
 		await page.print(done as never);
 		expect(page.problem()).toEqual({ key: 'cash_failed', params: { code: 'transfer_not_dispatched' } });

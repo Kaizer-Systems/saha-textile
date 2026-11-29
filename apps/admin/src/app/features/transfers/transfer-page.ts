@@ -159,9 +159,11 @@ export class TransferPage {
 			.join(', ');
 	}
 
-	/** A step's date and who, once it happened. */
+	/** A step's date and who, once it happened; a transfer received short has its Received step too. */
 	stepAt(t: TransferView, status: string): string | null {
-		const step = t.timeline.find((s) => s.status === status);
+		const step = t.timeline.find(
+			(s) => s.status === status || (status === 'received' && s.status === 'received_short'),
+		);
 		return step ? shortDate(step.at) : null;
 	}
 

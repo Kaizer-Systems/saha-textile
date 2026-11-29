@@ -26,15 +26,18 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		payoutReference: `UTR_${id}`,
 		date: '2026-11-22',
 		bankAccountId: 'bank_1',
+		locationId: null,
 		rows: [
 			{
 				reference: 'tr_1',
 				grossPaise: 100,
 				chargesPaise: 2,
 				gstPaise: 0,
+				salesDate: null,
 				orderId: 'ord_1',
 				orderNumber: 'ST-1',
 				paymentId: 'pay_1',
+				cardSalesPaise: null,
 			},
 		],
 		grossPaise: 100,

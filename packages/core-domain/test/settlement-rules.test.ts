@@ -11,6 +11,7 @@ const row = (payoutReference: string, date: string, grossPaise: number, chargesP
 	grossPaise,
 	chargesPaise,
 	gstPaise,
+	salesDate: null,
 });
 const landing = {
 	receivedByGateway: null,

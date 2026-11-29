@@ -161,6 +161,7 @@ describe.skipIf(!hasMongoEnv())('stock transfers (integration, rs0)', () => {
 			cgstINR: 0,
 			sgstINR: 0,
 			totalINR: 8_610,
+			ratePercent: 5,
 		});
 		await repo.insert(
 			transfer('b1', { status: 'in_transit', branchInvoice: invoice('TI/26-27/000012', '2026-11-30') }),

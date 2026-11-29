@@ -15,7 +15,8 @@
 				</div>
 			</h5>
 			<small class="text-muted">
-				{{ 'tr_page_sub' | transloco: { from: t.fromName, to: t.toName, date: date(t.createdAt) } }}
+				{{ (t.startedBy === 'sender' ? 'tr_page_sub_sent' : 'tr_page_sub') | transloco: { from: t.fromName, to:
+				t.toName, date: date(t.createdAt) } }}
 			</small>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
@@ -141,7 +142,7 @@
 					<ul class="list-unstyled d-flex mb-0 flex-wrap gap-4">
 						@for (s of steps; track s) {
 						<li>
-							<b [class.text-muted]="!stepAt(t, s)">{{ 'tr_step_' + s | transloco }}</b>
+							<b [class.text-muted]="!stepAt(t, s)">{{ stepKey(t, s) | transloco }}</b>
 							<small class="d-block text-muted">{{ stepAt(t, s) ?? '—' }}</small>
 						</li>
 						} @if (t.status === 'rejected' || t.status === 'cancelled') {
@@ -407,7 +408,51 @@
 							<span class="d-block">
 								{{ t.branchInvoice?.number ?? t.challanNumber ?? ('tr_made_on_dispatch' | transloco) }}
 							</span>
+							@if (t.branchInvoice; as inv) {
+							<small class="d-block text-muted">{{ inv.fromGstin }} → {{ inv.toGstin }}</small>
+							}
 						</li>
+						@if (t.branchInvoice; as inv) {
+						<li
+							class="py-1"
+							id="tr_invoice_taxes"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ 'tr_taxable_at_cost' | transloco }}</span>
+								<span>{{ rupees(inv.taxableINR) }}</span>
+							</div>
+							@for (head of taxHeads(inv); track head.key) {
+							<div class="d-flex justify-content-between gap-2">
+								<span>{{ head.key | transloco: { rate: head.rate } }}</span>
+								<span>{{ rupees(head.amount) }}</span>
+							</div>
+							}
+							<div class="d-flex justify-content-between gap-2">
+								<b>{{ 'tr_invoice_value' | transloco }}</b>
+								<b>{{ rupees(inv.totalINR) }}</b>
+							</div>
+						</li>
+						} @if (t.lostInputTax; as lost) {
+						<li
+							class="py-1"
+							id="tr_lost_rows"
+						>
+							<div class="d-flex justify-content-between gap-2">
+								<span>
+									{{ 'tr_lost_on_way' | transloco: { pieces: lostText(t) } }} · {{ 'tr_lost_' +
+									t.short | transloco }}
+								</span>
+								<span>{{ rupees(t.shortValueINR) }}</span>
+							</div>
+							<div class="d-flex justify-content-between gap-2">
+								<span>
+									{{ 'tr_lost_input_tax' | transloco: { cgst: rupees(lost.cgstINR), sgst:
+									rupees(lost.sgstINR) } }}
+								</span>
+								<span>{{ rupees(lost.cgstINR + lost.sgstINR) }}</span>
+							</div>
+						</li>
+						}
 						<li class="py-1">
 							<b>{{ 'tr_eway_bill' | transloco }}</b>
 							<span class="d-block">

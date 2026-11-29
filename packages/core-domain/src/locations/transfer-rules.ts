@@ -260,6 +260,12 @@ export function transitLossInputTax(
 	return { taxINR: rupees(tax), problems };
 }
 
+/** The one GST rate every line of a branch invoice shares, for its print and page; null when they differ. */
+export function oneRate(lines: readonly { ratePercent: number }[]): number | null {
+	const rates = new Set(lines.map((l) => l.ratePercent));
+	return rates.size === 1 ? (lines[0] as { ratePercent: number }).ratePercent : null;
+}
+
 /**
  * REQUEST-37: goods moved to a location in another State travel between two GSTINs, so each end needs its own GST
  * registration there; within one State a location without one simply shares the challan path.

@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -14,7 +15,7 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 import { RequestPopup, type RequestStart } from './request-popup';
 import { quantityText } from './transfer-format';
 
-import type { LocationStockQuery, LocationStockView } from '@saha-textile/contracts';
+import type { LocationStockQuery, LocationStockView, StockTransfer } from '@saha-textile/contracts';
 
 export const STOCK_CHIPS = ['all', 'low', 'out'] as const;
 const PAGE_SIZE = 25;
@@ -32,6 +33,7 @@ export class StockByLocationPage {
 	private readonly gateway = inject(TransfersGateway);
 	private readonly modals = inject(NgbModal);
 	private readonly queries = inject(QueryClient);
+	private readonly router = inject(Router);
 
 	readonly chips = STOCK_CHIPS;
 	readonly pageSize = PAGE_SIZE;
@@ -63,8 +65,11 @@ export class StockByLocationPage {
 		this.page.set(1);
 	}
 
-	/** N2 for one row, or for any item on the page from the header button. */
-	async request(item: LocationStockView['items'][number] | null): Promise<void> {
+	/** N2 for one row, or for any item on the page from the header button; Send stock (revision 6, C1) the other way. */
+	async request(
+		item: LocationStockView['items'][number] | null,
+		mode: 'request' | 'send' = 'request',
+	): Promise<void> {
 		const view = this.view.data();
 		if (!view) return;
 		const popup = this.modals.open(RequestPopup, {
@@ -73,9 +78,12 @@ export class StockByLocationPage {
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'tr_request_title',
 		});
-		const start: RequestStart = { view, item };
+		const start: RequestStart = { view, item, mode };
 		(popup.componentInstance as RequestPopup).start(start);
-		const sent = await popup.result.catch(() => null);
-		if (sent) await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		const sent = (await popup.result.catch(() => null)) as StockTransfer | null;
+		if (!sent) return;
+		await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		// A sent transfer opens at its stock-out checklist, ready to pack.
+		if (mode === 'send') void this.router.navigate(['/transfers', sent.id]);
 	}
 }

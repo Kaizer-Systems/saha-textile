@@ -261,6 +261,14 @@ export function inputTaxReversalPosting(amountINR: number): PostingRow[] {
 	];
 }
 
+/** Input tax within one State as the reversal above splits it: CGST the lower half, SGST the rest; none when nil. */
+export function inputTaxHalves(amountINR: number): { cgstINR: number; sgstINR: number } | null {
+	const total = paise(amountINR);
+	if (total <= 0) return null;
+	const half = Math.floor(total / 2);
+	return { cgstINR: half / 100, sgstINR: (total - half) / 100 };
+}
+
 /** The opposite of a posting, for Cancel and debit notes. */
 export function oppositePosting(rows: readonly PostingRow[]): PostingRow[] {
 	return rows.map((row) => ({

@@ -597,6 +597,8 @@ describe('receiving (N6)', () => {
 			reason: 'damaged',
 			note: `Arrived damaged on ${t.number}: stained`,
 		});
+		// Revision 6, C1: the page reads what was lost and the input tax taken back on it.
+		expect([got.shortValueINR, got.lostInputTax]).toEqual([4_200, { cgstINR: 105, sgstINR: 105 }]);
 		// Hand-worked: arrived 4,000 (the oldest saree) + 10 x 12; short the 4,200 saree, whose 5% input tax (210) goes
 		// back as CGST and SGST (s.17(5)(h)).
 		expect(s.posted.at(-1)!.lines).toEqual([
@@ -676,6 +678,7 @@ describe('receiving (N6)', () => {
 			['input_igst', 'loc_aga'],
 			['branch_account', 'loc_aga'],
 		]);
+		expect([s.store.get(t.id)!.shortValueINR, s.store.get(t.id)!.lostInputTax]).toEqual([0, null]);
 		const bad = setup();
 		const b = await inTransit(bad);
 		const line = b.lines[0]!.lineId;
@@ -811,6 +814,19 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			total: 8,
 		});
 		expect(view.items.map((i) => i.title)).toEqual(['Kanchipuram Saree · Peacock Blue', 'মলমল', 'ODD']);
+		// Revision 6, C1: Send stock reads each place's State and registration, where this person works, and the limit.
+		expect(view.locations[0]).toEqual({
+			id: 'loc_sl',
+			name: 'Salt Lake warehouse',
+			stateCode: '19',
+			gstRegistrationId: 'reg_wb',
+		});
+		expect([view.reach, view.ewayBillFromINR]).toEqual([view.locations.map((l) => l.id), 50_000]);
+		const one = setup({ scope: { all: false, ids: ['loc_bar', 'loc_gone'] } });
+		expect(
+			(await one.service.stockByLocation({ search: '', chip: 'all', page: 1, pageSize: 25 }, one.principal))
+				.reach,
+		).toEqual(['loc_bar']);
 		const nowhere = setup({ scope: { all: true, ids: [], current: 'loc_gone' } });
 		expect(
 			(
@@ -876,7 +892,7 @@ describe('the transfer’s print (N7, N8)', () => {
 describe('transfer routes', () => {
 	it('read behind transfer.index, ask behind transfer.create, act behind transfer.manage, wired into the API', async () => {
 		const svc = Object.fromEntries(
-			['stockByLocation', 'list', 'view', 'request', 'decide', 'pack', 'receive', 'cancel'].map((m) => [
+			['stockByLocation', 'list', 'view', 'request', 'send', 'decide', 'pack', 'receive', 'cancel'].map((m) => [
 				m,
 				vi.fn(async () => m),
 			]),
@@ -888,6 +904,7 @@ describe('transfer routes', () => {
 		expect(await c.list({} as never, p)).toBe('list');
 		expect(await c.view('t', p)).toBe('view');
 		expect(await c.request({} as never, p)).toBe('request');
+		expect(await c.send({} as never, p)).toBe('send');
 		expect(await c.decide('t', {} as never, p)).toBe('decide');
 		expect(await c.pack('t', {} as never, p)).toBe('pack');
 		expect(await c.receive('t', {} as never, p)).toBe('receive');
@@ -907,8 +924,8 @@ describe('transfer routes', () => {
 			new Reflector().get(PERMISSIONS_KEY, TransfersController.prototype[m]);
 		expect([perm('stock'), perm('list'), perm('view'), perm('print')]).toEqual(Array(4).fill(['transfer.index']));
 		expect(perm('request')).toEqual(['transfer.create']);
-		expect([perm('decide'), perm('pack'), perm('receive'), perm('cancel')]).toEqual(
-			Array(4).fill(['transfer.manage']),
+		expect([perm('send'), perm('decide'), perm('pack'), perm('receive'), perm('cancel')]).toEqual(
+			Array(5).fill(['transfer.manage']),
 		);
 		expect(Reflect.getMetadata('providers', TransfersModule)).toContain(TransfersService);
 	});
@@ -942,6 +959,7 @@ describe('States and GSTINs (REQUEST-37)', () => {
 			cgstINR: 205,
 			sgstINR: 205,
 			totalINR: 8_610,
+			ratePercent: 5,
 		});
 		expect(s.posted[0]!.lines.map((l) => [l.ledger.role, l.debitPaise ?? -(l.creditPaise ?? 0)])).toEqual([
 			['branch_account', 861_000],
@@ -983,5 +1001,52 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		);
 		const fresh = await s.service.pack(t.id, pack(t, { ewayBillNumber: '341012345678' }), s.principal, NOW);
 		expect(fresh.branchInvoice?.totalINR).toBe(8_610);
+	});
+});
+
+describe('sending stock without being asked (revision 6, C1)', () => {
+	it('keeps the pieces at once and starts at the stock-out checklist, approved by the sending', async () => {
+		const s = setup({ scope: { all: false, ids: ['loc_bar'] } });
+		const sent = await s.service.send(ask({ neededBy: null, note: 'For the Puja window' }), s.principal, NOW);
+		expect([sent.status, sent.startedBy, sent.timeline.map((step) => [step.status, step.by])]).toEqual([
+			'packing',
+			'sender',
+			[
+				['requested', 'adm_meera'],
+				['packing', 'adm_meera'],
+			],
+		]);
+		expect(s.moves).toEqual([
+			expect.objectContaining({
+				variantId: 'v_kan',
+				reservedDelta: 2,
+				reasonCode: 'transfer_kept',
+				locationId: 'loc_bar',
+				approverUserId: 'adm_meera',
+			}),
+		]);
+		expect([s.store.get(sent.id)?.status, s.audit]).toEqual(['packing', ['transfer.send']]);
+		expect((await s.service.view(sent.id, s.principal)).may).toEqual({
+			decide: false,
+			pack: true,
+			receive: false,
+			cancel: true,
+		});
+		// A request still waits for the sender, and says the receiver asked.
+		const asked = await setup().service.request(ask(), s.principal, NOW);
+		expect([asked.status, asked.startedBy]).toEqual(['requested', 'receiver']);
+	});
+
+	it('refuses a sender out of reach, more than is free there, and another State with no registration', async () => {
+		const far = setup({ scope: { all: false, ids: ['loc_sl'] } });
+		await expect(far.service.send(ask(), far.principal, NOW)).rejects.toThrow('location_out_of_scope');
+		const short = setup();
+		await expect(
+			short.service.send(ask({ lines: [{ variantId: 'v_kan', quantity: 6 }] }), short.principal, NOW),
+		).rejects.toThrow('transfer_not_enough_stock:KAN-PB');
+		expect(short.store.size).toBe(0);
+		await expect(short.service.send(ask({ toLocationId: 'loc_od' }), short.principal, NOW)).rejects.toThrow(
+			'transfer_receiver_unregistered',
+		);
 	});
 });

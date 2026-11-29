@@ -8,6 +8,7 @@ import {
 	creditNotePosting,
 	creditNoteProblems,
 	debitNotePosting,
+	inputTaxHalves,
 	inputTaxReversalPosting,
 	oppositePosting,
 	writeOffInputTax,
@@ -252,5 +253,13 @@ describe('input tax on written-off returns (D9, s.17(5)(h))', () => {
 			role: 'stock_loss',
 			creditPaise: 31_201,
 		});
+	});
+});
+
+describe('input tax in halves (revision 6, C1)', () => {
+	it('splits as the reversal posts it: CGST the lower half, SGST the odd paisa; nothing when nil', () => {
+		expect(inputTaxHalves(210)).toEqual({ cgstINR: 105, sgstINR: 105 });
+		expect(inputTaxHalves(0.05)).toEqual({ cgstINR: 0.02, sgstINR: 0.03 });
+		expect(inputTaxHalves(0)).toBeNull();
 	});
 });

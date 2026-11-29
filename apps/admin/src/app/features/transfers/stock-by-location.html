@@ -28,16 +28,30 @@
 				(ngModelChange)="find($event)"
 			/>
 		</div>
-		<button
-			*hasPermission="'transfer.create'"
-			type="button"
-			class="btn btn-theme"
-			id="tr_request_any"
-			(click)="request(null)"
-		>
-			<i class="ri-truck-line"></i>
-			{{ 'tr_request_stock' | transloco }}
-		</button>
+		<div class="d-flex align-items-center flex-wrap gap-2">
+			<button
+				*hasPermission="'transfer.create'"
+				type="button"
+				class="btn btn-outline"
+				id="tr_request_any"
+				(click)="request(null)"
+			>
+				<i class="ri-truck-line"></i>
+				{{ 'tr_request_stock' | transloco }}
+			</button>
+			@if (v.reach.length) {
+			<button
+				*hasPermission="'transfer.manage'"
+				type="button"
+				class="btn btn-theme"
+				id="tr_send_any"
+				(click)="request(null, 'send')"
+			>
+				<i class="ri-send-plane-line"></i>
+				{{ 'tr_send_stock' | transloco }}
+			</button>
+			}
+		</div>
 	</div>
 	<p class="small text-muted mb-3">{{ 'tr_stock_sub' | transloco }}</p>
 	<div class="table-responsive">

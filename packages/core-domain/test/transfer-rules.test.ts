@@ -6,6 +6,7 @@ import {
 	dispatchBlockers,
 	drawnValueINR,
 	gstinsInOneState,
+	oneRate,
 	splitArrived,
 	transferDispatchPosting,
 	transferReceivePosting,
@@ -279,5 +280,13 @@ describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', (
 		expect(at('19', '21', '19DBYPS6736R1ZZ', '21DBYPS6736R1ZX')).toBeNull();
 		expect(at('19', '21', null, '21DBYPS6736R1ZX')).toBe('transfer_sender_unregistered');
 		expect(at('19', '21', '19DBYPS6736R1ZZ', null)).toBe('transfer_receiver_unregistered');
+	});
+});
+
+describe('the rate a branch invoice prints (revision 6, C1)', () => {
+	it('is the one rate every line shares, and none when the lines differ', () => {
+		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 5 }])).toBe(5);
+		expect(oneRate([{ ratePercent: 5 }, { ratePercent: 12 }])).toBeNull();
+		expect(oneRate([])).toBeNull();
 	});
 });

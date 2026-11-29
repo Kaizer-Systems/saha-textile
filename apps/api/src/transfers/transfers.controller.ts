@@ -67,6 +67,19 @@ export class TransfersController {
 		return this.transfers.request(body, principal);
 	}
 
+	@Post('send')
+	@RequirePermissions('transfer.manage')
+	@ApiOperation({
+		operationId: 'transferSend',
+		summary: 'Send stock without being asked: kept at once, packing starts (revision 6, C1)',
+	})
+	send(
+		@Body(new ZodValidationPipe(TransferRequestWrite)) body: TransferRequestWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.transfers.send(body, principal);
+	}
+
 	@Post(':id/decide')
 	@RequirePermissions('transfer.manage')
 	@ApiOperation({ operationId: 'transferDecide', summary: 'Approve (keep the pieces) or reject at the sender' })

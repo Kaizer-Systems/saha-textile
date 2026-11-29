@@ -33,8 +33,10 @@ import {
 	drawnValueINR,
 	fifoDraw,
 	gstinsInOneState,
+	inputTaxHalves,
 	inputTaxReversalPosting,
 	istDay,
+	oneRate,
 	splitArrived,
 	transferDispatchPosting,
 	transferReceivePosting,
@@ -170,6 +172,30 @@ export class TransfersService {
 		const scope = await this.scope(principal);
 		if (!this.inReach(scope, write.toLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		return this.start(write, scope, now, 'receiver');
+	}
+
+	/**
+	 * Revision 6, C1: the sender sends stock without being asked. Sending is the approval, so the pieces are kept for
+	 * the transfer at once and it starts at the stock-out checklist.
+	 */
+	async send(
+		write: TransferRequestWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<StockTransfer> {
+		const scope = await this.scope(principal);
+		if (!this.inReach(scope, write.fromLocationId))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		return this.start(write, scope, now, 'sender');
+	}
+
+	private async start(
+		write: TransferRequestWrite,
+		scope: Scope,
+		now: Date,
+		startedBy: StockTransfer['startedBy'],
+	): Promise<StockTransfer> {
 		if (write.fromLocationId === write.toLocationId) throw refuse('transfer_same_location');
 		const all = await this.locations.list();
 		const active = (id: string) => all.find((l) => l.id === id && l.active);
@@ -224,6 +250,9 @@ export class TransfersService {
 				branchInvoice: null,
 				valueINR: 0,
 				short: null,
+				shortValueINR: 0,
+				lostInputTax: null,
+				startedBy,
 				rejectReason: null,
 				voucherIds: [],
 				timeline: [{ status: 'requested', at, by: scope.userId, byName: null }],
@@ -232,10 +261,46 @@ export class TransfersService {
 				createdAt: at,
 				updatedAt: at,
 			};
-			await this.repo.insert(transfer, context);
-			await this.log(scope.userId, 'transfer.request', transfer, context);
-			return transfer;
+			if (startedBy === 'receiver') {
+				await this.repo.insert(transfer, context);
+				await this.log(scope.userId, 'transfer.request', transfer, context);
+				return transfer;
+			}
+			await this.keep(transfer, scope.userId, at, context);
+			const sent = this.step(transfer, 'packing', scope.userId, at);
+			await this.repo.insert(sent, context);
+			await this.log(scope.userId, 'transfer.send', sent, context);
+			return sent;
 		});
+	}
+
+	/** Keeps the pieces for the transfer at the sender, refusing a line with too little free there. */
+	private async keep(transfer: StockTransfer, by: string | null, at: string, context: TransactionContext) {
+		const here = await this.stock.locationStock(transfer.lines.map((l) => l.variantId));
+		for (const line of transfer.lines) {
+			const row = here.find((r) => r.variantId === line.variantId && r.locationId === transfer.fromLocationId);
+			if (freeOf(row) < line.quantity) throw conflict(`transfer_not_enough_stock:${line.sku}`);
+			await this.stock.move(
+				{
+					variantId: line.variantId,
+					productId: line.productId,
+					quantityDelta: 0,
+					heldDelta: 0,
+					reservedDelta: line.quantity,
+					source: 'transfer',
+					reasonCode: 'transfer_kept',
+					note: null,
+					referenceType: 'stockTransfer',
+					referenceId: transfer.id,
+					referenceNumber: transfer.number,
+					actorUserId: by,
+					approverUserId: by,
+					at,
+					locationId: transfer.fromLocationId,
+				},
+				context,
+			);
+		}
 	}
 
 	/** At the sender: approve (the pieces are kept for this transfer) or reject with a reason. */
@@ -259,33 +324,7 @@ export class TransfersService {
 				await this.log(scope.userId, 'transfer.reject', saved, context);
 				return saved;
 			}
-			const here = await this.stock.locationStock(transfer.lines.map((l) => l.variantId));
-			for (const line of transfer.lines) {
-				const row = here.find(
-					(r) => r.variantId === line.variantId && r.locationId === transfer.fromLocationId,
-				);
-				if (freeOf(row) < line.quantity) throw conflict(`transfer_not_enough_stock:${line.sku}`);
-				await this.stock.move(
-					{
-						variantId: line.variantId,
-						productId: line.productId,
-						quantityDelta: 0,
-						heldDelta: 0,
-						reservedDelta: line.quantity,
-						source: 'transfer',
-						reasonCode: 'transfer_kept',
-						note: null,
-						referenceType: 'stockTransfer',
-						referenceId: transfer.id,
-						referenceNumber: transfer.number,
-						actorUserId: scope.userId,
-						approverUserId: scope.userId,
-						at,
-						locationId: transfer.fromLocationId,
-					},
-					context,
-				);
-			}
+			await this.keep(transfer, scope.userId, at, context);
 			const saved = await this.repo.save(
 				this.step(transfer, 'packing', scope.userId, at),
 				write.version,
@@ -505,6 +544,7 @@ export class TransfersService {
 				cgstINR: built.cgstINR,
 				sgstINR: built.sgstINR,
 				totalINR: built.totalINR,
+				ratePercent: oneRate(built.lines),
 			};
 		} else challanNumber = await this.numbers.issue('deliveryChallan', context, now, sender?.id);
 		const voucher = await this.post(
@@ -681,6 +721,8 @@ export class TransfersService {
 				...this.step(transfer, short ? 'received_short' : 'received', scope.userId, at),
 				lines,
 				short: short ? write.short : null,
+				shortValueINR: Math.round(lost.reduce((sum, l) => sum + l.shortValueINR * 100, 0)) / 100,
+				lostInputTax: inputTaxHalves(lostTax.taxINR),
 				voucherIds: [...transfer.voucherIds, voucher.id],
 			};
 			const saved = await this.repo.save(received, write.version, context);
@@ -749,10 +791,21 @@ export class TransfersService {
 			olderThan: now.toISOString(),
 		});
 		const ids = page.items.map((i) => i.variantId);
-		const [rows, moving] = await Promise.all([this.stock.locationStock(ids), this.repo.inTransit(ids)]);
+		const [rows, moving, settings] = await Promise.all([
+			this.stock.locationStock(ids),
+			this.repo.inTransit(ids),
+			this.orderSettings.get(),
+		]);
 		return {
 			here,
-			locations: ordered.map((l) => ({ id: l.id, name: l.name })),
+			locations: ordered.map((l) => ({
+				id: l.id,
+				name: l.name,
+				stateCode: l.stateCode,
+				gstRegistrationId: l.gstRegistrationId,
+			})),
+			reach: ordered.filter((l) => scope.all || scope.ids.includes(l.id)).map((l) => l.id),
+			ewayBillFromINR: settings.eWayBillThresholdINR,
 			items: page.items.map((item) => {
 				const byLocation: Record<string, { onHand: number; free: number }> = {};
 				for (const location of ordered) {

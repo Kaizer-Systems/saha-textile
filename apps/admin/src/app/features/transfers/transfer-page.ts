@@ -17,7 +17,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
 
-import type { TransferLine, TransferView } from '@saha-textile/contracts';
+import type { BranchInvoice, TransferLine, TransferView } from '@saha-textile/contracts';
 
 interface Count {
 	arrived: number;
@@ -132,6 +132,31 @@ export class TransferPage {
 
 	text(quantity: number | null, soldBy: 'piece' | 'metre'): string {
 		return quantity === null ? '—' : quantityText(quantity, soldBy);
+	}
+
+	/** Revision 6, C1: the first step of a transfer the sender started reads "Sent", not "Requested". */
+	stepKey(t: TransferView, status: string): string {
+		return status === 'requested' && t.startedBy === 'sender' ? 'tr_step_sent' : `tr_step_${status}`;
+	}
+
+	/** The branch invoice's tax rows: IGST to another State, CGST and SGST at half the rate within one. */
+	taxHeads(invoice: BranchInvoice): { key: string; amount: number; rate: string }[] {
+		const rate = (share: number) => (invoice.ratePercent === null ? '' : ` ${invoice.ratePercent * share}%`);
+		// Two GSTINs in one State share their first two digits, the State code.
+		return invoice.fromGstin.slice(0, 2) !== invoice.toGstin.slice(0, 2)
+			? [{ key: 'tr_igst', amount: invoice.igstINR, rate: rate(1) }]
+			: [
+					{ key: 'tr_cgst', amount: invoice.cgstINR, rate: rate(0.5) },
+					{ key: 'tr_sgst', amount: invoice.sgstINR, rate: rate(0.5) },
+				];
+	}
+
+	/** What never arrived, line by line in its own unit. */
+	lostText(t: TransferView): string {
+		return t.lines
+			.filter((l) => Number(l.arrived) < l.quantity)
+			.map((l) => `${quantityText(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
+			.join(', ');
 	}
 
 	/** A step's date and who, once it happened. */

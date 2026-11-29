@@ -48,6 +48,11 @@ export class TransfersGateway {
 		return this.http.post<StockTransfer>(this.api(), write);
 	}
 
+	/** Revision 6, C1: the sender sends without being asked; the pieces are kept and packing starts. */
+	send(write: TransferRequestWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api('/send'), write);
+	}
+
 	decide(id: string, write: TransferDecisionWrite): Observable<StockTransfer> {
 		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/decide`), write);
 	}

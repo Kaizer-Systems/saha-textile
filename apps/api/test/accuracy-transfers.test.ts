@@ -296,17 +296,23 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 
 	it('moves stock to Gariahat under the same GSTIN on a challan; a saree lost on the way gives back its input tax', async () => {
 		const at = new Date('2026-11-05T05:00:00Z');
-		// Hand-worked: 10 tant at 1,000 (the oldest layers) + 2 Banarasi at 9,000 = 28,000 at cost; under the 50,000
-		// e-way bill limit.
-		const sent = await send(
-			ids.barasat,
-			ids.gariahat,
-			[
-				{ variantId: CATALOGUE.tant.variantId, quantity: 10 },
-				{ variantId: CATALOGUE.banarasi.variantId, quantity: 2 },
-			],
+		// Revision 6, C1: Barasat sends it without being asked; sending keeps the pieces and opens the checklist.
+		const started = await transfers().send(
+			TransferRequestWrite.parse({
+				fromLocationId: ids.barasat,
+				toLocationId: ids.gariahat,
+				lines: [
+					{ variantId: CATALOGUE.tant.variantId, quantity: 10 },
+					{ variantId: CATALOGUE.banarasi.variantId, quantity: 2 },
+				],
+			}),
+			owner,
 			at,
 		);
+		expect([started.status, started.startedBy]).toEqual(['packing', 'sender']);
+		// Hand-worked: 10 tant at 1,000 (the oldest layers) + 2 Banarasi at 9,000 = 28,000 at cost; under the 50,000
+		// e-way bill limit.
+		const sent = await dispatch(started, at);
 		expect([sent.status, sent.crossGstin, sent.branchInvoice, sent.valueINR]).toEqual([
 			'in_transit',
 			false,
@@ -331,6 +337,13 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 			new Date('2026-11-06T05:00:00Z'),
 		);
 		expect([got.status, got.short]).toEqual(['received_short', 'transit_loss']);
+		// What the transfer's page reads back from the database: sent by the sender, the loss and its input tax.
+		const page = await transfers().view(sent.id, owner);
+		expect([page.startedBy, page.shortValueINR, page.lostInputTax]).toEqual([
+			'sender',
+			1_000,
+			{ cgstINR: 25, sgstINR: 25 },
+		]);
 		trial = await books.trial('2026-11-06');
 		// Hand-worked: 27,000 arrived into stock (9 tant + 2 Banarasi, one held damaged); the lost tant's 1,000 a transit
 		// loss; its 5% input tax (50) taken back as CGST 25 + SGST 25 (s.17(5)(h)).
@@ -360,6 +373,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 			cgstINR: 250,
 			sgstINR: 250,
 			totalINR: 10_500,
+			ratePercent: 5,
 		});
 		await transfers().receive(
 			sent.id,
@@ -404,6 +418,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 			cgstINR: 0,
 			sgstINR: 0,
 			totalINR: 63_000,
+			ratePercent: 5,
 		});
 		await transfers().receive(
 			sent.id,

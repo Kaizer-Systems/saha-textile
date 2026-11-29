@@ -73,6 +73,8 @@ export const BranchInvoice = z.object({
 	cgstINR: z.number().default(0),
 	sgstINR: z.number().default(0),
 	totalINR: z.number(),
+	/** The one GST rate every line shares (the page prints it beside the tax); null when the lines differ. */
+	ratePercent: z.number().nullable().default(null),
 });
 export type BranchInvoice = z.infer<typeof BranchInvoice>;
 
@@ -98,6 +100,12 @@ export const StockTransfer = z.object({
 	branchInvoice: BranchInvoice.nullable().default(null),
 	valueINR: z.number().nonnegative().default(0),
 	short: z.enum(['carrier_claim', 'transit_loss']).nullable().default(null),
+	/** At cost, what never arrived (revision 6, C1). */
+	shortValueINR: z.number().nonnegative().default(0),
+	/** Within one GSTIN, the input tax taken back on what was lost on the way (s.17(5)(h)). */
+	lostInputTax: z.object({ cgstINR: z.number(), sgstINR: z.number() }).nullable().default(null),
+	/** Revision 6, C1: asked for by the receiver, or sent by the sender without being asked. */
+	startedBy: z.enum(['receiver', 'sender']).default('receiver'),
 	rejectReason: z.string().nullable().default(null),
 	voucherIds: z.array(Id).default([]),
 	timeline: z.array(TransferStep).default([]),
@@ -224,7 +232,19 @@ export type LocationStockQuery = z.infer<typeof LocationStockQuery>;
 /** N1: each item's stock at each location, what is in transit, and the total. */
 export const LocationStockView = z.object({
 	here: Id.nullable(),
-	locations: z.array(z.object({ id: Id, name: z.string() })),
+	/** Each location's State and GST registration: Send stock tells the challan, CGST + SGST and IGST paths apart. */
+	locations: z.array(
+		z.object({
+			id: Id,
+			name: z.string(),
+			stateCode: z.string().default(''),
+			gstRegistrationId: Id.nullable().default(null),
+		}),
+	),
+	/** The locations this person works at: Send stock sends from one of them (revision 6, C1). */
+	reach: z.array(Id).default([]),
+	/** The e-way bill is needed at this value (Settings › E-invoice and e-way bill). */
+	ewayBillFromINR: z.number().nonnegative().default(0),
 	items: z.array(
 		z.object({
 			variantId: Id,

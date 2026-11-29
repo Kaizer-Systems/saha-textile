@@ -189,6 +189,8 @@ describe('the transfers list (N3)', () => {
 describe('stock by location (N1) and a request (N2)', () => {
 	const stock = {
 		here: 'loc_gar',
+		reach: [] as string[],
+		ewayBillFromINR: 50_000,
 		locations: [
 			{ id: 'loc_gar', name: 'Gariahat' },
 			{ id: 'loc_bar', name: 'Barasat' },
@@ -233,9 +235,11 @@ describe('stock by location (N1) and a request (N2)', () => {
 		expect(gateway.stock).toHaveBeenLastCalledWith({ chip: 'low', page: 1, pageSize: 25, search: 'kan' });
 		(fixture.nativeElement.querySelector('#tr_request_any') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(instance.start).toHaveBeenCalledWith({ view: stock, item: null });
+		expect(instance.start).toHaveBeenCalledWith({ view: stock, item: null, mode: 'request' });
 		await page.request(stock.items[0] as never);
-		expect(instance.start).toHaveBeenLastCalledWith({ view: stock, item: stock.items[0] });
+		expect(instance.start).toHaveBeenLastCalledWith({ view: stock, item: stock.items[0], mode: 'request' });
+		// Nobody works at a location here, so there is nothing to send from.
+		expect(fixture.nativeElement.querySelector('#tr_send_any')).toBeNull();
 		expect(page.text(15, 'metre')).toBe('1.5 m');
 		expect(STOCK_CHIPS).toEqual(['all', 'low', 'out']);
 		const none = mount(StockByLocationPage, { stock: vi.fn(() => of({ ...stock, items: [], total: 0 })) });
@@ -306,6 +310,141 @@ describe('stock by location (N1) and a request (N2)', () => {
 			item: null,
 		});
 		expect(lone.page.sources()).toEqual([{ id: 'loc_x', name: 'X', free: 0 }]);
+	});
+});
+
+describe('sending stock without being asked (revision 6, C1)', () => {
+	const place = (id: string, name: string, stateCode: string, gstRegistrationId: string | null) => ({
+		id,
+		name,
+		stateCode,
+		gstRegistrationId,
+	});
+	const stock = {
+		here: 'loc_bar',
+		reach: ['loc_gar', 'loc_bar'],
+		ewayBillFromINR: 50_000,
+		locations: [
+			place('loc_gar', 'Gariahat', '19', 'reg_wb'),
+			place('loc_bar', 'Barasat', '19', 'reg_wb'),
+			place('loc_wb2', 'Studio', '19', 'reg_wb2'),
+			place('loc_od', 'Bhubaneswar', '21', 'reg_od'),
+			place('loc_od0', 'Puri pop-up', '21', null),
+			place('loc_pop', 'Pop-up', '19', null),
+		],
+		items: [
+			{
+				variantId: 'v_kan',
+				productId: 'p_kan',
+				sku: 'KAN',
+				title: 'Kanchipuram',
+				soldBy: 'piece',
+				byLocation: { loc_bar: { onHand: 3, free: 2 } },
+				inTransit: 0,
+				total: 3,
+			},
+		],
+		total: 1,
+	};
+
+	it('opens Send stock for someone who works at a location, and goes to the sent transfer', async () => {
+		const gateway = { stock: vi.fn(() => of(stock)) };
+		const { fixture, instance, router } = mount(StockByLocationPage, gateway, { answers: [{ id: 'tr9' }] });
+		await settle(fixture);
+		(fixture.nativeElement.querySelector('#tr_send_any') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(instance.start).toHaveBeenCalledWith({ view: stock, item: null, mode: 'send' });
+		expect(router.navigate).toHaveBeenCalledWith(['/transfers', 'tr9']);
+		// Closed without sending: nothing opens.
+		const closed = mount(StockByLocationPage, gateway);
+		await settle(closed.fixture);
+		await closed.page.request(null, 'send');
+		expect(closed.router.navigate).not.toHaveBeenCalled();
+	});
+
+	it('sends from the person’s own location, telling the challan, CGST + SGST and IGST paths apart', async () => {
+		const send = vi.fn(() => of({ id: 'tr9' }));
+		const { fixture, page } = mount(RequestPopup, { send, request: vi.fn() });
+		const modal = TestBed.inject(NgbActiveModal) as unknown as { close: ReturnType<typeof vi.fn> };
+		page.start({ view: stock as never, item: null, mode: 'send' });
+		fixture.detectChanges();
+		expect([page.mode(), page.from(), page.to(), page.fromName(), page.freeHere()]).toEqual([
+			'send',
+			'loc_bar',
+			'',
+			'Barasat',
+			2,
+		]);
+		expect(page.homes().map((l) => l.id)).toEqual(['loc_gar', 'loc_bar']);
+		expect(page.targets().map((l) => l.id)).not.toContain('loc_bar');
+		expect([page.route(), page.ready(), page.targetName()]).toEqual([null, false, '']);
+		const text = () => fixture.nativeElement.textContent as string;
+		expect(text()).toContain('tr_send_title');
+		expect(fixture.nativeElement.querySelector('#tr_send_from')).not.toBeNull();
+		expect(fixture.nativeElement.querySelector('#tr_needed_by')).toBeNull();
+		const routeTo = (id: string) => {
+			page.to.set(id);
+			fixture.detectChanges();
+			return page.route();
+		};
+		expect(routeTo('loc_gar')).toBe('challan');
+		expect(routeTo('loc_pop')).toBe('challan');
+		expect(routeTo('loc_wb2')).toBe('cgst_sgst');
+		expect(routeTo('loc_od')).toBe('igst');
+		expect([page.ready(), page.targetName(), text()]).toEqual([
+			true,
+			'Bhubaneswar',
+			expect.stringContaining('tr_send_route_igst'),
+		]);
+		expect(routeTo('loc_od0')).toBe('receiver_unregistered');
+		expect(page.ready()).toBe(false);
+		expect(text()).toContain('tr_problem_transfer_receiver_unregistered');
+		page.setFrom('loc_pop');
+		expect([page.from(), page.to(), page.route()]).toEqual(['loc_pop', 'loc_od0', 'sender_unregistered']);
+		page.setFrom('loc_od0');
+		expect(page.to()).toBe('');
+		page.setFrom('loc_bar');
+		page.to.set('loc_od');
+		page.quantity.set(2);
+		page.neededBy.set('2026-12-01');
+		page.note.set(' Puja window ');
+		fixture.detectChanges();
+		(fixture.nativeElement.querySelector('#tr_send') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(send).toHaveBeenCalledWith({
+			fromLocationId: 'loc_bar',
+			toLocationId: 'loc_od',
+			lines: [{ variantId: 'v_kan', quantity: 2 }],
+			neededBy: null,
+			forOrderId: null,
+			note: 'Puja window',
+		});
+		expect(modal.close).toHaveBeenCalledWith({ id: 'tr9' });
+		expect(page.rupees(50_000)).toBe('₹50,000');
+	});
+
+	it('sends from the first place worked at when the chip is elsewhere, and from nowhere with none', () => {
+		const away = mount(RequestPopup, { send: vi.fn() });
+		away.page.start({ view: { ...stock, here: 'loc_od' } as never, item: null, mode: 'send' });
+		away.fixture.detectChanges();
+		expect(away.page.from()).toBe('loc_gar');
+		const lone = mount(RequestPopup, { send: vi.fn() });
+		lone.page.start({ view: { ...stock, here: null, reach: ['loc_bar'] } as never, item: null, mode: 'send' });
+		lone.fixture.detectChanges();
+		expect([lone.page.from(), lone.fixture.nativeElement.querySelector('#tr_send_from')]).toEqual([
+			'loc_bar',
+			null,
+		]);
+		const none = mount(RequestPopup, { send: vi.fn() });
+		none.page.start({ view: { ...stock, here: null, reach: [] } as never, item: null, mode: 'send' });
+		expect([none.page.from(), none.page.fromName(), none.page.freeHere(), none.page.route()]).toEqual([
+			'',
+			'',
+			0,
+			null,
+		]);
+		const blank = mount(RequestPopup, { send: vi.fn() });
+		expect([blank.page.homes(), blank.page.targets(), blank.page.route()]).toEqual([[], [], null]);
 	});
 });
 
@@ -474,7 +613,18 @@ describe('a transfer’s page (N4–N6)', () => {
 			status: 'rejected',
 			rejectReason: 'Needed here',
 			crossGstin: true,
-			branchInvoice: { number: 'TI/26-27/000300' },
+			branchInvoice: {
+				number: 'TI/26-27/000300',
+				date: '2026-11-21',
+				fromGstin: '19DBYPS6736R1ZZ',
+				toGstin: '19DBYPS6736R2ZY',
+				taxableINR: 8_200,
+				igstINR: 0,
+				cgstINR: 205,
+				sgstINR: 205,
+				totalINR: 8_610,
+				ratePercent: 5,
+			},
 			sealNumber: 'S-1',
 			may: { decide: false, pack: false, receive: false, cancel: false },
 			lines: [line('a', { arrived: 2, valueINR: 8_200 }), line('b')],
@@ -488,11 +638,68 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(text).toContain('Needed here');
 		expect(text).toContain('TI/26-27/000300');
 		expect(text).toContain('₹8,200');
+		expect(text).toContain('tr_cgst');
+		expect(page.taxHeads(done['branchInvoice'] as never).map((h) => h.rate)).toEqual([' 2.5%', ' 2.5%']);
 		expect(page.stepAt(done as never, 'requested')).toBe('21 Nov 2026');
 		expect(page.stepAt(done as never, 'received')).toBeNull();
 		expect([page.text(null, 'piece'), page.date(null)]).toEqual(['—', '—']);
 		await page.print(done as never);
 		expect(page.problem()).toEqual({ key: 'cash_failed', params: { code: 'transfer_not_dispatched' } });
+		// Revision 6, C1: a sent transfer's first step, a branch invoice's tax rows and what was lost on the way.
+		const sent = view({
+			status: 'received_short',
+			startedBy: 'sender',
+			crossGstin: true,
+			short: 'transit_loss',
+			shortValueINR: 1_000,
+			lostInputTax: { cgstINR: 25, sgstINR: 25 },
+			branchInvoice: {
+				number: 'TI/26-27/000014',
+				date: '2026-11-29',
+				fromGstin: '19DBYPS6736R1ZZ',
+				toGstin: '21DBYPS6736R1ZX',
+				taxableINR: 60_000,
+				igstINR: 3_000,
+				cgstINR: 0,
+				sgstINR: 0,
+				totalINR: 63_000,
+				ratePercent: 5,
+			},
+			lines: [
+				line('a', { arrived: 1, title: 'Tant saree' }),
+				line('m', { soldBy: 'metre', quantity: 20, arrived: 20 }),
+			],
+			may: { decide: false, pack: false, receive: false, cancel: false },
+		});
+		const shown = mount(TransferPage, gatewayFor(sent), { id: 'tr1' });
+		await settle(shown.fixture);
+		const rows = shown.fixture.nativeElement.textContent as string;
+		for (const word of [
+			'tr_step_sent',
+			'tr_page_sub_sent',
+			'tr_igst',
+			'₹63,000',
+			'tr_lost_on_way',
+			'tr_lost_input_tax',
+			'₹50',
+		])
+			expect(rows).toContain(word);
+		expect(shown.page.stepKey(sent as never, 'packing')).toBe('tr_step_packing');
+		expect(shown.page.taxHeads(sent['branchInvoice'] as never)).toEqual([
+			{ key: 'tr_igst', amount: 3_000, rate: ' 5%' },
+		]);
+		expect(
+			shown.page.taxHeads({
+				...(sent['branchInvoice'] as object),
+				toGstin: '19DBYPS6736R2ZY',
+				ratePercent: null,
+			} as never),
+		).toEqual([
+			{ key: 'tr_cgst', amount: 0, rate: '' },
+			{ key: 'tr_sgst', amount: 0, rate: '' },
+		]);
+		expect(shown.page.lostText(sent as never)).toBe('1 Tant saree');
+		expect(page.stepKey(done as never, 'requested')).toBe('tr_step_requested');
 		const nothing = mount(TransferPage, gatewayFor(done));
 		expect([
 			nothing.page.checks(),
@@ -515,6 +722,7 @@ describe('the transfers gateway, words and routes', () => {
 			[() => gateway.list({ chip: 'all' }), 'GET', '?chip=all'],
 			[() => gateway.one('tr/1'), 'GET', '/tr%2F1'],
 			[() => gateway.request({} as never), 'POST', ''],
+			[() => gateway.send({} as never), 'POST', '/send'],
 			[() => gateway.decide('t', {} as never), 'POST', '/t/decide'],
 			[() => gateway.pack('t', {} as never), 'POST', '/t/pack'],
 			[() => gateway.receive('t', {} as never), 'POST', '/t/receive'],

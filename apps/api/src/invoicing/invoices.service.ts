@@ -47,6 +47,8 @@ export interface DispatchInput {
 	lineIds: readonly string[];
 	actorId: string | null;
 	at: string;
+	/** Q1 (developer, 30 Nov): a split's extra delivery charge, billed with the parcel sent separately. */
+	extraDeliveryINR?: number;
 }
 
 /**
@@ -165,7 +167,15 @@ export class InvoicesService {
 		const invoiced = new Set(issued.flatMap((i) => i.lines.map((l) => l.lineId)));
 		const lineIds = input.lineIds.filter((lineId) => !invoiced.has(lineId));
 		if (!lineIds.length) return pending;
-		return this.issue(input.order, lineIds, pending ? null : input.shipmentId, input.actorId, input.at, context);
+		return this.issue(
+			input.order,
+			lineIds,
+			pending ? null : input.shipmentId,
+			input.actorId,
+			input.at,
+			context,
+			input.extraDeliveryINR ?? 0,
+		);
 	}
 
 	/**
@@ -273,6 +283,7 @@ export class InvoicesService {
 		actorId: string | null,
 		at: string,
 		context: TransactionContext,
+		extraDeliveryINR = 0,
 	): Promise<TaxInvoice> {
 		const shipped = order.lines.flatMap((line) =>
 			line.lineId && lineIds.includes(line.lineId) && line.role !== 'bundle'
@@ -302,8 +313,9 @@ export class InvoicesService {
 		if (composition && interState)
 			throw new BadRequestException(accountsRefusal('invoice_problem:composition_inter_state'));
 		const inputs = await this.inputsOf(shipped);
-		// The delivery charge goes on the order's first invoice.
-		const shippingINR = earlier.length ? 0 : (order.shipping?.chargeINR ?? 0);
+		// The delivery charge goes on the order's first invoice; a split's extra charge on the parcel sent separately
+		// (Q1, 30 Nov), taxed with it at its goods' rate until the CA answers D20.1.
+		const shippingINR = (earlier.length ? 0 : (order.shipping?.chargeINR ?? 0)) + extraDeliveryINR;
 		const built = buildInvoiceLines(inputs, { interState, shippingINR, composition });
 		const problem = built.problems[0];
 		if (problem) {
@@ -360,6 +372,7 @@ export class InvoicesService {
 			interState,
 			lines: built.lines,
 			...built.totals,
+			extraDeliveryINR,
 			ratesPendingCa: true,
 			billOfSupply: composition,
 			voucherId: voucher.id,

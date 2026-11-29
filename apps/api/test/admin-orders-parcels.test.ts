@@ -73,8 +73,11 @@ function build(
 		withLinked?: boolean;
 		/** Line c carries a ₹400 coupon share (₹200 a piece), the order ₹400 off and ₹4,600 paid. */
 		withCoupon?: boolean;
+		/** Q1: the invoice the dispatch step answers with (left out: no invoice service). */
+		invoice?: { id: string; extraDeliveryINR: number };
 	} = {},
 ) {
+	const dispatched: { extraDeliveryINR?: number }[] = [];
 	let stored = order(options.status);
 	if (options.withCoupon)
 		stored = {
@@ -141,10 +144,17 @@ function build(
 		null,
 		(options.noNotices ? null : notices) as never,
 		null,
-		null,
+		(options.invoice
+			? {
+					issueAtDispatch: async (input: { extraDeliveryINR?: number }) => (
+						dispatched.push(input),
+						options.invoice
+					),
+				}
+			: null) as never,
 		null,
 	);
-	return { service, shipments, sold, notices, stored: () => stored };
+	return { service, shipments, sold, notices, dispatched, stored: () => stored };
 }
 
 const shipped = (extra: object = {}) => ({
@@ -233,6 +243,31 @@ describe('the first parcel', () => {
 			unshippedLineIds: ['b', 'c'],
 			canAddParcel: true,
 		});
+	});
+
+	it('bills the split’s extra charge on the invoice of the parcel sent separately, once (Q1, 30 Nov)', async () => {
+		const made = build({ invoice: { id: 'ti_9', extraDeliveryINR: 150 } });
+		await toShipped(made.service, { lineIds: ['a'], extraDeliveryINR: 150 });
+		expect(made.dispatched[0]).toMatchObject({ extraDeliveryINR: 0 });
+		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 150, extraInvoiceId: null });
+		await made.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(made.dispatched[1]).toMatchObject({ extraDeliveryINR: 150 });
+		expect(made.shipments[0]).toMatchObject({ extraInvoiceId: 'ti_9' });
+		// An invoice that didn't carry it (the parcel's pieces were invoiced before) leaves it unbilled.
+		const earlier = build({ invoice: { id: 'ti_8', extraDeliveryINR: 0 } });
+		await toShipped(earlier.service, { lineIds: ['a'], extraDeliveryINR: 150 });
+		await earlier.service.addParcel(
+			'ord_1',
+			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: earlier.stored().revision },
+			STAFF,
+			NOW,
+		);
+		expect(earlier.shipments[0]).toMatchObject({ extraInvoiceId: null });
 	});
 
 	it('starts a balance for an older order that had none', async () => {

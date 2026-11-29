@@ -58,6 +58,8 @@ export const TaxInvoice = z.object({
 	interState: z.boolean(),
 	lines: z.array(TaxInvoiceLine).min(1),
 	shippingINR: z.number().nonnegative().default(0),
+	/** Q1 (30 Nov): the part of `shippingINR` that is a split's extra delivery charge, billed with this parcel. */
+	extraDeliveryINR: z.number().nonnegative().default(0),
 	taxableINR: z.number().nonnegative(),
 	cgstINR: z.number().nonnegative(),
 	sgstINR: z.number().nonnegative(),

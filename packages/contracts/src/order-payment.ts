@@ -418,6 +418,11 @@ export const Shipment = z.object({
 	status: ShipmentStatus.nullable().default(null),
 	/** OD11: the extra delivery charge staff added when splitting the order into this parcel (₹0 when none). */
 	extraDeliveryINR: z.number().nonnegative().default(0),
+	/**
+	 * Q1 (developer, 30 Nov): the tax invoice that billed `extraDeliveryINR`, the invoice of the parcel sent separately;
+	 * null until a later parcel leaves (or when there is no charge).
+	 */
+	extraInvoiceId: z.string().nullable().default(null),
 	createdBy: z.string().nullable(),
 	createdAt: IsoDateTime,
 });

@@ -156,6 +156,18 @@ describe('tax invoices at dispatch (accounts brief D1, D3)', () => {
 		expect(debit).toBe(credit);
 	});
 
+	it('adds a split’s extra delivery charge to the parcel’s invoice at the goods’ rate (Q1, 30 Nov)', async () => {
+		const plain = await setup(true).service.issueAtDispatch(dispatch(order('5007')), {} as never);
+		const extra = await setup(true).service.issueAtDispatch(
+			{ ...dispatch(order('5007')), extraDeliveryINR: 150 },
+			{} as never,
+		);
+		expect(plain?.extraDeliveryINR).toBe(0);
+		expect(extra).toMatchObject({ extraDeliveryINR: 150 });
+		expect((extra?.shippingINR ?? 0) - (plain?.shippingINR ?? 0)).toBe(150);
+		expect((extra?.totalINR ?? 0) - (plain?.totalINR ?? 0)).toBe(150);
+	});
+
 	it('bills a shop order placed as a business by the business’s name, with its own tax ID (OD7)', async () => {
 		const { service } = setup(true);
 		const shop = order('5007');

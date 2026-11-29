@@ -165,10 +165,10 @@ test.describe('Split shipments (OD11)', () => {
 		await expect(popup(page)).toHaveCount(0);
 		await expect(page.locator('body')).toContainText('2 of 2 items shipped');
 
-		// A9: the orders list's line under the status.
+		// v5 § 7.3: the orders list's line under the status says where the pieces are.
 		await page.goto(`${ADMIN}/order`);
 		await page.waitForLoadState('networkidle');
-		await expect(page.locator('body')).toContainText('2 of 2 parcels shipped');
+		await expect(page.locator('body')).toContainText('2 on the way');
 		await shot(page, 'a9-orders-list', false);
 		await page.goBack();
 		await page.waitForLoadState('networkidle');

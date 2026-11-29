@@ -28,25 +28,25 @@ import {
 	type SavedAddressRow,
 } from '@saha-textile/contracts';
 import {
-	DuplicateOrderKeyError,
+	type AdminOrderRepository,
 	applyCoupons,
-	couponLineReason,
+	type BusinessRepository,
 	canOrderAtAll,
 	checkCredit,
-	decideInvoiceAddress,
-	derivePaymentStatus,
-	isPlaceable,
-	onAccountDueDate,
-	orderBalance,
-	warnIndiaBillingForeignCurrency,
-	type AdminOrderRepository,
-	type BusinessRepository,
 	type CouponContext,
 	type CouponDefinition,
 	type CouponLine,
+	couponLineReason,
 	type CouponRepository,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	type CustomerRepository,
+	decideInvoiceAddress,
+	derivePaymentStatus,
+	DuplicateOrderKeyError,
+	isPlaceable,
 	type LedgerRepository,
+	onAccountDueDate,
+	orderBalance,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type ShippingRuleRepository,
@@ -54,6 +54,7 @@ import {
 	type TransactionManagerPort,
 	walletPayment,
 	walletTake,
+	warnIndiaBillingForeignCurrency,
 } from '@saha-textile/core-domain';
 
 import { AddressBookService, type CheckedPostalAddress } from '../addresses/address-book.service';
@@ -140,7 +141,7 @@ export class AdminOrderCreateService {
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
 		/** A payment typed at checkout posts to the books with the order (Postings and Convert brief P1). */
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
-		/** The customer's shop wallet as a way to pay (owner, 29 Nov). */
+		/** The customer's wallet as a way to pay (owner, 29 Nov). */
 		@Optional()
 		@Inject(WalletService)
 		private readonly wallet: Pick<WalletService, 'available' | 'move'> | null = null,
@@ -379,7 +380,7 @@ export class AdminOrderCreateService {
 			walletShare && this.ledger
 				? await this.ledger.ensureRoleLedger(
 						'customer_wallet',
-						'Shop wallet balances',
+						CUSTOMER_WALLET_LEDGER_NAME,
 						'current_liabilities',
 						actor.id,
 					)
@@ -841,7 +842,7 @@ export class AdminOrderCreateService {
 		}
 		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
-		// The customer's shop wallet (owner, 29 Nov): a person's own balance, taken off when staff leave it ticked.
+		// The customer's wallet (owner, 29 Nov): a person's own balance, taken off when staff leave it ticked.
 		const balanceINR = this.wallet && buyer.kind === 'person' ? await this.wallet.available(buyer.customer.id) : 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
 		const wallet: AdminCheckoutQuote['wallet'] =

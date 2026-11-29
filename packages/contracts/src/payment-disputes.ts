@@ -97,7 +97,7 @@ export const PaymentDispute = z.object({
 	moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
 	bankLedgerId: Id.nullable().default(null),
 	note: z.string().trim().max(500).default(''),
-	/** The shop-wallet balance held while the dispute is open (money from this payment that went to the wallet). */
+	/** The wallet balance held while the dispute is open (money from this payment that went to the wallet). */
 	walletHeldINR: Rupees.default(0),
 	openVoucherId: Id.nullable().default(null),
 	close: PaymentDisputeClose.nullable().default(null),

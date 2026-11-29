@@ -17,7 +17,7 @@ export class StorefrontWalletController {
 
 	@Get()
 	@Header('Cache-Control', 'private, no-store')
-	@ApiOperation({ operationId: 'getMyWallet', summary: 'Your shop wallet: the balance and its entries' })
+	@ApiOperation({ operationId: 'getMyWallet', summary: 'Your wallet: the balance and its entries' })
 	view(
 		@Query(new ZodValidationPipe(WalletListQuery)) query: WalletListQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
@@ -39,7 +39,7 @@ export class AdminWalletController {
 	@RequirePermissions('customer.index')
 	@ApiOperation({
 		operationId: 'getCustomerWallet',
-		summary: 'A customer’s shop wallet: the balance and its entries',
+		summary: 'A customer’s wallet: the balance and its entries',
 	})
 	view(
 		@Param('id') id: string,

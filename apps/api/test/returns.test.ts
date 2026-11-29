@@ -88,7 +88,7 @@ interface Options {
 	/** A counter sale: no parcel, delivered on the day of its bill. */
 	counter?: boolean;
 	refunds?: unknown[];
-	/** The buyer's customer id, and the shop wallet's moves (owner, 29 Nov). */
+	/** The buyer's customer id, and the wallet's moves (owner, 29 Nov). */
 	customerId?: string;
 	wallet?: boolean;
 }
@@ -1063,7 +1063,7 @@ describe('Refund now (B5)', () => {
 		).rejects.toThrow('credit_note_refund_gateway_unavailable');
 	});
 
-	it('refunds a PayPal-paid order only to the shop wallet, in full, never through PayPal (owner, 29 Nov)', async () => {
+	it('refunds a PayPal-paid order only to the customer’s wallet, in full, never through PayPal (owner, 29 Nov)', async () => {
 		const refundCalls: unknown[] = [];
 		const dollars = {
 			id: 'pm_usd',

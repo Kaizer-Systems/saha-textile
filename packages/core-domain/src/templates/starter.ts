@@ -21,7 +21,7 @@ import {
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
-import { WALLET_LEDGERS } from '../wallet/wallet-rules';
+import { CUSTOMER_WALLET_LEDGERS, WALLET_LEDGERS } from '../wallet/wallet-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
@@ -182,6 +182,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds the shop wallet: what customers hold from refunds of PayPal payments, a current liability (owner, 29 Nov 2026); to be confirmed by the CA.';
 	const disputes =
 		'Adds what payment gateways hold back in disputes, what customers owe after a lost dispute, and bad debts written off (30 Nov 2026); to be confirmed by the CA.';
+	const renamedWallet =
+		'Names the wallet ledger Customer wallet balances: a wallet belongs to the customer account, a person or a business (30 Nov 2026). Books already set up keep their name until it is renamed on Accounts › Ledgers.';
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -271,6 +273,22 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 					groups: [...common.groups, PETTY_GROUP],
 				},
 				disputes,
+				'2026-11-30',
+			),
+			version(
+				8,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP],
+				},
+				renamedWallet,
 				'2026-11-30',
 			),
 		]),

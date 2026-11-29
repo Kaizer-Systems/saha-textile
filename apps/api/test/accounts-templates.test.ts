@@ -62,7 +62,7 @@ describe('accounts templates library (T2)', () => {
 			updateAvailable: false,
 		});
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 7,
+			latestVersion: 8,
 			validFrom: '2026-11-30',
 			caReview: 'pending',
 		});
@@ -81,7 +81,7 @@ describe('accounts templates library (T2)', () => {
 		] as never[]);
 		const rows = await service.library();
 		expect(rows.find((r) => r.code === 'CH-COMMON')).toMatchObject({
-			latestVersion: 7,
+			latestVersion: 8,
 			installedVersion: 1,
 			updateAvailable: true,
 		});
@@ -129,14 +129,14 @@ describe('accounts templates library (T2)', () => {
 		const { stores, service } = serviceFor(null);
 		const { chart, picks } = await service.startingChart();
 		expect(picks).toEqual([
-			{ code: 'CH-COMMON', version: 7 },
+			{ code: 'CH-COMMON', version: 8 },
 			{ code: 'CH-PROP', version: 2 },
 		]);
 		expect(chart.ledgers.find((l) => l.key === 'legal_fees')?.roles).toEqual(['legal_fees']);
 		await service.recordInstalls(picks);
 		await service.recordInstalls([{ code: 'CH-FIRM', version: 1 }]);
 		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([
-			['CH-COMMON', 7],
+			['CH-COMMON', 8],
 			['CH-PROP', 2],
 		]);
 		expect(await service.kind()).toBe('proprietorship');
@@ -239,7 +239,7 @@ describe('accounts templates library (T2)', () => {
 		expect(opens).toMatchObject({ locked: 10, booksSetUp: false });
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-SCH3-BS', 'RP-SCH3-PL']);
 		expect(opens.charts.map((c) => [c.code, c.version])).toEqual([
-			['CH-COMMON', 7],
+			['CH-COMMON', 8],
 			['CH-PVT', 3],
 		]);
 		expect(opens.taxRules).toEqual([

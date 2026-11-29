@@ -143,7 +143,7 @@ export const COLLECTION_NAMES = {
 	CreditNote: 'creditNotes',
 	DebitNote: 'debitNotes',
 	RefundVoucher: 'refundVouchers',
-	/** The shop wallet (owner, 29 Nov 2026): a balance per customer and every entry that moved it. */
+	/** The customer wallet (owner, 29 Nov 2026): a balance per customer and every entry that moved it. */
 	CustomerWallet: 'customerWallets',
 	WalletEntry: 'walletEntries',
 	/** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */

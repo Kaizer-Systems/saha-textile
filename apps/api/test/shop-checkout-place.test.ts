@@ -50,7 +50,7 @@ interface Options {
 	cantShip?: boolean;
 	groups?: unknown[];
 	current?: Partial<Order> | null;
-	/** The shop wallet (owner, 29 Nov): its balance, and what the order's wallet payments add up to. */
+	/** The customer wallet (owner, 29 Nov): its balance, and what the order's wallet payments add up to. */
 	walletBalance?: number;
 	walletPaidINR?: number;
 }
@@ -314,7 +314,7 @@ describe('shop checkout Pay: an order already made', () => {
 	});
 });
 
-describe('shop checkout: the shop wallet (owner, 29 Nov)', () => {
+describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 	const withWallet = (over: Record<string, unknown> = {}) =>
 		({ ...(place() as object), useWallet: true, ...over }) as never;
 

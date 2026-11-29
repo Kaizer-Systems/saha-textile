@@ -69,7 +69,12 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 				ledgers: [{ id: 'led_role_customer_wallet', active: true, roles: ['customer_wallet'] }],
 			});
 		expect(
-			await made.service.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', null),
+			await made.service.ensureRoleLedger(
+				'customer_wallet',
+				'Customer wallet balances',
+				'current_liabilities',
+				null,
+			),
 		).toBe('led_role_customer_wallet');
 		// The fixed id belongs to a switched-off ledger: one new active ledger under its own id, never the old one.
 		const off = build({
@@ -80,7 +85,7 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 		});
 		const id = await off.service.ensureRoleLedger(
 			'customer_wallet',
-			'Shop wallet balances',
+			'Customer wallet balances',
 			'current_liabilities',
 			null,
 		);
@@ -99,7 +104,7 @@ describe('a role’s first ledger made at the same moment twice (review B8)', ()
 			throw failure;
 		});
 		await expect(
-			down.service.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', null),
+			down.service.ensureRoleLedger('customer_wallet', 'Customer wallet balances', 'current_liabilities', null),
 		).rejects.toBe(failure);
 	});
 });

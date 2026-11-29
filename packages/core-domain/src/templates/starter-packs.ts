@@ -533,7 +533,7 @@ export const APPROPRIATION_V2 = report([
 ]);
 
 /**
- * Version 2 of a balance sheet (owner, 29 Nov 2026): the same lines, with the shop wallet's ledger read under other
+ * Version 2 of a balance sheet (owner, 29 Nov 2026): the same lines, with the wallet's ledger read under other
  * current liabilities, next to customer advances. Version 1 stays exactly as installed.
  */
 export function withWalletLine(sheet: ReportTemplateContent): ReportTemplateContent {
@@ -550,7 +550,7 @@ const WALLET_LINE =
 	'Adds the shop wallet balances under other current liabilities (owner, 29 Nov 2026); to be confirmed by the CA.';
 
 /**
- * Version 3 of a balance sheet (30 Nov 2026): the shop wallet read by its role, so a wallet ledger made at first use is
+ * Version 3 of a balance sheet (30 Nov 2026): the customer's wallet read by its role, so a wallet ledger made at first use is
  * found too (version 2 read it by the starting chart's key only), and what payment gateways hold in disputes under
  * other current assets. Versions 1 and 2 stay exactly as installed.
  */

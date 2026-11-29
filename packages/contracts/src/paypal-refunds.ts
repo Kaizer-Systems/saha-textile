@@ -6,7 +6,7 @@ import { IsoDate } from './purchasing';
 /**
  * "Refunded in PayPal" (wallet brief W11, approved 29 Nov 2026; CA A2.5 (a)): the rare refund staff make inside PayPal
  * itself, recorded on the order afterwards for the books only. Nothing is sent to PayPal or to the customer. It settles
- * what the customer was owed on one document (a credit note, a refund voucher that went to the shop wallet, or a
+ * what the customer was owed on one document (a credit note, a refund voucher that went to the customer's wallet, or a
  * cancelled order's payment), books the rupees PayPal really took, PayPal's fee and its GST, and puts the difference to
  * Exchange gain or loss. The same record takes a dispute PayPal settled or a chargeback (Q4).
  */

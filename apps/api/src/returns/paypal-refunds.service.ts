@@ -12,15 +12,16 @@ import {
 import {
 	type AdminOrderRepository,
 	type CreditNoteRepository,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	ledgerClass,
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type OrderPaymentRepository,
-	type PaypalRefundRepository,
 	paypalRefundDifference,
 	paypalRefundPosting,
 	paypalRefundRate,
+	type PaypalRefundRepository,
 	receiptLanding,
 	refundLeft,
 	type RefundVoucherRepository,
@@ -111,7 +112,7 @@ export class PaypalRefundsService {
 				? {
 						id: await this.ledger.ensureRoleLedger(
 							'customer_wallet',
-							'Shop wallet balances',
+							CUSTOMER_WALLET_LEDGER_NAME,
 							'current_liabilities',
 							actorId,
 						),

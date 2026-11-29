@@ -20,20 +20,21 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	cancelCharge,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	gatewayRefundReference,
 	istDay,
 	ledgerClass,
 	type LocationRepository,
 	type OrderPaymentRepository,
-	cancelCharge,
 	refundablePayments,
 	refundInPaymentCurrency,
-	refundsToWallet,
 	refundLeft,
 	refundStatusOf,
-	type RefundVoucherRepository,
+	refundsToWallet,
 	refundVoucherPosting,
+	type RefundVoucherRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -91,7 +92,7 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(ReturnsService)
 		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment'> | null = null,
-		// Owner, 29 Nov: PayPal payments (and the wallet's own share) go back to the shop wallet, never through PayPal.
+		// Owner, 29 Nov: PayPal payments (and the wallet's own share) go back to the customer's wallet, never through PayPal.
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 		@Optional()
 		@Inject(OrderSettingsService)
@@ -99,7 +100,7 @@ export class RefundVouchersService {
 	) {}
 
 	/**
-	 * Where one payment goes back: the shop wallet for a PayPal payment or the wallet's own share, whatever was asked;
+	 * Where one payment goes back: the customer's wallet for a PayPal payment or the wallet's own share, whatever was asked;
 	 * otherwise as asked. Asking for the wallet for a rupee payment is refused.
 	 */
 	private howFor(payment: OrderPayment, asked: Refunding): Refunding {
@@ -491,9 +492,9 @@ export class RefundVouchersService {
 		return { ...voucher, voucherId: posted.id };
 	}
 
-	/** The shop wallet's ledger; books set up before it existed get it at first use (no migration). */
+	/** The customer wallet's ledger; books set up before it existed get it at first use (no migration). */
 	private walletLedger(by: string | null): Promise<string> {
-		return this.ledger.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', by);
+		return this.ledger.ensureRoleLedger('customer_wallet', CUSTOMER_WALLET_LEDGER_NAME, 'current_liabilities', by);
 	}
 
 	/** The voucher's money into the customer's wallet, in the voucher's transaction (once: keyed by the voucher). */

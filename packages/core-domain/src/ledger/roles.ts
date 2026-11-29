@@ -37,7 +37,7 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 		'paymentDispute',
 	),
 	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt', 'paypalRefund', 'paymentDispute'),
-	// The shop wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
+	// The customer wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
 	// types, so books without the ledger yet still post every other refund (the ledger is made at first use).
 	ledger('customer_wallet', 'walletRefund', 'walletSpend'),
 	ledger('cost_of_goods_sold', 'taxInvoice', 'creditNote', 'debitNote'),

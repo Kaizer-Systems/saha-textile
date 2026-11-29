@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { harness, makeOrder } from './shop-payments-harness';
 
-/** The shop wallet as a way to pay (owner, 29 Nov): its share, an order it pays in full, and its return. */
+/** The customer wallet as a way to pay (owner, 29 Nov): its share, an order it pays in full, and its return. */
 
 const NOW = new Date('2026-11-29T10:00:00.000Z');
 const withBuyer = (over: Record<string, unknown> = {}) =>
@@ -37,7 +37,7 @@ function walletHarness(options: { short?: boolean; boom?: boolean; currency?: st
 	return { ...h, moves, posted, refunded };
 }
 
-describe('the shop wallet’s share of an order', () => {
+describe('the wallet’s share of an order', () => {
 	it('is a received payment with its receipt and posting, and a spend on the wallet', async () => {
 		const h = walletHarness();
 		const order = h.orders.get('ord_1') as Order;

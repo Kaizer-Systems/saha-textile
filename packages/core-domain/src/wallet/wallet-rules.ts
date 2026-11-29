@@ -7,15 +7,16 @@ import type {
 } from '@saha-textile/contracts';
 
 /**
- * Shop wallet rules (owner, 29 Nov 2026). Pure: the API asks them what a refund or an order does to a customer's
- * wallet, and posts what they say.
+ * Customer wallet rules (owner, 29 Nov 2026; "the customer account's wallet", developer, 30 Nov). Pure: the API asks
+ * them what a refund or an order does to a customer's wallet, and posts what they say. A customer is a person or a
+ * business account.
  */
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
 
 /**
- * Whether a payment's refunds go to the shop wallet: everything paid through PayPal (never refunded through PayPal),
+ * Whether a payment's refunds go to the customer's wallet: everything paid through PayPal (never refunded through PayPal),
  * and the wallet's own share of an order (CA A2.1–A2.2 (b): each part goes back where it came from). Rupee payments
  * by card, UPI, bank or cash go back the way they came.
  */
@@ -44,9 +45,9 @@ export function walletKey(type: WalletDocumentType, id: string, kind: WalletEntr
 }
 
 /**
- * The shop wallet's ledger, added to the shared chart as its own template version (CH-COMMON v6): what customers hold
- * in their wallets, a current liability per customer, never mixed with an order's advance. Books set up earlier get it
- * at first posting, and on the balance sheet once the new report versions are installed.
+ * The wallet's ledger as CH-COMMON v6 and v7 added it: what customers hold in their wallets, a current liability per
+ * customer, never mixed with an order's advance. Books set up earlier get it at first posting, and on the balance sheet
+ * once the new report versions are installed. Published versions never change, so its first name stays here.
  */
 export const WALLET_LEDGERS: ChartTemplateLedger[] = [
 	{
@@ -61,8 +62,21 @@ export const WALLET_LEDGERS: ChartTemplateLedger[] = [
 ];
 
 /**
- * The shop wallet's share of an order as a payment of its own (owner, 29 Nov): received at once, in the order's
- * currency at what it took off, with its receipt and the Shop wallet balances ledger it came from. A tender, never a
+ * The wallet ledger's name from CH-COMMON v8 on (developer, 30 Nov 2026: "just wallet or customer wallet"), and the name
+ * a ledger made at first use gets. Books already set up keep the name they have until someone renames it on Accounts ›
+ * Ledgers; reports find it by its role, so nothing depends on the name.
+ */
+export const CUSTOMER_WALLET_LEDGER_NAME = 'Customer wallet balances';
+
+/** CH-COMMON v8: the same ledger under its new name. */
+export const CUSTOMER_WALLET_LEDGERS: ChartTemplateLedger[] = WALLET_LEDGERS.map((ledger) => ({
+	...ledger,
+	name: CUSTOMER_WALLET_LEDGER_NAME,
+}));
+
+/**
+ * The wallet's share of an order as a payment of its own (owner, 29 Nov): received at once, in the order's currency at
+ * what it took off, with its receipt and the wallet's ledger it came from. A tender, never a
  * discount: the order and its invoice keep their full value.
  */
 export function walletPayment(input: {

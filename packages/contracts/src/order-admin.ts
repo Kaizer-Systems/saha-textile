@@ -361,7 +361,7 @@ export const AdminOrderCreate = z.object({
 	comment: z.string().trim().max(1000).nullable().default(null),
 	/** Sent by the screen so a double click can't create two orders. */
 	idempotencyKey: z.string().min(16).max(80),
-	/** Owner, 29 Nov: take the customer's shop wallet balance off this order (ticked; staff may untick). */
+	/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */
 	useWallet: z.boolean().default(false),
 	/** What the screen showed at Place order (wallet brief Q7); a different answer stops it with the new figures. */
 	expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
@@ -415,7 +415,7 @@ export const AdminCheckoutQuote = z.object({
 	methodsOff: z.array(z.object({ method: z.string(), reason: z.string() })),
 	/** How long a payment request made at checkout lasts (Settings › Orders), for "Valid until" (ck01). */
 	linkValidDays: z.number().int().min(1).max(30).default(7),
-	/** The customer's shop wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
+	/** The customer's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
 	wallet: CheckoutWallet.nullable().default(null),
 });
 export type AdminCheckoutQuote = z.infer<typeof AdminCheckoutQuote>;

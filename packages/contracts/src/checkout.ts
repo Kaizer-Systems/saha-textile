@@ -61,7 +61,7 @@ export const CheckoutRequest = z.object({
 	addressInIndia: AddressInIndiaInput.nullable().default(null),
 	currency: z.string().length(3),
 	couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
-	/** Owner, 29 Nov: take the shop wallet's balance off this order (the step starts ticked; the shopper may untick). */
+	/** Owner, 29 Nov: take the wallet's balance off this order (the step starts ticked; the shopper may untick). */
 	useWallet: z.boolean().default(false),
 	/**
 	 * What the screen showed when Pay was pressed (wallet brief Q7): when the server's figures differ (our rate moved),
@@ -71,7 +71,7 @@ export const CheckoutRequest = z.object({
 });
 export type CheckoutRequest = z.infer<typeof CheckoutRequest>;
 
-/** The shop wallet at checkout: its balance, what it takes off this order (in rupees and the order's currency). */
+/** The customer wallet at checkout: its balance, what it takes off this order (in rupees and the order's currency). */
 export const CheckoutWallet = z.object({
 	balanceINR: z.number().nonnegative(),
 	takesINR: z.number().nonnegative(),
@@ -151,7 +151,7 @@ export const CheckoutHandoff = z.object({
 		z.object({ kind: z.literal('form-post'), url: z.string(), fields: z.record(z.string(), z.string()) }),
 		/** PayPal JS SDK v6 on the page: the server-made PayPal order id. */
 		z.object({ kind: z.literal('paypal-sdk'), paypalOrderId: z.string() }),
-		/** The shop wallet paid the whole order: it is placed, with nothing to pay at a gateway. */
+		/** The customer wallet paid the whole order: it is placed, with nothing to pay at a gateway. */
 		z.object({ kind: z.literal('none') }),
 	]),
 });

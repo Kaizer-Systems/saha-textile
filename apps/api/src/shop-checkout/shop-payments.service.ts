@@ -18,26 +18,27 @@ import {
 	type PaymentAttempt,
 } from '@saha-textile/contracts';
 import {
-	CouponUsedUpError,
+	type AdminOrderRepository,
 	attemptIdFor,
+	type CartRepository,
+	type CouponRepository,
+	CouponUsedUpError,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	decidePaymentResult,
 	expectedSettlement,
 	holdIsLive,
 	nextAttemptCheck,
-	paymentPopup,
-	refundsToWallet,
-	type AdminOrderRepository,
-	type CartRepository,
-	type CouponRepository,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentAttemptRepository,
+	type PaymentGatewayPort,
+	paymentPopup,
 	type PaymentReport,
 	type PaymentRequestRepository,
+	refundsToWallet,
 	type ShippingRuleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
-	type PaymentGatewayPort,
 	walletPayment,
 } from '@saha-textile/core-domain';
 
@@ -146,7 +147,7 @@ export class ShopPaymentsService {
 		@Optional()
 		@Inject(ORDER_SETTINGS_REPOSITORY)
 		private readonly orderSettings: OrderSettingsRepository | null = null,
-		/** The shop wallet as a way to pay (owner, 29 Nov); last, like the ones above. */
+		/** The customer wallet as a way to pay (owner, 29 Nov); last, like the ones above. */
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 		@Optional()
 		@Inject(LedgerService)
@@ -161,11 +162,11 @@ export class ShopPaymentsService {
 		private readonly disputes: Pick<PaymentDisputesService, 'draft'> | null = null,
 	) {}
 
-	/* ------------------------------------------------------------------ the shop wallet */
+	/* ------------------------------------------------------------------ the customer's wallet */
 
 	/**
-	 * The shop wallet's share of a new order (owner, 29 Nov): a received payment of its own (a tender, never a discount)
-	 * with its receipt, the spend on the customer's wallet, and its posting (Shop wallet balances to Customer advances),
+	 * The customer wallet's share of a new order (owner, 29 Nov): a received payment of its own (a tender, never a discount)
+	 * with its receipt, the spend on the customer's wallet, and its posting (the wallet's ledger to Customer advances),
 	 * all in the order's own transaction. A balance spent elsewhere meanwhile stops Pay with `wallet_balance_changed`.
 	 */
 	async spendWallet(
@@ -176,12 +177,10 @@ export class ShopPaymentsService {
 	): Promise<OrderPayment> {
 		const customerId = order.buyer?.customerId;
 		if (!this.wallet || !this.ledger || !customerId)
-			throw new ConflictException(
-				codedRefusal('wallet_unavailable', 'The shop wallet is not available', 'wallet'),
-			);
+			throw new ConflictException(codedRefusal('wallet_unavailable', 'The wallet is not available', 'wallet'));
 		const ledgerId = await this.ledger.ensureRoleLedger(
 			'customer_wallet',
-			'Shop wallet balances',
+			CUSTOMER_WALLET_LEDGER_NAME,
 			'current_liabilities',
 			null,
 		);
@@ -219,7 +218,7 @@ export class ShopPaymentsService {
 		return payment;
 	}
 
-	/** The shop wallet paid the whole order: it is placed now, as a gateway payment would place it. */
+	/** The customer wallet paid the whole order: it is placed now, as a gateway payment would place it. */
 	async placedByWallet(order: Order, now: Date): Promise<Order> {
 		const at = now.toISOString();
 		await this.transactions.withTransaction(async (context) => {
@@ -242,7 +241,7 @@ export class ShopPaymentsService {
 		return after;
 	}
 
-	/** What the gateway still has to take: the order less the shop wallet's share (in rupees and in its currency). */
+	/** What the gateway still has to take: the order less the wallet's share (in rupees and in its currency). */
 	private async stillDue(order: Order): Promise<{ inr: number; amount: number }> {
 		const wallet = (await this.payments.listByOrder(order.id)).filter(
 			(p) => p.method === 'wallet' && p.state === 'received',
@@ -280,7 +279,7 @@ export class ShopPaymentsService {
 		if (!port) {
 			throw new ConflictException(codedRefusal('pay_blocked', 'Pay is off', 'currency', { reason: 'noGateway' }));
 		}
-		// The shop wallet's share is paid already; the gateway takes the rest.
+		// The customer wallet's share is paid already; the gateway takes the rest.
 		const due = await this.stillDue(order);
 		const amount = due.amount;
 		const at = now.toISOString();
@@ -732,7 +731,7 @@ export class ShopPaymentsService {
 				return row;
 			});
 		}
-		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the shop wallet.
+		// Owner, 29 Nov: PayPal money is never sent back through PayPal; its refund voucher puts it in the customer's wallet.
 		let outcome: NonNullable<PaymentAttempt['refund']>['outcome'] = 'unknown';
 		if (attempt.gateway === 'paypal') outcome = 'accepted';
 		else {

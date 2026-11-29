@@ -18,7 +18,7 @@ export const RefundVoucherReason = z.enum([
 ]);
 export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
 
-/** `wallet`: a PayPal payment, or the wallet's own share of an order, goes back to the shop wallet (owner, 29 Nov). */
+/** `wallet`: a PayPal payment, or the wallet's own share of an order, goes back to the customer's wallet (owner, 29 Nov). */
 export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet']);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
@@ -68,7 +68,7 @@ export const RefundByHand = z.object({
 export type RefundByHand = z.infer<typeof RefundByHand>;
 
 /**
- * How a rupee payment goes back. A PayPal payment (and the wallet's own share) always goes to the shop wallet, whatever
+ * How a rupee payment goes back. A PayPal payment (and the wallet's own share) always goes to the customer's wallet, whatever
  * is chosen here; `wallet` may be sent for an order paid only that way.
  */
 export const RefundHowWrite = z.discriminatedUnion('how', [

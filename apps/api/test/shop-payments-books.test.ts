@@ -237,7 +237,7 @@ describe('settling an attempt', () => {
 });
 
 describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
-	it('is never sent back through PayPal: its refund voucher puts it in the shop wallet, in the same step', async () => {
+	it('is never sent back through PayPal: its refund voucher puts it in the customer’s wallet, in the same step', async () => {
 		const asked: unknown[][] = [];
 		const h = harness({
 			order: makeOrder({ currency: 'USD' }),

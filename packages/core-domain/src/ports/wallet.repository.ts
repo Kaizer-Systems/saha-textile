@@ -3,7 +3,7 @@ import type { WalletEntry, WalletListQuery, WalletMove } from '@saha-textile/con
 import type { TransactionContext } from './transaction-manager.port';
 
 /**
- * The shop wallet's store (owner, 29 Nov 2026). The balance moves only by applying an entry, and in the same step as
+ * The customer wallet's store (owner, 29 Nov 2026). The balance moves only by applying an entry, and in the same step as
  * the entry is written, so the two can never disagree.
  */
 export interface WalletRepository {

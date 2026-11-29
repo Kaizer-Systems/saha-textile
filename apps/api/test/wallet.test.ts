@@ -8,7 +8,7 @@ import { AdminWalletController, StorefrontWalletController } from '../src/wallet
 import { WalletModule } from '../src/wallet/wallet.module';
 import { WalletService } from '../src/wallet/wallet.service';
 
-/** The shop wallet (owner, 29 Nov 2026): moves from documents, once each, and the two read routes. */
+/** The customer wallet (owner, 29 Nov 2026): moves from documents, once each, and the two read routes. */
 
 function store() {
 	const entries: WalletEntry[] = [];
@@ -42,7 +42,7 @@ const refund = {
 	by: 'adm_1',
 };
 
-describe('shop wallet service', () => {
+describe('customer wallet service', () => {
 	it('puts a refund in and a spend out, each once, keyed by its document', async () => {
 		const { service, entries } = store();
 		const credit = await service.move(refund, AT);
@@ -108,7 +108,7 @@ describe('a refund paid in PayPal instead', () => {
 	});
 });
 
-describe('shop wallet routes', () => {
+describe('customer wallet routes', () => {
 	const calls: unknown[][] = [];
 	const service = { view: async (...args: unknown[]) => (calls.push(args), 'view') };
 	const query = { page: 1, pageSize: 20 };
@@ -127,7 +127,7 @@ describe('shop wallet routes', () => {
 	});
 });
 
-describe('shop wallet wiring', () => {
+describe('customer wallet wiring', () => {
 	it('is imported wherever it is injected, so refunds never meet a missing wallet (optional injection is null otherwise)', () => {
 		for (const module of [ReturnsModule, ShopCheckoutModule])
 			expect(Reflect.getMetadata('imports', module)).toContain(WalletModule);

@@ -19,7 +19,7 @@ import { IsoDate } from './purchasing';
  */
 
 /**
- * `cash` and `card` are taken at a store's counter (accounts brief P2). `wallet` is the shop wallet's share of an order
+ * `cash` and `card` are taken at a store's counter (accounts brief P2). `wallet` is the wallet's share of an order
  * (owner, 29 Nov 2026): a payment, never a discount, so the invoice keeps its full value.
  */
 export const PaymentMethod = z.enum([

@@ -25,9 +25,10 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
-	type CreditNoteRepository,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
+	type CreditNoteRepository,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	disputedShareINR,
 	disputeLostPosting,
@@ -286,7 +287,7 @@ export class PaymentDisputesService {
 				? {
 						id: await this.ledger.ensureRoleLedger(
 							'customer_wallet',
-							'Shop wallet balances',
+							CUSTOMER_WALLET_LEDGER_NAME,
 							'current_liabilities',
 							actorId,
 						),

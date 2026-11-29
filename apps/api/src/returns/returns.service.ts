@@ -42,38 +42,38 @@ import {
 import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
-	type CreditNoteRepository,
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNoteDeadline,
 	creditNotePosting,
 	creditNoteProblems,
-	type DebitNoteRepository,
+	type CreditNoteRepository,
+	CUSTOMER_WALLET_LEDGER_NAME,
 	debitNotePosting,
+	type DebitNoteRepository,
 	deliveryShareLine,
 	gatewayRefundReference,
-	refundInPaymentCurrency,
-	refundsToWallet,
-	rolesOf,
-	inputTaxReversalPosting,
-	type LedgerRepository,
 	type GstReturnRepository,
+	inputTaxReversalPosting,
 	type InventoryCostLayerRepository,
-	type OrderPaymentRepository,
 	istDay,
 	ledgerClass,
+	type LedgerRepository,
 	noteTotals,
 	oppositePosting,
+	type OrderPaymentRepository,
 	type OrderReturnRepository,
 	type PeriodLockRepository,
 	periodStateOf,
+	piecesOf,
 	priceAdjustmentLines,
 	type ProductVariantRepository,
+	refundInPaymentCurrency,
+	refundsToWallet,
 	type RefundVoucherRepository,
 	restockCost,
-	piecesOf,
 	returnWindow,
-	writeOffInputTax,
+	rolesOf,
 	type ShipmentRepository,
 	type SiteSettingsRepository,
 	type StockHoldRepository,
@@ -81,6 +81,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	writeOffInputTax,
 } from '@saha-textile/core-domain';
 
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
@@ -173,7 +174,7 @@ export class ReturnsService {
 		@Optional()
 		@Inject(CHECKOUT_GATEWAYS)
 		private readonly gateways: CheckoutGateways | null = null,
-		// Owner, 29 Nov: an order paid through PayPal is refunded to the shop wallet, never through PayPal.
+		// Owner, 29 Nov: an order paid through PayPal is refunded to the customer's wallet, never through PayPal.
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
 	) {}
 
@@ -1219,7 +1220,7 @@ export class ReturnsService {
 			ledger = {
 				id: await this.ledger.ensureRoleLedger(
 					'customer_wallet',
-					'Shop wallet balances',
+					CUSTOMER_WALLET_LEDGER_NAME,
 					'current_liabilities',
 					actorId,
 				),

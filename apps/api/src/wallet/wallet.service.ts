@@ -26,7 +26,7 @@ export interface WalletMoveInput {
 const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 
 /**
- * The shop wallet (owner, 29 Nov 2026): refunds of PayPal-paid orders in, spends on orders out, each from its own
+ * The customer wallet (owner, 29 Nov 2026): refunds of PayPal-paid orders in, spends on orders out, each from its own
  * document and in that document's transaction. Applying the same document twice returns the first entry unchanged.
  */
 @Injectable()

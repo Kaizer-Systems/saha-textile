@@ -39,7 +39,7 @@ interface Options {
 	/** OD11 Q2: what the order shows as paid ahead after the pieces went (null: no balance). */
 	paidAheadINR?: number | null;
 	noCreditNotes?: boolean;
-	/** The shop wallet (owner, 29 Nov): its moves, the buyer's customer id, the PayPal cancel charge setting. */
+	/** The customer wallet (owner, 29 Nov): its moves, the buyer's customer id, the PayPal cancel charge setting. */
 	wallet?: boolean;
 	customerId?: string;
 	percent?: number | null;
@@ -618,7 +618,7 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 	});
 });
 
-describe('PayPal payments go back to the shop wallet (owner, 29 Nov)', () => {
+describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', () => {
 	const paypal = (patch: Record<string, unknown> = {}) =>
 		payment({
 			id: 'pay_pp',

@@ -44,7 +44,7 @@ const METHOD_WORDS: Readonly<Record<OrderPayment['method'], string>> = {
 	setOff: 'Set-off',
 	cash: 'Cash',
 	card: 'Card',
-	wallet: 'Shop wallet',
+	wallet: 'Wallet',
 };
 
 /** ₹23,050 · £280.97: whole rupees, two decimals for other currencies. */

@@ -238,7 +238,7 @@ export class OrderCheckout {
 			// ck05: the cash-on-delivery note goes on the order's first history line.
 			comment: this.method() === 'cashOnDelivery' && this.note().trim() ? this.note().trim() : null,
 			idempotencyKey: this.key,
-			// The shop wallet step comes with its approved screens (wallet brief W6); until then it isn't used.
+			// The customer wallet step comes with its approved screens (wallet brief W6); until then it isn't used.
 			useWallet: false,
 			expected: null,
 		};

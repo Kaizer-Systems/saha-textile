@@ -2,7 +2,7 @@
  * "Refunded in PayPal" (wallet brief W11, CA A2.5 (a), approved 29 Nov 2026), with the accounts chat's ledger rules:
  * the money side comes out of where PayPal took it (its clearing ledger, or the bank it debited); what the customer was
  * owed is settled on the side its document left it (their debt after a credit note, their advance after a cancellation,
- * the shop wallet after a wallet refund); the difference goes to Exchange gain or loss; PayPal's fee is Gateway charges,
+ * the customer's wallet after a wallet refund); the difference goes to Exchange gain or loss; PayPal's fee is Gateway charges,
  * with its GST as input IGST only when PayPal's tax invoice shows it.
  */
 

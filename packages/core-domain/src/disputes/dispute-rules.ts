@@ -116,7 +116,7 @@ export interface LostSplit {
 }
 
 /**
- * What a lost dispute settles, in this order: money that also went to the shop wallet and is still there (taken back),
+ * What a lost dispute settles, in this order: money that also went to the customer's wallet and is still there (taken back),
  * the payment still held as an advance (not invoiced), a credit note when the goods came back, and the rest is owed by
  * the customer (a receivable, recovered or written off later). Never more than `owedINR` in all.
  */

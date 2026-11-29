@@ -122,7 +122,7 @@ export class ShopCheckoutService {
 		@Inject(SHIPPING_RULE_REPOSITORY) private readonly shippingRules: ShippingRuleRepository,
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
-		/** The shop wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
+		/** The customer wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'available'> | null = null,
 		@Optional()
 		@Inject(ORDER_PAYMENT_REPOSITORY)
@@ -157,7 +157,7 @@ export class ShopCheckoutService {
 		const order = existing
 			? await this.reuse(existing, now)
 			: await this.create(input, principal, key, locale, now);
-		// The shop wallet paid it all: placed now, nothing to pay at a gateway.
+		// The customer wallet paid it all: placed now, nothing to pay at a gateway.
 		if (order.status === 'awaiting_payment' && (await this.walletCovers(order))) {
 			const placed = await this.payments.placedByWallet(order, now);
 			return { orderId: placed.id, orderNumber: placed.orderNumber, handoff: { kind: 'none' } };
@@ -169,7 +169,7 @@ export class ShopCheckoutService {
 		return { orderId: order.id, orderNumber: order.orderNumber, handoff: attempt.handoff };
 	}
 
-	/** Whether the shop wallet's share already pays the whole order. */
+	/** Whether the wallet's share already pays the whole order. */
 	private async walletCovers(order: Order): Promise<boolean> {
 		if (!this.walletPayments) return false;
 		const paid = (await this.walletPayments.listByOrder(order.id))
@@ -620,7 +620,7 @@ export class ShopCheckoutService {
 					})()
 				: null;
 
-		// The shop wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
+		// The customer wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
 		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026).
 		const balanceINR = this.wallet ? await this.wallet.available(customer.id) : 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;

@@ -255,7 +255,7 @@ export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
  */
 export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
-	/** An order paid through PayPal: its refunds go only to the shop wallet, in full (owner, 29 Nov). */
+	/** An order paid through PayPal: its refunds go only to the customer's wallet, in full (owner, 29 Nov). */
 	z.object({ how: z.literal('wallet') }),
 	z.object({
 		how: z.literal('by_hand'),

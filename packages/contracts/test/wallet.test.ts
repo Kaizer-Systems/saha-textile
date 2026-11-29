@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { PaymentMethod, WalletEntry, WalletListQuery } from '../src/index';
 
-/** The shop wallet (owner, 29 Nov 2026). */
+/** The customer wallet (owner, 29 Nov 2026). */
 
-describe('shop wallet contracts', () => {
+describe('customer wallet contracts', () => {
 	const entry = {
 		id: 'wal_1',
 		customerId: 'cus_1',

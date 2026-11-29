@@ -149,11 +149,12 @@ and shows as due.
   shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
   `e2e/split-shipments.admin.spec.ts` walks the whole flow.
 
-### Shop wallet
+### Customer wallet
 
-Refunds of an order paid through PayPal never go back through PayPal. They go to the customer's shop wallet, at the
-order's own rupee value. The wallet is closed: it is spent only on the shop's own orders, never cashed out, topped up
-or transferred.
+Refunds of an order paid through PayPal never go back through PayPal. They go to the customer's wallet, at the order's
+own rupee value. The wallet belongs to the customer account, a person or a business account, whether the order came
+through the shop or the admin. It is called "Wallet" in the shop and "Customer wallet" in the admin. The wallet is
+closed: it is spent only on the shop's own orders, never cashed out, topped up or transferred.
 
 - **Record.** One balance per customer (`customerWallets`, in paise) and one entry per document and kind
   (`walletEntries`, unique `key`). The balance moves only together with an entry, by one conditional update that never
@@ -163,12 +164,14 @@ or transferred.
   PayPal order keeps `OrderSettings.paypalCancelChargePercent` (6%, only a super admin changes it) as PayPal charges.
   A problem with a shipment always refunds in full. Rupee payments go back the way they came.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
-  Dr Customer advances, Cr Shop wallet balances, with any kept charge to Other income. A credit note refunded to the
-  wallet posts Dr Customers, Cr Shop wallet balances. The ledger comes in the shared chart's version 6 and the four
-  balance sheets' version 2. Books set up earlier get the ledger at the first wallet posting
+  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A credit note refunded to the
+  wallet posts Dr Customers, Cr Customer wallet balances. The ledger comes in the shared chart's version 6 (named "Shop
+  wallet balances" there and in version 7; "Customer wallet balances" from version 8) and the four balance sheets'
+  version 2. Books already set up keep the name they have until someone renames the ledger on Accounts › Ledgers;
+  reports find it by its role, so nothing depends on the name. Books set up earlier get the ledger at the first wallet posting
   (`LedgerService.ensureRoleLedger`), but the balance sheet only reads it once the new report version is installed in
-  Settings › Accounts templates, where it shows as an update. Until then the statement page names "Shop wallet
-  balances" as a ledger no line reads: install the update.
+  Settings › Accounts templates, where it shows as an update. Until then the statement page names the wallet's ledger
+  as a ledger no line reads: install the update.
 - **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
   its full value.
 - **In one step.** A shop order cancelled by the shop (pieces sold out before the payment landed, a payment after a
@@ -191,7 +194,7 @@ our PayPal balance at once, often below zero, before it investigates. Each case 
   `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) make a draft instead, which staff confirm with the
   same figures (`POST admin/disputes/:id/confirm`). The books: Dr Held by payment gateways in disputes, Cr the PayPal
   ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the fee to Gateway charges, its GST to
-  input IGST only with PayPal's tax invoice. Money from the order that went to the shop wallet is held meanwhile and
+  input IGST only with PayPal's tax invoice. Money from the order that went to the customer's wallet is held meanwhile and
   can't be spent.
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
 - **Closing (stage 3, `POST admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap to
@@ -215,15 +218,15 @@ sent to PayPal or to the customer. The same record takes a dispute PayPal settle
 - **Routes.** `POST admin/orders/:id/paypal-refunds` (`accounts.post`) records one; `GET admin/orders/:id/paypal-refunds`
   (`order.index`) lists them. Records are kept in `paypalRefunds`, one per PayPal transaction ID and one per document.
 - **What it settles.** One document, once:
-  - an issued credit note still due, which is then marked paid with method `paypal`;
-  - a credit note or refund voucher whose money went to the shop wallet: the wallet gives that money up (entry kind
-    `paid_in_paypal`), and the record is refused if the customer has already spent it;
-  - a cancelled order whose PayPal payment is still held, which then reads Refunded.
+    - an issued credit note still due, which is then marked paid with method `paypal`;
+    - a credit note or refund voucher whose money went to the customer's wallet: the wallet gives that money up (entry kind
+      `paid_in_paypal`), and the record is refused if the customer has already spent it;
+    - a cancelled order whose PayPal payment is still held, which then reads Refunded.
 - **What staff enter.** PayPal's transaction ID and date, the amount in the buyer's currency, the rupees PayPal
   debited, PayPal's fee and the GST on it, where PayPal took the money from (its balance or the linked bank), and the
   reason. PayPal's rate is worked out from the two amounts, never from our rate service.
 - **Books.** Dr the side the customer was owed on (Customers after a credit note, Customer advances after a
-  cancellation, Shop wallet balances for wallet money); Cr where PayPal took the rupees from (the gateway's landing
+  cancellation, the wallet's ledger for wallet money); Cr where PayPal took the rupees from (the gateway's landing
   ledger, else Gateway clearing, or the bank it debited). The gap between the two goes to Exchange gain or loss. The fee
   goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to our GSTIN.
 

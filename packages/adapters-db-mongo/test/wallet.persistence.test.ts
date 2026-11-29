@@ -9,10 +9,10 @@ import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
 
 /**
- * The shop wallet (owner, 29 Nov 2026) against a real replica set:
+ * The customer wallet (owner, 29 Nov 2026) against a real replica set:
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/wallet.persistence.test.ts
  */
-describe.skipIf(!hasMongoEnv())('shop wallet persistence (integration, rs0)', () => {
+describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)', () => {
 	const repo = new MongoWalletRepository();
 	const tx = new MongoTransactionManager();
 	const move = (patch: Partial<WalletMove>): WalletMove => ({

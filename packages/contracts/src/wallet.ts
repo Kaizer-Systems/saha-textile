@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { Id, IsoDateTime } from './common';
 
 /**
- * The shop wallet (owner, 29 Nov 2026): refunds of an order paid through PayPal go here, never back through PayPal, at
+ * The customer wallet (owner, 29 Nov 2026): refunds of an order paid through PayPal go here, never back through PayPal, at
  * the order's own rupee value. It is closed: spent only on our own orders, never cashed out, topped up or transferred.
  * It holds rupees; a foreign-currency order shows what it takes off at our rate of the day. Every rupee in it has a
  * document behind it: the refund voucher or credit note that put it in, the payment that took it out.

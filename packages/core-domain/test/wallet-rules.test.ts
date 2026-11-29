@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { cancelCharge, refundsToWallet, walletKey, walletPayment, walletTake } from '../src/wallet/wallet-rules';
 
-/** Shop wallet rules (owner, 29 Nov 2026). */
+/** Customer wallet rules (owner, 29 Nov 2026). */
 
-describe('shop wallet rules', () => {
+describe('customer wallet rules', () => {
 	it('sends PayPal payments and the wallet’s own share back to the wallet, and nothing else', () => {
 		expect(refundsToWallet({ method: 'gateway', gateway: { id: 'paypal' } } as never)).toBe(true);
 		expect(refundsToWallet({ method: 'wallet', gateway: null })).toBe(true);

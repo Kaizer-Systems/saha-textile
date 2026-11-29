@@ -185,7 +185,7 @@ interface Options {
 	firstByKey?: Order | null;
 	notices?: boolean;
 	books?: boolean;
-	/** The customer's shop wallet (owner, 29 Nov): its balance, and how a spend answers. */
+	/** The customer's wallet (owner, 29 Nov): its balance, and how a spend answers. */
 	walletBalance?: number;
 	walletMove?: () => Promise<unknown>;
 }
@@ -747,7 +747,7 @@ describe('placing the order', () => {
 	});
 });
 
-describe('admin checkout: the customer’s shop wallet (owner, 29 Nov)', () => {
+describe('admin checkout: the customer’s wallet (owner, 29 Nov)', () => {
 	const withWallet = (over: Record<string, unknown> = {}) =>
 		input({ method: 'keepOpen' }, { buyer: toPerson, useWallet: true, ...over } as never);
 

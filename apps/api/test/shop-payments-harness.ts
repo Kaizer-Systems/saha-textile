@@ -97,7 +97,7 @@ export interface Options {
 	couponFails?: unknown;
 	/** The order settings repository, passed last (how long a shop order may wait for payment). */
 	orderSettings?: unknown;
-	/** The shop wallet and the ledger service (owner, 29 Nov), passed after the order settings. */
+	/** The customer wallet and the ledger service (owner, 29 Nov), passed after the order settings. */
 	wallet?: unknown;
 	ledger?: unknown;
 	/** Runs when the pieces are checked before being kept again (to change the order meanwhile). */

@@ -11,7 +11,7 @@ const entryOf = (doc: AggregateDoc): WalletEntry => {
 };
 
 /**
- * The shop wallet in Mongo (owner, 29 Nov 2026). `apply` writes the entry first (its unique key refuses a retry), then
+ * The customer wallet in Mongo (owner, 29 Nov 2026). `apply` writes the entry first (its unique key refuses a retry), then
  * moves the balance with one conditional update that never takes it below nothing; inside the caller's transaction a
  * refusal undoes the entry too.
  */

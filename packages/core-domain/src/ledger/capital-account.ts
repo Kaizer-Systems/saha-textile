@@ -12,7 +12,7 @@ import { rolesOf } from './roles';
 
 interface Holder {
 	id: string;
-	systemKey?: string | null;
+	systemKey: string | null;
 	roles?: readonly string[];
 }
 

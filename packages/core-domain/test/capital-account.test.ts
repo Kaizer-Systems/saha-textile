@@ -7,16 +7,22 @@ import { capitalAccountColumns, capitalAccountPlan } from '../src/ledger/capital
 const books = {
 	groups: [
 		{ id: 'g_cap', parentId: null, nature: 'equity', systemKey: 'capital_account' },
-		{ id: 'g_cap_sub', parentId: 'g_cap', nature: 'equity' },
+		{ id: 'g_cap_sub', parentId: 'g_cap', nature: 'equity', systemKey: null },
 		{ id: 'g_cur', parentId: null, nature: 'equity', systemKey: 'partners_current' },
 		{ id: 'g_other', parentId: null, nature: 'liability', systemKey: 'sundry_creditors' },
 	],
 	ledgers: [
 		{ id: 'cap', groupId: 'g_cap', name: 'Capital', systemKey: 'capital' },
 		{ id: 'draw', groupId: 'g_cap', name: 'Drawings', systemKey: 'drawings' },
-		{ id: 'pl', groupId: 'g_cap_sub', name: 'Profit and loss account', roles: ['profit_and_loss'] },
-		{ id: 'cur1', groupId: 'g_cur', name: 'Partner One current account' },
-		{ id: 'sup', groupId: 'g_other', name: 'Suppliers' },
+		{
+			id: 'pl',
+			groupId: 'g_cap_sub',
+			name: 'Profit and loss account',
+			systemKey: null,
+			roles: ['profit_and_loss'],
+		},
+		{ id: 'cur1', groupId: 'g_cur', name: 'Partner One current account', systemKey: null },
+		{ id: 'sup', groupId: 'g_other', name: 'Suppliers', systemKey: null },
 	],
 };
 

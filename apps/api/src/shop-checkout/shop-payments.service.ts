@@ -46,6 +46,8 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
+import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
+import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
 import { OrderStock } from '../admin-orders/order-stock';
 import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
@@ -152,6 +154,10 @@ export class ShopPaymentsService {
 		@Optional()
 		@Inject(PaymentRoutingService)
 		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		// Payment disputes (30 Nov 2026): PayPal's dispute and reversal notices make drafts for staff to confirm; last.
+		@Optional()
+		@Inject(PaymentDisputesService)
+		private readonly disputes: Pick<PaymentDisputesService, 'draft'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ the shop wallet */
@@ -368,6 +374,12 @@ export class ShopPaymentsService {
 		const event = JSON.parse(rawBody) as PayPalEvent;
 		const type = event.event_type ?? '';
 		const resource = event.resource ?? {};
+		if (isDisputeEvent(type)) {
+			// A dispute or chargeback: a draft on its order, never a change to the payment here (staff confirm it).
+			const notice = paypalDisputeNotice(event as PayPalDisputeEvent, now);
+			if (!notice || !this.disputes) return 'ignored';
+			return (await this.disputes.draft(notice, now)) ? 'handled' : 'ignored';
+		}
 		if (type.startsWith('INVOICING.INVOICE.') && resource.invoice?.id) {
 			const request = await this.paymentRequests.findByGatewayRequestId('paypal', resource.invoice.id);
 			if (!request) return 'ignored';
@@ -737,71 +749,71 @@ export class ShopPaymentsService {
 		const toWallet = refundsToWallet(savedPayment);
 		const saved = await this.transactions
 			.withTransaction(async (context) => {
-			const next = await this.attempts.save(
-				{ ...attempt, refund: { reference: refundReference, outcome, soldOutLineIds, at } },
-				context,
-			);
-			if (refunded) await this.payments.save({ ...savedPayment, state: 'refunded' }, context);
-			const current = await this.orders.get(order.id);
-			const cancelled: Order =
-				current.status === 'awaiting_payment'
-					? {
-							...current,
-							status: 'cancelled',
-							holdUntil: null,
-							statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
-							history: [
-								...current.history,
-								historyEntry(SYSTEM, at, 'status', {
-									from: current.status,
-									to: 'cancelled',
-									messages:
-										refunded && reason === 'soldOutBeforePayment'
-											? this.orders.told(current, ['order_refunded_sold_out'])
-											: [],
-									detail: { reason, soldOutLines: soldOutLineIds.join(',') },
-								}),
-							],
-						}
-					: current;
-			await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
-				kind: 'payment',
-				// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
-				messages:
-					cancelled === current && refunded
-						? this.orders.told(current, [
-								reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed',
-							])
-						: [],
-				detail: {
-					refund: refundReference,
-					outcome,
-					attempt: attempt.id,
-					gateway: attempt.gateway,
-					amountINR: attempt.amountINR,
-					// Cancelled earlier as not paid: this row names what sold (a cancel made here names it itself).
-					...(cancelled === current && soldOutLineIds.length
-						? { soldOutLines: soldOutLineIds.join(',') }
-						: {}),
-				},
-			});
-			// The order as this step left it (a read here would see the copy from before the transaction).
-			if (toWallet)
-				await this.voucherWithin(
-					cancelled,
-					savedPayment,
-					{
-						reference: refundReference,
-						outcome,
-						reason: reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel',
-					},
-					now,
+				const next = await this.attempts.save(
+					{ ...attempt, refund: { reference: refundReference, outcome, soldOutLineIds, at } },
 					context,
 				);
-			// The order ends cancelled: its wallet share goes back to the wallet in the same step.
-			if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
-			return next;
-		})
+				if (refunded) await this.payments.save({ ...savedPayment, state: 'refunded' }, context);
+				const current = await this.orders.get(order.id);
+				const cancelled: Order =
+					current.status === 'awaiting_payment'
+						? {
+								...current,
+								status: 'cancelled',
+								holdUntil: null,
+								statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+								history: [
+									...current.history,
+									historyEntry(SYSTEM, at, 'status', {
+										from: current.status,
+										to: 'cancelled',
+										messages:
+											refunded && reason === 'soldOutBeforePayment'
+												? this.orders.told(current, ['order_refunded_sold_out'])
+												: [],
+										detail: { reason, soldOutLines: soldOutLineIds.join(',') },
+									}),
+								],
+							}
+						: current;
+				await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
+					kind: 'payment',
+					// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
+					messages:
+						cancelled === current && refunded
+							? this.orders.told(current, [
+									reason === 'soldOutBeforePayment' ? 'order_refunded_sold_out' : 'refund_processed',
+								])
+							: [],
+					detail: {
+						refund: refundReference,
+						outcome,
+						attempt: attempt.id,
+						gateway: attempt.gateway,
+						amountINR: attempt.amountINR,
+						// Cancelled earlier as not paid: this row names what sold (a cancel made here names it itself).
+						...(cancelled === current && soldOutLineIds.length
+							? { soldOutLines: soldOutLineIds.join(',') }
+							: {}),
+					},
+				});
+				// The order as this step left it (a read here would see the copy from before the transaction).
+				if (toWallet)
+					await this.voucherWithin(
+						cancelled,
+						savedPayment,
+						{
+							reference: refundReference,
+							outcome,
+							reason: reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel',
+						},
+						now,
+						context,
+					);
+				// The order ends cancelled: its wallet share goes back to the wallet in the same step.
+				if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
+				return next;
+			})
 			.catch(async (error: unknown) => {
 				await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
 				throw error;
@@ -971,34 +983,33 @@ export class ShopPaymentsService {
 			if ((await this.ask(attempt, undefined, now)).unanswered) return false;
 		}
 		const at = now.toISOString();
-		return this.transactions
-			.withTransaction(async (context) => {
-				const current = await this.orders.get(order.id);
-				if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
-				// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
-				const held = current.lines.filter((line) => line.held);
-				if (held.length) await this.stock.release(current, held, null, context, at);
-				const next: Order = {
-					...current,
-					status: 'cancelled',
-					holdUntil: null,
-					closedAt: at,
-					lines: current.lines.map((line) => ({ ...line, held: false })),
-					statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
-					history: [
-						...current.history,
-						historyEntry(SYSTEM, at, 'status', {
-							from: current.status,
-							to: 'cancelled',
-							detail: { reason: 'notPaid', auto: true, hours },
-						}),
-					],
-				};
-				await this.orderRepo.update(next, current.revision, context, metaOf(next));
-				// Its wallet share goes back in the same step: a failure leaves the order for the next round.
-				await this.sharesBack(next, now, context);
-				return true;
-			});
+		return this.transactions.withTransaction(async (context) => {
+			const current = await this.orders.get(order.id);
+			if (current.status !== 'awaiting_payment' || current.paymentReview) return false;
+			// Anything still kept goes back on sale (the 15-minute hold normally let it go long ago).
+			const held = current.lines.filter((line) => line.held);
+			if (held.length) await this.stock.release(current, held, null, context, at);
+			const next: Order = {
+				...current,
+				status: 'cancelled',
+				holdUntil: null,
+				closedAt: at,
+				lines: current.lines.map((line) => ({ ...line, held: false })),
+				statusTimeline: [...current.statusTimeline, { status: 'cancelled', at }],
+				history: [
+					...current.history,
+					historyEntry(SYSTEM, at, 'status', {
+						from: current.status,
+						to: 'cancelled',
+						detail: { reason: 'notPaid', auto: true, hours },
+					}),
+				],
+			};
+			await this.orderRepo.update(next, current.revision, context, metaOf(next));
+			// Its wallet share goes back in the same step: a failure leaves the order for the next round.
+			await this.sharesBack(next, now, context);
+			return true;
+		});
 	}
 
 	/**

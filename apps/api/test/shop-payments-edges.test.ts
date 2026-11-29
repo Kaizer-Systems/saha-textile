@@ -354,6 +354,40 @@ describe('shop payments: the remaining cases', () => {
 		).toBe('ignored');
 	});
 
+	it('makes a draft from a PayPal dispute or reversal notice, and ignores one it cannot read or with no disputes wired', async () => {
+		const drafts: unknown[] = [];
+		const h = harness({ verified: true });
+		swap(h, 'disputes', {
+			draft: async (notice: unknown) => (drafts.push(notice), drafts.length === 1 ? { id: 'pdp_1' } : null),
+		});
+		const dispute = {
+			event_type: 'CUSTOMER.DISPUTE.CREATED',
+			resource: {
+				dispute_id: 'PP-D-12345',
+				reason: 'MERCHANDISE_OR_SERVICE_NOT_RECEIVED',
+				dispute_amount: { currency_code: 'GBP', value: '100.00' },
+				disputed_transactions: [{ seller_transaction_id: 'CAP-1' }],
+			},
+		};
+		expect(await h.service.paypalWebhook({}, JSON.stringify(dispute), NOW)).toBe('handled');
+		expect(drafts[0]).toMatchObject({
+			caseId: 'PP-D-12345',
+			paymentReference: 'CAP-1',
+			amount: 100,
+			kind: 'dispute',
+		});
+		expect(await h.service.paypalWebhook({}, JSON.stringify(dispute), NOW)).toBe('ignored');
+		expect(
+			await h.service.paypalWebhook(
+				{},
+				JSON.stringify({ event_type: 'CUSTOMER.DISPUTE.UPDATED', resource: {} }),
+				NOW,
+			),
+		).toBe('ignored');
+		const off = harness({ verified: true });
+		expect(await off.service.paypalWebhook({}, JSON.stringify(dispute), NOW)).toBe('ignored');
+	});
+
 	it('checks a paid PayPal invoice against our payment request, and ignores one we did not send', async () => {
 		const h = harness({ verified: true });
 		const check = vi.fn(async () => undefined);

@@ -304,6 +304,63 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		});
 	});
 
+	describe('Form 16 Part B (revision 6, C6)', () => {
+		const downloads: string[] = [];
+		afterEach(() => vi.restoreAllMocks());
+		const watchDownloads = () => {
+			downloads.length = 0;
+			URL.createObjectURL = vi.fn(() => 'blob:form16');
+			URL.revokeObjectURL = vi.fn();
+			vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+				downloads.push(this.download);
+			});
+		};
+
+		it('lists the person’s ready years, downloads one, and says when it can’t', async () => {
+			watchDownloads();
+			const pdf = new Blob(['%PDF'], { type: 'application/pdf' });
+			const years = [{ year: '2026-27', regime: 'old', lastMonth: '2027-03' }];
+			const { fixture, page, gateway, notifier, redraw } = await employees(undefined, undefined, false, {
+				staff: [person()],
+				gateway: { form16Years: vi.fn(() => of(years)), form16Pdf: vi.fn(() => of(pdf)) },
+			});
+			expect(gateway['form16Years']).not.toHaveBeenCalled();
+			const button = fixture.nativeElement.querySelector('#emp_form16_e1') as HTMLButtonElement;
+			expect(button.title).toBe('payroll_form16');
+			button.click();
+			await redraw();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			await redraw();
+			expect(gateway['form16Years']).toHaveBeenCalledWith('e1');
+			expect(modal('.modal-title')?.textContent?.trim()).toBe('emp_form16_title');
+			expect(modal('tbody')?.textContent).toContain('payroll_regime_old');
+			(modal('#emp_form16_download_2026-27') as HTMLButtonElement).click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(gateway['form16Pdf']).toHaveBeenCalledWith('e1', '2026-27');
+			expect(downloads).toEqual(['form16-part-b-2026-27.pdf']);
+			(gateway['form16Pdf'] as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+				throwError(() => ({ error: { message: 'form16_not_ready' } })),
+			);
+			await page.form16(person(), '2025-26');
+			expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_form16_not_ready');
+		});
+
+		it('says no year is ready yet, and reads none for no one', async () => {
+			const { fixture, page, gateway, redraw } = await employees(undefined, undefined, false, {
+				staff: [person()],
+				gateway: { form16Years: vi.fn(() => of([])) },
+			});
+			(fixture.nativeElement.querySelector('#emp_form16_e1') as HTMLButtonElement).click();
+			await redraw();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			await redraw();
+			expect(modal('tbody')?.textContent).toContain('emp_form16_none');
+			page.form16Of.set(null);
+			await page.form16Years.refetch();
+			expect(gateway['form16Years']).toHaveBeenLastCalledWith('');
+		});
+	});
+
 	describe('a person’s own shift and penalty rules (PN2)', () => {
 		const STORE_SHIFT = {
 			locationId: 'l1',

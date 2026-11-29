@@ -507,6 +507,28 @@ export class EmployeesPage {
 		this.modals.open(template, { centered: true });
 	}
 
+	/** Revision 6, C6: the person whose Form 16 Part B years are listed, and those years. */
+	readonly form16Of = signal<EmployeeView | null>(null);
+	readonly form16Years = injectQuery(() => ({
+		queryKey: [...PAYROLL_KEYS.all, 'form16', this.form16Of()?.id ?? ''],
+		queryFn: () => firstValueFrom(this.gateway.form16Years(this.form16Of()?.id ?? '')),
+		enabled: !!this.form16Of(),
+	}));
+
+	/** C6: the years a person's Form 16 Part B can be made for, in a pop-up. */
+	openForm16(template: TemplateRef<unknown>, employee: EmployeeView): void {
+		this.form16Of.set(employee);
+		this.modals.open(template, { centered: true });
+	}
+
+	async form16(employee: EmployeeView, year: string): Promise<void> {
+		try {
+			saveBlob(`form16-part-b-${year}.pdf`, await firstValueFrom(this.gateway.form16Pdf(employee.id, year)));
+		} catch (error) {
+			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
+		}
+	}
+
 	async letter(employee: EmployeeView, from: string): Promise<void> {
 		try {
 			saveBlob(

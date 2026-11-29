@@ -11,6 +11,7 @@ import type {
 	BonusPay,
 	BonusYear,
 	EmployeeView,
+	Form16Year,
 	EmployeeWriteInput,
 	IncomeTaxView,
 	IncrementPlan,
@@ -134,6 +135,18 @@ export class PayrollGateway {
 	/** SR2: the revision letter for the revision saved from a day, on the active format. */
 	revisionLetterPdf(employeeId: string, from: string): Observable<Blob> {
 		return this.http.get(this.api(`employees/${encodeURIComponent(employeeId)}/revision/letter/${from}`), {
+			responseType: 'blob',
+		});
+	}
+
+	/** Revision 6, C6: the years a person's Form 16 Part B can be made for, newest first. */
+	form16Years(employeeId: string): Observable<Form16Year[]> {
+		return this.http.get<Form16Year[]>(this.api(`employees/${encodeURIComponent(employeeId)}/form16`));
+	}
+
+	/** C6: a person's Form 16 Part B for a year, on the active format. */
+	form16Pdf(employeeId: string, year: string): Observable<Blob> {
+		return this.http.get(this.api(`employees/${encodeURIComponent(employeeId)}/form16/${year}`), {
 			responseType: 'blob',
 		});
 	}

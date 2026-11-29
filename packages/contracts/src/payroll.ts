@@ -534,6 +534,14 @@ export const PayrollRow = z.object({
 });
 export type PayrollRow = z.infer<typeof PayrollRow>;
 
+/** Revision 6, C6: a year a person's Form 16 Part B can be made for: its last month on the payroll is posted. */
+export const Form16Year = z.object({
+	year: z.string().regex(/^\d{4}-\d{2}$/),
+	regime: z.enum(['new', 'old']),
+	lastMonth: YearMonth,
+});
+export type Form16Year = z.infer<typeof Form16Year>;
+
 export const PayrollRun = z.object({
 	id: Id,
 	month: YearMonth,

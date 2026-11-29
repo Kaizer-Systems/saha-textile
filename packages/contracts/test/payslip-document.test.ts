@@ -43,7 +43,8 @@ describe('the payslip among the documents', () => {
 			'leaveBalance',
 			'revision',
 		]);
-		expect(DocumentKind.options.at(-1)).toBe('revisionLetter');
+		// Revision 6, C6: Form 16 Part B is the newest document.
+		expect(DocumentKind.options.slice(-2)).toEqual(['revisionLetter', 'form16']);
 		expect(DocumentBlock.parse({ id: 'earnings', type: 'earnings', fields: ['head', 'thisMonth'] })).toEqual({
 			id: 'earnings',
 			type: 'earnings',

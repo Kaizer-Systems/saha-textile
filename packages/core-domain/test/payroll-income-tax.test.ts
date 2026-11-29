@@ -48,6 +48,10 @@ describe('the brief’s TX1 example: ₹1,10,000 a month, rent ₹25,000 outside
 			hraExemptPaise: rupees(2_11_200),
 			standardDeductionPaise: rupees(50_000),
 			deductionsPaise: rupees(3_75_000),
+			// Revision 6, C6: the parts Form 16 Part B names: 80C at its limit, section 126 and home loan interest.
+			s80cPaise: rupees(1_50_000),
+			healthPaise: rupees(25_000),
+			homeLoanPaise: rupees(2_00_000),
 			taxablePaise: rupees(6_83_800),
 			slabTaxPaise: rupees(49_260),
 			cessPaise: rupees(1_970),
@@ -229,6 +233,9 @@ describe('a year’s working at its edges', () => {
 		expect(working).toMatchObject({
 			hraExemptPaise: 0,
 			deductionsPaise: 0,
+			s80cPaise: 0,
+			healthPaise: 0,
+			homeLoanPaise: 0,
 			professionalTaxPaise: 0,
 			taxablePaise: rupees(19_25_000),
 			// ₹1,20,000 to ₹16 lakh and 20% of ₹3,25,000, with 4% cess.

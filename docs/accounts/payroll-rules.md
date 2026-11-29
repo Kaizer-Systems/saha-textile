@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-26'
+last_verified: '2026-11-29'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -156,6 +156,12 @@ PF, ESI and TDS are one return each. Professional tax and the welfare fund are o
 on its State's due day, with its own file (`PT-<state>-<month>.csv`, `LWF-<state>-<month>.csv`, from
 `GET /admin/payroll/statutory/:kind/:period/file?state=<code>`) and its own filed mark (`stateCode` in the body of
 `POST /admin/payroll/statutory/:kind/:period/filed`). Filings made before States count as West Bengal's.
+
+## Form 16 Part B
+
+Revision 6, C6: Payroll › Employees has a Form 16 button on each row (people who may read the books). It lists the years whose Part B can be made, newest first: a year is ready once the person's last month in it, March or the month they left, is posted. Download prints Part B on the active "Form 16, Part B" format (Settings › Document formats, group Payroll): the financial year and regime, the employee's name, code, full PAN and designation, the employer's PAN and TAN, then the working: gross salary (and what an earlier employer paid), each exemption and deduction that applies (house rent allowance, standard deduction, professional tax, 80C with own PF, section 126, home loan interest), the taxable income, the tax with rebate, surcharge and cess, the TDS of each quarter and an earlier employer's, the year's TDS, and what is still payable or was deducted above the tax.
+
+It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it (`taxWorkingFor`). Part A comes from TRACES once the 24Q is filed; give the two to the employee together by 15 June. The certificate's form number under the Income-tax Rules 2026 is confirmed with the CA (round 2, F11) before the first one is issued. Routes: `GET /admin/payroll/employees/:id/form16` (the years) and `GET /admin/payroll/employees/:id/form16/:year` (the PDF), both `accounts.index`.
 
 ## Payslips
 

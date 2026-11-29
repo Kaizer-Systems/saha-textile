@@ -16,7 +16,10 @@ import { BooksImportService } from '../src/ledger/books-import';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { TdsService } from '../src/ledger/tds.service';
 import { LocationsService } from '../src/locations/locations.service';
+import { DocumentFormatsService } from '../src/documents/document-formats.service';
+import type { DocumentData } from '../src/documents/document-data';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
+import { Form16Service } from '../src/payroll/form16';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { SalaryRevisionsService } from '../src/payroll/salary-revisions';
@@ -346,5 +349,62 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 		);
 		// A row for each of them in each of the quarter's three months, under the heading.
 		expect(lines).toHaveLength(7);
+	});
+
+	it('makes each person’s Form 16 Part B for the year from the payroll (revision 6, C6)', async () => {
+		const form16 = service(app, Form16Service);
+		expect(await form16.years(ids.asha)).toEqual([{ year: '2026-27', regime: 'old', lastMonth: '2027-03' }]);
+		const printed: DocumentData[] = [];
+		vi.spyOn(service(app, DocumentFormatsService), 'renderActive').mockImplementation(async (_doc, data) => {
+			printed.push(data as DocumentData);
+			return new Uint8Array([37]);
+		});
+		const rows = async (id: string) => {
+			const file = await form16.pdf(id, '2026-27');
+			expect(file.fileName).toMatch(/^form16-part-b-2026-27-/);
+			const data = printed.at(-1) as DocumentData;
+			return (data.payTables?.taxWorking?.rows ?? []).map((r) => [r.cells['label'], r.cells['value']]);
+		};
+		// Hand-worked as above. Asha's TDS by quarter: 3 x 8,582; 2 x 8,582 + 8,581; the same; 8,581 + 8,582 + 8,581.
+		expect(await rows(ids.asha)).toEqual([
+			['Gross salary', '₹18,00,000.00'],
+			['Less: house rent allowance exempt', '−₹3,90,000.00'],
+			['Less: standard deduction', '−₹50,000.00'],
+			['Less: professional tax', '−₹2,400.00'],
+			['Less: 80C, own PF included', '−₹1,50,000.00'],
+			['Less: section 126, health insurance and medical', '−₹75,000.00'],
+			['Less: home loan interest', '−₹2,00,000.00'],
+			['Taxable income', '₹9,32,600.00'],
+			['Tax on taxable income', '₹99,020.00'],
+			['Health and education cess', '₹3,961.00'],
+			['Tax for the year, rounded', '₹1,02,980.00'],
+			['TDS, April to June', '₹25,746.00'],
+			['TDS, July to September', '₹25,745.00'],
+			['TDS, October to December', '₹25,745.00'],
+			['TDS, January to March', '₹25,744.00'],
+			['TDS for the year', '₹1,02,980.00'],
+		]);
+		expect((printed.at(-1) as DocumentData).values).toMatchObject({
+			financialYear: '2026-27',
+			taxRegime: 'Old regime',
+			employeePan: 'ABCPB1234A',
+		});
+		// Bina, new regime: 3 x 24,375 a quarter to September, then 3 x 31,400.
+		expect(await rows(ids.bina)).toEqual([
+			['Gross salary', '₹25,47,606.00'],
+			['Less: standard deduction', '−₹75,000.00'],
+			['Taxable income', '₹24,72,610.00'],
+			['Tax on taxable income', '₹3,21,783.00'],
+			['Health and education cess', '₹12,871.00'],
+			['Tax for the year, rounded', '₹3,34,650.00'],
+			['TDS, April to June', '₹73,125.00'],
+			['TDS, July to September', '₹73,125.00'],
+			['TDS, October to December', '₹94,200.00'],
+			['TDS, January to March', '₹94,200.00'],
+			['TDS for the year', '₹3,34,650.00'],
+		]);
+		await expect(form16.pdf(ids.asha, '2025-26')).rejects.toMatchObject({
+			response: { message: 'form16_not_ready' },
+		});
 	});
 });

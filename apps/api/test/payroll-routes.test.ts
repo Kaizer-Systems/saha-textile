@@ -49,6 +49,7 @@ import { WorklistController, WorklistService } from '../src/payroll/worklist';
 import { CashModule } from '../src/cash/cash.module';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { PenaltiesService } from '../src/payroll/penalties';
+import { Form16Controller, Form16Service } from '../src/payroll/form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
@@ -160,6 +161,8 @@ describe('the payroll module', () => {
 			PayrollSetupController,
 			AttendanceDaysController,
 			SalaryRevisionsController,
+			// Revision 6, C6: Form 16 Part B.
+			Form16Controller,
 			IncrementsController,
 			PayslipEditsController,
 			WorklistController,
@@ -172,6 +175,7 @@ describe('the payroll module', () => {
 			PayrollAdvancesService,
 			AttendanceDaysService,
 			SalaryRevisionsService,
+			Form16Service,
 			PenaltiesService,
 			IncrementsService,
 			PayslipEditsService,

@@ -2,6 +2,7 @@ import { renderSVG } from 'uqr';
 import type { DocumentKind } from '@saha-textile/contracts';
 
 import { payslipData } from './payslip-print';
+import { form16Data } from './form16-print';
 import { revisionLetterData } from './revision-letter';
 import type { DocumentData, DocumentRow } from './document-data';
 
@@ -637,6 +638,34 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					acceptedAt: '2026-11-26T06:00:00.000Z',
 				},
 				ctcYearBeforeINR: 360_000,
+			});
+		case 'form16':
+			// Revision 6, C6's example: Asha Basu, old regime, 2026-27, as the year-of-books test works it out.
+			return form16Data({
+				seller: SELLER,
+				employee: { name: 'Asha Basu', code: 'EMP-0001', designation: 'Store manager', pan: 'ABCPB1234K' },
+				employer: { pan: 'DBYPS6736R', tan: 'CALK12345E' },
+				year: '2026-27',
+				working: {
+					regime: 'old',
+					salaryPaise: 180_000_000,
+					hraExemptPaise: 39_000_000,
+					standardDeductionPaise: 5_000_000,
+					deductionsPaise: 42_500_000,
+					s80cPaise: 15_000_000,
+					healthPaise: 7_500_000,
+					homeLoanPaise: 20_000_000,
+					professionalTaxPaise: 240_000,
+					taxablePaise: 93_260_000,
+					slabTaxPaise: 9_902_000,
+					rebatePaise: 0,
+					surchargePaise: 0,
+					cessPaise: 396_080,
+					taxPaise: 10_298_000,
+				},
+				previousSalaryPaise: 0,
+				previousTdsPaise: 0,
+				quartersPaise: [2_574_600, 2_574_600, 2_574_500, 2_574_300],
 			});
 		case 'payslip':
 			// Brief 25 PS2's example: Priya Sen, November 2026.

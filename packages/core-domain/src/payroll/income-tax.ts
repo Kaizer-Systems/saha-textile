@@ -275,6 +275,10 @@ export interface TaxYearWorking {
 	hraExemptPaise: number;
 	standardDeductionPaise: number;
 	deductionsPaise: number;
+	/** The deductions' parts (old regime): 80C with own PF, section 126, home loan interest; Form 16 Part B names each. */
+	s80cPaise: number;
+	healthPaise: number;
+	homeLoanPaise: number;
 	professionalTaxPaise: number;
 	taxablePaise: number;
 	slabTaxPaise: number;
@@ -317,11 +321,14 @@ export function taxForYear(input: TaxYearInput, rules: IncomeTaxRules): TaxYearW
 		old ? rules.oldStandardDeductionPaise : rules.newStandardDeductionPaise,
 		input.salaryPaise,
 	);
-	const deductions = old
-		? Math.min(input.pfPaise + input.s80cPaise, rules.limit80cPaise) +
-			(input.health ? healthDeduction(input.health, rules) : Math.min(input.s80dPaise, rules.limit80dPaise)) +
-			Math.min(input.homeLoanInterestPaise, rules.limitHomeLoanPaise)
+	const s80c = old ? Math.min(input.pfPaise + input.s80cPaise, rules.limit80cPaise) : 0;
+	const health = old
+		? input.health
+			? healthDeduction(input.health, rules)
+			: Math.min(input.s80dPaise, rules.limit80dPaise)
 		: 0;
+	const homeLoan = old ? Math.min(input.homeLoanInterestPaise, rules.limitHomeLoanPaise) : 0;
+	const deductions = s80c + health + homeLoan;
 	const pt = old ? input.professionalTaxPaise : 0;
 	const round = rules.rounding === 'rupee' ? rupee : ten;
 	const taxable = round(Math.max(0, input.salaryPaise - hra - standard - pt - deductions));
@@ -341,6 +348,9 @@ export function taxForYear(input: TaxYearInput, rules: IncomeTaxRules): TaxYearW
 		hraExemptPaise: rupee(hra),
 		standardDeductionPaise: standard,
 		deductionsPaise: deductions,
+		s80cPaise: s80c,
+		healthPaise: health,
+		homeLoanPaise: homeLoan,
 		professionalTaxPaise: pt,
 		taxablePaise: taxable,
 		slabTaxPaise: rupee(before),

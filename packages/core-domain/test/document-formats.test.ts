@@ -26,12 +26,13 @@ describe('document formats (bundle builder brief F)', () => {
 		}
 	});
 
-	it('seeds ours for all 19 documents switched on (the revision letter last, brief 26 SR2), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
+	it('seeds ours for all 20 documents switched on (Form 16 Part B last, revision 6 C6), plus Compact and Counter receipt for the tax invoice and Compact for the payslip switched off', () => {
 		const seeds = seedDocumentFormats();
-		expect(seeds).toHaveLength(22);
+		expect(seeds).toHaveLength(23);
 		// Each seed is checked against the contract in apps/api/test/document-formats.test.ts.
-		expect(KINDS).toHaveLength(19);
+		expect(KINDS).toHaveLength(20);
 		expect(checkFormatBlocks('revisionLetter', ourBlocks('revisionLetter'))).toEqual([]);
+		expect(checkFormatBlocks('form16', ourBlocks('form16'))).toEqual([]);
 		for (const doc of KINDS) {
 			expect(seeds.filter((row) => row.doc === doc && row.active)).toHaveLength(1);
 		}

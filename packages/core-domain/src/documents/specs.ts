@@ -399,6 +399,32 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			block('footer', ['pageNumber', 'formatName']),
 		],
 	},
+	/**
+	 * Revision 6, C6: Form 16 Part B: the year's salary, what is exempt and deducted, the tax and the TDS by quarter,
+	 * worked out from the payroll; Part A comes from TRACES once the 24Q is filed.
+	 */
+	form16: {
+		doc: 'form16',
+		group: 'payroll',
+		gst: false,
+		blocks: [
+			block('brand', ['logo', 'shop'], { required: true }),
+			block('title', ['financialYear', 'taxRegime'], { locked: ['financialYear'], required: true }),
+			block(
+				'facts',
+				['employeeName', 'employeeCode', 'employeePan', 'designation', 'employerPan', 'employerTan'],
+				{
+					locked: ['employeeName', 'employeePan', 'employerTan'],
+					required: true,
+				},
+			),
+			block('taxWorking', ['label', 'value'], { locked: ['label', 'value'], required: true }),
+			block('note', ['partANote']),
+			text,
+			block('signature', ['signatory']),
+			footer,
+		],
+	},
 	payslip: {
 		doc: 'payslip',
 		group: 'payroll',

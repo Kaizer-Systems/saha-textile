@@ -73,6 +73,16 @@
 							<i class="ri-file-text-line"></i>
 						</button>
 						}
+						<button
+							*hasPermission="'accounts.index'"
+							type="button"
+							class="btn btn-sm ms-2 p-0"
+							[id]="'emp_form16_' + e.id"
+							[title]="'payroll_form16' | transloco"
+							(click)="openForm16(form16Modal, e)"
+						>
+							<i class="ri-file-list-3-line"></i>
+						</button>
 					</td>
 				</tr>
 				} @empty {
@@ -1166,6 +1176,65 @@
 								>
 									{{ 'docf_download' | transloco }}
 								</button>
+							</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		}
+	</ng-template>
+	<!-- Revision 6, C6: a person's Form 16 Part B, a row for each year whose last month is posted. -->
+	<ng-template
+		#form16Modal
+		let-modal
+	>
+		@if (form16Of(); as e) {
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'emp_form16_title' | transloco: { name: e.name } }}</h5>
+			<button
+				type="button"
+				class="btn-close"
+				[title]="'close' | transloco"
+				[attr.aria-label]="'close' | transloco"
+				(click)="modal.dismiss()"
+			></button>
+		</div>
+		<div class="modal-body">
+			<p class="text-muted small">{{ 'emp_form16_note' | transloco }}</p>
+			<div class="table-responsive datatable-wrapper border-table">
+				<table class="all-package theme-table no-footer table">
+					<thead>
+						<tr>
+							<th>{{ 'emp_form16_year' | transloco }}</th>
+							<th>{{ 'docf_field_taxRegime' | transloco }}</th>
+							<th></th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (y of form16Years.data() ?? []; track y.year) {
+						<tr>
+							<td>{{ y.year }}</td>
+							<td>{{ 'payroll_regime_' + y.regime | transloco }}</td>
+							<td class="text-end">
+								<button
+									type="button"
+									class="btn btn-sm btn-outline"
+									[id]="'emp_form16_download_' + y.year"
+									(click)="form16(e, y.year)"
+								>
+									{{ 'emp_form16_download' | transloco }}
+								</button>
+							</td>
+						</tr>
+						} @empty {
+						<tr>
+							<td
+								colspan="3"
+								class="text-muted"
+							>
+								{{ 'emp_form16_none' | transloco }}
 							</td>
 						</tr>
 						}

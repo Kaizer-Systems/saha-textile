@@ -75,6 +75,12 @@ export const FIELD_LABELS: Record<string, string> = {
 	esiNumber: 'ESI number',
 	paidTo: 'Paid to',
 	taxRegime: 'Tax regime',
+	// Revision 6, C6: Form 16 Part B.
+	financialYear: 'Financial year',
+	employeePan: 'Employee’s PAN',
+	employerPan: 'Employer’s PAN',
+	employerTan: 'Employer’s TAN',
+	partANote: 'Part A',
 	stateRules: 'State rules',
 	dateOfBirth: 'Date of birth',
 	leftOn: 'Left on',

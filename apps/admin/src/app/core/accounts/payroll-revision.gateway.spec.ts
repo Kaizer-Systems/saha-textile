@@ -66,4 +66,19 @@ describe('the payroll gateway’s pay revision', () => {
 		).flush([]);
 		http.verify();
 	});
+
+	it('lists a person’s Form 16 years and reads a year’s Part B as a file (revision 6, C6)', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(PayrollGateway);
+		const http = TestBed.inject(HttpTestingController);
+		const api = `${runtimeConfig.apiUrl}/admin/payroll/employees/emp%2F1/form16`;
+		gateway.form16Years('emp/1').subscribe();
+		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === api).flush([]);
+		gateway.form16Pdf('emp/1', '2026-27').subscribe();
+		const pdf = http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/2026-27`);
+		expect(pdf.request.responseType).toBe('blob');
+		pdf.flush(new Blob(['%PDF']));
+		http.verify();
+	});
 });

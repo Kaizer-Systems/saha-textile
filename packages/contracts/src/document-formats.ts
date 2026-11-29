@@ -31,6 +31,8 @@ export const DocumentKind = z.enum([
 	'payslip',
 	/** Brief 26 SR2: the letter telling a person of their new salary. */
 	'revisionLetter',
+	/** Revision 6, C6: Form 16 Part B, a person's salary and the tax deducted from it over a year. */
+	'form16',
 ]);
 export type DocumentKind = z.infer<typeof DocumentKind>;
 

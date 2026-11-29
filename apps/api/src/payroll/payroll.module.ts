@@ -48,6 +48,7 @@ import { PayslipEditsController, PayslipEditsService } from './payslip-edits';
 import { SetupChecksService } from './setup-checks';
 import { WorklistController, WorklistService } from './worklist';
 import { PenaltiesService } from './penalties';
+import { Form16Controller, Form16Service } from './form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
 import { SalaryTemplatesService } from './salary-templates.service';
 
@@ -73,6 +74,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		PayrollSetupController,
 		AttendanceDaysController,
 		SalaryRevisionsController,
+		Form16Controller,
 		IncrementsController,
 		PayslipEditsController,
 		WorklistController,
@@ -85,6 +87,7 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		PayrollAdvancesService,
 		AttendanceDaysService,
 		SalaryRevisionsService,
+		Form16Service,
 		PenaltiesService,
 		IncrementsService,
 		PayslipEditsService,

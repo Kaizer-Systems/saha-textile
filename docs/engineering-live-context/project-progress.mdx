@@ -4337,6 +4337,19 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   bn). Payroll makes its expense heads with their roles; data migration 0018 gives the old ones theirs. Revision 7 of
   brief 26 (PayPal making up a balance below zero: a bank-line entry and a payout "Kept back" column) published for
   approval.
+- 2026-11-30 — [DONE] **Brief 26 revisions 7 and 8 built** (owner: "Yes, revision 7 is approved", R7-D3 answered as
+  revision 8, then "Approve all") on feat/combined-after-pr6 (not pushed). D2 payout "Kept back by the gateway"
+  (`b0827b25`); each gateway with a required Pays into bank and its own clearing, checkout and Pay refusing a gateway
+  without a bank, Setup row (`15a40edc`); gateway receipts landing in their own clearing, payouts clearing where each
+  payment landed, balance sheets v4 (`817b9842`); expected charges per payment (PayPal's record, CCAvenue's agreed
+  charge by way of paying), payout check with We expected / Difference and a Differences filter, Paid into from the
+  gateway's bank, the order page's payout line (`3a3f5308`); D1 as E5, money paid to a named gateway from a rule or
+  Link, and Where money lands' gateway row as words (`662d83dc`). R8-D4 (couriers and card machines) to be drawn later.
+  Browser check on scratch ports with real figures: a ₹7,640 payout expected ₹7,503.36 and was listed as charged
+  ₹17.70 more; it cleared CCAvenue clearing; a PayPal autodebit posted PayPal clearing Dr / bank Cr; the order line
+  named the payout and the bank match. Its fixes (`f1a3d7f3`): setup rows open Settings › Payment method at the
+  gateway, Paid into follows the gateway, the order line adds the day its bank line was matched, the expected line names the
+  gateway, a top-up rule drops "Only on money coming in", and one Pay branch restructured to 100%. Brief version 14.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

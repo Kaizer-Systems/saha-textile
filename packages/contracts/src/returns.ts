@@ -304,39 +304,69 @@ export const CreditNoteCancelChecks = z.object({
 });
 export type CreditNoteCancelChecks = z.infer<typeof CreditNoteCancelChecks>;
 
-export const DebitNote = z.object({
-	id: Id,
-	number: z.string().min(1),
-	date: IsoDate,
-	gstRegistrationId: Id,
-	gstin: z.string(),
-	locationId: Id,
-	orderId: Id,
-	orderNumber: z.string(),
-	invoiceId: Id,
-	invoiceNumber: z.string(),
-	/** The credit note it undoes. */
-	creditNoteId: Id,
-	creditNoteNumber: z.string(),
-	buyer: TaxInvoiceParty,
-	placeOfSupply: z.string().regex(/^\d{2}$/),
-	interState: z.boolean(),
-	reason: z.string().trim().min(5).max(300),
-	lines: z.array(CreditNoteLine).min(1),
-	taxableINR: z.number().nonnegative(),
-	cgstINR: z.number().nonnegative(),
-	sgstINR: z.number().nonnegative(),
-	igstINR: z.number().nonnegative(),
-	roundOffINR: z.number(),
-	totalINR: z.number().nonnegative(),
-	voucherId: Id.nullable().default(null),
-	createdAt: IsoDateTime,
-	createdBy: Id.nullable().default(null),
-});
+/**
+ * What a debit note is for: undoing a credit note (B9), or an extra charge on an earlier invoice, such as a split
+ * order's extra delivery when the parcel's pieces were invoiced before (s.34(3); a supplementary invoice in law; orders
+ * Q1, 30 Nov).
+ */
+export const DebitNoteKind = z.enum(['undoes_credit_note', 'extra_charge']);
+export type DebitNoteKind = z.infer<typeof DebitNoteKind>;
+
+export const DebitNote = z
+	.object({
+		id: Id,
+		kind: DebitNoteKind.default('undoes_credit_note'),
+		number: z.string().min(1),
+		date: IsoDate,
+		gstRegistrationId: Id,
+		gstin: z.string(),
+		locationId: Id,
+		orderId: Id,
+		orderNumber: z.string(),
+		invoiceId: Id,
+		invoiceNumber: z.string(),
+		/** The credit note it undoes; null for an extra charge. */
+		creditNoteId: Id.nullable(),
+		creditNoteNumber: z.string().nullable(),
+		/** An extra charge's parcel (the split's shipment), so the same charge is never billed twice. */
+		shipmentId: Id.nullable().default(null),
+		buyer: TaxInvoiceParty,
+		placeOfSupply: z.string().regex(/^\d{2}$/),
+		interState: z.boolean(),
+		reason: z.string().trim().min(5).max(300),
+		lines: z.array(CreditNoteLine).min(1),
+		taxableINR: z.number().nonnegative(),
+		cgstINR: z.number().nonnegative(),
+		sgstINR: z.number().nonnegative(),
+		igstINR: z.number().nonnegative(),
+		roundOffINR: z.number(),
+		totalINR: z.number().nonnegative(),
+		voucherId: Id.nullable().default(null),
+		createdAt: IsoDateTime,
+		createdBy: Id.nullable().default(null),
+	})
+	.refine((note) => note.kind === 'extra_charge' || (note.creditNoteId !== null && note.creditNoteNumber !== null), {
+		message: 'debit_note_needs_credit_note',
+		path: ['creditNoteId'],
+	});
 export type DebitNote = z.infer<typeof DebitNote>;
 
 export const DebitNoteWrite = z.object({ reason: z.string().trim().min(5).max(300) });
 export type DebitNoteWrite = z.infer<typeof DebitNoteWrite>;
+
+/**
+ * An extra charge on an earlier invoice (orders Q1 case B): the amount includes GST, as a delivery charge does, and is
+ * taxed at the rate given (the parcel's goods' highest rate on that invoice until the CA answers D20.1).
+ */
+export const ExtraChargeDebitNoteWrite = z.object({
+	orderId: Id,
+	invoiceId: Id,
+	shipmentId: Id,
+	amountINR: z.number().positive().max(10_000_000),
+	ratePercent: z.number().min(0).max(40),
+	reason: z.string().trim().min(5).max(300),
+});
+export type ExtraChargeDebitNoteWrite = z.infer<typeof ExtraChargeDebitNoteWrite>;
 
 /** Settings › Accounts › Returns (D4): days after delivery a return may be started. */
 export const ReturnSettings = z.object({ windowDays: z.number().int().min(0).max(90).default(7) });

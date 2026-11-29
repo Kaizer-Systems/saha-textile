@@ -119,6 +119,14 @@ describe('note prints (Rule 53)', () => {
 			debitNoteData({ ...debit, buyer: { ...debit.buyer, stateCode: '00' } }, seller).parties?.['party']?.lines,
 		).toContain('00 (00)');
 	});
+
+	it('says which invoice an extra charge is on (orders Q1 case B, 30 Nov)', () => {
+		const extra = debitNoteData(
+			{ ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null, reason: 'Extra delivery' },
+			seller,
+		);
+		expect(extra.values['reason']).toBe(`Extra delivery (extra charge on invoice ${debit.invoiceNumber})`);
+	});
 });
 
 const entry = OrderReturn.parse({

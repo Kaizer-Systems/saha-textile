@@ -132,6 +132,7 @@ describe('a tax invoice as an e-invoice (D1 + addendum 2)', () => {
 		);
 		const invoice: TaxInvoice = {
 			billOfSupply: false,
+			extraDeliveryINR: 0,
 			id: 'ti_1',
 			number: 'TI/26-27/000001',
 			date: '2026-11-23',
@@ -219,6 +220,7 @@ describe('e-invoice edge cases (D1 + addendum 2)', () => {
 	});
 	const invoiceOf = (over: Partial<TaxInvoice>): TaxInvoice => ({
 		billOfSupply: false,
+		extraDeliveryINR: 0,
 		id: 'ti_1',
 		number: 'TI/26-27/000001',
 		date: '2026-11-23',

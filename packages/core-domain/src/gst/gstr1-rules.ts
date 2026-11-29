@@ -102,33 +102,35 @@ export interface HsnRow {
  * price adjustment, which moves no goods.
  */
 function hsnLines(doc: Document, sign: 1 | -1, goods = true): HsnRow[] {
+	// A note's delivery line (an extra charge, a delivery share) joins the invoices' delivery row: no unit, no quantity.
+	const delivery = (line: TaxInvoiceLine) => 'delivery' in line && line.delivery === true;
 	const rows: HsnRow[] = doc.lines.map((line: TaxInvoiceLine) => ({
 		hsn: line.hsn,
-		uqc: line.unit,
+		uqc: delivery(line) ? 'NA' : line.unit,
 		rate: line.ratePercent,
-		qty: goods ? sign * documentQuantity(line) : 0,
+		qty: goods && !delivery(line) ? sign * documentQuantity(line) : 0,
 		taxable: sign * paise(line.taxableINR),
 		igst: sign * paise(line.igstINR),
 		cgst: sign * paise(line.cgstINR),
 		sgst: sign * paise(line.sgstINR),
 	}));
 	const items = rateItems(doc);
-	const delivery = {
+	const rest = {
 		taxable: items.reduce((s, i) => s + i.taxable, 0) - rows.reduce((s, r) => s + sign * r.taxable, 0),
 		igst: items.reduce((s, i) => s + i.igst, 0) - rows.reduce((s, r) => s + sign * r.igst, 0),
 		cgst: items.reduce((s, i) => s + i.cgst, 0) - rows.reduce((s, r) => s + sign * r.cgst, 0),
 		sgst: items.reduce((s, i) => s + i.sgst, 0) - rows.reduce((s, r) => s + sign * r.sgst, 0),
 	};
-	if (delivery.taxable || delivery.igst || delivery.cgst || delivery.sgst)
+	if (rest.taxable || rest.igst || rest.cgst || rest.sgst)
 		rows.push({
 			hsn: DELIVERY_SAC,
 			uqc: 'NA',
 			rate: Math.max(0, ...doc.lines.map((l) => l.ratePercent)),
 			qty: 0,
-			taxable: sign * delivery.taxable,
-			igst: sign * delivery.igst,
-			cgst: sign * delivery.cgst,
-			sgst: sign * delivery.sgst,
+			taxable: sign * rest.taxable,
+			igst: sign * rest.igst,
+			cgst: sign * rest.cgst,
+			sgst: sign * rest.sgst,
 		});
 	return rows;
 }

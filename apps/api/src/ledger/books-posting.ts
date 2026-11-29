@@ -37,6 +37,7 @@ import {
 	type MoneyRow,
 	type OrderPaymentRepository,
 	type PaymentDisputeRepository,
+	type DebitNoteRepository,
 	type RefundVoucherRepository,
 	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
@@ -48,6 +49,7 @@ import {
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
+	DEBIT_NOTE_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
@@ -96,6 +98,10 @@ export class BooksPostingService {
 		@Optional()
 		@Inject(PAYMENT_DISPUTE_REPOSITORY)
 		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
+		/** The order's debit notes: an extra charge on an earlier invoice uses the advance like an invoice (30 Nov). */
+		@Optional()
+		@Inject(DEBIT_NOTE_REPOSITORY)
+		private readonly debitNotes: Pick<DebitNoteRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -493,11 +499,12 @@ export class BooksPostingService {
 	private async advanceBalancePaise(orderId: string): Promise<number> {
 		const advances = await this.advancesLedger();
 		if (!advances) return 0;
-		const [payments, invoices, refunds, disputes] = await Promise.all([
+		const [payments, invoices, refunds, disputes, debitNotes] = await Promise.all([
 			this.payments.listByOrder(orderId),
 			this.invoices.listForOrder(orderId),
 			this.refunds.listForOrder(orderId),
 			this.disputes?.listForOrder(orderId) ?? [],
+			this.debitNotes?.listForOrder(orderId) ?? [],
 		]);
 		const keys = [
 			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
@@ -507,6 +514,8 @@ export class BooksPostingService {
 			// advance (orders chat, 30 Nov): both take the advance off, so a later invoice never uses it again.
 			`paypalRefund:cancellation:${orderId}`,
 			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
+			// An extra charge's debit note takes the advance as an invoice does (orders Q1 case B, 30 Nov).
+			...debitNotes.map((d) => `debitNote:${d.id}`),
 		];
 		const vouchers = await Promise.all(keys.map((key) => this.ledger.voucherByKey(key)));
 		return vouchers

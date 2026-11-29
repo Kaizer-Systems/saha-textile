@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PersistenceModule } from '../src/infra/persistence.module';
-import { PAYMENT_DISPUTE_REPOSITORY } from '../src/infra/tokens';
+import { DEBIT_NOTE_REPOSITORY, PAYMENT_DISPUTE_REPOSITORY } from '../src/infra/tokens';
 import { BooksPostingService } from '../src/ledger/books-posting';
 
 /** Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, AP-D2). */
@@ -39,6 +39,8 @@ function setup(
 		noSite?: boolean;
 		/** The order's payment disputes (left out: no dispute repository, as before 30 Nov). */
 		disputes?: { id: string }[];
+		/** The order's debit notes (left out: no debit note repository). */
+		debitNotes?: { id: string }[];
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -68,6 +70,7 @@ function setup(
 		{ booksSetUp: async () => !options.notSetUp } as never,
 		(options.noSite ? undefined : { get: async () => options.routing ?? null }) as never,
 		(options.disputes ? { listForOrder: async () => options.disputes } : undefined) as never,
+		(options.debitNotes ? { listForOrder: async () => options.debitNotes } : undefined) as never,
 	);
 	const posted = () => ledger.post.mock.calls.map(([request]) => request);
 	return { service, ledger, posted };
@@ -430,6 +433,7 @@ describe('receipts in the books', () => {
 	it('counts a refund made in PayPal for a cancelled order and a lost dispute settled from the advance (30 Nov)', async () => {
 		const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
 			ledgerId,
+			locationId: 'loc_shop',
 			debitPaise,
 			creditPaise,
 		});
@@ -448,6 +452,25 @@ describe('receipts in the books', () => {
 			vouchers: { ...vouchers, 'taxInvoice:ti_1': { lines: [line('led_adv', 200_000, 0)] } },
 		});
 		expect(await after.service.advanceHeldINR('ord_1')).toBe(0);
+	});
+
+	it('counts an extra charge’s debit note as an invoice, from the debit note store, optional and last (30 Nov)', async () => {
+		const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
+			ledgerId,
+			locationId: 'loc_shop',
+			debitPaise,
+			creditPaise,
+		});
+		const vouchers = {
+			'receipt:pay_1': { lines: [line('led_hdfc', 15_000, 0), line('led_adv', 0, 15_000)] },
+			'debitNote:dn_1': { lines: [line('led_adv', 15_000, 0)] },
+		};
+		expect(await setup({ vouchers, debitNotes: [{ id: 'dn_1' }] }).service.advanceHeldINR('ord_1')).toBe(0);
+		expect(await setup({ vouchers }).service.advanceHeldINR('ord_1')).toBe(150);
+		const self = Reflect.getMetadata('self:paramtypes', BooksPostingService) as { index: number; param: unknown }[];
+		expect(self).toContainEqual({ index: 9, param: DEBIT_NOTE_REPOSITORY });
+		expect(Reflect.getMetadata('optional:paramtypes', BooksPostingService)).toContain(9);
+		expect(Reflect.getMetadata('exports', PersistenceModule)).toContain(DEBIT_NOTE_REPOSITORY);
 	});
 });
 

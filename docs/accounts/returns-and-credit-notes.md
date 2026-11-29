@@ -3,8 +3,8 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
-search_keywords: return credit note debit note price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card
+last_verified: '2026-11-30'
+search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card
 source_of_truth:
     - packages/contracts/src/returns.ts
     - packages/core-domain/src/invoicing/credit-note-rules.ts
@@ -12,6 +12,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/returns.repository.ts
     - apps/api/src/returns
     - apps/api/src/documents/credit-note-print.ts
+    - apps/api/src/invoicing/books-documents.service.ts
     - apps/api/src/ledger/edit-log.ts
     - apps/admin/src/app/features/order/details/order-returns.ts
     - apps/admin/src/app/features/accounts/return-page.ts
@@ -65,6 +66,17 @@ A business buyer's own account (Customers › the business) gets an entry for ea
 
 - **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date) and the return goes back to Checked. The number stays, marked cancelled.
 - **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again.
+
+## An extra charge on an earlier invoice
+
+A debit note also bills money charged after an invoice (Section 34(3); a supplementary invoice is a debit note in law). Today it carries a split order's extra delivery when the parcel sent separately has no new pieces to invoice, because they went on the first parcel's invoice. When the parcel does have new pieces, the extra delivery goes on that parcel's own invoice instead ([tax invoices](./tax-invoices.md)).
+
+- **Its line**: one delivery line, "Extra delivery charge", under the courier service code 996812, at the rate given (the parcel's goods' highest rate on that invoice until the CA answers D20.1; none on a bill of supply). The amount includes GST, as a delivery charge does, split CGST and SGST or IGST as the invoice is.
+- **Its posting**: as an invoice's, with no stock: the order's customer advance first, then Sundry debtors, against Sales and output GST. Its voucher (`debitNote:<id>`) counts in the order's advance, so a later invoice never uses the same money.
+- **One per parcel**: asked again for the same shipment, it returns the note already made. It runs in the caller's transaction (the dispatch), refuses an invoice of another order or a cancelled one, and is in the edit log as `debitNote.extraCharge`.
+- **In GSTR-1**: with the other debit notes (9B for a registered buyer, 9B unregistered for a large inter-State sale, otherwise netted into B2CS). In the HSN summary its line joins the invoices' delivery row (996812, no unit, no quantity); the credit note's delivery-share line does too.
+- **Print**: the Debit note format; its reason reads "… (extra charge on invoice TI/…)".
+- **For the orders side**: `BooksDocumentsService.extraChargeDebitNote({ orderId, invoiceId, shipmentId, amountINR, ratePercent, reason }, actorId, context?)` (`ExtraChargeDebitNoteWrite`), exported by the invoicing module. A business buyer's account entry for the charge is the order side's, where the charge is made.
 
 ## Edit log
 

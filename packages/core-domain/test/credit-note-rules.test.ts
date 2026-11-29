@@ -13,6 +13,7 @@ import {
 	oppositePosting,
 	writeOffInputTax,
 	deliveryShareLine,
+	extraChargeLine,
 	NOTE_DELIVERY_SAC,
 	noteTotals,
 	priceAdjustmentLines,
@@ -261,5 +262,44 @@ describe('input tax in halves (revision 6, C1)', () => {
 		expect(inputTaxHalves(210)).toEqual({ cgstINR: 105, sgstINR: 105 });
 		expect(inputTaxHalves(0.05)).toEqual({ cgstINR: 0.02, sgstINR: 0.03 });
 		expect(inputTaxHalves(0)).toBeNull();
+	});
+});
+
+describe('an extra charge on an earlier invoice (orders Q1 case B, 30 Nov)', () => {
+	it('is one delivery line at the goods’ rate, GST included, split by where the buyer is', () => {
+		const within = extraChargeLine({
+			amountINR: 150,
+			ratePercent: 5,
+			interState: false,
+			title: 'Delivery of parcel 2',
+		});
+		expect(within).toMatchObject({
+			lineId: 'delivery',
+			hsn: NOTE_DELIVERY_SAC,
+			title: 'Delivery of parcel 2',
+			quantity: 1,
+			unitPriceINR: 150,
+			ratePercent: 5,
+			taxableINR: 142.86,
+			cgstINR: 3.57,
+			sgstINR: 3.57,
+			igstINR: 0,
+			totalINR: 150,
+			delivery: true,
+			outcome: null,
+		});
+		expect(extraChargeLine({ amountINR: 150, ratePercent: 5, interState: true, title: 'x' })).toMatchObject({
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: 7.14,
+		});
+		expect(noteTotals([within])).toEqual({
+			taxableINR: 142.86,
+			cgstINR: 3.57,
+			sgstINR: 3.57,
+			igstINR: 0,
+			roundOffINR: 0,
+			totalINR: 150,
+		});
 	});
 });

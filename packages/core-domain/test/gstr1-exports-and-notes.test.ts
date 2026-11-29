@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { annualRows, annualSupplies } from '../src/gst/gst-annual';
 import { exportType, gstr1 } from '../src/gst/gstr1-rules';
+import { extraChargeLine } from '../src/invoicing/credit-note-rules';
 import { saleFromTaxInvoice } from '../src/invoicing/invoice-edoc';
 
 import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice } from '@saha-textile/contracts';
@@ -76,6 +77,7 @@ const invoice = (id: string, number: string, pos: string, m: Money): TaxInvoice 
 		seller: { name: 'Saha Textile', gstin: SELLER, address: '', stateCode: '19' },
 		lines: [line],
 		shippingINR: 0,
+		extraDeliveryINR: 0,
 		ratesPendingCa: false,
 		status: 'issued',
 		cancellation: null,
@@ -142,6 +144,8 @@ const debitNote = (
 		date: '2026-11-24',
 		invoiceId,
 		invoiceNumber: 'TI/1',
+		kind: 'undoes_credit_note',
+		shipmentId: null,
 		creditNoteId: 'cn_of_an_earlier_month',
 		creditNoteNumber: 'CN/0',
 		reason: 'Credit note undone',
@@ -306,5 +310,83 @@ describe('the e-invoice’s supply type', () => {
 		expect(saleFromTaxInvoice(e1, { seller: party('19'), buyer: party('96') }).supplyType).toBe('EXPWP');
 		expect(saleFromTaxInvoice(e2, { seller: party('19'), buyer: party('96') }).supplyType).toBe('EXPWOP');
 		expect(saleFromTaxInvoice(d1, { seller: party('19'), buyer: party('19') }).supplyType).toBe('B2B');
+	});
+});
+
+describe('an extra delivery charge billed by a debit note (orders Q1 case B, 30 Nov)', () => {
+	// A West Bengal sale of 2 kurtas with ₹100 delivery on its invoice, and ₹150 more for parcel 2 by a debit note.
+	const sale = invoice('ti_w1', 'TI/9', '19', {
+		hsn: KURTA,
+		quantity: 2,
+		taxable: 200_000,
+		cgst: 5_000,
+		sgst: 5_000,
+	});
+	const withDelivery: TaxInvoice = {
+		...sale,
+		shippingINR: 100,
+		taxableINR: rs(200_000 + 9_524),
+		cgstINR: rs(5_000 + 238),
+		sgstINR: rs(5_000 + 238),
+		totalINR: rs(210_000 + 10_000),
+	};
+	const line = extraChargeLine({ amountINR: 150, ratePercent: 5, interState: false, title: 'Delivery of parcel 2' });
+	const extra: DebitNote = {
+		...base,
+		id: 'dn_x',
+		kind: 'extra_charge',
+		number: 'DN/9',
+		date: '2026-11-26',
+		invoiceId: 'ti_w1',
+		invoiceNumber: 'TI/9',
+		creditNoteId: null,
+		creditNoteNumber: null,
+		shipmentId: 'shp_2',
+		buyer: { name: 'Buyer', gstin: null, address: '', stateCode: '19' },
+		placeOfSupply: '19',
+		interState: false,
+		reason: 'Extra delivery for parcel 2',
+		lines: [line],
+		taxableINR: line.taxableINR,
+		cgstINR: line.cgstINR,
+		sgstINR: line.sgstINR,
+		igstINR: 0,
+		roundOffINR: 0,
+		totalINR: line.totalINR,
+		voucherId: null,
+		createdAt: '2026-11-26T06:00:00.000Z',
+		createdBy: null,
+	};
+	const report = gstr1({
+		gstin: SELLER,
+		month: '2026-11',
+		invoices: [withDelivery],
+		creditNotes: [],
+		debitNotes: [extra],
+		originals: new Map([[withDelivery.id, withDelivery]]),
+		hsnDigits: 6,
+	});
+
+	it('joins the invoice’s delivery in one courier-service row, money only', () => {
+		expect(report.portal.hsn.hsn_b2c.filter((r) => r.hsn_sc === '996812')).toEqual([
+			expect.objectContaining({ uqc: 'NA', qty: 0, txval: 238.1, camt: 5.95, samt: 5.95 }),
+		]);
+		expect(report.portal.hsn.hsn_b2c.find((r) => r.hsn_sc === KURTA)).toMatchObject({ qty: 2 });
+	});
+
+	it('adds its money to B2CS on the sale it is against', () => {
+		expect(report.portal.b2cs).toEqual([
+			{
+				sply_ty: 'INTRA',
+				pos: '19',
+				typ: 'OE',
+				txval: 2_238.1,
+				rt: 5,
+				iamt: 0,
+				camt: 55.95,
+				samt: 55.95,
+				csamt: 0,
+			},
+		]);
 	});
 });

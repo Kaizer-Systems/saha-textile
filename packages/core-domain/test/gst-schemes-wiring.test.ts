@@ -101,6 +101,7 @@ describe('a quarter’s GSTR-1 after IFF', () => {
 			},
 		],
 		shippingINR: 0,
+		extraDeliveryINR: 0,
 		taxableINR: 1_000,
 		cgstINR: 25,
 		sgstINR: 25,

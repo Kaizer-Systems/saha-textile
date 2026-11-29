@@ -135,7 +135,10 @@ export function debitNoteData(note: DebitNote, seller: { name: string; lines: st
 			noteNo: note.number,
 			noteDate: longDate(note.date),
 			originalInvoiceNo: note.invoiceNumber,
-			reason: `${note.reason} (undoes credit note ${note.creditNoteNumber})`,
+			reason:
+				note.kind === 'extra_charge'
+					? `${note.reason} (extra charge on invoice ${note.invoiceNumber})`
+					: `${note.reason} (undoes credit note ${note.creditNoteNumber})`,
 			amountInWords: rupeesInWords(note.totalINR),
 		},
 		parties: { party: { heading: 'To', lines: buyerLines(note.buyer) } },

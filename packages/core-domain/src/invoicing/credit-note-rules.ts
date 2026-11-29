@@ -1,4 +1,10 @@
-import type { CreditNoteKind, CreditNoteLine, ReturnOutcome, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
+import type {
+	CreditNoteKind,
+	CreditNoteLine,
+	ReturnOutcome,
+	TaxInvoice,
+	TaxInvoiceLine,
+} from '@saha-textile/contracts';
 
 import { addDays } from '../purchasing/fiscal-year';
 import { splitTax } from './tax-invoice-rules';
@@ -129,6 +135,37 @@ export function deliveryShareLine(invoice: Pick<TaxInvoice, 'shippingINR'>): Cre
 		holdId: null,
 		delivery: true,
 		note: invoice.shippingINR > 0 ? 'waits_for_ca' : 'free_delivery',
+	};
+}
+
+/**
+ * An extra charge on an earlier invoice (orders Q1 case B, 30 Nov): a split's extra delivery, GST included, taxed at
+ * the parcel's goods' rate, as the one line of a debit note. It reports with the invoices' delivery (the courier
+ * service) in the HSN summary.
+ */
+export function extraChargeLine(input: {
+	amountINR: number;
+	ratePercent: number;
+	interState: boolean;
+	title: string;
+}): CreditNoteLine {
+	const tax = splitTax(input.amountINR, input.ratePercent, input.interState);
+	return {
+		lineId: 'delivery',
+		sku: '',
+		title: input.title,
+		hsn: NOTE_DELIVERY_SAC,
+		quantity: 1,
+		unit: 'PCS',
+		unitPriceINR: tax.totalINR,
+		ratePercent: input.ratePercent,
+		...tax,
+		outcome: null,
+		unitCostINR: null,
+		layerId: null,
+		holdId: null,
+		delivery: true,
+		note: '',
 	};
 }
 

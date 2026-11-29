@@ -23,7 +23,7 @@ export interface WalletMoveInput {
 	by: string | null;
 }
 
-const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'paid_in_paypal']);
+const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 
 /**
  * The shop wallet (owner, 29 Nov 2026): refunds of PayPal-paid orders in, spends on orders out, each from its own
@@ -60,14 +60,44 @@ export class WalletService {
 		return this.wallets.balance(customerId, context);
 	}
 
+	/** What can be spent: the balance less what an open dispute holds (30 Nov 2026). */
+	async available(customerId: string, context?: TransactionContext): Promise<number> {
+		const [balance, held] = await Promise.all([
+			this.wallets.balance(customerId, context),
+			this.wallets.held(customerId, context),
+		]);
+		return Math.max(0, Math.round((balance - held) * 100) / 100);
+	}
+
+	/**
+	 * Holds up to `amountINR` of what can be spent while a dispute is open, and says how much it held (nothing when the
+	 * wallet has nothing free). Let go with `release`.
+	 */
+	async hold(customerId: string, amountINR: number, context?: TransactionContext): Promise<number> {
+		const take = Math.min(
+			Math.round(amountINR * 100),
+			Math.round((await this.available(customerId, context)) * 100),
+		);
+		if (take <= 0) return 0;
+		await this.wallets.hold(customerId, take / 100, context);
+		return take / 100;
+	}
+
+	/** Lets go of what a dispute held. */
+	async release(customerId: string, amountINR: number, context?: TransactionContext): Promise<void> {
+		if (Math.round(amountINR * 100) > 0) await this.wallets.hold(customerId, -amountINR, context);
+	}
+
 	async view(customerId: string, query: WalletListQuery): Promise<WalletView> {
-		const [balanceINR, page] = await Promise.all([
+		const [balanceINR, heldINR, page] = await Promise.all([
 			this.wallets.balance(customerId),
+			this.wallets.held(customerId),
 			this.wallets.list(customerId, query),
 		]);
 		return {
 			customerId,
 			balanceINR,
+			heldINR,
 			entries: page.items,
 			total: page.total,
 			page: query.page,

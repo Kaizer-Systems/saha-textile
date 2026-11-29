@@ -13,11 +13,19 @@ import { Id, IsoDateTime } from './common';
  * What moved the balance: a refund in, a spend on an order out, either of them undone, or a refund staff later paid
  * inside PayPal instead (W11: the wallet gives that money up, so it is never refunded twice).
  */
-export const WalletEntryKind = z.enum(['refund', 'spent', 'spend_returned', 'refund_undone', 'paid_in_paypal']);
+export const WalletEntryKind = z.enum([
+	'refund',
+	'spent',
+	'spend_returned',
+	'refund_undone',
+	'paid_in_paypal',
+	// A lost dispute: the buyer had the money back from the gateway, so the wallet gives up what it still holds of it.
+	'taken_back_dispute',
+]);
 export type WalletEntryKind = z.infer<typeof WalletEntryKind>;
 
 /** The document behind an entry. */
-export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment', 'paypalRefund']);
+export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment', 'paypalRefund', 'paymentDispute']);
 export type WalletDocumentType = z.infer<typeof WalletDocumentType>;
 
 export const WalletEntry = z.object({
@@ -53,6 +61,8 @@ export type WalletListQuery = z.infer<typeof WalletListQuery>;
 export const WalletView = z.object({
 	customerId: Id,
 	balanceINR: z.number().nonnegative(),
+	/** Held while a payment dispute on money from the wallet is open (30 Nov 2026): it can't be spent meanwhile. */
+	heldINR: z.number().nonnegative().default(0),
 	entries: z.array(WalletEntry),
 	total: z.number().int().nonnegative(),
 	page: z.number().int().min(1),

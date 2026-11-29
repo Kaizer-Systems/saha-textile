@@ -80,6 +80,22 @@ describe.skipIf(!hasMongoEnv())('shop wallet persistence (integration, rs0)', ()
 		).rejects.toThrow('wallet_balance_short');
 	});
 
+	it('holds part of a balance for a dispute, keeps it from a spend, and lets it go (30 Nov 2026)', async () => {
+		await wipe();
+		expect(await repo.held('cus_h')).toBe(0);
+		await expect(repo.hold('cus_h', 100)).rejects.toThrow('wallet_hold_short');
+		await repo.apply(move({ customerId: 'cus_h', key: 'refundVoucher:rf_h:refund', amountINR: 1_000 }));
+		expect(await repo.hold('cus_h', 600)).toBe(600);
+		await expect(repo.hold('cus_h', 500)).rejects.toThrow('wallet_hold_short');
+		await expect(
+			repo.apply(move({ customerId: 'cus_h', kind: 'spent', key: 'payment:p_h:spent', amountINR: -500 })),
+		).rejects.toThrow('wallet_balance_short');
+		await repo.apply(move({ customerId: 'cus_h', kind: 'spent', key: 'payment:p_h2:spent', amountINR: -400 }));
+		await expect(repo.hold('cus_h', -700)).rejects.toThrow('wallet_hold_short');
+		expect(await tx.withTransaction((context) => repo.hold('cus_h', -600, context))).toBe(0);
+		expect(await repo.held('cus_h')).toBe(0);
+	});
+
 	it('passes on any other write failure untouched', async () => {
 		await expect(repo.apply(move({ id: undefined as never, key: 'x:y:refund' }))).rejects.toThrow();
 	});

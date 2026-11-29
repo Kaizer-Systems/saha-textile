@@ -27,7 +27,14 @@ export class MongoWalletRepository implements WalletRepository {
 				throw error;
 			},
 		);
-		const filter = delta < 0 ? { _id: move.customerId, balancePaise: { $gte: -delta } } : { _id: move.customerId };
+		// Money held for an open dispute can't be spent: what is not held must cover a spend.
+		const filter =
+			delta < 0
+				? {
+						_id: move.customerId,
+						$expr: { $gte: [{ $subtract: ['$balancePaise', { $ifNull: ['$heldPaise', 0] }] }, -delta] },
+					}
+				: { _id: move.customerId };
 		const wallet = await CustomerWalletModel.findOneAndUpdate(
 			filter,
 			{ $inc: { balancePaise: delta } },
@@ -47,6 +54,30 @@ export class MongoWalletRepository implements WalletRepository {
 			.lean<AggregateDoc>()
 			.exec();
 		return wallet ? Number(wallet['balancePaise']) / 100 : 0;
+	}
+
+	async hold(customerId: string, amountINR: number, context?: TransactionContext): Promise<number> {
+		const delta = Math.round(amountINR * 100);
+		const held = { $ifNull: ['$heldPaise', 0] };
+		// Holding: no more than the balance not yet held. Letting go: no more than is held.
+		const fits = delta >= 0 ? { $gte: [{ $subtract: ['$balancePaise', held] }, delta] } : { $gte: [held, -delta] };
+		const wallet = await CustomerWalletModel.findOneAndUpdate(
+			{ _id: customerId, $expr: fits },
+			{ $inc: { heldPaise: delta } },
+			{ new: true, session: sessionFrom(context) ?? null },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!wallet) throw new Error('wallet_hold_short');
+		return Number(wallet['heldPaise']) / 100;
+	}
+
+	async held(customerId: string, context?: TransactionContext): Promise<number> {
+		const wallet = await CustomerWalletModel.findById(customerId)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return Number(wallet?.['heldPaise'] ?? 0) / 100;
 	}
 
 	async findByKey(key: string, context?: TransactionContext): Promise<WalletEntry | null> {

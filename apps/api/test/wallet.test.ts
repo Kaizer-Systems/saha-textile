@@ -13,14 +13,18 @@ import { WalletService } from '../src/wallet/wallet.service';
 function store() {
 	const entries: WalletEntry[] = [];
 	let balance = 0;
+	let held = 0;
 	const repo = {
 		apply: async (move: WalletMove) => {
+			if (move.amountINR < 0 && balance - held < -move.amountINR) throw new Error('wallet_balance_short');
 			balance += move.amountINR;
 			const entry = { ...move, balanceAfterINR: balance } as WalletEntry;
 			entries.push(entry);
 			return entry;
 		},
 		balance: async () => balance,
+		held: async () => held,
+		hold: async (_customerId: string, amountINR: number) => (held += amountINR),
 		findByKey: async (key: string) => entries.find((e) => e.key === key) ?? null,
 		list: async () => ({ items: [...entries].reverse(), total: entries.length }),
 		listForOrder: async (orderId: string) => entries.filter((e) => e.orderId === orderId),
@@ -65,6 +69,26 @@ describe('shop wallet service', () => {
 			page: 1,
 			pageSize: 20,
 		});
+	});
+});
+
+describe('a balance held while a dispute is open (30 Nov 2026)', () => {
+	it('holds what can be spent, never more, keeps it from a spend, and lets it go', async () => {
+		const { service } = store();
+		expect(await service.hold('cus_1', 500, AT as never)).toBe(0);
+		await service.move(refund, AT);
+		expect(await service.hold('cus_1', 12_000)).toBe(9_400);
+		expect(await service.available('cus_1')).toBe(0);
+		await expect(
+			service.move(
+				{ ...refund, kind: 'spent', amountINR: 100, document: { type: 'payment', id: 'p9', number: null } },
+				AT,
+			),
+		).rejects.toThrow('wallet_balance_short');
+		await service.release('cus_1', 9_400);
+		await service.release('cus_1', 0);
+		expect(await service.available('cus_1')).toBe(9_400);
+		expect((await service.view('cus_1', { page: 1, pageSize: 20 })).heldINR).toBe(0);
 	});
 });
 

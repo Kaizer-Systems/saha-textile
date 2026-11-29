@@ -136,7 +136,7 @@ function harness(options: Options = {}) {
 			['paypal', {}],
 		]) as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
-		(options.walletBalance === undefined ? null : { balance: async () => options.walletBalance }) as never,
+		(options.walletBalance === undefined ? null : { available: async () => options.walletBalance }) as never,
 		(options.walletPaidINR === undefined
 			? null
 			: {

@@ -278,7 +278,7 @@ function harness(options: Options = {}) {
 		(options.walletBalance === undefined
 			? null
 			: {
-					balance: async () => options.walletBalance,
+					available: async () => options.walletBalance,
 					move: async (input: unknown) =>
 						options.walletMove ? options.walletMove() : (moves.push(input), input),
 				}) as never,

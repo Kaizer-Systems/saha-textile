@@ -71,6 +71,7 @@ import { ZonePricingService } from '../orders-setup/zone-pricing.service';
 import { WalletService } from '../wallet/wallet.service';
 import { DEFAULT_SHIPPING_SETTINGS, ShippingAdminService } from '../shipping/shipping-admin.service';
 import { childLines, keepsStock, parcelUnits, setLine } from '../orders/order-tree';
+import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { ShopPaymentsService } from './shop-payments.service';
 
 const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
@@ -122,10 +123,14 @@ export class ShopCheckoutService {
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** The shop wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
-		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'balance'> | null = null,
+		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'available'> | null = null,
 		@Optional()
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly walletPayments: Pick<OrderPaymentRepository, 'listByOrder'> | null = null,
+		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
+		@Optional()
+		@Inject(PaymentRoutingService)
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
 	) {}
 
 	async quote(
@@ -536,7 +541,10 @@ export class ShopCheckoutService {
 		const conversion = await this.currency.convert(0, code).catch(() => {
 			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not on sale', 'currency'));
 		});
-		if (!this.gateways.get(code === 'INR' ? 'ccavenue' : 'paypal')) payBlocked ??= 'noGateway';
+		const gatewayId = code === 'INR' ? 'ccavenue' : 'paypal';
+		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into.
+		if (!this.gateways.get(gatewayId) || (this.routing && !(await this.routing.gatewayReady(gatewayId))))
+			payBlocked ??= 'noGateway';
 		const convert = (amountINR: number) =>
 			code === 'INR'
 				? round2(amountINR)
@@ -613,7 +621,8 @@ export class ShopCheckoutService {
 				: null;
 
 		// The shop wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
-		const balanceINR = this.wallet ? await this.wallet.balance(customer.id) : 0;
+		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026).
+		const balanceINR = this.wallet ? await this.wallet.available(customer.id) : 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
 		const wallet: CheckoutQuote['wallet'] =
 			balanceINR > 0

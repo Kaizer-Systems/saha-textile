@@ -148,6 +148,8 @@ export const COLLECTION_NAMES = {
 	WalletEntry: 'walletEntries',
 	/** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
 	PaypalRefund: 'paypalRefunds',
+	/** Payment disputes and chargebacks (30 Nov 2026). */
+	PaymentDispute: 'paymentDisputes',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
@@ -291,6 +293,11 @@ export const COLLECTION_NAMES = {
 	SearchQueryAggregate: 'searchQueryAggregates',
 	/** Daily figures per grain and key — catalog plan §7.38. */
 	AnalyticsDailyAggregate: 'analyticsDailyAggregates',
+	/** Business Insights (owner, 2026-11-29): settings and summary state, day notes, saved charts, boards. */
+	InsightSetting: 'insightSettings',
+	InsightNote: 'insightNotes',
+	InsightChart: 'insightCharts',
+	InsightBoard: 'insightBoards',
 	// --- Customer lists ------------------------------------------------------
 	/** A signed-in customer's saved products (owner decision 2026-11-08). */
 	WishlistItem: 'wishlistItems',
@@ -328,6 +335,10 @@ const RUNTIME_ONLY_COLLECTIONS = [
  * wallet (29 Nov 2026), and refunds made in PayPal (W11, 29 Nov 2026).
  */
 export const GRAPH_RECONCILIATION_OWED = [
+	'insightSettings',
+	'insightNotes',
+	'insightCharts',
+	'insightBoards',
 	'bundlePriceMethods',
 	'documentFormats',
 	'companyProfile',
@@ -356,6 +367,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'customerWallets',
 	'walletEntries',
 	'paypalRefunds',
+	'paymentDisputes',
 	'accountsTemplates',
 	'templateInstalls',
 	'selfInvoices',

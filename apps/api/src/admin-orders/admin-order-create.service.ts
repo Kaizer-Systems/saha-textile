@@ -143,7 +143,7 @@ export class AdminOrderCreateService {
 		/** The customer's shop wallet as a way to pay (owner, 29 Nov). */
 		@Optional()
 		@Inject(WalletService)
-		private readonly wallet: Pick<WalletService, 'balance' | 'move'> | null = null,
+		private readonly wallet: Pick<WalletService, 'available' | 'move'> | null = null,
 		@Optional()
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
@@ -842,7 +842,7 @@ export class AdminOrderCreateService {
 		if (billing.mobile && billing.mobile.countryCallingCode !== '91') warnings.push('smsNotIndianMobile');
 
 		// The customer's shop wallet (owner, 29 Nov): a person's own balance, taken off when staff leave it ticked.
-		const balanceINR = this.wallet && buyer.kind === 'person' ? await this.wallet.balance(buyer.customer.id) : 0;
+		const balanceINR = this.wallet && buyer.kind === 'person' ? await this.wallet.available(buyer.customer.id) : 0;
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
 		const wallet: AdminCheckoutQuote['wallet'] =
 			balanceINR > 0

@@ -1,0 +1,198 @@
+import { z } from 'zod';
+
+import { Id, IsoDateTime } from './common';
+import { IsoDate } from './purchasing';
+
+/**
+ * Payment disputes and chargebacks (orders chat's three stages, 30 Nov 2026). A buyer disputes a payment with the gateway
+ * (PayPal) or their bank (a chargeback); the gateway takes the money from our balance at once, often below zero, before
+ * any investigation. Staff record that on the order (or confirm a draft a gateway notice or the scheduled check made),
+ * and record the end: won (the money comes back) or lost (it becomes the customer's refund). Gateway-neutral.
+ */
+export const PaymentDisputeKind = z.enum(['dispute', 'chargeback']);
+export type PaymentDisputeKind = z.infer<typeof PaymentDisputeKind>;
+
+/** Who started the record: staff by hand, a gateway notice (webhook), or the scheduled check of the gateway's list. */
+export const PaymentDisputeSource = z.enum(['staff', 'webhook', 'scheduled']);
+export type PaymentDisputeSource = z.infer<typeof PaymentDisputeSource>;
+
+export const PaymentDisputeStatus = z.enum(['draft', 'open', 'won', 'lost']);
+export type PaymentDisputeStatus = z.infer<typeof PaymentDisputeStatus>;
+
+/** Where the gateway took the money from: its own balance (usual), or our bank. */
+export const DisputeMoneyFrom = z.enum(['gateway_balance', 'bank']);
+export type DisputeMoneyFrom = z.infer<typeof DisputeMoneyFrom>;
+
+const Rupees = z.number().nonnegative();
+
+export const PaymentDisputeClose = z.object({
+	outcome: z.enum(['won', 'lost']),
+	on: IsoDate,
+	/** Won: the rupees the gateway gave back, and any fee it refunded with its GST. */
+	backINR: Rupees.default(0),
+	feeBackINR: Rupees.default(0),
+	feeGstBackINR: Rupees.default(0),
+	/** Lost: what the customer was owed, and where each part was settled. */
+	owedINR: Rupees.default(0),
+	walletINR: Rupees.default(0),
+	advanceINR: Rupees.default(0),
+	creditNoteINR: Rupees.default(0),
+	creditNoteId: Id.nullable().default(null),
+	receivableINR: Rupees.default(0),
+	/** Rupees held less what came back or was owed: a loss when positive (Exchange gain or loss). */
+	differenceINR: z.number().default(0),
+	voucherId: Id,
+	note: z.string().trim().max(500).default(''),
+	at: IsoDateTime,
+	by: Id.nullable().default(null),
+});
+export type PaymentDisputeClose = z.infer<typeof PaymentDisputeClose>;
+
+export const ChargebackRecovery = z.object({
+	amountINR: z.number().positive(),
+	on: IsoDate,
+	ledgerId: Id,
+	reference: z.string().trim().min(4).max(60),
+	voucherId: Id,
+	at: IsoDateTime,
+	by: Id.nullable().default(null),
+});
+export type ChargebackRecovery = z.infer<typeof ChargebackRecovery>;
+
+/** A write-off asks a reason; a super admin approves it (a second person, unless a super admin asks it themselves). */
+export const ChargebackWriteOff = z.object({
+	amountINR: z.number().positive(),
+	reason: z.string().trim().min(10).max(500),
+	requestedAt: IsoDateTime,
+	requestedBy: Id.nullable(),
+	approvedAt: IsoDateTime.nullable().default(null),
+	approvedBy: Id.nullable().default(null),
+	on: IsoDate.nullable().default(null),
+	voucherId: Id.nullable().default(null),
+});
+export type ChargebackWriteOff = z.infer<typeof ChargebackWriteOff>;
+
+export const PaymentDispute = z.object({
+	id: Id,
+	orderId: Id,
+	orderNumber: z.string().min(1),
+	paymentId: Id,
+	gateway: z.string().min(1),
+	/** The gateway's own case number (PayPal's dispute ID, or the reversed capture's); one record per gateway and case. */
+	caseId: z.string().trim().min(3).max(64),
+	kind: PaymentDisputeKind,
+	source: PaymentDisputeSource,
+	status: PaymentDisputeStatus,
+	/** The gateway's reason, as it gave it (e.g. MERCHANDISE_OR_SERVICE_NOT_RECEIVED). */
+	gatewayReason: z.string().max(120).default(''),
+	openedOn: IsoDate,
+	/** What the buyer disputes, in the payment's currency. */
+	currency: z.string().length(3),
+	amount: z.number().positive(),
+	/** The rupees the gateway took (its own figures); null on a draft until staff confirm them. */
+	heldINR: z.number().positive().nullable().default(null),
+	feeINR: Rupees.default(0),
+	feeGstINR: Rupees.default(0),
+	gstInvoice: z.boolean().default(false),
+	moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
+	bankLedgerId: Id.nullable().default(null),
+	note: z.string().trim().max(500).default(''),
+	/** The shop-wallet balance held while the dispute is open (money from this payment that went to the wallet). */
+	walletHeldINR: Rupees.default(0),
+	openVoucherId: Id.nullable().default(null),
+	close: PaymentDisputeClose.nullable().default(null),
+	recoveries: z.array(ChargebackRecovery).default([]),
+	writeOff: ChargebackWriteOff.nullable().default(null),
+	locationId: Id,
+	version: z.number().int().nonnegative().default(0),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable().default(null),
+	confirmedAt: IsoDateTime.nullable().default(null),
+	confirmedBy: Id.nullable().default(null),
+	updatedAt: IsoDateTime,
+});
+export type PaymentDispute = z.infer<typeof PaymentDispute>;
+
+const moneyRefine = <
+	T extends { gstInvoice: boolean; feeGstINR: number; moneyFrom: string; bankLedgerId: string | null },
+>(
+	shape: z.ZodType<T>,
+) =>
+	shape
+		.refine((w) => w.gstInvoice || w.feeGstINR === 0, { message: 'dispute_gst_needs_invoice', path: ['feeGstINR'] })
+		.refine((w) => (w.moneyFrom === 'bank') === (w.bankLedgerId !== null), {
+			message: 'dispute_bank_ledger',
+			path: ['bankLedgerId'],
+		});
+
+/** Stage 1 by hand: the case and PayPal's own figures. */
+export const PaymentDisputeOpenWrite = moneyRefine(
+	z.object({
+		caseId: PaymentDispute.shape.caseId,
+		kind: PaymentDisputeKind.default('dispute'),
+		gatewayReason: z.string().trim().max(120).default(''),
+		openedOn: IsoDate,
+		amount: z.number().positive(),
+		heldINR: z.number().positive(),
+		feeINR: Rupees.default(0),
+		feeGstINR: Rupees.default(0),
+		gstInvoice: z.boolean().default(false),
+		moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
+		bankLedgerId: Id.nullable().default(null),
+		note: z.string().trim().max(500).default(''),
+	}),
+);
+export type PaymentDisputeOpenWrite = z.infer<typeof PaymentDisputeOpenWrite>;
+
+/** A draft (from a notice or the scheduled check) confirmed with the rupees the gateway took and its fee. */
+export const PaymentDisputeConfirmWrite = moneyRefine(
+	z.object({
+		version: z.number().int().nonnegative(),
+		heldINR: z.number().positive(),
+		feeINR: Rupees.default(0),
+		feeGstINR: Rupees.default(0),
+		gstInvoice: z.boolean().default(false),
+		moneyFrom: DisputeMoneyFrom.default('gateway_balance'),
+		bankLedgerId: Id.nullable().default(null),
+		note: z.string().trim().max(500).default(''),
+	}),
+);
+export type PaymentDisputeConfirmWrite = z.infer<typeof PaymentDisputeConfirmWrite>;
+
+/** Stage 3: won (what came back) or lost (and, when the goods came back, the issued credit note it settles). */
+export const PaymentDisputeCloseWrite = z.discriminatedUnion('outcome', [
+	z.object({
+		outcome: z.literal('won'),
+		version: z.number().int().nonnegative(),
+		on: IsoDate,
+		backINR: z.number().positive(),
+		feeBackINR: Rupees.default(0),
+		feeGstBackINR: Rupees.default(0),
+		note: z.string().trim().max(500).default(''),
+	}),
+	z.object({
+		outcome: z.literal('lost'),
+		version: z.number().int().nonnegative(),
+		on: IsoDate,
+		creditNoteId: Id.nullable().default(null),
+		note: z.string().trim().max(500).default(''),
+	}),
+]);
+export type PaymentDisputeCloseWrite = z.infer<typeof PaymentDisputeCloseWrite>;
+
+export const ChargebackRecoveryWrite = ChargebackRecovery.pick({
+	amountINR: true,
+	on: true,
+	ledgerId: true,
+	reference: true,
+}).extend({ version: z.number().int().nonnegative() });
+export type ChargebackRecoveryWrite = z.infer<typeof ChargebackRecoveryWrite>;
+
+export const ChargebackWriteOffWrite = z.object({
+	version: z.number().int().nonnegative(),
+	reason: ChargebackWriteOff.shape.reason,
+});
+export type ChargebackWriteOffWrite = z.infer<typeof ChargebackWriteOffWrite>;
+
+export const ChargebackWriteOffApprove = z.object({ version: z.number().int().nonnegative(), on: IsoDate });
+export type ChargebackWriteOffApprove = z.infer<typeof ChargebackWriteOffApprove>;

@@ -411,6 +411,22 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		return answer.verification_status === 'SUCCESS';
 	}
 
+	/**
+	 * Disputes on our PayPal account opened since a time (30 Nov 2026), each with its details, which name the capture it
+	 * is about. Needs the app's "Customer disputes" feature; without it PayPal refuses the call (rejected).
+	 */
+	async listDisputes(since: string): Promise<Record<string, unknown>[]> {
+		const page = await this.#rest<{ items?: Array<{ dispute_id?: string }> }>(
+			'GET',
+			`/v1/customer/disputes?start_time=${encodeURIComponent(since)}&page_size=50`,
+		);
+		const details: Record<string, unknown>[] = [];
+		for (const item of page.items ?? [])
+			if (item.dispute_id)
+				details.push(await this.#rest('GET', `/v1/customer/disputes/${encodeURIComponent(item.dispute_id)}`));
+		return details;
+	}
+
 	/* ------------------------------------------------------------------ plumbing */
 
 	async #call<T>(work: () => Promise<{ result: T }>): Promise<T> {

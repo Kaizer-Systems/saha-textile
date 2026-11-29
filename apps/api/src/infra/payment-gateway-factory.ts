@@ -53,6 +53,8 @@ export type PaymentRequestPorts = ReadonlyMap<'ccavenue' | 'paypal', PaymentRequ
 /** PayPal's webhook check; `rawBody` is the request body exactly as received. */
 export interface WebhookVerifier {
 	verifyWebhook(headers: Readonly<Record<string, string | undefined>>, rawBody: string): Promise<boolean>;
+	/** Disputes opened since a time, with their details (30 Nov 2026). */
+	listDisputes(since: string): Promise<Record<string, unknown>[]>;
 }
 
 /**

@@ -776,3 +776,31 @@ describe('PayPal webhook check', () => {
 		]);
 	});
 });
+
+describe('PayPal disputes on our account (30 Nov 2026)', () => {
+	it('lists the disputes opened since a time with each one’s details, skipping a row with no ID', async () => {
+		const calls: string[] = [];
+		const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+			const path = String(url).replace(config.apiBase, '');
+			calls.push(`${init?.method} ${path}`);
+			const json = (body: unknown) =>
+				new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+			if (path === '/v1/oauth2/token') return json({ access_token: 'tok', expires_in: 3600 });
+			if (path.startsWith('/v1/customer/disputes?')) return json({ items: [{ dispute_id: 'PP-D-1' }, {}] });
+			return json({ dispute_id: 'PP-D-1', disputed_transactions: [{ seller_transaction_id: 'CAP-1' }] });
+		}) as unknown as typeof fetch;
+		const found = await gateway({}, {}, fetchImpl).listDisputes('2026-11-29T00:00:00.000Z');
+		expect(found).toEqual([{ dispute_id: 'PP-D-1', disputed_transactions: [{ seller_transaction_id: 'CAP-1' }] }]);
+		expect(calls).toEqual([
+			'POST /v1/oauth2/token',
+			'GET /v1/customer/disputes?start_time=2026-11-29T00%3A00%3A00.000Z&page_size=50',
+			'GET /v1/customer/disputes/PP-D-1',
+		]);
+		const none = vi.fn(async (url: string | URL | Request) =>
+			String(url).endsWith('/v1/oauth2/token')
+				? new Response(JSON.stringify({ access_token: 'tok', expires_in: 3600 }), { status: 200 })
+				: new Response('{}', { status: 200 }),
+		) as unknown as typeof fetch;
+		expect(await gateway({}, {}, none).listDisputes('2026-11-29T00:00:00.000Z')).toEqual([]);
+	});
+});

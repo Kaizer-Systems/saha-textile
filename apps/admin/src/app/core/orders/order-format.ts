@@ -149,24 +149,19 @@ export interface OrderTableRow {
 
 /** One row of the orders list as ol02 draws it; open orders fill their own columns (oo01). */
 /**
- * OD11 A9: under the status, how far a split order's parcels have gone: "1 of 2 parcels shipped · 2 of 21 items"
- * while pieces wait, "2 of 2 parcels shipped · 2 of 5 items delivered" once all have left. Nothing for one parcel.
+ * Split shipments v5 § 7.3 (approved 29 Nov, replacing OD11 A9's line): under the status, where a split order's pieces
+ * are, in three parts, each only when it isn't 0: "1 delivered · 1 on the way · 1 not shipped". Nothing for one parcel.
  */
 export function parcelLine(parcels: OrderListRow['parcels'], t: Translate): string {
 	if (!parcels) return '';
-	const text = parcels.waiting
-		? t('ord_list_parcels_waiting', {
-				sent: parcels.sent,
-				parcels: parcels.sent + 1,
-				shipped: parcels.shippedItems,
-				total: parcels.orderItems,
-			})
-		: t('ord_list_parcels_sent', {
-				sent: parcels.sent,
-				delivered: parcels.deliveredItems,
-				total: parcels.orderItems,
-			});
-	return `<div class="small text-muted mt-1">${escapeHtml(text)}</div>`;
+	const onTheWay = parcels.shippedItems - parcels.deliveredItems;
+	const notShipped = parcels.orderItems - parcels.shippedItems;
+	const parts = [
+		parcels.deliveredItems > 0 ? t('ord_list_part_delivered', { n: parcels.deliveredItems }) : '',
+		onTheWay > 0 ? t('ord_list_part_on_the_way', { n: onTheWay }) : '',
+		notShipped > 0 ? t('ord_list_part_not_shipped', { n: notShipped }) : '',
+	].filter(Boolean);
+	return `<div class="small text-muted mt-1">${escapeHtml(parts.join(' · '))}</div>`;
 }
 
 export function toOrderTableRow(row: OrderListRow, t: Translate, locale: string, now = new Date()): OrderTableRow {

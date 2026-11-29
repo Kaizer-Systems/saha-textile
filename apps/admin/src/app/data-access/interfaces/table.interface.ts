@@ -10,6 +10,8 @@ export interface ITableConfig<T extends IBaseRow = IBaseRow> {
 	pickView?: (row: T) => ITablePickView;
 	/** The most rows one bulk action takes; past it the bar asks to act in two goes. */
 	maxPicks?: number;
+	/** The Actions column's width in pixels (split shipments v5: the orders list sets 96); left out, it shares the rest. */
+	actionsWidth?: number;
 	/** False hides the table's own bulk Delete, for a page whose own bulk actions include it. */
 	bulkDelete?: boolean;
 }

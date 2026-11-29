@@ -422,3 +422,30 @@
 		background-color: rgba(15, 35, 35, 0.92);
 	}
 }
+
+/* Split shipments v5 § 7.1 (approved 29 Nov 2026): on tablets (576–991 px) a large popup uses the screen less 48 px
+   each side, up to 800 px, instead of Bootstrap's 500 px, so its tables fit. Phones and computers are unchanged. */
+@media (min-width: 576px) and (max-width: 991.98px) {
+	.modal-dialog.modal-lg {
+		max-width: min(800px, calc(100vw - 96px));
+	}
+}
+
+/* § 7.1 steps 3–4: the order popup's pieces table (Ship, Send another parcel, Cancel these pieces). Headings may take a
+   second line, and nothing is crushed: the item column keeps 190 px and each number column 76 px; past that the table
+   scrolls sideways inside the popup (phones). */
+app-order-status-popup .theme-table {
+	min-width: 418px;
+
+	thead th {
+		white-space: normal;
+	}
+
+	th:first-child {
+		width: 190px;
+	}
+
+	th:not(:first-child) {
+		width: 76px;
+	}
+}

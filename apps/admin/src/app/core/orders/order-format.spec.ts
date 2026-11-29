@@ -258,16 +258,19 @@ describe('coupon line (cp07)', () => {
 	});
 });
 
-describe('the orders list’s parcel line (OD11 A9)', () => {
-	it('says how far a split order’s parcels have gone, and nothing for one parcel', () => {
-		const parcels = { sent: 1, waiting: true, orderItems: 21, shippedItems: 2, deliveredItems: 0 };
+describe('the orders list’s parcel line (split shipments v5)', () => {
+	it('says where a split order’s pieces are in three parts, each only when it isn’t 0, and nothing for one parcel', () => {
+		const parcels = { sent: 2, waiting: true, orderItems: 3, shippedItems: 2, deliveredItems: 1 };
 		expect(parcelLine(parcels, t)).toBe(
-			'<div class="small text-muted mt-1">ord_list_parcels_waiting(1,2,2,21)</div>',
+			'<div class="small text-muted mt-1">ord_list_part_delivered(1) · ord_list_part_on_the_way(1) · ord_list_part_not_shipped(1)</div>',
 		);
-		expect(parcelLine({ ...parcels, sent: 2, waiting: false, orderItems: 5, deliveredItems: 2 }, t)).toBe(
-			'<div class="small text-muted mt-1">ord_list_parcels_sent(2,2,5)</div>',
+		expect(parcelLine({ ...parcels, waiting: false, orderItems: 2, deliveredItems: 0 }, t)).toBe(
+			'<div class="small text-muted mt-1">ord_list_part_on_the_way(2)</div>',
+		);
+		expect(parcelLine({ ...parcels, deliveredItems: 2 }, t)).toBe(
+			'<div class="small text-muted mt-1">ord_list_part_delivered(2) · ord_list_part_not_shipped(1)</div>',
 		);
 		expect(parcelLine(null, t)).toBe('');
-		expect(toOrderTableRow(row({ parcels }), t, 'en-IN').status).toContain('ord_list_parcels_waiting');
+		expect(toOrderTableRow(row({ parcels }), t, 'en-IN').status).toContain('ord_list_part_not_shipped');
 	});
 });

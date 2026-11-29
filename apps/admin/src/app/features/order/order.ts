@@ -15,13 +15,14 @@ import { Table } from '@shared/ui/table/table';
 
 import type { OrderChannel, OrderListFilter, OrderPaymentStatus } from '@saha-textile/contracts';
 
+/** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [
-	{ title: 'ord_col_order', dataField: 'number', width: 170 },
-	{ title: 'ord_col_date', dataField: 'date', width: 130 },
+	{ title: 'ord_col_order', dataField: 'number', width: 150 },
+	{ title: 'ord_col_date', dataField: 'date', width: 120 },
 	{ title: 'ord_col_buyer', dataField: 'buyer' },
-	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', width: 140 },
-	{ title: 'ord_col_total', dataField: 'total', align: 'end', width: 130 },
-	{ title: 'ord_col_payment', dataField: 'payment', width: 200 },
+	{ title: 'ord_col_delivers_to', dataField: 'deliversTo', width: 90 },
+	{ title: 'ord_col_total', dataField: 'total', align: 'end', width: 100 },
+	{ title: 'ord_col_payment', dataField: 'payment', width: 170 },
 	{ title: 'ord_col_status', dataField: 'status', width: 200 },
 ];
 
@@ -106,6 +107,9 @@ export class Order {
 		{ key: 'processing', label: 'ord_filter_processing' },
 		{ key: 'packed', label: 'ord_filter_packed' },
 		{ key: 'shipped', label: 'ord_filter_shipped' },
+		// Split shipments v5 Q5: two narrower views of Shipped, worked out from the parcels.
+		{ key: 'partShipped', label: 'ord_filter_partShipped' },
+		{ key: 'partDelivered', label: 'ord_filter_partDelivered' },
 		{ key: 'delivered', label: 'ord_filter_delivered' },
 		{ key: 'cancelled', label: 'ord_filter_cancelled' },
 	];
@@ -127,6 +131,7 @@ export class Order {
 		rowActions: [
 			{ label: 'ord_view_order', actionToPerform: 'view', icon: 'ri-eye-line', permission: 'order.index' },
 		],
+		actionsWidth: 96,
 		data: [],
 		total: 0,
 	});

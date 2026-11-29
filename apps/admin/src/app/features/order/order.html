@@ -141,6 +141,7 @@
 	<!-- ol03, ol04, oo01: what the list is showing, under the table. -->
 	<p class="help-text mt-2 mb-0">
 		{{ (filter() === 'needsAttention' ? 'ord_list_help_attention' : filter() === 'open' ? 'ord_list_help_open' :
-		'ord_list_help_search') | transloco }}
+		filter() === 'partShipped' ? 'ord_list_help_part_shipped' : filter() === 'partDelivered' ?
+		'ord_list_help_part_delivered' : 'ord_list_help_search') | transloco }}
 	</p>
 </app-page-wrapper>

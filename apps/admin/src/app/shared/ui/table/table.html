@@ -434,7 +434,7 @@
 						}
 					</th>
 					} @if (tableConfig?.rowActions?.length) {
-					<th>{{ 'actions' | transloco }}</th>
+					<th [style.width.px]="tableConfig?.actionsWidth">{{ 'actions' | transloco }}</th>
 					}
 				</tr>
 			</thead>

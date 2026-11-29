@@ -295,6 +295,32 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			expect(roles.findById).not.toHaveBeenCalled();
 		});
 
+		/**
+		 * Revision 6 browser check: a route that reads the person's permissions without asking for one (the worklist)
+		 * gets the same union, so an owner whose access comes from the Administrator role sees their rows.
+		 */
+		it('works out the full permissions for a route that says it reads them, and refuses nothing there', async () => {
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
+			assignments.listActiveForUser.mockResolvedValue([
+				{ id: 'ura_1', userId: 'adm_a', roleId: 'r1', revokedAt: null },
+			]);
+			roles.findById.mockResolvedValue({ id: 'r1', baseRole: 'staff', permissions: ['setting.edit'] });
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === 'auth:resolve-permissions' ? true : undefined,
+			);
+			const request = { cookies: { [names.access]: 'jwt' }, headers: {} } as {
+				principal?: { permissions: string[] };
+			};
+			const context = {
+				getHandler: () => ({}),
+				getClass: () => ({}),
+				switchToHttp: () => ({ getRequest: () => request }),
+			} as unknown as ExecutionContext;
+
+			await expect(guardWith().canActivate(context)).resolves.toBe(true);
+			expect(request.principal?.permissions).toEqual(['setting.edit']);
+		});
+
 		/** Equivalence: with nothing assigned, the embedded grants decide exactly as before. */
 		it('honours an embedded grant with no assignments at all', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['admin_user.index']));

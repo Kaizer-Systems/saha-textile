@@ -84,6 +84,16 @@ export const RequireRoles = (...roles: AdminRole[]) => SetMetadata(ROLES_KEY, ro
  */
 export const RequirePermissions = (...permissions: PermissionCode[]) => SetMetadata(PERMISSIONS_KEY, permissions);
 
+export const RESOLVE_PERMISSIONS_KEY = 'auth:resolve-permissions';
+
+/**
+ * For a route that reads the person's permissions without asking for one (the worklist shows each person what waits
+ * on them by what they may do): the guard works out their full permissions, role assignments included, as it does for
+ * `RequirePermissions`. Without it such a route sees only the grants embedded on the user record, which for someone
+ * whose access comes from a role is none.
+ */
+export const ResolvePermissions = () => SetMetadata(RESOLVE_PERMISSIONS_KEY, true);
+
 /** What the guard attaches to the request for downstream handlers. */
 export interface AuthenticatedPrincipal {
 	userId: string;
@@ -240,14 +250,18 @@ export class SessionGuard implements CanActivate {
 			context.getHandler(),
 			context.getClass(),
 		]);
-		if (requiredPermissions?.length) {
-			// Resolved ONLY when a route asks for a permission. Every authenticated request
-			// would otherwise pay two extra queries to answer a question nobody asked, and
-			// today no route asks — so the common path must stay exactly as cheap as it was.
+		const resolve = this.reflector.getAllAndOverride<boolean | undefined>(RESOLVE_PERMISSIONS_KEY, [
+			context.getHandler(),
+			context.getClass(),
+		]);
+		if (requiredPermissions?.length || resolve) {
+			// Resolved ONLY when a route asks for a permission, or says it reads them. Every authenticated request
+			// would otherwise pay two extra queries to answer a question nobody asked, so the common path stays as
+			// cheap as it was.
 			const effective = await this.effectivePermissionsFor(authState as AdminUserAuthState);
 			principal.permissions = effective;
 
-			const missing = requiredPermissions.filter((permission) => !effective.includes(permission));
+			const missing = (requiredPermissions ?? []).filter((permission) => !effective.includes(permission));
 			// An admin role does not imply every permission — the grant list is authoritative.
 			if (missing.length > 0) throw new ForbiddenException('Insufficient permissions');
 		}

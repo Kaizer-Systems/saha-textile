@@ -29,7 +29,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
-import { Audience, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -560,6 +560,8 @@ export class WorklistService {
 
 @ApiTags(API_TAGS.orders)
 @Audience('admin')
+// Each row shows by what the person may do, so the guard works out their full permissions (roles included).
+@ResolvePermissions()
 @Controller('admin/worklist')
 export class WorklistController {
 	constructor(private readonly worklist: WorklistService) {}

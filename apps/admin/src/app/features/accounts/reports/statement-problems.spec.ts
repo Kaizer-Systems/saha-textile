@@ -24,6 +24,7 @@ import { StatementPage } from './statement-page';
 
 const WORDS = {
 	statement_ledger_left_out: '{{ledger}} is left out of the totals',
+	statement_ledger_not_itemised: '{{ledger}} is on no line above the profit',
 	statement_source_missing: 'No such source in the books: {{source}}',
 };
 const statement = (problems: string[]) => ({
@@ -85,6 +86,11 @@ describe('a statement’s problems in words (B13)', () => {
 		]);
 	});
 
+	it('names a ledger in the profit that no line above it lists (owner, 29 Nov 2026)', async () => {
+		const { alerts } = await statementPage(['report_ledger_not_itemised:Electricity: shop']);
+		expect(alerts).toEqual(['Electricity: shop is on no line above the profit']);
+	});
+
 	it('shows no problem when there is none', async () => {
 		const { alerts } = await statementPage([]);
 		expect(alerts).toEqual([]);
@@ -96,6 +102,7 @@ describe('a statement’s problems in words (B13)', () => {
 				readFileSync(resolve(__dirname, `../../../../../public/assets/i18n/${lang}.json`), 'utf8'),
 			) as Record<string, string>;
 			expect(words['statement_ledger_left_out']).toMatch(/\{\{\s*ledger\s*\}\}/);
+			expect(words['statement_ledger_not_itemised']).toMatch(/\{\{\s*ledger\s*\}\}/);
 		}
 	});
 });

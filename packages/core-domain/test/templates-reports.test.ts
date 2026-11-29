@@ -265,3 +265,123 @@ describe('a balance sheet that leaves a ledger out (brief 26 B13)', () => {
 		expect(reportRows(pl, withPayable, balances, null).problems).toEqual([]);
 	});
 });
+
+describe('a profit and loss that lists its expense ledgers one by one (owner, 29 Nov 2026)', () => {
+	const pnlBooks: ReportBooks = {
+		groups: [
+			...books.groups,
+			group('direct_expenses', 'expense'),
+			group('petty_expenses', 'expense', 'indirect_expenses', ['petty_expenses']),
+		],
+		ledgers: [
+			...books.ledgers,
+			ledgerOf('electricity', 'indirect_expenses', 'expense'),
+			ledgerOf('tea', 'petty_expenses', 'expense'),
+			ledgerOf('telephone', 'indirect_expenses', 'expense'),
+			ledgerOf('freight', 'direct_expenses', 'expense'),
+		],
+	};
+	const moved = {
+		closing: { ...thisYear.closing, electricity: 9_000, tea: 700, telephone: 0, freight: 3_000 },
+		opening: thisYear.opening,
+	};
+	const profit = line('profit', {
+		sources: [
+			{ kind: 'group', key: 'sales_accounts' },
+			{ kind: 'group', key: 'indirect_expenses' },
+			{ kind: 'group', key: 'direct_expenses' },
+		],
+	});
+
+	it('names a ledger that moved but no line lists, when the statement lists others of its top group', () => {
+		const pl = report([
+			line('revenue', { sources: [{ kind: 'group', key: 'sales_accounts' }] }),
+			line('rent', { sources: [{ kind: 'role', key: 'rent' }] }),
+			profit,
+		]);
+		const { rows, problems } = reportRows(pl, pnlBooks, moved, null);
+		// Freight's top group (direct expenses) is listed on no line but the profit, and the telephone didn't move.
+		expect(problems).toEqual([
+			'report_ledger_not_itemised:Ledger electricity',
+			'report_ledger_not_itemised:Ledger tea',
+		]);
+		expect(rows.find((row) => row.key === 'profit')?.thisYearPaise).toBe(200_000 - 30_000 - 9_000 - 700 - 3_000);
+	});
+
+	it('asks nothing of a report with no line adding up the profit, or one listing every ledger', () => {
+		const parts = report([
+			line('revenue', { sources: [{ kind: 'group', key: 'sales_accounts' }] }),
+			line('rent', { sources: [{ kind: 'role', key: 'rent' }] }),
+		]);
+		expect(reportRows(parts, pnlBooks, moved, null).problems).toEqual([]);
+		const full = report([
+			line('revenue', { sources: [{ kind: 'group', key: 'sales_accounts' }] }),
+			line('expenses', { sources: [{ kind: 'group', key: 'indirect_expenses' }] }),
+			profit,
+		]);
+		expect(reportRows(full, pnlBooks, moved, null).problems).toEqual([]);
+	});
+
+	it('finds the top group whatever the chart’s shape: a group not in the books, a parent gone, a loop', () => {
+		const odd: ReportBooks = {
+			groups: [
+				group('orphan', 'expense', 'gone'),
+				group('loop_a', 'expense', 'loop_b'),
+				group('loop_b', 'expense', 'loop_a'),
+			],
+			ledgers: ['x', 'x2']
+				.map((id) => ledgerOf(id, 'nowhere', 'expense'))
+				.concat(
+					['y', 'y2'].map((id) => ledgerOf(id, 'orphan', 'expense')),
+					['z', 'z2'].map((id) => ledgerOf(id, 'loop_a', 'expense')),
+				),
+		};
+		const of = (...keys: string[]) => keys.map((key) => ({ kind: 'ledger' as const, key }));
+		const pl = report([
+			line('some', { sources: of('x2', 'y2', 'z2') }),
+			line('profit', { sources: of('x', 'x2', 'y', 'y2', 'z', 'z2') }),
+		]);
+		const each = { x: 1, x2: 1, y: 1, y2: 1, z: 1, z2: 1 };
+		expect(reportRows(pl, odd, { closing: each, opening: {} }, null).problems).toEqual([
+			'report_ledger_not_itemised:Ledger x',
+			'report_ledger_not_itemised:Ledger y',
+			'report_ledger_not_itemised:Ledger z',
+		]);
+	});
+
+	it('reads nothing, and names nothing, for a role made at first use that no ledger plays yet', () => {
+		const pl = report([line('pf', { sources: [{ kind: 'role', key: 'employer_pf' }] })]);
+		expect(reportRows(pl, books, thisYear, null)).toMatchObject({ problems: [], rows: [{ thisYearPaise: 0 }] });
+		expect(reportProblems(balanceSheet, pl, library)).toEqual([]);
+	});
+
+	it('version 2 of the company statement lists payroll’s heads and the ledgers made later; version 1 stays', () => {
+		const versions = byCode('RP-SCH3-PL').versions;
+		const sourcesOf = (content: unknown, key: string) =>
+			(content as ReportTemplateContent).lines.find((l) => l.key === key)?.sources.map((s) => s.key);
+		expect(versions.map((v) => v.validFrom.slice(0, 10))).toEqual([
+			versions[0]?.validFrom.slice(0, 10),
+			'2026-11-30',
+		]);
+		expect(sourcesOf(versions[0]?.content, 'employees')).toEqual(['salaries']);
+		expect(sourcesOf(versions[1]?.content, 'employees')).toEqual([
+			'salaries',
+			'payroll_salaries',
+			'employer_pf',
+			'employer_esi',
+			'employer_lwf',
+			'gratuity_expense',
+			'bonus_expense',
+		]);
+		expect(sourcesOf(versions[1]?.content, 'other_expenses')?.slice(-7)).toEqual([
+			'staff_reimbursements',
+			'composition_tax',
+			'petty_expenses',
+			'loss_by_theft',
+			'counterfeit_loss',
+			'transit_loss',
+			'bad_debts',
+		]);
+		expect(sourcesOf(versions[1]?.content, 'revenue')).toEqual(sourcesOf(versions[0]?.content, 'revenue'));
+	});
+});

@@ -9,6 +9,8 @@ import type {
 	TaxRuleSetContent,
 } from '@saha-textile/contracts';
 
+import { PAYROLL_EXPENSE_ROLES } from './first-use-roles';
+
 /**
  * The starter packs authored for every kind of business (accounts templates plan T8, AT-D1): what each kind's chart adds
  * to the shared one, the TDS sections and limits rule sets (AT5b, AT5c), and the statements of the plan's matrix as
@@ -614,6 +616,45 @@ export const SCHEDULE_III_PROFIT_AND_LOSS = report([
 	line('profit', 'Profit (loss) for the year', null, PROFIT),
 ]);
 
+/**
+ * Version 2 of the company statement of profit and loss (owner, 29 Nov 2026). Version 1 lists its expense lines by
+ * named ledger and missed what payroll and other work make later, so those were in the profit but on no line above
+ * it. Employee benefits now also read payroll's expense heads by their roles; other expenses also read staff
+ * reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts.
+ * Version 1 stays exactly as installed.
+ */
+export const SCHEDULE_III_PROFIT_AND_LOSS_V2: ReportTemplateContent = {
+	...SCHEDULE_III_PROFIT_AND_LOSS,
+	lines: SCHEDULE_III_PROFIT_AND_LOSS.lines.map((l) => {
+		const pay = PAYROLL_EXPENSE_ROLES;
+		if (l.key === 'employees')
+			return {
+				...l,
+				sources: [
+					...l.sources,
+					...roles(pay.salaries, pay.employerPf, pay.employerEsi, pay.employerLwf, pay.gratuity, pay.bonus),
+				],
+			};
+		if (l.key === 'other_expenses')
+			return {
+				...l,
+				sources: [
+					...l.sources,
+					...roles(
+						pay.reimbursements,
+						'composition_tax',
+						'petty_expenses',
+						'loss_by_theft',
+						'counterfeit_loss',
+						'transit_loss',
+						'bad_debts',
+					),
+				],
+			};
+		return l;
+	}),
+};
+
 /** The report templates the starter library ships, with the kinds each is for and its source. */
 export const STARTER_REPORTS: {
 	code: string;
@@ -692,5 +733,12 @@ export const STARTER_REPORTS: {
 		kinds: ['private_limited', 'private_limited_opc'],
 		source: SCHEDULE_III,
 		content: SCHEDULE_III_PROFIT_AND_LOSS,
+		later: [
+			{
+				content: SCHEDULE_III_PROFIT_AND_LOSS_V2,
+				source: `Lists payroll's expense heads under employee benefits, and the expense ledgers made later under other expenses (owner, 29 Nov 2026). ${SCHEDULE_III}`,
+				validFrom: '2026-11-30',
+			},
+		],
 	},
 ];

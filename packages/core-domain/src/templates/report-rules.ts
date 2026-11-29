@@ -10,6 +10,7 @@ import type {
 
 import { rolesOf } from '../ledger/roles';
 import { withProfitCarried } from '../ledger/year-close';
+import { FIRST_USE_ROLES } from './first-use-roles';
 import { chartFor, kindsOf } from './rules';
 
 /** The lines in tree order with their depth: a line whose parent is missing sits at the top; a loop is left out. */
@@ -63,7 +64,10 @@ export function reportProblems(
 		}
 		const groups = new Set(chart.groups.map((group) => group.id));
 		const ledgers = new Set(chart.ledgers.map((ledger) => ledger.id));
-		const roles = new Set([...chart.groups, ...chart.ledgers].flatMap((holder) => rolesOf(holder)));
+		const roles = new Set([
+			...FIRST_USE_ROLES,
+			...[...chart.groups, ...chart.ledgers].flatMap((holder) => rolesOf(holder)),
+		]);
 		const known = { role: roles, group: groups, ledger: ledgers };
 		for (const source of sources)
 			if (!known[source.kind].has(source.key)) problems.add(`template_report_source:${source.key}:${kind}`);
@@ -121,6 +125,50 @@ function figure(ledger: Ledger, column: ReportColumn): number {
 	return PERIOD.has(ledger.nature) ? closing - (column.opening[ledger.id] ?? 0) : closing;
 }
 
+/** The top group a ledger sits under (Indirect expenses for a petty expense head, say). */
+function topGroupOf(ledger: Ledger, groups: readonly AccountGroup[]): string {
+	const byId = new Map(groups.map((group) => [group.id, group]));
+	const seen = new Set<string>();
+	let at = ledger.groupId;
+	// Up through the parents while there is one in the books; a chart that loops stops where it would come round.
+	for (let up = byId.get(at); up?.parentId && byId.has(up.parentId) && !seen.has(up.parentId); up = byId.get(at)) {
+		seen.add(at);
+		at = up.parentId;
+	}
+	return at;
+}
+
+/**
+ * Owner, 29 Nov 2026: a statement that adds up the year's profit on one line (a line reading every income and expense
+ * ledger the report reads) lists each income and expense ledger on another of its lines whenever it lists any ledger of
+ * that ledger's top group there. The company profit and loss names its other expenses one by one, so a ledger someone
+ * adds under Indirect expenses would be in the profit and on no line above it: one that moved this year is named.
+ */
+function notItemised(own: Map<string, Map<string, Ledger>>, books: ReportBooks, column: ReportColumn): string[] {
+	const period = (ledger: Ledger) => PERIOD.has(ledger.nature);
+	const lines = [...own.values()];
+	const read = new Set(lines.flatMap((found) => [...found.values()].filter(period).map((ledger) => ledger.id)));
+	const total = (found: Map<string, Ledger>) => read.size > 0 && [...read].every((id) => found.has(id));
+	if (!lines.some(total)) return [];
+	const listed = new Set(
+		lines
+			.filter((found) => !total(found))
+			.flatMap((found) => [...found.values()].filter(period).map((ledger) => ledger.id)),
+	);
+	const itemised = new Set(
+		books.ledgers.filter((ledger) => listed.has(ledger.id)).map((ledger) => topGroupOf(ledger, books.groups)),
+	);
+	return books.ledgers
+		.filter(
+			(ledger) =>
+				period(ledger) &&
+				!listed.has(ledger.id) &&
+				itemised.has(topGroupOf(ledger, books.groups)) &&
+				figure(ledger, column) !== 0,
+		)
+		.map((ledger) => `report_ledger_not_itemised:${ledger.name}`);
+}
+
 /**
  * AT6 "Preview with this company": every line in tree order with its figure for this year and, when the report shows
  * it, the year before. A line adds up its own sources and the lines under it (each ledger once) and reads credit
@@ -146,7 +194,9 @@ export function reportRows(
 		const found = own.get(line.key) ?? new Map<string, Ledger>();
 		for (const source of line.sources) {
 			const ledgers = ledgersOf(source, books);
-			if (!ledgers) problems.add(`report_source_unknown:${source.kind}:${source.key}`);
+			// A role made at first use (FIRST_USE_ROLES) that no ledger plays yet holds nothing: it is not missing.
+			if (!ledgers && !(source.kind === 'role' && FIRST_USE_ROLES.has(source.key)))
+				problems.add(`report_source_unknown:${source.kind}:${source.key}`);
 			for (const ledger of ledgers ?? []) found.set(ledger.id, ledger);
 		}
 		own.set(line.key, found);
@@ -158,6 +208,7 @@ export function reportRows(
 		for (const ledger of books.ledgers)
 			if (BALANCE_SHEET.has(ledger.nature) && !read.has(ledger.id) && figure(ledger, thisYear) !== 0)
 				problems.add(`report_ledger_left_out:${ledger.name}`);
+	for (const problem of notItemised(own, books, thisYear)) problems.add(problem);
 	const order = reportOrder(content.lines);
 	const all = (key: string): Map<string, Ledger> => {
 		const ledgers = new Map(own.get(key));

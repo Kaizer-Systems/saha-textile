@@ -79,7 +79,7 @@ The library ships these starter templates, each marked for CA review and listed 
 - `RS-TDS`: TDS sections, each under its 1961 number until 31 March 2026 and section 393 of the 2025 Act from 1 April 2026, with their rates and limits;
 - `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits;
 - `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6 (see [GST returns](./gst-returns.md));
-- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company).
+- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 (from 30 November 2026) lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 listed only named ledgers, so these were in the profit but on no line above it.
 
 A library started earlier receives the new templates as they ship and the new chart versions as updates to install. Every starter passes the checks a person's publish would face (`templates-starter-packs.test.ts`).
 
@@ -89,7 +89,12 @@ A report template (`kind: 'report'`) holds lines in a tree. Each line adds up it
 
 Publishing a report checks that line keys are unique (`template_duplicate_key:<key>`), every parent exists (`template_unknown_parent:<key>`), no line sits under itself (`template_report_cycle:<key>`), and every source is in the chart each kind it applies to opens (`template_report_source:<key>:<kind>`).
 
-The screen: a report opens its own page (`/setting/accounts-templates/reports/:code`) with the lines as a tree (each with "= roles: …"), the Settings box, the selected line's label, key while it is new, the line it sits under and its roles, groups and ledgers, **Preview with this company**, **Save draft** and **Publish**. The preview works the saved draft (or the newest version) out on this company's books on a chosen day, with the year before beside it when shown, for the locations the person may see; a source the books lack is named (`report_source_unknown:<kind>:<key>`) and adds nothing.
+The screen: a report opens its own page (`/setting/accounts-templates/reports/:code`) with the lines as a tree (each with "= roles: …"), the Settings box, the selected line's label, key while it is new, the line it sits under and its roles, groups and ledgers, **Preview with this company**, **Save draft** and **Publish**. The preview works the saved draft (or the newest version) out on this company's books on a chosen day, with the year before beside it when shown, for the locations the person may see; a source the books lack is named (`report_source_unknown:<kind>:<key>`) and adds nothing. A role the system gives a ledger at its first use (`FIRST_USE_ROLES` in `first-use-roles.ts`: payroll's expense heads, composition tax, bad debts, and the petty, theft, counterfeit and transit-loss heads of later shared chart versions) is never a missing source: until a ledger plays it, it adds nothing, and publishing accepts it.
+
+Two checks keep a statement from silently falling short:
+
+- a report holding balance-sheet ledgers names any balance-sheet ledger with a balance that no line reads (`report_ledger_left_out:<name>`; the statement page says to move it into a group the statement reads);
+- a report with a line adding up the profit (a line reading every income and expense ledger the report reads) names any income or expense ledger that moved this year and that no other line lists, when another line lists a ledger of the same top group (`report_ledger_not_itemised:<name>`; the statement page says to add it to a line in Settings › Accounts templates). A ledger someone adds under Indirect expenses is the usual case on the company statement of profit and loss. A report with no such total line, like a list of a few heads, is not checked.
 
 ## Roles
 

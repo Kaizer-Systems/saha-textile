@@ -10280,6 +10280,7 @@
 	"cap_partners_title": "Partners' capital and current accounts",
 	"statement_source_missing": "A line reads from something the books don't have: {{source}}",
 	"statement_ledger_left_out": "{{ledger}} has a balance but no line of this statement reads its group, so the totals leave it out. Move it into a group the statement reads.",
+	"statement_ledger_not_itemised": "{{ledger}} moved this year and is counted in the profit, but no line above the profit lists it. Add it to a line of this statement in Settings › Accounts templates.",
 	"statement_particulars": "Particulars",
 	"trial_balance_as_at": "Trial balance as at {{date}}",
 	"trial_balance_level": "Level",

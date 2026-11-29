@@ -258,7 +258,7 @@ describe('accounts templates library (T2)', () => {
 			['RS-TDS', 1, 'usr_owner'],
 			['CH-PVT', 3, 'usr_owner'],
 			['RP-SCH3-BS', 2, 'usr_owner'],
-			['RP-SCH3-PL', 1, 'usr_owner'],
+			['RP-SCH3-PL', 2, 'usr_owner'],
 		]);
 		expect(await service.booksSetUp()).toBe(true);
 		expect((await service.opens('llp')).booksSetUp).toBe(true);

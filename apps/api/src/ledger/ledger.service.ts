@@ -301,7 +301,8 @@ export class LedgerService {
 		return group;
 	}
 
-	async addLedger(write: LedgerWrite, by: string | null): Promise<Ledger> {
+	/** A ledger a person adds, or one the system adds with the roles it plays (payroll's expense heads). */
+	async addLedger(write: LedgerWrite, by: string | null, roles: readonly string[] = []): Promise<Ledger> {
 		const chart = await this.chart();
 		const group = chart.groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
@@ -311,6 +312,7 @@ export class LedgerService {
 			name: write.name,
 			groupId: group.id,
 			nature: group.nature,
+			roles: [...roles],
 			active: write.active,
 			createdAt: now,
 			updatedAt: now,

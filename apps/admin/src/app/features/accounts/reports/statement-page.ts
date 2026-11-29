@@ -157,9 +157,14 @@ export class StatementPage {
 
 	/** A problem in words: a ledger no line reads (brief 26 B13), or a source the books don't have. */
 	problemText(problem: string): string {
-		const leftOut = 'report_ledger_left_out:';
-		return problem.startsWith(leftOut)
-			? this.transloco.translate('statement_ledger_left_out', { ledger: problem.slice(leftOut.length) })
+		// Owner, 29 Nov 2026: also a ledger in the profit that no line above it lists (the company profit and loss).
+		const named = [
+			['report_ledger_left_out:', 'statement_ledger_left_out'],
+			['report_ledger_not_itemised:', 'statement_ledger_not_itemised'],
+		] as const;
+		const found = named.find(([prefix]) => problem.startsWith(prefix));
+		return found
+			? this.transloco.translate(found[1], { ledger: problem.slice(found[0].length) })
 			: this.transloco.translate('statement_source_missing', { source: problem });
 	}
 

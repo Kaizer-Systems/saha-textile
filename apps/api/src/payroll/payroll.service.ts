@@ -39,8 +39,10 @@ import {
 	pfEstablishmentCharges,
 	ptPeriodMonths,
 	ptPersonOf,
+	PAYROLL_EXPENSE_ROLES,
 	rentCityCounts,
 	resolveRole,
+	rolesOf,
 	stateLwf,
 	statePt,
 	stateRulesFor,
@@ -89,25 +91,30 @@ const paiseOf = (s: Employee['structure']): SalaryStructure => ({
 });
 const mask = (value: string) => (value ? `••••${value.slice(-4)}` : '');
 
-/** The payroll ledgers, by name, and the group each sits in. */
+const pay = PAYROLL_EXPENSE_ROLES;
+
+/**
+ * The payroll ledgers, by name, and the group each sits in. The expense heads also carry a role (owner, 29 Nov 2026),
+ * so the company profit and loss lists them under employee benefits and other expenses, and a renamed one is still found.
+ */
 export const PAYROLL_LEDGERS = {
-	salaries: { name: 'Salaries and wages', group: 'indirect_expenses' },
-	employerPf: { name: 'Employer PF contribution', group: 'indirect_expenses' },
-	employerEsi: { name: 'Employer ESI contribution', group: 'indirect_expenses' },
+	salaries: { name: 'Salaries and wages', group: 'indirect_expenses', role: pay.salaries },
+	employerPf: { name: 'Employer PF contribution', group: 'indirect_expenses', role: pay.employerPf },
+	employerEsi: { name: 'Employer ESI contribution', group: 'indirect_expenses', role: pay.employerEsi },
 	// Brief 26 B13: in groups the balance sheet reads (Other current liabilities, Provisions), never straight under
 	// Current liabilities, where no line of the statement found them.
 	salaryPayable: { name: 'Salary payable', group: 'provisions' },
 	pfPayable: { name: 'PF payable', group: 'duties_and_taxes' },
 	esiPayable: { name: 'ESI payable', group: 'duties_and_taxes' },
 	ptPayable: { name: 'Professional tax payable', group: 'duties_and_taxes' },
-	employerLwf: { name: 'Employer labour welfare fund', group: 'indirect_expenses' },
+	employerLwf: { name: 'Employer labour welfare fund', group: 'indirect_expenses', role: pay.employerLwf },
 	lwfPayable: { name: 'Labour welfare fund payable', group: 'duties_and_taxes' },
-	gratuity: { name: 'Gratuity', group: 'indirect_expenses' },
+	gratuity: { name: 'Gratuity', group: 'indirect_expenses', role: pay.gratuity },
 	gratuityProvision: { name: 'Provision for gratuity', group: 'provisions' },
-	bonus: { name: 'Bonus', group: 'indirect_expenses' },
+	bonus: { name: 'Bonus', group: 'indirect_expenses', role: pay.bonus },
 	bonusPayable: { name: 'Bonus payable', group: 'provisions' },
 	// Brief 26 PE2: lines added to payslips: reimbursements paid beside the wages, and other deductions held.
-	reimbursements: { name: 'Staff reimbursements', group: 'indirect_expenses' },
+	reimbursements: { name: 'Staff reimbursements', group: 'indirect_expenses', role: pay.reimbursements },
 	otherDeductions: { name: 'Other salary deductions payable', group: 'provisions' },
 } as const;
 
@@ -755,10 +762,14 @@ export class PayrollService {
 		}
 	}
 
-	/** A payroll ledger by name in its group, made when the chart doesn't have it. */
+	/** A payroll ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it. */
 	private async ledgerFor(which: keyof typeof PAYROLL_LEDGERS, by: string | null): Promise<string> {
-		const { name, group } = PAYROLL_LEDGERS[which];
+		const entry: { name: string; group: string; role?: string } = PAYROLL_LEDGERS[which];
+		const { name, group, role } = entry;
 		const chart = await this.ledger.chart();
+		// An expense head is found by its role first, so a ledger renamed on Accounts › Ledgers is still the same one.
+		const playing = role && chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+		if (playing) return playing.id;
 		const holder = chart.groups.find((g) => g.systemKey === group);
 		if (!holder) throw refuse('books_not_set_up');
 		const found = chart.ledgers.find((l) => l.groupId === holder.id && l.name === name);
@@ -775,8 +786,8 @@ export class PayrollService {
 			);
 			return old.id;
 		}
-		return (await this.ledger.addLedger({ name, groupId: holder.id, active: true, expectedUpdatedAt: null }, by))
-			.id;
+		const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
+		return (await this.ledger.addLedger(write, by, role ? [role] : [])).id;
 	}
 
 	/** S5: Approve (lock the books permission), Post (one journal per location), Paid (net pay from a bank). */

@@ -513,6 +513,15 @@ describe('approving, posting and paying the run (S5)', () => {
 			'ESI payable',
 			'Professional tax payable',
 		]);
+		// The expense heads are made with their roles (owner, 29 Nov 2026), so the company statement lists them.
+		expect(ledger.addLedger.mock.calls.map((call) => call[2])).toEqual([
+			['employer_pf'],
+			['employer_esi'],
+			[],
+			[],
+			[],
+			[],
+		]);
 		const request = ledger.post.mock.calls[0]?.[0] as {
 			lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[];
 		};
@@ -598,6 +607,34 @@ describe('approving, posting and paying the run (S5)', () => {
 		await expect(
 			noRoles.service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca),
 		).rejects.toMatchObject(refusal('books_not_set_up'));
+	});
+
+	it('finds an expense head by its role first, so a renamed one is still the same ledger, never a switched-off one', async () => {
+		const groups = [
+			{ id: 'g_ind', systemKey: 'indirect_expenses' },
+			{ id: 'g_cl', systemKey: 'current_liabilities' },
+			{ id: 'g_dt', systemKey: 'duties_and_taxes' },
+			{ id: 'g_prov', systemKey: 'provisions' },
+		];
+		const { service, ledger } = await prepared({
+			chart: {
+				groups,
+				ledgers: [
+					{ id: 'led_salaries', groupId: 'g_ind', name: 'Salaries and wages', roles: [] },
+					{ id: 'led_tds', groupId: 'g_cl', name: 'TDS payable', roles: ['tds_payable'] },
+					{ id: 'led_advance', groupId: 'g_ca', name: 'Staff advances', roles: ['staff_advance'] },
+					{ id: 'led_pf_old', groupId: 'g_ind', name: 'PF (old)', roles: ['employer_pf'], active: false },
+					{ id: 'led_pf_renamed', groupId: 'g_ind', name: 'Provident fund, ours', roles: ['employer_pf'] },
+				],
+			},
+		});
+		await service.step('2026-11', { to: 'approved', version: 0, bankLedgerId: null, paidOn: null }, ca, now);
+		await service.step('2026-11', { to: 'posted', version: 1, bankLedgerId: null, paidOn: null }, ca, now);
+		const names = ledger.addLedger.mock.calls.map(([write]) => write.name);
+		expect(names).not.toContain('Employer PF contribution');
+		const lines = (ledger.post.mock.calls[0]?.[0] as { lines: { ledger: { id: string } }[] }).lines;
+		expect(lines.some((l) => l.ledger.id === 'led_pf_renamed')).toBe(true);
+		expect(lines.some((l) => l.ledger.id === 'led_pf_old')).toBe(false);
 	});
 
 	it('pays the net from the bank once posted, and needs the bank and the day', async () => {

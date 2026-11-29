@@ -8,6 +8,7 @@ import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
+import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
 import {
 	addCardWidth600,
 	addProfileSizes,
@@ -153,5 +154,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payment voucher prints (brief 26 revision 6, C4): every payment voucher format gains Bill amount and TDS deducted above the amount paid; they print only when TDS was deducted',
 		half: 'expand',
 		up: () => addPaymentVoucherTdsFields(),
+	},
+	{
+		id: '0018-payroll-expense-roles',
+		description:
+			"Company profit and loss (owner, 29 Nov 2026): payroll's expense ledgers made before now gain their roles, so the statement lists them under employee benefits and other expenses",
+		half: 'expand',
+		up: () => givePayrollExpenseRoles(),
 	},
 ];

@@ -258,7 +258,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			['RS-TDS', 1],
 			['CH-PVT', 3],
 			['RP-SCH3-BS', 2],
-			['RP-SCH3-PL', 1],
+			['RP-SCH3-PL', 2],
 		]);
 		expect(library.find((row) => row.code === 'RS-RCM')).toMatchObject({ installedVersion: 1, locked: false });
 		expect(await templates.service.booksSetUp()).toBe(true);
@@ -508,6 +508,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			service.addLedger({ name: 'Power', groupId: 'grp_x', active: true } as never, null),
 		).rejects.toThrow('group_unknown');
 		const ledger = await service.addLedger({ name: 'Electricity', groupId: group.id, active: true } as never, null);
+		expect(ledger.roles).toEqual([]);
+		// The system adds a ledger with the roles it plays (payroll's expense heads, owner 29 Nov 2026).
+		const bonus = { name: 'Bonus', groupId: group.id, active: true } as never;
+		expect((await service.addLedger(bonus, null, ['bonus_expense'])).roles).toEqual(['bonus_expense']);
 		const write = { name: 'Power', groupId: group.id, active: false } as never;
 		expect(await service.saveLedger(ledger.id, write, 'adm_owner')).toMatchObject({ name: 'Power', active: false });
 		await expect(service.saveLedger('led_x', write, null)).rejects.toBeInstanceOf(NotFoundException);

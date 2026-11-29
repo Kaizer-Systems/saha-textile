@@ -25,9 +25,18 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('output_igst', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('input_cgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
 	ledger('input_sgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
-	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill', 'paypalRefund'),
-	ledger('debtors_control', 'taxInvoice', 'creditNote', 'debitNote', 'creditNoteRefund', 'receipt', 'paypalRefund'),
-	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt', 'paypalRefund'),
+	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill', 'paypalRefund', 'paymentDispute'),
+	ledger(
+		'debtors_control',
+		'taxInvoice',
+		'creditNote',
+		'debitNote',
+		'creditNoteRefund',
+		'receipt',
+		'paypalRefund',
+		'paymentDispute',
+	),
+	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt', 'paypalRefund', 'paymentDispute'),
 	// The shop wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
 	// types, so books without the ledger yet still post every other refund (the ledger is made at first use).
 	ledger('customer_wallet', 'walletRefund', 'walletSpend'),
@@ -35,11 +44,16 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('stock_in_hand', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
 	ledger('stock_loss', 'inputTaxReversal'),
 	ledger('rounding_off', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
-	ledger('gateway_clearing', 'refundVoucher', 'creditNoteRefund', 'receipt', 'paypalRefund'),
+	ledger('gateway_clearing', 'refundVoucher', 'creditNoteRefund', 'receipt', 'paypalRefund', 'paymentDispute'),
 	// "Refunded in PayPal" (wallet brief W11, CA A2.5 (a)): PayPal's fee, and the gap between what was owed and what
 	// PayPal debited.
-	ledger('gateway_charges', 'paypalRefund'),
-	ledger('exchange_difference', 'paypalRefund'),
+	ledger('gateway_charges', 'paypalRefund', 'paymentDispute'),
+	ledger('exchange_difference', 'paypalRefund', 'paymentDispute'),
+	// Payment disputes and chargebacks (30 Nov 2026, agreed with the accounts chat): the gateway's hold, what a customer
+	// owes after a lost dispute, and what is written off. Made at first use in books set up earlier.
+	ledger('gateway_dispute_held', 'paymentDispute'),
+	ledger('chargeback_receivable', 'paymentDispute', 'chargebackRecovery', 'chargebackWriteOff'),
+	ledger('bad_debts', 'chargebackWriteOff'),
 	ledger('upi_card_clearing', 'receipt'),
 	ledger('cod_receivable', 'receipt'),
 	ledger(

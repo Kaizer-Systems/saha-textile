@@ -22,8 +22,16 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	...Object.values(PAYROLL_EXPENSE_ROLES),
 	'composition_tax',
 	'bad_debts',
+	// Made at the first wallet refund or dispute (orders, 29–30 Nov 2026).
+	'customer_wallet',
+	'gateway_dispute_held',
+	'chargeback_receivable',
 	'petty_expenses',
 	'loss_by_theft',
 	'counterfeit_loss',
 	'transit_loss',
+	// Revision 8 (E1): each payment gateway's own clearing, made when its bank is first chosen.
+	'gateway_clearing_ccavenue',
+	'gateway_clearing_razorpay',
+	'gateway_clearing_paypal',
 ]);

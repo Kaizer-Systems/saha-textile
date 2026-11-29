@@ -549,6 +549,31 @@ export function withWalletLine(sheet: ReportTemplateContent): ReportTemplateCont
 const WALLET_LINE =
 	'Adds the shop wallet balances under other current liabilities (owner, 29 Nov 2026); to be confirmed by the CA.';
 
+/**
+ * Version 3 of a balance sheet (30 Nov 2026): the shop wallet read by its role, so a wallet ledger made at first use is
+ * found too (version 2 read it by the starting chart's key only), and what payment gateways hold in disputes under
+ * other current assets. Versions 1 and 2 stay exactly as installed.
+ */
+export function withWalletAndDisputes(sheet: ReportTemplateContent): ReportTemplateContent {
+	return {
+		...sheet,
+		lines: sheet.lines.map((l) => {
+			if (l.key === 'other_current_liabilities')
+				return { ...l, sources: [...l.sources, { kind: 'role' as const, key: 'customer_wallet' }] };
+			if (l.key === 'other_current_assets')
+				return { ...l, sources: [...l.sources, { kind: 'role' as const, key: 'gateway_dispute_held' }] };
+			return l;
+		}),
+	};
+}
+const DISPUTES_LINE =
+	'Reads the shop wallet by its role, and adds what payment gateways hold in disputes under other current assets (30 Nov 2026); to be confirmed by the CA.';
+const disputesVersion = (sheet: ReportTemplateContent) => ({
+	content: withWalletAndDisputes(sheet),
+	source: DISPUTES_LINE,
+	validFrom: '2026-11-30',
+});
+
 /** An LLP's balance sheet (ICAI guidance note on LLPs): partners' funds as contribution, current accounts and reserves. */
 export const LLP_BALANCE_SHEET = report([
 	line('funds_and_liabilities', "Partners' funds and liabilities", null),
@@ -680,6 +705,7 @@ export const STARTER_REPORTS: {
 		content: NCE_BALANCE_SHEET_PROPRIETORSHIP,
 		later: [
 			{ content: withWalletLine(NCE_BALANCE_SHEET_PROPRIETORSHIP), source: WALLET_LINE, validFrom: '2026-11-29' },
+			disputesVersion(NCE_BALANCE_SHEET_PROPRIETORSHIP),
 		],
 	},
 	{
@@ -688,7 +714,10 @@ export const STARTER_REPORTS: {
 		kinds: ['partnership'],
 		source: 'ICAI Guidance Note on Financial Statements of Non-Corporate Entities; to be confirmed by the CA.',
 		content: NCE_BALANCE_SHEET_FIRM,
-		later: [{ content: withWalletLine(NCE_BALANCE_SHEET_FIRM), source: WALLET_LINE, validFrom: '2026-11-29' }],
+		later: [
+			{ content: withWalletLine(NCE_BALANCE_SHEET_FIRM), source: WALLET_LINE, validFrom: '2026-11-29' },
+			disputesVersion(NCE_BALANCE_SHEET_FIRM),
+		],
 	},
 	{
 		code: 'RP-APPROP',
@@ -710,7 +739,10 @@ export const STARTER_REPORTS: {
 		kinds: ['llp'],
 		source: 'ICAI Guidance Note on Financial Statements of LLPs; LLP Form 8; to be confirmed by the CA.',
 		content: LLP_BALANCE_SHEET,
-		later: [{ content: withWalletLine(LLP_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' }],
+		later: [
+			{ content: withWalletLine(LLP_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' },
+			disputesVersion(LLP_BALANCE_SHEET),
+		],
 	},
 	{
 		code: 'RP-LLP-PL',
@@ -725,7 +757,10 @@ export const STARTER_REPORTS: {
 		kinds: ['private_limited', 'private_limited_opc'],
 		source: SCHEDULE_III,
 		content: SCHEDULE_III_BALANCE_SHEET,
-		later: [{ content: withWalletLine(SCHEDULE_III_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' }],
+		later: [
+			{ content: withWalletLine(SCHEDULE_III_BALANCE_SHEET), source: WALLET_LINE, validFrom: '2026-11-29' },
+			disputesVersion(SCHEDULE_III_BALANCE_SHEET),
+		],
 	},
 	{
 		code: 'RP-SCH3-PL',

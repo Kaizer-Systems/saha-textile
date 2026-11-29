@@ -25,9 +25,9 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('output_igst', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('input_cgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
 	ledger('input_sgst', 'inputTaxReversal', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
-	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill'),
-	ledger('debtors_control', 'taxInvoice', 'creditNote', 'debitNote', 'creditNoteRefund', 'receipt'),
-	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt'),
+	ledger('input_igst', 'purchaseEntry', 'purchaseReturn', 'expenseBill', 'paypalRefund'),
+	ledger('debtors_control', 'taxInvoice', 'creditNote', 'debitNote', 'creditNoteRefund', 'receipt', 'paypalRefund'),
+	ledger('customer_advances', 'taxInvoice', 'refundVoucher', 'receipt', 'paypalRefund'),
 	// The shop wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
 	// types, so books without the ledger yet still post every other refund (the ledger is made at first use).
 	ledger('customer_wallet', 'walletRefund', 'walletSpend'),
@@ -35,7 +35,11 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('stock_in_hand', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
 	ledger('stock_loss', 'inputTaxReversal'),
 	ledger('rounding_off', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
-	ledger('gateway_clearing', 'refundVoucher', 'creditNoteRefund', 'receipt'),
+	ledger('gateway_clearing', 'refundVoucher', 'creditNoteRefund', 'receipt', 'paypalRefund'),
+	// "Refunded in PayPal" (wallet brief W11, CA A2.5 (a)): PayPal's fee, and the gap between what was owed and what
+	// PayPal debited.
+	ledger('gateway_charges', 'paypalRefund'),
+	ledger('exchange_difference', 'paypalRefund'),
 	ledger('upi_card_clearing', 'receipt'),
 	ledger('cod_receivable', 'receipt'),
 	ledger(

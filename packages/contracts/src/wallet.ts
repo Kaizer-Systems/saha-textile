@@ -9,12 +9,15 @@ import { Id, IsoDateTime } from './common';
  * document behind it: the refund voucher or credit note that put it in, the payment that took it out.
  */
 
-/** What moved the balance: a refund in, a spend on an order out, or either of them undone. */
-export const WalletEntryKind = z.enum(['refund', 'spent', 'spend_returned', 'refund_undone']);
+/**
+ * What moved the balance: a refund in, a spend on an order out, either of them undone, or a refund staff later paid
+ * inside PayPal instead (W11: the wallet gives that money up, so it is never refunded twice).
+ */
+export const WalletEntryKind = z.enum(['refund', 'spent', 'spend_returned', 'refund_undone', 'paid_in_paypal']);
 export type WalletEntryKind = z.infer<typeof WalletEntryKind>;
 
 /** The document behind an entry. */
-export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment']);
+export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment', 'paypalRefund']);
 export type WalletDocumentType = z.infer<typeof WalletDocumentType>;
 
 export const WalletEntry = z.object({

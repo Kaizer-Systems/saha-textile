@@ -172,6 +172,27 @@ or transferred.
 - **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
   its full value.
 
+### Refunds made in PayPal
+
+Staff can record a refund they made inside PayPal itself, for example after a complaint settled by phone. Nothing is
+sent to PayPal or to the customer. The same record takes a dispute PayPal settled or a chargeback by the buyer's bank
+(`kind`: `refund`, `dispute`, `chargeback`).
+
+- **Routes.** `POST admin/orders/:id/paypal-refunds` (`accounts.post`) records one; `GET admin/orders/:id/paypal-refunds`
+  (`order.index`) lists them. Records are kept in `paypalRefunds`, one per PayPal transaction ID and one per document.
+- **What it settles.** One document, once:
+  - an issued credit note still due, which is then marked paid with method `paypal`;
+  - a credit note or refund voucher whose money went to the shop wallet: the wallet gives that money up (entry kind
+    `paid_in_paypal`), and the record is refused if the customer has already spent it;
+  - a cancelled order whose PayPal payment is still held, which then reads Refunded.
+- **What staff enter.** PayPal's transaction ID and date, the amount in the buyer's currency, the rupees PayPal
+  debited, PayPal's fee and the GST on it, where PayPal took the money from (its balance or the linked bank), and the
+  reason. PayPal's rate is worked out from the two amounts, never from our rate service.
+- **Books.** Dr the side the customer was owed on (Customers after a credit note, Customer advances after a
+  cancellation, Shop wallet balances for wallet money); Cr where PayPal took the rupees from (the gateway's landing
+  ledger, else Gateway clearing, or the bank it debited). The gap between the two goes to Exchange gain or loss. The fee
+  goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to our GSTIN.
+
 ## Idempotency and callback safety
 
 - Client retries reuse an idempotency key tied to the same priced snapshot.

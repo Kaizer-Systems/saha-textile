@@ -139,6 +139,8 @@ export const DEBIT_NOTE_REPOSITORY = Symbol('DebitNoteRepository');
 export const REFUND_VOUCHER_REPOSITORY = Symbol('RefundVoucherRepository');
 /** The shop wallet (owner, 29 Nov 2026). */
 export const WALLET_REPOSITORY = Symbol('WalletRepository');
+/** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
+export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');

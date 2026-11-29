@@ -23,7 +23,7 @@ export interface WalletMoveInput {
 	by: string | null;
 }
 
-const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone']);
+const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'paid_in_paypal']);
 
 /**
  * The shop wallet (owner, 29 Nov 2026): refunds of PayPal-paid orders in, spends on orders out, each from its own

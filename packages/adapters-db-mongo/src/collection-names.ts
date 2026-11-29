@@ -146,6 +146,8 @@ export const COLLECTION_NAMES = {
 	/** The shop wallet (owner, 29 Nov 2026): a balance per customer and every entry that moved it. */
 	CustomerWallet: 'customerWallets',
 	WalletEntry: 'walletEntries',
+	/** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
+	PaypalRefund: 'paypalRefunds',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
@@ -323,7 +325,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
  * Implemented collections the governed graph has not caught up with (its node count is ratified, so new nodes wait for
  * a graph round): the bundle builder's price methods and Settings › Document formats (22 Nov 2026); the accounts
  * brief's company profile, GST registrations and feature switches (23 Nov 2026); expense bills (25 Nov 2026); the shop
- * wallet (29 Nov 2026).
+ * wallet (29 Nov 2026), and refunds made in PayPal (W11, 29 Nov 2026).
  */
 export const GRAPH_RECONCILIATION_OWED = [
 	'bundlePriceMethods',
@@ -353,6 +355,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'refundVouchers',
 	'customerWallets',
 	'walletEntries',
+	'paypalRefunds',
 	'accountsTemplates',
 	'templateInstalls',
 	'selfInvoices',

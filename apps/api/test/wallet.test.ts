@@ -68,6 +68,22 @@ describe('shop wallet service', () => {
 	});
 });
 
+describe('a refund paid in PayPal instead', () => {
+	it('takes the money back out of the wallet (W11)', async () => {
+		const { service } = store();
+		await service.move(refund, AT);
+		const out = await service.move(
+			{
+				...refund,
+				kind: 'paid_in_paypal',
+				document: { type: 'paypalRefund', id: 'ppr_1', number: '8AB12345CD' },
+			},
+			AT,
+		);
+		expect(out).toMatchObject({ amountINR: -9_400, balanceAfterINR: 0, key: 'paypalRefund:ppr_1:paid_in_paypal' });
+	});
+});
+
 describe('shop wallet routes', () => {
 	const calls: unknown[][] = [];
 	const service = { view: async (...args: unknown[]) => (calls.push(args), 'view') };

@@ -133,9 +133,9 @@ export const CreditNoteRefund = z.object({
 	paidBy: Id.nullable().default(null),
 	/**
 	 * How it was paid: the gateway's refund, a bank transfer or UPI typed by hand, cash from a till (P3), or the shop
-	 * wallet (an order paid through PayPal, owner 29 Nov).
+	 * wallet (an order paid through PayPal, owner 29 Nov), or by staff inside PayPal itself (W11, a PayPal refund record).
 	 */
-	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet']).nullable().default(null),
+	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal']).nullable().default(null),
 	reference: z.string().nullable().default(null),
 	voucherId: Id.nullable().default(null),
 	/** A gateway refund (FX8): the payment it went back to, and the money in that payment's own currency. */

@@ -48,6 +48,14 @@ describe('refund vouchers (accounts brief C, Rule 51)', () => {
 			creditPaise: 1_001,
 		});
 	});
+
+	it('keeps the 6% of a cancelled PayPal order as Other income, the rest going to the wallet', () => {
+		expect(refundVoucherPosting(8_836, { id: 'led_wallet' }, 564)).toEqual([
+			{ ledger: { role: 'customer_advances' }, debitPaise: 940_000 },
+			{ ledger: { id: 'led_wallet' }, creditPaise: 883_600 },
+			{ ledger: { role: 'other_income' }, creditPaise: 56_400 },
+		]);
+	});
 });
 
 describe('refundInPaymentCurrency (FX8: what they paid, in their currency)', () => {

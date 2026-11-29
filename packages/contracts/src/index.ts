@@ -84,6 +84,7 @@ export * from './ledger';
 export * from './order-routing';
 export * from './tax-invoice';
 export * from './returns';
+export * from './paypal-refunds';
 export * from './refund-vouchers';
 export * from './self-invoices';
 export * from './cash';

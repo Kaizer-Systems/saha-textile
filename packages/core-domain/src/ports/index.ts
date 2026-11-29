@@ -79,4 +79,5 @@ export * from './accounts-templates.repository';
 export * from './report-definition.repository';
 export * from './fixed-asset.repository';
 export * from './payroll.repository';
+export * from './paypal-refund.repository';
 export * from './wallet.repository';

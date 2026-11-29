@@ -405,6 +405,8 @@ export class ReportBuilderPage {
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.remove(id));
+			// The deleted report's own query would be fetched again (and fail, with retries) before leaving: drop it.
+			this.queries.removeQueries({ queryKey: REPORT_KEYS.one(id) });
 			await this.queries.invalidateQueries({ queryKey: REPORT_KEYS.all });
 			this.notifier.showSuccess(this.transloco.translate('report_deleted'));
 			void this.router.navigate(['/accounts/reports']);

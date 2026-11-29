@@ -472,9 +472,15 @@ describe('a saved report', () => {
 
 	it('deletes it and goes back to the library, or names the refusal', async () => {
 		const removed = await builder({}, { id: 'rep1' });
+		const dropped = vi.spyOn(removed.queries, 'removeQueries');
 		(el(removed.fixture, '#report_delete') as HTMLButtonElement).click();
 		await settle(removed.fixture);
 		expect(removed.calls.remove).toHaveBeenCalledWith('rep1');
+		// The deleted report's query goes first, so the list refresh doesn't fetch it again before leaving.
+		expect(dropped).toHaveBeenCalledWith({ queryKey: ['reports', 'saved', 'rep1'] });
+		expect(dropped.mock.invocationCallOrder[0]).toBeLessThan(
+			removed.invalidate.mock.invocationCallOrder.at(-1) ?? 0,
+		);
 		expect(removed.invalidate).toHaveBeenCalledWith({ queryKey: ['reports'] });
 		expect(removed.notifier.showSuccess).toHaveBeenCalledWith('report_deleted');
 		expect(removed.navigate).toHaveBeenCalledWith(['/accounts/reports']);

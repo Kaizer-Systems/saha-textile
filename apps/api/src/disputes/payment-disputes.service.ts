@@ -21,6 +21,7 @@ import {
 	type PaymentDisputeKind,
 	type PaymentDisputeOpenWrite,
 	type PaymentDisputeSource,
+	PaymentGatewayId,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -60,6 +61,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { ReturnsService } from '../returns/returns.service';
@@ -108,6 +110,8 @@ export class PaymentDisputesService {
 		private readonly wallet: WalletService,
 		private readonly returns: ReturnsService,
 		private readonly log: EditLogService,
+		/** Brief 26 revision 8: a gateway's own clearing once it has a bank (the accounts side's helper). */
+		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -124,7 +128,7 @@ export class PaymentDisputesService {
 		const order = await this.order(orderId);
 		const payment = await this.gatewayPayment(order);
 		const locationId = await this.locationOf(order);
-		const money = await this.moneyOf(write);
+		const money = await this.moneyOf(write, 'paypal', actorId);
 		const id = `pdp_${randomUUID()}`;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -197,7 +201,7 @@ export class PaymentDisputesService {
 		const record = await this.get(id);
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
-		const money = await this.moneyOf(write);
+		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.postOpen(
@@ -229,7 +233,7 @@ export class PaymentDisputesService {
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
 		const order = await this.order(record.orderId);
 		const held = record.heldINR;
-		const money = await this.moneyOf(record);
+		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
 		const customerId = order.buyer?.customerId ?? null;
 		if (write.outcome === 'won')
@@ -476,9 +480,20 @@ export class PaymentDisputesService {
 		};
 	}
 
-	/** The money a gateway's notice or the order's money: the gateway's landing ledger, else its clearing, or a bank. */
-	private async moneyOf(write: { moneyFrom: string; bankLedgerId: string | null }): Promise<Ref> {
-		if (write.moneyFrom === 'gateway_balance') return receiptLanding('gateway', await this.landing.get()) as Ref;
+	/**
+	 * Where the gateway took the money from: its own clearing once it has a bank (brief 26 revision 8), else where Where
+	 * money lands puts gateway money; or the bank ledger it debited.
+	 */
+	private async moneyOf(
+		write: { moneyFrom: string; bankLedgerId: string | null },
+		gateway: string,
+		actorId: string | null,
+	): Promise<Ref> {
+		if (write.moneyFrom === 'gateway_balance') {
+			const known = PaymentGatewayId.safeParse(gateway);
+			const own = known.success ? await this.books.gatewayClearing(known.data, actorId) : null;
+			return own ?? (receiptLanding('gateway', await this.landing.get()) as Ref);
+		}
 		const chart = await this.ledger.chart();
 		const bank = chart.ledgers.find((l) => l.id === write.bankLedgerId);
 		if (!bank || ledgerClass(bank, chart.groups) !== 'bank')

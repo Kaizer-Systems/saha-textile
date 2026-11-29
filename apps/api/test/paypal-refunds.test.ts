@@ -72,6 +72,8 @@ interface Options {
 	locations?: unknown[];
 	insertError?: string;
 	walletError?: string;
+	/** PayPal's own clearing (brief 26 revision 8), once it has a bank. */
+	clearing?: { id: string } | null;
 }
 
 function setup(options: Options = {}) {
@@ -141,6 +143,7 @@ function setup(options: Options = {}) {
 		} as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{ paidElsewhere: async (...args: unknown[]) => (notesSaved.push(args), args[0]) } as never,
+		{ gatewayClearing: async () => options.clearing ?? null },
 	);
 	return { service, records, posted, notesSaved, paymentsSaved, walletMoves, logged, ensured };
 }
@@ -238,6 +241,12 @@ describe('recording a refund made in PayPal', () => {
 		expect(record).toMatchObject({ owedINR: 8_836, differenceINR: 0, against: { number: 'RF/26-27/000019' } });
 		expect(posted[0]?.lines.map((l) => l.ledger)).toEqual([{ id: 'led_wallet' }, { id: 'led_paypal' }]);
 		expect(walletMoves[0]).toMatchObject({ amountINR: 8_836 });
+	});
+
+	it('takes the rupees out of PayPal’s own clearing once it has one (brief 26 revision 8)', async () => {
+		const { service, posted } = setup({ landing: 'led_paypal', clearing: { id: 'led_clearing_paypal' } });
+		await service.record('ord_1', write(), 'adm_1', NOW);
+		expect(posted[0]?.lines[1]).toMatchObject({ ledger: { id: 'led_clearing_paypal' }, creditPaise: 981_250 });
 	});
 
 	it('settles a cancelled order’s PayPal payment still held: the advance, and the payment reads Refunded', async () => {

@@ -48,6 +48,8 @@ interface Options {
 	superAdmin?: boolean;
 	insertError?: string;
 	saveError?: string;
+	/** The gateway's own clearing (brief 26 revision 8), once it has a bank. */
+	clearing?: { id: string } | null;
 }
 
 function setup(options: Options = {}) {
@@ -70,6 +72,7 @@ function setup(options: Options = {}) {
 		},
 	};
 	const payments = options.payments ?? [paypal()];
+	const asked: unknown[][] = [];
 	const service = new PaymentDisputesService(
 		{
 			insert: async (record: PaymentDispute) => {
@@ -131,8 +134,9 @@ function setup(options: Options = {}) {
 		} as never,
 		{ paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]) } as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
+		{ gatewayClearing: async (...args: unknown[]) => (asked.push(args), options.clearing ?? null) },
 	);
-	return { service, records, posted, held, released, moves, paymentsSaved, paid, logged };
+	return { service, records, posted, held, released, moves, paymentsSaved, paid, logged, asked };
 }
 
 const code = (promise: Promise<unknown>) =>
@@ -245,6 +249,34 @@ describe('stage 1: the gateway took the money', () => {
 			],
 		});
 		expect((await empty.service.draft({ ...notice, caseId: 'PP-D-11' }))?.walletHeldINR).toBe(0);
+	});
+
+	it('takes the money out of the gateway’s own clearing once it has one, else where gateway money lands', async () => {
+		const own = setup({ clearing: { id: 'led_clearing_paypal' } });
+		await own.service.open('ord_1', open, 'adm_1', NOW);
+		expect(own.asked).toEqual([['paypal', 'adm_1']]);
+		expect(own.posted[0]?.lines[1]).toMatchObject({
+			ledger: { id: 'led_clearing_paypal' },
+			creditPaise: 1_030_000,
+		});
+		const unknown = setup({ clearing: { id: 'led_clearing_paypal' } });
+		const draft = (await unknown.service.draft(
+			{
+				gateway: 'card_network',
+				caseId: 'CB-1',
+				paymentReference: 'CAP-1',
+				amount: 100,
+				currency: 'GBP',
+				reason: '',
+				kind: 'chargeback',
+				source: 'webhook',
+				openedOn: '2026-11-30',
+			},
+			NOW,
+		)) as PaymentDispute;
+		await unknown.service.confirm(draft.id, { version: 0, ...open }, null, NOW);
+		expect(unknown.asked).toEqual([]);
+		expect(unknown.posted[0]?.lines[1]).toMatchObject({ ledger: { role: 'gateway_clearing' } });
 	});
 });
 

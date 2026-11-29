@@ -39,6 +39,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -83,6 +84,8 @@ export class PaypalRefundsService {
 		private readonly wallet: WalletService,
 		private readonly log: EditLogService,
 		private readonly creditNotes: ReturnsService,
+		/** Brief 26 revision 8: PayPal's own clearing once it has a bank (the accounts side's helper). */
+		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaypalRefund[]> {
@@ -102,7 +105,7 @@ export class PaypalRefundsService {
 		const owed = await this.owed(order, payment, write.against);
 		const walletOwner = owed.fromWallet ? order.buyer?.customerId : undefined;
 		if (owed.fromWallet && !walletOwner) throw refuse('refund_wallet_needs_customer');
-		const takenFrom = await this.takenFrom(write);
+		const takenFrom = await this.takenFrom(write, actorId);
 		const owedFrom =
 			owed.owedFrom === 'wallet'
 				? {
@@ -187,9 +190,17 @@ export class PaypalRefundsService {
 		});
 	}
 
-	/** Where PayPal took the money: the gateway's landing ledger (else clearing), or the bank ledger it debited. */
-	private async takenFrom(write: PaypalRefundWrite): Promise<{ role: string } | { id: string }> {
+	/**
+	 * Where PayPal took the money: PayPal's own clearing once it has a bank (brief 26 revision 8), else where Where money
+	 * lands puts gateway money; or the bank ledger it debited.
+	 */
+	private async takenFrom(
+		write: PaypalRefundWrite,
+		actorId: string | null,
+	): Promise<{ role: string } | { id: string }> {
 		if (write.takenFrom === 'paypal_balance') {
+			const own = await this.books.gatewayClearing('paypal', actorId);
+			if (own) return own;
 			const landing: MoneyLanding = await this.landing.get();
 			return receiptLanding('gateway', landing) as { role: string } | { id: string };
 		}

@@ -4356,6 +4356,13 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   named the payout and the bank match. Its fixes (`f1a3d7f3`): setup rows open Settings › Payment method at the
   gateway, Paid into follows the gateway, the order line adds the day its bank line was matched, the expected line names the
   gateway, a top-up rule drops "Only on money coming in", and one Pay branch restructured to 100%. Brief version 14.
+- 2026-11-30 — [DONE] **A debit note bills an extra charge on an earlier invoice** (orders Q1 case B: a split's extra
+  delivery when the parcel sent separately has no new pieces to invoice; s.34(3), a supplementary invoice in law) on
+  feat/combined-after-pr6 (`704ec2b2`, not pushed): DebitNote kind extra_charge, BooksDocumentsService
+  .extraChargeDebitNote for the orders side (one delivery line at the goods' rate, posted as an invoice with the advance
+  first, one per parcel), the advance counts debit notes, GSTR-1's HSN summary joins note delivery lines to the
+  invoices' delivery row. Also drawn on 30 Nov, awaiting approval: brief 26 revision 9 (payment methods set up by the
+  admin, R8-D4) and revision 10 (bills of every kind, providers' monthly fee invoices), version 19.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

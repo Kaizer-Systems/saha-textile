@@ -1209,6 +1209,8 @@
 	"my_order_free_items": "Free items ({{count}})",
 	"my_order_total_incl_gst": "Total (incl. GST)",
 	"my_order_delivery": "Delivery",
+	"my_order_business": "Business",
+	"my_order_tax_id": "Tax ID",
 	"my_order_not_found": "We could not find this order in your account.",
 	"my_orders_and_more": "+ {{count}} more",
 	"my_orders_since": "since {{date}}",

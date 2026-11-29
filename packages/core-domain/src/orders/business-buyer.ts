@@ -53,3 +53,15 @@ export function businessBuyer(
 export function invoiceBuyerName(buyer: { name: string; businessName?: string | null }): string {
 	return buyer.businessName || buyer.name;
 }
+
+/**
+ * OD7 B5 (approved 30 Nov): the order's business in one line, as the order email shows it, "Rang Mahal Textiles · GSTIN
+ * 29AAKFR1234M1ZU" (a tax ID abroad, the name alone with neither); null for a personal order.
+ */
+export function businessLine(
+	buyer: { businessName?: string | null; gstin?: string | null; taxId?: string | null } | null | undefined,
+): string | null {
+	if (!buyer?.businessName) return null;
+	if (buyer.gstin) return `${buyer.businessName} · GSTIN ${buyer.gstin}`;
+	return buyer.taxId ? `${buyer.businessName} · Tax ID ${buyer.taxId}` : buyer.businessName;
+}

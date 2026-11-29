@@ -92,6 +92,23 @@ describe('an order as its shopper sees it: the remaining cases', () => {
 		expect(shopOrderSummary(order([]))).toMatchObject({ firstTitle: '', firstImageUrl: null, thumbs: [] });
 	});
 
+	it('shows the business an order was bought as, with the number its bill prints (OD7 B5)', () => {
+		const bought = (buyer: Record<string, unknown>) =>
+			shopOrderView(order([row({})], { buyer: { kind: 'person', name: 'Kavya Sharma', ...buyer } } as never))
+				.business;
+		expect(bought({ businessName: 'Rang Mahal Textiles', gstin: '29AAKFR1234M1ZU' })).toEqual({
+			name: 'Rang Mahal Textiles',
+			gstin: '29AAKFR1234M1ZU',
+			taxId: null,
+		});
+		expect(bought({ businessName: 'Thames Silks', taxId: 'GB123456789' })).toEqual({
+			name: 'Thames Silks',
+			gstin: null,
+			taxId: 'GB123456789',
+		});
+		expect(bought({})).toBeNull();
+	});
+
 	it('gives a delivery with no phone when it has no mobile', () => {
 		const delivery = {
 			fullName: 'Rina Das',

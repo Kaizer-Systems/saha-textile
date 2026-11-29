@@ -91,6 +91,21 @@ function harness(fail = false) {
 }
 
 describe('order messages: what the customer gets (orders brief, emails section)', () => {
+	it('fills order_confirmed’s business line for an order bought as a business, and leaves it empty otherwise (OD7 B5)', async () => {
+		const { svc, sent } = harness();
+		await svc.send(
+			{
+				...order(),
+				buyer: { ...order().buyer, businessName: 'Rang Mahal Textiles', gstin: '29AAKFR1234M1ZU' },
+			} as never,
+			['order_confirmed'],
+		);
+		expect(sent[0]?.variables).toMatchObject({ business_line: 'Rang Mahal Textiles · GSTIN 29AAKFR1234M1ZU' });
+		const plain = harness();
+		await plain.svc.send(order(), ['order_confirmed']);
+		expect(plain.sent[0]?.variables).toMatchObject({ business_line: '' });
+	});
+
 	it('fills order_confirmed as drawn: items, totals, the shipping reason, payment and links', async () => {
 		const { svc, sent } = harness();
 		await svc.send(order(), ['order_confirmed']);

@@ -3,6 +3,11 @@
 // server sends, the body, and sample values used only for the brief's previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C } from './layout.mjs';
 
+/** A rows() table whose last row shows only when the variable is set. */
+const lastRowIf = (table, variable) => {
+	const last = table.lastIndexOf('<tr>');
+	return `${table.slice(0, last)}{{#if ${variable}}}${table.slice(last, -'</table>'.length)}{{/if}}</table>`;
+};
 const A = (href, t) => `<a href="${href}" style="color:${C.brand};text-decoration:underline">${t}</a>`;
 const IMG = (n) => `[[preview_assets]]/p${n}.jpg`;
 const ITEMS = [
@@ -25,7 +30,7 @@ const ITEMS = [
 		note: '',
 	},
 ];
-const ORDER = { order_number: 'ST-48188-30422', order_url: '[[shop_origin]]/account/orders/ST-48188-30422' };
+const ORDER = { order_number: 'ST-2611-503377', order_url: '[[shop_origin]]/account/orders/ST-2611-503377' };
 
 const otp = (name, subject, heading, lead) => ({
 	name,
@@ -157,6 +162,7 @@ export const TEMPLATES = [
 			total: 'formatted, in the paid currency',
 			payment_line: 'how it was or will be paid',
 			delivery_address: 'one line',
+			business_line: 'bought as a business: its name and GSTIN or tax ID, one line; empty for a personal order',
 			order_url: 'link to the order page',
 			has_cancel_note: 'true when some items can’t be cancelled once work starts',
 		},
@@ -171,10 +177,16 @@ export const TEMPLATES = [
 				['Total', '{{total}}', true],
 			]) +
 			panel(
-				rows([
-					['Payment', '{{payment_line}}'],
-					['Delivering to', '{{delivery_address}}'],
-				]),
+				// OD7 B5 (approved 30 Nov): the Business row only for an order bought as a business, in the same table so
+				// its value lines up with the rows above.
+				lastRowIf(
+					rows([
+						['Payment', '{{payment_line}}'],
+						['Delivering to', '{{delivery_address}}'],
+						['Business', '{{business_line}}'],
+					]),
+					'business_line',
+				),
 			) +
 			'{{#if has_cancel_note}}' +
 			small('Made-to-order and stitched pieces can’t be cancelled once we start working on them.') +
@@ -191,6 +203,7 @@ export const TEMPLATES = [
 			total: '₹23,050',
 			payment_line: 'Paid ₹23,050 by card',
 			delivery_address: 'Rina Das, 3 Southern Avenue, Kolkata 700029',
+			business_line: '',
 			has_cancel_note: false,
 		},
 	},
@@ -228,7 +241,7 @@ export const TEMPLATES = [
 			),
 		sample: {
 			name: 'Kavita',
-			order_number: 'ST-48226-91342',
+			order_number: 'ST-2611-810894',
 			items: [
 				{
 					image: IMG(2),
@@ -268,7 +281,7 @@ export const TEMPLATES = [
 			) +
 			p('If your bank took any money, it returns it automatically.') +
 			button('{{retry_url}}', 'Try again'),
-		sample: { order_number: 'ST-48215-40330', retry_url: '#' },
+		sample: { order_number: 'ST-2611-688796', retry_url: '#' },
 	},
 	{
 		name: 'order_on_backorder',
@@ -516,7 +529,7 @@ export const TEMPLATES = [
 			amount: '₹18,400',
 			method_line: 'Bank transfer (NEFT) · UTR SBIN52026112000981',
 			received_on: '20 Nov 2026',
-			for_line: 'Order ST-48171-21094',
+			for_line: 'Order ST-2611-482190',
 			has_balance: true,
 			balance_line: 'Balance on your account: ₹0.',
 		},

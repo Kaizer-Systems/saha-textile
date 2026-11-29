@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Business, BusinessReceiptWrite, Order, OrderAddress, OrderPayment } from '@saha-textile/contracts';
 import {
+	businessLine,
 	messageForm,
 	plannedNotices,
 	statusNotices,
@@ -233,6 +234,8 @@ export class OrderNoticesService {
 					total: noticeMoney(order.totalPaid, order.currency),
 					payment_line: this.paymentLine(order),
 					delivery_address: oneLine(order.addresses?.delivery),
+					// OD7 B5: empty for a personal order, so the template's row stays out.
+					business_line: businessLine(order.buyer) ?? '',
 					has_cancel_note: order.lines.some((line) => line.madeToOrder === true),
 				};
 			case 'order_shipped':

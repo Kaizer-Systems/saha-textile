@@ -121,3 +121,12 @@ describe('template validation and previews', () => {
 		expect(renderSample(rows, { hasDiscount: true })).toContain('Discount');
 	});
 });
+
+describe('order_confirmed: the business row (OD7 B5)', () => {
+	it('shows the business in the payment panel only for an order bought as a business', () => {
+		const t = TEMPLATES.find((x) => x.name === 'order_confirmed');
+		const line = 'Rang Mahal Textiles · GSTIN 29AAKFR1234M1ZU';
+		expect(renderSample(render(t), { ...t.sample, business_line: line })).toContain(line);
+		expect(renderSample(render(t), t.sample)).not.toContain('>Business<');
+	});
+});

@@ -1209,6 +1209,8 @@
 	"my_order_free_items": "ফ্রি জিনিস ({{count}})",
 	"my_order_total_incl_gst": "মোট (GST সহ)",
 	"my_order_delivery": "ডেলিভারি",
+	"my_order_business": "ব্যবসা",
+	"my_order_tax_id": "ট্যাক্স ID",
 	"my_order_not_found": "আপনার অ্যাকাউন্টে এই অর্ডারটি পাওয়া যায়নি।",
 	"my_orders_and_more": "+ আরও {{count}}টি",
 	"my_orders_since": "{{date}} থেকে",

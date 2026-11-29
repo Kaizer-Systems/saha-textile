@@ -121,6 +121,9 @@ export function shopOrderView(order: Order, shipments: readonly Shipment[] = [])
 					phone,
 				}
 			: null,
+		business: order.buyer?.businessName
+			? { name: order.buyer.businessName, gstin: order.buyer.gstin ?? null, taxId: order.buyer.taxId ?? null }
+			: null,
 		...cancelledBecause(order),
 		// OD11: every parcel with its own status and tracking, and "2 of 5 items shipped".
 		parcels: shipments.map((shipment) => ({

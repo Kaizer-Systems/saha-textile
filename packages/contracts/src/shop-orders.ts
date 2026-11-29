@@ -77,6 +77,11 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	shipping: z.number().nonnegative(),
 	steps: z.array(z.object({ status: OrderStatus, at: IsoDateTime })),
 	delivery: z.object({ name: z.string(), address: z.string(), phone: z.string().nullable() }).nullable(),
+	/** OD7 B5: bought as a business: its name and the number its bill prints (GSTIN in India, a tax ID abroad). */
+	business: z
+		.object({ name: z.string(), gstin: z.string().nullable(), taxId: z.string().nullable() })
+		.nullable()
+		.default(null),
 	/**
 	 * Why the shop cancelled the order itself (owner, 2026-11-27): not paid in time, or a payment that came in after the
 	 * pieces had sold and went back in full. Null for an order that isn't cancelled, or that a person cancelled.

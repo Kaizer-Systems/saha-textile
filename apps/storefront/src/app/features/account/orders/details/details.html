@@ -333,6 +333,21 @@
 							<a [href]="'tel:' + telOf(d.phone)">{{ d.phone }}</a>
 						</li>
 						}
+						<!-- OD7 B5: bought as a business: its name and the number its bill prints. -->
+						@if (o.business; as b) {
+						<li>
+							<i
+								class="ri-building-line"
+								aria-hidden="true"
+							></i>
+							<span>
+								{{ 'my_order_business' | transloco }}:
+								<b>{{ b.name }}</b>
+								@if (b.gstin) { · GSTIN {{ b.gstin }} } @if (!b.gstin && b.taxId) { · {{
+								'my_order_tax_id' | transloco }} {{ b.taxId }} }
+							</span>
+						</li>
+						}
 					</ul>
 				</div>
 			</div>

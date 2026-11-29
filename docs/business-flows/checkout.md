@@ -50,6 +50,8 @@ The refusal comes back on the path `buyer` (core `businessBuyer`). The order kee
 
 At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it. The business isn't remembered for the next order yet.
 
+After the order, the shop's order page shows the business as the last row of its Delivery card ("Business: name · GSTIN …", or "· Tax ID …" abroad), and the order confirmation email has a matching "Business" row under Payment and Delivering to (`business_line`, empty for a personal order, so the row stays out). The email row shows once MSG91 has the template's new version (`order_confirmed_v2`).
+
 ## Calculation sequence
 
 ```mermaid

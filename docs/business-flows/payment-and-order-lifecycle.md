@@ -180,6 +180,32 @@ or transferred.
   back, `OrderPayment.refundedINR`, the kept PayPal charge included, so the order's balance stops counting it and a
   later cancel gives back only the rest.
 
+### Payment disputes and chargebacks
+
+A buyer can dispute a payment with PayPal, or ask their bank to reverse it (a chargeback). PayPal takes the money from
+our PayPal balance at once, often below zero, before it investigates. Each case is one record per gateway and case
+(`paymentDisputes`).
+
+- **Opening (stage 1).** Staff record the case, the amount in the buyer's currency, the rupees PayPal took (its own
+  figures) and any fee (`POST admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
+  `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) make a draft instead, which staff confirm with the
+  same figures (`POST admin/disputes/:id/confirm`). The books: Dr Held by payment gateways in disputes, Cr the PayPal
+  ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the fee to Gateway charges, its GST to
+  input IGST only with PayPal's tax invoice. Money from the order that went to the shop wallet is held meanwhile and
+  can't be spent.
+- **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
+- **Closing (stage 3, `POST admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap to
+  Exchange gain or loss, a refunded fee reversed, and the wallet is let go. Lost: the hold becomes the customer's
+  refund, settled in turn on the wallet (its money taken back), the payment still held as an advance (it reads
+  Refunded), the credit note when the goods came back, and the rest owed by the customer (Chargebacks due from
+  customers, read under Trade receivables).
+- **After a lost dispute.** Money the customer pays back goes into a bank or cash ledger
+  (`POST admin/disputes/:id/recoveries`). What can't be recovered is written off in full, GST included, with a reason
+  and a super admin's approval (`POST admin/disputes/:id/write-off`, `…/write-off/approve`), posted to Bad debts written
+  off in the month it is approved.
+- **Lists.** `GET admin/orders/:id/disputes` (an order's), `GET admin/disputes/open` (drafts and open ones, oldest
+  first).
+
 ### Refunds made in PayPal
 
 Staff can record a refund they made inside PayPal itself, for example after a complaint settled by phone. Nothing is

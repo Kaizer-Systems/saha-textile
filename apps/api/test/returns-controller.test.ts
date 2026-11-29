@@ -193,6 +193,8 @@ describe('returns routes', () => {
 		await routes.priceAdjustment('ord_1', {} as never);
 		await routes.undelivered('ord_1', 'shp_1', principal);
 		await routes.undelivered('ord_1', 'shp_1');
+		await routes.lostInTransit('ord_1', 'shp_1', {} as never, principal);
+		await routes.lostInTransit('ord_1', 'shp_1', {} as never);
 		await routes.getReturn('ret_1');
 		await routes.step('ret_1', { to: 'received' }, principal);
 		await routes.step('ret_1', { to: 'received' });
@@ -208,6 +210,8 @@ describe('returns routes', () => {
 			'priceAdjustment',
 			'undelivered',
 			'undelivered',
+			'lostInTransit',
+			'lostInTransit',
 			'getReturn',
 			'step',
 			'step',
@@ -282,6 +286,8 @@ describe('credit note routes', () => {
 		await routes.cancel('cn_1', { reason: 'Wrong invoice' }, principal);
 		await routes.refund('cn_1', { how: 'gateway' }, principal);
 		await routes.refund('cn_1', { how: 'gateway' });
+		await routes.courierClaim('cn_1', {} as never, principal);
+		await routes.courierClaim('cn_1', {} as never);
 		await routes.debitNote('cn_1', { reason: 'October filed' }, principal);
 		await routes.debitNote('cn_1', { reason: 'October filed' });
 		expect(await routes.getDebitNote('dn_1')).toBe(debit);
@@ -297,6 +303,8 @@ describe('credit note routes', () => {
 			'cancel',
 			'refund',
 			'refund',
+			'courierClaim',
+			'courierClaim',
 			'debitNote',
 			'debitNote',
 		]);

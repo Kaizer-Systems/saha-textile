@@ -943,6 +943,106 @@ describe('Refund now (B5)', () => {
 	});
 });
 
+describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
+	const claim = { amountINR: 2_500, receivedOn: '2026-11-28', ledgerId: 'led_cash', reference: 'DTDC-CLM-91' };
+
+	it('credits every piece of a lost parcel in full, written off with its input tax taken back', async () => {
+		const made = setup();
+		const note = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			'adm_1',
+			NOW,
+		);
+		expect(note).toMatchObject({
+			kind: 'lost_in_transit',
+			reason: 'Parcel lost by the courier',
+			refundTo: 'original_payment',
+			totalINR: 14_040,
+		});
+		expect(note.courierClaim).toBeUndefined();
+		expect(note.lines.filter((l) => !l.delivery).every((l) => l.outcome === 'write_off')).toBe(true);
+		expect(
+			(
+				await made.service.lostInTransit(
+					'ord_1',
+					'shp_1',
+					{ cause: 'lost', outcome: 'write_off', note: '' },
+					null,
+					NOW,
+				)
+			).id,
+		).toBe(note.id);
+		await made.service.issue(note.id, 0, 'adm_1', NOW);
+		expect(made.moves).toEqual([]);
+		expect(made.posted.map((p) => p.source.type)).toEqual(['creditNote', 'creditNoteInputTax']);
+	});
+
+	it('holds the pieces of a damaged parcel as damaged, with the note in its reason', async () => {
+		const made = setup();
+		const note = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'damaged', outcome: 'damaged', note: 'Box crushed' },
+			null,
+			NOW,
+		);
+		expect(note.reason).toBe('Parcel damaged by the courier · Box crushed');
+		await made.service.issue(note.id, 0, null, NOW);
+		expect(made.moves.every((m) => (m as { heldDelta: number }).heldDelta > 0)).toBe(true);
+	});
+
+	it('refuses a lost-parcel note where the parcel already came back undelivered', async () => {
+		const made = setup();
+		await made.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await expect(
+			made.service.lostInTransit('ord_1', 'shp_1', { cause: 'lost', outcome: 'write_off', note: '' }, null, NOW),
+		).rejects.toThrow('credit_note_parcel_already_credited');
+	});
+
+	it('records the courier’s compensation once, as Other income into a cash or bank ledger', async () => {
+		const made = setup();
+		const draft = await made.service.lostInTransit(
+			'ord_1',
+			'shp_1',
+			{ cause: 'lost', outcome: 'write_off', note: '' },
+			null,
+			NOW,
+		);
+		await expect(made.service.courierClaim(draft.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_not_open',
+		);
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		await expect(
+			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_rent' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+		await expect(
+			made.service.courierClaim(issued.id, { ...claim, ledgerId: 'led_none' }, null, NOW),
+		).rejects.toThrow('credit_note_refund_needs_cash_or_bank');
+		const recorded = await made.service.courierClaim(issued.id, claim, 'adm_1', NOW);
+		expect(recorded.courierClaim).toMatchObject({ ...claim, voucherId: 'jv_3', by: 'adm_1' });
+		expect(made.posted[2]).toMatchObject({
+			date: '2026-11-28',
+			source: { type: 'courierClaim' },
+			lines: [
+				{ ledger: { id: 'led_cash' }, debitPaise: 250_000 },
+				{ ledger: { role: 'other_income' }, creditPaise: 250_000 },
+			],
+		});
+		expect(made.audit).toContain('creditNote.courierClaim');
+		await expect(made.service.courierClaim(issued.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_recorded',
+		);
+		const returned = setup();
+		const { draft: back } = await checkedDraft(returned);
+		const goods = await returned.service.issue(back.id, 0, null, NOW);
+		await expect(returned.service.courierClaim(goods.id, claim, null, NOW)).rejects.toThrow(
+			'credit_note_courier_claim_not_open',
+		);
+	});
+});
+
 describe('input tax on written-off pieces (D9) and a business buyer’s account', () => {
 	const superAdmin = { userId: 'adm_super' } as never;
 	const keys = (made: ReturnType<typeof setup>) => made.posted.map((p) => p.source.type);

@@ -102,8 +102,11 @@ export const ReturnCheck = z.object({
 });
 export type ReturnCheck = z.infer<typeof ReturnCheck>;
 
-/** Goods returned, a price agreed lower after the sale (no goods back), or a parcel the courier brought back. */
-export const CreditNoteKind = z.enum(['goods_returned', 'price_adjustment', 'undelivered']);
+/**
+ * Goods returned, a price agreed lower after the sale (no goods back), a parcel the courier brought back, or a parcel
+ * the courier lost or damaged on the way (CA D14, D14.2): refunded in full, the pieces written off or held as damaged.
+ */
+export const CreditNoteKind = z.enum(['goods_returned', 'price_adjustment', 'undelivered', 'lost_in_transit']);
 export type CreditNoteKind = z.infer<typeof CreditNoteKind>;
 
 export const CreditNoteStatus = z.enum(['draft', 'issued', 'cancelled']);
@@ -138,6 +141,40 @@ export const CreditNoteRefund = z.object({
 	amount: z.number().nonnegative().nullable().default(null),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
+
+/**
+ * CA D14.2 (a), recommended and built: what the courier paid us for a parcel it lost or damaged. Income outside GST,
+ * booked to Other income against the bank or cash ledger it landed in; it never changes what the buyer gets back.
+ */
+export const CourierClaim = z.object({
+	amountINR: z.number().positive(),
+	receivedOn: IsoDate,
+	ledgerId: Id,
+	reference: z.string().trim().min(4).max(60),
+	voucherId: Id,
+	at: IsoDateTime,
+	by: Id.nullable(),
+});
+export type CourierClaim = z.infer<typeof CourierClaim>;
+
+export const CourierClaimWrite = CourierClaim.pick({ amountINR: true, receivedOn: true, ledgerId: true, reference: true });
+export type CourierClaimWrite = z.infer<typeof CourierClaimWrite>;
+
+/**
+ * A parcel the courier lost (nothing comes back: its pieces are written off) or delivered damaged (the pieces come back
+ * and are held as damaged, or written off when they are past use).
+ */
+export const LostParcelWrite = z
+	.object({
+		cause: z.enum(['lost', 'damaged']),
+		outcome: z.enum(['write_off', 'damaged']).default('write_off'),
+		note: z.string().trim().max(300).default(''),
+	})
+	.refine((w) => w.cause === 'damaged' || w.outcome === 'write_off', {
+		message: 'lost_parcel_written_off',
+		path: ['outcome'],
+	});
+export type LostParcelWrite = z.infer<typeof LostParcelWrite>;
 
 export const CreditNote = z.object({
 	id: Id,
@@ -176,6 +213,8 @@ export const CreditNote = z.object({
 	cancellation: z.object({ at: IsoDateTime, by: Id.nullable(), reason: z.string() }).nullable().default(null),
 	/** Undone by this debit note (B9). */
 	debitNoteId: Id.nullable().default(null),
+	/** A lost or damaged parcel: what the courier paid us for it (D14.2), once received. */
+	courierClaim: CourierClaim.nullable().optional(),
 	version: z.number().int().nonnegative().default(0),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable().default(null),

@@ -5,8 +5,10 @@ import {
 	CreditNoteDraftWrite,
 	CreditNoteIssue,
 	CreditNoteListQuery,
+	CourierClaimWrite,
 	CreditNoteRefundWrite,
 	DebitNoteWrite,
+	LostParcelWrite,
 	PriceAdjustmentWrite,
 	ReturnCheck,
 	ReturnStart,
@@ -78,6 +80,22 @@ export class ReturnsController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.returns.undelivered(id, shipmentId, principal?.userId ?? null);
+	}
+
+	@Post('orders/:id/parcels/:shipmentId/lost')
+	@HttpCode(200)
+	@RequirePermissions('order.edit')
+	@ApiOperation({
+		operationId: 'parcelLostInTransit',
+		summary: 'A credit note draft for a parcel the courier lost or damaged (CA D14, D14.2)',
+	})
+	lostInTransit(
+		@Param('id') id: string,
+		@Param('shipmentId') shipmentId: string,
+		@Body(new ZodValidationPipe(LostParcelWrite)) body: LostParcelWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.returns.lostInTransit(id, shipmentId, body, principal?.userId ?? null);
 	}
 
 	@Get('returns/:id')
@@ -283,6 +301,18 @@ export class CreditNotesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.returns.refund(id, body, principal?.userId ?? null);
+	}
+
+	@Post('credit-notes/:id/courier-claim')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'creditNoteCourierClaim', summary: 'Record what the courier paid for a lost parcel' })
+	courierClaim(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(CourierClaimWrite)) body: CourierClaimWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.returns.courierClaim(id, body, principal?.userId ?? null);
 	}
 
 	@Post('credit-notes/:id/debit-note')

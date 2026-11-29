@@ -18,6 +18,9 @@ import {
 	type CreditNoteLine,
 	type CreditNoteRefund,
 	type CreditNoteRefundWrite,
+	type CourierClaimWrite,
+	type LostParcelWrite,
+	type ReturnOutcome,
 	DebitNote,
 	type DebitNoteWrite,
 	GST_RETURN_LOCKS,
@@ -562,20 +565,67 @@ export class ReturnsService {
 		actorId: string | null,
 		now = new Date(),
 	): Promise<CreditNote> {
+		return this.parcelNote(
+			orderId,
+			shipmentId,
+			{ kind: 'undelivered', reason: 'Parcel came back undelivered', outcome: 'restock' },
+			actorId,
+			now,
+		);
+	}
+
+	/**
+	 * CA D14 / D14.2 (recommended, built): a parcel the courier lost or damaged. The buyer gets every piece's money back
+	 * on a credit note; lost pieces are written off (their input tax reversed on Issue), damaged ones held as damaged or
+	 * written off as checked. What the courier pays us is recorded later on the note (`courierClaim`).
+	 */
+	async lostInTransit(
+		orderId: string,
+		shipmentId: string,
+		write: LostParcelWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const reason = write.cause === 'lost' ? 'Parcel lost by the courier' : 'Parcel damaged by the courier';
+		return this.parcelNote(
+			orderId,
+			shipmentId,
+			{
+				kind: 'lost_in_transit',
+				reason: write.note ? `${reason} · ${write.note}` : reason,
+				outcome: write.outcome,
+			},
+			actorId,
+			now,
+		);
+	}
+
+	/** One parcel's invoice, all its pieces not yet credited, on one draft credit note (B11, D14). */
+	private async parcelNote(
+		orderId: string,
+		shipmentId: string,
+		input: { kind: 'undelivered' | 'lost_in_transit'; reason: string; outcome: ReturnOutcome },
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
 		const invoice = await this.invoices.findByShipment(shipmentId);
 		if (!invoice || invoice.orderId !== orderId || invoice.status !== 'issued')
 			throw new NotFoundException('invoice_not_found');
 		const existing = (await this.notes.listForInvoice(invoice.id)).find(
 			(n) => n.shipmentId === shipmentId && n.status !== 'cancelled',
 		);
-		if (existing) return existing;
+		if (existing) {
+			if (existing.kind !== input.kind)
+				throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
+			return existing;
+		}
 		const [order, credited] = await Promise.all([this.order(orderId), this.credited(invoice.id, null)]);
 		const lines = creditLinesFor(
 			invoice.lines,
 			invoice.lines.map((l) => ({
 				lineId: l.lineId,
 				quantity: l.quantity - (credited.pieces.get(l.lineId) ?? 0),
-				outcome: 'restock' as const,
+				outcome: input.outcome,
 				unitCostINR: order.lines.find((o) => o.lineId === l.lineId)?.unitCostINR ?? null,
 			})),
 			credited.pieces,
@@ -583,8 +633,8 @@ export class ReturnsService {
 		const note = this.draft(
 			invoice,
 			{
-				kind: 'undelivered',
-				reason: 'Parcel came back undelivered',
+				kind: input.kind,
+				reason: input.reason,
 				refundTo: 'original_payment',
 				returnId: null,
 				shipmentId,
@@ -595,8 +645,62 @@ export class ReturnsService {
 		);
 		this.refuseIfProblems(note, invoice, credited, istDay(now));
 		await this.notes.insert(note);
-		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: 'undelivered', shipmentId });
+		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
 		return note;
+	}
+
+	/**
+	 * D14.2 (a): the courier's compensation for a lost or damaged parcel, once it lands: Other income (outside GST)
+	 * against the cash or bank ledger it came into. Recorded once per note; the buyer's refund is untouched.
+	 */
+	async courierClaim(
+		id: string,
+		write: CourierClaimWrite,
+		actorId: string | null,
+		now = new Date(),
+	): Promise<CreditNote> {
+		const note = await this.creditNote(id);
+		if (note.kind !== 'lost_in_transit' || note.status !== 'issued')
+			throw new ConflictException(accountsRefusal('credit_note_courier_claim_not_open'));
+		if (note.courierClaim) throw new ConflictException(accountsRefusal('credit_note_courier_claim_recorded'));
+		const chart = await this.ledger.chart();
+		const into = chart.ledgers.find((l) => l.id === write.ledgerId);
+		if (!into || ledgerClass(into, chart.groups) === 'other')
+			throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
+		const amount = Math.round(write.amountINR * 100);
+		return this.tx.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
+				{
+					date: write.receivedOn,
+					narration: `Courier compensation for credit note ${note.number} · ${write.reference}`,
+					lines: [
+						{ ledger: { id: write.ledgerId }, locationId: note.locationId, debitPaise: amount },
+						{ ledger: { role: 'other_income' }, locationId: note.locationId, creditPaise: amount },
+					],
+					source: { type: 'courierClaim', id: note.id, number: note.number },
+					idempotencyKey: `courierClaim:${note.id}`,
+				},
+				context,
+				actorId,
+			);
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					courierClaim: { ...write, voucherId: voucher.id, at: now.toISOString(), by: actorId },
+				}),
+				note.version,
+				context,
+			);
+			await this.log(
+				actorId,
+				'creditNote.courierClaim',
+				'creditNote',
+				id,
+				{ amountINR: write.amountINR, reference: write.reference },
+				context,
+			);
+			return next;
+		});
 	}
 
 	async creditNote(id: string): Promise<CreditNote> {

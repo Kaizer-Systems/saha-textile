@@ -1,4 +1,4 @@
-import type { CreditNoteLine, ReturnOutcome, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
+import type { CreditNoteKind, CreditNoteLine, ReturnOutcome, TaxInvoice, TaxInvoiceLine } from '@saha-textile/contracts';
 
 import { addDays } from '../purchasing/fiscal-year';
 import { splitTax } from './tax-invoice-rules';
@@ -173,7 +173,7 @@ export function creditNoteProblems(input: {
 	invoice: Pick<TaxInvoice, 'totalINR' | 'lines'>;
 	creditedINR: number;
 	creditedPieces: ReadonlyMap<string, number>;
-	kind: 'goods_returned' | 'price_adjustment' | 'undelivered';
+	kind: CreditNoteKind;
 	deadline: string;
 	today: string;
 }): NoteProblem[] {

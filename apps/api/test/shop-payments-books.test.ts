@@ -17,6 +17,15 @@ describe('starting a payment', () => {
 		await expect(none.service.start(none.orders.get('ord_1') as Order, 'en', NOW)).rejects.toMatchObject({
 			response: { issues: [expect.objectContaining({ code: 'pay_blocked' })] },
 		});
+		// Brief 26 revision 8 (E2): keys alone aren't enough; the gateway needs a bank to pay into.
+		const unbanked = harness();
+		(unbanked.service as unknown as { routing: unknown }).routing = { gatewayReady: async () => false };
+		await expect(unbanked.service.start(unbanked.orders.get('ord_1') as Order, 'en', NOW)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'pay_blocked' })] },
+		});
+		const banked = harness();
+		(banked.service as unknown as { routing: unknown }).routing = { gatewayReady: async () => true };
+		await expect(banked.service.start(banked.orders.get('ord_1') as Order, 'en', NOW)).resolves.toBeTruthy();
 		const broken = harness({
 			gateways: (g) => ({
 				...g,

@@ -123,6 +123,8 @@ The shopper types a code into the coupon box; up to five codes go with the quote
 
 **Without the gateway keys (revision 6, C5).** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid until the keys are in. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
 
+**Without a bank to pay into (brief 26 revision 8, E2).** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
+
 A line marked for `lineProblem` is one the cart reports as unavailable, out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
 
 ## Pay and the return

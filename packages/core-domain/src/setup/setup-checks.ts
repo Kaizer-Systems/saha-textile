@@ -9,6 +9,7 @@ export type SetupCheck =
 	| 'state_no_payroll_rules'
 	| 'gateway_keys_missing'
 	| 'paypal_keys_missing'
+	| 'gateway_bank_missing'
 	| 'messages_not_set_up'
 	| 'pf_numbers_missing'
 	| 'esi_numbers_missing';
@@ -28,8 +29,11 @@ export interface SetupFacts {
 	/** The States the payroll rules in force cover. */
 	ruleStates: readonly string[];
 	/** Online payment in rupees, and PayPal for other currencies: whether their keys are set. */
-	/** Revision 6, C5: whether each gateway's keys are set here, and the INR gateway's name for the row. */
-	gateway: { inr: boolean; inrName: string; paypal: boolean };
+	/**
+	 * Revision 6, C5: whether each gateway's keys are set here, and the INR gateway's name for the row. Revision 8 (E2):
+	 * whether each has a bank to pay into.
+	 */
+	gateway: { inr: boolean; inrName: string; paypal: boolean; inrBank: boolean; paypalBank: boolean };
 	/** Messages really go out (MSG91 set up), not only to the server's log. */
 	messages: boolean;
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
@@ -67,6 +71,16 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 			recordId: null,
 		});
 	if (!facts.gateway.paypal) items.push({ check: 'paypal_keys_missing', key: 'paypal', params: {}, recordId: null });
+	// Revision 8 (E2): with its keys set, a gateway still can't take payments until a bank is chosen for it.
+	if (facts.gateway.inr && !facts.gateway.inrBank)
+		items.push({
+			check: 'gateway_bank_missing',
+			key: 'inr',
+			params: { gateway: facts.gateway.inrName },
+			recordId: null,
+		});
+	if (facts.gateway.paypal && !facts.gateway.paypalBank)
+		items.push({ check: 'gateway_bank_missing', key: 'paypal', params: { gateway: 'PayPal' }, recordId: null });
 	if (!facts.messages) items.push({ check: 'messages_not_set_up', key: 'msg91', params: {}, recordId: null });
 	if (facts.pfMissing)
 		items.push({ check: 'pf_numbers_missing', key: 'uan', params: { count: facts.pfMissing }, recordId: null });

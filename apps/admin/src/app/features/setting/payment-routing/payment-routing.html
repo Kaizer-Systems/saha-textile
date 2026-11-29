@@ -104,7 +104,7 @@
 									<input
 										type="checkbox"
 										[id]="'pay_status_' + id"
-										[disabled]="!canEdit() || !$any(data.built)[id]"
+										[disabled]="!canEdit() || (!canSwitchOn(id) && !takesNewPayments(id))"
 										[checked]="takesNewPayments(id)"
 										(change)="setTakesNewPayments(id, $any($event.target).checked)"
 									/>
@@ -157,6 +157,109 @@
 							></i>
 							{{ 'pay_keys_missing' | transloco }}
 						</span>
+						}
+					</app-form-fields>
+					<!-- Brief 26 revision 8 (E1, E2): the bank it pays into, where its money waits, and what it charges. -->
+					<app-form-fields
+						[label]="'pay_pays_into'"
+						[for]="'pay_bank_' + id"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<div class="d-flex align-items-center flex-wrap gap-2">
+							<select
+								class="form-select w-auto"
+								[id]="'pay_bank_' + id"
+								[disabled]="!canEdit()"
+								[ngModel]="bankOf(id)"
+								(ngModelChange)="setBank(id, $event)"
+							>
+								<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+								@for (a of accounts.data()?.items ?? []; track a.id) {
+								<option [value]="a.id">{{ a.shortName }}</option>
+								}
+							</select>
+							@if (changingBank(id)) {
+							<label
+								class="small text-muted"
+								[for]="'pay_bank_from_' + id"
+							>
+								{{ 'pay_pays_into_from' | transloco }}
+							</label>
+							<input
+								class="form-control w-auto"
+								type="date"
+								[id]="'pay_bank_from_' + id"
+								[ngModel]="fromOf(id)"
+								(ngModelChange)="setBankFrom(id, $event)"
+							/>
+							}
+						</div>
+						@if (changingBank(id)) {
+						<small class="text-muted d-block">{{ 'pay_pays_into_change_help' | transloco }}</small>
+						} @if (!bankOf(id)) {
+						<div class="alert alert-warning mt-2 mb-0 py-2">
+							{{ 'pay_bank_needed_warning' | transloco: { gateway: names[id] } }}
+						</div>
+						}
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_waits_in'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						<span class="pt-1">
+							{{ data.clearing[id].name }}
+							<small class="text-muted">
+								{{ 'pay_waits_in_help' | transloco: { gateway: names[id] } }}
+							</small>
+						</span>
+					</app-form-fields>
+					<app-form-fields
+						[label]="'pay_expected_charges'"
+						[labelClass]="'form-label-title col-sm-3 mb-0'"
+						[gridClass]="'col-sm-9'"
+					>
+						@if (id === 'paypal') {
+						<span class="small text-muted pt-1">{{ 'pay_expected_paypal' | transloco }}</span>
+						} @else {
+						<div class="table-responsive datatable-wrapper border-table">
+							<table
+								class="all-package theme-table no-footer table"
+								[id]="'pay_charges_' + id"
+							>
+								<thead>
+									<tr>
+										<th>{{ 'pay_charge_way' | transloco }}</th>
+										<th>{{ 'pay_charge_percent' | transloco }}</th>
+										<th>{{ 'pay_charge_flat' | transloco }}</th>
+										<th>{{ 'pay_charge_gst' | transloco }}</th>
+									</tr>
+								</thead>
+								<tbody>
+									@for (way of ways; track way) { @let c = chargeOf($any(id), way);
+									<tr>
+										<td>{{ 'pay_way_' + way | transloco }}</td>
+										@for (field of ['percent', 'flatINR', 'gstPercent']; track field) {
+										<td>
+											<input
+												class="form-control"
+												type="number"
+												min="0"
+												[id]="'pay_charge_' + id + '_' + way + '_' + field"
+												[attr.aria-label]="'pay_way_' + way | transloco"
+												[disabled]="!canEdit()"
+												[ngModel]="$any(c)[field]"
+												(ngModelChange)="setCharge($any(id), way, $any(field), +$event)"
+											/>
+										</td>
+										}
+									</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+						<small class="text-muted d-block">{{ 'pay_expected_help' | transloco }}</small>
 						}
 					</app-form-fields>
 					<app-form-fields

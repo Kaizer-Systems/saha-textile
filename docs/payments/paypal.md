@@ -57,4 +57,6 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 
 PayPal is on only when the client id, the secret and `PAYPAL_ENV` are all set and `PAYPAL_ENV` fits where the server runs: `live` only in production (`DEPLOY_ENV=production`), `sandbox` everywhere else. A mismatch fails closed: PayPal stays off, a startup line names the reason (never a value), and nothing is sent to PayPal. With PayPal's keys missing, the shop lists rupees only (`GET /currency`), keeps Pay off for any other currency (`noGateway`, with the checkout's "Online payment isn't open yet" notice), the worklist's Setup to finish tab names it, and the admin can't request a payment in them.
 
+PayPal also needs a bank to pay into (brief 26 revision 8): Settings › Payment method › PayPal › **Pays into** is required before PayPal takes payments, and its money waits in its own **PayPal clearing** ledger (role `gateway_clearing_paypal`), never mixed with CCAvenue's. Its expected charges come from each payment's own record (`seller_receivable_breakdown`).
+
 Return to [Payments](/payments).

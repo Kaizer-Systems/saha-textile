@@ -42,7 +42,16 @@ interface Options {
 	config?: never;
 	banks?: unknown[] | null;
 	boxes?: unknown[] | null;
+	/** Settings › Payment method; every gateway with its bank unless given (revision 8, E2). */
+	routing?: unknown;
 }
+const BANKED = {
+	paysInto: {
+		ccavenue: [{ bankAccountId: 'bank_1', from: '2026-11-01' }],
+		razorpay: [],
+		paypal: [{ bankAccountId: 'bank_1', from: '2026-11-01' }],
+	},
+};
 const build = (o: Options = {}) =>
 	new SetupChecksService(
 		{ list: async () => o.locations ?? [] } as never,
@@ -54,6 +63,7 @@ const build = (o: Options = {}) =>
 		o.config ?? config(),
 		o.banks === null ? null : ({ list: async () => o.banks ?? [] } as never),
 		o.boxes === null ? null : ({ boxes: async () => o.boxes ?? [] } as never),
+		{ get: async () => (o.routing === undefined ? BANKED : o.routing) } as never,
 	);
 
 describe('the setup still to finish', () => {
@@ -137,6 +147,16 @@ describe('the setup still to finish', () => {
 			people: [person('emp_1')],
 		});
 		expect((await service.items(NOW)).map((i) => i.check)).toEqual(['location_no_bank']);
+	});
+
+	it('asks for each gateway’s bank once its keys are set, from the payment settings (revision 8, E2)', async () => {
+		const service = build({ locations: [], routing: null });
+		expect((await service.items(NOW)).map((i) => [i.check, i.key])).toEqual([
+			['gateway_bank_missing', 'inr'],
+			['gateway_bank_missing', 'paypal'],
+		]);
+		const rows = await build({ locations: [], routing: null }).rows(NOW);
+		expect(rows.map((r) => r.open.path)).toEqual([['/setting'], ['/setting']]);
 	});
 
 	it('counts messages as set up only when MSG91 has its key', async () => {

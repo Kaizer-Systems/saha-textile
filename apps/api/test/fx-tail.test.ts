@@ -13,6 +13,12 @@ const routing = (over: Record<string, unknown> = {}) => ({
 	paypalTakesNewPayments: true,
 	testMode: { ccavenue: false, razorpay: false, paypal: false },
 	popups: { paypalChooseCurrency: true, inrCardRefused: true },
+	// Revision 8 (E1): a gateway switched on has a bank to pay into.
+	paysInto: {
+		ccavenue: [{ bankAccountId: 'bank_1', from: '2026-11-01' }],
+		razorpay: [],
+		paypal: [{ bankAccountId: 'bank_1', from: '2026-11-01' }],
+	},
 	revision: 4,
 	...over,
 });

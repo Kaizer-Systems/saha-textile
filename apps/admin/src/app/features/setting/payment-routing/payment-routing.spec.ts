@@ -5,11 +5,12 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BanksGateway } from '@core/accounts/banks.gateway';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { PaymentRouting } from './payment-routing';
+import { PaymentRouting, nextBanks } from './payment-routing';
 
 import type { AdminPaymentRouting, PaymentRoutingWrite } from '@saha-textile/contracts';
 
@@ -19,11 +20,31 @@ const ROUTING: AdminPaymentRouting = {
 		paypalTakesNewPayments: true,
 		testMode: { ccavenue: false, razorpay: false, paypal: false },
 		popups: { paypalChooseCurrency: true, inrCardRefused: true },
+		paysInto: { ccavenue: [{ bankAccountId: 'bank_1', from: '2026-11-01' }], razorpay: [], paypal: [] },
+		expectedCharges: {
+			ccavenue: {
+				card: { percent: 2, flatINR: 0, gstPercent: 18 },
+				upi: { percent: 0, flatINR: 0, gstPercent: 18 },
+				netBanking: { percent: 0, flatINR: 15, gstPercent: 18 },
+				wallet: { percent: 2, flatINR: 0, gstPercent: 18 },
+			},
+			razorpay: {
+				card: { percent: 0, flatINR: 0, gstPercent: 18 },
+				upi: { percent: 0, flatINR: 0, gstPercent: 18 },
+				netBanking: { percent: 0, flatINR: 0, gstPercent: 18 },
+				wallet: { percent: 0, flatINR: 0, gstPercent: 18 },
+			},
+		},
 		revision: 0,
 		updatedBy: null,
 	},
 	keysOnServer: { ccavenue: false, razorpay: false, paypal: false },
 	built: { ccavenue: true, razorpay: false, paypal: false },
+	clearing: {
+		ccavenue: { ledgerId: 'led_cc', name: 'CCAvenue clearing' },
+		razorpay: { ledgerId: null, name: 'Razorpay clearing' },
+		paypal: { ledgerId: null, name: 'PayPal clearing' },
+	},
 };
 
 const translate = (key: string, params?: Record<string, unknown>) =>
@@ -42,6 +63,10 @@ async function setup(options: { routing?: 'never'; permissions?: string[] } = {}
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: FxGateway, useValue: gateway },
+			{
+				provide: BanksGateway,
+				useValue: { list: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } },
 			{ provide: AuthStore, useValue: { permissions: () => options.permissions ?? ['setting.edit'] } },
@@ -114,5 +139,61 @@ describe('Settings › Payment method: the last cases', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('pay_save_failed');
 		expect(page.saving()).toBe(false);
+	});
+});
+
+describe('Settings › Payment method: each gateway’s bank and charges (brief 26 revision 8, E1, E2)', () => {
+	it('starts a gateway’s banks from today, adds a change from its later day, and corrects a change on or before it', () => {
+		const first = nextBanks([], 'bank_1', '2026-11-30');
+		expect(first).toEqual([{ bankAccountId: 'bank_1', from: '2026-11-30' }]);
+		expect(nextBanks(first, 'bank_1', '2026-12-05')).toEqual(first);
+		expect(nextBanks(first, 'bank_2', '2026-12-05')).toEqual([
+			...first,
+			{ bankAccountId: 'bank_2', from: '2026-12-05' },
+		]);
+		expect(nextBanks(first, 'bank_2', '2026-11-30')).toEqual([{ bankAccountId: 'bank_2', from: '2026-11-30' }]);
+	});
+
+	it('shows the bank, asks the day of a change, and switches on only with keys and a bank', async () => {
+		const { page } = await setup();
+		expect(page.bankOf('ccavenue')).toBe('bank_1');
+		expect(page.bankOf('paypal')).toBe('');
+		expect(page.changingBank('ccavenue')).toBe(false);
+		// No keys on this server: CCAvenue has a bank but can't be switched on.
+		expect(page.canSwitchOn('ccavenue')).toBe(false);
+		page.setBank('paypal', '');
+		expect(page.bankOf('paypal')).toBe('');
+		page.setBank('paypal', 'bank_1');
+		expect(page.draft()?.paysInto.paypal).toEqual([{ bankAccountId: 'bank_1', from: page.fromOf('paypal') }]);
+		page.setBank('ccavenue', 'bank_2');
+		expect(page.changingBank('ccavenue')).toBe(true);
+		page.setBankFrom('ccavenue', '2026-12-10');
+		expect(page.draft()?.paysInto.ccavenue).toEqual([
+			{ bankAccountId: 'bank_1', from: '2026-11-01' },
+			{ bankAccountId: 'bank_2', from: '2026-12-10' },
+		]);
+		page.query.data()!.keysOnServer.ccavenue = true;
+		expect(page.canSwitchOn('ccavenue')).toBe(true);
+		expect(page.accounts.data()?.items).toHaveLength(1);
+		expect(page.ways).toEqual(['card', 'upi', 'netBanking', 'wallet']);
+	});
+
+	it('reads and changes the agreed charges for each way of paying', async () => {
+		const { page } = await setup();
+		expect(page.chargeOf('ccavenue', 'netBanking')).toEqual({ percent: 0, flatINR: 15, gstPercent: 18 });
+		page.setCharge('ccavenue', 'card', 'percent', 1.75);
+		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 1.75, flatINR: 0, gstPercent: 18 });
+		expect(page.changed()).toBe(true);
+	});
+
+	it('changes nothing before the settings arrive', async () => {
+		const { page } = await setup({ routing: 'never' });
+		page.setBank('paypal', 'bank_1');
+		page.setCharge('ccavenue', 'card', 'percent', 1);
+		expect(page.draft()).toBeNull();
+		expect(page.bankOf('paypal')).toBe('');
+		expect(page.canSwitchOn('paypal')).toBe(false);
+		expect(page.changingBank('paypal')).toBe(false);
+		expect(page.chargeOf('ccavenue', 'card')).toEqual({ percent: 0, flatINR: 0, gstPercent: 18 });
 	});
 });

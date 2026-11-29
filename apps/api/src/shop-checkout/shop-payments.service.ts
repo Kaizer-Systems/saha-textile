@@ -68,6 +68,7 @@ import {
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
+import { PaymentRoutingService } from '../fx/payment-routing.service';
 
 const SYSTEM: Actor = { id: null, name: 'System' };
 const PAID = new Set<PaymentAttempt['state']>(['authorized', 'captured']);
@@ -110,6 +111,9 @@ export function cancelledAsUnpaid(order: Order): boolean {
 	return last?.detail['reason'] === 'notPaid' && last.detail['auto'] === true;
 }
 
+/** Brief 26 revision 8 (E2): the gateway behind each way of paying, as Settings › Payment method names it. */
+const SETTINGS_ID = { inr: 'ccavenue', paypal: 'paypal' } as const;
+
 @Injectable()
 export class ShopPaymentsService {
 	private readonly logger = new Logger('ShopPayments');
@@ -144,6 +148,10 @@ export class ShopPaymentsService {
 		@Optional()
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
+		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
+		@Optional()
+		@Inject(PaymentRoutingService)
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
 	) {}
 
 	/* ------------------------------------------------------------------ the shop wallet */
@@ -255,7 +263,8 @@ export class ShopPaymentsService {
 		}
 		const gatewayId = order.currency === 'INR' ? 'inr' : 'paypal';
 		const port = gatewayId === 'inr' ? this.gateways.inr : this.gateways.paypal;
-		if (!port) {
+		const ready = !this.routing || (await this.routing.gatewayReady(SETTINGS_ID[gatewayId]));
+		if (!port || !ready) {
 			throw new ConflictException(codedRefusal('pay_blocked', 'Pay is off', 'currency', { reason: 'noGateway' }));
 		}
 		// The shop wallet's share is paid already; the gateway takes the rest.

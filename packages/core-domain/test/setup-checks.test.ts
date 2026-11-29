@@ -86,7 +86,7 @@ describe('the setup still to finish (B7, B8)', () => {
 		locations: [],
 		people: [],
 		ruleStates: ['19'],
-		gateway: { inr: true, inrName: 'CCAvenue', paypal: true },
+		gateway: { inr: true, inrName: 'CCAvenue', paypal: true, inrBank: true, paypalBank: true },
 		messages: true,
 		pfMissing: 0,
 		esiMissing: 0,
@@ -120,7 +120,7 @@ describe('the setup still to finish (B7, B8)', () => {
 					{ id: 'old', name: 'Old', active: false, store: true, gstRegistrationId: null, needsBank: true },
 				],
 				people: [{ stateCode: '21' }, { stateCode: '19' }, { stateCode: '21' }, { stateCode: '10' }],
-				gateway: { inr: false, inrName: 'CCAvenue', paypal: false },
+				gateway: { inr: false, inrName: 'CCAvenue', paypal: false, inrBank: false, paypalBank: false },
 				messages: false,
 				pfMissing: 2,
 				esiMissing: 1,
@@ -137,6 +137,30 @@ describe('the setup still to finish (B7, B8)', () => {
 			['pf_numbers_missing', 'uan', { count: 2 }, null],
 			['esi_numbers_missing', 'esi', { count: 1 }, null],
 		]);
+	});
+
+	it('asks for the bank a gateway pays into once its keys are set (brief 26 revision 8, E2)', () => {
+		const rows = (gateway: Partial<Parameters<typeof setupItems>[0]['gateway']>) =>
+			setupItems(
+				facts({
+					gateway: {
+						inr: true,
+						inrName: 'CCAvenue',
+						paypal: true,
+						inrBank: true,
+						paypalBank: true,
+						...gateway,
+					},
+				}),
+			)
+				.filter((i) => i.check === 'gateway_bank_missing')
+				.map((i) => [i.key, i.params]);
+		expect(rows({ inrBank: false, paypalBank: false })).toEqual([
+			['inr', { gateway: 'CCAvenue' }],
+			['paypal', { gateway: 'PayPal' }],
+		]);
+		expect(rows({ inr: false, inrBank: false, paypal: false, paypalBank: false })).toEqual([]);
+		expect(rows({})).toEqual([]);
 	});
 });
 

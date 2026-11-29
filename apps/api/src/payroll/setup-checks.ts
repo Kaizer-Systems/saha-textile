@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { WorklistRow } from '@saha-textile/contracts';
+import { PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
 	locationsNeedingBank,
 	setupItems,
@@ -9,6 +9,7 @@ import {
 	type LocationRepository,
 	type PayrollRunRepository,
 	type SetupItem,
+	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
@@ -19,6 +20,7 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
 import { PayrollRulesService } from './payroll-rules.service';
 
@@ -32,6 +34,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	state_no_payroll_rules: () => ['/setting/payroll-rules'],
 	gateway_keys_missing: () => ['/setting'],
 	paypal_keys_missing: () => ['/setting'],
+	gateway_bank_missing: () => ['/setting'],
 	messages_not_set_up: () => ['/setting/communications'],
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
@@ -52,6 +55,10 @@ export class SetupChecksService {
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
 		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		/** Revision 8 (E2): each gateway's bank, from Settings › Payment method. */
+		@Optional()
+		@Inject(SITE_SETTINGS_REPOSITORY)
+		private readonly site: Pick<SiteSettingsRepository, 'get'> | null = null,
 	) {}
 
 	async items(now = new Date()): Promise<SetupItem[]> {
@@ -65,6 +72,7 @@ export class SetupChecksService {
 			this.cash?.boxes() ?? [],
 		]);
 		const needs = locationsNeedingBank(places, accounts, boxes);
+		const routing = PaymentRoutingSettings.parse((await this.site?.get('payments.routing')) ?? {});
 		const stateOf = new Map(places.map((l) => [l.id, l.stateCode]));
 		const onBooks = people.filter((e) => !e.leftOn || e.leftOn >= today);
 		// PF and ESI numbers: the people the latest run took them from.
@@ -76,7 +84,12 @@ export class SetupChecksService {
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
 			ruleStates: rules.states.map((s) => s.stateCode),
-			gateway: { ...gatewayKeysOf(this.config), inrName: INR_GATEWAY_NAME },
+			gateway: {
+				...gatewayKeysOf(this.config),
+				inrName: INR_GATEWAY_NAME,
+				inrBank: routing.paysInto.ccavenue.length > 0,
+				paypalBank: routing.paysInto.paypal.length > 0,
+			},
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,

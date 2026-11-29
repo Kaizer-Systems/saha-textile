@@ -6,6 +6,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BanksGateway } from '@core/accounts/banks.gateway';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { savedAtWords, shippingProblemText, staleSave } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -76,11 +77,31 @@ const ROUTING: AdminPaymentRouting = {
 		paypalTakesNewPayments: true,
 		testMode: { ccavenue: false, razorpay: false, paypal: false },
 		popups: { paypalChooseCurrency: true, inrCardRefused: true },
+		paysInto: { ccavenue: [{ bankAccountId: 'bank_1', from: '2026-11-01' }], razorpay: [], paypal: [] },
+		expectedCharges: {
+			ccavenue: {
+				card: { percent: 2, flatINR: 0, gstPercent: 18 },
+				upi: { percent: 0, flatINR: 0, gstPercent: 18 },
+				netBanking: { percent: 0, flatINR: 15, gstPercent: 18 },
+				wallet: { percent: 2, flatINR: 0, gstPercent: 18 },
+			},
+			razorpay: {
+				card: { percent: 0, flatINR: 0, gstPercent: 18 },
+				upi: { percent: 0, flatINR: 0, gstPercent: 18 },
+				netBanking: { percent: 0, flatINR: 0, gstPercent: 18 },
+				wallet: { percent: 0, flatINR: 0, gstPercent: 18 },
+			},
+		},
 		revision: 0,
 		updatedBy: null,
 	},
 	keysOnServer: { ccavenue: false, razorpay: false, paypal: false },
 	built: { ccavenue: true, razorpay: false, paypal: false },
+	clearing: {
+		ccavenue: { ledgerId: 'led_cc', name: 'CCAvenue clearing' },
+		razorpay: { ledgerId: null, name: 'Razorpay clearing' },
+		paypal: { ledgerId: null, name: 'PayPal clearing' },
+	},
 };
 
 const flush = async () => {
@@ -116,6 +137,10 @@ const setup = async <T>(type: new (...args: never[]) => T) => {
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: FxGateway, useValue: gateway },
+			{
+				provide: BanksGateway,
+				useValue: { list: () => of({ items: [{ id: 'bank_1', shortName: 'HDFC ··4521' }] }) },
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{
 				provide: TranslocoService,
@@ -315,6 +340,8 @@ describe('Settings › Payment method (brief pay01)', () => {
 			paypalTakesNewPayments: false,
 			testMode: { ccavenue: true, razorpay: false, paypal: false },
 			popups: { paypalChooseCurrency: true, inrCardRefused: false },
+			paysInto: ROUTING.settings.paysInto,
+			expectedCharges: ROUTING.settings.expectedCharges,
 			revision: 0,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pay_saved');

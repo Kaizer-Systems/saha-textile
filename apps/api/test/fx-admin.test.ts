@@ -210,10 +210,16 @@ describe('Settings › Payment method (brief pay01)', () => {
 
 	it('starts on CCAvenue for rupees and PayPal for the rest, and says only whether keys are set', async () => {
 		const view = await build('M-1').service.view();
+		// Revision 8 (E2): neither takes payments until it has a bank; each names where its money will wait.
 		expect(view.settings).toMatchObject({
-			activeInrGateway: 'ccavenue',
-			paypalTakesNewPayments: true,
+			activeInrGateway: null,
+			paypalTakesNewPayments: false,
 			popups: { paypalChooseCurrency: true, inrCardRefused: true },
+		});
+		expect(view.clearing).toEqual({
+			ccavenue: { ledgerId: null, name: 'CCAvenue clearing' },
+			razorpay: { ledgerId: null, name: 'Razorpay clearing' },
+			paypal: { ledgerId: null, name: 'PayPal clearing' },
 		});
 		expect(view.keysOnServer).toEqual({ ccavenue: true, razorpay: false, paypal: false });
 		expect(JSON.stringify(view)).not.toContain('M-1');
@@ -229,8 +235,21 @@ describe('Settings › Payment method (brief pay01)', () => {
 		await expect(service.save({ ...write, activeInrGateway: 'razorpay' }, null)).rejects.toBeInstanceOf(
 			BadRequestException,
 		);
-		const saved = await service.save({ ...write, paypalTakesNewPayments: false }, 'admin-1');
-		expect(saved.settings).toMatchObject({ paypalTakesNewPayments: false, revision: 1 });
+		const bank = [{ bankAccountId: 'bank_1', from: '2026-11-01' }];
+		const withBank = {
+			...write,
+			activeInrGateway: 'ccavenue' as const,
+			paysInto: { ...write.paysInto, ccavenue: bank },
+		};
+		await expect(service.save({ ...withBank, paypalTakesNewPayments: true }, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'pay_bank_needed', path: 'paysInto.paypal' }] },
+		});
+		const saved = await service.save({ ...withBank, paypalTakesNewPayments: false }, 'admin-1');
+		expect(saved.settings).toMatchObject({
+			activeInrGateway: 'ccavenue',
+			paypalTakesNewPayments: false,
+			revision: 1,
+		});
 		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'payments.routing.update' }));
 		const stale = service.save(write, 'admin-1');
 		await expect(stale).rejects.toBeInstanceOf(ConflictException);
@@ -243,5 +262,65 @@ describe('Settings › Payment method (brief pay01)', () => {
 		const routing = gatewayRoutingOf(saved.settings as PaymentRoutingSettings);
 		expect(routePaymentGateway('INR', routing)).toEqual({ gateway: 'ccavenue' });
 		expect(routePaymentGateway('GBP', routing)).toEqual({ problem: 'noForeignGateway' });
+	});
+});
+
+describe('Settings › Payment method: each gateway’s bank and clearing (brief 26 revision 8, E1, E2)', () => {
+	const bank1 = [{ bankAccountId: 'bank_1', from: '2026-11-01' }];
+	const build = (banks: Record<string, { active: boolean } | null>, ledgers: unknown[] = []) => {
+		const repo = memory();
+		const config = { payments: { ccavenue: { merchantId: 'M-1' }, paypal: {} }, deployEnv: 'local' };
+		const service = new PaymentRoutingService(
+			repo.settings as never,
+			config as never,
+			null,
+			null,
+			{ get: async (id: string) => banks[id] ?? null } as never,
+			{ chart: async () => ({ groups: [], ledgers }) } as never,
+		);
+		return { service };
+	};
+	const writeOf = async (service: PaymentRoutingService) => {
+		const { updatedAt: _a, updatedBy: _b, ...write } = (await service.view()).settings;
+		void _a;
+		void _b;
+		return write;
+	};
+
+	it('needs every bank to be one of ours and still in use', async () => {
+		const { service } = build({ bank_1: { active: true }, bank_old: { active: false } });
+		const write = await writeOf(service);
+		for (const bankAccountId of ['bank_9', 'bank_old'])
+			await expect(
+				service.save(
+					{ ...write, paysInto: { ...write.paysInto, paypal: [{ bankAccountId, from: '2026-11-01' }] } },
+					null,
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code: 'pay_bank_unknown', path: 'paysInto.paypal' }] } });
+		const saved = await service.save(
+			{ ...write, paypalTakesNewPayments: true, paysInto: { ...write.paysInto, paypal: bank1 } },
+			'adm_1',
+		);
+		expect(saved.settings).toMatchObject({ paypalTakesNewPayments: true, paysInto: { paypal: bank1 } });
+	});
+
+	it('names the clearing a gateway’s money waits in once made, and only a ledger still in use', async () => {
+		const ledgers = [
+			{ id: 'led_old', name: 'Old PayPal', roles: ['gateway_clearing_paypal'], active: false },
+			{ id: 'led_pp', name: 'PayPal clearing (HDFC)', roles: ['gateway_clearing_paypal'] },
+		];
+		const { clearing } = await build({}, ledgers).service.view();
+		expect(clearing.paypal).toEqual({ ledgerId: 'led_pp', name: 'PayPal clearing (HDFC)' });
+		expect(clearing.ccavenue).toEqual({ ledgerId: null, name: 'CCAvenue clearing' });
+	});
+
+	it('lets checkout offer a gateway only with its keys and a bank', async () => {
+		const { service } = build({ bank_1: { active: true } });
+		expect(await service.gatewayReady('ccavenue')).toBe(false);
+		const write = await writeOf(service);
+		await service.save({ ...write, paysInto: { ...write.paysInto, ccavenue: bank1, paypal: bank1 } }, null);
+		expect(await service.gatewayReady('ccavenue')).toBe(true);
+		// PayPal's keys aren't set in this environment.
+		expect(await service.gatewayReady('paypal')).toBe(false);
 	});
 });

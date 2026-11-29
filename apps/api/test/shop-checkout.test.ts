@@ -136,6 +136,13 @@ describe('shop checkout quote (S1–S10, shop01–shop09)', () => {
 			(await harness({ gateways: ['ccavenue'] }).quote(request('GB', null, 'GBP'), principal)).payBlocked,
 		).toBe('noGateway');
 	});
+
+	it('blocks Pay while the gateway has no bank to pay into (brief 26 revision 8, E2)', async () => {
+		const svc = harness();
+		(svc as unknown as { routing: unknown }).routing = { gatewayReady: async (id: string) => id !== 'ccavenue' };
+		expect((await svc.quote(request('IN', null, 'INR'), principal)).payBlocked).toBe('noGateway');
+		expect((await svc.quote(request('GB', null, 'GBP'), principal)).payBlocked).toBeNull();
+	});
 });
 
 describe('shop checkout: buying as a business (OD7)', () => {

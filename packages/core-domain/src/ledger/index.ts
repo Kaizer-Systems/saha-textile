@@ -10,3 +10,4 @@ export * from './profit-share';
 export * from './expense-bills';
 export * from './tds';
 export * from './capital-account';
+export * from './gateway-clearing';

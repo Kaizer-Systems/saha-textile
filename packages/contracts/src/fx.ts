@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { IsoDateTime } from './common';
+import { Id, IsoDateTime } from './common';
+import { IsoDate } from './purchasing';
 
 /**
  * Exchange rates, the PayPal markup and gateway routing (shipping rules brief fx01–fx03, pay01;
@@ -126,6 +127,39 @@ export type InrGatewayId = z.infer<typeof InrGatewayId>;
 export const PaymentGatewayId = z.enum(['ccavenue', 'razorpay', 'paypal']);
 export type PaymentGatewayId = z.infer<typeof PaymentGatewayId>;
 
+/**
+ * Brief 26 revision 8 (E1): the bank account a gateway pays into, from a day. A change adds the next one from its own
+ * day, so payouts before it keep their bank. A gateway takes payments only once it has one.
+ */
+export const GatewayBank = z.object({ bankAccountId: Id, from: IsoDate });
+export type GatewayBank = z.infer<typeof GatewayBank>;
+const GatewayBanks = z
+	.array(GatewayBank)
+	.max(50)
+	.refine((list) => list.every((bank, i) => i === 0 || bank.from > (list[i - 1] as GatewayBank).from), {
+		message: 'pay_bank_dates_order',
+	})
+	.default([]);
+
+/** Revision 8 (E1, R8-D2): what a gateway charges for one way of paying, as agreed with it, and the GST on it. */
+export const GatewayCharge = z.object({
+	percent: z.number().min(0).max(100),
+	flatINR: z.number().min(0).max(100_000),
+	gstPercent: z.number().min(0).max(28).default(18),
+});
+export type GatewayCharge = z.infer<typeof GatewayCharge>;
+export const GATEWAY_WAYS_OF_PAYING = ['card', 'upi', 'netBanking', 'wallet'] as const;
+export type GatewayWayOfPaying = (typeof GATEWAY_WAYS_OF_PAYING)[number];
+const NO_CHARGE = { percent: 0, flatINR: 0, gstPercent: 18 };
+export const GatewayCharges = z.object({
+	card: GatewayCharge,
+	upi: GatewayCharge,
+	netBanking: GatewayCharge,
+	wallet: GatewayCharge,
+});
+export type GatewayCharges = z.infer<typeof GatewayCharges>;
+const NO_CHARGES = { card: NO_CHARGE, upi: NO_CHARGE, netBanking: NO_CHARGE, wallet: NO_CHARGE };
+
 export const PaymentRoutingSettings = z.object({
 	/** The one INR gateway taking new payments; null when none is switched on. */
 	activeInrGateway: InrGatewayId.nullable().default('ccavenue'),
@@ -142,6 +176,14 @@ export const PaymentRoutingSettings = z.object({
 			inrCardRefused: z.boolean(),
 		})
 		.default({ paypalChooseCurrency: true, inrCardRefused: true }),
+	/** Revision 8 (E1): each gateway's bank, oldest first; the last is the one it pays into now. */
+	paysInto: z
+		.object({ ccavenue: GatewayBanks, razorpay: GatewayBanks, paypal: GatewayBanks })
+		.default({ ccavenue: [], razorpay: [], paypal: [] }),
+	/** Revision 8 (E1): the agreed charges of the gateways whose payment record doesn't give them (PayPal's does). */
+	expectedCharges: z
+		.object({ ccavenue: GatewayCharges, razorpay: GatewayCharges })
+		.default({ ccavenue: NO_CHARGES, razorpay: NO_CHARGES }),
 	revision: z.number().int().nonnegative().default(0),
 	updatedAt: IsoDateTime.optional(),
 	updatedBy: z.string().nullable().default(null),
@@ -157,5 +199,11 @@ export const AdminPaymentRouting = z.object({
 	keysOnServer: z.object({ ccavenue: z.boolean(), razorpay: z.boolean(), paypal: z.boolean() }),
 	/** Whether each gateway's adapter is built (Razorpay is ready but waits for HDFC's kit). */
 	built: z.object({ ccavenue: z.boolean(), razorpay: z.boolean(), paypal: z.boolean() }),
+	/** Revision 8 (E1): where each gateway's money waits, made when its bank is first chosen (null until then). */
+	clearing: z.object({
+		ccavenue: z.object({ ledgerId: Id.nullable(), name: z.string() }),
+		razorpay: z.object({ ledgerId: Id.nullable(), name: z.string() }),
+		paypal: z.object({ ledgerId: Id.nullable(), name: z.string() }),
+	}),
 });
 export type AdminPaymentRouting = z.infer<typeof AdminPaymentRouting>;

@@ -4,13 +4,19 @@ import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/commo
 import {
 	type AdminPaymentRouting,
 	type AuditLog,
+	type PaymentGatewayId,
 	PaymentRoutingSettings,
 	type PaymentRoutingWrite,
 } from '@saha-textile/contracts';
 import {
+	GATEWAY_CLEARING,
+	gatewayReady,
+	rolesOf,
 	type AdminUserRepository,
 	type AuditLogRepository,
+	type BankRepository,
 	type GatewayRouting,
+	type GeneralLedgerRepository,
 	type SiteSettingsRepository,
 } from '@saha-textile/core-domain';
 
@@ -18,13 +24,25 @@ import { adminNames } from '../common/admin-names';
 import { staleSaveRefusal } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
-import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, SITE_SETTINGS_REPOSITORY } from '../infra/tokens';
+import {
+	ADMIN_USER_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
+	BANK_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
+	SITE_SETTINGS_REPOSITORY,
+} from '../infra/tokens';
 
 /**
  * The gateways each adapter is built for. CCAvenue's adapter is built (bound, not yet tried on
  * CCAvenue); Razorpay waits for HDFC's kit (owner OD20). PayPal's adapter is built (orders build).
  */
 const BUILT = { ccavenue: true, razorpay: false, paypal: true } as const;
+const GATEWAYS: readonly PaymentGatewayId[] = ['ccavenue', 'razorpay', 'paypal'];
+
+/** Whether a gateway is switched on to take new payments in these settings. */
+const switchedOn =
+	(settings: Pick<PaymentRoutingWrite, 'activeInrGateway' | 'paypalTakesNewPayments'>) => (id: PaymentGatewayId) =>
+		id === 'paypal' ? settings.paypalTakesNewPayments : settings.activeInrGateway === id;
 
 /** What checkout needs to route a payment by currency (core `routePaymentGateway`). */
 export function gatewayRoutingOf(settings: PaymentRoutingSettings, homeCurrency = 'INR'): GatewayRouting {
@@ -50,23 +68,56 @@ export class PaymentRoutingService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'get'> | null = null,
+		@Optional()
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'chart'> | null = null,
 	) {}
 
 	async current(): Promise<PaymentRoutingSettings> {
 		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing')) ?? {});
 	}
 
-	async view(): Promise<AdminPaymentRouting> {
+	/** Whether each gateway's keys are set on the server; the values are never read out. */
+	private keys(): Record<PaymentGatewayId, boolean> {
 		return {
-			settings: await this.current(),
-			keysOnServer: {
-				ccavenue: Boolean(this.config.payments.ccavenue.merchantId),
-				razorpay: false,
-				// On only when the keys are set and PAYPAL_ENV fits DEPLOY_ENV; otherwise the page says it isn't configured.
-				paypal: payPalConfigOf(this.config).configured,
-			},
-			built: { ...BUILT },
+			ccavenue: Boolean(this.config.payments.ccavenue.merchantId),
+			razorpay: false,
+			// On only when the keys are set and PAYPAL_ENV fits DEPLOY_ENV; otherwise the page says it isn't configured.
+			paypal: payPalConfigOf(this.config).configured,
 		};
+	}
+
+	async view(): Promise<AdminPaymentRouting> {
+		const settings = await this.current();
+		// Revision 8 (E2): a gateway with no bank to pay into shows as not taking new payments.
+		const banked = (id: PaymentGatewayId) => settings.paysInto[id].length > 0;
+		return {
+			settings: {
+				...settings,
+				activeInrGateway:
+					settings.activeInrGateway && banked(settings.activeInrGateway) ? settings.activeInrGateway : null,
+				paypalTakesNewPayments: settings.paypalTakesNewPayments && banked('paypal'),
+			},
+			keysOnServer: this.keys(),
+			built: { ...BUILT },
+			clearing: await this.clearing(),
+		};
+	}
+
+	/** Revision 8 (E1): where each gateway's money waits, once made, and its name either way. */
+	private async clearing(): Promise<AdminPaymentRouting['clearing']> {
+		const ledgers = this.books ? (await this.books.chart()).ledgers : [];
+		const of = (id: PaymentGatewayId) => {
+			const found = ledgers.find((l) => l.active !== false && rolesOf(l).includes(GATEWAY_CLEARING[id].role));
+			return { ledgerId: found?.id ?? null, name: found?.name ?? GATEWAY_CLEARING[id].name };
+		};
+		return { ccavenue: of('ccavenue'), razorpay: of('razorpay'), paypal: of('paypal') };
+	}
+
+	/** Revision 8 (E2): whether checkout may offer a gateway: its keys set and a bank chosen for it. */
+	async gatewayReady(id: PaymentGatewayId): Promise<boolean> {
+		return gatewayReady(this.keys()[id], (await this.current()).paysInto[id]);
 	}
 
 	async save(input: PaymentRoutingWrite, actor: string | null): Promise<AdminPaymentRouting> {
@@ -86,6 +137,23 @@ export class PaymentRoutingService {
 					{ path: 'activeInrGateway', message: 'That gateway is not built yet', code: 'gateway_not_built' },
 				],
 			});
+		// Revision 8 (E1): a gateway can be switched on only once it has a bank, and every bank must be one of ours.
+		const on = switchedOn(input);
+		const issues: { path: string; message: string; code: string }[] = [];
+		for (const id of GATEWAYS) {
+			if (on(id) && !input.paysInto[id].length)
+				issues.push({
+					path: `paysInto.${id}`,
+					message: 'Choose the bank account it pays into first',
+					code: 'pay_bank_needed',
+				});
+			for (const bank of input.paysInto[id]) {
+				const account = this.banks && (await this.banks.get(bank.bankAccountId));
+				if (this.banks && (!account || account.active === false))
+					issues.push({ path: `paysInto.${id}`, message: 'No such bank account', code: 'pay_bank_unknown' });
+			}
+		}
+		if (issues.length) throw new BadRequestException({ issues });
 		const at = new Date().toISOString();
 		await this.settings.set('payments.routing', {
 			...input,
@@ -98,6 +166,8 @@ export class PaymentRoutingService {
 			paypalTakesNewPayments: { from: current.paypalTakesNewPayments, to: input.paypalTakesNewPayments },
 			testMode: { from: current.testMode, to: input.testMode },
 			popups: { from: current.popups, to: input.popups },
+			paysInto: { from: current.paysInto, to: input.paysInto },
+			expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
 		});
 		return this.view();
 	}

@@ -36,7 +36,6 @@ export * from './pending-signup.repository';
 export * from './pending-contact-change.repository';
 export * from './auth-identity.repository';
 export * from './dashboard.repository';
-export * from './insights.repository';
 export * from './blog.repository';
 export * from './legal-page.repository';
 export * from './product-draft.repository';

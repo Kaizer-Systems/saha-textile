@@ -28,6 +28,7 @@ export const PROMOTION_REPOSITORY = Symbol('PromotionRepository');
 export const CART_REPOSITORY = Symbol('CartRepository');
 export const ORDER_REPOSITORY = Symbol('OrderRepository');
 export const DASHBOARD_REPOSITORY = Symbol('DashboardRepository');
+export const INSIGHTS_REPOSITORY = Symbol('InsightsRepository');
 export const CUSTOMER_REPOSITORY = Symbol('CustomerRepository');
 export const ADMIN_USER_REPOSITORY = Symbol('AdminUserRepository');
 export const AUTH_PORT = Symbol('AuthPort');
@@ -141,6 +142,8 @@ export const REFUND_VOUCHER_REPOSITORY = Symbol('RefundVoucherRepository');
 export const WALLET_REPOSITORY = Symbol('WalletRepository');
 /** Refunds staff made inside PayPal, recorded for the books (wallet brief W11). */
 export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
+/** Payment disputes and chargebacks (30 Nov 2026). */
+export const PAYMENT_DISPUTE_REPOSITORY = Symbol('PaymentDisputeRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');

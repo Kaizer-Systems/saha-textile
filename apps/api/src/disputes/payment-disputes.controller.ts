@@ -1,0 +1,112 @@
+import { Body, Controller, Get, Header, HttpCode, Param, Post } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+	ChargebackRecoveryWrite,
+	ChargebackWriteOffApprove,
+	ChargebackWriteOffWrite,
+	PaymentDisputeCloseWrite,
+	PaymentDisputeConfirmWrite,
+	PaymentDisputeOpenWrite,
+} from '@saha-textile/contracts';
+
+import { Principal } from '../auth/ownership';
+import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { API_TAGS } from '../openapi-tags';
+import { PaymentDisputesService } from './payment-disputes.service';
+
+/** Payment disputes and chargebacks (30 Nov 2026): recorded and closed by whoever may post to the books. */
+@ApiTags(API_TAGS.orders)
+@Audience('admin')
+@Controller('admin')
+export class PaymentDisputesController {
+	constructor(private readonly disputes: PaymentDisputesService) {}
+
+	@Get('orders/:id/disputes')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('order.index')
+	@ApiOperation({ operationId: 'listOrderDisputes', summary: 'An order’s payment disputes and chargebacks' })
+	list(@Param('id') id: string) {
+		return this.disputes.listForOrder(id);
+	}
+
+	@Get('disputes/open')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'listOpenDisputes', summary: 'Drafts and open payment disputes, oldest first' })
+	open() {
+		return this.disputes.listOpen();
+	}
+
+	@Post('orders/:id/disputes')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'openOrderDispute', summary: 'Record a dispute or chargeback the gateway opened' })
+	record(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeOpenWrite)) body: PaymentDisputeOpenWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.open(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/confirm')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'confirmDispute', summary: 'Confirm a draft dispute with the gateway’s figures' })
+	confirm(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeConfirmWrite)) body: PaymentDisputeConfirmWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.confirm(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/close')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'closeDispute', summary: 'Record how a dispute ended: won or lost' })
+	close(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeCloseWrite)) body: PaymentDisputeCloseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.close(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/recoveries')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'recoverDispute', summary: 'Record money a customer paid back after a lost dispute' })
+	recover(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackRecoveryWrite)) body: ChargebackRecoveryWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.recover(id, body, principal?.userId ?? null);
+	}
+
+	@Post('disputes/:id/write-off')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'writeOffDispute', summary: 'Ask to write off what a customer still owes' })
+	writeOff(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackWriteOffWrite)) body: ChargebackWriteOffWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.writeOff(id, body, principal);
+	}
+
+	@Post('disputes/:id/write-off/approve')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({ operationId: 'approveDisputeWriteOff', summary: 'Approve a write-off (super admin)' })
+	approve(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ChargebackWriteOffApprove)) body: ChargebackWriteOffApprove,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.approveWriteOff(id, body, principal);
+	}
+}

@@ -34,6 +34,7 @@ import { StoreLocationsModule } from './stores/store-locations.module';
 import { CommunicationsModule } from './communications/communications.module';
 import { LanguagesModule } from './languages/languages.module';
 import { WalletModule } from './wallet/wallet.module';
+import { DisputesModule } from './disputes/disputes.module';
 import { WishlistModule } from './wishlist/wishlist.module';
 import { CartLinesModule } from './cart/cart-lines.module';
 import { CookieAudienceGuard } from './common/cookie-audience.guard';
@@ -124,6 +125,7 @@ export class AppModule {
 				DocumentsModule,
 				WishlistModule,
 				WalletModule,
+				DisputesModule,
 				LanguagesModule,
 				OpsModule,
 			],

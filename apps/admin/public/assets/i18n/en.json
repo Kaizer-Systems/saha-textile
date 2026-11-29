@@ -9882,6 +9882,8 @@
 	"stl_how_card_machine": "Each payout posts: Bank Dr · Bank charges Dr · Input CGST and SGST on charges Dr · UPI and card clearing Cr. It clears the counter's card takings of the batch's day; UPI money settles through bank matching, with no charges.",
 	"stl_provider_card": "Machine or bank",
 	"stl_field_salesDate": "Card sales date",
+	"stl_field_keptBack": "Kept back by the gateway",
+	"stl_col_kept_back": "Kept back",
 	"stl_card_sales_of": "Card sales of {{days}}",
 	"stl_card_no_sales": "No card sales on {{days}}: not posted",
 	"stl_unmatched_left": "Not posted, with no card sales on their day: {{payouts}}",

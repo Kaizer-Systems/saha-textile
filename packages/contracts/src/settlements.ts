@@ -23,6 +23,11 @@ export const SettlementRowWrite = z.object({
 	gstPaise: z.number().int().nonnegative().default(0),
 	/** A card machine's batch: the day of the card sales it pays (the payout's day before, when the file has none). */
 	salesDate: IsoDate.nullable().default(null),
+	/**
+	 * Brief 26 revision 7, D2: what a payment gateway kept back from this payout to make up its balance below zero (a
+	 * dispute it took the money for). It never reached the bank, and was already taken out of the gateway's clearing.
+	 */
+	keptBackPaise: z.number().int().nonnegative().default(0),
 });
 export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 
@@ -40,6 +45,10 @@ export const SettlementImportWrite = z
 	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null, {
 		message: 'settlement_store_needed',
 		path: ['locationId'],
+	})
+	.refine((write) => write.kind === 'gateway' || write.rows.every((row) => row.keptBackPaise === 0), {
+		message: 'settlement_kept_back_gateway_only',
+		path: ['rows'],
 	});
 export type SettlementImportWrite = z.infer<typeof SettlementImportWrite>;
 
@@ -64,7 +73,9 @@ export const Settlement = z.object({
 	grossPaise: z.number().int(),
 	chargesPaise: z.number().int(),
 	gstPaise: z.number().int(),
-	/** What reached the bank: gross less charges and their GST. */
+	/** Revision 7, D2: what the gateway kept back from the payout to make up its balance below zero. */
+	keptBackPaise: z.number().int().nonnegative().default(0),
+	/** What reached the bank: gross less charges, their GST and anything kept back. */
 	netPaise: z.number().int(),
 	/** Rows matched to an order payment (a card machine's: to card sales on their day). */
 	matched: z.number().int().nonnegative(),
@@ -87,6 +98,7 @@ export const SettlementPreview = z.object({
 			grossPaise: true,
 			chargesPaise: true,
 			gstPaise: true,
+			keptBackPaise: true,
 			netPaise: true,
 			matched: true,
 		}).extend({ already: z.boolean() }),

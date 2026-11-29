@@ -34,6 +34,7 @@ const saved = {
 			chargesPaise: 25_000,
 			gstPaise: 4_500,
 			salesDate: null,
+			keptBackPaise: 0,
 			orderId: 'ord_1',
 			orderNumber: 'ST-2611-482190',
 			paymentId: 'pay_1',
@@ -43,6 +44,7 @@ const saved = {
 	grossPaise: 1_250_000,
 	chargesPaise: 25_000,
 	gstPaise: 4_500,
+	keptBackPaise: 0,
 	netPaise: 1_220_500,
 	matched: 1,
 	locationId: null,
@@ -64,7 +66,7 @@ describe('payout files', () => {
 	it('reads a row with no charges or GST as none, its references trimmed', () => {
 		expect(
 			SettlementRowWrite.parse({ ...row, payoutReference: '  UTR2611240001 ', reference: ' ST-2611-482190  ' }),
-		).toEqual({ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null });
+		).toEqual({ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null, keptBackPaise: 0 });
 		expect(SettlementRowWrite.parse({ ...row, salesDate: '2026-11-23' }).salesDate).toBe('2026-11-23');
 		refused(SettlementRowWrite.safeParse({ ...row, salesDate: '23/11/2026' }).success);
 		expect(SettlementRowWrite.parse({ ...row, chargesPaise: 25_000, gstPaise: 4_500 })).toMatchObject({
@@ -94,7 +96,7 @@ describe('payout files', () => {
 			provider: 'Shiprocket',
 			bankAccountId: 'ba_hdfc',
 			fileName: '',
-			rows: [{ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null }],
+			rows: [{ ...row, chargesPaise: 0, gstPaise: 0, salesDate: null, keptBackPaise: 0 }],
 			locationId: null,
 		});
 		expect(SettlementImportWrite.parse({ ...file, fileName: ' cod-nov.csv ' }).fileName).toBe('cod-nov.csv');
@@ -112,6 +114,22 @@ describe('payout files', () => {
 			['locationId'],
 		]);
 		expect(SettlementImportWrite.parse({ ...file, locationId: 'loc_gar' }).locationId).toBe('loc_gar');
+	});
+
+	it('takes what a gateway kept back from a payout, never from a courier or a card machine (revision 7, D2)', () => {
+		const kept = { ...row, keptBackPaise: 105_000 };
+		const gateway = { kind: 'gateway', provider: 'PayPal', bankAccountId: 'ba_hdfc', rows: [kept, row] };
+		expect(SettlementImportWrite.parse(gateway).rows.map((r) => r.keptBackPaise)).toEqual([105_000, 0]);
+		for (const kind of ['cod', 'card_machine']) {
+			const other = SettlementImportWrite.safeParse({ ...gateway, kind, locationId: 'loc_gar' });
+			expect([other.success, other.error?.issues[0]?.message]).toEqual([
+				false,
+				'settlement_kept_back_gateway_only',
+			]);
+		}
+		expect(SettlementImportWrite.safeParse({ ...gateway, rows: [{ ...row, keptBackPaise: -1 }] }).success).toBe(
+			false,
+		);
 	});
 
 	it('refuses an import of an unknown kind, a provider name under 2 or over 40 letters, no bank account, or a long file name', () => {
@@ -135,6 +153,7 @@ describe('saved payouts', () => {
 			chargesPaise: 0,
 			gstPaise: 0,
 			salesDate: null,
+			keptBackPaise: 0,
 			cardSalesPaise: null,
 		});
 		expect(SettlementRow.parse({ ...loose, salesDate: '2026-11-11', cardSalesPaise: 1_850_000 })).toMatchObject({

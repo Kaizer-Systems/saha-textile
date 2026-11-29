@@ -52,7 +52,8 @@ export class SettlementImportPopup {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 
-	readonly fields = PAYOUT_FIELDS;
+	/** Revision 7, D2: only a payment gateway's file has what it kept back. */
+	readonly fields = computed(() => PAYOUT_FIELDS.filter((f) => f !== 'keptBack' || this.kind() === 'gateway'));
 	readonly dateFormats = DATE_FORMATS;
 	readonly accounts = injectQuery(() => ({
 		queryKey: BANK_KEYS.list,
@@ -82,7 +83,10 @@ export class SettlementImportPopup {
 	readonly problem = signal<string | null>(null);
 
 	readonly heading = computed(() => this.table()[this.headingAt()] ?? []);
-	readonly read = computed(() => payoutRows(this.table(), this.headingAt(), this.columns(), this.dateFormat()));
+	readonly read = computed(() => {
+		const columns = { ...this.columns(), keptBack: this.kind() === 'gateway' ? this.columns().keptBack : null };
+		return payoutRows(this.table(), this.headingAt(), columns, this.dateFormat());
+	});
 	readonly ready = computed(
 		() =>
 			!!this.bankAccountId() &&

@@ -110,6 +110,7 @@ export class SettlementsService {
 			chargesPaise: row.chargesPaise,
 			gstPaise: row.gstPaise,
 			salesDate,
+			keptBackPaise: row.keptBackPaise,
 			orderId: null,
 			orderNumber: null,
 			paymentId: null,
@@ -125,6 +126,7 @@ export class SettlementsService {
 			chargesPaise: row.chargesPaise,
 			gstPaise: row.gstPaise,
 			salesDate: row.salesDate,
+			keptBackPaise: row.keptBackPaise,
 			cardSalesPaise: null,
 		};
 		const gateway = GATEWAYS[provider.trim().toLowerCase()];
@@ -170,6 +172,7 @@ export class SettlementsService {
 						grossPaise: payout.grossPaise,
 						chargesPaise: payout.chargesPaise,
 						gstPaise: payout.gstPaise,
+						keptBackPaise: payout.keptBackPaise,
 						netPaise: payout.netPaise,
 						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise).length,
 						already: already.has(payout.payoutReference),
@@ -236,6 +239,7 @@ export class SettlementsService {
 					grossPaise: payout.grossPaise,
 					chargesPaise: payout.chargesPaise,
 					gstPaise: payout.gstPaise,
+					keptBackPaise: payout.keptBackPaise,
 					netPaise: payout.netPaise,
 					matched: payout.matched,
 					locationId: write.locationId,

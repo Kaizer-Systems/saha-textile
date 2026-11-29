@@ -22,6 +22,7 @@ const NO_COLUMNS: PayoutColumns = {
 	charges: null,
 	gst: null,
 	salesDate: null,
+	keptBack: null,
 };
 
 describe('guessing a payout file’s columns', () => {
@@ -34,6 +35,7 @@ describe('guessing a payout file’s columns', () => {
 			'charges',
 			'gst',
 			'salesDate',
+			'keptBack',
 		]);
 	});
 
@@ -41,14 +43,32 @@ describe('guessing a payout file’s columns', () => {
 		const rows = [['CCAvenue settlement report', '', ' '], CCAVENUE_HEADING, ['24/11/2026', 'UTR1', 'T1']];
 		expect(guessPayoutColumns(rows)).toEqual({
 			headingAt: 1,
-			columns: { payoutReference: 1, date: 0, reference: 2, gross: 4, charges: 5, gst: 6, salesDate: null },
+			columns: {
+				payoutReference: 1,
+				date: 0,
+				reference: 2,
+				gross: 4,
+				charges: 5,
+				gst: 6,
+				salesDate: null,
+				keptBack: null,
+			},
 		});
 	});
 
 	it('reads Shiprocket’s remittance headings and leaves GST empty when the file has none', () => {
 		expect(guessPayoutColumns([SHIPROCKET_HEADING])).toEqual({
 			headingAt: 0,
-			columns: { payoutReference: 0, date: 1, reference: 2, gross: 4, charges: 5, gst: null, salesDate: null },
+			columns: {
+				payoutReference: 0,
+				date: 1,
+				reference: 2,
+				gross: 4,
+				charges: 5,
+				gst: null,
+				salesDate: null,
+				keptBack: null,
+			},
 		});
 	});
 
@@ -61,6 +81,7 @@ describe('guessing a payout file’s columns', () => {
 			charges: null,
 			gross: 4,
 			salesDate: null,
+			keptBack: null,
 		});
 		expect(guessPayoutColumns([['UTR', 'Date', 'Reference', 'Tax amount']]).columns.gross).toBeNull();
 	});
@@ -69,11 +90,29 @@ describe('guessing a payout file’s columns', () => {
 		expect(
 			guessPayoutColumns([['Payout ID', 'Payout Date', 'Payment ID', 'Processing fee', 'Service tax', 'Gross']])
 				.columns,
-		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: 4, gross: 5, salesDate: null });
+		).toEqual({
+			payoutReference: 0,
+			date: 1,
+			reference: 2,
+			charges: 3,
+			gst: 4,
+			gross: 5,
+			salesDate: null,
+			keptBack: null,
+		});
 		expect(
 			guessPayoutColumns([['Settlement Ref', 'Settled Date', 'Transaction ID', 'Commission', 'Txn Amount']])
 				.columns,
-		).toEqual({ payoutReference: 0, date: 1, reference: 2, charges: 3, gst: null, gross: 4, salesDate: null });
+		).toEqual({
+			payoutReference: 0,
+			date: 1,
+			reference: 2,
+			charges: 3,
+			gst: null,
+			gross: 4,
+			salesDate: null,
+			keptBack: null,
+		});
 	});
 
 	it('starts at the first row when no row has three cells, and finds nothing in an empty file', () => {
@@ -99,6 +138,7 @@ describe('reading a payout file’s rows', () => {
 		charges: 5,
 		gst: 6,
 		salesDate: null,
+		keptBack: null,
 	};
 
 	it('reads each row after the heading in paise, skipping blank rows', () => {
@@ -120,6 +160,7 @@ describe('reading a payout file’s rows', () => {
 					chargesPaise: 2360,
 					gstPaise: 425,
 					salesDate: null,
+					keptBackPaise: 0,
 				},
 				{
 					payoutReference: 'UTR2',
@@ -129,6 +170,7 @@ describe('reading a payout file’s rows', () => {
 					chargesPaise: 1000,
 					gstPaise: 180,
 					salesDate: null,
+					keptBackPaise: 0,
 				},
 			],
 			problems: [],
@@ -144,6 +186,7 @@ describe('reading a payout file’s rows', () => {
 			charges: 5,
 			gst: null,
 			salesDate: null,
+			keptBack: null,
 		};
 		const rows = [SHIPROCKET_HEADING, ['RM-7', '2026-11-20', 'AWB9', 'SO-9', '2,499.00']];
 		expect(payoutRows(rows, 0, shiprocket, 'YYYY-MM-DD')).toEqual({
@@ -156,6 +199,7 @@ describe('reading a payout file’s rows', () => {
 					chargesPaise: 0,
 					gstPaise: 0,
 					salesDate: null,
+					keptBackPaise: 0,
 				},
 			],
 			problems: [],
@@ -185,6 +229,7 @@ describe('reading a payout file’s rows', () => {
 				chargesPaise: 200,
 				gstPaise: 36,
 				salesDate: null,
+				keptBackPaise: 0,
 			},
 		]);
 	});
@@ -219,6 +264,7 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 			gst: 6,
 			charges: 5,
 			gross: 4,
+			keptBack: null,
 		});
 	});
 
@@ -244,6 +290,7 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 					chargesPaise: 27_750,
 					gstPaise: 4_995,
 					salesDate: '2026-11-11',
+					keptBackPaise: 0,
 				},
 			],
 			problems: [3],

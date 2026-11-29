@@ -5,15 +5,26 @@ import type { SettlementRowWrite, StatementDateFormat } from '@saha-textile/cont
 /**
  * Reading a payout file (accounts brief Q10): which column holds the payout's reference, its day, the payment it pays,
  * and the money; guessed from the gateway's or courier's own headings, changeable before reading. A card machine's file
- * may also name each batch's sales day (revision 6, C2).
+ * may also name each batch's sales day (revision 6, C2); a gateway's, what it kept back to make up its balance below zero
+ * (revision 7, D2).
  */
 
-export const PAYOUT_FIELDS = ['payoutReference', 'date', 'reference', 'gross', 'charges', 'gst', 'salesDate'] as const;
+export const PAYOUT_FIELDS = [
+	'payoutReference',
+	'date',
+	'reference',
+	'gross',
+	'charges',
+	'gst',
+	'salesDate',
+	'keptBack',
+] as const;
 export type PayoutField = (typeof PAYOUT_FIELDS)[number];
 export type PayoutColumns = Record<PayoutField, number | null>;
 
 const GUESSES: ReadonlyArray<[PayoutField, RegExp]> = [
-	['payoutReference', /utr|settlement\s*(id|ref)|payout\s*(id|ref)|remittance\s*(id|ref)/i],
+	// PayPal names a payout a withdrawal (revision 7, D2).
+	['payoutReference', /utr|settlement\s*(id|ref)|payout\s*(id|ref)|remittance\s*(id|ref)|withdrawal\s*(id|ref)/i],
 	// Revision 6, C2: a card machine's batch names the day of its card sales; guessed before the payout's own date.
 	['salesDate', /txn\s*date|transaction\s*date|sales?\s*date|batch\s*date/i],
 	['date', /settle\w*\s*date|payout\s*date|remit\w*\s*date|date/i],
@@ -21,6 +32,8 @@ const GUESSES: ReadonlyArray<[PayoutField, RegExp]> = [
 		'reference',
 		/tracking|order\s*(no|number|id)|awb|txn\s*id|transaction\s*id|payment\s*id|batch\s*(no|number|id)|reference/i,
 	],
+	// Revision 7, D2: what a gateway kept back from the payout ("Balance recovery", "Reserve", "Withheld").
+	['keptBack', /kept|recover|reserve|withh?eld|\bhold/i],
 	['gst', /gst|tax/i],
 	['charges', /fee|charge|commission|tdr|mdr/i],
 	['gross', /gross|cod\s*amount|txn\s*amount|amount/i],
@@ -65,6 +78,7 @@ export function payoutRows(
 		const gross = statementAmount(cell(row, columns.gross));
 		const charges = statementAmount(cell(row, columns.charges));
 		const gst = statementAmount(cell(row, columns.gst));
+		const keptBack = statementAmount(cell(row, columns.keptBack));
 		const payoutReference = cell(row, columns.payoutReference);
 		const reference = cell(row, columns.reference);
 		const unreadable = columns.salesDate !== null && !salesDate;
@@ -73,6 +87,7 @@ export function payoutRows(
 			gross === null ||
 			charges === null ||
 			gst === null ||
+			keptBack === null ||
 			!payoutReference ||
 			!reference ||
 			unreadable
@@ -88,6 +103,7 @@ export function payoutRows(
 			chargesPaise: Math.abs(charges),
 			gstPaise: Math.abs(gst),
 			salesDate,
+			keptBackPaise: Math.abs(keptBack),
 		});
 	});
 	return { rows: out, problems };

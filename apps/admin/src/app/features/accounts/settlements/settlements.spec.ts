@@ -279,6 +279,55 @@ const PREVIEW = {
 	],
 };
 
+describe('what a gateway kept back from a payout (revision 7, D2)', () => {
+	const PAYPAL_FILE = [
+		'Withdrawal ID,Date,Transaction ID,Gross,Fee,Tax on fee,Balance recovery',
+		'PAYOUT-88,2026-12-04,PP_1,"3,000.00",120.00,21.60,"1,050.00"',
+		'PAYOUT-88,2026-12-04,PP_2,"2,000.00",80.00,14.40,',
+	].join('\n');
+
+	it('asks for the column on a gateway’s file only, and reads none from a courier’s', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		await page.readFile(csv('paypal.csv', PAYPAL_FILE));
+		fixture.detectChanges();
+		expect(page.columns().keptBack).toBe(6);
+		expect(page.fields()).toContain('keptBack');
+		expect(element(fixture, '#stl_col_keptBack')).not.toBeNull();
+		expect(page.read().rows.map((r) => r.keptBackPaise)).toEqual([105_000, 0]);
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(page.fields()).not.toContain('keptBack');
+		expect(element(fixture, '#stl_col_keptBack')).toBeNull();
+		expect(page.read().rows.map((r) => r.keptBackPaise)).toEqual([0, 0]);
+	});
+
+	it('shows it beside the charges when checking a gateway’s payouts, and on the payout’s own page', async () => {
+		const kept = { ...settlement({ keptBackPaise: 105_000, netPaise: 125_430 }), already: false };
+		const preview = vi.fn(() => of({ payouts: [kept, { ...settlement(), keptBackPaise: 0, already: false }] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('paypal.csv', PAYPAL_FILE));
+		page.bankAccountId.set('bank_1');
+		await page.check();
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_col_kept_back');
+		expect(text).toContain('—');
+		page.setKind('cod');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).not.toContain('stl_col_kept_back');
+
+		const view = mount(SettlementView, {});
+		view.page.start(settlement({ keptBackPaise: 105_000 }) as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).toContain('stl_col_kept_back');
+		view.page.start(settlement() as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).not.toContain('stl_col_kept_back');
+	});
+});
+
 describe('importing a payout file', () => {
 	it('starts on the kind it is opened for, with that kind’s usual provider', async () => {
 		const { fixture, page } = mount(SettlementImportPopup, {});
@@ -317,6 +366,7 @@ describe('importing a payout file', () => {
 			charges: 5,
 			gst: 6,
 			salesDate: null,
+			keptBack: null,
 		});
 		expect(page.dateFormat()).toBe('YYYY-MM-DD');
 		expect(page.read().rows).toHaveLength(2);

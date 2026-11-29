@@ -4,7 +4,14 @@ import { cardSalesDay, payoutProblem, payoutsOf, settlementRows } from '../src/s
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 
-const row = (payoutReference: string, date: string, grossPaise: number, chargesPaise = 0, gstPaise = 0) => ({
+const row = (
+	payoutReference: string,
+	date: string,
+	grossPaise: number,
+	chargesPaise = 0,
+	gstPaise = 0,
+	keptBackPaise = 0,
+) => ({
 	payoutReference,
 	date,
 	reference: `${payoutReference}-${grossPaise}`,
@@ -12,6 +19,7 @@ const row = (payoutReference: string, date: string, grossPaise: number, chargesP
 	chargesPaise,
 	gstPaise,
 	salesDate: null,
+	keptBackPaise,
 });
 const landing = {
 	receivedByGateway: null,
@@ -50,7 +58,13 @@ describe('a payout file’s payouts', () => {
 
 describe('a payout in the books', () => {
 	it('posts Bank, charges and their input GST against what the gateway or courier held', () => {
-		const payout = { grossPaise: 23_050_600, chargesPaise: 350_000, gstPaise: 63_000, netPaise: 22_637_600 };
+		const payout = {
+			grossPaise: 23_050_600,
+			chargesPaise: 350_000,
+			gstPaise: 63_000,
+			keptBackPaise: 0,
+			netPaise: 22_637_600,
+		};
 		expect(settlementRows('gateway', payout, { id: 'led_hdfc' }, landing)).toEqual([
 			{ ledger: { id: 'led_hdfc' }, debitPaise: 22_637_600 },
 			{ ledger: { role: 'gateway_charges' }, debitPaise: 350_000 },
@@ -60,7 +74,7 @@ describe('a payout in the books', () => {
 		expect(
 			settlementRows(
 				'cod',
-				{ grossPaise: 500_000, chargesPaise: 0, gstPaise: 0, netPaise: 500_000 },
+				{ grossPaise: 500_000, chargesPaise: 0, gstPaise: 0, keptBackPaise: 0, netPaise: 500_000 },
 				{ id: 'led_hdfc' },
 				landing,
 			),
@@ -71,7 +85,7 @@ describe('a payout in the books', () => {
 		expect(
 			settlementRows(
 				'cod',
-				{ grossPaise: 100, chargesPaise: 80, gstPaise: 20, netPaise: 0 },
+				{ grossPaise: 100, chargesPaise: 80, gstPaise: 20, keptBackPaise: 0, netPaise: 0 },
 				{ id: 'b' },
 				landing,
 			)[0],
@@ -79,10 +93,36 @@ describe('a payout in the books', () => {
 	});
 });
 
+describe('a payout the gateway kept some of back (revision 7, D2)', () => {
+	it('pays the bank what is left after charges, GST and what was kept back, and clears the sales less it', () => {
+		// The brief's 4 Dec payout: ₹5,000 of sales, ₹200 fee and ₹36 GST, ₹1,050 kept back for an earlier dispute.
+		const [payout] = payoutsOf([
+			row('PAYOUT-88', '2026-12-04', 300_000, 12_000, 2_160, 105_000),
+			row('PAYOUT-88', '2026-12-04', 200_000, 8_000, 1_440),
+		]);
+		expect(payout).toMatchObject({ grossPaise: 500_000, keptBackPaise: 105_000, netPaise: 371_400 });
+		expect(settlementRows('gateway', payout as never, { id: 'led_hdfc' }, landing)).toEqual([
+			{ ledger: { id: 'led_hdfc' }, debitPaise: 371_400 },
+			{ ledger: { role: 'gateway_charges' }, debitPaise: 20_000 },
+			{ ledger: { role: 'input_igst' }, debitPaise: 3_600 },
+			{ ledger: { role: 'gateway_clearing' }, creditPaise: 395_000 },
+		]);
+		expect(payoutProblem(payoutsOf([row('P', '2026-12-04', 1_000, 100, 18, 900)])[0] as never)).toBe(
+			'settlement_net_negative',
+		);
+	});
+});
+
 describe('a card machine’s payout (revision 6, C2)', () => {
 	it('clears the counter’s card takings, the bank’s charges with CGST and SGST split, the odd paisa to CGST', () => {
 		// Hand-worked (the brief's 12 Nov batch): 18,500 gross; charges 277.50 and 18% GST 49.95; 18,172.55 to the bank.
-		const payout = { grossPaise: 1_850_000, chargesPaise: 27_750, gstPaise: 4_995, netPaise: 1_817_255 };
+		const payout = {
+			grossPaise: 1_850_000,
+			chargesPaise: 27_750,
+			gstPaise: 4_995,
+			keptBackPaise: 0,
+			netPaise: 1_817_255,
+		};
 		expect(settlementRows('card_machine', payout, { id: 'led_hdfc' }, landing)).toEqual([
 			{ ledger: { id: 'led_hdfc' }, debitPaise: 1_817_255 },
 			{ ledger: { role: 'bank_charges' }, debitPaise: 27_750 },
@@ -94,7 +134,7 @@ describe('a card machine’s payout (revision 6, C2)', () => {
 		expect(
 			settlementRows(
 				'card_machine',
-				{ grossPaise: 600_000, chargesPaise: 0, gstPaise: 0, netPaise: 600_000 },
+				{ grossPaise: 600_000, chargesPaise: 0, gstPaise: 0, keptBackPaise: 0, netPaise: 600_000 },
 				{ id: 'b' },
 				landing,
 			).map((r) => r.ledger),

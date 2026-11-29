@@ -20,6 +20,8 @@ export interface Payout {
 	grossPaise: number;
 	chargesPaise: number;
 	gstPaise: number;
+	/** Revision 7, D2: what the gateway kept back to make up its balance below zero. */
+	keptBackPaise: number;
 	netPaise: number;
 }
 
@@ -34,6 +36,7 @@ export function payoutsOf(rows: readonly SettlementRowWrite[]): Payout[] {
 			grossPaise: 0,
 			chargesPaise: 0,
 			gstPaise: 0,
+			keptBackPaise: 0,
 			netPaise: 0,
 		};
 		payout.rows.push(row);
@@ -41,7 +44,8 @@ export function payoutsOf(rows: readonly SettlementRowWrite[]): Payout[] {
 		payout.grossPaise += row.grossPaise;
 		payout.chargesPaise += row.chargesPaise;
 		payout.gstPaise += row.gstPaise;
-		payout.netPaise = payout.grossPaise - payout.chargesPaise - payout.gstPaise;
+		payout.keptBackPaise += row.keptBackPaise;
+		payout.netPaise = payout.grossPaise - payout.chargesPaise - payout.gstPaise - payout.keptBackPaise;
 		byReference.set(row.payoutReference, payout);
 	}
 	return [...byReference.values()].sort(
@@ -49,7 +53,7 @@ export function payoutsOf(rows: readonly SettlementRowWrite[]): Payout[] {
 	);
 }
 
-/** Why a payout can't be posted: nothing in it, or more taken off than it held. */
+/** Why a payout can't be posted: nothing in it, or more taken off (charges, GST, kept back) than it held. */
 export function payoutProblem(payout: Pick<Payout, 'grossPaise' | 'netPaise'>): string | null {
 	if (payout.grossPaise <= 0) return 'settlement_empty';
 	return payout.netPaise < 0 ? 'settlement_net_negative' : null;
@@ -64,11 +68,12 @@ export function cardSalesDay(row: Pick<SettlementRowWrite, 'date' | 'salesDate'>
  * Q10's posting: Bank Dr (net) · charges Dr · input GST on charges Dr (IGST: gateways and couriers bill from another
  * State) · Gateway clearing or COD receivable Cr (gross), each where "Where money lands" put it. Revision 6, C2: a card
  * machine's payout clears the counter's card takings out of UPI and card clearing; the bank charges its fee within the
- * State, so the GST on it is CGST (the odd paisa) and SGST.
+ * State, so the GST on it is CGST (the odd paisa) and SGST. Revision 7, D2: what a gateway kept back reaches neither the
+ * bank nor the clearing again, because the dispute that made the gap already took it out of the clearing.
  */
 export function settlementRows(
 	kind: SettlementKind,
-	payout: Pick<Payout, 'grossPaise' | 'chargesPaise' | 'gstPaise' | 'netPaise'>,
+	payout: Pick<Payout, 'grossPaise' | 'chargesPaise' | 'gstPaise' | 'keptBackPaise' | 'netPaise'>,
 	bank: LedgerRef,
 	landing: MoneyLanding,
 ): MoneyRow[] {
@@ -91,7 +96,7 @@ export function settlementRows(
 					{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise },
 					{
 						ledger: receiptLanding(kind === 'gateway' ? 'gateway' : 'cashOnDelivery', landing) as LedgerRef,
-						creditPaise: payout.grossPaise,
+						creditPaise: payout.grossPaise - payout.keptBackPaise,
 					},
 				];
 	return rows.filter((row) => (row.debitPaise ?? 0) + (row.creditPaise ?? 0) > 0);

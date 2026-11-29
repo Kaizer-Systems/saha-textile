@@ -132,16 +132,18 @@ function build(options: Options = {}) {
 	let posted = 0;
 	const ledger = {
 		chart: async () => chart,
-		addLedger: vi.fn(async (write: { name: string; groupId: string }, _by: string | null) => {
-			const made = {
-				id: `led_${write.name.toLowerCase().replace(/\W+/g, '_')}`,
-				groupId: write.groupId,
-				name: write.name,
-				roles: [],
-			};
-			chart.ledgers.push(made);
-			return made;
-		}),
+		addLedger: vi.fn(
+			async (write: { name: string; groupId: string }, _by: string | null, _roles: readonly string[] = []) => {
+				const made = {
+					id: `led_${write.name.toLowerCase().replace(/\W+/g, '_')}`,
+					groupId: write.groupId,
+					name: write.name,
+					roles: [],
+				};
+				chart.ledgers.push(made);
+				return made;
+			},
+		),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
 	};
 	const audit = { append: vi.fn(async () => undefined) };

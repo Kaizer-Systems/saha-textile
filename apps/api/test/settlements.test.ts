@@ -77,6 +77,7 @@ const row = (over: Partial<SettlementRowWrite> = {}): SettlementRowWrite => ({
 	chargesPaise: 2_000,
 	gstPaise: 360,
 	salesDate: null,
+	keptBackPaise: 0,
 	...over,
 });
 
@@ -178,6 +179,7 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 				chargesPaise: 2_000,
 				gstPaise: 360,
 				salesDate: null,
+				keptBackPaise: 0,
 				cardSalesPaise: null,
 				orderId: 'ord_1',
 				orderNumber: 'ST-1',
@@ -388,6 +390,23 @@ describe('importing a payout file (Q10)', () => {
 				{ ledger: { role: 'cod_receivable' }, creditPaise: 100_000, locationId: 'loc_shop' },
 			],
 		});
+	});
+
+	it('pays the bank less what a gateway kept back, and clears the sales less it (revision 7, D2)', async () => {
+		const { service, post, inserted } = build();
+		const result = await service.import(
+			write({ provider: 'PayPal', rows: [row({ reference: 'PP_9', keptBackPaise: 50_000 })] }),
+			poster,
+			now,
+		);
+		expect(result.saved[0]).toMatchObject({ keptBackPaise: 50_000, netPaise: 47_640 });
+		expect(inserted[0]?.rows[0]?.keptBackPaise).toBe(50_000);
+		expect((post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toMatchObject([
+			{ ledger: { id: 'led_bank' }, debitPaise: 47_640 },
+			{ ledger: { role: 'gateway_charges' }, debitPaise: 2_000 },
+			{ ledger: { role: 'input_igst' }, debitPaise: 360 },
+			{ ledger: { role: 'gateway_clearing' }, creditPaise: 50_000 },
+		]);
 	});
 
 	it('needs a location only when the books are set up and something new is to post', async () => {

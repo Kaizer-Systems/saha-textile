@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { PersistenceModule } from '../src/infra/persistence.module';
+import { PAYMENT_DISPUTE_REPOSITORY } from '../src/infra/tokens';
 import { BooksPostingService } from '../src/ledger/books-posting';
 
 /** Receipts and purchases in the books, inline (Postings and Convert brief P1–P3, AP-D2). */
@@ -35,6 +37,8 @@ function setup(
 		/** Brief 26 revision 8: Settings › Payment method as stored (null: none stored). */
 		routing?: unknown;
 		noSite?: boolean;
+		/** The order's payment disputes (left out: no dispute repository, as before 30 Nov). */
+		disputes?: { id: string }[];
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -63,6 +67,7 @@ function setup(
 		{ listForOrder: async () => [{ id: 'rf_1' }] } as never,
 		{ booksSetUp: async () => !options.notSetUp } as never,
 		(options.noSite ? undefined : { get: async () => options.routing ?? null }) as never,
+		(options.disputes ? { listForOrder: async () => options.disputes } : undefined) as never,
 	);
 	const posted = () => ledger.post.mock.calls.map(([request]) => request);
 	return { service, ledger, posted };
@@ -412,6 +417,37 @@ describe('receipts in the books', () => {
 		});
 		expect(await spent.service.advanceHeldINR('ord_1')).toBe(0);
 		expect(await setup({ advancesLedgers: [] }).service.advanceHeldINR('ord_1')).toBe(0);
+	});
+
+	it('gets the payment disputes store from the global persistence module, optional and last (Nest wiring)', () => {
+		const self = Reflect.getMetadata('self:paramtypes', BooksPostingService) as { index: number; param: unknown }[];
+		expect(self).toContainEqual({ index: 8, param: PAYMENT_DISPUTE_REPOSITORY });
+		expect(Reflect.getMetadata('optional:paramtypes', BooksPostingService)).toContain(8);
+		expect(Reflect.getMetadata('exports', PersistenceModule)).toContain(PAYMENT_DISPUTE_REPOSITORY);
+		expect(Reflect.getMetadata('__module:global__', PersistenceModule)).toBe(true);
+	});
+
+	it('counts a refund made in PayPal for a cancelled order and a lost dispute settled from the advance (30 Nov)', async () => {
+		const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
+			ledgerId,
+			debitPaise,
+			creditPaise,
+		});
+		const vouchers = {
+			'receipt:pay_1': { lines: [line('led_hdfc', 300_000, 0), line('led_adv', 0, 300_000)] },
+			'paypalRefund:cancellation:ord_1': { lines: [line('led_adv', 40_000, 0)] },
+			'paymentDispute:pd_1:lost': { lines: [line('led_adv', 60_000, 0)] },
+		};
+		expect(await setup({ vouchers, disputes: [{ id: 'pd_1' }] }).service.advanceHeldINR('ord_1')).toBe(2_000);
+		// With no dispute repository (as before), the PayPal refund still counts: its key comes from the order.
+		expect(await setup({ vouchers }).service.advanceHeldINR('ord_1')).toBe(2_600);
+		// A tax invoice after them uses only what is left, so nothing is held twice.
+		const after = setup({
+			invoices: [{ id: 'ti_1', status: 'issued' }],
+			disputes: [{ id: 'pd_1' }],
+			vouchers: { ...vouchers, 'taxInvoice:ti_1': { lines: [line('led_adv', 200_000, 0)] } },
+		});
+		expect(await after.service.advanceHeldINR('ord_1')).toBe(0);
 	});
 });
 

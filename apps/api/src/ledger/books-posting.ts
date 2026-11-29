@@ -36,6 +36,7 @@ import {
 	type MoneyLandingRepository,
 	type MoneyRow,
 	type OrderPaymentRepository,
+	type PaymentDisputeRepository,
 	type RefundVoucherRepository,
 	type SiteSettingsRepository,
 	type TaxInvoiceRepository,
@@ -46,6 +47,7 @@ import {
 	LOCATION_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
+	PAYMENT_DISPUTE_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
@@ -90,6 +92,10 @@ export class BooksPostingService {
 		@Optional()
 		@Inject(SITE_SETTINGS_REPOSITORY)
 		private readonly site: Pick<SiteSettingsRepository, 'get'> | null = null,
+		/** The order's payment disputes: a lost one can settle from the advance (30 Nov); last, as it is optional. */
+		@Optional()
+		@Inject(PAYMENT_DISPUTE_REPOSITORY)
+		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -487,15 +493,20 @@ export class BooksPostingService {
 	private async advanceBalancePaise(orderId: string): Promise<number> {
 		const advances = await this.advancesLedger();
 		if (!advances) return 0;
-		const [payments, invoices, refunds] = await Promise.all([
+		const [payments, invoices, refunds, disputes] = await Promise.all([
 			this.payments.listByOrder(orderId),
 			this.invoices.listForOrder(orderId),
 			this.refunds.listForOrder(orderId),
+			this.disputes?.listForOrder(orderId) ?? [],
 		]);
 		const keys = [
 			...payments.flatMap((p) => [`receipt:${p.id}`, `receipt:${p.id}:void`]),
 			...invoices.map((i) => `taxInvoice:${i.id}`),
 			...refunds.map((r) => `refundVoucher:${r.id}`),
+			// A refund made in PayPal for a cancelled order still holding its payment, and a lost dispute settled from the
+			// advance (orders chat, 30 Nov): both take the advance off, so a later invoice never uses it again.
+			`paypalRefund:cancellation:${orderId}`,
+			...disputes.map((d) => `paymentDispute:${d.id}:lost`),
 		];
 		const vouchers = await Promise.all(keys.map((key) => this.ledger.voucherByKey(key)));
 		return vouchers

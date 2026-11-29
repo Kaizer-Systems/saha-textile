@@ -2,7 +2,10 @@ import { UnauthorizedException } from '@nestjs/common';
 import type { WalletEntry, WalletMove } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { ReturnsModule } from '../src/returns/returns.module';
+import { ShopCheckoutModule } from '../src/shop-checkout/shop-checkout.module';
 import { AdminWalletController, StorefrontWalletController } from '../src/wallet/wallet.controller';
+import { WalletModule } from '../src/wallet/wallet.module';
 import { WalletService } from '../src/wallet/wallet.service';
 
 /** The shop wallet (owner, 29 Nov 2026): moves from documents, once each, and the two read routes. */
@@ -81,5 +84,12 @@ describe('shop wallet routes', () => {
 		const admin = new AdminWalletController(service as never);
 		expect(await admin.view('cus_7', query)).toBe('view');
 		expect(calls.at(-1)).toEqual(['cus_7', query]);
+	});
+});
+
+describe('shop wallet wiring', () => {
+	it('is imported wherever it is injected, so refunds never meet a missing wallet (optional injection is null otherwise)', () => {
+		for (const module of [ReturnsModule, ShopCheckoutModule])
+			expect(Reflect.getMetadata('imports', module)).toContain(WalletModule);
 	});
 });

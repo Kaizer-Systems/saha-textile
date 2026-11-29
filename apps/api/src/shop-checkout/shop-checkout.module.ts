@@ -9,6 +9,7 @@ import { CartLinesModule } from '../cart/cart-lines.module';
 import { CurrencyModule } from '../currency/currency.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 import { ShippingModule } from '../shipping/shipping.module';
+import { WalletModule } from '../wallet/wallet.module';
 import { PaymentCallbacksController } from './payment-callbacks.controller';
 import { ShopCheckoutController } from './shop-checkout.controller';
 import { ShopCheckoutService } from './shop-checkout.service';
@@ -27,6 +28,7 @@ import { ShopPaymentsService } from './shop-payments.service';
 		AdminOrdersModule,
 		LedgerModule,
 		ReturnsModule,
+		WalletModule,
 	],
 	controllers: [ShopCheckoutController, PaymentCallbacksController],
 	providers: [ShopCheckoutService, ShopPaymentsService, ShopPaymentSweep],

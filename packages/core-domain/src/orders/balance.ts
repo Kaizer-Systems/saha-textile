@@ -28,7 +28,7 @@ export function orderBalance(input: BalanceInput): OrderBalance {
 	for (const payment of input.payments) {
 		if (payment.state === 'received' || payment.state === 'partRefunded' || payment.state === 'refunded') {
 			paidINR += payment.amountINR;
-			refundedINR += payment.refundedINR ?? (payment.state === 'refunded' ? payment.amountINR : 0);
+			refundedINR += payment.state === 'refunded' ? payment.amountINR : (payment.refundedINR ?? 0);
 		}
 	}
 	paidINR = round2(paidINR);

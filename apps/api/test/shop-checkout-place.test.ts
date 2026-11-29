@@ -57,6 +57,7 @@ interface Options {
 
 function harness(options: Options = {}) {
 	const calls: string[] = [];
+	const updated: Order[] = [];
 	let lookups = 0;
 	const svc = new ShopCheckoutService(
 		{ current: async () => ({ lines: [cartLine] }) } as never,
@@ -104,8 +105,10 @@ function harness(options: Options = {}) {
 			reserve: async () => void calls.push('reserve'),
 		} as never,
 		{
-			spendWallet: async (_order: Order, share: { takesINR: number }) =>
-				void calls.push(`spend:${share.takesINR}`),
+			spendWallet: async (_order: Order, share: { takesINR: number }) => {
+				calls.push(`spend:${share.takesINR}`);
+				return { id: 'pay_w', method: 'wallet', state: 'received', amountINR: share.takesINR };
+			},
 			placedByWallet: async (order: Order) => (calls.push('placedByWallet'), { ...order, status: 'placed' }),
 			start: async (order: Order, locale: string) => {
 				calls.push(`start:${locale}`);
@@ -124,7 +127,7 @@ function harness(options: Options = {}) {
 			findById: async () => (options.current === undefined ? null : options.current),
 			countPlacedByCustomer: async () => 0,
 			create: options.create ?? (async (order: Order) => order),
-			update: async (order: Order) => order,
+			update: async (order: Order) => (updated.push(order), order),
 		} as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
 		{ getSettings: async () => null } as never,
@@ -143,7 +146,7 @@ function harness(options: Options = {}) {
 					],
 				}) as never,
 	);
-	return { svc, calls };
+	return { svc, calls, updated };
 }
 
 const principal = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
@@ -348,6 +351,9 @@ describe('shop checkout: the shop wallet (owner, 29 Nov)', () => {
 		const handoff = await h.svc.place(withWallet(), principal, 'en', NOW);
 		expect(h.calls).toEqual(['save:Home', 'reserve', 'spend:5000', 'start:en']);
 		expect(handoff.handoff).toEqual({ kind: 'redirect', url: 'https://gateway.test' });
+		// The order's money reads the share at once: ₹5,000 paid, the rest due.
+		expect(h.updated.at(-1)?.balance).toMatchObject({ paidINR: 5_000, dueINR: 15_200 });
+		expect(h.updated.at(-1)?.paymentStatus).toBe('part_paid');
 	});
 
 	it('places an order the wallet pays in full, with nothing to pay at a gateway', async () => {

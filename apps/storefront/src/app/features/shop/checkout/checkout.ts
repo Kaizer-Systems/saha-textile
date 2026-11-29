@@ -6,9 +6,10 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstinProblem, gstStateName } from '@saha-textile/core-domain/company';
 import { titleCaseWords } from '@saha-textile/core-domain/title-case';
-import { injectQuery } from '@tanstack/angular-query-experimental';
+import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalCode } from '@core/auth/refusal-code';
 import { lengthText } from '@core/catalog/metre-length';
 import { CheckoutGateway, followHandoff, type CheckoutCartLine } from '@core/checkout/checkout.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
@@ -129,8 +130,8 @@ export class Checkout {
 		return null;
 	});
 
-	/** What the server is told: a business only once its details can go; until then the order prices as personal. */
-	private readonly buyer = computed(() => {
+	/** What Pay tells the server: a business only once its details can go; otherwise a person. */
+	readonly buyer = computed(() => {
 		const number = this.businessNumber().trim().toUpperCase() || null;
 		if (this.buyingAs() !== 'business' || this.businessProblem() !== null) return { kind: 'personal' as const };
 		return {
@@ -192,7 +193,9 @@ export class Checkout {
 		const india = this.india();
 		const anyIndia = Object.values(india).some((value) => value.trim());
 		return {
-			buyer: this.buyer(),
+			// The buyer never changes a price: it goes with Pay only, so typing a business's details never prices the
+			// order again (review A6).
+			buyer: { kind: 'personal' as const },
 			delivery,
 			billing,
 			addressInIndia: anyIndia ? india : null,
@@ -210,6 +213,8 @@ export class Checkout {
 			firstValueFrom(this.gateway.quote(this.request() as NonNullable<ReturnType<Checkout['request']>>)),
 		enabled: !!this.request(),
 		staleTime: 0,
+		// The last quote stays on screen while the next one loads, so the summary never blanks (review A6).
+		placeholderData: keepPreviousData,
 	}));
 	readonly cart = injectQuery(() => ({
 		queryKey: ['shop-checkout', 'cart'],
@@ -423,11 +428,20 @@ export class Checkout {
 		this.error.set(null);
 		try {
 			const handoff = await firstValueFrom(
-				this.gateway.place({ ...request, idempotencyKey: `shop-${crypto.randomUUID()}` }),
+				this.gateway.place({
+					...request,
+					buyer: this.buyer(),
+					idempotencyKey: `shop-${crypto.randomUUID()}`,
+				}),
 			);
 			followHandoff(handoff.handoff, this.doc);
-		} catch {
-			this.error.set(this.transloco.translate('chk_pay_failed'));
+		} catch (error) {
+			// The server's own check of the business details (its GST State against the billing address) says so in
+			// the shopper's words, not as a failed payment (review A7).
+			const code = refusalCode(error, '');
+			this.error.set(
+				this.transloco.translate(code.startsWith('buyer_') ? 'chk_buyer_refused' : 'chk_pay_failed'),
+			);
 		} finally {
 			this.busy.set(false);
 		}

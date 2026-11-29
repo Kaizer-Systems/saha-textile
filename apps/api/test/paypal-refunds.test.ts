@@ -105,10 +105,7 @@ function setup(options: Options = {}) {
 			listByOrder: async () => options.payments ?? [paypal()],
 			save: async (payment: unknown) => void paymentsSaved.push(payment),
 		} as never,
-		{
-			get: async () => (options.note === undefined ? noteOf() : options.note),
-			save: async (...args: unknown[]) => (notesSaved.push(args), args[0]),
-		} as never,
+		{ get: async () => (options.note === undefined ? noteOf() : options.note) } as never,
 		{
 			get: async () => (options.voucher === undefined ? voucherOf() : options.voucher),
 			listForOrder: async () => options.vouchers ?? [],
@@ -143,6 +140,7 @@ function setup(options: Options = {}) {
 			},
 		} as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
+		{ paidElsewhere: async (...args: unknown[]) => (notesSaved.push(args), args[0]) } as never,
 	);
 	return { service, records, posted, notesSaved, paymentsSaved, walletMoves, logged, ensured };
 }
@@ -177,16 +175,16 @@ describe('recording a refund made in PayPal', () => {
 			[{ role: 'exchange_difference' }, 41_250, undefined],
 		]);
 		expect(posted[0]?.source).toEqual({ type: 'paypalRefund', id: record.id, number: '8AB12345CD678901E' });
-		expect(notesSaved[0]?.[0]).toMatchObject({
-			refund: {
-				status: 'paid',
-				method: 'paypal',
-				reference: '8AB12345CD678901E',
-				amount: 94.34,
-				voucherId: 'jv_7',
-			},
+		// Through the returns service's own step, so the business account and the return follow (review B9).
+		expect(notesSaved[0]?.[0]).toMatchObject({ id: 'cn_1' });
+		expect(notesSaved[0]?.[1]).toMatchObject({
+			status: 'paid',
+			method: 'paypal',
+			reference: '8AB12345CD678901E',
+			amount: 94.34,
+			voucherId: 'jv_7',
 		});
-		expect(notesSaved[0]?.[1]).toBe(3);
+		expect(notesSaved[0]?.[4]).toEqual({ tx: 1 });
 		expect(walletMoves).toEqual([]);
 		expect(logged[0]?.slice(0, 4)).toEqual(['adm_1', 'paypalRefund.record', 'order', 'ord_1']);
 		expect(await service.listForOrder('ord_1')).toEqual([record]);
@@ -283,6 +281,7 @@ describe('recording a refund made in PayPal', () => {
 			[{ voucher: voucherOf({ orderId: 'ord_2' }) }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ how: 'gateway' }) }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ voucher: voucherOf({ status: 'failed' }) }, { type: 'refundVoucher', id: 'rf_1' }],
+			[{ voucher: voucherOf({ paymentId: 'pay_wallet_share' }) }, { type: 'refundVoucher', id: 'rf_1' }],
 			[{ status: 'cancelled' }, { type: 'cancellation', id: 'ord_2' }],
 			[{}, { type: 'cancellation', id: 'ord_1' }],
 			[

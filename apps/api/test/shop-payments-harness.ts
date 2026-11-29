@@ -145,13 +145,17 @@ export function harness(options: Options = {}) {
 			[...orders.values()].filter(
 				(order) => order.status === 'awaiting_payment' && order.holdUntil && new Date(order.holdUntil) <= now,
 			),
-		listUnpaidShopOrders: async (cutoff: Date) =>
-			[...orders.values()].filter(
-				(order) =>
-					order.status === 'awaiting_payment' &&
-					order.channel === 'shop' &&
-					new Date(order.lastPayAt ?? order.createdAt ?? 0) <= cutoff,
-			),
+		listUnpaidShopOrders: async (cutoff: Date, limit: number, after: string | null = null) =>
+			[...orders.values()]
+				.filter(
+					(order) =>
+						order.status === 'awaiting_payment' &&
+						order.channel === 'shop' &&
+						new Date(order.lastPayAt ?? order.createdAt ?? 0) <= cutoff &&
+						(!after || (order.createdAt ?? '') > after),
+				)
+				.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+				.slice(0, limit),
 	};
 	const adminOrders = {
 		get: async (id: string) => {

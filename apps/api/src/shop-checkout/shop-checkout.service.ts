@@ -29,8 +29,10 @@ import {
 	firstCurrencyFor,
 	holdIsLive,
 	businessBuyer,
+	gstStateCodeOf,
 	holdUntilFrom,
 	isCompleteIndianAddress,
+	derivePaymentStatus,
 	orderBalance,
 	warnIndiaBillingForeignCurrency,
 	type AdminOrderRepository,
@@ -244,6 +246,12 @@ export class ShopCheckoutService {
 		const deliveryCountry = built.delivery.countryCode ?? built.delivery.country;
 		// Pay is off for an empty cart, the one checkout without a shipping quote, so the quote is here.
 		const shipped = built.shipping as ShippingCartTryResult;
+		// The order's money before anything is paid; the wallet's share is added to it once it is spent.
+		const money = {
+			lineTotalsINR: lines.map((line) => line.lineTotalINR),
+			couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0)),
+			shippingINR: quote.shipping.chargeINR,
+		};
 		const base: Omit<Order, 'id' | 'orderNumber'> = {
 			userId: built.customer.id,
 			currency: quote.currency,
@@ -305,12 +313,7 @@ export class ShopCheckoutService {
 			},
 			zone: null,
 			coupons: quote.coupons,
-			balance: orderBalance({
-				lineTotalsINR: lines.map((line) => line.lineTotalINR),
-				couponINR: round2(quote.coupons.reduce((sum, row) => sum + row.amountINR, 0)),
-				shippingINR: quote.shipping.chargeINR,
-				payments: [],
-			}),
+			balance: orderBalance({ ...money, payments: [] }),
 			paymentStatus: 'unpaid',
 			placedWith: null,
 			holdUntil: holdUntilFrom(now),
@@ -340,10 +343,23 @@ export class ShopCheckoutService {
 					order.shipsFromLocationId = await this.stock.route(order);
 					await this.stock.reserve(order, order.lines, built.customer.id, context, at);
 					const created = await this.orders.create(order, key, context, metaOf(order));
-					// The wallet's share is paid with the order, in the same step (a tender, never a discount).
-					if (quote.wallet && quote.wallet.takesINR > 0)
-						await this.payments.spendWallet(created, quote.wallet, context, now);
-					return created;
+					// The wallet's share is paid with the order, in the same step (a tender, never a discount), and the
+					// order's money reads it at once: lists, payment links and Pay all see what is still due.
+					if (!quote.wallet || quote.wallet.takesINR <= 0) return created;
+					const share = await this.payments.spendWallet(created, quote.wallet, context, now);
+					const balance = orderBalance({ ...money, payments: [share] });
+					const withShare: Order = {
+						...created,
+						balance,
+						paymentStatus: derivePaymentStatus({
+							balance,
+							cashOnDelivery: false,
+							onAccount: false,
+							activeRequest: false,
+							pendingAtBank: false,
+						}),
+					};
+					return this.orders.update(withShare, created.revision, context, metaOf(withShare));
 				});
 			} catch (error) {
 				if (error instanceof DuplicateOrderKeyError && error.key === 'orderNumber' && retry < 4) continue;
@@ -434,7 +450,8 @@ export class ShopCheckoutService {
 		const deliveryCountry = delivery.countryCode ?? delivery.country;
 		const business = businessBuyer(
 			input.buyer,
-			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? null },
+			// An older saved address may hold only the State's name: its code is worked out from it (review A7).
+			{ countryCode: billingCountry, gstStateCode: billing.gstStateCode ?? gstStateCodeOf(billing.state) },
 			shippingSettings.homeCountry,
 		);
 		if ('problem' in business) {

@@ -36,10 +36,10 @@ function harness(options: { cantShip?: boolean; policy?: string; gateways?: stri
 			}),
 		} as never,
 		{
-			check: async (input: { countryCode: string; city: string; postalCode: string }) => ({
+			check: async (input: { countryCode: string; city: string; postalCode: string; state?: string }) => ({
 				...input,
 				country: input.countryCode,
-				state: '',
+				state: input.state ?? '',
 			}),
 		} as never,
 		{
@@ -161,6 +161,18 @@ describe('shop checkout: buying as a business (OD7)', () => {
 				response: { issues: [{ code: 'buyer_gstin_state_mismatch', path: 'buyer' }] },
 			});
 		}
+	});
+
+	it('works the State out from its name when an older saved address has no code (review A7)', async () => {
+		const named = (state: string): CheckoutRequest => ({
+			...request('IN', null, 'INR'),
+			billing: { kind: 'new', address: address('IN', { state }) as never, saveAs: null },
+		});
+		const ok = await harness().quote({ ...named('West Bengal'), buyer: business('19AAAAA0000A1ZZ') }, principal);
+		expect(ok.payBlocked).toBeNull();
+		await expect(
+			harness().quote({ ...named('Maharashtra'), buyer: business('19AAAAA0000A1ZZ') }, principal),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'buyer_gstin_state_mismatch' }] } });
 	});
 
 	it('refuses a GSTIN abroad and a foreign tax ID in India, and takes a tax ID abroad', async () => {

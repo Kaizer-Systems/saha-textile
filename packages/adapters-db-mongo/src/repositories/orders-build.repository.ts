@@ -330,10 +330,11 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return docs.map(toOrder);
 	}
 
-	async listUnpaidShopOrders(cutoff: Date, limit: number): Promise<Order[]> {
+	async listUnpaidShopOrders(cutoff: Date, limit: number, after: string | null = null): Promise<Order[]> {
 		const docs = await OrderModel.find({
 			status: 'awaiting_payment',
 			channel: 'shop',
+			...(after ? { createdAt: { $gt: new Date(after) } } : {}),
 			// One staff are to look at waits for them, so it never holds a place in the round.
 			attention: { $ne: 'paymentReview' },
 			$or: [

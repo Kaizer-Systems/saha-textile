@@ -48,6 +48,16 @@ export const GST_STATES: ReadonlyArray<{ code: string; name: string; retired?: t
 
 const KNOWN_STATE_CODES = new Set(GST_STATES.map((state) => state.code));
 
+/**
+ * The GST State code for a State's name as an address holds it (any case, spaces trimmed), or null when the list has
+ * no such State. Used where an address carries only the name (older saved addresses).
+ */
+export function gstStateCodeOf(name: string | null | undefined): string | null {
+	const wanted = name?.trim().toLowerCase();
+	if (!wanted) return null;
+	return GST_STATES.find((state) => !state.retired && state.name.toLowerCase() === wanted)?.code ?? null;
+}
+
 /** The State's name for a code, or null for a code the list does not hold. */
 export function gstStateName(code: string): string | null {
 	return GST_STATES.find((state) => state.code === code)?.name ?? null;

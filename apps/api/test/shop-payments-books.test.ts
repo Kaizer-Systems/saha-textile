@@ -206,14 +206,61 @@ describe('settling an attempt', () => {
 });
 
 describe('a PayPal payment that can’t be kept (owner, 29 Nov)', () => {
-	it('is never sent back through PayPal: its refund voucher puts it in the shop wallet', async () => {
-		const h = harness({ order: makeOrder({ currency: 'USD' }) });
+	it('is never sent back through PayPal: its refund voucher puts it in the shop wallet, in the same step', async () => {
+		const asked: unknown[][] = [];
+		const h = harness({
+			order: makeOrder({ currency: 'USD' }),
+			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+		});
 		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
 		expect(attempt.gateway).toBe('paypal');
 		h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), status: 'cancelled' });
 		await h.service.settle(attempt, undefined, NOW);
 		expect(h.calls.refunds).toEqual([]);
 		expect(h.calls.entries.at(-1)).toMatchObject({ detail: { outcome: 'accepted', gateway: 'paypal' } });
+		// Made inside the refund's own transaction (the fifth argument), never after it.
+		expect(asked).toHaveLength(1);
+		expect(asked[0]?.[2]).toMatchObject({ reason: 'paid_after_cancel', outcome: 'accepted' });
+		expect(asked[0]?.[4]).toBeDefined();
+		expect(h.calls.flags).toEqual([]);
+	});
+
+	it('names a sell-out as the reason when the pieces went before the PayPal payment landed', async () => {
+		const asked: unknown[][] = [];
+		const h = harness({
+			order: makeOrder({ currency: 'USD', held: false, holdUntil: null }),
+			soldOut: ['l1'],
+			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+		});
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		await h.service.settle(attempt, undefined, NOW);
+		expect(asked[0]?.[2]).toMatchObject({ reason: 'sold_out_before_payment' });
+	});
+
+	it('gives no wallet share back when another payment placed the order meanwhile', async () => {
+		const asked: unknown[][] = [];
+		const h = harness({
+			order: makeOrder({ currency: 'USD', held: false, holdUntil: null }),
+			soldOut: ['l1'],
+			refundVouchers: { automatic: async (...args: unknown[]) => (asked.push(args), { id: 'rf_1' }) },
+			beforeKeep: (orders) => orders.set('ord_1', { ...(orders.get('ord_1') as Order), status: 'placed' }),
+		});
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		await h.service.settle(attempt, undefined, NOW);
+		expect((h.orders.get('ord_1') as Order).status).toBe('placed');
+		// Only the PayPal payment's own voucher: no wallet share is sent back from a placed order.
+		expect(asked).toHaveLength(1);
+	});
+
+	it('undoes the step and flags it when the wallet credit can’t be made, so the next check tries again', async () => {
+		for (const refundVouchers of [undefined, { automatic: async () => null }]) {
+			const h = harness({ order: makeOrder({ currency: 'USD' }), refundVouchers });
+			const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+			h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), status: 'cancelled' });
+			await expect(h.service.settle(attempt, undefined, NOW)).rejects.toThrow('refund_voucher_not_made');
+			expect(h.calls.flags).toEqual(['refundVoucherNotMade']);
+			expect(h.calls.told).not.toContain('refund_processed');
+		}
 	});
 });
 

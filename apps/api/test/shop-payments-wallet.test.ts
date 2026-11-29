@@ -124,14 +124,84 @@ describe('the shop wallet’s share of an order', () => {
 describe('an unpaid shop order cancelled after a day', () => {
 	const DAY_LATER = new Date('2026-11-30T11:00:00.000Z');
 
-	it('gives the wallet’s share back to the wallet with its voucher, and logs one it can’t', async () => {
+	it('gives the wallet’s share back in the same step as the cancel, and leaves the order for the next round when it can’t', async () => {
 		for (const boom of [false, true]) {
 			const h = walletHarness({ boom });
 			const order = { ...(h.orders.get('ord_1') as Order), lastPayAt: NOW.toISOString(), holdUntil: null };
 			h.orders.set('ord_1', order);
 			const share = await h.service.spendWallet(order, { takesINR: 100, takes: 100 }, {} as never, NOW);
-			expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(1);
+			expect((await h.service.sweep(DAY_LATER)).cancelled).toBe(boom ? 0 : 1);
 			expect(h.refunded).toEqual(boom ? [] : [share.id]);
 		}
+	});
+});
+
+describe('the unpaid sweep pages past orders it has to leave (review B12)', () => {
+	it('reaches a newer order even when older ones fill a whole page', async () => {
+		const h = harness({
+			orderSettings: { get: async () => OrderSettings.parse({ cancelUnpaidShopOrdersAfterHours: 24 }) },
+		});
+		const base = { ...(h.orders.get('ord_1') as Order), lastPayAt: '2026-11-28T10:00:00.000Z', holdUntil: null };
+		h.orders.delete('ord_1');
+		const review = { attemptId: 'att_x', reason: 'amountMismatch', at: '2026-11-28T10:00:00.000Z' };
+		h.orders.set('ord_a', { ...base, id: 'ord_a', createdAt: '2026-11-28T09:00:00.000Z', paymentReview: review });
+		h.orders.set('ord_b', { ...base, id: 'ord_b', createdAt: '2026-11-28T09:01:00.000Z', paymentReview: review });
+		h.orders.set('ord_c', { ...base, id: 'ord_c', createdAt: '2026-11-28T09:02:00.000Z' });
+		expect((await h.service.sweep(new Date('2026-11-30T11:00:00.000Z'), 1)).cancelled).toBe(1);
+		expect(h.orders.get('ord_c')?.status).toBe('cancelled');
+	});
+});
+
+describe('a paid order that can’t keep its pieces, with a wallet share', () => {
+	it('gives the wallet share back as the order is cancelled (sold out before the payment landed)', async () => {
+		const h = walletHarness();
+		const before = h.orders.get('ord_1') as Order;
+		const order = { ...before, holdUntil: null, lines: before.lines.map((line) => ({ ...line, held: false })) };
+		h.orders.set('ord_1', order);
+		const share = await h.service.spendWallet(order, { takesINR: 2_000, takes: 2_000 }, {} as never, NOW);
+		const sold = harness({
+			order: h.orders.get('ord_1') as Order,
+			soldOut: ['l1'],
+			refundVouchers: {
+				automatic: async (_o: Order, payment: OrderPayment) => (h.refunded.push(payment.id), { id: 'rf' }),
+			},
+		});
+		sold.payments.push(...h.payments);
+		const attempt = await sold.service.start(sold.orders.get('ord_1') as Order, 'en', NOW);
+		await sold.service.settle(attempt, undefined, NOW);
+		expect(h.refunded).toContain(share.id);
+	});
+
+	it('refunds a late payment, never reopening the order, once its wallet share went back', async () => {
+		const h = walletHarness();
+		const order = h.orders.get('ord_1') as Order;
+		const share = await h.service.spendWallet(order, { takesINR: 100, takes: 100 }, {} as never, NOW);
+		const late = harness({
+			order: {
+				...order,
+				status: 'cancelled',
+				holdUntil: null,
+				history: [
+					...order.history,
+					{
+						at: NOW.toISOString(),
+						by: null,
+						byName: null,
+						kind: 'status',
+						from: 'awaiting_payment',
+						to: 'cancelled',
+						comment: null,
+						messages: [],
+						detail: { reason: 'notPaid', auto: true },
+					},
+				],
+			},
+			refundVouchers: { automatic: async () => ({ id: 'rf' }) },
+		});
+		late.payments.push({ ...(h.payments.find((p) => p.id === share.id) as OrderPayment), state: 'refunded' });
+		const attempt = await late.service.start(late.orders.get('ord_1') as Order, 'en', NOW);
+		await late.service.settle(attempt, undefined, NOW);
+		expect(late.calls.refunds).toHaveLength(1);
+		expect((late.orders.get('ord_1') as Order).status).toBe('cancelled');
 	});
 });

@@ -1042,6 +1042,7 @@
 	"chk_gstin_check_digit": "This GSTIN has a typing mistake. Its last character should be {{character}}.",
 	"chk_gstin_other_state": "This GSTIN is for {{gstinState}}, but your billing address is in {{billingState}}.",
 	"chk_tax_id_short": "A tax ID has at least 3 characters.",
+	"chk_buyer_refused": "These business details don’t match your billing address. Check the GSTIN, or choose Personal.",
 	"chk_new_address": "A new address",
 	"chk_new_address_help": "For this order; save it too if you like.",
 	"chk_untitled_address": "Address",

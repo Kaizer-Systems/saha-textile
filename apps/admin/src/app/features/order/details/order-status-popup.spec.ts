@@ -589,6 +589,24 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.canSave()).toBe(false);
 		});
 
+		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', () => {
+			const { popup } = setup();
+			const detail = parcelDetail(afterP1);
+			const withSet = {
+				...detail,
+				order: {
+					...detail.order,
+					lines: [
+						{ ...detail.order.lines[0], couponINR: 200 },
+						{ ...detail.order.lines[1], lineId: 'parent' },
+						{ ...detail.order.lines[1], lineId: 'child', parentLineId: 'parent' },
+					],
+				},
+			} as AdminOrderDetail;
+			popup.startCancelPieces(withSet);
+			expect(popup.pieceRows().map((row) => [row.lineId, row.unitINR])).toEqual([['a', 900]]);
+		});
+
 		it('asks for a bank transfer by hand when the money didn’t come by a gateway', () => {
 			const { popup } = setup();
 			popup.startCancelPieces({ ...parcelDetail(afterP1), payments: [] } as AdminOrderDetail);

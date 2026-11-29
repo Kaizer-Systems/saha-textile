@@ -135,7 +135,11 @@ export const CheckoutQuote = z.object({
 });
 export type CheckoutQuote = z.infer<typeof CheckoutQuote>;
 
-export const CheckoutPlace = CheckoutRequest.extend({ idempotencyKey: z.string().min(16).max(80) });
+/** Paying with the wallet needs the figures the screen showed, so Pay can check them again (review B11). */
+export const CheckoutPlace = CheckoutRequest.extend({ idempotencyKey: z.string().min(16).max(80) }).refine(
+	(place) => !place.useWallet || place.expected !== null,
+	{ message: 'checkout_expected_needed', path: ['expected'] },
+);
 export type CheckoutPlace = z.infer<typeof CheckoutPlace>;
 
 /** What the browser does next: post or go to the gateway's page. */

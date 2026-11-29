@@ -151,7 +151,7 @@ export class ReturnsService {
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(SHIPMENT_REPOSITORY) private readonly shipments: Pick<ShipmentRepository, 'listByOrder'>,
 		@Inject(TAX_INVOICE_REPOSITORY)
-		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder' | 'get' | 'findByShipment'>,
+		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder' | 'get'>,
 		@Inject(ORDER_RETURN_REPOSITORY) private readonly returns: OrderReturnRepository,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: CreditNoteRepository,
 		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debits: DebitNoteRepository,
@@ -297,12 +297,21 @@ export class ReturnsService {
 		if (!view.parcels.length) return null;
 		const parcels = shipmentId ? view.parcels.filter((p) => p.shipmentId === shipmentId) : view.parcels;
 		if (!parcels.length) throw new BadRequestException(accountsRefusal('return_parcel_unknown'));
+		const counts = new Set(parcels.filter((p) => p.windowOpen).map((p) => p.shipmentId));
 		const open = new Map<string, number>();
 		for (const parcel of view.parcels)
 			for (const piece of parcel.pieces) {
-				const counts = parcels.includes(parcel) && parcel.windowOpen;
-				open.set(piece.lineId, (open.get(piece.lineId) ?? 0) + (counts ? piece.quantity : 0));
+				const here = counts.has(parcel.shipmentId) ? piece.quantity : 0;
+				open.set(piece.lineId, (open.get(piece.lineId) ?? 0) + here);
 			}
+		// Pieces already asked back leave the window (review A9): a return named to a parcel takes them off that parcel
+		// when it counts here; one named to none takes them off the open pieces first, the shop's safe side.
+		for (const entry of view.returns.filter((r) => r.status !== 'cancelled'))
+			if (!entry.shipmentId || counts.has(entry.shipmentId))
+				for (const line of entry.lines) {
+					const left = open.get(line.lineId);
+					if (left !== undefined) open.set(line.lineId, Math.max(0, left - line.quantity));
+				}
 		return open;
 	}
 
@@ -360,6 +369,7 @@ export class ReturnsService {
 			how: write.how,
 			refundTo: write.refundTo,
 			note: write.note,
+			shipmentId: write.shipmentId,
 			createdAt: at,
 			createdBy: actorId,
 			updatedAt: at,
@@ -605,7 +615,12 @@ export class ReturnsService {
 		);
 	}
 
-	/** One parcel's invoice, all its pieces not yet credited, on one draft credit note (B11, D14). */
+	/**
+	 * One parcel's pieces, not yet credited, on a draft credit note (B11, D14): exactly the pieces that travelled in it,
+	 * found on the invoice that holds each line (a line is invoiced once, with its first parcel), so a later parcel with
+	 * no invoice of its own is credited on the first one's (review A3, 30 Nov). Pieces on two invoices make one note
+	 * each; the first is returned, the others are on the order's documents.
+	 */
 	private async parcelNote(
 		orderId: string,
 		shipmentId: string,
@@ -613,45 +628,57 @@ export class ReturnsService {
 		actorId: string | null,
 		now: Date,
 	): Promise<CreditNote> {
-		const invoice = await this.invoices.findByShipment(shipmentId);
-		if (!invoice || invoice.orderId !== orderId || invoice.status !== 'issued')
-			throw new NotFoundException('invoice_not_found');
-		const existing = (await this.notes.listForInvoice(invoice.id)).find(
-			(n) => n.shipmentId === shipmentId && n.status !== 'cancelled',
-		);
-		if (existing) {
-			if (existing.kind !== input.kind)
-				throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
-			return existing;
+		const [order, shipments, issued] = await Promise.all([
+			this.order(orderId),
+			this.shipments.listByOrder(orderId),
+			this.invoices.listForOrder(orderId).then((rows) => rows.filter((i) => i.status === 'issued')),
+		]);
+		const shipment = shipments.find((row) => row.id === shipmentId);
+		if (!shipment) throw new NotFoundException('invoice_not_found');
+		const byInvoice = new Map<string, { invoice: TaxInvoice; pieces: Map<string, number> }>();
+		for (const piece of piecesOf(order.lines, shipment)) {
+			const invoice = issued.find((i) => i.lines.some((l) => l.lineId === piece.lineId));
+			if (!invoice) continue;
+			const group = byInvoice.get(invoice.id) ?? { invoice, pieces: new Map<string, number>() };
+			group.pieces.set(piece.lineId, (group.pieces.get(piece.lineId) ?? 0) + piece.quantity);
+			byInvoice.set(invoice.id, group);
 		}
-		const [order, credited] = await Promise.all([this.order(orderId), this.credited(invoice.id, null)]);
-		const lines = creditLinesFor(
-			invoice.lines,
-			invoice.lines.map((l) => ({
-				lineId: l.lineId,
-				quantity: l.quantity - (credited.pieces.get(l.lineId) ?? 0),
-				outcome: input.outcome,
-				unitCostINR: order.lines.find((o) => o.lineId === l.lineId)?.unitCostINR ?? null,
-			})),
-			credited.pieces,
-		);
-		const note = this.draft(
-			invoice,
-			{
-				kind: input.kind,
-				reason: input.reason,
-				refundTo: 'original_payment',
-				returnId: null,
-				shipmentId,
-			},
-			lines,
-			actorId,
-			now,
-		);
-		this.refuseIfProblems(note, invoice, credited, istDay(now));
-		await this.notes.insert(note);
-		await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
-		return note;
+		if (!byInvoice.size) throw new NotFoundException('invoice_not_found');
+		const notes: CreditNote[] = [];
+		for (const { invoice, pieces } of byInvoice.values()) {
+			const existing = (await this.notes.listForInvoice(invoice.id)).find(
+				(n) => n.shipmentId === shipmentId && n.status !== 'cancelled',
+			);
+			if (existing) {
+				if (existing.kind !== input.kind)
+					throw new ConflictException(accountsRefusal('credit_note_parcel_already_credited'));
+				notes.push(existing);
+				continue;
+			}
+			const credited = await this.credited(invoice.id, null);
+			const lines = creditLinesFor(
+				invoice.lines,
+				invoice.lines.map((l) => ({
+					lineId: l.lineId,
+					quantity: Math.min(pieces.get(l.lineId) ?? 0, l.quantity - (credited.pieces.get(l.lineId) ?? 0)),
+					outcome: input.outcome,
+					unitCostINR: order.lines.find((o) => o.lineId === l.lineId)?.unitCostINR ?? null,
+				})),
+				credited.pieces,
+			);
+			const note = this.draft(
+				invoice,
+				{ kind: input.kind, reason: input.reason, refundTo: 'original_payment', returnId: null, shipmentId },
+				lines,
+				actorId,
+				now,
+			);
+			this.refuseIfProblems(note, invoice, credited, istDay(now));
+			await this.notes.insert(note);
+			await this.log(actorId, 'creditNote.draft', 'creditNote', note.id, { kind: input.kind, shipmentId });
+			notes.push(note);
+		}
+		return notes[0] as CreditNote;
 	}
 
 	/**
@@ -1301,6 +1328,28 @@ export class ReturnsService {
 			await this.log(actorId, 'creditNote.refund', 'creditNote', id, { how: write.how, reference }, context);
 			return next;
 		});
+	}
+
+	/**
+	 * A credit note refunded outside its own Refund now (W11: staff refunded it inside PayPal): marked paid as given,
+	 * with the same follow-on steps as Refund now, the business account's refund and the return it came from read
+	 * Refunded, in the caller's transaction (review B9).
+	 */
+	async paidElsewhere(
+		note: CreditNote,
+		refund: CreditNoteRefund,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<CreditNote> {
+		const order = await this.order(note.orderId);
+		await this.account(order, note, 'refund', note.totalINR, actorId, now.toISOString(), context);
+		const next = await this.notes.save(CreditNote.parse({ ...note, refund }), note.version, context);
+		if (note.returnId) {
+			const entry = await this.returns.get(note.returnId, context);
+			if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
+		}
+		return next;
 	}
 
 	/**

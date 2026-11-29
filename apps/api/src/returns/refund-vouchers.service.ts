@@ -60,6 +60,10 @@ import { ReturnsService } from './returns.service';
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
+/** What the buyer paid for one piece of a line: its share of the line's total less the line's coupon share. */
+export const paidPerPiece = (line: Pick<Order['lines'][number], 'lineTotalINR' | 'couponINR' | 'quantity'>): number =>
+	(line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity;
+
 type Refunding = { how: 'gateway' } | ({ how: 'bank_transfer' } & RefundByHand) | { how: 'wallet' };
 
 /**
@@ -136,7 +140,7 @@ export class RefundVouchersService {
 
 	/** C1: cancel a paid order that has no tax invoice yet, and give its money back with a voucher for each payment. */
 	async cancelAndRefund(orderId: string, write: CancelAndRefundWrite, actor: Actor, now = new Date()) {
-		await this.order(orderId);
+		const before = await this.order(orderId);
 		const invoiced = (await this.invoices.listForOrder(orderId)).some((i) => i.status === 'issued');
 		if (invoiced) throw new ConflictException(accountsRefusal('refund_after_invoice_needs_credit_note'));
 		// A payment part given back already (pieces cancelled, OD11 Q2) gives back only what is left.
@@ -145,7 +149,7 @@ export class RefundVouchersService {
 			(p) => refundLeft(p, earlier).inrPaise > 0,
 		);
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
-		await this.refuseFor(paid, write.refund);
+		await this.refuseFor(paid, write.refund, before);
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -173,8 +177,12 @@ export class RefundVouchersService {
 	 * Before anything moves: each payment's own destination must work. A gateway refund only for money that came by a
 	 * gateway with its reference; a bank transfer from a cash or bank ledger; the wallet only for PayPal money.
 	 */
-	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding): Promise<void> {
+	private async refuseFor(paid: readonly OrderPayment[], refund: Refunding, order: Order): Promise<void> {
 		const own = paid.map((p) => ({ payment: p, how: this.howFor(p, refund) }));
+		// Money bound for the wallet needs the buyer's customer account: refused before anything is cancelled, never
+		// halfway (a business order paid through PayPal has none; review B5).
+		if (own.some(({ how }) => how.how === 'wallet') && (!order.buyer?.customerId || !this.wallet))
+			throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
 		if (
 			own.some(
 				({ payment, how }) =>
@@ -198,33 +206,44 @@ export class RefundVouchersService {
 		now = new Date(),
 	): Promise<WaitingPiecesCancelResult> {
 		const before = await this.order(orderId);
-		const invoiced = new Set(
+		// Which issued invoice holds each line (a line is invoiced once, with its first parcel).
+		const invoiceOf = new Map(
 			(await this.invoices.listForOrder(orderId))
 				.filter((i) => i.status === 'issued')
-				.flatMap((i) => i.lines.map((l) => l.lineId)),
+				.flatMap((i) => i.lines.map((l) => [l.lineId, i.id] as const)),
 		);
 		const made = await this.vouchers.listForOrder(orderId);
 		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
 			(p) => refundLeft(p, made).inrPaise > 0,
 		);
-		await this.refuseFor(paid, write.refund);
+		await this.refuseFor(paid, write.refund, before);
 		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
-		// Pieces already on a tax invoice are credited at what their line charged for each.
+		// Pieces already on a tax invoice are credited at what the buyer paid for each (after the line's coupon share),
+		// with one note per invoice (review A2, A4).
 		const credit = write.pieces.flatMap((piece) => {
 			const line = before.lines.find((row) => row.lineId === piece.lineId);
-			return line && invoiced.has(piece.lineId)
-				? [{ lineId: piece.lineId, lowerByINR: round2((line.lineTotalINR / line.quantity) * piece.quantity) }]
+			const invoiceId = invoiceOf.get(piece.lineId);
+			return line && invoiceId
+				? [{ invoiceId, lineId: piece.lineId, lowerByINR: round2(paidPerPiece(line) * piece.quantity) }]
 				: [];
 		});
-		const note =
-			credit.length && this.creditNotes
-				? await this.creditNotes.priceAdjustment(
+		const notes = [];
+		for (const invoiceId of new Set(credit.map((row) => row.invoiceId)))
+			if (this.creditNotes)
+				notes.push(
+					await this.creditNotes.priceAdjustment(
 						orderId,
-						{ lines: credit, reason: 'Pieces cancelled before they left', refundTo: 'original_payment' },
+						{
+							lines: credit
+								.filter((row) => row.invoiceId === invoiceId)
+								.map(({ lineId, lowerByINR }) => ({ lineId, lowerByINR })),
+							reason: 'Pieces cancelled before they left',
+							refundTo: 'original_payment',
+						},
 						actor.id,
 						now,
-					)
-				: null;
+					),
+				);
 		const creditedINR = credit.reduce((sum, line) => sum + line.lowerByINR, 0);
 		let backPaise = Math.max(0, Math.round(((saved.balance?.paidAheadINR ?? 0) - creditedINR) * 100));
 		const vouchers = [];
@@ -244,7 +263,7 @@ export class RefundVouchersService {
 			);
 			backPaise -= part;
 		}
-		return { vouchers, creditNoteId: note?.id ?? null };
+		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
 	}
 
 	/** Asks the payment's gateway to give it back; null when it gave no answer (or there is no gateway to ask). */
@@ -335,13 +354,19 @@ export class RefundVouchersService {
 			reason: 'sold_out_before_payment' | 'paid_after_cancel' | 'order_cancelled';
 		},
 		now = new Date(),
+		/** The caller's transaction, when the voucher must stand or fall with what it did (a PayPal refund is this). */
+		within?: TransactionContext,
 	): Promise<RefundVoucher | null> {
-		const made = (await this.vouchers.listForOrder(order.id)).find((voucher) => voucher.paymentId === payment.id);
-		if (made) return made;
+		// What is left on the payment goes back: a retry finds nothing left and keeps the voucher it made; a payment
+		// part-refunded earlier (pieces cancelled) gives back only the rest.
+		const own = (await this.vouchers.listForOrder(order.id)).filter((voucher) => voucher.paymentId === payment.id);
+		const left = refundLeft(payment, own);
+		const last = own.at(-1);
+		if (last && left.inrPaise <= 0) return last;
 		const locationId = order.shipsFromLocationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) return null;
 		const answer = { outcome: refund.outcome === 'unknown' ? null : refund.outcome, refusal: null };
-		return this.tx.withTransaction((context) =>
+		const run = (context: TransactionContext) =>
 			this.issue(
 				{
 					order,
@@ -352,12 +377,13 @@ export class RefundVouchersService {
 					reference: refund.reference,
 					answer,
 					locationId,
+					...(own.length ? { amount: { inr: left.inrPaise / 100, minor: left.minor } } : {}),
 				},
 				{ id: null, name: 'System' },
 				now,
 				context,
-			),
-		);
+			);
+		return within ? run(within) : this.tx.withTransaction(run);
 	}
 
 	/** The voucher itself: numbered, settled (posted) when refunded, saved and logged, in the caller's transaction. */
@@ -433,9 +459,16 @@ export class RefundVouchersService {
 		if (voucher.status !== 'refunded') return voucher;
 		if (voucher.how === 'wallet') await this.toWallet(voucher, order, actorId, context);
 		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
+		// A part refund records what has gone back on the payment, so the order's balance stops counting it and a later
+		// cancel gives back only the rest (review A1, 30 Nov).
 		const others = (await this.vouchers.listForOrder(voucher.orderId)).filter((v) => v.id !== voucher.id);
-		if (refundLeft(payment, [...others, voucher]).inrPaise <= 0)
-			await this.payments.save({ ...payment, state: 'refunded' }, context);
+		const left = refundLeft(payment, [...others, voucher]).inrPaise;
+		await this.payments.save(
+			left <= 0
+				? { ...payment, state: 'refunded' }
+				: { ...payment, refundedINR: (Math.round(payment.amountINR * 100) - left) / 100 },
+			context,
+		);
 		const posted = await this.ledger.post(
 			{
 				date: voucher.date,

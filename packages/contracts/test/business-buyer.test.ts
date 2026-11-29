@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { CheckoutBuyer, CheckoutRequest, OrderBuyer, TaxInvoiceParty } from '../src/index';
+import { CheckoutBuyer, CheckoutPlace, CheckoutRequest, OrderBuyer, TaxInvoiceParty } from '../src/index';
 
 /** Buying as a business at the shop checkout (owner OD7, 27 Nov). */
 
@@ -39,5 +39,23 @@ describe('checkout buyer (OD7)', () => {
 			taxId: null,
 		});
 		expect(TaxInvoiceParty.parse({ name: 'Kavya Sharma', stateCode: '19' }).taxId).toBeUndefined();
+	});
+});
+
+describe('paying with the wallet at the shop (review B11)', () => {
+	it('needs the figures the screen showed', () => {
+		const place = {
+			delivery: { kind: 'saved', savedAddressId: 'adr_1' },
+			billing: null,
+			currency: 'INR',
+			idempotencyKey: 'shop-0123456789abcdef',
+		};
+		expect(CheckoutPlace.safeParse(place).success).toBe(true);
+		expect(CheckoutPlace.safeParse({ ...place, useWallet: true }).error?.issues[0]?.message).toBe(
+			'checkout_expected_needed',
+		);
+		expect(
+			CheckoutPlace.safeParse({ ...place, useWallet: true, expected: { total: 100, walletTakes: 50 } }).success,
+		).toBe(true);
 	});
 });

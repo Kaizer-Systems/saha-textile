@@ -85,6 +85,8 @@ interface Options {
 	windowDays?: number;
 	noOrder?: boolean;
 	business?: boolean;
+	/** A counter sale: no parcel, delivered on the day of its bill. */
+	counter?: boolean;
 	refunds?: unknown[];
 	/** The buyer's customer id, and the shop wallet's moves (owner, 29 Nov). */
 	customerId?: string;
@@ -116,6 +118,7 @@ function setup(options: Options = {}) {
 					? null
 					: {
 							...order,
+							...(options.counter ? { channel: 'counter', createdAt: NOW.toISOString() } : {}),
 							buyer: options.business
 								? { businessId: 'biz_1' }
 								: options.customerId
@@ -279,6 +282,42 @@ async function checkedDraft(made: ReturnType<typeof setup>, outcome: 'restock' |
 	return { asked, draft: await made.service.fromReturn(asked.id, 'adm_1', NOW) };
 }
 
+describe('a credit note refunded outside Refund now (W11, review B9)', () => {
+	it('marks it paid as given, with the business account’s refund and its return reading Refunded', async () => {
+		const made = setup({ business: true });
+		const { asked, draft } = await checkedDraft(made);
+		const refund = {
+			status: 'paid' as const,
+			paidAt: NOW.toISOString(),
+			paidBy: 'adm_1',
+			method: 'paypal' as const,
+			reference: '8AB12345CD678901E',
+			voucherId: 'jv_7',
+			paymentId: 'pay_1',
+			currency: 'GBP',
+			amount: 94.34,
+		};
+		const saved = await made.service.paidElsewhere(draft, refund, 'adm_1', NOW, {} as never);
+		expect(saved.refund).toMatchObject({ method: 'paypal', reference: '8AB12345CD678901E' });
+		expect(made.entries.at(-1)).toMatchObject({ kind: 'refund', amountINR: draft.totalINR });
+		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('refunded');
+		// A note whose return is gone still gets paid.
+		const gone = await made.service.paidElsewhere(
+			{ ...saved, returnId: 'ret_gone' },
+			refund,
+			null,
+			NOW,
+			{} as never,
+		);
+		expect(gone.refund?.method).toBe('paypal');
+		// A note not from a return, on a person's order: no account, no return.
+		const plain = setup();
+		const note = await plain.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await plain.service.paidElsewhere(note, refund, null, NOW, {} as never);
+		expect(plain.entries).toEqual([]);
+	});
+});
+
 describe('the order’s returns card and starting a return (B1, B2)', () => {
 	it('shows what can come back, the window from delivery and the s.34 deadline', async () => {
 		const view = await setup().service.view('ord_1', '2026-11-25');
@@ -368,6 +407,55 @@ describe('the order’s returns card and starting a return (B1, B2)', () => {
 			null,
 			at,
 		);
+		expect(back.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1 })]);
+		expect(back.shipmentId).toBe('p2');
+		// P2's one Banarasi is now asked back: P1's, past its window, can't follow it (review A9), named or not.
+		for (const shipmentId of ['p2', null])
+			await expect(
+				made.service.start('ord_1', { ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId }, null, at),
+			).rejects.toThrow('return_window_closed:BAN-3');
+		// Both parcels open: a return named to P2 leaves P1's own piece free to come back from P1.
+		const both = setup({
+			shipments: [
+				parcel('p1', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		await both.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p2' },
+			null,
+			at,
+		);
+		const fromP1 = await both.service.start(
+			'ord_1',
+			{ ...startWrite([{ lineId: 'a', quantity: 1 }]), shipmentId: 'p1' },
+			null,
+			at,
+		);
+		expect(fromP1.shipmentId).toBe('p1');
+		// A line no parcel holds (the Cotton here) is left to the order's own window.
+		const loose = setup({ shipments: [parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 2 }])] });
+		await loose.service.start('ord_1', startWrite([{ lineId: 'b', quantity: 1 }]), null, at);
+		expect(
+			(await loose.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 2 }]), null, at)).lines,
+		).toEqual([expect.objectContaining({ lineId: 'a', quantity: 2 })]);
+		// The same when the first return named no parcel: its piece comes off the open ones first.
+		const unnamed = setup({
+			shipments: [
+				parcel('p1', '2026-11-18', [{ lineId: 'a', quantity: 1 }]),
+				parcel('p2', '2026-11-24', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		await unnamed.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, at);
+		await expect(
+			unnamed.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, at),
+		).rejects.toThrow('return_window_closed:BAN-3');
+	});
+
+	it('lets the order’s own window decide when no parcel was sent (a counter sale)', async () => {
+		const made = setup({ shipments: [], counter: true });
+		const back = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), null, NOW);
 		expect(back.lines).toEqual([expect.objectContaining({ lineId: 'a', quantity: 1 })]);
 	});
 
@@ -530,6 +618,47 @@ describe('credit note drafts (B4, B10, B11)', () => {
 		);
 	});
 
+	it('credits only the pieces that travelled in the parcel, on the invoice that holds each line (review A3)', async () => {
+		const parcel = (id: string, pieces: { lineId: string; quantity: number }[]) => ({
+			id,
+			number: id,
+			lineIds: pieces.map((p) => p.lineId),
+			pieces,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			deliveredOn: null,
+		});
+		// Line a went 1 + 1 in two parcels; the invoice was issued with the first.
+		const split = setup({
+			shipments: [
+				parcel('shp_1', [
+					{ lineId: 'a', quantity: 1 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+				parcel('shp_2', [{ lineId: 'a', quantity: 1 }]),
+			],
+		});
+		const back = await split.service.undelivered('ord_1', 'shp_2', null, NOW);
+		expect(back.lines.filter((l) => !l.delivery).map((l) => [l.lineId, l.quantity])).toEqual([['a', 1]]);
+		expect(back.invoiceId).toBe('ti_1');
+		// Pieces on two invoices: one note each, the first returned.
+		const two = setup({
+			invoices: [
+				invoice({ lines: [invoice().lines[0]!] }),
+				invoice({ id: 'ti_2', number: 'KRM/26-27/0002', shipmentId: 'shp_9', lines: [invoice().lines[1]!] }),
+			],
+			shipments: [
+				parcel('shp_1', [
+					{ lineId: 'a', quantity: 2 },
+					{ lineId: 'b', quantity: 1 },
+				]),
+			],
+		});
+		const first = await two.service.undelivered('ord_1', 'shp_1', null, NOW);
+		expect(first.invoiceId).toBe('ti_1');
+		expect(two.notes.map((n) => n.invoiceId)).toEqual(['ti_1', 'ti_2']);
+	});
+
 	it('saves fewer pieces or a new reason on a draft, refusing a stale version and an issued note', async () => {
 		const made = setup();
 		const note = await made.service.undelivered('ord_1', 'shp_1', 'adm_1', NOW);
@@ -637,8 +766,14 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const lost = setup({ noVariant: true });
 		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);
 		await expect(lost.service.issue(parcel.id, 0, null, NOW)).rejects.toThrow('variant_missing:COT-1');
+		// An invoice that holds none of the parcel's pieces gives it nothing to credit (review A3: by piece, not invoice).
 		const missing = setup({ invoices: [invoice({ lines: [{ ...invoice().lines[0]!, lineId: 'z' }] })] });
-		const ghost = await missing.service.undelivered('ord_1', 'shp_1', null, NOW);
+		await expect(missing.service.undelivered('ord_1', 'shp_1', null, NOW)).rejects.toThrow('invoice_not_found');
+		// A returned piece whose line the order no longer has can't be put back.
+		const asked = await missing.service.start('ord_1', startWrite([{ lineId: 'z', quantity: 1 }]), 'adm_1', NOW);
+		await missing.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
+		await missing.service.check(asked.id, { lines: [{ lineId: 'z', outcome: 'restock', note: '' }] }, 'adm_1', NOW);
+		const ghost = await missing.service.fromReturn(asked.id, 'adm_1', NOW);
 		await expect(missing.service.issue(ghost.id, 0, null, NOW)).rejects.toThrow('order_line_missing:BAN-3');
 	});
 });

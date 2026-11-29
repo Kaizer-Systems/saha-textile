@@ -24,6 +24,7 @@ import {
 	holdIsLive,
 	nextAttemptCheck,
 	paymentPopup,
+	refundsToWallet,
 	type AdminOrderRepository,
 	type CartRepository,
 	type CouponRepository,
@@ -41,6 +42,7 @@ import {
 
 import { historyEntry, metaOf, type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
@@ -511,7 +513,13 @@ export class ShopPaymentsService {
 		const reference = attempt.gatewayReference ?? attempt.id;
 		if (order.status === 'cancelled') {
 			// Cancelled as not paid, then paid after all (owner, 2026-11-27): OD1, as for a payment after the hold.
-			if (cancelledAsUnpaid(order)) return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
+			// Its wallet share already went back to the wallet: the order can't be paid again as it was, so this money
+			// goes back too (reopening would leave the order short of the share and cancel it again).
+			const shareBack = (await this.payments.listByOrder(order.id)).some(
+				(p) => p.method === 'wallet' && p.state === 'refunded',
+			);
+			if (cancelledAsUnpaid(order) && !shareBack)
+				return this.keepAgainOrRefund(attempt, status, order, reference, now, true);
 			return this.refund(attempt, status, order, [], 'orderCancelled', now);
 		}
 		if (
@@ -714,7 +722,12 @@ export class ShopPaymentsService {
 		}
 		const refunded = outcome === 'accepted' || outcome === 'duplicate';
 		const savedPayment = payment;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		// A PayPal payment's refund is its wallet credit: it stands or falls with this step, so a payment never reads
+		// Refunded (and the shopper is never told so) without the money in the wallet. A failure undoes the step and
+		// the next check of this attempt tries again.
+		const toWallet = refundsToWallet(savedPayment);
+		const saved = await this.transactions
+			.withTransaction(async (context) => {
 			const next = await this.attempts.save(
 				{ ...attempt, refund: { reference: refundReference, outcome, soldOutLineIds, at } },
 				context,
@@ -763,9 +776,29 @@ export class ShopPaymentsService {
 						: {}),
 				},
 			});
+			// The order as this step left it (a read here would see the copy from before the transaction).
+			if (toWallet)
+				await this.voucherWithin(
+					cancelled,
+					savedPayment,
+					{
+						reference: refundReference,
+						outcome,
+						reason: reason === 'soldOutBeforePayment' ? 'sold_out_before_payment' : 'paid_after_cancel',
+					},
+					now,
+					context,
+				);
+			// The order ends cancelled: its wallet share goes back to the wallet in the same step.
+			if (cancelled.status === 'cancelled') await this.sharesBack(cancelled, now, context);
 			return next;
-		});
-		await this.refundVoucher(order, savedPayment, refundReference, outcome, reason, now, attempt.id);
+		})
+			.catch(async (error: unknown) => {
+				await this.flag(order.id, attempt.id, 'refundVoucherNotMade', now);
+				throw error;
+			});
+		// A gateway refund went back through the gateway already: its voucher is only the books, made after.
+		if (!toWallet) await this.refundVoucher(order, savedPayment, refundReference, outcome, reason, now, attempt.id);
 		if (!refunded) await this.flag(order.id, attempt.id, 'refundNotConfirmed', now);
 		else {
 			// OD1: sold before the money arrived → "Sorry, it sold out" with the full refund; a payment
@@ -892,12 +925,21 @@ export class ShopPaymentsService {
 		const hours = ((await this.orderSettings?.get()) ?? OrderSettings.parse({})).cancelUnpaidShopOrdersAfterHours;
 		if (hours !== null) {
 			const cutoff = new Date(now.getTime() - hours * 3_600_000);
-			for (const order of await this.orderRepo.listUnpaidShopOrders(cutoff, batch)) {
-				try {
-					if (await this.cancelUnpaid(order, hours, cutoff, now)) cancelled += 1;
-				} catch (error) {
-					this.logger.warn(`Unpaid ${order.orderNumber}: ${reasonOf(error)}`);
+			// Page past orders left for now (the gateway gave no answer), oldest first, so they never hold back newer
+			// ones (review B12); at most ten pages a round.
+			let after: string | null = null;
+			for (let page = 0; page < 10; page += 1) {
+				const orders = await this.orderRepo.listUnpaidShopOrders(cutoff, batch, after);
+				for (const order of orders) {
+					try {
+						if (await this.cancelUnpaid(order, hours, cutoff, now)) cancelled += 1;
+					} catch (error) {
+						this.logger.warn(`Unpaid ${order.orderNumber}: ${reasonOf(error)}`);
+					}
 				}
+				const next = orders.length < batch ? undefined : orders.at(-1)?.createdAt;
+				if (!next) break;
+				after = next;
 			}
 		}
 		return { checked, released, cancelled };
@@ -944,32 +986,40 @@ export class ShopPaymentsService {
 					],
 				};
 				await this.orderRepo.update(next, current.revision, context, metaOf(next));
+				// Its wallet share goes back in the same step: a failure leaves the order for the next round.
+				await this.sharesBack(next, now, context);
 				return true;
-			})
-			.then(async (cancelled) => {
-				if (cancelled) await this.walletBack(order, now);
-				return cancelled;
 			});
 	}
 
-	/** A shop order cancelled as not paid gives its wallet share back to the wallet, in full (its own RF voucher). */
-	private async walletBack(order: Order, now: Date): Promise<void> {
+	/**
+	 * A cancelled shop order gives its wallet share back to the wallet, in full, each with its own RF voucher, inside
+	 * the caller's transaction (a share is never left spent on a cancelled order).
+	 */
+	private async sharesBack(order: Order, now: Date, context: TransactionContext): Promise<void> {
 		const shares = (await this.payments.listByOrder(order.id)).filter(
 			(p) => p.method === 'wallet' && p.state === 'received',
 		);
-		const after = await this.orders.get(order.id);
 		for (const share of shares)
-			await this.refundVouchers
-				?.automatic(
-					after,
-					share,
-					{ reference: `W${share.id}`, outcome: 'accepted', reason: 'order_cancelled' },
-					now,
-				)
-				.catch((error: unknown) => {
-					this.logger.warn(`Wallet share of ${order.orderNumber} not given back: ${reasonOf(error)}`);
-					return null;
-				});
+			await this.voucherWithin(
+				order,
+				share,
+				{ reference: `W${share.id}`, outcome: 'accepted', reason: 'order_cancelled' },
+				now,
+				context,
+			);
+	}
+
+	/** An RF voucher that must be made in this transaction; refused (undoing the step) when it can't be. */
+	private async voucherWithin(
+		order: Order,
+		payment: OrderPayment,
+		refund: Parameters<RefundVouchersService['automatic']>[2],
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const made = await this.refundVouchers?.automatic(order, payment, refund, now, context);
+		if (!made) throw new ConflictException(accountsRefusal('refund_voucher_not_made'));
 	}
 
 	async localeOf(attempt: PaymentAttempt): Promise<string> {

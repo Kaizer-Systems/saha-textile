@@ -103,8 +103,13 @@ export class OrderStatusPopup {
 	readonly pieceRows = computed<PieceRow[]>(() => {
 		const detail = this.detail();
 		const left = detail?.parcels?.leftByLine ?? {};
-		return (detail?.order.lines ?? []).flatMap((line) => {
+		const lines = detail?.order.lines ?? [];
+		const cancelling = this.mode() === 'cancelPieces';
+		return lines.flatMap((line) => {
 			if (!line.lineId || line.role === 'bundle') return [];
+			// A piece of a set, or a line with pieces under it, is cancelled with its set, never alone (review A11).
+			if (cancelling && (!!line.parentLineId || lines.some((child) => child.parentLineId === line.lineId)))
+				return [];
 			const here = left[line.lineId] ?? (detail?.shipments.length ? 0 : line.quantity);
 			return [
 				{
@@ -115,7 +120,8 @@ export class OrderStatusPopup {
 					onOrder: line.quantity,
 					earlier: line.quantity - here,
 					left: here,
-					unitINR: line.lineTotalINR / line.quantity,
+					// What the buyer paid for each: the line's share after its coupon (review A2).
+					unitINR: (line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity,
 				},
 			];
 		});

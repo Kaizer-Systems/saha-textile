@@ -365,6 +365,10 @@ export const AdminOrderCreate = z.object({
 	useWallet: z.boolean().default(false),
 	/** What the screen showed at Place order (wallet brief Q7); a different answer stops it with the new figures. */
 	expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
+}).refine((create) => !create.useWallet || create.expected !== null, {
+	// Paying with the wallet needs the figures the screen showed, so Place order can check them again (review B11).
+	message: 'checkout_expected_needed',
+	path: ['expected'],
 });
 export type AdminOrderCreate = z.infer<typeof AdminOrderCreate>;
 

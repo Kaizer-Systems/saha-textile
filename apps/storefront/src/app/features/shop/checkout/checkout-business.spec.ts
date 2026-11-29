@@ -1,9 +1,10 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
@@ -15,9 +16,13 @@ import { Checkout } from './checkout';
 
 /** OD7 brief B1–B4 (approved 29 Nov): buying as a person or a business, and what the server is told. */
 
+const quoteData = signal<unknown>(undefined);
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
-	injectQuery: () => ({ data: () => undefined, isError: () => false, refetch: vi.fn() }),
+	injectQuery: (options: () => { queryKey: unknown[] }) =>
+		options().queryKey[1] === 'quote'
+			? { data: quoteData, isError: () => false, refetch: vi.fn() }
+			: { data: () => undefined, isError: () => false, refetch: vi.fn() },
 }));
 vi.mock('@core/geo/geo.gateway', () => ({ injectGeoCountryQuery: () => ({ data: () => null }) }));
 
@@ -33,14 +38,14 @@ const HOME = {
 const LONDON = { address_id: 'adr_uk', is_default: false, country: { iso_3166_2: 'GB' }, state: { name: '' } };
 const OLD = { address_id: 'adr_old', is_default: false, country: {}, state: { name: '' } };
 
-const render = (addresses: unknown[] = [HOME, LONDON, OLD]) => {
+const render = (addresses: unknown[] = [HOME, LONDON, OLD], place: unknown = vi.fn()) => {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			provideRouter([]),
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: TranslocoService, useValue: { selectTranslate: () => of(''), translate: t } },
-			{ provide: CheckoutGateway, useValue: { place: vi.fn() } },
+			{ provide: CheckoutGateway, useValue: { place } },
 			{ provide: AccountStore, useValue: { user: () => ({ address: addresses }) } },
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: 'INR' }), setCurrency: vi.fn() } },
 			{ provide: CartFacade, useValue: { deleteCart: vi.fn() } },
@@ -56,6 +61,7 @@ describe('Buying as at the shop checkout', () => {
 		const page = render();
 		expect(page.buyingAs()).toBe('personal');
 		expect(page.businessProblem()).toBeNull();
+		expect(page.buyer()).toEqual({ kind: 'personal' });
 		expect(page.request()?.buyer).toEqual({ kind: 'personal' });
 	});
 
@@ -65,14 +71,14 @@ describe('Buying as at the shop checkout', () => {
 		expect(page.businessProblem()).toBe('');
 		page.businessNameLeft.set(true);
 		expect(page.businessProblem()).toBe('chk_business_name_needed');
-		expect(page.request()?.buyer).toEqual({ kind: 'personal' });
+		expect(page.buyer()).toEqual({ kind: 'personal' });
 	});
 
 	it('sends a business billed in India with its GSTIN, upper-cased, once it checks out', () => {
 		const page = render();
 		page.buyingAs.set('business');
 		page.businessName.set(' Rang Mahal Textiles ');
-		expect(page.request()?.buyer).toEqual({
+		expect(page.buyer()).toEqual({
 			kind: 'business',
 			businessName: 'Rang Mahal Textiles',
 			gstin: null,
@@ -81,7 +87,7 @@ describe('Buying as at the shop checkout', () => {
 		const check = valid(GOOD);
 		page.businessNumber.set(check.toLowerCase());
 		expect(page.businessProblem()).toBeNull();
-		expect(page.request()?.buyer).toMatchObject({ gstin: check, taxId: null });
+		expect(page.buyer()).toMatchObject({ gstin: check, taxId: null });
 	});
 
 	it('says what is wrong with a GSTIN, State by State, and sends a person meanwhile', () => {
@@ -97,7 +103,7 @@ describe('Buying as at the shop checkout', () => {
 		const maharashtra = valid('27AAKFR1234M1Z');
 		page.businessNumber.set(maharashtra);
 		expect(page.businessProblem()).toBe('chk_gstin_other_state(Maharashtra,West Bengal)');
-		expect(page.request()?.buyer).toEqual({ kind: 'personal' });
+		expect(page.buyer()).toEqual({ kind: 'personal' });
 	});
 
 	it('asks a business billed abroad for a tax ID instead, and clears what was typed when the country changes', () => {
@@ -112,7 +118,7 @@ describe('Buying as at the shop checkout', () => {
 		page.businessNumber.set('GB');
 		expect(page.businessProblem()).toBe('chk_tax_id_short');
 		page.businessNumber.set('GB123456789');
-		expect(page.request()?.buyer).toEqual({
+		expect(page.buyer()).toEqual({
 			kind: 'business',
 			businessName: 'Thames Silks Ltd',
 			gstin: null,
@@ -147,6 +153,36 @@ describe('Buying as at the shop checkout', () => {
 		expect(page.businessProblem()).toBeNull();
 		page.newDelivery.set({ countryCode: 'IN' } as never);
 		expect(page.businessProblem()).toBeNull();
+	});
+
+	it('prices the order as a person whatever is typed, and sends the business with Pay (review A6)', async () => {
+		const place = vi.fn(() => of({ handoff: { kind: 'none' } }));
+		const page = render([HOME], place);
+		quoteData.set({ payBlocked: null });
+		page.buyingAs.set('business');
+		page.businessName.set('Rang Mahal');
+		expect(page.request()?.buyer).toEqual({ kind: 'personal' });
+		await page.pay();
+		expect(place).toHaveBeenCalledWith(
+			expect.objectContaining({
+				buyer: expect.objectContaining({ kind: 'business', businessName: 'Rang Mahal' }),
+			}),
+		);
+		quoteData.set(undefined);
+	});
+
+	it('says in plain words when the server refuses the business details, and otherwise that Pay failed', async () => {
+		for (const [code, words] of [
+			['buyer_gstin_state_mismatch', 'chk_buyer_refused'],
+			['gateway_down', 'chk_pay_failed'],
+		]) {
+			const place = vi.fn(() => throwError(() => ({ error: { error: { issues: [{ code }] } } })));
+			const page = render([HOME], place);
+			quoteData.set({ payBlocked: null });
+			await page.pay();
+			expect(page.error()).toBe(words);
+		}
+		quoteData.set(undefined);
 	});
 
 	it('never pays while the business details are wrong', async () => {

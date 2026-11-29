@@ -222,38 +222,41 @@
 										<h4>{{ 'chk_buying_as' | transloco }}</h4>
 									</div>
 									<div class="checkout-detail">
-										<div class="form-check form-check-inline">
-											<input
-												class="form-check-input"
-												type="radio"
-												name="chk_buying_as"
-												id="chk_buying_personal"
-												[checked]="buyingAs() === 'personal'"
-												(change)="buyingAs.set('personal')"
-											/>
-											<label
-												class="form-check-label"
-												for="chk_buying_personal"
-											>
-												{{ 'chk_personal' | transloco }}
-											</label>
-										</div>
-										<div class="form-check form-check-inline">
-											<input
-												class="form-check-input"
-												type="radio"
-												name="chk_buying_as"
-												id="chk_buying_business"
-												[checked]="buyingAs() === 'business'"
-												(change)="buyingAs.set('business')"
-											/>
-											<label
-												class="form-check-label"
-												for="chk_buying_business"
-											>
-												{{ 'chk_business' | transloco }}
-											</label>
-										</div>
+										<fieldset>
+											<legend class="visually-hidden">{{ 'chk_buying_as' | transloco }}</legend>
+											<div class="form-check form-check-inline">
+												<input
+													class="form-check-input"
+													type="radio"
+													name="chk_buying_as"
+													id="chk_buying_personal"
+													[checked]="buyingAs() === 'personal'"
+													(change)="buyingAs.set('personal')"
+												/>
+												<label
+													class="form-check-label"
+													for="chk_buying_personal"
+												>
+													{{ 'chk_personal' | transloco }}
+												</label>
+											</div>
+											<div class="form-check form-check-inline">
+												<input
+													class="form-check-input"
+													type="radio"
+													name="chk_buying_as"
+													id="chk_buying_business"
+													[checked]="buyingAs() === 'business'"
+													(change)="buyingAs.set('business')"
+												/>
+												<label
+													class="form-check-label"
+													for="chk_buying_business"
+												>
+													{{ 'chk_business' | transloco }}
+												</label>
+											</div>
+										</fieldset>
 										@if (buyingAs() === 'business') {
 										<div class="address-form mt-3">
 											<div class="row g-3">
@@ -268,6 +271,8 @@
 														class="form-control"
 														id="chk_business_name"
 														maxlength="120"
+														[attr.aria-invalid]="businessProblem() ? true : null"
+														[attr.aria-describedby]="businessProblem() ? 'chk_business_problem' : null"
 														[value]="businessName()"
 														(input)="businessName.set($any($event.target).value)"
 														(blur)="businessNameLeft.set(true)"
@@ -284,6 +289,8 @@
 													<input
 														class="form-control"
 														id="chk_business_number"
+														[attr.aria-invalid]="businessProblem() ? true : null"
+														[attr.aria-describedby]="businessProblem() ? 'chk_business_problem' : null"
 														[attr.maxlength]="billedInIndia() ? 15 : 40"
 														[value]="businessNumber()"
 														(input)="businessNumber.set($any($event.target).value)"

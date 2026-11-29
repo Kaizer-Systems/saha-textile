@@ -435,12 +435,14 @@ const status = (b: OrderBalance) =>
 	});
 
 describe('order balance and payment status: the remaining cases', () => {
-	it('counts a refunded payment in full unless it says how much went back', () => {
+	it('counts a refunded payment in full, and a received one by what went back on it (part refunds)', () => {
 		const refunded = (payment: { amountINR: number; state: 'received' | 'refunded'; refundedINR?: number }) =>
 			orderBalance({ lineTotalsINR: [1000], couponINR: 0, shippingINR: 0, payments: [payment] }).refundedINR;
 		expect(refunded({ amountINR: 500, state: 'refunded' })).toBe(500);
 		expect(refunded({ amountINR: 500, state: 'received' })).toBe(0);
-		expect(refunded({ amountINR: 500, state: 'refunded', refundedINR: 200 })).toBe(200);
+		expect(refunded({ amountINR: 500, state: 'received', refundedINR: 200 })).toBe(200);
+		// A part figure left from before the last refund never undercounts a payment now Refunded (review A1).
+		expect(refunded({ amountINR: 500, state: 'refunded', refundedINR: 200 })).toBe(500);
 	});
 
 	it('tells part refunds and money paid ahead on a free order', () => {

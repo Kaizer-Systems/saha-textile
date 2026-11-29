@@ -71,9 +71,17 @@ function build(
 		withSet?: boolean;
 		/** A free item under the Georgette, and a line saved before lines had ids. */
 		withLinked?: boolean;
+		/** Line c carries a ₹400 coupon share (₹200 a piece), the order ₹400 off and ₹4,600 paid. */
+		withCoupon?: boolean;
 	} = {},
 ) {
 	let stored = order(options.status);
+	if (options.withCoupon)
+		stored = {
+			...stored,
+			lines: stored.lines.map((line) => (line.lineId === 'c' ? { ...line, couponINR: 400 } : line)),
+			balance: { ...stored.balance!, couponINR: 400, totalINR: 4_600, paidINR: 4_600 },
+		};
 	if (options.withLinked) {
 		const [first] = stored.lines;
 		const { lineId: _lineId, ...loose } = first!;
@@ -559,13 +567,13 @@ describe('parcel facts for the status machine and the messages', () => {
 		await toShipped(made.service, { lineIds: ['a'] });
 		const first = made.shipments[0] as Shipment;
 		const courier = { courierName: 'Delhivery', trackingNumber: 'DL9', trackingUrl: 'https://track.example/DL9' };
-		const fix = (to: 'delivered' | null) =>
+		const fix = (to: 'delivered' | null, details = courier) =>
 			made.service.moveParcel(
 				'ord_1',
 				first.id,
 				{
 					to,
-					courier,
+					courier: details,
 					deliveredOn: to ? '2026-11-30' : null,
 					receivedBy: null,
 					podReference: null,
@@ -586,7 +594,11 @@ describe('parcel facts for the status machine and the messages', () => {
 		// Corrected and delivered in one go; after that the details stay as they are.
 		await fix('delivered');
 		expect(made.shipments[0]).toMatchObject({ courierName: 'Delhivery', status: 'delivered' });
-		await expect(fix(null)).rejects.toMatchObject(refusal('parcel_delivered'));
+		// Delivered was not logged as a correction: the popup sent the same details again (review A10).
+		expect(made.stored().history.at(-1)?.detail).not.toHaveProperty('corrected');
+		await expect(fix(null, { ...courier, trackingNumber: 'DL10' })).rejects.toMatchObject(
+			refusal('parcel_delivered'),
+		);
 	});
 
 	it('works the same with messages switched off', async () => {
@@ -670,6 +682,60 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 			comment: 'Customer changed her mind',
 			detail: { waiting: true, sku: 'SAR-a,SAR-c', quantity: 3, amountINR: 3_000, reason: 'customerAsked' },
 		});
+	});
+
+	it('brings the cancelled pieces back at what was paid for them, their coupon share leaving the order’s coupon', async () => {
+		const made = build({ withCoupon: true });
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite([{ lineId: 'c', quantity: 1 }], made.stored().revision),
+			STAFF,
+			NOW,
+		);
+		// Before the fix the order kept its whole ₹400 coupon: total ₹3,600, so the piece came back at ₹1,000.
+		expect(saved.balance).toMatchObject({ goodsINR: 4_000, couponINR: 200, totalINR: 3_800 });
+		expect(saved.history.at(-1)).toMatchObject({ detail: { amountINR: 800 } });
+	});
+
+	it('delivers the order when the last waiting pieces go and every parcel is delivered (review A5)', async () => {
+		const made = build();
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 2 }] });
+		const parcel = made.shipments[0] as Shipment;
+		await move(made.service, parcel.id, 'delivered', made.stored().revision);
+		expect(made.stored().status).toBe('shipped');
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite(
+				[
+					{ lineId: 'b', quantity: 1 },
+					{ lineId: 'c', quantity: 2 },
+				],
+				made.stored().revision,
+			),
+			STAFF,
+			NOW,
+		);
+		expect(saved.status).toBe('delivered');
+		expect(saved.history.at(-1)).toMatchObject({ kind: 'status', from: 'shipped', to: 'delivered' });
+		expect(made.notices.send).toHaveBeenLastCalledWith(
+			expect.objectContaining({ status: 'delivered' }),
+			['order_delivered'],
+			expect.anything(),
+			'order:ord_1:delivered',
+		);
+	});
+
+	it('cancels waiting pieces on an order saved before it kept a balance', async () => {
+		const made = build({ noBalance: true });
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite([{ lineId: 'c', quantity: 1 }], made.stored().revision),
+			STAFF,
+			NOW,
+		);
+		expect(saved.lines.find((line) => line.lineId === 'c')?.quantity).toBe(1);
 	});
 
 	it('works while the order is out for delivery too', async () => {

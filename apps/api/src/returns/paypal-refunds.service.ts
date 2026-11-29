@@ -42,6 +42,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
+import { ReturnsService } from './returns.service';
 
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 const isPaypal = (p: OrderPayment): boolean =>
@@ -72,7 +73,7 @@ export class PaypalRefundsService {
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'save'>,
-		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'get' | 'save'>,
+		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'get'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY)
 		private readonly vouchers: Pick<RefundVoucherRepository, 'get' | 'listForOrder'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
@@ -81,6 +82,7 @@ export class PaypalRefundsService {
 		private readonly ledger: LedgerService,
 		private readonly wallet: WalletService,
 		private readonly log: EditLogService,
+		private readonly creditNotes: ReturnsService,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaypalRefund[]> {
@@ -223,13 +225,20 @@ export class PaypalRefundsService {
 						currency: record.currency,
 						amount: record.amount,
 					};
-					await this.notes.save({ ...note, refund }, note.version, context);
+					await this.creditNotes.paidElsewhere(note, refund, by, new Date(record.createdAt), context);
 				},
 			};
 		}
 		if (against.type === 'refundVoucher') {
 			const voucher = await this.vouchers.get(against.id);
-			if (!voucher || voucher.orderId !== order.id || voucher.how !== 'wallet' || voucher.status !== 'refunded')
+			// The voucher must be this PayPal payment's own (a wallet share's voucher is not money PayPal holds; B9).
+			if (
+				!voucher ||
+				voucher.orderId !== order.id ||
+				voucher.paymentId !== payment.id ||
+				voucher.how !== 'wallet' ||
+				voucher.status !== 'refunded'
+			)
 				throw refuse('paypal_refund_not_open');
 			return {
 				owedINR: voucher.amountINR,

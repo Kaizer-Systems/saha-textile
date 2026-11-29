@@ -1042,6 +1042,7 @@
 	"chk_gstin_check_digit": "এই GSTIN-এ টাইপ করতে ভুল হয়েছে। এর শেষ অক্ষরটি {{character}} হওয়ার কথা।",
 	"chk_gstin_other_state": "এই GSTIN {{gstinState}}-এর, কিন্তু আপনার বিলিংয়ের ঠিকানা {{billingState}}-এ।",
 	"chk_tax_id_short": "ট্যাক্স ID-তে অন্তত 3টি অক্ষর থাকে।",
+	"chk_buyer_refused": "এই ব্যবসার তথ্য আপনার বিলিংয়ের ঠিকানার সঙ্গে মিলছে না। GSTIN দেখে নিন, বা ব্যক্তিগত বেছে নিন।",
 	"chk_new_address": "একটা নতুন ঠিকানা",
 	"chk_new_address_help": "এই অর্ডারের জন্য; চাইলে সেভও করে রাখুন।",
 	"chk_untitled_address": "ঠিকানা",

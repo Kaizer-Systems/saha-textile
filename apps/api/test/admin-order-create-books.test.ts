@@ -788,6 +788,30 @@ describe('admin checkout: the customer’s shop wallet (owner, 29 Nov)', () => {
 		expect(order.status).toBe('placed');
 	});
 
+	it('takes a typed payment for at most what is left after the wallet’s share (review B10)', async () => {
+		const quoted = await harness({ walletBalance: 3_000 }).svc.quote(withWallet(), rights);
+		const rest = quoted.totals.total - 3_000;
+		const pay = (amountINR: number) =>
+			harness({ walletBalance: 3_000 }).svc.create(
+				input(
+					{
+						...typed(true),
+						payment: { ...(typed(true) as { payment: object }).payment, amountINR },
+					} as never,
+					{
+						buyer: toPerson,
+						useWallet: true,
+					} as never,
+				),
+				actor,
+				rights,
+			);
+		await expect(pay(rest + 1)).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'payment_over_balance' })] },
+		});
+		expect((await pay(rest)).status).toBe('placed');
+	});
+
 	it('stops Place order when the figures moved, or the balance was spent meanwhile, and passes on anything else', async () => {
 		await expect(
 			harness({ walletBalance: 3_000 }).svc.create(

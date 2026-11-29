@@ -298,6 +298,13 @@ describe('admin order actions', () => {
 		expect(AdminOrderCreate.safeParse(create).success).toBe(true);
 		expect(AdminOrderCreate.safeParse({ ...create, idempotencyKey: 'short' }).success).toBe(false);
 		expect(AdminOrderCreate.safeParse({ ...create, cart: { ...create.cart, buyer: null } }).success).toBe(false);
+		// Paying with the wallet needs the screen's figures (review B11).
+		expect(AdminOrderCreate.safeParse({ ...create, useWallet: true }).error?.issues[0]?.message).toBe(
+			'checkout_expected_needed',
+		);
+		expect(
+			AdminOrderCreate.safeParse({ ...create, useWallet: true, expected: { total: 100, walletTakes: 50 } }).success,
+		).toBe(true);
 	});
 
 	it('turns the e-documents gate on by default (DEC-EDOCS-GATE: IRN switch on, e-way bill from ₹50,000)', () => {

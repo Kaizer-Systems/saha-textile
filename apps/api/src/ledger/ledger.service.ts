@@ -333,9 +333,35 @@ export class LedgerService {
 		if (found) return found.id;
 		const group = chart.groups.find((g) => g.systemKey === groupKey);
 		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
+		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
+		const ledger = this.roleLedger(`led_role_${role}`, role, name, group, by);
+		try {
+			await this.books.saveLedger(ledger, null);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
+			if (made) return made.id;
+			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
+			const fresh = this.roleLedger(`led_${randomUUID()}`, role, name, group, by);
+			await this.books.saveLedger(fresh, null);
+			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
+			return fresh.id;
+		}
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
+		return ledger.id;
+	}
+
+	/** A new active ledger playing one role, in the given group. */
+	private roleLedger(
+		id: string,
+		role: string,
+		name: string,
+		group: Pick<AccountGroup, 'id' | 'nature'>,
+		by: string | null,
+	): Ledger {
 		const now = new Date().toISOString();
-		const ledger = Ledger.parse({
-			id: `led_${randomUUID()}`,
+		return Ledger.parse({
+			id,
 			name,
 			groupId: group.id,
 			nature: group.nature,
@@ -345,9 +371,6 @@ export class LedgerService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		await this.books.saveLedger(ledger, null);
-		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
-		return ledger.id;
 	}
 
 	/** Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. */

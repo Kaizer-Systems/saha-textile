@@ -74,6 +74,8 @@ export const OrderReturn = z.object({
 	refundTo: RefundTo,
 	note: z.string().trim().max(500).default(''),
 	creditNoteId: Id.nullable().default(null),
+	/** OD11 Q3: the parcel it was asked from, so its pieces leave that parcel's window (older rows: null). */
+	shipmentId: Id.nullable().default(null),
 	createdAt: IsoDateTime,
 	createdBy: Id.nullable().default(null),
 	updatedAt: IsoDateTime,

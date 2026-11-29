@@ -117,6 +117,12 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		for (const key of ['unpaidRecent', 'legacyRecent', 'adminOld', 'placedOld', 'reviewOld'])
 			expect(found).not.toContain(`${P}${key}`);
 		expect((await orders.findById(`${P}unpaidOld`))?.lastPayAt).toBe(OLD);
+		// The sweep pages on: only orders made after the last one it saw (review B12).
+		const next = (await orders.listUnpaidShopOrders(new Date('2001-06-01T00:00:00.000Z'), 500, OLD)).map(
+			(row) => row.id,
+		);
+		expect(next).toContain(`${P}unpaidOld`);
+		expect(next).not.toContain(`${P}legacyOld`);
 	});
 
 	it('lists a business’s open orders on account, with and without a due date', async () => {

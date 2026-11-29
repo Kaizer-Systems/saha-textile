@@ -104,8 +104,9 @@ export interface AdminOrderRepository {
 	/**
 	 * Shop orders still waiting for payment whose Pay was last pressed at or before `cutoff` (older rows: made by then),
 	 * leaving out any staff are to look at, oldest first: the ones the sweep cancels as not paid (owner, 2026-11-27).
+	 * `after`: only orders made after it, so the sweep can page past orders it has to leave for now.
 	 */
-	listUnpaidShopOrders(cutoff: Date, limit: number): Promise<Order[]>;
+	listUnpaidShopOrders(cutoff: Date, limit: number, after?: string | null): Promise<Order[]>;
 }
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */

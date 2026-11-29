@@ -384,6 +384,17 @@ export class AdminOrderCreateService {
 						actor.id,
 					)
 				: null;
+		// With the wallet's share taken, a typed payment may cover only the rest (review B10): more would overpay the
+		// order and spend the wallet for nothing.
+		if (
+			walletShare &&
+			input.payment.method === 'manual' &&
+			Math.round(input.payment.payment.amountINR * 100) >
+				Math.round((quote.totals.totalINR - walletShare.takesINR) * 100)
+		)
+			throw new BadRequestException(
+				codedRefusal('payment_over_balance', 'That is more than is due after the wallet', 'amountINR'),
+			);
 		const at = now.toISOString();
 		const lines = this.orderLines(built, at, actor.id);
 		const placedWith = method === 'manual' ? 'manual' : method === 'keepOpen' ? 'keepOpen' : method;

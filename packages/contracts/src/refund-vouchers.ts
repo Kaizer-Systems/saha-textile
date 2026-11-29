@@ -98,6 +98,8 @@ export type WaitingPiecesCancelWrite = z.infer<typeof WaitingPiecesCancelWrite>;
 /** What cancelling waiting pieces gave back: the vouchers made, and the credit note drafted for invoiced pieces. */
 export const WaitingPiecesCancelResult = z.object({
 	vouchers: z.array(RefundVoucher),
+	/** The first credit note drafted (kept for older screens); `creditNoteIds` lists one per invoice. */
 	creditNoteId: Id.nullable(),
+	creditNoteIds: z.array(Id).default([]),
 });
 export type WaitingPiecesCancelResult = z.infer<typeof WaitingPiecesCancelResult>;

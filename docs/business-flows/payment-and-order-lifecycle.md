@@ -171,6 +171,14 @@ or transferred.
   balances" as a ledger no line reads: install the update.
 - **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
   its full value.
+- **In one step.** A shop order cancelled by the shop (pieces sold out before the payment landed, a payment after a
+  cancel, or not paid within a day) gives its wallet share back in the same database transaction as the cancel. A
+  PayPal payment's refund is its wallet credit, so the voucher that credits the wallet is made in the same transaction
+  that marks the payment Refunded; if it fails, nothing changes and the next check of the payment tries again. A late
+  payment on an order whose wallet share already went back is refunded, never used to reopen the order.
+- **Part refunds.** A payment refunded in part (pieces cancelled before they left) stays Received and records what went
+  back, `OrderPayment.refundedINR`, the kept PayPal charge included, so the order's balance stops counting it and a
+  later cancel gives back only the rest.
 
 ### Refunds made in PayPal
 

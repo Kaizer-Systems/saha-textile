@@ -18,6 +18,7 @@ import {
 	type MarkPaymentReceivedWrite,
 	type Order,
 	type OrderHistoryEntry,
+	type OrderLine,
 	type OrderListQuery,
 	type OrderListResponse,
 	type OrderListRow,
@@ -1139,7 +1140,7 @@ export class AdminOrdersService {
 	}
 
 	/** What the parcel messages carry: this parcel and the order ("2 of 5 items shipped"). */
-	private async parcelFacts(order: Order, parcel: Shipment | null): Promise<OrderNoticeFacts> {
+	private async parcelFacts(order: Order, parcel: Shipment | null | undefined): Promise<OrderNoticeFacts> {
 		if (!parcel) return {};
 		const progress = shipmentProgress(order.lines, await this.shipments.listByOrder(order.id));
 		return {
@@ -1241,8 +1242,18 @@ export class AdminOrdersService {
 		if (!shipment)
 			throw new NotFoundException(codedRefusal('parcel_missing', 'No such parcel on this order', 'shipmentId'));
 		const status = shipmentStatusOf(shipment);
+		// Courier details count as a correction only when they differ from the parcel's own: the Update popup sends them
+		// with every status change, which is not a correction (review A10).
+		const sent = input.courier;
+		const courier =
+			sent &&
+			(sent.courierName !== shipment.courierName ||
+				sent.trackingNumber !== shipment.trackingNumber ||
+				sent.trackingUrl !== shipment.trackingUrl)
+				? sent
+				: null;
 		// The courier, number and link can be corrected on any parcel not yet delivered.
-		if (input.courier && status === 'delivered') {
+		if (courier && status === 'delivered') {
 			throw new ConflictException(codedRefusal('parcel_delivered', 'That parcel has been delivered', 'courier'));
 		}
 		if (input.to && !parcelCanMove(status, input.to)) {
@@ -1258,7 +1269,7 @@ export class AdminOrdersService {
 			throw new BadRequestException(codedRefusal('delivered_on_needed', 'Give the delivery date', 'deliveredOn'));
 		}
 		const at = now.toISOString();
-		const corrected: Shipment = input.courier ? { ...shipment, ...input.courier } : shipment;
+		const corrected: Shipment = courier ? { ...shipment, ...courier } : shipment;
 		const moved: Shipment =
 			input.to === 'delivered'
 				? this.delivered(
@@ -1292,11 +1303,11 @@ export class AdminOrdersService {
 					parcel: shipment.number,
 					to: input.to,
 					source,
-					...(input.courier
+					...(courier
 						? {
 								corrected: true,
-								courier: input.courier.courierName,
-								tracking: input.courier.trackingNumber,
+								courier: courier.courierName,
+								tracking: courier.trackingNumber,
 							}
 						: {}),
 				},
@@ -1372,7 +1383,7 @@ export class AdminOrdersService {
 			const count = line.lineId ? (taking.get(line.lineId) ?? 0) : 0;
 			return count ? [{ line, count }] : [];
 		});
-		return this.transactions.withTransaction(async (context) => {
+		const saved = await this.transactions.withTransaction(async (context) => {
 			await this.stock.release(
 				order,
 				cancelled.map(({ line, count }) => ({ ...line, quantity: count })),
@@ -1386,25 +1397,65 @@ export class AdminOrdersService {
 				const kept = shrinkLine(line, line.quantity - count);
 				return kept ? [kept] : [];
 			});
-			return this.settle({ ...order, lines }, input.revision, actor, at, context, {
-				kind: 'lineRemoved',
-				comment: input.comment ?? input.cancel.note,
-				detail: {
-					reason: input.cancel.reason,
-					waiting: true,
-					sku: cancelled.map(({ line }) => line.sku).join(','),
-					quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
-					title: cancelled.map(({ line }) => line.title.en).join(', '),
-					amountINR:
-						Math.round(
+			// The order's coupon shrinks by the cancelled pieces' share, so they come back at what was paid for them,
+			// never at their price before the coupon (review A2, 30 Nov).
+			const couponINR = lineCoupons(lines);
+			const balance = order.balance && {
+				...order.balance,
+				couponINR: round2(Math.max(0, order.balance.couponINR - (lineCoupons(order.lines) - couponINR))),
+			};
+			const settled = await this.settle(
+				{ ...order, lines, ...(balance ? { balance } : {}) },
+				input.revision,
+				actor,
+				at,
+				context,
+				{
+					kind: 'lineRemoved',
+					comment: input.comment ?? input.cancel.note,
+					detail: {
+						reason: input.cancel.reason,
+						waiting: true,
+						sku: cancelled.map(({ line }) => line.sku).join(','),
+						quantity: cancelled.reduce((sum, { count }) => sum + count, 0),
+						title: cancelled.map(({ line }) => line.title.en).join(', '),
+						amountINR: round2(
 							cancelled.reduce(
-								(sum, { line, count }) => sum + (line.lineTotalINR * count) / line.quantity,
+								(sum, { line, count }) =>
+									sum + ((line.lineTotalINR - line.couponINR) * count) / line.quantity,
 								0,
-							) * 100,
-						) / 100,
+							),
+						),
+					},
 				},
-			});
+			);
+			// The last waiting pieces gone and every parcel delivered: the order is delivered now (review A5), as a
+			// parcel's own Delivered would have made it.
+			if (!shipmentProgress(settled.lines, shipments).allDelivered) return { order: settled, delivered: false };
+			const done: Order = {
+				...settled,
+				status: 'delivered',
+				closedAt: at,
+				statusTimeline: [...settled.statusTimeline, { status: 'delivered', at }],
+				history: [
+					...settled.history,
+					historyEntry(actor, at, 'status', { from: settled.status, to: 'delivered' }),
+				],
+			};
+			return { order: await this.orders.update(done, settled.revision, context, metaOf(done)), delivered: true };
 		});
+		if (saved.delivered) {
+			await this.notices?.send(
+				saved.order,
+				['order_delivered'],
+				await this.parcelFacts(
+					saved.order,
+					shipments.findLast((row) => shipmentStatusOf(row) === 'delivered'),
+				),
+				`order:${id}:delivered`,
+			);
+		}
+		return saved.order;
 	}
 
 	/**
@@ -1503,6 +1554,13 @@ export class AdminOrdersService {
 			'Someone else changed this order first',
 		);
 	}
+}
+
+const round2 = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
+
+/** The coupon shares the order's lines carry, in rupees. */
+function lineCoupons(lines: readonly OrderLine[]): number {
+	return round2(lines.reduce((sum, line) => sum + line.couponINR, 0));
 }
 
 export function historyEntry(

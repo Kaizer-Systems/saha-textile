@@ -69,6 +69,11 @@ export const OrderPayment = z.object({
 	state: PaymentRecordState,
 	/** Rupees this payment counts for on the order. */
 	amountINR: PriceINR,
+	/**
+	 * Given back so far on a payment still received (part refunds, and a kept PayPal charge), so the order's balance
+	 * stops counting it. A Refunded payment counts in full; absent reads as nothing given back.
+	 */
+	refundedINR: PriceINR.optional(),
 	/** The currency the money moved in, and the amount in it. */
 	currency: z.string().length(3),
 	amount: z.number().nonnegative(),

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerService } from '../src/ledger/ledger.service';
@@ -51,6 +52,57 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 	);
 	return { service, books, audit, gstReturns };
 }
+
+describe('a role’s first ledger made at the same moment twice (review B8)', () => {
+	it('is made once: the second finds the first, and any other failure is passed on', async () => {
+		const made = build();
+		made.books.saveLedger.mockImplementationOnce(async () => {
+			throw new StaleRevisionError('ledger', 'led_role_customer_wallet');
+		});
+		made.books.chart
+			.mockResolvedValueOnce({
+				groups: [...GROUPS, { id: 'grp_cl', systemKey: 'current_liabilities', nature: 'liability' }],
+				ledgers: [],
+			})
+			.mockResolvedValueOnce({
+				groups: GROUPS,
+				ledgers: [{ id: 'led_role_customer_wallet', active: true, roles: ['customer_wallet'] }],
+			});
+		expect(
+			await made.service.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', null),
+		).toBe('led_role_customer_wallet');
+		// The fixed id belongs to a switched-off ledger: one new active ledger under its own id, never the old one.
+		const off = build({
+			groups: [...GROUPS, { id: 'grp_cl', systemKey: 'current_liabilities', nature: 'liability' }],
+		});
+		off.books.saveLedger.mockImplementationOnce(async () => {
+			throw new StaleRevisionError('ledger', 'led_role_customer_wallet');
+		});
+		const id = await off.service.ensureRoleLedger(
+			'customer_wallet',
+			'Shop wallet balances',
+			'current_liabilities',
+			null,
+		);
+		expect(id).toMatch(/^led_[0-9a-f-]{36}$/);
+		expect(off.books.saveLedger).toHaveBeenCalledTimes(2);
+		expect(off.books.saveLedger).toHaveBeenLastCalledWith(
+			expect.objectContaining({ id, roles: ['customer_wallet'], active: true }),
+			null,
+		);
+		// Any other failure is passed on.
+		const down = build({
+			groups: [...GROUPS, { id: 'grp_cl', systemKey: 'current_liabilities', nature: 'liability' }],
+		});
+		const failure = new Error('db down');
+		down.books.saveLedger.mockImplementationOnce(async () => {
+			throw failure;
+		});
+		await expect(
+			down.service.ensureRoleLedger('customer_wallet', 'Shop wallet balances', 'current_liabilities', null),
+		).rejects.toBe(failure);
+	});
+});
 
 describe('a ledger playing a role', () => {
 	it('is the active ledger with that role when the books have one', async () => {

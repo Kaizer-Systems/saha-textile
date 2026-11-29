@@ -156,7 +156,8 @@ describe('Shop checkout (shop01–shop17)', () => {
 			['cartEmpty', 'chk_pay_off_cartEmpty'],
 			['lineProblem', 'chk_pay_off_lineProblem'],
 			['deliveryAbroadNotOffered', 'chk_pay_off_deliveryAbroadNotOffered'],
-			['noGateway', 'chk_pay_off_noGateway'],
+			// Revision 6, C5: with no gateway the Payment box gives the notice, and Pay keeps its amount, off.
+			['noGateway', 'chk_pay_amount(₹23,050)'],
 		]) {
 			quoteData.set(quote({ payBlocked: reason }));
 			expect(page.payWords()).toBe(words);

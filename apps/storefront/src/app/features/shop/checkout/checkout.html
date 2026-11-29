@@ -347,7 +347,17 @@
 										<h4>{{ 'chk_payment' | transloco }}</h4>
 									</div>
 									<div class="checkout-detail">
-										@if (q(); as quote) { @if (quote.currency === 'INR') {
+										@if (q(); as quote) { @if (quote.payBlocked === 'noGateway') {
+										<!-- Revision 6, C5: the gateway's keys aren't set here, so say so before Pay, not after. -->
+										<div
+											class="alert alert-warning d-flex align-items-center mb-0 gap-2"
+											id="chk_pay_not_open"
+											role="status"
+										>
+											<i class="ri-error-warning-line"></i>
+											<span>{{ 'chk_online_payment_not_open' | transloco }}</span>
+										</div>
+										} @else { @if (quote.currency === 'INR') {
 										<p class="text-content mb-0">{{ 'chk_pay_inr_help' | transloco }}</p>
 										} @else {
 										<p class="text-content mb-0">
@@ -355,7 +365,7 @@
 											<b>{{ money(quote.totals.total) }}</b>
 											{{ 'chk_pay_paypal_help_rest' | transloco }}
 										</p>
-										} @if (quote.notes.includes('payFromIndiaInRupees')) {
+										} } @if (quote.notes.includes('payFromIndiaInRupees')) {
 										<div
 											class="alert alert-info d-flex align-items-start mt-3 mb-0 gap-2"
 											role="status"

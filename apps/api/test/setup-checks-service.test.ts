@@ -106,7 +106,7 @@ describe('the setup still to finish', () => {
 			['location_no_bank', 'loc_cash', { name: 'Place loc_cash' }],
 			['state_no_payroll_rules', '27', { state: '27', count: 2 }],
 			['state_no_payroll_rules', '33', { state: '33', count: 1 }],
-			['gateway_keys_missing', 'inr', {}],
+			['gateway_keys_missing', 'inr', { gateway: 'CCAvenue' }],
 			['paypal_keys_missing', 'paypal', {}],
 			['messages_not_set_up', 'msg91', {}],
 			['pf_numbers_missing', 'uan', { count: 3 }],

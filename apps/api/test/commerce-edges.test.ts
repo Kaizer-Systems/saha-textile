@@ -507,6 +507,25 @@ describe('currency', () => {
 		expect(marked[1]?.shopRateFromINR).toBeCloseTo(0.0132, 10);
 	});
 
+	it('offers only rupees while PayPal’s keys are missing, and every currency once they are set (revision 6, C5)', async () => {
+		const repo = {
+			listEnabled: vi.fn(async () => [
+				{ code: 'INR', rateFromINR: 1 },
+				{ code: 'USD', rateFromINR: 0.012 },
+			]),
+		};
+		const config = (paypal: Record<string, unknown>) =>
+			({ payments: { ccavenue: { configured: true }, paypal }, deployEnv: 'development' }) as never;
+		const off = await new CurrencyService(repo as never, null, config({})).listForShop();
+		expect(off.map((row) => row.code)).toEqual(['INR']);
+		const on = await new CurrencyService(
+			repo as never,
+			null,
+			config({ clientId: 'id', clientSecret: 'secret', env: 'sandbox' }),
+		).listForShop();
+		expect(on.map((row) => row.code)).toEqual(['INR', 'USD']);
+	});
+
 	it('serves the controller, defaulting to rupees', async () => {
 		const service = { listForShop: vi.fn(async () => 'list'), convert: vi.fn(async () => 'converted') };
 		const controller = new CurrencyController(service as never);

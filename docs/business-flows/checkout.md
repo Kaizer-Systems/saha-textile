@@ -41,10 +41,10 @@ The page is built from the theme's checkout markup (`checkout-section-2`, `check
 
 The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default, which older clients get without sending it) or `{ kind: 'business', businessName, gstin, taxId }`.
 
-| Billing address | What a business may give | Refused with |
-| --- | --- | --- |
-| In India | Business name and, optionally, a GSTIN. The GSTIN's shape, State code and check digit are checked by the contract (`Gstin`); its first two digits must be the billing address's GST State code. | `buyer_gstin_state_mismatch`, `buyer_tax_id_in_home_country` |
-| Abroad | Business name and, optionally, the business's own tax ID (3–40 characters). It is printed on the invoice; it gives no GST input credit. | `buyer_gstin_abroad` |
+| Billing address | What a business may give                                                                                                                                                                        | Refused with                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| In India        | Business name and, optionally, a GSTIN. The GSTIN's shape, State code and check digit are checked by the contract (`Gstin`); its first two digits must be the billing address's GST State code. | `buyer_gstin_state_mismatch`, `buyer_tax_id_in_home_country` |
+| Abroad          | Business name and, optionally, the business's own tax ID (3–40 characters). It is printed on the invoice; it gives no GST input credit.                                                         | `buyer_gstin_abroad`                                         |
 
 The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1. Live GSTIN name lookup is not built yet. The shop's Personal / Business screens wait for their picture brief; until then the shop sends `personal`.
 
@@ -109,13 +109,15 @@ The shopper types a code into the coupon box; up to five codes go with the quote
 
 `payBlocked` names the reason, and Pay's own label says it in place of the amount:
 
-| `payBlocked`               | Pay reads                           | Also on the page                                   |
-| -------------------------- | ----------------------------------- | -------------------------------------------------- |
-| `cartEmpty`                | Your bag is empty                   |                                                    |
-| `lineProblem`              | Check the pieces marked above       | The line's reason in the cart page's words, in red |
-| `pieceCannotShip`          | Remove the piece that can't be sent | The line's reason with **Remove**                  |
-| `deliveryAbroadNotOffered` | We deliver only within India        |                                                    |
-| `noGateway`                | Choose another currency to pay      |                                                    |
+| `payBlocked`               | Pay reads                           | Also on the page                                                                                                                                                                 |
+| -------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cartEmpty`                | Your bag is empty                   |                                                                                                                                                                                  |
+| `lineProblem`              | Check the pieces marked above       | The line's reason in the cart page's words, in red                                                                                                                               |
+| `pieceCannotShip`          | Remove the piece that can't be sent | The line's reason with **Remove**                                                                                                                                                |
+| `deliveryAbroadNotOffered` | We deliver only within India        |                                                                                                                                                                                  |
+| `noGateway`                | Pay and the amount, off             | In the Payment box, in place of the payment help: "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |
+
+**Without the gateway keys (revision 6, C5).** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid until the keys are in. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
 
 A line marked for `lineProblem` is one the cart reports as unavailable, out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
 

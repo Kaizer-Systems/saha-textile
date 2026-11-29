@@ -260,15 +260,16 @@ export class Checkout {
 
 	/**
 	 * Pay's own words (owner, 21 Nov: option 1, the reason on the button): the amount, or why Pay is off
-	 * (bag empty, a piece marked above, delivery only within India, another currency, a piece that
-	 * can't be sent).
+	 * (bag empty, a piece marked above, delivery only within India, a piece that can't be sent). With no
+	 * gateway, the Payment box carries the notice and Pay shows its amount, off.
 	 */
 	payWords(): string {
 		const q = this.q();
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		if (!q) return t('chk_pay');
 		if (q.payBlocked === 'pieceCannotShip') return t('chk_remove_cannot_ship');
-		if (q.payBlocked) return t(`chk_pay_off_${q.payBlocked}`);
+		// Revision 6, C5: with no gateway the Payment box says why; Pay keeps its amount and stays off.
+		if (q.payBlocked && q.payBlocked !== 'noGateway') return t(`chk_pay_off_${q.payBlocked}`);
 		const total = this.money(q.totals.total);
 		return q.currency === 'INR' ? t('chk_pay_amount', { amount: total }) : t('chk_pay_paypal', { amount: total });
 	}

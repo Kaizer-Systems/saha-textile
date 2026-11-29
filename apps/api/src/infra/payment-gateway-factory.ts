@@ -11,6 +11,14 @@ import type { PaymentGatewayPort, PaymentRequestPort } from '@saha-textile/core-
 import type { AppConfig } from '../config/app-config';
 import { UnavailablePaymentGateway } from './unavailable-payment-gateway.adapter';
 
+/** The INR gateway as staff see it named (revision 6, C5: the "Setup to finish" row says whose keys are missing). */
+export const INR_GATEWAY_NAME = 'CCAvenue';
+
+/** Revision 6, C5: whether this environment has each gateway's keys, as checkout and the shop's currencies read it. */
+export function gatewayKeysOf(config: AppConfig): { inr: boolean; paypal: boolean } {
+	return { inr: config.payments.ccavenue.configured, paypal: payPalConfigOf(config).configured };
+}
+
 /**
  * The one place that names the INR gateway's vendor. Replacing CCAvenue means another adapter
  * here and nothing else. A value the adapter refuses stops the boot, naming the setting.

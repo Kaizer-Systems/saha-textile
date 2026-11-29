@@ -1071,6 +1071,7 @@
 	"chk_pay_off_lineProblem": "Check the pieces marked above",
 	"chk_pay_off_deliveryAbroadNotOffered": "We deliver only within India",
 	"chk_pay_off_noGateway": "Choose another currency to pay",
+	"chk_online_payment_not_open": "Online payment isn’t open yet. Your bag is saved: please come back soon, or write to us at the address below and we’ll help.",
 	"chk_pay_failed": "The payment couldn’t start. Nothing was charged; please try again.",
 	"chk_quote_failed": "We couldn’t work out the total just now. Please try again.",
 	"chk_line_coupon": "{{code}}: −{{amount}}",

@@ -12,7 +12,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
-import { payPalConfigOf } from '../infra/payment-gateway-factory';
+import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factory';
 import {
 	BANK_REPOSITORY,
 	CASH_REPOSITORY,
@@ -76,7 +76,7 @@ export class SetupChecksService {
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
 			ruleStates: rules.states.map((s) => s.stateCode),
-			gateway: { inr: this.config.payments.ccavenue.configured, paypal: payPalConfigOf(this.config).configured },
+			gateway: { ...gatewayKeysOf(this.config), inrName: INR_GATEWAY_NAME },
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,

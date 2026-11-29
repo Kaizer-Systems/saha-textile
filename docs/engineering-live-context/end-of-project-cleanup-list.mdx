@@ -158,6 +158,12 @@ The pull request page (brief `E5WE6RSF2AJvpxDyDA1EJt`) replaced these on screen;
 | PR2 | The old list read: open pull requests without checks or size                                                      | `VendorReadsService.pulls`, `githubAdapter.pulls`, `toPull`, `pullRequestSchema`, `pullRequestsAnswerSchema`                             | `GET …/github/pulls?state=` (`PullsService.list`, `pullRowSchema`)                            | Their own tests                                          |
 | PR3 | The dropdown caret drawn with `::after`, which a `<select>` never shows                                           | `.rc-select::after` in `apps/release-console/src/styles.css`                                                                             | `.rc-select::picker-icon` (customizable select)                                               | Nothing                                                  |
 
+## Brief 26 revision 6 (2026-11-29)
+
+| #   | Piece                                                                       | Files                                                                              | Replaced by                                                                              |
+| --- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| R61 | The shop word "Choose another currency to pay", no longer shown on Pay (C5) | `chk_pay_off_noGateway` in `apps/storefront/public/assets/i18n/en.json`, `bn.json` | The Payment box's notice `chk_online_payment_not_open`, with Pay showing its amount, off |
+
 ## Decided, so not on this list (2026-11-16)
 
 The owner chose to remove these with the Legal Pages build instead of keeping them for the end:

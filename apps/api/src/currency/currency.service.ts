@@ -8,6 +8,8 @@ import {
 	roundMoney,
 } from '@saha-textile/core-domain';
 
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { gatewayKeysOf } from '../infra/payment-gateway-factory';
 import { CURRENCY_REPOSITORY, SITE_SETTINGS_REPOSITORY } from '../infra/tokens';
 
 export interface ConversionResult {
@@ -28,19 +30,26 @@ export class CurrencyService {
 		@Optional()
 		@Inject(SITE_SETTINGS_REPOSITORY)
 		private readonly settings: Pick<SiteSettingsRepository, 'get'> | null = null,
+		@Optional() @Inject(APP_CONFIG) private readonly config: AppConfig | null = null,
 	) {}
 
 	listEnabled(): Promise<Currency[]> {
 		return this.currencies.listEnabled();
 	}
 
-	/** The enabled currencies with the rate the shop shows prices at (the markup on all but rupees). */
+	/**
+	 * The enabled currencies with the rate the shop shows prices at (the markup on all but rupees). Revision 6, C5:
+	 * while PayPal's keys are missing nothing but rupees can be paid, so the chooser offers only rupees and a shopper
+	 * abroad meets the checkout's notice before paying, not a refusal after.
+	 */
 	async listForShop(): Promise<ShopCurrency[]> {
-		const [rows, fx] = await Promise.all([
+		const foreignPayable = !this.config || gatewayKeysOf(this.config).paypal;
+		const [enabled, fx] = await Promise.all([
 			this.currencies.listEnabled(),
 			this.settings?.get('fx').then((value) => FxSettings.parse(value ?? {})) ??
 				Promise.resolve(FxSettings.parse({})),
 		]);
+		const rows = foreignPayable ? enabled : enabled.filter((row) => row.code === HOME_CURRENCY);
 		return rows.map((row) => ({
 			...row,
 			shopRateFromINR:

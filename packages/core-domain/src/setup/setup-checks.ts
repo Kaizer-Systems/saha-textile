@@ -28,7 +28,8 @@ export interface SetupFacts {
 	/** The States the payroll rules in force cover. */
 	ruleStates: readonly string[];
 	/** Online payment in rupees, and PayPal for other currencies: whether their keys are set. */
-	gateway: { inr: boolean; paypal: boolean };
+	/** Revision 6, C5: whether each gateway's keys are set here, and the INR gateway's name for the row. */
+	gateway: { inr: boolean; inrName: string; paypal: boolean };
 	/** Messages really go out (MSG91 set up), not only to the server's log. */
 	messages: boolean;
 	/** People the latest payroll run took PF or ESI from, with no UAN or ESI number on their record. */
@@ -58,7 +59,13 @@ export function setupItems(facts: SetupFacts): SetupItem[] {
 		if (!covered.has(p.stateCode)) missing.set(p.stateCode, (missing.get(p.stateCode) ?? 0) + 1);
 	for (const [state, count] of [...missing].sort(([a], [b]) => a.localeCompare(b)))
 		items.push({ check: 'state_no_payroll_rules', key: state, params: { state, count }, recordId: null });
-	if (!facts.gateway.inr) items.push({ check: 'gateway_keys_missing', key: 'inr', params: {}, recordId: null });
+	if (!facts.gateway.inr)
+		items.push({
+			check: 'gateway_keys_missing',
+			key: 'inr',
+			params: { gateway: facts.gateway.inrName },
+			recordId: null,
+		});
 	if (!facts.gateway.paypal) items.push({ check: 'paypal_keys_missing', key: 'paypal', params: {}, recordId: null });
 	if (!facts.messages) items.push({ check: 'messages_not_set_up', key: 'msg91', params: {}, recordId: null });
 	if (facts.pfMissing)

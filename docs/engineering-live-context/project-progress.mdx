@@ -4310,6 +4310,15 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   `7361dcfe`, `18affec3`). Open: the 14 starting audit report templates, deep links that open the item's pop-up,
   the revision letter, "In plain words" for leave rules, accepting opening leave above a cap from the worklist, and
   the browser check of every brief-26 screen.
+- 2026-11-29 — [DONE] **Brief 26 revision 6 approved ("Approve all") and built** on feat/combined-after-pr6 (not
+  pushed). C1 Send stock and the transfer page's tax and lost-goods rows (`6dff7106`), C4 TDS rows on the payment
+  voucher print with data migration 0017 (`312ea5de`), C5 the shop's notice without gateway keys, rupees only
+  without PayPal, Setup rows naming the gateway, C2 card machine payouts on Settlements, C3 the balance sheet's
+  capital account, C6 Form 16 Part B, each with year-of-books checks on test databases. The browser check on own
+  ports (API 4097, admin 4311) found and fixed: an empty worklist for owners whose access comes from a role
+  (`9aaaad16`, `@ResolvePermissions`), Form 16's title and footer, the Received step of a transfer received short,
+  and three wordings. C7 (TDS when a bill is booked) and G4 (tax balances by side) wait for the CA (D12.7, G4);
+  F11 asks the CA for Form 16's number under the 2026 Rules.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

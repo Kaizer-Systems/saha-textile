@@ -1129,7 +1129,7 @@ export class AdminOrdersService {
 			events: [{ at, status: 'shipped', note: comment }],
 			status: 'shipped',
 			extraDeliveryINR: shipped.extraDeliveryINR,
-			extraInvoiceId: null,
+			extraBilledBy: null,
 			createdBy: actor.id,
 			createdAt: at,
 		};
@@ -1138,7 +1138,7 @@ export class AdminOrdersService {
 		// left (CGST s.31): a shipment recorded late still belongs to that day's month and return.
 		// Q1 (developer, 30 Nov): a split's extra delivery charge, kept on the parcel it was set on, is billed on the
 		// invoice of the parcel sent separately: the next one to leave.
-		const unbilled = existing.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraInvoiceId);
+		const unbilled = existing.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraBilledBy);
 		const invoice = await this.invoicesSvc?.issueAtDispatch(
 			{
 				order: { ...order, lines: next },
@@ -1155,7 +1155,10 @@ export class AdminOrdersService {
 		// Billed once: the parcels whose charge that invoice carries say so.
 		if (invoice?.extraDeliveryINR)
 			for (const parcel of unbilled)
-				await this.shipments.save({ ...parcel, extraInvoiceId: invoice.id }, context);
+				await this.shipments.save(
+					{ ...parcel, extraBilledBy: { kind: 'taxInvoice', id: invoice.id } },
+					context,
+				);
 		return { shipment, lines: next };
 	}
 

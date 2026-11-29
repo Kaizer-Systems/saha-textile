@@ -419,10 +419,13 @@ export const Shipment = z.object({
 	/** OD11: the extra delivery charge staff added when splitting the order into this parcel (₹0 when none). */
 	extraDeliveryINR: z.number().nonnegative().default(0),
 	/**
-	 * Q1 (developer, 30 Nov): the tax invoice that billed `extraDeliveryINR`, the invoice of the parcel sent separately;
-	 * null until a later parcel leaves (or when there is no charge).
+	 * Q1 (developer, 30 Nov): the document that billed `extraDeliveryINR`: the tax invoice of the parcel sent separately,
+	 * or a debit note against the invoice that already billed its pieces (s.34(3)); null until a later parcel leaves.
 	 */
-	extraInvoiceId: z.string().nullable().default(null),
+	extraBilledBy: z
+		.object({ kind: z.enum(['taxInvoice', 'debitNote']), id: z.string() })
+		.nullable()
+		.default(null),
 	createdBy: z.string().nullable(),
 	createdAt: IsoDateTime,
 });

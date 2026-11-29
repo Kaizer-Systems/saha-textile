@@ -249,7 +249,7 @@ describe('the first parcel', () => {
 		const made = build({ invoice: { id: 'ti_9', extraDeliveryINR: 150 } });
 		await toShipped(made.service, { lineIds: ['a'], extraDeliveryINR: 150 });
 		expect(made.dispatched[0]).toMatchObject({ extraDeliveryINR: 0 });
-		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 150, extraInvoiceId: null });
+		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 150, extraBilledBy: null });
 		await made.service.addParcel(
 			'ord_1',
 			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
@@ -257,7 +257,7 @@ describe('the first parcel', () => {
 			NOW,
 		);
 		expect(made.dispatched[1]).toMatchObject({ extraDeliveryINR: 150 });
-		expect(made.shipments[0]).toMatchObject({ extraInvoiceId: 'ti_9' });
+		expect(made.shipments[0]).toMatchObject({ extraBilledBy: { kind: 'taxInvoice', id: 'ti_9' } });
 		// An invoice that didn't carry it (the parcel's pieces were invoiced before) leaves it unbilled.
 		const earlier = build({ invoice: { id: 'ti_8', extraDeliveryINR: 0 } });
 		await toShipped(earlier.service, { lineIds: ['a'], extraDeliveryINR: 150 });
@@ -267,7 +267,7 @@ describe('the first parcel', () => {
 			STAFF,
 			NOW,
 		);
-		expect(earlier.shipments[0]).toMatchObject({ extraInvoiceId: null });
+		expect(earlier.shipments[0]).toMatchObject({ extraBilledBy: null });
 	});
 
 	it('starts a balance for an older order that had none', async () => {

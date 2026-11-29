@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { cardSalesDay, payoutProblem, payoutsOf, settlementRows } from '../src/settlements/settlement-rules';
+import {
+	cardSalesDay,
+	payoutExpectation,
+	payoutProblem,
+	payoutsOf,
+	settlementRows,
+} from '../src/settlements/settlement-rules';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 
@@ -168,5 +174,49 @@ describe('a card machine’s payout (revision 6, C2)', () => {
 		expect(cardSalesDay({ date: '2026-11-12', salesDate: '2026-11-10' })).toBe('2026-11-10');
 		expect(cardSalesDay({ date: '2026-11-12', salesDate: null })).toBe('2026-11-11');
 		expect(cardSalesDay({ date: '2026-12-01', salesDate: null })).toBe('2026-11-30');
+	});
+});
+
+describe('a payout against what its payments should have brought (brief 26 revision 8, R8-D2, E4)', () => {
+	const row = (
+		grossPaise: number,
+		chargesPaise: number,
+		gstPaise: number,
+		expectedChargesPaise: number | null,
+		keptBackPaise = 0,
+	) => ({
+		grossPaise,
+		chargesPaise,
+		gstPaise,
+		keptBackPaise,
+		expectedChargesPaise,
+	});
+
+	it('expects each row less what its payment said it would cost, and names the payments that cost more', () => {
+		// One payment cost ₹16 more than agreed (₹236 against ₹220); the other cost what was expected.
+		expect(payoutExpectation([row(500_000, 20_000, 3_600, 22_000), row(340_000, 15_000, 3_400, 18_400)])).toEqual({
+			expectedPaise: 799_600,
+			differencePaise: -1_600,
+			differingRows: 1,
+		});
+	});
+
+	it('takes a row with nothing expected as it came, and what was kept back off both sides', () => {
+		expect(
+			payoutExpectation([row(300_000, 12_000, 2_160, 14_160, 105_000), row(200_000, 8_000, 1_440, null)]),
+		).toEqual({
+			expectedPaise: 371_400,
+			differencePaise: 0,
+			differingRows: 0,
+		});
+	});
+
+	it('has nothing to say when no payment in it said what it would cost', () => {
+		expect(payoutExpectation([row(100_000, 2_000, 360, null)])).toEqual({
+			expectedPaise: null,
+			differencePaise: 0,
+			differingRows: 0,
+		});
+		expect(payoutExpectation([])).toEqual({ expectedPaise: null, differencePaise: 0, differingRows: 0 });
 	});
 });

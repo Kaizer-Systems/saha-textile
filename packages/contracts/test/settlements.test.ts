@@ -39,6 +39,7 @@ const saved = {
 			orderNumber: 'ST-2611-482190',
 			paymentId: 'pay_1',
 			cardSalesPaise: null,
+			expectedChargesPaise: null,
 		},
 	],
 	grossPaise: 1_250_000,
@@ -46,6 +47,9 @@ const saved = {
 	gstPaise: 4_500,
 	keptBackPaise: 0,
 	netPaise: 1_220_500,
+	expectedPaise: null,
+	differencePaise: 0,
+	differingRows: 0,
 	matched: 1,
 	locationId: null,
 	voucherId: 'vch_41',
@@ -155,6 +159,7 @@ describe('saved payouts', () => {
 			salesDate: null,
 			keptBackPaise: 0,
 			cardSalesPaise: null,
+			expectedChargesPaise: null,
 		});
 		expect(SettlementRow.parse({ ...loose, salesDate: '2026-11-11', cardSalesPaise: 1_850_000 })).toMatchObject({
 			salesDate: '2026-11-11',
@@ -216,7 +221,13 @@ describe('the settlements list', () => {
 			to: '2026-11-30',
 			page: 1,
 			pageSize: 20,
+			show: 'all',
 		});
+		// Revision 8 (E4): only the payouts that differ, and nothing else.
+		expect(SettlementListQuery.parse({ from: '2026-11-01', to: '2026-11-30', show: 'differences' }).show).toBe(
+			'differences',
+		);
+		refused(SettlementListQuery.safeParse({ from: '2026-11-01', to: '2026-11-30', show: 'some' }).success);
 		expect(
 			SettlementListQuery.parse({
 				kind: 'cod',
@@ -252,6 +263,7 @@ describe('the settlements list', () => {
 			items: [saved],
 			total: 1,
 			counts: { gateway: 1, cod: 0, card_machine: 0 },
+			differences: 0,
 			unsettled: [unsettled],
 		};
 		expect(SettlementList.parse(list)).toEqual(list);

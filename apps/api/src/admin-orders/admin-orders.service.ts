@@ -58,6 +58,8 @@ import {
 	openTooLong,
 	type AdminOrderRepository,
 	type AuditLogRepository,
+	type BankRepository,
+	type SettlementRepository,
 	type OrderNotice,
 	type AdminUserRepository,
 	type BusinessRepository,
@@ -83,6 +85,7 @@ import {
 	ADMIN_ORDER_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	BANK_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	EINVOICE_PORT,
 	EWAYBILL_PORT,
@@ -90,6 +93,7 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -314,7 +318,29 @@ export class AdminOrdersService {
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
 		/** Brief 26 N10: an order cancelled (and its tax invoice with it) goes into the audit trail. */
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
+		/** Brief 26 revision 8 (E3): the payout that paid each gateway payment; last, as they are optional. */
+		@Optional()
+		@Inject(SETTLEMENT_REPOSITORY)
+		private readonly settlementsRepo: Pick<SettlementRepository, 'payoutsOf'> | null = null,
+		@Optional() @Inject(BANK_REPOSITORY) private readonly bankAccounts: Pick<BankRepository, 'get'> | null = null,
 	) {}
+
+	/** Brief 26 revision 8 (E3): which payout paid each of an order's gateway payments, and into which bank. */
+	private async payoutsOf(payments: readonly OrderPayment[]): Promise<AdminOrderDetail['payouts']> {
+		const ids = payments.filter((p) => p.gateway).map((p) => p.id);
+		if (!this.settlementsRepo || !ids.length) return {};
+		const found = await this.settlementsRepo.payoutsOf(ids);
+		const entries = await Promise.all(
+			found.map(async (f) => {
+				const bank = await this.bankAccounts?.get(f.bankAccountId);
+				return [
+					f.paymentId,
+					{ payoutReference: f.payoutReference, date: f.date, bankName: bank?.shortName ?? '' },
+				];
+			}),
+		);
+		return Object.fromEntries(entries);
+	}
 
 	/** Without the e-document settings (tests), the old rule stands: business orders need an IRN. */
 	private eInvoiceEnabled(): Promise<boolean> {
@@ -502,6 +528,7 @@ export class AdminOrdersService {
 			requests,
 			shipments,
 			parcels: parcelProgressOf(order, shipments),
+			payouts: await this.payoutsOf(payments),
 			allowedNext: allowedNextStatuses(machine, rules),
 			attention: attentionOf(order, requests, settings, now),
 			credit: await this.credit(order),

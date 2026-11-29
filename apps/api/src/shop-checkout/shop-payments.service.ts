@@ -21,6 +21,7 @@ import {
 	CouponUsedUpError,
 	attemptIdFor,
 	decidePaymentResult,
+	expectedSettlement,
 	holdIsLive,
 	nextAttemptCheck,
 	paymentPopup,
@@ -153,7 +154,7 @@ export class ShopPaymentsService {
 		/** Brief 26 revision 8 (E2): a gateway takes payments only once it has a bank to pay into; last, like the above. */
 		@Optional()
 		@Inject(PaymentRoutingService)
-		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady'> | null = null,
+		private readonly routing: Pick<PaymentRoutingService, 'gatewayReady' | 'current'> | null = null,
 		// Payment disputes (30 Nov 2026): PayPal's dispute and reversal notices make drafts for staff to confirm; last.
 		@Optional()
 		@Inject(PaymentDisputesService)
@@ -642,7 +643,7 @@ export class ShopPaymentsService {
 		context: TransactionContext,
 	): Promise<OrderPayment> {
 		const receivable = status.receivable;
-		return {
+		const payment: OrderPayment = {
 			id: `pay_${randomUUID()}`,
 			orderId: attempt.orderId,
 			method: 'gateway',
@@ -672,6 +673,9 @@ export class ShopPaymentsService {
 			recordedBy: null,
 			recordedAt: now.toISOString(),
 		};
+		// Brief 26 revision 8 (R8-D2): what it should bring into a payout, from the gateway's record or agreed charge.
+		const agreed = (await this.routing?.current())?.expectedCharges ?? {};
+		return { ...payment, expected: expectedSettlement(payment, agreed, status.wayOfPaying) };
 	}
 
 	/** The order is placed: its pieces leave the shopper's bag and its coupons count as used. */

@@ -10,11 +10,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { FxGateway } from '@core/fx/fx.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 
+import { payoutDifference } from './payout-difference';
 import { SettlementImportPopup } from './settlement-import-popup';
 import { SettlementView } from './settlement-view';
 import { SETTLEMENT_TABS, SettlementsPage } from './settlements-page';
@@ -105,6 +107,22 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: SettlementsGateway, useValue: settlements },
+			// Revision 8 (E4): Paid into starts at the gateway's own bank, from Settings › Payment method.
+			{
+				provide: FxGateway,
+				useValue: {
+					routing: () =>
+						of({
+							settings: {
+								paysInto: {
+									ccavenue: [{ bankAccountId: 'bank_9', from: '2026-11-01' }],
+									razorpay: [],
+									paypal: [],
+								},
+							},
+						}),
+				},
+			},
 			{
 				provide: BanksGateway,
 				useValue: { list: vi.fn(() => of({ items: [{ id: 'bank_1', shortName: 'HDFC 1234' }] })) },
@@ -165,6 +183,7 @@ describe('the Settlements page', () => {
 			...accountsRange({ period: 'this_month' }),
 			page: 1,
 			pageSize: 20,
+			show: 'all',
 		});
 		expect(page.rows()).toHaveLength(2);
 		const unsettled = element(fixture, '#stl_unsettled')?.textContent ?? '';
@@ -397,6 +416,11 @@ describe('importing a payout file', () => {
 		const { fixture, page } = mount(SettlementImportPopup, { preview });
 		await settle(fixture);
 		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		// Revision 8 (E4): Paid into starts at CCAvenue's own bank, and says so.
+		expect(page.bankAccountId()).toBe('bank_9');
+		fixture.detectChanges();
+		expect(fixture.nativeElement.textContent).toContain('stl_paid_into_default');
+		page.bankAccountId.set('');
 		expect(page.ready()).toBe(false);
 		await page.check();
 		expect(preview).not.toHaveBeenCalled();
@@ -571,5 +595,78 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		fixture.detectChanges();
 		expect(fixture.nativeElement.textContent).toContain('stl_col_card_sales');
 		expect(fixture.nativeElement.textContent).toContain('stl_card_sales_of');
+	});
+});
+
+describe('payouts checked against what their payments should have brought (brief 26 revision 8, E4)', () => {
+	it('words a payout’s difference, or says nothing when no payment said what it would cost', () => {
+		expect(payoutDifference({ expectedPaise: null })).toBeNull();
+		expect(payoutDifference({})).toBeNull();
+		expect(payoutDifference({ expectedPaise: 100 })).toEqual({
+			key: 'stl_difference_none',
+			params: {},
+			differs: false,
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: -1_600, differingRows: 1 })).toEqual({
+			key: 'stl_difference_more_one',
+			params: { amount: '₹16.00', count: 1 },
+			differs: true,
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: 500, differingRows: 2 })).toMatchObject({
+			key: 'stl_difference_less_many',
+			params: { count: 2 },
+		});
+		expect(payoutDifference({ expectedPaise: 100, differencePaise: 500 })).toMatchObject({
+			key: 'stl_difference_less_many',
+			params: { count: 0 },
+		});
+	});
+
+	it('shows only the gateway payouts that differ, and every payout again on a new kind', async () => {
+		const list = vi.fn(() => of({ ...LIST, differences: 1 }));
+		const { fixture, page } = mount(SettlementsPage, { list });
+		await settle(fixture);
+		const toggle = element(fixture, '#stl_differences') as HTMLButtonElement;
+		expect(toggle.textContent).toContain('1');
+		toggle.click();
+		await settle(fixture);
+		expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ show: 'differences', page: 1 }));
+		page.toggleDifferences();
+		expect(page.show()).toBe('all');
+		page.toggleDifferences();
+		page.setKind('cod');
+		await settle(fixture);
+		expect(page.show()).toBe('all');
+		expect(element(fixture, '#stl_differences')).toBeNull();
+	});
+
+	it('names what was expected and the difference when checking a gateway file, and on the payout’s page', async () => {
+		const checked = {
+			...settlement({ expectedPaise: 230_430, differencePaise: -1_600, differingRows: 1 }),
+			already: false,
+		};
+		const plain = { ...settlement({ payoutReference: 'UTR2', expectedPaise: null }), already: false };
+		const preview = vi.fn(() => of({ payouts: [checked, plain] }));
+		const { fixture, page } = mount(SettlementImportPopup, { preview });
+		await settle(fixture);
+		await page.readFile(csv('ccavenue.csv', CCAVENUE_FILE));
+		await page.check();
+		fixture.detectChanges();
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('stl_col_expected');
+		expect(text).toContain('stl_difference_more_one');
+		const view = mount(SettlementView, {});
+		view.page.start(settlement({ expectedPaise: 230_430, differencePaise: 0 }) as never, false);
+		view.fixture.detectChanges();
+		expect(view.fixture.nativeElement.textContent).toContain('stl_difference_none');
+	});
+
+	it('starts Paid into at no bank for a courier or a gateway it doesn’t know', async () => {
+		const { page } = mount(SettlementImportPopup, {});
+		page.setKind('cod');
+		expect(page.gatewayBank()).toBe('');
+		page.setKind('gateway');
+		page.provider.set('Razorpay');
+		expect(page.gatewayBank()).toBe('');
 	});
 });

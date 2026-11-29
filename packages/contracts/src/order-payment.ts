@@ -62,6 +62,18 @@ export const PayPalReceivable = z.object({
 });
 export type PayPalReceivable = z.infer<typeof PayPalReceivable>;
 
+/**
+ * Brief 26 revision 8 (R8-D2): what a gateway payment should bring into a payout, worked out when it succeeded: the
+ * gateway's own record (PayPal) or the agreed charge for its way of paying, with GST on the charge, in paise.
+ */
+export const PaymentExpected = z.object({
+	chargesPaise: z.number().int().nonnegative(),
+	gstPaise: z.number().int().nonnegative(),
+	netPaise: z.number().int(),
+	source: z.enum(['gateway', 'agreed']),
+});
+export type PaymentExpected = z.infer<typeof PaymentExpected>;
+
 export const OrderPayment = z.object({
 	id: Id,
 	orderId: Id,
@@ -89,6 +101,8 @@ export const OrderPayment = z.object({
 		.nullable()
 		.default(null),
 	paypal: PayPalReceivable.nullable().default(null),
+	/** Revision 8 (R8-D2): a gateway payment's expected charges and net, for checking its payout (older ones: none). */
+	expected: PaymentExpected.nullable().optional(),
 	/** Cash on delivery: who collects (our staff now; a courier's COD service later). */
 	collector: z.enum(['staff', 'courier']).nullable().default(null),
 	/** od08: the person who collected the cash ("Raju (delivery staff)"). */

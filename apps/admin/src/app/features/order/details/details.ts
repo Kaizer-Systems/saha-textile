@@ -459,6 +459,25 @@ export class Details {
 		return payment.receivedOn ? this.day(payment.receivedOn) : '—';
 	}
 
+	/** Brief 26 revision 8 (E3): what a gateway payment should bring into a payout, or the payout that paid it. */
+	payoutLine(payment: OrderPayment): string | null {
+		const paid = this.detail()?.payouts?.[payment.id];
+		if (paid)
+			return this.t(paid.bankName ? 'ord_payment_paid_out_bank' : 'ord_payment_paid_out', {
+				date: shortDate(paid.date),
+				reference: paid.payoutReference,
+				bank: paid.bankName,
+			});
+		const expected = payment.expected;
+		if (!expected || !payment.gateway) return null;
+		return this.t(`ord_payment_expected_${expected.source}`, {
+			gateway: this.t(`ord_gateway_${payment.gateway.id}`),
+			gross: rupees(payment.amountINR),
+			charges: rupees((expected.chargesPaise + expected.gstPaise) / 100),
+			net: rupees(expected.netPaise / 100),
+		});
+	}
+
 	/* ------------------------------------------------------------------ items, buyer */
 
 	/** od05: "ST-SLK-0118 · MRP ₹9,800 · ₹8,900", or the price alone. */

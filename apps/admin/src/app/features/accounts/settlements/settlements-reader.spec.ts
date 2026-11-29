@@ -300,7 +300,14 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 
 describe('the settlements gateway', () => {
 	it('names its query keys after the list it reads', () => {
-		const query = { kind: 'cod', from: '2026-11-01', to: '2026-11-30', page: 2, pageSize: 20 } as const;
+		const query = {
+			kind: 'cod',
+			from: '2026-11-01',
+			to: '2026-11-30',
+			page: 2,
+			pageSize: 20,
+			show: 'all',
+		} as const;
 		expect(SETTLEMENT_KEYS.all).toEqual(['settlements']);
 		expect(SETTLEMENT_KEYS.list(query)).toEqual(['settlements', 'list', query]);
 	});
@@ -313,9 +320,17 @@ describe('the settlements gateway', () => {
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/settlements`;
 		const calls: [() => unknown, string, string][] = [
 			[
-				() => gateway.list({ kind: 'gateway', from: '2026-11-01', to: '2026-11-30', page: 1, pageSize: 20 }),
+				() =>
+					gateway.list({
+						kind: 'gateway',
+						from: '2026-11-01',
+						to: '2026-11-30',
+						page: 1,
+						pageSize: 20,
+						show: 'differences',
+					}),
 				'GET',
-				'?kind=gateway&from=2026-11-01&to=2026-11-30&page=1&pageSize=20',
+				'?kind=gateway&from=2026-11-01&to=2026-11-30&page=1&pageSize=20&show=differences',
 			],
 			[() => gateway.one('st/1'), 'GET', '/st%2F1'],
 			[() => gateway.preview({} as never), 'POST', '/preview'],

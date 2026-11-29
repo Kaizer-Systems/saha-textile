@@ -35,6 +35,7 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 				gstPaise: 0,
 				salesDate: null,
 				keptBackPaise: 0,
+				expectedChargesPaise: null,
 				orderId: 'ord_1',
 				orderNumber: 'ST-1',
 				paymentId: 'pay_1',
@@ -46,6 +47,9 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		gstPaise: 0,
 		keptBackPaise: 0,
 		netPaise: 98,
+		expectedPaise: null,
+		differencePaise: 0,
+		differingRows: 0,
 		matched: 1,
 		voucherId: null,
 		fileName: 'payouts.csv',
@@ -91,15 +95,47 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		});
 		expect((await repo.get('s1'))?.netPaise).toBe(98);
 		expect(await repo.get('nope')).toBeNull();
-		const page = await repo.list({ kind: 'gateway', from: '2026-11-01', to: '2026-11-30', page: 1, pageSize: 1 });
-		expect([page.items.map((s) => s.id), page.total, page.counts]).toEqual([
+		const page = await repo.list({
+			kind: 'gateway',
+			from: '2026-11-01',
+			to: '2026-11-30',
+			page: 1,
+			pageSize: 1,
+			show: 'all',
+		});
+		expect([page.items.map((s) => s.id), page.total, page.counts, page.differences]).toEqual([
 			['s1'],
 			2,
 			{ gateway: 2, cod: 1, card_machine: 0 },
+			0,
 		]);
 		expect([...(await repo.payoutReferencesIn('gateway', 'CCAvenue', ['UTR_s1', 'UTR_x']))]).toEqual(['UTR_s1']);
 		expect([...(await repo.payoutReferencesIn('cod', 'CCAvenue', ['UTR_s1']))]).toEqual([]);
 		expect([...(await repo.settledPaymentIds(['pay_1', 'pay_2']))]).toEqual(['pay_1']);
+	});
+
+	it('lists only the payouts that differ from what was expected (brief 26 revision 8, E4)', async () => {
+		await repo.insert(
+			settlement('d1', { date: '2026-12-04', expectedPaise: 100, differencePaise: -16, differingRows: 1 }),
+		);
+		await repo.insert(settlement('d2', { date: '2026-12-05', expectedPaise: 98, differencePaise: 0 }));
+		const query = { kind: 'gateway' as const, from: '2026-12-01', to: '2026-12-31', page: 1, pageSize: 10 };
+		const differing = await repo.list({ ...query, show: 'differences' });
+		expect([differing.items.map((s) => s.id), differing.total, differing.differences]).toEqual([['d1'], 1, 1]);
+		expect((await repo.list({ ...query, show: 'all' })).total).toBe(2);
+	});
+
+	it('finds the payout that paid each of some payments (brief 26 revision 8, E3)', async () => {
+		const two = settlement('p1', { payoutReference: 'UTR_p1' });
+		const rows = [
+			{ ...two.rows[0], paymentId: 'pay_7' },
+			{ ...two.rows[0], reference: 'tr_none', paymentId: null },
+		] as typeof two.rows;
+		await repo.insert({ ...two, rows });
+		expect(await repo.payoutsOf(['pay_7', 'pay_unpaid'])).toEqual([
+			{ paymentId: 'pay_7', payoutReference: 'UTR_p1', date: '2026-11-22', bankAccountId: 'bank_1' },
+		]);
+		expect(await repo.payoutsOf([])).toEqual([]);
 	});
 
 	it('lists gateway payments that came in between two days', async () => {

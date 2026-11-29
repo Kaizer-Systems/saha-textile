@@ -727,7 +727,17 @@
 									</td>
 									}
 								</tr>
-								} @if (codDue(); as cod) {
+								<!-- Brief 26 revision 8 (E3): what it should bring into a payout, or the payout that paid it. -->
+								@if (payoutLine(payment); as line) {
+								<tr>
+									<td
+										class="border-top-0 pt-0"
+										[attr.colspan]="o.status !== 'open' ? 6 : 5"
+									>
+										<small class="text-muted">{{ line }}</small>
+									</td>
+								</tr>
+								} } @if (codDue(); as cod) {
 								<tr>
 									<td>{{ 'ord_method_cashOnDelivery' | transloco }}</td>
 									<td>—</td>

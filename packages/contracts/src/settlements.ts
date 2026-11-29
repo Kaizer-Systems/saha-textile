@@ -58,6 +58,8 @@ export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, da
 	paymentId: Id.nullable(),
 	/** A card machine's batch: what the store took by card on its sales day (0: none, so it is not matched). */
 	cardSalesPaise: z.number().int().nonnegative().nullable().default(null),
+	/** Brief 26 revision 8 (R8-D2): the charges and GST its payment was expected to cost (null: nothing expected). */
+	expectedChargesPaise: z.number().int().nonnegative().nullable().default(null),
 });
 export type SettlementRow = z.infer<typeof SettlementRow>;
 
@@ -77,6 +79,13 @@ export const Settlement = z.object({
 	keptBackPaise: z.number().int().nonnegative().default(0),
 	/** What reached the bank: gross less charges, their GST and anything kept back. */
 	netPaise: z.number().int(),
+	/**
+	 * Revision 8 (R8-D2, E4): what should have reached the bank (null: no payment in it said what it would cost), what
+	 * reached it less that, and how many of its payments cost something else.
+	 */
+	expectedPaise: z.number().int().nullable().default(null),
+	differencePaise: z.number().int().default(0),
+	differingRows: z.number().int().nonnegative().default(0),
 	/** Rows matched to an order payment (a card machine's: to card sales on their day). */
 	matched: z.number().int().nonnegative(),
 	/** A card machine's store. */
@@ -100,6 +109,9 @@ export const SettlementPreview = z.object({
 			gstPaise: true,
 			keptBackPaise: true,
 			netPaise: true,
+			expectedPaise: true,
+			differencePaise: true,
+			differingRows: true,
 			matched: true,
 		}).extend({ already: z.boolean() }),
 	),
@@ -112,6 +124,8 @@ export const SettlementListQuery = z.object({
 	to: IsoDate,
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(20),
+	/** Revision 8 (E4): every payout of the kind, or only those that differ from what was expected. */
+	show: z.enum(['all', 'differences']).default('all'),
 });
 export type SettlementListQuery = z.infer<typeof SettlementListQuery>;
 
@@ -119,6 +133,8 @@ export const SettlementList = z.object({
 	items: z.array(Settlement),
 	total: z.number().int().nonnegative(),
 	counts: z.record(SettlementKind, z.number().int().nonnegative()),
+	/** Revision 8 (E4): payouts of the kind in the period that differ from what was expected. */
+	differences: z.number().int().nonnegative().default(0),
 	/** Gateway payments received more than 7 days ago that no payout has paid yet. */
 	unsettled: z.array(
 		z.object({

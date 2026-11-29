@@ -49,6 +49,19 @@
 			{{ 'stl_tab_' + t | transloco }}
 			<span class="ms-1">{{ query.data()?.counts?.[t] ?? 0 }}</span>
 		</button>
+		} @if (kind() === 'gateway') {
+		<button
+			type="button"
+			class="align-items-center btn btn-sm d-flex"
+			id="stl_differences"
+			[class.btn-theme]="show() === 'differences'"
+			[class.btn-outline]="show() !== 'differences'"
+			[attr.aria-pressed]="show() === 'differences'"
+			(click)="toggleDifferences()"
+		>
+			{{ 'stl_differences' | transloco }}
+			<span class="ms-1">{{ query.data()?.differences ?? 0 }}</span>
+		</button>
 		}
 		<app-period-picker
 			[choices]="presets"

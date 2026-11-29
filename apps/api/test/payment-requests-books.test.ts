@@ -235,6 +235,21 @@ describe('checking a request', () => {
 		expect([told, noticed.length]).toEqual([['tell'], 1]);
 	});
 
+	it('keeps what a paid request should bring into a payout, at the agreed card charge (revision 8, R8-D2)', async () => {
+		const { svc, posted } = setup({ payments: [{ gatewayReference: 'g1', amountMinor: 50_000 }] });
+		const charge = (percent: number) => ({ percent, flatINR: 0, gstPercent: 18 });
+		const agreed = { card: charge(2), upi: charge(0), netBanking: charge(1), wallet: charge(2) };
+		(svc as unknown as { routing: unknown }).routing = {
+			current: async () => ({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
+		};
+		const request = await svc.create('ord_1', { amountINR: 500, currency: 'INR', revision: 0 }, actor, NOW);
+		await svc.check('ord_1', request.id, actor, NOW);
+		// ₹500 at 2%: ₹10 charge and ₹1.80 GST; ₹488.20 expected.
+		expect(posted[0]?.[0]).toMatchObject({
+			expected: { chargesPaise: 1_000, gstPaise: 180, netPaise: 48_820, source: 'agreed' },
+		});
+	});
+
 	it('skips a payment already recorded, and keeps each state the gateway reports', async () => {
 		for (const state of ['cancelled', 'expired', 'open']) {
 			const { svc, posted } = setup({

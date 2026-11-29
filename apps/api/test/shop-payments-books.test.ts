@@ -198,6 +198,28 @@ describe('settling an attempt', () => {
 		expect(posted).toHaveLength(1);
 	});
 
+	it('keeps what a captured payment should bring into a payout, at the agreed charge for its way (revision 8, R8-D2)', async () => {
+		const charge = (percent: number) => ({ percent, flatINR: 0, gstPercent: 18 });
+		const agreed = { card: charge(2), upi: charge(0), netBanking: charge(1), wallet: charge(2) };
+		const h = harness({ status: null });
+		(h.service as unknown as { routing: unknown }).routing = {
+			gatewayReady: async () => true,
+			current: async () => ({ expectedCharges: { ccavenue: agreed, razorpay: agreed } }),
+		};
+		const attempt = await start(h);
+		h.setStatus({ state: 'captured', wayOfPaying: 'netBanking' });
+		await h.service.settle(attempt, undefined, NOW);
+		const expected = h.payments[0]?.expected;
+		expect(expected).toMatchObject({ source: 'agreed' });
+		expect(expected?.chargesPaise).toBe(Math.round(((h.payments[0]?.amountINR ?? 0) * 100) / 100));
+		// Without the payment settings, a CCAvenue payment has nothing agreed to expect.
+		const plain = harness({ status: null });
+		const first = await start(plain);
+		plain.setStatus({ state: 'captured' });
+		await plain.service.settle(first, undefined, NOW);
+		expect(plain.payments[0]?.expected).toBeNull();
+	});
+
 	it('refunds a payment for a cancelled order, or one paid after the hold when a piece sold meanwhile', async () => {
 		const cancelled = harness();
 		const a = await start(cancelled);

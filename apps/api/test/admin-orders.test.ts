@@ -133,6 +133,49 @@ const shipped = {
 };
 
 describe('admin orders: the order page (od05–od08, st01–st05)', () => {
+	it('names the payout that paid each gateway payment, and its bank (brief 26 revision 8, E3)', async () => {
+		const { svc, payments } = service(baseOrder());
+		const gateway = { id: 'paypal', attemptId: 'att_1', reference: 'PP_1', requestId: null } as const;
+		payments.push(
+			{ id: 'pay_pp', gateway } as OrderPayment,
+			{ id: 'pay_pp2', gateway } as OrderPayment,
+			{ id: 'pay_cash', gateway: null } as OrderPayment,
+		);
+		expect((await svc.detail('ord_1')).payouts).toEqual({});
+		const asked: string[][] = [];
+		Object.assign(svc, {
+			settlementsRepo: {
+				payoutsOf: async (ids: string[]) => {
+					asked.push(ids);
+					return [
+						{
+							paymentId: 'pay_pp',
+							payoutReference: 'PAYOUT-88',
+							date: '2026-12-04',
+							bankAccountId: 'bank_1',
+						},
+						{
+							paymentId: 'pay_pp2',
+							payoutReference: 'PAYOUT-89',
+							date: '2026-12-05',
+							bankAccountId: 'bank_gone',
+						},
+					];
+				},
+			},
+			bankAccounts: { get: async (id: string) => (id === 'bank_1' ? { shortName: 'HDFC ··4521' } : null) },
+		});
+		expect((await svc.detail('ord_1')).payouts).toEqual({
+			pay_pp: { payoutReference: 'PAYOUT-88', date: '2026-12-04', bankName: 'HDFC ··4521' },
+			pay_pp2: { payoutReference: 'PAYOUT-89', date: '2026-12-05', bankName: '' },
+		});
+		expect(asked).toEqual([['pay_pp', 'pay_pp2']]);
+		Object.assign(svc, { bankAccounts: null });
+		expect((await svc.detail('ord_1')).payouts?.pay_pp?.bankName).toBe('');
+		payments.splice(0, 2);
+		expect((await svc.detail('ord_1')).payouts).toEqual({});
+	});
+
 	it('keeps Shipped off until the IRN and, from ₹50,000, the e-way bill are in (DEC-EDOCS-GATE)', async () => {
 		const { svc } = service(baseOrder());
 		const detail = await svc.detail('ord_1');

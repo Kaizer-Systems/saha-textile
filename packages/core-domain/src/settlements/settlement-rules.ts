@@ -1,4 +1,4 @@
-import type { MoneyLanding, SettlementKind, SettlementRowWrite } from '@saha-textile/contracts';
+import type { MoneyLanding, SettlementKind, SettlementRow, SettlementRowWrite } from '@saha-textile/contracts';
 
 import { receiptLanding, type LedgerRef, type MoneyRow } from '../ledger/money-postings';
 
@@ -51,6 +51,31 @@ export function payoutsOf(rows: readonly SettlementRowWrite[]): Payout[] {
 	return [...byReference.values()].sort(
 		(a, b) => a.date.localeCompare(b.date) || a.payoutReference.localeCompare(b.payoutReference),
 	);
+}
+
+/**
+ * Brief 26 revision 8 (R8-D2, E4): a payout against what its payments should have brought. A row whose payment said
+ * what it would cost is expected to reach the bank less that; any other row, as it did. Null when no row said.
+ */
+export function payoutExpectation(
+	rows: readonly Pick<
+		SettlementRow,
+		'grossPaise' | 'chargesPaise' | 'gstPaise' | 'keptBackPaise' | 'expectedChargesPaise'
+	>[],
+): { expectedPaise: number | null; differencePaise: number; differingRows: number } {
+	if (rows.every((row) => row.expectedChargesPaise === null))
+		return { expectedPaise: null, differencePaise: 0, differingRows: 0 };
+	let expected = 0;
+	let reached = 0;
+	let differing = 0;
+	for (const row of rows) {
+		const charged = row.chargesPaise + row.gstPaise;
+		const expectedCharges = row.expectedChargesPaise ?? charged;
+		reached += row.grossPaise - charged - row.keptBackPaise;
+		expected += row.grossPaise - expectedCharges - row.keptBackPaise;
+		if (expectedCharges !== charged) differing += 1;
+	}
+	return { expectedPaise: expected, differencePaise: reached - expected, differingRows: differing };
 }
 
 /** Why a payout can't be posted: nothing in it, or more taken off (charges, GST, kept back) than it held. */

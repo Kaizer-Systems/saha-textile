@@ -193,11 +193,31 @@ describe('matching a payout file’s rows to order payments (Q10)', () => {
 				salesDate: null,
 				keptBackPaise: 0,
 				cardSalesPaise: null,
+				expectedChargesPaise: null,
 				orderId: 'ord_1',
 				orderNumber: 'ST-1',
 				paymentId: 'pay_1',
 			},
 		]);
+	});
+
+	it('checks each payout against what its payments were expected to cost (brief 26 revision 8, E4)', async () => {
+		const { service, payments } = build();
+		const expected = { chargesPaise: 1_800, gstPaise: 324, netPaise: 97_876, source: 'agreed' as const };
+		payments.findByGatewayReference.mockResolvedValueOnce({ ...PAYMENTS[0], expected } as never);
+		const preview = await service.preview(write());
+		// The file took ₹20 + ₹3.60; ₹18 + ₹3.24 was expected: ₹2.36 less reached the bank.
+		expect(preview.payouts[0]).toMatchObject({ expectedPaise: 97_876, differencePaise: -236, differingRows: 1 });
+		expect(preview.payouts[0]?.rows[0]?.expectedChargesPaise).toBe(2_124);
+		// A row found by its order number brings its payment's expectation too, or none.
+		const byNumber = await service.preview(
+			write({ kind: 'cod', provider: 'Shiprocket', rows: [row({ reference: 'ST-2' })] }),
+		);
+		expect(byNumber.payouts[0]?.rows[0]?.expectedChargesPaise).toBeNull();
+		const noPayment = await service.preview(write({ rows: [row({ reference: 'ST-3' })] }));
+		expect(noPayment.payouts[0]?.rows[0]?.expectedChargesPaise).toBeNull();
+		const nothing = await service.preview(write({ rows: [row({ reference: 'ST-9' })] }));
+		expect(nothing.payouts[0]).toMatchObject({ expectedPaise: null, differencePaise: 0 });
 	});
 
 	it('keeps a PayPal payment whose order is gone, with no order number', async () => {
@@ -492,7 +512,14 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 			],
 			settled: ['pay_paid'],
 		});
-		const query = { kind: 'gateway', from: '2026-11-01', to: '2026-11-30', page: 1, pageSize: 20 } as const;
+		const query = {
+			kind: 'gateway',
+			from: '2026-11-01',
+			to: '2026-11-30',
+			page: 1,
+			pageSize: 20,
+			show: 'all',
+		} as const;
 		// 01:30 on 28 Nov in India, still the 27th in UTC.
 		const list = await service.list(query, new Date('2026-11-27T20:00:00.000Z'));
 		expect(repo.list).toHaveBeenCalledWith(query);
@@ -553,7 +580,14 @@ describe('the settlement routes', () => {
 			},
 		);
 		const c = new SettlementsController(settlements as never);
-		const query = { kind: 'cod', from: '2026-11-01', to: '2026-11-30', page: 1, pageSize: 20 } as const;
+		const query = {
+			kind: 'cod',
+			from: '2026-11-01',
+			to: '2026-11-30',
+			page: 1,
+			pageSize: 20,
+			show: 'all',
+		} as const;
 		const body = write();
 		expect([c.list(query), c.preview(body), c.import(body, poster), c.import(body), c.get('stl_1')]).toEqual([
 			['list', query],

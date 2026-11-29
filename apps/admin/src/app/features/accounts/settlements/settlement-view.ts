@@ -7,6 +7,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 
+import { payoutDifference } from './payout-difference';
+
 import type { Settlement } from '@saha-textile/contracts';
 
 /** One payout (accounts brief Q10): its money and every row with the order it paid; printed through the browser. */
@@ -30,6 +32,9 @@ export class SettlementView {
 	print(): void {
 		(this.document.defaultView as Window).print();
 	}
+
+	/** Revision 8 (E4): what the payout's payments should have brought, and how it differs. */
+	readonly difference = payoutDifference;
 
 	rupees(paise: number): string {
 		return rupees(paise);

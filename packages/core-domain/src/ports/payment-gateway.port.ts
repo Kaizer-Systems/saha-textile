@@ -1,4 +1,4 @@
-import type { PaymentGateway } from '@saha-textile/contracts';
+import type { GatewayWayOfPaying, PaymentGateway } from '@saha-textile/contracts';
 
 /**
  * Where a payment attempt stands, in this project's words. Each gateway maps its own
@@ -61,6 +61,8 @@ export interface PaymentReport {
 		receivableINR: number | null;
 		exchangeRate: { sourceCurrency: string; targetCurrency: string; value: number } | null;
 	};
+	/** Brief 26 revision 8 (R8-D2): how the shopper paid, when the gateway says (CCAvenue), for its agreed charge. */
+	wayOfPaying?: GatewayWayOfPaying;
 }
 
 export interface PaymentStatusQuery {

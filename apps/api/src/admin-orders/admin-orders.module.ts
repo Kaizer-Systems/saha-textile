@@ -34,6 +34,7 @@ import { OrderNoticesService } from './order-notices.service';
 import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrderRoutingModule } from '../routing/order-routing.module';
+import { FxModule } from '../fx/fx.module';
 import { OrderStock } from './order-stock';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
@@ -54,6 +55,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		AddressesModule,
 		ShippingModule,
 		WalletModule,
+		// Brief 26 revision 8 (R8-D2): the gateways' agreed charges for a paid request.
+		FxModule,
 	],
 	controllers: [
 		AdminOrdersController,

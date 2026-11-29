@@ -442,6 +442,33 @@ describe('the order page: words', () => {
 		expect(page.smsReachable(request({ sentTo: { mobile: '+91 98000-00000' } }))).toBe(true);
 	});
 
+	it('says what a gateway payment should bring into a payout, or the payout that paid it (brief 26 revision 8, E3)', () => {
+		data.set(
+			detail(
+				{},
+				{
+					payouts: {
+						pay_paid: { payoutReference: 'PAYOUT-88', date: '2026-12-04', bankName: 'HDFC ··4521' },
+						pay_nobank: { payoutReference: 'PAYOUT-89', date: '2026-12-05', bankName: '' },
+					},
+				},
+			),
+		);
+		const { page } = render();
+		const expected = { chargesPaise: 20_640, gstPaise: 0, netPaise: 483_360, source: 'gateway' };
+		const line = page.payoutLine({ id: 'pay_1', amountINR: 5_040, gateway: { id: 'paypal' }, expected } as never);
+		expect(line).toContain('ord_payment_expected_gateway');
+		expect(line).toContain('ord_gateway_paypal');
+		expect(page.payoutLine({ id: 'pay_paid', gateway: { id: 'paypal' } } as never)).toContain(
+			'ord_payment_paid_out_bank',
+		);
+		expect(page.payoutLine({ id: 'pay_nobank', gateway: { id: 'paypal' } } as never)).toContain(
+			'ord_payment_paid_out(',
+		);
+		expect(page.payoutLine({ id: 'pay_2', gateway: { id: 'ccavenue' }, expected: null } as never)).toBeNull();
+		expect(page.payoutLine({ id: 'pay_3', gateway: null, expected } as never)).toBeNull();
+	});
+
 	it('words payments: method, who recorded it and when, and line prices and the buyer’s phone', () => {
 		data.set(
 			detail(

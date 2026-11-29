@@ -24,8 +24,11 @@ export class MongoSettlementRepository implements SettlementRepository {
 
 	async list(query: SettlementListQuery) {
 		const range = { date: { $gte: query.from, $lte: query.to } };
-		const chosen = { ...range, kind: query.kind };
-		const [docs, total, gateway, cod, cardMachine] = await Promise.all([
+		// Brief 26 revision 8 (E4): a payout differs when what reached the bank isn't what its payments should have brought.
+		const differ = { differencePaise: { $nin: [0, null] } };
+		const kindRange = { ...range, kind: query.kind };
+		const chosen = query.show === 'differences' ? { ...kindRange, ...differ } : kindRange;
+		const [docs, total, gateway, cod, cardMachine, differences] = await Promise.all([
 			SettlementModel.find(chosen)
 				.sort({ date: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
@@ -36,9 +39,10 @@ export class MongoSettlementRepository implements SettlementRepository {
 			SettlementModel.countDocuments({ ...range, kind: 'gateway' }).exec(),
 			SettlementModel.countDocuments({ ...range, kind: 'cod' }).exec(),
 			SettlementModel.countDocuments({ ...range, kind: 'card_machine' }).exec(),
+			SettlementModel.countDocuments({ ...kindRange, ...differ }).exec(),
 		]);
 		const counts: Record<SettlementKind, number> = { gateway, cod, card_machine: cardMachine };
-		return { items: docs.map(withId), total, counts };
+		return { items: docs.map(withId), total, counts, differences };
 	}
 
 	async payoutReferencesIn(kind: SettlementKind, provider: string, references: readonly string[]) {
@@ -49,6 +53,28 @@ export class MongoSettlementRepository implements SettlementRepository {
 			.lean<Array<{ payoutReference: string }>>()
 			.exec();
 		return new Set(docs.map((d) => d.payoutReference));
+	}
+
+	async payoutsOf(paymentIds: readonly string[]) {
+		const asked = new Set(paymentIds);
+		const docs = await SettlementModel.find(
+			{ 'rows.paymentId': { $in: [...paymentIds] } },
+			{ payoutReference: 1, date: 1, bankAccountId: 1, 'rows.paymentId': 1 },
+		)
+			.lean<
+				{ payoutReference: string; date: string; bankAccountId: string; rows: { paymentId: string | null }[] }[]
+			>()
+			.exec();
+		return docs.flatMap((doc) =>
+			doc.rows
+				.filter((row) => row.paymentId !== null && asked.has(row.paymentId))
+				.map((row) => ({
+					paymentId: row.paymentId as string,
+					payoutReference: doc.payoutReference,
+					date: doc.date,
+					bankAccountId: doc.bankAccountId,
+				})),
+		);
 	}
 
 	async settledPaymentIds(paymentIds: readonly string[]): Promise<Set<string>> {

@@ -91,6 +91,9 @@
 				<option [value]="a.id">{{ a.shortName }}</option>
 				}
 			</select>
+			@if (gatewayBank() && bankAccountId() === gatewayBank()) {
+			<small class="text-muted d-block">{{ 'stl_paid_into_default' | transloco: { gateway: provider() } }}</small>
+			}
 		</div>
 		<div class="col-md-3">
 			<label
@@ -169,6 +172,10 @@
 					<th class="text-end">{{ 'stl_col_kept_back' | transloco }}</th>
 					}
 					<th class="text-end">{{ 'stl_col_net' | transloco }}</th>
+					@if (kind() === 'gateway') {
+					<th class="text-end">{{ 'stl_col_expected' | transloco }}</th>
+					<th>{{ 'stl_col_difference' | transloco }}</th>
+					}
 					<th>{{ 'stl_col_matched' | transloco }}</th>
 				</tr>
 			</thead>
@@ -187,7 +194,10 @@
 					<td class="text-end text-nowrap">{{ p.keptBackPaise ? rupees(p.keptBackPaise) : '—' }}</td>
 					}
 					<td class="text-end text-nowrap">{{ rupees(p.netPaise) }}</td>
-					@if (kind() === 'card_machine') { @let m = cardMatch(p);
+					@if (kind() === 'gateway') { @let d = difference(p);
+					<td class="text-end text-nowrap">{{ p.expectedPaise === null ? '—' : rupees(p.expectedPaise) }}</td>
+					<td [class.text-danger]="d?.differs">{{ d ? (d.key | transloco: d.params) : '—' }}</td>
+					} @if (kind() === 'card_machine') { @let m = cardMatch(p);
 					<td [class.text-danger]="p.matched < p.rows.length">
 						{{ m.key | transloco: { days: m.days } }} @if (p.matched === p.rows.length) {
 						<i class="ri-check-line text-success"></i>

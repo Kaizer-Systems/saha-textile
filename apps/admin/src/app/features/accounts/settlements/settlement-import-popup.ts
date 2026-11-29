@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
+import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -16,6 +17,7 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 
 import { PAYOUT_FIELDS, guessPayoutColumns, payoutRows, type PayoutColumns, type PayoutField } from './payout-columns';
+import { payoutDifference } from './payout-difference';
 
 import type {
 	SettlementImportWrite,
@@ -25,6 +27,13 @@ import type {
 } from '@saha-textile/contracts';
 
 /** The provider a kind starts with; any other can be typed (a card machine by its bank's name). */
+/** Revision 8 (E4): the gateway a provider's name stands for, as Settings › Payment method keys it. */
+const GATEWAY_IDS: Readonly<Record<string, 'ccavenue' | 'paypal' | 'razorpay'>> = {
+	ccavenue: 'ccavenue',
+	paypal: 'paypal',
+	razorpay: 'razorpay',
+};
+
 const PROVIDERS: Record<SettlementKind, string> = {
 	gateway: 'CCAvenue',
 	cod: 'Shiprocket',
@@ -72,6 +81,15 @@ export class SettlementImportPopup {
 	readonly locationId = signal('');
 	readonly provider = signal(PROVIDERS.gateway);
 	readonly bankAccountId = signal('');
+	private readonly routing = injectPaymentRoutingQuery();
+	/** Revision 8 (E4): the bank the named gateway pays into now, from Settings › Payment method. */
+	readonly gatewayBank = computed(() => {
+		const id = this.kind() === 'gateway' ? GATEWAY_IDS[this.provider().trim().toLowerCase()] : undefined;
+		const banks = id ? (this.routing.data()?.settings.paysInto[id] ?? []) : [];
+		return banks[banks.length - 1]?.bankAccountId ?? '';
+	});
+	/** Revision 8 (E4): a payout checked against what its payments should have brought, in words. */
+	readonly difference = payoutDifference;
 	readonly fileName = signal('');
 	readonly table = signal<string[][]>([]);
 	readonly headingAt = signal(0);
@@ -95,6 +113,14 @@ export class SettlementImportPopup {
 			(this.kind() !== 'card_machine' || !!this.locationId()),
 	);
 	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
+
+	constructor() {
+		// Revision 8 (E4): Paid into starts at the gateway's own bank; a bank picked here stays.
+		effect(() => {
+			const bank = this.gatewayBank();
+			if (bank && !untracked(() => this.bankAccountId())) this.bankAccountId.set(bank);
+		});
+	}
 
 	start(kind: SettlementKind): void {
 		this.setKind(kind);

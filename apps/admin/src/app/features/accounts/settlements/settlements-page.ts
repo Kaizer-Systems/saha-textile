@@ -44,8 +44,16 @@ export class SettlementsPage {
 	readonly kind = signal<SettlementKind>('gateway');
 	readonly range = signal(accountsRange({ period: 'this_month' }));
 	readonly page = signal(1);
+	/** Revision 8 (E4): every payout, or only those that differ from what their payments should have brought. */
+	readonly show = signal<'all' | 'differences'>('all');
 	readonly query = injectQuery(() => {
-		const query = { kind: this.kind(), ...this.range(), page: this.page(), pageSize: this.pageSize };
+		const query = {
+			kind: this.kind(),
+			...this.range(),
+			page: this.page(),
+			pageSize: this.pageSize,
+			show: this.show(),
+		};
 		return {
 			queryKey: SETTLEMENT_KEYS.list(query),
 			queryFn: () => firstValueFrom(this.gateway.list(query)),
@@ -55,6 +63,12 @@ export class SettlementsPage {
 
 	setKind(kind: SettlementKind): void {
 		this.kind.set(kind);
+		this.show.set('all');
+		this.page.set(1);
+	}
+
+	toggleDifferences(): void {
+		this.show.update((show) => (show === 'all' ? 'differences' : 'all'));
 		this.page.set(1);
 	}
 

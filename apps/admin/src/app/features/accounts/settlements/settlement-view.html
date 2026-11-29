@@ -23,7 +23,17 @@
 			<b>{{ 'stl_col_charges' | transloco }}</b>
 			<span class="d-block">{{ rupees(s.chargesPaise) }} + {{ rupees(s.gstPaise) }}</span>
 		</li>
-		@if (s.keptBackPaise) {
+		@if (difference(s); as d) {
+		<li class="col-md-3">
+			<b>{{ 'stl_col_expected' | transloco }}</b>
+			<span
+				class="d-block"
+				[class.text-danger]="d.differs"
+			>
+				{{ rupees(s.expectedPaise ?? 0) }} · {{ d.key | transloco: d.params }}
+			</span>
+		</li>
+		} @if (s.keptBackPaise) {
 		<li class="col-md-3">
 			<b>{{ 'stl_col_kept_back' | transloco }}</b>
 			<span class="d-block">{{ rupees(s.keptBackPaise) }}</span>

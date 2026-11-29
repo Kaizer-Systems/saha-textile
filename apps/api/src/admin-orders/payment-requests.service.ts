@@ -15,6 +15,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	checkRequestAmount,
+	expectedSettlement,
 	isIndianMobile,
 	isRequestActive,
 	messageForm,
@@ -45,6 +46,7 @@ import {
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
+import { PaymentRoutingService } from '../fx/payment-routing.service';
 import { OrderNoticesService } from './order-notices.service';
 
 export const hashPayToken = (token: string): string => createHash('sha256').update(token).digest('hex');
@@ -75,6 +77,10 @@ export class PaymentRequestsService {
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
 		/** Received payments in the books, inline (Postings and Convert brief P1); last so older callers keep working. */
 		@Optional() @Inject(BooksPostingService) private readonly books: BooksPostingService | null = null,
+		/** Brief 26 revision 8 (R8-D2): the gateways' agreed charges; last, as it is optional. */
+		@Optional()
+		@Inject(PaymentRoutingService)
+		private readonly routing: Pick<PaymentRoutingService, 'current'> | null = null,
 	) {}
 
 	/**
@@ -243,22 +249,27 @@ export class PaymentRequestsService {
 			for (const paid of report.payments) {
 				if (await this.payments.findByGatewayReference(request.gateway, paid.gatewayReference)) continue;
 				const share = request.amount > 0 ? paid.amountMinor / 100 / request.amount : 0;
+				const amountINR = Math.round(request.amountINR * share * 100) / 100;
+				const gateway = {
+					id: request.gateway,
+					attemptId: request.gatewayRequestId as string,
+					reference: paid.gatewayReference,
+					requestId: request.id,
+				};
+				// Brief 26 revision 8 (R8-D2): the agreed charge, card when the way of paying isn't known.
+				const agreed = (await this.routing?.current())?.expectedCharges ?? {};
 				const payment: OrderPayment = {
 					id: `pay_${randomUUID()}`,
 					orderId,
 					method: 'gateway',
 					state: 'received',
-					amountINR: Math.round(request.amountINR * share * 100) / 100,
+					amountINR,
 					currency: paid.currency,
 					amount: paid.amountMinor / 100,
 					reference: paid.gatewayReference,
-					gateway: {
-						id: request.gateway,
-						attemptId: request.gatewayRequestId as string,
-						reference: paid.gatewayReference,
-						requestId: request.id,
-					},
+					gateway,
 					paypal: null,
+					expected: expectedSettlement({ amountINR, gateway, paypal: null }, agreed),
 					collector: null,
 					collectedBy: null,
 					receivedOn: paid.at.slice(0, 10),

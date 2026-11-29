@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
 	MoneyLanding,
+	OrderPayment,
 	PaymentGatewayId,
 	Settlement,
 	SettlementImportWrite,
@@ -19,6 +20,7 @@ import {
 	cardSalesDay,
 	defaultStockLocation,
 	istDay,
+	payoutExpectation,
 	payoutProblem,
 	payoutsOf,
 	receiptLanding,
@@ -56,6 +58,10 @@ const shift = (day: string, days: number) =>
 
 /** The gateway a provider's name means; others are matched by order number only. */
 const GATEWAYS: Record<string, string> = { ccavenue: 'ccavenue', paypal: 'paypal' };
+
+/** Revision 8 (R8-D2): what a payment was expected to cost, its charges and their GST (null: nothing expected). */
+const expectedCost = (payment: Pick<OrderPayment, 'expected'>): number | null =>
+	payment.expected ? payment.expected.chargesPaise + payment.expected.gstPaise : null;
 
 /**
  * Settlements (accounts brief Q10, D27): a gateway's payout file, a courier's COD remittance file or a store's card
@@ -142,6 +148,7 @@ export class SettlementsService {
 			gstPaise: row.gstPaise,
 			salesDate,
 			keptBackPaise: row.keptBackPaise,
+			expectedChargesPaise: null,
 			orderId: null,
 			orderNumber: null,
 			paymentId: null,
@@ -159,6 +166,7 @@ export class SettlementsService {
 			salesDate: row.salesDate,
 			keptBackPaise: row.keptBackPaise,
 			cardSalesPaise: null,
+			expectedChargesPaise: null,
 		};
 		const gateway = GATEWAYS[provider.trim().toLowerCase()];
 		const byGateway =
@@ -170,13 +178,21 @@ export class SettlementsService {
 				orderId: byGateway.orderId,
 				orderNumber: order?.orderNumber ?? null,
 				paymentId: byGateway.id,
+				// Revision 8 (R8-D2): what the payment was expected to cost, to check the payout against.
+				expectedChargesPaise: expectedCost(byGateway),
 			};
 		}
 		const order = await this.orders.findByNumber(row.reference);
 		if (!order) return { ...base, orderId: null, orderNumber: null, paymentId: null };
 		const method = kind === 'gateway' ? 'gateway' : 'cashOnDelivery';
 		const payment = (await this.payments.listByOrder(order.id)).find((p) => p.method === method);
-		return { ...base, orderId: order.id, orderNumber: order.orderNumber, paymentId: payment?.id ?? null };
+		return {
+			...base,
+			orderId: order.id,
+			orderNumber: order.orderNumber,
+			paymentId: payment?.id ?? null,
+			expectedChargesPaise: payment ? expectedCost(payment) : null,
+		};
 	}
 
 	/** Q10 before saving: the file's payouts with their rows matched, each marked when imported already. */
@@ -205,6 +221,7 @@ export class SettlementsService {
 						gstPaise: payout.gstPaise,
 						keptBackPaise: payout.keptBackPaise,
 						netPaise: payout.netPaise,
+						...payoutExpectation(rows),
 						matched: rows.filter((r) => r.paymentId || r.cardSalesPaise).length,
 						already: already.has(payout.payoutReference),
 					};
@@ -280,6 +297,9 @@ export class SettlementsService {
 					gstPaise: payout.gstPaise,
 					keptBackPaise: payout.keptBackPaise,
 					netPaise: payout.netPaise,
+					expectedPaise: payout.expectedPaise,
+					differencePaise: payout.differencePaise,
+					differingRows: payout.differingRows,
 					matched: payout.matched,
 					locationId: write.locationId,
 					voucherId: voucher?.id ?? null,

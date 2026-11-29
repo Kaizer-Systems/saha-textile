@@ -674,6 +674,10 @@ export const AdminOrderDetail = z.object({
 	shipments: z.array(Shipment),
 	/** OD11: the parcels' progress; older clients may ignore it. */
 	parcels: ParcelProgress.optional(),
+	/** Brief 26 revision 8 (E3): the payout that paid each gateway payment, by payment id; older clients may ignore it. */
+	payouts: z
+		.record(Id, z.object({ payoutReference: z.string(), date: IsoDate, bankName: z.string() }))
+		.optional(),
 	allowedNext: z.array(AllowedNextStatus),
 	attention: z.array(AttentionReason),
 	/** Business orders: the credit picture and standing at a glance. */

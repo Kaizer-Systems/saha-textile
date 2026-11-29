@@ -32,6 +32,7 @@ import {
 } from './ccavenue-schemas';
 import { hostedState, merchantApiState, refundState } from './ccavenue-status-map';
 import { formatAmount, joinPairs, parsePairs, presentOrNull } from './ccavenue-wire';
+import { ccavenueWayOfPaying } from './ccavenue-way-of-paying';
 
 const INITIATE_PATH = '/transaction/transaction.do?command=initiateTransaction';
 
@@ -216,6 +217,7 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 			currency: response.data.currency,
 			failureReason: presentOrNull(response.data.failure_message),
 			auditRecord: pickAudit(pairs, CALLBACK_AUDIT_FIELDS),
+			...ccavenueWayOfPaying(pairs['payment_mode']),
 		};
 	}
 
@@ -241,6 +243,7 @@ export class CcavenuePaymentGateway implements PaymentGatewayPort, PaymentReques
 			failureReason:
 				state === 'failed' || state === 'cancelled' ? presentOrNull(record.data.order_bank_response) : null,
 			auditRecord: pickAudit(result.body, STATUS_AUDIT_FIELDS),
+			...ccavenueWayOfPaying(result.body['order_option_type']),
 		};
 	}
 

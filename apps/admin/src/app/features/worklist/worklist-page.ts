@@ -6,7 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { apiProblem, shortDateTime } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askReason } from '@features/purchasing/shared/popups';
@@ -45,7 +45,10 @@ export class WorklistPage {
 	/** N1: what waits on me, or what I asked for that waits on someone else. */
 	readonly scope = signal<'waiting' | 'asked'>('waiting');
 	readonly busy = signal('');
-	readonly when = shortDateTime;
+	/** A row's start: a day alone (a setup step to finish) reads as the day, anything else with its time. */
+	when(since: string): string {
+		return since.length === 10 ? shortDate(since) : shortDateTime(since);
+	}
 
 	readonly list = injectQuery(() => ({
 		queryKey: WORKLIST_KEYS.rows,

@@ -8,7 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { shortDateTime } from '@core/purchasing/purchasing-format';
+import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
@@ -181,6 +181,12 @@ describe('the worklist (WL1)', () => {
 		expect(find(`#wl_yes_${id('payslip_blocking:2026-11/e2')}`)).toBeNull();
 		expect(find<HTMLButtonElement>(`#wl_no_${id('stock_approval:sa9')}`)?.title).toBe('wl_reject');
 		expect(find<HTMLButtonElement>(`#wl_yes_${id('stock_approval:sa9')}`)?.title).toBe('wl_approve');
+	});
+
+	it('reads a row that began on a day alone (a setup step to finish) as the day, with no made-up time', async () => {
+		const { page } = await worklist();
+		expect(page.when('2026-11-29')).toBe(shortDate('2026-11-29'));
+		expect(page.when('2026-11-29T05:00:00.000Z')).toBe(shortDateTime('2026-11-29T05:00:00.000Z'));
 	});
 
 	it('shows a tab per area with its count, All clearing the tab, and still narrows by what an item needs', async () => {

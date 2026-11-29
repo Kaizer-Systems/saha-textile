@@ -10264,7 +10264,7 @@
 	"cap_row_share": "Add: the year's share, less TDS",
 	"cap_row_drawings": "Less: drawings",
 	"cap_row_other": "Other entries",
-	"cap_row_closing": "Balance as on {{date}}",
+	"cap_row_balance": "Balance as on {{date}}",
 	"cap_partners_title": "Partners' capital and current accounts",
 	"statement_source_missing": "A line reads from something the books don't have: {{source}}",
 	"statement_ledger_left_out": "{{ledger}} has a balance but no line of this statement reads its group, so the totals leave it out. Move it into a group the statement reads.",

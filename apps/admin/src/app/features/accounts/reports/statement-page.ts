@@ -48,7 +48,8 @@ export function capitalRows(ca: CapitalAccount, asAt: string): CapitalRow[] {
 	const rows: CapitalRow[] = [
 		{
 			key: 'opening',
-			label: 'cap_row_opening',
+			// A firm's columns hold current accounts too, so its first row is a balance, not capital.
+			label: firm ? 'cap_row_balance' : 'cap_row_opening',
 			params: { date: shortDate(ca.openingOn) },
 			paise: (c) => c.openingPaise,
 		},
@@ -66,7 +67,7 @@ export function capitalRows(ca: CapitalAccount, asAt: string): CapitalRow[] {
 	if (firm)
 		rows.push({
 			key: 'closing',
-			label: 'cap_row_closing',
+			label: 'cap_row_balance',
 			params: { date: shortDate(asAt) },
 			paise: (c) => c.closingPaise,
 		});

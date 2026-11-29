@@ -26,7 +26,7 @@ const WORDS = {
 	cap_row_share: "Add: the year's share, less TDS",
 	cap_row_drawings: 'Less: drawings',
 	cap_row_other: 'Other entries',
-	cap_row_closing: 'Balance as on {{date}}',
+	cap_row_balance: 'Balance as on {{date}}',
 	cap_partners_title: "Partners' capital and current accounts",
 };
 const words = (key: string, params: Record<string, string> = {}) =>
@@ -147,11 +147,11 @@ describe('the capital account’s rows', () => {
 	it('gives a firm’s partners their share less TDS and each account’s balance on the day', () => {
 		const rows = capitalRows(FIRM, '2027-03-31');
 		expect(rows.map((r) => r.label)).toEqual([
-			'cap_row_opening',
+			'cap_row_balance',
 			'cap_row_brought_in',
 			'cap_row_share',
 			'cap_row_drawings',
-			'cap_row_closing',
+			'cap_row_balance',
 		]);
 		expect(rows.map((r) => r.paise(FIRM.columns[1]!))).toEqual([0, 0, 42_124_741, -6_000_000, 36_124_741]);
 		expect(rows[4]?.params).toEqual({ date: expect.stringContaining('2027') });
@@ -186,7 +186,7 @@ describe('the capital account in the export', () => {
 		expect(rows.slice(4)).toEqual([
 			[],
 			["Partners' capital and current accounts", 'Partner One capital', 'Partner One current account'],
-			['Capital as on 1 Apr 2026', 500_000, 0],
+			['Balance as on 1 Apr 2026', 500_000, 0],
 			['Add: capital brought in', 100_000, 0],
 			["Add: the year's share, less TDS", 0, 421_247.41],
 			['Less: drawings', 0, -60_000],

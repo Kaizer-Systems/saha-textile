@@ -75,6 +75,8 @@
 					/>
 				</div>
 				}
+				<!-- Brief 26 revision 8 (E5): a top-up is money going out, so the money-in choice isn't offered. -->
+				@if (rule.then !== 'gateway_topup') {
 				<div class="col-12">
 					<div class="form-check">
 						<input
@@ -92,6 +94,7 @@
 						</label>
 					</div>
 				</div>
+				}
 			</div>
 			<div class="d-flex mt-3 gap-2">
 				<button

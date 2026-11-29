@@ -59,10 +59,16 @@ export class MongoSettlementRepository implements SettlementRepository {
 		const asked = new Set(paymentIds);
 		const docs = await SettlementModel.find(
 			{ 'rows.paymentId': { $in: [...paymentIds] } },
-			{ payoutReference: 1, date: 1, bankAccountId: 1, 'rows.paymentId': 1 },
+			{ payoutReference: 1, date: 1, bankAccountId: 1, voucherId: 1, 'rows.paymentId': 1 },
 		)
 			.lean<
-				{ payoutReference: string; date: string; bankAccountId: string; rows: { paymentId: string | null }[] }[]
+				{
+					payoutReference: string;
+					date: string;
+					bankAccountId: string;
+					voucherId: string | null;
+					rows: { paymentId: string | null }[];
+				}[]
 			>()
 			.exec();
 		return docs.flatMap((doc) =>
@@ -73,6 +79,7 @@ export class MongoSettlementRepository implements SettlementRepository {
 					payoutReference: doc.payoutReference,
 					date: doc.date,
 					bankAccountId: doc.bankAccountId,
+					voucherId: doc.voucherId,
 				})),
 		);
 	}

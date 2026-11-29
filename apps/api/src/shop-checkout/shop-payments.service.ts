@@ -262,16 +262,22 @@ export class ShopPaymentsService {
 	 * A new attempt for an order waiting for payment, and the hand-off to the gateway. A press within a
 	 * minute of the last one answers with the same hand-off, so a double click can't start two payments.
 	 */
+	/** The gateway that takes this currency, once its keys are set and (revision 8, E2) it has a bank to pay into. */
+	private async readyGateway(currency: string) {
+		const gatewayId = currency === 'INR' ? 'inr' : 'paypal';
+		const port = gatewayId === 'inr' ? this.gateways.inr : this.gateways.paypal;
+		if (!port || !this.routing) return port;
+		return (await this.routing.gatewayReady(SETTINGS_ID[gatewayId])) ? port : null;
+	}
+
 	async start(order: Order, locale: string, now = new Date()): Promise<PaymentAttempt> {
 		const previous = await this.attempts.listByOrder(order.id);
 		const last = previous[previous.length - 1];
 		if (last?.state === 'pending' && last.handoff && now.getTime() - new Date(last.createdAt).getTime() < 60_000) {
 			return last;
 		}
-		const gatewayId = order.currency === 'INR' ? 'inr' : 'paypal';
-		const port = gatewayId === 'inr' ? this.gateways.inr : this.gateways.paypal;
-		const ready = !this.routing || (await this.routing.gatewayReady(SETTINGS_ID[gatewayId]));
-		if (!port || !ready) {
+		const port = await this.readyGateway(order.currency);
+		if (!port) {
 			throw new ConflictException(codedRefusal('pay_blocked', 'Pay is off', 'currency', { reason: 'noGateway' }));
 		}
 		// The shop wallet's share is paid already; the gateway takes the rest.

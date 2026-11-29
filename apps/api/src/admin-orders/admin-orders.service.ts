@@ -59,6 +59,7 @@ import {
 	type AdminOrderRepository,
 	type AuditLogRepository,
 	type BankRepository,
+	type BankStatementRepository,
 	type SettlementRepository,
 	type OrderNotice,
 	type AdminUserRepository,
@@ -86,6 +87,7 @@ import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
+	BANK_STATEMENT_REPOSITORY,
 	BUSINESS_REPOSITORY,
 	EINVOICE_PORT,
 	EWAYBILL_PORT,
@@ -323,19 +325,33 @@ export class AdminOrdersService {
 		@Inject(SETTLEMENT_REPOSITORY)
 		private readonly settlementsRepo: Pick<SettlementRepository, 'payoutsOf'> | null = null,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly bankAccounts: Pick<BankRepository, 'get'> | null = null,
+		/** …and the day its bank line was matched. */
+		@Optional()
+		@Inject(BANK_STATEMENT_REPOSITORY)
+		private readonly statements: Pick<BankStatementRepository, 'acceptedDays'> | null = null,
 	) {}
 
-	/** Brief 26 revision 8 (E3): which payout paid each of an order's gateway payments, and into which bank. */
+	/**
+	 * Brief 26 revision 8 (E3): which payout paid each of an order's gateway payments, into which bank, and the day of
+	 * the bank line it was matched to.
+	 */
 	private async payoutsOf(payments: readonly OrderPayment[]): Promise<AdminOrderDetail['payouts']> {
 		const ids = payments.filter((p) => p.gateway).map((p) => p.id);
 		if (!this.settlementsRepo || !ids.length) return {};
 		const found = await this.settlementsRepo.payoutsOf(ids);
+		const vouchers = found.flatMap((f) => (f.voucherId ? [f.voucherId] : []));
+		const matched = (await this.statements?.acceptedDays(vouchers)) ?? new Map<string, string>();
 		const entries = await Promise.all(
 			found.map(async (f) => {
 				const bank = await this.bankAccounts?.get(f.bankAccountId);
 				return [
 					f.paymentId,
-					{ payoutReference: f.payoutReference, date: f.date, bankName: bank?.shortName ?? '' },
+					{
+						payoutReference: f.payoutReference,
+						date: f.date,
+						bankName: bank?.shortName ?? '',
+						matchedOn: matched.get(f.voucherId ?? '') ?? null,
+					},
 				];
 			}),
 		);

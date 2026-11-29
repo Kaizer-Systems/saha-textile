@@ -28,4 +28,6 @@ export interface BankStatementRepository {
 	importById(id: string): Promise<BankImport | null>;
 	/** Entries already held by the account's lines in these states, so no other line is offered them. */
 	heldVoucherIds(bankAccountId: string, statuses: readonly BankLine['status'][]): Promise<Set<string>>;
+	/** Brief 26 revision 8 (E3): the day of the accepted bank line that holds each of these entries, for those matched. */
+	acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>>;
 }

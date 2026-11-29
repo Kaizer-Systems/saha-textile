@@ -146,6 +146,7 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 			onlyIn: false,
 			then: 'leave' as const,
 			gstPercent: null,
+			gateway: null,
 			on: true,
 			updatedAt: at,
 		});
@@ -188,5 +189,7 @@ describe.skipIf(!hasMongoEnv())('bank statements (integration, rs0)', () => {
 			'jv_3',
 		]);
 		expect([...(await repo.heldVoucherIds('bank_1', ['accepted']))].sort()).toEqual(['jv_1', 'jv_2']);
+		// Brief 26 revision 8 (E3): only an accepted line counts as matched.
+		expect(await repo.acceptedDays(['jv_2', 'jv_3', 'jv_none'])).toEqual(new Map([['jv_2', '2026-11-01']]));
 	});
 });

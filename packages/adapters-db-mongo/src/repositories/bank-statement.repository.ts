@@ -124,4 +124,17 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		}).exec();
 		return new Set(ids.map(String));
 	}
+
+	async acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>> {
+		const asked = new Set(voucherIds);
+		const lines = await BankLineModel.find(
+			{ status: 'accepted', 'match.voucherIds': { $in: [...voucherIds] } },
+			{ date: 1, 'match.voucherIds': 1 },
+		)
+			.lean<{ date: string; match: { voucherIds: string[] } }[]>()
+			.exec();
+		return new Map(
+			lines.flatMap((line) => line.match.voucherIds.filter((id) => asked.has(id)).map((id) => [id, line.date])),
+		);
+	}
 }

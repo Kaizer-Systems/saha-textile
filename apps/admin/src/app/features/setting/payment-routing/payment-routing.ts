@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -57,8 +57,12 @@ export class PaymentRouting {
 	readonly canEdit = computed(() => this.auth.permissions().includes('setting.edit'));
 	readonly draft = signal<PaymentRoutingWrite | null>(null);
 	readonly saving = signal(false);
-	readonly tab = signal<PaymentGatewayId>('ccavenue');
 	readonly gateways: PaymentGatewayId[] = ['paypal', 'ccavenue', 'razorpay'];
+	/** The gateway to open on, when a worklist row names one (revision 8, E2); CCAvenue otherwise. */
+	readonly opening = input<string | null>(null);
+	readonly tab = linkedSignal<PaymentGatewayId>(
+		() => this.gateways.find((id) => id === this.opening()) ?? 'ccavenue',
+	);
 	/** Brand names, the same in every language. */
 	readonly names: Record<PaymentGatewayId, string> = { paypal: 'PayPal', ccavenue: 'CCAvenue', razorpay: 'Razorpay' };
 	/** "US$ · £ · € · C$ · A$ · S$ · NZ$": the launch currencies PayPal takes (FX6). */

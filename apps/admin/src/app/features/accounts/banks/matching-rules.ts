@@ -87,10 +87,18 @@ export class MatchingRulesPage {
 		});
 	}
 
+	/** A gateway top-up is always money going out (E5), so choosing one clears "Only on money coming in". */
 	setThen(choice: string): void {
 		const [then, gateway = null] = choice.split(':');
 		this.editing.update((rule) =>
-			rule ? { ...rule, then: then as MatchThen, gateway: gateway as PaymentGatewayId | null } : rule,
+			rule
+				? {
+						...rule,
+						then: then as MatchThen,
+						gateway: gateway as PaymentGatewayId | null,
+						onlyIn: gateway ? false : rule.onlyIn,
+					}
+				: rule,
 		);
 	}
 

@@ -12,6 +12,7 @@ import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-for
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { askConfirmComment, askReason } from '@features/purchasing/shared/popups';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
@@ -462,16 +463,25 @@ export class Details {
 	/** Brief 26 revision 8 (E3): what a gateway payment should bring into a payout, or the payout that paid it. */
 	payoutLine(payment: OrderPayment): string | null {
 		const paid = this.detail()?.payouts?.[payment.id];
-		if (paid)
-			return this.t(paid.bankName ? 'ord_payment_paid_out_bank' : 'ord_payment_paid_out', {
+		if (paid) {
+			// Once its bank line is matched, the day of the match too ("· matched to HDFC current on 4 Dec").
+			const key = !paid.bankName
+				? 'ord_payment_paid_out'
+				: paid.matchedOn
+					? 'ord_payment_paid_out_matched'
+					: 'ord_payment_paid_out_bank';
+			return this.t(key, {
 				date: shortDate(paid.date),
 				reference: paid.payoutReference,
 				bank: paid.bankName,
+				matched: shortDate(paid.matchedOn ?? paid.date),
 			});
+		}
 		const expected = payment.expected;
 		if (!expected || !payment.gateway) return null;
+		// The gateway's own name, as its clearing account is named ("waiting in CCAvenue clearing").
 		return this.t(`ord_payment_expected_${expected.source}`, {
-			gateway: this.t(`ord_gateway_${payment.gateway.id}`),
+			gateway: GATEWAY_NAMES[payment.gateway.id],
 			gross: rupees(payment.amountINR),
 			charges: rupees((expected.chargesPaise + expected.gstPaise) / 100),
 			net: rupees(expected.netPaise / 100),

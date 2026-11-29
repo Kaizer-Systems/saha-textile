@@ -50,7 +50,7 @@ const ROUTING: AdminPaymentRouting = {
 const translate = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key}:${JSON.stringify(params)}` : key;
 
-async function setup(options: { routing?: 'never'; permissions?: string[] } = {}) {
+async function setup(options: { routing?: 'never'; permissions?: string[]; opening?: string } = {}) {
 	const gateway = {
 		routing: vi.fn(() => (options.routing === 'never' ? NEVER : of(ROUTING))),
 		saveRouting: vi.fn((write: PaymentRoutingWrite) =>
@@ -74,6 +74,7 @@ async function setup(options: { routing?: 'never'; permissions?: string[] } = {}
 	});
 	TestBed.overrideComponent(PaymentRouting, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(PaymentRouting);
+	if (options.opening) fixture.componentRef.setInput('opening', options.opening);
 	fixture.detectChanges();
 	for (let i = 0; i < 20 && options.routing !== 'never' && !fixture.componentInstance.draft(); i += 1) {
 		await new Promise((done) => setTimeout(done, 5));
@@ -184,6 +185,15 @@ describe('Settings › Payment method: each gateway’s bank and charges (brief 
 		page.setCharge('ccavenue', 'card', 'percent', 1.75);
 		expect(page.draft()?.expectedCharges.ccavenue.card).toEqual({ percent: 1.75, flatINR: 0, gstPercent: 18 });
 		expect(page.changed()).toBe(true);
+	});
+
+	it('opens on the gateway a worklist row names, CCAvenue otherwise, and still changes tab', async () => {
+		expect((await setup()).page.tab()).toBe('ccavenue');
+		expect((await setup({ opening: 'nowhere' })).page.tab()).toBe('ccavenue');
+		const { page } = await setup({ opening: 'paypal' });
+		expect(page.tab()).toBe('paypal');
+		page.tab.set('razorpay');
+		expect(page.tab()).toBe('razorpay');
 	});
 
 	it('changes nothing before the settings arrive', async () => {

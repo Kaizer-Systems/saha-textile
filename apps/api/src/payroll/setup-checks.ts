@@ -40,6 +40,17 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	esi_numbers_missing: () => ['/payroll/employees'],
 };
 
+/** Revision 8 (E2): a gateway's row opens Settings on the Payment method tab, at that gateway's own tab. */
+const PAYMENT_TAB = (item: SetupItem) => ({
+	tab: 'payment_method',
+	gateway: item.key === 'inr' ? 'ccavenue' : 'paypal',
+});
+const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<string, string>>> = {
+	gateway_keys_missing: PAYMENT_TAB,
+	paypal_keys_missing: PAYMENT_TAB,
+	gateway_bank_missing: PAYMENT_TAB,
+};
+
 /**
  * Brief 26 B7, B8: the "Setup to finish" tab of the worklist, for administrators. Every step found missing, whatever
  * order things were set up in: a location or store without a bank account, a store without its GST registration,
@@ -107,7 +118,7 @@ export class SetupChecksService {
 			params: { check: item.check, ...item.params },
 			askedBy: null,
 			since,
-			open: { path: OPENS[item.check](item), query: {} },
+			open: { path: OPENS[item.check](item), query: QUERIES[item.check]?.(item) ?? {} },
 			answerable: false,
 		}));
 	}

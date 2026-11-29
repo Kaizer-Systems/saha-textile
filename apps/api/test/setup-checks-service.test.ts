@@ -156,7 +156,10 @@ describe('the setup still to finish', () => {
 			['gateway_bank_missing', 'paypal'],
 		]);
 		const rows = await build({ locations: [], routing: null }).rows(NOW);
-		expect(rows.map((r) => r.open.path)).toEqual([['/setting'], ['/setting']]);
+		expect(rows.map((r) => r.open)).toEqual([
+			{ path: ['/setting'], query: { tab: 'payment_method', gateway: 'ccavenue' } },
+			{ path: ['/setting'], query: { tab: 'payment_method', gateway: 'paypal' } },
+		]);
 	});
 
 	it('counts messages as set up only when MSG91 has its key', async () => {
@@ -182,6 +185,10 @@ describe('the setup still to finish', () => {
 			['setup:messages_not_set_up:msg91', ['/setting/communications']],
 			['setup:pf_numbers_missing:uan', ['/payroll/employees']],
 			['setup:esi_numbers_missing:esi', ['/payroll/employees']],
+		]);
+		expect(rows.filter((r) => r.id.includes('_keys_')).map((r) => r.open.query)).toEqual([
+			{ tab: 'payment_method', gateway: 'ccavenue' },
+			{ tab: 'payment_method', gateway: 'paypal' },
 		]);
 		expect(rows[0]).toEqual({
 			id: 'setup:location_no_bank:loc_store',

@@ -247,7 +247,7 @@
 		[disabled]="busy() || !fresh()"
 		(click)="save()"
 	>
-		{{ 'stl_save' | transloco: { count: fresh() } }}
+		{{ (fresh() === 1 ? 'stl_save_one' : 'stl_save') | transloco: { count: fresh() } }}
 	</button>
 	}
 </div>

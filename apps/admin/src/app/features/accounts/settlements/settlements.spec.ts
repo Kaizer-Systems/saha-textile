@@ -117,7 +117,7 @@ function mount<T>(component: Type<T>, settlements: Record<string, unknown>) {
 								paysInto: {
 									ccavenue: [{ bankAccountId: 'bank_9', from: '2026-11-01' }],
 									razorpay: [],
-									paypal: [],
+									paypal: [{ bankAccountId: 'bank_7', from: '2026-11-01' }],
 								},
 							},
 						}),
@@ -659,6 +659,25 @@ describe('payouts checked against what their payments should have brought (brief
 		view.page.start(settlement({ expectedPaise: 230_430, differencePaise: 0 }) as never, false);
 		view.fixture.detectChanges();
 		expect(view.fixture.nativeElement.textContent).toContain('stl_difference_none');
+	});
+
+	it('moves Paid into with the gateway while it was filled by itself, and keeps a bank picked here', async () => {
+		const { fixture, page } = mount(SettlementImportPopup, {});
+		await settle(fixture);
+		expect(page.bankAccountId()).toBe('bank_9');
+		page.provider.set('PayPal');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_7');
+		page.provider.set('Razorpay');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('');
+		page.provider.set('CCAvenue');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_9');
+		page.bankAccountId.set('bank_1');
+		page.provider.set('PayPal');
+		fixture.detectChanges();
+		expect(page.bankAccountId()).toBe('bank_1');
 	});
 
 	it('starts Paid into at no bank for a courier or a gateway it doesn’t know', async () => {

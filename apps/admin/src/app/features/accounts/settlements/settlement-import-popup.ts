@@ -114,11 +114,17 @@ export class SettlementImportPopup {
 	);
 	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
 
+	/** The bank Paid into was last filled with by itself (revision 8, E4). */
+	private filledBank = '';
+
 	constructor() {
-		// Revision 8 (E4): Paid into starts at the gateway's own bank; a bank picked here stays.
+		// Revision 8 (E4): Paid into starts at the gateway's own bank and follows a change of gateway; a bank picked
+		// here stays.
 		effect(() => {
 			const bank = this.gatewayBank();
-			if (bank && !untracked(() => this.bankAccountId())) this.bankAccountId.set(bank);
+			const chosen = untracked(() => this.bankAccountId());
+			if (!chosen || chosen === this.filledBank) this.bankAccountId.set(bank);
+			this.filledBank = bank;
 		});
 	}
 

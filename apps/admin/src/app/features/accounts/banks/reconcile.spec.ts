@@ -454,12 +454,17 @@ describe('naming the gateway money is paid to (brief 26 revision 8, E5)', () => 
 		page.setThen('gateway_topup:paypal');
 		expect(page.editing()).toBeNull();
 		page.add();
+		// A top-up is money going out: choosing one clears "Only on money coming in"; another choice keeps it.
+		page.set('onlyIn', true);
+		page.setThen('interest');
+		expect(page.editing()?.onlyIn).toBe(true);
 		page.setThen('gateway_topup:paypal');
 		const rule = page.editing() as MatchRuleWrite;
-		expect([rule.then, rule.gateway, page.thenValue(rule)]).toEqual([
+		expect([rule.then, rule.gateway, page.thenValue(rule), rule.onlyIn]).toEqual([
 			'gateway_topup',
 			'paypal',
 			'gateway_topup:paypal',
+			false,
 		]);
 		expect(page.choiceText('gateway_topup:ccavenue', rule)).toBe('bank_rule_then_gateway_topup');
 		page.setThen('interest');

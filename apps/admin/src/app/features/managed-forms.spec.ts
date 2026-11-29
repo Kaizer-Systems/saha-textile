@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
@@ -25,7 +25,7 @@ import { Point } from './point/point';
 import { FormRole } from './role/form-role/form-role';
 import { Permissions } from './role/permissions/permissions';
 import { NotificationSettings } from './setting/notification-settings/notification-settings';
-import { Setting } from './setting/setting';
+import { Setting, settingTab } from './setting/setting';
 import { FormTag } from './tag/form-tag/form-tag';
 import { FormAdminUser } from './user/form-user/form-user';
 
@@ -671,14 +671,22 @@ describe('Setting', () => {
 		},
 		delivery: { same_day_intervals: [{ title: 'Morning', description: '9-12' }] },
 	};
-	const setup = (values: unknown = option) => {
+	const setup = (values: unknown = option, query: Record<string, string> = {}) => {
 		const store = { setting: signal(null), update: vi.fn() };
 		const parts = render(Setting, [
 			{ provide: SettingStore, useValue: store },
 			{ provide: SettingService, useValue: { getBackendSettingOption: () => of({ values }) } },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } },
 		]);
 		return { ...parts, store };
 	};
+
+	it('opens on General, or on the tab and gateway a worklist row names (brief 26 revision 8, E2)', () => {
+		expect([setup().page.active, setup().page.openGateway]).toEqual(['general', null]);
+		const named = setup(option, { tab: 'payment_method', gateway: 'paypal' }).page;
+		expect([named.active, named.openGateway]).toEqual(['payment_method', 'paypal']);
+		expect(settingTab('nowhere')).toBe('general');
+	});
 
 	it('fills the form from the saved settings', () => {
 		const { page } = setup();

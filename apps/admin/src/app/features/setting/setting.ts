@@ -2,6 +2,7 @@ import { isPlatformBrowser, AsyncPipe } from '@angular/common';
 import { Component, computed, inject, PLATFORM_ID, viewChild } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import {
@@ -29,6 +30,26 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 
 import { PaymentRouting } from './payment-routing/payment-routing';
+
+/** The settings page's tabs, as its template names them. */
+const TABS = new Set([
+	'general',
+	'activation',
+	'wallet_points',
+	'vendor_commissions',
+	'refund',
+	'newsletter',
+	'delivery',
+	'payment_method',
+	'analytics',
+	'recaptcha',
+	'maintenance',
+]);
+
+/** The tab a link asks for (`?tab=payment_method`) when the page has it; General otherwise. */
+export function settingTab(tab: string | null): string {
+	return tab && TABS.has(tab) ? tab : 'general';
+}
 
 @Component({
 	selector: 'app-setting',
@@ -64,6 +85,7 @@ export class Setting {
 	private settingService = inject(SettingService);
 	private settingStore = inject(SettingStore);
 	private formBuilder = inject(FormBuilder);
+	private readonly route = inject(ActivatedRoute);
 
 	private readonly currenciesQuery = injectCurrenciesQuery(() => ({ status: 1 }));
 	readonly currencies = computed(
@@ -76,7 +98,10 @@ export class Setting {
 	setting$: Observable<IValues | null> = toObservable(this.settingStore.setting);
 
 	public form: FormGroup;
-	public active = 'general';
+	/** The tab shown first: General, or the one a worklist row names (brief 26 revision 8, E2). */
+	public active = settingTab(this.route.snapshot.queryParamMap.get('tab'));
+	/** The gateway a worklist row names (`?gateway=paypal`), opened on the Payment method tab. */
+	readonly openGateway = this.route.snapshot.queryParamMap.get('gateway');
 	public active_payment = 1;
 	public time_zone = data.time_zone;
 	public active_analytics = 'facebook';

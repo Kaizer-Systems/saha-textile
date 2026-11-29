@@ -153,12 +153,14 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 							payoutReference: 'PAYOUT-88',
 							date: '2026-12-04',
 							bankAccountId: 'bank_1',
+							voucherId: 'jv_88',
 						},
 						{
 							paymentId: 'pay_pp2',
 							payoutReference: 'PAYOUT-89',
 							date: '2026-12-05',
 							bankAccountId: 'bank_gone',
+							voucherId: null,
 						},
 					];
 				},
@@ -166,10 +168,26 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 			bankAccounts: { get: async (id: string) => (id === 'bank_1' ? { shortName: 'HDFC ··4521' } : null) },
 		});
 		expect((await svc.detail('ord_1')).payouts).toEqual({
-			pay_pp: { payoutReference: 'PAYOUT-88', date: '2026-12-04', bankName: 'HDFC ··4521' },
-			pay_pp2: { payoutReference: 'PAYOUT-89', date: '2026-12-05', bankName: '' },
+			pay_pp: { payoutReference: 'PAYOUT-88', date: '2026-12-04', bankName: 'HDFC ··4521', matchedOn: null },
+			pay_pp2: { payoutReference: 'PAYOUT-89', date: '2026-12-05', bankName: '', matchedOn: null },
 		});
 		expect(asked).toEqual([['pay_pp', 'pay_pp2']]);
+		// Once PAYOUT-88's bank line is accepted, the page names the day it was matched.
+		const looked: string[][] = [];
+		Object.assign(svc, {
+			statements: {
+				acceptedDays: async (ids: string[]) => {
+					looked.push(ids);
+					return new Map([['jv_88', '2026-12-05']]);
+				},
+			},
+		});
+		const matched = (await svc.detail('ord_1')).payouts;
+		expect([matched?.pay_pp?.matchedOn, matched?.pay_pp2?.matchedOn, looked]).toEqual([
+			'2026-12-05',
+			null,
+			[['jv_88']],
+		]);
 		Object.assign(svc, { bankAccounts: null });
 		expect((await svc.detail('ord_1')).payouts?.pay_pp?.bankName).toBe('');
 		payments.splice(0, 2);

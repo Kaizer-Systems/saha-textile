@@ -126,14 +126,20 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 	});
 
 	it('finds the payout that paid each of some payments (brief 26 revision 8, E3)', async () => {
-		const two = settlement('p1', { payoutReference: 'UTR_p1' });
+		const two = settlement('p1', { payoutReference: 'UTR_p1', voucherId: 'jv_p1' });
 		const rows = [
 			{ ...two.rows[0], paymentId: 'pay_7' },
 			{ ...two.rows[0], reference: 'tr_none', paymentId: null },
 		] as typeof two.rows;
 		await repo.insert({ ...two, rows });
 		expect(await repo.payoutsOf(['pay_7', 'pay_unpaid'])).toEqual([
-			{ paymentId: 'pay_7', payoutReference: 'UTR_p1', date: '2026-11-22', bankAccountId: 'bank_1' },
+			{
+				paymentId: 'pay_7',
+				payoutReference: 'UTR_p1',
+				date: '2026-11-22',
+				bankAccountId: 'bank_1',
+				voucherId: 'jv_p1',
+			},
 		]);
 		expect(await repo.payoutsOf([])).toEqual([]);
 	});

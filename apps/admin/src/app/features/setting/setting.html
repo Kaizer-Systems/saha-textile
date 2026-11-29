@@ -812,7 +812,7 @@
 							<ng-template ngbNavContent>
 								<!-- Shipping rules brief pay01: which gateway takes each currency. The theme's key fields
 									below stay in the code, switched off (keys live in server settings; cleanup list). -->
-								<app-payment-routing />
+								<app-payment-routing [opening]="openGateway" />
 								@if (legacyGatewayKeys) {
 								<div formGroupName="payment_methods">
 									<div class="inside-horizontal-tabs">

@@ -1,9 +1,10 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, inject, signal } from '@angular/core';
+import { afterNextRender, Component, computed, inject, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { gstinProblem, gstStateName } from '@saha-textile/core-domain/company';
 import { titleCaseWords } from '@saha-textile/core-domain/title-case';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
@@ -87,6 +88,59 @@ export class Checkout {
 	readonly saveBilling = signal(false);
 	readonly billingName = signal('');
 
+	/*
+	 * Buying as (OD7 brief B1–B4, approved 29 Nov): Personal starts chosen. Business takes its name and one optional
+	 * number: the GSTIN when billed in India, a tax ID anywhere else. Changing the billing country clears the number.
+	 */
+	readonly buyingAs = signal<'personal' | 'business'>('personal');
+	readonly businessName = signal('');
+	readonly businessNameLeft = signal(false);
+
+	/** Where the bill goes: the billing address (or delivery, when the same), as far as this step needs it. */
+	readonly billingPlace = computed<{ country: string; state: string } | null>(() => {
+		const same = this.billingSame();
+		const choice = same ? this.delivery() : this.billing();
+		if (choice === 'new') {
+			const typed = same ? this.newDelivery() : this.newBilling();
+			return typed ? { country: typed.countryCode, state: typed.state ?? '' } : null;
+		}
+		const saved = this.addresses().find((row) => row.address_id === choice);
+		return saved ? { country: saved.country?.iso_3166_2 ?? '', state: saved.state?.name ?? '' } : null;
+	});
+	/** India unless the billing address is known to be elsewhere. */
+	readonly billedInIndia = computed(() => (this.billingPlace()?.country || 'IN') === 'IN');
+	readonly businessNumber = linkedSignal({ source: this.billedInIndia, computation: () => '' });
+
+	/** Why the business details can't go yet (B4), in the shopper's words; null when they can. */
+	readonly businessProblem = computed<string | null>(() => {
+		if (this.buyingAs() !== 'business') return null;
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		if (!this.businessName().trim()) return this.businessNameLeft() ? t('chk_business_name_needed') : '';
+		const number = this.businessNumber().trim().toUpperCase();
+		if (!number) return null;
+		if (!this.billedInIndia()) return number.length < 3 ? t('chk_tax_id_short') : null;
+		const issue = gstinProblem(number);
+		if (issue) return t(`chk_gstin_${issue.problem}`, { character: issue.expected ?? '' });
+		// gstinProblem passed, so its first two digits are a known State: the name is always there.
+		const gstinState = gstStateName(number.slice(0, 2)) as string;
+		const billingState = this.billingPlace()?.state.trim() ?? '';
+		if (billingState && billingState.toLowerCase() !== gstinState.toLowerCase())
+			return t('chk_gstin_other_state', { gstinState, billingState });
+		return null;
+	});
+
+	/** What the server is told: a business only once its details can go; until then the order prices as personal. */
+	private readonly buyer = computed(() => {
+		const number = this.businessNumber().trim().toUpperCase() || null;
+		if (this.buyingAs() !== 'business' || this.businessProblem() !== null) return { kind: 'personal' as const };
+		return {
+			kind: 'business' as const,
+			businessName: this.businessName().trim(),
+			gstin: this.billedInIndia() ? number : null,
+			taxId: this.billedInIndia() ? null : number,
+		};
+	});
+
 	/* Address in India (shop03): every field optional; only a complete one is used. */
 	readonly indiaOpen = signal(true);
 	readonly india = signal<AddressInIndiaInput>({
@@ -138,8 +192,7 @@ export class Checkout {
 		const india = this.india();
 		const anyIndia = Object.values(india).some((value) => value.trim());
 		return {
-			// OD7: the Personal / Business choice waits for its approved picture brief; until then a person buys.
-			buyer: { kind: 'personal' as const },
+			buyer: this.buyer(),
 			delivery,
 			billing,
 			addressInIndia: anyIndia ? india : null,
@@ -365,7 +418,7 @@ export class Checkout {
 	async pay(): Promise<void> {
 		const request = this.request();
 		const q = this.q();
-		if (!request || !q || q.payBlocked || this.busy()) return;
+		if (!request || !q || q.payBlocked || this.businessProblem() !== null || this.busy()) return;
 		this.busy.set(true);
 		this.error.set(null);
 		try {

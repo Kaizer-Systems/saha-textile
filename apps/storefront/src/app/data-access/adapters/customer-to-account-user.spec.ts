@@ -89,6 +89,19 @@ describe('toAccountUser', () => {
 		expect(address?.id).toBeGreaterThan(0);
 	});
 
+	it('carries the country’s ISO code for the checkout (OD7), from the code, a two-letter country, or nothing', () => {
+		const codes = toAccountUser(
+			customer({
+				addresses: [
+					{ id: 'a', line1: 'x', city: 'y', postalCode: 'z', country: 'United Kingdom', countryCode: 'GB' },
+					{ id: 'b', line1: 'x', city: 'y', postalCode: 'z', country: 'in' },
+					{ id: 'c', line1: 'x', city: 'y', postalCode: 'z', country: 'India' },
+				],
+			}),
+		).address?.map((row) => row.country.iso_3166_2);
+		expect(codes).toEqual(['GB', 'IN', '']);
+	});
+
 	it('fills an address that lacks the optional parts', () => {
 		const address = toAccountUser(
 			customer({ addresses: [{ id: 'adr_2', line1: 'x', city: 'y', postalCode: 'z', country: 'India' }] }),

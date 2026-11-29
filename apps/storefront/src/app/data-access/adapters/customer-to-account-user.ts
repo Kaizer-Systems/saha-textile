@@ -107,7 +107,11 @@ function toViewAddress(address: ICustomerAddress): IUserAddress {
 		pincode: address.postalCode,
 		state_id: 0,
 		state: { name: address.state ?? '' } as IUserAddress['state'],
-		country: { name: address.country } as IUserAddress['country'],
+		// The ISO code tells the checkout where the bill goes (OD7); older rows may hold only a name.
+		country: {
+			name: address.country,
+			iso_3166_2: address.countryCode ?? (address.country.length === 2 ? address.country.toUpperCase() : ''),
+		} as IUserAddress['country'],
 		country_code: Number(countryCode),
 		phone: Number(national),
 		country_id: 0,

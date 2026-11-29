@@ -72,3 +72,4 @@ export * from './books-import.repository';
 export * from './location-use.repository';
 export * from './cash-move.repository';
 export * from './tds.repository';
+export * from './wallet.repository';

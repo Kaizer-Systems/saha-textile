@@ -1,0 +1,58 @@
+import { z } from 'zod';
+
+import { Id, IsoDateTime } from './common';
+
+/**
+ * The shop wallet (owner, 29 Nov 2026): refunds of an order paid through PayPal go here, never back through PayPal, at
+ * the order's own rupee value. It is closed: spent only on our own orders, never cashed out, topped up or transferred.
+ * It holds rupees; a foreign-currency order shows what it takes off at our rate of the day. Every rupee in it has a
+ * document behind it: the refund voucher or credit note that put it in, the payment that took it out.
+ */
+
+/** What moved the balance: a refund in, a spend on an order out, or either of them undone. */
+export const WalletEntryKind = z.enum(['refund', 'spent', 'spend_returned', 'refund_undone']);
+export type WalletEntryKind = z.infer<typeof WalletEntryKind>;
+
+/** The document behind an entry. */
+export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment']);
+export type WalletDocumentType = z.infer<typeof WalletDocumentType>;
+
+export const WalletEntry = z.object({
+	id: Id,
+	customerId: Id,
+	kind: WalletEntryKind,
+	/** Rupees in (positive) or out (negative); never zero. */
+	amountINR: z.number().refine((n) => n !== 0, { message: 'wallet_entry_zero' }),
+	/** The balance just after this entry. */
+	balanceAfterINR: z.number().nonnegative(),
+	orderId: Id,
+	orderNumber: z.string().min(1),
+	document: z.object({ type: WalletDocumentType, id: Id, number: z.string().nullable() }),
+	note: z.string().trim().max(300).default(''),
+	/** One entry per document and kind, so a retry never moves the balance twice. */
+	key: z.string().min(1).max(200),
+	at: IsoDateTime,
+	by: Id.nullable().default(null),
+});
+export type WalletEntry = z.infer<typeof WalletEntry>;
+
+/** A move asked of the wallet: everything but the balance, which the store works out as it applies the move. */
+export const WalletMove = WalletEntry.omit({ balanceAfterINR: true });
+export type WalletMove = z.infer<typeof WalletMove>;
+
+export const WalletListQuery = z.object({
+	page: z.coerce.number().int().min(1).default(1),
+	pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type WalletListQuery = z.infer<typeof WalletListQuery>;
+
+/** A customer's wallet: the balance and the newest entries first. */
+export const WalletView = z.object({
+	customerId: Id,
+	balanceINR: z.number().nonnegative(),
+	entries: z.array(WalletEntry),
+	total: z.number().int().nonnegative(),
+	page: z.number().int().min(1),
+	pageSize: z.number().int().min(1),
+});
+export type WalletView = z.infer<typeof WalletView>;

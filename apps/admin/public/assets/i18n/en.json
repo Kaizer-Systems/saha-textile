@@ -9372,6 +9372,7 @@
 	"ov_waiting_expenseClaims": "{{count}} expense claims waiting for approval",
 	"ord_method_cash": "Cash",
 	"ord_method_card": "Card",
+	"ord_method_wallet": "Shop wallet",
 	"al_chip_counter": "Counter",
 	"counter_switch": "Sold at the counter",
 	"counter_switch_help": "Shown at a store; no delivery, stock leaves now",

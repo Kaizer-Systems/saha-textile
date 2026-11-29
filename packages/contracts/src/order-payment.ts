@@ -18,7 +18,10 @@ import { IsoDate } from './purchasing';
  *   (DLT whitelist) and it survives a replaced request. A request is never for more than is due.
  */
 
-/** `cash` and `card` are taken at a store's counter (accounts brief P2). */
+/**
+ * `cash` and `card` are taken at a store's counter (accounts brief P2). `wallet` is the shop wallet's share of an order
+ * (owner, 29 Nov 2026): a payment, never a discount, so the invoice keeps its full value.
+ */
 export const PaymentMethod = z.enum([
 	'gateway',
 	'upi',
@@ -28,6 +31,7 @@ export const PaymentMethod = z.enum([
 	'setOff',
 	'cash',
 	'card',
+	'wallet',
 ]);
 export type PaymentMethod = z.infer<typeof PaymentMethod>;
 

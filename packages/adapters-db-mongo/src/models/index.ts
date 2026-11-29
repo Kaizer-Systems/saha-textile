@@ -79,3 +79,4 @@ export * from './cash.model';
 export * from './transfer.model';
 export * from './bank.model';
 export * from './location-stock.model';
+export * from './wallet.model';

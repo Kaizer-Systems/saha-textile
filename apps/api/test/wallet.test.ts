@@ -1,0 +1,85 @@
+import { UnauthorizedException } from '@nestjs/common';
+import type { WalletEntry, WalletMove } from '@saha-textile/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { AdminWalletController, StorefrontWalletController } from '../src/wallet/wallet.controller';
+import { WalletService } from '../src/wallet/wallet.service';
+
+/** The shop wallet (owner, 29 Nov 2026): moves from documents, once each, and the two read routes. */
+
+function store() {
+	const entries: WalletEntry[] = [];
+	let balance = 0;
+	const repo = {
+		apply: async (move: WalletMove) => {
+			balance += move.amountINR;
+			const entry = { ...move, balanceAfterINR: balance } as WalletEntry;
+			entries.push(entry);
+			return entry;
+		},
+		balance: async () => balance,
+		findByKey: async (key: string) => entries.find((e) => e.key === key) ?? null,
+		list: async () => ({ items: [...entries].reverse(), total: entries.length }),
+		listForOrder: async (orderId: string) => entries.filter((e) => e.orderId === orderId),
+	};
+	return { service: new WalletService(repo as never), entries };
+}
+
+const AT = new Date('2026-11-29T10:00:00.000Z');
+const refund = {
+	customerId: 'cus_1',
+	kind: 'refund' as const,
+	amountINR: 9_400,
+	order: { id: 'ord_1', number: 'ST-2611-482190' },
+	document: { type: 'refundVoucher' as const, id: 'rf_1', number: 'RF/26-27/000019' },
+	by: 'adm_1',
+};
+
+describe('shop wallet service', () => {
+	it('puts a refund in and a spend out, each once, keyed by its document', async () => {
+		const { service, entries } = store();
+		const credit = await service.move(refund, AT);
+		expect(credit).toMatchObject({ amountINR: 9_400, key: 'refundVoucher:rf_1:refund', note: '', by: 'adm_1' });
+		expect(await service.move(refund, AT)).toBe(credit);
+		const spend = await service.move(
+			{
+				...refund,
+				kind: 'spent',
+				amountINR: 5_000.004,
+				order: { id: 'ord_2', number: 'ST-2611-503377' },
+				document: { type: 'payment', id: 'pay_9', number: null },
+				note: 'Checkout',
+			},
+			AT,
+		);
+		expect(spend).toMatchObject({ amountINR: -5_000, balanceAfterINR: 4_400, note: 'Checkout' });
+		expect(entries).toHaveLength(2);
+		expect(await service.balance('cus_1')).toBe(4_400);
+		expect((await service.listForOrder('ord_2')).map((e) => e.id)).toEqual([spend.id]);
+		expect(await service.view('cus_1', { page: 1, pageSize: 20 })).toMatchObject({
+			balanceINR: 4_400,
+			total: 2,
+			page: 1,
+			pageSize: 20,
+		});
+	});
+});
+
+describe('shop wallet routes', () => {
+	const calls: unknown[][] = [];
+	const service = { view: async (...args: unknown[]) => (calls.push(args), 'view') };
+	const query = { page: 1, pageSize: 20 };
+
+	it('shows the shopper their own wallet, and refuses without a session', async () => {
+		const shop = new StorefrontWalletController(service as never);
+		expect(await shop.view(query, { userId: 'cus_1' } as never)).toBe('view');
+		expect(() => shop.view(query)).toThrow(UnauthorizedException);
+		expect(calls[0]).toEqual(['cus_1', query]);
+	});
+
+	it('shows staff a customer’s wallet by id', async () => {
+		const admin = new AdminWalletController(service as never);
+		expect(await admin.view('cus_7', query)).toBe('view');
+		expect(calls.at(-1)).toEqual(['cus_7', query]);
+	});
+});

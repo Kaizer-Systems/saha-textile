@@ -102,3 +102,4 @@ export * from './assets';
 export * from './payroll';
 export * from './worklist';
 export * from './tds';
+export * from './wallet';

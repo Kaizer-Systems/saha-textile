@@ -143,6 +143,9 @@ export const COLLECTION_NAMES = {
 	CreditNote: 'creditNotes',
 	DebitNote: 'debitNotes',
 	RefundVoucher: 'refundVouchers',
+	/** The shop wallet (owner, 29 Nov 2026): a balance per customer and every entry that moved it. */
+	CustomerWallet: 'customerWallets',
+	WalletEntry: 'walletEntries',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
@@ -319,7 +322,8 @@ const RUNTIME_ONLY_COLLECTIONS = [
 /**
  * Implemented collections the governed graph has not caught up with (its node count is ratified, so new nodes wait for
  * a graph round): the bundle builder's price methods and Settings › Document formats (22 Nov 2026); the accounts
- * brief's company profile, GST registrations and feature switches (23 Nov 2026); expense bills (25 Nov 2026).
+ * brief's company profile, GST registrations and feature switches (23 Nov 2026); expense bills (25 Nov 2026); the shop
+ * wallet (29 Nov 2026).
  */
 export const GRAPH_RECONCILIATION_OWED = [
 	'bundlePriceMethods',
@@ -347,6 +351,8 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'creditNotes',
 	'debitNotes',
 	'refundVouchers',
+	'customerWallets',
+	'walletEntries',
 	'accountsTemplates',
 	'templateInstalls',
 	'selfInvoices',

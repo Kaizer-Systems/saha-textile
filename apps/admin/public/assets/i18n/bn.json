@@ -9372,6 +9372,7 @@
 	"ov_waiting_expenseClaims": "অনুমোদনের অপেক্ষায় {{count}}টি খরচের দাবি",
 	"ord_method_cash": "ক্যাশ",
 	"ord_method_card": "কার্ড",
+	"ord_method_wallet": "শপ ওয়ালেট",
 	"al_chip_counter": "কাউন্টার",
 	"counter_switch": "কাউন্টারে বিক্রি",
 	"counter_switch_help": "দোকানে দেখা যায়; ডেলিভারি নেই, স্টক এখনই বেরিয়ে যায়",

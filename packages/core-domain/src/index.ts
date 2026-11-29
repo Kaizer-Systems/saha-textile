@@ -33,3 +33,4 @@ export * from './reports/index';
 export * from './assets/index';
 export * from './payroll/index';
 export * from './setup/index';
+export * from './wallet/index';

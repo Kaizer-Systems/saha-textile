@@ -1,0 +1,38 @@
+import type { OrderPayment, WalletDocumentType, WalletEntryKind } from '@saha-textile/contracts';
+
+/**
+ * Shop wallet rules (owner, 29 Nov 2026). Pure: the API asks them what a refund or an order does to a customer's
+ * wallet, and posts what they say.
+ */
+
+const paise = (rupees: number): number => Math.round(rupees * 100);
+const rupees = (p: number): number => p / 100;
+
+/**
+ * Whether a payment's refunds go to the shop wallet: everything paid through PayPal (never refunded through PayPal),
+ * and the wallet's own share of an order (CA A2.1–A2.2 (b): each part goes back where it came from). Rupee payments
+ * by card, UPI, bank or cash go back the way they came.
+ */
+export function refundsToWallet(payment: Pick<OrderPayment, 'method' | 'gateway'>): boolean {
+	return payment.method === 'wallet' || (payment.method === 'gateway' && payment.gateway?.id === 'paypal');
+}
+
+/** What the wallet takes off an order: the smaller of the balance and what is left to pay, never below nothing. */
+export function walletTake(balanceINR: number, dueINR: number): number {
+	return rupees(Math.max(0, Math.min(paise(balanceINR), paise(dueINR))));
+}
+
+/**
+ * The 6% (a super-admin setting) kept when a PayPal-paid order, or some of its pieces, is cancelled (owner, 28 Nov;
+ * kept on 29 Nov). Problems with a shipment never use this: they refund in full.
+ */
+export function cancelCharge(amountINR: number, percent: number): { keptINR: number; backINR: number } {
+	const total = paise(amountINR);
+	const kept = Math.round((total * Math.max(0, percent)) / 100);
+	return { keptINR: rupees(Math.min(kept, total)), backINR: rupees(total - Math.min(kept, total)) };
+}
+
+/** One entry per document and kind: the same refund voucher never credits twice. */
+export function walletKey(type: WalletDocumentType, id: string, kind: WalletEntryKind): string {
+	return `${type}:${id}:${kind}`;
+}

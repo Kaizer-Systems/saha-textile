@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+
+import { cancelCharge, refundsToWallet, walletKey, walletTake } from '../src/wallet/wallet-rules';
+
+/** Shop wallet rules (owner, 29 Nov 2026). */
+
+describe('shop wallet rules', () => {
+	it('sends PayPal payments and the wallet’s own share back to the wallet, and nothing else', () => {
+		expect(refundsToWallet({ method: 'gateway', gateway: { id: 'paypal' } } as never)).toBe(true);
+		expect(refundsToWallet({ method: 'wallet', gateway: null })).toBe(true);
+		expect(refundsToWallet({ method: 'gateway', gateway: { id: 'ccavenue' } } as never)).toBe(false);
+		expect(refundsToWallet({ method: 'gateway', gateway: null })).toBe(false);
+		expect(refundsToWallet({ method: 'upi', gateway: null })).toBe(false);
+	});
+
+	it('takes the smaller of the balance and what is due, never below nothing', () => {
+		expect(walletTake(5_000, 8_500)).toBe(5_000);
+		expect(walletTake(19_400, 17_000)).toBe(17_000);
+		expect(walletTake(0, 100)).toBe(0);
+		expect(walletTake(100, -5)).toBe(0);
+	});
+
+	it('keeps the cancellation charge in paise, never more than the amount or below nothing', () => {
+		expect(cancelCharge(10_600, 6)).toEqual({ keptINR: 636, backINR: 9_964 });
+		expect(cancelCharge(999.99, 6)).toEqual({ keptINR: 60, backINR: 939.99 });
+		expect(cancelCharge(100, 0)).toEqual({ keptINR: 0, backINR: 100 });
+		expect(cancelCharge(100, -3)).toEqual({ keptINR: 0, backINR: 100 });
+		expect(cancelCharge(100, 150)).toEqual({ keptINR: 100, backINR: 0 });
+	});
+
+	it('keys an entry by its document and kind', () => {
+		expect(walletKey('creditNote', 'cn_1', 'refund')).toBe('creditNote:cn_1:refund');
+	});
+});

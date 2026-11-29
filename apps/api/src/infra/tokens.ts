@@ -137,6 +137,8 @@ export const ORDER_RETURN_REPOSITORY = Symbol('OrderReturnRepository');
 export const CREDIT_NOTE_REPOSITORY = Symbol('CreditNoteRepository');
 export const DEBIT_NOTE_REPOSITORY = Symbol('DebitNoteRepository');
 export const REFUND_VOUCHER_REPOSITORY = Symbol('RefundVoucherRepository');
+/** The shop wallet (owner, 29 Nov 2026). */
+export const WALLET_REPOSITORY = Symbol('WalletRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');

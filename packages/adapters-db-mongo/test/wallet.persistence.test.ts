@@ -1,0 +1,86 @@
+import type { WalletMove } from '@saha-textile/contracts';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { connectMongo, disconnectMongo } from '../src/connection';
+import { CustomerWalletModel, WalletEntryModel } from '../src/models/wallet.model';
+import { MongoWalletRepository } from '../src/repositories/wallet.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
+
+import { hasMongoEnv } from './mongo-test-env';
+
+/**
+ * The shop wallet (owner, 29 Nov 2026) against a real replica set:
+ *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo exec vitest run test/wallet.persistence.test.ts
+ */
+describe.skipIf(!hasMongoEnv())('shop wallet persistence (integration, rs0)', () => {
+	const repo = new MongoWalletRepository();
+	const tx = new MongoTransactionManager();
+	const move = (patch: Partial<WalletMove>): WalletMove => ({
+		id: `wal_${Math.random().toString(36).slice(2)}`,
+		customerId: 'cus_1',
+		kind: 'refund',
+		amountINR: 9_400,
+		orderId: 'ord_1',
+		orderNumber: 'ST-2611-482190',
+		document: { type: 'refundVoucher', id: 'rf_1', number: 'RF/26-27/000019' },
+		note: '',
+		key: 'refundVoucher:rf_1:refund',
+		at: '2026-11-27T10:00:00.000Z',
+		by: null,
+		...patch,
+	});
+	const wipe = () => Promise.all([CustomerWalletModel.deleteMany({}), WalletEntryModel.deleteMany({})]);
+
+	beforeAll(async () => {
+		await connectMongo();
+		await Promise.all([CustomerWalletModel.syncIndexes(), WalletEntryModel.syncIndexes()]);
+		await wipe();
+	});
+	afterAll(async () => {
+		await wipe();
+		await disconnectMongo();
+	});
+
+	it('credits, spends and lists, newest first, with the balance after each entry', async () => {
+		expect(await repo.balance('cus_1')).toBe(0);
+		const credit = await repo.apply(move({}));
+		expect(credit.balanceAfterINR).toBe(9_400);
+		const spend = await repo.apply(
+			move({
+				kind: 'spent',
+				amountINR: -5_000,
+				orderId: 'ord_2',
+				orderNumber: 'ST-2611-503377',
+				document: { type: 'payment', id: 'pay_9', number: 'RC/26-27/000430' },
+				key: 'payment:pay_9:spent',
+				at: '2026-11-29T10:00:00.000Z',
+			}),
+		);
+		expect(spend.balanceAfterINR).toBe(4_400);
+		expect(await repo.balance('cus_1')).toBe(4_400);
+		const listed = await repo.list('cus_1', { page: 1, pageSize: 1 });
+		expect(listed.total).toBe(2);
+		expect(listed.items.map((e) => e.key)).toEqual(['payment:pay_9:spent']);
+		expect((await repo.findByKey('refundVoucher:rf_1:refund'))?.balanceAfterINR).toBe(9_400);
+		expect(await repo.findByKey('nothing')).toBeNull();
+		expect((await repo.listForOrder('ord_2')).map((e) => e.amountINR)).toEqual([-5_000]);
+	});
+
+	it('refuses a retry of the same entry and a spend bigger than the balance, and undoes the entry with it', async () => {
+		await expect(repo.apply(move({}))).rejects.toThrow('duplicate_wallet_entry');
+		await expect(
+			tx.withTransaction((context) =>
+				repo.apply(move({ kind: 'spent', amountINR: -50_000, key: 'payment:pay_10:spent' }), context),
+			),
+		).rejects.toThrow('wallet_balance_short');
+		expect(await repo.findByKey('payment:pay_10:spent')).toBeNull();
+		expect(await repo.balance('cus_1')).toBe(4_400);
+		await expect(
+			repo.apply(move({ customerId: 'cus_none', kind: 'spent', amountINR: -1, key: 'payment:pay_11:spent' })),
+		).rejects.toThrow('wallet_balance_short');
+	});
+
+	it('passes on any other write failure untouched', async () => {
+		await expect(repo.apply(move({ id: undefined as never, key: 'x:y:refund' }))).rejects.toThrow();
+	});
+});

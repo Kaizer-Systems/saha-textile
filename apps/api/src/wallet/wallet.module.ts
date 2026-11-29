@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+
+import { AdminWalletController, StorefrontWalletController } from './wallet.controller';
+import { WalletService } from './wallet.service';
+
+/** The shop wallet (owner, 29 Nov 2026). */
+@Module({
+	controllers: [StorefrontWalletController, AdminWalletController],
+	providers: [WalletService],
+	exports: [WalletService],
+})
+export class WalletModule {}

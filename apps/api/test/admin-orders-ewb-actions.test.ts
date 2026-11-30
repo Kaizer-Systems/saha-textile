@@ -52,6 +52,8 @@ const change = (patch: Partial<EWayBillChange>): EWayBillChange => ({
 	validUntil: '2026-12-01T18:29:00.000Z',
 	vehicleOrDocumentNo: 'WB02AK4410',
 	reason: 'breakdown',
+	place: 'Kharagpur',
+	remainingKm: null,
 	remark: '',
 	byHand: true,
 	by: 'adm_2',
@@ -114,7 +116,14 @@ describe('the order follows its e-way bill (EW1–EW7)', () => {
 		expect(made.stored().history.at(-1)).toMatchObject({
 			kind: 'eDocument',
 			by: 'adm_2',
-			detail: { kind: 'eWayBill', action: 'extend', number: '331001234567', reason: 'accident', byHand: true },
+			detail: {
+				kind: 'eWayBill',
+				action: 'extend',
+				number: '331001234567',
+				reason: 'accident',
+				byHand: true,
+				place: 'Kharagpur',
+			},
 		});
 	});
 

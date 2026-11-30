@@ -965,6 +965,8 @@ export class AdminOrdersService implements OnModuleInit {
 						number: change.ewbNumber,
 						vehicle: change.vehicleOrDocumentNo,
 						validUntil: change.validUntil,
+						place: change.place,
+						remainingKm: change.remainingKm,
 						reason: change.reason,
 						byHand: change.byHand,
 					},

@@ -1178,12 +1178,13 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 				action: 'partB',
 				number: '331001234567',
 				vehicle: 'WB02AK4410',
+				place: 'Kharagpur',
 				reason: 'breakdown',
 				byHand: true,
 			}),
 		).toMatchObject({
 			lead: 'ord_hist_ewb_partB',
-			text: '331001234567 · WB02AK4410 · ord_hist_ewb_reason_breakdown · ord_hist_ewb_by_hand',
+			text: '331001234567 · WB02AK4410 · ord_hist_ewb_at(Kharagpur) · ewb_partb_reason_breakdown · ord_hist_ewb_by_hand',
 		});
 		expect(
 			line({
@@ -1194,14 +1195,20 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 				reason: 'accident',
 				byHand: false,
 			}).text,
-		).toMatch(/^331001234567 · ord_hist_ewb_until\(.+\) · ord_hist_ewb_reason_accident$/);
+		).toMatch(/^331001234567 · ord_hist_ewb_until\(.+\) · ewb_extend_reason_accident$/);
 		expect(
-			line({ kind: 'eWayBill', action: 'extend', number: '331001234567', validUntil: null, reason: 'other' })
-				.text,
-		).toContain('ord_hist_ewb_until');
+			line({
+				kind: 'eWayBill',
+				action: 'extend',
+				number: '331001234567',
+				validUntil: null,
+				remainingKm: 205,
+				reason: 'other',
+			}).text,
+		).toContain('ord_hist_ewb_km_left(205)');
 		expect(
 			line({ kind: 'eWayBill', action: 'cancel', number: '331001234567', reason: 'dataEntryMistake' }).text,
-		).toBe('331001234567 · ord_hist_ewb_reason_dataEntryMistake');
+		).toBe('331001234567 · ewb_cancel_reason_dataEntryMistake');
 		const refresh = vi
 			.spyOn(page as unknown as { refresh: (m: string) => Promise<void> }, 'refresh')
 			.mockResolvedValue();

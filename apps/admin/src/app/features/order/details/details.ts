@@ -405,7 +405,10 @@ export class Details {
 				str('number'),
 				action === 'partB' ? str('vehicle') : '',
 				action === 'extend' ? t('ord_hist_ewb_until', { when: this.when(str('validUntil') ?? '') }) : '',
-				t(`ord_hist_ewb_reason_${str('reason')}`),
+				str('place') ? t('ord_hist_ewb_at', { place: str('place') }) : '',
+				num('remainingKm') !== null ? t('ord_hist_ewb_km_left', { km: num('remainingKm') }) : '',
+				// The e-way bill box's own words for each action's reasons (ewb_partb_reason_*, ewb_extend_reason_*, …).
+				t(`ewb_${action === 'partB' ? 'partb' : action}_reason_${str('reason')}`),
 				detail['byHand'] === true ? t('ord_hist_ewb_by_hand') : '',
 			]
 				.filter(Boolean)

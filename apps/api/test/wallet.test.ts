@@ -153,10 +153,19 @@ describe('customer wallet routes', () => {
 	};
 	const query = { page: 1, pageSize: 20 };
 
-	it('shows the shopper their own wallet, and refuses without a session', async () => {
-		const shop = new StorefrontWalletController(service as never);
-		expect(await shop.view(query, { userId: 'cus_1' } as never)).toBe('view');
-		expect(() => shop.view(query)).toThrow(UnauthorizedException);
+	it('shows the shopper their own wallet without staff notes, and refuses without a session', async () => {
+		const shopService = {
+			view: async (...args: unknown[]) => (
+				calls.push(args),
+				{ balanceINR: 9_400, entries: [{ id: 'wal_1', note: 'PayPal charges kept: ₹600' }] }
+			),
+		};
+		const shop = new StorefrontWalletController(shopService as never);
+		expect(await shop.view(query, { userId: 'cus_1' } as never)).toEqual({
+			balanceINR: 9_400,
+			entries: [{ id: 'wal_1', note: '' }],
+		});
+		await expect(shop.view(query)).rejects.toThrow(UnauthorizedException);
 		expect(calls[0]).toEqual(['cus_1', query]);
 	});
 
@@ -185,5 +194,112 @@ describe('customer wallet wiring', () => {
 	it('is imported wherever it is injected, so refunds never meet a missing wallet (optional injection is null otherwise)', () => {
 		for (const module of [ReturnsModule, ShopCheckoutModule])
 			expect(Reflect.getMetadata('imports', module)).toContain(WalletModule);
+	});
+});
+
+describe('the wallet page: why each refund came in, and what a dispute holds (wallet brief W7, W23)', () => {
+	const entry = (over: Partial<WalletEntry>): WalletEntry =>
+		({
+			id: 'wal_1',
+			customerId: 'cus_1',
+			kind: 'refund',
+			amountINR: 9_400,
+			balanceAfterINR: 9_400,
+			orderId: 'ord_1',
+			orderNumber: 'ST-2611-482190',
+			document: { type: 'refundVoucher', id: 'rf_1', number: null },
+			note: '',
+			key: 'k',
+			at: '2026-11-27T10:00:00.000Z',
+			by: null,
+			...over,
+		}) as WalletEntry;
+	const items = [
+		entry({ id: 'a', document: { type: 'refundVoucher', id: 'rf_cancel', number: null } }),
+		entry({ id: 'b', document: { type: 'refundVoucher', id: 'rf_lines', number: null } }),
+		entry({ id: 'c', document: { type: 'refundVoucher', id: 'rf_sold_out', number: null } }),
+		entry({ id: 'd', document: { type: 'refundVoucher', id: 'rf_gone', number: null } }),
+		entry({ id: 'e', document: { type: 'creditNote', id: 'cn_lost', number: null } }),
+		entry({ id: 'f', document: { type: 'creditNote', id: 'cn_back', number: null } }),
+		entry({ id: 'g', document: { type: 'creditNote', id: 'cn_price', number: null } }),
+		entry({ id: 'h', document: { type: 'paymentDispute', id: 'pd_1', number: null } }),
+		entry({ id: 'i', kind: 'spent', amountINR: -5_000, document: { type: 'payment', id: 'pay_1', number: null } }),
+	];
+	const repo = {
+		balance: async () => 4_680,
+		held: async () => 4_680,
+		list: async () => ({ items, total: items.length }),
+		listForOrder: async (orderId: string) =>
+			orderId === 'ord_mine' ? [entry({ customerId: 'cus_1' })] : [entry({ customerId: 'cus_2' })],
+	};
+	const vouchers = {
+		listForOrder: async () => [],
+		get: async (id: string) =>
+			({ rf_cancel: 'order_cancelled', rf_lines: 'line_cancelled', rf_sold_out: 'sold_out_before_payment' })[id]
+				? {
+						reason: {
+							rf_cancel: 'order_cancelled',
+							rf_lines: 'line_cancelled',
+							rf_sold_out: 'sold_out_before_payment',
+						}[id],
+					}
+				: null,
+	};
+	const creditNotes = {
+		get: async (id: string) =>
+			({
+				cn_lost: { kind: 'lost_in_transit' },
+				cn_back: { kind: 'goods_returned' },
+				cn_price: { kind: 'price_adjustment' },
+			})[id] ?? null,
+	};
+	const disputes = {
+		listOpen: async () => [
+			{
+				orderId: 'ord_mine',
+				orderNumber: 'ST-2611-881068',
+				walletHeldINR: 4_680,
+				createdAt: '2026-11-30T04:00:00.000Z',
+			},
+			{
+				orderId: 'ord_other',
+				orderNumber: 'ST-2611-000001',
+				walletHeldINR: 1_000,
+				createdAt: '2026-11-30T05:00:00.000Z',
+			},
+			{
+				orderId: 'ord_mine',
+				orderNumber: 'ST-2611-881069',
+				walletHeldINR: 0,
+				createdAt: '2026-11-30T06:00:00.000Z',
+			},
+		],
+	};
+
+	it('names each refund from its voucher or credit note, lists the open disputes on this wallet, and keeps the total held', async () => {
+		const service = new WalletService(repo as never, vouchers as never, creditNotes as never, disputes as never);
+		const view = await service.view('cus_1', { page: 1, pageSize: 20 });
+		expect(view.entries.map((e) => [e.id, e.reason])).toEqual([
+			['a', 'cancelled'],
+			['b', 'pieces_cancelled'],
+			['c', null],
+			['d', null],
+			['e', 'parcel_lost'],
+			['f', 'returned'],
+			['g', null],
+			['h', null],
+			['i', null],
+		]);
+		expect(view.holds).toEqual([
+			{ orderNumber: 'ST-2611-881068', amountINR: 4_680, since: '2026-11-30T04:00:00.000Z' },
+		]);
+		expect(view.heldINR).toBe(4_680);
+	});
+
+	it('gives no reasons and no holds when those records are not wired in', async () => {
+		const service = new WalletService(repo as never);
+		const view = await service.view('cus_1', { page: 1, pageSize: 20 });
+		expect(view.entries.every((e) => e.reason === null)).toBe(true);
+		expect(view.holds).toEqual([]);
 	});
 });

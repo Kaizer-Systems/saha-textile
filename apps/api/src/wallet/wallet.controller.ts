@@ -18,12 +18,14 @@ export class StorefrontWalletController {
 	@Get()
 	@Header('Cache-Control', 'private, no-store')
 	@ApiOperation({ operationId: 'getMyWallet', summary: 'Your wallet: the balance and its entries' })
-	view(
+	async view(
 		@Query(new ZodValidationPipe(WalletListQuery)) query: WalletListQuery,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<WalletView> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		return this.wallet.view(principal.userId, query);
+		const view = await this.wallet.view(principal.userId, query);
+		// Wallet brief W7: an entry's note is staff's text (for example the PayPal share a cancel kept); it stays in the admin.
+		return { ...view, entries: view.entries.map((entry) => ({ ...entry, note: '' })) };
 	}
 }
 

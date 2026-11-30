@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PaymentMethod, WalletEntry, WalletListQuery } from '../src/index';
+import { PaymentMethod, WalletEntry, WalletListQuery, WalletView } from '../src/index';
 
 /** The customer wallet (owner, 29 Nov 2026). */
 
@@ -26,5 +26,30 @@ describe('customer wallet contracts', () => {
 	it('pages by 20 unless asked, and takes the wallet as a way to pay', () => {
 		expect(WalletListQuery.parse({})).toEqual({ page: 1, pageSize: 20 });
 		expect(PaymentMethod.parse('wallet')).toBe('wallet');
+	});
+
+	it('reads a wallet view whose older entries carry no reason and which no dispute holds (wallet brief W7, W23)', () => {
+		const view = WalletView.parse({
+			customerId: 'cus_1',
+			balanceINR: 9_400,
+			entries: [entry],
+			total: 1,
+			page: 1,
+			pageSize: 20,
+		});
+		expect(view).toMatchObject({ heldINR: 0, holds: [] });
+		expect(view.entries[0]?.reason).toBeNull();
+		expect(
+			WalletView.parse({
+				customerId: 'cus_1',
+				balanceINR: 4_680,
+				heldINR: 4_680,
+				holds: [{ orderNumber: 'ST-2611-881068', amountINR: 4_680, since: '2026-11-30T04:00:00.000Z' }],
+				entries: [{ ...entry, reason: 'returned' }],
+				total: 1,
+				page: 1,
+				pageSize: 20,
+			}).entries[0]?.reason,
+		).toBe('returned');
 	});
 });

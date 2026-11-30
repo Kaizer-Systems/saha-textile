@@ -29,12 +29,14 @@ const entry = (over: Partial<Entry>): Entry => ({
 	key: 'k1',
 	at: '2026-11-27T05:00:00.000Z',
 	by: null,
+	reason: null,
 	...over,
 });
 const view = (over: Partial<ShopWalletView>): ShopWalletView => ({
 	customerId: 'cus_1',
 	balanceINR: 9080,
 	heldINR: 0,
+	holds: [],
 	entries: [],
 	total: 0,
 	page: 1,
@@ -94,7 +96,7 @@ describe('wallet rows (wallet brief W7, W23)', () => {
 		const second = walletRows(v, 2, 10);
 		expect(second).toHaveLength(1);
 		expect(second[0]).toMatchObject({ no: 11, status: 'added' });
-		expect(walletRows(view({ holds: undefined, entries: [] }), 1, 10)).toEqual([]);
+		expect(walletRows(view({ holds: [], entries: [] }), 1, 10)).toEqual([]);
 	});
 });
 

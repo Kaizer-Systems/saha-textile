@@ -64,13 +64,34 @@ export const WalletListQuery = z.object({
 });
 export type WalletListQuery = z.infer<typeof WalletListQuery>;
 
+/**
+ * Why a refund came into the wallet, in words the shopper reads (wallet brief W7): an order or some of its pieces
+ * cancelled, pieces returned, or a parcel the courier lost. Null when the document says nothing the shopper needs.
+ */
+export const WalletEntryReason = z.enum(['cancelled', 'pieces_cancelled', 'returned', 'parcel_lost']);
+export type WalletEntryReason = z.infer<typeof WalletEntryReason>;
+
+/** An entry as a wallet view lists it: with the refund's reason, read from the voucher or credit note behind it. */
+export const WalletViewEntry = WalletEntry.extend({ reason: WalletEntryReason.nullable().default(null) });
+export type WalletViewEntry = z.infer<typeof WalletViewEntry>;
+
+/** Wallet brief W23: money an open PayPal dispute holds, by order, and since when. */
+export const WalletHold = z.object({
+	orderNumber: z.string().min(1),
+	amountINR: z.number().positive(),
+	since: IsoDateTime,
+});
+export type WalletHold = z.infer<typeof WalletHold>;
+
 /** A customer's wallet: the balance and the newest entries first. */
 export const WalletView = z.object({
 	customerId: Id,
 	balanceINR: z.number().nonnegative(),
 	/** Held while a payment dispute on money from the wallet is open (30 Nov 2026): it can't be spent meanwhile. */
 	heldINR: z.number().nonnegative().default(0),
-	entries: z.array(WalletEntry),
+	/** Each open dispute that holds part of it (W23); their amounts add up to heldINR. */
+	holds: z.array(WalletHold).default([]),
+	entries: z.array(WalletViewEntry),
 	total: z.number().int().nonnegative(),
 	page: z.number().int().min(1),
 	pageSize: z.number().int().min(1),

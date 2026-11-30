@@ -4,10 +4,14 @@ import {
 	type WalletDocumentType,
 	type WalletEntry,
 	type WalletEntryKind,
+	type WalletEntryReason,
+	type WalletHold,
 	type WalletListQuery,
 	type WalletView,
 } from '@saha-textile/contracts';
 import {
+	type CreditNoteRepository,
+	type PaymentDisputeRepository,
 	type RefundVoucherRepository,
 	type TransactionContext,
 	type WalletRepository,
@@ -15,7 +19,12 @@ import {
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
 
-import { REFUND_VOUCHER_REPOSITORY, WALLET_REPOSITORY } from '../infra/tokens';
+import {
+	CREDIT_NOTE_REPOSITORY,
+	PAYMENT_DISPUTE_REPOSITORY,
+	REFUND_VOUCHER_REPOSITORY,
+	WALLET_REPOSITORY,
+} from '../infra/tokens';
 
 /** One move on a customer's wallet, from the document that causes it. */
 export interface WalletMoveInput {
@@ -28,6 +37,15 @@ export interface WalletMoveInput {
 	note?: string;
 	by: string | null;
 }
+
+/** A refund voucher's reason in the shopper's words (wallet brief W7); the shop's own automatic refunds say nothing more. */
+const VOUCHER_REASON: Partial<Record<string, WalletEntryReason>> = {
+	order_cancelled: 'cancelled',
+	line_cancelled: 'pieces_cancelled',
+};
+
+/** How many open disputes the wallet page looks through for holds; disputes are few, this is only a ceiling. */
+const OPEN_DISPUTES_SCANNED = 500;
 
 const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 
@@ -42,7 +60,15 @@ export class WalletService {
 		/** W12: the refund vouchers behind an order's entries, for the PayPal share a cancel kept. */
 		@Optional()
 		@Inject(REFUND_VOUCHER_REPOSITORY)
-		private readonly vouchers: Pick<RefundVoucherRepository, 'listForOrder'> | null = null,
+		private readonly vouchers: Pick<RefundVoucherRepository, 'listForOrder' | 'get'> | null = null,
+		/** W7: the credit note behind a refund says whether pieces came back or the parcel was lost. */
+		@Optional()
+		@Inject(CREDIT_NOTE_REPOSITORY)
+		private readonly creditNotes: Pick<CreditNoteRepository, 'get'> | null = null,
+		/** W23: the open disputes that hold part of a wallet. */
+		@Optional()
+		@Inject(PAYMENT_DISPUTE_REPOSITORY)
+		private readonly disputes: Pick<PaymentDisputeRepository, 'listOpen'> | null = null,
 	) {}
 
 	async move(input: WalletMoveInput, at: Date, context?: TransactionContext): Promise<WalletEntry> {
@@ -101,20 +127,59 @@ export class WalletService {
 	}
 
 	async view(customerId: string, query: WalletListQuery): Promise<WalletView> {
-		const [balanceINR, heldINR, page] = await Promise.all([
+		const [balanceINR, heldINR, page, holds] = await Promise.all([
 			this.wallets.balance(customerId),
 			this.wallets.held(customerId),
 			this.wallets.list(customerId, query),
+			this.holdsOf(customerId),
 		]);
+		const entries = await Promise.all(
+			page.items.map(async (entry) => ({ ...entry, reason: await this.reasonOf(entry) })),
+		);
 		return {
 			customerId,
 			balanceINR,
 			heldINR,
-			entries: page.items,
+			holds,
+			entries,
 			total: page.total,
 			page: query.page,
 			pageSize: query.pageSize,
 		};
+	}
+
+	/** W7: why a refund came in, from the voucher or credit note behind it; null for anything else. */
+	private async reasonOf(entry: WalletEntry): Promise<WalletEntryReason | null> {
+		if (entry.kind !== 'refund') return null;
+		if (entry.document.type === 'refundVoucher') {
+			const voucher = await this.vouchers?.get(entry.document.id);
+			return (voucher && VOUCHER_REASON[voucher.reason]) ?? null;
+		}
+		if (entry.document.type !== 'creditNote') return null;
+		const note = await this.creditNotes?.get(entry.document.id);
+		if (note?.kind === 'lost_in_transit') return 'parcel_lost';
+		return note?.kind === 'goods_returned' ? 'returned' : null;
+	}
+
+	/** W23: each open dispute holding money from this customer's wallet: one whose order put money in it. */
+	private async holdsOf(customerId: string): Promise<WalletHold[]> {
+		const open = ((await this.disputes?.listOpen(OPEN_DISPUTES_SCANNED)) ?? []).filter(
+			(dispute) => dispute.walletHeldINR > 0,
+		);
+		const mine = await Promise.all(
+			open.map(async (dispute) =>
+				(await this.wallets.listForOrder(dispute.orderId)).some((entry) => entry.customerId === customerId)
+					? dispute
+					: null,
+			),
+		);
+		return mine
+			.filter((dispute) => dispute !== null)
+			.map((dispute) => ({
+				orderNumber: dispute.orderNumber,
+				amountINR: dispute.walletHeldINR,
+				since: dispute.createdAt,
+			}));
 	}
 
 	listForOrder(orderId: string): Promise<WalletEntry[]> {

@@ -68,7 +68,7 @@ export function entryStatus(entry: Entry): WalletRowStatus {
 export function walletRows(view: ShopWalletView, page: number, pageSize: number): WalletRow[] {
 	const holds: WalletRow[] =
 		page === 1
-			? (view.holds ?? []).map((hold) => ({
+			? view.holds.map((hold) => ({
 					no: 0,
 					at: hold.since,
 					amount: rupees(hold.amountINR),
@@ -120,7 +120,7 @@ export class Wallet {
 	readonly holdLines = computed(() => {
 		const view = this.view();
 		if (!view) return [];
-		const holds = view.holds ?? [];
+		const holds = view.holds;
 		if (holds.length) return holds.map((h) => ({ amount: rupees(h.amountINR), order: h.orderNumber }));
 		return view.heldINR > 0 ? [{ amount: rupees(view.heldINR), order: '' }] : [];
 	});

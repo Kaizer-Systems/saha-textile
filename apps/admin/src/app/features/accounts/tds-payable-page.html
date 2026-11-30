@@ -130,7 +130,28 @@
 	<small class="help-text d-block mb-4">{{ 'tds_26q_help' | transloco }}</small>
 
 	<!-- Brief 26 revision 10, H7: TDS customers deducted from what they paid us, for the quarter above. -->
-	<h5 class="mb-2">{{ 'tds_deducted_from_us' | transloco }}</h5>
+	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+		<h5 class="mb-0">{{ 'tds_deducted_from_us' | transloco }}</h5>
+		<!-- "In 26AS" is ticked from a 26AS or AIS file you import; GSTR-1's file button as built. -->
+		<input
+			#statement
+			type="file"
+			class="d-none"
+			accept=".txt,.csv,text/plain,text/csv"
+			(change)="importStatement(statement)"
+		/>
+		<button
+			*hasPermission="'accounts.edit'"
+			type="button"
+			class="btn btn-outline"
+			id="tds_import_statement"
+			[disabled]="busy()"
+			(click)="statement.click()"
+		>
+			<i class="ri-upload-2-line"></i>
+			{{ 'tds_import_statement' | transloco }}
+		</button>
+	</div>
 	<div class="table-responsive datatable-wrapper border-table mb-2">
 		<table
 			class="all-package theme-table no-footer table"
@@ -188,6 +209,52 @@
 			</tbody>
 		</table>
 	</div>
+	<small class="help-text d-block mb-2">{{ 'tds_import_help' | transloco }}</small>
+	@if (imported(); as last) {
+	<div
+		class="alert alert-info mb-2"
+		id="tds_import_done"
+		role="status"
+	>
+		{{ 'tds_import_done' | transloco: { ticked: last.result.ticked.length, rows: last.result.rows, file:
+		last.fileName } }}
+	</div>
+	@if (last.result.missed.length) {
+	<h6 class="mb-2">{{ 'tds_import_missed' | transloco }}</h6>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_import_missed"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'tds_deductor' | transloco }}</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_import_why' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (m of last.result.missed; track $index) {
+				<tr>
+					<td>{{ day(m.date) }}</td>
+					<td>
+						{{ m.deductor }} @if (m.tan) {
+						<small class="text-muted d-block">{{ m.tan }}</small>
+						}
+					</td>
+					<td>{{ m.section }}</td>
+					<td class="text-end">{{ inr(m.taxINR) }}</td>
+					<td [class.text-danger]="m.reason !== 'already_ticked'">
+						{{ 'tds_import_reason_' + m.reason | transloco: { status: m.status } }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	} }
 	<small class="help-text d-block">{{ 'tds_receivable_help' | transloco }}</small>
 </app-page-wrapper>
 

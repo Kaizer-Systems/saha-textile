@@ -43,7 +43,10 @@ describe('the gateways of revision 10', () => {
 	it('saves a bill quietly: each page says why the API refused it in its own words', () => {
 		const { http } = setup();
 		const bills = TestBed.inject(ExpenseBillsGateway);
+		const tds = TestBed.inject(TdsGateway);
 		const writes: Observable<unknown>[] = [
+			tds.markIn26as('tr_1', { in26as: true } as never),
+			tds.importStatement({ fileName: 'a.txt', content: 'x' }),
 			bills.create({} as never),
 			bills.update('eb_1', {} as never, 3),
 			bills.post('eb_1'),
@@ -118,6 +121,12 @@ describe('the gateways of revision 10', () => {
 		await expectCalls(http, [
 			[tds.receivables('2026-10-01', '2026-12-31'), 'GET', '/receivable?from=2026-10-01&to=2026-12-31'],
 			[tds.markIn26as('tr 1', { in26as: true } as never), 'POST', '/receivable/tr%201/26as', { in26as: true }],
+			[
+				tds.importStatement({ fileName: '26as.txt', content: '^PART-I^' }),
+				'POST',
+				'/receivable/import',
+				{ fileName: '26as.txt', content: '^PART-I^' },
+			],
 		]);
 	});
 

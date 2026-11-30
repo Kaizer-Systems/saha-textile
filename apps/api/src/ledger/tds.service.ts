@@ -11,11 +11,16 @@ import {
 	type TdsOnPayment,
 	type TdsPayableRow,
 	type TdsQuote,
+	type TdsReceivable,
+	type TdsStatementImport,
+	type TdsStatementImportResult,
 } from '@saha-textile/contracts';
 import {
 	defaultStockLocation,
 	entriesOn,
 	financialYearStart,
+	istDay,
+	matchTdsStatement,
 	panOf,
 	quarterMonths,
 	salaryTdsDeductions,
@@ -24,6 +29,7 @@ import {
 	tdsChoices,
 	tdsPayableRows,
 	tdsQuote,
+	readTdsStatement,
 	type LocationRepository,
 	type PaymentVoucherRepository,
 	type PayrollRunRepository,
@@ -49,6 +55,18 @@ import { EditLogService } from './edit-log';
 import { LedgerService } from './ledger.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+
+/**
+ * The first and last days of the quarter a day falls in; the financial year's quarters (April to June…) are the
+ * calendar's, so a statement's deductions are matched against all of their quarters'.
+ */
+export function quarterBounds(day: string): [string, string] {
+	const year = Number(day.slice(0, 4));
+	const first = Number(day.slice(5, 7)) - ((Number(day.slice(5, 7)) - 1) % 3);
+	const last = first + 2;
+	const pad = (n: number) => String(n).padStart(2, '0');
+	return [`${year}-${pad(first)}-01`, `${year}-${pad(last)}-${new Date(Date.UTC(year, last, 0)).getUTCDate()}`];
+}
 
 /** TDS worked out for a payment, before it is kept. */
 export interface TdsWorked {
@@ -266,6 +284,58 @@ export class TdsService {
 	/** Revision 10, H7: Accounts › TDS › Deducted from us: what customers deducted in the period, and the 26AS tick. */
 	receivables(from: string, to: string) {
 		return this.store.receivables(from, to);
+	}
+
+	/**
+	 * H7: a 26AS or AIS file ticks "In 26AS" on the deductions it shows, each once; what it shows that ticks nothing is
+	 * listed with why. One edit log entry for the import.
+	 */
+	async importStatement(
+		write: TdsStatementImport,
+		by: string | null,
+		now = new Date(),
+	): Promise<TdsStatementImportResult> {
+		const read = readTdsStatement(write.content);
+		if (typeof read === 'string') throw refuse(read);
+		const days = read.rows.map((row) => row.date).sort();
+		const receivables = days.length
+			? await this.store.receivables(
+					quarterBounds(days[0] as string)[0],
+					quarterBounds(days[days.length - 1] as string)[1],
+				)
+			: [];
+		const { ticked, missed } = matchTdsStatement(receivables, read.rows);
+		const today = istDay(now);
+		for (const tick of ticked) await this.store.markIn26as(tick.receivableId, true, today);
+		await this.log.append(by, 'tds.receivable.import', 'tdsReceivable', write.fileName, [], {
+			format: read.format,
+			rows: read.rows.length,
+			ticked: ticked.length,
+		});
+		const byId = new Map(receivables.map((r) => [r.id, r]));
+		return {
+			format: read.format,
+			rows: read.rows.length,
+			ticked: ticked.map(({ receivableId }) => {
+				const r = byId.get(receivableId) as TdsReceivable;
+				return {
+					receivableId,
+					partyName: r.partyName,
+					section: r.section,
+					date: r.date,
+					amountINR: r.amountINR,
+				};
+			}),
+			missed: missed.map(({ row, reason }) => ({
+				deductor: row.deductor,
+				tan: row.tan,
+				section: row.section,
+				date: row.date,
+				taxINR: row.taxINR,
+				status: row.status,
+				reason,
+			})),
+		};
 	}
 
 	async markIn26as(id: string, in26as: boolean, on: string | null, by: string | null) {

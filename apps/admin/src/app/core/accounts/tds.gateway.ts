@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	TdsChallan,
@@ -13,8 +14,13 @@ import type {
 	TdsQuoteQuery,
 	TdsReceivable,
 	TdsReceivableMark,
+	TdsStatementImport,
+	TdsStatementImportResult,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The TDS page says why a step was refused in its own words, so no second, raw toast. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const TDS_KEYS = {
 	all: ['tds'] as const,
@@ -56,6 +62,11 @@ export class TdsGateway {
 	}
 
 	markIn26as(id: string, write: TdsReceivableMark): Observable<TdsReceivable> {
-		return this.http.post<TdsReceivable>(this.api(`receivable/${encodeURIComponent(id)}/26as`), write);
+		return this.http.post<TdsReceivable>(this.api(`receivable/${encodeURIComponent(id)}/26as`), write, QUIET);
+	}
+
+	/** H7: a 26AS text file or the AIS's CSV ticks "In 26AS" on what it shows; the page says why when refused. */
+	importStatement(write: TdsStatementImport): Observable<TdsStatementImportResult> {
+		return this.http.post<TdsStatementImportResult>(this.api('receivable/import'), write, QUIET);
 	}
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
-import { TdsService } from '../src/ledger/tds.service';
+import { TdsService, quarterBounds } from '../src/ledger/tds.service';
 
 /**
  * TDS on payments to suppliers (brief 26 B2, B3): the sections in force from the TDS rule set, whether a payment
@@ -400,6 +400,8 @@ describe('the TDS routes (B2, B3)', () => {
 			c.receivable({ from: '2026-10-01', to: '2026-12-31' }),
 			c.in26as('tdsr_1', { in26as: true, on: '2026-12-02' }, owner),
 			c.in26as('tdsr_1', { in26as: false, on: null }),
+			c.importStatement({ fileName: '26as.txt', content: 'x' }, owner),
+			c.importStatement({ fileName: 'ais.csv', content: 'y' }),
 		]).toEqual([
 			['choices', '2026-11-20'],
 			['quote', quote],
@@ -409,15 +411,18 @@ describe('the TDS routes (B2, B3)', () => {
 			['receivables', '2026-10-01', '2026-12-31'],
 			['markIn26as', 'tdsr_1', true, '2026-12-02', (owner as { userId: string }).userId],
 			['markIn26as', 'tdsr_1', false, null, null],
+			['importStatement', { fileName: '26as.txt', content: 'x' }, (owner as { userId: string }).userId],
+			['importStatement', { fileName: 'ais.csv', content: 'y' }, null],
 		]);
 		expect(
-			(['receivable', 'in26as'] as const).map((m) => [
+			(['receivable', 'in26as', 'importStatement'] as const).map((m) => [
 				new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]),
 				Reflect.getMetadata('path', TdsController.prototype[m]),
 			]),
 		).toEqual([
 			[['accounts.index'], 'receivable'],
 			[['accounts.edit'], 'receivable/:id/26as'],
+			[['accounts.edit'], 'receivable/import'],
 		]);
 		const routes = ['choices', 'quote', 'payable', 'challan', 'quarter'] as const;
 		expect(routes.map((m) => new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]))).toEqual([
@@ -448,5 +453,100 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			in26as: true,
 		});
 		await expect(service.markIn26as('gone', true, null, null)).rejects.toThrow('tds_receivable_unknown');
+	});
+
+	const receivable = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		date: '2026-11-12',
+		businessId: 'biz_1',
+		partyName: 'Bharat Weaves Pvt Ltd',
+		section: '194Q',
+		amountINR: 50,
+		receiptId: 'rc_1',
+		receiptNumber: 'RC/26-27/000004',
+		in26as: false,
+		in26asOn: null,
+		reversed: false,
+		createdAt: '2026-11-12T06:00:00.000Z',
+		createdBy: null,
+		...over,
+	});
+	const FORM_26AS = [
+		'^PART-I - Details of Tax Deducted at Source^',
+		'1^BHARAT WEAVES PRIVATE LIMITED^CALB12345C^^^^^60000.00^60.00^60.00^',
+		'^1^194Q^12-Nov-2026^F^28-Jan-2027^-^50000.00^50.00^50.00^',
+		'^2^194Q^31-Jan-2027^U^-^-^10000.00^10.00^10.00^',
+	].join('\n');
+
+	it('ticks from a 26AS file what it shows, each once, over the quarters it covers, and lists the rest with why', async () => {
+		const { service, store, log } = build();
+		store.receivables.mockResolvedValue([receivable('tdsr_1'), receivable('tdsr_2', { amountINR: 999 })] as never);
+		const result = await service.importStatement(
+			{ fileName: '26AS-DBYPS6736R-2027.txt', content: FORM_26AS },
+			'adm_1',
+			new Date('2027-02-01T06:00:00.000Z'),
+		);
+		expect(store.receivables).toHaveBeenCalledWith('2026-10-01', '2027-03-31');
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2027-02-01');
+		expect(store.markIn26as).toHaveBeenCalledTimes(1);
+		expect(result).toEqual({
+			format: '26as',
+			rows: 2,
+			ticked: [
+				{
+					receivableId: 'tdsr_1',
+					partyName: 'Bharat Weaves Pvt Ltd',
+					section: '194Q',
+					date: '2026-11-12',
+					amountINR: 50,
+				},
+			],
+			missed: [
+				{
+					deductor: 'BHARAT WEAVES PRIVATE LIMITED',
+					tan: 'CALB12345C',
+					section: '194Q',
+					date: '2027-01-31',
+					taxINR: 10,
+					status: 'U',
+					reason: 'not_final',
+				},
+			],
+		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_1',
+			'tds.receivable.import',
+			'tdsReceivable',
+			'26AS-DBYPS6736R-2027.txt',
+			[],
+			{
+				format: '26as',
+				rows: 2,
+				ticked: 1,
+			},
+		);
+	});
+
+	it('refuses a file that is neither statement, and reads nothing for one with no deductions', async () => {
+		const { service, store } = build();
+		await expect(service.importStatement({ fileName: 'notes.txt', content: 'hello' }, null)).rejects.toThrow(
+			'tds_statement_unreadable',
+		);
+		const empty = await service.importStatement(
+			{ fileName: '26as.txt', content: '^PART-I - Details of Tax Deducted at Source^\n' },
+			null,
+		);
+		expect(empty).toEqual({ format: '26as', rows: 0, ticked: [], missed: [] });
+		expect(store.receivables).not.toHaveBeenCalled();
+	});
+
+	it('takes a quarter as the calendar’s three months, February’s end in a leap year too', () => {
+		expect(['2026-04-01', '2026-06-30', '2026-11-12', '2027-01-31', '2028-03-15'].map(quarterBounds)).toEqual([
+			['2026-04-01', '2026-06-30'],
+			['2026-04-01', '2026-06-30'],
+			['2026-10-01', '2026-12-31'],
+			['2027-01-01', '2027-03-31'],
+			['2028-01-01', '2028-03-31'],
+		]);
 	});
 });

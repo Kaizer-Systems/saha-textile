@@ -7,6 +7,7 @@ import {
 	TdsDayQuery,
 	TdsQuoteQuery,
 	TdsReceivableMark,
+	TdsStatementImport,
 } from '@saha-textile/contracts';
 import { z } from 'zod';
 
@@ -74,6 +75,16 @@ export class TdsController {
 	@ApiOperation({ operationId: 'tdsReceivable', summary: 'TDS customers deducted from us (revision 10, H7)' })
 	receivable(@Query(new ZodValidationPipe(ReceivableQuery)) query: z.infer<typeof ReceivableQuery>) {
 		return this.tds.receivables(query.from, query.to);
+	}
+
+	@Post('receivable/import')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'tdsStatementImport', summary: 'Tick "In 26AS" from a 26AS or AIS file (H7)' })
+	importStatement(
+		@Body(new ZodValidationPipe(TdsStatementImport)) body: TdsStatementImport,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.tds.importStatement(body, principal?.userId ?? null);
 	}
 
 	@Post('receivable/:id/26as')

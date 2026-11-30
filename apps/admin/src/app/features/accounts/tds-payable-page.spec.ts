@@ -125,6 +125,7 @@ interface Options {
 	challan?: () => unknown;
 	permissions?: string[];
 	mark?: () => unknown;
+	importStatement?: () => unknown;
 }
 
 async function payable(options: Options = {}) {
@@ -155,6 +156,43 @@ async function payable(options: Options = {}) {
 		// Revision 10, H7: TDS customers deducted from us.
 		receivables: vi.fn((_from: string, _to: string) => of(RECEIVABLES)),
 		markIn26as: vi.fn(options.mark ?? (() => of(RECEIVABLES[0]))),
+		importStatement: vi.fn(
+			options.importStatement ??
+				(() =>
+					of({
+						format: '26as',
+						rows: 3,
+						ticked: [
+							{
+								receivableId: 'tr_1',
+								partyName: 'Ganguly Stores',
+								section: '194Q',
+								date: '2026-10-20',
+								amountINR: 120,
+							},
+						],
+						missed: [
+							{
+								deductor: 'GANGULY STORES',
+								tan: 'CALG12345C',
+								section: '194Q',
+								date: '2026-12-31',
+								taxINR: 10,
+								status: 'U',
+								reason: 'not_final',
+							},
+							{
+								deductor: 'ROY BOUTIQUE',
+								tan: null,
+								section: '194C',
+								date: '2026-11-02',
+								taxINR: 45,
+								status: 'F',
+								reason: 'already_ticked',
+							},
+						],
+					})),
+		),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -483,6 +521,53 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		const page = (await payable()).page;
 		await page.markIn26as('tr_2', false);
 		expect(TestBed.inject(TdsGateway).markIn26as).toHaveBeenCalledWith('tr_2', { in26as: false, on: null });
+	});
+
+	it('imports a 26AS or AIS file: ticks what it shows and lists what ticked nothing, with why (H7)', async () => {
+		const { el, page, gateway, invalidate, settle } = await payable();
+		expect(el.querySelector('#tds_import_statement')).not.toBeNull();
+		const input = { files: [{ name: '26AS-2027.txt', text: async () => '^PART-I^' }], value: 'C:/26AS-2027.txt' };
+		await page.importStatement(input as never);
+		await settle();
+		expect(gateway.importStatement).toHaveBeenCalledWith({ fileName: '26AS-2027.txt', content: '^PART-I^' });
+		expect(input.value).toBe('');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['tds', 'receivable'] });
+		expect(el.querySelector('#tds_import_done')).not.toBeNull();
+		const missed = el.querySelectorAll('#tds_import_missed tbody tr');
+		expect(missed).toHaveLength(2);
+		expect(missed[0]?.textContent).toContain('CALG12345C');
+		expect(missed[0]?.querySelector('.text-danger')).not.toBeNull();
+		expect(missed[1]?.querySelector('.text-danger')).toBeNull();
+		expect(page.busy()).toBe(false);
+	});
+
+	it('lists nothing when every row ticked, and does nothing without a file', async () => {
+		const { el, page, gateway, settle } = await payable({
+			importStatement: () => of({ format: 'ais', rows: 1, ticked: [], missed: [] }),
+		});
+		await page.importStatement({ files: [], value: '' } as never);
+		expect(gateway.importStatement).not.toHaveBeenCalled();
+		await page.importStatement({ files: [{ name: 'ais.csv', text: async () => 'x' }], value: '' } as never);
+		await settle();
+		expect(el.querySelector('#tds_import_done')).not.toBeNull();
+		expect(el.querySelector('#tds_import_missed')).toBeNull();
+	});
+
+	it('says in words when the file can’t be read, and any other refusal as it came', async () => {
+		const unreadable = await payable({
+			importStatement: () => throwError(() => ({ error: { error: { message: 'tds_statement_unreadable' } } })),
+		});
+		await unreadable.page.importStatement({
+			files: [{ name: 'notes.txt', text: async () => 'x' }],
+			value: '',
+		} as never);
+		expect(unreadable.notifier.showError).toHaveBeenCalledWith('tds_statement_unreadable');
+		expect(unreadable.page.busy()).toBe(false);
+		const other = await payable({
+			importStatement: () => throwError(() => ({ error: { error: { message: 'Too big' } } })),
+		});
+		await other.page.importStatement({ files: [{ name: 'big.txt', text: async () => 'x' }], value: '' } as never);
+		expect(other.notifier.showError).toHaveBeenCalledWith('Too big');
 	});
 
 	it('says why a tick was refused, and frees the page', async () => {

@@ -4418,6 +4418,12 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   recharge line, could take Prepaid expenses below its uses (now `expense_bill_prepaid_used`, and the prepaid figure
   counts credit notes). Also `99036407`: the accuracy suites' products carry 6-digit HSN codes since `0531f615`. Not
   seen in a browser: Record payment's place step (every order in the test copy is paid); its specs cover it.
+- 2026-11-30 — [DONE] **H7 complete: Form 26AS and AIS files tick "In 26AS"** (brief 26 revision 10; the approved
+  picture's "ticked from a 26AS or AIS file you import"). TDS payable › Deducted from us › Import 26AS or AIS file reads
+  the 26AS text file TRACES exports (laid out as TRACES' e-tutorial shows) or the AIS's TDS details as CSV, ticks each
+  matching deduction once (same quarter, customer by name, section, tax within ₹1) and lists the rest with why. Also
+  `afdcbb48`: GSTR-3B takes the blocked part of reverse-charge credit back in 4(B)(1) (CA D7.10 (a)). Open: the AIS
+  CSV's columns are read by their headings; a real AIS download would confirm them.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

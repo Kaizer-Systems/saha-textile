@@ -16,7 +16,7 @@ import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import type { TdsPayableRow } from '@saha-textile/contracts';
+import type { TdsPayableRow, TdsStatementImportResult } from '@saha-textile/contracts';
 
 /** India's date today. */
 const indiaToday = (now = new Date()) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -83,6 +83,31 @@ export class TdsPayablePage {
 		queryKey: TDS_KEYS.receivable(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.receivables(...quarterDays(this.quarter()))),
 	}));
+
+	/** H7: what the last 26AS or AIS file ticked, and what it showed that ticked nothing. */
+	readonly imported = signal<{ fileName: string; result: TdsStatementImportResult } | null>(null);
+
+	/** H7: a 26AS text file (unzipped from TRACES) or the AIS's CSV, read here and sent as text. */
+	async importStatement(input: HTMLInputElement): Promise<void> {
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		this.busy.set(true);
+		try {
+			const result = await firstValueFrom(
+				this.gateway.importStatement({ fileName: file.name, content: await file.text() }),
+			);
+			this.imported.set({ fileName: file.name, result });
+			await this.queries.invalidateQueries({ queryKey: ['tds', 'receivable'] });
+		} catch (error) {
+			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
+			this.notifier.showError(
+				message === 'tds_statement_unreadable' ? this.transloco.translate('tds_statement_unreadable') : message,
+			);
+		} finally {
+			this.busy.set(false);
+		}
+	}
 
 	async markIn26as(id: string, in26as: boolean): Promise<void> {
 		this.busy.set(true);

@@ -139,3 +139,44 @@ export type TdsReceivable = z.infer<typeof TdsReceivable>;
 /** H7: ticking (or unticking) that a deduction shows in our 26AS. */
 export const TdsReceivableMark = z.object({ in26as: z.boolean(), on: IsoDate.nullable().default(null) });
 export type TdsReceivableMark = z.infer<typeof TdsReceivableMark>;
+
+/**
+ * H7: our TDS statement, the 26AS text file TRACES exports (unzipped) or the AIS's CSV from the income-tax portal, read
+ * in the browser and sent as text; it ticks "In 26AS" on what it shows. Kept under the API's 1 MB request limit.
+ */
+export const TdsStatementImport = z.object({
+	fileName: z.string().trim().min(1).max(200),
+	content: z.string().min(1).max(1_000_000),
+});
+export type TdsStatementImport = z.infer<typeof TdsStatementImport>;
+
+/** Why a statement row ticked nothing: 26AS hasn't booked it (U, O), nothing of ours matches it, or it is ticked. */
+export const TdsStatementMiss = z.enum(['not_final', 'not_ours', 'already_ticked']);
+export type TdsStatementMiss = z.infer<typeof TdsStatementMiss>;
+
+export const TdsStatementImportResult = z.object({
+	format: z.enum(['26as', 'ais']),
+	/** The deductions the file listed. */
+	rows: z.number().int().nonnegative(),
+	ticked: z.array(
+		z.object({
+			receivableId: Id,
+			partyName: z.string(),
+			section: z.string(),
+			date: IsoDate,
+			amountINR: z.number(),
+		}),
+	),
+	missed: z.array(
+		z.object({
+			deductor: z.string(),
+			tan: z.string().nullable(),
+			section: z.string(),
+			date: IsoDate,
+			taxINR: z.number(),
+			status: z.string().nullable(),
+			reason: TdsStatementMiss,
+		}),
+	),
+});
+export type TdsStatementImportResult = z.infer<typeof TdsStatementImportResult>;

@@ -911,6 +911,9 @@ export class AdminOrderCreateService {
 								? null
 								: round2(1 / (rate.rateFromINR * (1 + rate.markupPercent / 100))),
 						toPay: round2(convert(totalINR) - convert(takesINR)),
+						// Wallet brief W23 is the shop's checkout; staff see a held balance on the customer's own page.
+						heldINR: 0,
+						holds: [],
 					}
 				: null;
 

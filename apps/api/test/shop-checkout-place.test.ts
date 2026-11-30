@@ -53,6 +53,9 @@ interface Options {
 	/** The customer wallet (owner, 29 Nov): its balance, and what the order's wallet payments add up to. */
 	walletBalance?: number;
 	walletPaidINR?: number;
+	/** Wallet brief W23: rupees an open dispute holds, and which dispute. */
+	walletHeld?: number;
+	walletHolds?: { orderNumber: string; amountINR: number; since: string }[];
 }
 
 function harness(options: Options = {}) {
@@ -136,7 +139,13 @@ function harness(options: Options = {}) {
 			['paypal', {}],
 		]) as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
-		(options.walletBalance === undefined ? null : { available: async () => options.walletBalance }) as never,
+		(options.walletBalance === undefined
+			? null
+			: {
+					available: async () => options.walletBalance,
+					balance: async () => (options.walletBalance ?? 0) + (options.walletHeld ?? 0),
+					holds: async () => options.walletHolds ?? [],
+				}) as never,
 		(options.walletPaidINR === undefined
 			? null
 			: {
@@ -326,6 +335,8 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 			takes: 5_000,
 			inrPerUnit: null,
 			toPay: 15_200,
+			heldINR: 0,
+			holds: [],
 		});
 		const off = await harness({ walletBalance: 5_000 }).svc.quote(
 			{ ...(place() as object) } as never,
@@ -335,6 +346,16 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 		expect(off.wallet).toMatchObject({ takesINR: 0, takes: 0 });
 		expect((await harness({ walletBalance: 0 }).svc.quote(withWallet(), principal, NOW)).wallet).toBeNull();
 		expect((await harness().svc.quote(withWallet(), principal, NOW)).wallet).toBeNull();
+	});
+
+	it('shows a wallet a dispute holds whole, greyed, with the dispute named, and takes nothing from it (W23)', async () => {
+		const hold = { orderNumber: 'ST-2611-881068', amountINR: 4_680, since: '2026-11-30T04:00:00.000Z' };
+		const quote = await harness({ walletBalance: 0, walletHeld: 4_680, walletHolds: [hold] }).svc.quote(
+			withWallet(),
+			principal,
+			NOW,
+		);
+		expect(quote.wallet).toMatchObject({ balanceINR: 0, takesINR: 0, heldINR: 4_680, holds: [hold] });
 	});
 
 	it('takes pounds off at our rate today, with the rate per pound', async () => {

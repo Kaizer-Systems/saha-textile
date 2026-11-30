@@ -68,7 +68,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
 	coupons: [],
 	totals: { total: 320.75, totalINR: 34_000 },
 	payBlocked: null,
-	wallet: { balanceINR: 5_000, takesINR: 5_000, takes: 47.17, inrPerUnit: 106, toPay: 273.58 },
+	wallet: { balanceINR: 5_000, takesINR: 5_000, takes: 47.17, inrPerUnit: 106, toPay: 273.58, heldINR: 0, holds: [] },
 	...over,
 });
 
@@ -100,7 +100,15 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 			quote({
 				currency: 'INR',
 				totals: { total: 34_000, totalINR: 34_000 },
-				wallet: { balanceINR: 36_400, takesINR: 34_000, takes: 34_000, inrPerUnit: null, toPay: 0 },
+				wallet: {
+					balanceINR: 36_400,
+					takesINR: 34_000,
+					takes: 34_000,
+					inrPerUnit: null,
+					toPay: 0,
+					heldINR: 0,
+					holds: [],
+				},
 			}),
 		);
 		expect(page.walletLeftINR()).toBe(2_400);
@@ -188,6 +196,52 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 			toPay: 320.75,
 		});
 		expect(open).not.toHaveBeenCalled();
+	});
+
+	it('greys the step and names the dispute when one holds it all, and names the rest when it holds part (W23)', () => {
+		const { page } = render();
+		quoteData.set(quote());
+		expect(page.walletHold()).toBeNull();
+		quoteData.set(quote({ wallet: null }));
+		expect(page.walletHold()).toBeNull();
+		const hold = { orderNumber: 'ST-2611-881068', amountINR: 4_680, since: 'x' };
+		quoteData.set(
+			quote({
+				wallet: {
+					balanceINR: 0,
+					takesINR: 0,
+					takes: 0,
+					inrPerUnit: 106,
+					toPay: 320.75,
+					heldINR: 4_680,
+					holds: [hold],
+				},
+			}),
+		);
+		expect(page.walletHold()).toEqual({
+			all: true,
+			key: 'chk_wallet_held_all',
+			params: { amount: '₹4,680', order: 'ST-2611-881068' },
+		});
+		expect(page.walletUsed()).toBe(false);
+		quoteData.set(
+			quote({
+				wallet: {
+					balanceINR: 1_000,
+					takesINR: 1_000,
+					takes: 9.43,
+					inrPerUnit: 106,
+					toPay: 311.32,
+					heldINR: 500,
+					holds: [],
+				},
+			}),
+		);
+		expect(page.walletHold()).toEqual({
+			all: false,
+			key: 'chk_wallet_held_part_no_order',
+			params: { amount: '₹500', order: '' },
+		});
 	});
 
 	it('reads a refusal’s figures, or none', () => {

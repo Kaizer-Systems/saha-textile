@@ -131,7 +131,7 @@ export class WalletService {
 			this.wallets.balance(customerId),
 			this.wallets.held(customerId),
 			this.wallets.list(customerId, query),
-			this.holdsOf(customerId),
+			this.holds(customerId),
 		]);
 		const entries = await Promise.all(
 			page.items.map(async (entry) => ({ ...entry, reason: await this.reasonOf(entry) })),
@@ -162,7 +162,7 @@ export class WalletService {
 	}
 
 	/** W23: each open dispute holding money from this customer's wallet: one whose order put money in it. */
-	private async holdsOf(customerId: string): Promise<WalletHold[]> {
+	async holds(customerId: string): Promise<WalletHold[]> {
 		const open = ((await this.disputes?.listOpen(OPEN_DISPUTES_SCANNED)) ?? []).filter(
 			(dispute) => dispute.walletHeldINR > 0,
 		);

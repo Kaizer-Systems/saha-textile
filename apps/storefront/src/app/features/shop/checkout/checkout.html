@@ -453,7 +453,8 @@
 												class="form-check-input"
 												type="checkbox"
 												id="chk_use_wallet"
-												[checked]="useWallet()"
+												[checked]="useWallet() && !walletHold()?.all"
+												[disabled]="!!walletHold()?.all"
 												(change)="useWallet.set($any($event.target).checked)"
 											/>
 											<label
@@ -461,10 +462,13 @@
 												for="chk_use_wallet"
 											>
 												{{ 'chk_wallet_use' | transloco }}
-												<b>{{ rupees(w.balanceINR) }}</b>
+												<b>{{ rupees(walletHold()?.all ? w.heldINR : w.balanceINR) }}</b>
 											</label>
 										</div>
-										@if (walletUsed()) {
+										@if (walletHold(); as hold) {
+										<!-- W23: what an open PayPal dispute holds, and which order. -->
+										<p class="text-content mt-2 mb-0">{{ hold.key | transloco: hold.params }}</p>
+										} @if (walletUsed()) {
 										<p class="text-content mt-2 mb-0">
 											<b>{{ money(w.takes) }}</b>
 											{{ 'chk_wallet_comes_off' | transloco }} @if (walletLeftINR() > 0) { {{

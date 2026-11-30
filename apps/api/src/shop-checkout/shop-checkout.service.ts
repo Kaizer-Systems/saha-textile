@@ -123,7 +123,9 @@ export class ShopCheckoutService {
 		@Inject(PAYMENT_REQUEST_PORTS) private readonly gateways: PaymentRequestPorts,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** The customer wallet (owner, 29 Nov): its balance at checkout, and the order's payments to see what it paid. */
-		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'available'> | null = null,
+		@Optional()
+		@Inject(WalletService)
+		private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'> | null = null,
 		@Optional()
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly walletPayments: Pick<OrderPaymentRepository, 'listByOrder'> | null = null,
@@ -622,11 +624,18 @@ export class ShopCheckoutService {
 				: null;
 
 		// The customer wallet (owner, 29 Nov): shown when it holds a balance; it takes off what it can when used.
-		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026).
-		const balanceINR = this.wallet ? await this.wallet.available(customer.id) : 0;
+		// What can be spent: a balance held for an open dispute is not offered (30 Nov 2026), but the step still shows
+		// it greyed and names the dispute (wallet brief W23).
+		const [balanceINR, wholeINR, holds] = this.wallet
+			? await Promise.all([
+					this.wallet.available(customer.id),
+					this.wallet.balance(customer.id),
+					this.wallet.holds(customer.id),
+				])
+			: [0, 0, []];
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
 		const wallet: CheckoutQuote['wallet'] =
-			balanceINR > 0
+			wholeINR > 0
 				? {
 						balanceINR,
 						takesINR,
@@ -636,6 +645,8 @@ export class ShopCheckoutService {
 								? null
 								: round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100))),
 						toPay: round2(convert(totalINR) - convert(takesINR)),
+						heldINR: round2(Math.max(0, wholeINR - balanceINR)),
+						holds,
 					}
 				: null;
 

@@ -4,6 +4,7 @@ import { PostalAddressInput } from './address-book';
 import { Id, PriceINR } from './common';
 import { AppliedCoupon, CouponRefusal } from './coupon';
 import { Gstin } from './gst';
+import { WalletHold } from './wallet';
 
 /**
  * The shop checkout (shipping brief shop01–shop06, approved 19 Nov; orders brief shop07–shop17,
@@ -80,6 +81,10 @@ export const CheckoutWallet = z.object({
 	inrPerUnit: z.number().positive().nullable(),
 	/** What is left to pay after the wallet. */
 	toPay: z.number().nonnegative(),
+	/** Wallet brief W23: rupees an open PayPal dispute holds; `balanceINR` is only what can be spent. */
+	heldINR: z.number().nonnegative().default(0),
+	/** Which disputes hold them, so the step can name the order. */
+	holds: z.array(WalletHold).default([]),
 });
 export type CheckoutWallet = z.infer<typeof CheckoutWallet>;
 

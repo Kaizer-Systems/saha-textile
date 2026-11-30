@@ -207,6 +207,18 @@ export class Checkout {
 		const wallet = this.wallet();
 		return wallet && this.walletUsed() ? Math.max(0, wallet.balanceINR - wallet.takesINR) : 0;
 	});
+	/**
+	 * W23: what an open PayPal dispute holds. All of it: the step is greyed and says why. Part of it: the tick uses what
+	 * can be spent and one line names the rest. Null when nothing is held.
+	 */
+	readonly walletHold = computed(() => {
+		const wallet = this.wallet();
+		if (!wallet || wallet.heldINR <= 0) return null;
+		const order = wallet.holds[0]?.orderNumber ?? '';
+		const all = wallet.balanceINR === 0;
+		const key = `chk_wallet_held_${all ? 'all' : 'part'}${order ? '' : '_no_order'}`;
+		return { all, key, params: { amount: this.rupees(wallet.heldINR), order } };
+	});
 	/** W5: set when Pay finds our rate moved; the popup reads it. */
 	readonly rateChange = signal<RateChange | null>(null);
 	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');

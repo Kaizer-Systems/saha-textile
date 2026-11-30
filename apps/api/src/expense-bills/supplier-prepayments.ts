@@ -290,14 +290,27 @@ export class SupplierPrepaymentsService {
 	}
 }
 
-/** H3: what a supplier's posted bills put into Prepaid expenses (the line's value with any tax kept in its cost). */
-export function prepaidPut(bills: readonly ExpenseBill[], prepaidLedgerId: string): number {
+/** A bill as far as Prepaid expenses goes: its lines and what its credit notes took off each (H4). */
+export type PrepaidBill = Pick<ExpenseBill, 'lines'> & {
+	creditNotes?: readonly { lines: readonly { line: number; taxableINR: number }[] }[];
+};
+
+/**
+ * H3: what a supplier's posted bills put into Prepaid expenses (the line's value with any tax kept in its cost), less
+ * what their credit notes took off those lines.
+ */
+export function prepaidPut(bills: readonly PrepaidBill[], prepaidLedgerId: string): number {
 	let paise = 0;
 	for (const bill of bills)
-		for (const line of bill.lines) {
-			if (line.expenseLedgerId !== prepaidLedgerId) continue;
-			const blocked = line.credit === 'blocked' ? (line.taxableINR * line.gstRatePct) / 100 : 0;
-			paise += Math.round((line.taxableINR + blocked) * 100);
-		}
+		bill.lines.forEach((line, index) => {
+			if (line.expenseLedgerId !== prepaidLedgerId) return;
+			const credited = (bill.creditNotes ?? [])
+				.flatMap((note) => note.lines)
+				.filter((taken) => taken.line === index)
+				.reduce((sum, taken) => sum + taken.taxableINR, 0);
+			const taxable = line.taxableINR - credited;
+			const blocked = line.credit === 'blocked' ? (taxable * line.gstRatePct) / 100 : 0;
+			paise += Math.round((taxable + blocked) * 100);
+		});
 	return paise / 100;
 }

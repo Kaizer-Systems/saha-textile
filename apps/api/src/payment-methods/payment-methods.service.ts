@@ -104,6 +104,8 @@ interface Seed {
 	takenAt: PaymentMethodNode['takenAt'];
 	usedAt?: PaymentMethodNode['usedAt'];
 	landing?: 'receivedByUpi' | 'cashOnDelivery';
+	/** A gateway's own row inside Online payment gateways; its settings live on revision 8's tab. */
+	gateway?: PaymentMethodNode['gateway'];
 }
 
 /**
@@ -205,6 +207,32 @@ export const SEEDS: readonly Seed[] = [
 		on: true,
 		takenAt: null,
 		usedAt: { online: true, locationIds: [] },
+	},
+	// Revision 9 ("the online gateways are created as rows"): one row per gateway in use, so each one's monthly fee
+	// invoice and charges have their own provider (revision 10, H8 and H9).
+	{
+		id: 'pm_gateway_ccavenue',
+		parentId: 'pm_gateways',
+		kind: 'gateway',
+		systemKey: null,
+		name: { en: 'CCAvenue', bn: '' },
+		order: 0,
+		on: true,
+		takenAt: null,
+		usedAt: { online: true, locationIds: [] },
+		gateway: 'ccavenue',
+	},
+	{
+		id: 'pm_gateway_paypal',
+		parentId: 'pm_gateways',
+		kind: 'gateway',
+		systemKey: null,
+		name: { en: 'PayPal', bn: '' },
+		order: 1,
+		on: true,
+		takenAt: null,
+		usedAt: { online: true, locationIds: [] },
+		gateway: 'paypal',
 	},
 ];
 

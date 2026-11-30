@@ -30,10 +30,15 @@ const amountOf = (text: string): number => parseRupees(text) ?? 0;
 
 const blankLine = (): FeeLineForm => ({ what: '', taxable: '', gst: '', how: 'keptFromPayouts', bankLedgerId: '' });
 
-/** The rows a fee invoice comes from: a card machine provider or courier (inside its method), or a gateway. */
+/**
+ * The rows a fee invoice comes from: a card machine provider or courier (inside its method), or a gateway's own row
+ * (CCAvenue, PayPal), never the Online payment gateways group.
+ */
 export function feeProviders(rows: readonly PaymentMethodRowView[]): PaymentMethodRowView[] {
-	return rows.filter(
-		(row) => row.kind === 'gateway' || ((row.kind === 'card' || row.kind === 'cashOnDelivery') && row.depth > 0),
+	return rows.filter((row) =>
+		row.kind === 'gateway'
+			? !!row.gateway
+			: (row.kind === 'card' || row.kind === 'cashOnDelivery') && row.depth > 0,
 	);
 }
 

@@ -11,7 +11,7 @@ import { PAYMENT_KIND_ICON, PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues } from '@core/purchasing/purchasing-format';
-import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
+import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -103,6 +103,9 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
  * (methods of a fixed kind holding machines, QR codes or couriers as deep as needed), built from the chart of
  * accounts' tree and side card with revision 8's Pays into, Money waits in and Charges we expect rows.
  */
+/** H9: the suppliers a provider's fee invoices can come from, as many as one page of the API holds. */
+const FEE_SUPPLIERS = { filter: 'all', page: 1, pageSize: 100 } as const;
+
 @Component({
 	selector: 'app-payment-methods-page',
 	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, AdvancedDropdown, LanguageSwitch],
@@ -198,7 +201,13 @@ export class PaymentMethodsPage {
 		(row.kind === 'gateway' || ((row.kind === 'card' || row.kind === 'cashOnDelivery') && row.depth > 0));
 	/** H9: the fee settings being changed. */
 	readonly fees = signal<{ row: PaymentMethodRowView; supplierId: string; ledgerId: string } | null>(null);
-	private readonly suppliersQuery = injectSuppliersQuery(() => ({ pageSize: 200, page: 1 }));
+	/** H9: the suppliers to pick from, read when the fee card opens (the API lists at most 100 at a time). */
+	private readonly purchasing = inject(PurchasingGateway);
+	private readonly suppliersQuery = injectQuery(() => ({
+		queryKey: [...PURCHASING_KEYS.suppliers, 'list', FEE_SUPPLIERS],
+		queryFn: () => firstValueFrom(this.purchasing.suppliers(FEE_SUPPLIERS)),
+		enabled: !!this.fees(),
+	}));
 	readonly feeSuppliers = computed(() => this.suppliersQuery.data()?.items ?? []);
 	readonly feeSupplierState = computed(
 		() => this.feeSuppliers().find((s) => s.id === this.fees()?.supplierId)?.stateName ?? '',

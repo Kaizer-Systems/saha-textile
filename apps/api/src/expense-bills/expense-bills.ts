@@ -87,7 +87,7 @@ import { AssetsModule } from '../assets/assets.module';
 import { AssetsService } from '../assets/assets.service';
 
 import { FeeInvoicesController, FeeInvoicesService } from './fee-invoices';
-import { SupplierPrepaymentsService } from './supplier-prepayments';
+import { SupplierPrepaymentsService, prepaidPut } from './supplier-prepayments';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const ExpenseBillEdit = ExpenseBillWrite.extend({ version: z.number().int().nonnegative() });
@@ -385,6 +385,30 @@ export class ExpenseBillsService {
 	}
 
 	/**
+	 * H3: cancelling a bill, or their credit note on it (`taking`), takes back what it put into Prepaid expenses; refused
+	 * when the supplier's uses ("Used this month") would then be more than its recharges hold.
+	 */
+	private async prepaidStaysCovered(
+		bill: ExpenseBill,
+		taking: readonly { line: number; taxableINR: number }[] | null = null,
+	): Promise<void> {
+		const [prepaid] = prepaidLedgers(await this.ledger.chart());
+		if (!prepaid) return;
+		const before = prepaidPut([bill], prepaid.id);
+		const after = taking
+			? prepaidPut([{ ...bill, creditNotes: [...(bill.creditNotes ?? []), { lines: taking }] }], prepaid.id)
+			: 0;
+		if (before - after < 0.005) return;
+		const [supplier, posted] = await Promise.all([
+			this.suppliers.findById(bill.supplierId),
+			this.bills.list({ supplierId: bill.supplierId, status: 'posted' }),
+		]);
+		const used = (supplier?.prepaidUses ?? []).reduce((sum, use) => sum + use.amountINR, 0);
+		if (prepaidPut(posted, prepaid.id) - (before - after) - used < -0.005)
+			throw refuse('expense_bill_prepaid_used');
+	}
+
+	/**
 	 * Cancel: a draft simply; a posted bill by posting the opposite of its voucher, dated the day it is cancelled (as a
 	 * voided purchase entry is), in the same transaction. The number is kept and never reused.
 	 */
@@ -396,6 +420,8 @@ export class ExpenseBillsService {
 		if (bill.creditNotes?.length) throw refuse('expense_bill_has_credit_notes');
 		// H5: its equipment is in the fixed asset register; that stays until the asset is disposed of there.
 		if (bill.assets?.length) throw refuse('expense_bill_has_assets');
+		// H3: a recharge whose credits were moved out as used can't be taken out from under those uses.
+		if (bill.status === 'posted') await this.prepaidStaysCovered(bill);
 		const by = principal?.userId ?? null;
 		return this.transactions.withTransaction(async (context) => {
 			const original = await this.ledger.voucherByKey(`expenseBill:${bill.id}`, context);
@@ -663,6 +689,8 @@ export class ExpenseBillsService {
 		if (write.date < bill.billDate) throw refuse('expense_bill_note_before_bill');
 		const lines = creditNoteLines(bill.lines, bill.creditNotes ?? [], write.lines);
 		if (typeof lines === 'string') throw refuse(lines);
+		// H3: a note on a recharge line takes it back out of Prepaid expenses, never from under what was used.
+		await this.prepaidStaysCovered(bill, write.lines);
 		const totals = expenseBillTotals(lines, bill.interState);
 		const by = principal?.userId ?? null;
 		const noteId = `ebcn_${randomUUID()}`;

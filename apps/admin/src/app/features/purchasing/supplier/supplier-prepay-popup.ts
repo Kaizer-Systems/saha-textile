@@ -7,8 +7,9 @@ import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { rupees } from '@features/accounts/ledger-helpers';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 

@@ -99,6 +99,8 @@ describe('paying a supplier before the bill', () => {
 		await popup.start('use', MSG91, 3_250);
 		fixture.detectChanges();
 		expect([popup.amount(), popup.banks()]).toEqual(['3250', []]);
+		// Rupees shown as rupees (the paise formatter is given paise).
+		expect(popup.inr(3_250)).toBe('₹3,250.00');
 		expect(element.textContent).toContain('supplier_prepay_help_use');
 		popup.note.set(' November SMS ');
 		await popup.save();

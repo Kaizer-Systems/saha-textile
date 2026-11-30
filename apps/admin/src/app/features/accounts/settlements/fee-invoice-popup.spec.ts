@@ -22,7 +22,8 @@ const ROWS = [
 	row('pine', 'card', 1, { merchantId: '4471' }),
 	row('cod', 'cashOnDelivery', 0),
 	row('shiprocket', 'cashOnDelivery', 1),
-	row('ccavenue', 'gateway', 0),
+	row('gateways', 'gateway', 0),
+	row('ccavenue', 'gateway', 1, { gateway: 'ccavenue' }),
 	row('upi', 'upi', 0),
 	row('qr', 'upi', 1),
 ];

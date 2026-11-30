@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom, type Observable } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 
 import { PaymentMethodsGateway } from './payment-methods.gateway';
@@ -39,6 +40,27 @@ async function expectCalls(
 }
 
 describe('the gateways of revision 10', () => {
+	it('saves a bill quietly: each page says why the API refused it in its own words', () => {
+		const { http } = setup();
+		const bills = TestBed.inject(ExpenseBillsGateway);
+		const writes: Observable<unknown>[] = [
+			bills.create({} as never),
+			bills.update('eb_1', {} as never, 3),
+			bills.post('eb_1'),
+			bills.pay('eb_1', {} as never),
+			bills.cancel('eb_1', 'Typed twice'),
+			bills.attach('eb_1', { attachments: [], version: 1 }),
+			bills.creditNote('eb_1', {} as never),
+			bills.setOff('eb_1', {} as never),
+			bills.payAdvance('sup_1', {} as never),
+			bills.useUp('sup_1', {} as never),
+		];
+		for (const write of writes) write.subscribe();
+		const sent = http.match(() => true);
+		expect(sent).toHaveLength(writes.length);
+		for (const req of sent) expect(req.request.context.get(QUIET_ERRORS)).toBe(true);
+	});
+
 	it('keeps an expense bill’s files, credit notes, set-offs and a supplier’s advances and recharges (H3, H4, H6)', async () => {
 		const { http } = setup();
 		const bills = TestBed.inject(ExpenseBillsGateway);

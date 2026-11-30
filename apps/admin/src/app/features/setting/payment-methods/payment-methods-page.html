@@ -51,12 +51,12 @@
 					}
 					<div class="table-responsive">
 						<table
-							class="theme-table no-footer table"
+							class="all-package theme-table no-footer table"
 							id="pm_tree"
 						>
 							<thead>
 								<tr>
-									<th class="w-25 text-start">{{ 'pm_col_method' | transloco }}</th>
+									<th class="text-start">{{ 'pm_col_method' | transloco }}</th>
 									<th>{{ 'pm_col_kind' | transloco }}</th>
 									<th>{{ 'pm_col_location' | transloco }}</th>
 									<th>{{ 'pm_col_pays_into' | transloco }}</th>
@@ -108,7 +108,7 @@
 											routerLink="/setting"
 											[queryParams]="{ tab: 'payment_method' }"
 										>
-											{{ 'pm_gateways_elsewhere' | transloco }}
+											{{ (row.depth ? 'pm_gateway_elsewhere' : 'pm_gateways_elsewhere') | transloco }}
 										</a>
 									</td>
 									} @else {

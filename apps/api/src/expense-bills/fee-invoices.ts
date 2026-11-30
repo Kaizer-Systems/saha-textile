@@ -127,7 +127,9 @@ export class FeeInvoicesService {
 		const rows = await this.methods.rows();
 		const row = rows.find((candidate) => candidate.id === methodRowId);
 		const kind = row ? methodOf(rows, row.id)?.kind : undefined;
-		if (!row || !kind || !PAYOUT_KIND[kind]) throw refuse('fee_invoice_not_a_provider');
+		// A gateway invoices on its own row (CCAvenue, PayPal), never on the Online payment gateways group.
+		if (!row || !kind || !PAYOUT_KIND[kind] || (kind === 'gateway' && !row.gateway))
+			throw refuse('fee_invoice_not_a_provider');
 		return { rows, row: { ...row, kind } };
 	}
 

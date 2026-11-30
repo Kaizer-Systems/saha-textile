@@ -164,6 +164,20 @@ describe('the supplier page’s money paid before their bills', () => {
 			{ expenseLedgerId: 'led_other', taxableINR: 500, gstRatePct: 18, credit: 'claim' },
 		];
 		expect(prepaidPut([bill({ lines: lines as never })], 'led_prepaid')).toBe(10_118);
+		// Their credit notes take off what they credited on those lines (H4), the blocked tax with it.
+		const noted = {
+			lines: lines as never,
+			creditNotes: [
+				{ lines: [{ line: 0, taxableINR: 1_000 }] },
+				{
+					lines: [
+						{ line: 1, taxableINR: 50 },
+						{ line: 2, taxableINR: 500 },
+					],
+				},
+			],
+		};
+		expect(prepaidPut([noted], 'led_prepaid')).toBe(9_059);
 	});
 });
 

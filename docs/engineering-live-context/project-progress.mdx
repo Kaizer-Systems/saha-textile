@@ -4407,6 +4407,17 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   under a nearer row moved it, and Pay after a set-off showed the old balance. Every changed file is fully covered.
   [OPEN] Browser check on spare ports; 26AS/AIS file import; a credit note on a reverse-charge bill waits for the CA
   (D7.11); the CA's answers to D7.12, D7.13 and A3.8 may change where kept charges' GST and unpaid customer TDS land.
+- 2026-11-30 — [DONE] **Browser check of brief 26 revisions 10 and 11** on spare ports (scratch API 4097 on a test
+  copy of K.R. Marketing, admin build on 4311), at 375, 820, 1280 and 1440 px. Seen working: Settings › Payment methods
+  with places and the fee card, Settlements › Fee invoices and its pop-up, a prepaid supplier, Used this month, an
+  expense bill's files, their credit note and debit note, TDS payable's Deducted from us. Fixed: the fee card asked for
+  200 suppliers (the API lists at most 100) on every page view; the methods table squeezed below 1,400 px (now the
+  admin's standard columns, scrolling sideways); CCAvenue and PayPal now have their own rows inside Online payment
+  gateways, as revision 9 drew, so each gateway's fee invoice has a provider; Used this month showed ₹5,00,000 for
+  ₹5,000; a refused bill step also toasted the raw code; cancelling a used recharge bill, or their credit note on its
+  recharge line, could take Prepaid expenses below its uses (now `expense_bill_prepaid_used`, and the prepaid figure
+  counts credit notes). Also `99036407`: the accuracy suites' products carry 6-digit HSN codes since `0531f615`. Not
+  seen in a browser: Record payment's place step (every order in the test copy is paid); its specs cover it.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

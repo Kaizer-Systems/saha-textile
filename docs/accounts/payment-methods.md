@@ -34,7 +34,7 @@ The wallet, on account and set-off are made by the app and are not rows here.
 
 ## Rows that arrive set up
 
-On first use the page seeds Cash, UPI (with "UPI ID on our invoices" for online orders), Card, Bank transfer, Cheque, Cash on delivery (off, with Shiprocket inside) and Online payment gateways. Where money lands' UPI bank becomes UPI's Pays into, and its cash-on-delivery bank becomes Shiprocket's, from the day of seeding. A row with payments is switched off, never deleted, and its kind is fixed.
+On first use the page seeds Cash, UPI (with "UPI ID on our invoices" for online orders), Card, Bank transfer, Cheque, Cash on delivery (off, with Shiprocket inside) and Online payment gateways, with a row each for CCAvenue and PayPal inside it (`gateway` set; their keys, bank and currency routing stay on Settings › Online payment gateways). Each gateway's row is the provider its monthly fee invoice and charges belong to. Where money lands' UPI bank becomes UPI's Pays into, and its cash-on-delivery bank becomes Shiprocket's, from the day of seeding. A row with payments is switched off, never deleted, and its kind is fixed.
 
 ## A row's settings
 

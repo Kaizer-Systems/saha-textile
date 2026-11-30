@@ -104,7 +104,7 @@ takes their note's number and date and how much of each line it takes off, never
 voucher is the bill's own posting for those lines the other way round: the expense (and any blocked tax in it) and the
 input tax go down at the billed location, and Sundry creditors is debited. The bill keeps the note in `creditNotes`,
 and `creditedINR` lowers what is owed everywhere (the supplier page, unpaid bills, Pay). On a paid bill the supplier
-then owes us. A bill with a credit note can't be cancelled. GSTR-3B takes the credit back through 2B's credit note row.
+then owes us. A bill with a credit note can't be cancelled. A credit note on a recharge line, or cancelling a recharge bill, is refused when it would take back more of Prepaid expenses than the supplier's uses leave (`expense_bill_prepaid_used`); what is still prepaid counts their credit notes. GSTR-3B takes the credit back through 2B's credit note row.
 A credit note on a bill from abroad is refused for now (`expense_bill_note_reverse_charge`): its self-invoice would
 change too, which waits for the CA.
 

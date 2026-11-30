@@ -1,8 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	AttachmentLink,
@@ -28,6 +29,9 @@ export interface ExpenseBillListQuery {
 	to?: string;
 	supplierId?: string;
 }
+
+/** Every page that saves a bill says why the API refused it in its own words, so no second, raw toast. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const EXPENSE_BILL_KEYS = {
 	all: ['expense-bills'] as const,
@@ -64,37 +68,37 @@ export class ExpenseBillsGateway {
 		return this.http.get<ExpenseBillForm>(`${this.base()}/form`);
 	}
 	create(write: ExpenseBillWrite): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.base(), write);
+		return this.http.post<ExpenseBill>(this.base(), write, QUIET);
 	}
 	update(id: string, write: ExpenseBillWrite, version: number): Observable<ExpenseBill> {
-		return this.http.put<ExpenseBill>(this.one(id), { ...write, version });
+		return this.http.put<ExpenseBill>(this.one(id), { ...write, version }, QUIET);
 	}
 	post(id: string): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/post'), {});
+		return this.http.post<ExpenseBill>(this.one(id, '/post'), {}, QUIET);
 	}
 	pay(id: string, write: ExpenseBillPayWrite): Observable<{ bill: ExpenseBill; voucher: PaymentVoucher }> {
-		return this.http.post<{ bill: ExpenseBill; voucher: PaymentVoucher }>(this.one(id, '/pay'), write);
+		return this.http.post<{ bill: ExpenseBill; voucher: PaymentVoucher }>(this.one(id, '/pay'), write, QUIET);
 	}
 	paymentVouchers(id: string): Observable<PaymentVoucher[]> {
 		return this.http.get<PaymentVoucher[]>(this.one(id, '/payment-vouchers'));
 	}
 	cancel(id: string, reason: string): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/cancel'), { reason });
+		return this.http.post<ExpenseBill>(this.one(id, '/cancel'), { reason }, QUIET);
 	}
 	/** Revision 10, H6: the bill's files with links, and keeping a new list. */
 	attachments(id: string): Observable<AttachmentLink[]> {
 		return this.http.get<AttachmentLink[]>(this.one(id, '/attachments'));
 	}
 	attach(id: string, write: DocumentAttachmentsWrite): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/attachments'), write);
+		return this.http.post<ExpenseBill>(this.one(id, '/attachments'), write, QUIET);
 	}
 	/** Revision 10, H4: record the supplier's credit note on a posted bill. */
 	creditNote(id: string, write: ExpenseBillCreditNoteWrite): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/credit-notes'), write);
+		return this.http.post<ExpenseBill>(this.one(id, '/credit-notes'), write, QUIET);
 	}
 	/** Revision 10, H3: set a posted bill against the supplier's advance held. */
 	setOff(id: string, write: ExpenseBillSetOffWrite): Observable<ExpenseBill> {
-		return this.http.post<ExpenseBill>(this.one(id, '/set-off'), write);
+		return this.http.post<ExpenseBill>(this.one(id, '/set-off'), write, QUIET);
 	}
 	/** H3: a supplier's advances held and prepaid recharges. */
 	prepayments(supplierId: string): Observable<SupplierPrepayments> {
@@ -102,11 +106,11 @@ export class ExpenseBillsGateway {
 	}
 	/** H3: "Pay in advance". */
 	payAdvance(supplierId: string, write: SupplierAdvanceWrite): Observable<PaymentVoucher> {
-		return this.http.post<PaymentVoucher>(this.supplier(supplierId, '/advances'), write);
+		return this.http.post<PaymentVoucher>(this.supplier(supplierId, '/advances'), write, QUIET);
 	}
 	/** H3: "Used this month". */
 	useUp(supplierId: string, write: PrepaidUseWrite): Observable<SupplierPrepayments> {
-		return this.http.post<SupplierPrepayments>(this.supplier(supplierId, '/prepaid-use'), write);
+		return this.http.post<SupplierPrepayments>(this.supplier(supplierId, '/prepaid-use'), write, QUIET);
 	}
 	private readonly supplier = (id: string, rest: string) =>
 		`${runtimeConfig.apiUrl}/admin/suppliers/${encodeURIComponent(id)}${rest}`;
@@ -145,6 +149,8 @@ const KNOWN = new Set([
 	// H5.
 	'expense_bill_assets_unavailable',
 	'expense_bill_has_assets',
+	// H3: a recharge whose credits were moved out as used.
+	'expense_bill_prepaid_used',
 ]);
 
 /**

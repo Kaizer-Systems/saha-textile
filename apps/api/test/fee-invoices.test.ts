@@ -156,6 +156,8 @@ describe('a month and what its payouts booked', () => {
 		expect(store.list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'cod' });
 		await expect(service.booked('pm_cash', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
 		await expect(service.booked('pm_gone', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
+		// The gateways' group isn't a provider; each gateway's own row is.
+		await expect(service.booked('pm_gw', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
 		expect(await service.list('2026-11')).toEqual(['fee']);
 	});
 });

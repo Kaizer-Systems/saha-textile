@@ -69,9 +69,17 @@ const bill = (over: Partial<ExpenseBill> = {}): ExpenseBill =>
 		...over,
 	});
 
-function build(options: { stored?: ExpenseBill | null; assets?: boolean; others?: ExpenseBill[] } = {}) {
+function build(
+	options: {
+		stored?: ExpenseBill | null;
+		assets?: boolean;
+		others?: ExpenseBill[];
+		posted?: ExpenseBill[];
+		supplier?: Record<string, unknown>;
+	} = {},
+) {
 	const bills = {
-		list: vi.fn(async () => []),
+		list: vi.fn(async () => options.posted ?? []),
 		get: vi.fn(async (id: string) =>
 			id === 'eb_1'
 				? options.stored === undefined
@@ -96,7 +104,7 @@ function build(options: { stored?: ExpenseBill | null; assets?: boolean; others?
 	};
 	const service = new ExpenseBillsService(
 		bills as never,
-		{ findById: async (id: string) => (id === 'sup_msg' ? SUPPLIER : null) } as never,
+		{ findById: async (id: string) => (id === 'sup_msg' ? (options.supplier ?? SUPPLIER) : null) } as never,
 		{ list: async () => LOCATIONS } as never,
 		{ listRegistrations: async () => REGISTRATIONS } as never,
 		ledger as never,
@@ -122,6 +130,74 @@ describe('H3: a recharge billed at once goes to Prepaid expenses', () => {
 		await expect(service.create(write({ lines: [line({ expenseLedgerId: 'led_prepaid_old' })] }))).rejects.toThrow(
 			'expense_bill_not_an_expense',
 		);
+	});
+});
+
+describe('H3: cancelling a recharge that was used', () => {
+	const recharge = (id: string, taxableINR: number, over: Partial<ExpenseBill> = {}) =>
+		bill({ id, lines: [line({ expenseLedgerId: 'led_prepaid', taxableINR, gstRatePct: 0 })], ...over });
+	const used = (amountINR: number) => ({
+		...SUPPLIER,
+		prepaidUses: [{ id: 'u1', date: '2026-11-30', amountINR, note: '', journalVoucherId: 'jv_u' }],
+	});
+
+	it('refuses while its uses would be more than the other recharges hold, and cancels once they are covered', async () => {
+		const first = recharge('eb_1', 5_000);
+		const refused = build({ stored: first, posted: [first], supplier: used(3_250) });
+		await expect(refused.service.cancel('eb_1', 'Typed twice', ca)).rejects.toThrow('expense_bill_prepaid_used');
+		expect(refused.bills.list).toHaveBeenCalledWith({ supplierId: 'sup_msg', status: 'posted' });
+		const covered = build({ stored: first, posted: [first, recharge('eb_2', 4_000)], supplier: used(3_250) });
+		await expect(covered.service.cancel('eb_1', 'Typed twice', ca)).resolves.toMatchObject({ status: 'cancelled' });
+		// A supplier with no uses at all, and one no longer found, cancel freely.
+		await expect(
+			build({ stored: first, posted: [first] }).service.cancel('eb_1', 'Typed twice', ca),
+		).resolves.toMatchObject({ status: 'cancelled' });
+		const gone = recharge('eb_1', 5_000, { supplierId: 'sup_gone' });
+		await expect(build({ stored: gone, posted: [gone] }).service.cancel('eb_1', 'x', ca)).resolves.toMatchObject({
+			status: 'cancelled',
+		});
+	});
+
+	it('refuses their credit note on a recharge line that would take back what was used, but not on another line', async () => {
+		const first = bill({
+			lines: [
+				line({ expenseLedgerId: 'led_prepaid', taxableINR: 5_000, gstRatePct: 0 }),
+				line({ what: 'Sender ID', taxableINR: 600, gstRatePct: 0 }),
+			],
+		});
+		const note = (lines: { line: number; taxableINR: number }[]) => ({
+			number: 'CN-7',
+			date: '2026-11-30',
+			lines,
+			version: 2,
+		});
+		const refused = build({ stored: first, posted: [first], supplier: used(3_250) });
+		await expect(
+			refused.service.creditNote('eb_1', note([{ line: 0, taxableINR: 2_000 }]), ca, NOW),
+		).rejects.toThrow('expense_bill_prepaid_used');
+		const fine = build({ stored: first, posted: [first], supplier: used(3_250) });
+		await expect(
+			fine.service.creditNote('eb_1', note([{ line: 0, taxableINR: 1_750 }]), ca, NOW),
+		).resolves.toMatchObject({ creditedINR: 1_750 });
+		const other = build({ stored: first, posted: [first], supplier: used(5_000) });
+		await expect(
+			other.service.creditNote('eb_1', note([{ line: 1, taxableINR: 100 }]), ca, NOW),
+		).resolves.toMatchObject({ creditedINR: 100 });
+		expect(other.bills.list).not.toHaveBeenCalled();
+	});
+
+	it('checks nothing for a bill with no recharge on it, a draft, or books without Prepaid expenses', async () => {
+		const plain = build({ supplier: used(3_250) });
+		await expect(plain.service.cancel('eb_1', 'Wrong', ca)).resolves.toMatchObject({ status: 'cancelled' });
+		expect(plain.bills.list).not.toHaveBeenCalled();
+		const draft = build({ stored: recharge('eb_1', 5_000, { status: 'draft' }), supplier: used(3_250) });
+		await expect(draft.service.cancel('eb_1', 'Wrong', ca)).resolves.toMatchObject({ status: 'cancelled' });
+		const noPrepaid = build({ stored: recharge('eb_1', 5_000), supplier: used(3_250) });
+		noPrepaid.ledger.chart = async () => ({
+			...CHART,
+			ledgers: CHART.ledgers.filter((l) => l.id !== 'led_prepaid'),
+		});
+		await expect(noPrepaid.service.cancel('eb_1', 'Wrong', ca)).resolves.toMatchObject({ status: 'cancelled' });
 	});
 });
 

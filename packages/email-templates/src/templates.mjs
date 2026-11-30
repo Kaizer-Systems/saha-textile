@@ -1,6 +1,6 @@
-// The 24 Saha Textile email templates (22 from the message-templates document + 2 new: order_payment_link and
-// payment_receipt). Each has: name (registered as <name>_v1), subject, preheader, group, the variables our
-// server sends, the body, and sample values used only for the brief's previews.
+// The 25 Saha Textile email templates (22 from the message-templates document + 3 new: order_payment_link,
+// payment_receipt and order_extra_delivery). Each has: name (registered as <name>_v1), subject, preheader, group, the
+// variables our server sends, the body, and sample values used only for the brief's previews.
 import { layout, h1, p, small, code, panel, rows, items, totals, button, C } from './layout.mjs';
 
 /** A rows() table whose last row shows only when the variable is set. */
@@ -266,6 +266,52 @@ export const TEMPLATES = [
 			pays_by: 'card, UPI or net banking',
 			pay_url: '#',
 			valid_until: '27 Nov, 3:02 pm',
+		},
+	},
+	{
+		// Delivery charges brief SC3 (approved 30 Nov; owner: add it to the templates to register): a split's extra
+		// delivery charge, asked with our pay link. Until MSG91 approves it, order_payment_link goes instead.
+		name: 'order_extra_delivery',
+		group: 'Orders',
+		isNew: true,
+		// As registered in the message-templates document (email 25, 30 Nov).
+		subject: 'Extra delivery for your Saha Textile order {{order_number}}',
+		preheader: 'Part of your order is coming in a separate parcel. Pay the extra delivery with the link inside.',
+		variables: {
+			name: 'first name',
+			order_number: 'order number',
+			first_shipped_on: 'the day the first parcel left',
+			parcel_number: 'the parcel sent separately, e.g. “2”',
+			parcel_items: 'what that parcel holds, e.g. “1 × Traditional Katan Banarasi Saree”',
+			amount: 'the extra delivery charge, formatted',
+			pay_url: 'our pay page (sahatextile.com/pay/…)',
+			valid_until: 'date and time',
+		},
+		body:
+			h1('Extra delivery for your order') +
+			p(
+				'Hello {{name}}, your order <b>{{order_number}}</b> is coming in more than one parcel. The first left on {{first_shipped_on}}. Sending the rest separately costs <b>{{amount}}</b> more for delivery.',
+			) +
+			panel(
+				rows([
+					['Order', '{{order_number}}'],
+					['Parcel {{parcel_number}}', '{{parcel_items}}'],
+					['Extra delivery', '{{amount}}'],
+				]),
+			) +
+			button('{{pay_url}}', 'Pay {{amount}}') +
+			small(
+				'The link works until {{valid_until}}. It opens our own page at sahatextile.com; we never ask for card details by email.',
+			),
+		sample: {
+			name: 'Kavya',
+			order_number: 'ST-2611-775359',
+			first_shipped_on: '30 Nov 2026',
+			parcel_number: '2',
+			parcel_items: '1 × Traditional Katan Banarasi Saree',
+			amount: '₹150',
+			pay_url: '#',
+			valid_until: '7 Dec, 3:27 pm',
 		},
 	},
 	{

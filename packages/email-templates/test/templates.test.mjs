@@ -11,13 +11,19 @@ const PROD = {
 	preview_assets: 'https://sahatextile.com/media',
 };
 
-describe('the 24 MSG91 email templates', () => {
-	it('has every template once, including order_payment_link and payment_receipt', () => {
+describe('the 25 MSG91 email templates', () => {
+	it('has every template once, including order_payment_link, payment_receipt and order_extra_delivery', () => {
 		const names = TEMPLATES.map((template) => template.name);
-		expect(names).toHaveLength(24);
-		expect(new Set(names).size).toBe(24);
+		expect(names).toHaveLength(25);
+		expect(new Set(names).size).toBe(25);
 		expect(names).toEqual(
-			expect.arrayContaining(['order_payment_link', 'payment_receipt', 'order_confirmed', 'otp_login']),
+			expect.arrayContaining([
+				'order_payment_link',
+				'payment_receipt',
+				'order_extra_delivery',
+				'order_confirmed',
+				'otp_login',
+			]),
 		);
 	});
 

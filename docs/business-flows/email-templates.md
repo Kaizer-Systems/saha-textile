@@ -14,7 +14,7 @@ source_of_truth:
 
 # Email templates for MSG91
 
-`packages/email-templates` holds the shop's 24 email templates: 22 from the message-templates document, plus `order_payment_link` and `payment_receipt` for admin orders. Each is registered with MSG91 as `<name>_v1`, so a change made in development never reaches customers until a new version is registered.
+`packages/email-templates` holds the shop's 25 email templates: 22 from the message-templates document, plus `order_payment_link` and `payment_receipt` for admin orders and `order_extra_delivery` (email 25) for a split's extra delivery charge. Until MSG91 approves `order_extra_delivery`, its request goes out with `order_payment_link`. Each is registered with MSG91 as `<name>_v1`, so a change made in development never reaches customers until a new version is registered.
 
 ## Rules every template passes
 

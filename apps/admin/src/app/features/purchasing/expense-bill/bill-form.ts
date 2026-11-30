@@ -405,13 +405,39 @@ export class ExpenseBillFormPage {
 		this.amount.set(String(Math.round((this.owed() - (picked?.amountINR ?? 0)) * 100) / 100));
 	}
 
+	/**
+	 * Revision 10, H2: a bill from abroad is paid in its currency. The bill is settled at its own rate; the rupees the
+	 * card or bank charged are typed, and the difference is exchange gain or loss. A transfer abroad keeps Form 15CA's
+	 * acknowledgement, or that it wasn't needed.
+	 */
+	readonly payForeign = computed(() => {
+		const bill = this.bill.data();
+		return !!bill?.currency && bill.currency !== 'INR';
+	});
+	readonly foreignPaid = signal('');
+	readonly form15caAck = signal('');
+	readonly remittanceNotNeeded = signal(false);
+	readonly foreignPaidValue = computed(() => parseRupees(this.foreignPaid()));
+	/** What this payment settles of the bill, in rupees at the bill's rate. */
+	readonly foreignSettles = computed(
+		() => Math.round((this.foreignPaidValue() ?? 0) * Number(this.bill.data()?.rateINR) * 100) / 100,
+	);
+	/** The rate the card or bank charged, and the gain (above nothing) or loss against the bill's rate. */
+	readonly chargedRate = computed(() => {
+		const paid = this.foreignPaidValue() ?? 0;
+		return paid > 0 ? Math.round(((this.amountValue() ?? 0) / paid) * 10_000) / 10_000 : null;
+	});
+	readonly exchange = computed(() => Math.round((this.foreignSettles() - (this.amountValue() ?? 0)) * 100) / 100);
+
 	readonly canConfirm = computed(() => {
 		const value = this.amountValue();
+		const settles = this.payForeign() ? this.foreignSettles() : (value ?? 0);
 		return (
 			!this.busy() &&
 			value !== null &&
 			value > 0 &&
-			value + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
+			(!this.payForeign() || (this.foreignPaidValue() ?? 0) > 0) &&
+			settles + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
 			(!this.choosesBank() || !!this.paidFrom())
 		);
@@ -425,6 +451,12 @@ export class ExpenseBillFormPage {
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
+		const bill = this.bill.data();
+		this.foreignPaid.set(
+			this.payForeign() && bill ? String(Math.round((this.owed() / Number(bill.rateINR)) * 100) / 100) : '',
+		);
+		this.form15caAck.set('');
+		this.remittanceNotNeeded.set(false);
 		try {
 			if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
 		} catch (error) {
@@ -449,7 +481,17 @@ export class ExpenseBillFormPage {
 					reference: this.reference().trim() || null,
 					paidFromLedgerId: this.choosesBank() ? this.paidFrom() : null,
 					version: bill.version,
-					tds: this.tdsWrite(),
+					tds: this.payForeign() ? null : this.tdsWrite(),
+					...(this.payForeign()
+						? {
+								foreignAmount: this.foreignPaidValue(),
+								remittance: {
+									form15caAck: this.form15caAck().trim() || null,
+									form15cbMediaId: null,
+									notNeeded: this.remittanceNotNeeded(),
+								},
+							}
+						: {}),
 				}),
 			);
 			this.modal?.close();

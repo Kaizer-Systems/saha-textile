@@ -465,12 +465,34 @@
 				<span>{{ 'eb_pay_voucher_note' | transloco }}</span>
 			</div>
 			<div class="row g-2">
+				<!-- Brief 26 revision 10, H2: a bill from abroad is paid in its currency, the rupees charged typed beside it. -->
+				@if (payForeign()) {
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_pay_foreign"
+					>
+						{{ 'eb_pay_foreign_amount' | transloco: { currency: v.currency } }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">{{ v.currency }}</span>
+						<input
+							class="form-control"
+							id="eb_pay_foreign"
+							inputmode="decimal"
+							autocomplete="off"
+							[ngModel]="foreignPaid()"
+							(ngModelChange)="foreignPaid.set($event)"
+						/>
+					</div>
+				</div>
+				}
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="eb_pay_amount"
 					>
-						{{ 'doc_amount' | transloco }}
+						{{ (payForeign() ? 'eb_pay_charged_in_rupees' : 'doc_amount') | transloco }}
 					</label>
 					<div class="input-group">
 						<span class="input-group-text">₹</span>
@@ -557,6 +579,53 @@
 				</div>
 				}
 			</div>
+			@if (payForeign()) {
+			<p
+				class="small mb-2"
+				id="eb_pay_exchange"
+			>
+				{{ 'eb_pay_rate_charged' | transloco: { rate: chargedRate() ?? '—', currency: v.currency } }} · {{
+				(exchange() >= 0 ? 'eb_pay_exchange_gain' : 'eb_pay_exchange_loss') | transloco: { amount:
+				inr(exchange() >= 0 ? exchange() : -exchange()) } }}
+			</p>
+			<div class="row g-2 mb-2">
+				<div class="col-md-6">
+					<label
+						class="form-label-title"
+						for="eb_pay_15ca"
+					>
+						{{ 'eb_pay_form_15ca' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="eb_pay_15ca"
+						maxlength="40"
+						autocomplete="off"
+						[disabled]="remittanceNotNeeded()"
+						[ngModel]="form15caAck()"
+						(ngModelChange)="form15caAck.set($event)"
+					/>
+					<p class="help-text">{{ 'eb_pay_form_15_help' | transloco }}</p>
+				</div>
+				<div class="col-md-6 d-flex align-items-center">
+					<div class="form-check">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="eb_pay_15_not_needed"
+							[ngModel]="remittanceNotNeeded()"
+							(ngModelChange)="remittanceNotNeeded.set($event)"
+						/>
+						<label
+							class="form-check-label"
+							for="eb_pay_15_not_needed"
+						>
+							{{ 'eb_pay_form_15_not_needed' | transloco }}
+						</label>
+					</div>
+				</div>
+			</div>
+			} @else {
 			<app-tds-deduct
 				class="d-block mt-3"
 				[supplierId]="v.supplierId"
@@ -564,6 +633,7 @@
 				[base]="tdsBase()"
 				(picked)="pickTds($event)"
 			/>
+			}
 			<p class="small text-muted mt-3 mb-0">
 				{{ (settles() ? 'eb_pay_settled' : 'eb_pay_part') | transloco: { amount: inr(amountValue() ?? 0), left:
 				inr(owed() - (amountValue() ?? 0)) } }}

@@ -69,6 +69,8 @@ const bill = (over: Partial<ExpenseBill> = {}): ExpenseBill =>
 		...over,
 	}) as ExpenseBill;
 
+const pay = vi.fn((_id: string, _write: unknown) => of({ bill: bill(), voucher: { number: 'PV/26-27/000009' } }));
+
 function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown } = {}) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -95,6 +97,7 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 						of({ locations: [], ledgers: [], currencies: [{ code: 'USD', inrPerUnit: 84.2 }] }),
 					),
 					paymentVouchers: vi.fn(() => of([])),
+					pay: pay,
 				},
 			},
 			{
@@ -105,7 +108,7 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 					),
 				},
 			},
-			{ provide: LedgerGateway, useValue: { chart: vi.fn() } },
+			{ provide: LedgerGateway, useValue: { chart: vi.fn(() => of({ groups: [], ledgers: [] })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{ provide: AuthStore, useValue: { permissions: signal(['accounts.index', 'accounts.edit']) } },
@@ -248,5 +251,76 @@ describe('a bill from a supplier outside India (H2)', () => {
 			true,
 			0,
 		]);
+	});
+});
+
+describe('paying a bill from abroad (H2)', () => {
+	const posted = bill({
+		id: 'eb_do',
+		number: 'EB/26-27/000041',
+		status: 'posted',
+		supplierId: 'sup_do',
+		supplierName: 'DigitalOcean LLC',
+		currency: 'USD',
+		rateINR: 84.2,
+		taxableINR: 4_041.6,
+		totalINR: 4_041.6,
+		paidINR: 0,
+	});
+
+	it('asks the US$ paid and the rupees charged, shows the rate and the gain, and keeps the 15CA record', async () => {
+		pay.mockClear();
+		const { fixture, page } = mount({ id: 'eb_do', bill: posted, suppliers: [DO] });
+		fixture.detectChanges();
+		await flush();
+		await page.openPay({} as never);
+		expect([page.payForeign(), page.foreignPaid(), page.amount()]).toEqual([true, '48', '4041.6']);
+		page.amount.set('4034.40');
+		expect([page.foreignSettles(), page.chargedRate(), page.exchange(), page.canConfirm()]).toEqual([
+			4_041.6,
+			84.05,
+			7.2,
+			true,
+		]);
+		page.form15caAck.set(' 123456789012345 ');
+		await page.pay(posted);
+		expect(pay).toHaveBeenCalledWith(
+			'eb_do',
+			expect.objectContaining({
+				amountINR: 4_034.4,
+				tds: null,
+				foreignAmount: 48,
+				remittance: { form15caAck: '123456789012345', form15cbMediaId: null, notNeeded: false },
+			}),
+		);
+		// No 15CA needed: nothing typed is sent as none.
+		page.form15caAck.set('');
+		page.remittanceNotNeeded.set(true);
+		await page.pay(posted);
+		expect(pay.mock.calls.at(-1)?.[1]).toMatchObject({
+			remittance: { form15caAck: null, form15cbMediaId: null, notNeeded: true },
+		});
+		// Rupees that can't be read count as none charged.
+		page.foreignPaid.set('48');
+		page.amount.set('x');
+		expect([page.chargedRate(), page.exchange()]).toEqual([0, 4_041.6]);
+		page.amount.set('4034.40');
+		// More US$ than is owed, or none, can't be paid; no US$ typed shows no rate.
+		page.foreignPaid.set('49');
+		expect(page.canConfirm()).toBe(false);
+		page.foreignPaid.set('');
+		expect([page.canConfirm(), page.chargedRate()]).toEqual([false, null]);
+	});
+
+	it('pays a bill in rupees as before, with no foreign amount', async () => {
+		pay.mockClear();
+		const rupees = { ...posted, currency: undefined, rateINR: undefined } as ExpenseBill;
+		const { fixture, page } = mount({ id: 'eb_do', bill: rupees, suppliers: [DO] });
+		fixture.detectChanges();
+		await flush();
+		await page.openPay({} as never);
+		expect([page.payForeign(), page.foreignPaid()]).toEqual([false, '']);
+		await page.pay(rupees);
+		expect(pay.mock.calls[0]?.[1]).not.toHaveProperty('foreignAmount');
 	});
 });

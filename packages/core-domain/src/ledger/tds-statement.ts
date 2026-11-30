@@ -224,11 +224,22 @@ export function sameParty(ours: string, theirs: string): boolean {
 	return short.every((word) => long.includes(word));
 }
 
-/** The same section, or either under the 2025 Act's section 393, which takes in every old one. */
+/**
+ * Under the 2025 Act's section 393, which takes in every old section: "393(1)…" as written, or a bare payment code
+ * (1001–1099) as 26AS and the AIS show from tax year 2026-27 ("1023", "TDS-1023"). CBDT's code table would map each
+ * code to its old section; until it is confirmed, any code counts as the 393 family.
+ */
+function under393(section: string): boolean {
+	if (section.startsWith('393')) return true;
+	const code = /^\d{4}$/.test(section) ? Number(section) : 0;
+	return code >= 1001 && code <= 1099;
+}
+
+/** The same section, or either under the 2025 Act's section 393. */
 function sameSection(ours: string, theirs: string): boolean {
 	const a = sectionOf(ours);
 	const b = sectionOf(theirs);
-	return !a || !b || a === b || a.startsWith('393') || b.startsWith('393');
+	return !a || !b || a === b || under393(a) || under393(b);
 }
 
 export type TdsStatementMiss = 'not_final' | 'not_ours' | 'already_ticked';

@@ -265,6 +265,22 @@ describe('matching a statement to what customers deducted', () => {
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
 	});
 
+	it('takes a 2025 Act payment code (1001–1099) as section 393 too, bare or as the AIS writes it, and nothing else of four digits', () => {
+		const ours = ['tr_1', 'tr_2', 'tr_3', 'tr_4'].map((id) => receivable(id, { section: '194J' }));
+		const result = matchTdsStatement(ours, [
+			row({ section: '1023' }),
+			row({ section: 'TDS-1099' }),
+			row({ section: '1001' }),
+			row({ section: '1000' }),
+			row({ section: '1100' }),
+			row({ section: '10234' }),
+		]);
+		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
+		expect(result.missed.map((m) => m.reason)).toEqual(['not_ours', 'not_ours', 'not_ours']);
+		// Either side: a deduction we recorded under a payment code matches the old section on the statement.
+		expect(matchTdsStatement([receivable('tr_new', { section: '1023' })], [row()]).ticked).toHaveLength(1);
+	});
+
 	it('counts January to March in the financial year’s last quarter', () => {
 		const result = matchTdsStatement(
 			[receivable('tr_jan', { date: '2027-01-10' })],

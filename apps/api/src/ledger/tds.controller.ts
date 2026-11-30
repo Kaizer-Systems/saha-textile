@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	IsoDate,
+	PeriodQuery,
 	Tds26qQuery,
 	TdsChallanWrite,
 	TdsDayQuery,
@@ -9,16 +9,13 @@ import {
 	TdsReceivableMark,
 	TdsStatementImport,
 } from '@saha-textile/contracts';
-import { z } from 'zod';
+import type { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { TdsService } from './tds.service';
-
-/** Revision 10, H7: the period Deducted from us lists. */
-const ReceivableQuery = z.object({ from: IsoDate, to: IsoDate });
 
 /** Accounts › TDS payable (brief 26 B3) and the pay pop-ups' TDS block (B2). */
 @ApiTags(API_TAGS.orders)
@@ -73,7 +70,7 @@ export class TdsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'tdsReceivable', summary: 'TDS customers deducted from us (revision 10, H7)' })
-	receivable(@Query(new ZodValidationPipe(ReceivableQuery)) query: z.infer<typeof ReceivableQuery>) {
+	receivable(@Query(new ZodValidationPipe(PeriodQuery)) query: z.infer<typeof PeriodQuery>) {
 		return this.tds.receivables(query.from, query.to);
 	}
 

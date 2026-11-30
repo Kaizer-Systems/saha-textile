@@ -5,7 +5,15 @@ import { expenseBillPosting, expenseBillTotals } from '@saha-textile/core-domain
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
-import { ExpenseBillsController, ExpenseBillsModule, ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { AssetsModule } from '../src/assets/assets.module';
+import {
+	ExpenseBillsController,
+	ExpenseBillsModule,
+	ExpenseBillsService,
+	SupplierPrepaymentsController,
+} from '../src/expense-bills/expense-bills';
+import { FeeInvoicesController, FeeInvoicesService } from '../src/expense-bills/fee-invoices';
+import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 
@@ -268,6 +276,7 @@ describe('the form’s choices and the bill’s checks (EB1)', () => {
 				{ id: 'led_rent', name: 'Rent' },
 			],
 			currencies: [],
+			prepaidLedgerId: null,
 		});
 	});
 
@@ -681,8 +690,11 @@ describe('the expense bill routes', () => {
 					(...args: unknown[]) => [name, ...args],
 			},
 		);
-		const c = new ExpenseBillsController(service as never);
+		const c = new ExpenseBillsController(service as never, service as never);
 		const body = write();
+		const note = { number: 'CN/1', date: '2026-11-12', lines: [{ line: 0, taxableINR: 100 }], version: 1 };
+		const setOff = { amountINR: 100, date: '2026-11-12', version: 1 };
+		const files = { attachments: [{ assetId: 'ma_1', name: 'bill.pdf' }], version: 1 };
 		expect([
 			c.list({ status: 'posted' }),
 			c.form(),
@@ -696,6 +708,10 @@ describe('the expense bill routes', () => {
 			c.pay('eb_1', pay()),
 			c.cancel('eb_1', { reason: 'Billed twice' }, ca),
 			c.cancel('eb_1', { reason: 'Billed twice' }),
+			c.creditNote('eb_1', note, ca),
+			c.setOff('eb_1', setOff, ca),
+			c.attachments('eb_1'),
+			c.attach('eb_1', files, ca),
 		]).toEqual([
 			['list', { status: 'posted' }],
 			['form'],
@@ -709,7 +725,12 @@ describe('the expense bill routes', () => {
 			['pay', 'eb_1', pay(), undefined],
 			['cancel', 'eb_1', 'Billed twice', ca],
 			['cancel', 'eb_1', 'Billed twice', undefined],
+			['creditNote', 'eb_1', note, ca],
+			['setOff', 'eb_1', setOff, ca],
+			['attachmentLinks', 'eb_1'],
+			['attach', 'eb_1', files, ca],
 		]);
+
 		const perm = (m: keyof ExpenseBillsController) =>
 			new Reflector().get(PERMISSIONS_KEY, ExpenseBillsController.prototype[m]);
 		expect(
@@ -727,6 +748,17 @@ describe('the expense bill routes', () => {
 			['purchase.payment'],
 			['accounts.post'],
 		]);
+		expect(
+			['creditNote', 'setOff', 'attachments', 'attach'].map((m) => [
+				perm(m as never),
+				Reflect.getMetadata('path', ExpenseBillsController.prototype[m as keyof ExpenseBillsController]),
+			]),
+		).toEqual([
+			[['accounts.edit'], ':id/credit-notes'],
+			[['accounts.edit'], ':id/set-off'],
+			[['accounts.index'], ':id/attachments'],
+			[['accounts.edit'], ':id/attachments'],
+		]);
 		expect(Reflect.getMetadata('path', ExpenseBillsController)).toBe('admin/expense-bills');
 		expect(
 			['form', 'get', 'update', 'post', 'paymentVouchers', 'pay', 'cancel'].map((m) =>
@@ -736,8 +768,21 @@ describe('the expense bill routes', () => {
 		// The form's route is declared before ':id', so "form" is never read as a bill's id.
 		const order = Object.getOwnPropertyNames(ExpenseBillsController.prototype);
 		expect(order.indexOf('form')).toBeLessThan(order.indexOf('get'));
-		expect(Reflect.getMetadata('imports', ExpenseBillsModule)).toEqual([LedgerModule, OrdersSetupModule]);
-		expect(Reflect.getMetadata('controllers', ExpenseBillsModule)).toEqual([ExpenseBillsController]);
-		expect(Reflect.getMetadata('providers', ExpenseBillsModule)).toEqual([ExpenseBillsService]);
+		// Revision 10: H5 books equipment to Fixed assets; H3 a supplier's prepayments; H8 providers' fee invoices.
+		expect(Reflect.getMetadata('imports', ExpenseBillsModule)).toEqual([
+			LedgerModule,
+			OrdersSetupModule,
+			AssetsModule,
+		]);
+		expect(Reflect.getMetadata('controllers', ExpenseBillsModule)).toEqual([
+			ExpenseBillsController,
+			SupplierPrepaymentsController,
+			FeeInvoicesController,
+		]);
+		expect(Reflect.getMetadata('providers', ExpenseBillsModule)).toEqual([
+			ExpenseBillsService,
+			SupplierPrepaymentsService,
+			FeeInvoicesService,
+		]);
 	});
 });

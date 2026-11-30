@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-	AssetDisposal,
-	DepreciationRow,
-	DepreciationRun,
-	FixedAsset,
-	FixedAssetEdit,
+import {
 	FixedAssetWrite,
+	type AssetDisposal,
+	type DepreciationRow,
+	type DepreciationRun,
+	type FixedAsset,
+	type FixedAssetEdit,
 } from '@saha-textile/contracts';
 import {
 	ASSET_CATEGORIES,
+	RESIDUAL_PERCENT,
 	monthlyDepreciation,
 	resolveRole,
 	type FixedAssetRepository,
@@ -70,6 +71,47 @@ export class AssetsService {
 		const asset = await this.assets.get(id);
 		if (!asset) throw new NotFoundException(accountsRefusal('fixed_asset_not_found'));
 		return asset;
+	}
+
+	/** Revision 10, H5: the ledger an asset of a kind sits in, made when the chart doesn't have it yet. */
+	async assetLedgerFor(categoryKey: string, by: string | null): Promise<string> {
+		const name = ASSET_LEDGER_NAMES[categoryKey];
+		if (!name) throw refuse('asset_category_unknown');
+		return this.ledgerUnderFixedAssets(name, by);
+	}
+
+	/**
+	 * H5: an asset line of a posted expense bill added to the register: its purchase is already in the books (the bill),
+	 * with its kind's Schedule II life, tax rate and the suggested residual.
+	 */
+	async fromBill(
+		input: {
+			name: string;
+			categoryKey: string;
+			locationId: string;
+			costINR: number;
+			putToUseOn: string;
+			inputGst: 'claimed' | 'blocked';
+			reference: string;
+		},
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<FixedAsset> {
+		const preset = ASSET_CATEGORIES.find((c) => c.key === input.categoryKey);
+		if (!preset) throw refuse('asset_category_unknown');
+		return this.create(
+			FixedAssetWrite.parse({
+				...input,
+				method: 'slm',
+				lifeMonths: preset.lifeYears * 12,
+				residualINR: Math.round(input.costINR * RESIDUAL_PERCENT) / 100,
+				run: 'monthly',
+				taxRatePct: preset.taxRatePct,
+				acquisition: { kind: 'books' },
+			}),
+			principal,
+			now,
+		);
 	}
 
 	/** A ledger by name under Fixed assets, made when the chart doesn't have it yet. */

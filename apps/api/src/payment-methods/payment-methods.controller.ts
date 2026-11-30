@@ -6,6 +6,7 @@ import {
 	PaymentMethodBankClear,
 	PaymentMethodBankWrite,
 	PaymentMethodEdit,
+	PaymentMethodFeesWrite,
 	PaymentMethodWrite,
 } from '@saha-textile/contracts';
 
@@ -19,7 +20,8 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
 
 /**
  * Settings › Payment methods (brief 26 revision 9): reading needs `setting.index`, changes `setting.edit`. The lists a
- * payment screen offers are open to any admin who can reach that screen.
+ * payment screen offers are open to any admin who can reach that screen. Revision 11 (L3): a store manager sees and
+ * changes only the rows at their own stores.
  */
 @ApiTags(API_TAGS.orders)
 @Audience('admin')
@@ -31,8 +33,8 @@ export class AdminPaymentMethodsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'listPaymentMethods', summary: 'Payment methods and what is inside each (F1)' })
-	view() {
-		return this.methods.view();
+	async view(@Principal() principal?: AuthenticatedPrincipal) {
+		return this.methods.view(new Date(), await this.methods.who(principal));
 	}
 
 	@Get('choices')
@@ -59,23 +61,35 @@ export class AdminPaymentMethodsController {
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'addPaymentMethod', summary: 'Add a method, or a row inside one (F2)' })
-	add(
+	async add(
 		@Body(new ZodValidationPipe(PaymentMethodWrite)) body: PaymentMethodWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.methods.add(body, actor(principal));
+		return this.methods.add(body, actor(principal), new Date(), await this.methods.who(principal));
 	}
 
 	@Post(':id')
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'editPaymentMethod', summary: 'Save a row, or move it (F2)' })
-	edit(
+	async edit(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(PaymentMethodEdit)) body: PaymentMethodEdit,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.methods.edit(id, body, actor(principal));
+		return this.methods.edit(id, body, actor(principal), new Date(), await this.methods.who(principal));
+	}
+
+	@Post(':id/fees')
+	@HttpCode(200)
+	@RequirePermissions('setting.edit')
+	@ApiOperation({ operationId: 'setPaymentMethodFees', summary: 'Who sends its fee invoices, where charges go (H9)' })
+	async fees(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentMethodFeesWrite)) body: PaymentMethodFeesWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.methods.setFees(id, body, actor(principal), new Date(), await this.methods.who(principal));
 	}
 
 	@Post(':id/bank')

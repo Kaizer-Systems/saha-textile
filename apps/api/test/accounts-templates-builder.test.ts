@@ -213,10 +213,10 @@ describe('Import (AT2) and installed charts (AT4)', () => {
 	it('records a newer version installed (AT7), offering no update after', async () => {
 		const { service, stores } = await setup([{ code: 'CH-COMMON', version: 1 }]);
 		expect((await service.library()).find((r) => r.code === 'CH-COMMON')?.updateAvailable).toBe(true);
-		await service.markInstalled('CH-COMMON', 9, 'adm_owner', now);
+		await service.markInstalled('CH-COMMON', 10, 'adm_owner', now);
 		expect(stores.installs.rows.find((r) => r.code === 'CH-COMMON')).toEqual({
 			code: 'CH-COMMON',
-			version: 9,
+			version: 10,
 			installedAt: now.toISOString(),
 			installedBy: 'adm_owner',
 		});

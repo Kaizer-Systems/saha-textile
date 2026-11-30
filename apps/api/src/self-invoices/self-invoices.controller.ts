@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	DocumentAttachmentsWrite,
 	PaymentVoucherCancel,
 	PaymentVoucherListQuery,
 	SelfInvoiceCancel,
@@ -118,6 +119,26 @@ export class SelfInvoicesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.selfInvoices.pay(id, body, principal);
+	}
+
+	@Get(':id/attachments')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'selfInvoiceAttachments', summary: "The self-invoice's files with links (H6)" })
+	attachments(@Param('id') id: string) {
+		return this.selfInvoices.attachmentLinks(id);
+	}
+
+	@Post(':id/attachments')
+	@HttpCode(200)
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'selfInvoiceAttach', summary: 'Keep files with a self-invoice (H6)' })
+	attach(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DocumentAttachmentsWrite)) body: DocumentAttachmentsWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.selfInvoices.attach(id, body, principal);
 	}
 
 	@Post(':id/cancel')

@@ -1,14 +1,22 @@
+import { randomUUID } from 'node:crypto';
+
 import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { BusinessOpenOrder, BusinessReceiptWrite, LedgerEntry } from '@saha-textile/contracts';
+import {
+	TdsReceivable,
+	type BusinessOpenOrder,
+	type BusinessReceiptWrite,
+	type LedgerEntry,
+} from '@saha-textile/contracts';
 import {
 	allocateReceipt,
 	checkReceiptSplit,
 	type AdminOrderRepository,
+	type TdsRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
-import { ADMIN_ORDER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { ADMIN_ORDER_REPOSITORY, TDS_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
@@ -32,7 +40,11 @@ export class BusinessReceiptsService {
 		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
 		@Optional()
 		@Inject(PaymentMethodsService)
-		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
+		/** Revision 10, H7: TDS the customer deducted, kept for Accounts › TDS › Deducted from us. */
+		@Optional()
+		@Inject(TDS_REPOSITORY)
+		private readonly tds: Pick<TdsRepository, 'insertReceivable'> | null = null,
 	) {}
 
 	/** The business's orders on account that still owe money, oldest first (the "Settles" table). */
@@ -49,10 +61,10 @@ export class BusinessReceiptsService {
 
 	async record(businessId: string, input: BusinessReceiptWrite, actor: Actor): Promise<LedgerEntry> {
 		const open = await this.orderRepo.listOpenOnAccount(businessId);
-		const allocations = input.allocations.length
-			? input.allocations
-			: allocateReceipt(open, input.amountINR).allocations;
-		const refusal = checkReceiptSplit(open, allocations, input.amountINR);
+		// Revision 10, H7: TDS the customer deducted settles their orders with the amount received.
+		const settles = Math.round((input.amountINR + (input.tdsDeducted?.amountINR ?? 0)) * 100) / 100;
+		const allocations = input.allocations.length ? input.allocations : allocateReceipt(open, settles).allocations;
+		const refusal = checkReceiptSplit(open, allocations, settles);
 		if (refusal) {
 			throw new BadRequestException(
 				codedRefusal(`receipt_${refusal}`, 'That split does not fit the open orders', 'allocations'),
@@ -60,13 +72,15 @@ export class BusinessReceiptsService {
 		}
 		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
 		// kind); a card machine's receipt needs one, since the fixed list has no machine.
+		// Revision 11 (Q-b): the list follows where the receipt was taken (the person's store, or the one they picked).
 		const methods = input.methodId ? this.paymentMethods : null;
+		const place = methods ? await methods.placeOf(actor.id, input.placeLocationId) : null;
 		const picked = methods
 			? {
 					methods,
 					pick: await methods.resolve(
 						'businessReceipt',
-						undefined,
+						place?.locationId ?? undefined,
 						input.method === 'cheque' ? 'bankTransfer' : input.method,
 						input.methodId,
 						input.instrumentId,
@@ -88,6 +102,22 @@ export class BusinessReceiptsService {
 				actor.id,
 			);
 			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
+			if (input.tdsDeducted && this.tds)
+				await this.tds.insertReceivable(
+					TdsReceivable.parse({
+						id: `tdsr_${randomUUID()}`,
+						date: input.receivedOn,
+						businessId,
+						partyName: business.legalName,
+						section: input.tdsDeducted.section,
+						amountINR: input.tdsDeducted.amountINR,
+						receiptId: entry.documentId,
+						receiptNumber: entry.documentNumber ?? '',
+						createdAt: new Date().toISOString(),
+						createdBy: actor.id,
+					}),
+					context,
+				);
 			for (const share of allocations) {
 				await this.orders.settleFromReceipt(
 					share.orderId,

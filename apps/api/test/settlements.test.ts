@@ -118,7 +118,14 @@ function build(
 		own?: { id: string } | null;
 		receipts?: Record<string, string>;
 		/** Revision 9 (F5): Settings › Payment methods rows, and each row's clearing (left out: not wired). */
-		methods?: { rows: unknown[]; clearing: Record<string, string> };
+		methods?: {
+			rows: unknown[];
+			clearing: Record<string, string>;
+			/** Revision 10, H9: who invoices the provider's fees, and where its charges go. */
+			fees?: { supplierId: string | null; chargesLedgerId: string | null };
+		};
+		/** H9: the suppliers who invoice providers' fees, by id. */
+		suppliers?: Record<string, { stateCode: string }>;
 	} = {},
 ) {
 	const inserted: Settlement[] = [];
@@ -196,8 +203,10 @@ function build(
 						const ledger = id ? options.methods?.clearing[id] : undefined;
 						return ledger ? { id: ledger } : null;
 					},
+					feesOf: vi.fn(async () => options.methods?.fees ?? { supplierId: null, chargesLedgerId: null }),
 				}
 			: null) as never,
+		(options.suppliers ? { findById: async (id: string) => options.suppliers?.[id] ?? null } : null) as never,
 	);
 	return { service, repo, payments, orders, audit, post, inserted };
 }
@@ -524,7 +533,14 @@ describe('importing a payout file (Q10)', () => {
 });
 
 describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
-	const settlement = { id: 'stl_1', kind: 'gateway', payoutReference: 'UTR_1' } as Settlement;
+	const settlement = {
+		id: 'stl_1',
+		kind: 'gateway',
+		payoutReference: 'UTR_1',
+		date: '2026-11-20',
+		locationId: null,
+		rows: [],
+	} as unknown as Settlement;
 
 	it('flags gateway payments 7 to 90 days old, by the day in India, that no payout has paid', async () => {
 		const { service, repo, payments } = build({
@@ -547,11 +563,11 @@ describe('the list of payouts and the unsettled gateway payments (Q10)', () => {
 		} as const;
 		// 01:30 on 28 Nov in India, still the 27th in UTC.
 		const list = await service.list(query, new Date('2026-11-27T20:00:00.000Z'));
-		expect(repo.list).toHaveBeenCalledWith(query);
+		expect(repo.list).toHaveBeenCalledWith(query, []);
 		expect(payments.listGatewayReceived).toHaveBeenCalledWith('2026-08-30', '2026-11-21');
 		expect(repo.settledPaymentIds).toHaveBeenCalledWith(['pay_a', 'pay_b', 'pay_c', 'pay_paid']);
 		expect(list).toEqual({
-			items: [settlement],
+			items: [{ ...settlement, stores: [], machines: [] }],
 			total: 1,
 			counts: { gateway: 1, cod: 0 },
 			unsettled: [
@@ -846,5 +862,153 @@ describe('a card machine provider’s or a courier’s payout, picked from Payme
 			undefined,
 		);
 		expect(unwired.inserted[0]).toMatchObject({ methodRowId: 'pm_cod' });
+	});
+});
+
+describe('a provider’s charges by its State, its card types and its stores (brief 26 revisions 10 H9 and 11 K8)', () => {
+	const node = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		parentId: null,
+		kind: 'card',
+		name: { en: id, bn: '' },
+		order: 0,
+		on: true,
+		terminalId: null,
+		usedAt: null,
+		...over,
+	});
+	const METHOD_ROWS = [
+		node('pm_card'),
+		node('pm_pine', { parentId: 'pm_card', charges: { creditCard: { percent: 1, flatINR: 0, gstPercent: 18 } } }),
+		node('pm_plutus1', {
+			parentId: 'pm_pine',
+			terminalId: '8812',
+			usedAt: { online: false, locationIds: ['loc_gar'] },
+			placesBefore: [{ usedAt: { online: false, locationIds: ['loc_bar'] }, until: '2026-11-15' }],
+		}),
+		node('pm_gw', { kind: 'gateway' }),
+		node('pm_cca', { kind: 'gateway', parentId: 'pm_gw', name: { en: 'CCAvenue', bn: '' } }),
+	];
+	const LOCS = [
+		{
+			id: 'loc_bar',
+			name: 'Barasat',
+			stateCode: '19',
+			active: true,
+			warehouse: true,
+			shipsOnline: true,
+			createdAt: '2026-01-01',
+		},
+		{ id: 'loc_gar', name: 'Gariahat', stateCode: '19', active: true, warehouse: true, createdAt: '2026-02-01' },
+	];
+	const charged = (fees: { supplierId: string | null; chargesLedgerId: string | null }) =>
+		build({
+			methods: { rows: METHOD_ROWS, clearing: {}, fees },
+			suppliers: { sup_pine: { stateCode: '09' }, sup_wb: { stateCode: '19' } },
+			locations: LOCS,
+		});
+	const lines = (post: ReturnType<typeof build>['post']) =>
+		(post.mock.calls[0]?.[0] as { lines: { ledger: unknown; debitPaise?: number }[] }).lines.filter(
+			(l) => l.debitPaise,
+		);
+
+	it('books a gateway’s charges to its row’s ledger, their GST by the invoicing supplier’s State', async () => {
+		const other = charged({ supplierId: 'sup_pine', chargesLedgerId: 'led_fees' });
+		await other.service.import(write({ provider: ' ccavenue ' }), undefined);
+		expect(lines(other.post).map((l) => [l.ledger, l.debitPaise])).toEqual([
+			[{ id: 'led_bank' }, 97_640],
+			[{ id: 'led_fees' }, 2_000],
+			[{ role: 'input_igst' }, 360],
+		]);
+		const ours = charged({ supplierId: 'sup_wb', chargesLedgerId: null });
+		await ours.service.import(write(), undefined);
+		expect(lines(ours.post).map((l) => l.ledger)).toEqual([
+			{ id: 'led_bank' },
+			{ role: 'gateway_charges' },
+			{ role: 'input_cgst' },
+			{ role: 'input_sgst' },
+		]);
+		// A supplier gone, or a gateway with no row of its own: as before.
+		const gone = charged({ supplierId: 'sup_gone', chargesLedgerId: null });
+		await gone.service.import(write(), undefined);
+		expect(lines(gone.post).map((l) => l.ledger)).toContainEqual({ role: 'input_igst' });
+		const unnamed = charged({ supplierId: 'sup_wb', chargesLedgerId: 'led_fees' });
+		await unnamed.service.import(write({ provider: 'Razorpay' }), undefined);
+		expect(lines(unnamed.post).map((l) => l.ledger)).toContainEqual({ role: 'gateway_charges' });
+		// No supplier set to look up: the split stays as before, the ledger still the row's.
+		const noSuppliers = build({
+			methods: { rows: METHOD_ROWS, clearing: {}, fees: { supplierId: 'sup_pine', chargesLedgerId: null } },
+		});
+		await noSuppliers.service.import(write(), undefined);
+		expect(lines(noSuppliers.post).map((l) => l.ledger)).toContainEqual({ role: 'input_igst' });
+	});
+
+	it('expects each machine row at its card type’s rate: RuPay debit and UPI nothing, none when unnamed', async () => {
+		const { service } = build({ methods: { rows: METHOD_ROWS, clearing: {} } });
+		const preview = await service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [
+					row({ date: '2026-11-12', terminalId: '8812', cardType: 'RuPay Debit' }),
+					row({ date: '2026-11-12', reference: 'b2', terminalId: '8812', cardType: 'Visa Credit' }),
+					row({ date: '2026-11-12', reference: 'b3', terminalId: '8812', cardType: 'Visa Debit' }),
+					row({ date: '2026-11-12', reference: 'b4', terminalId: '8812' }),
+					row({ date: '2026-11-12', reference: 'b5', terminalId: '9999', cardType: 'Visa Credit' }),
+				],
+			}),
+		);
+		expect(preview.payouts[0]?.rows.map((r) => r.expectedChargesPaise)).toEqual([0, 1_180, null, null, null]);
+		const unwired = await build().service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [row({ date: '2026-11-12', cardType: 'UPI' })],
+			}),
+		);
+		expect(unwired.payouts[0]?.rows[0]?.expectedChargesPaise).toBe(0);
+	});
+
+	it('lists one store’s payouts, with each payout’s machines and their stores on its day', async () => {
+		const payout = (id: string, date: string, over: Partial<Settlement> = {}) =>
+			({
+				id,
+				kind: 'card_machine',
+				payoutReference: id,
+				date,
+				locationId: null,
+				rows: [
+					{ instrumentId: 'pm_plutus1' },
+					{ instrumentId: 'pm_plutus1' },
+					{ instrumentId: 'pm_lost' },
+					{ instrumentId: null },
+				],
+				...over,
+			}) as unknown as Settlement;
+		const { service, repo } = build({
+			methods: { rows: METHOD_ROWS, clearing: {} },
+			locations: LOCS,
+			settlements: [payout('p_old', '2026-11-10'), payout('p_new', '2026-11-20', { locationId: 'loc_x' })],
+		});
+		const query = {
+			kind: 'card_machine',
+			from: '2026-11-01',
+			to: '2026-11-30',
+			page: 1,
+			pageSize: 20,
+			show: 'all',
+		} as const;
+		const list = await service.list({ ...query, locationId: 'loc_bar' }, new Date('2026-11-30T06:00:00.000Z'));
+		expect(repo.list).toHaveBeenCalledWith({ ...query, locationId: 'loc_bar' }, ['pm_plutus1']);
+		expect(list.items.map((p) => [p.id, p.stores, p.machines])).toEqual([
+			['p_old', ['Barasat'], ['pm_plutus1 (2)', 'pm_lost (1)']],
+			['p_new', ['loc_x', 'Gariahat'], ['pm_plutus1 (2)', 'pm_lost (1)']],
+		]);
+		await service.list({ ...query, locationId: 'loc_gar' }, new Date('2026-11-30T06:00:00.000Z'));
+		expect(repo.list).toHaveBeenLastCalledWith({ ...query, locationId: 'loc_gar' }, ['pm_plutus1']);
+		await service.list({ ...query, locationId: 'loc_none' }, new Date('2026-11-30T06:00:00.000Z'));
+		expect(repo.list).toHaveBeenLastCalledWith({ ...query, locationId: 'loc_none' }, []);
 	});
 });

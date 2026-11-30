@@ -11,5 +11,7 @@ import { RecurringService } from './recurring.service';
 	imports: [LedgerModule],
 	controllers: [AssetsController],
 	providers: [AssetsService, RecurringService],
+	// Revision 10, H5: expense bills add their asset lines to the register.
+	exports: [AssetsService],
 })
 export class AssetsModule {}

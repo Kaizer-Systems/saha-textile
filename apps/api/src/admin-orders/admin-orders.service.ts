@@ -344,7 +344,7 @@ export class AdminOrdersService {
 		/** Brief 26 revision 9 (F4): the method and instrument picked in Record payment. */
 		@Optional()
 		@Inject(PaymentMethodsService)
-		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
 	) {}
 
 	/**
@@ -932,13 +932,15 @@ export class AdminOrdersService {
 		const settings = await this.settings.get();
 		// Brief 26 revision 9 (F4): a method picked from Settings › Payment methods is checked there; a screen that sent
 		// none keeps the order settings' switches (and has no card machine to offer).
+		// Revision 11 (Q-b): the list follows where the payment was taken, never where the order ships from.
+		const place = this.paymentMethods ? await this.paymentMethods.placeOf(actor.id, input.placeLocationId) : null;
 		const methods = input.methodId ? this.paymentMethods : null;
 		const picked = methods
 			? {
 					methods,
 					pick: await methods.resolve(
 						'recordPayment',
-						order.shipsFromLocationId ?? undefined,
+						place?.locationId ?? undefined,
 						input.method,
 						input.methodId,
 						input.instrumentId,
@@ -999,6 +1001,7 @@ export class AdminOrdersService {
 							instrumentName: picked.pick.instrumentName,
 						}
 					: {}),
+				...(place ? { placeLocationId: place.locationId, placeName: place.name } : {}),
 				recordedBy: actor.id,
 				recordedAt: at,
 			};

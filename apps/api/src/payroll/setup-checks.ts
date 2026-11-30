@@ -111,7 +111,10 @@ export class SetupChecksService {
 				inrBank: routing.paysInto.ccavenue.length > 0,
 				paypalBank: routing.paysInto.paypal.length > 0,
 			},
-			paymentMethodsNeedingBank: rowsNeedingBank(methodRows).map((row) => ({ id: row.id, name: row.name.en })),
+			paymentMethodsNeedingBank: rowsNeedingBank(
+				methodRows,
+				new Set(places.filter((l) => l.active).map((l) => l.id)),
+			).map((row) => ({ id: row.id, name: row.name.en })),
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,

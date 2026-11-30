@@ -13,6 +13,7 @@ import type {
 } from '@saha-textile/contracts';
 import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
+	tdsDeductedPosting,
 	GATEWAY_CLEARING,
 	adjustmentInputTaxINR,
 	bankLanding,
@@ -472,11 +473,19 @@ export class BooksPostingService {
 	/** A business's receipt on its customer account: where it landed against what the business owes. */
 	async businessReceipt(
 		receipt: { id: string; number: string | null; businessName: string },
-		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'receivedOn' | 'methodId' | 'instrumentId'>,
+		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'receivedOn' | 'methodId' | 'instrumentId'> &
+			Partial<Pick<BusinessReceiptWrite, 'tdsDeducted'>>,
 		context: TransactionContext,
 		by: string | null,
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
+		// Revision 10, H7: TDS the customer deducted settles their orders too; it waits in TDS receivable.
+		const tds = input.tdsDeducted
+			? tdsDeductedPosting(
+					input.tdsDeducted.amountINR,
+					await this.ledger.ensureRoleLedger('tds_receivable', 'TDS receivable', 'loans_and_advances', by),
+				)
+			: [];
 		// Revision 9 (F7): a receipt taken by a Payment methods row lands in its bank or clearing; else as before.
 		const own =
 			input.method === 'cash'
@@ -490,7 +499,7 @@ export class BooksPostingService {
 						input.method === 'upi' ? upiLanding(landing) : bankLanding(landing),
 					)));
 		return this.post(
-			receiptPosting(input.amountINR, landed, 0),
+			[...receiptPosting(input.amountINR, landed, 0), ...tds],
 			{
 				date: input.receivedOn,
 				narration: `Receipt ${receipt.number} · ${receipt.businessName}`,

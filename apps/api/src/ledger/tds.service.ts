@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	TdsChallan,
 	TdsChallanWrite,
@@ -194,6 +194,8 @@ export class TdsService {
 			expenseBill: ['expenseBillPayment', voucher.id],
 			selfInvoice: ['selfInvoicePayment', voucher.id],
 			purchaseEntry: ['supplierPayment', voucher.supplierPaymentId as string],
+			// Revision 10, H3: an advance carries no TDS until the CA answers D12.7; kept under the voucher like the rest.
+			supplierAdvance: ['expenseBillPayment', voucher.id],
 		};
 		const [type, id] = sources[voucher.against.kind];
 		return this.store.forSource(type, id);
@@ -259,5 +261,18 @@ export class TdsService {
 		const months = quarterMonths(quarter);
 		const rows = await this.store.deductions(`${months[0]}-01`, `${months[2]}-31`);
 		return rows.filter((d) => !d.reversed);
+	}
+
+	/** Revision 10, H7: Accounts › TDS › Deducted from us: what customers deducted in the period, and the 26AS tick. */
+	receivables(from: string, to: string) {
+		return this.store.receivables(from, to);
+	}
+
+	async markIn26as(id: string, in26as: boolean, on: string | null, by: string | null) {
+		const marked = await this.store.markIn26as(id, in26as, on).catch((error: Error) => {
+			throw new NotFoundException(accountsRefusal(error.message));
+		});
+		await this.log.append(by, 'tds.receivable.in26as', 'tdsReceivable', id, [], { in26as });
+		return marked;
 	}
 }

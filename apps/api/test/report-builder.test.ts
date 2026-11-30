@@ -169,6 +169,8 @@ function build(
 		chart?: unknown;
 		definitions?: ReportDefinition[];
 		saveFails?: unknown;
+		/** Revision 11 (K9): payments marked against a payment method; left out: not wired. */
+		payments?: unknown[];
 	} = {},
 ) {
 	const pages = options.pages ?? [{ items: VOUCHERS, total: 2 }];
@@ -210,6 +212,9 @@ function build(
 				{ id: 'loc_shop', name: 'Shop' },
 			],
 		} as never,
+		null,
+		null,
+		(options.payments ? { listMarkedReceived: vi.fn(async () => options.payments) } : null) as never,
 	);
 	return { service, books, definitions, store };
 }
@@ -651,5 +656,54 @@ describe('the report routes and module', () => {
 			expect.arrayContaining([StatementsService, ReportBuilderService, BooksReportsService]),
 		);
 		expect(AppModule.forRoot({} as never).imports).toContain(ReportsModule);
+	});
+});
+
+describe('payments by location, method and machine (brief 26 revision 11, K9)', () => {
+	const payments = [
+		{
+			receivedOn: '2026-11-30',
+			placeLocationId: 'loc_bar',
+			placeName: 'Barasat store',
+			methodName: { en: 'Card', bn: 'কার্ড' },
+			method: 'card',
+			instrumentName: 'Pine Labs › Plutus 2',
+			reference: '662104',
+			amountINR: 3_000,
+		},
+		{ receivedOn: '2026-11-29', placeLocationId: 'loc_shop', method: 'upi', amountINR: 250.5, reference: null },
+		{
+			receivedOn: '2026-11-28',
+			placeLocationId: null,
+			method: 'bankTransfer',
+			instrumentName: 'HDFC',
+			amountINR: 10_000,
+		},
+		{ receivedOn: '2026-11-27', placeLocationId: 'loc_far', method: 'card', amountINR: 1 },
+		{ receivedOn: '2026-11-26', method: 'upi', amountINR: 5 },
+	];
+
+	it('reads each payment at a place the person may see, or not at a store, in paise', async () => {
+		const { service } = build({ payments });
+		const table = await service.run(
+			runOf(
+				spec({
+					dataset: 'payments',
+					columns: ['date', 'month', 'location', 'method', 'instrument', 'reference', 'payments', 'amount'],
+				}),
+			),
+			person('adm_a'),
+		);
+		expect(table.rows).toEqual([
+			['2026-11-30', '2026-11', 'Barasat store', 'Card', 'Pine Labs › Plutus 2', '662104', 1, 300_000],
+			['2026-11-29', '2026-11', 'Shop', 'upi', '', '', 1, 25_050],
+			['2026-11-28', '2026-11', 'Not at a store', 'bankTransfer', 'HDFC', '', 1, 1_000_000],
+			['2026-11-26', '2026-11', 'Not at a store', 'upi', '', '', 1, 500],
+		]);
+		const none = await build().service.run(
+			runOf(spec({ dataset: 'payments', columns: ['amount'] })),
+			person('adm_a'),
+		);
+		expect(none.count).toBe(0);
 	});
 });

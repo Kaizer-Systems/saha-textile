@@ -14,6 +14,7 @@ import {
 	panFromGstin,
 } from '@saha-textile/contracts';
 import {
+	billLeft,
 	type ExpenseBillRepository,
 	type PaymentVoucherRepository,
 	type PurchaseEntryRepository,
@@ -78,7 +79,7 @@ export class SuppliersService {
 			owed.set(supplierId, Math.round(((owed.get(supplierId) ?? 0) + left) * 100) / 100);
 		for (const entry of await this.entries.openPayables()) add(entry.supplierId, entryOutstanding(entry));
 		for (const bill of await this.expenseBills.list({ status: 'posted' }))
-			if (bill.totalINR - bill.paidINR > 0.005) add(bill.supplierId, bill.totalINR - bill.paidINR);
+			if (billLeft(bill) > 0.005) add(bill.supplierId, billLeft(bill));
 		return owed;
 	}
 
@@ -133,11 +134,11 @@ export class SuppliersService {
 		// A posted expense bill is owed until its payment vouchers settle it (brief 25 EB), and counts in the tiles as a
 		// bill: its due day is the one saved with it (the bill date for bills saved before due days).
 		const openExpense = expenseBills
-			.filter((bill) => bill.status === 'posted' && bill.totalINR - bill.paidINR > 0.005)
+			.filter((bill) => bill.status === 'posted' && billLeft(bill) > 0.005)
 			.map((bill) => ({
 				billDate: bill.billDate,
 				dueOn: bill.dueOn ?? bill.billDate,
-				left: bill.totalINR - bill.paidINR,
+				left: billLeft(bill),
 			}));
 		const expenseBillsOwed = openExpense.reduce((sum, bill) => sum + bill.left, 0);
 		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
@@ -251,6 +252,10 @@ export class SuppliersService {
 			stateName: placeName(stateCode, abroad),
 			address: body.address,
 			abroad,
+			// Revision 10, H3: how their recharges are billed; the uses of a prepaid recharge stay with the supplier.
+			rechargeStyle: body.rechargeStyle ?? null,
+			usedUpLedgerId: body.rechargeStyle === 'prepaid' ? (body.usedUpLedgerId ?? null) : null,
+			...(previous?.prepaidUses ? { prepaidUses: previous.prepaidUses } : {}),
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,

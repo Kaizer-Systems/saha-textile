@@ -19,14 +19,18 @@ const open = [
 	},
 ];
 
-function harness(options: { noNotices?: boolean; methods?: unknown } = {}) {
+function harness(options: { noNotices?: boolean; methods?: unknown; tds?: unknown; noNumber?: boolean } = {}) {
 	const posted: unknown[][] = [];
 	const settled: Array<{ orderId: string; amountINR: number; receiptNumber: string | null }> = [];
 	const receipts: Array<{ numbers: string[]; balance: number }> = [];
 	const svc = new BusinessReceiptsService(
 		{
 			get: async () => ({ id: 'biz_1', legalName: 'Ganguly Stores' }),
-			recordReceipt: async () => ({ id: 'led_1', documentId: 'rcpt_1', documentNumber: 'RC/26-27/000457' }),
+			recordReceipt: async () => ({
+				id: 'led_1',
+				documentId: 'rcpt_1',
+				documentNumber: options.noNumber ? null : 'RC/26-27/000457',
+			}),
 			receivableINR: async () => 15_000,
 		} as never,
 		{
@@ -48,6 +52,7 @@ function harness(options: { noNotices?: boolean; methods?: unknown } = {}) {
 					) => void receipts.push({ numbers, balance }),
 				} as never),
 		(options.methods ?? null) as never,
+		(options.tds ?? null) as never,
 	);
 	return { svc, settled, receipts, posted };
 }
@@ -129,16 +134,21 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 			}),
 		),
 		markUsed: vi.fn(async () => undefined),
+		placeOf: vi.fn(async (_by: string | null, given: string | null | undefined) => ({
+			locationId: given ?? null,
+			name: given ? 'Behala store' : null,
+		})),
 	});
 
-	it('checks the machine picked, posts with it, and fixes the rows’ kind', async () => {
+	it('checks the machine picked where it was taken, posts with it, and fixes the rows’ kind', async () => {
 		const wired = methods();
 		const { svc, posted } = harness({ noNotices: true, methods: wired });
-		await svc.record('biz_1', receipt({ method: 'card', methodId: 'pm_card' }) as never, {
+		await svc.record('biz_1', receipt({ method: 'card', methodId: 'pm_card', placeLocationId: 'loc_b' }) as never, {
 			id: 'adm_1',
 			name: null,
 		});
-		expect(wired.resolve).toHaveBeenCalledWith('businessReceipt', undefined, 'card', 'pm_card', undefined);
+		expect(wired.placeOf).toHaveBeenCalledWith('adm_1', 'loc_b');
+		expect(wired.resolve).toHaveBeenCalledWith('businessReceipt', 'loc_b', 'card', 'pm_card', undefined);
 		expect(posted[0]?.[1]).toMatchObject({ method: 'card', methodId: 'pm_card', instrumentId: 'pm_plutus2' });
 		expect(wired.markUsed).toHaveBeenCalledWith(['pm_card', 'pm_plutus2'], {});
 	});
@@ -171,5 +181,48 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 				},
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'receipt_card_needs_machine' }] } });
+	});
+});
+
+describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
+	it('settles the orders by the amount and the TDS, posts both, and keeps the deduction', async () => {
+		const tds = { insertReceivable: vi.fn(async () => undefined) };
+		const { svc, settled, posted } = harness({ noNotices: true, tds });
+		const deducted = { amountINR: 50, section: '194Q' };
+		await svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {
+			id: 'adm_1',
+			name: null,
+		});
+		expect(settled).toEqual([{ orderId: 'ord_a', amountINR: 20_000, receiptNumber: 'RC/26-27/000457' }]);
+		expect(posted[0]?.[1]).toMatchObject({ amountINR: 19_950, tdsDeducted: deducted });
+		expect(tds.insertReceivable).toHaveBeenCalledWith(
+			expect.objectContaining({
+				date: '2026-11-20',
+				businessId: 'biz_1',
+				partyName: 'Ganguly Stores',
+				section: '194Q',
+				amountINR: 50,
+				receiptId: 'rcpt_1',
+				receiptNumber: 'RC/26-27/000457',
+				in26as: false,
+				createdBy: 'adm_1',
+			}),
+			{},
+		);
+		// A receipt not numbered yet keeps the deduction with no number.
+		const unnumbered = { insertReceivable: vi.fn(async () => undefined) };
+		await harness({ noNotices: true, tds: unnumbered, noNumber: true }).svc.record(
+			'biz_1',
+			receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never,
+			{ id: 'adm_1', name: null },
+		);
+		expect(unnumbered.insertReceivable).toHaveBeenCalledWith(expect.objectContaining({ receiptNumber: '' }), {});
+		// Without the TDS store wired, the receipt still settles and posts.
+		const plain = harness({ noNotices: true });
+		await plain.svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {
+			id: 'adm_1',
+			name: null,
+		});
+		expect(plain.settled[0]?.amountINR).toBe(20_000);
 	});
 });

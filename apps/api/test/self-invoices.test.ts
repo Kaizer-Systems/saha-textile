@@ -52,6 +52,9 @@ function setup(
 		banks?: number;
 		filed?: boolean;
 		locked?: boolean;
+		/** Revision 10, H3: a supplier's vouchers come from the store, and its posted bills' set-offs. */
+		supplierVouchers?: boolean;
+		bills?: unknown[];
 	} = {},
 ) {
 	const invoices = new Map<string, SelfInvoice>();
@@ -90,6 +93,9 @@ function setup(
 			ledgers: [...banks, { id: 'led_rent', groupId: 'grp_x', active: true, systemKey: 'rent', roles: [] }],
 		}),
 		isSuperAdmin: async (p?: { userId: string }) => p?.userId === 'adm_owner',
+		attachmentLinks: vi.fn(async (files: { assetId: string; name: string }[]) =>
+			files.map((f) => ({ ...f, url: `https://cdn/${f.assetId}` })),
+		),
 	};
 	const paymentsMade: { id: string; amountINR: number; paidOn: string; mode: string; reference: string | null }[] =
 		[];
@@ -128,7 +134,7 @@ function setup(
 			get: async (id: string) => vouchers.get(id) ?? null,
 			insert: async (v: PaymentVoucher) => void vouchers.set(v.id, v),
 			list: vi.fn(async (query: unknown) => ({ items: [], total: 0, counts: {}, query }) as never),
-			forSupplier: async () => [],
+			forSupplier: async () => (options.supplierVouchers ? [...vouchers.values()] : []),
 			cancel: async (v: PaymentVoucher) => {
 				if (vouchers.get(v.id)?.status === 'cancelled') throw new Error('payment_voucher_changed');
 				vouchers.set(v.id, v);
@@ -165,9 +171,13 @@ function setup(
 					? [{ month: '2026-11', part: 'bank', state: 'locked', reason: 'Filed', by: null, at: null }]
 					: [],
 		} as never,
-		{ get: async () => null, save: async () => undefined } as never,
+		{
+			get: async () => null,
+			save: async () => undefined,
+			...(options.bills ? { list: async () => options.bills } : {}),
+		} as never,
 	);
-	return { service, invoices, vouchers, log, post, purchases, raced };
+	return { service, invoices, vouchers, log, post, purchases, raced, ledger };
 }
 
 const issueOne = async (s: ReturnType<typeof setup>, patch: Record<string, unknown> = {}, now = NOW) => {
@@ -667,6 +677,13 @@ describe('prints and routes', () => {
 			query: { dueSoonFrom: '2026-10-22' },
 		});
 		expect(await routes.log(issued.id)).toEqual(['selfInvoice', issued.id]);
+		// Revision 10, H6: its files.
+		const latest = await routes.get(issued.id);
+		const files = [{ assetId: 'ma_9', name: 'lease.pdf' }];
+		expect(
+			(await routes.attach(issued.id, { attachments: files, version: latest.version }, owner)).attachments,
+		).toEqual(files);
+		expect(await routes.attachments(issued.id)).toEqual([{ ...files[0], url: 'https://cdn/ma_9' }]);
 		expect(await pvs.get(voucher.id)).toBe(voucher);
 		expect(await pvs.log(voucher.id)).toEqual(['paymentVoucher', voucher.id]);
 		const headers: Record<string, string> = {};
@@ -815,5 +832,102 @@ describe('cancelling a payment voucher', () => {
 		);
 		const pvs = new PaymentVouchersController(s.service, {} as never, {} as never, {} as never);
 		expect((await pvs.cancel(voucher.id, { reason: 'Typed twice' }, owner)).status).toBe('cancelled');
+	});
+});
+
+describe('a self-invoice’s files (brief 26 revision 10, H6)', () => {
+	const files = [{ assetId: 'ma_1', name: 'rent-receipt.pdf' }];
+
+	it('keeps a new list over the version read, logs it, and gives each file a link', async () => {
+		const s = setup();
+		const issued = await issueOne(s);
+		const saved = await s.service.attach(issued.id, { attachments: files, version: issued.version }, owner);
+		expect(saved).toMatchObject({ attachments: files, updatedBy: 'adm_owner' });
+		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.attachments', 'selfInvoice', issued.id, [], {
+			files: ['rent-receipt.pdf'],
+		});
+		expect(await s.service.attachmentLinks(issued.id)).toEqual([{ ...files[0], url: 'https://cdn/ma_1' }]);
+		const other = await s.service.create(write() as never, owner, NOW);
+		expect(await s.service.attachmentLinks(other.id)).toEqual([]);
+		await expect(s.service.attach(issued.id, { attachments: [], version: 0 }, undefined)).rejects.toThrow(
+			'self_invoice_changed',
+		);
+		s.invoices.set(issued.id, { ...saved, status: 'cancelled' });
+		await expect(
+			s.service.attach(issued.id, { attachments: files, version: saved.version }, owner),
+		).rejects.toThrow('self_invoice_cancelled');
+	});
+});
+
+describe('cancelling an advance’s payment voucher (brief 26 revision 10, H3)', () => {
+	const advance = (id: string, amountINR: number) =>
+		({
+			id,
+			number: `PV/${id}`,
+			date: '2026-11-02',
+			supplierId: 'sup_ship',
+			payeeName: 'Shiprocket',
+			payeeAddress: '',
+			against: { kind: 'supplierAdvance', id: 'sup_ship', number: `PV/${id}`, detail: 'advance' },
+			amountINR,
+			mode: 'upi',
+			reference: null,
+			paidFromLedgerId: 'led_bank0',
+			reverseChargeTaxINR: null,
+			supplierPaymentId: null,
+			tdsINR: 0,
+			journalVoucherId: 'jv_adv',
+			locationId: 'loc_bar',
+			createdAt: NOW.toISOString(),
+			createdBy: null,
+			status: 'paid',
+			cancelledAt: null,
+			cancelledBy: null,
+			cancelReason: null,
+			reversalVoucherId: null,
+		}) as PaymentVoucher;
+
+	it('reverses it back out of Advances to suppliers while nothing of it was set against a bill', async () => {
+		const s = setup({ supplierVouchers: true, bills: [] });
+		s.vouchers.set('pv_a', advance('pv_a', 20_000));
+		const done = await s.service.cancelPaymentVoucher('pv_a', { reason: 'Paid to the wrong wallet' }, owner, NOW);
+		expect(done).toMatchObject({ status: 'cancelled', reversalVoucherId: 'jv_1' });
+		expect(s.post).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				lines: [
+					{
+						ledger: { role: 'advances_to_suppliers' },
+						locationId: 'loc_bar',
+						debitPaise: undefined,
+						creditPaise: 2_000_000,
+					},
+					{
+						ledger: { id: 'led_bank0' },
+						locationId: 'loc_bar',
+						debitPaise: 2_000_000,
+						creditPaise: undefined,
+					},
+				],
+			}),
+			expect.anything(),
+			'adm_owner',
+		);
+		// Without the bills' set-offs to read (an older composition), the advance is whole.
+		const older = setup({ supplierVouchers: true });
+		older.vouchers.set('pv_a', advance('pv_a', 100));
+		await expect(older.service.cancelPaymentVoucher('pv_a', { reason: 'x' }, owner, NOW)).resolves.toMatchObject({
+			status: 'cancelled',
+		});
+	});
+
+	it('refuses once a bill was set against it', async () => {
+		const s = setup({
+			supplierVouchers: true,
+			bills: [{ setOffs: [{ amountINR: 16_520 }] }, {}],
+		});
+		s.vouchers.set('pv_a', advance('pv_a', 20_000));
+		await expect(s.service.cancelPaymentVoucher('pv_a', { reason: 'x' }, owner, NOW)).rejects.toThrow(
+			'payment_voucher_advance_used',
+		);
 	});
 });

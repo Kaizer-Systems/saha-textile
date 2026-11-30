@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type DocumentAttachmentsWrite,
 	PaymentVoucher,
 	SelfInvoice,
 	type PaymentVoucherCancel,
@@ -21,6 +22,7 @@ import {
 	type SupplierPaymentWrite,
 } from '@saha-textile/contracts';
 import {
+	advanceHeld,
 	addDays,
 	type CompanyRepository,
 	type ExpenseBillRepository,
@@ -96,7 +98,9 @@ export class SelfInvoicesService {
 		private readonly log: EditLogService,
 		private readonly purchases: PurchaseEntriesService,
 		@Inject(PERIOD_LOCK_REPOSITORY) private readonly periods: Pick<PeriodLockRepository, 'list'>,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save'>,
+		@Inject(EXPENSE_BILL_REPOSITORY)
+		private readonly expenseBills: Pick<ExpenseBillRepository, 'get' | 'save'> &
+			Partial<Pick<ExpenseBillRepository, 'list'>>,
 		/** Brief 26 B2: TDS deducted with a payment. */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare' | 'reverse'> | null = null,
 	) {}
@@ -112,6 +116,26 @@ export class SelfInvoicesService {
 		const invoice = await this.invoices.get(id);
 		if (!invoice) throw new NotFoundException('self_invoice_not_found');
 		return invoice;
+	}
+
+	/** Revision 10, H6: the files kept with a self-invoice, replaced whole (a cancelled one keeps its own). */
+	async attach(id: string, write: DocumentAttachmentsWrite, principal: AuthenticatedPrincipal | undefined) {
+		const invoice = await this.get(id);
+		if (invoice.status === 'cancelled') throw new ConflictException(accountsRefusal('self_invoice_cancelled'));
+		const actor = actorOf(principal);
+		const saved = await this.saveOrConflict(
+			{ ...invoice, attachments: write.attachments, updatedAt: new Date().toISOString(), updatedBy: actor },
+			write.version,
+		);
+		await this.log.append(actor, 'selfInvoice.attachments', 'selfInvoice', id, [], {
+			files: write.attachments.map((a) => a.name),
+		});
+		return saved;
+	}
+
+	/** H6: its files with links to open them. */
+	async attachmentLinks(id: string) {
+		return this.ledger.attachmentLinks((await this.get(id)).attachments ?? []);
 	}
 
 	async paymentVoucher(id: string): Promise<PaymentVoucher> {
@@ -554,7 +578,10 @@ export class SelfInvoicesService {
 		const [superAdmin, locks] = await Promise.all([this.ledger.isSuperAdmin(principal), this.periods.list()]);
 		const part = voucher.mode === 'cash' ? 'cash' : 'bank';
 		const monthLocked = periodStateOf(locks, voucher.date.slice(0, 7), part) !== 'open';
-		const [problem] = paymentVoucherCancelProblems(voucher, { superAdmin, monthLocked });
+		const [problem] = [
+			...paymentVoucherCancelProblems(voucher, { superAdmin, monthLocked }),
+			...(await this.advanceUsed(voucher)),
+		];
 		const actor = actorOf(principal);
 		if (problem) {
 			await this.log.append(actor, 'paymentVoucher.cancel_refused', 'paymentVoucher', id, [], { why: problem });
@@ -578,18 +605,27 @@ export class SelfInvoicesService {
 						const invoice =
 							voucher.against.kind === 'selfInvoice' ? await this.get(voucher.against.id) : null;
 						const paidFrom = voucher.paidFromLedgerId ? { id: voucher.paidFromLedgerId } : { role: 'cash' };
+						// Revision 10, H3: an advance came out of Advances to suppliers, not the supplier's account.
+						const paid =
+							voucher.against.kind === 'supplierAdvance'
+								? [
+										{
+											ledger: { role: 'advances_to_suppliers' },
+											debitPaise: Math.round(voucher.amountINR * 100),
+										},
+										{ ledger: paidFrom, creditPaise: Math.round(voucher.amountINR * 100) },
+									]
+								: supplierPaymentPosting(voucher.amountINR, paidFrom, voucher.tdsINR);
 						const posted = await this.ledger.post(
 							{
 								date: istDay(now),
 								narration: `Cancelled payment voucher ${voucher.number} · ${write.reason}`,
-								lines: supplierPaymentPosting(voucher.amountINR, paidFrom, voucher.tdsINR).map(
-									(line) => ({
-										ledger: line.ledger,
-										locationId: voucher.locationId as string,
-										debitPaise: line.creditPaise,
-										creditPaise: line.debitPaise,
-									}),
-								),
+								lines: paid.map((line) => ({
+									ledger: line.ledger,
+									locationId: voucher.locationId as string,
+									debitPaise: line.creditPaise,
+									creditPaise: line.debitPaise,
+								})),
 								source: { type: 'paymentVoucher', id, number: voucher.number },
 								idempotencyKey: `paymentVoucher:${id}:cancel`,
 							},
@@ -600,6 +636,7 @@ export class SelfInvoicesService {
 						await this.vouchers.cancel(next, context);
 						// B2: its TDS leaves with it.
 						await this.tds?.reverse(invoice ? 'selfInvoicePayment' : 'expenseBillPayment', id, context);
+						if (voucher.against.kind === 'supplierAdvance') return next;
 						if (!invoice) {
 							await this.unpayExpenseBill(voucher, at, context);
 							return next;
@@ -626,6 +663,20 @@ export class SelfInvoicesService {
 			{ reason: write.reason },
 		);
 		return done;
+	}
+
+	/** H3: an advance can be cancelled only while nothing of it was set against a bill. */
+	private async advanceUsed(voucher: PaymentVoucher): Promise<string[]> {
+		if (voucher.against.kind !== 'supplierAdvance') return [];
+		const [paid, bills] = await Promise.all([
+			this.vouchers.forSupplier(voucher.supplierId),
+			this.expenseBills.list?.({ supplierId: voucher.supplierId, status: 'posted' }) ?? [],
+		]);
+		const held = advanceHeld(
+			paid.filter((v) => v.against.kind === 'supplierAdvance'),
+			bills.flatMap((bill) => bill.setOffs ?? []),
+		);
+		return held + 0.005 < voucher.amountINR ? ['payment_voucher_advance_used'] : [];
 	}
 
 	/** Brief 25 EB: an expense bill's payment voucher cancelled, so the bill is owed that much again. */

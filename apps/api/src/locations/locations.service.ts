@@ -118,7 +118,7 @@ export class LocationsService {
 	 * A super admin holds the active system Administrator role, as everywhere else in admin. The coarse
 	 * `admin` role on a session is not enough: a store manager has it too.
 	 */
-	private async isSuperAdmin(principal: AuthenticatedPrincipal | undefined): Promise<boolean> {
+	private async isSuperAdmin(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<boolean> {
 		if (!principal) return false;
 		const role = await this.roles.findByKey(SUPER_ADMIN_ROLE_KEY);
 		return !!role && !!(await this.assignments.findActive(principal.userId, role.id));
@@ -156,7 +156,7 @@ export class LocationsService {
 	}
 
 	/** What this user may see (L1–L3); a super admin sees everything. */
-	async scope(principal: AuthenticatedPrincipal | undefined): Promise<LocationScope> {
+	async scope(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationScope> {
 		await this.ensureSeeded();
 		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
 		return locationScope(user, {
@@ -264,7 +264,7 @@ export class LocationsService {
 	}
 
 	/** The header chip (L2, L3). */
-	async chip(principal: AuthenticatedPrincipal | undefined): Promise<LocationChip> {
+	async chip(principal: Pick<AuthenticatedPrincipal, 'userId'> | undefined): Promise<LocationChip> {
 		const scope = await this.scope(principal);
 		const user = principal ? await this.repo.adminUserLocations(principal.userId) : null;
 		const superAdmin = await this.isSuperAdmin(principal);

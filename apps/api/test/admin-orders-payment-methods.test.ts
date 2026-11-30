@@ -136,6 +136,11 @@ function harness(start: Order, already: OrderPayment[] = []) {
 			},
 		),
 		markUsed: vi.fn(async () => undefined),
+		// Revision 11 (Q-b): where the payment was taken; none sent and no chip store: not at a store.
+		placeOf: vi.fn(async (_by: string | null, given: string | null | undefined) => ({
+			locationId: given ?? null,
+			name: given ? 'Behala store' : null,
+		})),
 	};
 	(service as unknown as { paymentMethods: unknown }).paymentMethods = methods;
 	return { service, payments, methods, current: () => stored };
@@ -152,9 +157,16 @@ const pay = (over: Partial<ManualPaymentWrite> = {}) =>
 	});
 
 describe('Record payment with a method from Settings › Payment methods (F4)', () => {
-	it('keeps the method, the machine picked and the printed name, and fixes their kind', async () => {
-		const { service, payments, methods } = harness(order({ shipsFromLocationId: 'loc_b' }), [RECEIVED]);
-		await service.recordPayment('ord_1', pay({ methodId: 'pm_card', instrumentId: 'pm_plutus2' }), actor, NOW);
+	it('keeps the method, the machine picked, the printed name and where it was taken, and fixes their kind', async () => {
+		// Revision 11 (Q-b): the list follows where the payment was taken, never where the order ships from.
+		const { service, payments, methods } = harness(order({ shipsFromLocationId: 'loc_g' }), [RECEIVED]);
+		await service.recordPayment(
+			'ord_1',
+			pay({ methodId: 'pm_card', instrumentId: 'pm_plutus2', placeLocationId: 'loc_b' }),
+			actor,
+			NOW,
+		);
+		expect(methods.placeOf).toHaveBeenCalledWith(actor.id, 'loc_b');
 		expect(methods.resolve).toHaveBeenCalledWith('recordPayment', 'loc_b', 'card', 'pm_card', 'pm_plutus2');
 		expect(payments.at(-1)).toMatchObject({
 			method: 'card',
@@ -162,12 +174,14 @@ describe('Record payment with a method from Settings › Payment methods (F4)', 
 			instrumentId: 'pm_plutus2',
 			methodName: { en: 'Card', bn: 'কার্ড' },
 			instrumentName: 'Pine Labs › Plutus 2',
+			placeLocationId: 'loc_b',
+			placeName: 'Behala store',
 		});
 		expect(methods.markUsed).toHaveBeenCalledWith(['pm_card', 'pm_plutus2'], {});
 	});
 
-	it('passes no store for an online order, and lets the methods refuse a wrong pick', async () => {
-		const { service, methods } = harness(order(), [RECEIVED]);
+	it('passes no store for a payment not taken at one, and lets the methods refuse a wrong pick', async () => {
+		const { service, methods } = harness(order({ shipsFromLocationId: 'loc_b' }), [RECEIVED]);
 		await service.recordPayment('ord_1', pay({ methodId: 'pm_card' }), actor, NOW);
 		expect(methods.resolve).toHaveBeenCalledWith('recordPayment', undefined, 'card', 'pm_card', undefined);
 		await expect(
@@ -182,6 +196,7 @@ describe('Record payment with a method from Settings › Payment methods (F4)', 
 		expect(issue(refused)?.code).toBe('method_off');
 		await service.recordPayment('ord_1', pay({ method: 'bankTransfer', reference: 'UTR 1' }), actor, NOW);
 		expect(payments.at(-1)).not.toHaveProperty('methodId');
+		expect(payments.at(-1)).toMatchObject({ placeLocationId: null, placeName: null });
 		expect(methods.resolve).not.toHaveBeenCalled();
 		expect(methods.markUsed).not.toHaveBeenCalled();
 	});

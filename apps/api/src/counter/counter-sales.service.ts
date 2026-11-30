@@ -361,6 +361,9 @@ export class CounterSalesService {
 								instrumentName: picked.pick.instrumentName,
 							}
 						: {}),
+					// Revision 11: a counter payment is taken at the counter's store (K7 groups the day-end by it).
+					placeLocationId: write.locationId,
+					placeName: store.name,
 					recordedBy: actorId,
 					recordedAt: at,
 				} as OrderPayment;

@@ -153,7 +153,7 @@ export class AdminOrderCreateService {
 		/** Brief 26 revision 9 (F4): a typed payment's method and instrument from Settings › Payment methods. */
 		@Optional()
 		@Inject(PaymentMethodsService)
-		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
 	) {}
 
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
@@ -508,14 +508,18 @@ export class AdminOrderCreateService {
 					await this.stock.reserve(order, order.lines, actor.id, context, at);
 					const payments: OrderPayment[] = [];
 					if (typed) {
-						// Picked where the order ships from, as Record payment does; checked again by Payment methods.
+						// Revision 11 (Q-b): picked where the payment was taken (never where the order ships from), as
+						// Record payment does; checked again by Payment methods.
+						const place = this.paymentMethods
+							? await this.paymentMethods.placeOf(actor.id, typed.placeLocationId)
+							: null;
 						const methods = typed.methodId ? this.paymentMethods : null;
 						const picked = methods
 							? {
 									methods,
 									pick: await methods.resolve(
 										'recordPayment',
-										order.shipsFromLocationId ?? undefined,
+										place?.locationId ?? undefined,
 										typed.method,
 										typed.methodId,
 										typed.instrumentId,
@@ -550,6 +554,7 @@ export class AdminOrderCreateService {
 										instrumentName: pick.instrumentName,
 									}
 								: {}),
+							...(place ? { placeLocationId: place.locationId, placeName: place.name } : {}),
 							recordedBy: actor.id,
 							recordedAt: at,
 						};

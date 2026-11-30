@@ -46,7 +46,49 @@ const NOTES = [
 	{ id: 'cn3', orderId: 'o_old', locationId: 'loc_bar', totalINR: 99 },
 ];
 
-function setup(options: { manager?: boolean; scope?: string[] | null; tills?: unknown[]; emptyPage?: boolean } = {}) {
+/** Revision 11 (K7): payments marked against a payment method that day, at any place. */
+const MARKED = [
+	{
+		orderId: 'o_shop',
+		method: 'card',
+		instrumentId: 'pm_p2',
+		instrumentName: 'Pine Labs › Plutus 2',
+		placeLocationId: 'loc_gar',
+		amountINR: 1000,
+	},
+	{
+		orderId: 'o_shop2',
+		method: 'card',
+		instrumentId: 'pm_p2',
+		instrumentName: 'Pine Labs › Plutus 2',
+		placeLocationId: 'loc_gar',
+		amountINR: 500.5,
+	},
+	{ orderId: 'o_shop', method: 'upi', instrumentId: 'pm_qr', placeLocationId: 'loc_gar', amountINR: 250 },
+	// A counter bill's card payment from before places were kept counts at the counter's store.
+	{ orderId: 'o333', method: 'card', instrumentId: 'pm_p1', instrumentName: 'Plutus 1', amountINR: 900 },
+	{
+		orderId: 'o_far',
+		method: 'card',
+		instrumentId: 'pm_p9',
+		instrumentName: 'Elsewhere',
+		placeLocationId: 'loc_bar',
+		amountINR: 70,
+	},
+	{ orderId: 'o_shop', method: 'card', instrumentId: null, placeLocationId: 'loc_gar', amountINR: 30 },
+	{ orderId: 'o_shop', method: 'bankTransfer', instrumentId: 'bank_hdfc', placeLocationId: 'loc_gar', amountINR: 40 },
+	{ orderId: 'o_old2', method: 'card', instrumentId: 'pm_p1', placeLocationId: undefined, amountINR: 60 },
+];
+
+function setup(
+	options: {
+		manager?: boolean;
+		scope?: string[] | null;
+		tills?: unknown[];
+		emptyPage?: boolean;
+		marked?: unknown[];
+	} = {},
+) {
 	const list = vi.fn(async (q: { page: number }) =>
 		options.emptyPage
 			? { orders: [], total: 500 }
@@ -67,7 +109,10 @@ function setup(options: { manager?: boolean; scope?: string[] | null; tills?: un
 			findById: async (id: string) =>
 				({ o_old: { channel: 'counter' }, o_shop: { channel: 'shop' } })[id] ?? null,
 		} as never,
-		{ listByOrder: async (id: string) => PAYMENTS[id] ?? [] } as never,
+		{
+			listByOrder: async (id: string) => PAYMENTS[id] ?? [],
+			...(options.marked ? { listMarkedReceived: async () => options.marked } : {}),
+		} as never,
 		{
 			listForOrder: async (id: string) =>
 				id === 'o1'
@@ -122,10 +167,20 @@ describe('the counter summary (P4)', () => {
 			discountsINR: 150,
 			sheetStatus: 'open',
 			cash: true,
+			byInstrument: [],
 		});
 		expect(list).toHaveBeenCalledWith(
 			expect.objectContaining({ channel: 'counter', from: '2026-11-24', to: '2026-11-24', page: 2 }),
 		);
+	});
+
+	it('K7: adds up card and UPI taken at the store by machine and QR code, to match each settlement slip', async () => {
+		const summary = await setup({ marked: MARKED }).service.summary(query, principal);
+		expect(summary.byInstrument).toEqual([
+			{ method: 'card', instrumentId: 'pm_p2', name: 'Pine Labs › Plutus 2', payments: 2, amountINR: 1500.5 },
+			{ method: 'card', instrumentId: 'pm_p1', name: 'Plutus 1', payments: 1, amountINR: 900 },
+			{ method: 'upi', instrumentId: 'pm_qr', name: 'pm_qr', payments: 1, amountINR: 250 },
+		]);
 	});
 
 	it('leaves cash and the net out of the cashier’s copy', async () => {

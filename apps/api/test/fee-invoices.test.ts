@@ -1,0 +1,373 @@
+import 'reflect-metadata';
+
+import type { FeeInvoice, FeeInvoiceWrite, PaymentMethodNode, Settlement } from '@saha-textile/contracts';
+import { describe, expect, it, vi } from 'vitest';
+
+import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { bookedFrom, FeeInvoicesController, FeeInvoicesService, monthDays } from '../src/expense-bills/fee-invoices';
+
+/** Brief 26 revision 10, H8: a provider's monthly fee invoice, matched to what its payouts booked. */
+
+const NOW = new Date('2026-12-05T06:30:00.000Z');
+const node = (over: Partial<PaymentMethodNode> & Pick<PaymentMethodNode, 'id' | 'kind'>) =>
+	({ parentId: null, name: { en: over.id, bn: '' }, gateway: null, ...over }) as PaymentMethodNode;
+const ROWS = [
+	node({ id: 'pm_card', kind: 'card' }),
+	node({ id: 'pm_pine', kind: 'card', parentId: 'pm_card', name: { en: 'Pine Labs', bn: '' } }),
+	node({ id: 'pm_plutus', kind: 'card', parentId: 'pm_pine' }),
+	node({ id: 'pm_cod', kind: 'cashOnDelivery' }),
+	node({ id: 'pm_ship', kind: 'cashOnDelivery', parentId: 'pm_cod', name: { en: 'Shiprocket', bn: '' } }),
+	node({ id: 'pm_gw', kind: 'gateway' }),
+	node({ id: 'pm_cca', kind: 'gateway', parentId: 'pm_gw', gateway: 'ccavenue', name: { en: 'CCAvenue', bn: '' } }),
+	node({ id: 'pm_cash', kind: 'cash' }),
+];
+const payout = (id: string, over: Partial<Settlement> = {}) =>
+	({
+		id,
+		provider: 'Pine Labs',
+		chargesPaise: 1_000,
+		gstPaise: 180,
+		methodRowId: 'pm_plutus',
+		...over,
+	}) as Settlement;
+const write = (over: Partial<FeeInvoiceWrite> = {}): FeeInvoiceWrite => ({
+	methodRowId: 'pm_pine',
+	month: '2026-11',
+	number: 'PL/INV/26/118204',
+	date: '2026-12-05',
+	lines: [{ what: 'MDR', taxableINR: 12.4, gstINR: 2.23, how: 'keptFromPayouts' }],
+	...over,
+});
+
+function setup(
+	options: {
+		fees?: { supplierId: string | null; chargesLedgerId: string | null };
+		supplierState?: string;
+		payouts?: Settlement[];
+		stored?: FeeInvoice | null;
+		insertFails?: string;
+		clearing?: { id: string } | null;
+		gatewayClearing?: { id: string } | null;
+		noLocation?: boolean;
+	} = {},
+) {
+	const inserted: FeeInvoice[] = [];
+	const saved: FeeInvoice[] = [];
+	const store = {
+		feeInvoices: vi.fn(async () => ['fee']),
+		feeInvoice: vi.fn(async () => (options.stored === undefined ? null : options.stored)),
+		insertFeeInvoice: vi.fn(async (invoice: FeeInvoice) => {
+			if (options.insertFails) throw new Error(options.insertFails);
+			inserted.push(invoice);
+		}),
+		saveFeeInvoice: vi.fn(async (invoice: FeeInvoice) => void saved.push(invoice)),
+		list: vi.fn(async (query: { page: number }) => ({
+			items: query.page === 1 ? (options.payouts ?? []) : [],
+			total: query.page === 1 ? 150 : 150,
+		})),
+	};
+	const suppliers = {
+		findById: async (id: string) =>
+			id === 'sup_pine'
+				? {
+						id,
+						legalName: 'Pine Labs Pvt Ltd',
+						gstin: '09AAACP1234A1Z5',
+						stateCode: options.supplierState ?? '09',
+					}
+				: null,
+	};
+	const locations = {
+		list: async () =>
+			options.noLocation
+				? []
+				: [
+						{
+							id: 'loc_b',
+							stateCode: '19',
+							active: true,
+							warehouse: true,
+							shipsOnline: true,
+							createdAt: '2026-01-01',
+						},
+					],
+	};
+	const transactions = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ tx: 1 }) };
+	const ledger = {
+		post: vi.fn(async (request: { idempotencyKey: string; lines: unknown[] }) => ({
+			id: `jv_${request.idempotencyKey.split(':')[2]}`,
+		})),
+	};
+	const books = { gatewayClearing: vi.fn(async () => options.gatewayClearing ?? null) };
+	const methods = {
+		rows: async () => ROWS,
+		feesOf: vi.fn(async () => options.fees ?? { supplierId: 'sup_pine', chargesLedgerId: 'led_mdr' }),
+		clearingFor: vi.fn(async () => (options.clearing === undefined ? { id: 'led_pine_clr' } : options.clearing)),
+	};
+	const bills = {
+		create: vi.fn(async (_write: unknown) => ({ id: 'eb_fee' })),
+		post: vi.fn(async () => ({ id: 'eb_fee' })),
+	};
+	const log = { append: vi.fn(async () => undefined) };
+	const service = new FeeInvoicesService(
+		store as never,
+		suppliers as never,
+		locations as never,
+		transactions as never,
+		ledger as never,
+		books as never,
+		methods as never,
+		bills as never,
+		log as never,
+	);
+	return { service, store, ledger, books, methods, bills, log, inserted, saved };
+}
+
+const principal = { userId: 'adm_1' } as never;
+
+describe('a month and what its payouts booked', () => {
+	it('reads a month’s first and last days, February too', () => {
+		expect(monthDays('2026-11')).toEqual(['2026-11-01', '2026-11-30']);
+		expect(monthDays('2028-02')).toEqual(['2028-02-01', '2028-02-29']);
+	});
+
+	it('adds up a provider’s payouts by its row (or a row inside it), and a gateway’s by its name', () => {
+		const payouts = [
+			payout('p1'),
+			payout('p2', { methodRowId: 'pm_pine' }),
+			payout('p3', { methodRowId: null }),
+			payout('p4', { provider: ' ccavenue ', methodRowId: undefined }),
+		];
+		const pine = ROWS[1] as PaymentMethodNode;
+		const cca = ROWS[6] as PaymentMethodNode;
+		expect(bookedFrom(payouts, ROWS, pine)).toEqual({ chargesPaise: 2_000, gstPaise: 360, payouts: 2 });
+		expect(bookedFrom(payouts, ROWS, cca)).toEqual({ chargesPaise: 1_000, gstPaise: 180, payouts: 1 });
+	});
+
+	it('reads every page of the month’s payouts of the provider’s kind', async () => {
+		const { service, store } = setup({ payouts: [payout('p1')] });
+		expect(await service.booked('pm_pine', '2026-11')).toEqual({ chargesPaise: 1_000, gstPaise: 180, payouts: 1 });
+		expect(store.list.mock.calls.map((c) => [c[0]])).toEqual([
+			[expect.objectContaining({ kind: 'card_machine', from: '2026-11-01', to: '2026-11-30', page: 1 })],
+			[expect.objectContaining({ page: 2 })],
+		]);
+		await service.booked('pm_ship', '2026-11');
+		expect(store.list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'cod' });
+		await expect(service.booked('pm_cash', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
+		await expect(service.booked('pm_gone', '2026-11')).rejects.toThrow('fee_invoice_not_a_provider');
+		expect(await service.list('2026-11')).toEqual(['fee']);
+	});
+});
+
+describe('saving a fee invoice', () => {
+	it('keeps it as typed with its supplier, the GST split their State gives and what the payouts booked', async () => {
+		const { service, inserted, log } = setup({ payouts: [payout('p1')] });
+		const saved = await service.create(write(), principal, NOW);
+		expect(saved).toMatchObject({
+			provider: 'Pine Labs',
+			supplierId: 'sup_pine',
+			supplierName: 'Pine Labs Pvt Ltd',
+			supplierGstin: '09AAACP1234A1Z5',
+			interState: true,
+			status: 'saved',
+			booked: { chargesPaise: 1_000, gstPaise: 180, payouts: 1 },
+			createdBy: 'adm_1',
+			matchedAt: null,
+		});
+		expect(inserted).toHaveLength(1);
+		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.save', 'feeInvoice', saved.id, [], {
+			provider: 'Pine Labs',
+			month: '2026-11',
+		});
+		const ours = await setup({ supplierState: '19' }).service.create(write(), undefined, NOW);
+		expect([ours.interState, ours.createdBy]).toEqual([false, null]);
+	});
+
+	it('refuses a provider no supplier invoices, a bank line without its bank, a month taken, and no location', async () => {
+		await expect(
+			setup({ fees: { supplierId: null, chargesLedgerId: null } }).service.create(write(), principal),
+		).rejects.toThrow('fee_invoice_needs_supplier');
+		await expect(
+			setup({ fees: { supplierId: 'sup_gone', chargesLedgerId: null } }).service.create(write(), principal),
+		).rejects.toThrow('fee_invoice_needs_supplier');
+		const bankLine = { what: 'Rent', taxableINR: 1, gstINR: 0, how: 'debitedFromBank' as const };
+		await expect(setup().service.create(write({ lines: [bankLine] }), principal)).rejects.toThrow(
+			'fee_invoice_bank_needed',
+		);
+		await expect(
+			setup({ insertFails: 'fee_invoice_month_taken' }).service.create(write(), principal),
+		).rejects.toThrow('fee_invoice_month_taken');
+		await expect(setup({ noLocation: true }).service.create(write(), principal)).rejects.toThrow(
+			'books_need_a_location',
+		);
+	});
+});
+
+describe('Match', () => {
+	const stored = (over: Partial<FeeInvoice> = {}): FeeInvoice =>
+		({
+			...write({
+				lines: [
+					{ what: 'MDR', taxableINR: 13.6, gstINR: 2.45, how: 'keptFromPayouts' },
+					{
+						what: 'Terminal rent',
+						taxableINR: 1_000,
+						gstINR: 180,
+						how: 'debitedFromBank',
+						bankLedgerId: 'led_hdfc',
+					},
+					{ what: 'Retrieval fee', taxableINR: 250, gstINR: 45, how: 'toBePaid' },
+				],
+			}),
+			id: 'fee_1',
+			provider: 'Pine Labs',
+			supplierId: 'sup_pine',
+			supplierName: 'Pine Labs Pvt Ltd',
+			supplierGstin: null,
+			interState: true,
+			status: 'saved',
+			booked: { chargesPaise: 0, gstPaise: 0, payouts: 0 },
+			adjustmentVoucherId: null,
+			bankVoucherId: null,
+			expenseBillId: null,
+			createdAt: NOW.toISOString(),
+			createdBy: null,
+			matchedAt: null,
+			...over,
+		}) as FeeInvoice;
+
+	it('posts the difference from the payouts, the bank’s charges and a bill for what is to be paid, once', async () => {
+		const { service, ledger, bills, saved, log } = setup({ stored: stored(), payouts: [payout('p1')] });
+		const done = await service.match('fee_1', principal, NOW);
+		expect(ledger.post.mock.calls.map((c) => (c[0] as { lines: unknown[] }).lines)).toEqual([
+			[
+				{ ledger: { id: 'led_mdr' }, debitPaise: 360, locationId: 'loc_b' },
+				{ ledger: { role: 'input_igst' }, debitPaise: 65, locationId: 'loc_b' },
+				{ ledger: { id: 'led_pine_clr' }, creditPaise: 425, locationId: 'loc_b' },
+			],
+			[
+				{ ledger: { id: 'led_mdr' }, debitPaise: 100_000, locationId: 'loc_b' },
+				{ ledger: { role: 'input_igst' }, debitPaise: 18_000, locationId: 'loc_b' },
+				{ ledger: { id: 'led_hdfc' }, creditPaise: 118_000, locationId: 'loc_b' },
+			],
+		]);
+		expect(bills.create.mock.calls[0]?.[0]).toMatchObject({
+			supplierId: 'sup_pine',
+			billNumber: 'PL/INV/26/118204',
+			locationId: 'loc_b',
+			lines: [
+				{ expenseLedgerId: 'led_mdr', what: 'Retrieval fee', taxableINR: 250, gstRatePct: 18, credit: 'claim' },
+			],
+		});
+		expect(bills.post).toHaveBeenCalledWith('eb_fee', principal);
+		expect(done).toMatchObject({
+			status: 'matched',
+			adjustmentVoucherId: 'jv_adjustment',
+			bankVoucherId: 'jv_bank',
+			expenseBillId: 'eb_fee',
+			booked: { chargesPaise: 1_000, gstPaise: 180, payouts: 1 },
+		});
+		expect(saved.map((s) => s.expenseBillId)).toEqual([null, 'eb_fee']);
+		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.match', 'feeInvoice', 'fee_1', [], {
+			chargesDiffPaise: 360,
+			gstDiffPaise: 65,
+		});
+	});
+
+	it('posts nothing for an invoice that agrees with its payouts, and books to the kind’s ledger when none is set', async () => {
+		const agree = stored({ lines: [{ what: 'MDR', taxableINR: 10, gstINR: 1.8, how: 'keptFromPayouts' }] });
+		const { service, ledger, bills } = setup({ stored: agree, payouts: [payout('p1')] });
+		const done = await service.match('fee_1', undefined, NOW);
+		expect(ledger.post).not.toHaveBeenCalled();
+		expect(bills.create).not.toHaveBeenCalled();
+		expect([done.adjustmentVoucherId, done.bankVoucherId, done.expenseBillId]).toEqual([null, null, null]);
+		const less = setup({
+			stored: stored({ lines: [{ what: 'MDR', taxableINR: 9, gstINR: 1.8, how: 'keptFromPayouts' }] }),
+			payouts: [payout('p1')],
+			fees: { supplierId: 'sup_pine', chargesLedgerId: null },
+		});
+		await less.service.match('fee_1', principal, NOW);
+		expect((less.ledger.post.mock.calls[0]?.[0] as { lines: unknown[] }).lines).toEqual([
+			{ ledger: { role: 'bank_charges' }, creditPaise: 100, locationId: 'loc_b' },
+			{ ledger: { id: 'led_pine_clr' }, debitPaise: 100, locationId: 'loc_b' },
+		]);
+	});
+
+	it('clears a gateway’s difference from its own clearing, a courier’s or a machine’s without one from the shared one', async () => {
+		const kept = [{ what: 'Fees', taxableINR: 1, gstINR: 0, how: 'keptFromPayouts' as const }];
+		const gateway = setup({
+			stored: stored({ methodRowId: 'pm_cca', lines: kept }),
+			gatewayClearing: { id: 'led_cca_clr' },
+			fees: { supplierId: 'sup_pine', chargesLedgerId: null },
+		});
+		await gateway.service.match('fee_1', principal, NOW);
+		const lines = (gateway.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines;
+		expect(lines.map((l) => l.ledger)).toEqual([{ role: 'gateway_charges' }, { id: 'led_cca_clr' }]);
+		const noOwn = setup({ stored: stored({ methodRowId: 'pm_cca', lines: kept }), clearing: { id: 'led_m' } });
+		await noOwn.service.match('fee_1', principal, NOW);
+		expect((noOwn.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines[1]?.ledger).toEqual({
+			id: 'led_m',
+		});
+		const machine = setup({ stored: stored({ lines: kept }), clearing: null });
+		await machine.service.match('fee_1', principal, NOW);
+		expect((machine.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines[1]?.ledger).toEqual({
+			role: 'upi_card_clearing',
+		});
+		const courier = setup({ stored: stored({ methodRowId: 'pm_ship', lines: kept }), clearing: null });
+		await courier.service.match('fee_1', principal, NOW);
+		expect(
+			(courier.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines.map((l) => l.ledger),
+		).toEqual([{ id: 'led_mdr' }, { role: 'payment_method_clearing' }]);
+	});
+
+	it('refuses an invoice gone, matched already, or with charges to pay and no ledger for them', async () => {
+		await expect(setup().service.match('fee_9', principal, NOW)).rejects.toThrow('fee_invoice_not_found');
+		await expect(
+			setup({ stored: stored({ status: 'matched' }) }).service.match('fee_1', undefined),
+		).rejects.toThrow('fee_invoice_matched');
+		const zero = stored({ lines: [{ what: 'Waived', taxableINR: 0, gstINR: 0, how: 'toBePaid' }] });
+		const unpriced = setup({ stored: zero, fees: { supplierId: 'sup_pine', chargesLedgerId: 'led_mdr' } });
+		await unpriced.service.match('fee_1', principal, NOW);
+		expect(unpriced.bills.create.mock.calls[0]?.[0]).toMatchObject({ lines: [{ gstRatePct: 0 }] });
+		await expect(
+			setup({ stored: stored(), fees: { supplierId: 'sup_pine', chargesLedgerId: null } }).service.match(
+				'fee_1',
+				undefined,
+			),
+		).rejects.toThrow('fee_invoice_ledger_needed');
+	});
+});
+
+describe('the fee invoice routes', () => {
+	it('hand each call on; reading needs accounts.index, changes accounts.edit', async () => {
+		const service = {
+			list: vi.fn(async () => 'list'),
+			booked: vi.fn(async () => 'booked'),
+			create: vi.fn(async () => 'saved'),
+			match: vi.fn(async () => 'matched'),
+		};
+		const routes = new FeeInvoicesController(service as never);
+		expect(await routes.list({ month: '2026-11' })).toBe('list');
+		expect(service.list).toHaveBeenCalledWith('2026-11');
+		expect(await routes.booked({ methodRowId: 'pm_pine', month: '2026-11' })).toBe('booked');
+		expect(await routes.create(write(), principal)).toBe('saved');
+		expect(await routes.match('fee_1', principal)).toBe('matched');
+		expect(service.match).toHaveBeenCalledWith('fee_1', principal);
+		const perm = (m: keyof FeeInvoicesController) =>
+			Reflect.getMetadata(PERMISSIONS_KEY, FeeInvoicesController.prototype[m]);
+		expect(['list', 'booked', 'create', 'match'].map((m) => perm(m as never))).toEqual([
+			['accounts.index'],
+			['accounts.index'],
+			['accounts.edit'],
+			['accounts.edit'],
+		]);
+		expect(Reflect.getMetadata('path', FeeInvoicesController)).toBe('admin/accounts/fee-invoices');
+		// The bills service is read once both files have loaded (they register each other).
+		const injected = Reflect.getMetadata('self:paramtypes', FeeInvoicesService) as {
+			index: number;
+			param: { forwardRef?: () => unknown };
+		}[];
+		expect(injected.find((p) => p.index === 7)?.param.forwardRef?.()).toBe(ExpenseBillsService);
+	});
+});

@@ -7,6 +7,7 @@ import {
 	type ReorderRow,
 } from '@saha-textile/contracts';
 import {
+	billLeft,
 	AGEING_BANDS,
 	type ExpenseBillRepository,
 	type PurchaseEntryRepository,
@@ -350,9 +351,7 @@ export class StockReportsService {
 		const today = this.support.today();
 		const nearLimit = (billDate: string) => billDate <= addDays(today, -settings.unpaidAlertDays);
 		const open = (await this.entries.openPayables()).filter((entry) => entryOutstanding(entry) > 0.005);
-		const expense = (await this.expenseBills.list({ status: 'posted' })).filter(
-			(bill) => bill.totalINR - bill.paidINR > 0.005,
-		);
+		const expense = (await this.expenseBills.list({ status: 'posted' })).filter((bill) => billLeft(bill) > 0.005);
 		return {
 			alertDays: settings.unpaidAlertDays,
 			rows: [
@@ -380,7 +379,7 @@ export class StockReportsService {
 					billDate: bill.billDate,
 					dueOn: bill.dueOn ?? bill.billDate,
 					totalINR: bill.totalINR,
-					leftINR: Math.round((bill.totalINR - bill.paidINR) * 100) / 100,
+					leftINR: billLeft(bill),
 					days: daysBetween(bill.billDate, today),
 					nearLimit: nearLimit(bill.billDate),
 				})),

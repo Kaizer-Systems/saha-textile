@@ -1,12 +1,23 @@
-import { Body, Controller, Get, Header, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Tds26qQuery, TdsChallanWrite, TdsDayQuery, TdsQuoteQuery } from '@saha-textile/contracts';
+import {
+	IsoDate,
+	Tds26qQuery,
+	TdsChallanWrite,
+	TdsDayQuery,
+	TdsQuoteQuery,
+	TdsReceivableMark,
+} from '@saha-textile/contracts';
+import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { TdsService } from './tds.service';
+
+/** Revision 10, H7: the period Deducted from us lists. */
+const ReceivableQuery = z.object({ from: IsoDate, to: IsoDate });
 
 /** Accounts › TDS payable (brief 26 B3) and the pay pop-ups' TDS block (B2). */
 @ApiTags(API_TAGS.orders)
@@ -55,5 +66,24 @@ export class TdsController {
 	@ApiOperation({ operationId: 'tds26q', summary: 'A quarter’s deductions for the 26Q (B3)' })
 	quarter(@Query(new ZodValidationPipe(Tds26qQuery)) query: Tds26qQuery) {
 		return this.tds.quarter(query.quarter);
+	}
+
+	@Get('receivable')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'tdsReceivable', summary: 'TDS customers deducted from us (revision 10, H7)' })
+	receivable(@Query(new ZodValidationPipe(ReceivableQuery)) query: z.infer<typeof ReceivableQuery>) {
+		return this.tds.receivables(query.from, query.to);
+	}
+
+	@Post('receivable/:id/26as')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'tdsReceivableIn26as', summary: 'Tick that a deduction shows in our 26AS (H7)' })
+	in26as(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TdsReceivableMark)) body: TdsReceivableMark,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.tds.markIn26as(id, body.in26as, body.on, principal?.userId ?? null);
 	}
 }

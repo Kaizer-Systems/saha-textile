@@ -263,6 +263,11 @@ function withMethods(built: ReturnType<typeof harness>) {
 			},
 		),
 		markUsed: vi.fn(async () => undefined),
+		// Revision 11 (Q-b): where the payment was taken, never where the order ships from.
+		placeOf: vi.fn(async (_by: string | null, given: string | null | undefined) => ({
+			locationId: given ?? null,
+			name: given ? 'Behala store' : null,
+		})),
 	};
 	(built.svc as unknown as { paymentMethods: unknown }).paymentMethods = methods;
 	return { ...built, methods };
@@ -271,23 +276,28 @@ function withMethods(built: ReturnType<typeof harness>) {
 const refusal = (reason: string) => ({ response: { issues: [{ code: 'method_off', params: { reason } }] } });
 
 describe('Create order’s payment from Settings › Payment methods', () => {
-	it('keeps the card’s method, machine and names, picked where the order ships from, and fixes the rows’ kind', async () => {
+	it('keeps the card’s method, machine and names, picked where the payment was taken, and fixes the rows’ kind', async () => {
 		const { svc, payments, methods } = withMethods(harness());
-		await svc.create(input(typed({ methodId: 'pm_card', instrumentId: 'pm_plutus2' })), actor, rights);
-		expect(methods.resolve).toHaveBeenCalledWith('recordPayment', 'loc_b', 'card', 'pm_card', 'pm_plutus2');
+		await svc.create(
+			input(typed({ methodId: 'pm_card', instrumentId: 'pm_plutus2', placeLocationId: 'loc_g' })),
+			actor,
+			rights,
+		);
+		expect(methods.resolve).toHaveBeenCalledWith('recordPayment', 'loc_g', 'card', 'pm_card', 'pm_plutus2');
 		expect(payments.at(-1)).toMatchObject({
 			method: 'card',
 			methodId: 'pm_card',
 			instrumentId: 'pm_plutus2',
 			methodName: { en: 'Card', bn: '' },
 			instrumentName: 'Pine Labs › Plutus 2',
+			placeLocationId: 'loc_g',
+			placeName: 'Behala store',
 		});
 		expect(methods.markUsed).toHaveBeenCalledWith(['pm_card', 'pm_plutus2'], {});
 	});
 
-	it('passes no store when the order ships from none, as Record payment does for an online order', async () => {
+	it('passes no store for a payment not taken at one, as Record payment does', async () => {
 		const built = withMethods(harness());
-		(built.svc as unknown as { stock: { route: () => Promise<null> } }).stock.route = async () => null;
 		await built.svc.create(input(typed({ method: 'upi', methodId: 'pm_upi' })), actor, rights);
 		expect(built.methods.resolve).toHaveBeenCalledWith('recordPayment', undefined, 'upi', 'pm_upi', undefined);
 		expect(built.payments.at(-1)).toMatchObject({ methodId: 'pm_upi', instrumentName: null });

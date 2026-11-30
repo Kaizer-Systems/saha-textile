@@ -68,7 +68,16 @@ function setup(options: { hasDocuments?: boolean } = {}) {
 	const repo = {
 		list: vi.fn(async () => ({ items: [supplier('sup_a'), supplier('sup_b'), supplier('sup_c')], total: 3 })),
 		countActive: async () => ({ all: 2, inactive: 0 }),
-		findById: async (id: string) => (id === 'sup_none' ? null : supplier(id)),
+		findById: async (id: string) =>
+			id === 'sup_none'
+				? null
+				: id === 'sup_msg'
+					? supplier(id, {
+							prepaidUses: [
+								{ id: 'ppu_1', date: '2026-10-31', amountINR: 1, note: '', journalVoucherId: 'jv' },
+							],
+						})
+					: supplier(id),
 		findByGstin: async (value: string) => (value === BOSE ? supplier('sup_bose', { gstin: BOSE }) : null),
 		findByPan: async () => [
 			supplier('sup_bose', { gstin: BOSE }),
@@ -310,5 +319,38 @@ describe('suppliers', () => {
 		expect(support.activity).toHaveBeenCalledWith('supplier', ['sup_a']);
 		await service.rememberCode('sup_a', 'NW-12', 'var_1');
 		expect(itemCodes.remember).toHaveBeenCalledWith('sup_a', 'NW-12', 'var_1');
+	});
+});
+
+describe('how a supplier’s recharges are billed (brief 26 revision 10, H3)', () => {
+	it('keeps the choice and, for a recharge billed at once, the ledger its use goes to and the uses made', async () => {
+		const { service } = setup();
+		const prepaid = await service.update(
+			'sup_msg',
+			write({
+				gstin: null,
+				kind: 'unregistered',
+				stateCode: '19',
+				rechargeStyle: 'prepaid',
+				usedUpLedgerId: 'led_sms',
+			}),
+			'u1',
+		);
+		expect(prepaid).toMatchObject({
+			rechargeStyle: 'prepaid',
+			usedUpLedgerId: 'led_sms',
+			prepaidUses: [expect.objectContaining({ id: 'ppu_1' })],
+		});
+		const noLedger = await service.update('sup_bose', write({ rechargeStyle: 'prepaid' }), 'u1');
+		expect([noLedger.usedUpLedgerId, noLedger.prepaidUses]).toEqual([null, undefined]);
+		const advance = await service.update(
+			'sup_bose',
+			write({ rechargeStyle: 'advance', usedUpLedgerId: 'led_sms' }),
+			'u1',
+		);
+		expect([advance.rechargeStyle, advance.usedUpLedgerId]).toEqual(['advance', null]);
+		expect(
+			(await service.create(write({ gstin: null, kind: 'unregistered', stateCode: '19' }), 'u1')).rechargeStyle,
+		).toBeNull();
 	});
 });

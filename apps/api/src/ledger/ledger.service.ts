@@ -703,19 +703,21 @@ export class LedgerService {
 	async voucher(id: string): Promise<VoucherDetail> {
 		const voucher = await this.books.getVoucher(id);
 		if (!voucher) throw new NotFoundException('voucher_not_found');
-		const assets = voucher.attachments.length
-			? await this.media.findManyByIds(voucher.attachments.map((a) => a.assetId))
-			: [];
-		return {
-			...voucher,
-			attachmentLinks: voucher.attachments.map((attachment) => {
-				const asset = assets.find((a) => a.id === attachment.assetId);
-				return {
-					...attachment,
-					url: asset?.originalStorageKey ? this.storage.getUrl(asset.originalStorageKey) : null,
-				};
-			}),
-		};
+		return { ...voucher, attachmentLinks: await this.attachmentLinks(voucher.attachments) };
+	}
+
+	/** Files kept with a document, each with a link to open it (revision 10, H6: bills and self-invoices too). */
+	async attachmentLinks(
+		attachments: readonly { assetId: string; name: string }[],
+	): Promise<{ assetId: string; name: string; url: string | null }[]> {
+		const assets = attachments.length ? await this.media.findManyByIds(attachments.map((a) => a.assetId)) : [];
+		return attachments.map((attachment) => {
+			const asset = assets.find((a) => a.id === attachment.assetId);
+			return {
+				...attachment,
+				url: asset?.originalStorageKey ? this.storage.getUrl(asset.originalStorageKey) : null,
+			};
+		});
 	}
 
 	/** Q1: each ledger's balance on a day (debit positive), at the locations the person may see. */

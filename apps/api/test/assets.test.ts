@@ -479,3 +479,58 @@ describe('the asset routes and module', () => {
 		expect(order.indexOf('categories')).toBeLessThan(order.indexOf('get'));
 	});
 });
+
+describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
+	it('finds or makes its kind’s ledger, and refuses a kind it doesn’t know', async () => {
+		const { service, ledger } = build();
+		expect(await service.assetLedgerFor('furniture', null)).toBe('led_furniture');
+		expect(await service.assetLedgerFor('computers', 'adm_acc')).toBe('led_new_1');
+		expect(ledger.addLedger).toHaveBeenCalledWith(
+			{ name: 'Computers', groupId: 'g_fa', active: true, expectedUpdatedAt: null },
+			'adm_acc',
+		);
+		await expect(service.assetLedgerFor('spaceships', null)).rejects.toThrow('asset_category_unknown');
+	});
+
+	it('adds the line to the register, its purchase already in the books, with its kind’s life, rate and residual', async () => {
+		const { service, ledger } = build();
+		const added = await service.fromBill(
+			{
+				name: 'Laptop for the accounts desk',
+				categoryKey: 'computers',
+				locationId: 'loc_gar',
+				costINR: 62_000,
+				putToUseOn: '2026-11-04',
+				inputGst: 'claimed',
+				reference: 'EB/26-27/000042 · Dell',
+			},
+			accountant,
+		);
+		expect(added).toMatchObject({
+			name: 'Laptop for the accounts desk',
+			categoryKey: 'computers',
+			costINR: 62_000,
+			method: 'slm',
+			lifeMonths: 36,
+			residualINR: 3_100,
+			taxRatePct: 40,
+			inputGst: 'claimed',
+			acquisitionVoucherId: null,
+		});
+		expect(ledger.post).not.toHaveBeenCalled();
+		await expect(
+			service.fromBill(
+				{
+					name: 'x',
+					categoryKey: 'spaceships',
+					locationId: 'loc',
+					costINR: 1,
+					putToUseOn: '2026-11-04',
+					inputGst: 'claimed',
+					reference: '',
+				},
+				accountant,
+			),
+		).rejects.toThrow('asset_category_unknown');
+	});
+});

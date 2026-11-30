@@ -16,6 +16,7 @@ import {
 	type PaymentProviders,
 	type PaymentMethodBankWrite,
 	type PaymentMethodEdit,
+	type PaymentMethodFeesWrite,
 	type PaymentMethodKind,
 	type PaymentMethodName,
 	type PaymentMethodRowView,
@@ -28,6 +29,7 @@ import {
 	bankOn,
 	chainOf,
 	childrenOf,
+	defaultsAfter,
 	istDay,
 	kindHoldsRows,
 	kindNeedsBank,
@@ -39,6 +41,7 @@ import {
 	payoutProviders,
 	pickedInstrument,
 	pickRefusal,
+	placeMove,
 	rowOff,
 	usedAtOf,
 	type AuditLogRepository,
@@ -58,6 +61,9 @@ import {
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
+import { LocationsService } from '../locations/locations.service';
+
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -69,6 +75,22 @@ const TAKEN = (counter: boolean, recordPayment: boolean, businessReceipt: boolea
 	recordPayment,
 	businessReceipt,
 });
+
+/**
+ * Revision 11 (L3): who is setting up. Owners and admins who may see every location change everything; anyone else
+ * (a store manager) sees and changes only the rows at their own stores, and can't add or change a method.
+ */
+export interface PaymentMethodsWho {
+	full: boolean;
+	locationIds: readonly string[];
+}
+export const EVERYONE_SETS_UP: PaymentMethodsWho = { full: true, locationIds: [] };
+
+/** Revision 11 (K3): where a payment was taken, as the payment keeps it. */
+export interface PaymentPlace {
+	locationId: string | null;
+	name: string | null;
+}
 
 /** One row as it arrives set up; the bank is filled from Where money lands when it had one. */
 interface Seed {
@@ -210,7 +232,32 @@ export class PaymentMethodsService {
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
+		@Optional()
+		@Inject(LocationsService)
+		private readonly scopes: Pick<LocationsService, 'chip' | 'scope'> | null = null,
 	) {}
+
+	/** Revision 11 (L3): what this person may set up; without a signed-in person (jobs, tests), everything. */
+	async who(principal: AuthenticatedPrincipal | undefined): Promise<PaymentMethodsWho> {
+		if (!this.scopes || !principal) return EVERYONE_SETS_UP;
+		const chip = await this.scopes.chip(principal);
+		return chip.maySeeAll ? EVERYONE_SETS_UP : { full: false, locationIds: chip.choices.map((c) => c.id) };
+	}
+
+	/**
+	 * Revision 11 (Q-b, K3): where a payment is taken. A store sent with it must be an open location the person works
+	 * at; none sent: the store the person's header chip is on, else not at a store.
+	 */
+	async placeOf(userId: string | null, given: string | null | undefined): Promise<PaymentPlace> {
+		const locations = await this.locations.list();
+		const scope = this.scopes && userId ? await this.scopes.scope({ userId }) : null;
+		const id = given === undefined ? (scope && !scope.all ? scope.current : null) : given;
+		if (!id) return { locationId: null, name: null };
+		const location = locations.find((candidate) => candidate.id === id && candidate.active);
+		if (!location) throw refuse('payment_place_unknown');
+		if (scope && !scope.all && !scope.ids.includes(id)) throw refuse('payment_place_not_yours');
+		return { locationId: id, name: location.name };
+	}
 
 	/** Every row, the set-up ones made on the first read (and any one missing since). */
 	async rows(context?: TransactionContext, now = new Date()): Promise<PaymentMethodNode[]> {
@@ -245,11 +292,16 @@ export class PaymentMethodsService {
 		});
 	}
 
-	/** F1: the tree with what each row takes from the levels above. */
-	async view(now = new Date()): Promise<PaymentMethodsView> {
+	/**
+	 * F1: the tree with what each row takes from the levels above. Revision 11 (L3): a store manager gets the methods
+	 * and only the rows at their own stores, each under the nearest row they see.
+	 */
+	async view(now = new Date(), who: PaymentMethodsWho = EVERYONE_SETS_UP): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
 		const banks = await this.banks.list();
-		const places = new Map((await this.locations.list()).map((location) => [location.id, location.name]));
+		const locations = await this.locations.list();
+		const places = new Map(locations.map((location) => [location.id, location.name]));
+		const active = new Set(locations.filter((location) => location.active).map((location) => location.id));
 		const day = istDay(now);
 		const out: PaymentMethodRowView[] = [];
 		const walk = (parentId: string | null, depth: number) => {
@@ -278,20 +330,41 @@ export class PaymentMethodsService {
 							: null,
 					places: (usedAt?.locationIds ?? []).map((id) => places.get(id) ?? id),
 					online: usedAt ? usedAt.online : true,
-					off: method.kind === 'gateway' ? null : rowOff(rows, row.id),
+					off: method.kind === 'gateway' ? null : rowOff(rows, row.id, active),
 					holdsRows: kindHoldsRows(method.kind),
+					mayEdit: who.full || (depth > 0 && this.atOwnStores(rows, row.id, who)),
+					defaultPlaces: (row.defaultAt ?? []).map((id) => places.get(id) ?? id),
 				});
 				walk(row.id, depth + 1);
 			}
 		};
 		walk(null, 0);
-		return { rows: out };
+		const placeList = locations
+			.filter((location) => location.active && (who.full || who.locationIds.includes(location.id)))
+			.map((location) => ({ id: location.id, name: location.name, store: location.store }));
+		if (who.full) return { rows: out, scoped: false, places: placeList };
+		return { rows: shownToStore(out), scoped: true, places: placeList };
 	}
 
-	/** F3/F4: what a screen offers at a place. */
-	async choices(query: PaymentChoicesQuery): Promise<PaymentChoices> {
-		const rows = await this.rows();
-		const places = new Map((await this.locations.list()).map((location) => [location.id, location.name]));
+	/** L3: a row inside a method that is used only at stores the person works at. */
+	private atOwnStores(rows: readonly PaymentMethodNode[], id: string, who: PaymentMethodsWho): boolean {
+		const usedAt = usedAtOf(rows, id);
+		return (
+			!!usedAt &&
+			!usedAt.online &&
+			usedAt.locationIds.length > 0 &&
+			usedAt.locationIds.every((locationId) => who.locationIds.includes(locationId))
+		);
+	}
+
+	/** F3/F4: what a screen offers where the payment is taken (revision 11: on today, at open locations). */
+	async choices(query: PaymentChoicesQuery, now = new Date()): Promise<PaymentChoices> {
+		const rows = await this.rows(undefined, now);
+		const locations = await this.locations.list();
+		const places = new Map(locations.map((location) => [location.id, location.name]));
+		const activeLocationIds = new Set(
+			locations.filter((location) => location.active).map((location) => location.id),
+		);
 		const banks = (await this.banks.list()).map((bank) => ({
 			id: bank.id,
 			shortName: bank.shortName,
@@ -299,7 +372,10 @@ export class PaymentMethodsService {
 			locationIds: bank.locationIds,
 		}));
 		return {
-			methods: paymentChoices(rows, banks, query.screen, query.locationId, (id) => places.get(id) ?? id),
+			methods: paymentChoices(rows, banks, query.screen, query.locationId, (id) => places.get(id) ?? id, {
+				day: istDay(now),
+				activeLocationIds,
+			}),
 		};
 	}
 
@@ -401,52 +477,162 @@ export class PaymentMethodsService {
 		);
 	}
 
-	/** F2 Add a method, or Add inside a row. */
-	async add(input: PaymentMethodWrite, by: string | null, now = new Date()): Promise<PaymentMethodsView> {
+	/** F2 Add a method, or Add inside a row; revision 11: a store manager adds only inside, at their own stores. */
+	async add(
+		input: PaymentMethodWrite,
+		by: string | null,
+		now = new Date(),
+		who: PaymentMethodsWho = EVERYONE_SETS_UP,
+	): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
+		this.mayWrite(rows, input, null, who);
 		const refusal = methodWriteRefusal(rows, input, null);
 		if (refusal) throw refuse(refusal);
 		const at = now.toISOString();
-		const { firstBank, ...fields } = input;
+		const { firstBank, isDefault, ...fields } = input;
+		const id = `pm_${randomUUID()}`;
+		const defaults = defaultsAfter(rows, input.parentId ?? id, !!isDefault, input.usedAt?.locationIds ?? []);
 		const row = PaymentMethodNode.parse({
 			...fields,
-			id: `pm_${randomUUID()}`,
+			id,
 			systemKey: null,
 			order: childrenOf(rows, input.parentId).length,
 			takenAt: input.parentId ? null : input.takenAt,
 			paysInto: firstBank ? [firstBank] : [],
+			...(input.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
 			createdAt: at,
 			updatedAt: at,
 			updatedBy: by,
 		});
 		await this.methods.insert([row]);
+		await this.clearDefaults(rows, defaults.cleared, by, now);
 		await this.record(by, 'paymentMethod.add', row.id, {
 			name: row.name.en,
 			kind: row.kind,
 			parentId: row.parentId,
 		});
-		return this.view(now);
+		return this.view(now, who);
 	}
 
-	/** F2 Save on a row, over the version the screen read; a new parent moves it. */
-	async edit(id: string, input: PaymentMethodEdit, by: string | null, now = new Date()): Promise<PaymentMethodsView> {
+	/** F2 Save on a row, over the version the screen read; a new parent moves it, a new place from its day (Q-e). */
+	async edit(
+		id: string,
+		edit: PaymentMethodEdit,
+		by: string | null,
+		now = new Date(),
+		who: PaymentMethodsWho = EVERYONE_SETS_UP,
+	): Promise<PaymentMethodsView> {
 		const rows = await this.rows(undefined, now);
 		const current = this.found(rows, id);
+		// L3: a store manager sees a row under the nearest row they see; sending that one back is no move.
+		const shownUnder =
+			!who.full &&
+			!!current.parentId &&
+			!!edit.parentId &&
+			edit.parentId !== current.parentId &&
+			chainOf(rows, current.parentId).some((level) => level.id === edit.parentId);
+		const input = shownUnder ? { ...edit, parentId: current.parentId } : edit;
+		this.mayWrite(rows, input, current, who);
 		const refusal = methodWriteRefusal(rows, input, current);
 		if (refusal) throw refuse(refusal);
-		const { version, firstBank: _ignored, ...fields } = input;
+		const { version, firstBank: _ignored, isDefault, movesOn, ...fields } = input;
+		const move = current.parentId ? placeMove(current, fields.usedAt, movesOn) : null;
+		if (typeof move === 'string') throw refuse(move);
 		const moved = fields.parentId !== current.parentId;
+		const defaults = defaultsAfter(rows, id, !!isDefault, fields.usedAt?.locationIds ?? []);
+		const { defaultAt: _before, ...kept } = current;
 		const next = PaymentMethodNode.parse({
-			...current,
+			...kept,
 			...fields,
+			...(move ?? {}),
+			...(current.parentId && defaults.own.length ? { defaultAt: defaults.own } : {}),
 			takenAt: fields.parentId ? null : fields.takenAt,
 			order: moved ? childrenOf(rows, fields.parentId).length : current.order,
 			updatedAt: now.toISOString(),
 			updatedBy: by,
 		});
 		await this.save(next, version);
+		await this.clearDefaults(rows, defaults.cleared, by, now);
 		await this.record(by, 'paymentMethod.edit', id, { from: current, to: next });
-		return this.view(now);
+		return this.view(now, who);
+	}
+
+	/**
+	 * Revision 11 (L3): a store manager adds and changes only rows inside a method, at their own stores (never
+	 * Online), and only under a method or a row they see.
+	 */
+	private mayWrite(
+		rows: readonly PaymentMethodNode[],
+		input: PaymentMethodWrite,
+		current: PaymentMethodNode | null,
+		who: PaymentMethodsWho,
+	): void {
+		if (who.full) return;
+		if (!input.parentId || (current && !current.parentId)) throw refuse('payment_method_owner_only');
+		if (current && !this.atOwnStores(rows, current.id, who)) throw refuse('payment_method_not_your_store');
+		const parent = rows.find((row) => row.id === input.parentId);
+		const staysPut = !!current && current.parentId === input.parentId;
+		if (parent?.parentId && !staysPut && !this.atOwnStores(rows, parent.id, who))
+			throw refuse('payment_method_not_your_store');
+		const place = input.usedAt;
+		if (place && (place.online || place.locationIds.some((locationId) => !who.locationIds.includes(locationId))))
+			throw refuse('payment_method_not_your_store');
+	}
+
+	/** Q-d: one default per method per store, so the rows that were the default there stop being it. */
+	private async clearDefaults(
+		rows: readonly PaymentMethodNode[],
+		cleared: readonly { id: string; defaultAt: string[] }[],
+		by: string | null,
+		now: Date,
+	): Promise<void> {
+		for (const change of cleared) {
+			const row = this.found(rows, change.id);
+			await this.save(
+				{ ...row, defaultAt: change.defaultAt, updatedAt: now.toISOString(), updatedBy: by },
+				row.version,
+			);
+		}
+	}
+
+	/**
+	 * Revision 10, H9: who sends a provider's monthly fee invoice (its State decides the GST on the provider's charges)
+	 * and the ledger its charges go to; on any row, a gateway's too. Owners and admins only.
+	 */
+	async setFees(
+		id: string,
+		input: PaymentMethodFeesWrite,
+		by: string | null,
+		now = new Date(),
+		who: PaymentMethodsWho = EVERYONE_SETS_UP,
+	): Promise<PaymentMethodsView> {
+		if (!who.full) throw refuse('payment_method_owner_only');
+		const rows = await this.rows(undefined, now);
+		const current = this.found(rows, id);
+		await this.save(
+			{
+				...current,
+				feeInvoicesFrom: input.feeInvoicesFrom,
+				chargesLedgerId: input.chargesLedgerId,
+				updatedAt: now.toISOString(),
+				updatedBy: by,
+			},
+			input.version,
+		);
+		await this.record(by, 'paymentMethod.fees', id, {
+			feeInvoicesFrom: input.feeInvoicesFrom,
+			chargesLedgerId: input.chargesLedgerId,
+		});
+		return this.view(now, who);
+	}
+
+	/** H9: a provider row's fee settings, its own or the nearest level above's. */
+	async feesOf(rowId: string): Promise<{ supplierId: string | null; chargesLedgerId: string | null }> {
+		const chain = chainOf(await this.rows(), rowId);
+		return {
+			supplierId: chain.find((row) => row.feeInvoicesFrom)?.feeInvoicesFrom ?? null,
+			chargesLedgerId: chain.find((row) => row.chargesLedgerId)?.chargesLedgerId ?? null,
+		};
 	}
 
 	/** F2 Pays into › Choose its own, from a day; payments before it keep theirs (revision 8's rule). */
@@ -536,4 +722,24 @@ export class PaymentMethodsService {
 		};
 		await this.audit.append(entry);
 	}
+}
+
+/**
+ * L3: a store manager's tree: the methods, and the rows at their stores under the nearest row they see, one level
+ * below it ("Plutus 2" straight under Card when its provider row is shared with another store).
+ */
+export function shownToStore(rows: readonly PaymentMethodRowView[]): PaymentMethodRowView[] {
+	const shown = new Set(rows.filter((row) => row.depth === 0 || row.mayEdit).map((row) => row.id));
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	const depthOf = new Map<string, number>();
+	const out: PaymentMethodRowView[] = [];
+	for (const row of rows) {
+		if (!shown.has(row.id)) continue;
+		let parent = row.parentId ? byId.get(row.parentId) : undefined;
+		while (parent && !shown.has(parent.id)) parent = parent.parentId ? byId.get(parent.parentId) : undefined;
+		const depth = parent ? (depthOf.get(parent.id) ?? 0) + 1 : 0;
+		depthOf.set(row.id, depth);
+		out.push({ ...row, parentId: parent?.id ?? null, depth });
+	}
+	return out;
 }

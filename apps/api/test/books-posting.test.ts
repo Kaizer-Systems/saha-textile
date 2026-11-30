@@ -455,6 +455,40 @@ describe('receipts in the books', () => {
 		]);
 	});
 
+	it('posts TDS a customer deducted to TDS receivable, the business credited that much more (revision 10, H7)', async () => {
+		const { service, posted, ledger } = setup({ landing: { ...landingNone, receivedByBank: 'led_hdfc' } });
+		const receipt = { id: 'rcpt_3', number: 'RC/26-27/000013', businessName: 'Bharat Weaves' };
+		await service.businessReceipt(
+			receipt,
+			{
+				method: 'bankTransfer',
+				amountINR: 49_950,
+				receivedOn: '2026-11-30',
+				tdsDeducted: { amountINR: 50, section: '194Q' },
+			},
+			ctx,
+			'adm_1',
+		);
+		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
+			'tds_receivable',
+			'TDS receivable',
+			'loans_and_advances',
+			'adm_1',
+		);
+		expect(
+			(posted()[0]?.lines as { ledger: unknown; debitPaise?: number; creditPaise?: number }[]).map((l) => [
+				l.ledger,
+				l.debitPaise ?? 0,
+				l.creditPaise ?? 0,
+			]),
+		).toEqual([
+			[{ id: 'led_hdfc' }, 4_995_000, 0],
+			[{ role: 'debtors_control' }, 0, 4_995_000],
+			[{ id: 'led_role_tds_receivable' }, 5_000, 0],
+			[{ role: 'debtors_control' }, 0, 5_000],
+		]);
+	});
+
 	it('works out the advance an order still holds from its receipts, invoices and refunds', async () => {
 		const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
 			ledgerId,

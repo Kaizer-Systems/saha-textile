@@ -35,7 +35,9 @@ export class CounterSummaryService {
 	constructor(
 		private readonly cash: CashService,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'list' | 'findById'>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder'> &
+			Partial<Pick<OrderPaymentRepository, 'listMarkedReceived'>>,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
@@ -120,6 +122,7 @@ export class CounterSummaryService {
 		for (const box of tills) sheetStatus ??= (await this.cashRepo.sheetOn(box.id, query.date))?.status ?? null;
 		times.sort();
 		const cash = access.manager;
+		const counterIds = new Set(orders.map((order) => order.id));
 		return {
 			date: query.date,
 			locationId: query.locationId,
@@ -137,6 +140,36 @@ export class CounterSummaryService {
 			discountsINR,
 			sheetStatus,
 			cash,
+			byInstrument: await this.byInstrument(query, counterIds),
 		};
+	}
+
+	/**
+	 * K7: the day's card and UPI payments at the store by machine and QR code: those taken there (revision 11 keeps the
+	 * place) and the counter's own bills from before it did.
+	 */
+	private async byInstrument(
+		query: CounterSummaryQuery,
+		counterIds: ReadonlySet<string>,
+	): Promise<NonNullable<CounterSummary['byInstrument']>> {
+		const marked = (await this.payments.listMarkedReceived?.(query.date, query.date)) ?? [];
+		const rows = new Map<string, NonNullable<CounterSummary['byInstrument']>[number]>();
+		for (const payment of marked) {
+			const here =
+				payment.placeLocationId === query.locationId ||
+				(payment.placeLocationId === undefined && counterIds.has(payment.orderId));
+			if (!here || !payment.instrumentId || (payment.method !== 'card' && payment.method !== 'upi')) continue;
+			const row = rows.get(payment.instrumentId) ?? {
+				method: payment.method,
+				instrumentId: payment.instrumentId,
+				name: payment.instrumentName ?? payment.instrumentId,
+				payments: 0,
+				amountINR: 0,
+			};
+			row.payments += 1;
+			row.amountINR = round2(row.amountINR + payment.amountINR);
+			rows.set(payment.instrumentId, row);
+		}
+		return [...rows.values()].sort((a, b) => a.method.localeCompare(b.method) || a.name.localeCompare(b.name));
 	}
 }

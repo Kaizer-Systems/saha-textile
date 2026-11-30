@@ -99,6 +99,12 @@ function build(options: { found?: TdsDeduction | null; locations?: unknown[]; ru
 		challans: vi.fn(async () => [
 			{ month: '2026-10', code: '194J', cin: '0510308-07112026-00042', paidOn: '2026-11-07', amountINR: 5_000 },
 		]),
+		// Revision 10, H7: TDS customers deducted from us.
+		receivables: vi.fn(async () => ['receivable']),
+		markIn26as: vi.fn(async (id: string, in26as: boolean) => {
+			if (id === 'gone') throw new Error('tds_receivable_unknown');
+			return { id, in26as };
+		}),
 	};
 	const templates = { ruleSetEntries: vi.fn(async () => ENTRIES), kind: async () => 'proprietorship' };
 	const ledger = {
@@ -391,12 +397,27 @@ describe('the TDS routes (B2, B3)', () => {
 			c.payable(),
 			c.challan(write, owner),
 			c.quarter({ quarter: '2026-Q3' }),
+			c.receivable({ from: '2026-10-01', to: '2026-12-31' }),
+			c.in26as('tdsr_1', { in26as: true, on: '2026-12-02' }, owner),
+			c.in26as('tdsr_1', { in26as: false, on: null }),
 		]).toEqual([
 			['choices', '2026-11-20'],
 			['quote', quote],
 			['payable'],
 			['challan', write, owner],
 			['quarter', '2026-Q3'],
+			['receivables', '2026-10-01', '2026-12-31'],
+			['markIn26as', 'tdsr_1', true, '2026-12-02', (owner as { userId: string }).userId],
+			['markIn26as', 'tdsr_1', false, null, null],
+		]);
+		expect(
+			(['receivable', 'in26as'] as const).map((m) => [
+				new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]),
+				Reflect.getMetadata('path', TdsController.prototype[m]),
+			]),
+		).toEqual([
+			[['accounts.index'], 'receivable'],
+			[['accounts.edit'], 'receivable/:id/26as'],
 		]);
 		const routes = ['choices', 'quote', 'payable', 'challan', 'quarter'] as const;
 		expect(routes.map((m) => new Reflector().get(PERMISSIONS_KEY, TdsController.prototype[m]))).toEqual([
@@ -413,5 +434,19 @@ describe('the TDS routes (B2, B3)', () => {
 			'challans',
 			'26q',
 		]);
+	});
+});
+
+describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
+	it('lists a period’s deductions and ticks what 26AS shows, in the edit log', async () => {
+		const { service, store, log } = build();
+		expect(await service.receivables('2026-10-01', '2026-12-31')).toEqual(['receivable']);
+		expect(store.receivables).toHaveBeenCalledWith('2026-10-01', '2026-12-31');
+		expect(await service.markIn26as('tdsr_1', true, '2026-12-02', 'adm_1')).toEqual({ id: 'tdsr_1', in26as: true });
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2026-12-02');
+		expect(log.append).toHaveBeenCalledWith('adm_1', 'tds.receivable.in26as', 'tdsReceivable', 'tdsr_1', [], {
+			in26as: true,
+		});
+		await expect(service.markIn26as('gone', true, null, null)).rejects.toThrow('tds_receivable_unknown');
 	});
 });

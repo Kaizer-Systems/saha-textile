@@ -34,6 +34,7 @@ import {
 	type CompanyRepository,
 	type CreditNoteRepository,
 	type GeneralLedgerRepository,
+	type OrderPaymentRepository,
 	type ReportDefinitionRepository,
 	type ReportRow,
 	type TaxInvoiceRepository,
@@ -47,6 +48,7 @@ import {
 	COMPANY_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	ORDER_PAYMENT_REPOSITORY,
 	REPORT_DEFINITION_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
@@ -56,6 +58,8 @@ import { LocationsService } from '../locations/locations.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
+/** K9: a payment taken by bank transfer, payment link or the UPI ID on invoices, at no store. */
+export const NOT_AT_A_STORE = 'Not at a store';
 /** The preview shows this many rows; a run at most `RUN_LIMIT`. */
 export const PREVIEW_LIMIT = 50;
 export const RUN_LIMIT = 5_000;
@@ -158,6 +162,10 @@ export class ReportBuilderService {
 		// Business Insights B3: order lines, orders, customers, returns, stock, purchases and shipments.
 		@Inject(InsightsReportSources)
 		private readonly insightSources: Pick<InsightsReportSources, 'rows'> | null = null,
+		// Revision 11 (K9): payments by location, method and machine (optional, so an older composition still starts).
+		@Optional()
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'listMarkedReceived'> | null = null,
 	) {}
 
 	/** V1 "Report on" and "Columns": each kind of data and its fields. */
@@ -313,10 +321,36 @@ export class ReportBuilderService {
 	}
 
 	private rows(dataset: ReportDataset, from: string, to: string, places: Map<string, string>) {
+		if (dataset === 'payments') return this.paymentRows(from, to, places);
 		if (dataset === 'ledgerLines') return this.ledgerLines(from, to, places);
 		if (dataset === 'invoiceLines') return this.invoiceLines(from, to, places);
 		if (dataset === 'auditLines') return this.auditLines(from, to);
 		return this.invoiceRows(from, to, places);
+	}
+
+	/**
+	 * Revision 11 (K9): payments marked against a payment method and received in the period, by where they were taken
+	 * (a store the person may see, or not at a store), method and machine or QR code; amounts in paise.
+	 */
+	private async paymentRows(from: string, to: string, places: Map<string, string>): Promise<ReportRow[]> {
+		const found = (await this.payments?.listMarkedReceived(from, to)) ?? [];
+		const rows: ReportRow[] = [];
+		for (const payment of found) {
+			const place = payment.placeLocationId ?? null;
+			if (place && !places.has(place)) continue;
+			const day = payment.receivedOn as string;
+			rows.push({
+				date: day,
+				month: day.slice(0, 7),
+				location: place ? (payment.placeName ?? (places.get(place) as string)) : NOT_AT_A_STORE,
+				method: payment.methodName?.en ?? payment.method,
+				instrument: payment.instrumentName ?? '',
+				reference: payment.reference ?? '',
+				payments: 1,
+				amount: paise(payment.amountINR),
+			});
+		}
+		return rows;
 	}
 
 	/**

@@ -101,10 +101,14 @@ describe('invoicing under composition', () => {
 	});
 
 	it('refuses a sale to another State or abroad, before numbering or posting anything', async () => {
-		const refused = { response: { message: 'invoice_problem:composition_inter_state' } };
-		for (const delivery of [{ gstStateCode: '27' }, { country: 'US', gstStateCode: null }]) {
+		// Another State is refused under composition; delivery abroad is refused first, with no Indian invoice address
+		// under the shop's default rule (invoices only to India, 606981bb).
+		for (const [delivery, message] of [
+			[{ gstStateCode: '27' }, 'invoice_problem:composition_inter_state'],
+			[{ country: 'US', gstStateCode: null }, 'invoice_problem:delivery_abroad'],
+		] as const) {
 			const { ship, stored, posted } = setup();
-			await expect(ship(orderOf(delivery))).rejects.toMatchObject(refused);
+			await expect(ship(orderOf(delivery))).rejects.toMatchObject({ response: { message } });
 			expect([stored, posted]).toEqual([[], []]);
 		}
 	});

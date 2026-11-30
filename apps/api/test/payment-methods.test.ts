@@ -58,7 +58,7 @@ function setup(
 			bank('bank_old', 'led_old', { active: false }),
 		]),
 	};
-	const locations = { list: vi.fn(async () => [{ id: 'loc_b', name: 'Behala store' }]) };
+	const locations = { list: vi.fn(async () => [{ id: 'loc_b', name: 'Behala store', active: true, store: true }]) };
 	const landing = { get: vi.fn(async () => ({ receivedByUpi: null, cashOnDelivery: null, ...options.landing })) };
 	const ledger = {
 		ensureRoleLedger: vi.fn(async (role: string, _name: string, group: string) => {
@@ -90,7 +90,8 @@ const add = (over: Partial<PaymentMethodWrite>): PaymentMethodWrite => ({
 	name: { en: 'Pine Labs', bn: '' },
 	on: true,
 	takenAt: null,
-	usedAt: null,
+	// Revision 11 (L1): a row inside a method names where it is used.
+	usedAt: { online: false, locationIds: ['loc_b'] },
 	provider: 'Pine Labs',
 	merchantId: null,
 	terminalId: null,
@@ -135,7 +136,7 @@ describe('the rows that arrive set up', () => {
 describe('the Payment methods page', () => {
 	it('shows each row with its bank, own or from above, where its money waits, and where it is used', async () => {
 		const { service } = await seeded({ landing: { receivedByUpi: 'led_hdfc' } });
-		await service.add(add({}), 'adm_1', NOW);
+		await service.add(add({ usedAt: { online: false, locationIds: ['loc_b', 'loc_x'] } }), 'adm_1', NOW);
 		const pine = (await service.view(NOW)).rows.find((r) => r.name.en === 'Pine Labs') as PaymentMethodNode;
 		await service.add(
 			add({
@@ -158,7 +159,14 @@ describe('the Payment methods page', () => {
 			off: null,
 			holdsRows: true,
 		});
-		expect(by('Pine Labs')).toMatchObject({ depth: 1, bank: { own: true }, online: true, places: [] });
+		expect(by('Pine Labs')).toMatchObject({
+			depth: 1,
+			bank: { own: true },
+			online: false,
+			places: ['Behala store', 'loc_x'],
+			mayEdit: true,
+			defaultPlaces: [],
+		});
 		expect(by('Card')).toMatchObject({ bank: null, waitsIn: null, off: 'no_bank' });
 		expect(by('Cash')).toMatchObject({ waitsIn: null, holdsRows: false, off: null });
 		expect(by('Online payment gateways')).toMatchObject({ off: null, waitsIn: null });
@@ -182,7 +190,7 @@ describe('the Payment methods page', () => {
 describe('the lists where payments are marked', () => {
 	it('names the stores a machine is used at, and an unknown one by its id', async () => {
 		const { service, current } = await seeded();
-		await service.add(add({}), null, NOW);
+		await service.add(add({ usedAt: { online: false, locationIds: ['loc_b', 'loc_x'] } }), null, NOW);
 		const pine = current().find((r) => r.name.en === 'Pine Labs') as PaymentMethodNode;
 		await service.add(
 			add({
@@ -201,7 +209,12 @@ describe('the lists where payments are marked', () => {
 	it('offers each screen its methods, and checks a pick before a payment keeps it', async () => {
 		const { service } = await seeded({ landing: { receivedByUpi: 'led_hdfc' } });
 		const counter = await service.choices({ screen: 'counter', locationId: 'loc_b' });
-		expect(counter.methods.map((m) => m.id)).toEqual(['pm_cash', 'pm_card']);
+		// Revision 11 (L2): UPI's only row is marked Online, so at Behala UPI is offered with no list.
+		expect(counter.methods.map((m) => [m.id, m.instruments.length])).toEqual([
+			['pm_cash', 0],
+			['pm_upi', 0],
+			['pm_card', 0],
+		]);
 		const record = await service.choices({ screen: 'recordPayment' });
 		expect(record.methods.map((m) => m.id)).toEqual(['pm_upi', 'pm_card', 'pm_bank']);
 		expect(await service.resolve('recordPayment', undefined, 'upi', null, null)).toEqual({

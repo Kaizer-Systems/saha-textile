@@ -19,18 +19,26 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	DocumentAttachmentsWrite,
+	ExpenseBillCreditNoteWrite,
 	ExpenseBillPayWrite,
+	ExpenseBillSetOffWrite,
 	ExpenseBillStatus,
 	ExpenseBillWrite,
+	PrepaidUseWrite,
+	SupplierAdvanceWrite,
 	IsoDate,
 	PaymentVoucher,
 	SelfInvoice,
+	type AttachmentLink,
 	type ChartOfAccounts,
 	type ExpenseBill,
 	type ExpenseBillForm,
 } from '@saha-textile/contracts';
 import {
+	billLeft,
 	appropriationLedgerIds,
+	creditNoteLines,
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
@@ -39,6 +47,8 @@ import {
 	inrPerUnitOf,
 	istDay,
 	ledgerClass,
+	rolesOf,
+	supplierCreditNotePosting,
 	supplierPaymentPosting,
 	termsOn,
 	type CompanyRepository,
@@ -73,6 +83,11 @@ import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
+import { AssetsModule } from '../assets/assets.module';
+import { AssetsService } from '../assets/assets.service';
+
+import { FeeInvoicesController, FeeInvoicesService } from './fee-invoices';
+import { SupplierPrepaymentsService } from './supplier-prepayments';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const ExpenseBillEdit = ExpenseBillWrite.extend({ version: z.number().int().nonnegative() });
@@ -83,6 +98,9 @@ const ExpenseBillCancel = z.object({ reason: z.string().trim().min(3).max(300) }
  * a firm's appropriation ledgers (interest, remuneration and share of profit to partners), which share the profit
  * instead of making it.
  */
+/** H3: the Prepaid expenses ledger (CH-COMMON v10), where a recharge billed at once waits until it is used. */
+export const prepaidLedgers = (chart: ChartOfAccounts) =>
+	chart.ledgers.filter((l) => l.active && rolesOf(l).includes('prepaid_expenses'));
 export const expenseLedgers = (chart: ChartOfAccounts) => {
 	const shared = appropriationLedgerIds(chart);
 	return chart.ledgers.filter((l) => l.active && l.nature === 'expense' && l.handPosting && !shared.has(l.id));
@@ -107,7 +125,8 @@ export class ExpenseBillsService {
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
-		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'post' | 'voucherByKey' | 'chart'>,
+		@Inject(LedgerService)
+		private readonly ledger: Pick<LedgerService, 'post' | 'voucherByKey' | 'chart' | 'attachmentLinks'>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY)
@@ -123,6 +142,10 @@ export class ExpenseBillsService {
 		@Optional()
 		@Inject(CURRENCY_REPOSITORY)
 		private readonly currencies: Pick<CurrencyRepository, 'listAll'> | null = null,
+		/** H5: equipment on a bill goes to Accounts › Fixed assets. */
+		@Optional()
+		@Inject(AssetsService)
+		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill'> | null = null,
 	) {}
 
 	/** B2: a payment's TDS, worked out now and kept with its voucher. */
@@ -167,6 +190,8 @@ export class ExpenseBillsService {
 			ledgers: expenseLedgers(chart)
 				.map((l) => ({ id: l.id, name: l.name }))
 				.sort((a, b) => a.name.localeCompare(b.name)),
+			// H3: offered on every line, for a recharge billed at once (MSG91).
+			prepaidLedgerId: prepaidLedgers(chart)[0]?.id ?? null,
 			// H2: today's rate of each currency set up (rupees per unit), to fill in a foreign bill's rate.
 			currencies: currencies
 				.filter((c) => c.code !== 'INR')
@@ -182,17 +207,28 @@ export class ExpenseBillsService {
 	private async worked(write: ExpenseBillWrite) {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw refuse('supplier_unknown');
+		// H4: their debit note is a further bill on a posted bill of the same supplier.
+		if (write.againstBillId) {
+			const first = await this.bills.get(write.againstBillId);
+			if (!first || first.status !== 'posted' || first.supplierId !== write.supplierId)
+				throw refuse('expense_bill_against_unknown');
+		}
 		// Only an active location can be billed to, as the form offers.
 		const location = (await this.locations.list()).find((l) => l.id === write.locationId && l.active);
 		if (!location) throw refuse('location_unknown');
-		const ledgers = new Set(expenseLedgers(await this.ledger.chart()).map((l) => l.id));
-		if (write.lines.some((l) => !ledgers.has(l.expenseLedgerId))) throw refuse('expense_bill_not_an_expense');
+		const chart = await this.ledger.chart();
+		// Revision 10, H3: a recharge billed at once goes to Prepaid expenses, used up month by month.
+		const ledgers = new Set([...expenseLedgers(chart), ...prepaidLedgers(chart)].map((l) => l.id));
+		if (write.lines.some((l) => !l.asset && !ledgers.has(l.expenseLedgerId)))
+			throw refuse('expense_bill_not_an_expense');
+		// H5: an asset line is booked to its kind's ledger under Fixed assets (made the first time it is needed).
+		const booked = await this.assetLedgers(write.lines);
 		// Revision 10, H2: a supplier outside India bills in its own currency; its GST is ours under reverse charge.
 		const abroad = supplier.abroad ?? null;
 		const currency = write.currency ?? abroad?.currency ?? 'INR';
 		if (currency !== 'INR' && !abroad) throw refuse('expense_bill_rupees_in_india');
 		if (currency !== 'INR' && !write.rateINR) throw refuse('expense_bill_rate_needed');
-		const lines = currency === 'INR' ? write.lines : inRupees(write.lines, Number(write.rateINR));
+		const lines = currency === 'INR' ? booked : inRupees(booked, Number(write.rateINR));
 		if (!abroad && !supplier.gstin && lines.some((l) => l.gstRatePct > 0)) throw refuse('use_self_invoice');
 		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
 			const registration = (await this.company.listRegistrations()).find(
@@ -263,12 +299,54 @@ export class ExpenseBillsService {
 		return this.saved({ ...bill, ...write, ...(await this.worked(write)), updatedAt: now.toISOString() }, version);
 	}
 
+	/** H5: each asset line on its kind's ledger; refused when Fixed assets aren't part of this build. */
+	private async assetLedgers(lines: readonly ExpenseBillWrite['lines'][number][]) {
+		const out = [];
+		for (const line of lines) {
+			if (!line.asset) {
+				out.push(line);
+				continue;
+			}
+			if (!this.assets) throw refuse('expense_bill_assets_unavailable');
+			out.push({ ...line, expenseLedgerId: await this.assets.assetLedgerFor(line.asset.categoryKey, null) });
+		}
+		return out;
+	}
+
+	/**
+	 * H5: once posted, each asset line joins the register at its cost (the taxable value, with the tax when its credit is
+	 * blocked), its purchase already in the books through the bill.
+	 */
+	private async registerAssets(bill: ExpenseBill, principal: AuthenticatedPrincipal | undefined, now: Date) {
+		const made: NonNullable<ExpenseBill['assets']> = [];
+		for (const [index, line] of bill.lines.entries()) {
+			if (!line.asset || !this.assets) continue;
+			const blocked = line.credit === 'blocked' ? Math.round(line.taxableINR * line.gstRatePct) / 100 : 0;
+			const asset = await this.assets.fromBill(
+				{
+					name: line.what,
+					categoryKey: line.asset.categoryKey,
+					locationId: line.asset.locationId ?? bill.locationId,
+					costINR: Math.round((line.taxableINR + blocked) * 100) / 100,
+					putToUseOn: line.asset.putToUseOn,
+					inputGst: line.credit === 'blocked' ? 'blocked' : 'claimed',
+					// A posted bill has its number.
+					reference: [bill.number, bill.supplierName].filter(Boolean).join(' · '),
+				},
+				principal,
+				now,
+			);
+			made.push({ id: asset.id, tag: asset.tag, line: index });
+		}
+		return made;
+	}
+
 	/** EB1 Post: its number, then one voucher dated the bill's day (refused in a locked month). */
 	async post(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const by = principal?.userId ?? null;
-		return this.transactions.withTransaction(async (context) => {
+		const posted = await this.transactions.withTransaction(async (context) => {
 			const number = await this.numbers.issue('expenseBill', context, new Date(`${bill.billDate}T06:30:00Z`));
 			const voucher = await this.ledger.post(
 				{
@@ -300,6 +378,10 @@ export class ExpenseBillsService {
 				context,
 			);
 		});
+		// H5: the register gets its asset lines once the bill is in the books.
+		if (!posted.lines.some((line) => line.asset)) return posted;
+		const assets = await this.registerAssets(posted, principal, now);
+		return this.saved({ ...posted, assets, updatedAt: now.toISOString() }, posted.version);
 	}
 
 	/**
@@ -310,6 +392,10 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status === 'cancelled') throw refuse('expense_bill_cancelled');
 		if (bill.paidINR > 0.005) throw refuse('expense_bill_paid');
+		// H4: a bill a credit note was recorded on keeps it; it can't be cancelled under it.
+		if (bill.creditNotes?.length) throw refuse('expense_bill_has_credit_notes');
+		// H5: its equipment is in the fixed asset register; that stays until the asset is disposed of there.
+		if (bill.assets?.length) throw refuse('expense_bill_has_assets');
 		const by = principal?.userId ?? null;
 		return this.transactions.withTransaction(async (context) => {
 			const original = await this.ledger.voucherByKey(`expenseBill:${bill.id}`, context);
@@ -438,7 +524,8 @@ export class ExpenseBillsService {
 	}
 
 	/** Where the money left from: cash, the one bank, or the bank picked when there are several. */
-	private async paidFrom(write: Pick<ExpenseBillPayWrite, 'mode' | 'paidFromLedgerId'>) {
+	/** The bank (or cash) a payment comes from: the one named, else the only bank ledger. */
+	async paidFrom(write: Pick<ExpenseBillPayWrite, 'mode' | 'paidFromLedgerId'>) {
 		if (write.mode === 'cash') return { role: 'cash' };
 		const chart = await this.ledger.chart();
 		const banks = chart.ledgers.filter((l) => l.active && ledgerClass(l, chart.groups) === 'bank');
@@ -469,7 +556,7 @@ export class ExpenseBillsService {
 		const settledINR = foreign ? Math.round(foreign.amount * Number(bill.rateINR) * 100) / 100 : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
-		if (settledINR + tdsINR > bill.totalINR - bill.paidINR + 0.005) throw refuse('overpayment');
+		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment');
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write);
@@ -555,13 +642,104 @@ export class ExpenseBillsService {
 		});
 		return result;
 	}
+
+	/**
+	 * Brief 26 revision 10, H4: the supplier's credit note on a posted bill (failed SMS credits, a discount after the
+	 * bill): how much of which lines it takes off, never more than is left of a line. Its voucher is the bill's own posting
+	 * for those lines the other way round, so the expense and its input credit go down and so does what we owe (or the
+	 * supplier owes us, when the bill was paid). GSTR-3B takes the credit back through 2B's credit note row.
+	 */
+	async creditNote(
+		id: string,
+		write: ExpenseBillCreditNoteWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<ExpenseBill> {
+		const bill = await this.get(id);
+		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
+		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
+		if (bill.reverseCharge) throw refuse('expense_bill_note_reverse_charge');
+		if (write.date > istDay(now)) throw refuse('paid_in_future');
+		if (write.date < bill.billDate) throw refuse('expense_bill_note_before_bill');
+		const lines = creditNoteLines(bill.lines, bill.creditNotes ?? [], write.lines);
+		if (typeof lines === 'string') throw refuse(lines);
+		const totals = expenseBillTotals(lines, bill.interState);
+		const by = principal?.userId ?? null;
+		const noteId = `ebcn_${randomUUID()}`;
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const posted = await this.ledger.post(
+				{
+					date: write.date,
+					narration: `Credit note ${write.number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
+					lines: supplierCreditNotePosting({
+						lines,
+						locationId: bill.locationId,
+						billNumber: bill.number ?? bill.billNumber,
+						interState: bill.interState,
+					}).map(({ narration: _n, ...line }) => line),
+					source: { type: 'expenseBillCreditNote', id: noteId, number: write.number },
+					idempotencyKey: `expenseBillCreditNote:${noteId}`,
+				},
+				context,
+				by,
+			);
+			return this.saved(
+				{
+					...bill,
+					creditNotes: [
+						...(bill.creditNotes ?? []),
+						{
+							id: noteId,
+							number: write.number,
+							date: write.date,
+							lines: write.lines,
+							...totals,
+							journalVoucherId: posted.id,
+						},
+					],
+					creditedINR: Math.round(((bill.creditedINR ?? 0) + totals.totalINR) * 100) / 100,
+					updatedAt: now.toISOString(),
+				},
+				bill.version,
+				context,
+			);
+		});
+		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
+			number: write.number,
+			totalINR: totals.totalINR,
+		});
+		return saved;
+	}
+
+	/** Revision 10, H6: the files kept with a bill, replaced whole; any bill but a cancelled one. */
+	async attach(id: string, write: DocumentAttachmentsWrite, principal: AuthenticatedPrincipal | undefined) {
+		const bill = await this.get(id);
+		if (bill.status === 'cancelled') throw refuse('expense_bill_cancelled');
+		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
+		const saved = await this.saved(
+			{ ...bill, attachments: write.attachments, updatedAt: new Date().toISOString() },
+			bill.version,
+		);
+		await this.log.append(principal?.userId ?? null, 'expenseBill.attachments', 'expenseBill', id, [], {
+			files: write.attachments.map((a) => a.name),
+		});
+		return saved;
+	}
+
+	/** H6: the bill's files with links to open them. */
+	async attachmentLinks(id: string): Promise<AttachmentLink[]> {
+		return this.ledger.attachmentLinks((await this.get(id)).attachments ?? []);
+	}
 }
 
 @ApiTags(API_TAGS.orders)
 @Audience('admin')
 @Controller('admin/expense-bills')
 export class ExpenseBillsController {
-	constructor(private readonly bills: ExpenseBillsService) {}
+	constructor(
+		private readonly bills: ExpenseBillsService,
+		private readonly prepayments: SupplierPrepaymentsService,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -627,6 +805,47 @@ export class ExpenseBillsController {
 		return this.bills.pay(id, body, principal);
 	}
 
+	@Get(':id/attachments')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'expenseBillAttachments', summary: "The bill's files with links (H6)" })
+	attachments(@Param('id') id: string) {
+		return this.bills.attachmentLinks(id);
+	}
+
+	@Post(':id/attachments')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'expenseBillAttach', summary: 'Keep files with a bill (H6)' })
+	attach(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(DocumentAttachmentsWrite)) body: DocumentAttachmentsWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.bills.attach(id, body, principal);
+	}
+
+	@Post(':id/credit-notes')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'expenseBillCreditNote', summary: "Record the supplier's credit note on a bill (H4)" })
+	creditNote(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ExpenseBillCreditNoteWrite)) body: ExpenseBillCreditNoteWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.bills.creditNote(id, body, principal);
+	}
+
+	@Post(':id/set-off')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'expenseBillSetOff', summary: "Set a bill against the supplier's advance (H3)" })
+	setOff(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(ExpenseBillSetOffWrite)) body: ExpenseBillSetOffWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.prepayments.setOff(id, body, principal);
+	}
+
 	@Post(':id/cancel')
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'expenseBillCancel', summary: 'Cancel an expense bill (a posted one is reversed)' })
@@ -640,9 +859,53 @@ export class ExpenseBillsController {
 }
 
 /** Purchases › Expense bills (brief 25 EB). */
+/**
+ * Brief 26 revision 10, H3: a supplier's money paid before their bills, on the supplier page: the advances held, "Pay
+ * in advance", the prepaid recharges and "Used this month".
+ */
+@ApiTags(API_TAGS.orders)
+@Audience('admin')
+@Controller('admin/suppliers')
+export class SupplierPrepaymentsController {
+	constructor(
+		private readonly prepayments: SupplierPrepaymentsService,
+		private readonly bills: ExpenseBillsService,
+	) {}
+
+	@Get(':id/prepayments')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.index')
+	@ApiOperation({ operationId: 'supplierPrepayments', summary: 'Advances held and prepaid recharges (H3)' })
+	view(@Param('id') id: string) {
+		return this.prepayments.view(id);
+	}
+
+	@Post(':id/advances')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'supplierPayAdvance', summary: 'Pay a supplier before their bill (H3)' })
+	async advance(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(SupplierAdvanceWrite)) body: SupplierAdvanceWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.prepayments.payAdvance(id, body, await this.bills.paidFrom(body), principal);
+	}
+
+	@Post(':id/prepaid-use')
+	@RequirePermissions('accounts.edit')
+	@ApiOperation({ operationId: 'supplierPrepaidUse', summary: 'Used this month of a prepaid recharge (H3)' })
+	useUp(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PrepaidUseWrite)) body: PrepaidUseWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.prepayments.useUp(id, body, principal);
+	}
+}
+
 @Module({
-	imports: [LedgerModule, OrdersSetupModule],
-	controllers: [ExpenseBillsController],
-	providers: [ExpenseBillsService],
+	imports: [LedgerModule, OrdersSetupModule, AssetsModule],
+	controllers: [ExpenseBillsController, SupplierPrepaymentsController, FeeInvoicesController],
+	providers: [ExpenseBillsService, SupplierPrepaymentsService, FeeInvoicesService],
 })
 export class ExpenseBillsModule {}

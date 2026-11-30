@@ -1114,6 +1114,7 @@
 	"chk_pay_rest_lead": "You pay the rest,",
 	"chk_pay_rest_inr": ", by card, UPI or net banking on the next step.",
 	"chk_pay_rest_paypal": ", with PayPal on the next step.",
+	"chk_pay_paypal_cancel_note": "You can cancel until the order ships. Our PayPal prices include 6% for PayPal’s charges; it isn’t refunded if you cancel by choice.",
 	"chk_rate_changed_title": "Our rate changed",
 	"chk_rate_changed_text": "While this page was open, our rate moved from {{one}} = {{before}} to {{one}} = {{after}}. Your wallet's {{rupees}} now takes {{takesAfter}} off your order instead of {{takesBefore}}, so you pay {{toPay}}.",
 	"chk_rate_changed_total": "While this page was open, our rate moved, so your order now comes to {{toPay}}.",

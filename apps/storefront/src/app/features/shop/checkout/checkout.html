@@ -522,7 +522,13 @@
 											<b>{{ money(quote.totals.total) }}</b>
 											{{ 'chk_pay_paypal_help_rest' | transloco }}
 										</p>
-										} } } } @if (quote.notes.includes('payFromIndiaInRupees')) {
+										} } }
+										<!-- Wallet brief W4 (version 4): our £ and $ prices include the PayPal mark-up, kept on a cancel by choice. -->
+										@if (quote.currency !== 'INR') {
+										<p class="small text-content mt-1 mb-0">
+											{{ 'chk_pay_paypal_cancel_note' | transloco }}
+										</p>
+										} } @if (quote.notes.includes('payFromIndiaInRupees')) {
 										<div
 											class="alert alert-info d-flex align-items-start mt-3 mb-0 gap-2"
 											role="status"

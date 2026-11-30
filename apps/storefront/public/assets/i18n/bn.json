@@ -1114,6 +1114,7 @@
 	"chk_pay_rest_lead": "বাকি",
 	"chk_pay_rest_inr": " পরের ধাপে কার্ড, UPI বা নেট ব্যাঙ্কিংয়ে দেবেন।",
 	"chk_pay_rest_paypal": " পরের ধাপে PayPal দিয়ে দেবেন।",
+	"chk_pay_paypal_cancel_note": "অর্ডার শিপ হওয়া পর্যন্ত বাতিল করতে পারেন। PayPal-এর দামে PayPal-এর চার্জের জন্য 6% ধরা থাকে; আপনি নিজে বাতিল করলে সেটি ফেরত হয় না।",
 	"chk_rate_changed_title": "আমাদের রেট বদলেছে",
 	"chk_rate_changed_text": "এই পেজ খোলা থাকার সময় আমাদের রেট {{one}} = {{before}} থেকে {{one}} = {{after}} হয়েছে। আপনার ওয়ালেটের {{rupees}} এখন অর্ডার থেকে {{takesBefore}}-এর বদলে {{takesAfter}} বাদ দেবে, তাই আপনি দেবেন {{toPay}}।",
 	"chk_rate_changed_total": "এই পেজ খোলা থাকার সময় আমাদের রেট বদলেছে, তাই আপনার অর্ডার এখন {{toPay}}।",

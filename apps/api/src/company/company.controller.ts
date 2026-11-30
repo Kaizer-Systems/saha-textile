@@ -84,7 +84,7 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), newGstId, actor(principal));
+		return this.company.saveRegistration(id, body, canEdit(principal), () => id, actor(principal));
 	}
 
 	@Get('features')

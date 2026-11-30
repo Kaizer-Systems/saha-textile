@@ -44,7 +44,10 @@ describe('the gateways of revision 10', () => {
 		const { http } = setup();
 		const bills = TestBed.inject(ExpenseBillsGateway);
 		const tds = TestBed.inject(TdsGateway);
+		const settlements = TestBed.inject(SettlementsGateway);
 		const writes: Observable<unknown>[] = [
+			settlements.saveFeeInvoice({} as never),
+			settlements.matchFeeInvoice('fi_1'),
 			tds.markIn26as('tr_1', { in26as: true } as never),
 			tds.importStatement({ fileName: 'a.txt', content: 'x' }),
 			bills.create({} as never),

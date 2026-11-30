@@ -13600,6 +13600,7 @@
 	"accounts_problem_fee_invoice_month_taken": "That provider's invoice for that month is saved already.",
 	"accounts_problem_fee_invoice_not_found": "That fee invoice is gone. Reload the page.",
 	"accounts_problem_fee_invoice_matched": "That fee invoice is matched already.",
+	"accounts_problem_use_self_invoice": "The supplier who sends this invoice has no GSTIN, so its charges with GST can't become a bill. Add the GSTIN in Purchases › Suppliers, or type those charges without GST.",
 	"accounts_problem_fee_invoice_ledger_needed": "Choose where its charges go on its row in Settings › Payment methods: charges still to be paid become a bill to that ledger.",
 	"fee_tab": "Fee invoices",
 	"fee_add": "Add a fee invoice",

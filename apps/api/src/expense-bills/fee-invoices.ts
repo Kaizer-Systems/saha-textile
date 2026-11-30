@@ -30,8 +30,10 @@ import {
 	feeAdjustmentPosting,
 	feeBankPosting,
 	methodOf,
+	receiptLanding,
 	type LedgerRef,
 	type LocationRepository,
+	type MoneyLandingRepository,
 	type SettlementRepository,
 	type SupplierRepository,
 	type TransactionManagerPort,
@@ -41,7 +43,13 @@ import { z } from 'zod';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { LOCATION_REPOSITORY, SETTLEMENT_REPOSITORY, SUPPLIER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import {
+	LOCATION_REPOSITORY,
+	MONEY_LANDING_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
+	SUPPLIER_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
@@ -115,8 +123,10 @@ export class FeeInvoicesService {
 		private readonly methods: Pick<PaymentMethodsService, 'rows' | 'feesOf' | 'clearingFor'>,
 		// expense-bills.ts registers this service, so the class is read once both files have loaded.
 		@Inject(forwardRef(() => ExpenseBillsService))
-		private readonly bills: Pick<ExpenseBillsService, 'create' | 'post'>,
+		private readonly bills: Pick<ExpenseBillsService, 'create' | 'post' | 'get'>,
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
+		/** Where a courier's or a gateway's money lands without a clearing of its own, as its payouts cleared it. */
+		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
 	) {}
 
 	list(month?: string): Promise<FeeInvoice[]> {
@@ -206,7 +216,12 @@ export class FeeInvoicesService {
 		}
 		const own = await this.methods.clearingFor(row.id, by);
 		if (own) return own;
-		return { role: row.kind === 'card' ? 'upi_card_clearing' : 'payment_method_clearing' };
+		// As its payouts cleared it: a machine the shared UPI and card clearing, a courier or a gateway where money lands.
+		if (row.kind === 'card') return { role: 'upi_card_clearing' };
+		return receiptLanding(
+			row.kind === 'gateway' ? 'gateway' : 'cashOnDelivery',
+			await this.landing.get(),
+		) as LedgerRef;
 	}
 
 	/** Match: everything the invoice still has to post, once. */
@@ -227,6 +242,9 @@ export class FeeInvoicesService {
 		const chargesDiff = sum('keptFromPayouts', 'taxableINR') - booked.chargesPaise;
 		const gstDiff = sum('keptFromPayouts', 'gstINR') - booked.gstPaise;
 		const clearing = chargesDiff || gstDiff ? await this.clearingOf(row, by) : null;
+		// Charges still to be paid become a posted bill first: a bill refused (a supplier with no GSTIN charging GST, a
+		// locked month) stops Match before anything is posted, and a Match run again reuses the bill it made.
+		const owed = await this.toBePaid(invoice, fees.chargesLedgerId, at.id, principal);
 		const matched = await this.transactions.withTransaction(async (context) => {
 			const adjustment = clearing
 				? await this.ledger.post(
@@ -271,6 +289,7 @@ export class FeeInvoicesService {
 				: null;
 			const next: FeeInvoice = {
 				...invoice,
+				...(owed ? { expenseBillId: owed } : {}),
 				booked,
 				status: 'matched',
 				adjustmentVoucherId: adjustment?.id ?? null,
@@ -280,14 +299,11 @@ export class FeeInvoicesService {
 			await this.store.saveFeeInvoice(next, context);
 			return next;
 		});
-		const owed = await this.toBePaid(matched, fees.chargesLedgerId, at.id, principal);
-		const done = owed ? { ...matched, expenseBillId: owed } : matched;
-		if (owed) await this.store.saveFeeInvoice(done);
 		await this.log.append(by, 'feeInvoice.match', 'feeInvoice', invoice.id, [], {
 			chargesDiffPaise: chargesDiff,
 			gstDiffPaise: gstDiff,
 		});
-		return done;
+		return matched;
 	}
 
 	/**
@@ -303,6 +319,12 @@ export class FeeInvoicesService {
 		const lines = invoice.lines.filter((line) => line.how === 'toBePaid');
 		if (!lines.length) return null;
 		if (!chargesLedgerId) throw refuse('fee_invoice_ledger_needed');
+		// Made by an earlier Match that stopped later: posted now if it is still a draft, never made twice.
+		if (invoice.expenseBillId) {
+			const made = await this.bills.get(invoice.expenseBillId);
+			if (made.status === 'draft') await this.bills.post(made.id, principal);
+			return made.id;
+		}
 		const bill = await this.bills.create({
 			supplierId: invoice.supplierId,
 			billNumber: invoice.number,
@@ -319,6 +341,8 @@ export class FeeInvoicesService {
 				blockedClause: '',
 			})),
 		});
+		// Kept on the invoice before posting, so a bill refused at posting (a locked month) is posted on the next Match.
+		await this.store.saveFeeInvoice({ ...invoice, expenseBillId: bill.id });
 		await this.bills.post(bill.id, principal);
 		return bill.id;
 	}

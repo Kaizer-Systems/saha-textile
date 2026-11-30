@@ -50,6 +50,9 @@ function setup(
 		clearing?: { id: string } | null;
 		gatewayClearing?: { id: string } | null;
 		noLocation?: boolean;
+		landing?: { cashOnDelivery: string | null; receivedByGateway: string | null };
+		billRefused?: string;
+		madeBill?: 'draft' | 'posted';
 	} = {},
 ) {
 	const inserted: FeeInvoice[] = [];
@@ -106,8 +109,12 @@ function setup(
 		clearingFor: vi.fn(async () => (options.clearing === undefined ? { id: 'led_pine_clr' } : options.clearing)),
 	};
 	const bills = {
-		create: vi.fn(async (_write: unknown) => ({ id: 'eb_fee' })),
+		create: vi.fn(async (_write: unknown) => {
+			if (options.billRefused) throw new Error(options.billRefused);
+			return { id: 'eb_fee' };
+		}),
 		post: vi.fn(async () => ({ id: 'eb_fee' })),
+		get: vi.fn(async (id: string) => ({ id, status: options.madeBill ?? 'draft' })),
 	};
 	const log = { append: vi.fn(async () => undefined) };
 	const service = new FeeInvoicesService(
@@ -120,6 +127,7 @@ function setup(
 		methods as never,
 		bills as never,
 		log as never,
+		{ get: async () => options.landing ?? { cashOnDelivery: null, receivedByGateway: null } } as never,
 	);
 	return { service, store, ledger, books, methods, bills, log, inserted, saved };
 }
@@ -270,11 +278,37 @@ describe('Match', () => {
 			expenseBillId: 'eb_fee',
 			booked: { chargesPaise: 1_000, gstPaise: 180, payouts: 1 },
 		});
-		expect(saved.map((s) => s.expenseBillId)).toEqual([null, 'eb_fee']);
+		// The bill is kept on the invoice before anything posts, then the invoice is matched with it.
+		expect(saved.map((s) => [s.status, s.expenseBillId])).toEqual([
+			['saved', 'eb_fee'],
+			['matched', 'eb_fee'],
+		]);
 		expect(log.append).toHaveBeenCalledWith('adm_1', 'feeInvoice.match', 'feeInvoice', 'fee_1', [], {
 			chargesDiffPaise: 360,
 			gstDiffPaise: 65,
 		});
+	});
+
+	it('stops before posting anything when the bill for charges to be paid is refused, and reuses a bill made before', async () => {
+		const owing = stored({
+			lines: [
+				{ what: 'MDR', taxableINR: 12, gstINR: 2, how: 'keptFromPayouts' },
+				{ what: 'Weight dispute', taxableINR: 500, gstINR: 90, how: 'toBePaid' },
+			],
+		});
+		const refused = setup({ stored: owing, billRefused: 'use_self_invoice' });
+		await expect(refused.service.match('fee_1', principal, NOW)).rejects.toThrow('use_self_invoice');
+		expect(refused.ledger.post).not.toHaveBeenCalled();
+		expect(refused.saved).toEqual([]);
+		// A Match run again after its bill was made: a draft is posted, a posted bill is left, neither made twice.
+		const draft = setup({ stored: { ...owing, expenseBillId: 'eb_made' } });
+		const again = await draft.service.match('fee_1', principal, NOW);
+		expect(draft.bills.create).not.toHaveBeenCalled();
+		expect(draft.bills.post).toHaveBeenCalledWith('eb_made', principal);
+		expect(again).toMatchObject({ status: 'matched', expenseBillId: 'eb_made' });
+		const posted = setup({ stored: { ...owing, expenseBillId: 'eb_made' }, madeBill: 'posted' });
+		await posted.service.match('fee_1', principal, NOW);
+		expect([posted.bills.create.mock.calls.length, posted.bills.post.mock.calls.length]).toEqual([0, 0]);
 	});
 
 	it('posts nothing for an invoice that agrees with its payouts, and books to the kind’s ledger when none is set', async () => {
@@ -316,11 +350,27 @@ describe('Match', () => {
 		expect((machine.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines[1]?.ledger).toEqual({
 			role: 'upi_card_clearing',
 		});
+		// A courier without a clearing of its own: where cash on delivery lands, as its payouts cleared it (COD receivable).
 		const courier = setup({ stored: stored({ methodRowId: 'pm_ship', lines: kept }), clearing: null });
 		await courier.service.match('fee_1', principal, NOW);
 		expect(
 			(courier.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines.map((l) => l.ledger),
-		).toEqual([{ id: 'led_mdr' }, { role: 'payment_method_clearing' }]);
+		).toEqual([{ id: 'led_mdr' }, { role: 'cod_receivable' }]);
+		const landed = setup({
+			stored: stored({ methodRowId: 'pm_ship', lines: kept }),
+			clearing: null,
+			landing: { cashOnDelivery: 'led_cod_set', receivedByGateway: null },
+		});
+		await landed.service.match('fee_1', principal, NOW);
+		expect((landed.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines[1]?.ledger).toEqual({
+			id: 'led_cod_set',
+		});
+		// A gateway with no bank chosen yet: where gateway money lands (Payment gateway clearing).
+		const gatewayNoBank = setup({ stored: stored({ methodRowId: 'pm_cca', lines: kept }), clearing: null });
+		await gatewayNoBank.service.match('fee_1', principal, NOW);
+		expect(
+			(gatewayNoBank.ledger.post.mock.calls[0]?.[0] as { lines: { ledger: unknown }[] }).lines[1]?.ledger,
+		).toEqual({ role: 'gateway_clearing' });
 	});
 
 	it('refuses an invoice gone, matched already, or with charges to pay and no ledger for them', async () => {

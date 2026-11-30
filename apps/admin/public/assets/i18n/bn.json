@@ -13600,6 +13600,7 @@
 	"accounts_problem_fee_invoice_month_taken": "ওই প্রোভাইডারের ওই মাসের ইনভয়েস আগেই রাখা আছে।",
 	"accounts_problem_fee_invoice_not_found": "ওই ফি ইনভয়েস আর নেই। পাতাটা আবার খুলুন।",
 	"accounts_problem_fee_invoice_matched": "ওই ফি ইনভয়েস আগেই মেলানো হয়েছে।",
+	"accounts_problem_use_self_invoice": "যে সাপ্লায়ার এই ইনভয়েস পাঠায় তার GSTIN নেই, তাই GST-সহ চার্জ বিল হতে পারে না। Purchases › Suppliers-এ GSTIN যোগ করুন, অথবা ওই চার্জগুলো GST ছাড়া লিখুন।",
 	"accounts_problem_fee_invoice_ledger_needed": "সেটিংস › পেমেন্টের মাধ্যম-এ ওর সারিতে চার্জ কোথায় যাবে বেছে নিন: বাকি চার্জ সেই লেজারে একটা বিল হয়।",
 	"fee_tab": "ফি ইনভয়েস",
 	"fee_add": "ফি ইনভয়েস যোগ করুন",

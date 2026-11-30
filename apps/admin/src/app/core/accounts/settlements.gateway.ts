@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	FeeInvoice,
@@ -14,6 +15,9 @@ import type {
 	SettlementPreview,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** Saving and matching a fee invoice: the page and its pop-up say why it was refused, so no second, raw toast. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const SETTLEMENT_KEYS = {
 	all: ['settlements'] as const,
@@ -54,9 +58,9 @@ export class SettlementsGateway {
 		return this.http.get<FeeInvoiceBooked>(this.fees('/booked'), { params: { methodRowId, month } });
 	}
 	saveFeeInvoice(write: FeeInvoiceWrite): Observable<FeeInvoice> {
-		return this.http.post<FeeInvoice>(this.fees(), write);
+		return this.http.post<FeeInvoice>(this.fees(), write, QUIET);
 	}
 	matchFeeInvoice(id: string): Observable<FeeInvoice> {
-		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/match`), {});
+		return this.http.post<FeeInvoice>(this.fees(`/${encodeURIComponent(id)}/match`), {}, QUIET);
 	}
 }

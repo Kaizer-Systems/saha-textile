@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-11-30'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -104,6 +104,8 @@ The posting rules that read it live in `packages/core-domain/src/ledger/money-po
 - `purchaseEntryPosting(totals)`: Stock in hand and input CGST, SGST or IGST against Suppliers, with Rounding off on whichever side the bill's rounding falls. `purchaseReturnPosting` is its opposite, and `reversed(rows)` turns any posting into its reversal.
 
 A bank receipt or payment with no bank account set is refused with `money_lands_not_set:received_by_bank` or `money_lands_not_set:paid_by_bank`.
+
+Brief 26 revision 9 (F7): a payment recorded with a method from Settings › Payment methods lands in that method's own bank (a transfer picked into a bank account) or the clearing of the level holding its bank (`PaymentMethodsService.landingFor`), so the card shows the UPI, bank transfer and courier rows as one row of words ("Each method's own setting"). Their stored choices still land payments recorded without a method. Method clearings sit in the group Money on its way to the bank (shared chart v9) with the shared role `payment_method_clearing`; `LedgerService.ensureRoleLedger` takes the roles a ledger also plays from the start. See [Payment methods](./payment-methods.md).
 
 ## Receipts and purchases
 

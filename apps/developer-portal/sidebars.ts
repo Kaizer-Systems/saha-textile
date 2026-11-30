@@ -96,6 +96,7 @@ const sidebars: SidebarsConfig = {
 				'accounts/counter',
 				'accounts/transfers',
 				'accounts/banks',
+				'accounts/payment-methods',
 				'accounts/accounts-templates',
 				'accounts/tax-invoices',
 				'accounts/returns-and-credit-notes',

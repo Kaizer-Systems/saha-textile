@@ -4371,6 +4371,14 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   first, one per parcel), the advance counts debit notes, GSTR-1's HSN summary joins note delivery lines to the
   invoices' delivery row. Also drawn on 30 Nov, awaiting approval: brief 26 revision 9 (payment methods set up by the
   admin, R8-D4) and revision 10 (bills of every kind, providers' monthly fee invoices), version 19.
+- 2026-11-30 — [DONE] **Brief 26 revision 9 built: payment methods set up as rows** (owner: "i approve revision 9 and
+  10") on feat/combined-after-pr6 (not pushed): Settings › Payment methods (methods of six fixed kinds holding machines,
+  QR codes and couriers at any depth, settings taken from the nearest level above, set-up rows seeded with Where money
+  lands' banks moved in) `11650020`; the counter's Take payment rows from the methods with "Which" (landed inside the
+  orders chat's `ae57ce98`); Record payment and business receipts pick the method then the instrument `c5c96654`;
+  payout files picked by provider with terminal ID matching and per-machine clearing `25f7a2cf`; Setup to finish rows
+  for rows without a bank (F6); the group Money on its way to the bank (shared chart v9) and balance sheets v5
+  `261ce7d3`. Create order's payment step waits for the orders chat's wallet step. Portal page docs/accounts/payment-methods.md.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

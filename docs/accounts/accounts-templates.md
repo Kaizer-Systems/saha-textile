@@ -3,7 +3,7 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-11-30'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -106,6 +106,8 @@ A template keeps every version. Each has a `validFrom` and optional `validTo` da
 
 - `latestVersion(template)`: the newest version.
 - `versionOn(template, day)`: the newest version in force on a day, or none.
+
+The shared chart is at version 9 (1 Dec 2026): it adds the group **Money on its way to the bank** under current assets, where each payment method's and gateway's clearing is made (brief 26 revision 9). The four balance sheets are at version 5: other current assets read that group, ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the update sits in Current assets); `payment_method_clearing` is a first-use role.
 
 ### Updates
 

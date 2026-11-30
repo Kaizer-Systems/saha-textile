@@ -84,6 +84,11 @@ export function isLiveStorefrontPath(pathname: string): boolean {
 
 /** A Media share link's short form, `/s/<code>`, as admins send it. */
 const SHARE_LINK = /^\/s\/[A-Za-z0-9]{16,64}\/?$/;
+/**
+ * Our payment link (orders brief K1): sahatextile.com/pay/<token>, as the payment-link email and SMS carry it. Like a
+ * share link it opens in the visitor's language, and it is never an old WordPress address (those rules answer 410).
+ */
+const PAY_LINK = /^\/pay\/[A-Za-z0-9_-]{16,128}\/?$/;
 
 export function storefrontAddress(
 	pathAndQuery: string,
@@ -92,11 +97,11 @@ export function storefrontAddress(
 	// A switched-off language's pages go to English before any saved redirect is consulted.
 	const retired = retiredLocaleRedirect(pathAndQuery);
 	if (retired) return retired;
-	// A share link opens in the visitor's own language. 302: it depends on who asks, and it is
-	// never an old WordPress address, so it must not reach the legacy rules (which answer 410).
+	// A share link or our payment link opens in the visitor's own language. 302: it depends on who
+	// asks, and it is never an old WordPress address, so it must not reach the legacy rules (410).
 	const queryAt = pathAndQuery.indexOf('?');
 	const pathname = queryAt === -1 ? pathAndQuery : pathAndQuery.slice(0, queryAt);
-	if (SHARE_LINK.test(pathname)) {
+	if (SHARE_LINK.test(pathname) || PAY_LINK.test(pathname)) {
 		const locale = isLocale(rememberedLocale) ? rememberedLocale : DEFAULT_LOCALE;
 		const query = queryAt === -1 ? '' : pathAndQuery.slice(queryAt);
 		return { status: 302, location: `/${locale}${pathname.replace(/\/$/, '')}${query}` };

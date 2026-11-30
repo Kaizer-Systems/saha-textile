@@ -40,6 +40,14 @@ describe('storefrontAddress', () => {
 		expect(storefrontAddress(`/en/s/${code}`, 'bn')).toBeNull();
 	});
 
+	it('opens our payment link from the email and SMS in the visitor’s language, never as an old address', () => {
+		const token = 'aB3_x-9QwErTyUiOpAsDfGhJkLzXcVbN';
+		expect(storefrontAddress(`/pay/${token}`, undefined)).toEqual({ status: 302, location: `/en/pay/${token}` });
+		expect(storefrontAddress(`/pay/${token}/`, 'bn')).toEqual({ status: 302, location: `/bn/pay/${token}` });
+		expect(storefrontAddress('/pay/short', undefined)).toEqual({ status: 410 });
+		expect(storefrontAddress(`/en/pay/${token}`, 'bn')).toBeNull();
+	});
+
 	it('sends / to the remembered locale', () => {
 		expect(storefrontAddress('/', 'bn')).toEqual({ location: '/bn/', status: 302 });
 	});

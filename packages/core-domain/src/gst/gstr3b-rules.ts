@@ -151,6 +151,11 @@ export interface Gstr3bInput {
 	acceptedNotInBooks: number;
 	/** Credit taken back in the books this month: goods lost, stolen or written off (s.17(5)(h), 4B(1)). */
 	reversedInBooks: TaxHeads;
+	/**
+	 * CA question D7.10 (a): the blocked part (s.17(5)) of the reverse-charge tax on the month's self-invoices. It is
+	 * claimed in 4(A)(2) or 4(A)(3) with the rest of their tax and taken back in 4(B)(1); the books keep it in the cost.
+	 */
+	blockedReverseCharge?: TaxHeads;
 	/** Bills unpaid 180 days after their date (rule 37, 4B(2)), and credit claimed back on paying them (4D(1)). */
 	rule37: TaxHeads;
 	reclaimed: TaxHeads;
@@ -192,7 +197,10 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 	const itcOther = add(add(input.itc2b, input.reclaimed), adjusted4A);
 	const isd = input.isdCredit ?? zero();
 	const available = add(add(itcOther, rcm), isd);
-	const reversedRules = add(input.reversedInBooks, adjusted(input.adjustments, '4B'));
+	const reversedRules = add(
+		add(input.reversedInBooks, input.blockedReverseCharge ?? zero()),
+		adjusted(input.adjustments, '4B'),
+	);
 	const reversed = add(reversedRules, input.rule37);
 	const net = add(available, reversed, -1);
 

@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-11-30'
 search_keywords: gst returns gstr-1 gstr-3b iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -47,7 +47,10 @@ but table 13, where it counts as cancelled.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals
-(in the month after the one day 180 falls in) and reclaims, and credit an ISD distributed. The set-off follows
+(in the month after the one day 180 falls in) and reclaims, and credit an ISD distributed. A self-invoice's whole tax is
+claimed in 4(A)(2) (an import of services) or 4(A)(3); the part its expense bill blocks under section 17(5), which the
+books keep in the expense's cost, is taken back in 4(B)(1) (CA question D7.10, option (a)), and the year's reversals for
+GSTR-9 table 7 count it too. The set-off follows
 section 49 and rule 88A; Post the set-off posts the journal and the challan's payment.
 
 ## Quarterly filers (QRMP)

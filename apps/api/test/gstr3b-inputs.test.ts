@@ -117,6 +117,8 @@ function build(
 		chart?: unknown;
 		pages?: { items: unknown[]; total: number }[];
 		doc?: unknown;
+		invoices?: unknown[];
+		bills?: Record<string, unknown>;
 	} = {},
 ) {
 	const pages = options.pages ?? [
@@ -127,11 +129,14 @@ function build(
 		rows: vi.fn(async () => ({ doc: options.doc === undefined ? { id: 'g2b_1' } : options.doc, rows: TWO_B_ROWS })),
 	};
 	const selfInvoices = {
-		issuedForGstin: vi.fn(async (_registration: string, _from: string, _to: string) => [
-			{ taxableINR: 600, igstINR: 0, cgstINR: 54, sgstINR: 54 },
-			// Revision 10, H2: a bill from abroad's self-invoice, claimed in 4(A)(2).
-			{ taxableINR: 4_041.6, igstINR: 727.49, cgstINR: 0, sgstINR: 0, importOfServices: true },
-		]),
+		issuedForGstin: vi.fn(
+			async (_registration: string, _from: string, _to: string) =>
+				options.invoices ?? [
+					{ taxableINR: 600, igstINR: 0, cgstINR: 54, sgstINR: 54 },
+					// Revision 10, H2: a bill from abroad's self-invoice, claimed in 4(A)(2).
+					{ taxableINR: 4_041.6, igstINR: 727.49, cgstINR: 0, sgstINR: 0, importOfServices: true },
+				],
+		),
 	};
 	const ledger = {
 		chart: async () => options.chart ?? CHART,
@@ -146,7 +151,7 @@ function build(
 		{ list: async () => options.locations ?? LOCATIONS } as never,
 		entries as never,
 		payments as never,
-		{ list: async () => [] } as never,
+		{ list: async () => [], get: async (id: string) => options.bills?.[id] ?? null } as never,
 		{ forDocument: async () => [] } as never,
 	);
 	return { inputs, gstr2b, selfInvoices, ledger, entries, payments };
@@ -184,7 +189,44 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			reclaimed: { igst: 0, cgst: 2_500, sgst: 2_500 },
 			// No ISD distribution among the month's vouchers.
 			isdCredit: { igst: 0, cgst: 0, sgst: 0 },
+			// No self-invoice from a bill with blocked lines.
+			blockedReverseCharge: { igst: 0, cgst: 0, sgst: 0 },
 		});
+	});
+
+	it('takes back in 4(B)(1) the blocked reverse-charge tax of bills whose self-invoices were issued (CA D7.10 (a))', async () => {
+		const invoices = [
+			// A bill from abroad: IGST, its blocked lines' tax taken back.
+			{
+				taxableINR: 10_000,
+				igstINR: 1_800,
+				cgstINR: 0,
+				sgstINR: 0,
+				interState: true,
+				expenseBillId: 'eb_abroad',
+			},
+			// Within the State: the blocked tax split into CGST and SGST, the odd paisa to CGST.
+			{ taxableINR: 1_000, igstINR: 0, cgstINR: 90, sgstINR: 90, interState: false, expenseBillId: 'eb_local' },
+			// A bill with nothing blocked, a bill no longer found, and a self-invoice made by hand.
+			{ taxableINR: 500, igstINR: 90, cgstINR: 0, sgstINR: 0, interState: true, expenseBillId: 'eb_clear' },
+			{ taxableINR: 500, igstINR: 90, cgstINR: 0, sgstINR: 0, interState: true, expenseBillId: 'eb_gone' },
+			{ taxableINR: 500, igstINR: 0, cgstINR: 45, sgstINR: 45, interState: false },
+		];
+		const bills = {
+			eb_abroad: { blockedTaxINR: 360 },
+			eb_local: { blockedTaxINR: 18.01 },
+			eb_clear: { blockedTaxINR: 0 },
+		};
+		const { inputs } = build({ invoices, bills });
+		expect((await inputs.collect('reg_wb', '2026-11')).blockedReverseCharge).toEqual({
+			igst: 36_000,
+			cgst: 901,
+			sgst: 900,
+		});
+		// The year's reversals carry it too, so GSTR-9 table 7 agrees with the 3Bs.
+		const year = await inputs.reversedFor('reg_wb', '2026-04-01', '2027-03-31');
+		const plain = await build({ invoices: [] }).inputs.reversedFor('reg_wb', '2026-04-01', '2027-03-31');
+		expect(year).toEqual({ igst: plain.igst + 36_000, cgst: plain.cgst + 901, sgst: plain.sgst + 900 });
 	});
 
 	it('stops reading vouchers at an empty page, whatever the total says', async () => {

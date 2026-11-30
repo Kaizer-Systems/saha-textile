@@ -337,6 +337,17 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 		expect(result.summary.find((row) => row.table === '3.1d')).toMatchObject({ records: 2, tax: 745.49 });
 	});
 
+	it('takes the blocked part of reverse-charge tax back in 4(B)(1) after claiming it in 4(A) (CA D7.10 (a))', () => {
+		const result = gstr3b({
+			...bare,
+			selfInvoices: [{ taxable: 404_160, igst: 72_749, cgst: 0, sgst: 0, importOfServices: true }],
+			blockedReverseCharge: heads(3_600, 0, 0),
+		});
+		expect(result.summary.find((row) => row.table === '4B')).toMatchObject({ tax: 36 });
+		const elg = result.portal['itc_elg'] as { itc_rev: { ty: string; iamt: number }[] };
+		expect(elg.itc_rev.find((row) => row.ty === 'RUL')).toMatchObject({ iamt: 36 });
+	});
+
 	it('pays credit taken back beyond the credit there was like tax', () => {
 		const owing = gstr3b({ ...bare, itc2b: heads(1_000, 0, 0), reversedInBooks: heads(6_000, 0, 500) });
 		expect(owing.setOff.liability).toEqual(heads(5_000, 0, 500));

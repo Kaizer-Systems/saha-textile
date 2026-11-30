@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { VoucherKind, type JournalVoucher } from '@saha-textile/contracts';
+import { VoucherKind, type JournalVoucher, type SelfInvoice } from '@saha-textile/contracts';
 import {
 	claimFrom2b,
 	day180,
@@ -32,6 +32,11 @@ import {
 import { Gstr2bService } from './gstr2b.service';
 
 const paise = (inr: number) => Math.round(inr * 100);
+const addHeads = (a: TaxHeads, b: TaxHeads): TaxHeads => ({
+	igst: a.igst + b.igst,
+	cgst: a.cgst + b.cgst,
+	sgst: a.sgst + b.sgst,
+});
 const PAGE = 200;
 
 /** What GSTR-3B takes from the books and 2B, beyond the filed GSTR-1. */
@@ -51,7 +56,7 @@ export class Gstr3bInputs {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(PURCHASE_ENTRY_REPOSITORY) private readonly entries: Pick<PurchaseEntryRepository, 'postedBetween'>,
 		@Inject(SUPPLIER_PAYMENT_REPOSITORY) private readonly payments: Pick<SupplierPaymentRepository, 'forEntry'>,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list'>,
+		@Inject(EXPENSE_BILL_REPOSITORY) private readonly expenseBills: Pick<ExpenseBillRepository, 'list' | 'get'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly vouchers: Pick<PaymentVoucherRepository, 'forDocument'>,
 	) {}
 
@@ -77,6 +82,7 @@ export class Gstr3bInputs {
 				// Revision 10, H2: claimed in 4(A)(2).
 				importOfServices: !!s.importOfServices,
 			})),
+			blockedReverseCharge: await this.blockedReverseCharge(invoices),
 			twoBImported: twoB.doc !== null,
 			itc2b: claimFrom2b(twoB.rows),
 			acceptedNotInBooks: twoB.rows.filter((r) => r.result === 'only_2b' && r.action === 'accept').length,
@@ -92,7 +98,31 @@ export class Gstr3bInputs {
 		const here = new Set(
 			(await this.locations.list()).filter((l) => l.gstRegistrationId === gstRegistrationId).map((l) => l.id),
 		);
-		return (await this.fromBooks(from, to, here)).reversed;
+		const [books, invoices] = await Promise.all([
+			this.fromBooks(from, to, here),
+			this.selfInvoices.issuedForGstin(gstRegistrationId, from, to),
+		]);
+		// D7.10 (a): 3B's 4(B)(1) carries the blocked reverse-charge tax, so the year's reversals do too (table 7).
+		return addHeads(books.reversed, await this.blockedReverseCharge(invoices));
+	}
+
+	/**
+	 * CA question D7.10 (a): the blocked part (s.17(5)) of the reverse-charge tax on bills whose self-invoices were
+	 * issued (an expense bill's blocked lines); 4(B)(1) takes it back, as the books keep it in the expense's cost.
+	 */
+	private async blockedReverseCharge(invoices: readonly SelfInvoice[]): Promise<TaxHeads> {
+		const blocked: TaxHeads = { igst: 0, cgst: 0, sgst: 0 };
+		for (const invoice of invoices) {
+			const bill = invoice.expenseBillId ? await this.expenseBills.get(invoice.expenseBillId) : null;
+			const tax = paise(bill?.blockedTaxINR ?? 0);
+			if (invoice.interState) blocked.igst += tax;
+			else {
+				const half = Math.round(tax / 2);
+				blocked.cgst += half;
+				blocked.sgst += tax - half;
+			}
+		}
+		return blocked;
 	}
 
 	/**

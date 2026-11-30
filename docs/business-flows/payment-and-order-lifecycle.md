@@ -165,7 +165,9 @@ closed: it is spent only on the shop's own orders, never cashed out, topped up o
   takes it below nothing. The shopper reads it at `GET storefront/wallet`, staff at `GET admin/customers/:id/wallet`, and a business
   account's at `GET admin/businesses/:id/wallet`. The admin's customer page shows it in a Customer wallet card under
   the customer's details (wallet brief W8, W19): the balance, what an open PayPal dispute holds and for which order,
-  and each entry with its order, document and note, 20 to a page; there is no Add or Withdraw. Whose wallet an order uses is `walletOwner(buyer)`: the business
+  and each entry with its order, document and note, 20 to a page; there is no Add or Withdraw. Under it, "Owed by the
+  customer" lists each lost PayPal dispute that still leaves them owing (what was owed, paid back and left, and a
+  write-off waiting), only when there is one (`GET admin/customers/:id/owed`, `…/businesses/:id/owed`). Whose wallet an order uses is `walletOwner(buyer)`: the business
   account for an order made for a business, else the person's customer account; an order with neither (a counter
   sale with no customer) refuses wallet money.
 - **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own

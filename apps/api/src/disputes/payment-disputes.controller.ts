@@ -31,6 +31,22 @@ export class PaymentDisputesController {
 		return this.disputes.orderView(id, principal);
 	}
 
+	@Get('customers/:id/owed')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('customer.index')
+	@ApiOperation({ operationId: 'getCustomerOwed', summary: 'What a customer still owes after lost payment disputes' })
+	customerOwed(@Param('id') id: string) {
+		return this.disputes.owedBy(id);
+	}
+
+	@Get('businesses/:id/owed')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('business.index')
+	@ApiOperation({ operationId: 'getBusinessOwed', summary: 'What a business account still owes after lost disputes' })
+	businessOwed(@Param('id') id: string) {
+		return this.disputes.owedBy(id);
+	}
+
 	@Get('disputes/open')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')

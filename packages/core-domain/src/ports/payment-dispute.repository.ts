@@ -13,6 +13,8 @@ export interface PaymentDisputeRepository {
 	listOpen(limit: number): Promise<PaymentDispute[]>;
 	/** Wallet brief W20: lost cases whose write-off waits for a super admin, the oldest asked first. */
 	listWaitingWriteOffs(limit: number): Promise<PaymentDispute[]>;
+	/** Wallet brief W19: lost cases that left the customer owing something, the latest closed first. */
+	listLostOwing(limit: number): Promise<PaymentDispute[]>;
 	/** Refused with `payment_dispute_changed` when someone saved it since `expectedVersion`; saves version + 1. */
 	save(dispute: PaymentDispute, expectedVersion: number, context?: TransactionContext): Promise<PaymentDispute>;
 }

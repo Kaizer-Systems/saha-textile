@@ -13,6 +13,7 @@ import {
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
 	type CreditNote,
+	type CustomerOwedRow,
 	type CreditNoteRefund,
 	type DisputeLostPreview,
 	type Order,
@@ -77,6 +78,8 @@ import { WalletService } from '../wallet/wallet.service';
 
 type Ref = { role: string } | { id: string };
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
+/** W19: how many lost cases a customer's page looks through; lost disputes are few, this is only a ceiling. */
+const LOST_CASES_SCANNED = 500;
 /** W20: a currency's sign for a worklist row ("£" for GBP): zero in that currency, without its digits. */
 const currencySymbol = (code: string): string =>
 	new Intl.NumberFormat('en-IN', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
@@ -554,6 +557,32 @@ export class PaymentDisputesService {
 					answerable: true,
 				});
 			}
+		return rows;
+	}
+
+	/**
+	 * Wallet brief W19: what this customer or business account still owes after lost disputes, one row per case, the
+	 * latest closed first. A case leaves the list once paid back or written off.
+	 */
+	async owedBy(ownerId: string): Promise<CustomerOwedRow[]> {
+		const rows: CustomerOwedRow[] = [];
+		for (const record of await this.records.listLostOwing(LOST_CASES_SCANNED)) {
+			const left = this.owing(record);
+			const order = left > 0 ? await this.orders.findById(record.orderId) : null;
+			if (!order || walletOwner(order.buyer) !== ownerId) continue;
+			const close = record.close as NonNullable<PaymentDispute['close']>;
+			rows.push({
+				disputeId: record.id,
+				caseId: record.caseId,
+				orderId: record.orderId,
+				orderNumber: record.orderNumber,
+				since: close.on,
+				owedINR: close.receivableINR,
+				paidBackINR: Math.round(record.recoveries.reduce((sum, r) => sum + r.amountINR * 100, 0)) / 100,
+				leftINR: left,
+				status: record.writeOff && !record.writeOff.approvedAt ? 'writeOffAsked' : 'owed',
+			});
+		}
 		return rows;
 	}
 

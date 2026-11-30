@@ -220,3 +220,20 @@ export type OrderDisputesView = z.infer<typeof OrderDisputesView>;
 export const DisputeLostPreviewQuery = z.object({ creditNoteId: Id.optional() });
 export type DisputeLostPreviewQuery = z.infer<typeof DisputeLostPreviewQuery>;
 export type ChargebackWriteOffApprove = z.infer<typeof ChargebackWriteOffApprove>;
+
+/**
+ * Wallet brief W19 (approved 30 Nov): what a customer or business account still owes after a lost dispute, as their
+ * page's "Owed by the customer" card lists it: what was owed, paid back and left, and whether a write-off waits.
+ */
+export const CustomerOwedRow = z.object({
+	disputeId: Id,
+	caseId: z.string(),
+	orderId: Id,
+	orderNumber: z.string(),
+	since: IsoDate,
+	owedINR: z.number().nonnegative(),
+	paidBackINR: z.number().nonnegative(),
+	leftINR: z.number().positive(),
+	status: z.enum(['owed', 'writeOffAsked']),
+});
+export type CustomerOwedRow = z.infer<typeof CustomerOwedRow>;

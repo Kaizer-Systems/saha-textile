@@ -31,6 +31,7 @@ import type {
 	DisputeLostPreview,
 	OrderDisputesView,
 	OrderWalletEntry,
+	CustomerOwedRow,
 	WalletView,
 	PaymentDispute,
 	PaymentDisputeCloseWrite,
@@ -214,6 +215,14 @@ export class OrdersGateway {
 			{
 				params,
 			},
+		);
+	}
+
+	/** Wallet brief W19: what a customer or business account still owes after lost PayPal disputes. */
+	owed(owner: WalletOwnerRef): Observable<CustomerOwedRow[]> {
+		const base = owner.kind === 'business' ? 'businesses' : 'customers';
+		return this.http.get<CustomerOwedRow[]>(
+			`${runtimeConfig.apiUrl}/admin/${base}/${encodeURIComponent(owner.id)}/owed`,
 		);
 	}
 
@@ -421,6 +430,16 @@ export function injectWalletQuery(
 	return injectQuery(() => ({
 		queryKey: [...ORDERS_KEY, 'wallet', owner()?.kind, owner()?.id, page(), period()?.from, period()?.to],
 		queryFn: () => firstValueFrom(gateway.wallet(owner() as WalletOwnerRef, page(), period())),
+		enabled: !!owner()?.id,
+	}));
+}
+
+/** Wallet brief W19: the "Owed by the customer" card's read; off until the owner is known. */
+export function injectOwedQuery(owner: () => WalletOwnerRef | null) {
+	const gateway = inject(OrdersGateway);
+	return injectQuery(() => ({
+		queryKey: [...ORDERS_KEY, 'owed', owner()?.kind, owner()?.id],
+		queryFn: () => firstValueFrom(gateway.owed(owner() as WalletOwnerRef)),
 		enabled: !!owner()?.id,
 	}));
 }

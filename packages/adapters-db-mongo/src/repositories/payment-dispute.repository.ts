@@ -67,6 +67,15 @@ export class MongoPaymentDisputeRepository implements PaymentDisputeRepository {
 		return docs.map(disputeOf);
 	}
 
+	async listLostOwing(limit: number): Promise<PaymentDispute[]> {
+		const docs = await PaymentDisputeModel.find({ status: 'lost', 'close.receivableINR': { $gt: 0 } })
+			.sort({ 'close.on': -1, _id: 1 })
+			.limit(limit)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(disputeOf);
+	}
+
 	async save(
 		dispute: PaymentDispute,
 		expectedVersion: number,

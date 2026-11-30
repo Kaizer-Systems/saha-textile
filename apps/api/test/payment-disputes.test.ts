@@ -88,6 +88,7 @@ function setup(options: Options = {}) {
 				[...records.values()].find((r) => r.caseId === caseId) ?? null,
 			listForOrder: async (orderId: string) => [...records.values()].filter((r) => r.orderId === orderId),
 			listOpen: async () => [...records.values()].filter((r) => r.status === 'draft' || r.status === 'open'),
+			listLostOwing: async () => [...records.values()].filter((r) => r.status === 'lost'),
 			listWaitingWriteOffs: async () =>
 				[...records.values()].filter((r) => r.status === 'lost' && !!r.writeOff && !r.writeOff.approvedAt),
 			save: async (record: PaymentDispute, version: number) => {
@@ -783,6 +784,72 @@ describe('after a lost dispute: what the customer owes', () => {
 	});
 });
 
+describe('what a customer still owes after a lost dispute (wallet brief W19)', () => {
+	it('lists the owner’s lost cases with what was owed, paid back and left, and a write-off waiting', async () => {
+		const made = setup({ invoiced: true });
+		const record = await made.service.open('ord_1', open, 'adm_1', NOW);
+		const lost = await made.service.close(
+			record.id,
+			{ outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: null, note: '' },
+			null,
+			NOW,
+		);
+		await made.service.recover(
+			lost.id,
+			{ version: 1, amountINR: 600, on: '2026-12-21', ledgerId: 'led_hdfc', reference: 'UTR123' },
+			null,
+		);
+		expect(await made.service.owedBy('cus_1')).toEqual([
+			{
+				disputeId: lost.id,
+				caseId: 'PP-D-12345',
+				orderId: 'ord_1',
+				orderNumber: 'ST-2611-482190',
+				since: '2026-12-20',
+				owedINR: 10_600,
+				paidBackINR: 600,
+				leftINR: 10_000,
+				status: 'owed',
+			},
+		]);
+		const asked = made.records.get(lost.id) as PaymentDispute;
+		made.records.set(lost.id, {
+			...asked,
+			writeOff: {
+				amountINR: 10_000,
+				reason: 'Unreachable',
+				requestedAt: '2027-01-06T05:00:00.000Z',
+				requestedBy: 'adm_2',
+				approvedAt: null,
+				approvedBy: null,
+				on: null,
+				voucherId: null,
+			},
+		});
+		expect((await made.service.owedBy('cus_1'))[0]?.status).toBe('writeOffAsked');
+		// Someone else's case, and one written off in full, are not theirs to owe.
+		expect(await made.service.owedBy('cus_other')).toEqual([]);
+		made.records.set(lost.id, {
+			...asked,
+			writeOff: {
+				amountINR: 10_000,
+				reason: 'Unreachable',
+				requestedAt: '2027-01-06T05:00:00.000Z',
+				requestedBy: 'adm_2',
+				approvedAt: '2027-01-07T05:00:00.000Z',
+				approvedBy: 'adm_super',
+				on: '2027-01-07',
+				voucherId: 'jv_9',
+			},
+		});
+		expect(await made.service.owedBy('cus_1')).toEqual([]);
+		// An order no longer found owes nothing on this page.
+		const gone = setup({ noOrder: true });
+		gone.records.set(lost.id, asked);
+		expect(await gone.service.owedBy('cus_1')).toEqual([]);
+	});
+});
+
 describe('payment dispute routes', () => {
 	it('passes each call on with the signed-in staff member', async () => {
 		const calls: unknown[][] = [];
@@ -811,6 +878,11 @@ describe('payment dispute routes', () => {
 		expect(await controller.recover('pdp_1', {} as never)).toBe('recover');
 		expect(await controller.writeOff('pdp_1', {} as never, who)).toBe('writeOff');
 		expect(await controller.approve('pdp_1', {} as never, who)).toBe('approveWriteOff');
+		expect([await controller.customerOwed('cus_1'), await controller.businessOwed('biz_1')]).toEqual([
+			'owedBy',
+			'owedBy',
+		]);
+		calls.splice(-2, 2);
 		expect(calls.map((c) => c.at(-1))).toEqual([who, 'listOpen', 'adm_1', null, 'adm_1', null, who, who]);
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);

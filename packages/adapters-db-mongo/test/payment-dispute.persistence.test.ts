@@ -132,6 +132,31 @@ describe.skipIf(!hasMongoEnv())('payment disputes persistence (integration, rs0)
 		expect(await repo.listWaitingWriteOffs(1)).toHaveLength(1);
 	});
 
+	it('lists lost cases that left something owed, the latest closed first (wallet brief W19)', async () => {
+		await PaymentDisputeModel.deleteMany({});
+		const close = (on: string, receivableINR: number) => ({
+			outcome: 'lost',
+			on,
+			at: `${on}T05:00:00.000Z`,
+			voucherId: 'jv_close',
+			walletINR: 0,
+			advanceINR: 0,
+			creditNoteINR: 0,
+			receivableINR,
+			differenceINR: 0,
+		});
+		const older = await repo.insert(
+			dispute({ caseId: 'PP-L-1', status: 'lost', close: close('2026-12-18', 5_500) } as never),
+		);
+		const newer = await repo.insert(
+			dispute({ caseId: 'PP-L-2', status: 'lost', close: close('2026-12-20', 900) } as never),
+		);
+		await repo.insert(dispute({ caseId: 'PP-L-3', status: 'lost', close: close('2026-12-21', 0) } as never));
+		await repo.insert(dispute({ caseId: 'PP-L-4', status: 'open' }));
+		expect((await repo.listLostOwing(10)).map((d) => d.id)).toEqual([newer.id, older.id]);
+		expect(await repo.listLostOwing(1)).toHaveLength(1);
+	});
+
 	it('passes on any other write error unchanged', async () => {
 		await expect(repo.insert(dispute({ id: undefined as never, caseId: 'PP-X' }))).rejects.toThrow();
 	});

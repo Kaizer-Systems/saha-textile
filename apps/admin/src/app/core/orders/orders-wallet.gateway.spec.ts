@@ -18,6 +18,13 @@ describe('the wallet card’s read', () => {
 		gateway.wallet({ kind: 'customer', id: 'cus 1' }).subscribe();
 		gateway.wallet({ kind: 'business', id: 'biz_1' }, 3).subscribe();
 		gateway.wallet({ kind: 'business', id: 'biz_1' }, 1, { from: '2026-04-01', to: '2026-11-30' }).subscribe();
+		gateway.owed({ kind: 'customer', id: 'cus_1' }).subscribe();
+		gateway.owed({ kind: 'business', id: 'biz_1' }).subscribe();
+		expect(get.mock.calls.slice(-2)).toEqual([
+			[`${runtimeConfig.apiUrl}/admin/customers/cus_1/owed`],
+			[`${runtimeConfig.apiUrl}/admin/businesses/biz_1/owed`],
+		]);
+		get.mock.calls.splice(-2, 2);
 		expect(get.mock.calls).toEqual([
 			[
 				`${runtimeConfig.apiUrl}/admin/customers/cus%201/wallet`,

@@ -82,3 +82,4 @@ export * from './location-stock.model';
 export * from './payment-dispute.model';
 export * from './paypal-refund.model';
 export * from './wallet.model';
+export * from './insights.model';

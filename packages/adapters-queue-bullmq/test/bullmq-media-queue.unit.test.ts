@@ -131,6 +131,8 @@ describe('BullMqMediaJobQueue', () => {
 			'page-go-live-waiting',
 			'page-builder-nightly',
 			'fx-fetch-due',
+			'insights-refresh',
+			'insights-nightly',
 		]);
 	});
 

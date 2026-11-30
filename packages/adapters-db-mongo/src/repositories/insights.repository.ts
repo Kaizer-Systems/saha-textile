@@ -1,0 +1,1496 @@
+import {
+	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
+	type I18nString,
+	type InsightBoard,
+	type InsightDimension,
+	type InsightFilters,
+	type InsightLabel,
+	type InsightNote,
+	type InsightRange,
+	type InsightSavedChart,
+	InsightSettings,
+	PURCHASED_STORED_ORDER_STATUSES,
+	type SaveInsightBoardRequest,
+	type SaveInsightChartRequest,
+	type SaveInsightSettingsRequest,
+} from '@saha-textile/contracts';
+import {
+	addDays,
+	buildSalesRows,
+	eachDay,
+	emptySums,
+	type InsightDelivery,
+	type InsightEventFacts,
+	type InsightExpenseLine,
+	type InsightGroup,
+	type InsightOrderPath,
+	type InsightRefreshMode,
+	type InsightRefreshState,
+	type InsightSalesRow,
+	InsightStaleRevisionError,
+	type InsightSlice,
+	type InsightStockItem,
+	type InsightSummaryLine,
+	type InsightSums,
+	type InsightSupplierFacts,
+	type InsightsRepository,
+	indiaDay,
+	insightCustomerKey,
+} from '@saha-textile/core-domain';
+
+import { toOrder } from '../mappers';
+import {
+	AccountGroupModel,
+	AnalyticsDailyAggregateModel,
+	AttributeDefinitionModel,
+	CategoryModel,
+	CreditNoteModel,
+	CustomerModel,
+	InsightBoardModel,
+	InsightChartModel,
+	InsightNoteModel,
+	InsightSettingModel,
+	InventoryCostLayerModel,
+	InventoryLedgerModel,
+	JournalLineModel,
+	LedgerModel,
+	type OrderDoc,
+	OrderModel,
+	OrderReturnModel,
+	PaymentModel,
+	ProductModel,
+	ProductVariantModel,
+	PurchaseInvoiceModel,
+	PurchaseOrderModel,
+	PurchaseReturnModel,
+	SearchQueryAggregateModel,
+	ShipmentModel,
+	ShopEventModel,
+	StockAlertModel,
+	SupplierModel,
+	WishlistItemModel,
+} from '../models/index';
+
+/* ------------------------------------------------------------------ fields ---- */
+
+/** Filter bar field → summary field. */
+const FILTER_FIELDS: Record<Exclude<keyof InsightFilters, 'exclude'>, string> = {
+	kind: 'dims.kindId',
+	category: 'dims.categoryPath',
+	product: 'dims.productId',
+	state: 'dims.state',
+	city: 'dims.city',
+	country: 'dims.country',
+	market: 'dims.market',
+	channel: 'dims.channel',
+	customerType: 'dims.customerType',
+	payment: 'dims.payment',
+	currency: 'dims.currency',
+	fabric: 'dims.fabric',
+	colour: 'dims.colour',
+	occasion: 'dims.occasion',
+	priceBand: 'dims.priceBand',
+	saleEvent: 'dims.saleEventId',
+	coupon: 'dims.coupons',
+	supplier: 'dims.supplierId',
+};
+
+/** Grouping → summary field. */
+const DIM_FIELDS: Record<InsightDimension, string> = {
+	day: '$date',
+	week: '$dims.week',
+	month: '$dims.month',
+	quarter: '$dims.quarter',
+	fy: '$dims.fy',
+	weekday: '$dims.weekday',
+	hour: '$dims.hour',
+	kind: '$dims.kindId',
+	category: '$dims.categoryId',
+	product: '$dims.productId',
+	state: '$dims.state',
+	city: '$dims.city',
+	country: '$dims.country',
+	market: '$dims.market',
+	channel: '$dims.channel',
+	payment: '$dims.payment',
+	currency: '$dims.currency',
+	customerType: '$dims.customerType',
+	priceBand: '$dims.priceBand',
+	fabric: '$dims.fabric',
+	colour: '$dims.colour',
+	occasion: '$dims.occasion',
+	saleEvent: '$dims.saleEventId',
+	supplier: '$dims.supplierId',
+};
+
+const SUM_FIELDS = [
+	'sales',
+	'taxable',
+	'gst',
+	'coupon',
+	'saleDiscount',
+	'pieces',
+	'cost',
+	'shipping',
+	'fees',
+	'markup',
+] as const;
+
+/** Returns that count: the goods came back. */
+const RETURNED_STATUSES = ['received', 'checked', 'credit_note', 'refunded'];
+const PAID_PAYMENT_STATES = ['received', 'partRefunded', 'refunded'];
+const DAY_MS = 86_400_000;
+
+/** Builds the `$match` for a slice of one grain. */
+export function sliceMatch(grain: 'sales' | 'returns', slice: InsightSlice): Record<string, unknown> {
+	const match: Record<string, unknown> = { grain, date: { $gte: slice.range.from, $lte: slice.range.to } };
+	for (const [name, field] of Object.entries(FILTER_FIELDS)) {
+		const value = slice.filters[name as keyof typeof FILTER_FIELDS];
+		if (value !== undefined) match[field] = value;
+	}
+	const excluded = new Map<string, unknown[]>();
+	for (const item of slice.filters.exclude ?? []) {
+		const at = item.indexOf(':');
+		const field = FILTER_FIELDS[item.slice(0, at) as keyof typeof FILTER_FIELDS];
+		if (!field) continue;
+		excluded.set(field, [...(excluded.get(field) ?? []), item.slice(at + 1)]);
+	}
+	for (const [field, values] of excluded) {
+		const kept = match[field];
+		match[field] = kept === undefined ? { $nin: values } : { $eq: kept, $nin: values };
+	}
+	return match;
+}
+
+function sumsOf(row: Record<string, unknown>): InsightSums {
+	const sums = emptySums();
+	for (const field of [...SUM_FIELDS, 'orders', 'customers', 'newCustomers'] as const)
+		sums[field] = Number(row[field]);
+	return sums;
+}
+
+export const daysBetween = (from: string, to: string) =>
+	Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+export const asDay = (value: unknown): string | null => {
+	if (value instanceof Date) return indiaDay(value);
+	if (typeof value === 'string' && value.length >= 10) return value.length === 10 ? value : indiaDay(new Date(value));
+	return null;
+};
+/** The ISO instant a day starts in India, for collections that keep times as text. */
+export const isoAt = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
+const amountOf = (payment: { amountINR?: number }): number =>
+	typeof payment.amountINR === 'number' ? payment.amountINR : 0;
+export const supplierName = (doc: Record<string, unknown>): string =>
+	String(doc.tradeName || doc.shortName || doc.legalName || doc._id);
+
+/* ------------------------------------------------------------------- types ---- */
+
+interface ProductRow {
+	_id: string;
+	title?: I18nString;
+	soldBy?: 'piece' | 'metre';
+	categoryIds?: string[];
+	attributes?: Array<{ code?: string; terms?: Array<{ code?: string; isBase?: boolean }> }>;
+}
+interface VariantRow {
+	_id: string;
+	productId: string;
+	sku: string;
+	optionSelections?: Array<{ attributeCode: string; termCode: string }>;
+	stock?: { quantity?: number };
+}
+interface CostLayerRow {
+	variantId: string;
+	purchaseInvoiceId?: string | null;
+	unitCostINR: number;
+	quantityReceived: number;
+	quantityRemaining: number;
+	receivedAt?: Date;
+}
+
+/** A product's base term per attribute: the term marked base, else the first. */
+export function productTerms(product: ProductRow): Record<string, string> {
+	const terms: Record<string, string> = {};
+	for (const attribute of product.attributes ?? []) {
+		const list = attribute.terms ?? [];
+		const term = list.find((item) => item.isBase) ?? list[0];
+		if (attribute.code && term?.code) terms[attribute.code] = term.code;
+	}
+	return terms;
+}
+
+export function variantTerms(variant: VariantRow | undefined): Record<string, string> {
+	return Object.fromEntries((variant?.optionSelections ?? []).map((item) => [item.attributeCode, item.termCode]));
+}
+
+/** Rupees PayPal kept on a payment: the fee times the payment's own rate, or by the share of rupees received. */
+export function paypalFeeINR(paypal: Record<string, unknown> | null | undefined): number {
+	const fee = Number(paypal?.paypalFee ?? 0);
+	if (!fee) return 0;
+	const rate = paypal?.exchangeRate as { targetCurrency?: string; value?: number } | null | undefined;
+	if (rate?.targetCurrency === 'INR' && rate.value) return fee * rate.value;
+	const receivable = Number(paypal?.receivableINR ?? 0);
+	const net = Number(paypal?.netAmount ?? 0);
+	return receivable && net ? (fee * receivable) / net : 0;
+}
+
+/* -------------------------------------------------------------- repository ---- */
+
+export class MongoInsightsRepository implements InsightsRepository {
+	/** Orders written per round; small in tests to walk several rounds. */
+	constructor(private readonly batchSize = 400) {}
+
+	/* ----- refresh ----- */
+
+	async refresh(input: {
+		mode: InsightRefreshMode;
+		settings: InsightSettings;
+		now: Date;
+	}): Promise<{ orders: number; rows: number }> {
+		const state = await this.refreshState();
+		const since =
+			input.mode === 'recent'
+				? new Date(input.now.getTime() - 35 * DAY_MS)
+				: input.mode === 'changed' && state.watermark
+					? new Date(state.watermark)
+					: null;
+		if (input.mode === 'all')
+			await AnalyticsDailyAggregateModel.deleteMany({ grain: { $in: ['sales', 'returns'] } }).exec();
+		const filter = since
+			? input.mode === 'recent'
+				? { createdAt: { $gte: since } }
+				: { updatedAt: { $gt: since } }
+			: {};
+		const categories = await this.categoryPaths();
+		let orders = 0;
+		let rows = 0;
+		let watermark = state.watermark;
+		for (let skip = 0; ; skip += this.batchSize) {
+			const docs = await OrderModel.find(filter)
+				.sort({ updatedAt: 1, _id: 1 })
+				.skip(skip)
+				.limit(this.batchSize)
+				.lean<OrderDoc[]>()
+				.exec();
+			if (!docs.length) break;
+			rows += await this.rewrite(docs, categories, input.settings);
+			orders += docs.length;
+			const last = docs[docs.length - 1]?.updatedAt;
+			if (input.mode !== 'recent' && last && (!watermark || last.toISOString() > watermark))
+				watermark = last.toISOString();
+			if (docs.length < this.batchSize) break;
+		}
+		await InsightSettingModel.updateOne(
+			{ _id: 'refresh' },
+			{ $set: { watermark, refreshedAt: input.now.toISOString() } },
+			{ upsert: true },
+		).exec();
+		return { orders, rows };
+	}
+
+	async refreshState(): Promise<InsightRefreshState> {
+		const doc = await InsightSettingModel.findById('refresh')
+			.lean<{ watermark?: string | null; refreshedAt?: string | null }>()
+			.exec();
+		return { watermark: doc?.watermark ?? null, refreshedAt: doc?.refreshedAt ?? null };
+	}
+
+	private async categoryPaths(): Promise<Map<string, string[]>> {
+		const docs = await CategoryModel.find({}, { path: 1 }).lean<Array<{ _id: string; path?: string[] }>>().exec();
+		return new Map(docs.map((doc) => [doc._id, doc.path?.length ? doc.path : [doc._id]]));
+	}
+
+	/** Deletes and writes the rows of one batch of orders. */
+	private async rewrite(
+		docs: OrderDoc[],
+		categories: Map<string, string[]>,
+		settings: InsightSettings,
+	): Promise<number> {
+		const orders = docs.map(toOrder);
+		const ids = orders.map((order) => order.id);
+		const paid = orders.filter((order) => PURCHASED_STORED_ORDER_STATUSES.includes(order.status));
+		const productIds = [...new Set(paid.flatMap((order) => order.lines.map((line) => line.productId)))];
+		const variantIds = [
+			...new Set(
+				paid.flatMap((order) => order.lines.flatMap((line) => (line.variationId ? [line.variationId] : []))),
+			),
+		];
+		const [products, variants, layers, payments, firsts, returns] = await Promise.all([
+			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, categoryIds: 1, attributes: 1 })
+				.lean<ProductRow[]>()
+				.exec(),
+			ProductVariantModel.find({ _id: { $in: variantIds } }, { optionSelections: 1, productId: 1, sku: 1 })
+				.lean<VariantRow[]>()
+				.exec(),
+			InventoryCostLayerModel.find({ variantId: { $in: variantIds } })
+				.sort({ receivedAt: 1 })
+				.lean<CostLayerRow[]>()
+				.exec(),
+			PaymentModel.find({ orderId: { $in: ids }, state: { $in: PAID_PAYMENT_STATES } })
+				.lean<
+					Array<{
+						orderId: string;
+						method?: string;
+						amountINR?: number;
+						paypal?: Record<string, unknown> | null;
+					}>
+				>()
+				.exec(),
+			this.firstOrders(paid),
+			OrderReturnModel.find({ orderId: { $in: ids }, status: { $in: RETURNED_STATUSES } })
+				.lean<
+					Array<{
+						_id: string;
+						orderId: string;
+						createdAt?: string;
+						lines?: Array<{ lineId: string; quantity: number; unitPriceINR: number }>;
+					}>
+				>()
+				.exec(),
+		]);
+		const invoiceIds = [
+			...new Set(layers.flatMap((layer) => (layer.purchaseInvoiceId ? [layer.purchaseInvoiceId] : []))),
+		];
+		const invoices = await PurchaseInvoiceModel.find({ _id: { $in: invoiceIds } }, { supplierId: 1 })
+			.lean<Array<{ _id: string; supplierId?: string }>>()
+			.exec();
+		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId ?? null]));
+		const productById = new Map(products.map((product) => [product._id, product]));
+		const variantById = new Map(variants.map((variant) => [variant._id, variant]));
+		const supplierOf = new Map<string, string | null>();
+		const cost = new Map<string, { value: number; pieces: number }>();
+		for (const layer of layers) {
+			if (layer.purchaseInvoiceId)
+				supplierOf.set(layer.variantId, supplierOfInvoice.get(layer.purchaseInvoiceId) ?? null);
+			const entry = cost.get(layer.variantId) ?? { value: 0, pieces: 0 };
+			entry.value += layer.unitCostINR * layer.quantityReceived;
+			entry.pieces += layer.quantityReceived;
+			cost.set(layer.variantId, entry);
+		}
+		const paymentsOf = new Map<string, typeof payments>();
+		for (const payment of payments)
+			paymentsOf.set(payment.orderId, [...(paymentsOf.get(payment.orderId) ?? []), payment]);
+
+		const rows: InsightSalesRow[] = [];
+		for (const order of paid) {
+			const mine = paymentsOf.get(order.id) ?? [];
+			const main = [...mine].sort((a, b) => amountOf(b) - amountOf(a))[0];
+			const placedAt = new Date(order.createdAt as string);
+			const customer = insightCustomerKey(order);
+			rows.push(
+				...buildSalesRows(order, {
+					placedAt,
+					// A paid order is among its customer's paid orders, so the first is always found.
+					firstOrder: customer === null || (firsts.get(customer) as number) >= placedAt.getTime(),
+					categoryPath: (id) => categories.get(id) ?? [id],
+					kindLevel: settings.kindLevel,
+					product: (id) => {
+						const product = productById.get(id);
+						return product
+							? {
+									soldBy: product.soldBy ?? 'piece',
+									categoryIds: product.categoryIds ?? [],
+									terms: productTerms(product),
+								}
+							: null;
+					},
+					variantTerms: (id) => variantTerms(variantById.get(id)),
+					attributeRoles: settings.attributeRoles,
+					supplierOf: (id) => supplierOf.get(id) ?? null,
+					averageCost: (id) => {
+						const entry = cost.get(id);
+						return entry && entry.pieces > 0 ? entry.value / entry.pieces : null;
+					},
+					payment: {
+						method: main?.method === 'gateway' ? (order.gateway ?? 'gateway') : (main?.method ?? 'unpaid'),
+						feesINR: mine.reduce((total, payment) => total + paypalFeeINR(payment.paypal), 0),
+					},
+					defaultGstPercent: 5,
+				}),
+			);
+		}
+		const byLine = new Map(rows.map((row) => [row.key, row]));
+		const returnRows = returns.flatMap((item) =>
+			(item.lines ?? []).flatMap((line) => {
+				const sale = byLine.get(`${item.orderId}:${line.lineId}`);
+				const day = asDay(item.createdAt);
+				if (!sale || !day) return [];
+				return [
+					{
+						key: `${item._id}:${line.lineId}`,
+						date: day,
+						dims: sale.dims,
+						metrics: { returns: line.quantity * line.unitPriceINR, returnedPieces: line.quantity },
+					},
+				];
+			}),
+		);
+		const now = new Date();
+		await AnalyticsDailyAggregateModel.deleteMany({
+			grain: { $in: ['sales', 'returns'] },
+			'dims.orderId': { $in: ids },
+		}).exec();
+		const docsToWrite = [
+			...rows.map((row) => ({
+				_id: `${row.date}:sales:${row.key}`,
+				date: row.date,
+				grain: 'sales',
+				key: row.key,
+				dims: row.dims,
+				metrics: row.metrics,
+				updatedAt: now,
+				expiresAt: null,
+			})),
+			...returnRows.map((row) => ({
+				_id: `${row.date}:returns:${row.key}`,
+				date: row.date,
+				grain: 'returns',
+				key: row.key,
+				dims: row.dims,
+				metrics: row.metrics,
+				updatedAt: now,
+				expiresAt: null,
+			})),
+		];
+		if (docsToWrite.length) await AnalyticsDailyAggregateModel.insertMany(docsToWrite, { ordered: false });
+		return docsToWrite.length;
+	}
+
+	/** Each customer's first paid order time, over all their orders. */
+	private async firstOrders(orders: ReturnType<typeof toOrder>[]): Promise<Map<string, number>> {
+		const keys = [
+			...new Set(
+				orders.flatMap((order) => {
+					const key = insightCustomerKey(order);
+					return key ? [key] : [];
+				}),
+			),
+		];
+		if (!keys.length) return new Map();
+		const plain = keys.filter((key) => !key.startsWith('business:'));
+		const businesses = keys
+			.filter((key) => key.startsWith('business:'))
+			.map((key) => key.slice('business:'.length));
+		const rows = await OrderModel.aggregate<{ _id: string; first: Date }>([
+			{
+				$match: {
+					status: { $in: [...PURCHASED_STORED_ORDER_STATUSES] },
+					$or: [
+						{ 'buyer.customerId': { $in: plain } },
+						{ userId: { $in: plain } },
+						{ 'buyer.businessId': { $in: businesses } },
+					],
+				},
+			},
+			{
+				$group: {
+					_id: {
+						$ifNull: [
+							'$buyer.customerId',
+							{
+								$ifNull: [
+									'$userId',
+									{ $concat: ['business:', { $ifNull: ['$buyer.businessId', ''] }] },
+								],
+							},
+						],
+					},
+					first: { $min: '$createdAt' },
+				},
+			},
+		]).exec();
+		return new Map(rows.map((row) => [row._id, new Date(row.first).getTime()]));
+	}
+
+	/* ----- summary reads ----- */
+
+	async grouped(
+		slice: InsightSlice,
+		dim: InsightDimension | null,
+		split: InsightDimension | null,
+	): Promise<InsightGroup[]> {
+		const sums = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$metrics.${field}` }]));
+		const carried = Object.fromEntries(SUM_FIELDS.map((field) => [field, { $sum: `$${field}` }]));
+		const rows = await AnalyticsDailyAggregateModel.aggregate<
+			Record<string, unknown> & { _id: { k: unknown; s: unknown } }
+		>([
+			{ $match: sliceMatch('sales', slice) },
+			{
+				$group: {
+					_id: {
+						k: dim ? { $ifNull: [DIM_FIELDS[dim], null] } : null,
+						s: split ? { $ifNull: [DIM_FIELDS[split], null] } : null,
+						o: '$dims.orderId',
+						c: '$dims.customerId',
+						n: '$dims.customerType',
+					},
+					...sums,
+				},
+			},
+			{
+				$group: {
+					_id: { k: '$_id.k', s: '$_id.s' },
+					...carried,
+					orders: { $sum: 1 },
+					customers: { $addToSet: '$_id.c' },
+					newCustomers: { $addToSet: { $cond: [{ $eq: ['$_id.n', 'new'] }, '$_id.c', '$$REMOVE'] } },
+				},
+			},
+			{
+				$addFields: {
+					customers: { $size: { $setDifference: ['$customers', [null]] } },
+					newCustomers: { $size: { $setDifference: ['$newCustomers', [null]] } },
+				},
+			},
+		]).exec();
+		return rows.map((row) => ({
+			key: row._id.k === null ? null : String(row._id.k),
+			split: row._id.s === null ? null : String(row._id.s),
+			sums: sumsOf(row),
+		}));
+	}
+
+	async returnsByDay(slice: InsightSlice): Promise<Array<{ day: string; amount: number; pieces: number }>> {
+		const rows = await this.returnsGroupedBy(slice, '$date');
+		return rows
+			.map((row) => ({ day: String(row.key), amount: row.amount, pieces: row.pieces }))
+			.sort((a, b) => a.day.localeCompare(b.day));
+	}
+
+	async returnsGrouped(
+		slice: InsightSlice,
+		dim: InsightDimension,
+	): Promise<Array<{ key: string | null; amount: number; pieces: number }>> {
+		return this.returnsGroupedBy(slice, DIM_FIELDS[dim]);
+	}
+
+	private async returnsGroupedBy(
+		slice: InsightSlice,
+		field: string,
+	): Promise<Array<{ key: string | null; amount: number; pieces: number }>> {
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: unknown; amount: number; pieces: number }>([
+			{ $match: sliceMatch('returns', slice) },
+			{
+				$group: {
+					_id: { $ifNull: [field, null] },
+					amount: { $sum: '$metrics.returns' },
+					pieces: { $sum: '$metrics.returnedPieces' },
+				},
+			},
+		]).exec();
+		return rows.map((row) => ({
+			key: row._id === null ? null : String(row._id),
+			amount: row.amount,
+			pieces: row.pieces,
+		}));
+	}
+
+	async orderKinds(slice: InsightSlice): Promise<Array<{ orderId: string; kinds: string[]; sales: number }>> {
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{
+			_id: string;
+			kinds: Array<string | null>;
+			sales: number;
+		}>([
+			{ $match: sliceMatch('sales', slice) },
+			{
+				$group: {
+					_id: '$dims.orderId',
+					kinds: { $addToSet: '$dims.kindId' },
+					sales: { $sum: '$metrics.sales' },
+				},
+			},
+			{ $sort: { _id: 1 } },
+			{ $limit: 50_000 },
+		]).exec();
+		return rows.map((row) => ({
+			orderId: row._id,
+			kinds: row.kinds.filter((kind): kind is string => kind !== null),
+			sales: row.sales,
+		}));
+	}
+
+	async customerOrders(
+		slice: InsightSlice,
+	): Promise<Array<{ customerId: string; orders: Array<{ day: string; sales: number }> }>> {
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{
+			_id: string;
+			orders: Array<{ day: string; sales: number }>;
+		}>([
+			{ $match: { ...sliceMatch('sales', slice), 'dims.customerId': { $ne: null } } },
+			{
+				$group: {
+					_id: { c: '$dims.customerId', o: '$dims.orderId' },
+					day: { $min: '$date' },
+					sales: { $sum: '$metrics.sales' },
+				},
+			},
+			{ $sort: { day: 1 } },
+			{ $group: { _id: '$_id.c', orders: { $push: { day: '$day', sales: '$sales' } } } },
+			{ $limit: 200_000 },
+		]).exec();
+		return rows.map((row) => ({ customerId: row._id, orders: row.orders }));
+	}
+
+	async variantDaily(
+		range: InsightRange,
+	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>> {
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{
+			_id: { v: string; p: string; d: string };
+			pieces: number;
+			sales: number;
+		}>([
+			{ $match: { grain: 'sales', date: { $gte: range.from, $lte: range.to }, 'dims.variantId': { $ne: null } } },
+			{
+				$group: {
+					_id: { v: '$dims.variantId', p: '$dims.productId', d: '$date' },
+					pieces: { $sum: '$metrics.pieces' },
+					sales: { $sum: '$metrics.sales' },
+				},
+			},
+		]).exec();
+		return rows.map((row) => ({
+			variantId: row._id.v,
+			productId: row._id.p,
+			day: row._id.d,
+			pieces: row.pieces,
+			sales: row.sales,
+		}));
+	}
+
+	/* ----- labels ----- */
+
+	async summaryLines(grain: 'sales' | 'returns', range: InsightRange, limit: number): Promise<InsightSummaryLine[]> {
+		return AnalyticsDailyAggregateModel.find(
+			{ grain, date: { $gte: range.from, $lte: range.to } },
+			{ _id: 0, date: 1, dims: 1, metrics: 1 },
+		)
+			.sort({ date: 1, _id: 1 })
+			.limit(limit)
+			.lean<InsightSummaryLine[]>()
+			.exec();
+	}
+
+	async reportNames(
+		orderIds: readonly string[],
+		customerIds: readonly string[],
+	): Promise<{ orders: Record<string, string>; customers: Record<string, string> }> {
+		const [orders, customers] = await Promise.all([
+			orderIds.length
+				? OrderModel.find({ _id: { $in: [...orderIds] } }, { orderNumber: 1 })
+						.lean<Array<{ _id: string; orderNumber: string }>>()
+						.exec()
+				: [],
+			customerIds.length
+				? CustomerModel.find({ _id: { $in: [...customerIds] } }, { displayName: 1 })
+						.lean<Array<{ _id: string; displayName?: string }>>()
+						.exec()
+				: [],
+		]);
+		return {
+			orders: Object.fromEntries(orders.map((order) => [order._id, order.orderNumber])),
+			customers: Object.fromEntries(
+				customers.flatMap((customer) => (customer.displayName ? [[customer._id, customer.displayName]] : [])),
+			),
+		};
+	}
+
+	async labels(dim: InsightDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>> {
+		if (!keys.length) return {};
+		const list = [...keys];
+		switch (dim) {
+			case 'kind':
+			case 'category': {
+				const docs = await CategoryModel.find({ _id: { $in: list } }, { name: 1 })
+					.lean<Array<{ _id: string; name: I18nString }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name]));
+			}
+			case 'product': {
+				const docs = await ProductModel.find({ _id: { $in: list } }, { title: 1 })
+					.lean<Array<{ _id: string; title: I18nString }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, doc.title]));
+			}
+			case 'supplier': {
+				const docs = await SupplierModel.find({ _id: { $in: list } })
+					.lean<Array<Record<string, unknown> & { _id: string }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, supplierName(doc)]));
+			}
+			case 'saleEvent': {
+				const docs = await ShopEventModel.find({ _id: { $in: list } }, { name: 1, title: 1 })
+					.lean<Array<{ _id: string; name?: string; title?: I18nString }>>()
+					.exec();
+				return Object.fromEntries(
+					docs.map((doc) => [doc._id, doc.title?.en ? doc.title : String(doc.name ?? doc._id)]),
+				);
+			}
+			case 'fabric':
+			case 'colour':
+			case 'occasion': {
+				const docs = await AttributeDefinitionModel.find({ 'terms.code': { $in: list } }, { terms: 1 })
+					.sort({ code: 1 })
+					.lean<Array<{ terms: Array<{ code: string; label: I18nString }> }>>()
+					.exec();
+				const out: Record<string, InsightLabel> = {};
+				for (const doc of docs)
+					for (const term of doc.terms)
+						if (list.includes(term.code) && !out[term.code]) out[term.code] = term.label;
+				return out;
+			}
+			case 'state': {
+				const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string; name: string | null }>([
+					{ $match: { grain: 'sales', 'dims.state': { $in: list } } },
+					{ $group: { _id: '$dims.state', name: { $last: '$dims.stateName' } } },
+				]).exec();
+				return Object.fromEntries(rows.filter((row) => row.name).map((row) => [row._id, row.name as string]));
+			}
+			default:
+				return {};
+		}
+	}
+
+	async swatches(keys: readonly string[]): Promise<Record<string, string>> {
+		if (!keys.length) return {};
+		const list = [...keys];
+		const docs = await AttributeDefinitionModel.find({ 'terms.code': { $in: list } }, { terms: 1 })
+			.sort({ code: 1 })
+			.lean<Array<{ terms: Array<{ code: string; hex?: string | null }> }>>()
+			.exec();
+		const out: Record<string, string> = {};
+		for (const doc of docs)
+			for (const term of doc.terms)
+				if (term.hex && list.includes(term.code) && !out[term.code]) out[term.code] = term.hex;
+		return out;
+	}
+
+	async kinds(level: number): Promise<Array<{ id: string; label: I18nString }>> {
+		const docs = await CategoryModel.find({ depth: level - 1 }, { name: 1, displayOrder: 1 })
+			.sort({ displayOrder: 1, _id: 1 })
+			.lean<Array<{ _id: string; name: I18nString }>>()
+			.exec();
+		return docs.map((doc) => ({ id: doc._id, label: doc.name }));
+	}
+
+	async attributes(): Promise<Array<{ code: string; name: I18nString }>> {
+		const docs = await AttributeDefinitionModel.find({}, { code: 1, label: 1 })
+			.sort({ code: 1 })
+			.lean<Array<{ code: string; label: I18nString }>>()
+			.exec();
+		return docs.map((doc) => ({ code: doc.code, name: doc.label }));
+	}
+
+	/* ----- stock ----- */
+
+	async stock(): Promise<InsightStockItem[]> {
+		const variants = await ProductVariantModel.find(
+			{ status: 'live', 'stock.tracked': true },
+			{ productId: 1, sku: 1, stock: 1, optionSelections: 1 },
+		)
+			.lean<VariantRow[]>()
+			.exec();
+		const variantIds = variants.map((variant) => variant._id);
+		const productIds = [...new Set(variants.map((variant) => variant.productId))];
+		const [products, layers, openOrders, entries, lastSold, categories] = await Promise.all([
+			ProductModel.find({ _id: { $in: productIds }, status: 'live' }, { title: 1, categoryIds: 1, attributes: 1 })
+				.lean<ProductRow[]>()
+				.exec(),
+			InventoryCostLayerModel.find({ variantId: { $in: variantIds } })
+				.sort({ receivedAt: 1 })
+				.lean<CostLayerRow[]>()
+				.exec(),
+			// The purchase-order schema doesn't declare `lines`, so the filter must be kept explicitly.
+			PurchaseOrderModel.find(
+				{ status: { $in: ['sent', 'part_received'] }, 'lines.variantId': { $in: variantIds } },
+				{ lines: 1 },
+				{ strictQuery: false },
+			)
+				.lean<Array<{ lines: Array<{ variantId?: string; quantity?: number; receivedQuantity?: number }> }>>()
+				.exec(),
+			PurchaseInvoiceModel.find(
+				{ status: 'posted', purchaseOrderId: { $ne: null }, 'lines.variantId': { $in: variantIds } },
+				{ purchaseOrderId: 1, goodsReceivedOn: 1, billDate: 1, lines: 1 },
+			)
+				.lean<
+					Array<{
+						purchaseOrderId: string;
+						goodsReceivedOn?: string;
+						billDate?: string;
+						lines: Array<{ variantId?: string }>;
+					}>
+				>()
+				.exec(),
+			AnalyticsDailyAggregateModel.aggregate<{ _id: string; day: string }>([
+				{ $match: { grain: 'sales', 'dims.variantId': { $in: variantIds } } },
+				{ $group: { _id: '$dims.variantId', day: { $max: '$date' } } },
+			]).exec(),
+			this.categoryPaths(),
+		]);
+		const purchaseOrders = await PurchaseOrderModel.find(
+			{ _id: { $in: entries.map((entry) => entry.purchaseOrderId) } },
+			{ createdAt: 1, sentAt: 1 },
+		)
+			.lean<Array<{ _id: string; createdAt?: string; sentAt?: string | null }>>()
+			.exec();
+		const orderedOn = new Map(purchaseOrders.map((order) => [order._id, asDay(order.sentAt ?? order.createdAt)]));
+		const lead = new Map<string, number[]>();
+		for (const entry of entries) {
+			const from = orderedOn.get(entry.purchaseOrderId);
+			const to = asDay(entry.goodsReceivedOn ?? entry.billDate);
+			if (!from || !to) continue;
+			for (const line of entry.lines)
+				if (line.variantId)
+					lead.set(line.variantId, [...(lead.get(line.variantId) ?? []), Math.max(0, daysBetween(from, to))]);
+		}
+		const onOrder = new Map<string, number>();
+		for (const order of openOrders)
+			for (const line of order.lines)
+				if (line.variantId)
+					onOrder.set(
+						line.variantId,
+						(onOrder.get(line.variantId) ?? 0) +
+							Math.max(0, Number(line.quantity ?? 0) - Number(line.receivedQuantity ?? 0)),
+					);
+		const invoiceIds = [
+			...new Set(layers.flatMap((layer) => (layer.purchaseInvoiceId ? [layer.purchaseInvoiceId] : []))),
+		];
+		const invoices = await PurchaseInvoiceModel.find({ _id: { $in: invoiceIds } }, { supplierId: 1 })
+			.lean<Array<{ _id: string; supplierId?: string }>>()
+			.exec();
+		const suppliers = await SupplierModel.find({
+			_id: { $in: [...new Set(invoices.flatMap((invoice) => (invoice.supplierId ? [invoice.supplierId] : [])))] },
+		})
+			.lean<Array<Record<string, unknown> & { _id: string }>>()
+			.exec();
+		const supplierById = new Map(
+			suppliers.map((supplier) => [supplier._id, { id: supplier._id, name: supplierName(supplier) }]),
+		);
+		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId ?? '']));
+		const supplierOf = new Map<string, { id: string; name: string } | null>();
+		const value = new Map<string, number>();
+		for (const layer of layers) {
+			value.set(layer.variantId, (value.get(layer.variantId) ?? 0) + layer.unitCostINR * layer.quantityRemaining);
+			if (layer.purchaseInvoiceId)
+				supplierOf.set(
+					layer.variantId,
+					supplierById.get(supplierOfInvoice.get(layer.purchaseInvoiceId) ?? '') ?? null,
+				);
+		}
+		const productById = new Map(products.map((product) => [product._id, product]));
+		const soldOn = new Map(lastSold.map((row) => [row._id, row.day]));
+		return variants.flatMap((variant) => {
+			const product = productById.get(variant.productId);
+			if (!product) return [];
+			const main = product.categoryIds?.[0];
+			const leads = lead.get(variant._id);
+			return [
+				{
+					productId: variant.productId,
+					variantId: variant._id,
+					title: product.title ?? { en: variant.sku },
+					sku: variant.sku,
+					categoryPath: main ? (categories.get(main) ?? [main]) : [],
+					inStock: Number(variant.stock?.quantity ?? 0),
+					onOrder: onOrder.get(variant._id) ?? 0,
+					leadDays: leads ? leads.reduce((a, b) => a + b, 0) / leads.length : null,
+					supplier: supplierOf.get(variant._id) ?? null,
+					valueAtCost: value.get(variant._id) ?? 0,
+					lastSoldDay: soldOn.get(variant._id) ?? null,
+					terms: { ...productTerms(product), ...variantTerms(variant) },
+				},
+			];
+		});
+	}
+
+	async balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>> {
+		const days = eachDay(range);
+		const opening = await this.openingFor([...variantIds], range.from);
+		const moves = await InventoryLedgerModel.find(
+			{
+				variantId: { $in: [...variantIds] },
+				createdAt: {
+					$gte: new Date(`${range.from}T00:00:00+05:30`),
+					$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+				},
+			},
+			{ variantId: 1, balanceAfter: 1, createdAt: 1 },
+		)
+			.sort({ createdAt: 1 })
+			.lean<Array<{ variantId: string; balanceAfter: number; createdAt: Date }>>()
+			.exec();
+		const closing = new Map<string, Map<string, number>>();
+		for (const move of moves) {
+			const byDay = closing.get(move.variantId) ?? new Map<string, number>();
+			byDay.set(indiaDay(move.createdAt), move.balanceAfter);
+			closing.set(move.variantId, byDay);
+		}
+		const out = new Map<string, number[]>();
+		for (const id of variantIds) {
+			let balance = opening.get(id) ?? 0;
+			const byDay = closing.get(id);
+			out.set(
+				id,
+				days.map((day) => {
+					balance = byDay?.get(day) ?? balance;
+					return balance;
+				}),
+			);
+		}
+		return out;
+	}
+
+	async openingStock(day: string): Promise<Map<string, number>> {
+		return this.openingFor(null, day);
+	}
+
+	private async openingFor(variantIds: string[] | null, day: string): Promise<Map<string, number>> {
+		const rows = await InventoryLedgerModel.aggregate<{ _id: string; balance: number }>([
+			{
+				$match: {
+					...(variantIds ? { variantId: { $in: variantIds } } : {}),
+					createdAt: { $lt: new Date(`${day}T00:00:00+05:30`) },
+				},
+			},
+			{ $sort: { createdAt: -1 } },
+			{ $group: { _id: '$variantId', balance: { $first: '$balanceAfter' } } },
+		]).exec();
+		return new Map(rows.map((row) => [row._id, row.balance]));
+	}
+
+	async received(range: InsightRange): Promise<Map<string, number>> {
+		const rows = await InventoryLedgerModel.aggregate<{ _id: string; pieces: number }>([
+			{
+				$match: {
+					source: { $in: ['purchase_invoice', 'opening_stock'] },
+					quantityDelta: { $gt: 0 },
+					createdAt: {
+						$gte: new Date(`${range.from}T00:00:00+05:30`),
+						$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+					},
+				},
+			},
+			{ $group: { _id: '$variantId', pieces: { $sum: '$quantityDelta' } } },
+		]).exec();
+		return new Map(rows.map((row) => [row._id, row.pieces]));
+	}
+
+	async reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }> {
+		const [orders, arrivals] = await Promise.all([
+			PurchaseOrderModel.find(
+				{ 'lines.variantId': variantId, status: { $ne: 'cancelled' } },
+				{ createdAt: 1, sentAt: 1 },
+				{ strictQuery: false },
+			)
+				.lean<Array<{ createdAt?: string; sentAt?: string | null }>>()
+				.exec(),
+			InventoryLedgerModel.find(
+				{
+					variantId,
+					source: 'purchase_invoice',
+					quantityDelta: { $gt: 0 },
+					createdAt: {
+						$gte: new Date(`${range.from}T00:00:00+05:30`),
+						$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+					},
+				},
+				{ createdAt: 1 },
+			)
+				.lean<Array<{ createdAt: Date }>>()
+				.exec(),
+		]);
+		const inRange = (day: string | null): day is string => day !== null && day >= range.from && day <= range.to;
+		return {
+			orders: [...new Set(orders.map((order) => asDay(order.sentAt ?? order.createdAt)).filter(inRange))].sort(),
+			arrivals: [...new Set(arrivals.map((move) => indiaDay(move.createdAt)))].sort(),
+		};
+	}
+
+	async suppliers(range: InsightRange): Promise<InsightSupplierFacts[]> {
+		const from = isoAt(range.from);
+		const to = isoAt(addDays(range.to, 1));
+		const [orders, entries, returns] = await Promise.all([
+			PurchaseOrderModel.find({ status: { $ne: 'cancelled' }, createdAt: { $gte: from, $lt: to } })
+				.lean<
+					Array<{
+						_id: string;
+						supplierId: string;
+						supplierName?: string;
+						createdAt?: string;
+						sentAt?: string | null;
+						lines?: Array<{ quantity?: number; receivedQuantity?: number }>;
+					}>
+				>()
+				.exec(),
+			PurchaseInvoiceModel.find({ status: 'posted', billDate: { $gte: range.from, $lte: range.to } })
+				.lean<
+					Array<{
+						supplierId: string;
+						purchaseOrderId?: string | null;
+						goodsReceivedOn?: string;
+						billDate?: string;
+						totals?: { totalINR?: number };
+						lines?: Array<{ variantId?: string }>;
+					}>
+				>()
+				.exec(),
+			PurchaseReturnModel.find({ createdAt: { $gte: from, $lt: to } })
+				.lean<Array<{ supplierId?: string; lines?: Array<{ quantity?: number }> }>>()
+				.exec(),
+		]);
+		const allOrders = await PurchaseOrderModel.find(
+			{ _id: { $in: entries.flatMap((entry) => (entry.purchaseOrderId ? [entry.purchaseOrderId] : [])) } },
+			{ createdAt: 1, sentAt: 1 },
+		)
+			.lean<Array<{ _id: string; createdAt?: string; sentAt?: string | null }>>()
+			.exec();
+		const orderedOn = new Map(allOrders.map((order) => [order._id, asDay(order.sentAt ?? order.createdAt)]));
+		const facts = new Map<string, InsightSupplierFacts>();
+		const factsOf = (id: string): InsightSupplierFacts => {
+			const existing = facts.get(id);
+			if (existing) return existing;
+			const created: InsightSupplierFacts = {
+				supplierId: id,
+				name: id,
+				leadDays: [],
+				orderedPieces: 0,
+				receivedPieces: 0,
+				spent: 0,
+				returnedPieces: 0,
+				variantIds: [],
+			};
+			facts.set(id, created);
+			return created;
+		};
+		for (const order of orders) {
+			const entry = factsOf(order.supplierId);
+			for (const line of order.lines ?? []) {
+				entry.orderedPieces += Number(line.quantity ?? 0);
+				entry.receivedPieces += Number(line.receivedQuantity ?? 0);
+			}
+		}
+		for (const invoice of entries) {
+			const entry = factsOf(invoice.supplierId);
+			entry.spent += Number(invoice.totals?.totalINR ?? 0);
+			const ordered = invoice.purchaseOrderId ? orderedOn.get(invoice.purchaseOrderId) : null;
+			const arrived = asDay(invoice.goodsReceivedOn ?? invoice.billDate);
+			if (ordered && arrived) entry.leadDays.push(Math.max(0, daysBetween(ordered, arrived)));
+			for (const line of invoice.lines ?? [])
+				if (line.variantId && !entry.variantIds.includes(line.variantId)) entry.variantIds.push(line.variantId);
+		}
+		for (const item of returns) {
+			if (!item.supplierId) continue;
+			factsOf(item.supplierId).returnedPieces += (item.lines ?? []).reduce(
+				(total, line) => total + Number(line.quantity ?? 0),
+				0,
+			);
+		}
+		const names = await SupplierModel.find({ _id: { $in: [...facts.keys()] } })
+			.lean<Array<Record<string, unknown> & { _id: string }>>()
+			.exec();
+		for (const doc of names) factsOf(doc._id).name = supplierName(doc);
+		return [...facts.values()];
+	}
+
+	/* ----- orders ----- */
+
+	async orderPaths(range: InsightRange): Promise<InsightOrderPath[]> {
+		const orders = await OrderModel.find(
+			{
+				createdAt: {
+					$gte: new Date(`${range.from}T00:00:00+05:30`),
+					$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+				},
+				status: { $ne: 'open' },
+			},
+			{ status: 1, statusTimeline: 1, paymentStatus: 1 },
+		)
+			.limit(100_000)
+			.lean<
+				Array<{
+					_id: string;
+					status: string;
+					paymentStatus?: string;
+					statusTimeline?: Array<{ status: string }>;
+				}>
+			>()
+			.exec();
+		const ids = orders.map((order) => order._id);
+		const [returns, undelivered] = await Promise.all([
+			OrderReturnModel.distinct('orderId', { orderId: { $in: ids }, status: { $in: RETURNED_STATUSES } }).exec(),
+			CreditNoteModel.distinct('orderId', {
+				orderId: { $in: ids },
+				kind: { $in: ['undelivered', 'lost_in_transit'] },
+				status: 'issued',
+			}).exec(),
+		]);
+		const returned = new Set(returns.map(String));
+		const lost = new Set(undelivered.map(String));
+		return orders.map((order) => {
+			const statuses = (order.statusTimeline ?? []).map((event) => event.status);
+			const purchased =
+				PURCHASED_STORED_ORDER_STATUSES.includes(order.status) ||
+				statuses.some((status) => PURCHASED_STORED_ORDER_STATUSES.includes(status));
+			return {
+				statuses: [...statuses, order.status],
+				paid: purchased,
+				cancelled: order.status === 'cancelled' || order.status === 'refunded',
+				returned: returned.has(order._id),
+				undelivered: lost.has(order._id),
+			};
+		});
+	}
+
+	async deliveries(range: InsightRange): Promise<InsightDelivery[]> {
+		const shipments = await ShipmentModel.find(
+			{ deliveredOn: { $gte: range.from, $lte: range.to }, shippedOn: { $ne: null } },
+			{ orderId: 1, shippedOn: 1, deliveredOn: 1 },
+		)
+			.limit(100_000)
+			.lean<Array<{ orderId: string; shippedOn: string; deliveredOn: string }>>()
+			.exec();
+		const orders = await OrderModel.find(
+			{ _id: { $in: [...new Set(shipments.map((item) => item.orderId))] } },
+			{ addresses: 1, shipping: 1 },
+		)
+			.lean<
+				Array<{
+					_id: string;
+					addresses?: { delivery?: Record<string, string | undefined> };
+					shipping?: { deliveryCountry?: string };
+				}>
+			>()
+			.exec();
+		const placeOf = new Map(orders.map((order) => [order._id, order]));
+		return shipments.map((item) => {
+			const order = placeOf.get(item.orderId);
+			const delivery = order?.addresses?.delivery;
+			return {
+				orderId: item.orderId,
+				shippedOn: item.shippedOn.slice(0, 10),
+				deliveredOn: item.deliveredOn.slice(0, 10),
+				days: Math.max(0, daysBetween(item.shippedOn.slice(0, 10), item.deliveredOn.slice(0, 10))),
+				country: delivery?.countryCode ?? order?.shipping?.deliveryCountry ?? null,
+				state: delivery?.subdivisionCode ?? delivery?.state ?? null,
+				city: delivery?.city ?? null,
+				postalCode: delivery?.postalCode ?? null,
+			};
+		});
+	}
+
+	async returnReasons(range: InsightRange): Promise<Array<{ reason: string; count: number }>> {
+		const rows = await OrderReturnModel.aggregate<{ _id: string | null; count: number }>([
+			{
+				$match: {
+					status: { $ne: 'cancelled' },
+					createdAt: { $gte: isoAt(range.from), $lt: isoAt(addDays(range.to, 1)) },
+				},
+			},
+			{ $group: { _id: '$reason', count: { $sum: 1 } } },
+		]).exec();
+		return rows.map((row) => ({ reason: row._id ?? 'other', count: row.count })).sort((a, b) => b.count - a.count);
+	}
+
+	async undeliveredByState(range: InsightRange): Promise<Map<string, number>> {
+		const notes = await CreditNoteModel.find(
+			{
+				kind: { $in: ['undelivered', 'lost_in_transit'] },
+				status: 'issued',
+				date: { $gte: range.from, $lte: range.to },
+			},
+			{ orderId: 1 },
+		)
+			.lean<Array<{ orderId: string }>>()
+			.exec();
+		const states = await AnalyticsDailyAggregateModel.aggregate<{ _id: string; state: string | null }>([
+			{ $match: { grain: 'sales', 'dims.orderId': { $in: notes.map((note) => note.orderId) } } },
+			{ $group: { _id: '$dims.orderId', state: { $first: '$dims.state' } } },
+		]).exec();
+		const out = new Map<string, number>();
+		for (const row of states) if (row.state) out.set(row.state, (out.get(row.state) ?? 0) + 1);
+		return out;
+	}
+
+	/* ----- demand ----- */
+
+	async hearts(range: InsightRange): Promise<Map<string, number>> {
+		return this.countByProduct(
+			WishlistItemModel.aggregate<{ _id: string; count: number }>([
+				{
+					$match: {
+						addedAt: {
+							$gte: new Date(`${range.from}T00:00:00+05:30`),
+							$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+						},
+					},
+				},
+				{ $group: { _id: '$productId', count: { $sum: 1 } } },
+			]).exec(),
+		);
+	}
+
+	async alerts(range: InsightRange): Promise<Map<string, number>> {
+		return this.countByProduct(
+			StockAlertModel.aggregate<{ _id: string; count: number }>([
+				{
+					$match: {
+						createdAt: {
+							$gte: new Date(`${range.from}T00:00:00+05:30`),
+							$lt: new Date(`${addDays(range.to, 1)}T00:00:00+05:30`),
+						},
+					},
+				},
+				{ $group: { _id: '$productId', count: { $sum: 1 } } },
+			]).exec(),
+		);
+	}
+
+	async searchClicks(range: InsightRange): Promise<Map<string, number>> {
+		return this.countByProduct(
+			AnalyticsDailyAggregateModel.aggregate<{ _id: string; count: number }>([
+				{ $match: { grain: 'product', date: { $gte: range.from, $lte: range.to } } },
+				{ $group: { _id: '$key', count: { $sum: '$metrics.searchClicks' } } },
+			]).exec(),
+		);
+	}
+
+	private async countByProduct(rows: Promise<Array<{ _id: string; count: number }>>): Promise<Map<string, number>> {
+		return new Map((await rows).map((row) => [row._id, row.count]));
+	}
+
+	async searchMisses(
+		range: InsightRange,
+		limit: number,
+	): Promise<{ daily: boolean; rows: Array<{ query: string; count: number }> }> {
+		const daily = await AnalyticsDailyAggregateModel.aggregate<{ _id: string; count: number }>([
+			{ $match: { grain: 'search_query', date: { $gte: range.from, $lte: range.to } } },
+			{ $group: { _id: '$dims.query', count: { $sum: '$metrics.noResults' } } },
+			{ $match: { count: { $gt: 0 } } },
+			{ $sort: { count: -1, _id: 1 } },
+			{ $limit: limit },
+		]).exec();
+		if (daily.length) return { daily: true, rows: daily.map((row) => ({ query: row._id, count: row.count })) };
+		const totals = await SearchQueryAggregateModel.find({ noResultCount: { $gt: 0 } })
+			.sort({ noResultCount: -1, _id: 1 })
+			.limit(limit)
+			.lean<Array<{ normalizedQuery: string; noResultCount: number }>>()
+			.exec();
+		return { daily: false, rows: totals.map((row) => ({ query: row.normalizedQuery, count: row.noResultCount })) };
+	}
+
+	/* ----- events and costs ----- */
+
+	async events(): Promise<InsightEventFacts[]> {
+		const docs = await ShopEventModel.find({ status: { $in: ['live', 'ended'] }, startsAt: { $ne: null } })
+			.sort({ startsAt: -1 })
+			.limit(100)
+			.lean<
+				Array<{
+					_id: string;
+					name?: string;
+					title?: I18nString;
+					type: string;
+					startsAt: Date;
+					endsAt?: Date | null;
+					saleRecord?: { discountINR?: number } | null;
+				}>
+			>()
+			.exec();
+		const today = indiaDay(new Date());
+		return docs.map((doc) => ({
+			id: doc._id,
+			name: doc.title?.en ? doc.title : { en: String(doc.name ?? doc._id) },
+			kind: doc.type,
+			from: indiaDay(new Date(doc.startsAt)),
+			to: doc.endsAt ? indiaDay(new Date(doc.endsAt)) : today,
+			discounts: Number(doc.saleRecord?.discountINR ?? 0),
+		}));
+	}
+
+	async expenses(range: InsightRange): Promise<InsightExpenseLine[]> {
+		const rows = await JournalLineModel.aggregate<{ _id: string; paise: number }>([
+			{ $match: { date: { $gte: range.from, $lte: range.to }, closing: { $ne: true } } },
+			{
+				$group: {
+					_id: '$ledgerId',
+					paise: { $sum: { $subtract: [{ $ifNull: ['$debitPaise', 0] }, { $ifNull: ['$creditPaise', 0] }] } },
+				},
+			},
+		]).exec();
+		const ledgers = await LedgerModel.find({ _id: { $in: rows.map((row) => row._id) }, nature: 'expense' })
+			.lean<Array<{ _id: string; name: string; groupId: string; systemKey?: string | null }>>()
+			.exec();
+		const groups = await AccountGroupModel.find({
+			_id: { $in: [...new Set(ledgers.map((ledger) => ledger.groupId))] },
+		})
+			.lean<Array<{ _id: string; name: string }>>()
+			.exec();
+		const groupName = new Map(groups.map((group) => [group._id, group.name]));
+		const paise = new Map(rows.map((row) => [row._id, row.paise]));
+		return ledgers.map((ledger) => ({
+			groupId: ledger.groupId,
+			groupName: groupName.get(ledger.groupId) ?? ledger.groupId,
+			ledgerId: ledger._id,
+			ledgerName: ledger.name,
+			systemKey: ledger.systemKey ?? null,
+			amount: (paise.get(ledger._id) as number) / 100,
+		}));
+	}
+
+	/* ----- settings ----- */
+
+	async settings(): Promise<InsightSettings> {
+		const doc = await InsightSettingModel.findById('settings').lean<Record<string, unknown>>().exec();
+		return InsightSettings.parse({
+			seasons: [],
+			attributeRoles: { fabric: null, colour: null, occasion: null },
+			kindLevel: 1,
+			demandWeights: DEFAULT_INSIGHT_DEMAND_WEIGHTS,
+			packingPerOrder: 0,
+			tabAccess: [],
+			revision: 0,
+			updatedAt: null,
+			updatedBy: null,
+			...(doc ?? {}),
+		});
+	}
+
+	async saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings> {
+		const current = await this.settings();
+		if (current.revision !== input.revision) throw new InsightStaleRevisionError();
+		const next = { ...input, revision: current.revision + 1, updatedAt: at.toISOString(), updatedBy: by };
+		await InsightSettingModel.updateOne({ _id: 'settings' }, { $set: next }, { upsert: true }).exec();
+		return InsightSettings.parse(next);
+	}
+
+	/* ----- notes ----- */
+
+	async notes(range: InsightRange): Promise<Array<Omit<InsightNote, 'mine'> & { createdById: string }>> {
+		const docs = await InsightNoteModel.find({ day: { $gte: range.from, $lte: range.to } })
+			.sort({ day: 1, createdAt: 1 })
+			.limit(500)
+			.lean<Array<Omit<InsightNote, 'mine' | 'id'> & { _id: string; createdById: string }>>()
+			.exec();
+		return docs.map(({ _id, ...note }) => ({ ...note, id: _id }));
+	}
+
+	async note(id: string): Promise<(Omit<InsightNote, 'mine'> & { createdById: string }) | null> {
+		const doc = await InsightNoteModel.findById(id)
+			.lean<Omit<InsightNote, 'mine' | 'id'> & { _id: string; createdById: string }>()
+			.exec();
+		if (!doc) return null;
+		const { _id, ...note } = doc;
+		return { ...note, id: _id };
+	}
+
+	async addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void> {
+		const { id, ...rest } = note;
+		await InsightNoteModel.create({ _id: id, ...rest });
+	}
+
+	async deleteNote(id: string): Promise<boolean> {
+		return (await InsightNoteModel.deleteOne({ _id: id }).exec()).deletedCount > 0;
+	}
+
+	/* ----- charts ----- */
+
+	async charts(): Promise<Array<Omit<InsightSavedChart, 'mine'>>> {
+		const docs = await InsightChartModel.find()
+			.sort({ updatedAt: -1 })
+			.limit(500)
+			.lean<Array<Omit<InsightSavedChart, 'mine' | 'id'> & { _id: string }>>()
+			.exec();
+		return docs.map(({ _id, ...chart }) => ({ ...chart, id: _id }));
+	}
+
+	async chart(id: string): Promise<Omit<InsightSavedChart, 'mine'> | null> {
+		const doc = await InsightChartModel.findById(id)
+			.lean<Omit<InsightSavedChart, 'mine' | 'id'> & { _id: string }>()
+			.exec();
+		if (!doc) return null;
+		const { _id, ...chart } = doc;
+		return { ...chart, id: _id };
+	}
+
+	async saveChart(
+		id: string,
+		input: SaveInsightChartRequest,
+		owner: { id: string; name: string },
+		at: Date,
+	): Promise<Omit<InsightSavedChart, 'mine'>> {
+		const existing = await this.chart(id);
+		const revision = existing ? existing.revision + 1 : 0;
+		if (existing && input.revision !== existing.revision) throw new InsightStaleRevisionError();
+		const doc = {
+			name: input.name,
+			spec: input.spec,
+			openTo: input.openTo,
+			roleIds: input.roleIds,
+			ownerId: existing?.ownerId ?? owner.id,
+			ownerName: existing?.ownerName ?? owner.name,
+			revision,
+			createdAt: existing?.createdAt ?? at.toISOString(),
+			updatedAt: at.toISOString(),
+		};
+		await InsightChartModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		return { ...doc, id };
+	}
+
+	async deleteChart(id: string): Promise<boolean> {
+		return (await InsightChartModel.deleteOne({ _id: id }).exec()).deletedCount > 0;
+	}
+
+	/* ----- boards ----- */
+
+	async boards(): Promise<Array<Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }>> {
+		const docs = await InsightBoardModel.find()
+			.sort({ updatedAt: -1 })
+			.limit(500)
+			.lean<Array<Omit<InsightBoard, 'mine' | 'home' | 'id'> & { _id: string; homeFor?: string[] }>>()
+			.exec();
+		return docs.map(({ _id, homeFor, ...board }) => ({ ...board, homeFor: homeFor ?? [], id: _id }));
+	}
+
+	async board(id: string): Promise<(Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }) | null> {
+		const doc = await InsightBoardModel.findById(id)
+			.lean<Omit<InsightBoard, 'mine' | 'home' | 'id'> & { _id: string; homeFor?: string[] }>()
+			.exec();
+		if (!doc) return null;
+		const { _id, homeFor, ...board } = doc;
+		return { ...board, homeFor: homeFor ?? [], id: _id };
+	}
+
+	async saveBoard(
+		id: string,
+		input: Omit<SaveInsightBoardRequest, 'home'> & { homeFor: string[] },
+		owner: { id: string; name: string },
+		at: Date,
+	): Promise<Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }> {
+		const existing = await this.board(id);
+		if (existing && input.revision !== existing.revision) throw new InsightStaleRevisionError();
+		const doc = {
+			name: input.name,
+			cards: input.cards,
+			dates: input.dates,
+			openTo: input.openTo,
+			roleIds: input.roleIds,
+			homeFor: input.homeFor,
+			ownerId: existing?.ownerId ?? owner.id,
+			ownerName: existing?.ownerName ?? owner.name,
+			revision: existing ? existing.revision + 1 : 0,
+			createdAt: existing?.createdAt ?? at.toISOString(),
+			updatedAt: at.toISOString(),
+		};
+		await InsightBoardModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		// One home board per person: taking a board as home lets go of any other.
+		for (const person of input.homeFor)
+			await InsightBoardModel.updateMany(
+				{ _id: { $ne: id }, homeFor: person },
+				{ $pull: { homeFor: person } },
+			).exec();
+		return { ...doc, id };
+	}
+
+	async deleteBoard(id: string): Promise<boolean> {
+		return (await InsightBoardModel.deleteOne({ _id: id }).exec()).deletedCount > 0;
+	}
+}

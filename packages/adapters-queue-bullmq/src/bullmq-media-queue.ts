@@ -42,7 +42,11 @@ export type ScheduledMediaJob =
 	/** Page Builder nightly check (SG-12) and History upkeep (Q12: last 20 Go Lives, drafts for 30 days). */
 	| { type: 'page-builder-nightly' }
 	/** The daily exchange-rate fetch, checked every 15 minutes against the time set in Admin › Currencies. */
-	| { type: 'fx-fetch-due' };
+	| { type: 'fx-fetch-due' }
+	/** Business Insights: rewrites the daily summaries of orders changed since the last run (every 2 minutes). */
+	| { type: 'insights-refresh' }
+	/** Business Insights: re-derives the last 35 days' summaries, catching returns and payments (02:30 IST). */
+	| { type: 'insights-nightly' };
 export type MediaQueueJob = MediaJob | ScheduledMediaJob;
 
 const connectionOptions = (config: RedisConnectionConfig) => ({
@@ -242,6 +246,17 @@ export class BullMqMediaJobQueue implements MediaJobQueuePort {
 			'fx-fetch-due',
 			{ every: 15 * 60_000 },
 			{ name: 'fx-fetch-due', data: { type: 'fx-fetch-due' } },
+		);
+		// Business Insights (owner, 2026-11-29): changed orders every 2 minutes, recent ones again nightly.
+		await this.queue.upsertJobScheduler(
+			'insights-refresh',
+			{ every: 2 * 60_000 },
+			{ name: 'insights-refresh', data: { type: 'insights-refresh' } },
+		);
+		await this.queue.upsertJobScheduler(
+			'insights-nightly',
+			{ pattern: '30 2 * * *', tz },
+			{ name: 'insights-nightly', data: { type: 'insights-nightly' } },
 		);
 	}
 

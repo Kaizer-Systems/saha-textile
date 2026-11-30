@@ -52,6 +52,8 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 					'page-builder-nightly': async () => {},
 					'page-warm': async () => {},
 					'fx-fetch-due': async () => {},
+					'insights-refresh': async () => {},
+					'insights-nightly': async () => {},
 				},
 			});
 		});
@@ -107,6 +109,8 @@ describe.runIf(process.env.RUN_REDIS_IT === '1')('BullMQ media queue (integratio
 				'page-builder-nightly': idle,
 				'page-warm': idle,
 				'fx-fetch-due': idle,
+				'insights-refresh': idle,
+				'insights-nightly': idle,
 			},
 		});
 		const ran = () => new Promise<void>((resolve) => (release = resolve));

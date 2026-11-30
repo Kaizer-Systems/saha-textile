@@ -22,8 +22,27 @@ export class MongoSearchAnalyticsRepository implements SearchAnalyticsRepository
 	async recordQuery({ normalizedQuery, locale, resultCount, at }: SearchQueryRecord): Promise<void> {
 		const count = { $ifNull: ['$count', 0] };
 		const average = { $ifNull: ['$resultCountAvg', 0] };
+		const date = indiaDay(at);
+		// The day's own row (Business Insights D32): searches and searches that found nothing, per day.
+		const daily = AnalyticsDailyAggregateModel.updateOne(
+			{ _id: `${date}:search_query:${queryId(locale, normalizedQuery)}` },
+			{
+				$inc: { 'metrics.count': 1, 'metrics.noResults': resultCount === 0 ? 1 : 0 },
+				$set: {
+					updatedAt: at,
+					expiresAt: new Date(Date.parse(`${date}T00:00:00Z`) + SEARCH_ANALYTICS_RETENTION_DAYS * DAY_MS),
+				},
+				$setOnInsert: {
+					date,
+					grain: 'search_query',
+					key: queryId(locale, normalizedQuery),
+					dims: { query: normalizedQuery, locale },
+				},
+			},
+			{ upsert: true },
+		).exec();
 		// A pipeline update keeps the running average exact in one round trip.
-		await SearchQueryAggregateModel.updateOne(
+		const totals = SearchQueryAggregateModel.updateOne(
 			{ _id: queryId(locale, normalizedQuery) },
 			[
 				{
@@ -42,6 +61,7 @@ export class MongoSearchAnalyticsRepository implements SearchAnalyticsRepository
 			],
 			{ upsert: true, updatePipeline: true },
 		).exec();
+		await Promise.all([totals, daily]);
 	}
 
 	async recordResultClick({ normalizedQuery, locale, productId, at }: SearchClickRecord): Promise<void> {

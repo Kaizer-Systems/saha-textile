@@ -41,16 +41,19 @@ export const SearchQueryAggregateModel: Model<SearchQueryAggregateDoc> =
 
 /**
  * Daily figures (`analyticsDailyAggregates`, catalog plan §7.38): one row per day, grain and
- * key, so reports never scan raw events. Today only `product` rows with `searchClicks` are
- * written; a row removes itself at `expiresAt`.
+ * key, so reports never scan raw events. `product` rows carry `searchClicks`; `search_query` rows a
+ * day's searches; Business Insights writes one `sales` row per sold order line and one `returns` row
+ * per returned line, with `dims` to group and filter by. A row with `expiresAt` removes itself then.
  */
 export interface AnalyticsDailyAggregateDoc {
 	/** `<date>:<grain>:<key>`. */
 	_id: string;
 	/** `YYYY-MM-DD`, India time. */
 	date: string;
-	grain: 'site' | 'product' | 'variant' | 'category' | 'search_query' | 'currency' | 'gateway';
+	grain: 'site' | 'product' | 'variant' | 'category' | 'search_query' | 'currency' | 'gateway' | 'sales' | 'returns';
 	key: string;
+	/** `sales` and `returns` rows only (Business Insights): what a chart can group or filter by. */
+	dims?: Record<string, unknown>;
 	metrics: Record<string, number>;
 	updatedAt: Date;
 	expiresAt: Date | null;
@@ -62,10 +65,11 @@ const AnalyticsDailyAggregateSchema = new Schema<AnalyticsDailyAggregateDoc>(
 		date: { type: String, required: true },
 		grain: {
 			type: String,
-			enum: ['site', 'product', 'variant', 'category', 'search_query', 'currency', 'gateway'],
+			enum: ['site', 'product', 'variant', 'category', 'search_query', 'currency', 'gateway', 'sales', 'returns'],
 			required: true,
 		},
 		key: { type: String, required: true },
+		dims: { type: Schema.Types.Mixed, default: undefined },
 		metrics: { type: Schema.Types.Mixed, required: true, default: {} },
 		updatedAt: { type: Date, required: true },
 		expiresAt: { type: Date, default: null },
@@ -76,6 +80,10 @@ const AnalyticsDailyAggregateSchema = new Schema<AnalyticsDailyAggregateDoc>(
 /** "This grain over these days", which Trending and the reports both read. */
 AnalyticsDailyAggregateSchema.index({ grain: 1, date: -1 });
 AnalyticsDailyAggregateSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+/** Business Insights: rebuild an order's rows, and read a customer's or a product's history. */
+AnalyticsDailyAggregateSchema.index({ grain: 1, 'dims.orderId': 1 });
+AnalyticsDailyAggregateSchema.index({ grain: 1, 'dims.customerId': 1, date: 1 });
+AnalyticsDailyAggregateSchema.index({ grain: 1, 'dims.variantId': 1, date: 1 });
 
 export const AnalyticsDailyAggregateModel: Model<AnalyticsDailyAggregateDoc> =
 	(models.AnalyticsDailyAggregate as Model<AnalyticsDailyAggregateDoc>) ??

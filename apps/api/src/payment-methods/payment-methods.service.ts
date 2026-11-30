@@ -191,6 +191,8 @@ export interface ResolvedPick {
 	methodId: string | null;
 	instrumentId: string | null;
 	methodName: PaymentMethodName | null;
+	/** The instrument's name then, for the admin's Payments card. */
+	instrumentName: string | null;
 }
 
 /**
@@ -331,14 +333,21 @@ export class PaymentMethodsService {
 		methodId: string | null | undefined,
 		instrumentId: string | null | undefined,
 	): Promise<ResolvedPick> {
-		if (!methodId) return { methodId: null, instrumentId: null, methodName: null };
+		if (!methodId) return { methodId: null, instrumentId: null, methodName: null, instrumentName: null };
 		const { methods } = await this.choices({ screen, locationId });
 		const choice = methods.find((method) => method.id === methodId);
 		if (choice && choice.kind !== kind) throw refuse('payment_method_kind_mismatch');
 		const refusal = pickRefusal(methods, methodId, instrumentId ?? null);
 		if (refusal) throw refuse(refusal);
 		const picked = choice as NonNullable<typeof choice>;
-		return { methodId, instrumentId: pickedInstrument(picked, instrumentId ?? null), methodName: picked.name };
+		const instrument = pickedInstrument(picked, instrumentId ?? null);
+		const row = picked.instruments.find((candidate) => candidate.id === instrument);
+		return {
+			methodId,
+			instrumentId: instrument,
+			methodName: picked.name,
+			instrumentName: row ? row.path.join(' › ') : null,
+		};
 	}
 
 	/**

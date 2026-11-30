@@ -61,7 +61,7 @@ A UPI or QR code, a card machine or a courier can't take a payment until it, or 
 | Orders › Record payment       | The method list, then a field named by kind (Paid to, Machine, Into, Courier) before the reference.  |
 | Businesses › Record a receipt | The same; the Cheque row is told from a transfer by its set-up key.                                  |
 
-With only one usable instrument it is shown, not asked. A payment keeps `methodId`, `instrumentId` and the method's printed name. The server checks the pick again (`resolve`) and marks the rows used. Screens fall back to their fixed lists when the methods can't be read; a card machine's payment always needs a method.
+With only one usable instrument it is shown, not asked. A payment keeps `methodId`, `instrumentId`, the method's printed name and the instrument's name then (`instrumentName`, such as "Pine Labs › Plutus 2"), which the admin's Payments card shows and no print does. The server checks the pick again (`resolve`) and marks the rows used. Screens fall back to their fixed lists when the methods can't be read; a card machine's payment always needs a method.
 
 ## Payouts
 

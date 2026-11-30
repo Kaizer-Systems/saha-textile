@@ -295,6 +295,7 @@ describe('payments picked from Settings › Payment methods (revision 9, F3)', (
 				methodId,
 				instrumentId: instrumentId ?? (kind === 'upi' ? 'pm_phonepe' : null),
 				methodName: { en: kind === 'cash' ? 'Cash' : 'UPI', bn: '' },
+				instrumentName: kind === 'upi' ? 'PhonePe QR' : null,
 			}),
 		),
 		landingFor: vi.fn(async (_m: string, instrumentId: string | null) => {
@@ -323,6 +324,7 @@ describe('payments picked from Settings › Payment methods (revision 9, F3)', (
 			methodId: 'pm_upi',
 			instrumentId: 'pm_phonepe',
 			methodName: { en: 'UPI' },
+			instrumentName: 'PhonePe QR',
 		});
 		expect(saved[1]).toMatchObject({ ledgerId: 'led_till', methodId: 'pm_cash', instrumentId: null });
 		expect(wired.landingFor).toHaveBeenCalledTimes(1);

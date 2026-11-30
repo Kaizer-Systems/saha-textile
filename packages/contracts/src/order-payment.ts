@@ -125,6 +125,8 @@ export const OrderPayment = z.object({
 	methodId: Id.nullable().optional(),
 	instrumentId: Id.nullable().optional(),
 	methodName: PaymentMethodName.nullable().optional(),
+	/** The instrument's name then ("Pine Labs › Plutus 2"), shown in the admin only, never printed. */
+	instrumentName: z.string().max(200).nullable().optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });

@@ -358,6 +358,7 @@ export class CounterSalesService {
 								methodId: picked.pick.methodId,
 								instrumentId: picked.pick.instrumentId,
 								methodName: picked.pick.methodName,
+								instrumentName: picked.pick.instrumentName,
 							}
 						: {}),
 					recordedBy: actorId,

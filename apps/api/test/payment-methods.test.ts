@@ -208,17 +208,25 @@ describe('the lists where payments are marked', () => {
 			methodId: null,
 			instrumentId: null,
 			methodName: null,
+			instrumentName: null,
 		});
 		expect(await service.resolve('recordPayment', undefined, 'upi', 'pm_upi', undefined)).toEqual({
 			methodId: 'pm_upi',
 			instrumentId: 'pm_upi_invoice',
 			methodName: { en: 'UPI', bn: 'UPI' },
+			instrumentName: 'UPI ID on our invoices',
+		});
+		// Cash holds no instruments, so nothing is named.
+		expect(await service.resolve('counter', 'loc_b', 'cash', 'pm_cash', null)).toMatchObject({
+			instrumentId: null,
+			instrumentName: null,
 		});
 		await expect(service.resolve('recordPayment', undefined, 'card', 'pm_upi', null)).rejects.toThrow();
 		await expect(service.resolve('recordPayment', undefined, 'bankTransfer', 'pm_bank', null)).rejects.toThrow();
-		expect(
-			(await service.resolve('recordPayment', undefined, 'bankTransfer', 'pm_bank', 'bank_sbi')).instrumentId,
-		).toBe('bank_sbi');
+		expect(await service.resolve('recordPayment', undefined, 'bankTransfer', 'pm_bank', 'bank_sbi')).toMatchObject({
+			instrumentId: 'bank_sbi',
+			instrumentName: expect.any(String),
+		});
 	});
 });
 

@@ -131,6 +131,7 @@ function harness(start: Order, already: OrderPayment[] = []) {
 					methodId,
 					instrumentId: instrumentId ?? 'pm_plutus2',
 					methodName: { en: 'Card', bn: 'কার্ড' },
+					instrumentName: 'Pine Labs › Plutus 2',
 				};
 			},
 		),
@@ -160,6 +161,7 @@ describe('Record payment with a method from Settings › Payment methods (F4)', 
 			methodId: 'pm_card',
 			instrumentId: 'pm_plutus2',
 			methodName: { en: 'Card', bn: 'কার্ড' },
+			instrumentName: 'Pine Labs › Plutus 2',
 		});
 		expect(methods.markUsed).toHaveBeenCalledWith(['pm_card', 'pm_plutus2'], {});
 	});

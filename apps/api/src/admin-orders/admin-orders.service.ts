@@ -996,6 +996,7 @@ export class AdminOrdersService {
 							methodId: picked.pick.methodId,
 							instrumentId: picked.pick.instrumentId,
 							methodName: picked.pick.methodName,
+							instrumentName: picked.pick.instrumentName,
 						}
 					: {}),
 				recordedBy: actor.id,

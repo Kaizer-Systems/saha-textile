@@ -1,13 +1,17 @@
-import { TdsChallan, TdsDeduction } from '@saha-textile/contracts';
+import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
 import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
 
-import { TdsChallanModel, TdsDeductionModel } from '../models/cash.model';
+import { TdsChallanModel, TdsDeductionModel, TdsReceivableModel } from '../models/cash.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
 const deductionOf = (doc: AggregateDoc): TdsDeduction => {
 	const { _id, ...rest } = doc;
 	return TdsDeduction.parse({ ...rest, id: _id });
+};
+const receivableOf = (doc: AggregateDoc): TdsReceivable => {
+	const { _id, ...rest } = doc;
+	return TdsReceivable.parse({ ...rest, id: _id });
 };
 const challanOf = (doc: AggregateDoc): TdsChallan => {
 	const { _id, ...rest } = doc;
@@ -57,5 +61,30 @@ export class MongoTdsRepository implements TdsRepository {
 	async challans(): Promise<TdsChallan[]> {
 		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(challanOf);
+	}
+
+	async insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void> {
+		const { id, ...rest } = receivable;
+		await TdsReceivableModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
+	}
+
+	async receivables(from: string, to: string): Promise<TdsReceivable[]> {
+		const docs = await TdsReceivableModel.find({ date: { $gte: from, $lte: to } })
+			.sort({ date: 1, createdAt: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(receivableOf);
+	}
+
+	async markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable> {
+		const doc = await TdsReceivableModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: { in26as, in26asOn: in26as ? on : null } },
+			{ new: true },
+		)
+			.lean<AggregateDoc>()
+			.exec();
+		if (!doc) throw new Error('tds_receivable_unknown');
+		return receivableOf(doc);
 	}
 }

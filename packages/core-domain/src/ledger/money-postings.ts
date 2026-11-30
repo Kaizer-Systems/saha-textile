@@ -60,6 +60,17 @@ export function receiptPosting(amountINR: number, landed: LedgerRef, toAdvanceIN
 	return rows;
 }
 
+/**
+ * Brief 26 revision 10, H7: TDS a customer deducted from a receipt: TDS receivable debited, and the customer credited
+ * that much more, so their orders are settled in full.
+ */
+export function tdsDeductedPosting(tdsINR: number, tdsReceivableLedgerId: string): MoneyRow[] {
+	return [
+		{ ledger: { id: tdsReceivableLedgerId }, debitPaise: paise(tdsINR) },
+		{ ledger: { role: 'debtors_control' }, creditPaise: paise(tdsINR) },
+	];
+}
+
 /** Where a payment to a supplier left from: cash, or the bank account set (refused when none is). */
 export function supplierPaymentFrom(mode: PaymentMode, landing: MoneyLanding): LedgerRef {
 	if (mode === 'cash') return either(landing.paidInCash, 'cash');

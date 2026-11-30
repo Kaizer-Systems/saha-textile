@@ -140,6 +140,8 @@ describe('the custom report builder', () => {
 			'stock',
 			'purchases',
 			'shipments',
+			// Brief 26 revision 11 (K9).
+			'payments',
 		]);
 		expect(ReportFieldType.options).toEqual(['text', 'number', 'money', 'date', 'percent']);
 		const field = { key: 'taxable', type: 'money', summable: true };
@@ -154,7 +156,14 @@ describe('the custom report builder', () => {
 			purchases: [],
 			shipments: [],
 		};
-		const catalogue = { ledgerLines: [field], invoiceLines: [], invoices: [field], auditLines: [], ...sources };
+		const catalogue = {
+			ledgerLines: [field],
+			invoiceLines: [],
+			invoices: [field],
+			auditLines: [],
+			payments: [field],
+			...sources,
+		};
 		expect(ReportCatalogue.parse(catalogue)).toEqual(catalogue);
 		refused(ReportCatalogue.safeParse({ ledgerLines: [], invoices: [] }).success);
 		refused(ReportCatalogue.safeParse({ ledgerLines: [], invoiceLines: [], invoices: [] }).success);

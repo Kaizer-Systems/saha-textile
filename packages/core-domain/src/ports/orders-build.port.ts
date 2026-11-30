@@ -127,6 +127,11 @@ export interface OrderPaymentRepository {
 	listGatewayReceived(from: string, to: string): Promise<OrderPayment[]>;
 	/** Card payments taken at a counter between two days (revision 6, C2: what a card machine's payout clears). */
 	listCardReceived(from: string, to: string): Promise<OrderPayment[]>;
+	/**
+	 * Brief 26 revision 11 (K7, K9): payments marked against a Settings › Payment methods row and received between two
+	 * days, at any place, for the day-end by machine and the payments report.
+	 */
+	listMarkedReceived(from: string, to: string): Promise<OrderPayment[]>;
 	save(payment: OrderPayment, context?: TransactionContext): Promise<OrderPayment>;
 }
 

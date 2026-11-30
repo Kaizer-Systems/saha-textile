@@ -106,15 +106,28 @@ export function settlementRows(
 	 * the shared one for payments taken before), what was not kept back from each. Without it, all from one landing.
 	 */
 	clearing: readonly { ledger: LedgerRef; paise: number }[] = [],
+	/**
+	 * Brief 26 revision 10, H9 (R10-D6): the provider's own settings: the GST on its charges follows the State of the
+	 * supplier who sends its monthly invoice (IGST from another State), and its charges go to the ledger set on its row.
+	 * Without them, as before: a card machine's GST split CGST and SGST, a gateway's or courier's IGST.
+	 */
+	charges: { interState?: boolean; ledger?: LedgerRef | null } = {},
 ): MoneyRow[] {
 	const sgst = Math.floor(payout.gstPaise / 2);
+	const interState = charges.interState ?? kind !== 'card_machine';
+	const gst: MoneyRow[] = interState
+		? [{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise }]
+		: [
+				{ ledger: { role: 'input_cgst' }, debitPaise: payout.gstPaise - sgst },
+				{ ledger: { role: 'input_sgst' }, debitPaise: sgst },
+			];
+	const own = charges.ledger ?? null;
 	const rows: MoneyRow[] =
 		kind === 'card_machine'
 			? [
 					{ ledger: bank, debitPaise: payout.netPaise },
-					{ ledger: { role: 'bank_charges' }, debitPaise: payout.chargesPaise },
-					{ ledger: { role: 'input_cgst' }, debitPaise: payout.gstPaise - sgst },
-					{ ledger: { role: 'input_sgst' }, debitPaise: sgst },
+					{ ledger: own ?? { role: 'bank_charges' }, debitPaise: payout.chargesPaise },
+					...gst,
 					// Brief 26 revision 9 (F5): each machine's own clearing; else the shared UPI and card clearing.
 					...(clearing.length
 						? clearing.map((c) => ({ ledger: c.ledger, creditPaise: c.paise }))
@@ -123,10 +136,10 @@ export function settlementRows(
 			: [
 					{ ledger: bank, debitPaise: payout.netPaise },
 					{
-						ledger: { role: kind === 'gateway' ? 'gateway_charges' : 'courier_charges' },
+						ledger: own ?? { role: kind === 'gateway' ? 'gateway_charges' : 'courier_charges' },
 						debitPaise: payout.chargesPaise,
 					},
-					{ ledger: { role: 'input_igst' }, debitPaise: payout.gstPaise },
+					...gst,
 					...(clearing.length
 						? clearing.map((c) => ({ ledger: c.ledger, creditPaise: c.paise }))
 						: [
@@ -140,4 +153,81 @@ export function settlementRows(
 							]),
 				];
 	return rows.filter((row) => (row.debitPaise ?? 0) + (row.creditPaise ?? 0) > 0);
+}
+
+/**
+ * Brief 26 revision 10, R10-D7: the way of paying a card machine's payout row is expected at, from the card type or
+ * network the file names: RuPay debit cards and UPI on a machine carry no MDR (`none`), a credit or international card
+ * its own rate, anything else the debit-card rate (R9-D7).
+ */
+export function machineWayOf(
+	cardType: string | null | undefined,
+): 'none' | 'debitCard' | 'creditCard' | 'internationalCard' {
+	const type = (cardType ?? '').toLowerCase().replace(/[^a-z]/g, '');
+	if (!type) return 'debitCard';
+	if (type.includes('upi') || (type.includes('rupay') && type.includes('debit'))) return 'none';
+	if (type.includes('international') || type.includes('foreign') || type.includes('intl')) return 'internationalCard';
+	if (type.includes('credit')) return 'creditCard';
+	return 'debitCard';
+}
+
+/** R10-D7: a machine row's expected charges and GST (paise) at its way's agreed rate; 0 for no MDR, null for no rate. */
+export function machineRowExpected(
+	grossPaise: number,
+	rate: { percent: number; flatINR: number; gstPercent: number } | null,
+	way: ReturnType<typeof machineWayOf>,
+): number | null {
+	if (way === 'none') return 0;
+	if (!rate) return null;
+	const charges = Math.round((grossPaise * rate.percent) / 100) + Math.round(rate.flatINR * 100);
+	return charges + Math.round((charges * rate.gstPercent) / 100);
+}
+
+/** Revision 10, H8: input tax on a provider's charges, IGST from another State, CGST and SGST from ours (R10-D6). */
+function feeGst(gstPaise: number, interState: boolean): { ledger: LedgerRef; paise: number }[] {
+	if (interState) return [{ ledger: { role: 'input_igst' }, paise: gstPaise }];
+	const sgst = Math.trunc(gstPaise / 2);
+	return [
+		{ ledger: { role: 'input_cgst' }, paise: gstPaise - sgst },
+		{ ledger: { role: 'input_sgst' }, paise: sgst },
+	];
+}
+
+/**
+ * H8 (R10-D4): a fee invoice's charges kept from payouts differ from what the payouts booked: the difference posts
+ * against the provider's clearing, so the books and GSTR-3B agree with the invoice. Each side by its own sign (more on
+ * the invoice: a debit; less: a credit); nothing when both agree.
+ */
+export function feeAdjustmentPosting(
+	chargesDiffPaise: number,
+	gstDiffPaise: number,
+	interState: boolean,
+	charges: LedgerRef,
+	clearing: LedgerRef,
+): MoneyRow[] {
+	const parts = [{ ledger: charges, paise: chargesDiffPaise }, ...feeGst(gstDiffPaise, interState)];
+	const rows: MoneyRow[] = parts
+		.filter((p) => p.paise !== 0)
+		.map((p) =>
+			p.paise > 0 ? { ledger: p.ledger, debitPaise: p.paise } : { ledger: p.ledger, creditPaise: -p.paise },
+		);
+	const net = chargesDiffPaise + gstDiffPaise;
+	if (net > 0) rows.push({ ledger: clearing, creditPaise: net });
+	if (net < 0) rows.push({ ledger: clearing, debitPaise: -net });
+	return rows;
+}
+
+/** H8: charges on a fee invoice debited from our bank: the charges and their input tax, the bank credited. */
+export function feeBankPosting(
+	taxablePaise: number,
+	gstPaise: number,
+	interState: boolean,
+	charges: LedgerRef,
+	bank: LedgerRef,
+): MoneyRow[] {
+	return [
+		{ ledger: charges, debitPaise: taxablePaise },
+		...feeGst(gstPaise, interState).map((g) => ({ ledger: g.ledger, debitPaise: g.paise })),
+		{ ledger: bank, creditPaise: taxablePaise + gstPaise },
+	].filter((row) => (row.debitPaise ?? 0) + (row.creditPaise ?? 0) > 0);
 }

@@ -1,4 +1,4 @@
-import type { TdsChallan, TdsDeduction } from '@saha-textile/contracts';
+import type { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -17,4 +17,10 @@ export interface TdsRepository {
 	markReversed(id: string, context?: TransactionContext): Promise<void>;
 	insertChallan(challan: TdsChallan, context?: TransactionContext): Promise<void>;
 	challans(): Promise<TdsChallan[]>;
+	/** Revision 10, H7: TDS customers deducted from what they paid us. */
+	insertReceivable(receivable: TdsReceivable, context?: TransactionContext): Promise<void>;
+	/** Dated from–to (inclusive), oldest first. */
+	receivables(from: string, to: string): Promise<TdsReceivable[]>;
+	/** Ticks (or unticks) that a deduction shows in our 26AS; refused with `tds_receivable_unknown`. */
+	markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable>;
 }

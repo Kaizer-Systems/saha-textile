@@ -194,7 +194,8 @@ describe('an expense bill’s number', () => {
 
 describe('paying an expense bill (brief 25 EB2)', () => {
 	it('pays it as a self-invoice is paid, with a payment voucher against the bill', () => {
-		expect(ExpenseBillPayWrite).toBe(SelfInvoicePayWrite);
+		// The self-invoice's fields, and (revision 10, H2) a payment abroad's amount in its currency and 15CA/15CB.
+		expect(Object.keys(SelfInvoicePayWrite.shape).every((key) => key in ExpenseBillPayWrite.shape)).toBe(true);
 		const pay = { amountINR: 30_000, paidOn: '2026-11-12', mode: 'bank_transfer', version: 1 };
 		// Brief 26 B2: no TDS unless one is asked for.
 		expect(ExpenseBillPayWrite.parse(pay)).toEqual({ ...pay, reference: null, paidFromLedgerId: null, tds: null });
@@ -205,7 +206,13 @@ describe('paying an expense bill (brief 25 EB2)', () => {
 			number: 'EB/26-27/000001',
 			detail: '',
 		});
-		expect(PaymentVoucherAgainst.shape.kind.options).toEqual(['selfInvoice', 'purchaseEntry', 'expenseBill']);
+		expect(PaymentVoucherAgainst.shape.kind.options).toEqual([
+			'selfInvoice',
+			'purchaseEntry',
+			'expenseBill',
+			// Revision 10, H3: money paid before the bill.
+			'supplierAdvance',
+		]);
 	});
 
 	it('shows the bill, its cancelling, its payments and their cancelling on the supplier’s statement', () => {

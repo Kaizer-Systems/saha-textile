@@ -111,3 +111,31 @@ export type Tds26qQuery = z.infer<typeof Tds26qQuery>;
 /** B2: the day a payment is made, for the sections in force then. */
 export const TdsDayQuery = z.object({ day: IsoDate });
 export type TdsDayQuery = z.infer<typeof TdsDayQuery>;
+
+/**
+ * Brief 26 revision 10, H7: TDS a customer deducted from what they paid us (194Q, 194C…): the invoice is settled in
+ * full, the bank got the rest, and the tax is ours to claim against our own (TDS receivable). "In 26AS" is ticked from
+ * a 26AS or AIS file or by hand; a deduction 26AS doesn't show is the list to chase. When it is claimed waits for the
+ * CA (A3.7).
+ */
+export const TdsReceivable = z.object({
+	id: Id,
+	date: IsoDate,
+	businessId: Id,
+	partyName: z.string(),
+	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
+	section: z.string(),
+	amountINR: PriceINR,
+	receiptId: Id,
+	receiptNumber: z.string(),
+	in26as: z.boolean().default(false),
+	in26asOn: IsoDate.nullable().default(null),
+	reversed: z.boolean().default(false),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+});
+export type TdsReceivable = z.infer<typeof TdsReceivable>;
+
+/** H7: ticking (or unticking) that a deduction shows in our 26AS. */
+export const TdsReceivableMark = z.object({ in26as: z.boolean(), on: IsoDate.nullable().default(null) });
+export type TdsReceivableMark = z.infer<typeof TdsReceivableMark>;

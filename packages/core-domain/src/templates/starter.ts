@@ -86,6 +86,16 @@ const RCM_EXPENSE_LEDGERS = [
 	added('freight_inward', 'Freight inward', 'direct_expenses'),
 ];
 
+/**
+ * CH-COMMON v10 (brief 26 revision 10, H3 and H7): money paid to a supplier before their bill (a recharge held as an
+ * advance), a recharge billed at once and used up month by month, and TDS customers deduct from what they pay us.
+ */
+export const SUPPLIER_ADVANCE_LEDGERS = [
+	added('advances_to_suppliers', 'Advances to suppliers', 'loans_and_advances'),
+	added('prepaid_expenses', 'Prepaid expenses', 'loans_and_advances'),
+	added('tds_receivable', 'TDS receivable', 'loans_and_advances'),
+];
+
 /** CH-PVT and CH-OPC v2: a company pays its directors (the reverse-charge list's director's services). */
 const COMPANY_LEDGERS = [added('directors_remuneration', "Directors' remuneration", 'indirect_expenses')];
 
@@ -187,6 +197,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Names the wallet ledger Customer wallet balances: a wallet belongs to the customer account, a person or a business (30 Nov 2026). Books already set up keep their name until it is renamed on Accounts › Ledgers.';
 	const moneyOnItsWay =
 		"Adds the group Money on its way to the bank under current assets: each payment method's and each payment gateway's own clearing sits in it, made the first time it is used (brief 26 revision 9, 30 Nov 2026); to be confirmed by the CA.";
+	const advances =
+		'Adds Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances: recharges paid before a supplier bills, recharges billed at once and used up monthly, and TDS customers deduct from what they pay us (brief 26 revision 10, 30 Nov 2026); to be confirmed by the CA.';
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -308,6 +320,23 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
 				},
 				moneyOnItsWay,
+				'2026-12-01',
+			),
+			version(
+				10,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
+				},
+				advances,
 				'2026-12-01',
 			),
 		]),

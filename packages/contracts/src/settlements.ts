@@ -30,6 +30,8 @@ export const SettlementRowWrite = z.object({
 	keptBackPaise: z.number().int().nonnegative().default(0),
 	/** Brief 26 revision 9 (F5): the machine's terminal ID, which matches the row to it in Payment methods. */
 	terminalId: z.string().trim().max(60).nullable().optional(),
+	/** Revision 10, R10-D7: the card type or network the file names ("RuPay debit", "Visa credit", "UPI"). */
+	cardType: z.string().trim().max(40).nullable().optional(),
 });
 export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 
@@ -101,6 +103,10 @@ export const Settlement = z.object({
 	locationId: Id.nullable().default(null),
 	/** Revision 9 (F5): the provider or courier picked from Payment methods. */
 	methodRowId: Id.nullable().optional(),
+	/** Revision 11 (K8), worked out when listed: the stores of its machines on the payout's day, by name. */
+	stores: z.array(z.string()).optional(),
+	/** K8, worked out when listed: its matched machines and how many rows each ("Plutus 1 (2)"). */
+	machines: z.array(z.string()).optional(),
 	voucherId: Id.nullable(),
 	fileName: z.string(),
 	createdAt: IsoDateTime,
@@ -137,6 +143,8 @@ export const SettlementListQuery = z.object({
 	pageSize: z.coerce.number().int().min(1).max(100).default(20),
 	/** Revision 8 (E4): every payout of the kind, or only those that differ from what was expected. */
 	show: z.enum(['all', 'differences']).default('all'),
+	/** Revision 11 (K8): payouts of one store (its own, or matched to its machines). */
+	locationId: Id.optional(),
 });
 export type SettlementListQuery = z.infer<typeof SettlementListQuery>;
 
@@ -159,3 +167,62 @@ export const SettlementList = z.object({
 	),
 });
 export type SettlementList = z.infer<typeof SettlementList>;
+
+/*
+ * Brief 26 revision 10, H8: the monthly invoice of a provider that keeps its charges (a card machine provider, a
+ * gateway, a courier): its lines typed from the invoice, each saying how it was paid. Charges kept from payouts are
+ * already booked there and only matched; charges debited from our bank or still to be paid post once, on Match; a
+ * difference from what the payouts booked posts as an adjustment on Match (R10-D4).
+ */
+export const FeeChargeHow = z.enum(['keptFromPayouts', 'debitedFromBank', 'toBePaid']);
+export type FeeChargeHow = z.infer<typeof FeeChargeHow>;
+
+export const FeeInvoiceLine = z.object({
+	what: z.string().trim().min(1).max(120),
+	taxableINR: z.number().nonnegative().max(1e9),
+	gstINR: z.number().nonnegative().max(1e9),
+	how: FeeChargeHow,
+	/** Debited from our bank: the bank ledger it left from. */
+	bankLedgerId: Id.nullable().optional(),
+});
+export type FeeInvoiceLine = z.infer<typeof FeeInvoiceLine>;
+
+export const FeeInvoiceWrite = z.object({
+	/** The provider's row in Settings › Payment methods (a gateway's row for CCAvenue or PayPal). */
+	methodRowId: Id,
+	month: z.string().regex(/^\d{4}-\d{2}$/, { message: 'month_shape' }),
+	/** Their invoice number and date. */
+	number: z.string().trim().min(1).max(40),
+	date: IsoDate,
+	lines: z.array(FeeInvoiceLine).min(1).max(30),
+});
+export type FeeInvoiceWrite = z.infer<typeof FeeInvoiceWrite>;
+
+/** What the month's payouts of the provider booked as its charges and their GST. */
+export const FeeInvoiceBooked = z.object({
+	chargesPaise: z.number().int(),
+	gstPaise: z.number().int(),
+	payouts: z.number().int().nonnegative(),
+});
+export type FeeInvoiceBooked = z.infer<typeof FeeInvoiceBooked>;
+
+export const FeeInvoice = FeeInvoiceWrite.extend({
+	id: Id,
+	provider: z.string(),
+	/** The supplier who sends it (H9), whose GSTIN the 2B check matches. */
+	supplierId: Id,
+	supplierName: z.string(),
+	supplierGstin: z.string().nullable(),
+	/** IGST: the supplier's State isn't the booking location's. */
+	interState: z.boolean(),
+	status: z.enum(['saved', 'matched']),
+	booked: FeeInvoiceBooked,
+	adjustmentVoucherId: Id.nullable(),
+	bankVoucherId: Id.nullable(),
+	/** Charges to be paid become a posted expense bill of the supplier, paid like any bill. */
+	expenseBillId: Id.nullable(),
+	createdAt: IsoDateTime,
+	createdBy: Id.nullable(),
+	matchedAt: IsoDateTime.nullable(),
+});
+export type FeeInvoice = z.infer<typeof FeeInvoice>;

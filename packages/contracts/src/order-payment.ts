@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime, PriceINR } from './common';
 import { PaymentGateway } from './order';
-import { PaymentMethodName } from './payment-methods';
+import { PaymentMethodName, PaymentPlaceWrite } from './payment-methods';
 import { IsoDate } from './purchasing';
 
 /**
@@ -127,6 +127,12 @@ export const OrderPayment = z.object({
 	methodName: PaymentMethodName.nullable().optional(),
 	/** The instrument's name then ("Pine Labs › Plutus 2"), shown in the admin only, never printed. */
 	instrumentName: z.string().max(200).nullable().optional(),
+	/**
+	 * Revision 11: the store it was taken at and its name then; null for "Not at a store". The day-end (K7) and the
+	 * payments report (K9) group by it. Older payments: none.
+	 */
+	placeLocationId: Id.nullable().optional(),
+	placeName: z.string().max(120).nullable().optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });
@@ -150,6 +156,8 @@ export const ManualPaymentWrite = z.object({
 	/** Revision 9 (F4): the method row and the instrument picked; absent on screens not yet showing the list. */
 	methodId: Id.nullable().optional(),
 	instrumentId: Id.nullable().optional(),
+	/** Revision 11 (K3): where it was taken; the list it was picked from followed it. */
+	placeLocationId: PaymentPlaceWrite,
 	revision: z.number().int().nonnegative(),
 });
 export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;

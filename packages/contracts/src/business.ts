@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
 import { Id, IsoDateTime, PriceINR } from './common';
 import { Gstin, Pan } from './gst';
+import { PaymentPlaceWrite } from './payment-methods';
 import { IsoDate, Supplier, SupplierWrite, supplierPlaceIssues } from './purchasing';
 
 /**
@@ -265,6 +266,19 @@ export const BusinessReceiptWrite = z.object({
 	/** Revision 9 (F4): the row of Settings › Payment methods and the instrument picked. */
 	methodId: Id.nullable().optional(),
 	instrumentId: Id.nullable().optional(),
+	/** Revision 11 (K3): where it was taken; the list it was picked from followed it. */
+	placeLocationId: PaymentPlaceWrite,
+	/**
+	 * Revision 10, H7: TDS the customer deducted: the orders are settled by the amount and this, the bank got the
+	 * amount, and this is TDS receivable.
+	 */
+	tdsDeducted: z
+		.object({
+			amountINR: PriceINR.positive().max(100_000_000),
+			section: z.string().trim().min(2).max(20),
+		})
+		.nullable()
+		.optional(),
 	/** Empty: oldest first. Otherwise the amount set against each order. */
 	allocations: z
 		.array(z.object({ orderId: Id, amountINR: PriceINR.positive() }))

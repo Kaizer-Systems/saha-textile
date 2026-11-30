@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { TemplateCode } from './accounts-templates';
 import { Id, IsoDateTime, PriceINR } from './common';
-import { RoleKey } from './ledger';
+import { RoleKey, VoucherAttachment } from './ledger';
 import { IsoDate, PaymentMode, TdsOnPayment } from './purchasing';
 
 /**
@@ -69,6 +69,8 @@ export const SelfInvoice = z.object({
 	 */
 	importOfServices: z.boolean().optional(),
 	expenseBillId: Id.nullable().optional(),
+	/** Revision 10, H6: the files kept with it (the supplier's bill, a statement), shown on its page, never printed. */
+	attachments: z.array(VoucherAttachment).max(20).optional(),
 	cancelReason: z.string().nullable(),
 	version: z.number().int().nonnegative(),
 	createdAt: IsoDateTime,
@@ -132,7 +134,8 @@ export const SelfInvoicePayWrite = z.object({
 export type SelfInvoicePayWrite = z.infer<typeof SelfInvoicePayWrite>;
 
 export const PaymentVoucherAgainst = z.object({
-	kind: z.enum(['selfInvoice', 'purchaseEntry', 'expenseBill']),
+	/** Revision 10, H3: `supplierAdvance` is money paid before their bill, held until a bill is set against it. */
+	kind: z.enum(['selfInvoice', 'purchaseEntry', 'expenseBill', 'supplierAdvance']),
 	id: Id,
 	number: z.string(),
 	/** What it paid for, as A6's Against column shows it ("shop rent"). */
@@ -233,3 +236,17 @@ export const PaymentVoucherList = z.object({
 	counts: z.record(PaymentVoucherListFilter, z.number().int().nonnegative()),
 });
 export type PaymentVoucherList = z.infer<typeof PaymentVoucherList>;
+
+/**
+ * Brief 26 revision 10, H6: the files kept with an expense bill or a self-invoice, from the media library or this
+ * computer (up to 20), replaced whole over the version the screen read.
+ */
+export const DocumentAttachmentsWrite = z.object({
+	attachments: z.array(VoucherAttachment).max(20),
+	version: z.number().int().nonnegative(),
+});
+export type DocumentAttachmentsWrite = z.infer<typeof DocumentAttachmentsWrite>;
+
+/** H6: an attachment with a link to open it (null while its file isn't stored). */
+export const AttachmentLink = VoucherAttachment.extend({ url: z.string().nullable() });
+export type AttachmentLink = z.infer<typeof AttachmentLink>;

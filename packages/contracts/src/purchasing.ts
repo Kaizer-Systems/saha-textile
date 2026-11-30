@@ -59,6 +59,13 @@ export const OUTSIDE_INDIA_STATE = '96';
  * Brief 26 revision 10, H1: a supplier outside India. It has no GSTIN or State; its bills are an import of services, so
  * the GST is ours to pay under reverse charge, always IGST. It bills in its own currency.
  */
+/**
+ * Brief 26 revision 10 (H1, H3): a recharge paid before a supplier's bills is either held as an advance, their monthly
+ * bill set against it (Shiprocket), or billed at each recharge and used up month by month (MSG91: Prepaid expenses).
+ */
+export const RechargeStyle = z.enum(['advance', 'prepaid']);
+export type RechargeStyle = z.infer<typeof RechargeStyle>;
+
 export const SupplierAbroad = z.object({
 	/** ISO 3166 country code ("US"). */
 	countryCode: z.string().regex(/^[A-Z]{2}$/, { message: 'country_shape' }),
@@ -99,6 +106,22 @@ export const Supplier = z.object({
 	address: SupplierAddress,
 	/** H1: outside India, with its country and the currency it bills in; null for a supplier in India. */
 	abroad: SupplierAbroad.nullable().optional(),
+	/** H1, H3: how a recharge paid before their bills is billed (null: neither). */
+	rechargeStyle: RechargeStyle.nullable().optional(),
+	/** H3: for a recharge billed at once, the expense ledger "Used this month" moves the used amount to. */
+	usedUpLedgerId: Id.nullable().optional(),
+	/** H3: each "Used this month", newest last. */
+	prepaidUses: z
+		.array(
+			z.object({
+				id: Id,
+				date: IsoDate,
+				amountINR: z.number().positive(),
+				note: z.string(),
+				journalVoucherId: Id,
+			}),
+		)
+		.optional(),
 	contactName: z.string().nullable(),
 	phone: z.string().nullable(),
 	email: z.string().nullable(),
@@ -124,6 +147,8 @@ export const SupplierWrite = z
 		stateCode: z.union([GstStateCode, z.literal(OUTSIDE_INDIA_STATE)]),
 		address: SupplierAddress,
 		abroad: SupplierAbroad.nullable().optional(),
+		rechargeStyle: RechargeStyle.nullable().optional(),
+		usedUpLedgerId: Id.nullable().optional(),
 		contactName: OptionalText(120),
 		phone: OptionalText(30),
 		email: z

@@ -141,3 +141,85 @@ export function foreignPaymentPosting(
 		...(gap < 0 ? [{ ledger: { role: 'exchange_difference' }, debitPaise: -gap }] : []),
 	];
 }
+
+type PostingLine = { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number };
+
+/**
+ * Brief 26 revision 10, H3: money paid to a supplier before their bill (a recharge held as an advance): Advances to
+ * suppliers debited, the bank or cash credited.
+ */
+export function advancePaymentPosting(
+	amountINR: number,
+	advancesLedgerId: string,
+	paidFrom: { role: string } | { id: string },
+): PostingLine[] {
+	return [
+		{ ledger: { id: advancesLedgerId }, debitPaise: paise(amountINR) },
+		{ ledger: paidFrom, creditPaise: paise(amountINR) },
+	];
+}
+
+/** H3: a posted bill set against the advance held: the supplier debited (settling the bill), the advance credited. */
+export function advanceSetOffPosting(amountINR: number, advancesLedgerId: string): PostingLine[] {
+	return [
+		{ ledger: { role: 'creditors_control' }, debitPaise: paise(amountINR) },
+		{ ledger: { id: advancesLedgerId }, creditPaise: paise(amountINR) },
+	];
+}
+
+/** H3: "Used this month" of a recharge billed at once: the expense debited, Prepaid expenses credited. */
+export function prepaidUsePosting(amountINR: number, prepaidLedgerId: string, expenseLedgerId: string): PostingLine[] {
+	return [
+		{ ledger: { id: expenseLedgerId }, debitPaise: paise(amountINR) },
+		{ ledger: { id: prepaidLedgerId }, creditPaise: paise(amountINR) },
+	];
+}
+
+/**
+ * H3: what a supplier's advances still hold: paid in (vouchers not cancelled) less what bills were set against. Never
+ * below nothing.
+ */
+export function advanceHeld(
+	advances: readonly { amountINR: number; status?: string }[],
+	setOffs: readonly { amountINR: number }[],
+): number {
+	const paid = advances.filter((a) => a.status !== 'cancelled').reduce((sum, a) => sum + paise(a.amountINR), 0);
+	const used = setOffs.reduce((sum, s) => sum + paise(s.amountINR), 0);
+	return Math.max(0, paid - used) / 100;
+}
+
+/** H4: what is still owed on a bill: its total less what was paid (set-offs included) and what credit notes took off. */
+export function billLeft(bill: { totalINR: number; paidINR: number; creditedINR?: number }): number {
+	return (paise(bill.totalINR) - paise(bill.paidINR) - paise(bill.creditedINR ?? 0)) / 100;
+}
+
+/**
+ * H4: a supplier's credit note as lines of the bill: each named line at the taxable value it takes off, with the line's
+ * own ledger, rate and credit. Refused when a line isn't on the bill or more is taken off a line than is left of it.
+ */
+export function creditNoteLines(
+	billLines: readonly ExpenseBillLine[],
+	earlier: readonly { lines: readonly { line: number; taxableINR: number }[] }[],
+	note: readonly { line: number; taxableINR: number }[],
+): ExpenseBillLine[] | 'expense_bill_note_line_unknown' | 'expense_bill_note_over_line' {
+	const out: ExpenseBillLine[] = [];
+	for (const take of note) {
+		const line = billLines[take.line];
+		if (!line) return 'expense_bill_note_line_unknown';
+		const taken = earlier.flatMap((n) => n.lines).filter((l) => l.line === take.line);
+		const left = paise(line.taxableINR) - taken.reduce((sum, l) => sum + paise(l.taxableINR), 0);
+		const already = note.filter((l) => l.line === take.line).reduce((sum, l) => sum + paise(l.taxableINR), 0);
+		if (already > left) return 'expense_bill_note_over_line';
+		out.push({ ...line, taxableINR: take.taxableINR });
+	}
+	return out;
+}
+
+/** H4: a credit note's voucher: the bill's own posting for those lines, the other way round. */
+export function supplierCreditNotePosting(bill: Parameters<typeof expenseBillPosting>[0]): ExpensePostingLine[] {
+	return expenseBillPosting(bill).map(({ debitPaise, creditPaise, ...rest }) => ({
+		...rest,
+		...(creditPaise ? { debitPaise: creditPaise } : {}),
+		...(debitPaise ? { creditPaise: debitPaise } : {}),
+	}));
+}

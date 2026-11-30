@@ -1,4 +1,4 @@
-import type { Settlement, SettlementKind, SettlementListQuery } from '@saha-textile/contracts';
+import type { FeeInvoice, Settlement, SettlementKind, SettlementListQuery } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -6,8 +6,14 @@ import type { TransactionContext } from './transaction-manager.port';
 export interface SettlementRepository {
 	insert(settlement: Settlement, context?: TransactionContext): Promise<void>;
 	get(id: string): Promise<Settlement | null>;
-	/** A page of one kind's payouts in the period (only those that differ, for `show: 'differences'`), and the counts. */
-	list(query: SettlementListQuery): Promise<{
+	/**
+	 * A page of one kind's payouts in the period (only those that differ, for `show: 'differences'`), and the counts.
+	 * Revision 11 (K8): with `query.locationId`, only that store's payouts and those matched to `machineIds`.
+	 */
+	list(
+		query: SettlementListQuery,
+		machineIds?: readonly string[],
+	): Promise<{
 		items: Settlement[];
 		total: number;
 		counts: Record<SettlementKind, number>;
@@ -29,4 +35,10 @@ export interface SettlementRepository {
 			voucherId: string | null;
 		}[]
 	>;
+	/** Revision 10, H8: providers' monthly fee invoices, a month's (or all), newest first. */
+	feeInvoices(month?: string): Promise<FeeInvoice[]>;
+	feeInvoice(id: string): Promise<FeeInvoice | null>;
+	/** Refused with `fee_invoice_month_taken` when the provider's month has one already. */
+	insertFeeInvoice(invoice: FeeInvoice): Promise<void>;
+	saveFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void>;
 }

@@ -85,6 +85,15 @@ TdsDeductionSchema.index({ date: 1 });
 export const TdsDeductionModel = reuse('TdsDeduction', TdsDeductionSchema);
 
 /** Brief 26 B3: challans paying a month's TDS of one section. */
+/** Brief 26 revision 10, H7: TDS customers deducted from what they paid us (TDS receivable). */
+const TdsReceivableSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.TdsReceivable },
+);
+TdsReceivableSchema.index({ date: 1 });
+TdsReceivableSchema.index({ receiptId: 1 });
+export const TdsReceivableModel = reuse('TdsReceivable', TdsReceivableSchema);
+
 const TdsChallanSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.TdsChallan },

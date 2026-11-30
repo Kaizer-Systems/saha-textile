@@ -22,6 +22,8 @@ export type ReportDatasetKey =
 	| 'invoiceLines'
 	| 'invoices'
 	| 'auditLines'
+	// Brief 26 revision 11 (K9): payments by where they were taken, method and machine or QR code.
+	| 'payments'
 	// Business Insights B3: sources read from the sales summaries, stock, purchases and shipments.
 	| InsightReportDataset;
 export type ReportValue = string | number | null;
@@ -202,6 +204,17 @@ export const REPORT_DATASETS: Readonly<Record<ReportDatasetKey, readonly ReportF
 		text('oddHours'),
 		text('selfApproved'),
 		text('saleLive'),
+	],
+	/** Revision 11 (K9): one row per payment marked against a payment method, received in the period. */
+	payments: [
+		date('date'),
+		text('month'),
+		text('location'),
+		text('method'),
+		text('instrument'),
+		text('reference'),
+		number('payments'),
+		money('amount'),
 	],
 	ledgerLines: [
 		date('date'),

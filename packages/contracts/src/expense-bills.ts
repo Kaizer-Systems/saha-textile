@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { VoucherAttachment } from './ledger';
 import { IsoDate } from './purchasing';
 import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
@@ -32,6 +33,19 @@ export const ExpenseBillLine = z.object({
 	 * rupees is then worked out on the server at the bill's rate.
 	 */
 	foreignAmount: z.number().nonnegative().max(1e10).nullable().optional(),
+	/**
+	 * Brief 26 revision 10, H5: equipment on the bill: the line is a fixed asset of this kind (Accounts › Fixed assets'
+	 * categories), put to use on a day at a location (null: the billed location). Its ledger is the kind's, under Fixed
+	 * assets; posting adds it to the register at its cost (the taxable value, and the tax when its credit is blocked).
+	 */
+	asset: z
+		.object({
+			categoryKey: z.string().trim().min(2).max(40),
+			putToUseOn: IsoDate,
+			locationId: Id.nullable().default(null),
+		})
+		.nullable()
+		.optional(),
 });
 export type ExpenseBillLine = z.infer<typeof ExpenseBillLine>;
 
@@ -53,8 +67,27 @@ export const ExpenseBillWrite = z.object({
 		.optional(),
 	/** H2: rupees per unit of that currency, the bill date's rate filled in and changeable; needed for any but rupees. */
 	rateINR: z.number().positive().max(1_000_000).nullable().optional(),
+	/** H4: their debit note, an extra charge on an earlier bill: a further bill linked to that one. */
+	againstBillId: Id.nullable().optional(),
 });
 export type ExpenseBillWrite = z.infer<typeof ExpenseBillWrite>;
+
+/** H4: a supplier's credit note on a posted bill, as recorded: how much of which lines, its tax and its voucher. */
+export const ExpenseBillCreditNote = z.object({
+	id: Id,
+	/** Their credit note's number. */
+	number: z.string(),
+	date: IsoDate,
+	lines: z.array(z.object({ line: z.number().int().nonnegative(), taxableINR: z.number().positive() })),
+	taxableINR: z.number(),
+	cgstINR: z.number(),
+	sgstINR: z.number(),
+	igstINR: z.number(),
+	blockedTaxINR: z.number(),
+	totalINR: z.number(),
+	journalVoucherId: Id,
+});
+export type ExpenseBillCreditNote = z.infer<typeof ExpenseBillCreditNote>;
 
 export const ExpenseBill = ExpenseBillWrite.extend({
 	id: Id,
@@ -91,6 +124,15 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 	/** Paid so far through payment vouchers (as purchase bills and self-invoices are paid). */
 	paidINR: z.number().nonnegative().default(0),
 	paymentVouchers: z.array(z.object({ id: Id, number: z.string() })).default([]),
+	/** H6: the files kept with it (their bill, a card statement), shown on its page and never printed. */
+	attachments: z.array(VoucherAttachment).max(20).optional(),
+	/** H5: the fixed assets its asset lines added to the register (FA tags), linked to this bill. */
+	assets: z.array(z.object({ id: Id, tag: z.string(), line: z.number().int().nonnegative() })).optional(),
+	/** H4: the supplier's credit notes on it, and their total (what is owed is the total less paid and credited). */
+	creditNotes: z.array(ExpenseBillCreditNote).optional(),
+	creditedINR: z.number().nonnegative().optional(),
+	/** Revision 10, H3: what was set against the supplier's advance (counted in `paidINR`). */
+	setOffs: z.array(z.object({ date: IsoDate, amountINR: z.number().positive(), journalVoucherId: Id })).optional(),
 	cancelledAt: IsoDateTime.nullable().default(null),
 	cancelReason: z.string().nullable().default(null),
 	createdAt: IsoDateTime,
@@ -114,6 +156,8 @@ export const ExpenseBillForm = z.object({
 	ledgers: z.array(z.object({ id: Id, name: z.string() })),
 	/** H2: Settings › Currencies with their rate today, to fill in a foreign bill's rate (null: type it). */
 	currencies: z.array(z.object({ code: z.string(), inrPerUnit: z.number().positive().nullable() })).optional(),
+	/** H3: the Prepaid expenses ledger a recharge billed at once goes to (offered on every bill's lines). */
+	prepaidLedgerId: Id.nullable().optional(),
 });
 export type ExpenseBillForm = z.infer<typeof ExpenseBillForm>;
 
@@ -128,3 +172,49 @@ export const ExpenseBillPayWrite = SelfInvoicePayWrite.extend({
 	remittance: RemittanceRecord.nullable().optional(),
 });
 export type ExpenseBillPayWrite = z.infer<typeof ExpenseBillPayWrite>;
+
+/** H3: set a posted bill against the supplier's advance held (a journal: the supplier debited, the advance credited). */
+export const ExpenseBillSetOffWrite = z.object({
+	amountINR: z.number().positive().max(1e10),
+	date: IsoDate,
+	version: z.number().int().nonnegative(),
+});
+export type ExpenseBillSetOffWrite = z.infer<typeof ExpenseBillSetOffWrite>;
+
+/** H3: money paid to a supplier before their bill (a recharge held as an advance): a payment voucher to the advance. */
+export const SupplierAdvanceWrite = SelfInvoicePayWrite.omit({ version: true, tds: true });
+export type SupplierAdvanceWrite = z.infer<typeof SupplierAdvanceWrite>;
+
+/** H3: "Used this month": what of a prepaid recharge was used, moved to the supplier's expense ledger. */
+export const PrepaidUseWrite = z.object({
+	amountINR: z.number().positive().max(1e10),
+	date: IsoDate,
+	note: z.string().trim().max(200).default(''),
+});
+export type PrepaidUseWrite = z.infer<typeof PrepaidUseWrite>;
+
+/** H3: a supplier's money paid before their bills: advances held and set off, and prepaid recharges and their use. */
+export const SupplierPrepayments = z.object({
+	advanceHeldINR: z.number(),
+	advances: z.array(
+		z.object({ voucherId: Id, number: z.string(), date: IsoDate, amountINR: z.number(), status: z.string() }),
+	),
+	setOffs: z.array(z.object({ billId: Id, billNumber: z.string(), date: IsoDate, amountINR: z.number() })),
+	prepaidLedgerId: Id.nullable(),
+	/** Put into Prepaid expenses by this supplier's bills, less what was used. */
+	prepaidINR: z.number(),
+	used: z.array(z.object({ id: Id, date: IsoDate, amountINR: z.number(), note: z.string(), journalVoucherId: Id })),
+});
+export type SupplierPrepayments = z.infer<typeof SupplierPrepayments>;
+
+/** H4: record a supplier's credit note on a posted bill: their number and date, and how much of each line it takes off. */
+export const ExpenseBillCreditNoteWrite = z.object({
+	number: z.string().trim().min(1).max(40),
+	date: IsoDate,
+	lines: z
+		.array(z.object({ line: z.number().int().nonnegative(), taxableINR: z.number().positive().max(1e10) }))
+		.min(1)
+		.max(50),
+	version: z.number().int().nonnegative(),
+});
+export type ExpenseBillCreditNoteWrite = z.infer<typeof ExpenseBillCreditNoteWrite>;

@@ -410,7 +410,7 @@ describe('balance sheets reading each gateway’s own clearing (brief 26 revisio
 
 describe('balance sheets reading Money on its way to the bank (brief 26 revision 9, F7)', () => {
 	it('arrives with the shared chart’s version 9, the group under current assets', () => {
-		const latest = byCode('CH-COMMON').versions.at(-1);
+		const latest = byCode('CH-COMMON').versions.find((v) => v.version === 9);
 		expect(latest?.version).toBe(9);
 		const content = latest?.content as { groups: { key: string; parentKey: string | null; name: string }[] };
 		expect(content.groups.find((g) => g.key === 'money_on_its_way')).toMatchObject({
@@ -436,5 +436,23 @@ describe('balance sheets reading Money on its way to the bank (brief 26 revision
 			]);
 			expect(versions[versions.length - 1]?.validFrom.slice(0, 10)).toBe('2026-12-01');
 		}
+	});
+});
+
+describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)', () => {
+	it('arrives with the shared chart’s version 10: Advances to suppliers, Prepaid expenses and TDS receivable', () => {
+		const latest = byCode('CH-COMMON').versions.at(-1);
+		expect(latest?.version).toBe(10);
+		expect(latest?.validFrom.slice(0, 10)).toBe('2026-12-01');
+		const content = latest?.content as { ledgers: { key: string; groupKey: string; name: string }[] };
+		expect(
+			content.ledgers
+				.filter((l) => ['advances_to_suppliers', 'prepaid_expenses', 'tds_receivable'].includes(l.key))
+				.map((l) => [l.key, l.groupKey, l.name]),
+		).toEqual([
+			['advances_to_suppliers', 'loans_and_advances', 'Advances to suppliers'],
+			['prepaid_expenses', 'loans_and_advances', 'Prepaid expenses'],
+			['tds_receivable', 'loans_and_advances', 'TDS receivable'],
+		]);
 	});
 });

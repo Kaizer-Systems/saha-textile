@@ -164,6 +164,8 @@ export const COLLECTION_NAMES = {
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
+	/** Brief 26 revision 10, H7: TDS customers deducted from what they paid us. */
+	TdsReceivable: 'tdsReceivables',
 	CashSheetLine: 'cashSheetLines',
 	PettyExpense: 'pettyExpenses',
 	ExpenseClaim: 'expenseClaims',
@@ -179,6 +181,8 @@ export const COLLECTION_NAMES = {
 	BankMatchRule: 'bankMatchRules',
 	/** Gateway payouts and courier COD remittances (accounts brief Q10). */
 	Settlement: 'settlements',
+	/** Brief 26 revision 10, H8: providers' monthly fee invoices. */
+	FeeInvoice: 'feeInvoices',
 	/** GST returns prepared from the books, before and after approval (accounts brief G4). */
 	GstReturnDraft: 'gstReturnDrafts',
 	/** GSTR-2B files imported from the portal, with what was done on IMS for each line (accounts brief G5). */
@@ -412,6 +416,9 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'attendanceCalendar',
 	'issuedDocuments',
 	'paymentMethods',
+	// Brief 26 revision 10 (30 Nov 2026): TDS customers deduct from us (H7), providers' fee invoices (H8).
+	'tdsReceivables',
+	'feeInvoices',
 ] as const;
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */

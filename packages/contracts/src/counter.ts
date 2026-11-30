@@ -200,5 +200,20 @@ export const CounterSummary = z.object({
 	sheetStatus: z.string().nullable(),
 	/** False on the cashier's copy (no cash figures). */
 	cash: z.boolean(),
+	/**
+	 * Brief 26 revision 11 (K7): card and UPI taken at the store that day, by machine and QR code (counter bills and
+	 * payments marked there), to match each machine's settlement slip.
+	 */
+	byInstrument: z
+		.array(
+			z.object({
+				method: z.enum(['card', 'upi']),
+				instrumentId: Id,
+				name: z.string(),
+				payments: z.number().int(),
+				amountINR: z.number(),
+			}),
+		)
+		.optional(),
 });
 export type CounterSummary = z.infer<typeof CounterSummary>;

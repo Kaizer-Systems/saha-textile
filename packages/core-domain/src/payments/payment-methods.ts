@@ -37,7 +37,8 @@ type Node = Pick<
 	| 'charges'
 	| 'gateway'
 	| 'used'
->;
+> &
+	Partial<Pick<PaymentMethodNode, 'defaultAt' | 'placesBefore' | 'terminalId'>>;
 
 /** The kinds whose money waits in a clearing account until a payout or a bank line: they need a bank (F6). */
 export function kindNeedsBank(kind: PaymentMethodKind): boolean {
@@ -132,9 +133,18 @@ export function bankOn(
 	return holder ? gatewayBankOn(holder.paysInto, day) : null;
 }
 
-/** Where a row is used: its own setting or the nearest above; null on every level means everywhere. */
-export function usedAtOf(rows: readonly Node[], id: string): PaymentUsedAt | null {
-	return nearest(rows, id, (row) => row.usedAt);
+/**
+ * Revision 11 (Q-e): a row's own place on a day: the place it had before a move while that day is before the move,
+ * else its place now. Null: as the level above.
+ */
+export function ownPlaceOn(row: Pick<Node, 'usedAt' | 'placesBefore'>, day?: string): PaymentUsedAt | null {
+	if (day) for (const before of row.placesBefore ?? []) if (day < before.until) return before.usedAt;
+	return row.usedAt;
+}
+
+/** Where a row is used (on a day, revision 11): its own setting or the nearest above; null on every level: everywhere. */
+export function usedAtOf(rows: readonly Node[], id: string, day?: string): PaymentUsedAt | null {
+	return nearest(rows, id, (row) => ownPlaceOn(row, day));
 }
 
 /** A card machine's provider, typed on the row or a level above. */
@@ -147,24 +157,43 @@ export function methodChargeFor(rows: readonly Node[], id: string, way: PaymentC
 	return nearest(rows, id, (row) => row.charges?.[way] ?? null);
 }
 
-/**
- * Whether a row is offered at a place. The counter passes its store; orders and receipts pass the order's store or
- * none. A row used everywhere, or not tied to a store, is offered anywhere except where only stores are asked for.
- */
-export function usedHere(usedAt: PaymentUsedAt | null, screen: PaymentScreen, locationId?: string): boolean {
-	if (!usedAt) return true;
-	if (locationId && usedAt.locationIds.includes(locationId)) return true;
-	if (screen === 'counter') return usedAt.locationIds.length === 0 && !usedAt.online;
-	return usedAt.online || usedAt.locationIds.length === 0;
+/** "Used at" left empty with Online off reads as everywhere, as on the bank form. */
+function everywhere(usedAt: PaymentUsedAt | null): boolean {
+	return !usedAt || (!usedAt.online && usedAt.locationIds.length === 0);
 }
 
-/** Why a row can't take a payment now: switched off here or above, or no bank on any level when its kind needs one. */
-export function rowOff(rows: readonly Node[], id: string): PaymentChoiceOff | null {
+/**
+ * Whether a row is offered where a payment is taken (revision 11, Q-b): at a store, the rows of that store; not at a
+ * store (no store given), the rows marked Online. A row used everywhere is offered anywhere.
+ */
+export function usedHere(usedAt: PaymentUsedAt | null, locationId?: string): boolean {
+	if (everywhere(usedAt)) return true;
+	const place = usedAt as PaymentUsedAt;
+	return locationId ? place.locationIds.includes(locationId) : place.online;
+}
+
+/**
+ * Why a row can't take a payment now: switched off here or above; revision 11 (Q-f): every place it is used at is
+ * switched off or closed (given `activeLocationIds`); or no bank on any level when its kind needs one.
+ */
+export function rowOff(
+	rows: readonly Node[],
+	id: string,
+	activeLocationIds?: ReadonlySet<string>,
+): PaymentChoiceOff | null {
 	const chain = chainOf(rows, id);
 	if (chain.some((row) => !row.on)) return 'switched_off';
+	if (activeLocationIds && placeClosed(usedAtOf(rows, id), activeLocationIds)) return 'location_off';
 	const top = chain.at(-1);
 	if (top && kindNeedsBank(top.kind) && !bankHolder(rows, id)) return 'no_bank';
 	return null;
+}
+
+/** Revision 11 (Q-f): a row tied only to stores, every one of them switched off or closed. */
+function placeClosed(usedAt: PaymentUsedAt | null, active: ReadonlySet<string>): boolean {
+	return (
+		!!usedAt && !usedAt.online && usedAt.locationIds.length > 0 && !usedAt.locationIds.some((id) => active.has(id))
+	);
 }
 
 const byOrder = (a: Pick<Node, 'order' | 'name'>, b: Pick<Node, 'order' | 'name'>) =>
@@ -197,13 +226,15 @@ export function instrumentsOf<T extends Node>(rows: readonly T[], methodId: stri
  * above it is switched on (a row switched off for want of a bank still counts; a method switched off on purpose
  * doesn't). Online gateways have their own rows.
  */
-export function rowsNeedingBank(rows: readonly Node[]): Node[] {
+export function rowsNeedingBank(rows: readonly Node[], activeLocationIds?: ReadonlySet<string>): Node[] {
 	return rows.filter((row) => {
 		if (rows.some((other) => other.parentId === row.id)) return false;
 		const chain = chainOf(rows, row.id);
 		const top = chain.at(-1) as Node;
 		if (!kindNeedsBank(top.kind) || top.kind === 'gateway') return false;
 		if (chain.slice(1).some((level) => !level.on)) return false;
+		// Revision 11 (Q-f): a row whose stores are all switched off or closed is off with them, so its row goes too.
+		if (activeLocationIds && placeClosed(usedAtOf(rows, row.id), activeLocationIds)) return false;
 		return !bankHolder(rows, row.id);
 	});
 }
@@ -245,24 +276,34 @@ export interface BankChoice {
  * are left out; a row with no bank is listed greyed with the reason (F6). A transfer's instruments are the bank
  * accounts (R9-D6). Online gateways are never marked by hand.
  */
+/** Revision 11: what a screen's list is read for: the day (a moved machine) and the locations still open (Q-f). */
+export interface PaymentChoiceContext {
+	day?: string;
+	activeLocationIds?: ReadonlySet<string>;
+}
+
+/**
+ * F3/F4, revision 11 (L2): the methods a screen offers where the payment is taken, each with its instruments there.
+ * A method whose instruments are all at other places is still offered, with no list: the payment then posts to the
+ * method's own bank (so it needs one on the method's row). The store's default instrument is marked (Q-d).
+ */
 export function paymentChoices(
 	rows: readonly Node[],
 	banks: readonly BankChoice[],
 	screen: PaymentScreen,
 	locationId: string | undefined,
 	placeName: (locationId: string) => string,
+	context: PaymentChoiceContext = {},
 ): PaymentMethodChoice[] {
 	const out: PaymentMethodChoice[] = [];
 	for (const method of childrenOf(rows, null)) {
 		if (method.kind === 'gateway' || !method.on || !method.takenAt?.[screen]) continue;
-		if (!usedHere(usedAtOf(rows, method.id), screen, locationId)) continue;
+		if (!usedHere(usedAtOf(rows, method.id, context.day), locationId)) continue;
 		const instruments =
 			method.kind === 'bankTransfer'
-				? bankInstruments(banks, screen, locationId)
-				: rowInstruments(rows, method, screen, locationId, placeName);
-		// A method whose machines or QR codes are all used elsewhere isn't offered here at all.
-		if (method.kind !== 'bankTransfer' && !instruments.length && instrumentsOf(rows, method.id).length) continue;
-		const own = rowOff(rows, method.id);
+				? bankInstruments(banks, locationId)
+				: rowInstruments(rows, method, locationId, placeName, context);
+		const own = rowOff(rows, method.id, context.activeLocationIds);
 		const off = instruments.length ? (instruments.some((row) => !row.off) ? null : 'no_bank') : own;
 		out.push({
 			id: method.id,
@@ -280,39 +321,38 @@ export function paymentChoices(
 function rowInstruments(
 	rows: readonly Node[],
 	method: Node,
-	screen: PaymentScreen,
 	locationId: string | undefined,
 	placeName: (locationId: string) => string,
+	context: PaymentChoiceContext,
 ): PaymentInstrumentChoice[] {
 	const out: PaymentInstrumentChoice[] = [];
 	for (const row of instrumentsOf(rows, method.id)) {
-		const off = rowOff(rows, row.id);
-		if (off === 'switched_off') continue;
-		const usedAt = usedAtOf(rows, row.id);
-		if (!usedHere(usedAt, screen, locationId)) continue;
+		const off = rowOff(rows, row.id, context.activeLocationIds);
+		if (off === 'switched_off' || off === 'location_off') continue;
+		const usedAt = usedAtOf(rows, row.id, context.day);
+		if (!usedHere(usedAt, locationId)) continue;
 		const path = chainOf(rows, row.id)
 			.slice(0, -1)
 			.reverse()
 			.map((level) => level.name.en);
-		out.push({ id: row.id, path, places: (usedAt?.locationIds ?? []).map(placeName), bankAccount: false, off });
+		const isDefault = !!locationId && !!row.defaultAt?.includes(locationId);
+		out.push({
+			id: row.id,
+			path,
+			places: (usedAt?.locationIds ?? []).map(placeName),
+			bankAccount: false,
+			off,
+			...(isDefault ? { isDefault } : {}),
+		});
 	}
 	return out;
 }
 
-function bankInstruments(
-	banks: readonly BankChoice[],
-	screen: PaymentScreen,
-	locationId: string | undefined,
-): PaymentInstrumentChoice[] {
+/** A transfer's instruments are the bank accounts; at a store, those used there (or everywhere). */
+function bankInstruments(banks: readonly BankChoice[], locationId: string | undefined): PaymentInstrumentChoice[] {
 	return banks
 		.filter((bank) => bank.active)
-		.filter(
-			(bank) =>
-				screen !== 'counter' ||
-				!locationId ||
-				!bank.locationIds.length ||
-				bank.locationIds.includes(locationId),
-		)
+		.filter((bank) => !locationId || !bank.locationIds.length || bank.locationIds.includes(locationId))
 		.map((bank) => ({ id: bank.id, path: [bank.shortName], places: [], bankAccount: true, off: null }));
 }
 
@@ -367,6 +407,10 @@ export function methodWriteRefusal(
 		if (!write.name.bn.trim()) return 'payment_method_needs_bengali';
 		if (!write.takenAt) return 'payment_method_needs_taken_at';
 	}
+	if (parent) {
+		const place = placeRefusal(rows, write);
+		if (place) return place;
+	}
 	if (editing?.used && editing.kind !== write.kind) return 'payment_method_kind_fixed';
 	if (editing && !editing.parentId && write.parentId) return 'payment_method_stays_a_method';
 	if (write.on && kindNeedsBank(write.kind)) {
@@ -375,6 +419,62 @@ export function methodWriteRefusal(
 		if (!own && !above) return 'payment_method_needs_bank';
 	}
 	return null;
+}
+
+/**
+ * Revision 11 (L1, Q-a, Q-d): a row inside a method names where it is used (stores, Online, or both), only places
+ * inside the level above's; a card machine (a row with a terminal ID) is one device at one store; the default needs a
+ * store.
+ */
+export function placeRefusal(rows: readonly Node[], write: PaymentMethodWrite): string | null {
+	const place = write.usedAt;
+	if (!place || (!place.online && !place.locationIds.length)) return 'payment_method_place_needed';
+	if (write.kind === 'card' && write.terminalId && (place.online || place.locationIds.length !== 1))
+		return 'payment_method_machine_one_store';
+	const above = write.parentId ? usedAtOf(rows, write.parentId) : null;
+	if (!everywhere(above)) {
+		const outer = above as PaymentUsedAt;
+		if ((place.online && !outer.online) || place.locationIds.some((id) => !outer.locationIds.includes(id)))
+			return 'payment_method_place_outside';
+	}
+	if (write.isDefault && !place.locationIds.length) return 'payment_method_default_needs_store';
+	return null;
+}
+
+/**
+ * Revision 11 (Q-d): the stores a row is the default at once saved, and the rows of the same method that stop being
+ * the default at those stores (one per method per store).
+ */
+export function defaultsAfter(
+	rows: readonly Node[],
+	rowId: string,
+	isDefault: boolean,
+	locationIds: readonly string[],
+): { own: string[]; cleared: { id: string; defaultAt: string[] }[] } {
+	const own = isDefault ? [...locationIds] : [];
+	const method = methodOf(rows, rowId);
+	const cleared: { id: string; defaultAt: string[] }[] = [];
+	for (const row of method ? instrumentsOf(rows, method.id) : []) {
+		const at = row.defaultAt ?? [];
+		if (row.id !== rowId && at.some((id) => own.includes(id)))
+			cleared.push({ id: row.id, defaultAt: at.filter((id) => !own.includes(id)) });
+	}
+	return { own, cleared };
+}
+
+/**
+ * Revision 11 (Q-e): a used row whose place changes keeps the old one up to the day it moves; a row no payment used
+ * just takes the new place. Null when nothing moves.
+ */
+export function placeMove(
+	row: Pick<Node, 'usedAt' | 'placesBefore' | 'used'>,
+	next: PaymentUsedAt | null,
+	movesOn: string | undefined,
+): { placesBefore: NonNullable<Node['placesBefore']> } | 'payment_method_move_day_needed' | null {
+	const same = JSON.stringify(row.usedAt) === JSON.stringify(next);
+	if (same || !row.used) return null;
+	if (!movesOn) return 'payment_method_move_day_needed';
+	return { placesBefore: [...(row.placesBefore ?? []), { usedAt: row.usedAt, until: movesOn }] };
 }
 
 /**

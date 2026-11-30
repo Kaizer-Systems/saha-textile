@@ -73,6 +73,15 @@ SettlementSchema.index({ kind: 1, date: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
 export const SettlementModel = reuse('Settlement', SettlementSchema);
 
+/** Brief 26 revision 10, H8: a provider's monthly fee invoice, one per provider and month. */
+const FeeInvoiceSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true }, methodRowId: String, month: String },
+	{ ...loose, collection: COLLECTION_NAMES.FeeInvoice },
+);
+FeeInvoiceSchema.index({ methodRowId: 1, month: 1 }, { unique: true });
+FeeInvoiceSchema.index({ month: -1 });
+export const FeeInvoiceModel = reuse('FeeInvoice', FeeInvoiceSchema);
+
 /** G4: GST return drafts, one per registration, return and month. */
 const GstReturnDraftSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, gstRegistrationId: String, returnType: String, month: String },

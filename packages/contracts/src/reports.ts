@@ -93,6 +93,8 @@ export const ReportDataset = z.enum([
 	'stock',
 	'purchases',
 	'shipments',
+	// Brief 26 revision 11 (K9): payments by location, method and machine or QR code.
+	'payments',
 ]);
 export type ReportDataset = z.infer<typeof ReportDataset>;
 

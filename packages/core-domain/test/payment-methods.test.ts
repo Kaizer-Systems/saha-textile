@@ -7,6 +7,7 @@ import {
 	chainOf,
 	chargeWay,
 	childrenOf,
+	defaultsAfter,
 	instrumentLabel,
 	instrumentsOf,
 	kindHoldsRows,
@@ -15,10 +16,13 @@ import {
 	methodClearing,
 	methodOf,
 	methodWriteRefusal,
+	ownPlaceOn,
 	paymentChoices,
 	payoutProviders,
 	pickedInstrument,
 	pickRefusal,
+	placeMove,
+	placeRefusal,
 	printedName,
 	providerOf,
 	rowOff,
@@ -202,16 +206,18 @@ describe('settings taken from the nearest level above', () => {
 });
 
 describe('what is offered where', () => {
-	it('places a row: everywhere, its stores, or online orders', () => {
-		expect(usedHere(null, 'counter', 'loc_g')).toBe(true);
-		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'counter', 'loc_g')).toBe(true);
-		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'counter', 'loc_b')).toBe(false);
-		expect(usedHere({ online: true, locationIds: [] }, 'counter', 'loc_b')).toBe(false);
-		expect(usedHere({ online: false, locationIds: [] }, 'counter', 'loc_b')).toBe(true);
-		expect(usedHere({ online: true, locationIds: [] }, 'recordPayment')).toBe(true);
-		expect(usedHere({ online: false, locationIds: [] }, 'recordPayment')).toBe(true);
-		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'recordPayment')).toBe(false);
-		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'recordPayment', 'loc_g')).toBe(true);
+	it('places a row where the payment is taken: everywhere, its stores, or (not at a store) online', () => {
+		expect(usedHere(null, 'loc_g')).toBe(true);
+		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'loc_g')).toBe(true);
+		expect(usedHere({ online: false, locationIds: ['loc_g'] }, 'loc_b')).toBe(false);
+		expect(usedHere({ online: true, locationIds: [] }, 'loc_b')).toBe(false);
+		expect(usedHere({ online: false, locationIds: [] }, 'loc_b')).toBe(true);
+		expect(usedHere({ online: true, locationIds: [] })).toBe(true);
+		expect(usedHere({ online: false, locationIds: [] })).toBe(true);
+		expect(usedHere({ online: false, locationIds: ['loc_g'] })).toBe(false);
+		// Revision 11 (Q-b): at a store, a row marked Online isn't offered unless it is also at that store.
+		expect(usedHere({ online: true, locationIds: ['loc_g'] }, 'loc_b')).toBe(false);
+		expect(usedHere({ online: true, locationIds: ['loc_g'] }, 'loc_g')).toBe(true);
 	});
 
 	it('greys a row switched off above, or with no bank on any level', () => {
@@ -234,25 +240,28 @@ describe('what is offered where', () => {
 
 	it('offers the counter of one store its own machines and QR codes, greyed when they have no bank', () => {
 		const behala = paymentChoices(rows, banks, 'counter', 'loc_b', place);
+		// Revision 11 (L2): UPI's QR codes are all at other places, so it is offered with no list, on its own bank.
 		expect(behala.map((m) => [m.id, m.label, m.off])).toEqual([
 			['cash', null, null],
+			['upi', 'paid_to', 'no_bank'],
 			['card', 'machine', null],
 			['bank', 'into', null],
 		]);
+		expect(behala.find((m) => m.id === 'upi')?.instruments).toEqual([]);
 		expect(behala.find((m) => m.id === 'card')?.instruments).toEqual([
 			{ id: 'plutus2', path: ['Pine Labs', 'plutus2'], places: ['Behala store'], bankAccount: false, off: null },
 			{ id: 'mswipe', path: ['mswipe'], places: ['Behala store'], bankAccount: false, off: 'no_bank' },
 		]);
-		expect(behala.find((m) => m.id === 'upi')).toBeUndefined();
 		expect(behala.find((m) => m.id === 'bank')?.instruments.map((b) => b.id)).toEqual(['bank_hdfc', 'bank_sbi']);
 		const gariahat = paymentChoices(rows, banks, 'counter', 'loc_g', place);
 		expect(gariahat.find((m) => m.id === 'bank')?.instruments.map((b) => b.id)).toEqual(['bank_hdfc']);
 	});
 
-	it('offers Record payment the rows not tied to a store, with every bank account', () => {
+	it('offers Record payment not at a store the rows marked Online, with every bank account', () => {
 		const record = paymentChoices(rows, banks, 'recordPayment', undefined, place);
 		expect(record.find((m) => m.id === 'upi')?.instruments.map((i) => i.id)).toEqual(['invoice_upi']);
-		expect(record.find((m) => m.id === 'card')).toBeUndefined();
+		// Every machine is at a store: Card is offered with no list, posting to its own bank (none yet).
+		expect(record.find((m) => m.id === 'card')).toMatchObject({ instruments: [], off: 'no_bank' });
 		const behalaOrder = paymentChoices(rows, banks, 'recordPayment', 'loc_b', place);
 		expect(behalaOrder.find((m) => m.id === 'card')?.instruments.map((i) => i.id)).toEqual(['plutus2', 'mswipe']);
 		expect(record.find((m) => m.id === 'bank')?.instruments).toHaveLength(2);
@@ -341,7 +350,7 @@ describe('the checks on Add and Save', () => {
 		name: { en: 'Plutus 3', bn: '' },
 		on: true,
 		takenAt: null,
-		usedAt: null,
+		usedAt: { online: false, locationIds: ['loc_g'] },
 		provider: null,
 		merchantId: null,
 		terminalId: null,
@@ -429,5 +438,133 @@ describe('the checks on Add and Save', () => {
 				by('cash'),
 			),
 		).toBeNull();
+	});
+});
+
+describe('payment methods by location (brief 26 revision 11)', () => {
+	const write = (over: Partial<PaymentMethodWrite>): PaymentMethodWrite => ({
+		parentId: 'pine',
+		kind: 'card',
+		name: { en: 'Plutus 3', bn: '' },
+		on: true,
+		takenAt: null,
+		usedAt: { online: false, locationIds: ['loc_g'] },
+		provider: null,
+		merchantId: null,
+		terminalId: null,
+		upiId: null,
+		charges: null,
+		firstBank: null,
+		...over,
+	});
+
+	it('L1, Q-a: a row inside a method names its places, inside the level above’s; a machine is at one store', () => {
+		expect(placeRefusal(rows, write({ usedAt: null }))).toBe('payment_method_place_needed');
+		expect(placeRefusal(rows, write({ usedAt: { online: false, locationIds: [] } }))).toBe(
+			'payment_method_place_needed',
+		);
+		expect(placeRefusal(rows, write({ terminalId: '8814' }))).toBeNull();
+		expect(
+			placeRefusal(
+				rows,
+				write({ terminalId: '8814', usedAt: { online: false, locationIds: ['loc_g', 'loc_b'] } }),
+			),
+		).toBe('payment_method_machine_one_store');
+		expect(
+			placeRefusal(rows, write({ terminalId: '8814', usedAt: { online: true, locationIds: ['loc_g'] } })),
+		).toBe('payment_method_machine_one_store');
+		expect(
+			placeRefusal(rows, write({ parentId: 'plutus1', usedAt: { online: false, locationIds: ['loc_b'] } })),
+		).toBe('payment_method_place_outside');
+		expect(
+			placeRefusal(rows, write({ parentId: 'plutus1', usedAt: { online: true, locationIds: ['loc_g'] } })),
+		).toBe('payment_method_place_outside');
+		expect(placeRefusal(rows, write({ parentId: 'plutus1' }))).toBeNull();
+		expect(placeRefusal(rows, write({ isDefault: true, usedAt: { online: true, locationIds: [] } }))).toBe(
+			'payment_method_default_needs_store',
+		);
+		expect(placeRefusal(rows, write({ isDefault: true }))).toBeNull();
+		// A method itself has no level above: any place is inside "everywhere".
+		expect(
+			placeRefusal(rows, write({ parentId: null, usedAt: { online: true, locationIds: ['loc_x'] } })),
+		).toBeNull();
+		// Through methodWriteRefusal: only rows inside a method are checked.
+		expect(methodWriteRefusal(rows, write({ usedAt: null }), null)).toBe('payment_method_place_needed');
+	});
+
+	it('Q-d: one default per method per store, the others cleared there', () => {
+		const withDefaults = rows.map((r) => (r.id === 'plutus2' ? { ...r, defaultAt: ['loc_b', 'loc_x'] } : r));
+		expect(defaultsAfter(withDefaults, 'mswipe', true, ['loc_b'])).toEqual({
+			own: ['loc_b'],
+			cleared: [{ id: 'plutus2', defaultAt: ['loc_x'] }],
+		});
+		expect(defaultsAfter(withDefaults, 'mswipe', false, ['loc_b'])).toEqual({ own: [], cleared: [] });
+		expect(defaultsAfter(withDefaults, 'nothing', true, ['loc_b'])).toEqual({ own: ['loc_b'], cleared: [] });
+	});
+
+	it('Q-e: a used row moving keeps its old place up to the day it moves; a new place on an unused row just applies', () => {
+		const at = (locationIds: string[]) => ({ online: false, locationIds });
+		const used = { usedAt: at(['loc_g']), used: true };
+		expect(placeMove(used, at(['loc_g']), undefined)).toBeNull();
+		expect(placeMove({ ...used, used: false }, at(['loc_l']), undefined)).toBeNull();
+		expect(placeMove(used, at(['loc_l']), undefined)).toBe('payment_method_move_day_needed');
+		expect(placeMove(used, at(['loc_l']), '2026-12-15')).toEqual({
+			placesBefore: [{ usedAt: at(['loc_g']), until: '2026-12-15' }],
+		});
+		const moved = { ...used, placesBefore: [{ usedAt: at(['loc_x']), until: '2026-06-01' }] };
+		expect(placeMove(moved, at(['loc_l']), '2026-12-15')).toEqual({
+			placesBefore: [
+				{ usedAt: at(['loc_x']), until: '2026-06-01' },
+				{ usedAt: at(['loc_g']), until: '2026-12-15' },
+			],
+		});
+		const row1 = row({
+			id: 'p1',
+			parentId: 'pine',
+			kind: 'card',
+			usedAt: at(['loc_l']),
+			placesBefore: [{ usedAt: at(['loc_g']), until: '2026-12-15' }],
+		});
+		expect(ownPlaceOn(row1, '2026-12-14')).toEqual(at(['loc_g']));
+		expect(ownPlaceOn(row1, '2026-12-15')).toEqual(at(['loc_l']));
+		expect(ownPlaceOn(row1)).toEqual(at(['loc_l']));
+		expect(usedAtOf([...rows, row1], 'p1', '2026-12-01')).toEqual(at(['loc_g']));
+	});
+
+	it('Q-f: a row whose stores are all switched off or closed is off, and leaves Setup to finish', () => {
+		const open = new Set(['loc_g']);
+		expect(rowOff(rows, 'plutus2', open)).toBe('location_off');
+		expect(rowOff(rows, 'plutus1', open)).toBeNull();
+		expect(rowOff(rows, 'invoice_upi', open)).toBeNull();
+		expect(rowOff(rows, 'pine', open)).toBeNull();
+		expect(rowsNeedingBank(rows, open).map((r) => r.id)).toEqual([]);
+		expect(rowsNeedingBank(rows, new Set(['loc_b'])).map((r) => r.id)).toEqual(['mswipe']);
+		const offered = paymentChoices(rows, banks, 'counter', 'loc_b', place, { activeLocationIds: open });
+		expect(offered.find((m) => m.id === 'card')?.instruments).toEqual([]);
+	});
+
+	it('K5, Q-e: lists mark the store’s default and read a moved row’s place on the day', () => {
+		const set = rows.map((r) =>
+			r.id === 'mswipe'
+				? {
+						...r,
+						defaultAt: ['loc_b'],
+						paysInto: hdfc,
+						placesBefore: [{ usedAt: { online: false, locationIds: ['loc_g'] }, until: '2026-12-01' }],
+					}
+				: r,
+		);
+		const today = paymentChoices(set, banks, 'counter', 'loc_b', place, { day: '2026-12-05' });
+		expect(today.find((m) => m.id === 'card')?.instruments.find((i) => i.id === 'mswipe')).toMatchObject({
+			isDefault: true,
+			off: null,
+		});
+		expect(
+			today.find((m) => m.id === 'card')?.instruments.find((i) => i.id === 'plutus2')?.isDefault,
+		).toBeUndefined();
+		const before = paymentChoices(set, banks, 'counter', 'loc_b', place, { day: '2026-11-20' });
+		expect(before.find((m) => m.id === 'card')?.instruments.map((i) => i.id)).toEqual(['plutus2']);
+		const notAtAStore = paymentChoices(set, banks, 'recordPayment', undefined, place);
+		expect(notAtAStore.find((m) => m.id === 'card')?.instruments).toEqual([]);
 	});
 });

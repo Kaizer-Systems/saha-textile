@@ -1,13 +1,17 @@
-import { Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
+import { FeeInvoice, Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
 import type { SettlementRepository, TransactionContext } from '@saha-textile/core-domain';
 
-import { SettlementModel } from '../models/bank.model';
+import { FeeInvoiceModel, SettlementModel } from '../models/bank.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
 const withId = (doc: AggregateDoc) => {
 	const { _id, ...rest } = doc;
 	return Settlement.parse({ ...rest, id: _id });
+};
+const feeInvoiceOf = (doc: AggregateDoc) => {
+	const { _id, ...rest } = doc;
+	return FeeInvoice.parse({ ...rest, id: _id });
 };
 
 /** Gateway payouts and courier COD remittances in MongoDB (`settlements`). */
@@ -22,11 +26,15 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return doc ? withId(doc) : null;
 	}
 
-	async list(query: SettlementListQuery) {
+	async list(query: SettlementListQuery, machineIds: readonly string[] = []) {
 		const range = { date: { $gte: query.from, $lte: query.to } };
 		// Brief 26 revision 8 (E4): a payout differs when what reached the bank isn't what its payments should have brought.
 		const differ = { differencePaise: { $nin: [0, null] } };
-		const kindRange = { ...range, kind: query.kind };
+		// Revision 11 (K8): one store's payouts: matched to it, or to one of its machines.
+		const store = query.locationId
+			? { $or: [{ locationId: query.locationId }, { 'rows.instrumentId': { $in: [...machineIds] } }] }
+			: {};
+		const kindRange = { ...range, ...store, kind: query.kind };
 		const chosen = query.show === 'differences' ? { ...kindRange, ...differ } : kindRange;
 		const [docs, total, gateway, cod, cardMachine, differences] = await Promise.all([
 			SettlementModel.find(chosen)
@@ -90,5 +98,35 @@ export class MongoSettlementRepository implements SettlementRepository {
 		}).exec();
 		const asked = new Set(paymentIds);
 		return new Set(ids.map(String).filter((id) => asked.has(id)));
+	}
+
+	async feeInvoices(month?: string): Promise<FeeInvoice[]> {
+		const docs = await FeeInvoiceModel.find(month ? { month } : {})
+			.sort({ month: -1, _id: 1 })
+			.limit(500)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(feeInvoiceOf);
+	}
+
+	async feeInvoice(id: string): Promise<FeeInvoice | null> {
+		const doc = await FeeInvoiceModel.findById(id).lean<AggregateDoc>().exec();
+		return doc ? feeInvoiceOf(doc) : null;
+	}
+
+	async insertFeeInvoice(invoice: FeeInvoice): Promise<void> {
+		const { id, ...rest } = invoice;
+		try {
+			await FeeInvoiceModel.create([{ _id: id, ...rest }]);
+		} catch (error) {
+			if ((error as { code?: number }).code === 11000)
+				throw new Error('fee_invoice_month_taken', { cause: error });
+			throw error;
+		}
+	}
+
+	async saveFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void> {
+		const { id, ...rest } = invoice;
+		await FeeInvoiceModel.replaceOne({ _id: id }, { _id: id, ...rest }, { session: sessionFrom(context) }).exec();
 	}
 }

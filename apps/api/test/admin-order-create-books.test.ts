@@ -516,6 +516,7 @@ describe('the checkout quote', () => {
 		expect(strict.methodsOff.filter((row) => row.reason === 'foreignCurrency').map((row) => row.method)).toEqual([
 			'upi',
 			'bankTransfer',
+			'card',
 			'cashOnDelivery',
 		]);
 		expect(strict.warnings).toEqual([]);

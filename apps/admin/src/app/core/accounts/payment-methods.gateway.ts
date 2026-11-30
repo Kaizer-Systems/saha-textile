@@ -6,6 +6,8 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import type {
 	PaymentChoices,
 	PaymentChoicesQuery,
+	PaymentInstrumentChoice,
+	PaymentMethodChoice,
 	PaymentMethodBankWrite,
 	PaymentMethodEdit,
 	PaymentMethodKind,
@@ -34,6 +36,19 @@ export const PAYMENT_KIND_ICON: Readonly<Record<PaymentMethodKind, string>> = {
 	cashOnDelivery: 'ri-hand-coin-line',
 	gateway: 'ri-secure-payment-line',
 };
+
+/** F4's second field: the instrument chosen, or the only usable one, picked by itself; null while it must be asked. */
+export function instrumentOf(method: PaymentMethodChoice, chosen: string): string | null {
+	if (chosen) return chosen;
+	const usable = method.instruments.filter((row) => !row.off);
+	return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
+}
+
+/** The one instrument a method has, when usable: shown rather than asked ("Plutus 2 (the only one here)"). */
+export function onlyInstrument(method: PaymentMethodChoice): string | null {
+	const only = method.instruments.length === 1 ? (method.instruments[0] as PaymentInstrumentChoice) : null;
+	return only && !only.off ? only.path.join(' › ') : null;
+}
 
 /** Settings › Payment methods (brief 26 revision 9) and the lists payment screens offer. */
 @Injectable({ providedIn: 'root' })

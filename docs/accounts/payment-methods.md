@@ -55,11 +55,12 @@ A UPI or QR code, a card machine or a courier can't take a payment until it, or 
 
 `GET /admin/payment-methods/choices?screen=&locationId=` gives a screen its methods (switched-off rows and rows used elsewhere left out, rows without a bank greyed) and each method's instruments.
 
-| Screen                        | What changes                                                                                         |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Counter › Take payment        | One row per method taken at the store's counter, with a **Which** column for the machine or QR code. |
-| Orders › Record payment       | The method list, then a field named by kind (Paid to, Machine, Into, Courier) before the reference.  |
-| Businesses › Record a receipt | The same; the Cheque row is told from a transfer by its set-up key.                                  |
+| Screen                          | What changes                                                                                                                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Counter › Take payment          | One row per method taken at the store's counter, with a **Which** column for the machine or QR code.                                                                                                                                                                    |
+| Orders › Record payment         | The method list, then a field named by kind (Paid to, Machine, Into, Courier) before the reference.                                                                                                                                                                     |
+| Businesses › Record a receipt   | The same; the Cheque row is told from a transfer by its set-up key.                                                                                                                                                                                                     |
+| Orders › Create order › Payment | UPI, Card and Bank transfer are one card per method, with its kind's icon, then the same field before the reference. Rows used only at a store are not listed, since a new order has no store yet; the server checks the pick against the store the order is routed to. |
 
 With only one usable instrument it is shown, not asked. A payment keeps `methodId`, `instrumentId`, the method's printed name and the instrument's name then (`instrumentName`, such as "Pine Labs › Plutus 2"), which the admin's Payments card shows and no print does. The server checks the pick again (`resolve`) and marks the rows used. Screens fall back to their fixed lists when the methods can't be read; a card machine's payment always needs a method.
 

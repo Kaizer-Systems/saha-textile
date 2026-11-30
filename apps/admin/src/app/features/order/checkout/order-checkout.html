@@ -545,12 +545,13 @@
 										<p class="mb-0">{{ 'ord_wallet_covers' | transloco }}</p>
 										} @else {
 										<div class="row g-3">
-											@for (item of shownMethods(); track item) { @let off =
-											methodOff().get(item);
+											<!-- Wallet brief V3.1: UPI, Card and Bank transfer from Settings › Payment methods. -->
+											@for (card of methodCards(); track card.key) { @let item = card.kind; @let
+											off = cardOff(card);
 											<div class="col-md-6">
 												<div
 													class="payment-option h-100"
-													[class.is-chosen]="method() === item"
+													[class.is-chosen]="isChosen(card)"
 												>
 													<div
 														class="payment-category w-100 p-3"
@@ -561,18 +562,18 @@
 																class="form-check-input"
 																type="radio"
 																name="payment_method"
-																[id]="'pay_' + item"
-																[checked]="method() === item"
+																[id]="'pay_' + card.key"
+																[checked]="isChosen(card)"
 																[disabled]="!!off && !(item === 'onAccount' && off === 'overLimit')"
-																(change)="method.set(item)"
+																(change)="choose(card)"
 															/>
 															<label
 																class="form-check-label d-block"
-																[for]="'pay_' + item"
+																[for]="'pay_' + card.key"
 															>
 																<b>
 																	<i [class]="methodIcon[item] + ' me-1'"></i>
-																	{{ 'ord_pay_' + item | transloco }}
+																	{{ cardName(card) }}
 																</b>
 																<span
 																	class="d-block small fw-normal mt-1"
@@ -592,7 +593,57 @@
 
 										<!-- ck01–ck08: the chosen method's details, in the drawn order and words. -->
 										<div class="payment-option mt-3 p-3">
-											@switch (method()) { @case ('paymentLink') { @if (quote.data(); as q) {
+											<!-- Wallet brief V3.2: the machine, QR code or bank, before the reference. -->
+											@if (pickedRow(); as m) { @if (m.label && m.instruments.length) { @let only
+											= onlyOne(m);
+											<div class="theme-form mb-3">
+												@if (only) {
+												<p class="small mb-0">
+													<span class="text-muted">
+														{{ 'pm_label_' + m.label | transloco }}:
+													</span>
+													{{ 'counter_only_one' | transloco: { name: only } }}
+												</p>
+												} @else {
+												<span class="form-label d-block">
+													{{ 'pm_label_' + m.label | transloco }}
+												</span>
+												<!-- The Update status popup's inline list, so a row without a bank can say why. -->
+												<ul
+													class="dropdown-menu show position-static mt-1 mb-0 w-100 border shadow-none"
+													id="pay_instrument_ck"
+												>
+													@for (i of m.instruments; track i.id) {
+													<li>
+														<button
+															type="button"
+															class="dropdown-item d-flex justify-content-between align-items-center"
+															[class.active]="instrumentId() === i.id"
+															[class.fw-bold]="instrumentId() === i.id"
+															[class.opacity-100]="instrumentId() === i.id"
+															[class.disabled]="!!i.off"
+															[class.text-muted]="!!i.off"
+															[disabled]="!!i.off"
+															[attr.aria-pressed]="instrumentId() === i.id"
+															(click)="instrumentId.set(i.id)"
+														>
+															<span>
+																@if (instrumentId() === i.id) {
+																<i class="ri-check-line me-1"></i>
+																} {{ i.path.join(' › ') }}
+															</span>
+															@if (i.off) {
+															<small class="text-danger ms-3">
+																{{ 'counter_method_needs_bank' | transloco }}
+															</small>
+															}
+														</button>
+													</li>
+													}
+												</ul>
+												}
+											</div>
+											} } @switch (method()) { @case ('paymentLink') { @if (quote.data(); as q) {
 											<ul class="list-unstyled small mb-0">
 												<li class="mb-1">
 													<span class="text-muted">
@@ -681,6 +732,59 @@
 														maxlength="400"
 														[value]="note()"
 														(input)="note.set($any($event.target).value)"
+													/>
+												</div>
+											</div>
+											} @case ('card') {
+											<div class="row g-3 theme-form">
+												<div class="col-md-4">
+													<label
+														class="form-label"
+														for="pay_amount_ck"
+													>
+														{{ 'ord_amount_received' | transloco }}
+													</label>
+													<div class="input-group">
+														<span class="input-group-text">₹</span>
+														<input
+															class="form-control"
+															id="pay_amount_ck"
+															inputmode="decimal"
+															[value]="amount()"
+															(input)="amount.set($any($event.target).value)"
+														/>
+													</div>
+												</div>
+												<div class="col-md-4">
+													<label
+														class="form-label"
+														for="pay_ref_ck"
+													>
+														{{ 'ord_reference_card' | transloco }}
+													</label>
+													<input
+														class="form-control"
+														id="pay_ref_ck"
+														maxlength="120"
+														[value]="reference()"
+														(input)="reference.set($any($event.target).value)"
+													/>
+													<p class="help-text mb-0">{{ 'ord_card_ref_help' | transloco }}</p>
+												</div>
+												<div class="col-md-4">
+													<label
+														class="form-label"
+														for="pay_on_ck"
+													>
+														{{ 'ord_paid_on' | transloco }}
+													</label>
+													<input
+														class="form-control"
+														id="pay_on_ck"
+														type="date"
+														[max]="today"
+														[value]="receivedOn()"
+														(input)="receivedOn.set($any($event.target).value)"
 													/>
 												</div>
 											</div>

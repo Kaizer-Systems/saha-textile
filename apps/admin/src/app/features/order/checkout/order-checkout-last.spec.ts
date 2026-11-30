@@ -7,6 +7,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -66,6 +67,7 @@ function render() {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: OrdersGateway, useValue: { buyerAddresses: vi.fn(() => of([])) } },
+			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{
 				provide: Router,
 				useValue: { navigate: vi.fn(async () => true), navigateByUrl: vi.fn(async () => true) },

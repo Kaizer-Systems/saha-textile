@@ -75,6 +75,7 @@ import {
 } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { ZonePricingService } from '../orders-setup/zone-pricing.service';
@@ -149,6 +150,10 @@ export class AdminOrderCreateService {
 		@Optional()
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'ensureRoleLedger'> | null = null,
+		/** Brief 26 revision 9 (F4): a typed payment's method and instrument from Settings › Payment methods. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
 	) {}
 
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
@@ -355,6 +360,16 @@ export class AdminOrderCreateService {
 				}),
 			);
 		}
+		// Brief 26 revision 9 (F4), wallet brief V3.2: a card payment names its machine, which only a method from
+		// Settings › Payment methods knows, and a card machine takes rupees only.
+		const typed = input.payment.method === 'manual' ? input.payment.payment : null;
+		if (typed?.method === 'card' && this.cardRefused(typed, quote.methodsOff)) {
+			throw new ConflictException(
+				codedRefusal('method_off', 'That payment method cannot be used here', 'payment', {
+					reason: quote.methodsOff.some((row) => row.method === 'card') ? 'foreignCurrency' : 'switchedOff',
+				}),
+			);
+		}
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
@@ -490,8 +505,24 @@ export class AdminOrderCreateService {
 					order = { ...order, shipsFromLocationId: await this.stock.route(order) };
 					await this.stock.reserve(order, order.lines, actor.id, context, at);
 					const payments: OrderPayment[] = [];
-					if (input.payment.method === 'manual') {
-						const typed = input.payment.payment;
+					if (typed) {
+						// Picked where the order ships from, as Record payment does; checked again by Payment methods.
+						const methods = typed.methodId ? this.paymentMethods : null;
+						const picked = methods
+							? {
+									methods,
+									pick: await methods.resolve(
+										'recordPayment',
+										order.shipsFromLocationId ?? undefined,
+										typed.method,
+										typed.methodId,
+										typed.instrumentId,
+									),
+								}
+							: null;
+						const pick = picked?.pick;
+						if (picked)
+							await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 						const payment: OrderPayment = {
 							id: `pay_${randomUUID()}`,
 							orderId: order.id,
@@ -509,6 +540,14 @@ export class AdminOrderCreateService {
 							receiptNumber: typed.received ? await this.numbers.issue('receipt', context, now) : null,
 							note: typed.note,
 							proofMediaId: typed.proofMediaId,
+							...(pick
+								? {
+										methodId: pick.methodId,
+										instrumentId: pick.instrumentId,
+										methodName: pick.methodName,
+										instrumentName: pick.instrumentName,
+									}
+								: {}),
 							recordedBy: actor.id,
 							recordedAt: at,
 						};
@@ -635,6 +674,11 @@ export class AdminOrderCreateService {
 					codedRefusal('wallet_balance_changed', 'The wallet balance changed; please check again', 'payment'),
 				);
 			});
+	}
+
+	/** A card without a method from Settings › Payment methods, or on an order not in rupees, can't be taken. */
+	private cardRefused(payment: { methodId?: string | null }, off: AdminCheckoutQuote['methodsOff']): boolean {
+		return !payment.methodId || !this.paymentMethods || off.some((row) => row.method === 'card');
 	}
 
 	private overrideAllowed(input: AdminOrderCreate, rights: CheckoutRights): boolean {
@@ -830,7 +874,7 @@ export class AdminOrderCreateService {
 			methodsOff.push({ method: 'onAccount', reason: 'notABusiness' });
 		}
 		if (view.currency !== 'INR') {
-			for (const method of ['upi', 'bankTransfer', 'cashOnDelivery'] as const) {
+			for (const method of ['upi', 'bankTransfer', 'card', 'cashOnDelivery'] as const) {
 				if (settings.manualPaymentCurrency === 'homeCurrencyOnly') continue;
 				methodsOff.push({ method, reason: 'foreignCurrency' });
 			}

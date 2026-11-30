@@ -6,6 +6,12 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import {
+	PAYMENT_KIND_ICON,
+	PaymentMethodsGateway,
+	instrumentOf,
+	onlyInstrument,
+} from '@core/accounts/payment-methods.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
@@ -28,6 +34,7 @@ import type {
 	AppliedCoupon,
 	AdminOrderAddressChoice,
 	AdminOrderCreate,
+	PaymentMethodChoice,
 	PostalAddressInput,
 	SavedAddressRow,
 } from '@saha-textile/contracts';
@@ -39,6 +46,7 @@ import type {
 export const CHECKOUT_METHODS = [
 	'paymentLink',
 	'upi',
+	'card',
 	'bankTransfer',
 	'cashOnDelivery',
 	'onAccount',
@@ -47,12 +55,23 @@ export const CHECKOUT_METHODS = [
 export type CheckoutMethod = (typeof CHECKOUT_METHODS)[number];
 const METHOD_ICON: Record<CheckoutMethod, string> = {
 	paymentLink: 'ri-links-line',
-	upi: 'ri-qr-code-line',
-	bankTransfer: 'ri-bank-line',
+	upi: PAYMENT_KIND_ICON.upi,
+	card: PAYMENT_KIND_ICON.card,
+	bankTransfer: PAYMENT_KIND_ICON.bankTransfer,
 	cashOnDelivery: 'ri-hand-coin-line',
 	onAccount: 'ri-file-list-3-line',
 	keepOpen: 'ri-folder-open-line',
 };
+
+/** The kinds a payment step card may come from Settings › Payment methods for (wallet brief version 3, V3.1). */
+const LISTED_KINDS: readonly string[] = ['upi', 'card', 'bankTransfer'];
+
+/** A card in the payment step: a fixed choice, or one method from Settings › Payment methods with its kind. */
+export interface MethodCard {
+	key: string;
+	kind: CheckoutMethod;
+	row: PaymentMethodChoice | null;
+}
 
 /** Where an address comes from: one of the buyer's saved addresses, or typed for this order. */
 type AddressPick = { kind: 'saved'; id: string } | { kind: 'new' };
@@ -122,6 +141,24 @@ export class OrderCheckout {
 	readonly couponText = signal('');
 
 	readonly method = signal<CheckoutMethod>('paymentLink');
+	private readonly methodsGateway = inject(PaymentMethodsGateway);
+	/**
+	 * Brief 26 revision 9 (F4), wallet brief V3.1: the methods taken in Record payment, which Create order follows, from
+	 * Settings › Payment methods. The order has no store yet, so rows tied to a store wait for revision 11's "Where was
+	 * this payment taken?". While they can't be read, the fixed cards stay, without Card.
+	 */
+	readonly payMethods = signal<PaymentMethodChoice[] | null>(null);
+	readonly methodId = signal('');
+	readonly instrumentId = signal('');
+	/** The method picked from the list: the one chosen, else the first of the chosen kind. */
+	readonly pickedRow = computed(() => {
+		const rows = this.payMethods() ?? [];
+		return rows.find((row) => row.id === this.methodId()) ?? rows.find((row) => row.kind === this.method()) ?? null;
+	});
+	/** The language the admin is shown in, for a method's printed name. */
+	get locale(): string {
+		return this.transloco.getActiveLang();
+	}
 	readonly amount = signal('');
 	readonly reference = signal('');
 	readonly receivedOn = signal(indiaToday());
@@ -239,9 +276,17 @@ export class OrderCheckout {
 				proofMediaId: null,
 				collector: null,
 				collectedBy: null,
+				...this.pick(),
 			},
 		};
 	});
+
+	/** F4: the method row and instrument the payment keeps; nothing when it was typed against a fixed card. */
+	private pick(): { methodId?: string; instrumentId?: string | null } {
+		const row = this.pickedRow();
+		if (!row) return {};
+		return { methodId: row.id, instrumentId: row.instruments.length ? this.instrumentOf(row) : null };
+	}
 
 	/** What the server prices and places: null until there is a buyer, lines and a delivery address. */
 	readonly body = computed<AdminOrderCreate | null>(() => {
@@ -278,18 +323,17 @@ export class OrderCheckout {
 			...body,
 			comment: null,
 			expected: body.useWallet ? { total: 0, walletTakes: 0 } : null,
-			payment:
-				method === 'upi' || method === 'bankTransfer'
-					? ({
-							method: 'manual',
-							payment: {
-								...(body.payment as { payment: object }).payment,
-								amountINR: 1,
-								reference: '—',
-								note: null,
-							},
-						} as AdminCheckoutPayment)
-					: body.payment,
+			payment: LISTED_KINDS.includes(method)
+				? ({
+						method: 'manual',
+						payment: {
+							...(body.payment as { payment: object }).payment,
+							amountINR: 1,
+							reference: '—',
+							note: null,
+						},
+					} as AdminCheckoutPayment)
+				: body.payment,
 		} as AdminOrderCreate;
 	});
 	readonly quote = injectQuery(() => ({
@@ -313,9 +357,47 @@ export class OrderCheckout {
 		this.methods.filter((method) => {
 			if (method === 'onAccount') return this.buyer()?.kind === 'business';
 			if (method === 'keepOpen') return !!this.quote.data() && !this.methodOff().has('keepOpen');
+			if (method === 'card') return !!this.payMethods()?.some((row) => row.kind === 'card');
 			return true;
 		}),
 	);
+	/**
+	 * Wallet brief V3.1: UPI, Card and Bank transfer become the methods set up in Settings › Payment methods, one card
+	 * each, with their kind's icon; Card shows only from there. The other cards stay as they are.
+	 */
+	readonly methodCards = computed<MethodCard[]>(() => {
+		const rows = this.payMethods();
+		const cards: MethodCard[] = [];
+		for (const kind of this.shownMethods()) {
+			const listed = LISTED_KINDS.includes(kind) ? (rows ?? []).filter((row) => row.kind === kind) : [];
+			if (listed.length) for (const row of listed) cards.push({ key: row.id, kind, row });
+			else cards.push({ key: kind, kind, row: null });
+		}
+		return cards;
+	});
+	/** Why a card is greyed: the quote's reason for its kind first, then its own row's (no bank yet). */
+	cardOff(card: MethodCard): string | null {
+		return this.methodOff().get(card.kind) ?? card.row?.off ?? null;
+	}
+	isChosen(card: MethodCard): boolean {
+		return card.row ? this.pickedRow()?.id === card.row.id : this.method() === card.kind;
+	}
+	choose(card: MethodCard): void {
+		this.method.set(card.kind);
+		this.methodId.set(card.row?.id ?? '');
+		this.instrumentId.set('');
+	}
+	/** A card's name: the method's printed name in the admin's language, else the fixed card's words. */
+	cardName(card: MethodCard): string {
+		return card.row
+			? card.row.name[this.locale === 'bn' ? 'bn' : 'en'] || card.row.name.en
+			: this.t(`ord_pay_${card.kind}`);
+	}
+	instrumentOf(row: PaymentMethodChoice): string | null {
+		return instrumentOf(row, this.instrumentId());
+	}
+	readonly onlyOne = onlyInstrument;
+
 	/** K9: over the limit, on account needs the override permission and a reason. */
 	readonly overLimit = computed(() => this.methodOff().get('onAccount') === 'overLimit');
 
@@ -445,16 +527,29 @@ export class OrderCheckout {
 		if (this.walletCovers()) return true;
 		const off = this.methodOff().get(method);
 		if (off && !(method === 'onAccount' && off === 'overLimit' && this.overrideAllowed())) return false;
-		if (method === 'upi' || method === 'bankTransfer') {
+		if (LISTED_KINDS.includes(method)) {
 			const value = parseRupees(this.amount());
 			if (value === null || value <= 0) return false;
-			if (method === 'upi' && !this.reference().trim()) return false;
+			if (method !== 'bankTransfer' && !this.reference().trim()) return false;
 			if (method === 'bankTransfer' && this.received() && !this.reference().trim()) return false;
+			if (!this.methodReady()) return false;
 		}
 		return true;
 	}
 
+	/** F4/F6: a method from the list can be used once it isn't greyed and its instrument is known. */
+	private methodReady(): boolean {
+		const row = this.pickedRow();
+		if (!row) return true;
+		if (row.off) return false;
+		return !row.instruments.length || this.instrumentOf(row) !== null;
+	}
+
 	constructor() {
+		void firstValueFrom(this.methodsGateway.choices({ screen: 'recordPayment' })).then(
+			(choices) => this.payMethods.set(choices.methods.filter((row) => LISTED_KINDS.includes(row.kind))),
+			() => this.payMethods.set(null),
+		);
 		// Nothing to check out: back to Create order.
 		effect(() => {
 			if (!this.placed && (!this.draft.buyer() || !this.draft.count())) {

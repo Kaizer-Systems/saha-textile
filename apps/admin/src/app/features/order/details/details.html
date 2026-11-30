@@ -728,6 +728,9 @@
 											class="ri-lock-line text-muted"
 											[title]="'ord_reference_from_gateway' | transloco"
 										></i>
+										} @if (payment.instrumentName) {
+										<!-- Wallet brief V3.2: the machine, QR code or bank it came through, admin only, never printed. -->
+										<div class="small text-muted">{{ payment.instrumentName }}</div>
 										} @if (payment.receiptNumber) {
 										<div class="small text-muted">
 											{{ 'ord_receipt_number' | transloco: { number: payment.receiptNumber } }}

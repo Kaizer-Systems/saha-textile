@@ -213,7 +213,8 @@ describe('Record payment from Settings › Payment methods (brief 26 revision 9,
 		popup.pickMethod('pm_card');
 		fixture.detectChanges();
 		expect(popup.method()).toBe('card');
-		expect((fixture.nativeElement as HTMLElement).querySelectorAll('#pay_instrument option')).toHaveLength(4);
+		expect((fixture.nativeElement as HTMLElement).querySelectorAll('#pay_instrument button')).toHaveLength(3);
+		expect((fixture.nativeElement as HTMLElement).querySelectorAll('[name="pay_method"]')).toHaveLength(4);
 		popup.reference.set('662104');
 		expect(popup.canSave()).toBe(false);
 		popup.instrumentId.set('plutus2');

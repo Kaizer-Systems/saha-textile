@@ -6,7 +6,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { booksWords } from '@core/accounts/books-refusal';
-import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { PAYMENT_KIND_ICON, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -54,6 +54,7 @@ export class OrderPaymentPopup {
 	 * store. Null while they couldn't be read: the fixed list above stays.
 	 */
 	readonly choices = signal<PaymentMethodChoice[] | null>(null);
+	readonly icons = PAYMENT_KIND_ICON;
 	readonly fromMethods = computed(() => !!this.choices()?.length);
 	readonly methodId = signal('');
 	readonly instrumentId = signal('');

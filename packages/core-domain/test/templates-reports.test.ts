@@ -441,7 +441,7 @@ describe('balance sheets reading Money on its way to the bank (brief 26 revision
 
 describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)', () => {
 	it('arrives with the shared chart’s version 10: Advances to suppliers, Prepaid expenses and TDS receivable', () => {
-		const latest = byCode('CH-COMMON').versions.at(-1);
+		const latest = byCode('CH-COMMON').versions.find((v) => v.version === 10);
 		expect(latest?.version).toBe(10);
 		expect(latest?.validFrom.slice(0, 10)).toBe('2026-12-01');
 		const content = latest?.content as { ledgers: { key: string; groupKey: string; name: string }[] };
@@ -454,5 +454,23 @@ describe('money paid before a supplier’s bills (brief 26 revision 10, H3, H7)'
 			['prepaid_expenses', 'loans_and_advances', 'Prepaid expenses'],
 			['tds_receivable', 'loans_and_advances', 'TDS receivable'],
 		]);
+	});
+
+	it('adds PayPal mark-up refunded under indirect expenses in version 11, keeping version 10’s ledgers (CA A2.10)', () => {
+		const versions = byCode('CH-COMMON').versions;
+		const latest = versions.at(-1);
+		expect(latest?.version).toBe(11);
+		const keys = (v: typeof latest) => (v?.content as { ledgers: { key: string }[] }).ledgers.map((l) => l.key);
+		expect(keys(latest)).toEqual([...keys(versions.at(-2)), 'paypal_markup_refunded']);
+		const ledger = (
+			latest?.content as { ledgers: { key: string; groupKey: string; name: string; roles: string[] }[] }
+		).ledgers.at(-1);
+		expect(ledger).toMatchObject({
+			key: 'paypal_markup_refunded',
+			groupKey: 'indirect_expenses',
+			name: 'PayPal mark-up refunded',
+			roles: ['paypal_markup_refunded'],
+		});
+		expect(latest?.source).toContain('A2.10');
 	});
 });

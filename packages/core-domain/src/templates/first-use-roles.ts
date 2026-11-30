@@ -26,6 +26,8 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	'customer_wallet',
 	'gateway_dispute_held',
 	'chargeback_receivable',
+	// The PayPal mark-up refunded into the wallet on our fault (CA A2.10), made at the first such refund.
+	'paypal_markup_refunded',
 	'petty_expenses',
 	'loss_by_theft',
 	'counterfeit_loss',

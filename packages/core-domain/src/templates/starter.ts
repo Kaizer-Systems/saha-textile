@@ -96,6 +96,12 @@ export const SUPPLIER_ADVANCE_LEDGERS = [
 	added('tds_receivable', 'TDS receivable', 'loans_and_advances'),
 ];
 
+/**
+ * CH-COMMON v11 (orders, CA A2.10): the PayPal mark-up given back with a refund into the wallet when a cancel is our
+ * fault or the courier's (₹600 on a £106, ₹10,000 order), our cost.
+ */
+export const MARKUP_REFUND_LEDGERS = [added('paypal_markup_refunded', 'PayPal mark-up refunded', 'indirect_expenses')];
+
 /** CH-PVT and CH-OPC v2: a company pays its directors (the reverse-charge list's director's services). */
 const COMPANY_LEDGERS = [added('directors_remuneration', "Directors' remuneration", 'indirect_expenses')];
 
@@ -199,6 +205,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		"Adds the group Money on its way to the bank under current assets: each payment method's and each payment gateway's own clearing sits in it, made the first time it is used (brief 26 revision 9, 30 Nov 2026); to be confirmed by the CA.";
 	const advances =
 		'Adds Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances: recharges paid before a supplier bills, recharges billed at once and used up monthly, and TDS customers deduct from what they pay us (brief 26 revision 10, 30 Nov 2026); to be confirmed by the CA.';
+	const markupRefunded =
+		'Adds PayPal mark-up refunded under indirect expenses: the mark-up given back with a refund into the wallet when a cancel is our fault or the courier’s (30 Nov 2026, CA question A2.10); to be confirmed by the CA.';
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -337,6 +345,24 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
 				},
 				advances,
+				'2026-12-01',
+			),
+			version(
+				11,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+						...MARKUP_REFUND_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
+				},
+				markupRefunded,
 				'2026-12-01',
 			),
 		]),

@@ -40,6 +40,9 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	// The customer wallet (owner, 29 Nov 2026): refunds of PayPal payments in, spends on orders out. Its own document
 	// types, so books without the ledger yet still post every other refund (the ledger is made at first use).
 	ledger('customer_wallet', 'walletRefund', 'walletSpend'),
+	// The PayPal mark-up given back into the wallet when a cancel is our fault or the courier's (CA A2.10), our cost;
+	// made at first use in books set up before CH-COMMON v11.
+	ledger('paypal_markup_refunded', 'walletRefund'),
 	ledger('cost_of_goods_sold', 'taxInvoice', 'creditNote', 'debitNote'),
 	ledger('stock_in_hand', 'taxInvoice', 'creditNote', 'debitNote', 'purchaseEntry', 'purchaseReturn'),
 	ledger('stock_loss', 'inputTaxReversal'),

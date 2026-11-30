@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdminUserLocationsWrite,
 	LocationActiveWrite,
 	LocationChipWrite,
+	LocationStockHereQuery,
 	LocationWrite,
 } from '@saha-textile/contracts';
 
@@ -31,6 +32,29 @@ export class LocationsController {
 	})
 	list(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.locations.list(principal);
+	}
+
+	@Get(':id/page')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'locationPage',
+		summary: "A location's page: its figures, people, open orders and transfers (K3)",
+	})
+	page(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.locations.page(id, principal);
+	}
+
+	@Get(':id/stock')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({ operationId: 'locationStockHere', summary: 'The items held at a location, with their cost (K3)' })
+	stock(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(LocationStockHereQuery)) query: LocationStockHereQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.locations.stockHere(id, query, principal);
 	}
 
 	@Post()

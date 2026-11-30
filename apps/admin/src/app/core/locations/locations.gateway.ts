@@ -8,6 +8,9 @@ import { QUIET } from '../purchasing/purchasing.gateway';
 import type {
 	Location,
 	LocationChip,
+	LocationPage,
+	LocationStockHere,
+	LocationStockHereQuery,
 	LocationWrite,
 	AdminUserLocations,
 	AdminUserLocationsWrite,
@@ -21,6 +24,9 @@ export const LOCATION_KEYS = {
 	list: ['locations', 'list'] as const,
 	chip: ['locations', 'chip'] as const,
 	user: (id: string) => ['locations', 'user', id] as const,
+	/** K3: a location's page, and its Stock tab. */
+	page: (id: string) => ['locations', 'page', id] as const,
+	stock: (id: string, query: Partial<LocationStockHereQuery>) => ['locations', 'stock', id, query] as const,
 };
 
 /** Settings › Locations, where users work and the header chip (accounts brief K1–K3, L1–L3). */
@@ -37,6 +43,17 @@ export class LocationsGateway {
 	}
 	save(id: string, body: LocationWrite): Observable<Location> {
 		return this.http.put<Location>(this.api(`/locations/${encodeURIComponent(id)}`), body, QUIET);
+	}
+	/** K3: a location's page: its figures, people, open orders and transfers. */
+	page(id: string): Observable<LocationPage> {
+		return this.http.get<LocationPage>(this.api(`/locations/${encodeURIComponent(id)}/page`));
+	}
+	/** K3 Stock tab: the items held there, a page at a time. */
+	stockHere(id: string, query: Partial<LocationStockHereQuery>): Observable<LocationStockHere> {
+		const params: Record<string, string> = {};
+		for (const [key, value] of Object.entries(query))
+			if (value !== undefined && value !== '') params[key] = String(value);
+		return this.http.get<LocationStockHere>(this.api(`/locations/${encodeURIComponent(id)}/stock`), { params });
 	}
 	setActive(id: string, active: boolean): Observable<Location> {
 		return this.http.post<Location>(this.api(`/locations/${encodeURIComponent(id)}/active`), { active }, QUIET);

@@ -35,7 +35,8 @@
 				@for (l of query.data() ?? []; track l.id) {
 				<tr [class.opacity-50]="!l.active">
 					<td>
-						{{ l.name }}
+						<!-- K3: the name opens the location's own page. -->
+						<a [routerLink]="['/setting/locations', l.id, 'page']">{{ l.name }}</a>
 						<small class="d-block text-muted">{{ l.shortCode }}</small>
 					</td>
 					<td>

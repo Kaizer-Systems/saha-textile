@@ -11,11 +11,16 @@ import {
 import {
 	Location,
 	type LocationChip,
+	type LocationPage,
+	type LocationStockHere,
+	type LocationStockHereQuery,
 	type LocationWrite,
 	AdminUserLocations,
 	type AdminUserLocationsWrite,
 } from '@saha-textile/contracts';
 import {
+	defaultStockLocation,
+	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type BankRepository,
 	type CashRepository,
@@ -34,11 +39,13 @@ import {
 	shiftsInUse,
 	type RoleRepository,
 	type ShopDetailsRepository,
+	type StockReadRepository,
 	SUPER_ADMIN_ROLE_KEY,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	BANK_REPOSITORY,
 	CASH_REPOSITORY,
@@ -48,6 +55,7 @@ import {
 	LOCATION_USE,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
+	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 
 export interface LocationRow extends Location {
@@ -71,9 +79,9 @@ export class LocationsService {
 		@Inject(LOCATION_REPOSITORY) private readonly repo: LocationRepository,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
 		@Inject(COMPANY_REPOSITORY) private readonly company: CompanyRepository,
-		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey'>,
+		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey' | 'listAll'>,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
-		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive'>,
+		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'listActiveForUser'>,
 		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
 		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
@@ -81,7 +89,112 @@ export class LocationsService {
 		@Optional()
 		@Inject(EMPLOYEE_REPOSITORY)
 		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
+		/** K3: the names of the people who work at a location, and the items stocked there. */
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly users: Pick<AdminUserRepository, 'findById'> | null = null,
+		@Optional()
+		@Inject(STOCK_READ_REPOSITORY)
+		private readonly items: Pick<StockReadRepository, 'items' | 'search'> | null = null,
 	) {}
+
+	/** K3: a location this person may see, or not found (staff see only theirs, as in the list). */
+	private async seen(id: string, principal: AuthenticatedPrincipal | undefined): Promise<Location> {
+		const location = await this.repo.get(id);
+		const scope = await this.scope(principal);
+		if (!location || !(scope.all || scope.ids.includes(id) || !location.active))
+			throw new NotFoundException('location_not_found');
+		return location;
+	}
+
+	/** K3: cost layers placed before locations count as the default stock location's (F4), as transfers draw them. */
+	private async holdsUnplaced(id: string): Promise<boolean> {
+		return defaultStockLocation(await this.repo.list()) === id;
+	}
+
+	/** K3: a location's page: its four figures, the people working there, and its open orders and transfers. */
+	async page(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<LocationPage> {
+		const location = await this.seen(id, principal);
+		const today = istDay(now);
+		const use = this.use;
+		const unplaced = await this.holdsUnplaced(id);
+		const [registration, usage, stockValuePaise, cashToday, orders, moves, everyone, roles, places] =
+			await Promise.all([
+				location.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null,
+				use?.usage(id, today) ?? null,
+				use?.stockValuePaise(id, unplaced) ?? 0,
+				use?.cashToday(id, today) ?? { state: 'none' as const, openedAt: null },
+				use?.openOrders(id, 50) ?? [],
+				use?.transfers(id, 50) ?? [],
+				this.repo.allAdminUserLocations(),
+				this.roles.listAll(),
+				this.repo.list(),
+			]);
+		const roleName = new Map(roles.map((r) => [r.id, r.label]));
+		const placeName = new Map(places.map((p) => [p.id, p.name]));
+		const people: LocationPage['people'] = [];
+		for (const member of everyone.filter((u) => u.worksAt.includes(id))) {
+			const user = await this.users?.findById(member.userId);
+			if (!user) continue;
+			const held = await this.assignments.listActiveForUser(member.userId);
+			people.push({
+				userId: member.userId,
+				name: user.displayName || user.username || user.email || member.userId,
+				email: user.email,
+				roles: held.map((a) => roleName.get(a.roleId)).filter((r): r is string => !!r),
+			});
+		}
+		return {
+			location,
+			gstin: registration?.gstin ?? null,
+			stockValuePaise,
+			pieces: usage?.stockUnits ?? 0,
+			openOrders: usage?.openOrders ?? 0,
+			cashToday,
+			people: people.sort((a, b) => a.name.localeCompare(b.name)),
+			orders,
+			transfers: moves.map(({ fromLocationId, toLocationId, ...move }) => ({
+				...move,
+				fromName: placeName.get(fromLocationId) ?? fromLocationId,
+				toName: placeName.get(toLocationId) ?? toLocationId,
+			})),
+			mayEdit: !!principal?.permissions.includes('location.edit'),
+		};
+	}
+
+	/** K3 Stock tab: the items held here a page at a time, named as the stock list names them; a search narrows it. */
+	async stockHere(
+		id: string,
+		query: LocationStockHereQuery,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<LocationStockHere> {
+		await this.seen(id, principal);
+		if (!this.use || !this.items) return { items: [], total: 0 };
+		const matched = query.search ? (await this.items.search(query.search, 200)).map((i) => i.variantId) : null;
+		const { lines, total } = await this.use.stockLines(id, {
+			...(matched ? { variantIds: matched } : {}),
+			page: query.page,
+			pageSize: query.pageSize,
+			orUnplaced: await this.holdsUnplaced(id),
+		});
+		const facts = await this.items.items(lines.map((l) => l.variantId));
+		return {
+			items: lines.map((line) => {
+				const fact = facts.get(line.variantId);
+				const name = fact ? (fact.title['en'] ?? Object.values(fact.title)[0] ?? fact.sku) : line.variantId;
+				return {
+					variantId: line.variantId,
+					sku: fact?.sku ?? '',
+					title: [name, fact?.optionsLabel].filter(Boolean).join(' · '),
+					onHand: line.onHand,
+					held: line.held + line.reserved,
+					free: line.onHand - line.held - line.reserved,
+					valuePaise: line.valuePaise,
+				};
+			}),
+			total,
+		};
+	}
 
 	/** B8: a named shift people at this location still work can't be removed; refused naming the shift and them. */
 	private async shiftsKept(id: string, before: Location, after: Pick<LocationWrite, 'shifts'>): Promise<void> {

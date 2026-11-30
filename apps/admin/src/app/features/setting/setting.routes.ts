@@ -131,6 +131,11 @@ export default [
 		loadComponent: () => import('./locations/locations-list').then((m) => m.LocationsListPage),
 	},
 	{
+		// Accounts brief K3 (D20 "Books per location"): a location's own page.
+		path: 'locations/:id/page',
+		loadComponent: () => import('./locations/location-page').then((m) => m.LocationPageView),
+	},
+	{
 		// Accounts brief K2: 'new' or a location id.
 		path: 'locations/:id',
 		loadComponent: () => import('./locations/location-form').then((m) => m.LocationFormPage),

@@ -3,7 +3,7 @@ title: Stock transfers
 description: Stock by location, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-11-30'
 search_keywords: stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
@@ -12,6 +12,9 @@ source_of_truth:
     - packages/adapters-db-mongo/src/repositories/transfer.repository.ts
     - apps/api/src/transfers
     - apps/admin/src/app/features/transfers
+    - apps/api/src/locations/locations.service.ts
+    - packages/adapters-db-mongo/src/repositories/location-use.repository.ts
+    - apps/admin/src/app/features/setting/locations/location-page.ts
 ---
 
 # Stock transfers
@@ -23,6 +26,21 @@ A location asks another for stock, or a location sends stock without being asked
 Stock › Stock by location lists each item's stock on hand at every active location, the location the header chip is on first and marked "(you)", what is on the way in transfers, and the total. Low and Out are the stock list's own filters across the business. Request stock opens on a row, or from the header for any item on the page.
 
 **Send stock** (header, for people who work at a location and hold `transfer.manage`) is the same pop-up the other way: from their own location (a chooser when they work at several) to any other, with what is free there. It says which document the move goes on before anything is sent: a delivery challan within one GSTIN, a branch invoice with CGST and SGST to another GSTIN of the same State, or with IGST to another State, and the e-way bill limit. A move to or from another State with no GST registration at that end is refused in the pop-up as on the server. Sending is the approval, so the pieces are kept at once and the transfer opens at its stock-out checklist.
+
+## A location's own page
+
+Settings › Locations › a location's name opens its page (accounts brief K3, D20 "Books per location"). Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Switch off is the form's own action, refused in the same words while anything is still open or held there (brief 26 B8). The People here card lists the admin users who work there with their roles.
+
+Its tabs:
+
+- **Stock**: each item held there, with what is held or kept for orders, what is free to sell, and what its cost layers there are worth; a search narrows it, 25 to a page.
+- **Orders**: the open orders shipping from it, newest first.
+- **Transfers**: transfers to or from it, the open ones first.
+- **Cash**: this month's cash sheets at its boxes.
+- **Users**: the people who work there, with their email and roles.
+- **P&L**: its own column of Reports › P&L by location for the financial year so far; the head office's costs stay in their own column there.
+
+Cost layers placed before locations carry no location; they count as the default stock location's (the first active warehouse that ships online, as transfers draw them), so its stock at cost includes them and no other location's does. Staff see only the locations they work at, as in the list.
 
 ## Steps
 
@@ -69,6 +87,7 @@ Print delivery challan (same GSTIN) or Print branch invoice (another GSTIN) on t
 | POST   | `/admin/transfers`                                                          | `transfer.create` |
 | POST   | `/admin/transfers/send`                                                     | `transfer.manage` |
 | POST   | `/:id/decide`, `/:id/pack` (with `dispatch`), `/:id/receive`, `/:id/cancel` | `transfer.manage` |
+| GET    | `/admin/locations/:id/page`, `/admin/locations/:id/stock`                   | `setting.index`   |
 
 Each action also needs the person to work at the end it acts at: the receiver to ask; the sender to send, approve, pack and dispatch; the receiver to receive; either to cancel. A transfer records `startedBy` (`receiver` or `sender`), and after receiving `shortValueINR` and `lostInputTax`; a branch invoice records `ratePercent` when every line shares one.
 

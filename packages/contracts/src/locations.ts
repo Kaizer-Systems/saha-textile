@@ -155,3 +155,70 @@ export type LocationChip = z.infer<typeof LocationChip>;
 
 export const LocationChipWrite = z.object({ locationId: z.string().min(1).nullable() });
 export type LocationChipWrite = z.infer<typeof LocationChipWrite>;
+
+/**
+ * K3 (accounts brief, D20 "Books per location"): a location's own page. The four figures across the top, the people
+ * who work there, and its open orders and transfers; the Stock tab pages through `LocationStockHere`, and the Cash and
+ * P&L tabs read the cash sheets list and the P&L by location for it.
+ */
+export const LocationPage = z.object({
+	location: Location,
+	gstin: z.string().nullable(),
+	/** What the pieces here cost, from the cost layers kept at this location, in paise. */
+	stockValuePaise: z.number().int().nonnegative(),
+	pieces: z.number().nonnegative(),
+	openOrders: z.number().int().nonnegative(),
+	/** Today's cash sheet at its boxes: open (since when), closed, or none (no box, or not opened yet). */
+	cashToday: z.object({ state: z.enum(['open', 'closed', 'none']), openedAt: IsoDateTime.nullable() }),
+	people: z.array(
+		z.object({ userId: Id, name: z.string(), email: z.string().nullable(), roles: z.array(z.string()) }),
+	),
+	orders: z.array(
+		z.object({
+			id: Id,
+			orderNumber: z.string(),
+			placedAt: IsoDateTime,
+			buyerName: z.string().nullable(),
+			status: z.string(),
+			totalINR: z.number(),
+		}),
+	),
+	transfers: z.array(
+		z.object({
+			id: Id,
+			number: z.string().nullable(),
+			fromName: z.string(),
+			toName: z.string(),
+			status: z.string(),
+			pieces: z.number().nonnegative(),
+			createdAt: IsoDateTime,
+		}),
+	),
+	/** May this person change the location (Edit, Deactivate). */
+	mayEdit: z.boolean(),
+});
+export type LocationPage = z.infer<typeof LocationPage>;
+
+export const LocationStockHereQuery = z.object({
+	search: z.string().trim().max(80).default(''),
+	page: z.coerce.number().int().min(1).default(1),
+	pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type LocationStockHereQuery = z.infer<typeof LocationStockHereQuery>;
+
+/** K3 Stock tab: each item at this location, what is held or kept for orders, what is free, and its cost. */
+export const LocationStockHere = z.object({
+	items: z.array(
+		z.object({
+			variantId: Id,
+			sku: z.string(),
+			title: z.string(),
+			onHand: z.number(),
+			held: z.number(),
+			free: z.number(),
+			valuePaise: z.number().int().nonnegative(),
+		}),
+	),
+	total: z.number().int().nonnegative(),
+});
+export type LocationStockHere = z.infer<typeof LocationStockHere>;

@@ -15,6 +15,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { locationProblemText } from './location-problems';
+
 import type { LocationHours, LocationWrite } from '@saha-textile/contracts';
 
 /** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
@@ -55,6 +57,7 @@ const blank = (): LocationWrite => ({
  * Add or edit a location (accounts brief K2, as drawn; owner-approved 2026-11-23): what it is, address and
  * contact, billing and books. A store is always a warehouse; only registrations in its State can be picked.
  */
+
 @Component({
 	selector: 'app-location-form',
 	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
@@ -237,28 +240,9 @@ export class LocationFormPage {
 		}
 	}
 
-	/**
-	 * A refusal in words: `location_problem:<what>`, and brief 26 B8's `location_problem:in_use:<reason>=<n>,…`
-	 * listing everything still open or held there, and `shift_in_use` naming who still works a removed shift.
-	 */
+	/** A refusal in words (shared with the location's page, K3). */
 	problemText(error: unknown, fallback: string): string {
-		const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-		if (!code.startsWith('location_problem:')) return this.transloco.translate(fallback);
-		const [, what, list = ''] = code.split(':');
-		// B8: a named shift people still work: `shift_in_use:<shift>=<person>;<person>`.
-		if (what === 'shift_in_use') {
-			const [shift, people = ''] = list.split('=');
-			return this.transloco.translate('location_problem_shift_in_use', {
-				shift,
-				people: people.split(';').join(', '),
-			});
-		}
-		if (what !== 'in_use') return this.transloco.translate(`location_problem_${what}`);
-		const items = list
-			.split(',')
-			.map((pair) => pair.split('='))
-			.map(([reason, count]) => this.transloco.translate(`location_in_use_${reason}`, { count }));
-		return this.transloco.translate('location_problem_in_use', { list: items.join(', ') });
+		return locationProblemText(this.transloco, error, fallback);
 	}
 
 	async toggleActive(): Promise<void> {

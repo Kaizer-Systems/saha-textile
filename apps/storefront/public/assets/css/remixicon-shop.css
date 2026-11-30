@@ -11,7 +11,7 @@
 /*
  * Remix Icon for the shop. Written by scripts/split-icon-font.mjs from remixicon.css; do not edit by hand.
  * Every rule after the two @font-face rules is the vendor file, unchanged. Only how the font loads differs:
- * the 120 icons the shop uses come from remixicon-shop.woff (10.0 KB, preloaded by index.html);
+ * the 121 icons the shop uses come from remixicon-shop.woff (10.1 KB, preloaded by index.html);
  * any other icon comes from the vendor font, which a page downloads only if it shows one of them.
  *
  * The small file is the family's default face (no unicode-range), declared first; the vendor font comes after it,
@@ -22,7 +22,7 @@
  */
 @font-face {
 	font-family: 'remixicon';
-	src: url('../fonts/remixicon/remixicon-shop.woff?v=9d3612de') format('woff');
+	src: url('../fonts/remixicon/remixicon-shop.woff?v=17f67b46') format('woff');
 	font-display: swap;
 }
 @font-face {
@@ -41,7 +41,7 @@
 		U+F039-F044, U+F046-F047, U+F049-F052, U+F055-F063, U+F065, U+F067-F0C2, U+F0C4-F0CB, U+F0CE-F0D0, U+F0D2-F0FD,
 		U+F0FF-F103, U+F106, U+F108-F10C, U+F10E-F111, U+F113-F115, U+F119-F11D, U+F11F, U+F121-F159, U+F15B-F185,
 		U+F187-F1A4, U+F1A6-F1AD, U+F1B0-F1BE, U+F1C0-F1EE, U+F1F0-F20E, U+F210-F230, U+F232-F239, U+F23B-F254,
-		U+F257-F263, U+F265-F2AD, U+F2AF-F2BA, U+F2BC-F2C1, U+F2C3-F2D3, U+F2D5-F3DF, U+F3E1-F3E5, U+F3E7-F3E9;
+		U+F257-F263, U+F265-F2AB, U+F2AD, U+F2AF-F2BA, U+F2BC-F2C1, U+F2C3-F2D3, U+F2D5-F3DF, U+F3E1-F3E5, U+F3E7-F3E9;
 }
 [class^='ri-'],
 [class*=' ri-'] {

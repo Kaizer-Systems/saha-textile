@@ -20,6 +20,25 @@
 			>
 				{{ 'ord_col_method' | transloco }}
 			</label>
+			@if (fromMethods()) {
+			<!-- Brief 26 revision 9 (F4): the methods from Settings › Payment methods, greyed while they need a bank. -->
+			<select
+				class="form-select"
+				id="pay_method"
+				[ngModel]="methodId()"
+				(ngModelChange)="pickMethod($event)"
+			>
+				@for (m of choices(); track m.id) {
+				<option
+					[value]="m.id"
+					[disabled]="!!m.off"
+				>
+					{{ m.off ? ('counter_no_bank_yet' | transloco: { name: m.name[$any(locale)] || m.name.en }) :
+					m.name[$any(locale)] || m.name.en }}
+				</option>
+				}
+			</select>
+			} @else {
 			<select
 				class="form-select"
 				id="pay_method"
@@ -30,6 +49,7 @@
 				<option [value]="item">{{ 'ord_method_' + item | transloco }}</option>
 				}
 			</select>
+			}
 		</div>
 		<div class="col-md-6">
 			<label
@@ -52,6 +72,36 @@
 			</div>
 			<p class="help-text mb-0">{{ 'ord_amount_due_help' | transloco: { amount: (dueINR() | rupees) } }}</p>
 		</div>
+		@if (picked(); as m) { @if (m.label && m.instruments.length) { @let only = onlyOne(m);
+		<div class="col-md-6">
+			<label
+				class="form-label"
+				for="pay_instrument"
+			>
+				{{ 'pm_label_' + m.label | transloco }}
+			</label>
+			@if (only) {
+			<p class="form-control-plaintext mb-0">{{ 'counter_only_one' | transloco: { name: only } }}</p>
+			} @else {
+			<select
+				class="form-select"
+				id="pay_instrument"
+				[ngModel]="instrumentId()"
+				(ngModelChange)="instrumentId.set($event)"
+			>
+				<option value="">{{ 'counter_pick_which' | transloco }}</option>
+				@for (i of m.instruments; track i.id) {
+				<option
+					[value]="i.id"
+					[disabled]="!!i.off"
+				>
+					{{ i.off ? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') }) : i.path.join(' › ') }}
+				</option>
+				}
+			</select>
+			}
+		</div>
+		} }
 		<div class="col-md-6">
 			<label
 				class="form-label"

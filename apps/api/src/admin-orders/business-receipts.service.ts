@@ -10,6 +10,7 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { ADMIN_ORDER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { BooksPostingService } from '../ledger/books-posting';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { BusinessesService } from '../orders-setup/businesses.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { OrderNoticesService } from './order-notices.service';
@@ -28,6 +29,10 @@ export class BusinessReceiptsService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly books: BooksPostingService,
 		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
+		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
 	) {}
 
 	/** The business's orders on account that still owe money, oldest first (the "Settles" table). */
@@ -53,16 +58,36 @@ export class BusinessReceiptsService {
 				codedRefusal(`receipt_${refusal}`, 'That split does not fit the open orders', 'allocations'),
 			);
 		}
+		// Revision 9 (F4): a method picked from Settings › Payment methods is checked there (a cheque is a transfer's
+		// kind); a card machine's receipt needs one, since the fixed list has no machine.
+		const methods = input.methodId ? this.paymentMethods : null;
+		const picked = methods
+			? {
+					methods,
+					pick: await methods.resolve(
+						'businessReceipt',
+						undefined,
+						input.method === 'cheque' ? 'bankTransfer' : input.method,
+						input.methodId,
+						input.instrumentId,
+					),
+				}
+			: null;
+		if (!picked && input.method === 'card')
+			throw new BadRequestException(
+				codedRefusal('receipt_card_needs_machine', 'Choose the card machine it was taken on', 'method'),
+			);
 		const business = await this.businesses.get(businessId);
 		const entry = await this.transactions.withTransaction(async (context) => {
 			const entry = await this.businesses.recordReceipt(businessId, input, actor.id, context);
 			// The money in the books, in this same transaction (Postings and Convert brief P1).
 			await this.books.businessReceipt(
 				{ id: entry.documentId, number: entry.documentNumber, businessName: business.legalName },
-				input,
+				picked ? { ...input, methodId: picked.pick.methodId, instrumentId: picked.pick.instrumentId } : input,
 				context,
 				actor.id,
 			);
+			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			for (const share of allocations) {
 				await this.orders.settleFromReceipt(
 					share.orderId,

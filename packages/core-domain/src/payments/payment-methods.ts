@@ -25,6 +25,7 @@ type Node = Pick<
 	| 'id'
 	| 'parentId'
 	| 'kind'
+	| 'systemKey'
 	| 'name'
 	| 'order'
 	| 'on'
@@ -241,6 +242,7 @@ export function paymentChoices(
 		out.push({
 			id: method.id,
 			kind: method.kind,
+			systemKey: method.systemKey,
 			name: method.name,
 			label: instrumentLabel(method.kind),
 			instruments,

@@ -13174,5 +13174,10 @@
 	"counter_pick_which": "বেছে নিন…",
 	"counter_no_bank_yet": "{{name}}, এখনও ব্যাংক নেই",
 	"counter_method_needs_bank": "সেটিংস › পেমেন্টের মাধ্যম-এ ব্যাংক দরকার",
-	"counter_dr_on_its_way": "ব্যাংকের পথে থাকা টাকা Dr {{amount}}"
+	"counter_dr_on_its_way": "ব্যাংকের পথে থাকা টাকা Dr {{amount}}",
+	"pm_label_paid_to": "যেখানে পেমেন্ট হয়েছে",
+	"pm_label_machine": "মেশিন",
+	"pm_label_into": "যে অ্যাকাউন্টে",
+	"pm_label_courier": "কুরিয়ার",
+	"ord_reference_card": "অ্যাপ্রুভাল কোড"
 }

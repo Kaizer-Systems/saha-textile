@@ -467,15 +467,23 @@ export class BooksPostingService {
 	/** A business's receipt on its customer account: where it landed against what the business owes. */
 	async businessReceipt(
 		receipt: { id: string; number: string | null; businessName: string },
-		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'receivedOn'>,
+		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'receivedOn' | 'methodId' | 'instrumentId'>,
 		context: TransactionContext,
 		by: string | null,
 	) {
 		if (!(await this.templates.booksSetUp())) return null;
+		// Revision 9 (F7): a receipt taken by a Payment methods row lands in its bank or clearing; else as before.
+		const own =
+			input.method === 'cash'
+				? null
+				: await this.paymentMethods?.landingFor(input.methodId, input.instrumentId, by);
 		const landed: LedgerRef =
 			input.method === 'cash'
 				? { role: 'cash' }
-				: await this.lands((landing) => (input.method === 'upi' ? upiLanding(landing) : bankLanding(landing)));
+				: (own ??
+					(await this.lands((landing) =>
+						input.method === 'upi' ? upiLanding(landing) : bankLanding(landing),
+					)));
 		return this.post(
 			receiptPosting(input.amountINR, landed, 0),
 			{

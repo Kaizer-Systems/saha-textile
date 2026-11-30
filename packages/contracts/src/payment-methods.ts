@@ -176,6 +176,8 @@ export type PaymentInstrumentChoice = z.infer<typeof PaymentInstrumentChoice>;
 export const PaymentMethodChoice = z.object({
 	id: Id,
 	kind: PaymentMethodKind,
+	/** A set-up method's key (a receipt by cheque is told from a transfer by it); null for one staff added. */
+	systemKey: PaymentMethodSystemKey.nullable().default(null),
 	name: PaymentMethodName,
 	/** Null when the kind asks for no instrument (cash) or the method has none. */
 	label: PaymentInstrumentLabel.nullable(),

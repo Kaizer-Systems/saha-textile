@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 
@@ -19,7 +19,7 @@ const open = [
 	},
 ];
 
-function harness(options: { noNotices?: boolean } = {}) {
+function harness(options: { noNotices?: boolean; methods?: unknown } = {}) {
 	const posted: unknown[][] = [];
 	const settled: Array<{ orderId: string; amountINR: number; receiptNumber: string | null }> = [];
 	const receipts: Array<{ numbers: string[]; balance: number }> = [];
@@ -47,6 +47,7 @@ function harness(options: { noNotices?: boolean } = {}) {
 						balance: number,
 					) => void receipts.push({ numbers, balance }),
 				} as never),
+		(options.methods ?? null) as never,
 	);
 	return { svc, settled, receipts, posted };
 }
@@ -115,5 +116,60 @@ describe('receipts on a business account (bz06)', () => {
 				'adm_1',
 			],
 		]);
+	});
+});
+
+describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', () => {
+	const methods = () => ({
+		resolve: vi.fn(
+			async (_s: string, _l: undefined, kind: string, methodId: string, instrumentId?: string | null) => ({
+				methodId,
+				instrumentId: instrumentId ?? (kind === 'card' ? 'pm_plutus2' : null),
+				methodName: { en: 'Card', bn: '' },
+			}),
+		),
+		markUsed: vi.fn(async () => undefined),
+	});
+
+	it('checks the machine picked, posts with it, and fixes the rows’ kind', async () => {
+		const wired = methods();
+		const { svc, posted } = harness({ noNotices: true, methods: wired });
+		await svc.record('biz_1', receipt({ method: 'card', methodId: 'pm_card' }) as never, {
+			id: 'adm_1',
+			name: null,
+		});
+		expect(wired.resolve).toHaveBeenCalledWith('businessReceipt', undefined, 'card', 'pm_card', undefined);
+		expect(posted[0]?.[1]).toMatchObject({ method: 'card', methodId: 'pm_card', instrumentId: 'pm_plutus2' });
+		expect(wired.markUsed).toHaveBeenCalledWith(['pm_card', 'pm_plutus2'], {});
+	});
+
+	it('takes a cheque as a transfer’s kind, and refuses a card with no machine', async () => {
+		const wired = methods();
+		const { svc } = harness({ noNotices: true, methods: wired });
+		await svc.record(
+			'biz_1',
+			receipt({ method: 'cheque', methodId: 'pm_cheque', instrumentId: 'bank_sbi' }) as never,
+			{
+				id: 'adm_1',
+				name: null,
+			},
+		);
+		expect(wired.resolve).toHaveBeenCalledWith(
+			'businessReceipt',
+			undefined,
+			'bankTransfer',
+			'pm_cheque',
+			'bank_sbi',
+		);
+		await expect(
+			harness({ noNotices: true }).svc.record(
+				'biz_1',
+				receipt({ method: 'card', methodId: 'pm_card' }) as never,
+				{
+					id: 'adm_1',
+					name: null,
+				},
+			),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'receipt_card_needs_machine' }] } });
 	});
 });

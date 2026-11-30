@@ -5,6 +5,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -13,7 +14,7 @@ import { OrderPaymentPopup } from './order-payment-popup';
 
 const order = { id: 'ord_1', revision: 4, totalINR: 4_680, openedAt: null, closedAt: null } as never;
 
-function setup(options: { prefill?: 'fails'; save?: unknown } = {}) {
+function setup(options: { prefill?: 'fails'; save?: unknown; methods?: unknown } = {}) {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const gateway = {
 		paymentPrefill: vi.fn(() =>
@@ -38,6 +39,15 @@ function setup(options: { prefill?: 'fails'; save?: unknown } = {}) {
 		providers: [
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: OrdersGateway, useValue: gateway },
+			{
+				provide: PaymentMethodsGateway,
+				useValue: {
+					// Left out: the methods can't be read, so the fixed list stays (as before revision 9).
+					choices: vi.fn(() =>
+						options.methods ? of({ methods: options.methods }) : throwError(() => new Error('older API')),
+					),
+				},
+			},
 		],
 	});
 	const fixture = TestBed.createComponent(OrderPaymentPopup);
@@ -143,5 +153,104 @@ describe('Record payment on an order', () => {
 		other.popup.reference.set('UTR 1');
 		await other.popup.save();
 		expect(other.popup.error()).toBe('order_changed');
+	});
+});
+
+describe('Record payment from Settings › Payment methods (brief 26 revision 9, F4)', () => {
+	const instrument = (id: string, off: 'no_bank' | null = null) => ({
+		id,
+		path: ['Pine Labs', id],
+		places: [],
+		bankAccount: false,
+		off,
+	});
+	const METHODS = [
+		{ id: 'pm_cash', kind: 'cash', name: { en: 'Cash', bn: 'ক্যাশ' }, label: null, instruments: [], off: null },
+		{ id: 'pm_q', kind: 'upi', name: { en: 'Paytm', bn: '' }, label: 'paid_to', instruments: [], off: 'no_bank' },
+		{
+			id: 'pm_upi',
+			kind: 'upi',
+			name: { en: 'UPI', bn: 'UPI' },
+			label: 'paid_to',
+			instruments: [instrument('invoice')],
+			off: null,
+		},
+		{
+			id: 'pm_card',
+			kind: 'card',
+			name: { en: 'Card', bn: 'কার্ড' },
+			label: 'machine',
+			instruments: [instrument('plutus1'), instrument('plutus2'), instrument('mswipe', 'no_bank')],
+			off: null,
+		},
+		{
+			id: 'pm_bank',
+			kind: 'bankTransfer',
+			name: { en: 'Bank transfer', bn: '' },
+			label: 'into',
+			instruments: [],
+			off: null,
+		},
+	];
+
+	it('lists the methods for the order’s store, starts on the first usable one and shows its only QR code', async () => {
+		const { fixture, popup } = setup({ methods: METHODS });
+		await popup.start({ ...(order as object), shipsFromLocationId: 'loc_b' } as never);
+		fixture.detectChanges();
+		expect(popup.fromMethods()).toBe(true);
+		expect(popup.choices()?.map((m) => m.id)).toEqual(['pm_q', 'pm_upi', 'pm_card', 'pm_bank']);
+		expect([popup.methodId(), popup.method()]).toEqual(['pm_upi', 'upi']);
+		expect(popup.locale).toBe('en');
+		const element = fixture.nativeElement as HTMLElement;
+		expect(element.textContent).toContain('counter_only_one');
+		expect(popup.onlyOne(METHODS[2] as never)).toBe('Pine Labs › invoice');
+		expect(popup.instrumentOf(METHODS[2] as never)).toBe('invoice');
+	});
+
+	it('asks which machine before the approval code, and saves the method and machine', async () => {
+		const { fixture, popup, gateway } = setup({ methods: METHODS });
+		await popup.start(order);
+		popup.pickMethod('pm_card');
+		fixture.detectChanges();
+		expect(popup.method()).toBe('card');
+		expect((fixture.nativeElement as HTMLElement).querySelectorAll('#pay_instrument option')).toHaveLength(4);
+		popup.reference.set('662104');
+		expect(popup.canSave()).toBe(false);
+		popup.instrumentId.set('plutus2');
+		expect(popup.canSave()).toBe(true);
+		await popup.save();
+		expect(gateway.recordPayment).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				method: 'card',
+				methodId: 'pm_card',
+				instrumentId: 'plutus2',
+				reference: '662104',
+			}),
+		);
+	});
+
+	it('saves a method with nothing inside it with no instrument, and never a greyed or unknown one', async () => {
+		const { popup, gateway } = setup({ methods: METHODS });
+		await popup.start(order);
+		popup.pickMethod('pm_bank');
+		popup.reference.set('UTR 1');
+		await popup.save();
+		expect(gateway.recordPayment).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ methodId: 'pm_bank', instrumentId: null }),
+		);
+		popup.pickMethod('pm_q');
+		expect(popup.canSave()).toBe(false);
+		popup.pickMethod('pm_gone');
+		expect([popup.picked(), popup.method()]).toEqual([null, 'upi']);
+		expect(popup.canSave()).toBe(false);
+	});
+
+	it('keeps the fixed list when no method is usable', async () => {
+		const { popup } = setup({ methods: [METHODS[1]] });
+		await popup.start(order);
+		expect([popup.fromMethods(), popup.methodId()]).toEqual([true, '']);
+		expect(popup.canSave()).toBe(false);
 	});
 });

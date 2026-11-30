@@ -415,6 +415,41 @@ describe('receipts in the books', () => {
 		});
 	});
 
+	it('posts a business receipt taken by a Payment methods row to its bank or clearing, else as before (revision 9)', async () => {
+		const receipt = { id: 'rcpt_2', number: 'RC/26-27/000012', businessName: 'Ganguly Stores' };
+		const routed = setup({ landingFor: (m) => (m === 'pm_card' ? { id: 'led_pine' } : null) });
+		await routed.service.businessReceipt(
+			receipt,
+			{
+				method: 'card',
+				amountINR: 100,
+				receivedOn: '2026-11-30',
+				methodId: 'pm_card',
+				instrumentId: 'pm_plutus2',
+			},
+			ctx,
+			null,
+		);
+		await routed.service.businessReceipt(
+			receipt,
+			{ method: 'upi', amountINR: 100, receivedOn: '2026-11-30', methodId: 'pm_upi' },
+			ctx,
+			null,
+		);
+		await routed.service.businessReceipt(
+			receipt,
+			{ method: 'cash', amountINR: 100, receivedOn: '2026-11-30' },
+			ctx,
+			null,
+		);
+		expect(routed.posted().map((request) => request.lines[0])).toMatchObject([
+			{ ledger: { id: 'led_pine' } },
+			// No row clearing for this UPI: Where money lands' UPI ledger, as before.
+			{ ledger: { id: 'led_hdfc' } },
+			{ ledger: { role: 'cash' } },
+		]);
+	});
+
 	it('works out the advance an order still holds from its receipts, invoices and refunds', async () => {
 		const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
 			ledgerId,

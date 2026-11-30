@@ -4,12 +4,30 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 
-import type { Business, BusinessOpenOrder, BusinessReceiptWrite } from '@saha-textile/contracts';
+import type {
+	Business,
+	BusinessOpenOrder,
+	BusinessReceiptWrite,
+	PaymentInstrumentChoice,
+	PaymentMethodChoice,
+} from '@saha-textile/contracts';
+
+/** The kinds a receipt on account takes (no courier cash on delivery). */
+const RECEIPT_KINDS: readonly string[] = ['bankTransfer', 'upi', 'card', 'cash'];
+
+/** A receipt's method value for a Payment methods row: the Cheque row is a cheque, any other transfer a transfer. */
+export function receiptMethodOf(
+	method: Pick<PaymentMethodChoice, 'kind' | 'systemKey'>,
+): BusinessReceiptWrite['method'] {
+	if (method.kind === 'bankTransfer') return method.systemKey === 'cheque' ? 'cheque' : 'bankTransfer';
+	return method.kind as BusinessReceiptWrite['method'];
+}
 
 /** One row of the Settles table: an open order and this receipt's share of it, as typed. */
 export interface ReceiptShare {
@@ -62,21 +80,84 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 					>
 						{{ 'ord_col_method' | transloco }}
 					</label>
-					<select
-						class="form-select"
-						id="receipt_method"
-						(change)="method.set($any($event.target).value)"
-					>
-						@for (item of methods; track item) {
-							<option
-								[value]="item"
-								[selected]="method() === item"
-							>
-								{{ 'biz_receipt_' + item | transloco }}
-							</option>
-						}
-					</select>
+					@if (fromMethods()) {
+						<!-- Brief 26 revision 9 (F4): the methods from Settings › Payment methods. -->
+						<select
+							class="form-select"
+							id="receipt_method"
+							(change)="pickMethod($any($event.target).value)"
+						>
+							@for (m of choices(); track m.id) {
+								<option
+									[value]="m.id"
+									[selected]="methodId() === m.id"
+									[disabled]="!!m.off"
+								>
+									{{
+										m.off
+											? ('counter_no_bank_yet'
+												| transloco: { name: m.name[$any(locale)] || m.name.en })
+											: m.name[$any(locale)] || m.name.en
+									}}
+								</option>
+							}
+						</select>
+					} @else {
+						<select
+							class="form-select"
+							id="receipt_method"
+							(change)="method.set($any($event.target).value)"
+						>
+							@for (item of methods; track item) {
+								<option
+									[value]="item"
+									[selected]="method() === item"
+								>
+									{{ 'biz_receipt_' + item | transloco }}
+								</option>
+							}
+						</select>
+					}
 				</div>
+				@if (picked(); as m) {
+					@if (m.label && m.instruments.length) {
+						@let only = onlyOne(m);
+						<div class="col-md-6">
+							<label
+								class="form-label"
+								for="receipt_instrument"
+							>
+								{{ 'pm_label_' + m.label | transloco }}
+							</label>
+							@if (only) {
+								<p class="form-control-plaintext mb-0">
+									{{ 'counter_only_one' | transloco: { name: only } }}
+								</p>
+							} @else {
+								<select
+									class="form-select"
+									id="receipt_instrument"
+									(change)="instrumentId.set($any($event.target).value)"
+								>
+									<option value="">{{ 'counter_pick_which' | transloco }}</option>
+									@for (i of m.instruments; track i.id) {
+										<option
+											[value]="i.id"
+											[selected]="instrumentId() === i.id"
+											[disabled]="!!i.off"
+										>
+											{{
+												i.off
+													? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') })
+													: i.path.join(' › ')
+											}}
+										</option>
+									}
+								</select>
+							}
+						</div>
+					}
+				}
 				<div class="col-md-6">
 					<label
 						class="form-label"
@@ -200,9 +281,51 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(BusinessesGateway);
+	private readonly methodsGateway = inject(PaymentMethodsGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly methods: ReadonlyArray<BusinessReceiptWrite['method']> = ['bankTransfer', 'upi', 'cheque', 'cash'];
+	/** Brief 26 revision 9 (F4): the methods taken on receipts; null while they couldn't be read (the fixed list stays). */
+	readonly choices = signal<PaymentMethodChoice[] | null>(null);
+	readonly fromMethods = computed(() => !!this.choices()?.length);
+	readonly methodId = signal('');
+	readonly instrumentId = signal('');
+	readonly picked = computed(() => this.choices()?.find((m) => m.id === this.methodId()) ?? null);
+	/** The language the admin is shown in, for a method's printed name. */
+	get locale(): string {
+		return this.transloco.getActiveLang();
+	}
+
+	/** A method chosen from the list: the receipt's method follows its kind. */
+	pickMethod(id: string): void {
+		const method = this.choices()?.find((m) => m.id === id);
+		this.methodId.set(id);
+		this.instrumentId.set('');
+		if (method) this.method.set(receiptMethodOf(method));
+	}
+
+	/** The second field: the instrument picked, or the only usable one, picked by itself. */
+	instrumentOf(method: PaymentMethodChoice): string | null {
+		const chosen = this.instrumentId();
+		if (chosen) return chosen;
+		const usable = method.instruments.filter((row) => !row.off);
+		return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
+	}
+
+	/** The one usable instrument, shown rather than asked. */
+	onlyOne(method: PaymentMethodChoice): string | null {
+		const usable = method.instruments.filter((row) => !row.off);
+		return method.instruments.length === 1 && usable.length === 1
+			? (usable[0] as PaymentInstrumentChoice).path.join(' › ')
+			: null;
+	}
+
+	private methodReady(): boolean {
+		if (!this.fromMethods()) return true;
+		const method = this.picked();
+		if (!method || method.off) return false;
+		return !method.instruments.length || this.instrumentOf(method) !== null;
+	}
 	readonly business = signal<Business | null>(null);
 	readonly method = signal<BusinessReceiptWrite['method']>('bankTransfer');
 	readonly amount = signal('');
@@ -236,6 +359,13 @@ export class BusinessReceiptPopup {
 
 	async start(business: Business): Promise<void> {
 		this.business.set(business);
+		const listed = await firstValueFrom(this.methodsGateway.choices({ screen: 'businessReceipt' })).then(
+			(choices) => choices.methods.filter((m) => RECEIPT_KINDS.includes(m.kind)),
+			() => null,
+		);
+		this.choices.set(listed);
+		const first = listed?.find((m) => !m.off);
+		if (first) this.pickMethod(first.id);
 		try {
 			this.openOrders.set(await firstValueFrom(this.gateway.openOrders(business.id)));
 			this.shares.set(oldestFirst(this.openOrders(), this.amountValue() ?? 0));
@@ -268,7 +398,8 @@ export class BusinessReceiptPopup {
 			value > 0 &&
 			!!this.reference().trim() &&
 			!!this.receivedOn() &&
-			!this.splitProblem()
+			!this.splitProblem() &&
+			this.methodReady()
 		);
 	}
 
@@ -286,6 +417,7 @@ export class BusinessReceiptPopup {
 					reference: this.reference().trim(),
 					receivedOn: this.receivedOn(),
 					note: null,
+					...this.pick(),
 					allocations: this.allocations()
 						// canSave() holds, so every share is a number.
 						.filter((row) => (row.value as number) > 0)
@@ -298,5 +430,12 @@ export class BusinessReceiptPopup {
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** F4: the method row and instrument the receipt keeps; nothing from the fixed list. */
+	private pick(): { methodId?: string; instrumentId?: string | null } {
+		const method = this.picked();
+		if (!method) return {};
+		return { methodId: method.id, instrumentId: method.instruments.length ? this.instrumentOf(method) : null };
 	}
 }

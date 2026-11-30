@@ -13174,5 +13174,10 @@
 	"counter_pick_which": "Choose…",
 	"counter_no_bank_yet": "{{name}}, no bank yet",
 	"counter_method_needs_bank": "Needs a bank in Settings › Payment methods",
-	"counter_dr_on_its_way": "Money on its way to the bank Dr {{amount}}"
+	"counter_dr_on_its_way": "Money on its way to the bank Dr {{amount}}",
+	"pm_label_paid_to": "Paid to",
+	"pm_label_machine": "Machine",
+	"pm_label_into": "Into",
+	"pm_label_courier": "Courier",
+	"ord_reference_card": "Approval code"
 }

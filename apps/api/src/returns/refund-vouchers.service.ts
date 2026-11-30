@@ -169,6 +169,9 @@ export class RefundVouchersService {
 		// The rest's route is checked as any refund's is; all of it set off needs no route.
 		if (!setOff) await this.refuseFor(paid, write.refund, before);
 		else if (setOff.rest) await this.refuseFor(paid, setOff.rest, before);
+		// Every voucher is kept at a location: with none, refused before the order is cancelled, never after it (found by
+		// the W24 browser check: the order stayed cancelled with its money neither refunded nor set off).
+		await this.locationOf(before);
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -250,6 +253,8 @@ export class RefundVouchersService {
 			(p) => refundLeft(p, made).inrPaise > 0,
 		);
 		await this.refuseFor(paid, write.refund, before);
+		// Money to give back needs a location to keep its voucher at: refused before any piece is cancelled.
+		if (paid.length) await this.locationOf(before);
 		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
 		// Pieces already on a tax invoice are credited at what the buyer paid for each (after the line's coupon share),
 		// with one note per invoice (review A2, A4).

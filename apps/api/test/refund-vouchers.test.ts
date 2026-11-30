@@ -273,9 +273,12 @@ describe('cancel a paid order and refund it (C1)', () => {
 			await expect(
 				setup({ payments: [other] }).service.cancelAndRefund('ord_1', write(), actor, NOW),
 			).rejects.toBeInstanceOf(BadRequestException);
-		await expect(setup({ shipsFrom: null }).service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow(
+		const nowhere = setup({ shipsFrom: null });
+		await expect(nowhere.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow(
 			'refund_needs_a_location',
 		);
+		// Refused before the order is cancelled, so it never stays cancelled with its money still held.
+		expect(nowhere.changed).toEqual([]);
 	});
 
 	it('keeps a refused refund as Failed and an unanswered one as Waiting, moving nothing in the books', async () => {
@@ -541,6 +544,16 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(made.asked[1]).toMatchObject({ refundReference: 'RF2pay1', amountMinor: 160_000 });
 		expect(made.saved.at(-1)).toEqual(expect.objectContaining({ id: 'pay_1', state: 'refunded' }));
 		await expect(made.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('nothing_to_refund');
+	});
+
+	it('refuses with no location to keep a voucher at before any piece is cancelled, and needs none when nothing was paid', async () => {
+		const nowhere = setup({ shipsFrom: null });
+		await expect(nowhere.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).rejects.toThrow(
+			'refund_needs_a_location',
+		);
+		expect(nowhere.changed).toEqual([]);
+		const unpaid = setup({ shipsFrom: null, payments: [] });
+		expect((await unpaid.service.cancelWaitingPieces('ord_1', waiting(), actor, NOW)).vouchers).toEqual([]);
 	});
 
 	it('refuses a set-off: only Cancel and refund sets the whole order’s money off (W24)', async () => {

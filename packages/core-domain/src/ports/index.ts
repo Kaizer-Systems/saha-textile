@@ -63,6 +63,7 @@ export * from './company.repository';
 export * from './edocs.port';
 export * from './location.repository';
 export * from './location-use.port';
+export * from './feature-use.port';
 export * from './cash-move.repository';
 export * from './tds.repository';
 export * from './ledger.repository';

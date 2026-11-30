@@ -84,7 +84,10 @@ export class CompanyService {
 			throw new ConflictException(accountsRefusal('kind_locked_books_exist'));
 		const problems = companyProblems(next);
 		if (problems.length) throw refuse(problems);
+		const before = await this.repository.getProfile();
 		await this.repository.saveProfile(next, expectedUpdatedAt);
+		// F1: the company's own record keeps an edit log, as the books do (8 years).
+		await this.logChanges('company.profile.save', 'companyProfile', 'profile', before, next, actorId);
 		return next;
 	}
 
@@ -97,6 +100,7 @@ export class CompanyService {
 		write: GstRegistrationWrite,
 		canEdit: boolean,
 		newId: () => string,
+		actorId: string | null = null,
 	): Promise<GstRegistration> {
 		if (!canEdit) throw new ForbiddenException('company_edit_needed');
 		const stateCode = write.gstin.slice(0, 2);
@@ -123,7 +127,39 @@ export class CompanyService {
 			updatedAt: now,
 		};
 		await this.repository.saveRegistration(next, existing?.updatedAt ?? null);
+		await this.logChanges('company.registration.save', 'gstRegistration', next.id, existing, next, actorId);
 		return next;
+	}
+
+	/** F1: one edit log row for a save that changed anything, each changed field with before and after. */
+	private async logChanges<T extends object>(
+		action: string,
+		entityType: string,
+		entityId: string,
+		before: T | null,
+		after: T,
+		actorId: string | null,
+	): Promise<void> {
+		const skip = new Set(['revision', 'updatedAt', 'updatedBy', 'createdAt']);
+		const was = (before ?? {}) as Record<string, unknown>;
+		const now = after as Record<string, unknown>;
+		const diffs = [...new Set([...Object.keys(was), ...Object.keys(now)])]
+			.filter((field) => !skip.has(field) && JSON.stringify(was[field]) !== JSON.stringify(now[field]))
+			.map((field) => ({ field, before: was[field], after: now[field] }));
+		if (!diffs.length) return;
+		await this.audit.append(
+			AuditLog.parse({
+				id: `aud_${randomUUID()}`,
+				actorUserId: actorId,
+				audience: 'admin',
+				action,
+				entityType,
+				entityId,
+				retentionTier: 'books',
+				diffs,
+				createdAt: new Date().toISOString(),
+			}),
+		);
 	}
 
 	/** Each switch with how many records use it; counts come from the areas as they are built. */

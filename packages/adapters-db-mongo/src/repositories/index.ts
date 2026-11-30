@@ -72,6 +72,7 @@ export * from './year-close.repository';
 export * from './expense-bill.repository';
 export * from './books-import.repository';
 export * from './location-use.repository';
+export * from './feature-use.repository';
 export * from './cash-move.repository';
 export * from './tds.repository';
 export * from './payment-dispute.repository';

@@ -46,6 +46,12 @@ Settings › Company shows what the kind picked opens: its chart templates with 
 
 Once the books are set up the kind is kept: the choice is greyed on Settings › Company and the API refuses a different kind with `kind_locked_books_exist`. Changing the kind of a business goes through Convert.
 
+Saving the company profile or a GST registration writes one edit log row (retention tier `books`) naming each field that changed with its value before and after; a save that changed nothing writes none.
+
+## Feature switches
+
+Settings › Features lists each switch with what it opens and how many records use it (accounts brief J3). A switch can't be switched off while its count is above nought, refused as `feature_in_use:<key>`. The counts come from where each record is kept: active locations once there are two or more, active stores, businesses that buy from us, PayPal payments received, cash on delivery still to come in, issued self-invoices, assets not disposed of, and staff who haven't left. Each save that changes a switch writes one edit log row.
+
 ## Convert
 
 Settings › Company › **Convert to another kind** (shown once the books exist) opens the Convert page: the new kind, the last day of the old books (the last day of a month, before today), and where each owners' account with a balance goes, with one more row for the profit or loss so far. Each row can go to an owners' ledger already in the books, to one of the new kind's chart that the books don't have yet, or to a new ledger named on the page. **Preview** shows the rows, the opening date and how many months will be locked; **Convert** asks once more and then, in the same deployment:

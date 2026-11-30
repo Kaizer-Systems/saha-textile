@@ -127,6 +127,8 @@ export const EDOC_KEY_STORE = Symbol('EDocKeyStore');
 export const LOCATION_REPOSITORY = Symbol('LocationRepository');
 /** Brief 26 B8: what is still open or held at a location. */
 export const LOCATION_USE = Symbol('LocationUsePort');
+/** Accounts brief J3: how many records use each feature switch. */
+export const FEATURE_USE = Symbol('FeatureUsePort');
 /** The general ledger (accounts brief Q, T, D10). */
 export const GENERAL_LEDGER_REPOSITORY = Symbol('GeneralLedgerRepository');
 export const PERIOD_LOCK_REPOSITORY = Symbol('PeriodLockRepository');

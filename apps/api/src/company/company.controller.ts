@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, Header, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CompanyProfileSave, FeatureSwitchesSave, GstRegistrationWrite } from '@saha-textile/contracts';
+import { type FeatureUsePort, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { FEATURE_USE } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { CompanyService } from './company.service';
 
 const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	!!principal?.permissions.includes('company.edit');
 const actor = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
+/** A new GSTIN's id; a save over an existing one keeps its own. */
+const newGstId = () => `gst_${randomUUID()}`;
 
 /**
  * Settings › Company, Registrations and Features (accounts brief J, CT, G1–G2). Reads need Settings
@@ -23,7 +27,15 @@ const actor = (principal: AuthenticatedPrincipal | undefined): string | null => 
 @Audience('admin')
 @Controller('admin/company')
 export class CompanyController {
-	constructor(private readonly company: CompanyService) {}
+	constructor(
+		private readonly company: CompanyService,
+		/** J3: how many records use each switch; without it nothing is counted. */
+		@Optional() @Inject(FEATURE_USE) private readonly use: FeatureUsePort | null = null,
+	) {}
+
+	private async inUse() {
+		return (await this.use?.counts(istDay(new Date()))) ?? {};
+	}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
@@ -58,7 +70,7 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(null, body, canEdit(principal), () => `gst_${randomUUID()}`);
+		return this.company.saveRegistration(null, body, canEdit(principal), newGstId, actor(principal));
 	}
 
 	@Put('registrations/:id')
@@ -72,24 +84,30 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), () => id);
+		return this.company.saveRegistration(id, body, canEdit(principal), newGstId, actor(principal));
 	}
 
 	@Get('features')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'getFeatureSwitches', summary: 'Each feature switch with what uses it' })
-	features() {
-		return this.company.features();
+	async features() {
+		return this.company.features(await this.inUse());
 	}
 
 	@Put('features')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'saveFeatureSwitches', summary: 'Switch features on or off' })
-	saveFeatures(
+	async saveFeatures(
 		@Body(new ZodValidationPipe(FeatureSwitchesSave)) body: FeatureSwitchesSave,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveFeatures(body.on, actor(principal), canEdit(principal), body.expectedUpdatedAt);
+		return this.company.saveFeatures(
+			body.on,
+			actor(principal),
+			canEdit(principal),
+			body.expectedUpdatedAt,
+			await this.inUse(),
+		);
 	}
 }

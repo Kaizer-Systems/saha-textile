@@ -41,10 +41,10 @@
 			type="button"
 			class="align-items-center btn btn-sm d-flex"
 			[id]="'stl_tab_' + t"
-			[class.btn-theme]="kind() === t"
-			[class.btn-outline]="kind() !== t"
-			[attr.aria-pressed]="kind() === t"
-			(click)="setKind(t)"
+			[class.btn-theme]="kind() === t && !feeView()"
+			[class.btn-outline]="kind() !== t || feeView()"
+			[attr.aria-pressed]="kind() === t && !feeView()"
+			(click)="setKind(t); feeView.set(false)"
 		>
 			{{ 'stl_tab_' + t | transloco }}
 			<span class="ms-1">{{ query.data()?.counts?.[t] ?? 0 }}</span>
@@ -63,6 +63,18 @@
 			<span class="ms-1">{{ query.data()?.differences ?? 0 }}</span>
 		</button>
 		}
+		<!-- Brief 26 revision 10, H8: providers' monthly fee invoices, one more tab. -->
+		<button
+			type="button"
+			class="align-items-center btn btn-sm d-flex"
+			id="stl_tab_fees"
+			[class.btn-theme]="feeView()"
+			[class.btn-outline]="!feeView()"
+			[attr.aria-pressed]="feeView()"
+			(click)="feeView.set(true)"
+		>
+			{{ 'fee_tab' | transloco }}
+		</button>
 		<app-period-picker
 			[choices]="presets"
 			[start]="'this_month'"
@@ -70,7 +82,116 @@
 			[hint]="hint"
 			(picked)="setPeriod($event)"
 		/>
+		@if (kind() === 'card_machine' && storeChoices().length > 1) {
+		<!-- Revision 11 (K8): one store's payouts, its own and those matched to its machines. -->
+		<select
+			class="form-select form-select-sm w-auto"
+			id="stl_store_filter"
+			[title]="'stl_col_store' | transloco"
+			[value]="store()"
+			(change)="setStore($any($event.target).value)"
+		>
+			<option value="">{{ 'stl_every_store' | transloco }}</option>
+			@for (s of storeChoices(); track s.id) {
+			<option [value]="s.id">{{ s.name }}</option>
+			}
+		</select>
+		}
 	</div>
+	@if (feeView()) {
+	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+		<input
+			class="form-control w-auto"
+			id="fee_month_filter"
+			type="month"
+			[attr.aria-label]="'fee_month' | transloco"
+			[value]="feeMonth()"
+			(change)="feeMonth.set($any($event.target).value)"
+		/>
+		<button
+			*hasPermission="'accounts.edit'"
+			type="button"
+			class="btn btn-theme"
+			id="fee_add"
+			(click)="addFeeInvoice()"
+		>
+			<i class="ri-add-line"></i>
+			{{ 'fee_add' | transloco }}
+		</button>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="fee_invoices"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'fee_provider' | transloco }}</th>
+					<th>{{ 'fee_their_number' | transloco }}</th>
+					<th class="text-end">{{ 'fee_on_invoice' | transloco }}</th>
+					<th class="text-end">{{ 'fee_booked' | transloco }}</th>
+					<th>{{ 'status' | transloco }}</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (f of fees.data() ?? []; track f.id) {
+				<tr>
+					<td>
+						{{ f.provider }}
+						<small class="text-muted d-block">{{ f.supplierName }}@if (f.supplierGstin) { · {{ f.supplierGstin }} }</small>
+					</td>
+					<td>
+						{{ f.number }}
+						<small class="text-muted d-block">{{ day(f.date) }}</small>
+					</td>
+					<td class="text-end text-nowrap">{{ rupees(feeTotal(f)) }}</td>
+					<td class="text-end text-nowrap">
+						{{ rupees(f.booked.chargesPaise + f.booked.gstPaise) }}
+						<small class="text-muted d-block">{{ 'fee_payouts_n' | transloco: { count: f.booked.payouts } }}</small>
+					</td>
+					<td>
+						<div [class]="f.status === 'matched' ? 'status-success' : 'status-pending'">
+							<span>{{ 'fee_status_' + f.status | transloco }}</span>
+						</div>
+					</td>
+					<td class="text-end">
+						@if (f.status === 'saved') {
+						<button
+							*hasPermission="'accounts.edit'"
+							type="button"
+							class="btn btn-sm btn-outline"
+							[id]="'fee_match_' + f.id"
+							[disabled]="busy()"
+							(click)="matchFee(f)"
+						>
+							{{ 'fee_match' | transloco }}
+						</button>
+						} @else if (f.expenseBillId) {
+						<a
+							class="small text-decoration-underline"
+							[routerLink]="['/expense-bills', f.expenseBillId]"
+						>
+							{{ 'fee_bill' | transloco }}
+						</a>
+						}
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted"
+					>
+						{{ 'fee_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block">{{ 'fee_list_help' | transloco }}</small>
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -81,6 +202,10 @@
 					<th class="text-end">{{ 'stl_col_gross' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_charges' | transloco }}</th>
 					<th class="text-end">{{ 'stl_col_net' | transloco }}</th>
+					@if (kind() === 'card_machine') {
+					<th>{{ 'stl_col_machines' | transloco }}</th>
+					<th>{{ 'stl_col_store' | transloco }}</th>
+					}
 					<th>{{ 'stl_col_matched' | transloco }}</th>
 					<th></th>
 				</tr>
@@ -97,6 +222,10 @@
 					<td class="text-end text-nowrap">{{ rupees(row.grossPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(row.chargesPaise + row.gstPaise) }}</td>
 					<td class="text-end text-nowrap">{{ rupees(row.netPaise) }}</td>
+					@if (kind() === 'card_machine') {
+					<td>{{ row.machines?.join(' · ') || '—' }}</td>
+					<td>{{ row.stores?.join(' · ') || '—' }}</td>
+					}
 					<td>
 						<div [class]="allMatched(row) ? 'status-success' : 'status-pending'">
 							<span>
@@ -132,7 +261,7 @@
 				} @empty {
 				<tr>
 					<td
-						colspan="8"
+						[attr.colspan]="kind() === 'card_machine' ? 10 : 8"
 						class="text-muted"
 					>
 						{{ 'stl_empty' | transloco }}
@@ -151,5 +280,5 @@
 			(setPage)="page.set($event)"
 		/>
 	</nav>
-	}
+	} }
 </app-page-wrapper>

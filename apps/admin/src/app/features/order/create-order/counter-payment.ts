@@ -100,11 +100,13 @@ export class CounterPayment {
 		this.entries.update((all) => ({ ...all, [id]: { ...this.entry(id), ...change } }));
 	}
 
-	/** "Which": the machine or QR code picked, or the only one usable, picked by itself. */
+	/** "Which": the machine or QR code picked, else the store's default (revision 11, K5), else the only one usable. */
 	instrumentOf(method: PaymentMethodChoice): string | null {
 		const chosen = this.entry(method.id).instrumentId;
 		if (chosen) return chosen;
 		const usable = method.instruments.filter((row) => !row.off);
+		const preset = usable.find((row) => row.isDefault);
+		if (preset) return preset.id;
 		return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
 	}
 

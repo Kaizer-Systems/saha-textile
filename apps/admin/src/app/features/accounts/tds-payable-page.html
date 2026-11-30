@@ -127,7 +127,68 @@
 			</tbody>
 		</table>
 	</div>
-	<small class="help-text d-block">{{ 'tds_26q_help' | transloco }}</small>
+	<small class="help-text d-block mb-4">{{ 'tds_26q_help' | transloco }}</small>
+
+	<!-- Brief 26 revision 10, H7: TDS customers deducted from what they paid us, for the quarter above. -->
+	<h5 class="mb-2">{{ 'tds_deducted_from_us' | transloco }}</h5>
+	<div class="table-responsive datatable-wrapper border-table mb-2">
+		<table
+			class="all-package theme-table no-footer table"
+			id="tds_receivable"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'date' | transloco }}</th>
+					<th>{{ 'tds_customer' | transloco }}</th>
+					<th>{{ 'tds_section' | transloco }}</th>
+					<th class="text-end">{{ 'tds_deducted' | transloco }}</th>
+					<th>{{ 'tds_receipt' | transloco }}</th>
+					<th>{{ 'tds_in_26as' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (r of receivables.data() ?? []; track r.id) {
+				<tr>
+					<td>{{ day(r.date) }}</td>
+					<td>{{ r.partyName }}</td>
+					<td>{{ r.section }}</td>
+					<td class="text-end">{{ inr(r.amountINR) }}</td>
+					<td>{{ r.receiptNumber }}</td>
+					<td>
+						<div class="form-check">
+							<input
+								class="form-check-input"
+								type="checkbox"
+								[id]="'tds_26as_' + r.id"
+								[attr.aria-label]="'tds_in_26as' | transloco"
+								[checked]="r.in26as"
+								[disabled]="busy()"
+								(change)="markIn26as(r.id, $any($event.target).checked)"
+							/>
+							<label
+								class="form-check-label small"
+								[for]="'tds_26as_' + r.id"
+								[class.text-danger]="!r.in26as"
+							>
+								{{ (r.in26as ? 'tds_in_26as_yes' : 'tds_in_26as_not_yet') | transloco }}
+							</label>
+						</div>
+					</td>
+				</tr>
+				} @empty {
+				<tr>
+					<td
+						colspan="6"
+						class="text-muted text-center"
+					>
+						{{ 'tds_receivable_none' | transloco }}
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<small class="help-text d-block">{{ 'tds_receivable_help' | transloco }}</small>
 </app-page-wrapper>
 
 <ng-template #challanPopup>

@@ -545,6 +545,11 @@
 										<p class="mb-0">{{ 'ord_wallet_covers' | transloco }}</p>
 										} @else {
 										<div class="row g-3">
+											<!-- Revision 11 (K3): where the payment was taken, before the cards; the lists follow it. -->
+											<app-payment-place
+												idPrefix="pay_ck"
+												[(place)]="takenAt"
+											/>
 											<!-- Wallet brief V3.1: UPI, Card and Bank transfer from Settings › Payment methods. -->
 											@for (card of methodCards(); track card.key) { @let item = card.kind; @let
 											off = cardOff(card);
@@ -593,57 +598,21 @@
 
 										<!-- ck01–ck08: the chosen method's details, in the drawn order and words. -->
 										<div class="payment-option mt-3 p-3">
-											<!-- Wallet brief V3.2: the machine, QR code or bank, before the reference. -->
-											@if (pickedRow(); as m) { @if (m.label && m.instruments.length) { @let only
-											= onlyOne(m);
-											<div class="theme-form mb-3">
-												@if (only) {
-												<p class="small mb-0">
-													<span class="text-muted">
-														{{ 'pm_label_' + m.label | transloco }}:
-													</span>
-													{{ 'counter_only_one' | transloco: { name: only } }}
-												</p>
-												} @else {
-												<span class="form-label d-block">
-													{{ 'pm_label_' + m.label | transloco }}
-												</span>
-												<!-- The Update status popup's inline list, so a row without a bank can say why. -->
-												<ul
-													class="dropdown-menu show position-static mt-1 mb-0 w-100 border shadow-none"
-													id="pay_instrument_ck"
-												>
-													@for (i of m.instruments; track i.id) {
-													<li>
-														<button
-															type="button"
-															class="dropdown-item d-flex justify-content-between align-items-center"
-															[class.active]="instrumentId() === i.id"
-															[class.fw-bold]="instrumentId() === i.id"
-															[class.opacity-100]="instrumentId() === i.id"
-															[class.disabled]="!!i.off"
-															[class.text-muted]="!!i.off"
-															[disabled]="!!i.off"
-															[attr.aria-pressed]="instrumentId() === i.id"
-															(click)="instrumentId.set(i.id)"
-														>
-															<span>
-																@if (instrumentId() === i.id) {
-																<i class="ri-check-line me-1"></i>
-																} {{ i.path.join(' › ') }}
-															</span>
-															@if (i.off) {
-															<small class="text-danger ms-3">
-																{{ 'counter_method_needs_bank' | transloco }}
-															</small>
-															}
-														</button>
-													</li>
-													}
-												</ul>
-												}
+											<!-- Wallet brief V3.2: the machine, QR code or bank, before the reference (shared picker). -->
+											<div class="row g-3 mb-3">
+												<app-payment-method-picker
+													screen="recordPayment"
+													idPrefix="pay_ck"
+													[cards]="false"
+													[kinds]="listedKinds"
+													[place]="takenAt()"
+													[methodId]="pickedRow()?.id ?? ''"
+													[(instrumentId)]="instrumentId"
+													(listed)="payMethods.set($event)"
+													(pickChange)="chosen.set($event)"
+												/>
 											</div>
-											} } @switch (method()) { @case ('paymentLink') { @if (quote.data(); as q) {
+											@switch (method()) { @case ('paymentLink') { @if (quote.data(); as q) {
 											<ul class="list-unstyled small mb-0">
 												<li class="mb-1">
 													<span class="text-muted">

@@ -24,6 +24,7 @@ const NO_COLUMNS: PayoutColumns = {
 	salesDate: null,
 	keptBack: null,
 	terminalId: null,
+	cardType: null,
 };
 
 describe('guessing a payout file’s columns', () => {
@@ -38,6 +39,7 @@ describe('guessing a payout file’s columns', () => {
 			'salesDate',
 			'keptBack',
 			'terminalId',
+			'cardType',
 		]);
 	});
 
@@ -55,6 +57,7 @@ describe('guessing a payout file’s columns', () => {
 				salesDate: null,
 				keptBack: null,
 				terminalId: null,
+				cardType: null,
 			},
 		});
 	});
@@ -72,6 +75,7 @@ describe('guessing a payout file’s columns', () => {
 				salesDate: null,
 				keptBack: null,
 				terminalId: null,
+				cardType: null,
 			},
 		});
 	});
@@ -87,6 +91,7 @@ describe('guessing a payout file’s columns', () => {
 			salesDate: null,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		});
 		expect(guessPayoutColumns([['UTR', 'Date', 'Reference', 'Tax amount']]).columns.gross).toBeNull();
 	});
@@ -105,6 +110,7 @@ describe('guessing a payout file’s columns', () => {
 			salesDate: null,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		});
 		expect(
 			guessPayoutColumns([['Settlement Ref', 'Settled Date', 'Transaction ID', 'Commission', 'Txn Amount']])
@@ -119,6 +125,7 @@ describe('guessing a payout file’s columns', () => {
 			salesDate: null,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		});
 	});
 
@@ -147,6 +154,7 @@ describe('reading a payout file’s rows', () => {
 		salesDate: null,
 		keptBack: null,
 		terminalId: null,
+		cardType: null,
 	};
 
 	it('reads each row after the heading in paise, skipping blank rows', () => {
@@ -196,6 +204,7 @@ describe('reading a payout file’s rows', () => {
 			salesDate: null,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		};
 		const rows = [SHIPROCKET_HEADING, ['RM-7', '2026-11-20', 'AWB9', 'SO-9', '2,499.00']];
 		expect(payoutRows(rows, 0, shiprocket, 'YYYY-MM-DD')).toEqual({
@@ -275,6 +284,7 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 			gross: 4,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		});
 	});
 
@@ -366,5 +376,21 @@ describe('a card machine provider’s file with terminal IDs (brief 26 revision 
 		];
 		const read = payoutRows(rows, 0, guessed.columns, 'YYYY-MM-DD');
 		expect(read.rows.map((r) => r.terminalId)).toEqual(['8812', undefined]);
+	});
+});
+
+describe('a card machine file’s card type (brief 26 revision 10, R10-D7)', () => {
+	it('finds the card type column and keeps each row’s type, none when the cell is empty', () => {
+		const heading = ['Settlement Date', 'UTR', 'Batch No', 'TID', 'Card Type', 'Txn Amount', 'MDR', 'GST'];
+		const guessed = guessPayoutColumns([heading]);
+		expect(guessed.columns.cardType).toBe(4);
+		expect(guessPayoutColumns([['Date', 'UTR', 'Network', 'Amount']]).columns.cardType).toBe(2);
+		const rows = [
+			heading,
+			['2026-12-01', 'PL-1', 'B1', '8812', 'RuPay Debit', '9000', '0', '0'],
+			['2026-12-01', 'PL-1', 'B2', '8812', '', '500', '2', '0.36'],
+		];
+		const read = payoutRows(rows, 0, guessed.columns, 'YYYY-MM-DD');
+		expect(read.rows.map((r) => r.cardType)).toEqual(['RuPay Debit', undefined]);
 	});
 });

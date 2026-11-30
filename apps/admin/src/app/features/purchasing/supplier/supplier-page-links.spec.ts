@@ -8,6 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -42,6 +43,11 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 		returns: vi.fn(() => of({ items: [], total: 0 })),
 		supplierActivity: vi.fn(() => of([])),
 	};
+	// Revision 10, H3: the supplier's advances held and prepaid recharges.
+	const bills = {
+		list: vi.fn(() => of({ items: [], total: 0 })),
+		prepayments: vi.fn(() => of({ advanceHeldINR: 0, prepaidINR: 3_250 })),
+	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [SupplierPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
@@ -53,6 +59,7 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 			},
 			{ provide: Router, useValue: router },
 			{ provide: PurchasingGateway, useValue: gateway },
+			{ provide: ExpenseBillsGateway, useValue: bills },
 			{ provide: StockGateway, useValue: { settings: () => of({ unpaidAlertDays: 120 }) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
@@ -64,7 +71,7 @@ function setup(options: { id?: string | null; taxType?: string; permissions?: st
 	});
 	TestBed.overrideComponent(SupplierPage, { set: { template: '' } });
 	const fixture = TestBed.createComponent(SupplierPage);
-	return { fixture, page: fixture.componentInstance, router, gateway };
+	return { fixture, page: fixture.componentInstance, router, gateway, bills };
 }
 
 describe('the supplier page', () => {
@@ -134,5 +141,15 @@ describe('the supplier page', () => {
 		expect(empty.page.id()).toBe('');
 		empty.page.exportStatement();
 		expect(actions.exportSupplierStatement).not.toHaveBeenCalled();
+	});
+
+	it('reads the supplier’s advances and recharges for someone who may read the accounts (revision 10, H3)', async () => {
+		const { fixture, page, bills } = setup({ permissions: ['accounts.index'] });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.prepayments.data()).toMatchObject({ prepaidINR: 3_250 }));
+		expect(bills.prepayments).toHaveBeenCalledWith('sup_1');
+		const clerk = setup();
+		clerk.fixture.detectChanges();
+		expect(clerk.bills.prepayments).not.toHaveBeenCalled();
 	});
 });

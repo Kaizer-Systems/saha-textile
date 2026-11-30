@@ -11,6 +11,7 @@ import type {
 	PaymentMethodChoice,
 	PaymentMethodBankWrite,
 	PaymentMethodEdit,
+	PaymentMethodFeesWrite,
 	PaymentMethodKind,
 	PaymentProviders,
 	PaymentProvidersQuery,
@@ -80,6 +81,10 @@ export class PaymentMethodsGateway {
 	}
 	setBank(id: string, write: PaymentMethodBankWrite): Observable<PaymentMethodsView> {
 		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank`), write, QUIET);
+	}
+	/** Revision 10, H9: who sends a provider's fee invoices, and where its charges go. */
+	setFees(id: string, write: PaymentMethodFeesWrite): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/fees`), write, QUIET);
 	}
 	clearBank(id: string, version: number): Observable<PaymentMethodsView> {
 		return this.http.post<PaymentMethodsView>(

@@ -9,7 +9,9 @@ import { firstValueFrom } from 'rxjs';
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { PAYMENT_KIND_ICON, PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues } from '@core/purchasing/purchasing-format';
+import { injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -63,6 +65,10 @@ export interface MethodForm {
 	bankFrom: string;
 	used: boolean;
 	system: boolean;
+	/** Revision 11 (K5): preselected at its stores. */
+	isDefault: boolean;
+	/** Revision 11 (K6): the day a used row's new place applies from. */
+	movesOn: string;
 }
 
 const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
@@ -74,7 +80,8 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
 	nameBn: '',
 	on: true,
 	takenAt: { counter: true, recordPayment: true, businessReceipt: true },
-	ownPlaces: !parent,
+	// Revision 11 (L1): a row inside a method names its own place; a method may be all locations.
+	ownPlaces: true,
 	online: false,
 	locationIds: [],
 	provider: '',
@@ -87,6 +94,8 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
 	bankFrom: indiaToday(),
 	used: false,
 	system: false,
+	isDefault: false,
+	movesOn: indiaToday(),
 });
 
 /**
@@ -126,9 +135,18 @@ export class PaymentMethodsPage {
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
 	}));
 	readonly bankAccounts = computed(() => (this.banks.data()?.items ?? []).filter((bank) => bank.active));
-	readonly placeOptions = computed(() =>
-		(this.locations.data() ?? []).filter((l) => l.active).map((l) => ({ id: l.id, name: l.name })),
+	/** L3: the places this person may name (their own stores for a store manager), else every open location. */
+	readonly placeOptions = computed(
+		() =>
+			this.view.data()?.places ??
+			(this.locations.data() ?? [])
+				.filter((l) => l.active)
+				.map((l) => ({ id: l.id, name: l.name, store: l.store })),
 	);
+	/** L3: a store manager sees only their stores' rows and can't add a method or mark a row Online. */
+	readonly scoped = computed(() => !!this.view.data()?.scoped);
+	/** K1: the location filter above the tree, for people with several places. */
+	readonly placeFilter = signal('');
 
 	/** Rows with something inside start open, as drawn; a click closes one. */
 	readonly closed = signal<ReadonlySet<string>>(new Set());
@@ -149,9 +167,13 @@ export class PaymentMethodsPage {
 		}
 	});
 
-	/** The tree as a list, children under their row, hiding the inside of a closed row. */
+	/**
+	 * The tree as a list, children under their row, hiding the inside of a closed row. K1's filter keeps the methods
+	 * and the rows used at the place picked (or everywhere).
+	 */
 	readonly rows = computed(() => {
 		const rows = this.view.data()?.rows ?? [];
+		const place = this.placeOptions().find((option) => option.id === this.placeFilter())?.name;
 		const hidden = new Set<string>();
 		const out: PaymentMethodRowView[] = [];
 		for (const row of rows) {
@@ -159,9 +181,71 @@ export class PaymentMethodsPage {
 				hidden.add(row.id);
 				continue;
 			}
+			if (place && row.depth && row.places.length && !row.places.includes(place)) continue;
 			out.push(row);
 		}
 		return out;
+	});
+	/** L3: rows this person may change (a store manager: rows at their stores, never a method). */
+	readonly mayEdit = (row: PaymentMethodRowView) => this.canEdit() && row.mayEdit !== false;
+	/** L3: rows inside which this person may add (a store manager: any method, or a row at their stores). */
+	readonly mayAddInside = (row: PaymentMethodRowView) =>
+		this.canEdit() && row.holdsRows && (!this.scoped() || !row.depth || row.mayEdit !== false);
+	/** H9: rows whose provider keeps its charges: card machines, couriers and gateways (owners and admins). */
+	readonly feeRow = (row: PaymentMethodRowView) =>
+		this.canEdit() &&
+		!this.scoped() &&
+		(row.kind === 'gateway' || ((row.kind === 'card' || row.kind === 'cashOnDelivery') && row.depth > 0));
+	/** H9: the fee settings being changed. */
+	readonly fees = signal<{ row: PaymentMethodRowView; supplierId: string; ledgerId: string } | null>(null);
+	private readonly suppliersQuery = injectSuppliersQuery(() => ({ pageSize: 200, page: 1 }));
+	readonly feeSuppliers = computed(() => this.suppliersQuery.data()?.items ?? []);
+	readonly feeSupplierState = computed(
+		() => this.feeSuppliers().find((s) => s.id === this.fees()?.supplierId)?.stateName ?? '',
+	);
+	private readonly billsGateway = inject(ExpenseBillsGateway);
+	readonly expenseForm = injectQuery(() => ({
+		queryKey: ['expense-bills', 'form'],
+		queryFn: () => firstValueFrom(this.billsGateway.form()),
+		enabled: !!this.fees(),
+	}));
+	readonly expenseLedgers = computed(() => this.expenseForm.data()?.ledgers ?? []);
+
+	openFees(row: PaymentMethodRowView): void {
+		this.form.set(null);
+		this.fees.set({ row, supplierId: row.feeInvoicesFrom ?? '', ledgerId: row.chargesLedgerId ?? '' });
+	}
+
+	patchFees(change: Partial<{ supplierId: string; ledgerId: string }>): void {
+		const fees = this.fees();
+		if (fees) this.fees.set({ ...fees, ...change });
+	}
+
+	async saveFees(): Promise<void> {
+		const fees = this.fees();
+		if (!fees) return;
+		await this.run(async () => {
+			await firstValueFrom(
+				this.gateway.setFees(fees.row.id, {
+					feeInvoicesFrom: fees.supplierId || null,
+					chargesLedgerId: fees.ledgerId || null,
+					version: fees.row.version,
+				}),
+			);
+			this.fees.set(null);
+		});
+	}
+
+	/** Q-a: a card machine (a row with a terminal ID) is one device at one store. */
+	readonly oneStore = (form: MethodForm) => form.kind === 'card' && !!form.parentId && !!form.terminalId.trim();
+	/** K6: a used row whose place changed asks the day it moves; payments before keep the old place. */
+	readonly moving = computed(() => {
+		const form = this.form();
+		const row = this.current();
+		if (!form?.id || !row?.used || !row.parentId) return false;
+		const before = row.usedAt;
+		const after = form.ownPlaces ? { online: form.online, locationIds: form.locationIds } : null;
+		return JSON.stringify(before) !== JSON.stringify(after);
 	});
 	readonly hasRows = (id: string) => (this.view.data()?.rows ?? []).some((row) => row.parentId === id);
 	/** F1/F6: "needs a bank" on a row that takes payments itself; a row holding others leaves it to them. */
@@ -179,14 +263,14 @@ export class PaymentMethodsPage {
 		this.closed.set(next);
 	}
 
-	/** F1 "Used at" in words. */
+	/** F1 "Used at", revision 11's Location column, in words: its stores and Online, or All locations. */
 	usedAt(row: PaymentMethodRowView): string {
 		const t = (key: string) => this.transloco.translate(key);
 		// Set on no level up its chain: everywhere. The view can't say so by itself: "online orders only" looks the same.
-		if (!this.usedAtSet(row)) return t('pm_everywhere');
+		if (!this.usedAtSet(row)) return t('pm_all_locations');
 		const parts = [...row.places];
-		if (row.online) parts.push(t('pm_online_orders'));
-		return parts.join(', ') || t('pm_everywhere');
+		if (row.online) parts.push(t('pm_online'));
+		return parts.join(', ') || t('pm_all_locations');
 	}
 
 	/** Whether the row, or a level above it, says where it is used. */
@@ -245,12 +329,14 @@ export class PaymentMethodsPage {
 	});
 
 	addMethod(): void {
+		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set(blank(null));
 	}
 
 	addInside(row: PaymentMethodRowView): void {
+		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set(blank(row));
@@ -262,6 +348,7 @@ export class PaymentMethodsPage {
 	}
 
 	edit(row: PaymentMethodRowView): void {
+		this.fees.set(null);
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set({
@@ -273,7 +360,7 @@ export class PaymentMethodsPage {
 			nameBn: row.name.bn,
 			on: row.on,
 			takenAt: row.takenAt ?? { counter: false, recordPayment: false, businessReceipt: false },
-			ownPlaces: !!row.usedAt,
+			ownPlaces: !!row.usedAt || !!row.parentId,
 			online: row.usedAt?.online ?? false,
 			locationIds: [...(row.usedAt?.locationIds ?? [])],
 			provider: row.provider ?? '',
@@ -286,6 +373,8 @@ export class PaymentMethodsPage {
 			bankFrom: indiaToday(),
 			used: row.used,
 			system: !!row.systemKey,
+			isDefault: !!row.defaultAt?.length,
+			movesOn: indiaToday(),
 		});
 	}
 
@@ -305,6 +394,11 @@ export class PaymentMethodsPage {
 
 	pickPlaces(ids: unknown[]): void {
 		this.patch({ locationIds: ids.map(String) });
+	}
+
+	/** Q-a: a card machine's one store. */
+	pickStore(id: string): void {
+		this.patch({ locationIds: id ? [id] : [], online: false });
 	}
 
 	chargeOf(way: PaymentChargeWay): GatewayCharge {
@@ -333,6 +427,7 @@ export class PaymentMethodsPage {
 			upiId: form.kind === 'upi' ? text(form.upiId) : null,
 			charges: form.ownCharges ? form.charges : null,
 			firstBank: !form.id && form.bankId ? { bankAccountId: form.bankId, from: form.bankFrom } : null,
+			...(form.parentId ? { isDefault: form.isDefault && form.locationIds.length > 0 } : {}),
 		};
 	}
 
@@ -341,7 +436,10 @@ export class PaymentMethodsPage {
 		if (!form || !this.canEdit()) return;
 		await this.run(async () => {
 			if (form.id) {
-				await firstValueFrom(this.gateway.edit(form.id, { ...this.write(form), version: form.version }));
+				const movesOn = this.moving() ? { movesOn: form.movesOn } : {};
+				await firstValueFrom(
+					this.gateway.edit(form.id, { ...this.write(form), version: form.version, ...movesOn }),
+				);
 			} else await firstValueFrom(this.gateway.add(this.write(form)));
 			this.form.set(null);
 		});

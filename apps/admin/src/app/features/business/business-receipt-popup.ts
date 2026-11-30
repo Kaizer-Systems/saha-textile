@@ -4,19 +4,17 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { PAYMENT_KIND_ICON, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
+import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
-import type {
-	Business,
-	BusinessOpenOrder,
-	BusinessReceiptWrite,
-	PaymentInstrumentChoice,
-	PaymentMethodChoice,
-} from '@saha-textile/contracts';
+import type { Business, BusinessOpenOrder, BusinessReceiptWrite, PaymentMethodChoice } from '@saha-textile/contracts';
+
+/** Revision 10, H7: the sections customers deduct TDS from us under, most common first (the 2025 Act's 393 table). */
+export const CUSTOMER_TDS_SECTIONS = ['194Q', '194C', '194J', '194H', '194-O'] as const;
 
 /** The kinds a receipt on account takes (no courier cash on delivery). */
 const RECEIPT_KINDS: readonly string[] = ['bankTransfer', 'upi', 'card', 'cash'];
@@ -73,60 +71,22 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 		</div>
 		<div class="modal-body theme-form theme-form-2">
 			<div class="row g-3">
-				@if (fromMethods()) {
-					<!-- Wallet brief v3 (Q17 A): the checkout's method cards with each kind's icon. -->
-					<div class="col-12">
-						<span class="form-label d-block">{{ 'ord_col_method' | transloco }}</span>
-						<div class="row g-2">
-							@for (m of choices(); track m.id) {
-								<div class="col-sm-6 col-lg-4">
-									<div
-										class="payment-option h-100"
-										[class.is-chosen]="methodId() === m.id"
-									>
-										<div
-											class="payment-category w-100 p-3"
-											[class.opacity-50]="!!m.off"
-										>
-											<div class="form-check custom-form-check hide-check-box w-100">
-												<input
-													class="form-check-input"
-													type="radio"
-													name="receipt_method"
-													[id]="'receipt_method_' + m.id"
-													[checked]="methodId() === m.id"
-													[disabled]="!!m.off"
-													(change)="pickMethod(m.id)"
-												/>
-												<label
-													class="form-check-label d-block"
-													[for]="'receipt_method_' + m.id"
-												>
-													<b>
-														<i [class]="icons[m.kind] + ' me-1'"></i>
-														{{ m.name[$any(locale)] || m.name.en }}
-													</b>
-													<span
-														class="d-block small fw-normal mt-1"
-														[class.text-muted]="!m.off"
-														[class.text-danger]="!!m.off"
-													>
-														{{
-															(m.off
-																? 'counter_method_needs_bank'
-																: 'pm_card_help_' + m.kind
-															) | transloco
-														}}
-													</span>
-												</label>
-											</div>
-										</div>
-									</div>
-								</div>
-							}
-						</div>
-					</div>
-				} @else {
+				<!-- Revision 11 (K3): where it was taken, then the shared method cards and instrument list for that place. -->
+				<app-payment-place
+					idPrefix="receipt"
+					[(place)]="place"
+				/>
+				<app-payment-method-picker
+					screen="businessReceipt"
+					idPrefix="receipt"
+					[kinds]="receiptKinds"
+					[place]="place()"
+					[(methodId)]="methodId"
+					[(instrumentId)]="instrumentId"
+					(listed)="choices.set($event)"
+					(pickChange)="onPick($event)"
+				/>
+				@if (fixedList()) {
 					<div class="col-md-6">
 						<label
 							class="form-label"
@@ -150,54 +110,6 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 						</select>
 					</div>
 				}
-				@if (picked(); as m) {
-					@if (m.label && m.instruments.length) {
-						@let only = onlyOne(m);
-						<div class="col-md-6">
-							<span class="form-label d-block">{{ 'pm_label_' + m.label | transloco }}</span>
-							@if (only) {
-								<p class="form-control-plaintext mb-0">
-									{{ 'counter_only_one' | transloco: { name: only } }}
-								</p>
-							} @else {
-								<!-- Wallet brief v3: the Update status popup's inline list, so a row without a bank can say why. -->
-								<ul
-									class="dropdown-menu show position-static mt-1 mb-0 w-100 border shadow-none"
-									id="receipt_instrument"
-								>
-									@for (i of m.instruments; track i.id) {
-										<li>
-											<button
-												type="button"
-												class="dropdown-item d-flex justify-content-between align-items-center"
-												[class.active]="instrumentId() === i.id"
-												[class.fw-bold]="instrumentId() === i.id"
-												[class.opacity-100]="instrumentId() === i.id"
-												[class.disabled]="!!i.off"
-												[class.text-muted]="!!i.off"
-												[disabled]="!!i.off"
-												[attr.aria-pressed]="instrumentId() === i.id"
-												(click)="instrumentId.set(i.id)"
-											>
-												<span>
-													@if (instrumentId() === i.id) {
-														<i class="ri-check-line me-1"></i>
-													}
-													{{ i.path.join(' › ') }}
-												</span>
-												@if (i.off) {
-													<small class="text-danger ms-3">
-														{{ 'counter_method_needs_bank' | transloco }}
-													</small>
-												}
-											</button>
-										</li>
-									}
-								</ul>
-							}
-						</div>
-					}
-				}
 				<div class="col-md-6">
 					<label
 						class="form-label"
@@ -216,6 +128,46 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 							(input)="setAmount($any($event.target).value)"
 						/>
 					</div>
+				</div>
+				<!-- Revision 10, H7: TDS the customer deducted; the orders are settled by the amount and this. -->
+				<div class="col-md-6">
+					<label
+						class="form-label"
+						for="receipt_tds"
+					>
+						{{ 'biz_receipt_tds' | transloco }}
+						<span class="text-muted">({{ 'optional' | transloco }})</span>
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control"
+							id="receipt_tds"
+							inputmode="decimal"
+							[value]="tdsAmount()"
+							(input)="setTds($any($event.target).value)"
+						/>
+						<select
+							class="form-select"
+							id="receipt_tds_section"
+							[attr.aria-label]="'tds_section' | transloco"
+							(change)="tdsSection.set($any($event.target).value)"
+						>
+							@for (code of tdsSections; track code) {
+								<option
+									[value]="code"
+									[selected]="tdsSection() === code"
+								>
+									{{ code }}
+								</option>
+							}
+						</select>
+					</div>
+					@if (tdsValue() > 0) {
+						<p class="help-text mb-0">
+							{{ 'biz_receipt_tds_help' | transloco: { settles: rupeesOf(settlesValue()) } }}
+						</p>
+					}
 				</div>
 				<div class="col-md-6">
 					<label
@@ -316,56 +268,35 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 			</div>
 		</div>
 	`,
-	imports: [RupeesPipe, TranslocoModule],
+	imports: [PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
 })
 export class BusinessReceiptPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(BusinessesGateway);
-	private readonly methodsGateway = inject(PaymentMethodsGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly methods: ReadonlyArray<BusinessReceiptWrite['method']> = ['bankTransfer', 'upi', 'cheque', 'cash'];
-	/** Brief 26 revision 9 (F4): the methods taken on receipts; null while they couldn't be read (the fixed list stays). */
-	readonly choices = signal<PaymentMethodChoice[] | null>(null);
-	readonly icons = PAYMENT_KIND_ICON;
+	readonly receiptKinds = RECEIPT_KINDS;
+	/**
+	 * Brief 26 revision 9 (F4), revision 11 (K3): the shared picker lists the methods taken on receipts where the receipt
+	 * was taken; null while they couldn't be read (the fixed list stays), undefined while loading.
+	 */
+	readonly choices = signal<PaymentMethodChoice[] | null | undefined>(undefined);
 	readonly fromMethods = computed(() => !!this.choices()?.length);
+	readonly fixedList = computed(() => this.choices() !== undefined && !this.fromMethods());
+	readonly place = signal<string | null | undefined>(undefined);
 	readonly methodId = signal('');
 	readonly instrumentId = signal('');
-	readonly picked = computed(() => this.choices()?.find((m) => m.id === this.methodId()) ?? null);
-	/** The language the admin is shown in, for a method's printed name. */
-	get locale(): string {
-		return this.transloco.getActiveLang();
-	}
+	readonly chosen = signal<PaymentPick | null>(null);
 
-	/** A method chosen from the list: the receipt's method follows its kind. */
-	pickMethod(id: string): void {
-		const method = this.choices()?.find((m) => m.id === id);
-		this.methodId.set(id);
-		this.instrumentId.set('');
-		if (method) this.method.set(receiptMethodOf(method));
-	}
-
-	/** The second field: the instrument picked, or the only usable one, picked by itself. */
-	instrumentOf(method: PaymentMethodChoice): string | null {
-		const chosen = this.instrumentId();
-		if (chosen) return chosen;
-		const usable = method.instruments.filter((row) => !row.off);
-		return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
-	}
-
-	/** The one usable instrument, shown rather than asked. */
-	onlyOne(method: PaymentMethodChoice): string | null {
-		const usable = method.instruments.filter((row) => !row.off);
-		return method.instruments.length === 1 && usable.length === 1
-			? (usable[0] as PaymentInstrumentChoice).path.join(' › ')
-			: null;
+	/** The picker's choice: the receipt's method follows its kind (the Cheque row is a cheque). */
+	onPick(pick: PaymentPick): void {
+		this.chosen.set(pick);
+		if (pick.method) this.method.set(receiptMethodOf(pick.method));
 	}
 
 	private methodReady(): boolean {
-		if (!this.fromMethods()) return true;
-		const method = this.picked();
-		if (!method || method.off) return false;
-		return !method.instruments.length || this.instrumentOf(method) !== null;
+		return !this.fromMethods() || !!this.chosen()?.ready;
 	}
 	readonly business = signal<Business | null>(null);
 	readonly method = signal<BusinessReceiptWrite['method']>('bankTransfer');
@@ -390,8 +321,21 @@ export class BusinessReceiptPopup {
 			due: share.order.dueINR,
 		})),
 	);
+	/** H7: TDS the customer deducted, and what the receipt then settles (the amount and the TDS). */
+	readonly tdsSections = CUSTOMER_TDS_SECTIONS;
+	readonly tdsAmount = signal('');
+	readonly tdsSection = signal<string>(CUSTOMER_TDS_SECTIONS[0]);
+	readonly tdsValue = computed(() => parseRupees(this.tdsAmount()) ?? 0);
+	readonly settlesValue = computed(() => Math.round(((this.amountValue() ?? 0) + this.tdsValue()) * 100) / 100);
+	readonly rupeesOf = rupees;
+
+	setTds(value: string): void {
+		this.tdsAmount.set(value);
+		if (!this.splitEdited()) this.shares.set(oldestFirst(this.openOrders(), this.settlesValue()));
+	}
+
 	readonly splitProblem = computed(() => {
-		const total = this.amountValue() ?? 0;
+		const total = this.settlesValue();
 		const rows = this.allocations();
 		if (rows.some((row) => row.value === null || row.value > row.due + 0.005)) return true;
 		// Every share is a number here: a share that isn't returned above.
@@ -400,13 +344,6 @@ export class BusinessReceiptPopup {
 
 	async start(business: Business): Promise<void> {
 		this.business.set(business);
-		const listed = await firstValueFrom(this.methodsGateway.choices({ screen: 'businessReceipt' })).then(
-			(choices) => choices.methods.filter((m) => RECEIPT_KINDS.includes(m.kind)),
-			() => null,
-		);
-		this.choices.set(listed);
-		const first = listed?.find((m) => !m.off);
-		if (first) this.pickMethod(first.id);
 		try {
 			this.openOrders.set(await firstValueFrom(this.gateway.openOrders(business.id)));
 			this.shares.set(oldestFirst(this.openOrders(), this.amountValue() ?? 0));
@@ -419,7 +356,7 @@ export class BusinessReceiptPopup {
 
 	setAmount(value: string): void {
 		this.amount.set(value);
-		if (!this.splitEdited()) this.shares.set(oldestFirst(this.openOrders(), this.amountValue() ?? 0));
+		if (!this.splitEdited()) this.shares.set(oldestFirst(this.openOrders(), this.settlesValue()));
 	}
 
 	setShare(index: number, value: string): void {
@@ -440,6 +377,7 @@ export class BusinessReceiptPopup {
 			!!this.reference().trim() &&
 			!!this.receivedOn() &&
 			!this.splitProblem() &&
+			(!this.tdsAmount().trim() || parseRupees(this.tdsAmount()) !== null) &&
 			this.methodReady()
 		);
 	}
@@ -459,6 +397,9 @@ export class BusinessReceiptPopup {
 					receivedOn: this.receivedOn(),
 					note: null,
 					...this.pick(),
+					...(this.tdsValue() > 0
+						? { tdsDeducted: { amountINR: this.tdsValue(), section: this.tdsSection() } }
+						: {}),
 					allocations: this.allocations()
 						// canSave() holds, so every share is a number.
 						.filter((row) => (row.value as number) > 0)
@@ -473,10 +414,12 @@ export class BusinessReceiptPopup {
 		}
 	}
 
-	/** F4: the method row and instrument the receipt keeps; nothing from the fixed list. */
-	private pick(): { methodId?: string; instrumentId?: string | null } {
-		const method = this.picked();
-		if (!method) return {};
-		return { methodId: method.id, instrumentId: method.instruments.length ? this.instrumentOf(method) : null };
+	/** F4, revision 11: the method row, instrument and place the receipt keeps; no row from the fixed list. */
+	private pick(): { methodId?: string; instrumentId?: string | null; placeLocationId?: string | null } {
+		const place = this.place();
+		const where = place === undefined ? {} : { placeLocationId: place };
+		const chosen = this.chosen();
+		if (!this.fromMethods() || !chosen?.methodId) return where;
+		return { methodId: chosen.methodId, instrumentId: chosen.instrumentId, ...where };
 	}
 }

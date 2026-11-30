@@ -11,6 +11,8 @@ import type {
 	TdsPayableRow,
 	TdsQuote,
 	TdsQuoteQuery,
+	TdsReceivable,
+	TdsReceivableMark,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -19,6 +21,7 @@ export const TDS_KEYS = {
 	choices: (day: string) => ['tds', 'choices', day] as const,
 	payable: ['tds', 'payable'] as const,
 	quarter: (quarter: string) => ['tds', '26q', quarter] as const,
+	receivable: (quarter: string) => ['tds', 'receivable', quarter] as const,
 };
 
 /** Brief 26 B2, B3: TDS sections and quotes for the pay pop-ups, TDS payable, challans and the 26Q. */
@@ -45,5 +48,14 @@ export class TdsGateway {
 
 	quarter(quarter: string): Observable<TdsDeduction[]> {
 		return this.http.get<TdsDeduction[]>(this.api('26q'), { params: { quarter } });
+	}
+
+	/** Revision 10, H7: TDS customers deducted from us, dated from–to. */
+	receivables(from: string, to: string): Observable<TdsReceivable[]> {
+		return this.http.get<TdsReceivable[]>(this.api('receivable'), { params: { from, to } });
+	}
+
+	markIn26as(id: string, write: TdsReceivableMark): Observable<TdsReceivable> {
+		return this.http.post<TdsReceivable>(this.api(`receivable/${encodeURIComponent(id)}/26as`), write);
 	}
 }

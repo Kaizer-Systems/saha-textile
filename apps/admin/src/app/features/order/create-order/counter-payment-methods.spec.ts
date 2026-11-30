@@ -125,6 +125,13 @@ describe('Take payment from the store’s payment methods (F3)', () => {
 		page.setEntry('pm_card', { instrumentId: 'plutus3', reference: ' 662104 ' });
 		expect(page.instrumentOf(card as PaymentMethodChoice)).toBe('plutus3');
 		expect(page.canTake()).toBe(true);
+		// Revision 11 (K5): the store's default machine stands until another is picked; a greyed default never does.
+		const withDefault = {
+			...(card as PaymentMethodChoice),
+			id: 'pm_card2',
+			instruments: (card as PaymentMethodChoice).instruments.map((row, i) => ({ ...row, isDefault: i === 1 })),
+		};
+		expect(page.instrumentOf(withDefault)).toBe('plutus3');
 		expect(page.booksWords()).toBe('counter_effect_books');
 		const greyed = popup();
 		greyed.page.start(

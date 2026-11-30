@@ -15,7 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { menu } from '@shared/data/menu';
 
 import routes from './edocs.routes';
-import { TdsPayablePage, quarterOf } from './tds-payable-page';
+import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
 import type { TdsDeduction, TdsPayableRow } from '@saha-textile/contracts';
 
@@ -73,6 +73,38 @@ const DEDUCTIONS = [
 	deduction('d1'),
 	deduction('d2', { partyName: 'Ghosh, Associates', partyPan: '', ratePercent: 20, amountINR: 2_000, noPan: true }),
 ];
+const RECEIVABLES = [
+	{
+		id: 'tr_1',
+		date: '2026-10-20',
+		businessId: 'biz_1',
+		partyName: 'Ganguly Stores',
+		section: '194Q',
+		amountINR: 120,
+		receiptId: 'rc_1',
+		receiptNumber: 'RC/26-27/000004',
+		in26as: false,
+		in26asOn: null,
+		reversed: false,
+		createdAt: '2026-10-20T06:00:00.000Z',
+		createdBy: null,
+	},
+	{
+		id: 'tr_2',
+		date: '2026-11-02',
+		businessId: 'biz_2',
+		partyName: 'Roy Boutique',
+		section: '194C',
+		amountINR: 45,
+		receiptId: 'rc_2',
+		receiptNumber: 'RC/26-27/000009',
+		in26as: true,
+		in26asOn: '2026-11-20',
+		reversed: false,
+		createdAt: '2026-11-02T06:00:00.000Z',
+		createdBy: null,
+	},
+];
 const CHART = {
 	groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
 	ledgers: [
@@ -92,6 +124,7 @@ interface Options {
 	chart?: unknown;
 	challan?: () => unknown;
 	permissions?: string[];
+	mark?: () => unknown;
 }
 
 async function payable(options: Options = {}) {
@@ -119,6 +152,9 @@ async function payable(options: Options = {}) {
 		payable: vi.fn(() => of(options.rows ?? ROWS)),
 		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
 		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
+		// Revision 10, H7: TDS customers deducted from us.
+		receivables: vi.fn((_from: string, _to: string) => of(RECEIVABLES)),
+		markIn26as: vi.fn(options.mark ?? (() => of(RECEIVABLES[0]))),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -417,6 +453,43 @@ describe('the 26Q working (B3)', () => {
 		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
 		page.exportQuarter();
 		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toHaveLength(1);
+	});
+});
+
+describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
+	it('turns a quarter into its first and last days', () => {
+		expect(['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'].map(quarterDays)).toEqual([
+			['2026-04-01', '2026-06-30'],
+			['2026-07-01', '2026-09-30'],
+			['2026-10-01', '2026-12-31'],
+			['2027-01-01', '2027-03-31'],
+		]);
+	});
+
+	it('lists the quarter’s deductions, ticks one in 26AS today and unticks it', async () => {
+		const { el, rows, gateway, invalidate, settle } = await payable();
+		expect(gateway.receivables).toHaveBeenCalledWith('2026-10-01', '2026-12-31');
+		expect(rows('tds_receivable').map((row) => row.slice(1, 3))).toEqual([
+			['Ganguly Stores', '194Q'],
+			['Roy Boutique', '194C'],
+		]);
+		expect(el.querySelector('[for="tds_26as_tr_1"]')?.classList.contains('text-danger')).toBe(true);
+		const box = el.querySelector('#tds_26as_tr_1') as HTMLInputElement;
+		box.checked = true;
+		box.dispatchEvent(new Event('change'));
+		await settle();
+		expect(gateway.markIn26as).toHaveBeenCalledWith('tr_1', { in26as: true, on: '2026-11-28' });
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: TDS_KEYS.receivable('2026-Q3') });
+		const page = (await payable()).page;
+		await page.markIn26as('tr_2', false);
+		expect(TestBed.inject(TdsGateway).markIn26as).toHaveBeenCalledWith('tr_2', { in26as: false, on: null });
+	});
+
+	it('says why a tick was refused, and frees the page', async () => {
+		const { page, notifier } = await payable({ mark: () => throwError(() => new Error('down')) });
+		await page.markIn26as('tr_1', true);
+		expect(notifier.showError).toHaveBeenCalled();
+		expect(page.busy()).toBe(false);
 	});
 });
 

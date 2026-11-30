@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -11,6 +11,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2SearchEvent, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
+import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway, expenseBillProblemKey } from '@core/purchasing/expense-bills.gateway';
 import { ShortDatePipe, apiProblem } from '@core/purchasing/purchasing-format';
@@ -24,13 +25,16 @@ import { GST_RATES } from '@features/purchasing/purchase-entry/entry-lines';
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
 import type {
+	AttachmentLink,
 	ExpenseBill,
 	ExpenseBillLine,
 	ExpenseBillWrite,
 	ExpenseCredit,
 	Ledger,
+	VoucherAttachment,
 	PaymentMode,
 	SupplierListRow,
 } from '@saha-textile/contracts';
@@ -44,6 +48,8 @@ export interface ExpenseFormLine {
 	gstRatePct: number;
 	credit: ExpenseCredit;
 	blockedClause: string;
+	/** Revision 10, H5: the line is equipment, a fixed asset of a kind, put to use on a day (null: an expense). */
+	asset?: { categoryKey: string; putToUseOn: string; locationId: string } | null;
 }
 
 export const blankExpenseLine = (): ExpenseFormLine => ({
@@ -55,6 +61,11 @@ export const blankExpenseLine = (): ExpenseFormLine => ({
 	credit: 'claim',
 	blockedClause: '',
 });
+
+/** What is still owed on a bill: its total less what was paid and what their credit notes took off (H4). */
+export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'creditedINR'>): number {
+	return Math.round((bill.totalINR - bill.paidINR - (bill.creditedINR ?? 0)) * 100) / 100;
+}
 
 /**
  * The line as the API takes it; a value that can't be read counts as ₹0 (the form won't save it). On a bill in another
@@ -77,6 +88,15 @@ export function expenseLineWrite(
 		gstRatePct: line.gstRatePct,
 		credit: blocked ? 'blocked' : 'claim',
 		blockedClause: blocked ? line.blockedClause.trim() : '',
+		...(line.asset
+			? {
+					asset: {
+						categoryKey: line.asset.categoryKey,
+						putToUseOn: line.asset.putToUseOn,
+						locationId: line.asset.locationId || null,
+					},
+				}
+			: {}),
 	};
 }
 
@@ -89,7 +109,7 @@ export function expenseLineWrite(
  */
 @Component({
 	selector: 'app-expense-bill-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, ShortDatePipe, TdsDeduct],
+	imports: [AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, ShortDatePipe, TdsDeduct],
 	templateUrl: './bill-form.html',
 })
 export class ExpenseBillFormPage {
@@ -177,6 +197,7 @@ export class ExpenseBillFormPage {
 
 	/** A saved bill opened again: its own values on the form. */
 	fill(bill: ExpenseBill): void {
+		this.againstBillId.set(bill.againstBillId ?? '');
 		this.supplierId.set(bill.supplierId);
 		this.savedSupplierName.set(bill.supplierName);
 		this.supplierSearch.set(bill.supplierName);
@@ -195,6 +216,15 @@ export class ExpenseBillFormPage {
 				gstRatePct: line.gstRatePct,
 				credit: line.credit,
 				blockedClause: line.blockedClause,
+				...(line.asset
+					? {
+							asset: {
+								categoryKey: line.asset.categoryKey,
+								putToUseOn: line.asset.putToUseOn,
+								locationId: line.asset.locationId ?? '',
+							},
+						}
+					: {}),
 			})),
 		);
 		this.version.set(bill.version);
@@ -242,7 +272,10 @@ export class ExpenseBillFormPage {
 	readonly canPost = computed(() => this.auth.permissions().includes('accounts.post'));
 	readonly linesReady = computed(() =>
 		this.lines().every(
-			(line) => !!line.expenseLedgerId && !!line.what.trim() && parseRupees(line.taxable) !== null,
+			(line) =>
+				(line.asset ? !!line.asset.categoryKey && !!line.asset.putToUseOn : !!line.expenseLedgerId) &&
+				!!line.what.trim() &&
+				parseRupees(line.taxable) !== null,
 		),
 	);
 	readonly ready = computed(
@@ -279,6 +312,47 @@ export class ExpenseBillFormPage {
 		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}`;
 	}
 
+	/** H6: the files kept with a saved bill, with links. */
+	readonly files = injectQuery(() => ({
+		queryKey: [...EXPENSE_BILL_KEYS.one(this.id()), 'attachments'],
+		queryFn: () => firstValueFrom(this.gateway.attachments(this.id())),
+		enabled: !!this.id(),
+	}));
+
+	/** H6: a new list of files kept with the bill. */
+	keepFiles(bill: ExpenseBill, attachments: VoucherAttachment[]): Promise<void> {
+		return this.run(async () => {
+			const saved = await firstValueFrom(this.gateway.attach(bill.id, { attachments, version: bill.version }));
+			await this.settle(saved);
+			await this.files.refetch();
+		});
+	}
+
+	/** H5: the kinds of fixed asset (Accounts › Fixed assets' categories), read once. */
+	private readonly assetsGateway = inject(AssetsGateway);
+	readonly assetKinds = injectQuery(() => ({
+		queryKey: ['fixed-assets', 'categories'],
+		queryFn: () => firstValueFrom(this.assetsGateway.categories()),
+	}));
+
+	/** H5: a line switched between an expense and equipment (a fixed asset put to use on the bill date). */
+	setLineKind(index: number, kind: string): void {
+		this.setLine(
+			index,
+			kind === 'asset'
+				? {
+						asset: { categoryKey: '', putToUseOn: this.billDate() || this.today, locationId: '' },
+						expenseLedgerId: '',
+					}
+				: { asset: null },
+		);
+	}
+
+	setAsset(index: number, change: Partial<NonNullable<ExpenseFormLine['asset']>>): void {
+		const line = this.lines()[index];
+		if (line?.asset) this.setLine(index, { asset: { ...line.asset, ...change } });
+	}
+
 	setLine(index: number, change: Partial<ExpenseFormLine>): void {
 		this.lines.update((lines) => lines.map((line, i) => (i === index ? { ...line, ...change } : line)));
 	}
@@ -298,6 +372,38 @@ export class ExpenseBillFormPage {
 	chooseSupplier(event: Select2UpdateEvent): void {
 		this.supplierId.set(typeof event.value === 'string' ? event.value : '');
 		this.fillDayRate();
+		this.fillPrepaid();
+	}
+
+	/** Revision 10, H3: a supplier billed at each recharge: its lines start on Prepaid expenses. */
+	fillPrepaid(): void {
+		const prepaid = this.options.data()?.prepaidLedgerId;
+		if (!prepaid || this.supplier()?.rechargeStyle !== 'prepaid') return;
+		this.lines.update((lines) =>
+			lines.map((line) => (line.expenseLedgerId ? line : { ...line, expenseLedgerId: prepaid })),
+		);
+	}
+
+	/** H3: what the supplier's advances still hold, read when the Pay pop-up opens. */
+	readonly advanceHeld = signal(0);
+	/** H3: what "Set against the advance" takes: what is owed, up to what is held. */
+	readonly setOffAmount = computed(() => Math.min(this.owed(), this.advanceHeld()));
+
+	/** H3: the bill settled from the supplier's advance, then anything left is paid as usual. */
+	setAgainst(bill: ExpenseBill): Promise<void> {
+		return this.run(async () => {
+			const amountINR = this.setOffAmount();
+			const paid = await firstValueFrom(
+				this.gateway.setOff(bill.id, { amountINR, date: this.paidOn() || this.today, version: bill.version }),
+			);
+			this.advanceHeld.update((held) => Math.round((held - amountINR) * 100) / 100);
+			await this.settle(paid);
+			// The bill the server answered with: the query's copy may not have caught up yet.
+			const left = owedOn(paid);
+			this.amount.set(String(left));
+			this.notifier.showSuccess(this.transloco.translate('eb_set_off_done', { amount: this.inr(amountINR) }));
+			if (left < 0.005) this.modal?.close();
+		});
 	}
 
 	write(): ExpenseBillWrite {
@@ -309,6 +415,7 @@ export class ExpenseBillFormPage {
 			lines: this.writeLines(),
 			note: this.note().trim(),
 			...(this.foreign() ? { currency: this.currency(), rateINR: this.rateINR() } : {}),
+			...(this.againstBillId() ? { againstBillId: this.againstBillId() } : {}),
 		};
 	}
 
@@ -380,10 +487,87 @@ export class ExpenseBillFormPage {
 	readonly banks = signal<Ledger[]>([]);
 	private modal: NgbModalRef | null = null;
 
+	/** What is still owed: the total less what was paid and what their credit notes took off (H4). */
 	readonly owed = computed(() => {
 		const bill = this.bill.data();
-		return bill ? Math.round((bill.totalINR - bill.paidINR) * 100) / 100 : 0;
+		return bill ? owedOn(bill) : 0;
 	});
+
+	/** H4: their debit note, an extra charge on a posted bill: a further bill linked to it (`?against=` on a new one). */
+	readonly againstBillId = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('against') ?? '');
+	private readonly againstStarted = effect(() => {
+		const first = this.againstBillId();
+		if (!first || this.id()) return;
+		untracked(() => void this.startAgainst(first));
+	});
+	private async startAgainst(firstId: string): Promise<void> {
+		const first = await firstValueFrom(this.gateway.get(firstId)).catch(() => null);
+		if (!first || this.supplierId()) return;
+		this.supplierId.set(first.supplierId);
+		this.supplierSearch.set(first.supplierName);
+		this.savedSupplierName.set(first.supplierName);
+		this.locationId.set(first.locationId);
+	}
+
+	/** H4: what is left of each line to take off by a credit note (its taxable value less earlier notes). */
+	readonly lineLeft = computed(() => {
+		const bill = this.bill.data();
+		if (!bill) return [];
+		return bill.lines.map((line, index) => {
+			const taken = (bill.creditNotes ?? [])
+				.flatMap((note) => note.lines)
+				.filter((l) => l.line === index)
+				.reduce((sum, l) => sum + Math.round(l.taxableINR * 100), 0);
+			return (Math.round(line.taxableINR * 100) - taken) / 100;
+		});
+	});
+	readonly cnNumber = signal('');
+	readonly cnDate = signal('');
+	readonly cnTake = signal<string[]>([]);
+	readonly cnLines = computed(() =>
+		this.cnTake()
+			.map((text, line) => ({ line, taxableINR: parseRupees(text) ?? 0 }))
+			.filter((l) => l.taxableINR > 0),
+	);
+	readonly cnReady = computed(
+		() =>
+			!this.busy() &&
+			!!this.cnNumber().trim() &&
+			!!this.cnDate() &&
+			this.cnLines().length > 0 &&
+			this.cnTake().every((text) => !text.trim() || parseRupees(text) !== null) &&
+			this.cnLines().every((l) => l.taxableINR <= (this.lineLeft()[l.line] ?? 0) + 0.005),
+	);
+
+	openCreditNote(template: TemplateRef<unknown>): void {
+		this.cnNumber.set('');
+		this.cnDate.set(this.today);
+		this.cnTake.set(this.lineLeft().map(() => ''));
+		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
+	}
+
+	setTake(index: number, value: string): void {
+		this.cnTake.update((rows) => rows.map((row, i) => (i === index ? value : row)));
+	}
+
+	/** H4: their credit note recorded; the bill's figures read again. */
+	recordCreditNote(bill: ExpenseBill): Promise<void> {
+		return this.run(async () => {
+			const saved = await firstValueFrom(
+				this.gateway.creditNote(bill.id, {
+					number: this.cnNumber().trim(),
+					date: this.cnDate(),
+					lines: this.cnLines(),
+					version: bill.version,
+				}),
+			);
+			this.modal?.close();
+			await this.settle(saved);
+			this.notifier.showSuccess(
+				this.transloco.translate('eb_credit_note_done', { number: this.cnNumber().trim() }),
+			);
+		});
+	}
 	readonly canPay = computed(
 		() => this.status() === 'posted' && this.owed() > 0 && this.auth.permissions().includes('purchase.payment'),
 	);
@@ -416,6 +600,16 @@ export class ExpenseBillFormPage {
 	});
 	readonly foreignPaid = signal('');
 	readonly form15caAck = signal('');
+	/** H6: the CA's Form 15CB certificate as a file (the first one picked). */
+	readonly form15cb = signal<AttachmentLink | null>(null);
+	readonly form15cbFiles = computed(() => {
+		const file = this.form15cb();
+		return file ? [file] : [];
+	});
+	keep15cb(files: VoucherAttachment[]): void {
+		const [file] = files;
+		this.form15cb.set(file ? { ...file, url: null } : null);
+	}
 	readonly remittanceNotNeeded = signal(false);
 	readonly foreignPaidValue = computed(() => parseRupees(this.foreignPaid()));
 	/** What this payment settles of the bill, in rupees at the bill's rate. */
@@ -445,17 +639,20 @@ export class ExpenseBillFormPage {
 	readonly settles = computed(() => (this.amountValue() ?? 0) + (this.tds()?.amountINR ?? 0) >= this.owed() - 0.005);
 
 	async openPay(template: TemplateRef<unknown>): Promise<void> {
+		// Pay is offered only on a posted bill that has been read.
+		const bill = this.bill.data();
+		if (!bill) return;
 		this.amount.set(String(this.owed()));
 		this.paidOn.set(this.today);
 		this.mode.set('bank_transfer');
 		this.reference.set('');
 		this.paidFrom.set('');
 		this.tds.set(null);
-		const bill = this.bill.data();
 		this.foreignPaid.set(
-			this.payForeign() && bill ? String(Math.round((this.owed() / Number(bill.rateINR)) * 100) / 100) : '',
+			this.payForeign() ? String(Math.round((this.owed() / Number(bill.rateINR)) * 100) / 100) : '',
 		);
 		this.form15caAck.set('');
+		this.form15cb.set(null);
 		this.remittanceNotNeeded.set(false);
 		try {
 			if (!this.banks().length) this.banks.set(bankLedgers(await firstValueFrom(this.ledgers.chart())));
@@ -463,6 +660,9 @@ export class ExpenseBillFormPage {
 			this.notifier.showError(this.problem(error));
 			return;
 		}
+		// H3: an advance held offers itself first; a supplier with none shows nothing.
+		const held = await firstValueFrom(this.gateway.prepayments(bill.supplierId)).catch(() => null);
+		this.advanceHeld.set(held?.advanceHeldINR ?? 0);
 		this.modal = this.modals.open(template, { centered: true });
 	}
 
@@ -487,7 +687,9 @@ export class ExpenseBillFormPage {
 								foreignAmount: this.foreignPaidValue(),
 								remittance: {
 									form15caAck: this.form15caAck().trim() || null,
-									form15cbMediaId: null,
+									form15cbMediaId: this.remittanceNotNeeded()
+										? null
+										: (this.form15cb()?.assetId ?? null),
 									notNeeded: this.remittanceNotNeeded(),
 								},
 							}

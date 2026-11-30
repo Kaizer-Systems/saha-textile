@@ -19,6 +19,7 @@ export const PAYOUT_FIELDS = [
 	'salesDate',
 	'keptBack',
 	'terminalId',
+	'cardType',
 ] as const;
 export type PayoutField = (typeof PAYOUT_FIELDS)[number];
 export type PayoutColumns = Record<PayoutField, number | null>;
@@ -26,6 +27,8 @@ export type PayoutColumns = Record<PayoutField, number | null>;
 const GUESSES: ReadonlyArray<[PayoutField, RegExp]> = [
 	// Brief 26 revision 9 (F5): a card machine provider's file names each batch's terminal; guessed before the reference.
 	['terminalId', /terminal|\btid\b/i],
+	// Brief 26 revision 10 (R10-D7): the card type or network sets each row's expected rate (RuPay debit, UPI: none).
+	['cardType', /card\s*type|network|scheme|card\s*brand/i],
 	// PayPal names a payout a withdrawal (revision 7, D2).
 	['payoutReference', /utr|settlement\s*(id|ref)|payout\s*(id|ref)|remittance\s*(id|ref)|withdrawal\s*(id|ref)/i],
 	// Revision 6, C2: a card machine's batch names the day of its card sales; guessed before the payout's own date.
@@ -85,6 +88,7 @@ export function payoutRows(
 		const payoutReference = cell(row, columns.payoutReference);
 		const reference = cell(row, columns.reference);
 		const terminalId = cell(row, columns.terminalId);
+		const cardType = cell(row, columns.cardType);
 		const unreadable = columns.salesDate !== null && !salesDate;
 		if (
 			!date ||
@@ -109,6 +113,7 @@ export function payoutRows(
 			salesDate,
 			keptBackPaise: Math.abs(keptBack),
 			...(terminalId ? { terminalId } : {}),
+			...(cardType ? { cardType } : {}),
 		});
 	});
 	return { rows: out, problems };

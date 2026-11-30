@@ -6,17 +6,18 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { booksWords } from '@core/accounts/books-refusal';
-import { PAYMENT_KIND_ICON, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees } from '@core/purchasing/purchasing-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
+import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
 import { indiaToday } from './order-status-popup';
 
-import type { ManualPaymentMethod, Order, PaymentInstrumentChoice, PaymentMethodChoice } from '@saha-textile/contracts';
+import type { ManualPaymentMethod, Order, PaymentMethodChoice } from '@saha-textile/contracts';
 
 /** The kinds Record payment takes (cash is taken at the counter or by a business receipt). */
-const RECORD_KINDS: readonly string[] = ['upi', 'bankTransfer', 'cashOnDelivery', 'card'];
+export const RECORD_KINDS: readonly string[] = ['upi', 'bankTransfer', 'cashOnDelivery', 'card'];
 
 /**
  * Record payment (brief ck03–ck05, oo03–oo05, od08; concern K3): UPI, bank transfer or cash on
@@ -26,12 +27,11 @@ const RECORD_KINDS: readonly string[] = ['upi', 'bankTransfer', 'cashOnDelivery'
 @Component({
 	selector: 'app-order-payment-popup',
 	templateUrl: './order-payment-popup.html',
-	imports: [FormsModule, RupeesPipe, TranslocoModule],
+	imports: [FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, RupeesPipe, TranslocoModule],
 })
 export class OrderPaymentPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(OrdersGateway);
-	private readonly methodsGateway = inject(PaymentMethodsGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly order = signal<Order | null>(null);
@@ -48,52 +48,30 @@ export class OrderPaymentPopup {
 	readonly error = signal<string | null>(null);
 	readonly today = indiaToday();
 	readonly methods: readonly ManualPaymentMethod[] = ['upi', 'bankTransfer', 'cashOnDelivery'];
+	readonly recordKinds = RECORD_KINDS;
 
 	/**
-	 * Brief 26 revision 9 (F4): the methods taken in Record payment, from Settings › Payment methods, for this order's
-	 * store. Null while they couldn't be read: the fixed list above stays.
+	 * Brief 26 revision 9 (F4) and revision 11 (K3): the shared picker lists the methods taken in Record payment where
+	 * the payment was taken. Null while they couldn't be read: the fixed list above stays; undefined while loading.
 	 */
-	readonly choices = signal<PaymentMethodChoice[] | null>(null);
-	readonly icons = PAYMENT_KIND_ICON;
+	readonly choices = signal<PaymentMethodChoice[] | null | undefined>(undefined);
 	readonly fromMethods = computed(() => !!this.choices()?.length);
+	readonly fixedList = computed(() => this.choices() !== undefined && !this.fromMethods());
+	/** Where the payment was taken: a store, null for not at a store, undefined until known. */
+	readonly place = signal<string | null | undefined>(undefined);
 	readonly methodId = signal('');
 	readonly instrumentId = signal('');
-	readonly picked = computed(() => this.choices()?.find((m) => m.id === this.methodId()) ?? null);
-	/** The language the admin is shown in, for a method's printed name. */
-	get locale(): string {
-		return this.transloco.getActiveLang();
-	}
+	readonly chosen = signal<PaymentPick | null>(null);
 
-	/** A method chosen from the list: its kind decides the fields below. */
-	pickMethod(id: string): void {
-		const method = this.choices()?.find((m) => m.id === id);
-		this.methodId.set(id);
-		this.instrumentId.set('');
-		if (method) this.method.set(method.kind as ManualPaymentMethod);
-	}
-
-	/** F4's second field: the instrument picked, or the only usable one, picked by itself. */
-	instrumentOf(method: PaymentMethodChoice): string | null {
-		const chosen = this.instrumentId();
-		if (chosen) return chosen;
-		const usable = method.instruments.filter((row) => !row.off);
-		return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
-	}
-
-	/** The one usable instrument, shown rather than asked. */
-	onlyOne(method: PaymentMethodChoice): string | null {
-		const usable = method.instruments.filter((row) => !row.off);
-		return method.instruments.length === 1 && usable.length === 1
-			? (usable[0] as PaymentInstrumentChoice).path.join(' › ')
-			: null;
+	/** The picker's choice: its kind decides the fields below. */
+	onPick(pick: PaymentPick): void {
+		this.chosen.set(pick);
+		if (pick.method) this.method.set(pick.method.kind as ManualPaymentMethod);
 	}
 
 	/** F4/F6: a method from the list can be saved once it isn't greyed and its instrument is known. */
 	private methodReady(): boolean {
-		if (!this.fromMethods()) return true;
-		const method = this.picked();
-		if (!method || method.off) return false;
-		return !method.instruments.length || this.instrumentOf(method) !== null;
+		return !this.fromMethods() || !!this.chosen()?.ready;
 	}
 
 	readonly amountValue = computed(() => parseRupees(this.amount()));
@@ -122,14 +100,6 @@ export class OrderPaymentPopup {
 
 	async start(order: Order): Promise<void> {
 		this.order.set(order);
-		const locationId = order.shipsFromLocationId ?? undefined;
-		const listed = await firstValueFrom(this.methodsGateway.choices({ screen: 'recordPayment', locationId })).then(
-			(choices) => choices.methods.filter((m) => RECORD_KINDS.includes(m.kind)),
-			() => null,
-		);
-		this.choices.set(listed);
-		const first = listed?.find((m) => !m.off);
-		if (first) this.pickMethod(first.id);
 		try {
 			const prefill = await firstValueFrom(this.gateway.paymentPrefill(order.id));
 			this.dueINR.set(prefill.amountINR);
@@ -192,10 +162,12 @@ export class OrderPaymentPopup {
 		}
 	}
 
-	/** F4: the method row and instrument the payment keeps; nothing from the fixed list. */
-	private pick(): { methodId?: string; instrumentId?: string | null } {
-		const method = this.picked();
-		if (!method) return {};
-		return { methodId: method.id, instrumentId: method.instruments.length ? this.instrumentOf(method) : null };
+	/** F4, revision 11: the method row, instrument and place the payment keeps; no row from the fixed list. */
+	private pick(): { methodId?: string; instrumentId?: string | null; placeLocationId?: string | null } {
+		const place = this.place();
+		const where = place === undefined ? {} : { placeLocationId: place };
+		const chosen = this.chosen();
+		if (!this.fromMethods() || !chosen?.methodId) return where;
+		return { methodId: chosen.methodId, instrumentId: chosen.instrumentId, ...where };
 	}
 }

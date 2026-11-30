@@ -387,6 +387,7 @@ describe('importing a payout file', () => {
 			salesDate: null,
 			keptBack: null,
 			terminalId: null,
+			cardType: null,
 		});
 		expect(page.dateFormat()).toBe('YYYY-MM-DD');
 		expect(page.read().rows).toHaveLength(2);
@@ -689,5 +690,128 @@ describe('payouts checked against what their payments should have brought (brief
 		page.setKind('gateway');
 		page.provider.set('Razorpay');
 		expect(page.gatewayBank()).toBe('');
+	});
+});
+
+describe('a store’s card machine payouts (brief 26 revision 11, K8)', () => {
+	it('lists one store’s payouts with their machines and stores, and only card machines by store', async () => {
+		const list = vi.fn(() =>
+			of({
+				...LIST,
+				items: [
+					settlement({ machines: ['Pine Labs › Plutus 2'], stores: ['Gariahat store'] } as never),
+					settlement({ id: 'stl_3' }),
+				],
+			}),
+		);
+		const { fixture, page } = mount(SettlementsPage, { list });
+		expect(page.storeChoices()).toEqual([]);
+		await settle(fixture);
+		expect(page.storeChoices().map((s) => s.id)).toEqual(['loc_gar']);
+		page.setKind('card_machine');
+		page.page.set(3);
+		page.setStore('loc_gar');
+		await settle(fixture);
+		expect(page.page()).toBe(1);
+		expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'card_machine', locationId: 'loc_gar' }));
+		const text = fixture.nativeElement.textContent as string;
+		expect(text).toContain('Pine Labs › Plutus 2');
+		expect(text).toContain('Gariahat store');
+		page.setKind('gateway');
+		await settle(fixture);
+		expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ locationId: expect.anything() }));
+	});
+});
+
+describe('providers’ monthly fee invoices (brief 26 revision 10, H8)', () => {
+	const fee = (over: Record<string, unknown> = {}) => ({
+		id: 'fi_1',
+		methodRowId: 'pm_pine',
+		month: '2026-11',
+		number: 'PL/11/2026',
+		date: '2026-11-30',
+		lines: [
+			{ what: 'MDR', taxableINR: 1_000, gstINR: 180, how: 'keptFromPayouts', bankLedgerId: null },
+			{
+				what: 'Terminal rent',
+				taxableINR: 500.5,
+				gstINR: 90.09,
+				how: 'debitedFromBank',
+				bankLedgerId: 'led_hdfc',
+			},
+		],
+		provider: 'Pine Labs',
+		supplierId: 'sup_pine',
+		supplierName: 'Pine Labs Pvt Ltd',
+		supplierGstin: '27AAACP1234Q1Z5',
+		interState: true,
+		status: 'saved',
+		booked: { chargesPaise: 100_000, gstPaise: 18_000, payouts: 4 },
+		adjustmentVoucherId: null,
+		bankVoucherId: null,
+		expenseBillId: null,
+		createdAt: '2026-11-30T06:00:00.000Z',
+		createdBy: null,
+		matchedAt: null,
+		...over,
+	});
+	const gateway = (match: () => unknown = () => of(fee({ status: 'matched' }))) => ({
+		list: vi.fn(() => of(EMPTY)),
+		feeInvoices: vi.fn(() =>
+			of([fee(), fee({ id: 'fi_2', status: 'matched', expenseBillId: 'eb_1', supplierGstin: null })]),
+		),
+		matchFeeInvoice: vi.fn(match),
+	});
+
+	it('shows a month’s fee invoices beside what the payouts booked, and matches one', async () => {
+		const settlements = gateway();
+		const { fixture, page, invalidate, notifier } = mount(SettlementsPage, settlements);
+		await settle(fixture);
+		expect(settlements.feeInvoices).not.toHaveBeenCalled();
+		element(fixture, '#stl_tab_fees')?.click();
+		await settle(fixture);
+		expect(settlements.feeInvoices).toHaveBeenCalledWith(page.feeMonth());
+		expect(page.feeTotal(fee() as never)).toBe(177_059);
+		expect(element(fixture, '#fee_invoices')?.textContent).toContain('Pine Labs Pvt Ltd');
+		expect(element(fixture, 'a[href="/expense-bills/eb_1"]')).not.toBeNull();
+		element(fixture, '#fee_match_fi_1')?.click();
+		await settle(fixture);
+		expect(settlements.matchFeeInvoice).toHaveBeenCalledWith('fi_1');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		expect(notifier.showSuccess).toHaveBeenCalled();
+		expect(page.busy()).toBe(false);
+		element(fixture, '#stl_tab_gateway')?.click();
+		expect(page.feeView()).toBe(false);
+	});
+
+	it('says why a match was refused, by its code when the API names one', async () => {
+		const coded = gateway(() =>
+			throwError(() => ({ error: { error: { issues: [{ code: 'period_locked', message: 'x' }] } } })),
+		);
+		const first = mount(SettlementsPage, coded);
+		await first.page.matchFee(fee() as never);
+		expect(first.notifier.showError).toHaveBeenCalledWith(
+			expect.stringContaining('accounts_problem_period_locked'),
+		);
+		const plain = mount(
+			SettlementsPage,
+			gateway(() => throwError(() => new Error('down'))),
+		);
+		await plain.page.matchFee(fee() as never);
+		expect(plain.notifier.showError).toHaveBeenCalledWith('failed');
+		expect(plain.page.busy()).toBe(false);
+	});
+
+	it('adds a fee invoice and shows its month, and changes nothing when the pop-up is closed', async () => {
+		const { page, opened, invalidate, closeWith } = mount(SettlementsPage, gateway());
+		closeWith(Promise.resolve(fee({ month: '2026-10' })));
+		await page.addFeeInvoice();
+		expect(opened.at(-1)?.componentInstance.start).toHaveBeenCalled();
+		expect(page.feeMonth()).toBe('2026-10');
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: ['settlements', 'fee-invoices'] });
+		invalidate.mockClear();
+		closeWith(Promise.reject(new Error('closed')));
+		await page.addFeeInvoice();
+		expect(invalidate).not.toHaveBeenCalled();
 	});
 });

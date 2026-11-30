@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { GeoGateway } from '@core/geo/geo.gateway';
-import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -46,6 +46,9 @@ vi.mock('@core/purchasing/stock.gateway', () => ({
 const translate = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key} ${JSON.stringify(params)}` : key;
 const transloco = { translate, getActiveLang: () => 'en', getTranslation: () => ({}) };
+
+/** Revision 10, H3: the expense ledgers a prepaid recharge can move to. */
+const billsForm = vi.fn(() => of({ ledgers: [{ id: 'led_sms', name: 'SMS charges' }] }));
 
 function render<T>(
 	type: Type<T>,
@@ -85,7 +88,7 @@ function render<T>(
 				},
 			},
 			{ provide: QueryClient, useValue: client },
-			{ provide: ExpenseBillsGateway, useValue: { list: () => of([]) } },
+			{ provide: ExpenseBillsGateway, useValue: { list: () => of([]), form: billsForm } },
 			{ provide: NotificationService, useValue: toasts },
 			{ provide: TranslocoService, useValue: transloco },
 			{ provide: AuthStore, useValue: { permissions: signal(['setting.index', 'purchase_return.index']) } },
@@ -346,6 +349,53 @@ describe('SupplierForm', () => {
 		expect(toasts.showError).toHaveBeenCalledWith('Already saved as X.');
 	});
 
+	it('keeps how a supplier is recharged, and the expense a prepaid recharge moves to (revision 10, H3)', async () => {
+		billsForm.mockClear();
+		const saveSupplier = vi.fn(() => of({ id: 'sup_8' }));
+		const { page } = render(SupplierForm, { saveSupplier });
+		page.form.patchValue({ kind: 'unregistered', legalName: 'MSG91', line: 'B', pin: '700001' });
+		await page.onRechargeChange();
+		expect(billsForm).not.toHaveBeenCalled();
+		page.form.controls.rechargeStyle.setValue('prepaid');
+		await page.onRechargeChange();
+		await page.onRechargeChange();
+		expect(billsForm).toHaveBeenCalledTimes(1);
+		expect(page.expenseLedgers()).toEqual([{ id: 'led_sms', name: 'SMS charges' }]);
+		expect(page.canSave()).toBe(false);
+		page.form.controls.usedUpLedgerId.setValue('led_sms');
+		expect(page.canSave()).toBe(true);
+		await page.save();
+		expect(saveSupplier).toHaveBeenLastCalledWith(
+			null,
+			expect.objectContaining({ rechargeStyle: 'prepaid', usedUpLedgerId: 'led_sms' }),
+		);
+		page.form.controls.rechargeStyle.setValue('advance');
+		await page.save();
+		expect(saveSupplier).toHaveBeenLastCalledWith(
+			null,
+			expect.objectContaining({ rechargeStyle: 'advance', usedUpLedgerId: null }),
+		);
+		page.form.controls.rechargeStyle.setValue('');
+		await page.save();
+		expect(saveSupplier).toHaveBeenLastCalledWith(null, expect.objectContaining({ rechargeStyle: null }));
+		// The ledgers can't be read: the list stays empty.
+		billsForm.mockReturnValueOnce(throwError(() => new Error('down')) as never);
+		const down = render(SupplierForm, {});
+		down.page.form.controls.rechargeStyle.setValue('prepaid');
+		await down.page.onRechargeChange();
+		expect(down.page.expenseLedgers()).toEqual([]);
+	});
+
+	it('loads a prepaid supplier with its expense ledger', async () => {
+		const supplier = vi.fn(() => of({ ...row(), rechargeStyle: 'prepaid', usedUpLedgerId: 'led_sms' }));
+		const { page } = render(SupplierForm, { supplier, checkGstin: vi.fn(() => of(null)) }, 'sup_1');
+		await new Promise((resolve) => setTimeout(resolve));
+		expect([page.form.controls.rechargeStyle.value, page.form.controls.usedUpLedgerId.value]).toEqual([
+			'prepaid',
+			'led_sms',
+		]);
+	});
+
 	it('loads a supplier to edit', async () => {
 		const supplier = vi.fn(() => of({ ...row(), shortName: 'Banaras Silk Weavers Co-op' }));
 		const checkGstin = vi.fn(() => of(null));
@@ -426,6 +476,31 @@ describe('supplier page (s03)', () => {
 		expect(toasts.showSuccess).toHaveBeenCalledWith('payment_saved');
 		await page.recordPayment();
 		expect(toasts.showSuccess).toHaveBeenCalledWith('supplier_nothing_to_pay');
+	});
+
+	it('pays a supplier in advance or moves what was used of a recharge, then reads its figures again (revision 10, H3)', async () => {
+		summary.set(undefined);
+		const popup = { start: vi.fn() };
+		const { page, modals, toasts } = render(SupplierPage, {}, 'sup_1');
+		await page.prepay('advance');
+		expect(modals.open).not.toHaveBeenCalled();
+		summary.set({ supplier: row(), statement: [] });
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.resolve({ id: 'pv_1' }) });
+		client.invalidateQueries.mockClear();
+		await page.prepay('advance');
+		expect(popup.start).toHaveBeenCalledWith('advance', { id: 'sup_1', name: 'Banaras Silk Weavers Co-op' }, 0);
+		expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: EXPENSE_BILL_KEYS.prepayments('sup_1') });
+		expect(toasts.showSuccess).toHaveBeenCalledWith('supplier_prepay_done_advance');
+		summary.set({ supplier: row({ shortName: null }), statement: [] });
+		modals.open.mockReturnValue({ componentInstance: popup, result: Promise.reject(new Error('closed')) });
+		toasts.showSuccess.mockClear();
+		await page.prepay('use');
+		expect(popup.start).toHaveBeenLastCalledWith(
+			'use',
+			{ id: 'sup_1', name: 'Banaras Silk Weavers Co-operative Society Ltd' },
+			0,
+		);
+		expect(toasts.showSuccess).not.toHaveBeenCalled();
 	});
 });
 

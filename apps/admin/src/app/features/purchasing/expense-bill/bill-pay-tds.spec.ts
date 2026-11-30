@@ -103,10 +103,19 @@ async function payBill(current: ExpenseBill = bill()) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'eb_1' })) } },
+			{
+				provide: ActivatedRoute,
+				useValue: {
+					paramMap: of(convertToParamMap({ id: 'eb_1' })),
+					snapshot: { queryParamMap: convertToParamMap({}) },
+				},
+			},
 			{
 				provide: ExpenseBillsGateway,
 				useValue: {
+					// Brief 26 revision 10: an advance held (H3) and the bill's files (H6).
+					prepayments: vi.fn(() => of({ advanceHeldINR: 0 })),
+					attachments: vi.fn(() => of([])),
 					get: vi.fn(() => of(current)),
 					form: vi.fn(() => of({ locations: [], ledgers: [] })),
 					paymentVouchers: vi.fn(() => of([])),

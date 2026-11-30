@@ -96,6 +96,33 @@
 					</tbody>
 				</table>
 			</div>
+			@if (s.byInstrument?.length) {
+			<!-- Revision 11 (K7): card and UPI by machine and QR code, to match each machine's settlement slip. -->
+			<div class="table-responsive mt-3">
+				<table
+					class="all-package theme-table no-footer table"
+					id="counter_by_instrument"
+				>
+					<thead>
+						<tr>
+							<th>{{ 'counter_summary_by_machine' | transloco }}</th>
+							<th class="text-end">{{ 'counter_summary_payments' | transloco }}</th>
+							<th class="text-end">{{ 'amount' | transloco }}</th>
+						</tr>
+					</thead>
+					<tbody>
+						@for (row of s.byInstrument; track row.instrumentId) {
+						<tr>
+							<td>{{ 'ord_method_' + row.method | transloco }} · {{ row.name }}</td>
+							<td class="text-end">{{ row.payments }}</td>
+							<td class="text-end">{{ rupees(row.amountINR) }}</td>
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<p class="small text-muted mt-1 mb-0">{{ 'counter_summary_by_machine_help' | transloco }}</p>
+			}
 		</div>
 		<div class="col-xxl-5">
 			<div class="row g-3">

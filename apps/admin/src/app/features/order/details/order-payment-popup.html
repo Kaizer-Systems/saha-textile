@@ -13,56 +13,22 @@
 </div>
 <div class="modal-body theme-form theme-form-2">
 	<div class="row g-3">
-		@if (fromMethods()) {
-		<!-- Wallet brief v3 (Q17 A): the checkout's method cards with each kind's icon, greyed while a method needs a bank. -->
-		<div class="col-12">
-			<span class="form-label d-block">{{ 'ord_col_method' | transloco }}</span>
-			<div class="row g-2">
-				@for (m of choices(); track m.id) {
-				<div class="col-sm-6 col-lg-4">
-					<div
-						class="payment-option h-100"
-						[class.is-chosen]="methodId() === m.id"
-					>
-						<div
-							class="payment-category w-100 p-3"
-							[class.opacity-50]="!!m.off"
-						>
-							<div class="form-check custom-form-check hide-check-box w-100">
-								<input
-									class="form-check-input"
-									type="radio"
-									name="pay_method"
-									[id]="'pay_method_' + m.id"
-									[checked]="methodId() === m.id"
-									[disabled]="!!m.off"
-									(change)="pickMethod(m.id)"
-								/>
-								<label
-									class="form-check-label d-block"
-									[for]="'pay_method_' + m.id"
-								>
-									<b>
-										<i [class]="icons[m.kind] + ' me-1'"></i>
-										{{ m.name[$any(locale)] || m.name.en }}
-									</b>
-									<span
-										class="d-block small fw-normal mt-1"
-										[class.text-muted]="!m.off"
-										[class.text-danger]="!!m.off"
-									>
-										{{ (m.off ? 'counter_method_needs_bank' : 'pm_card_help_' + m.kind) | transloco
-										}}
-									</span>
-								</label>
-							</div>
-						</div>
-					</div>
-				</div>
-				}
-			</div>
-		</div>
-		} @else {
+		<!-- Revision 11 (K3): where it was taken, then the shared method cards and instrument list for that place. -->
+		<app-payment-place
+			idPrefix="pay"
+			[(place)]="place"
+		/>
+		<app-payment-method-picker
+			screen="recordPayment"
+			idPrefix="pay"
+			[kinds]="recordKinds"
+			[place]="place()"
+			[(methodId)]="methodId"
+			[(instrumentId)]="instrumentId"
+			(listed)="choices.set($event)"
+			(pickChange)="onPick($event)"
+		/>
+		@if (fixedList()) {
 		<div class="col-md-6">
 			<label
 				class="form-label"
@@ -103,46 +69,6 @@
 			</div>
 			<p class="help-text mb-0">{{ 'ord_amount_due_help' | transloco: { amount: (dueINR() | rupees) } }}</p>
 		</div>
-		@if (picked(); as m) { @if (m.label && m.instruments.length) { @let only = onlyOne(m);
-		<div class="col-md-6">
-			<span class="form-label d-block">{{ 'pm_label_' + m.label | transloco }}</span>
-			@if (only) {
-			<p class="form-control-plaintext mb-0">{{ 'counter_only_one' | transloco: { name: only } }}</p>
-			} @else {
-			<!-- Wallet brief v3: the Update status popup's inline list, so a row without a bank can say why. -->
-			<ul
-				class="dropdown-menu show position-static mt-1 mb-0 w-100 border shadow-none"
-				id="pay_instrument"
-			>
-				@for (i of m.instruments; track i.id) {
-				<li>
-					<button
-						type="button"
-						class="dropdown-item d-flex justify-content-between align-items-center"
-						[class.active]="instrumentId() === i.id"
-						[class.fw-bold]="instrumentId() === i.id"
-						[class.opacity-100]="instrumentId() === i.id"
-						[class.disabled]="!!i.off"
-						[class.text-muted]="!!i.off"
-						[disabled]="!!i.off"
-						[attr.aria-pressed]="instrumentId() === i.id"
-						(click)="instrumentId.set(i.id)"
-					>
-						<span>
-							@if (instrumentId() === i.id) {
-							<i class="ri-check-line me-1"></i>
-							} {{ i.path.join(' › ') }}
-						</span>
-						@if (i.off) {
-						<small class="text-danger ms-3">{{ 'counter_method_needs_bank' | transloco }}</small>
-						}
-					</button>
-				</li>
-				}
-			</ul>
-			}
-		</div>
-		} }
 		<div class="col-md-6">
 			<label
 				class="form-label"

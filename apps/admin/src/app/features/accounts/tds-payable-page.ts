@@ -28,6 +28,17 @@ export function quarterOf(day: string): string {
 	return month >= 4 ? `${year}-Q${Math.floor((month - 4) / 3) + 1}` : `${year - 1}-Q4`;
 }
 
+/** H7: a financial-year quarter ("2026-Q3") as its first and last days. */
+export function quarterDays(quarter: string): [string, string] {
+	const year = Number(quarter.slice(0, 4));
+	const q = Number(quarter.slice(-1));
+	const pad = (n: number) => String(n).padStart(2, '0');
+	if (q === 4) return [`${year + 1}-01-01`, `${year + 1}-03-31`];
+	const first = 4 + (q - 1) * 3;
+	const last = [30, 30, 31][q - 1];
+	return [`${year}-${pad(first)}-01`, `${year}-${pad(first + 2)}-${last}`];
+}
+
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS with its due date, paid by a challan from the
  * bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
@@ -67,6 +78,24 @@ export class TdsPayablePage {
 		queryKey: TDS_KEYS.quarter(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
 	}));
+	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
+	readonly receivables = injectQuery(() => ({
+		queryKey: TDS_KEYS.receivable(this.quarter()),
+		queryFn: () => firstValueFrom(this.gateway.receivables(...quarterDays(this.quarter()))),
+	}));
+
+	async markIn26as(id: string, in26as: boolean): Promise<void> {
+		this.busy.set(true);
+		try {
+			await firstValueFrom(this.gateway.markIn26as(id, { in26as, on: in26as ? this.today : null }));
+			await this.queries.invalidateQueries({ queryKey: TDS_KEYS.receivable(this.quarter()) });
+		} catch (error) {
+			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
 	readonly quarters = computed(() => {
 		const fy = Number(quarterOf(this.today).slice(0, 4));
 		return [fy, fy - 1].flatMap((year) => [4, 3, 2, 1].map((q) => `${year}-Q${q}`));

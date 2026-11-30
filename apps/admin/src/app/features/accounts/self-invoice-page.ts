@@ -18,13 +18,14 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-popup';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
 
 import { bankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
 import { TdsDeduct, type TdsPicked } from './tds-deduct';
 
-import type { Ledger, PaymentMode, SelfInvoice } from '@saha-textile/contracts';
+import type { Ledger, PaymentMode, SelfInvoice, VoucherAttachment } from '@saha-textile/contracts';
 
 /**
  * D3: an issued self-invoice (as drawn): its details and the day of the 30 it was made on, Print and Record payment.
@@ -33,7 +34,7 @@ import type { Ledger, PaymentMode, SelfInvoice } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-self-invoice-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
+	imports: [AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, TdsDeduct],
 	templateUrl: './self-invoice-page.html',
 })
 export class SelfInvoicePage {
@@ -75,6 +76,19 @@ export class SelfInvoicePage {
 		queryFn: () => firstValueFrom(this.gateway.paymentVouchers(this.id())),
 		enabled: !!this.id(),
 	}));
+	/** Revision 10, H6: the files kept with it, with links. */
+	readonly files = injectQuery(() => ({
+		queryKey: [...SELF_INVOICE_KEYS.one(this.id()), 'attachments'],
+		queryFn: () => firstValueFrom(this.gateway.attachments(this.id())),
+		enabled: !!this.id(),
+	}));
+
+	/** H6: a new list of files kept with it. */
+	keepFiles(invoice: SelfInvoice, attachments: VoucherAttachment[]): Promise<void> {
+		return this.run(async () => {
+			await firstValueFrom(this.gateway.attach(invoice.id, { attachments, version: invoice.version }));
+		});
+	}
 
 	constructor() {
 		// A draft is still the D2 form.

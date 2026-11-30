@@ -6,7 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PILLS, RupeesPipe, ShortDatePipe, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway, injectSupplierSummaryQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
@@ -18,6 +18,7 @@ import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
 import { termsText } from './supplier-list';
+import { SupplierPrepayPopup, type PrepayStep } from './supplier-prepay-popup';
 import { exportSupplierStatement, recordSupplierPayment } from '../shared/supplier-actions';
 
 import type { SupplierStatementRow } from '@saha-textile/contracts';
@@ -131,6 +132,30 @@ export class SupplierPage {
 	});
 
 	link = statementLink;
+
+	/** Revision 10, H3: the supplier's advances held and prepaid recharges, when they pay before their bills. */
+	readonly prepayments = injectQuery(() => ({
+		queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()),
+		queryFn: () => firstValueFrom(this.expenseBills.prepayments(this.id())),
+		enabled: !!this.id() && this.auth.permissions().includes('accounts.index'),
+	}));
+
+	/** H3: "Pay in advance" or "Used this month"; the supplier's figures read again once done. */
+	async prepay(step: PrepayStep): Promise<void> {
+		const supplier = this.supplier();
+		if (!supplier) return;
+		const popup = this.modals.open(SupplierPrepayPopup, { centered: true, size: 'lg' });
+		await (popup.componentInstance as SupplierPrepayPopup).start(
+			step,
+			{ id: supplier.id, name: supplier.shortName || supplier.legalName },
+			this.prepayments.data()?.prepaidINR ?? 0,
+		);
+		const done: unknown = await popup.result.catch(() => null);
+		if (!done) return;
+		await this.queryClient.invalidateQueries({ queryKey: EXPENSE_BILL_KEYS.prepayments(this.id()) });
+		await this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
+		this.notifier.showSuccess(this.transloco.translate('supplier_prepay_done_' + step));
+	}
 
 	edit(): void {
 		void this.router.navigate(['/suppliers', this.id(), 'edit']);

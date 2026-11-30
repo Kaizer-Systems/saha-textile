@@ -5,12 +5,19 @@ import { booksRefusalKey } from '@core/accounts/books-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
+	AttachmentLink,
+	DocumentAttachmentsWrite,
 	ExpenseBill,
+	ExpenseBillCreditNoteWrite,
 	ExpenseBillForm,
 	ExpenseBillPayWrite,
+	ExpenseBillSetOffWrite,
 	ExpenseBillStatus,
 	ExpenseBillWrite,
 	PaymentVoucher,
+	PrepaidUseWrite,
+	SupplierAdvanceWrite,
+	SupplierPrepayments,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -28,6 +35,8 @@ export const EXPENSE_BILL_KEYS = {
 	one: (id: string) => ['expense-bills', id] as const,
 	vouchers: (id: string) => ['expense-bills', id, 'payment-vouchers'] as const,
 	form: ['expense-bills', 'form'] as const,
+	/** H3: a supplier's advances and prepaid recharges. */
+	prepayments: (supplierId: string) => ['expense-bills', 'prepayments', supplierId] as const,
 };
 
 /** Purchases › Expense bills (brief 25 EB1): bills for services and expenses with their GST credit. */
@@ -72,6 +81,35 @@ export class ExpenseBillsGateway {
 	cancel(id: string, reason: string): Observable<ExpenseBill> {
 		return this.http.post<ExpenseBill>(this.one(id, '/cancel'), { reason });
 	}
+	/** Revision 10, H6: the bill's files with links, and keeping a new list. */
+	attachments(id: string): Observable<AttachmentLink[]> {
+		return this.http.get<AttachmentLink[]>(this.one(id, '/attachments'));
+	}
+	attach(id: string, write: DocumentAttachmentsWrite): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(this.one(id, '/attachments'), write);
+	}
+	/** Revision 10, H4: record the supplier's credit note on a posted bill. */
+	creditNote(id: string, write: ExpenseBillCreditNoteWrite): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(this.one(id, '/credit-notes'), write);
+	}
+	/** Revision 10, H3: set a posted bill against the supplier's advance held. */
+	setOff(id: string, write: ExpenseBillSetOffWrite): Observable<ExpenseBill> {
+		return this.http.post<ExpenseBill>(this.one(id, '/set-off'), write);
+	}
+	/** H3: a supplier's advances held and prepaid recharges. */
+	prepayments(supplierId: string): Observable<SupplierPrepayments> {
+		return this.http.get<SupplierPrepayments>(this.supplier(supplierId, '/prepayments'));
+	}
+	/** H3: "Pay in advance". */
+	payAdvance(supplierId: string, write: SupplierAdvanceWrite): Observable<PaymentVoucher> {
+		return this.http.post<PaymentVoucher>(this.supplier(supplierId, '/advances'), write);
+	}
+	/** H3: "Used this month". */
+	useUp(supplierId: string, write: PrepaidUseWrite): Observable<SupplierPrepayments> {
+		return this.http.post<SupplierPrepayments>(this.supplier(supplierId, '/prepaid-use'), write);
+	}
+	private readonly supplier = (id: string, rest: string) =>
+		`${runtimeConfig.apiUrl}/admin/suppliers/${encodeURIComponent(id)}${rest}`;
 }
 
 /** The API's refusals with words of their own (`eb_problem_…`). */
@@ -93,6 +131,20 @@ const KNOWN = new Set([
 	'use_self_invoice',
 	'supplier_unknown',
 	'location_unknown',
+	// Revision 10, H3.
+	'expense_bill_advance_short',
+	'supplier_not_prepaid',
+	'supplier_prepaid_short',
+	// H4.
+	'expense_bill_note_reverse_charge',
+	'expense_bill_note_before_bill',
+	'expense_bill_note_line_unknown',
+	'expense_bill_note_over_line',
+	'expense_bill_has_credit_notes',
+	'expense_bill_against_unknown',
+	// H5.
+	'expense_bill_assets_unavailable',
+	'expense_bill_has_assets',
 ]);
 
 /**

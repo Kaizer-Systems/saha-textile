@@ -3,15 +3,13 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { OrderCheckout, type MethodCard } from './order-checkout';
+import { LISTED_KINDS, OrderCheckout, type MethodCard } from './order-checkout';
 
 import type { AdminCheckoutQuote, PaymentMethodChoice } from '@saha-textile/contracts';
 
@@ -111,12 +109,20 @@ const priced = (over: Partial<AdminCheckoutQuote> = {}): AdminCheckoutQuote =>
 		...over,
 	}) as AdminCheckoutQuote;
 
-async function render(choices: () => unknown = () => of({ methods: METHODS }), lang = 'en') {
+/** The shared picker lists this screen's kinds where the payment was taken (its own spec covers that). */
+const LISTED = METHODS.filter((row) => LISTED_KINDS.includes(row.kind));
+const pickOf = (row: PaymentMethodChoice | undefined, instrumentId: string | null, ready: boolean) => ({
+	method: row ?? null,
+	methodId: row?.id ?? null,
+	instrumentId,
+	ready,
+});
+
+async function render(listed: PaymentMethodChoice[] | null = LISTED, lang = 'en') {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: OrdersGateway, useValue: { create: vi.fn() } },
-			{ provide: PaymentMethodsGateway, useValue: { choices: vi.fn(choices) } },
 			{
 				provide: Router,
 				useValue: { navigate: vi.fn(async () => true), navigateByUrl: vi.fn(async () => true) },
@@ -133,6 +139,7 @@ async function render(choices: () => unknown = () => of({ methods: METHODS }), l
 	const fixture = TestBed.createComponent(OrderCheckout);
 	fixture.detectChanges();
 	await fixture.whenStable();
+	fixture.componentInstance.payMethods.set(listed);
 	return fixture.componentInstance;
 }
 
@@ -159,7 +166,7 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 			'UPI',
 			'ord_pay_paymentLink',
 		]);
-		const bengali = await render(undefined, 'bn');
+		const bengali = await render(LISTED, 'bn');
 		expect(bengali.locale).toBe('bn');
 		expect([bengali.cardName(cardOf(bengali, 'pm_card')), bengali.cardName(cardOf(bengali, 'pm_paytm'))]).toEqual([
 			'কার্ড',
@@ -167,7 +174,7 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 		]);
 	});
 
-	it('takes a card on the machine picked, then the approval code, and sends both with the payment', async () => {
+	it('takes a card on the machine picked, then the approval code, and sends both with the place', async () => {
 		quote.set(priced());
 		const page = await render();
 		const card = cardOf(page, 'pm_card');
@@ -177,11 +184,16 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 			true,
 			false,
 		]);
-		expect(page.onlyOne(card.row as PaymentMethodChoice)).toBeNull();
+		page.takenAt.set('loc_b');
 		page.amount.set('6,900');
 		page.reference.set('662104');
+		page.chosen.set(pickOf(card.row, null, false));
 		expect(page.canPlace()).toBe(false);
-		page.instrumentId.set('pm_plutus2');
+		// A pick still about another method doesn't count for this one.
+		page.chosen.set(pickOf(cardOf(page, 'pm_upi').row, 'pm_upi_invoice', true));
+		expect(page.canPlace()).toBe(false);
+		expect(manual(page)).toMatchObject({ methodId: 'pm_card', instrumentId: null });
+		page.chosen.set(pickOf(card.row, 'pm_plutus2', true));
 		expect(page.canPlace()).toBe(true);
 		expect(manual(page)).toMatchObject({
 			method: 'card',
@@ -189,35 +201,42 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 			received: true,
 			methodId: 'pm_card',
 			instrumentId: 'pm_plutus2',
+			placeLocationId: 'loc_b',
 		});
 		expect(page.placeWords()).toBe('ord_place_card');
 		page.reference.set('');
 		expect(page.canPlace()).toBe(false);
 	});
 
-	it('shows UPI’s only QR code instead of asking, and keeps a method with nothing inside as it is', async () => {
+	it('sends UPI’s only QR code as the picker shows it, and keeps a method with nothing inside as it is', async () => {
 		const page = await render();
 		const upi = cardOf(page, 'pm_upi');
 		page.choose(upi);
-		expect(page.onlyOne(upi.row as PaymentMethodChoice)).toBe('pm_upi_invoice');
+		page.chosen.set(pickOf(upi.row, 'pm_upi_invoice', true));
 		expect(manual(page)).toMatchObject({ methodId: 'pm_upi', instrumentId: 'pm_upi_invoice' });
-		page.choose(cardOf(page, 'pm_paytm'));
-		expect(manual(page)).toMatchObject({ methodId: 'pm_paytm', instrumentId: null });
+		expect(manual(page)).not.toHaveProperty('placeLocationId');
+		const paytm = cardOf(page, 'pm_paytm');
+		page.choose(paytm);
+		page.chosen.set(pickOf(paytm.row, null, true));
+		page.takenAt.set(null);
+		expect(manual(page)).toMatchObject({ methodId: 'pm_paytm', instrumentId: null, placeLocationId: null });
 		page.choose(cardOf(page, 'paymentLink'));
 		expect([page.pickedRow(), page.isChosen(upi)]).toEqual([null, false]);
 		expect(page.payment()).toEqual({ method: 'paymentLink' });
 	});
 
 	it('greys a card by the quote’s reason first, then its own; a greyed method can’t be placed', async () => {
-		const noBank = METHODS.map((row) => (row.id === 'pm_bank' ? { ...row, off: 'no_bank' as const } : row));
+		const noBank = LISTED.map((row) => (row.id === 'pm_bank' ? { ...row, off: 'no_bank' as const } : row));
 		quote.set(priced({ methodsOff: [{ method: 'card', reason: 'foreignCurrency' }] }));
-		const page = await render(() => of({ methods: noBank }));
+		const page = await render(noBank);
 		expect([page.cardOff(cardOf(page, 'pm_card')), page.cardOff(cardOf(page, 'pm_bank'))]).toEqual([
 			'foreignCurrency',
 			'no_bank',
 		]);
 		expect(page.cardOff(cardOf(page, 'pm_upi'))).toBeNull();
-		page.choose(cardOf(page, 'pm_bank'));
+		const bank = cardOf(page, 'pm_bank');
+		page.choose(bank);
+		page.chosen.set(pickOf(bank.row, 'bank_hdfc', true));
 		page.amount.set('6900');
 		page.received.set(false);
 		expect(page.canPlace()).toBe(false);
@@ -225,8 +244,9 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 
 	it('keeps the fixed cards, without Card, when the methods can’t be read', async () => {
 		quote.set(priced());
-		const page = await render(() => throwError(() => new Error('older API')));
+		const page = await render(null);
 		expect(page.payMethods()).toBeNull();
+		expect(page.listedKinds).toBe(LISTED_KINDS);
 		expect(page.methodCards().map((card) => card.key)).toEqual([
 			'paymentLink',
 			'upi',
@@ -239,6 +259,9 @@ describe('Create order’s payment cards from Settings › Payment methods', () 
 		page.amount.set('6900');
 		page.reference.set('402112345678');
 		expect(page.canPlace()).toBe(true);
+		expect(manual(page)).not.toHaveProperty('methodId');
+		page.takenAt.set('loc_b');
+		expect(manual(page)).toMatchObject({ placeLocationId: 'loc_b' });
 		expect(manual(page)).not.toHaveProperty('methodId');
 	});
 });

@@ -378,6 +378,60 @@
 					</ul>
 				</div>
 			</app-page-wrapper>
+			@if (data.supplier.rechargeStyle || (prepayments.data()?.advances?.length ?? 0) > 0) { @let pre =
+			prepayments.data();
+			<!-- Brief 26 revision 10, H3: money paid before their bills, on the details card's own markup. -->
+			<app-page-wrapper
+				[gridClass]="'col-sm-12'"
+				[title]="'supplier_prepay_card'"
+			>
+				<div class="customer-detail tracking-wrapper">
+					<ul>
+						@if (data.supplier.rechargeStyle !== 'prepaid') {
+						<li>
+							<label>{{ 'supplier_advance_held' | transloco }}:</label>
+							<h4 id="supplier_advance_held">{{ (pre?.advanceHeldINR ?? 0) | rupees }}</h4>
+						</li>
+						} @if (data.supplier.rechargeStyle === 'prepaid') {
+						<li>
+							<label>{{ 'supplier_still_prepaid' | transloco }}:</label>
+							<h4 id="supplier_still_prepaid">{{ (pre?.prepaidINR ?? 0) | rupees }}</h4>
+						</li>
+						@for (use of (pre?.used ?? []).slice(-3); track use.id) {
+						<li>
+							<label>{{ use.date | shortDate }}:</label>
+							<h4>{{ 'supplier_used' | transloco: { amount: (use.amountINR | rupees) } }} {{ use.note }}</h4>
+						</li>
+						} }
+					</ul>
+				</div>
+				<div
+					*hasPermission="'accounts.edit'"
+					class="d-flex flex-wrap gap-2"
+				>
+					@if (data.supplier.rechargeStyle !== 'prepaid') {
+					<button
+						type="button"
+						class="btn btn-theme btn-sm"
+						id="supplier_pay_advance"
+						(click)="prepay('advance')"
+					>
+						{{ 'supplier_pay_advance' | transloco }}
+					</button>
+					} @else {
+					<button
+						type="button"
+						class="btn btn-theme btn-sm"
+						id="supplier_used_this_month"
+						[disabled]="(pre?.prepaidINR ?? 0) <= 0"
+						(click)="prepay('use')"
+					>
+						{{ 'supplier_used_this_month' | transloco }}
+					</button>
+					}
+				</div>
+			</app-page-wrapper>
+			}
 		</div>
 	</div>
 </div>

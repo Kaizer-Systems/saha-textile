@@ -5,7 +5,9 @@
  * - `money_lands_not_set:received_by_bank` / `…:paid_by_bank` → no bank account in "Where money lands";
  * - `books_need_a_location` → no stock location to post against;
  * - `voucher_problem:role_not_mapped:<role>` / `…:role_ambiguous:<role>` → the chart lacks (or doubles) a ledger;
- * - `voucher_problem:<problem>` → the same words the voucher form uses (a locked month, a filed GST month…).
+ * - `voucher_problem:<problem>` → the same words the voucher form uses (a locked month, a filed GST month…);
+ * - `payment_method_…`, `payment_instrument_…`, `payment_place_…` → Settings › Payment methods' own words (revisions 9
+ *   and 11: a machine no longer there, a store that isn't yours).
  */
 export function booksRefusalKey(message: string): { key: string; params: Record<string, string> } | null {
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
@@ -15,6 +17,8 @@ export function booksRefusalKey(message: string): { key: string; params: Record<
 	const landing = /^money_lands_not_set:(received_by_bank|paid_by_bank)$/.exec(message);
 	if (landing) return { key: `books_no_bank_${String(landing[1])}`, params: {} };
 	if (message === 'books_need_a_location') return { key: message, params: {} };
+	if (/^payment_(method|instrument|place)_[a-z_]+$/.test(message))
+		return { key: `pm_refused_${message}`, params: {} };
 	return null;
 }
 

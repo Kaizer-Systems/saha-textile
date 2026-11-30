@@ -287,6 +287,43 @@
 			<p class="help-text">{{ 'supplier_terms_help' | transloco }}</p>
 		</app-form-fields>
 
+		<!-- Brief 26 revision 10 (H1, H3): how a recharge paid before their bills is billed, chosen per supplier. -->
+		<app-form-fields
+			[label]="'supplier_recharge'"
+			[for]="'supplier_recharge'"
+		>
+			<select
+				class="form-select"
+				id="supplier_recharge"
+				formControlName="rechargeStyle"
+				(change)="onRechargeChange()"
+			>
+				<option value="">{{ 'supplier_recharge_none' | transloco }}</option>
+				<option value="advance">{{ 'supplier_recharge_advance' | transloco }}</option>
+				<option value="prepaid">{{ 'supplier_recharge_prepaid' | transloco }}</option>
+			</select>
+			<p class="help-text">{{ 'supplier_recharge_help' | transloco }}</p>
+		</app-form-fields>
+		@if (form.controls.rechargeStyle.value === 'prepaid') {
+		<app-form-fields
+			[label]="'supplier_used_up_ledger'"
+			[for]="'supplier_used_up'"
+			[required]="true"
+		>
+			<select
+				class="form-select"
+				id="supplier_used_up"
+				formControlName="usedUpLedgerId"
+			>
+				<option value="">—</option>
+				@for (ledger of expenseLedgers(); track ledger.id) {
+				<option [value]="ledger.id">{{ ledger.name }}</option>
+				}
+			</select>
+			<p class="help-text">{{ 'supplier_used_up_help' | transloco }}</p>
+		</app-form-fields>
+		}
+
 		<app-form-fields
 			[label]="'their_item_codes'"
 			[for]="'supplier_codes'"

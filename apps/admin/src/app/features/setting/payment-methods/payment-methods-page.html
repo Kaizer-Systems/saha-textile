@@ -6,7 +6,7 @@
 		button
 		class="d-flex flex-wrap gap-2"
 	>
-		@if (canEdit()) {
+		@if (canEdit() && !scoped()) {
 		<button
 			type="button"
 			class="btn btn-theme"
@@ -23,10 +23,32 @@
 		<!-- F1 draws the table full width; the side card (F2) sits beside it only while a row is open. -->
 		<div
 			class="col-12"
-			[class.col-xl-8]="!!form()"
+			[class.col-xl-8]="!!form() || !!fees()"
 		>
 			<div class="card">
 				<div class="card-body">
+					@if (placeOptions().length > 1) {
+					<!-- K1: the location filter above the tree, for people with several places. -->
+					<div class="d-flex align-items-center gap-2 mb-3">
+						<label
+							class="form-label mb-0"
+							for="pm_place_filter"
+						>
+							{{ 'pm_col_location' | transloco }}
+						</label>
+						<select
+							class="form-select w-auto"
+							id="pm_place_filter"
+							[value]="placeFilter()"
+							(change)="placeFilter.set($any($event.target).value)"
+						>
+							<option value="">{{ 'pm_all_locations' | transloco }}</option>
+							@for (place of placeOptions(); track place.id) {
+							<option [value]="place.id">{{ place.name }}</option>
+							}
+						</select>
+					</div>
+					}
 					<div class="table-responsive">
 						<table
 							class="theme-table no-footer table"
@@ -36,7 +58,7 @@
 								<tr>
 									<th class="w-25 text-start">{{ 'pm_col_method' | transloco }}</th>
 									<th>{{ 'pm_col_kind' | transloco }}</th>
-									<th>{{ 'pm_col_used_at' | transloco }}</th>
+									<th>{{ 'pm_col_location' | transloco }}</th>
 									<th>{{ 'pm_col_pays_into' | transloco }}</th>
 									<th>{{ 'pm_col_waits_in' | transloco }}</th>
 									<th>{{ 'pm_col_on' | transloco }}</th>
@@ -74,6 +96,8 @@
 										<small class="text-muted ms-1">· MID {{ row.merchantId }}</small>
 										} @if (row.terminalId) {
 										<small class="text-muted ms-1">· TID {{ row.terminalId }}</small>
+										} @if (row.defaultPlaces?.length) {
+										<small class="text-muted ms-1">· {{ 'pm_default_here' | transloco }}</small>
 										}
 									</td>
 									<td>{{ row.depth ? '' : ('pm_kind_' + row.kind | transloco) }}</td>
@@ -107,7 +131,18 @@
 										}
 									</td>
 									<td class="text-end text-nowrap">
-										@if (canEdit() && row.kind !== 'gateway') {
+										@if (feeRow(row)) {
+										<!-- Revision 10, H9: a provider's fee invoices and charges, a gateway's too. -->
+										<a
+											href="javascript:void(0)"
+											class="me-2"
+											[id]="'pm_fees_' + row.id"
+											[title]="'pm_fee_invoices' | transloco"
+											(click)="openFees(row)"
+										>
+											<i class="ri-file-list-3-line"></i>
+										</a>
+										} @if (row.kind !== 'gateway') { @if (mayEdit(row)) {
 										<a
 											href="javascript:void(0)"
 											[title]="'edit' | transloco"
@@ -115,7 +150,7 @@
 										>
 											<i class="ri-pencil-line"></i>
 										</a>
-										@if (row.holdsRows) {
+										} @if (mayAddInside(row)) {
 										<a
 											href="javascript:void(0)"
 											class="ms-2"
@@ -125,7 +160,7 @@
 										>
 											<i class="ri-add-line"></i>
 										</a>
-										} @if (!row.systemKey && !row.used && !hasRows(row.id) && row.depth) {
+										} @if (mayEdit(row) && !row.systemKey && !row.used && !hasRows(row.id) && row.depth) {
 										<a
 											href="javascript:void(0)"
 											class="ms-2"
@@ -171,9 +206,78 @@
 		</div>
 		<div
 			class="col-12"
-			[class.col-xl-4]="!!form()"
+			[class.col-xl-4]="!!form() || !!fees()"
 		>
-			@if (form(); as f) {
+			@if (fees(); as fee) {
+			<!-- Revision 10, H9: who sends a provider's fee invoices, the GST that follows, and where charges go. -->
+			<div
+				class="card"
+				id="pm_fees_card"
+			>
+				<div class="card-body">
+					<div class="title-header option-title">
+						<h5>{{ 'pm_fee_invoices_of' | transloco: { name: fee.row.name.en } }}</h5>
+					</div>
+					<label
+						class="form-label-title"
+						for="pm_fee_supplier"
+					>
+						{{ 'pm_fee_invoices_from' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_fee_supplier"
+						[ngModel]="fee.supplierId"
+						(ngModelChange)="patchFees({ supplierId: $event })"
+					>
+						<option value="">—</option>
+						@for (s of feeSuppliers(); track s.id) {
+						<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">
+						{{ (feeSupplierState() ? 'pm_fee_gst_follows' : 'pm_fee_gst_help') | transloco: { state:
+						feeSupplierState() } }}
+					</small>
+					<label
+						class="form-label-title"
+						for="pm_fee_ledger"
+					>
+						{{ 'pm_charges_go_to' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_fee_ledger"
+						[ngModel]="fee.ledgerId"
+						(ngModelChange)="patchFees({ ledgerId: $event })"
+					>
+						<option value="">{{ 'pm_charges_default' | transloco }}</option>
+						@for (l of expenseLedgers(); track l.id) {
+						<option [value]="l.id">{{ l.name }}</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">{{ 'pm_charges_go_to_help' | transloco }}</small>
+					<div class="d-flex justify-content-end gap-2">
+						<button
+							type="button"
+							class="btn btn-outline"
+							(click)="fees.set(null)"
+						>
+							{{ 'cancel' | transloco }}
+						</button>
+						<button
+							type="button"
+							class="btn btn-theme"
+							id="pm_fee_save"
+							[disabled]="busy()"
+							(click)="saveFees()"
+						>
+							{{ 'save' | transloco }}
+						</button>
+					</div>
+				</div>
+			</div>
+			} @if (form(); as f) {
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header option-title">
@@ -307,8 +411,36 @@
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_upi_help' | transloco }}</small>
 					} @if (f.kind !== 'bankTransfer') {
-					<label class="form-label-title">{{ 'pm_col_used_at' | transloco }}</label>
-					@if (f.parentId) {
+					@if (oneStore(f)) {
+					<!-- Q-a, K2: a card machine is at one store, chosen with the form's own select. -->
+					<label
+						class="form-label-title"
+						for="pm_form_store"
+					>
+						{{ 'pm_location_one' | transloco }}
+					</label>
+					<select
+						class="form-select mb-1"
+						id="pm_form_store"
+						[value]="f.locationIds[0] ?? ''"
+						(change)="pickStore($any($event.target).value)"
+					>
+						<option value="">{{ 'pm_choose_store' | transloco }}</option>
+						@for (place of placeOptions(); track place.id) {
+						<option
+							[value]="place.id"
+							[selected]="f.locationIds[0] === place.id"
+						>
+							{{ place.name }}
+						</option>
+						}
+					</select>
+					<small class="help-text d-block mb-3">{{ 'pm_location_one_help' | transloco }}</small>
+					} @else {
+					<label class="form-label-title">
+						{{ (f.parentId ? 'pm_locations_some' : 'pm_col_location') | transloco }}
+					</label>
+					@if (!f.parentId) {
 					<div class="form-check mb-2">
 						<input
 							class="form-check-input"
@@ -321,7 +453,7 @@
 							class="form-check-label"
 							for="pm_form_own_places"
 						>
-							{{ 'pm_places_from_above' | transloco }}
+							{{ 'pm_all_locations' | transloco }}
 						</label>
 					</div>
 					} @if (f.ownPlaces) {
@@ -330,6 +462,7 @@
 						[selectedOption]="f.locationIds"
 						(selectedItem)="pickPlaces($event)"
 					/>
+					@if (!scoped()) {
 					<div class="form-check mt-2">
 						<input
 							class="form-check-input"
@@ -342,13 +475,50 @@
 							class="form-check-label"
 							for="pm_form_online"
 						>
-							{{ 'pm_online_orders' | transloco }}
+							{{ 'pm_online' | transloco }}
 						</label>
 					</div>
-					<small class="help-text d-block mb-3">{{ 'pm_places_help' | transloco }}</small>
+					}
+					<small class="help-text d-block mb-3">
+						{{ (f.parentId ? 'pm_locations_some_help' : 'pm_places_help') | transloco }}
+					</small>
 					} @else {
 					<div class="mb-3"></div>
-					} } @if (needsBank(f.kind)) {
+					} } @if (f.parentId && f.locationIds.length) {
+					<!-- K5: the store's default, preselected when a payment is marked there. -->
+					<div class="form-check mb-1">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="pm_form_default"
+							[checked]="f.isDefault"
+							(change)="patch({ isDefault: $any($event.target).checked })"
+						/>
+						<label
+							class="form-check-label"
+							for="pm_form_default"
+						>
+							{{ 'pm_default_at_store' | transloco }}
+						</label>
+					</div>
+					<small class="help-text d-block mb-3">{{ 'pm_default_help' | transloco }}</small>
+					} @if (moving()) {
+					<!-- K6: a used row moving to another place, from a day; payments before it keep the old place. -->
+					<label
+						class="form-label-title"
+						for="pm_form_moves_on"
+					>
+						{{ 'pm_moves_on' | transloco }}
+					</label>
+					<input
+						class="form-control mb-1"
+						id="pm_form_moves_on"
+						type="date"
+						[ngModel]="f.movesOn"
+						(ngModelChange)="patch({ movesOn: $event })"
+					/>
+					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
+										} } @if (needsBank(f.kind)) {
 					<label
 						class="form-label-title"
 						for="pm_form_bank"

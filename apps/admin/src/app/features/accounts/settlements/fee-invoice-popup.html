@@ -1,0 +1,218 @@
+<div class="modal-header">
+	<h5 class="mb-0">{{ 'fee_add_title' | transloco }}</h5>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	></button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<p class="small text-muted">{{ 'fee_add_help' | transloco }}</p>
+	<div class="row g-2 mb-3">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_provider"
+			>
+				{{ 'fee_provider' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="fee_provider"
+				[ngModel]="methodRowId()"
+				(ngModelChange)="methodRowId.set($event); readBooked()"
+			>
+				<option value="">—</option>
+				@for (p of providers(); track p.id) {
+				<option [value]="p.id">{{ p.name.en }}@if (p.merchantId) { · MID {{ p.merchantId }} }</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_month"
+			>
+				{{ 'fee_month' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="fee_month"
+				type="month"
+				[ngModel]="month()"
+				(ngModelChange)="month.set($event); readBooked()"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_number"
+			>
+				{{ 'fee_their_number' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="fee_number"
+				maxlength="40"
+				[ngModel]="number()"
+				(ngModelChange)="number.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="fee_date"
+			>
+				{{ 'date' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="fee_date"
+				type="date"
+				[max]="today"
+				[ngModel]="date()"
+				(ngModelChange)="date.set($event)"
+			/>
+		</div>
+	</div>
+	<div class="table-responsive datatable-wrapper border-table">
+		<table
+			class="all-package theme-table no-footer table"
+			id="fee_lines"
+		>
+			<thead>
+				<tr>
+					<th>{{ 'fee_on_their_invoice' | transloco }}</th>
+					<th class="text-end">{{ 'eb_taxable' | transloco }}</th>
+					<th class="text-end">GST</th>
+					<th>{{ 'fee_how_paid' | transloco }}</th>
+					<th></th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (line of lines(); track $index; let i = $index) {
+				<tr>
+					<td>
+						<input
+							class="form-control"
+							maxlength="120"
+							[id]="'fee_what_' + i"
+							[attr.aria-label]="'fee_on_their_invoice' | transloco"
+							[ngModel]="line.what"
+							(ngModelChange)="setLine(i, { what: $event })"
+						/>
+					</td>
+					<td>
+						<input
+							class="form-control text-end"
+							inputmode="decimal"
+							[id]="'fee_taxable_' + i"
+							[attr.aria-label]="'eb_taxable' | transloco"
+							[ngModel]="line.taxable"
+							(ngModelChange)="setLine(i, { taxable: $event })"
+						/>
+					</td>
+					<td>
+						<input
+							class="form-control text-end"
+							inputmode="decimal"
+							[id]="'fee_gst_' + i"
+							aria-label="GST"
+							[ngModel]="line.gst"
+							(ngModelChange)="setLine(i, { gst: $event })"
+						/>
+					</td>
+					<td>
+						<select
+							class="form-select mb-1"
+							[id]="'fee_how_' + i"
+							[attr.aria-label]="'fee_how_paid' | transloco"
+							[ngModel]="line.how"
+							(ngModelChange)="setLine(i, { how: $event })"
+						>
+							@for (h of hows; track h) {
+							<option [value]="h">{{ 'fee_how_' + h | transloco }}</option>
+							}
+						</select>
+						@if (line.how === 'debitedFromBank') {
+						<select
+							class="form-select"
+							[id]="'fee_bank_' + i"
+							[attr.aria-label]="'cn_refund_from' | transloco"
+							[ngModel]="line.bankLedgerId"
+							(ngModelChange)="setLine(i, { bankLedgerId: $event })"
+						>
+							<option value="">—</option>
+							@for (b of banks(); track b.id) {
+							<option [value]="b.id">{{ b.name }}</option>
+							}
+						</select>
+						}
+					</td>
+					<td class="text-end">
+						<a
+							href="javascript:void(0)"
+							[title]="'delete' | transloco"
+							(click)="removeLine(i)"
+						>
+							<i class="ri-delete-bin-line"></i>
+						</a>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<a
+		href="javascript:void(0)"
+		class="text-decoration-underline small d-inline-block mt-2"
+		id="fee_add_line"
+		(click)="addLine()"
+	>
+		<i class="ri-add-line"></i>
+		{{ 'fee_add_line' | transloco }}
+	</a>
+	@if (booked(); as b) {
+	<div
+		class="alert mt-3 mb-0"
+		id="fee_booked"
+		[class.alert-success]="difference() === 0"
+		[class.alert-warning]="difference() !== 0"
+	>
+		{{ 'fee_booked_line' | transloco: { charges: inr(b.chargesPaise), gst: inr(b.gstPaise), count: b.payouts } }}
+		@if (difference() !== 0) {
+		<b class="d-block">
+			{{ (difference() > 0 ? 'fee_difference_more' : 'fee_difference_less') | transloco: { amount: inr(difference() >
+			0 ? difference() : -difference()) } }}
+		</b>
+		}
+	</div>
+	} @if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'cancel' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-theme"
+		id="fee_save"
+		[disabled]="!ready()"
+		(click)="save()"
+	>
+		{{ 'save' | transloco }}
+	</button>
+</div>

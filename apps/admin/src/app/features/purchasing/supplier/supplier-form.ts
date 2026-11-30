@@ -4,11 +4,11 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { OUTSIDE_INDIA_STATE } from '@saha-textile/contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
 import { GeoGateway } from '@core/geo/geo.gateway';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
@@ -21,6 +21,12 @@ import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierWrite } from '
 
 /** "In India" on the Where they are list (brief 26 revision 10, H1); anything else is a country outside India. */
 export const IN_INDIA = 'IN';
+
+/**
+ * GST's code for a place outside India (contracts' OUTSIDE_INDIA_STATE), kept here because the admin imports only types
+ * from the contracts package: the browser can't load its CommonJS build.
+ */
+export const OUTSIDE_INDIA_STATE = '96';
 
 /** The currencies a supplier abroad may bill in: the browser's ISO 4217 list, named in English. */
 export function billingCurrencies(): { code: string; name: string }[] {
@@ -121,7 +127,13 @@ export class SupplierForm {
 		usesItemCodes: [false],
 		notes: ['', Validators.maxLength(1000)],
 		active: [true],
+		/** Revision 10 (H1, H3): '' neither, 'advance' or 'prepaid'; for prepaid, the expense its use moves to. */
+		rechargeStyle: [''],
+		usedUpLedgerId: [''],
 	});
+	/** H3: the expense ledgers "Used this month" can move a prepaid recharge to (the expense bill form's list). */
+	private readonly bills = inject(ExpenseBillsGateway);
+	readonly expenseLedgers = signal<{ id: string; name: string }[]>([]);
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -210,8 +222,11 @@ export class SupplierForm {
 			usesItemCodes: supplier.usesItemCodes,
 			notes: supplier.notes ?? '',
 			active: supplier.active,
+			rechargeStyle: supplier.rechargeStyle ?? '',
+			usedUpLedgerId: supplier.usedUpLedgerId ?? '',
 		});
 		this.loaded = true;
+		void this.onRechargeChange();
 		this.onGstinInput(supplier.gstin ?? '');
 		this.placeRules();
 	}
@@ -284,6 +299,8 @@ export class SupplierForm {
 		if (this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
 		if (this.isAbroad() && !this.form.controls.currency.value) return false;
+		const { rechargeStyle, usedUpLedgerId } = this.form.controls;
+		if (rechargeStyle.value === 'prepaid' && !usedUpLedgerId.value) return false;
 		return this.form.valid || this.form.disabled;
 	}
 
@@ -308,7 +325,18 @@ export class SupplierForm {
 			usesItemCodes: value.usesItemCodes,
 			notes: text(value.notes),
 			active: value.active,
+			rechargeStyle:
+				value.rechargeStyle === 'advance' || value.rechargeStyle === 'prepaid' ? value.rechargeStyle : null,
+			// canSave() holds: a prepaid supplier always names its ledger.
+			usedUpLedgerId: value.rechargeStyle === 'prepaid' ? value.usedUpLedgerId : null,
 		};
+	}
+
+	/** H3: the ledgers are read once, when "billed at each recharge" is chosen. */
+	async onRechargeChange(): Promise<void> {
+		if (this.form.controls.rechargeStyle.value !== 'prepaid' || this.expenseLedgers().length) return;
+		const form = await firstValueFrom(this.bills.form()).catch(() => null);
+		this.expenseLedgers.set(form?.ledgers ?? []);
 	}
 
 	async save(): Promise<void> {

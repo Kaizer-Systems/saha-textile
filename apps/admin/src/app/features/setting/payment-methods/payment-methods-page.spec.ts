@@ -10,6 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
+import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -111,14 +113,18 @@ const ROWS: PaymentMethodRowView[] = [
 	row({ id: 'gateways', kind: 'gateway', systemKey: 'gateways' }),
 ];
 
-function setup(options: { permissions?: string[]; fail?: unknown; open?: string } = {}) {
+function setup(
+	options: { permissions?: string[]; fail?: unknown; open?: string; view?: Record<string, unknown> } = {},
+) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const answer = () =>
 		options.fail
 			? throwError(() => options.fail)
 			: of({ rows: ROWS.map((r) => ({ ...r, version: r.version + 1 })) });
 	const gateway = {
-		view: vi.fn(() => of({ rows: ROWS })),
+		view: vi.fn(() => of(options.view ?? { rows: ROWS })),
+		// Revision 10, H9: who sends a provider's fee invoices, and where its charges go.
+		setFees: vi.fn(answer),
 		add: vi.fn(answer),
 		edit: vi.fn(answer),
 		setBank: vi.fn(answer),
@@ -161,6 +167,17 @@ function setup(options: { permissions?: string[]; fail?: unknown; open?: string 
 				},
 			},
 			{ provide: NotificationService, useValue: notifier },
+			{
+				provide: PurchasingGateway,
+				useValue: {
+					suppliers: () =>
+						of({ items: [{ id: 'sup_pine', legalName: 'Pine Labs Pvt Ltd', stateName: 'Maharashtra' }] }),
+				},
+			},
+			{
+				provide: ExpenseBillsGateway,
+				useValue: { form: () => of({ ledgers: [{ id: 'led_mdr', name: 'Card machine charges' }] }) },
+			},
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ['setting.edit']) } },
 			...(options.open
 				? [
@@ -179,7 +196,8 @@ function setup(options: { permissions?: string[]; fail?: unknown; open?: string 
 async function loaded(options: Parameters<typeof setup>[0] = {}) {
 	const made = setup(options);
 	made.fixture.detectChanges();
-	await vi.waitFor(() => expect(made.page.rows()).toHaveLength(ROWS.length));
+	const count = ((options.view?.['rows'] as unknown[] | undefined) ?? ROWS).length;
+	await vi.waitFor(() => expect(made.page.rows()).toHaveLength(count));
 	await vi.waitFor(() => expect(made.page.bankAccounts()).toHaveLength(1));
 	made.fixture.detectChanges();
 	return made;
@@ -214,19 +232,19 @@ describe('the payment methods tree (F1)', () => {
 	it('says where each row is used, what it pays into and where its money waits', async () => {
 		// Before the rows arrive, a row set nowhere reads as everywhere.
 		const early = setup();
-		expect(early.page.usedAt(ROWS[2] as PaymentMethodRowView)).toBe('pm_online_orders');
-		expect(early.page.usedAt(ROWS[3] as PaymentMethodRowView)).toBe('pm_everywhere');
+		expect(early.page.usedAt(ROWS[2] as PaymentMethodRowView)).toBe('pm_online');
+		expect(early.page.usedAt(ROWS[3] as PaymentMethodRowView)).toBe('pm_all_locations');
 		const { page } = await loaded();
 		const by = (id: string) => ROWS.find((r) => r.id === id) as PaymentMethodRowView;
 		expect(page.usedAt(by('plutus'))).toBe('Behala store');
-		expect(page.usedAt({ ...by('plutus'), online: true })).toBe('Behala store, pm_online_orders');
-		expect(page.usedAt(by('pine'))).toBe('pm_online_orders');
-		expect(page.usedAt(by('card'))).toBe('pm_everywhere');
-		expect(page.usedAt({ ...by('card'), online: false })).toBe('pm_everywhere');
+		expect(page.usedAt({ ...by('plutus'), online: true })).toBe('Behala store, pm_online');
+		expect(page.usedAt(by('pine'))).toBe('pm_online');
+		expect(page.usedAt(by('card'))).toBe('pm_all_locations');
+		expect(page.usedAt({ ...by('card'), online: false })).toBe('pm_all_locations');
 		// Inside a method set nowhere: everywhere, not "online orders"; set to neither: everywhere too.
-		expect(page.usedAt({ ...by('pine'), usedAt: null })).toBe('pm_everywhere');
+		expect(page.usedAt({ ...by('pine'), usedAt: null })).toBe('pm_all_locations');
 		expect(page.usedAt({ ...by('pine'), usedAt: { online: false, locationIds: [] }, online: false })).toBe(
-			'pm_everywhere',
+			'pm_all_locations',
 		);
 		expect(page.paysIntoCell(by('cash'))).toEqual({ text: 'pm_no_bank_needed', muted: true });
 		expect(page.paysIntoCell(by('bank'))).toEqual({ text: 'pm_its_banks', muted: true });
@@ -322,7 +340,8 @@ describe('the side card (F2)', () => {
 				kind: 'card',
 				name: { en: 'Plutus 3', bn: '' },
 				takenAt: null,
-				usedAt: null,
+				// Revision 11 (L1): a row inside a method always names its place; the API refuses an empty one.
+				usedAt: { online: false, locationIds: [] },
 				charges: null,
 				firstBank: null,
 				upiId: null,
@@ -435,5 +454,128 @@ describe('the side card (F2)', () => {
 		other.page.addMethod();
 		await other.page.save();
 		expect(other.notifier.showError).toHaveBeenCalledWith('pm_save_failed');
+	});
+});
+
+describe('payment methods by location (brief 26 revision 11)', () => {
+	const at = (id: string, places: string[], over: Partial<PaymentMethodRowView> = {}) =>
+		row({ id, parentId: 'pine', kind: 'card', depth: 2, places, online: false, ...over });
+
+	it('shows one place’s rows, keeping methods and rows used everywhere (K1)', async () => {
+		const rows = [...ROWS, at('gar', ['Gariahat store'])];
+		const { page } = await loaded({ view: { rows } });
+		expect(page.placeOptions().map((p) => p.id)).toEqual(['loc_b']);
+		page.placeFilter.set('loc_b');
+		expect(page.rows().map((r) => r.id)).toEqual(ROWS.map((r) => r.id));
+		page.placeFilter.set('');
+		expect(page.rows()).toHaveLength(rows.length);
+	});
+
+	it('lets a store manager change and add only at their stores, never a method or a provider’s fees (L3)', async () => {
+		const rows = [
+			{ ...ROWS[1], mayEdit: false },
+			{ ...ROWS[2], mayEdit: false },
+			{ ...ROWS[3], mayEdit: true },
+		] as PaymentMethodRowView[];
+		const places = [{ id: 'loc_b', name: 'Behala store', store: true }];
+		const { page } = await loaded({ view: { rows, scoped: true, places } });
+		expect(page.scoped()).toBe(true);
+		expect(page.placeOptions()).toEqual(places);
+		const [card, pine, plutus] = rows as [PaymentMethodRowView, PaymentMethodRowView, PaymentMethodRowView];
+		expect([page.mayEdit(card), page.mayEdit(plutus)]).toEqual([false, true]);
+		expect([page.mayAddInside(card), page.mayAddInside(pine), page.mayAddInside(plutus)]).toEqual([
+			true,
+			false,
+			true,
+		]);
+		expect(page.feeRow(pine)).toBe(false);
+		const owner = await loaded();
+		expect(owner.page.mayAddInside(ROWS[2] as PaymentMethodRowView)).toBe(true);
+		expect(owner.page.mayAddInside(ROWS[0] as PaymentMethodRowView)).toBe(false);
+	});
+
+	it('moves a used machine to another store from a day, and keeps the store’s default (K6, Q-d)', async () => {
+		const plutus = {
+			...ROWS[3],
+			used: true,
+			usedAt: { online: false, locationIds: ['loc_b'] },
+			defaultAt: ['loc_b'],
+			version: 5,
+		} as PaymentMethodRowView;
+		const fresh = at('fresh', ['Behala store'], { usedAt: { online: false, locationIds: ['loc_b'] } });
+		const rows = [...ROWS.map((r) => (r.id === 'plutus' ? plutus : r)), fresh];
+		const { page, gateway } = await loaded({ view: { rows } });
+		page.edit(plutus);
+		expect([page.form()?.isDefault, page.moving()]).toEqual([true, false]);
+		page.pickStore('loc_x');
+		expect(page.form()).toMatchObject({ locationIds: ['loc_x'], online: false });
+		expect(page.moving()).toBe(true);
+		page.patch({ movesOn: '2026-12-01' });
+		await page.save();
+		expect(gateway.edit).toHaveBeenLastCalledWith(
+			'plutus',
+			expect.objectContaining({ isDefault: true, movesOn: '2026-12-01', version: 5 }),
+		);
+		// A row inside a method always names its place; taking it away still counts as a move.
+		page.edit(plutus);
+		page.patch({ ownPlaces: false });
+		expect(page.moving()).toBe(true);
+		page.edit(plutus);
+		page.pickStore('');
+		expect(page.write(page.form() as never)).toMatchObject({ isDefault: false });
+		await page.save();
+		expect(gateway.edit).toHaveBeenLastCalledWith(
+			'plutus',
+			expect.objectContaining({ movesOn: expect.any(String) }),
+		);
+		// A row never used moves without asking the day.
+		page.edit(fresh);
+		page.pickStore('loc_x');
+		expect(page.moving()).toBe(false);
+		await page.save();
+		expect(gateway.edit).toHaveBeenLastCalledWith(
+			'fresh',
+			expect.not.objectContaining({ movesOn: expect.anything() }),
+		);
+	});
+});
+
+describe('who sends a provider’s fee invoices (brief 26 revision 10, H9)', () => {
+	it('offers it on card machine providers, couriers and gateways, and saves the supplier and the ledger', async () => {
+		expect(setup().page.feeSuppliers()).toEqual([]);
+		const { page, gateway } = await loaded();
+		const by = (id: string) => ROWS.find((r) => r.id === id) as PaymentMethodRowView;
+		expect([
+			page.feeRow(by('pine')),
+			page.feeRow(by('card')),
+			page.feeRow(by('gateways')),
+			page.feeRow(by('cash')),
+		]).toEqual([true, false, true, false]);
+		page.patchFees({ ledgerId: 'x' });
+		await page.saveFees();
+		expect(gateway.setFees).not.toHaveBeenCalled();
+		page.edit(by('pine'));
+		page.openFees({ ...by('pine'), feeInvoicesFrom: 'sup_pine', chargesLedgerId: null });
+		expect(page.form()).toBeNull();
+		expect(page.fees()).toMatchObject({ supplierId: 'sup_pine', ledgerId: '' });
+		await vi.waitFor(() => expect(page.feeSuppliers()).toHaveLength(1));
+		expect(page.feeSupplierState()).toBe('Maharashtra');
+		await vi.waitFor(() => expect(page.expenseLedgers()).toHaveLength(1));
+		page.patchFees({ ledgerId: 'led_mdr' });
+		await page.saveFees();
+		expect(gateway.setFees).toHaveBeenCalledWith('pine', {
+			feeInvoicesFrom: 'sup_pine',
+			chargesLedgerId: 'led_mdr',
+			version: 3,
+		});
+		expect(page.fees()).toBeNull();
+		page.openFees(by('gateways'));
+		expect(page.feeSupplierState()).toBe('');
+		await page.saveFees();
+		expect(gateway.setFees).toHaveBeenLastCalledWith('gateways', {
+			feeInvoicesFrom: null,
+			chargesLedgerId: null,
+			version: 0,
+		});
 	});
 });

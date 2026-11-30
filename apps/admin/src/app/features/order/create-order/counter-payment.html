@@ -40,14 +40,17 @@
 					<td>
 						@if (m.off) {
 						<span class="small">{{ 'counter_method_needs_bank' | transloco }}</span>
-						} @else if (!m.instruments.length) { — } @else if (only) {
+						} @else if (!m.instruments.length) {
+						<!-- Revision 11 (L2, K4): no machine here, so it posts to the method's own bank. -->
+						— <span class="small text-muted">{{ 'counter_posts_to_method' | transloco: { name: m.name.en } }}</span>
+						} @else if (only) {
 						<span class="small">{{ 'counter_only_one' | transloco: { name: only } }}</span>
 						} @else {
 						<select
 							class="form-select"
 							[id]="'counter_which_' + m.id"
 							[attr.aria-label]="'counter_which' | transloco"
-							[ngModel]="e.instrumentId"
+							[ngModel]="instrumentOf(m) ?? ''"
 							(ngModelChange)="setEntry(m.id, { instrumentId: $event })"
 						>
 							<option value="">{{ 'counter_pick_which' | transloco }}</option>
@@ -57,7 +60,7 @@
 								[disabled]="!!i.off"
 							>
 								{{ i.off ? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') }) :
-								i.path.join(' › ') }}
+								i.path.join(' › ') }} @if (i.isDefault) { ({{ 'pm_default_here' | transloco }}) }
 							</option>
 							}
 						</select>

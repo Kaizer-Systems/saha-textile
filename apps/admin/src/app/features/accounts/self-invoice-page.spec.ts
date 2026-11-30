@@ -74,6 +74,9 @@ function setup(
 				},
 			]),
 		pdf: vi.fn(() => of(new Blob(['%PDF']))),
+		// Revision 10, H6: the files kept with it.
+		attachments: vi.fn(() => of([{ assetId: 'a1', name: 'invoice.pdf', url: 'https://cdn/a1.pdf' }])),
+		attach: vi.fn(() => of(invoice())),
 		pay: vi.fn(() => (options.fail ? fail() : of({ invoice: invoice(), voucher: { number: 'PV/26-27/000007' } }))),
 		cancel: vi.fn(() => (options.fail ? fail() : of(invoice({ status: 'cancelled' })))),
 	};
@@ -201,6 +204,28 @@ describe('an issued self-invoice (D3)', () => {
 		}
 		page.amount.set('abc');
 		expect(page.settles()).toBe(false);
+	});
+
+	it('keeps the supplier’s files with it, read-only once cancelled (revision 10, H6)', async () => {
+		const { fixture, page, gateway } = setup();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.files.data()).toHaveLength(1));
+		fixture.detectChanges();
+		const element = fixture.nativeElement as HTMLElement;
+		expect(element.querySelector('app-attachments-box a[href="https://cdn/a1.pdf"]')?.textContent).toContain(
+			'invoice.pdf',
+		);
+		expect(element.querySelector('#si_attach')).not.toBeNull();
+		await page.keepFiles(invoice() as never, [{ assetId: 'a2', name: 'bill.jpg' }]);
+		expect(gateway.attach).toHaveBeenCalledWith('si_1', {
+			attachments: [{ assetId: 'a2', name: 'bill.jpg' }],
+			version: 1,
+		});
+		const cancelled = setup({ current: { status: 'cancelled' } });
+		cancelled.fixture.detectChanges();
+		await vi.waitFor(() => expect(cancelled.page.files.data()).toHaveLength(1));
+		cancelled.fixture.detectChanges();
+		expect((cancelled.fixture.nativeElement as HTMLElement).querySelector('#si_attach')).toBeNull();
 	});
 
 	it('says why a payment was refused, in words when it knows the refusal', async () => {

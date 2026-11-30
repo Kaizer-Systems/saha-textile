@@ -74,7 +74,7 @@ export class SettlementImportPopup {
 		PAYOUT_FIELDS.filter(
 			(f) =>
 				(f !== 'keptBack' || this.kind() === 'gateway') &&
-				(f !== 'terminalId' || this.kind() === 'card_machine'),
+				((f !== 'terminalId' && f !== 'cardType') || this.kind() === 'card_machine'),
 		),
 	);
 	readonly dateFormats = DATE_FORMATS;

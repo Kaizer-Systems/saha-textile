@@ -6,12 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import {
-	PAYMENT_KIND_ICON,
-	PaymentMethodsGateway,
-	instrumentOf,
-	onlyInstrument,
-} from '@core/accounts/payment-methods.gateway';
+import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
 import { injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { couponWhy, money, shippingReason } from '@core/orders/order-format';
@@ -23,6 +18,8 @@ import { indiaToday } from '@features/order/details/order-status-popup';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
+import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 import { PostalAddressForm } from '@shared/ui/postal-address-form/postal-address-form';
 
 import { OrderCouponPopup } from './order-coupon-popup';
@@ -64,7 +61,7 @@ const METHOD_ICON: Record<CheckoutMethod, string> = {
 };
 
 /** The kinds a payment step card may come from Settings › Payment methods for (wallet brief version 3, V3.1). */
-const LISTED_KINDS: readonly string[] = ['upi', 'card', 'bankTransfer'];
+export const LISTED_KINDS: readonly string[] = ['upi', 'card', 'bankTransfer'];
 
 /** A card in the payment step: a fixed choice, or one method from Settings › Payment methods with its kind. */
 export interface MethodCard {
@@ -92,7 +89,16 @@ function newKey(): string {
 @Component({
 	selector: 'app-order-checkout',
 	templateUrl: './order-checkout.html',
-	imports: [HasPermissionDirective, PostalAddressForm, RouterModule, RupeesPipe, TranslocoModule, TitleCaseDirective],
+	imports: [
+		HasPermissionDirective,
+		PaymentMethodPickerComponent,
+		PaymentPlaceComponent,
+		PostalAddressForm,
+		RouterModule,
+		RupeesPipe,
+		TranslocoModule,
+		TitleCaseDirective,
+	],
 })
 export class OrderCheckout {
 	readonly draft = inject(OrderDraftStore);
@@ -141,13 +147,16 @@ export class OrderCheckout {
 	readonly couponText = signal('');
 
 	readonly method = signal<CheckoutMethod>('paymentLink');
-	private readonly methodsGateway = inject(PaymentMethodsGateway);
 	/**
 	 * Brief 26 revision 9 (F4), wallet brief V3.1: the methods taken in Record payment, which Create order follows, from
 	 * Settings › Payment methods. The order has no store yet, so rows tied to a store wait for revision 11's "Where was
 	 * this payment taken?". While they can't be read, the fixed cards stay, without Card.
 	 */
 	readonly payMethods = signal<PaymentMethodChoice[] | null>(null);
+	readonly listedKinds = LISTED_KINDS;
+	/** Revision 11 (Q-b, K3): where the payment was taken; the shared picker lists that place's rows. */
+	readonly takenAt = signal<string | null | undefined>(undefined);
+	readonly chosen = signal<PaymentPick | null>(null);
 	readonly methodId = signal('');
 	readonly instrumentId = signal('');
 	/** The method picked from the list: the one chosen, else the first of the chosen kind. */
@@ -281,11 +290,14 @@ export class OrderCheckout {
 		};
 	});
 
-	/** F4: the method row and instrument the payment keeps; nothing when it was typed against a fixed card. */
-	private pick(): { methodId?: string; instrumentId?: string | null } {
+	/** F4, revision 11: the method row, instrument and place the payment keeps; no row for a fixed card. */
+	private pick(): { methodId?: string; instrumentId?: string | null; placeLocationId?: string | null } {
+		const place = this.takenAt();
+		const where = place === undefined ? {} : { placeLocationId: place };
 		const row = this.pickedRow();
-		if (!row) return {};
-		return { methodId: row.id, instrumentId: row.instruments.length ? this.instrumentOf(row) : null };
+		if (!row) return where;
+		const chosen = this.chosen();
+		return { methodId: row.id, instrumentId: chosen?.methodId === row.id ? chosen.instrumentId : null, ...where };
 	}
 
 	/** What the server prices and places: null until there is a buyer, lines and a delivery address. */
@@ -393,10 +405,6 @@ export class OrderCheckout {
 			? card.row.name[this.locale === 'bn' ? 'bn' : 'en'] || card.row.name.en
 			: this.t(`ord_pay_${card.kind}`);
 	}
-	instrumentOf(row: PaymentMethodChoice): string | null {
-		return instrumentOf(row, this.instrumentId());
-	}
-	readonly onlyOne = onlyInstrument;
 
 	/** K9: over the limit, on account needs the override permission and a reason. */
 	readonly overLimit = computed(() => this.methodOff().get('onAccount') === 'overLimit');
@@ -537,19 +545,15 @@ export class OrderCheckout {
 		return true;
 	}
 
-	/** F4/F6: a method from the list can be used once it isn't greyed and its instrument is known. */
+	/** F4/F6: a method from the list can be used once it isn't greyed and its instrument is known (the picker says). */
 	private methodReady(): boolean {
 		const row = this.pickedRow();
 		if (!row) return true;
-		if (row.off) return false;
-		return !row.instruments.length || this.instrumentOf(row) !== null;
+		const chosen = this.chosen();
+		return !row.off && chosen?.methodId === row.id && chosen.ready;
 	}
 
 	constructor() {
-		void firstValueFrom(this.methodsGateway.choices({ screen: 'recordPayment' })).then(
-			(choices) => this.payMethods.set(choices.methods.filter((row) => LISTED_KINDS.includes(row.kind))),
-			() => this.payMethods.set(null),
-		);
 		// Nothing to check out: back to Create order.
 		effect(() => {
 			if (!this.placed && (!this.draft.buyer() || !this.draft.count())) {

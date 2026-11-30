@@ -4,6 +4,8 @@ import { inject, Injectable } from '@angular/core';
 import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
+	AttachmentLink,
+	DocumentAttachmentsWrite,
 	EditLogEntry,
 	PaymentVoucher,
 	PaymentVoucherList,
@@ -70,6 +72,13 @@ export class SelfInvoicesGateway {
 	}
 	log(id: string): Observable<EditLogEntry[]> {
 		return this.http.get<EditLogEntry[]>(this.one(id, '/log'));
+	}
+	/** Revision 10, H6: its files with links, and keeping a new list. */
+	attachments(id: string): Observable<AttachmentLink[]> {
+		return this.http.get<AttachmentLink[]>(this.one(id, '/attachments'));
+	}
+	attach(id: string, write: DocumentAttachmentsWrite): Observable<SelfInvoice> {
+		return this.http.post<SelfInvoice>(this.one(id, '/attachments'), write);
 	}
 	pdf(id: string): Observable<Blob> {
 		return this.http.get(this.one(id, '/pdf'), { responseType: 'blob' });

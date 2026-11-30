@@ -9,6 +9,7 @@ import { Select2 } from 'ng-select2-component';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
@@ -110,6 +111,9 @@ function mount(
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	let current = options.bill ?? bill();
 	const gateway = {
+		// Brief 26 revision 10: an advance held (H3) and the bill's files (H6).
+		prepayments: vi.fn(() => of({ advanceHeldINR: 0 })),
+		attachments: vi.fn(() => of([])),
 		get: vi.fn(() => of(current)),
 		form: vi.fn(() =>
 			of({
@@ -140,7 +144,17 @@ function mount(
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
-			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ id: 'eb_1' })) } },
+			{
+				provide: ActivatedRoute,
+				useValue: {
+					paramMap: of(convertToParamMap({ id: 'eb_1' })),
+					snapshot: { queryParamMap: convertToParamMap({}) },
+				},
+			},
+			{
+				provide: AssetsGateway,
+				useValue: { categories: vi.fn(() => of({ categories: [], residualPercent: 5 })) },
+			},
 			{ provide: ExpenseBillsGateway, useValue: gateway },
 			{ provide: LedgerGateway, useValue: { chart } },
 			{

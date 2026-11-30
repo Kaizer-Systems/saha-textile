@@ -197,6 +197,19 @@
 			</div>
 		</div>
 		<div class="col-xl-4">
+			@if (invoice.data(); as si) {
+			<!-- Revision 10, H6: the files kept with it, the journal voucher's attachment box. -->
+			<div class="card">
+				<div class="card-body">
+					<app-attachments-box
+						idPrefix="si"
+						[files]="files.data() ?? []"
+						[readOnly]="si.status === 'cancelled'"
+						(changed)="keepFiles(si, $event)"
+					/>
+				</div>
+			</div>
+			}
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header">

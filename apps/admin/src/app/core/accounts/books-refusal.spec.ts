@@ -17,6 +17,14 @@ describe('a books refusal in words (AP2)', () => {
 		expect(booksRefusalKey('voucher_problem:role_ambiguous:cash')?.key).toBe('books_role_ambiguous');
 		expect(booksRefusalKey('voucher_problem:period_locked')?.key).toBe('accounts_problem_period_locked');
 		expect(booksRefusalKey('money_lands_not_set:elsewhere')).toBeNull();
+		// Revisions 9 and 11: Settings › Payment methods' own words.
+		expect(booksRefusalKey('payment_place_not_yours')).toEqual({
+			key: 'pm_refused_payment_place_not_yours',
+			params: {},
+		});
+		expect(booksRefusalKey('payment_instrument_gone')?.key).toBe('pm_refused_payment_instrument_gone');
+		expect(booksRefusalKey('payment_method_off')?.key).toBe('pm_refused_payment_method_off');
+		expect(booksRefusalKey('payment_other_thing:x')).toBeNull();
 		expect(booksRefusalKey('Network down')).toBeNull();
 	});
 

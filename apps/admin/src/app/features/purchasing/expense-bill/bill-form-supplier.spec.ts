@@ -87,11 +87,17 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 			provideRouter([]),
 			{
 				provide: ActivatedRoute,
-				useValue: { paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})) },
+				useValue: {
+					paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})),
+					snapshot: { queryParamMap: convertToParamMap({}) },
+				},
 			},
 			{
 				provide: ExpenseBillsGateway,
 				useValue: {
+					// Brief 26 revision 10: an advance held (H3) and the bill's files (H6).
+					prepayments: vi.fn(() => of({ advanceHeldINR: 0 })),
+					attachments: vi.fn(() => of([])),
 					get: vi.fn(() => of(options.bill ?? bill())),
 					form: vi.fn(() =>
 						of({ locations: [], ledgers: [], currencies: [{ code: 'USD', inrPerUnit: 84.2 }] }),

@@ -9,6 +9,7 @@ import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { AssetsGateway } from '@core/accounts/assets.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -144,7 +145,14 @@ function mount(
 			provideRouter([]),
 			{
 				provide: ActivatedRoute,
-				useValue: { paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})) },
+				useValue: {
+					paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})),
+					snapshot: { queryParamMap: convertToParamMap({}) },
+				},
+			},
+			{
+				provide: AssetsGateway,
+				useValue: { categories: vi.fn(() => of({ categories: [], residualPercent: 5 })) },
 			},
 			{ provide: ExpenseBillsGateway, useValue: gateway },
 			{ provide: PurchasingGateway, useValue: { suppliers: vi.fn(() => of({ items: SUPPLIERS, total: 4 })) } },

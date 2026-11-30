@@ -43,6 +43,8 @@ function setup(
 		debitNotes?: { id: string }[];
 		/** Revision 9: where a payment method row's payment lands (left out: no payment methods). */
 		landingFor?: (methodId: unknown, instrumentId: unknown) => { id: string } | null;
+		/** Revision 9 (F7): books set up before Money on its way to the bank arrived. */
+		groupMissing?: boolean;
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -52,7 +54,10 @@ function setup(
 			return { id: `jv_${request.idempotencyKey}`, number: 'JV/26-27/000013', lines: request.lines };
 		}),
 		voucherByKey: vi.fn(async (key: string) => vouchers.get(key) ?? null),
-		ensureRoleLedger: vi.fn(async (role: string) => `led_role_${role}`),
+		ensureRoleLedger: vi.fn(async (role: string, _name?: string, group?: string) => {
+			if (options.groupMissing && group === 'money_on_its_way') throw new Error('books_not_set_up');
+			return `led_role_${role}`;
+		}),
 		chart: vi.fn(async () => ({
 			ledgers: options.advancesLedgers ?? [{ id: 'led_adv', systemKey: 'customer_advances', active: true }],
 		})),
@@ -623,16 +628,25 @@ describe('a gateway payment waits in its gateway’s own clearing (brief 26 revi
 	it('lands in the gateway’s own clearing, made the first time, once the gateway has a bank', async () => {
 		const { service, ledger, posted } = setup({ routing: banked });
 		await service.paymentReceived(paid as never, order, ctx, 'adm_1');
+		// Revision 9 (F7): in Money on its way to the bank once the books have it.
 		expect(ledger.ensureRoleLedger).toHaveBeenCalledWith(
 			'gateway_clearing_paypal',
 			'PayPal clearing',
-			'current_assets',
+			'money_on_its_way',
 			'adm_1',
 		);
 		expect(posted()[0]?.lines[0]).toMatchObject({
 			ledger: { id: 'led_role_gateway_clearing_paypal' },
 			debitPaise: 100_000,
 		});
+		const before = setup({ routing: banked, groupMissing: true });
+		await before.service.paymentReceived(paid as never, order, ctx, 'adm_1');
+		expect(before.ledger.ensureRoleLedger).toHaveBeenLastCalledWith(
+			'gateway_clearing_paypal',
+			'PayPal clearing',
+			'current_assets',
+			'adm_1',
+		);
 	});
 
 	it('lands where Where money lands puts gateway money while the gateway has no bank, or none is stored', async () => {

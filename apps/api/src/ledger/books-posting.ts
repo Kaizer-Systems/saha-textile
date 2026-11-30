@@ -118,7 +118,12 @@ export class BooksPostingService {
 		const routing = PaymentRoutingSettings.parse((await this.site?.get('payments.routing')) ?? {});
 		if (!routing.paysInto[gateway].length) return null;
 		const { role, name } = GATEWAY_CLEARING[gateway];
-		return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by) };
+		// Revision 9 (F7): in Money on its way to the bank once the books have it; else in Current assets, as before.
+		try {
+			return { id: await this.ledger.ensureRoleLedger(role, name, 'money_on_its_way', by) };
+		} catch {
+			return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by) };
+		}
 	}
 
 	/** A rule reading "Where money lands"; a missing bank account refuses the step in words. */

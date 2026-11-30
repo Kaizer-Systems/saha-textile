@@ -327,14 +327,21 @@ export class LedgerService {
 	 * The ledger playing a role, made (with that role) in the group with the given system key when the books have none
 	 * yet: the GST cash ledger for PMT-06 deposits, composition tax and its payable (G2, QRMP).
 	 */
-	async ensureRoleLedger(role: string, name: string, groupKey: string, by: string | null): Promise<string> {
+	async ensureRoleLedger(
+		role: string,
+		name: string,
+		groupKey: string,
+		by: string | null,
+		/** Brief 26 revision 9 (F7): roles it also plays from the start (every method clearing's shared role). */
+		alsoRoles: readonly string[] = [],
+	): Promise<string> {
 		const chart = await this.chart();
 		const found = chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
 		if (found) return found.id;
 		const group = chart.groups.find((g) => g.systemKey === groupKey);
 		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
 		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
-		const ledger = this.roleLedger(`led_role_${role}`, role, name, group, by);
+		const ledger = this.roleLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
 		try {
 			await this.books.saveLedger(ledger, null);
 		} catch (error) {
@@ -342,7 +349,7 @@ export class LedgerService {
 			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
 			if (made) return made.id;
 			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
-			const fresh = this.roleLedger(`led_${randomUUID()}`, role, name, group, by);
+			const fresh = this.roleLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
 			await this.books.saveLedger(fresh, null);
 			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
 			return fresh.id;
@@ -351,10 +358,10 @@ export class LedgerService {
 		return ledger.id;
 	}
 
-	/** A new active ledger playing one role, in the given group. */
+	/** A new active ledger playing its roles (the first is the one it is found by), in the given group. */
 	private roleLedger(
 		id: string,
-		role: string,
+		roles: readonly string[],
 		name: string,
 		group: Pick<AccountGroup, 'id' | 'nature'>,
 		by: string | null,
@@ -365,7 +372,7 @@ export class LedgerService {
 			name,
 			groupId: group.id,
 			nature: group.nature,
-			roles: [role],
+			roles: [...roles],
 			active: true,
 			createdAt: now,
 			updatedAt: now,

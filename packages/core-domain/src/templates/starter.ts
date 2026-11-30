@@ -23,6 +23,7 @@ import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
 import { CUSTOMER_WALLET_LEDGERS, WALLET_LEDGERS } from '../wallet/wallet-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
+import { MONEY_ON_ITS_WAY_GROUP } from '../payments/payment-methods';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
 export const KIND_CHART_CODES: Record<BusinessKind, string> = {
@@ -184,6 +185,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds what payment gateways hold back in disputes, what customers owe after a lost dispute, and bad debts written off (30 Nov 2026); to be confirmed by the CA.';
 	const renamedWallet =
 		'Names the wallet ledger Customer wallet balances: a wallet belongs to the customer account, a person or a business (30 Nov 2026). Books already set up keep their name until it is renamed on Accounts › Ledgers.';
+	const moneyOnItsWay =
+		"Adds the group Money on its way to the bank under current assets: each payment method's and each payment gateway's own clearing sits in it, made the first time it is used (brief 26 revision 9, 30 Nov 2026); to be confirmed by the CA.";
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
 		...body,
 		ledgers: [...body.ledgers, ...more],
@@ -290,6 +293,22 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				},
 				renamedWallet,
 				'2026-11-30',
+			),
+			version(
+				9,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP],
+				},
+				moneyOnItsWay,
+				'2026-12-01',
 			),
 		]),
 		...charts.map(({ kind, chart }) => {

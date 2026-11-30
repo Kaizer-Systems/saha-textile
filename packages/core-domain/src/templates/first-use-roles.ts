@@ -34,4 +34,6 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	'gateway_clearing_ccavenue',
 	'gateway_clearing_razorpay',
 	'gateway_clearing_paypal',
+	// Revision 9 (F7): every payment method's clearing, made the first time a payment waits in it.
+	'payment_method_clearing',
 ]);

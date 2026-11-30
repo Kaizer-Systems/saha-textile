@@ -162,6 +162,26 @@ describe('a ledger playing a role', () => {
 		);
 	});
 
+	it('plays the roles it is given beside its own from the start (brief 26 revision 9, F7)', async () => {
+		const { service, books } = build({
+			groups: [...GROUPS, { id: 'grp_money', systemKey: 'money_on_its_way', nature: 'asset' }],
+		});
+		await service.ensureRoleLedger(
+			'payment_method_clearing_pm_pine',
+			'Pine Labs clearing',
+			'money_on_its_way',
+			null,
+			['payment_method_clearing'],
+		);
+		expect(books.saveLedger).toHaveBeenCalledWith(
+			expect.objectContaining({
+				groupId: 'grp_money',
+				roles: ['payment_method_clearing_pm_pine', 'payment_method_clearing'],
+			}),
+			null,
+		);
+	});
+
 	it('is refused when the books have no group to make it in', async () => {
 		const refused = build({ groups: [] }).service.ensureRoleLedger(
 			'composition_tax',

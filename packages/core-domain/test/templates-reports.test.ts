@@ -390,7 +390,7 @@ describe('balance sheets reading each gateway’s own clearing (brief 26 revisio
 	it('version 4 adds the three gateway clearings to other current assets, keeping version 3’s lines', () => {
 		for (const code of ['RP-NCE-BS-PROP', 'RP-NCE-BS-FIRM', 'RP-LLP-BS', 'RP-SCH3-BS']) {
 			const versions = byCode(code).versions;
-			const [third, fourth] = versions.slice(-2).map((v) => v.content as ReportTemplateContent);
+			const [third, fourth] = versions.slice(-3, -1).map((v) => v.content as ReportTemplateContent);
 			const assets = (content: ReportTemplateContent | undefined) =>
 				content?.lines.find((l) => l.key === 'other_current_assets')?.sources.map((s) => s.key);
 			expect(
@@ -402,6 +402,37 @@ describe('balance sheets reading each gateway’s own clearing (brief 26 revisio
 				'gateway_clearing_ccavenue',
 				'gateway_clearing_razorpay',
 				'gateway_clearing_paypal',
+			]);
+			expect(versions[versions.length - 2]?.validFrom.slice(0, 10)).toBe('2026-12-01');
+		}
+	});
+});
+
+describe('balance sheets reading Money on its way to the bank (brief 26 revision 9, F7)', () => {
+	it('arrives with the shared chart’s version 9, the group under current assets', () => {
+		const latest = byCode('CH-COMMON').versions.at(-1);
+		expect(latest?.version).toBe(9);
+		const content = latest?.content as { groups: { key: string; parentKey: string | null; name: string }[] };
+		expect(content.groups.find((g) => g.key === 'money_on_its_way')).toMatchObject({
+			name: 'Money on its way to the bank',
+			parentKey: 'current_assets',
+		});
+	});
+
+	it('version 5 adds the group and every payment method’s clearing to other current assets, keeping version 4’s lines', () => {
+		for (const code of ['RP-NCE-BS-PROP', 'RP-NCE-BS-FIRM', 'RP-LLP-BS', 'RP-SCH3-BS']) {
+			const versions = byCode(code).versions;
+			const [fourth, fifth] = versions.slice(-2).map((v) => v.content as ReportTemplateContent);
+			const assets = (content: ReportTemplateContent | undefined) =>
+				content?.lines.find((l) => l.key === 'other_current_assets')?.sources.map((s) => `${s.kind}:${s.key}`);
+			expect(
+				fifth?.lines.map((l) => l.key),
+				code,
+			).toEqual(fourth?.lines.map((l) => l.key));
+			expect(assets(fifth), code).toEqual([
+				...(assets(fourth) ?? []),
+				'group:money_on_its_way',
+				'role:payment_method_clearing',
 			]);
 			expect(versions[versions.length - 1]?.validFrom.slice(0, 10)).toBe('2026-12-01');
 		}

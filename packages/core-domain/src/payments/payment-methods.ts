@@ -1,4 +1,5 @@
 import type {
+	ChartTemplateGroup,
 	GatewayCharge,
 	PaymentChargeWay,
 	PaymentChoiceOff,
@@ -375,6 +376,22 @@ export function methodWriteRefusal(
 	}
 	return null;
 }
+
+/**
+ * F7: the chart group the clearings of payment methods (and of the gateways, from revision 8) sit in, under current
+ * assets: CH-COMMON v9. The balance sheet lists it ledger by ledger.
+ */
+export const MONEY_ON_ITS_WAY_GROUP: ChartTemplateGroup = {
+	key: 'money_on_its_way',
+	name: 'Money on its way to the bank',
+	parentKey: 'current_assets',
+	nature: 'asset',
+	tradingAccount: false,
+	roles: ['money_on_its_way'],
+};
+
+/** F7: the role every payment method's clearing also plays, so the balance sheet finds one made before the update. */
+export const PAYMENT_METHOD_CLEARING_ROLE = 'payment_method_clearing';
 
 /** The clearing ledger of the level that holds a row's bank (R9-D3), by role, made the first time it is used. */
 export function methodClearing(holder: Pick<Node, 'id' | 'name'>): { role: string; name: string } {

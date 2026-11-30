@@ -32,6 +32,7 @@ import {
 	kindHoldsRows,
 	kindNeedsBank,
 	methodClearing,
+	PAYMENT_METHOD_CLEARING_ROLE,
 	methodOf,
 	methodWriteRefusal,
 	paymentChoices,
@@ -352,11 +353,13 @@ export class PaymentMethodsService {
 		const holder = bankHolder(rows, rowId);
 		if (!holder) return null;
 		const { role, name } = methodClearing(holder);
+		const also = [PAYMENT_METHOD_CLEARING_ROLE];
 		try {
-			return { id: await this.ledger.ensureRoleLedger(role, name, MONEY_ON_ITS_WAY, by) };
+			return { id: await this.ledger.ensureRoleLedger(role, name, MONEY_ON_ITS_WAY, by, also) };
 		} catch {
-			// Books set up before the group arrived (template update pending): the ledger sits in Current assets.
-			return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by) };
+			// Books set up before the group arrived (template update pending): the ledger sits in Current assets, and the
+			// balance sheet finds it by its shared role.
+			return { id: await this.ledger.ensureRoleLedger(role, name, 'current_assets', by, also) };
 		}
 	}
 

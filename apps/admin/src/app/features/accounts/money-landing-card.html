@@ -16,13 +16,13 @@
 		</div>
 		@if (form(); as f) {
 		<div class="row g-3">
-			@for (item of fields; track item.field) {
+			@for (item of shown; track item.field) {
 			<div class="col-md-6">
 				<label
 					class="form-label-title"
 					[for]="'ml_' + item.field"
 				>
-					{{ 'ml_' + item.field | transloco }}
+					{{ (item.field === 'receivedByUpi' ? 'ml_received_by_methods' : 'ml_' + item.field) | transloco }}
 				</label>
 				<!-- Brief 26 revision 8 (E6): each gateway's own clearing decides gateway money now; the setting stays for payments before. -->
 				@if (item.field === 'receivedByGateway') {
@@ -31,6 +31,13 @@
 					[id]="'ml_' + item.field"
 				>
 					{{ 'ml_gateway_own_clearing' | transloco }}
+				</span>
+				} @else if (item.field === 'receivedByUpi') {
+				<span
+					class="d-block pt-1"
+					[id]="'ml_' + item.field"
+				>
+					{{ 'ml_methods_own_setting' | transloco }}
 				</span>
 				} @else {
 				<select
@@ -52,6 +59,7 @@
 			}
 		</div>
 		<p class="help-text mt-2 mb-0">{{ 'ml_help' | transloco }}</p>
+		<p class="help-text mb-0">{{ 'ml_suppliers_unchanged' | transloco }}</p>
 		}
 	</div>
 </div>

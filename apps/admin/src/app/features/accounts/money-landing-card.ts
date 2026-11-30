@@ -43,6 +43,13 @@ export class MoneyLandingCard {
 	readonly chart = input<ChartOfAccounts | undefined>(undefined);
 	readonly canEdit = input(false);
 	readonly fields = LANDING_FIELDS;
+	/**
+	 * Brief 26 revision 9 (F7): UPI, bank transfer, cheque and courier money now follows each payment method's own
+	 * setting, so those three rows show as one row of words; their settings stay for payments taken before.
+	 */
+	readonly shown = LANDING_FIELDS.filter(
+		(item) => item.field !== 'receivedByBank' && item.field !== 'cashOnDelivery',
+	);
 	readonly form = signal<MoneyLandingWrite | null>(null);
 	readonly busy = signal(false);
 

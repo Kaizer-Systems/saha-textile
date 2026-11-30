@@ -257,6 +257,7 @@ describe('where a payment’s money waits', () => {
 			'UPI clearing',
 			'money_on_its_way',
 			'adm_1',
+			['payment_method_clearing'],
 		);
 		expect(await service.clearingFor(null, null)).toBeNull();
 		expect(await service.clearingFor('nothing', null)).toBeNull();
@@ -270,6 +271,7 @@ describe('where a payment’s money waits', () => {
 			'UPI clearing',
 			'current_assets',
 			null,
+			['payment_method_clearing'],
 		);
 	});
 

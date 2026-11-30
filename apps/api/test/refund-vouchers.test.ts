@@ -645,6 +645,20 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 			...patch,
 		});
 
+	it('refunds a PayPal order in full when the shop stops the sale, keeping 6% only when the buyer asked (owner, 30 Nov)', async () => {
+		for (const reason of ['outOfStock', 'fraudSuspected', 'other'] as const) {
+			const made = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1' });
+			const base = write() as unknown as { cancel: Record<string, unknown> };
+			const [voucher] = await made.service.cancelAndRefund(
+				'ord_1',
+				{ ...base, cancel: { ...base.cancel, reason } } as never,
+				actor,
+				NOW,
+			);
+			expect(voucher).toMatchObject({ how: 'wallet', amountINR: 10_600, chargeINR: 0 });
+		}
+	});
+
 	it('cancels a PayPal order to the wallet, keeping 6% as PayPal charges, never asking PayPal', async () => {
 		const made = setup({ payments: [paypal()], wallet: true, customerId: 'cus_1' });
 		const [voucher] = await made.service.cancelAndRefund('ord_1', write(), actor, NOW);

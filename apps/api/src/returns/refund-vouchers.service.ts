@@ -171,7 +171,16 @@ export class RefundVouchersService {
 		const made: RefundVoucher[] = [];
 		for (const payment of paid)
 			made.push(
-				await this.refund(order, payment, this.howFor(payment, write.refund), 'order_cancelled', actor, now),
+				await this.refund(
+					order,
+					payment,
+					this.howFor(payment, write.refund),
+					'order_cancelled',
+					actor,
+					now,
+					undefined,
+					write.cancel.reason === 'customerAsked',
+				),
 			);
 		return made;
 	}
@@ -271,6 +280,7 @@ export class RefundVouchersService {
 					actor,
 					now,
 					part.paise / 100,
+					write.cancel.reason === 'customerAsked',
 				),
 			);
 		}
@@ -312,6 +322,11 @@ export class RefundVouchersService {
 		actor: Actor,
 		now: Date,
 		partINR?: number,
+		/**
+		 * Owner, 30 Nov: the PayPal share (6%) is kept only when the buyer asked to cancel; when the shop stops the sale
+		 * (out of stock, fraud, other) or the courier is at fault, the full amount goes back.
+		 */
+		buyerAsked = false,
 	): Promise<RefundVoucher> {
 		const locationId = await this.locationOf(order);
 		const left = refundLeft(payment, await this.vouchers.listForOrder(order.id));
@@ -330,7 +345,8 @@ export class RefundVouchersService {
 				? await this.askGateway(payment, reference, amount.minor)
 				: { outcome: 'accepted' as const, refusal: null };
 		// Owner, 28–29 Nov: a cancelled PayPal payment keeps its charge; the rest goes to the wallet.
-		const charge = how.how === 'wallet' ? cancelCharge(amount.inr, await this.chargePercent(payment)) : null;
+		const charge =
+			how.how === 'wallet' && buyerAsked ? cancelCharge(amount.inr, await this.chargePercent(payment)) : null;
 		return this.tx.withTransaction((context) =>
 			this.issue(
 				{

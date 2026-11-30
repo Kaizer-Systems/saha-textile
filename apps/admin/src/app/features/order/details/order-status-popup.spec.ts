@@ -651,6 +651,10 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		popup.to.set('cancelled');
 		expect(popup.walletRefund()).toEqual({ percent: 6, paidINR: 10_600, keptINR: 636, backINR: 9_964, only: true });
 		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund_wallet');
+		// The shop stopping the sale refunds in full (owner, 30 Nov).
+		popup.cancelReason.set('outOfStock');
+		expect(popup.walletRefund()).toMatchObject({ keptINR: 0, backINR: 10_600 });
+		popup.cancelReason.set('customerAsked');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(

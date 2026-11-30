@@ -305,7 +305,8 @@ export class OrderStatusPopup {
 		const all = sumINR(paid);
 		const base = this.mode() === 'cancelPieces' ? this.piecesValue() : all;
 		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
-		const percent = detail.paypalCancelChargePercent ?? 0;
+		// Owner, 30 Nov: the PayPal share is kept only when the buyer asked; the shop stopping the sale refunds in full.
+		const percent = this.cancelReason() === 'customerAsked' ? (detail.paypalCancelChargePercent ?? 0) : 0;
 		const fromPaypal = share(paypal);
 		const keptINR = Math.round(fromPaypal * percent) / 100;
 		const paidINR = Math.round((fromPaypal + share(wallet)) * 100) / 100;

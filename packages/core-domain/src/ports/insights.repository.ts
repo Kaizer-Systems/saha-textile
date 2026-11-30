@@ -1,0 +1,218 @@
+import type {
+	I18nString,
+	InsightBoard,
+	InsightDimension,
+	InsightFilters,
+	InsightLabel,
+	InsightNote,
+	InsightRange,
+	InsightSavedChart,
+	InsightSettings,
+	SaveInsightBoardRequest,
+	SaveInsightChartRequest,
+	SaveInsightSettingsRequest,
+} from '@saha-textile/contracts';
+
+import type { InsightSums } from '../insights/measures';
+import type { InsightSalesDims } from '../insights/sales-rows';
+
+/** A slice of the daily summaries: days plus the filter bar. */
+export interface InsightSlice {
+	range: InsightRange;
+	filters: InsightFilters;
+}
+
+/** One group of a breakdown. `key` is null when the slice is not grouped. */
+export interface InsightGroup {
+	key: string | null;
+	split: string | null;
+	sums: InsightSums;
+}
+
+export interface InsightRefreshState {
+	/** Orders changed up to here are in the summaries. */
+	watermark: string | null;
+	refreshedAt: string | null;
+}
+
+export type InsightRefreshMode = 'changed' | 'recent' | 'all';
+
+/** A live, tracked saree with what restocking needs. */
+export interface InsightStockItem {
+	productId: string;
+	variantId: string;
+	title: I18nString;
+	sku: string;
+	categoryPath: string[];
+	inStock: number;
+	onOrder: number;
+	/** Days from purchase order to goods received, over this variant's past orders. */
+	leadDays: number | null;
+	supplier: { id: string; name: string } | null;
+	/** Rupees at cost of what is on the shelf (remaining cost layers). */
+	valueAtCost: number;
+	/** The last day a piece of it sold, from the summaries. */
+	lastSoldDay: string | null;
+	terms: Record<string, string>;
+}
+
+export interface InsightOrderPath {
+	statuses: string[];
+	paid: boolean;
+	cancelled: boolean;
+	returned: boolean;
+	undelivered: boolean;
+}
+
+export interface InsightDelivery {
+	/** B3: the order, and the days it was shipped and delivered (India). */
+	orderId: string;
+	shippedOn: string;
+	deliveredOn: string;
+	days: number;
+	country: string | null;
+	state: string | null;
+	city: string | null;
+	postalCode: string | null;
+}
+
+export interface InsightSupplierFacts {
+	supplierId: string;
+	name: string;
+	leadDays: number[];
+	orderedPieces: number;
+	receivedPieces: number;
+	spent: number;
+	returnedPieces: number;
+	variantIds: string[];
+}
+
+export interface InsightExpenseLine {
+	groupId: string;
+	groupName: string;
+	ledgerId: string;
+	ledgerName: string;
+	systemKey: string | null;
+	amount: number;
+}
+
+export interface InsightEventFacts {
+	id: string;
+	name: I18nString;
+	kind: string;
+	from: string;
+	to: string;
+	discounts: number;
+}
+
+/** B3: one summary row as the report builder reads it: its day, what it is described by and its sums. */
+export interface InsightSummaryLine {
+	date: string;
+	dims: InsightSalesDims;
+	metrics: Readonly<Record<string, number>>;
+}
+
+/**
+ * Reads and writes for Business Insights. Every read is bounded by a range or a row limit, and every
+ * figure comes from the daily summaries the refresh writes, never from a page-load scan of orders.
+ */
+export interface InsightsRepository {
+	/** Rewrites the summaries of orders changed since the watermark, of the last 35 days, or of everything. */
+	refresh(input: {
+		mode: InsightRefreshMode;
+		settings: InsightSettings;
+		now: Date;
+	}): Promise<{ orders: number; rows: number }>;
+	refreshState(): Promise<InsightRefreshState>;
+
+	grouped(slice: InsightSlice, dim: InsightDimension | null, split: InsightDimension | null): Promise<InsightGroup[]>;
+	returnsByDay(slice: InsightSlice): Promise<Array<{ day: string; amount: number; pieces: number }>>;
+	returnsGrouped(
+		slice: InsightSlice,
+		dim: InsightDimension,
+	): Promise<Array<{ key: string | null; amount: number; pieces: number }>>;
+	orderKinds(slice: InsightSlice): Promise<Array<{ orderId: string; kinds: string[]; sales: number }>>;
+	customerOrders(
+		slice: InsightSlice,
+	): Promise<Array<{ customerId: string; orders: Array<{ day: string; sales: number }> }>>;
+	variantDaily(
+		range: InsightRange,
+	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>>;
+
+	/** B3: the summary rows of one grain in a range, oldest first, at most `limit`. */
+	summaryLines(grain: 'sales' | 'returns', range: InsightRange, limit: number): Promise<InsightSummaryLine[]>;
+	/** B3: order numbers, and customers' names where the customer has one, for the report builder. */
+	reportNames(
+		orderIds: readonly string[],
+		customerIds: readonly string[],
+	): Promise<{ orders: Record<string, string>; customers: Record<string, string> }>;
+
+	labels(dim: InsightDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>>;
+	/** Each colour term's swatch (`#rrggbb`), for the terms that have one. */
+	swatches(keys: readonly string[]): Promise<Record<string, string>>;
+	kinds(level: number): Promise<Array<{ id: string; label: I18nString }>>;
+	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
+
+	stock(): Promise<InsightStockItem[]>;
+	/** Closing balance per day for each variant, from the stock ledger. */
+	balances(variantIds: readonly string[], range: InsightRange): Promise<Map<string, number[]>>;
+	/** Each variant's stock at the start of a day, from the stock ledger. */
+	openingStock(day: string): Promise<Map<string, number>>;
+	/** Pieces received into stock per variant within a range (purchases and opening stock). */
+	received(range: InsightRange): Promise<Map<string, number>>;
+	/** Days on which a variant's purchase orders went out and their goods came in. */
+	reorderHistory(variantId: string, range: InsightRange): Promise<{ orders: string[]; arrivals: string[] }>;
+	suppliers(range: InsightRange): Promise<InsightSupplierFacts[]>;
+
+	orderPaths(range: InsightRange): Promise<InsightOrderPath[]>;
+	deliveries(range: InsightRange): Promise<InsightDelivery[]>;
+	returnReasons(range: InsightRange): Promise<Array<{ reason: string; count: number }>>;
+	undeliveredByState(range: InsightRange): Promise<Map<string, number>>;
+
+	hearts(range: InsightRange): Promise<Map<string, number>>;
+	alerts(range: InsightRange): Promise<Map<string, number>>;
+	searchClicks(range: InsightRange): Promise<Map<string, number>>;
+	searchMisses(
+		range: InsightRange,
+		limit: number,
+	): Promise<{ daily: boolean; rows: Array<{ query: string; count: number }> }>;
+
+	events(): Promise<InsightEventFacts[]>;
+	expenses(range: InsightRange): Promise<InsightExpenseLine[]>;
+
+	settings(): Promise<InsightSettings>;
+	/** Refuses with `stale_revision` when someone saved first. */
+	saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings>;
+
+	notes(range: InsightRange): Promise<Array<Omit<InsightNote, 'mine'> & { createdById: string }>>;
+	addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void>;
+	note(id: string): Promise<(Omit<InsightNote, 'mine'> & { createdById: string }) | null>;
+	deleteNote(id: string): Promise<boolean>;
+
+	charts(): Promise<Array<Omit<InsightSavedChart, 'mine'>>>;
+	chart(id: string): Promise<Omit<InsightSavedChart, 'mine'> | null>;
+	saveChart(
+		id: string,
+		input: SaveInsightChartRequest,
+		owner: { id: string; name: string },
+		at: Date,
+	): Promise<Omit<InsightSavedChart, 'mine'>>;
+	deleteChart(id: string): Promise<boolean>;
+
+	boards(): Promise<Array<Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }>>;
+	board(id: string): Promise<(Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }) | null>;
+	saveBoard(
+		id: string,
+		input: Omit<SaveInsightBoardRequest, 'home'> & { homeFor: string[] },
+		owner: { id: string; name: string },
+		at: Date,
+	): Promise<Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }>;
+	deleteBoard(id: string): Promise<boolean>;
+}
+
+/** Thrown by a save whose revision is older than the stored one. */
+export class InsightStaleRevisionError extends Error {
+	constructor() {
+		super('stale_revision');
+	}
+}

@@ -5,6 +5,7 @@ export * from './catalog/index';
 export * from './media/index';
 export * from './payments/index';
 export * from './dashboard/index';
+export * from './insights/index';
 export * from './blog/index';
 export * from './legal/index';
 export * from './stores/index';

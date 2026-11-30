@@ -80,7 +80,20 @@ export type PlByLocation = z.infer<typeof PlByLocation>;
 
 /* V1, V2: the custom report builder. */
 
-export const ReportDataset = z.enum(['ledgerLines', 'invoiceLines', 'invoices', 'auditLines']);
+export const ReportDataset = z.enum([
+	'ledgerLines',
+	'invoiceLines',
+	'invoices',
+	'auditLines',
+	// Business Insights B3 (owner, 2026-11-29): sales, stock, purchases and shipments as sources.
+	'orderLines',
+	'orders',
+	'customers',
+	'returns',
+	'stock',
+	'purchases',
+	'shipments',
+]);
 export type ReportDataset = z.infer<typeof ReportDataset>;
 
 export const ReportFieldType = z.enum(['text', 'number', 'money', 'date', 'percent']);
@@ -145,6 +158,18 @@ export const ReportConditionGroup: z.ZodType<ReportConditionGroup> = z.lazy(() =
 	}),
 );
 
+/** B3: how a value column is summed up in groups and totals; sum when not said. */
+export const ReportAggregate = z.enum(['sum', 'count', 'avg', 'min', 'max', 'distinct']);
+export type ReportAggregate = z.infer<typeof ReportAggregate>;
+/** B3: a date column read as its day, week (from Monday), month, quarter or financial year (from April). */
+export const ReportBucket = z.enum(['day', 'week', 'month', 'quarter', 'fy']);
+export type ReportBucket = z.infer<typeof ReportBucket>;
+
+const FieldChoice = <T extends z.ZodType>(value: T) =>
+	z
+		.record(z.string().min(1).max(40), value)
+		.refine((choices) => Object.keys(choices).length <= 20, { message: 'report_too_many_choices' });
+
 /** What a report shows: the data, the columns, filters, groups, totals and sort (never the figures). */
 export const ReportSpec = z.object({
 	dataset: ReportDataset,
@@ -163,6 +188,12 @@ export const ReportSpec = z.object({
 		.object({ field: FieldKey, direction: z.enum(['asc', 'desc']) })
 		.nullable()
 		.default(null),
+	/** B3: counts, averages, lowest, highest and distinct alongside sums, per value column. */
+	aggregates: FieldChoice(ReportAggregate).default({}),
+	/** B3: date columns grouped by week, month, quarter or financial year. */
+	buckets: FieldChoice(ReportBucket).default({}),
+	/** B3: the Columns shelf; its values spread the grouped list into a pivot. */
+	pivot: FieldKey.nullable().default(null),
 });
 export type ReportSpec = z.infer<typeof ReportSpec>;
 export type ReportSpecInput = z.input<typeof ReportSpec>;

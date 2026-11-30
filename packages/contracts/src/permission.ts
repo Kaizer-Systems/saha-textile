@@ -119,6 +119,10 @@ export const PermissionCode = z.enum([
 	'faq.destroy',
 	'faq.edit',
 	'faq.index',
+	'insights.create',
+	'insights.export',
+	'insights.index',
+	'insights.manage',
 	'language.manage',
 	'location.edit',
 	'mailbox.manage',
@@ -241,6 +245,10 @@ export const PERMISSION_CODES: readonly PermissionCode[] = PermissionCode.option
  * real answer. A template is not.
  */
 export const SERVER_ONLY_PERMISSION_CODES: Readonly<Partial<Record<PermissionCode, string>>> = {
+	'insights.create':
+		'Save buttons of the Insights chart builder, My boards and day notes (insights-builder.html, insights-boards.html; POST/PUT/DELETE /admin/insights/charts, /boards, /notes). Reading Insights stays insights.index.',
+	'insights.export':
+		'Export menu and download buttons on every Insights chart and the pivot (insights chart frame, insights-reports.html). Seeing a chart and taking a copy of its rows away are separate grants.',
 	'business.approve':
 		"Allow an order on account over a business's credit limit, once, with a reason (brief K9, ck06; POST /admin/orders with creditOverrideReason). Super admin by default; separate from business.credit so setting a limit and exceeding it are different grants.",
 	'business.assign':
@@ -480,6 +488,7 @@ export const PermissionResource = z.enum([
 	'event',
 	'expense_claim',
 	'faq',
+	'insights',
 	'language',
 	'location',
 	'mailbox',

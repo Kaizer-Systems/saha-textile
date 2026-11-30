@@ -127,12 +127,34 @@ describe('the financial statements', () => {
 
 describe('the custom report builder', () => {
 	it('reports on ledger lines, invoice lines, invoices or the audit trail, in five kinds of field', () => {
-		expect(ReportDataset.options).toEqual(['ledgerLines', 'invoiceLines', 'invoices', 'auditLines']);
+		expect(ReportDataset.options).toEqual([
+			'ledgerLines',
+			'invoiceLines',
+			'invoices',
+			'auditLines',
+			// Business Insights B3.
+			'orderLines',
+			'orders',
+			'customers',
+			'returns',
+			'stock',
+			'purchases',
+			'shipments',
+		]);
 		expect(ReportFieldType.options).toEqual(['text', 'number', 'money', 'date', 'percent']);
 		const field = { key: 'taxable', type: 'money', summable: true };
 		expect(ReportFieldInfo.parse(field)).toEqual(field);
 		refused(ReportFieldInfo.safeParse({ ...field, type: 'boolean' }).success);
-		const catalogue = { ledgerLines: [field], invoiceLines: [], invoices: [field], auditLines: [] };
+		const sources = {
+			orderLines: [],
+			orders: [],
+			customers: [],
+			returns: [],
+			stock: [],
+			purchases: [],
+			shipments: [],
+		};
+		const catalogue = { ledgerLines: [field], invoiceLines: [], invoices: [field], auditLines: [], ...sources };
 		expect(ReportCatalogue.parse(catalogue)).toEqual(catalogue);
 		refused(ReportCatalogue.safeParse({ ledgerLines: [], invoices: [] }).success);
 		refused(ReportCatalogue.safeParse({ ledgerLines: [], invoiceLines: [], invoices: [] }).success);
@@ -151,6 +173,35 @@ describe('the custom report builder', () => {
 		refused(ReportFilter.safeParse({ ...filter, field: 'x'.repeat(41) }).success);
 	});
 
+	it('B3: takes the new sources, an aggregate per column, date groups and a Columns field', () => {
+		for (const dataset of ['orderLines', 'orders', 'customers', 'returns', 'stock', 'purchases', 'shipments'])
+			accepted(ReportSpec.safeParse({ dataset, columns: ['x'] }).success);
+		const spec = ReportSpec.parse({
+			dataset: 'orderLines',
+			columns: ['kind', 'sales', 'customer'],
+			groupBy: ['kind'],
+			aggregates: { sales: 'avg', customer: 'distinct' },
+			buckets: { date: 'quarter' },
+			pivot: ' month ',
+		});
+		expect(spec).toMatchObject({
+			aggregates: { sales: 'avg', customer: 'distinct' },
+			buckets: { date: 'quarter' },
+			pivot: 'month',
+		});
+		for (const aggregate of ['sum', 'count', 'avg', 'min', 'max', 'distinct'])
+			accepted(ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], aggregates: { x: aggregate } }).success);
+		refused(ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], aggregates: { x: 'median' } }).success);
+		refused(ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], buckets: { date: 'hour' } }).success);
+		refused(
+			ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], aggregates: { ['x'.repeat(41)]: 'sum' } })
+				.success,
+		);
+		const many = Object.fromEntries(keys(21).map((key) => [key, 'count']));
+		refused(ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], aggregates: many }).success);
+		refused(ReportSpec.safeParse({ dataset: 'orders', columns: ['x'], pivot: '' }).success);
+	});
+
 	it('takes 1 to 20 columns, with no filters, groups, totals or sort unless chosen', () => {
 		expect(ReportSpec.parse({ dataset: 'invoices', columns: ['document'] })).toEqual({
 			dataset: 'invoices',
@@ -162,11 +213,15 @@ describe('the custom report builder', () => {
 			groupBy: [],
 			totals: [],
 			sort: null,
+			// Business Insights B3: sums, no date groups and no pivot unless chosen.
+			aggregates: {},
+			buckets: {},
+			pivot: null,
 		});
 		accepted(ReportSpec.safeParse({ dataset: 'invoices', columns: keys(20) }).success);
 		refused(ReportSpec.safeParse({ dataset: 'invoices', columns: [] }).success);
 		refused(ReportSpec.safeParse({ dataset: 'invoices', columns: keys(21) }).success);
-		refused(ReportSpec.safeParse({ dataset: 'stock', columns: ['document'] }).success);
+		refused(ReportSpec.safeParse({ dataset: 'payroll', columns: ['document'] }).success);
 		// N9: groups nest up to three deep.
 		const leaf = { match: 'any', filters: [{ field: 'buyer', op: 'notEmpty', values: [] }] };
 		const three = { match: 'all', filters: [], groups: [{ match: 'none', filters: [], groups: [leaf] }] };

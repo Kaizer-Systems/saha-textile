@@ -280,7 +280,7 @@ const HOW_TO_ANSWER = [
 	"Some options say **the owner's choice** or **how our system works today**. They show what the owner has already chosen or what our system already does. You can still tick a different option if the law or your advice says otherwise, and we will change it.",
 	'Set **Status** to Final, Provisional or Out of scope. For Provisional, write the date you expect to confirm it; for Out of scope, write who should answer.',
 	'Where a question says "Please also say…", write that part in the same box. Tables with empty cells (for example B2.4) can be filled in directly.',
-	'Use **View › Navigation Pane** to jump between sections. When you have answered everything, tick the box at the end, save the file and send it back to us.',
+	'Use **View › Navigation Pane** to jump between sections. When you have answered everything, tick the box at the end, save the file and send it back to the owner.',
 ];
 
 export function documentXml(questionnaire, title) {

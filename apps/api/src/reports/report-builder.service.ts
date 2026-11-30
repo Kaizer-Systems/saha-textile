@@ -22,6 +22,8 @@ import {
 } from '@saha-textile/contracts';
 import {
 	AUDIT_REPORT_TEMPLATES,
+	INSIGHT_REPORT_DATASETS,
+	type InsightReportDataset,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
@@ -48,6 +50,7 @@ import {
 	REPORT_DEFINITION_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 } from '../infra/tokens';
+import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 
@@ -112,6 +115,10 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 			groupBy: [...t.groupBy],
 			totals: [...t.totals],
 			sort: t.sort,
+			// Business Insights B3: the starting reports add up, with no date groups and no Columns field.
+			aggregates: {},
+			buckets: {},
+			pivot: null,
 		},
 		periodPreset: 'this_month',
 		from: `${month}-01`,
@@ -148,6 +155,9 @@ export class ReportBuilderService {
 		@Optional()
 		@Inject(AUDIT_LOG_REPOSITORY)
 		private readonly audit: Pick<AuditLogRepository, 'list'> | null = null,
+		// Business Insights B3: order lines, orders, customers, returns, stock, purchases and shipments.
+		@Inject(InsightsReportSources)
+		private readonly insightSources: Pick<InsightsReportSources, 'rows'> | null = null,
 	) {}
 
 	/** V1 "Report on" and "Columns": each kind of data and its fields. */
@@ -387,6 +397,17 @@ export class ReportBuilderService {
 		return name;
 	}
 
+	/** B3: a source read from Business Insights; refused when Insights is not part of this composition. */
+	private insightRows(
+		dataset: InsightReportDataset,
+		from: string,
+		to: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<ReportRow[]> {
+		if (!this.insightSources) throw new ForbiddenException(accountsRefusal('report_source_not_allowed'));
+		return this.insightSources.rows(dataset, from, to, principal);
+	}
+
 	/** V1 preview, or a run: the table for the spec over the period. */
 	async run(run: ReportRun, principal: AuthenticatedPrincipal | undefined): Promise<ReportTable> {
 		if (run.from > run.to) throw refuse('report_period_backwards');
@@ -394,7 +415,10 @@ export class ReportBuilderService {
 			throw new ForbiddenException(accountsRefusal('report_audit_not_allowed'));
 		const problems = specProblems(run.spec.dataset, run.spec);
 		if (problems.length) throw refuse(problems[0] as string);
-		const rows = await this.rows(run.spec.dataset, run.from, run.to, await this.visible(principal));
+		const dataset = run.spec.dataset;
+		const rows = (INSIGHT_REPORT_DATASETS as readonly string[]).includes(dataset)
+			? await this.insightRows(dataset as InsightReportDataset, run.from, run.to, principal)
+			: await this.rows(dataset, run.from, run.to, await this.visible(principal));
 		// Brief 26 N9: "in the last N days", this month and last month count from India's today.
 		const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 		return runReport(run.spec.dataset, rows, run.spec, run.preview ? PREVIEW_LIMIT : RUN_LIMIT, today);

@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
+	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number }> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
 	use: {
 		processMediaAsset: vi.fn(async (deps: { brandLogo(): unknown; brandColour(): Promise<unknown> }) => {
@@ -117,6 +118,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoCommunicationSwitchRepository: plain,
 		MongoCurrencyRepository: plain,
+		MongoInsightsRepository: plain,
 		MongoConsentRepository: plain,
 		MongoCustomerRepository: plain,
 		MongoLanguageRepository: class {
@@ -188,6 +190,7 @@ vi.mock('../src/search/search-release', () => ({
 }));
 vi.mock('../src/page-builder/page-go-live.worker', () => ({ composePageBuilderJobs: () => h.jobs }));
 vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
+vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
 
 import { composeMediaWorker } from '../src/worker/media-worker';
@@ -277,6 +280,19 @@ describe('the media worker’s jobs', () => {
 		}
 		const keyed = await handlers(config({ fx: { exchangeRateApiKey: 'fx-key' } }));
 		await run(keyed, 'fx-fetch-due');
+	});
+
+	it('refreshes the Business Insights summaries: changed orders often, recent ones nightly', async () => {
+		const all = await handlers();
+		expect(await run(all, 'insights-refresh')).toEqual({ orders: 0, rows: 0 });
+		h.runInsightsRefresh.mockResolvedValueOnce({ orders: 2, rows: 5 });
+		expect(await run(all, 'insights-refresh')).toEqual({ orders: 2, rows: 5 });
+		expect(await run(all, 'insights-nightly')).toEqual({ orders: 0, rows: 0 });
+		expect(h.runInsightsRefresh.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+			'changed',
+			'changed',
+			'recent',
+		]);
 	});
 
 	it('sweeps .zip files, kept files, Trash and unfinished uploads, logging only when something went', async () => {

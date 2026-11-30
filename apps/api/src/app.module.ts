@@ -19,6 +19,7 @@ import { TransfersModule } from './transfers/transfers.module';
 import { BanksModule } from './banks/banks.module';
 import { GstReportsModule } from './gst/gst-reports.module';
 import { ReportsModule } from './reports/reports.module';
+import { InsightsModule } from './insights/insights.module';
 import { AssetsModule } from './assets/assets.module';
 import { ExpenseBillsModule } from './expense-bills/expense-bills';
 import { ExportsModule } from './exports/exports.service';
@@ -116,6 +117,7 @@ export class AppModule {
 				GstSetOffModule,
 				GstReportsModule,
 				ReportsModule,
+				InsightsModule,
 				AssetsModule,
 				PayrollModule,
 				ExportsModule,

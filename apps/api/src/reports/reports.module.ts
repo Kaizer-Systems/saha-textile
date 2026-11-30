@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
+import { InsightsModule } from '../insights/insights.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LocationsModule } from '../locations/locations.module';
 
@@ -14,7 +15,7 @@ import { StatementsService } from './statements.service';
 
 /** Reports (accounts brief U, V): statements, and the report library and builder. */
 @Module({
-	imports: [LedgerModule, AccountsTemplatesModule, LocationsModule],
+	imports: [LedgerModule, AccountsTemplatesModule, LocationsModule, InsightsModule],
 	controllers: [StatementsController, ReportBuilderController, BooksExportController, CaroStockController],
 	providers: [StatementsService, ReportBuilderService, BooksReportsService, BooksExportService, CaroStockService],
 })

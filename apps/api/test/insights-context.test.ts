@@ -1,0 +1,157 @@
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+
+import { filtersOf, INSIGHTS_FRESH_MS, InsightsContext } from '../src/insights/insights-context';
+import { runInsightsRefresh } from '../src/insights/insights-refresh';
+
+import { context, fakeRepo, NOW, principal, SETTINGS } from './insights-fixtures';
+
+/** Business Insights: who may see what, fresh summaries, and the dates asked for. */
+
+describe('the shared fakes', () => {
+	it('answer the reads a test leaves alone with nothing, and save what they are given', async () => {
+		const repo = fakeRepo();
+		const range = { from: '2026-11-01', to: '2026-11-29' };
+		for (const read of [
+			repo.returnsGrouped,
+			repo.orderKinds,
+			repo.summaryLines,
+			repo.kinds,
+			repo.suppliers,
+			repo.orderPaths,
+			repo.deliveries,
+			repo.returnReasons,
+			repo.charts,
+			repo.boards,
+		])
+			expect(await read(range)).toEqual([]);
+		expect(await repo.reportNames([], [])).toEqual({ orders: {}, customers: {} });
+		expect(await repo.openingStock([], range)).toEqual(new Map());
+		expect(await repo.received([], range)).toEqual(new Map());
+		expect(await repo.undeliveredByState(range)).toEqual(new Map());
+		expect(await repo.searchMisses(range)).toEqual({ daily: true, rows: [] });
+		expect(await repo.chart('c1')).toBeNull();
+		expect(await repo.board('b1')).toBeNull();
+		const owner = { id: 'u-owner', name: 'Owner' };
+		expect(await repo.saveChart('c1', { title: 'Sales' }, owner)).toMatchObject({ id: 'c1', ownerId: 'u-owner' });
+		expect(await repo.saveBoard('b1', { title: 'Mine' }, owner)).toMatchObject({ id: 'b1', ownerName: 'Owner' });
+	});
+});
+
+describe('filtersOf', () => {
+	it('keeps the filter bar and drops dates and chart choices', () => {
+		expect(
+			filtersOf({
+				preset: 'this_fy',
+				compare: 'none',
+				dim: 'kind',
+				top: 10,
+				state: 'WB',
+				market: 'india',
+				kind: 'k1',
+			}),
+		).toEqual({ state: 'WB', market: 'india', kind: 'k1' });
+	});
+});
+
+describe('InsightsContext', () => {
+	it('reads the clock and today in India by default', () => {
+		const ctx = new InsightsContext(fakeRepo() as never, {} as never, {} as never, {} as never);
+		expect(ctx.now()).toBeInstanceOf(Date);
+		expect(ctx.today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+	});
+
+	it('opens every tab to the Administrator and named ones to other roles', async () => {
+		const ctx = context(fakeRepo(), {
+			'u-owner': { displayName: 'Owner' },
+			'u-mgr': { username: 'manager' },
+			'u-x': { email: 'x@saha-textile.test' },
+		});
+		const owner = await ctx.viewer(principal());
+		expect(owner).toMatchObject({ admin: true, name: 'Owner', roleIds: ['r-admin'] });
+		expect(owner.tabs).toEqual([
+			'overview',
+			'sales',
+			'products',
+			'customers',
+			'money',
+			'deep',
+			'boards',
+			'reports',
+		]);
+		const manager = await ctx.viewer(principal(['insights.index'], 'u-mgr'));
+		expect(manager).toMatchObject({ admin: false, name: 'manager', tabs: ['overview', 'sales'] });
+		expect((await ctx.viewer(principal([], 'u-x'))).name).toBe('x@saha-textile.test');
+		expect((await ctx.viewer(principal([], 'u-gone'))).name).toBe('u-gone');
+	});
+
+	it('is closed without a signed-in person, or when the Administrator role is missing', async () => {
+		const ctx = context(fakeRepo());
+		await expect(ctx.viewer(undefined)).rejects.toBeInstanceOf(ForbiddenException);
+		const noRole = new InsightsContext(
+			fakeRepo() as never,
+			{ findByKey: async () => null } as never,
+			{ listActiveForUser: async () => [{ roleId: 'r-admin' }] } as never,
+			{ findById: async () => null } as never,
+		);
+		expect((await noRole.viewer(principal())).admin).toBe(false);
+	});
+
+	it('refuses a tab the role does not have, and a figure that needs a permission', async () => {
+		const ctx = context(fakeRepo());
+		await expect(ctx.allow(principal(['insights.index'], 'u-mgr'), ['deep'])).rejects.toBeInstanceOf(
+			ForbiddenException,
+		);
+		const viewer = await ctx.allow(principal(['insights.index'], 'u-mgr'), ['deep', 'sales']);
+		expect(() => ctx.need(viewer, 'stock.cost')).toThrow(ForbiddenException);
+		expect(() => ctx.need({ ...viewer, permissions: new Set(['stock.cost']) }, 'stock.cost')).not.toThrow();
+	});
+
+	it('resolves dates, refusing an unknown season and passing other errors on', () => {
+		const ctx = context(fakeRepo());
+		expect(ctx.resolve({ preset: 'this_month', compare: 'none' }, SETTINGS).range).toEqual({
+			from: '2026-11-01',
+			to: '2026-11-29',
+		});
+		expect(() => ctx.resolve({ preset: 'season', season: 'gone', compare: 'none' }, SETTINGS)).toThrow(
+			BadRequestException,
+		);
+		expect(() => ctx.resolve({ preset: 'season', compare: 'none', season: 'x' }, null as never)).toThrow(TypeError);
+		expect(ctx.slice({ from: '2026-11-01', to: '2026-11-02' }, { preset: 'x', kind: 'k' })).toEqual({
+			range: { from: '2026-11-01', to: '2026-11-02' },
+			filters: { kind: 'k' },
+		});
+	});
+
+	it('answers from fresh summaries and refreshes stale ones once at a time', async () => {
+		const fresh = context(fakeRepo());
+		expect(await fresh.fresh()).toBe(NOW.toISOString());
+		let release: () => void = () => {};
+		const repo = fakeRepo({
+			refreshState: vi.fn(async () => ({
+				watermark: null,
+				refreshedAt: new Date(NOW.getTime() - INSIGHTS_FRESH_MS - 1).toISOString(),
+			})),
+			refresh: vi.fn(() => new Promise((resolve) => (release = () => resolve({ orders: 1, rows: 2 })))),
+		});
+		const ctx = context(repo);
+		const first = ctx.fresh();
+		const second = ctx.fresh();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		release();
+		expect(await first).toBe(NOW.toISOString());
+		expect(await second).toBe(NOW.toISOString());
+		expect(repo.refresh).toHaveBeenCalledTimes(1);
+		expect(repo.refresh.mock.calls[0]?.[0]).toMatchObject({ mode: 'changed', settings: SETTINGS });
+		const never = context(fakeRepo({ refreshState: vi.fn(async () => ({ watermark: null, refreshedAt: null })) }));
+		await never.fresh();
+	});
+});
+
+describe('runInsightsRefresh', () => {
+	it('refreshes with the current settings', async () => {
+		const repo = fakeRepo({ refresh: vi.fn(async () => ({ orders: 3, rows: 7 })) });
+		expect(await runInsightsRefresh(repo as never, 'recent', NOW)).toEqual({ orders: 3, rows: 7 });
+		expect(repo.refresh).toHaveBeenCalledWith({ mode: 'recent', settings: SETTINGS, now: NOW });
+	});
+});

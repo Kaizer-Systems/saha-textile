@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-templates.module';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { InsightsModule } from '../src/insights/insights.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LocationsModule } from '../src/locations/locations.module';
 import { BooksReportsService } from '../src/reports/books-reports.service';
@@ -139,6 +140,9 @@ const definition = (id: string, over: Partial<ReportDefinition> = {}): ReportDef
 		groupBy: [],
 		totals: [],
 		sort: null,
+		aggregates: {},
+		buckets: {},
+		pivot: null,
 	},
 	periodPreset: null,
 	from: '2026-11-01',
@@ -218,6 +222,10 @@ const spec = (over: Partial<ReportSpec> & Pick<ReportSpec, 'dataset' | 'columns'
 	groupBy: [],
 	totals: [],
 	sort: null,
+	// Business Insights B3: sums, no date groups and no Columns field, as a report saved before B3 reads.
+	aggregates: {},
+	buckets: {},
+	pivot: null,
 	...over,
 });
 const runOf = (s: ReportSpec, preview = false) => ({ spec: s, from: '2026-11-01', to: '2026-11-30', preview });
@@ -632,6 +640,8 @@ describe('the report routes and module', () => {
 			LedgerModule,
 			AccountsTemplatesModule,
 			LocationsModule,
+			// Business Insights B3: the sales, stock, purchase and shipment sources.
+			InsightsModule,
 		]);
 		// The reports module keeps growing; these are the ones this file is about.
 		expect(Reflect.getMetadata('controllers', ReportsModule)).toEqual(

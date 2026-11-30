@@ -21,6 +21,7 @@ import {
 	MongoNotificationTemplateRepository,
 	MongoOrderRepository,
 	MongoProductInsightSetRepository,
+	MongoInsightsRepository,
 	MongoProductRelationRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
@@ -73,6 +74,7 @@ import { MeilisearchSearch, noProductsLoaded } from '../search/meilisearch-searc
 import { catchUpSearch, drainSearchQueue, nightlySearchCheck } from '../search/search-release';
 import { composePageBuilderJobs } from '../page-builder/page-go-live.worker';
 import { fetchRatesIfDue } from '../fx/fx-fetch';
+import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
@@ -182,6 +184,16 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			logger.log(
 				`Page Builder warm ${job.pageType} (${job.at}): ${result.skipped ?? result.statuses.join(', ')}`,
 			);
+			return result;
+		},
+		'insights-refresh': async () => {
+			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'changed', now());
+			if (result.orders) logger.log(`Insights: ${result.orders} orders, ${result.rows} rows`);
+			return result;
+		},
+		'insights-nightly': async () => {
+			const result = await runInsightsRefresh(new MongoInsightsRepository(), 'recent', now());
+			logger.log(`Insights nightly: ${result.orders} orders, ${result.rows} rows`);
 			return result;
 		},
 		'fx-fetch-due': async () => {

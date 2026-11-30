@@ -78,6 +78,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	StaleRevisionError,
 } from '@saha-textile/core-domain';
 
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
@@ -943,6 +944,14 @@ export class AdminOrdersService implements OnModuleInit {
 	 * again and Shipped waits for a new one (EB-D4). Each is a row in the order's history.
 	 */
 	async eWayBillChanged(orderId: string, change: EWayBillChange): Promise<void> {
+		// The e-way bill change is already saved: if someone saved the order at that moment, read it again and apply once more.
+		await this.applyEWayBillChange(orderId, change).catch((error: unknown) => {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			return this.applyEWayBillChange(orderId, change);
+		});
+	}
+
+	private async applyEWayBillChange(orderId: string, change: EWayBillChange): Promise<void> {
 		const order = await this.get(orderId);
 		const current = order.eWayBill ?? null;
 		const eWayBill =

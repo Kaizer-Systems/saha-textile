@@ -1209,10 +1209,10 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		expect(
 			line({ kind: 'eWayBill', action: 'cancel', number: '331001234567', reason: 'dataEntryMistake' }).text,
 		).toBe('331001234567 · ewb_cancel_reason_dataEntryMistake');
-		const refresh = vi
-			.spyOn(page as unknown as { refresh: (m: string) => Promise<void> }, 'refresh')
-			.mockResolvedValue();
+		const client = (page as unknown as { queryClient: { invalidateQueries: (q: unknown) => Promise<void> } })
+			.queryClient;
+		const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
 		await page.ewbChanged();
-		expect(refresh).toHaveBeenCalledWith('ord_edoc_saved');
+		expect(invalidate).toHaveBeenCalledTimes(1);
 	});
 });

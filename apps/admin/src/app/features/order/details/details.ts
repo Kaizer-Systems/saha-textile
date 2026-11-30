@@ -1231,9 +1231,9 @@ export class Details {
 		}
 	}
 
-	/** EW1–EW7: an e-way bill action saved in its box reads the order again (its validity, vehicle and history). */
-	ewbChanged(): Promise<void> {
-		return this.refresh('ord_edoc_saved');
+	/** EW1–EW7: an e-way bill action saved in its box reads the order again; the box says what it did, so no toast here. */
+	async ewbChanged(): Promise<void> {
+		await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
 	private async refresh(message: string): Promise<void> {

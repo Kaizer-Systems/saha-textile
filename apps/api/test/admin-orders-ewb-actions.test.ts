@@ -1,5 +1,5 @@
 import { Order, OrderSettings } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
@@ -61,13 +61,15 @@ const change = (patch: Partial<EWayBillChange>): EWayBillChange => ({
 	...patch,
 });
 
-function harness(start: Order = base, withEdocs = true) {
+function harness(start: Order = base, withEdocs = true, failures: Error[] = []) {
 	let stored = start;
 	let listener: EWayBillChangeListener | null = null;
 	const service = new AdminOrdersService(
 		{
 			findById: async () => stored,
 			update: async (next: Order) => {
+				const failure = failures.shift();
+				if (failure) throw failure;
 				stored = { ...next, revision: next.revision + 1 };
 				return stored;
 			},
@@ -150,5 +152,13 @@ describe('the order follows its e-way bill (EW1–EW7)', () => {
 		await made.announce(change({ orderId: null, transferId: 'trf_1' }));
 		expect(made.stored()).toBe(base);
 		expect(() => harness(base, false)).not.toThrow();
+	});
+
+	it('applies again once when someone saved the order at that moment, and lets any other failure through', async () => {
+		const stale = harness(base, true, [new StaleRevisionError('order', 'ord_1')]);
+		await stale.announce(change({}));
+		expect(stale.stored().eWayBill?.vehicleOrDocumentNo).toBe('WB02AK4410');
+		const broken = harness(base, true, [new Error('disk full')]);
+		await expect(broken.announce(change({}))).rejects.toThrow('disk full');
 	});
 });

@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	CounterBill,
@@ -41,7 +42,11 @@ export class CounterGateway {
 	}
 
 	scan(code: string): Observable<CounterScan> {
-		return this.http.get<CounterScan>(this.api('scan'), { params: { code } });
+		// An unknown code falls back to a search by name on the page, so its refusal stays out of the global toast.
+		return this.http.get<CounterScan>(this.api('scan'), {
+			params: { code },
+			context: new HttpContext().set(QUIET_ERRORS, true),
+		});
 	}
 
 	quote(write: CounterQuoteWrite): Observable<CounterQuote> {

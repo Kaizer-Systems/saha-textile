@@ -352,7 +352,9 @@ export class AdminOrderCreateService {
 			throw new ConflictException(codedRefusal('cannot_ship', 'Remove the pieces that cannot go there', 'lines'));
 		}
 		const method = input.payment.method;
-		const off = quote.methodsOff.find((row) => row.method === method);
+		// A typed payment is off by its own method (UPI, bank transfer, card), as the quote lists it, not as "manual".
+		const shown = input.payment.method === 'manual' ? input.payment.payment.method : method;
+		const off = quote.methodsOff.find((row) => row.method === shown);
 		if (off && !(method === 'onAccount' && off.reason === 'overLimit' && this.overrideAllowed(input, rights))) {
 			throw new ConflictException(
 				codedRefusal('method_off', 'That payment method cannot be used here', 'payment', {

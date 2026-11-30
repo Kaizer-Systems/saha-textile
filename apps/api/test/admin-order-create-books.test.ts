@@ -520,6 +520,14 @@ describe('the checkout quote', () => {
 			'cashOnDelivery',
 		]);
 		expect(strict.warnings).toEqual([]);
+		// The server refuses a typed UPI payment there too, not only the screen (accounts chat's review, 30 Nov).
+		await expect(
+			harness({
+				cart: usd,
+				rateFromINR: 0.012,
+				orderSettings: { manualPaymentCurrency: 'orderCurrency', warnIndiaBillingForeignCurrency: false },
+			}).svc.create(input(typed(true)), actor, rights, NOW),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'method_off', params: { reason: 'foreignCurrency' } }] } });
 		const order = await harness({ cart: usd, rateFromINR: 0.012 }).svc.create(input(keepOpen), actor, rights, NOW);
 		expect(order.currencyRecord).toMatchObject({ code: 'USD', source: 'fetch', inrPerUnit: 83.33 });
 		expect(order.lines[0]?.lineTotalPaid).toBe(504);

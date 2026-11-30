@@ -53,8 +53,9 @@
 					</a>
 					}
 				</label>
+				<!-- keep-case: the buyer's email keeps its own case (the theme capitalises select2 text otherwise). -->
 				<select2
-					class="custom-select"
+					class="custom-select keep-case"
 					[placeholder]="(draft.buyerKind() === 'person' ? 'ord_find_customer' : 'ord_find_business') | transloco"
 					[data]="options()"
 					[value]="selected() ?? ''"

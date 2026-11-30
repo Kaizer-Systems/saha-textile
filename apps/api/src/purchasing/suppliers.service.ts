@@ -122,7 +122,7 @@ export class SuppliersService {
 	/** The supplier page (s03): tiles and the statement, with self-invoices for their reverse-charge supplies. */
 	async summary(id: string): Promise<SupplierSummary> {
 		const supplier = await this.get(id);
-		const [entries, payments, returns, selfInvoices, vouchers, expenseBills] = await Promise.all([
+		const [entries, payments, returns, allSelfInvoices, vouchers, expenseBills] = await Promise.all([
 			this.entries.forSupplier(id),
 			this.payments.forSupplier(id),
 			this.returns.forSupplier(id),
@@ -140,6 +140,8 @@ export class SuppliersService {
 				left: bill.totalINR - bill.paidINR,
 			}));
 		const expenseBillsOwed = openExpense.reduce((sum, bill) => sum + bill.left, 0);
+		// Revision 10, H2: a bill from abroad's self-invoice is a tax document only; the bill is what the supplier is owed.
+		const selfInvoices = allSelfInvoices.filter((invoice) => !invoice.expenseBillId);
 		// An issued self-invoice is owed to the supplier until its payment vouchers settle it.
 		const selfInvoicesOwed = selfInvoices
 			.filter((invoice) => invoice.status === 'issued')

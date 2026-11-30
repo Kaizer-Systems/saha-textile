@@ -24,6 +24,7 @@ import {
 	ExpenseBillWrite,
 	IsoDate,
 	PaymentVoucher,
+	SelfInvoice,
 	type ChartOfAccounts,
 	type ExpenseBill,
 	type ExpenseBillForm,
@@ -33,14 +34,18 @@ import {
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
+	inRupees,
+	inrPerUnitOf,
 	istDay,
 	ledgerClass,
 	supplierPaymentPosting,
 	termsOn,
 	type CompanyRepository,
+	type CurrencyRepository,
 	type ExpenseBillRepository,
 	type LocationRepository,
 	type PaymentVoucherRepository,
+	type SelfInvoiceRepository,
 	type SupplierRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -51,9 +56,11 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	COMPANY_REPOSITORY,
+	CURRENCY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
+	SELF_INVOICE_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
@@ -107,6 +114,14 @@ export class ExpenseBillsService {
 		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** Brief 26 B2: TDS deducted with a payment (rent, professional fees…). */
 		@Optional() @Inject(TdsService) private readonly tds: Pick<TdsService, 'prepare'> | null = null,
+		/** Brief 26 revision 10, H2: the self-invoice a bill from abroad makes when posted. */
+		@Optional()
+		@Inject(SELF_INVOICE_REPOSITORY)
+		private readonly selfInvoices: Pick<SelfInvoiceRepository, 'insert' | 'get' | 'save'> | null = null,
+		/** H2: Settings › Currencies, to fill in a foreign bill's rate. */
+		@Optional()
+		@Inject(CURRENCY_REPOSITORY)
+		private readonly currencies: Pick<CurrencyRepository, 'listAll'> | null = null,
 	) {}
 
 	/** B2: a payment's TDS, worked out now and kept with its voucher. */
@@ -128,10 +143,11 @@ export class ExpenseBillsService {
 
 	/** EB1's choices: active locations with the GSTIN they bill under, and the expense ledgers by name. */
 	async form(): Promise<ExpenseBillForm> {
-		const [locations, registrations, chart] = await Promise.all([
+		const [locations, registrations, chart, currencies] = await Promise.all([
 			this.locations.list(),
 			this.company.listRegistrations(),
 			this.ledger.chart(),
+			this.currencies ? this.currencies.listAll() : [],
 		]);
 		const today = istDay(new Date());
 		return {
@@ -150,6 +166,10 @@ export class ExpenseBillsService {
 			ledgers: expenseLedgers(chart)
 				.map((l) => ({ id: l.id, name: l.name }))
 				.sort((a, b) => a.name.localeCompare(b.name)),
+			// H2: today's rate of each currency set up (rupees per unit), to fill in a foreign bill's rate.
+			currencies: currencies
+				.filter((c) => c.code !== 'INR')
+				.map((c) => ({ code: c.code, inrPerUnit: inrPerUnitOf(c.rateFromINR) })),
 		};
 	}
 
@@ -166,8 +186,14 @@ export class ExpenseBillsService {
 		if (!location) throw refuse('location_unknown');
 		const ledgers = new Set(expenseLedgers(await this.ledger.chart()).map((l) => l.id));
 		if (write.lines.some((l) => !ledgers.has(l.expenseLedgerId))) throw refuse('expense_bill_not_an_expense');
-		if (!supplier.gstin && write.lines.some((l) => l.gstRatePct > 0)) throw refuse('use_self_invoice');
-		if (write.lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
+		// Revision 10, H2: a supplier outside India bills in its own currency; its GST is ours under reverse charge.
+		const abroad = supplier.abroad ?? null;
+		const currency = write.currency ?? abroad?.currency ?? 'INR';
+		if (currency !== 'INR' && !abroad) throw refuse('expense_bill_rupees_in_india');
+		if (currency !== 'INR' && !write.rateINR) throw refuse('expense_bill_rate_needed');
+		const lines = currency === 'INR' ? write.lines : inRupees(write.lines, Number(write.rateINR));
+		if (!abroad && !supplier.gstin && lines.some((l) => l.gstRatePct > 0)) throw refuse('use_self_invoice');
+		if (lines.some((l) => l.credit === 'claim' && l.gstRatePct > 0)) {
 			const registration = (await this.company.listRegistrations()).find(
 				(r) => r.id === location.gstRegistrationId,
 			);
@@ -175,13 +201,22 @@ export class ExpenseBillsService {
 			if (termsOn(registration, write.billDate)?.kind === 'composition')
 				throw refuse('expense_bill_composition_no_credit');
 		}
-		const interState = !!supplier.gstin && supplier.gstin.slice(0, 2) !== location.stateCode;
+		// An import of services is always inter-State (IGST).
+		const interState = !!abroad || (!!supplier.gstin && supplier.gstin.slice(0, 2) !== location.stateCode);
 		return {
+			lines,
 			supplierName: supplier.shortName || supplier.legalName,
 			supplierGstin: supplier.gstin ?? null,
 			dueOn: addDays(write.billDate, supplier.paymentTermsDays),
 			interState,
-			...expenseBillTotals(write.lines, interState),
+			reverseCharge: !!abroad,
+			...(currency === 'INR'
+				? {}
+				: {
+						currency,
+						foreignTotal: Math.round(lines.reduce((sum, l) => sum + (l.foreignAmount ?? 0), 0) * 100) / 100,
+					}),
+			...expenseBillTotals(lines, interState, !!abroad),
 		};
 	}
 
@@ -246,12 +281,16 @@ export class ExpenseBillsService {
 				context,
 				by,
 			);
+			const selfInvoice = bill.reverseCharge
+				? await this.importSelfInvoice({ ...bill, number }, voucher.id, by, now, context)
+				: null;
 			return this.saved(
 				{
 					...bill,
 					number,
 					status: 'posted',
 					voucherId: voucher.id,
+					...(selfInvoice ? { selfInvoiceId: selfInvoice.id, selfInvoiceNumber: selfInvoice.number } : {}),
 					postedAt: now.toISOString(),
 					postedBy: by,
 					updatedAt: now.toISOString(),
@@ -292,12 +331,104 @@ export class ExpenseBillsService {
 					by,
 				);
 			const at = now.toISOString();
+			// H2: the bill's self-invoice goes with it (its posting was the bill's, reversed above).
+			const made =
+				bill.selfInvoiceId && this.selfInvoices
+					? { invoices: this.selfInvoices, invoice: await this.selfInvoices.get(bill.selfInvoiceId, context) }
+					: null;
+			if (made?.invoice)
+				await made.invoices.save(
+					{
+						...made.invoice,
+						status: 'cancelled',
+						cancelReason: reason,
+						cancelledAt: at,
+						cancelledBy: by,
+						updatedAt: at,
+						updatedBy: by,
+					},
+					made.invoice.version,
+					context,
+				);
 			return this.saved(
 				{ ...bill, status: 'cancelled', cancelledAt: at, cancelReason: reason, updatedAt: at },
 				bill.version,
 				context,
 			);
 		});
+	}
+
+	/**
+	 * Revision 10, H2: a bill from a supplier outside India is an import of services. Posting it makes the self-invoice
+	 * under reverse charge (IGST Act s.5(3)), issued the bill's day with its own number; its posting is the bill's own
+	 * voucher, and it is never paid or cancelled by itself.
+	 */
+	private async importSelfInvoice(
+		bill: ExpenseBill & { number: string },
+		voucherId: string,
+		by: string | null,
+		now: Date,
+		context: Parameters<ExpenseBillRepository['save']>[2],
+	): Promise<SelfInvoice> {
+		if (!this.selfInvoices) throw refuse('self_invoices_unavailable');
+		const [supplier, location] = await Promise.all([
+			this.suppliers.findById(bill.supplierId),
+			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
+		]);
+		const first = bill.lines[0] as ExpenseBill['lines'][number];
+		const number = await this.numbers.issue('selfInvoice', context, new Date(`${bill.billDate}T06:30:00Z`));
+		const at = now.toISOString();
+		const tax = Math.round((bill.igstINR + bill.blockedTaxINR) * 100) / 100;
+		const invoice = SelfInvoice.parse({
+			id: `si_${randomUUID()}`,
+			number,
+			status: 'issued',
+			supplierId: bill.supplierId,
+			supplierName: bill.supplierName,
+			supplierAddress: supplier ? [supplier.address.line, supplier.address.city].filter(Boolean).join(', ') : '',
+			supplierStateCode: supplier?.stateCode ?? '96',
+			rule: {
+				templateCode: 'RS-RCM',
+				templateVersion: 1,
+				key: 'import_of_services',
+				name: 'Import of services (supplier outside India)',
+				code: first.sac,
+				ratePercent: Math.max(...bill.lines.map((l) => l.gstRatePct)),
+				expenseRole: 'indirect_expenses',
+				source: 'IGST Act s.5(3); notification 10/2017-Integrated Tax (Rate), entry 1',
+			},
+			forMonth: bill.billDate.slice(0, 7),
+			receivedOn: bill.billDate,
+			date: bill.billDate,
+			locationId: bill.locationId,
+			gstRegistrationId: location?.gstRegistrationId ?? null,
+			placeOfSupply: location?.stateCode ?? '',
+			interState: true,
+			taxableINR: bill.taxableINR,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR: tax,
+			taxINR: tax,
+			totalINR: Math.round((bill.taxableINR + tax) * 100) / 100,
+			paidINR: 0,
+			paymentVouchers: [],
+			late: false,
+			journalVoucherId: voucherId,
+			importOfServices: true,
+			expenseBillId: bill.id,
+			cancelReason: null,
+			version: 0,
+			createdAt: at,
+			createdBy: by,
+			updatedAt: at,
+			updatedBy: by,
+			issuedAt: at,
+			issuedBy: by,
+			cancelledAt: null,
+			cancelledBy: null,
+		});
+		await this.selfInvoices.insert(invoice, context);
+		return invoice;
 	}
 
 	/** The payment vouchers that paid a bill, newest last. */

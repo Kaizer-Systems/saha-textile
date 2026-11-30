@@ -423,6 +423,15 @@ describe('paying it: a payment voucher (D3)', () => {
 			s.service.pay(issued.id, pay({ amountINR: 0.004 + 60_000 }) as never, owner, NOW),
 		).resolves.toBeDefined();
 	});
+
+	it('refuses paying or cancelling one a bill from abroad made: that goes through the bill (revision 10, H2)', async () => {
+		const s = setup();
+		const issued = await issueOne(s);
+		const fromBill = { ...issued, expenseBillId: 'eb_do', importOfServices: true };
+		s.invoices.set(issued.id, fromBill);
+		await expect(s.service.pay(issued.id, pay() as never, owner, NOW)).rejects.toThrow('self_invoice_from_bill');
+		expect((await s.service.cancelProblems(fromBill, owner))[0]).toBe('self_invoice_from_bill');
+	});
 });
 
 describe('cancelling a self-invoice', () => {

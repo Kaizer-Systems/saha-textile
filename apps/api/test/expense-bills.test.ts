@@ -267,6 +267,7 @@ describe('the form’s choices and the bill’s checks (EB1)', () => {
 				{ id: 'led_audit', name: 'Audit fees' },
 				{ id: 'led_rent', name: 'Rent' },
 			],
+			currencies: [],
 		});
 	});
 

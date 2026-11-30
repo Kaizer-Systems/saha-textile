@@ -347,6 +347,8 @@ export class SelfInvoicesService {
 	async pay(id: string, write: SelfInvoicePayWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const invoice = await this.get(id);
 		if (invoice.status !== 'issued') throw new ConflictException(accountsRefusal('self_invoice_not_issued'));
+		// Revision 10, H2: a bill from abroad's self-invoice is paid and cancelled through its bill.
+		if (invoice.expenseBillId) throw new ConflictException(accountsRefusal('self_invoice_from_bill'));
 		if (write.version !== invoice.version) throw new ConflictException(accountsRefusal('self_invoice_changed'));
 		const tds = await this.tdsFor(write, invoice.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
@@ -426,7 +428,10 @@ export class SelfInvoicesService {
 		const month = (invoice.date ?? invoice.receivedOn).slice(0, 7);
 		const [superAdmin, filings] = await Promise.all([this.ledger.isSuperAdmin(principal), this.filings.list()]);
 		const monthFiled = filings.some((f) => f.gstRegistrationId === invoice.gstRegistrationId && f.month === month);
-		return selfInvoiceCancelProblems(invoice, { superAdmin, monthFiled });
+		return [
+			...(invoice.expenseBillId ? ['self_invoice_from_bill'] : []),
+			...selfInvoiceCancelProblems(invoice, { superAdmin, monthFiled }),
+		];
 	}
 
 	/** A super admin cancels an unpaid issued self-invoice while its month isn't filed; its posting is reversed. */

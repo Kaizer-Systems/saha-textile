@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-11-30'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -60,6 +60,13 @@ The self-invoice is made at the person's current location, else the first of the
 | Cancel       | the self-invoice's posting, reversed                      |                                                                |
 
 The input tax stays in Input GST (reverse charge) until the reverse-charge tax is paid in cash with the month's return (GSTR-3B 3.1(d) and 4A(3)).
+
+### Made by a bill from abroad
+
+A bill from a supplier outside India makes its own self-invoice when posted (Expense bills, "A bill from a supplier
+outside India"): an import of services, `importOfServices` and `expenseBillId` set, its posting the bill's voucher. GSTR-3B
+claims it in 4(A)(2) rather than 4(A)(3). Paying or cancelling it here is refused (`self_invoice_from_bill`); its bill
+is paid and cancelled instead, and the supplier's statement leaves it out.
 
 ## Payment vouchers
 

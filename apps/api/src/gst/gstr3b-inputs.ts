@@ -74,6 +74,8 @@ export class Gstr3bInputs {
 				igst: paise(s.igstINR),
 				cgst: paise(s.cgstINR),
 				sgst: paise(s.sgstINR),
+				// Revision 10, H2: claimed in 4(A)(2).
+				importOfServices: !!s.importOfServices,
 			})),
 			twoBImported: twoB.doc !== null,
 			itc2b: claimFrom2b(twoB.rows),

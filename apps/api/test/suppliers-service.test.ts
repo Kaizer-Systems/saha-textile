@@ -127,6 +127,18 @@ function setup(options: { hasDocuments?: boolean } = {}) {
 	};
 	const selfInvoices = {
 		forSupplier: async () => [
+			// Revision 10, H2: a bill from abroad's self-invoice is a tax document only, never owed again.
+			{
+				status: 'issued',
+				taxableINR: 4_041.6,
+				paidINR: 0,
+				number: 'SI/2',
+				date: '2026-11-01',
+				id: 'si_do',
+				rule: { name: 'Import of services' },
+				cancelledAt: null,
+				expenseBillId: 'eb_do',
+			},
 			{
 				status: 'issued',
 				taxableINR: 60_000,

@@ -3,8 +3,8 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
-search_keywords: expense bill service bill rent software CA fees courier SAC input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
+last_verified: '2026-11-30'
+search_keywords: expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
     - packages/core-domain/src/ledger/expense-bills.ts
@@ -44,6 +44,26 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 - **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft simply; a posted bill by
   posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry is. The number is kept and
   never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its payment vouchers first.
+
+## A bill from a supplier outside India
+
+A supplier whose Where they are is outside India (Purchases › Suppliers) has no GSTIN or State; it is saved with GST's
+code for places outside India (`96`) and the currency it bills in. Its bills are an import of services, so the GST is
+ours to pay under reverse charge, always IGST:
+
+- **Currency and rate.** The bill is in the supplier's currency (`currency`) at a rate in rupees per unit (`rateINR`),
+  the bill date's rate from Settings › Currencies filled in (`GET /admin/expense-bills/form` gives `currencies`) and
+  changeable to the rate charged. Each line's `foreignAmount` becomes its taxable value in rupees on the server, to
+  the paisa; `foreignTotal` keeps the bill as billed. A supplier in India bills in rupees only
+  (`expense_bill_rupees_in_india`), and any other currency needs a rate (`expense_bill_rate_needed`).
+- **Reverse charge.** The bill is marked `reverseCharge` and inter-State. The supplier is owed the taxable value only;
+  posting debits each expense, input tax under reverse charge (claimable lines) and credits tax payable under reverse
+  charge (all of it, blocked tax joining the expense's cost) and the supplier.
+- **The self-invoice.** Posting also issues the self-invoice for the reverse charge (SI number, the bill's day), an
+  import of services on the bill's own voucher (`importOfServices`, `expenseBillId`). GSTR-3B counts it in 3.1(d) and
+  claims it in 4(A)(2). It is paid and cancelled through its bill (`self_invoice_from_bill`), and the supplier's
+  statement shows the bill, not the self-invoice. Cancelling the bill cancels its self-invoice.
+- TDS under section 195 stays off until the CA answers D12.8.
 
 ## Paying
 

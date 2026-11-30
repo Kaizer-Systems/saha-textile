@@ -8961,6 +8961,7 @@
 	"si_problem_self_invoice_not_draft": "এই সেলফ-ইনভয়েস আর খসড়া নেই।",
 	"si_problem_self_invoice_not_issued": "শুধু ইস্যু হওয়া সেলফ-ইনভয়েসেই টাকা দেওয়া বা বাতিল করা যায়।",
 	"si_problem_self_invoice_paid": "এতে টাকা দেওয়া হয়েছে, তাই বাতিল করা যায় না।",
+	"si_problem_self_invoice_from_bill": "এই সেলফ-ইনভয়েস ভারতের বাইরের সাপ্লায়ারের একটা বিল থেকে তৈরি। ওই বিলেই টাকা দিন বা সেটা বাতিল করুন।",
 	"si_problem_self_invoice_needs_a_location": "এটি করার মতো আপনার কোনও লোকেশন নেই।",
 	"si_problem_self_invoice_needs_a_gstin": "আপনার লোকেশনের GSTIN নেই; রিভার্স চার্জ রেজিস্টার্ড ক্রেতার উপরেই বর্তায়।",
 	"pv_title": "পেমেন্ট ভাউচার",

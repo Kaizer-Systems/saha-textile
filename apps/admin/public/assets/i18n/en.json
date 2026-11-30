@@ -8961,6 +8961,7 @@
 	"si_problem_self_invoice_not_draft": "This self-invoice is no longer a draft.",
 	"si_problem_self_invoice_not_issued": "Only an issued self-invoice can be paid or cancelled.",
 	"si_problem_self_invoice_paid": "Something has been paid on it, so it can't be cancelled.",
+	"si_problem_self_invoice_from_bill": "This self-invoice was made by a bill from a supplier outside India. Pay or cancel that bill instead.",
 	"si_problem_self_invoice_needs_a_location": "You have no location to make it at.",
 	"si_problem_self_invoice_needs_a_gstin": "Your location has no GSTIN; reverse charge falls on a registered buyer.",
 	"pv_title": "Payment voucher",

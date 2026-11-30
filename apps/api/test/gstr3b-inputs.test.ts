@@ -129,6 +129,8 @@ function build(
 	const selfInvoices = {
 		issuedForGstin: vi.fn(async (_registration: string, _from: string, _to: string) => [
 			{ taxableINR: 600, igstINR: 0, cgstINR: 54, sgstINR: 54 },
+			// Revision 10, H2: a bill from abroad's self-invoice, claimed in 4(A)(2).
+			{ taxableINR: 4_041.6, igstINR: 727.49, cgstINR: 0, sgstINR: 0, importOfServices: true },
 		]),
 	};
 	const ledger = {
@@ -168,7 +170,10 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			pageSize: 200,
 		});
 		expect(books).toEqual({
-			selfInvoices: [{ taxable: 60_000, igst: 0, cgst: 5_400, sgst: 5_400 }],
+			selfInvoices: [
+				{ taxable: 60_000, igst: 0, cgst: 5_400, sgst: 5_400, importOfServices: false },
+				{ taxable: 404_160, igst: 72_749, cgst: 0, sgst: 0, importOfServices: true },
+			],
 			twoBImported: true,
 			// The matched row and the accepted bill only in 2B; the pending one claims nothing.
 			itc2b: { igst: 500, cgst: 0, sgst: 0 },

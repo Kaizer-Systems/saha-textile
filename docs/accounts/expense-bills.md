@@ -4,12 +4,13 @@ description: Bills from registered suppliers for services and expenses (rent, so
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-11-30'
-search_keywords: expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
+search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
     - packages/core-domain/src/ledger/expense-bills.ts
     - packages/core-domain/src/gst/gst-schemes.ts
     - apps/api/src/expense-bills/expense-bills.ts
+    - apps/api/src/expense-bills/supplier-prepayments.ts
     - apps/admin/src/app/features/purchasing/expense-bill
 ---
 
@@ -77,6 +78,55 @@ with the same fields as a self-invoice's payment and issues a payment voucher (P
 creditors debited, the bank (or cash) credited at the bill's location. The bill keeps `paidINR` and its vouchers
 (`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
 posting and the bill is owed that much again. Those vouchers sit under the "Supplier bills" chip.
+
+## Paying before the bill
+
+A supplier's form says how a recharge paid before their bills is billed (`rechargeStyle`, brief 26 revision 10, H3):
+
+| Choice                                                   | Example    | In the books                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Held as an advance; their monthly bill is set against it | Shiprocket | **Pay in advance** on the supplier page issues a payment voucher: Advances to suppliers debited, the bank credited. The bill's Pay pop-up first offers **Set against the advance**: Sundry creditors debited, Advances to suppliers credited, and the bill's `paidINR` and `setOffs` grow. |
+| They bill at each recharge; we use it up monthly         | MSG91      | The recharge bill's line goes to **Prepaid expenses** (offered on every line, chosen by itself for such a supplier). **Used this month** moves the amount used, from their usage report, to the expense ledger set on the supplier.                                                        |
+
+`GET /admin/suppliers/:id/prepayments` gives the advance held (advance vouchers less set-offs, never below nothing),
+the set-offs, what is still prepaid (the supplier's posted lines on Prepaid expenses less its uses) and each use.
+`POST /admin/suppliers/:id/advances`, `POST /admin/expense-bills/:id/set-off` and
+`POST /admin/suppliers/:id/prepaid-use` post them (`accounts.edit`), each refused in a locked month and written to the
+edit log. An advance's payment voucher can be cancelled only while nothing of it was set against a bill
+(`payment_voucher_advance_used`). Advances to suppliers, Prepaid expenses and TDS receivable come with the shared chart's
+version 10 (Loans and advances), and are made at first use on books set up before it. TDS on an advance (194C) waits
+for the CA (D12.7).
+
+## Their credit and debit notes
+
+**Record their credit note** on a posted bill (`POST /admin/expense-bills/:id/credit-notes`, brief 26 revision 10, H4)
+takes their note's number and date and how much of each line it takes off, never more than is left of a line. Its
+voucher is the bill's own posting for those lines the other way round: the expense (and any blocked tax in it) and the
+input tax go down at the billed location, and Sundry creditors is debited. The bill keeps the note in `creditNotes`,
+and `creditedINR` lowers what is owed everywhere (the supplier page, unpaid bills, Pay). On a paid bill the supplier
+then owes us. A bill with a credit note can't be cancelled. GSTR-3B takes the credit back through 2B's credit note row.
+A credit note on a bill from abroad is refused for now (`expense_bill_note_reverse_charge`): its self-invoice would
+change too, which waits for the CA.
+
+**Record their debit note** opens a new expense bill linked to the first (`againstBillId`, a posted bill of the same
+supplier): their extra charge is a further bill with its own number and date. Stock bills keep their own purchase
+returns and debit notes.
+
+## Equipment on a bill
+
+A line can be a **fixed asset** instead of an expense (H5): its kind (Accounts › Fixed assets' categories), the day it
+was put to use and where it is used. The line is booked to its kind's ledger under Fixed assets (made the first time
+it is needed). Posting the bill adds each such line to the register at its cost (the taxable value, with the tax when
+its credit is blocked) with its kind's Schedule II life, tax rate and a 5% residual, its purchase already in the books
+through the bill; the bill keeps the tags (`assets`). A bill with assets can't be cancelled.
+
+## The bill's files
+
+A saved bill keeps the supplier's files beside it (H6): their bill, a scan, the remittance papers. **Add a file** picks
+from the media library or this computer, up to 20, and × takes one off (`GET` and `POST /admin/expense-bills/:id/attachments`
+with the whole new list and the bill's version); each opens in a new tab and is never printed. A self-invoice keeps its
+files the same way (`/admin/accounts/self-invoices/:id/attachments`). Paying a bill from abroad can keep the CA's
+Form 15CB certificate as a file with the payment's remittance record (`form15cbMediaId`).
 
 ## Where they count
 

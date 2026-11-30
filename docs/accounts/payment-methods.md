@@ -4,7 +4,7 @@ description: Settings › Payment methods, where every way a customer pays is se
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-11-30'
-search_keywords: payment methods instruments card machine pos terminal id tid merchant id mid pine labs mswipe upi qr code google pay phonepe courier cash on delivery shiprocket pays into bank clearing money on its way to the bank record payment business receipt counter take payment which settlements payout file setup to finish
+search_keywords: location where was this payment taken store manager default machine move store day-end by machine payments report fee invoices from charges go to payment methods instruments card machine pos terminal id tid merchant id mid pine labs mswipe upi qr code google pay phonepe courier cash on delivery shiprocket pays into bank clearing money on its way to the bank record payment business receipt counter take payment which settlements payout file setup to finish
 source_of_truth:
     - packages/contracts/src/payment-methods.ts
     - packages/core-domain/src/payments/payment-methods.ts
@@ -63,6 +63,19 @@ A UPI or QR code, a card machine or a courier can't take a payment until it, or 
 | Orders › Create order › Payment | UPI, Card and Bank transfer are one card per method, with its kind's icon, then the same field before the reference. Rows used only at a store are not listed, since a new order has no store yet; the server checks the pick against the store the order is routed to. |
 
 With only one usable instrument it is shown, not asked. A payment keeps `methodId`, `instrumentId`, the method's printed name and the instrument's name then (`instrumentName`, such as "Pine Labs › Plutus 2"), which the admin's Payments card shows and no print does. The server checks the pick again (`resolve`) and marks the rows used. Screens fall back to their fixed lists when the methods can't be read; a card machine's payment always needs a method.
+
+## By location (revision 11)
+
+Brief 26 revision 11 (approved 30 Nov) ties every level to its places:
+
+- **A location on every level (L1).** A method may be All locations. A row inside a method names where it is used (stores, Online, or both), only places inside the level above's (`placeRefusal`: `payment_method_place_needed`, `payment_method_place_outside`). A card machine (a row with a terminal ID) is one device at one store (`payment_method_machine_one_store`). The table's **Location** column reads "All locations", the stores, or Online, and a location filter sits above the tree for people with several places.
+- **Who sets it up (L3).** Owners and admins who may see every location change everything. Anyone else (a store manager) gets the methods and only the rows at their own stores, each under the nearest row they see (`shownToStore`), can add a machine or QR code inside a method at their stores, and can't add or change a method or mark a row Online (`payment_method_owner_only`, `payment_method_not_your_store`). The view says so (`scoped`, `mayEdit`, `places`).
+- **The list follows where the payment is taken (L2, Q-b).** `GET /admin/payment-methods/choices?screen=&locationId=` takes the store the payment was taken at (absent: not at a store, so only rows marked Online and rows used everywhere), never the order's ships-from location (`usedHere`). A method whose rows are all elsewhere is still offered there with no list, posting to its own bank. Transfers offer the banks used at that store, or everywhere.
+- **Where was this payment taken? (K3).** The shared admin pieces `app-payment-place` and `app-payment-method-picker` (`shared/ui/payment-method-picker`) are used by Record payment, business receipts and Create order: staff tied to one store, or anyone whose header chip is on a store, use that store unasked; on All locations the pop-up asks first (the stores and "Not at a store", the person's last answer kept on the device). Each payment keeps `placeLocationId` and `placeName` (null: not at a store); the server checks the place (`payment_place_not_yours`, `payment_place_unknown`) and, when none is sent, uses the person's chip store (`placeOf`).
+- **A store's default, and the last one used (Q-d, K5).** A row can be the default at its stores (one per method per store, `defaultAt`; ticking one clears the others there). Lists mark it (`isDefault`) and preselect it, after the person's own last choice at that place (kept on their device); the counter preselects it too. When a store has machines, a plain Card can't be marked without one (Q-c).
+- **Moving a machine (Q-e, K6).** A used row whose place changes asks the day it moves (`movesOn`); its earlier places are kept (`placesBefore`) and every rule reads the place on the day (`ownPlaceOn`, `usedAtOf(rows, id, day)`), so payments and payouts before the move keep the old store.
+- **A location switched off or closed (Q-f).** Its rows are off with it (`location_off`) and leave Setup to finish (`rowsNeedingBank(rows, activeLocationIds)`).
+- **Day-end and reports (K7, K9).** The counter summary adds card and UPI by machine and QR code taken at the store that day (`byInstrument`, from `listMarkedReceived`), and the report builder has a **Payments by location, method and machine** source (`payments`).
 
 ## Payouts
 

@@ -15,7 +15,7 @@ import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { ExpenseBillFormPage, blankExpenseLine, expenseLineWrite, type ExpenseFormLine } from './bill-form';
+import { ExpenseBillFormPage, blankExpenseLine, expenseLineWrite, parseRate, type ExpenseFormLine } from './bill-form';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
 import type { ExpenseBill } from '@saha-textile/contracts';
@@ -256,6 +256,15 @@ describe('an expense line as the form holds it, and as the API takes it (EB1)', 
 			blockedClause: '10(4)',
 		});
 		expect(expenseLineWrite(line({ taxable: 'fifty' }), false).taxableINR).toBe(0);
+	});
+});
+
+describe('the rate of a bill from abroad (brief 26 revision 10, H2)', () => {
+	it('reads up to six decimals, with ₹, commas and spaces left out, and nothing else', () => {
+		expect([parseRate('83.3333'), parseRate(' ₹ 1,083.123456 '), parseRate('84')]).toEqual([
+			83.3333, 1_083.123456, 84,
+		]);
+		expect([parseRate('83.1234567'), parseRate('x'), parseRate('')]).toEqual([null, null, null]);
 	});
 });
 

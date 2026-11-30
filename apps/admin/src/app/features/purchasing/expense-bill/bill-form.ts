@@ -68,6 +68,16 @@ export function owedOn(bill: Pick<ExpenseBill, 'totalINR' | 'paidINR' | 'credite
 }
 
 /**
+ * A rate in rupees for one unit of another currency (brief 26 revision 10, H2): up to six decimals, as banks and
+ * Settings › Currencies give them. Found in the browser check: read as a rupee amount (two decimals at most), the
+ * day's rate 83.3333 was refused and every line of a bill from abroad came to ₹0.
+ */
+export function parseRate(text: string): number | null {
+	const cleaned = text.replace(/[₹,\s]/g, '');
+	return /^\d+(\.\d{1,6})?$/.test(cleaned) ? Number(cleaned) : null;
+}
+
+/**
  * The line as the API takes it; a value that can't be read counts as ₹0 (the form won't save it). On a bill in another
  * currency (brief 26 revision 10, H2) the line's amount is in that currency, and its rupees are worked at `rateINR`.
  */
@@ -241,7 +251,7 @@ export class ExpenseBillFormPage {
 	readonly abroad = computed(() => this.supplier()?.abroad ?? null);
 	readonly currency = computed(() => this.abroad()?.currency ?? 'INR');
 	readonly foreign = computed(() => this.currency() !== 'INR');
-	readonly rateINR = computed(() => (this.foreign() ? parseRupees(this.rate()) : null));
+	readonly rateINR = computed(() => (this.foreign() ? parseRate(this.rate()) : null));
 	/** The day's rate of the bill's currency from Settings › Currencies, when it is set up. */
 	readonly dayRate = computed(
 		() => this.options.data()?.currencies?.find((c) => c.code === this.currency())?.inrPerUnit ?? null,
@@ -298,7 +308,8 @@ export class ExpenseBillFormPage {
 	/** H2: the day's rate filled in when a supplier abroad is chosen and none is typed yet. */
 	fillDayRate(): void {
 		const rate = this.dayRate();
-		if (this.foreign() && !this.rate() && rate) this.rate.set(String(rate));
+		// Four decimals, as the RBI reference rate is given; a rate worked out (1 ÷ 0.012) can run to many more.
+		if (this.foreign() && !this.rate() && rate) this.rate.set(String(Math.round(rate * 10_000) / 10_000));
 	}
 
 	/** "18%: CGST 2,250.00 · SGST 2,250.00", or IGST; nothing at 0%. */

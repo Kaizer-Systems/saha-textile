@@ -209,6 +209,9 @@ describe('a bill from a supplier outside India (H2)', () => {
 		page.fillDayRate();
 		expect(page.rate()).toBe('84.05');
 		expect(page.rateReady()).toBe(true);
+		// Found in the browser check: a rate with four decimals (the day's rate 83.3333) is read, not refused.
+		page.rate.set('83.3333');
+		expect(page.writeLines()[0]).toMatchObject({ taxableINR: 4_000, foreignAmount: 48 });
 		page.rate.set('x');
 		expect(page.writeLines()[0]?.taxableINR).toBe(0);
 		expect(page.rateReady()).toBe(false);

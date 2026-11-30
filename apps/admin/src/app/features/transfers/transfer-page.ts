@@ -14,6 +14,7 @@ import { TRANSFER_KEYS, TransfersGateway, transferProblemKey } from '@core/trans
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 
 import { quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
 
@@ -33,7 +34,7 @@ interface Count {
  */
 @Component({
 	selector: 'app-transfer-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView],
 	templateUrl: './transfer-page.html',
 })
 export class TransferPage {

@@ -459,6 +459,13 @@
 								{{ t.ewayBillNumber ?? ('tr_eway_from' | transloco: { from: rupees(t.ewayBillFromINR) })
 								}}
 							</span>
+							@if (t.ewayBillNumber && t.status !== 'packing') {
+							<app-ewb-actions
+								[transferId]="t.id"
+								[facts]="true"
+								(changed)="transfer.refetch()"
+							/>
+							}
 						</li>
 						<li class="py-1">
 							<b>{{ 'tr_value_at_cost' | transloco }}</b>

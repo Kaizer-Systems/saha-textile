@@ -60,6 +60,7 @@ Cost layers placed before locations carry no location; they count as the default
 - **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax.
 - **To another GSTIN (N8):** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate. The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
 - **Another State needs a registration at each end.** A location in another State with no GST registration of its own can't send or receive a transfer; within one State such a location shares the challan path.
+- **The e-way bill.** The number typed at packing becomes an e-way bill record when the goods leave, against the challan or the branch invoice, so the transfer's page offers Update vehicle, Extend and Cancel on it (see [E-invoice and e-way bill](../gst-edocs/overview.md#after-an-e-way-bill-is-made)). A new vehicle replaces the one typed at packing; a cancelled bill clears the transfer's number. Each change is in the audit log as `transfer.eway_bill_partB`, `…_extend` or `…_cancel`.
 
 ## Receiving
 

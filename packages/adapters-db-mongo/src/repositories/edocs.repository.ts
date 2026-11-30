@@ -51,6 +51,27 @@ export class MongoEDocRepository implements EDocRepository {
 		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
 	}
 
+	async findActiveByOrder(kind: 'eInvoice' | 'eWayBill', orderId: string): Promise<EDocument | null> {
+		const doc = await EDocumentModel.findOne({ kind, orderId, status: 'active' })
+			.sort({ createdAt: -1 })
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;
+	}
+
+	async eWayBillsEnding(from: string, to: string, limit: number): Promise<EDocument[]> {
+		const docs = await EDocumentModel.find({
+			kind: 'eWayBill',
+			status: 'active',
+			validUntil: { $gt: from, $lte: to },
+		})
+			.sort({ validUntil: 1, _id: 1 })
+			.limit(limit)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => EDocument.parse({ ...strip(doc), id: doc._id }));
+	}
+
 	async findById(id: string): Promise<EDocument | null> {
 		const doc = await EDocumentModel.findById(id).lean<AggregateDoc>().exec();
 		return doc ? EDocument.parse({ ...strip(doc), id: doc._id }) : null;

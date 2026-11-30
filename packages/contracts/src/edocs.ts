@@ -233,3 +233,131 @@ export const GstinDetails = z.object({
 	blockedForEWayBill: z.boolean(),
 });
 export type GstinDetails = z.infer<typeof GstinDetails>;
+
+/*
+ * E-way bill actions brief (P6Yw7mXHGqsZ3xBTYyYRdm, approved 30 Nov 2026): after an e-way bill exists, its vehicle can
+ * change (Part B), its validity can be extended, and it can be cancelled. By hand (EB-D2), each pop-up also takes what
+ * the portal now shows, so our record matches it.
+ */
+
+/** How the goods travel: a road vehicle needs its number; rail, air and ship need the transport document. */
+export const EWayBillMove = z.enum(['road', 'rail', 'air', 'ship']);
+export type EWayBillMove = z.infer<typeof EWayBillMove>;
+
+const vehicle = z
+	.string()
+	.trim()
+	.transform((value) => value.toUpperCase().replace(/[\s-]/g, ''))
+	.pipe(z.string().regex(/^[A-Z0-9]{4,15}$/, { message: 'vehicle_shape' }))
+	.nullable()
+	.default(null);
+
+/** EW2: why the vehicle changed (the e-way bill system's four). */
+export const EWayBillPartBReason = z.enum(['breakdown', 'transhipment', 'firstTime', 'other']);
+export type EWayBillPartBReason = z.infer<typeof EWayBillPartBReason>;
+
+export const EWayBillPartBWrite = z
+	.object({
+		mode: EWayBillMove,
+		vehicleNo: vehicle,
+		transportDocNo: z.string().trim().max(15).nullable().default(null),
+		transportDocDate: IsoDate.nullable().default(null),
+		fromPlace: z.string().trim().min(1).max(50),
+		fromStateCode: GstStateCode,
+		reason: EWayBillPartBReason,
+		remark: z.string().trim().max(50).default(''),
+		/** EB-D2: saved after doing it on the portal; a new valid-until only if the portal shows one. */
+		byHand: z.boolean().default(false),
+		validUntil: IsoDateTime.optional(),
+		portalPdfId: Id.nullable().optional(),
+	})
+	.superRefine((write, ctx) => {
+		if (write.mode === 'road' && !write.vehicleNo)
+			ctx.addIssue({ code: 'custom', message: 'vehicle_needed', path: ['vehicleNo'] });
+		if (write.mode !== 'road' && (!write.transportDocNo || !write.transportDocDate))
+			ctx.addIssue({ code: 'custom', message: 'transport_document_needed', path: ['transportDocNo'] });
+	});
+export type EWayBillPartBWrite = z.infer<typeof EWayBillPartBWrite>;
+
+/** EW3: why the validity is extended (the e-way bill system's five). */
+export const EWayBillExtendReason = z.enum(['naturalCalamity', 'lawAndOrder', 'transhipment', 'accident', 'other']);
+export type EWayBillExtendReason = z.infer<typeof EWayBillExtendReason>;
+
+export const EWayBillExtendWrite = z
+	.object({
+		/** On the move (with how it travels), or held in transit (on the road, in a warehouse, elsewhere). */
+		goods: z.enum(['moving', 'inTransit']),
+		mode: EWayBillMove.default('road'),
+		vehicleNo: vehicle,
+		transportDocNo: z.string().trim().max(15).nullable().default(null),
+		transportDocDate: IsoDate.nullable().default(null),
+		heldAt: z.enum(['road', 'warehouse', 'other']).default('warehouse'),
+		place: z.string().trim().min(1).max(50),
+		pin: z
+			.string()
+			.trim()
+			.regex(/^\d{6}$/, { message: 'pin_shape' }),
+		stateCode: GstStateCode,
+		remainingKm: z.number().int().min(1).max(4_000),
+		reason: EWayBillExtendReason,
+		remark: z.string().trim().max(50).default(''),
+		byHand: z.boolean().default(false),
+		/** By hand: the new valid-until the portal gave. */
+		validUntil: IsoDateTime.optional(),
+		portalPdfId: Id.nullable().optional(),
+	})
+	.superRefine((write, ctx) => {
+		if (write.goods === 'moving' && write.mode === 'road' && !write.vehicleNo)
+			ctx.addIssue({ code: 'custom', message: 'vehicle_needed', path: ['vehicleNo'] });
+		if (write.goods === 'moving' && write.mode !== 'road' && (!write.transportDocNo || !write.transportDocDate))
+			ctx.addIssue({ code: 'custom', message: 'transport_document_needed', path: ['transportDocNo'] });
+		if (write.byHand && !write.validUntil)
+			ctx.addIssue({ code: 'custom', message: 'valid_until_needed', path: ['validUntil'] });
+	});
+export type EWayBillExtendWrite = z.infer<typeof EWayBillExtendWrite>;
+
+/** EW4: cancel within 24 hours; by hand once it is cancelled on the portal. */
+export const EWayBillCancelWrite = EDocCancel.extend({ byHand: z.boolean().default(false) });
+export type EWayBillCancelWrite = z.infer<typeof EWayBillCancelWrite>;
+
+/** Why an action can't be used now, shown greyed with its reason (EW1). */
+export const EWayBillClosedWhy = z.enum([
+	'cancelled',
+	'ended',
+	'tooEarly',
+	'tooLate',
+	'past360Days',
+	'past24Hours',
+	'noValidity',
+	'notPermitted',
+]);
+export type EWayBillClosedWhy = z.infer<typeof EWayBillClosedWhy>;
+
+const ActionState = z.object({ open: z.boolean(), why: EWayBillClosedWhy.nullable() });
+
+/** EW1: an e-way bill and what can be done with it now, judged on the server's clock in India time. */
+export const EWayBillActions = z.object({
+	document: EDocument,
+	/** The GSTIN's e-way bill path is connected and tested: the pop-ups send instead of asking for the portal's answer. */
+	connected: z.boolean(),
+	partB: ActionState,
+	extend: ActionState.extend({ from: IsoDateTime.nullable(), until: IsoDateTime.nullable() }),
+	cancel: ActionState.extend({ until: IsoDateTime.nullable() }),
+	/** Print e-way bill (EW1): a link to the portal's PDF attached by hand; none when nothing was attached. */
+	pdfUrl: z.string().nullable().optional(),
+});
+export type EWayBillActions = z.infer<typeof EWayBillActions>;
+
+/** EW5: an e-way bill ending soon (or ended within 8 hours) whose goods aren't delivered yet, for the list's warning. */
+export const EWayBillEnding = z.object({
+	document: EDocument,
+	orderNumber: z.string().nullable(),
+	transferId: Id.nullable(),
+	transferNumber: z.string().nullable(),
+});
+export type EWayBillEnding = z.infer<typeof EWayBillEnding>;
+
+export const EWayBillActionsQuery = z
+	.object({ orderId: Id.optional(), transferId: Id.optional() })
+	.refine((query) => !!query.orderId !== !!query.transferId, { message: 'order_or_transfer' });
+export type EWayBillActionsQuery = z.infer<typeof EWayBillActionsQuery>;

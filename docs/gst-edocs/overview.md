@@ -3,11 +3,12 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-23'
-search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal
+last_verified: '2026-11-30'
+search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
     - packages/core-domain/src/edocs/edoc-rules.ts
+    - packages/core-domain/src/edocs/ewb-actions.ts
     - packages/core-domain/src/ports/edocs.port.ts
     - packages/adapters-gst-edocs/src
     - apps/api/src/edocs
@@ -64,19 +65,48 @@ Keys are entered in Settings and sealed with AES-256-GCM under the server key `E
 
 ## API
 
-| Method | Path                                             | Permission       |
-| ------ | ------------------------------------------------ | ---------------- |
-| GET    | `/admin/edocs/settings`                          | `setting.index`  |
-| PUT    | `/admin/edocs/settings`                          | `edocs.settings` |
-| PUT    | `/admin/edocs/keys`                              | `edocs.settings` |
-| DELETE | `/admin/edocs/keys/:path`                        | `edocs.settings` |
-| POST   | `/admin/edocs/keys/:path/test`                   | `edocs.settings` |
-| GET    | `/admin/edocs/documents?kind=eInvoice\|eWayBill` | `order.index`    |
-| GET    | `/admin/edocs/activity`                          | `edocs.settings` |
+| Method | Path                                                     | Permission       |
+| ------ | -------------------------------------------------------- | ---------------- |
+| GET    | `/admin/edocs/settings`                                  | `setting.index`  |
+| PUT    | `/admin/edocs/settings`                                  | `edocs.settings` |
+| PUT    | `/admin/edocs/keys`                                      | `edocs.settings` |
+| DELETE | `/admin/edocs/keys/:path`                                | `edocs.settings` |
+| POST   | `/admin/edocs/keys/:path/test`                           | `edocs.settings` |
+| GET    | `/admin/edocs/documents?kind=eInvoice\|eWayBill`         | `order.index`    |
+| GET    | `/admin/edocs/activity`                                  | `edocs.settings` |
+| GET    | `/admin/edocs/e-way-bills/actions?orderId=\|transferId=` | `order.index`    |
+| GET    | `/admin/edocs/e-way-bills/ending`                        | `order.index`    |
+| POST   | `/admin/edocs/:id/e-way-bill/part-b`                     | `edocs.generate` |
+| POST   | `/admin/edocs/:id/e-way-bill/extend`                     | `edocs.generate` |
+| POST   | `/admin/edocs/:id/e-way-bill/cancel`                     | `edocs.cancel`   |
 
 The order page keeps its existing endpoints: `POST /admin/orders/:id/e-invoice/raise` and `/e-way-bill/raise` go through `EDocsOrderBridge`, and `PUT /admin/orders/:id/e-invoice` and `/e-way-bill` record what was entered by hand.
 
 With tax invoices switched on, Generate on a packed order issues the order's tax invoice first, and the e-document is recorded against it. An automatic e-invoice sends that invoice as it is; see [Tax invoices](../accounts/tax-invoices.md).
+
+## After an e-way bill is made
+
+Three actions change an active e-way bill: **Update vehicle** (Part B), **Extend** and **Cancel**. The shared `app-ewb-actions` component shows them under an order's or transfer's e-way bill, each greyed with its reason when it can't be used now. `eWayBillActionsAt` in core decides what is open, on the server's clock in India time:
+
+| Action         | Open                                                                                 | Closed reason                                      |
+| -------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| Update vehicle | While the bill is active and its validity hasn't ended                               | `ended`, `cancelled`                               |
+| Extend         | From 8 hours before "valid until" to 8 hours after, and within 360 days of making it | `tooEarly`, `tooLate`, `past360Days`, `noValidity` |
+| Cancel         | Within 24 hours of making it                                                         | `past24Hours`, `noValidity`                        |
+
+Update vehicle and Extend need `edocs.generate`, Cancel needs `edocs.cancel`; without them the reason is `notPermitted`.
+
+**Connected or by hand.** When the GSTIN's e-way bill path is automatic and tested, each pop-up sends the call (`VEHEWB`, `EXTENDVALIDITY`, `CANEWB`, or the provider's equivalents) and saves the answer. On the by-hand path the pop-up lists the portal steps, then saves what the portal now shows: the new valid-until and, optionally, the portal's PDF (kept as `portalPdfId`; **Print e-way bill** opens it). A connection that doesn't answer returns `edoc_unavailable`, and the pop-up turns into the by-hand one with what was typed kept. A refusal from the system is shown in its own words (`ewb_refused:<message>`). When the courier is the bill's transporter and the system lets only the courier change Part B, the by-hand pop-up records what the courier did.
+
+**Rail, air and ship** need the transport document number and date instead of a vehicle number; a road vehicle needs its number (letters and digits, spaces and hyphens dropped). On Extend, goods held in transit (on the road, in a warehouse, other) send no vehicle.
+
+**Keeping copies in step.** Every change writes a row in the activity log, refusals included. `EDocsService.eWayBillChanged` then tells each listener: the order keeps its own copy of the number, validity and vehicle, and a transfer keeps its number and vehicle. A cancelled bill clears the copy, so an order still to ship needs a new e-way bill before Shipped.
+
+**Transfers.** The e-way bill number typed on a transfer's pack pop-up becomes a record when the goods leave: against the branch invoice (another GSTIN) or the delivery challan (same GSTIN), with the vehicle as Part B when it reads as a registration number. Its validity isn't known at dispatch; the portal's is saved with Update vehicle by hand, and Extend waits for it.
+
+**The E-way bills list** warns about each bill ending within a day, or ended less than 8 hours ago, whose goods are still on their way (the order isn't delivered or cancelled, the transfer isn't received). Each warning's **Extend** opens the same pop-up.
+
+Cancelling an e-invoice isn't offered: it would cancel its tax invoice too.
 
 ## Printing
 

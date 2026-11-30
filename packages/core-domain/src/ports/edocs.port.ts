@@ -114,6 +114,10 @@ export interface EDocRepository {
 	saveSettings(settings: EDocSettings, expectedUpdatedAt: string | null): Promise<EDocSettings>;
 	/** The active record of a kind for a document, if any. */
 	findActive(kind: 'eInvoice' | 'eWayBill', documentId: string): Promise<EDocument | null>;
+	/** E-way bill actions (EW1): an order's active record of a kind, whichever of its invoices it was made for. */
+	findActiveByOrder(kind: 'eInvoice' | 'eWayBill', orderId: string): Promise<EDocument | null>;
+	/** E-way bill actions (EW5): active e-way bills whose validity ends after `from` and by `to`, soonest first. */
+	eWayBillsEnding(from: string, to: string, limit: number): Promise<EDocument[]>;
 	findById(id: string): Promise<EDocument | null>;
 	insert(doc: EDocument): Promise<void>;
 	replace(doc: EDocument): Promise<void>;

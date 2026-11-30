@@ -10,6 +10,7 @@ import {
 	type EDocSettingsWrite,
 	EDocument,
 	type Order,
+	type StockTransfer,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
@@ -34,6 +35,25 @@ const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
 	ewbProvider: 'eWayBill',
 };
 const NEEDS_PUBLIC_KEY = new Set<AutomaticEDocPath>(['irpDirect', 'ewbDirect']);
+
+/**
+ * E-way bill actions brief (EW1–EW4): a change to an e-way bill after it was made, for the order or transfer that keeps
+ * its own copy (number, valid until, vehicle). A cancelled bill clears that copy, so Shipped waits for a new one (EB-D4).
+ */
+export interface EWayBillChange {
+	orderId: string | null;
+	transferId: string | null;
+	action: 'partB' | 'extend' | 'cancel';
+	ewbNumber: string;
+	validUntil: string | null;
+	vehicleOrDocumentNo: string | null;
+	reason: string;
+	remark: string;
+	byHand: boolean;
+	by: string;
+	at: string;
+}
+export type EWayBillChangeListener = (change: EWayBillChange) => Promise<void>;
 
 export interface EDocSettingsView {
 	gstin: string | null;
@@ -316,6 +336,85 @@ export class EDocsService {
 			durationMs: null,
 			by,
 		});
+	}
+
+	/**
+	 * E-way bill actions brief (EW6): a branch transfer's e-way bill, entered on the pack pop-up, kept as a record at
+	 * dispatch so Update vehicle, Extend and Cancel work on it. Made by hand on the portal; its validity is unknown
+	 * until the portal's is saved (Update vehicle by hand), so Extend waits for it.
+	 */
+	async recordForTransfer(
+		transfer: Pick<
+			StockTransfer,
+			'id' | 'number' | 'ewayBillNumber' | 'branchInvoice' | 'challanNumber' | 'valueINR' | 'vehicle'
+		>,
+		party: { name: string; gstin: string | null },
+		by: string,
+		now = new Date(),
+	): Promise<void> {
+		const gstin = transfer.branchInvoice?.fromGstin ?? (await this.gstin());
+		if (!transfer.ewayBillNumber || !gstin) return;
+		const at = now.toISOString();
+		const active = await this.repo.findActive('eWayBill', transfer.id);
+		if (active)
+			await this.repo.replace({
+				...active,
+				status: 'cancelled',
+				cancellation: { reason: 'replaced', remark: 'Entered again', at, by },
+			});
+		const vehicleNo = transfer.vehicle.toUpperCase().replace(/[\s-]/g, '');
+		const documentNumber = transfer.branchInvoice?.number ?? transfer.challanNumber ?? transfer.number;
+		await this.repo.insert(
+			EDocument.parse({
+				id: randomUUID(),
+				kind: 'eWayBill',
+				gstin,
+				documentType: transfer.branchInvoice ? 'taxInvoice' : 'deliveryChallan',
+				documentId: transfer.id,
+				documentNumber,
+				documentDate: istDay(at),
+				orderId: null,
+				partyName: party.name,
+				partyGstin: party.gstin ?? gstin,
+				valueINR: transfer.branchInvoice?.totalINR ?? transfer.valueINR,
+				path: 'manual',
+				status: 'active',
+				ewbNumber: transfer.ewayBillNumber,
+				generatedAt: at,
+				validUntil: null,
+				partB: {
+					mode: 'road',
+					// A registration number has letters and digits; words such as "our van" are left out.
+					vehicleNo: /^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{4,15}$/.test(vehicleNo) ? vehicleNo : null,
+					distanceKm: 0,
+				},
+				createdAt: at,
+				createdBy: by,
+			}),
+		);
+		await this.log({
+			gstin,
+			path: 'manual',
+			action: 'manualEntry',
+			documentNumber,
+			ok: true,
+			code: null,
+			message: null,
+			durationMs: null,
+			by,
+		});
+	}
+
+	private readonly ewbListeners: EWayBillChangeListener[] = [];
+
+	/** EW1–EW4: orders and transfers keep their copy of an e-way bill in step by listening here. */
+	onEWayBillChange(listener: EWayBillChangeListener): void {
+		this.ewbListeners.push(listener);
+	}
+
+	/** Tells each listener, one after another, about a change already saved on the record. */
+	async eWayBillChanged(change: EWayBillChange): Promise<void> {
+		for (const listener of this.ewbListeners) await listener(change);
 	}
 
 	/** A validity filter is judged against now. */

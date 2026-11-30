@@ -7,6 +7,8 @@ import {
 	Inject,
 	Injectable,
 	NotFoundException,
+	type OnModuleInit,
+	Optional,
 } from '@nestjs/common';
 import type {
 	InventoryCostLayer,
@@ -59,6 +61,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
+import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { previewDocument } from '../documents/document-previews';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -95,7 +98,7 @@ const freeOf = (row: { onHand: number; held: number; reserved: number } | undefi
  * ones held). Each step writes stock, books and the audit log in one transaction.
  */
 @Injectable()
-export class TransfersService {
+export class TransfersService implements OnModuleInit {
 	constructor(
 		@Inject(TRANSFER_REPOSITORY) private readonly repo: TransferRepository,
 		@Inject(STOCK_MOVEMENT)
@@ -114,7 +117,31 @@ export class TransfersService {
 		private readonly reach: LocationsService,
 		private readonly numbers: DocumentNumbersService,
 		private readonly ledger: LedgerService,
+		@Optional()
+		@Inject(EDocsService)
+		private readonly edocs: Pick<EDocsService, 'onEWayBillChange' | 'recordForTransfer'> | null = null,
 	) {}
+
+	/** EW6: a change to a transfer's e-way bill (Update vehicle, Extend, Cancel) keeps the transfer's copy in step. */
+	onModuleInit(): void {
+		this.edocs?.onEWayBillChange((change) => this.eWayBillChanged(change));
+	}
+
+	/** A cancelled bill clears the transfer's number (EB-D4); a new vehicle replaces the one typed at packing. */
+	async eWayBillChanged(change: EWayBillChange): Promise<void> {
+		const transfer = change.transferId ? await this.repo.get(change.transferId) : null;
+		if (!transfer) return;
+		const saved = await this.repo.save(
+			{
+				...transfer,
+				ewayBillNumber: change.action === 'cancel' ? null : change.ewbNumber,
+				vehicle: (change.action !== 'cancel' && change.vehicleOrDocumentNo) || transfer.vehicle,
+				updatedAt: change.at,
+			},
+			transfer.version,
+		);
+		await this.log(change.by, `transfer.eway_bill_${change.action}`, saved);
+	}
 
 	private async scope(principal: AuthenticatedPrincipal | undefined): Promise<Scope> {
 		const scope = await this.reach.scope(principal);
@@ -140,7 +167,7 @@ export class TransfersService {
 		};
 	}
 
-	private async log(by: string | null, action: string, transfer: StockTransfer, context: TransactionContext) {
+	private async log(by: string | null, action: string, transfer: StockTransfer, context?: TransactionContext) {
 		await this.audit.append(
 			{
 				id: `aud_${randomUUID()}`,
@@ -415,7 +442,7 @@ export class TransfersService {
 	): Promise<StockTransfer> {
 		const scope = await this.scope(principal);
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
+		const result = await this.tx.withTransaction(async (context) => {
 			const transfer = await this.get(id, context);
 			if (!this.inReach(scope, transfer.fromLocationId))
 				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
@@ -444,6 +471,22 @@ export class TransfersService {
 			await this.log(scope.userId, 'transfer.dispatch', saved, context);
 			return saved;
 		});
+		if (result.status === 'in_transit' && result.ewayBillNumber)
+			await this.recordEWayBill(result, scope.userId, now);
+		return result;
+	}
+
+	/** EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. */
+	private async recordEWayBill(transfer: StockTransfer, by: string | null, now: Date): Promise<void> {
+		if (!this.edocs) return;
+		// Locations are switched off, never deleted, and the dispatch has just read this one.
+		const to = (await this.locations.list()).find((l) => l.id === transfer.toLocationId) as Location;
+		await this.edocs.recordForTransfer(
+			transfer,
+			{ name: to.name, gstin: transfer.branchInvoice?.toGstin ?? null },
+			by ?? 'system',
+			now,
+		);
 	}
 
 	private async registrationOf(location: Location | undefined) {

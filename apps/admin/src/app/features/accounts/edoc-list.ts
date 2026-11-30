@@ -10,9 +10,10 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { EWayBillActionsView, ewbWhen } from '@shared/ui/ewb-actions/ewb-actions';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
-import type { DashboardPeriodQuery } from '@saha-textile/contracts';
+import type { DashboardPeriodQuery, EWayBillEnding } from '@saha-textile/contracts';
 
 type Tab = 'active' | 'endsSoon' | 'ended' | 'cancelled';
 const DAY = 86_400_000;
@@ -49,7 +50,7 @@ export function periodRange(q: DashboardPeriodQuery, now = new Date()): { from?:
  */
 @Component({
 	selector: 'app-edoc-list',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, DatePipe, DecimalPipe],
+	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, DatePipe, DecimalPipe, EWayBillActionsView],
 	templateUrl: './edoc-list.html',
 })
 export class EDocListPage {
@@ -85,6 +86,26 @@ export class EDocListPage {
 				}),
 			),
 	}));
+
+	/** EW5: bills ending soon, or just ended, whose goods are still on their way; each warning offers Extend. */
+	readonly endingQuery = injectQuery(() => ({
+		queryKey: EDOC_KEYS.ewbEnding,
+		queryFn: () => firstValueFrom(this.gateway.eWayBillsEnding()),
+		enabled: this.kind() === 'eWayBill',
+	}));
+	readonly ending = computed(() => (this.kind() === 'eWayBill' ? (this.endingQuery.data() ?? []) : []));
+	readonly when = ewbWhen;
+
+	/** Ended already, but still within the 8 hours it can be extended. */
+	ended(e: EWayBillEnding): boolean {
+		return !!e.document.validUntil && Date.parse(e.document.validUntil) <= Date.now();
+	}
+
+	/** After an Extend from a warning, the warnings and the list read again. */
+	refresh(): void {
+		void this.endingQuery.refetch();
+		void this.query.refetch();
+	}
 
 	readonly rows = computed(() => this.query.data()?.rows ?? []);
 	readonly pages = computed(() => Math.max(1, Math.ceil((this.query.data()?.total ?? 0) / 25)));

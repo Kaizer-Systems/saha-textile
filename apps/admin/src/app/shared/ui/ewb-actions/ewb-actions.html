@@ -1,0 +1,615 @@
+<!-- E-way bill actions brief (approved 30 Nov 2026), EW1: the buttons under an e-way bill, each greyed with why. -->
+@if (view.data(); as v) { @if (v.document.status === 'active') { @if (link()) {
+<!-- EW5: the E-way bills list's warning names only Extend, opening the same pop-up. -->
+<a
+	href="javascript:void(0)"
+	class="fw-bold"
+	id="ewb_extend_link"
+	[class.text-muted]="!v.extend.open"
+	[title]="v.extend.why ? ('ewb_why_' + v.extend.why | transloco) : ''"
+	(click)="v.extend.open && open(extendPopup, v.connected)"
+>
+	{{ 'ewb_extend' | transloco }}
+</a>
+} @else {
+<div class="mt-2">
+	@if (facts()) {
+	<p
+		class="small mb-2"
+		id="ewb_facts"
+	>
+		{{ v.document.validUntil ? ('ewb_valid_until' | transloco: { time: when(v.document.validUntil) }) :
+		('ewb_no_validity' | transloco) }} @if (v.document.partB?.vehicleNo ?? v.document.partB?.transportDocNo; as
+		moved) { · {{ 'ewb_part_b' | transloco: { what: moved } }} }
+	</p>
+	} @if (v.extend.open) {
+	<div
+		class="alert alert-warning d-flex align-items-start mb-2 gap-2 py-2"
+		id="ewb_ends_soon"
+		role="status"
+	>
+		<i class="ri-alarm-warning-line mt-1"></i>
+		<span>{{ 'ewb_ends_at' | transloco: { time: when(v.document.validUntil) } }}</span>
+	</div>
+	}
+	<div class="d-flex flex-wrap gap-2">
+		@if (v.pdfUrl) {
+		<a
+			class="btn btn-outline btn-sm"
+			id="ewb_print"
+			target="_blank"
+			rel="noopener"
+			[href]="v.pdfUrl"
+		>
+			{{ 'ewb_print' | transloco }}
+		</a>
+		}
+		<button
+			type="button"
+			class="btn btn-outline btn-sm"
+			id="ewb_part_b"
+			[disabled]="!v.partB.open"
+			[title]="v.partB.why ? ('ewb_why_' + v.partB.why | transloco) : ''"
+			(click)="open(partBPopup, v.connected)"
+		>
+			{{ 'ewb_update_vehicle' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-sm"
+			id="ewb_extend"
+			[class.btn-theme]="v.extend.open"
+			[class.btn-outline]="!v.extend.open"
+			[disabled]="!v.extend.open"
+			[title]="v.extend.why ? ('ewb_why_' + v.extend.why | transloco) : ''"
+			(click)="open(extendPopup, v.connected)"
+		>
+			{{ 'ewb_extend' | transloco }}
+		</button>
+		@if (v.cancel.open || v.cancel.why === 'notPermitted') {
+		<button
+			type="button"
+			class="btn btn-outline btn-sm text-danger"
+			id="ewb_cancel"
+			[disabled]="!v.cancel.open"
+			[title]="v.cancel.why ? ('ewb_why_' + v.cancel.why | transloco) : ''"
+			(click)="open(cancelPopup, v.connected)"
+		>
+			{{ 'ewb_cancel' | transloco }}
+		</button>
+		}
+	</div>
+	<p
+		class="help-text mt-1 mb-0"
+		id="ewb_hints"
+	>
+		@if (v.extend.why === 'tooEarly') {
+		<span>{{ 'ewb_hint_extend_from' | transloco: { from: when(v.extend.from) } }}</span>
+		} @if (v.cancel.open) {
+		<span>{{ 'ewb_hint_cancel_until' | transloco: { until: when(v.cancel.until) } }}</span>
+		} @if (v.cancel.why === 'past24Hours') {
+		<span>{{ 'ewb_hint_cancel_gone' | transloco }}</span>
+		}
+	</p>
+</div>
+}
+
+<!-- EW2: Update the vehicle. -->
+<ng-template #partBPopup>
+	<div class="modal-header">
+		<h2>{{ 'ewb_partb_title' | transloco }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		@if (byHand()) {
+		<div class="alert alert-info d-flex align-items-start gap-2">
+			<i class="ri-information-line mt-1"></i>
+			<span>{{ 'ewb_by_hand_alert' | transloco }}</span>
+		</div>
+		<ol class="small mb-3">
+			<li>{{ 'ewb_partb_step1' | transloco: { number: v.document.ewbNumber } }}</li>
+			<li>{{ 'ewb_partb_step2' | transloco }}</li>
+			<li>{{ 'ewb_partb_step3' | transloco }}</li>
+		</ol>
+		}
+		<div class="row g-3">
+			<ng-container *ngTemplateOutlet="moveFields" />
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_partb_reason"
+				>
+					{{ 'ewb_why' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_partb_reason"
+					[ngModel]="form().partBReason"
+					(ngModelChange)="set('partBReason', $event)"
+				>
+					@for (r of partBReasons; track r) {
+					<option [value]="r">{{ 'ewb_partb_reason_' + r | transloco }}</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_from_place"
+				>
+					{{ 'ewb_from_place' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="ewb_from_place"
+					maxlength="50"
+					[ngModel]="form().fromPlace"
+					(ngModelChange)="set('fromPlace', $event)"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_from_state"
+				>
+					{{ 'ewb_state' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_from_state"
+					[ngModel]="form().fromStateCode"
+					(ngModelChange)="set('fromStateCode', $event)"
+				>
+					@for (s of states; track s.code) {
+					<option [value]="s.code">{{ s.name }}</option>
+					}
+				</select>
+			</div>
+			@if (byHand()) {
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_partb_valid"
+				>
+					{{ 'ewb_valid_until_portal' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					type="datetime-local"
+					id="ewb_partb_valid"
+					[ngModel]="form().validUntil"
+					(ngModelChange)="set('validUntil', $event)"
+				/>
+				<p class="help-text mb-0">{{ 'ewb_valid_until_portal_help' | transloco }}</p>
+			</div>
+			}
+			<ng-container *ngTemplateOutlet="remarkField" />
+			@if (byHand()) {
+			<ng-container *ngTemplateOutlet="pdfField" />
+			}
+		</div>
+		@if (byHand()) {
+		<ul class="small text-muted mt-3 mb-0">
+			<li>{{ 'ewb_partb_changes' | transloco }}</li>
+		</ul>
+		} @else {
+		<div class="alert alert-info mt-3 mb-0">{{ 'ewb_connected_partb' | transloco }}</div>
+		}
+		<ng-container *ngTemplateOutlet="problemLine" />
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="ewb_partb_save"
+			[disabled]="busy()"
+			(click)="submit('partB', v.document.id)"
+		>
+			{{ (byHand() ? 'ewb_save' : 'ewb_update') | transloco }}
+		</button>
+	</div>
+</ng-template>
+
+<!-- EW3: Extend the validity. -->
+<ng-template #extendPopup>
+	<div class="modal-header">
+		<h2>{{ 'ewb_extend_title' | transloco: { number: v.document.ewbNumber } }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="alert alert-warning mb-3">
+			{{ 'ewb_window' | transloco: { until: when(v.document.validUntil), from: when(v.extend.from), to:
+			when(v.extend.until) } }}
+		</div>
+		@if (byHand()) {
+		<ol class="small mb-3">
+			<li>{{ 'ewb_extend_step1' | transloco }}</li>
+			<li>{{ 'ewb_extend_step2' | transloco }}</li>
+		</ol>
+		}
+		<div class="row g-3">
+			<div class="col-12">
+				<span class="form-label d-block">{{ 'ewb_goods' | transloco }}</span>
+				@for (g of ['moving', 'inTransit']; track g) {
+				<div class="form-check form-check-inline">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="ewb_goods"
+						[id]="'ewb_goods_' + g"
+						[checked]="form().goods === g"
+						(change)="set('goods', $any(g))"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'ewb_goods_' + g"
+					>
+						{{ 'ewb_goods_' + g | transloco }}
+					</label>
+				</div>
+				}
+			</div>
+			@if (form().goods === 'moving') {
+			<ng-container *ngTemplateOutlet="moveFields" />
+			} @else {
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_held_at"
+				>
+					{{ 'ewb_held_at' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_held_at"
+					[ngModel]="form().heldAt"
+					(ngModelChange)="set('heldAt', $event)"
+				>
+					@for (h of ['road', 'warehouse', 'other']; track h) {
+					<option [value]="h">{{ 'ewb_held_' + h | transloco }}</option>
+					}
+				</select>
+			</div>
+			}
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_place"
+				>
+					{{ 'ewb_place_now' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="ewb_place"
+					maxlength="50"
+					[ngModel]="form().place"
+					(ngModelChange)="set('place', $event)"
+				/>
+			</div>
+			<div class="col-md-3">
+				<label
+					class="form-label"
+					for="ewb_pin"
+				>
+					{{ 'ewb_pin' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="ewb_pin"
+					inputmode="numeric"
+					maxlength="6"
+					[ngModel]="form().pin"
+					(ngModelChange)="set('pin', $event)"
+				/>
+			</div>
+			<div class="col-md-3">
+				<label
+					class="form-label"
+					for="ewb_state"
+				>
+					{{ 'ewb_state' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_state"
+					[ngModel]="form().stateCode"
+					(ngModelChange)="set('stateCode', $event)"
+				>
+					@for (s of states; track s.code) {
+					<option [value]="s.code">{{ s.name }}</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_remaining"
+				>
+					{{ 'ewb_remaining' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="ewb_remaining"
+					inputmode="numeric"
+					[ngModel]="form().remainingKm"
+					(ngModelChange)="set('remainingKm', $event)"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_extend_reason"
+				>
+					{{ 'ewb_why' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_extend_reason"
+					[ngModel]="form().extendReason"
+					(ngModelChange)="set('extendReason', $event)"
+				>
+					@for (r of extendReasons; track r) {
+					<option [value]="r">{{ 'ewb_extend_reason_' + r | transloco }}</option>
+					}
+				</select>
+			</div>
+			@if (byHand()) {
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_extend_valid"
+				>
+					{{ 'ewb_new_valid_until' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					type="datetime-local"
+					id="ewb_extend_valid"
+					[ngModel]="form().validUntil"
+					(ngModelChange)="set('validUntil', $event)"
+				/>
+			</div>
+			}
+			<ng-container *ngTemplateOutlet="remarkField" />
+			@if (byHand()) {
+			<ng-container *ngTemplateOutlet="pdfField" />
+			}
+		</div>
+		@if (!byHand()) {
+		<div class="alert alert-info mt-3 mb-0">{{ 'ewb_connected_extend' | transloco }}</div>
+		}
+		<ng-container *ngTemplateOutlet="problemLine" />
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="ewb_extend_save"
+			[disabled]="busy()"
+			(click)="submit('extend', v.document.id)"
+		>
+			{{ (byHand() ? 'ewb_save' : 'ewb_extend') | transloco }}
+		</button>
+	</div>
+</ng-template>
+
+<!-- EW4: Cancel the e-way bill. -->
+<ng-template #cancelPopup>
+	<div class="modal-header">
+		<h2>{{ 'ewb_cancel_title' | transloco: { number: v.document.ewbNumber } }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="modal()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="alert alert-warning mb-3">{{ 'ewb_cancel_rule' | transloco: { until: when(v.cancel.until) } }}</div>
+		@if (byHand()) {
+		<p class="small">{{ 'ewb_cancel_step' | transloco }}</p>
+		}
+		<div class="row g-3">
+			<div class="col-md-6">
+				<label
+					class="form-label"
+					for="ewb_cancel_reason"
+				>
+					{{ 'ewb_why' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ewb_cancel_reason"
+					[ngModel]="form().cancelReason"
+					(ngModelChange)="set('cancelReason', $event)"
+				>
+					@for (r of cancelReasons; track r) {
+					<option [value]="r">{{ 'ewb_cancel_reason_' + r | transloco }}</option>
+					}
+				</select>
+			</div>
+			<ng-container *ngTemplateOutlet="remarkField" />
+		</div>
+		<ul class="small text-muted mt-3 mb-0">
+			<li>{{ 'ewb_cancel_changes' | transloco }}</li>
+		</ul>
+		<ng-container *ngTemplateOutlet="problemLine" />
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal()"
+		>
+			{{ 'ewb_keep' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-outline text-danger"
+			id="ewb_cancel_save"
+			[disabled]="busy()"
+			(click)="submit('cancel', v.document.id)"
+		>
+			{{ 'ewb_cancel_confirm' | transloco }}
+		</button>
+	</div>
+</ng-template>
+} }
+
+<!-- Shared by the pop-ups: how the goods travel (a vehicle by road, a transport document otherwise). -->
+<ng-template #moveFields>
+	<div class="col-md-6">
+		<label
+			class="form-label"
+			for="ewb_mode"
+		>
+			{{ 'ewb_mode' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="ewb_mode"
+			[ngModel]="form().mode"
+			(ngModelChange)="set('mode', $event)"
+		>
+			@for (m of moves; track m) {
+			<option [value]="m">{{ 'ewb_mode_' + m | transloco }}</option>
+			}
+		</select>
+	</div>
+	@if (form().mode === 'road') {
+	<div class="col-md-6">
+		<label
+			class="form-label"
+			for="ewb_vehicle"
+		>
+			{{ 'ewb_vehicle' | transloco }}
+		</label>
+		<input
+			class="form-control text-uppercase"
+			id="ewb_vehicle"
+			maxlength="15"
+			[ngModel]="form().vehicleNo"
+			(ngModelChange)="set('vehicleNo', $event)"
+		/>
+	</div>
+	} @else {
+	<div class="col-md-6">
+		<label
+			class="form-label"
+			for="ewb_doc_no"
+		>
+			{{ 'ewb_doc_no' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			id="ewb_doc_no"
+			maxlength="15"
+			[ngModel]="form().transportDocNo"
+			(ngModelChange)="set('transportDocNo', $event)"
+		/>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label"
+			for="ewb_doc_date"
+		>
+			{{ 'ewb_doc_date' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			type="date"
+			id="ewb_doc_date"
+			[ngModel]="form().transportDocDate"
+			(ngModelChange)="set('transportDocDate', $event)"
+		/>
+	</div>
+	}
+</ng-template>
+<ng-template #remarkField>
+	<div class="col-12">
+		<label
+			class="form-label"
+			for="ewb_remark"
+		>
+			{{ 'ewb_remarks' | transloco }}
+		</label>
+		<input
+			class="form-control"
+			id="ewb_remark"
+			maxlength="50"
+			[ngModel]="form().remark"
+			(ngModelChange)="set('remark', $event)"
+		/>
+	</div>
+</ng-template>
+<!-- By hand: the portal's new PDF, kept for Print e-way bill (EB-D2). -->
+<ng-template #pdfField>
+	<div class="col-12">
+		<span class="form-label d-block">{{ 'ewb_portal_pdf' | transloco }}</span>
+		@if (pdf(); as file) {
+		<div class="d-flex align-items-center small gap-2">
+			<i class="ri-attachment-2"></i>
+			{{ file.name }}
+			<a
+				href="javascript:void(0)"
+				id="ewb_pdf_remove"
+				[title]="'accounts_remove_attachment' | transloco"
+				(click)="pdf.set(null)"
+			>
+				<i class="ri-close-line"></i>
+			</a>
+		</div>
+		} @else {
+		<a
+			href="javascript:void(0)"
+			class="text-decoration-underline small"
+			id="ewb_pdf"
+			(click)="attachPdf()"
+		>
+			<i class="ri-attachment-2"></i>
+			{{ 'accounts_add_file' | transloco }}
+		</a>
+		}
+	</div>
+</ng-template>
+<ng-template #problemLine>
+	@if (problem(); as p) {
+	<p
+		class="small text-danger mt-3 mb-0"
+		id="ewb_problem"
+		role="alert"
+	>
+		{{ p }}
+	</p>
+	}
+</ng-template>

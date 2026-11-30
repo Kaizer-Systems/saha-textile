@@ -7,6 +7,8 @@ import { EDocGatewayFactory } from './edoc-gateways';
 import { EDocsOrderBridge } from './edocs-order-bridge';
 import { EDocsController } from './edocs.controller';
 import { EDocsService } from './edocs.service';
+import { EWayBillActionsController } from './ewb-actions.controller';
+import { EWayBillActionsService } from './ewb-actions.service';
 
 /**
  * Where the automatic paths' keys are kept (AE6): sealed under EDOC_KEYS_KEY (and the previous key while it rotates);
@@ -21,9 +23,10 @@ export function edocKeyStoreFor(config: Pick<AppConfig, 'edocs'>): MongoEDocKeyS
 
 /** E-invoice and e-way bill: five paths, one set of buttons (accounts brief addendum 2). */
 @Module({
-	controllers: [EDocsController],
+	controllers: [EDocsController, EWayBillActionsController],
 	providers: [
 		EDocsService,
+		EWayBillActionsService,
 		EDocsOrderBridge,
 		EDocGatewayFactory,
 		{ provide: EDOC_REPOSITORY, useClass: MongoEDocRepository },

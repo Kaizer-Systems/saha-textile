@@ -8,11 +8,12 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { EDocListPage, periodRange } from './edoc-list';
 
-import type { EDocument } from '@saha-textile/contracts';
+import type { EDocument, EWayBillEnding } from '@saha-textile/contracts';
 
 /** Accounts › E-invoices and Accounts › E-way bills drawn (addendum 2, EI12–EI13): tabs, search, period, pages. */
 
@@ -53,9 +54,15 @@ const doc = (id: string, over: Partial<EDocument> = {}): EDocument =>
 		...over,
 	}) as EDocument;
 
-function mount(data: Record<string, unknown>, rows: EDocument[], total = rows.length) {
+function mount(
+	data: Record<string, unknown>,
+	rows: EDocument[],
+	total = rows.length,
+	endingSoon: EWayBillEnding[] = [],
+) {
 	TestBed.resetTestingModule();
 	const documents = vi.fn(() => of({ rows, total }));
+	const eWayBillsEnding = vi.fn(() => of(endingSoon));
 	TestBed.configureTestingModule({
 		imports: [
 			EDocListPage,
@@ -67,8 +74,12 @@ function mount(data: Record<string, unknown>, rows: EDocument[], total = rows.le
 		],
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
-			{ provide: EDocsGateway, useValue: { documents } },
+			{
+				provide: EDocsGateway,
+				useValue: { documents, eWayBillsEnding, eWayBillActions: vi.fn(() => of(null)) },
+			},
 			{ provide: ActivatedRoute, useValue: { data: of(data) } },
+			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 		],
 	});
 	// The period picker is its own component; its choice reaches the page through setPeriod.
@@ -78,7 +89,7 @@ function mount(data: Record<string, unknown>, rows: EDocument[], total = rows.le
 	});
 	const fixture = TestBed.createComponent(EDocListPage);
 	fixture.detectChanges();
-	return { fixture, page: fixture.componentInstance, documents };
+	return { fixture, page: fixture.componentInstance, documents, eWayBillsEnding };
 }
 async function opened(...args: Parameters<typeof mount>) {
 	const harness = mount(...args);
@@ -214,5 +225,36 @@ describe('the e-way bill list (EI13)', () => {
 		await settle(fixture);
 		expect(lastAsked(documents)).toMatchObject({ status: 'cancelled' });
 		expect(lastAsked(documents)).not.toHaveProperty('validity');
+	});
+});
+
+describe('the e-way bill list’s warning (EW5)', () => {
+	const words = (el: Element | null) => el?.textContent?.replace(/\s+/g, ' ').trim();
+	const order = doc('9', { kind: 'eWayBill', ewbNumber: '141023456789', orderId: 'ord_1', validUntil: at(5 * HOUR) });
+	const transfer = doc('8', { kind: 'eWayBill', ewbNumber: '141023456790', validUntil: at(-2 * HOUR) });
+
+	it('names each bill ending soon or just ended whose goods are on their way, and reads again after an Extend', async () => {
+		const { fixture, page, documents, eWayBillsEnding } = await opened({ kind: 'eWayBill' }, [], 0, [
+			{ document: order, orderNumber: 'ST-2611-604118', transferId: null, transferNumber: null },
+			{ document: transfer, orderNumber: null, transferId: 'tr_1', transferNumber: 'TR/26-27/000019' },
+		]);
+		const root = fixture.nativeElement as HTMLElement;
+		expect(words(root.querySelector('#ewb_ending_9'))).toBe('ewb_list_ends ewb_list_ends_tail');
+		expect(words(root.querySelector('#ewb_ending_8'))).toBe('ewb_list_ended ewb_list_ended_tail');
+		expect([
+			page.ended({ document: order } as EWayBillEnding),
+			page.ended({ document: transfer } as EWayBillEnding),
+		]).toEqual([false, true]);
+		expect(page.ended({ document: doc('7', { validUntil: null }) } as EWayBillEnding)).toBe(false);
+		const asked = [eWayBillsEnding.mock.calls.length, documents.mock.calls.length];
+		page.refresh();
+		await settle(fixture);
+		expect([eWayBillsEnding.mock.calls.length, documents.mock.calls.length]).toEqual([asked[0] + 1, asked[1] + 1]);
+	});
+
+	it('isn’t asked for on the e-invoice list', async () => {
+		const { page, eWayBillsEnding } = await opened({ kind: 'eInvoice' }, []);
+		expect(eWayBillsEnding).not.toHaveBeenCalled();
+		expect(page.ending()).toEqual([]);
 	});
 });

@@ -3,6 +3,7 @@ import type { StockTransfer } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import type { EWayBillChange } from '../src/edocs/edocs.service';
 import { TransfersController } from '../src/transfers/transfers.controller';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { TransfersService } from '../src/transfers/transfers.service';
@@ -132,6 +133,7 @@ function setup(
 		scope?: { all: boolean; ids: string[]; current?: string | null };
 		threshold?: number;
 		permissions?: string[];
+		edocs?: unknown;
 	} = {},
 ) {
 	const store = new Map<string, StockTransfer>();
@@ -254,6 +256,7 @@ function setup(
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
 		} as never,
+		(options.edocs ?? null) as never,
 	);
 	const principal = { userId: 'adm_meera', permissions: options.permissions ?? ['transfer.manage'] } as never;
 	return { service, store, moves, consumed, created, holds, posted, issued, audit, principal, layers, printed };
@@ -1048,5 +1051,101 @@ describe('sending stock without being asked (revision 6, C1)', () => {
 		await expect(short.service.send(ask({ toLocationId: 'loc_od' }), short.principal, NOW)).rejects.toThrow(
 			'transfer_receiver_unregistered',
 		);
+	});
+});
+
+describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW6)', () => {
+	const edocsStandIn = () => {
+		const listeners: ((change: EWayBillChange) => Promise<void>)[] = [];
+		return {
+			listeners,
+			onEWayBillChange: vi.fn(
+				(listener: (change: EWayBillChange) => Promise<void>) => void listeners.push(listener),
+			),
+			recordForTransfer: vi.fn(async () => undefined),
+		};
+	};
+	const change = (patch: Partial<EWayBillChange> = {}): EWayBillChange => ({
+		orderId: null,
+		transferId: null,
+		action: 'partB',
+		ewbNumber: '341012345678',
+		validUntil: '2026-11-26T18:29:59.000Z',
+		vehicleOrDocumentNo: 'WB26C7781',
+		reason: 'breakdown',
+		remark: '',
+		byHand: true,
+		by: 'adm_meera',
+		at: '2026-11-25T04:00:00.000Z',
+		...patch,
+	});
+
+	it('keeps the bill typed at packing as a record once the goods leave, named to the receiving end', async () => {
+		const edocs = edocsStandIn();
+		const s = setup({ edocs });
+		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		const sent = await s.service.pack(t.id, pack(t, { ewayBillNumber: '341012345678' }), s.principal, NOW);
+		expect(edocs.recordForTransfer).toHaveBeenCalledWith(
+			sent,
+			{ name: 'Agartala store', gstin: '16AAAAA0000A1Z5' },
+			'adm_meera',
+			NOW,
+		);
+		// Within one GSTIN the receiving end has no GSTIN of its own; packing alone records nothing.
+		const same = await packing(s);
+		await s.service.pack(
+			same.id,
+			pack(same, { ewayBillNumber: '341012345679', dispatch: false }),
+			s.principal,
+			NOW,
+		);
+		expect(edocs.recordForTransfer).toHaveBeenCalledTimes(1);
+		const left = await s.service.pack(
+			same.id,
+			pack({ ...same, version: same.version + 1 }, { ewayBillNumber: '341012345679' }),
+			undefined,
+			NOW,
+		);
+		expect(edocs.recordForTransfer).toHaveBeenLastCalledWith(
+			left,
+			{ name: 'Salt Lake warehouse', gstin: null },
+			'system',
+			NOW,
+		);
+		// No bill typed: nothing to record; no e-docs service: nothing either.
+		const none = await packing(s);
+		await s.service.pack(none.id, pack(none), s.principal, NOW);
+		expect(edocs.recordForTransfer).toHaveBeenCalledTimes(2);
+		const bare = setup();
+		const b = await packing(bare);
+		expect(
+			(await bare.service.pack(b.id, pack(b, { ewayBillNumber: '341012345670' }), bare.principal, NOW))
+				.ewayBillNumber,
+		).toBe('341012345670');
+	});
+
+	it('follows Update vehicle, Extend and Cancel on the transfer’s copy, in the audit log', async () => {
+		const edocs = edocsStandIn();
+		const s = setup({ edocs });
+		s.service.onModuleInit();
+		const t = await packing(s);
+		const sent = await s.service.pack(t.id, pack(t, { ewayBillNumber: '341012345678' }), s.principal, NOW);
+		const [listener] = edocs.listeners;
+		await listener!(change({ transferId: sent.id }));
+		expect(s.store.get(sent.id)).toMatchObject({ ewayBillNumber: '341012345678', vehicle: 'WB26C7781' });
+		await listener!(change({ transferId: sent.id, action: 'extend', vehicleOrDocumentNo: null }));
+		expect(s.store.get(sent.id)?.vehicle).toBe('WB26C7781');
+		await listener!(change({ transferId: sent.id, action: 'cancel', validUntil: null }));
+		expect(s.store.get(sent.id)).toMatchObject({ ewayBillNumber: null, vehicle: 'WB26C7781' });
+		expect(s.audit.slice(-3)).toEqual([
+			'transfer.eway_bill_partB',
+			'transfer.eway_bill_extend',
+			'transfer.eway_bill_cancel',
+		]);
+		// An order's bill, or a transfer no longer there, changes no transfer.
+		await listener!(change({ orderId: 'ord_1' }));
+		await listener!(change({ transferId: 'tr_gone' }));
+		expect(s.audit.at(-1)).toBe('transfer.eway_bill_cancel');
+		setup().service.onModuleInit();
 	});
 });

@@ -9,7 +9,7 @@ import { map, tap } from 'rxjs';
 import { LocaleSeo } from '@core/i18n/locale-seo';
 import { IBreadcrumb } from '@data-access/interfaces/breadcrumb';
 
-const SITE_NAME = 'Saha Textile';
+export const SITE_NAME = 'Saha Textile';
 const CRUMBS_JSONLD = 'page-crumbs';
 
 /** What a public page says about itself to search engines, beyond its title. */
@@ -41,9 +41,14 @@ export interface FixedPageHead {
  * constructor). Produces a single active crumb whose label matches the title,
  * which covers the auth/account pages.
  */
-export function translatedBreadcrumb(titleKey: string, head?: FixedPageHead): Signal<IBreadcrumb | undefined> {
+export function translatedBreadcrumb(
+	titleKey: string,
+	head?: FixedPageHead,
+	/** False when the page names its tab itself (My account names it after the page inside it). */
+	setsTitle = true,
+): Signal<IBreadcrumb | undefined> {
 	const transloco = inject(TranslocoService);
-	const applyHead = head ? publicHead(head) : titleOnly();
+	const applyHead = head ? publicHead(head) : setsTitle ? titleOnly() : () => undefined;
 
 	return toSignal(
 		transloco.selectTranslate<string>(titleKey).pipe(

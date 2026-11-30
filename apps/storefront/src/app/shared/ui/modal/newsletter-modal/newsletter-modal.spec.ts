@@ -188,12 +188,15 @@ describe('NewsletterModal triggers', () => {
 		expect(parts.open).toHaveBeenCalledOnce();
 	});
 
-	it.each(['/cart', '/checkout/pay', '/account/orders', '/auth/login?next=1'])('stays quiet on %s', async (url) => {
-		const parts = render({ url });
-		scrolledHalf(parts);
-		await flush();
-		expect(parts.open).not.toHaveBeenCalled();
-	});
+	it.each(['/cart', '/checkout/pay', '/pay/aB3_x-9QwErTyUiOp', '/account/orders', '/auth/login?next=1'])(
+		'stays quiet on %s',
+		async (url) => {
+			const parts = render({ url });
+			scrolledHalf(parts);
+			await flush();
+			expect(parts.open).not.toHaveBeenCalled();
+		},
+	);
 
 	it('does not mistake a similar path for a quiet one', async () => {
 		const parts = render({ url: '/cartoons' });

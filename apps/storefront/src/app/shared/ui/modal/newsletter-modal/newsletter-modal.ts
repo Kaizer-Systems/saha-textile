@@ -26,8 +26,8 @@ const SESSION_FLAG = 'st_newsletter_shown';
 const SESSION_START = 'st_session_start';
 const DWELL_MS = 30_000;
 const SCROLL_DEPTH = 0.5;
-/** Never interrupt someone mid-purchase, signing in, or managing their account. */
-const QUIET_PATHS = ['/cart', '/checkout', '/account', '/auth'];
+/** Never interrupt someone mid-purchase (a payment link's page too), signing in, or managing their account. */
+const QUIET_PATHS = ['/cart', '/checkout', '/pay', '/account', '/auth'];
 
 interface PopupImage {
 	src: string;
@@ -55,8 +55,8 @@ interface BannersResponse {
  *
  * Engagement-only, so it never costs SEO or Core Web Vitals: nothing opens on arrival. It
  * opens on the first of — half the page scrolled, 30 seconds on the site, or (desktop only)
- * the pointer heading for the browser chrome — and never on cart, checkout, account or
- * sign-in pages. At most once per session; closing it rests it for 7 days, "don't show again"
+ * the pointer heading for the browser chrome — and never on cart, checkout, payment-link,
+ * account or sign-in pages. At most once per session; closing it rests it for 7 days, "don't show again"
  * for a year, subscribing for good.
  */
 @Component({

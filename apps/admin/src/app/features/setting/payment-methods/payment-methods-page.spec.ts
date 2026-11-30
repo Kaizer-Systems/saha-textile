@@ -240,7 +240,14 @@ describe('the payment methods tree (F1)', () => {
 describe('opened from Setup to finish (F6)', () => {
 	it('opens the card of the row the link names, once, and nothing for a row that is gone', async () => {
 		const { page, fixture } = await loaded({ open: 'mswipe' });
-		await vi.waitFor(() => expect(page.form()?.id).toBe('mswipe'));
+		// The opening runs in an effect, which change detection flushes; a busy run takes longer.
+		await vi.waitFor(
+			() => {
+				fixture.detectChanges();
+				expect(page.form()?.id).toBe('mswipe');
+			},
+			{ timeout: 5_000 },
+		);
 		page.form.set(null);
 		fixture.detectChanges();
 		expect(page.form()).toBeNull();

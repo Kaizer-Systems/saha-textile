@@ -41,6 +41,8 @@ function setup(
 		disputes?: { id: string }[];
 		/** The order's debit notes (left out: no debit note repository). */
 		debitNotes?: { id: string }[];
+		/** Revision 9: where a payment method row's payment lands (left out: no payment methods). */
+		landingFor?: (methodId: unknown, instrumentId: unknown) => { id: string } | null;
 	} = {},
 ) {
 	const vouchers = new Map(Object.entries(options.vouchers ?? {}));
@@ -71,6 +73,9 @@ function setup(
 		(options.noSite ? undefined : { get: async () => options.routing ?? null }) as never,
 		(options.disputes ? { listForOrder: async () => options.disputes } : undefined) as never,
 		(options.debitNotes ? { listForOrder: async () => options.debitNotes } : undefined) as never,
+		(options.landingFor
+			? { landingFor: vi.fn(async (m: unknown, i: unknown) => options.landingFor?.(m, i)) }
+			: undefined) as never,
 	);
 	const posted = () => ledger.post.mock.calls.map(([request]) => request);
 	return { service, ledger, posted };
@@ -333,6 +338,20 @@ describe('receipts in the books', () => {
 				{ keepCustomerPayment: false },
 			),
 		).rejects.toThrow('period_locked');
+	});
+
+	it('posts a payment taken by a Payment methods row to its bank or clearing, else as before (revision 9)', async () => {
+		const routed = setup({ landingFor: (m, i) => (m === 'pm_card' ? { id: `led_clearing_${String(i)}` } : null) });
+		await routed.service.paymentReceived(
+			{ ...payment, method: 'card', methodId: 'pm_card', instrumentId: 'pm_plutus2' } as never,
+			order,
+			ctx,
+			null,
+		);
+		expect(routed.posted()[0]?.lines[0]).toMatchObject({ ledger: { id: 'led_clearing_pm_plutus2' } });
+		const fallback = setup({ landingFor: () => null });
+		await fallback.service.paymentReceived({ ...payment, methodId: 'pm_bank' } as never, order, ctx, null);
+		expect(fallback.posted()[0]?.lines[0]).toMatchObject({ ledger: { id: 'led_hdfc' } });
 	});
 
 	it('posts a counter payment to the ledger it landed in, whatever its method (accounts brief P2)', async () => {

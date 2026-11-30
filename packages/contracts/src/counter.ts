@@ -22,6 +22,9 @@ export const CounterPaymentWrite = z.object({
 	amountINR: PriceINR.positive().max(100_000_000),
 	/** UPI or card reference; none for cash. */
 	reference: z.string().trim().max(120).default(''),
+	/** Brief 26 revision 9 (F3): the row of Settings › Payment methods and the instrument ("Which") picked. */
+	methodId: Id.nullable().optional(),
+	instrumentId: Id.nullable().optional(),
 });
 export type CounterPaymentWrite = z.infer<typeof CounterPaymentWrite>;
 

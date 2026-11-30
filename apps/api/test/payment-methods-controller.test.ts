@@ -1,0 +1,35 @@
+import 'reflect-metadata';
+
+import { describe, expect, it, vi } from 'vitest';
+
+import { AdminPaymentMethodsController } from '../src/payment-methods/payment-methods.controller';
+
+/** Brief 26 revision 9: Settings › Payment methods routes pass the person and the body on (30 Nov). */
+
+describe('the payment methods routes', () => {
+	it('hand each call to the service with the person who made it', async () => {
+		const service = {
+			view: vi.fn(async () => 'view'),
+			choices: vi.fn(async () => 'choices'),
+			add: vi.fn(async () => 'added'),
+			edit: vi.fn(async () => 'edited'),
+			setBank: vi.fn(async () => 'bank'),
+			clearBank: vi.fn(async () => 'cleared'),
+			remove: vi.fn(async () => 'removed'),
+		};
+		const routes = new AdminPaymentMethodsController(service as never);
+		const person = { userId: 'adm_1' } as never;
+		expect(await routes.view()).toBe('view');
+		expect(await routes.choices({ screen: 'counter', locationId: 'loc_b' })).toBe('choices');
+		expect(service.choices).toHaveBeenCalledWith({ screen: 'counter', locationId: 'loc_b' });
+		expect(await routes.add({ name: 'x' } as never, person)).toBe('added');
+		expect(service.add).toHaveBeenCalledWith({ name: 'x' }, 'adm_1');
+		expect(await routes.edit('pm_1', { version: 2 } as never)).toBe('edited');
+		expect(service.edit).toHaveBeenCalledWith('pm_1', { version: 2 }, null);
+		expect(await routes.setBank('pm_1', { bankAccountId: 'b', from: '2026-11-30', version: 0 }, person)).toBe('bank');
+		expect(await routes.clearBank('pm_1', { version: 3 }, person)).toBe('cleared');
+		expect(service.clearBank).toHaveBeenCalledWith('pm_1', 3, 'adm_1');
+		expect(await routes.remove('pm_1', person)).toBe('removed');
+		expect(service.remove).toHaveBeenCalledWith('pm_1', 'adm_1');
+	});
+});

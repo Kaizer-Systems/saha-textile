@@ -1,0 +1,64 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+
+import { runtimeConfig } from '@core/config/runtime-config';
+
+import type {
+	PaymentChoices,
+	PaymentChoicesQuery,
+	PaymentMethodBankWrite,
+	PaymentMethodEdit,
+	PaymentMethodKind,
+	PaymentMethodsView,
+	PaymentMethodWrite,
+} from '@saha-textile/contracts';
+import type { Observable } from 'rxjs';
+
+export const PAYMENT_METHOD_KEYS = {
+	all: ['payment-methods'] as const,
+	choices: (query: PaymentChoicesQuery) => ['payment-methods', 'choices', query] as const,
+};
+
+/**
+ * One icon per kind (brief 26 revision 9, agreed with the orders screens on 30 Nov): a method staff add gets its
+ * kind's icon, wherever payments are listed.
+ */
+export const PAYMENT_KIND_ICON: Readonly<Record<PaymentMethodKind, string>> = {
+	cash: 'ri-cash-line',
+	bankTransfer: 'ri-bank-line',
+	upi: 'ri-qr-code-line',
+	card: 'ri-bank-card-2-line',
+	cashOnDelivery: 'ri-hand-coin-line',
+	gateway: 'ri-secure-payment-line',
+};
+
+/** Settings › Payment methods (brief 26 revision 9) and the lists payment screens offer. */
+@Injectable({ providedIn: 'root' })
+export class PaymentMethodsGateway {
+	private readonly http = inject(HttpClient);
+	private readonly url = (path = '') => `${runtimeConfig.apiUrl}/admin/payment-methods${path}`;
+
+	view(): Observable<PaymentMethodsView> {
+		return this.http.get<PaymentMethodsView>(this.url());
+	}
+	choices(query: PaymentChoicesQuery): Observable<PaymentChoices> {
+		const params: Record<string, string> = { screen: query.screen };
+		if (query.locationId) params['locationId'] = query.locationId;
+		return this.http.get<PaymentChoices>(this.url('/choices'), { params });
+	}
+	add(write: PaymentMethodWrite): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(), write);
+	}
+	edit(id: string, write: PaymentMethodEdit): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}`), write);
+	}
+	setBank(id: string, write: PaymentMethodBankWrite): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank`), write);
+	}
+	clearBank(id: string, version: number): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank/clear`), { version });
+	}
+	remove(id: string): Observable<PaymentMethodsView> {
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/remove`), {});
+	}
+}

@@ -57,6 +57,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 interface Posting {
 	date: string;
@@ -102,6 +103,10 @@ export class BooksPostingService {
 		@Optional()
 		@Inject(DEBIT_NOTE_REPOSITORY)
 		private readonly debitNotes: Pick<DebitNoteRepository, 'listForOrder'> | null = null,
+		/** Brief 26 revision 9 (F7): where a payment taken by a Settings › Payment methods row lands. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'landingFor'> | null = null,
 	) {}
 
 	/**
@@ -404,8 +409,11 @@ export class BooksPostingService {
 		if (!CAME_IN.has(payment.state)) return null;
 		const work = async () => {
 			// A counter payment knows where it landed (its cash box, the UPI and card clearing).
-			// A gateway's own clearing once it has a bank (revision 8); else Where money lands.
-			const own = payment.gateway ? await this.gatewayClearing(payment.gateway.id, by) : null;
+			// A gateway's own clearing once it has a bank (revision 8); a payment method row's bank or clearing
+			// (revision 9); else Where money lands.
+			const own = payment.gateway
+				? await this.gatewayClearing(payment.gateway.id, by)
+				: ((await this.paymentMethods?.landingFor(payment.methodId, payment.instrumentId, by)) ?? null);
 			const landed = payment.ledgerId
 				? { id: payment.ledgerId }
 				: (own ?? (await this.lands((landing) => receiptLanding(payment.method, landing))));

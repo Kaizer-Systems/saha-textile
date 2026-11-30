@@ -807,7 +807,8 @@
 						<li ngbNavItem="payment_method">
 							<a ngbNavLink>
 								<i class="ri-bank-card-line"></i>
-								{{ 'payment_method' | transloco }}
+								<!-- Brief 26 R9-D5: renamed Online payment gateways; the tab keeps its id for links. -->
+								{{ 'pm_gateways_tab' | transloco }}
 							</a>
 							<ng-template ngbNavContent>
 								<!-- Shipping rules brief pay01: which gateway takes each currency. The theme's key fields

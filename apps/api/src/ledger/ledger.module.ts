@@ -21,6 +21,8 @@ import { BooksImportController, BooksImportService } from './books-import';
 import { TdsController } from './tds.controller';
 import { TdsService } from './tds.service';
 import { YearCloseController, YearCloseService } from './year-close';
+import { AdminPaymentMethodsController } from '../payment-methods/payment-methods.controller';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 /** The general ledger (accounts brief Q, T, D10): later documents post through LedgerService.post. */
 @Module({
@@ -40,6 +42,7 @@ import { YearCloseController, YearCloseService } from './year-close';
 		YearCloseController,
 		BooksImportController,
 		TdsController,
+		AdminPaymentMethodsController,
 	],
 	providers: [
 		LedgerService,
@@ -57,7 +60,15 @@ import { YearCloseController, YearCloseService } from './year-close';
 		YearCloseService,
 		BooksImportService,
 		TdsService,
+		PaymentMethodsService,
 	],
-	exports: [LedgerService, EditLogService, MoneyLandingService, BooksPostingService, TdsService],
+	exports: [
+		LedgerService,
+		EditLogService,
+		MoneyLandingService,
+		BooksPostingService,
+		TdsService,
+		PaymentMethodsService,
+	],
 })
 export class LedgerModule {}

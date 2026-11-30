@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
 	locationsNeedingBank,
+	rowsNeedingBank,
 	setupItems,
 	type BankRepository,
 	type CashRepository,
@@ -22,6 +23,7 @@ import {
 	PAYROLL_RUN_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
 } from '../infra/tokens';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { PayrollRulesService } from './payroll-rules.service';
 
 /** India's date today. */
@@ -35,6 +37,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	gateway_keys_missing: () => ['/setting'],
 	paypal_keys_missing: () => ['/setting'],
 	gateway_bank_missing: () => ['/setting'],
+	payment_method_bank_missing: () => ['/setting/payment-methods'],
 	messages_not_set_up: () => ['/setting/communications'],
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
@@ -49,6 +52,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
 	gateway_keys_missing: PAYMENT_TAB,
 	paypal_keys_missing: PAYMENT_TAB,
 	gateway_bank_missing: PAYMENT_TAB,
+	// Revision 9 (F6): Settings › Payment methods with that row's card open.
+	payment_method_bank_missing: (item) => ({ open: item.recordId as string }),
 };
 
 /**
@@ -70,6 +75,10 @@ export class SetupChecksService {
 		@Optional()
 		@Inject(SITE_SETTINGS_REPOSITORY)
 		private readonly site: Pick<SiteSettingsRepository, 'get'> | null = null,
+		/** Revision 9 (F6): the payment methods rows waiting for a bank. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'rows'> | null = null,
 	) {}
 
 	async items(now = new Date()): Promise<SetupItem[]> {
@@ -91,6 +100,7 @@ export class SetupChecksService {
 		const person = new Map(people.map((e) => [e.id, e]));
 		const rows = latest?.rows ?? [];
 		const notifications = this.config.notifications;
+		const methodRows = (await this.paymentMethods?.rows(undefined, now)) ?? [];
 		return setupItems({
 			locations: places.map((l) => ({ ...l, needsBank: needs.has(l.id) })),
 			people: onBooks.map((e) => ({ stateCode: stateOf.get(e.locationId) ?? e.ptState })),
@@ -101,6 +111,7 @@ export class SetupChecksService {
 				inrBank: routing.paysInto.ccavenue.length > 0,
 				paypalBank: routing.paysInto.paypal.length > 0,
 			},
+			paymentMethodsNeedingBank: rowsNeedingBank(methodRows).map((row) => ({ id: row.id, name: row.name.en })),
 			messages: notifications.provider === 'msg91' && !!notifications.msg91AuthKey,
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,

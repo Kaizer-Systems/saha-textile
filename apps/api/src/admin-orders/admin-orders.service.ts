@@ -81,6 +81,7 @@ import {
 
 import { EDocsService } from '../edocs/edocs.service';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { AddressBookService } from '../addresses/address-book.service';
@@ -340,6 +341,10 @@ export class AdminOrdersService {
 		@Optional()
 		@Inject(TAX_INVOICE_REPOSITORY)
 		private readonly taxInvoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
+		/** Brief 26 revision 9 (F4): the method and instrument picked in Record payment. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed'> | null = null,
 	) {}
 
 	/**
@@ -925,7 +930,22 @@ export class AdminOrdersService {
 	async recordPayment(id: string, input: ManualPaymentWrite, actor: Actor, now = new Date()) {
 		const order = await this.get(id);
 		const settings = await this.settings.get();
-		if (!settings.adminPaymentMethods[input.method]) {
+		// Brief 26 revision 9 (F4): a method picked from Settings › Payment methods is checked there; a screen that sent
+		// none keeps the order settings' switches (and has no card machine to offer).
+		const methods = input.methodId ? this.paymentMethods : null;
+		const picked = methods
+			? {
+					methods,
+					pick: await methods.resolve(
+						'recordPayment',
+						order.shipsFromLocationId ?? undefined,
+						input.method,
+						input.methodId,
+						input.instrumentId,
+					),
+				}
+			: null;
+		if (!picked && (input.method === 'card' || !settings.adminPaymentMethods[input.method])) {
 			throw new ConflictException(codedRefusal('method_off', 'That payment method is switched off', 'method'));
 		}
 		if (order.status === 'cancelled') {
@@ -971,10 +991,18 @@ export class AdminOrdersService {
 				receiptNumber: input.received ? await this.numbers.issue('receipt', context, now) : null,
 				note: input.note,
 				proofMediaId: input.proofMediaId,
+				...(picked
+					? {
+							methodId: picked.pick.methodId,
+							instrumentId: picked.pick.instrumentId,
+							methodName: picked.pick.methodName,
+						}
+					: {}),
 				recordedBy: actor.id,
 				recordedAt: at,
 			};
 			await this.payments.save(payment, context);
+			if (picked) await picked.methods.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 			// A payment still on its way posts nothing; the books refuse in words when they can't take it (AP2).
 			await this.books?.paymentReceived(payment, order, context, actor.id);
 			if (input.received) await this.ledgerReceipt(order, payment, actor, at, context);

@@ -80,6 +80,11 @@ export default [
 		loadComponent: () => import('./cash-boxes/cash-boxes').then((m) => m.CashBoxesSettings),
 	},
 	{
+		// Brief 26 revision 9 (F1–F2, approved 2026-11-30): payment methods and their machines, QR codes and couriers.
+		path: 'payment-methods',
+		loadComponent: () => import('./payment-methods/payment-methods-page').then((m) => m.PaymentMethodsPage),
+	},
+	{
 		// Brief 26 AU1: the whole admin's audit trail.
 		path: 'audit-trail',
 		loadComponent: () => import('@features/audit/audit-trail-page').then((m) => m.AuditTrailPage),

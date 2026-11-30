@@ -171,6 +171,7 @@ export const COLLECTION_NAMES = {
 	StockTransfer: 'stockTransfers',
 	/** Bank accounts beside their ledgers (accounts brief BA). */
 	BankAccount: 'bankAccounts',
+	PaymentMethod: 'paymentMethods',
 	BankLayout: 'bankLayouts',
 	BankLine: 'bankLines',
 	BankImport: 'bankImports',
@@ -410,6 +411,7 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'attendancePenalties',
 	'attendanceCalendar',
 	'issuedDocuments',
+	'paymentMethods',
 ] as const;
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime, PriceINR } from './common';
 import { PaymentGateway } from './order';
+import { PaymentMethodName } from './payment-methods';
 import { IsoDate } from './purchasing';
 
 /**
@@ -35,8 +36,11 @@ export const PaymentMethod = z.enum([
 ]);
 export type PaymentMethod = z.infer<typeof PaymentMethod>;
 
-/** Payment methods staff type in by hand (each needs a reference the customer gave). */
-export const ManualPaymentMethod = z.enum(['upi', 'bankTransfer', 'cashOnDelivery']);
+/**
+ * Payment methods staff type in by hand (each needs a reference the customer gave). Revision 9 adds a card machine's
+ * payment (F4: the machine is picked, then the approval code).
+ */
+export const ManualPaymentMethod = z.enum(['upi', 'bankTransfer', 'cashOnDelivery', 'card']);
 export type ManualPaymentMethod = z.infer<typeof ManualPaymentMethod>;
 
 export const PaymentRecordState = z.enum(['received', 'pending', 'failed', 'refunded', 'partRefunded', 'void']);
@@ -114,6 +118,13 @@ export const OrderPayment = z.object({
 	ledgerId: Id.nullable().optional(),
 	note: z.string().max(500).nullable().default(null),
 	proofMediaId: Id.nullable().default(null),
+	/**
+	 * Brief 26 revision 9: the Settings › Payment methods row it was taken by, the instrument picked (a machine, a QR
+	 * code, a courier, or a bank account for a transfer) and the method's printed name then. Older payments: none.
+	 */
+	methodId: Id.nullable().optional(),
+	instrumentId: Id.nullable().optional(),
+	methodName: PaymentMethodName.nullable().optional(),
 	recordedBy: z.string().nullable(),
 	recordedAt: IsoDateTime,
 });
@@ -134,6 +145,9 @@ export const ManualPaymentWrite = z.object({
 	collectedBy: z.string().trim().max(120).nullable().default(null),
 	/** Brief 26 B9: more than the balance is taken only as an advance (kept for later on the order). */
 	advance: z.boolean().optional(),
+	/** Revision 9 (F4): the method row and the instrument picked; absent on screens not yet showing the list. */
+	methodId: Id.nullable().optional(),
+	instrumentId: Id.nullable().optional(),
 	revision: z.number().int().nonnegative(),
 });
 export type ManualPaymentWrite = z.infer<typeof ManualPaymentWrite>;

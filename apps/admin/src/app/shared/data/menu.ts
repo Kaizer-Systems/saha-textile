@@ -1139,6 +1139,14 @@ export const menu: IMenu[] = [
 			},
 			{
 				parent_id: 19,
+				title: 'pm_title',
+				path: '/setting/payment-methods',
+				type: 'link',
+				level: 2,
+				permission: ['setting.index'],
+			},
+			{
+				parent_id: 19,
 				title: 'atr_title',
 				path: '/setting/audit-trail',
 				type: 'link',

@@ -245,11 +245,15 @@ export type LedgerStatement = z.infer<typeof LedgerStatement>;
 
 /** A receipt on account (bz06): it settles the oldest open orders first unless split by hand. */
 export const BusinessReceiptWrite = z.object({
-	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque']),
+	/** Revision 9 adds a card machine's payment (F4). */
+	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']),
 	amountINR: PriceINR.positive().max(100_000_000),
 	reference: z.string().trim().min(1).max(80),
 	receivedOn: IsoDate,
 	note: z.string().trim().max(500).nullable().default(null),
+	/** Revision 9 (F4): the row of Settings › Payment methods and the instrument picked. */
+	methodId: Id.nullable().optional(),
+	instrumentId: Id.nullable().optional(),
 	/** Empty: oldest first. Otherwise the amount set against each order. */
 	allocations: z
 		.array(z.object({ orderId: Id, amountINR: PriceINR.positive() }))

@@ -44,6 +44,8 @@ interface Options {
 	boxes?: unknown[] | null;
 	/** Settings › Payment method; every gateway with its bank unless given (revision 8, E2). */
 	routing?: unknown;
+	/** Revision 9 (F6): the payment methods rows (left out: no payment methods wired). */
+	methods?: unknown[];
 }
 const BANKED = {
 	paysInto: {
@@ -64,6 +66,7 @@ const build = (o: Options = {}) =>
 		o.banks === null ? null : ({ list: async () => o.banks ?? [] } as never),
 		o.boxes === null ? null : ({ boxes: async () => o.boxes ?? [] } as never),
 		{ get: async () => (o.routing === undefined ? BANKED : o.routing) } as never,
+		(o.methods ? { rows: async () => o.methods } : null) as never,
 	);
 
 describe('the setup still to finish', () => {
@@ -200,6 +203,49 @@ describe('the setup still to finish', () => {
 			since: '2026-11-29',
 			open: { path: ['/setting/locations', 'loc_store'], query: {} },
 			answerable: false,
+		});
+	});
+});
+
+describe('payment methods waiting for a bank (revision 9, F6)', () => {
+	const at = '2026-11-30T06:00:00.000Z';
+	const pm = (id: string, over: Record<string, unknown>) => ({
+		id,
+		parentId: null,
+		kind: 'card',
+		systemKey: null,
+		name: { en: id, bn: '' },
+		order: 0,
+		on: true,
+		takenAt: null,
+		usedAt: null,
+		provider: null,
+		merchantId: null,
+		terminalId: null,
+		upiId: null,
+		paysInto: [],
+		charges: null,
+		gateway: null,
+		used: false,
+		version: 0,
+		createdAt: at,
+		updatedAt: at,
+		updatedBy: null,
+		...over,
+	});
+
+	it('names a machine with no bank on any level, and opens it on Settings › Payment methods', async () => {
+		const service = build({
+			methods: [
+				pm('pm_card', {}),
+				pm('pm_mswipe', { parentId: 'pm_card', name: { en: 'Mswipe', bn: '' }, on: false }),
+			],
+		});
+		const rows = await service.rows(NOW);
+		const row = rows.find((r) => r.id === 'setup:payment_method_bank_missing:pm_mswipe');
+		expect(row).toMatchObject({
+			params: { check: 'payment_method_bank_missing', name: 'Mswipe' },
+			open: { path: ['/setting/payment-methods'], query: { open: 'pm_mswipe' } },
 		});
 	});
 });

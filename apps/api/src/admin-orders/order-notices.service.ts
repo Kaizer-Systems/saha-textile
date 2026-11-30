@@ -319,6 +319,7 @@ export class OrderNoticesService {
 			bankTransfer: 'Bank transfer',
 			cash: 'Cash',
 			cheque: 'Cheque',
+			card: 'Card',
 		};
 		try {
 			await this.notifications.send({

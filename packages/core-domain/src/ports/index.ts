@@ -72,6 +72,7 @@ export * from './self-invoices.repository';
 export * from './cash.repository';
 export * from './transfer.repository';
 export * from './bank.repository';
+export * from './payment-method.repository';
 export * from './bank-statement.repository';
 export * from './settlement.repository';
 export * from './gst-draft.repository';

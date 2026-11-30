@@ -124,6 +124,7 @@ describe('the setup still to finish (B7, B8)', () => {
 				messages: false,
 				pfMissing: 2,
 				esiMissing: 1,
+				paymentMethodsNeedingBank: [{ id: 'pm_mswipe', name: 'Mswipe' }],
 			}),
 		);
 		expect(items.map((i) => [i.check, i.key, i.params, i.recordId])).toEqual([
@@ -133,6 +134,7 @@ describe('the setup still to finish (B7, B8)', () => {
 			['state_no_payroll_rules', '21', { state: '21', count: 2 }, null],
 			['gateway_keys_missing', 'inr', { gateway: 'CCAvenue' }, null],
 			['paypal_keys_missing', 'paypal', {}, null],
+			['payment_method_bank_missing', 'pm_mswipe', { name: 'Mswipe' }, 'pm_mswipe'],
 			['messages_not_set_up', 'msg91', {}, null],
 			['pf_numbers_missing', 'uan', { count: 2 }, null],
 			['esi_numbers_missing', 'esi', { count: 1 }, null],

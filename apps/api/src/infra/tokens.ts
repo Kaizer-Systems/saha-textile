@@ -159,6 +159,8 @@ export const CASH_MOVE_REPOSITORY = Symbol('CashMoveRepository');
 export const TDS_REPOSITORY = Symbol('TdsRepository');
 export const TRANSFER_REPOSITORY = Symbol('TransferRepository');
 export const BANK_REPOSITORY = Symbol('BankRepository');
+/** Brief 26 revision 9: Settings › Payment methods. */
+export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');

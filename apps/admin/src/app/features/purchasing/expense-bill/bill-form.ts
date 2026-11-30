@@ -56,14 +56,24 @@ export const blankExpenseLine = (): ExpenseFormLine => ({
 	blockedClause: '',
 });
 
-/** The line as the API takes it; a value that can't be read counts as ₹0 (the form won't save it). */
-export function expenseLineWrite(line: ExpenseFormLine, composition: boolean): ExpenseBillLine {
+/**
+ * The line as the API takes it; a value that can't be read counts as ₹0 (the form won't save it). On a bill in another
+ * currency (brief 26 revision 10, H2) the line's amount is in that currency, and its rupees are worked at `rateINR`.
+ */
+export function expenseLineWrite(
+	line: ExpenseFormLine,
+	composition: boolean,
+	rateINR: number | null = null,
+): ExpenseBillLine {
 	const blocked = composition || line.credit === 'blocked';
+	const amount = parseRupees(line.taxable) ?? 0;
 	return {
 		expenseLedgerId: line.expenseLedgerId,
 		what: line.what.trim(),
 		sac: line.sac.trim(),
-		taxableINR: parseRupees(line.taxable) ?? 0,
+		...(rateINR === null
+			? { taxableINR: amount }
+			: { taxableINR: Math.round(amount * rateINR * 100) / 100, foreignAmount: amount }),
 		gstRatePct: line.gstRatePct,
 		credit: blocked ? 'blocked' : 'claim',
 		blockedClause: blocked ? line.blockedClause.trim() : '',
@@ -102,6 +112,8 @@ export class ExpenseBillFormPage {
 	readonly locationId = signal('');
 	readonly note = signal('');
 	readonly lines = signal<ExpenseFormLine[]>([blankExpenseLine()]);
+	/** H2: rupees per unit of a supplier abroad's currency, as typed; the day's rate is filled in. */
+	readonly rate = signal('');
 	readonly busy = signal(false);
 	private readonly version = signal<number | null>(null);
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
@@ -172,12 +184,14 @@ export class ExpenseBillFormPage {
 		this.billDate.set(bill.billDate);
 		this.locationId.set(bill.locationId);
 		this.note.set(bill.note);
+		const foreign = !!bill.currency && bill.currency !== 'INR';
+		this.rate.set(foreign ? String(bill.rateINR) : '');
 		this.lines.set(
 			bill.lines.map((line) => ({
 				expenseLedgerId: line.expenseLedgerId,
 				what: line.what,
 				sac: line.sac,
-				taxable: String(line.taxableINR),
+				taxable: String(foreign ? (line.foreignAmount ?? 0) : line.taxableINR),
 				gstRatePct: line.gstRatePct,
 				credit: line.credit,
 				blockedClause: line.blockedClause,
@@ -190,16 +204,39 @@ export class ExpenseBillFormPage {
 	readonly readOnly = computed(() => this.status() !== 'draft');
 	readonly location = computed(() => this.options.data()?.locations.find((l) => l.id === this.locationId()) ?? null);
 	readonly composition = computed(() => this.location()?.composition ?? false);
+	/**
+	 * Revision 10, H2: a supplier outside India bills in its currency; its GST is ours under reverse charge, always IGST,
+	 * and posting makes the self-invoice.
+	 */
+	readonly abroad = computed(() => this.supplier()?.abroad ?? null);
+	readonly currency = computed(() => this.abroad()?.currency ?? 'INR');
+	readonly foreign = computed(() => this.currency() !== 'INR');
+	readonly rateINR = computed(() => (this.foreign() ? parseRupees(this.rate()) : null));
+	/** The day's rate of the bill's currency from Settings › Currencies, when it is set up. */
+	readonly dayRate = computed(
+		() => this.options.data()?.currencies?.find((c) => c.code === this.currency())?.inrPerUnit ?? null,
+	);
 	readonly interState = computed(() => {
+		if (this.abroad()) return true;
 		const gstin = this.supplier()?.gstin;
 		const location = this.location();
 		return !!gstin && !!location && gstin.slice(0, 2) !== location.stateCode;
 	});
-	readonly writeLines = computed(() => this.lines().map((line) => expenseLineWrite(line, this.composition())));
-	readonly totals = computed(() => expenseBillTotals(this.writeLines(), this.interState()));
-	/** Reverse charge from someone without a GSTIN is a self-invoice, not this bill. */
+	readonly writeLines = computed(() =>
+		this.lines().map((line) =>
+			expenseLineWrite(line, this.composition(), this.foreign() ? (this.rateINR() ?? 0) : null),
+		),
+	);
+	readonly totals = computed(() => expenseBillTotals(this.writeLines(), this.interState(), !!this.abroad()));
+	/** H2: the bill as billed, in its own currency. */
+	readonly foreignTotal = computed(() => this.writeLines().reduce((sum, line) => sum + (line.foreignAmount ?? 0), 0));
+	/** Reverse charge from someone in India without a GSTIN is a self-invoice, not this bill. */
 	readonly needsSelfInvoice = computed(
-		() => !!this.supplier() && !this.supplier()?.gstin && this.writeLines().some((l) => l.gstRatePct > 0),
+		() =>
+			!!this.supplier() &&
+			!this.abroad() &&
+			!this.supplier()?.gstin &&
+			this.writeLines().some((l) => l.gstRatePct > 0),
 	);
 	readonly canEdit = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly canPost = computed(() => this.auth.permissions().includes('accounts.post'));
@@ -219,14 +256,25 @@ export class ExpenseBillFormPage {
 			this.billDate() <= this.today &&
 			!!this.location() &&
 			this.linesReady() &&
-			!this.needsSelfInvoice(),
+			!this.needsSelfInvoice() &&
+			this.rateReady(),
 	);
+	/** H2: a bill in another currency needs its rate. */
+	readonly rateReady = computed(() => !this.foreign() || (this.rateINR() ?? 0) > 0);
+
+	/** H2: the day's rate filled in when a supplier abroad is chosen and none is typed yet. */
+	fillDayRate(): void {
+		const rate = this.dayRate();
+		if (this.foreign() && !this.rate() && rate) this.rate.set(String(rate));
+	}
 
 	/** "18%: CGST 2,250.00 · SGST 2,250.00", or IGST; nothing at 0%. */
 	lineTax(index: number): string {
 		const line = this.writeLines()[index];
 		if (!line || !line.gstRatePct) return '—';
 		const tax = (line.taxableINR * line.gstRatePct) / 100;
+		if (this.abroad())
+			return `${line.gstRatePct}%: IGST ${this.inr(tax)} ${this.transloco.translate('eb_under_reverse_charge')}`;
 		if (this.interState()) return `${line.gstRatePct}%: IGST ${this.inr(tax)}`;
 		return `${line.gstRatePct}%: CGST ${this.inr(tax / 2)} · SGST ${this.inr(tax / 2)}`;
 	}
@@ -249,6 +297,7 @@ export class ExpenseBillFormPage {
 
 	chooseSupplier(event: Select2UpdateEvent): void {
 		this.supplierId.set(typeof event.value === 'string' ? event.value : '');
+		this.fillDayRate();
 	}
 
 	write(): ExpenseBillWrite {
@@ -259,6 +308,7 @@ export class ExpenseBillFormPage {
 			locationId: this.locationId(),
 			lines: this.writeLines(),
 			note: this.note().trim(),
+			...(this.foreign() ? { currency: this.currency(), rateINR: this.rateINR() } : {}),
 		};
 	}
 

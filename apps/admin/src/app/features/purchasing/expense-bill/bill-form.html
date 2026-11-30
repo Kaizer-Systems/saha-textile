@@ -164,6 +164,41 @@
 					}
 				</div>
 			</div>
+			<!-- Brief 26 revision 10, H2: a supplier outside India bills in its currency at a rate in rupees. -->
+			@if (foreign()) {
+			<div class="row g-3 mb-3">
+				<div class="col-md-4">
+					<span class="form-label-title d-block">{{ 'eb_bill_amount' | transloco }}</span>
+					<p
+						class="form-control-plaintext mb-0"
+						id="eb_bill_amount"
+					>
+						{{ currency() }} {{ foreignTotal().toFixed(2) }}
+					</p>
+				</div>
+				<div class="col-md-4">
+					<label
+						class="form-label-title"
+						for="eb_rate"
+					>
+						{{ 'eb_rate_on_bill_date' | transloco }}
+					</label>
+					<div class="input-group">
+						<span class="input-group-text">₹</span>
+						<input
+							class="form-control text-end"
+							inputmode="decimal"
+							autocomplete="off"
+							id="eb_rate"
+							[disabled]="readOnly()"
+							[ngModel]="rate()"
+							(ngModelChange)="rate.set($event)"
+						/>
+					</div>
+					<p class="help-text">{{ 'eb_rate_help' | transloco }}</p>
+				</div>
+			</div>
+			}
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
 					<thead>
@@ -220,7 +255,7 @@
 							</td>
 							<td>
 								<div class="input-group">
-									<span class="input-group-text">₹</span>
+									<span class="input-group-text">{{ foreign() ? currency() : '₹' }}</span>
 									<input
 										class="form-control text-end"
 										inputmode="decimal"
@@ -232,6 +267,11 @@
 										(ngModelChange)="setLine(i, { taxable: $event })"
 									/>
 								</div>
+								@if (foreign()) {
+								<small class="text-muted d-block text-end">
+									₹ {{ writeLines()[i]?.taxableINR?.toFixed(2) }}
+								</small>
+								}
 							</td>
 							<td>
 								<select

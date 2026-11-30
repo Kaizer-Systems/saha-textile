@@ -91,7 +91,9 @@ function mount(options: { id?: string; bill?: ExpenseBill; suppliers?: unknown }
 				provide: ExpenseBillsGateway,
 				useValue: {
 					get: vi.fn(() => of(options.bill ?? bill())),
-					form: vi.fn(() => of({ locations: [], ledgers: [] })),
+					form: vi.fn(() =>
+						of({ locations: [], ledgers: [], currencies: [{ code: 'USD', inrPerUnit: 84.2 }] }),
+					),
 					paymentVouchers: vi.fn(() => of([])),
 				},
 			},
@@ -161,5 +163,90 @@ describe('the bill’s heading line (EB1)', () => {
 		const heading = fixture.nativeElement.querySelector('h5.mb-1') as HTMLElement;
 		expect(heading.textContent?.trim()).toBe('eb_status_draft');
 		expect(heading.querySelector('.status-pending')?.classList.contains('ms-2')).toBe(false);
+	});
+});
+
+/** Brief 26 revision 10, H2: DigitalOcean bills US$ 48.00; at ₹ 84.20 that is ₹ 4,041.60, with IGST under reverse charge. */
+const DO = {
+	id: 'sup_do',
+	shortName: '',
+	legalName: 'DigitalOcean LLC',
+	gstin: null,
+	stateName: 'Outside India · United States',
+	active: true,
+	abroad: { countryCode: 'US', currency: 'USD' },
+};
+
+describe('a bill from a supplier outside India (H2)', () => {
+	it('takes the amounts in its currency, fills the day’s rate, and works the rupees and the reverse charge', async () => {
+		const { fixture, page } = mount({ suppliers: [DO, RUBY] });
+		fixture.detectChanges();
+		await flush();
+		page.supplierId.set('sup_do');
+		fixture.detectChanges();
+		page.chooseSupplier({ value: 'sup_do' } as never);
+		expect([page.foreign(), page.currency(), page.rate(), page.interState()]).toEqual([true, 'USD', '84.2', true]);
+		page.setLine(0, { expenseLedgerId: 'led_software', what: 'Droplets, November', taxable: '48' });
+		expect(page.writeLines()[0]).toMatchObject({ taxableINR: 4_041.6, foreignAmount: 48 });
+		expect([page.foreignTotal(), page.totals().totalINR, page.totals().igstINR]).toEqual([48, 4_041.6, 727.49]);
+		expect(page.lineTax(0)).toContain('eb_under_reverse_charge');
+		expect(page.needsSelfInvoice()).toBe(false);
+		expect(page.write()).toMatchObject({ currency: 'USD', rateINR: 84.2 });
+		// A rate typed is kept; none at all keeps the bill from saving.
+		page.rate.set('');
+		page.fillDayRate();
+		expect(page.rate()).toBe('84.2');
+		page.rate.set('84.05');
+		page.fillDayRate();
+		expect(page.rate()).toBe('84.05');
+		expect(page.rateReady()).toBe(true);
+		page.rate.set('x');
+		expect(page.writeLines()[0]?.taxableINR).toBe(0);
+		expect(page.rateReady()).toBe(false);
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).querySelector('#eb_rate')).not.toBeNull();
+	});
+
+	it('opens a saved bill from abroad with its rate and amounts in its currency', async () => {
+		const saved = bill({
+			supplierId: 'sup_do',
+			supplierName: 'DigitalOcean LLC',
+			currency: 'USD',
+			rateINR: 84.2,
+			lines: [
+				{
+					expenseLedgerId: 'led_software',
+					what: 'Droplets',
+					sac: '',
+					taxableINR: 4_041.6,
+					gstRatePct: 18,
+					credit: 'claim',
+					blockedClause: '',
+					foreignAmount: 48,
+				},
+				{
+					expenseLedgerId: 'led_software',
+					what: 'Old line',
+					sac: '',
+					taxableINR: 0,
+					gstRatePct: 18,
+					credit: 'claim',
+					blockedClause: '',
+				},
+			],
+		});
+		const { fixture, page } = mount({ id: 'eb_1', bill: saved, suppliers: [DO] });
+		fixture.detectChanges();
+		await flush();
+		expect([page.rate(), page.lines().map((l) => l.taxable)]).toEqual(['84.2', ['48', '0']]);
+		// A supplier in India: rupees, no rate, and a supplier without a GSTIN can't charge GST here.
+		page.supplierId.set('sup_none');
+		expect([page.foreign(), page.rateINR(), page.dayRate(), page.rateReady(), page.foreignTotal()]).toEqual([
+			false,
+			null,
+			null,
+			true,
+			0,
+		]);
 	});
 });

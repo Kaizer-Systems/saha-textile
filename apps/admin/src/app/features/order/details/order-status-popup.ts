@@ -8,17 +8,21 @@ import { firstValueFrom } from 'rxjs';
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 
 import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
+import { SetOffChoice } from '../../accounts/set-off-choice';
 
 import type {
 	AdminOrderDetail,
 	AllowedNextStatus,
 	Ledger,
 	ParcelPiece,
+	RefundHowWrite,
+	SetOffView,
 	Shipment,
 	ShippedWrite,
 	StatusChangeWrite,
@@ -56,7 +60,7 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, TranslocoModule, SetOffChoice],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -307,8 +311,12 @@ export class OrderStatusPopup {
 				{ count: pieces },
 			),
 			told: this.t(paidINR > 0 ? 'ord_cancel_told_refund' : 'ord_cancel_told_plain'),
-			button:
-				paidINR > 0
+			button: this.settingOff()
+				? this.t(this.setOffPlan().restINR > 0 ? 'so_cancel_button_rest' : 'so_cancel_button', {
+						off: rupees(this.setOffPlan().offINR),
+						rest: rupees(this.setOffPlan().restINR),
+					})
+				: paidINR > 0
 					? this.t(wallet?.only ? 'ord_cancel_and_refund_wallet' : 'ord_cancel_and_refund', {
 							// W9: a refund all to the wallet names what reaches it, the mark-up included when it goes back.
 							amount: rupees(wallet?.only ? wallet.backINR : paidINR),
@@ -333,6 +341,26 @@ export class OrderStatusPopup {
 	});
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
+	/**
+	 * Wallet brief W24 (approved 30 Nov): a business account's unpaid invoices that Cancel and refund can set the paid
+	 * money off against, read when the popup opens. Only the whole order's cancel offers it, never cancelled pieces.
+	 */
+	readonly setOffView = signal<SetOffView | null>(null);
+	readonly setOffPick = signal(true);
+	readonly setOffShown = computed(
+		() => this.mode() === 'status' && this.refundsOnCancel() && (this.setOffView()?.rows.length ?? 0) > 0,
+	);
+	/** Set-off is chosen and allowed (a PayPal refund's is greyed until Settings › Features turns it on). */
+	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
+	readonly setOffPlan = computed<SetOffPlan>(() => {
+		const view = this.setOffView();
+		return view ? planSetOff(view, this.refunding().paidINR) : { offINR: 0, restINR: 0, shares: [] };
+	});
+	/** The usual ways back show unless all of it is set off. */
+	readonly payoutShown = computed(() => !this.settingOff() || this.setOffPlan().restINR > 0);
+	readonly setOffInvoices = computed(() =>
+		invoicesAfter(this.setOffPlan(), (key, params) => this.t(key, params), rupees),
+	);
 	/**
 	 * Wallet brief W9 (version 4, approved 30 Nov): what goes back to the customer's wallet (a PayPal payment, or the
 	 * wallet's own share). The PayPal part is its rupee value at the order's own rate; the 6% PayPal mark-up that was in
@@ -402,6 +430,13 @@ export class OrderStatusPopup {
 		this.detail.set(detail);
 		this.to.set(detail.allowedNext.find((option) => option.allowed)?.to ?? null);
 		if (!this.refunding().viaGateway) void this.chooseRefund('bank_transfer');
+		// W24: only a business account buys on account, so only its money can be set off.
+		if (detail.order.buyer?.businessId && this.refunding().paidINR > 0) void this.readSetOff(detail.order.id);
+	}
+
+	/** W24: without the read, Cancel and refund offers the usual ways back only. */
+	private async readSetOff(orderId: string): Promise<void> {
+		this.setOffView.set(await firstValueFrom(this.refunds.setOff(orderId)).catch(() => null));
 	}
 
 	/** A3: another parcel, with every piece still here filled in. */
@@ -489,11 +524,18 @@ export class OrderStatusPopup {
 
 	/** A bank-transfer refund names the ledger it is paid from and its reference. */
 	private refundReady(): boolean {
-		if (!this.refundsOnCancel() || this.walletRefund()?.only || this.refundHow() !== 'bank_transfer') return true;
+		if (!this.refundsOnCancel() || !this.payoutShown() || this.walletRefund()?.only) return true;
+		if (this.refundHow() !== 'bank_transfer') return true;
 		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
 	}
 
-	private refundWrite() {
+	private refundWrite(): RefundHowWrite {
+		const payout = this.payoutWrite();
+		// W24: set off what they owe; anything over goes back the usual way, which the server checks again at save.
+		return this.settingOff() ? { how: 'set_off', rest: this.setOffPlan().restINR > 0 ? payout : null } : payout;
+	}
+
+	private payoutWrite(): Exclude<RefundHowWrite, { how: 'set_off' }> {
 		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs.
 		if (this.walletRefund()?.only) return { how: 'wallet' } as const;
 		return this.refundHow() === 'gateway'

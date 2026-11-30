@@ -9,6 +9,7 @@ import { PaypalRefundsController } from './paypal-refunds.controller';
 import { PaypalRefundsService } from './paypal-refunds.service';
 import { CancelAndRefundController, RefundVouchersController } from './refund-vouchers.controller';
 import { RefundVouchersService } from './refund-vouchers.service';
+import { SetOffService } from './set-off.service';
 import { CreditNotesController, ReturnsController } from './returns.controller';
 import { ReturnsService } from './returns.service';
 
@@ -22,7 +23,7 @@ import { ReturnsService } from './returns.service';
 		RefundVouchersController,
 		PaypalRefundsController,
 	],
-	providers: [ReturnsService, RefundVouchersService, PaypalRefundsService],
-	exports: [ReturnsService, RefundVouchersService],
+	providers: [ReturnsService, RefundVouchersService, PaypalRefundsService, SetOffService],
+	exports: [ReturnsService, RefundVouchersService, SetOffService],
 })
 export class ReturnsModule {}

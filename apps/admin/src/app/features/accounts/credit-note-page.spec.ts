@@ -10,13 +10,41 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentLocksGateway } from '@core/accounts/document-locks.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CreditNotePage } from './credit-note-page';
 
-import type { CreditNote } from '@saha-textile/contracts';
+import type { CreditNote, SetOffView } from '@saha-textile/contracts';
+
+/** W24: a business account that owes on two invoices, the older first. */
+const owes = (patch: Partial<SetOffView> = {}): SetOffView => ({
+	buyerName: 'Bose Boutique',
+	rows: [
+		{
+			orderId: 'ord_b',
+			orderNumber: 'ST-B',
+			invoiceNumber: 'INV/26-27/000041',
+			invoiceDate: '2026-11-02',
+			dueOn: '2026-12-02',
+			dueINR: 4_200,
+		},
+		{
+			orderId: 'ord_a',
+			orderNumber: 'ST-A',
+			invoiceNumber: 'INV/26-27/000057',
+			invoiceDate: '2026-11-18',
+			dueOn: '2026-12-18',
+			dueINR: 3_000,
+		},
+	],
+	owedINR: 7_200,
+	paypal: false,
+	blocked: null,
+	...patch,
+});
 
 const note = (patch: Partial<CreditNote> = {}) =>
 	({
@@ -64,6 +92,8 @@ function setup(
 					markupWhy?: string | null;
 			  }
 			| 'down';
+		/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
+		setOff?: SetOffView | 'down';
 	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -113,6 +143,13 @@ function setup(
 			]),
 		),
 	};
+	const refunds = {
+		setOff: vi.fn(() =>
+			options.setOff === 'down'
+				? throwError(() => new Error('down'))
+				: of(options.setOff ?? owes({ rows: [], owedINR: 0 })),
+		),
+	};
 	const lock = {
 		documentType: 'creditNote',
 		documentId: 'cn_1',
@@ -148,7 +185,13 @@ function setup(
 		imports: [
 			CreditNotePage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { inv_outside_india: 'Outside India (96)' } },
+				langs: {
+					en: {
+						inv_outside_india: 'Outside India (96)',
+						so_invoice_paid: '{{invoice}} paid',
+						so_invoice_left: '{{invoice}} has {{left}} left',
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -161,6 +204,7 @@ function setup(
 				useValue: { paramMap: of(convertToParamMap(options.id === null ? {} : { id: options.id ?? 'cn_1' })) },
 			},
 			{ provide: ReturnsGateway, useValue: gateway },
+			{ provide: RefundVouchersGateway, useValue: refunds },
 			{
 				provide: NgbModal,
 				useValue: { open: (template: unknown) => (opened.push(template), { close: () => undefined }) },
@@ -179,7 +223,7 @@ function setup(
 	});
 	const fixture = TestBed.createComponent(CreditNotePage);
 	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-	return { fixture, page: fixture.componentInstance, gateway, notifier, navigate, opened };
+	return { fixture, page: fixture.componentInstance, gateway, notifier, navigate, opened, refunds };
 }
 
 describe('a credit note’s page (B4, B5, B8, B9)', () => {
@@ -378,6 +422,102 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		noRight.fixture.detectChanges();
 		await vi.waitFor(() => expect(noRight.page.note.data()).toBeTruthy());
 		expect(noRight.page.canRefund()).toBe(false);
+	});
+
+	it('sets a refund off against the business’s unpaid invoices, oldest first, in whole or in part (W24)', async () => {
+		const due = note({
+			status: 'issued',
+			number: 'CN/26-27/000044',
+			totalINR: 6_000,
+			refund: { status: 'due' } as never,
+		});
+		// Before Refund now opens, nothing is set off.
+		const whole = setup({ current: due, setOff: owes() });
+		expect([whole.page.setOffShown(), whole.page.settingOff(), whole.page.setOffPlan().offINR]).toEqual([
+			false,
+			false,
+			0,
+		]);
+		whole.fixture.detectChanges();
+		await vi.waitFor(() => expect(whole.page.note.data()).toBeTruthy());
+		await whole.page.openRefund('refund' as never, due);
+		expect(whole.refunds.setOff).toHaveBeenCalledWith('ord_1');
+		expect([whole.page.settingOff(), whole.page.payoutShown(), whole.page.canConfirm()]).toEqual([
+			true,
+			false,
+			true,
+		]);
+		expect(whole.page.setOffPlan()).toMatchObject({ offINR: 6_000, restINR: 0 });
+		expect(whole.page.setOffInvoices()).toBe('INV/26-27/000041 paid; INV/26-27/000057 has ₹1,200.00 left.');
+		// A refund by hand with no ledger doesn't hold back a set-off that pays nothing out.
+		whole.page.refundHow.set('by_hand');
+		expect(whole.page.canConfirm()).toBe(true);
+		await whole.page.refund(due);
+		expect(whole.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'set_off', rest: null });
+		expect(whole.notifier.showSuccess).toHaveBeenLastCalledWith('cn_set_off_done');
+
+		// They owe less than the note: the rest goes back the way picked, a refund by hand naming its ledger.
+		const part = setup({ current: due, setOff: owes({ rows: [owes().rows[1] as never], owedINR: 3_000 }) });
+		part.fixture.detectChanges();
+		await vi.waitFor(() => expect(part.page.note.data()).toBeTruthy());
+		await part.page.openRefund('refund' as never, due);
+		expect(part.page.setOffPlan()).toMatchObject({ offINR: 3_000, restINR: 3_000 });
+		expect(part.page.payoutShown()).toBe(true);
+		part.page.refundHow.set('by_hand');
+		expect(part.page.canConfirm()).toBe(false);
+		part.page.refundLedger.set('led_hdfc');
+		part.page.refundReference.set('UTR123456');
+		expect(part.page.canConfirm()).toBe(true);
+		await part.page.refund(due);
+		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', {
+			how: 'set_off',
+			rest: { how: 'by_hand', method: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR123456' },
+		});
+		part.page.busy.set(true);
+		expect(part.page.canConfirm()).toBe(false);
+		part.page.busy.set(false);
+		// Picking "Refund it" sends it back the usual way.
+		part.page.setOffPick.set(false);
+		part.page.refundHow.set('gateway');
+		await part.page.refund(due);
+		expect(part.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
+		expect(part.notifier.showSuccess).toHaveBeenLastCalledWith('cn_refunded');
+	});
+
+	it('sends a PayPal note’s rest to the wallet, keeps set-off greyed while its switch is off, and refunds when the read fails (W24)', async () => {
+		const due = note({ status: 'issued', totalINR: 6_000, refund: { status: 'due' } as never });
+		const wallet = { walletINR: 6_000, restINR: 0 };
+		const allowed = setup({
+			current: due,
+			split: wallet,
+			setOff: owes({ rows: [owes().rows[1] as never], owedINR: 3_000, paypal: true }),
+		});
+		allowed.fixture.detectChanges();
+		await vi.waitFor(() => expect(allowed.page.note.data()).toBeTruthy());
+		await allowed.page.openRefund('refund' as never, due);
+		expect([allowed.page.settingOff(), allowed.page.payoutShown()]).toEqual([true, false]);
+		await allowed.page.refund(due);
+		expect(allowed.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'set_off', rest: { how: 'wallet' } });
+
+		const blocked = setup({
+			current: due,
+			split: wallet,
+			setOff: owes({ paypal: true, blocked: 'paypal_set_off_off' }),
+		});
+		await blocked.page.openRefund('refund' as never, due);
+		expect([blocked.page.setOffShown(), blocked.page.settingOff(), blocked.page.payoutShown()]).toEqual([
+			true,
+			false,
+			true,
+		]);
+		await blocked.page.refund(due);
+		expect(blocked.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'wallet' });
+		// The note isn't read here yet: nothing to set off.
+		expect(blocked.page.setOffPlan().offINR).toBe(0);
+
+		const down = setup({ current: due, setOff: 'down' });
+		await down.page.openRefund('refund' as never, due);
+		expect([down.opened, down.page.setOffView(), down.page.setOffShown()]).toEqual([['refund'], null, false]);
 	});
 
 	it('shows an issued note’s edit log, its return, and what it changed piece by piece', async () => {

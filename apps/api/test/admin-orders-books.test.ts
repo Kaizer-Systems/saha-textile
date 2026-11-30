@@ -530,6 +530,27 @@ describe('the order page service', () => {
 			{} as never,
 		);
 		expect(fresh.payments).toHaveLength(1);
+		// Wallet brief W24: a refund set off against the order is a set-off payment, never a receipt.
+		const setOff = harness();
+		await setOff.service.settleFromReceipt(
+			'ord_1',
+			{
+				amountINR: 6_000,
+				receiptNumber: null,
+				reference: 'CN/26-27/000044',
+				receivedOn: '2026-11-30',
+				method: 'setOff',
+			},
+			actor,
+			{} as never,
+			NOW,
+		);
+		expect(setOff.payments[0]).toMatchObject({
+			method: 'setOff',
+			receiptNumber: null,
+			reference: 'CN/26-27/000044',
+		});
+		expect(setOff.current().history.at(-1)).toMatchObject({ detail: { method: 'setOff' } });
 	});
 });
 

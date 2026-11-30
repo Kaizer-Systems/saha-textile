@@ -30,7 +30,9 @@
 				<tr>
 					<td class="text-start">
 						<b>{{ 'feature_' + row.key | transloco }}</b>
-						@if (row.missing) {
+						@if (row.note) {
+						<small class="d-block text-muted">{{ row.note | transloco }}</small>
+						} @if (row.missing) {
 						<small class="d-block text-danger">
 							{{ 'feature_needs' | transloco: { needs: ('feature_' + row.missing | transloco) } }}
 						</small>

@@ -48,6 +48,8 @@ interface Options {
 	requests?: 'ok' | 'throw' | null;
 	/** An order saved before it kept its rate and mark-up. */
 	noRate?: boolean;
+	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
+	setOff?: { owedINR: number; blocked?: boolean; none?: boolean };
 }
 
 function setup(options: Options = {}) {
@@ -59,6 +61,7 @@ function setup(options: Options = {}) {
 	const changed: unknown[] = [];
 	const asked: unknown[] = [];
 	const beyondDue: unknown[] = [];
+	const setOffs: unknown[][] = [];
 	let n = 0;
 	const order = {
 		id: 'ord_1',
@@ -156,8 +159,18 @@ function setup(options: Options = {}) {
 						return null;
 					},
 				}) as never,
+		(options.setOff
+			? {
+					view: async () => ({
+						owedINR: options.setOff?.owedINR,
+						blocked: options.setOff?.blocked ? 'paypal_set_off_off' : null,
+						rows: options.setOff?.none ? [] : [{ orderId: 'ord_9' }],
+					}),
+					apply: async (...args: unknown[]) => (setOffs.push(args), args[1]),
+				}
+			: null) as never,
 	);
-	return { service, vouchers, saved, posted, logged, changed, asked, credited, walletMoves, beyondDue };
+	return { service, vouchers, saved, posted, logged, changed, asked, credited, walletMoves, beyondDue, setOffs };
 }
 
 const cancel = { reason: 'customerAsked' as const, note: null };
@@ -174,6 +187,7 @@ describe('cancel a paid order and refund it (C1)', () => {
 			{ to: 'cancelled', comment: null, shipped: null, delivered: null, cancel, lineIds: [], revision: 4 },
 			actor,
 			NOW,
+			{},
 		]);
 		expect(made.asked[0]).toEqual({
 			gatewayReference: '113000123',
@@ -403,8 +417,11 @@ describe('refund voucher routes and print', () => {
 		};
 		const editLog = { entries: async (type: string, id: string) => [type, id] };
 		const routes = new RefundVouchersController(service as never, formats as never, editLog as never);
-		const cancel = new CancelAndRefundController(service as never);
+		const setOff = { view: async (id: string) => ({ viewed: id }) };
+		const cancel = new CancelAndRefundController(service as never, setOff as never);
 		const principal = { userId: 'adm_1' } as never;
+		// Wallet brief W24: what a refund of the order could be set off against.
+		expect(await cancel.setOffView('ord_1')).toEqual({ viewed: 'ord_1' });
 		await cancel.cancelAndRefund('ord_1', write(), principal);
 		await cancel.cancelAndRefund('ord_1', write());
 		await cancel.cancelWaitingPieces('ord_1', write(), principal);
@@ -524,6 +541,14 @@ describe('cancelling pieces still waiting for a parcel (OD11 Q2)', () => {
 		expect(made.asked[1]).toMatchObject({ refundReference: 'RF2pay1', amountMinor: 160_000 });
 		expect(made.saved.at(-1)).toEqual(expect.objectContaining({ id: 'pay_1', state: 'refunded' }));
 		await expect(made.service.cancelAndRefund('ord_1', write(), actor, NOW)).rejects.toThrow('nothing_to_refund');
+	});
+
+	it('refuses a set-off: only Cancel and refund sets the whole order’s money off (W24)', async () => {
+		const made = setup();
+		await expect(
+			made.service.cancelWaitingPieces('ord_1', waiting({ how: 'set_off', rest: null }), actor, NOW),
+		).rejects.toThrow('set_off_not_for_pieces');
+		expect(made.saved).toEqual([]);
 	});
 
 	it('gives a foreign payment back the same share in its own currency (FX8)', async () => {
@@ -898,5 +923,64 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 			NOW,
 		);
 		expect(rest).toMatchObject({ amountINR: 9_600, markupINR: 576 });
+	});
+});
+
+describe('cancel and set the money off against what the business owes (wallet brief W24)', () => {
+	const setOffWrite = (rest: unknown = null) =>
+		({ comment: null, cancel, revision: 4, refund: { how: 'set_off', rest } }) as never;
+
+	it('sets all of it off on a kept voucher posted Dr Customer advances, Cr Sundry debtors', async () => {
+		const made = setup({ setOff: { owedINR: 50_000 } });
+		const [voucher] = await made.service.cancelAndRefund('ord_1', setOffWrite(), actor, NOW);
+		expect(voucher).toMatchObject({ how: 'set_off', status: 'kept', amountINR: 2_600 });
+		expect(made.asked).toEqual([]);
+		expect(made.setOffs).toEqual([['ord_1', 2_600, 'ST-2611-688796', actor, expect.anything(), NOW]]);
+		expect(made.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'customer_advances' }, debitPaise: 260_000 }),
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, creditPaise: 260_000 }),
+		]);
+		expect(made.saved).toEqual([expect.objectContaining({ id: 'pay_1', state: 'refunded' })]);
+		// The cancel email tells only what goes back: here nothing, all of it is set off.
+		expect((made.changed[0] as unknown[])[4]).toEqual({ setOffINR: 2_600 });
+	});
+
+	it('sets off what is owed and sends the rest back the usual way', async () => {
+		const made = setup({ setOff: { owedINR: 1_000 } });
+		const vouchers = await made.service.cancelAndRefund('ord_1', setOffWrite({ how: 'gateway' }), actor, NOW);
+		expect(vouchers.map((v) => [v.how, v.status, v.amountINR])).toEqual([
+			['set_off', 'kept', 1_000],
+			['gateway', 'refunded', 1_600],
+		]);
+		expect((made.changed[0] as unknown[])[4]).toEqual({ setOffINR: 1_000 });
+	});
+
+	it('sends a later payment back in full once what was owed is set off from the first', async () => {
+		const made = setup({
+			setOff: { owedINR: 1_000 },
+			payments: [
+				payment(),
+				payment({ id: 'pay_2', amountINR: 500, amount: 500, receiptNumber: 'RC/26-27/000014' }),
+			],
+		});
+		const vouchers = await made.service.cancelAndRefund('ord_1', setOffWrite({ how: 'gateway' }), actor, NOW);
+		expect(vouchers.map((v) => [v.paymentId, v.how, v.amountINR])).toEqual([
+			['pay_1', 'set_off', 1_000],
+			['pay_1', 'gateway', 1_600],
+			['pay_2', 'gateway', 500],
+		]);
+	});
+
+	it('refuses before anything is cancelled: no rest given, PayPal money while its switch is off, nothing owed, no service', async () => {
+		for (const [options, code] of [
+			[{ setOff: { owedINR: 1_000 } }, 'set_off_rest_needed'],
+			[{ setOff: { owedINR: 50_000, blocked: true } }, 'set_off_paypal_off'],
+			[{ setOff: { owedINR: 0, none: true } }, 'set_off_nothing_owed'],
+			[{}, 'set_off_unavailable'],
+		] as const) {
+			const made = setup(options as Options);
+			await expect(made.service.cancelAndRefund('ord_1', setOffWrite(), actor, NOW)).rejects.toThrow(code);
+			expect(made.changed).toEqual([]);
+		}
 	});
 });

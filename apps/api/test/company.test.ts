@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
+	type AuditLog,
 	CompanyProfile,
 	gstinCheckCharacter,
 	type CompanyProfileWrite,
@@ -47,6 +48,13 @@ const shop = (gstin: string | null): ShopDetailsRepository => ({
 });
 /** Whether the books are installed (accounts templates AT-D3). */
 const books = (setUp: boolean) => ({ booksSetUp: async () => setUp }) as never;
+/** The audit log the Features switch writes to (wallet brief W24: the switch is edit-logged). */
+const edits = (rows: AuditLog[] = []) => ({
+	append: async (row: AuditLog) => {
+		rows.push(row);
+		return row;
+	},
+});
 const GSTIN = `19AAPFU0939F1Z${gstinCheckCharacter('19AAPFU0939F1Z')}`;
 const terms = {
 	from: '2026-04-01',
@@ -63,14 +71,14 @@ const terms = {
 
 describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 	it('starts from Shop details until a profile is saved', async () => {
-		const service = new CompanyService(new MemoryCompany(), shop(GSTIN), books(false));
+		const service = new CompanyService(new MemoryCompany(), shop(GSTIN), books(false), edits());
 		const profile = await service.profile();
 		expect(profile).toMatchObject({ legalName: 'Shop Legal', tradeName: 'Shop', pan: 'AAPFU0939F' });
 	});
 
 	it('saves a profile only with company.edit, and refuses one that misses what its kind needs', async () => {
 		const repo = new MemoryCompany();
-		const service = new CompanyService(repo, shop(null), books(false));
+		const service = new CompanyService(repo, shop(null), books(false), edits());
 		const write = CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite;
 		await expect(service.saveProfile(write, 'u1', false, null)).rejects.toBeInstanceOf(ForbiddenException);
 		await expect(service.saveProfile(write, 'u1', true, null)).rejects.toMatchObject({
@@ -84,7 +92,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 
 	it('adds a GSTIN once, keeps dated terms, and refuses terms that break the scheme rules', async () => {
 		const repo = new MemoryCompany();
-		const service = new CompanyService(repo, shop(null), books(false));
+		const service = new CompanyService(repo, shop(null), books(false), edits());
 		const added = await service.saveRegistration(
 			null,
 			{ gstin: GSTIN, legalName: '', tradeName: '', terms, active: true },
@@ -135,7 +143,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 
 	it('switches features with their needs, and refuses switching off one in use', async () => {
 		const repo = new MemoryCompany();
-		const service = new CompanyService(repo, shop(null), books(false));
+		const service = new CompanyService(repo, shop(null), books(false), edits());
 		await expect(service.saveFeatures({ stores: true }, 'u1', true, null)).rejects.toMatchObject({
 			response: { message: 'feature_needs:stores' },
 		});
@@ -149,16 +157,40 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		).rejects.toMatchObject({ response: { message: 'feature_in_use:locations' } });
 	});
 
+	it('logs who turned a switch from what to what, and logs nothing when nothing changed (W24)', async () => {
+		const rows: AuditLog[] = [];
+		const service = new CompanyService(new MemoryCompany(), shop(null), books(false), edits(rows));
+		await service.saveFeatures({ paypal: true, business_accounts: true }, 'adm_owner', true, null);
+		await service.saveFeatures({ paypal_set_off: true, paypal: true }, 'adm_owner', true, null);
+		await service.saveFeatures({ paypal_set_off: true }, 'adm_owner', true, null);
+		await service.saveFeatures({ paypal_set_off: false }, null, true, null);
+		expect(
+			rows.map((row) => [row.actorUserId, row.action, row.entityType, row.entityId, row.retentionTier]),
+		).toEqual([
+			['adm_owner', 'company.features.save', 'featureSwitches', 'features', 'books'],
+			['adm_owner', 'company.features.save', 'featureSwitches', 'features', 'books'],
+			[null, 'company.features.save', 'featureSwitches', 'features', 'books'],
+		]);
+		expect(rows.map((row) => row.diffs)).toEqual([
+			[
+				{ field: 'business_accounts', before: false, after: true },
+				{ field: 'paypal', before: false, after: true },
+			],
+			[{ field: 'paypal_set_off', before: false, after: true }],
+			[{ field: 'paypal_set_off', before: true, after: false }],
+		]);
+	});
+
 	it('keeps the kind once the books are installed: changing it goes through Convert (AT-D3)', async () => {
 		const owner = { proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } };
 		const prop = { ...(CompanyProfile.parse({ kind: 'proprietorship' }) as CompanyProfileWrite), ...owner };
-		const locked = new CompanyService(new MemoryCompany(), shop(null), books(true));
+		const locked = new CompanyService(new MemoryCompany(), shop(null), books(true), edits());
 		expect((await locked.saveProfile(prop, 'u1', true, null)).kind).toBe('proprietorship');
 		const partners = CompanyProfile.parse({ kind: 'partnership' }) as CompanyProfileWrite;
 		await expect(locked.saveProfile(partners, 'u1', true, null)).rejects.toMatchObject({
 			response: { message: 'kind_locked_books_exist' },
 		});
-		const free = new CompanyService(new MemoryCompany(), shop(null), books(false));
+		const free = new CompanyService(new MemoryCompany(), shop(null), books(false), edits());
 		await expect(free.saveProfile(partners, 'u1', true, null)).rejects.not.toMatchObject({
 			response: { message: 'kind_locked_books_exist' },
 		});
@@ -166,7 +198,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 
 	it('lists registrations, refuses edits without company.edit or to an unknown id, and reads features before any save', async () => {
 		const repo = new MemoryCompany();
-		const service = new CompanyService(repo, shop(null), books(false));
+		const service = new CompanyService(repo, shop(null), books(false), edits());
 		expect(await service.registrations()).toEqual([]);
 		const write = { gstin: GSTIN, legalName: '', tradeName: '', terms, active: true };
 		await expect(service.saveRegistration(null, write, false, () => 'x')).rejects.toBeInstanceOf(
@@ -190,14 +222,16 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 	it('reads the saved profile, and an empty one when there are no shop details either', async () => {
 		const repo = new MemoryCompany();
 		repo.profile = CompanyProfile.parse({ kind: 'llp', legalName: 'Saved' });
-		expect((await new CompanyService(repo, shop(null), books(false)).profile()).legalName).toBe('Saved');
+		expect((await new CompanyService(repo, shop(null), books(false), edits()).profile()).legalName).toBe('Saved');
 		const none = { get: async () => null, save: async () => undefined } as never;
-		expect(await new CompanyService(new MemoryCompany(), none, books(false)).profile()).toMatchObject({
+		expect(await new CompanyService(new MemoryCompany(), none, books(false), edits()).profile()).toMatchObject({
 			legalName: '',
 			tradeName: '',
 			pan: null,
 		});
-		expect((await new CompanyService(new MemoryCompany(), shop(null), books(false)).profile()).pan).toBeNull();
+		expect(
+			(await new CompanyService(new MemoryCompany(), shop(null), books(false), edits()).profile()).pan,
+		).toBeNull();
 		expect(new CompanyModule()).toBeInstanceOf(CompanyModule);
 	});
 });

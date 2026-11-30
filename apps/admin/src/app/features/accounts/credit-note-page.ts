@@ -11,7 +11,9 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
+import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -21,12 +23,15 @@ import { DocumentLockBanner } from '@shared/components/document-lock/document-lo
 import { cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
+import { SetOffChoice } from './set-off-choice';
 
 import type {
 	CreditNote,
 	CreditNoteCancelChecks,
 	CreditNoteLine,
 	CreditNoteRefundSplit,
+	CreditNoteRefundWrite,
+	SetOffView,
 } from '@saha-textile/contracts';
 
 /**
@@ -51,6 +56,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 		DocumentLockBanner,
 		StockQuantityPipe,
 		LowerCasePipe,
+		SetOffChoice,
 	],
 	templateUrl: './credit-note-page.html',
 })
@@ -63,6 +69,7 @@ export class CreditNotePage {
 	private readonly router = inject(Router);
 	private readonly ledgers = inject(LedgerGateway);
 	private readonly auth = inject(AuthStore);
+	private readonly refunds = inject(RefundVouchersGateway);
 
 	readonly id = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), { initialValue: '' });
 	readonly busy = signal(false);
@@ -117,6 +124,24 @@ export class CreditNotePage {
 		const split = this.split();
 		return split ? Math.round((split.walletINR + split.markupINR) * 100) / 100 : 0;
 	});
+	/**
+	 * Wallet brief W24 (approved 30 Nov): the unpaid invoices this note could be set off against (a business account's
+	 * only), and whether set-off is picked. Null until Refund now opens, or when the read failed: the refund goes on.
+	 */
+	readonly setOffView = signal<SetOffView | null>(null);
+	readonly setOffPick = signal(true);
+	readonly setOffShown = computed(() => (this.setOffView()?.rows.length ?? 0) > 0);
+	/** Set-off is chosen and allowed (a PayPal refund's is greyed until Settings › Features turns it on). */
+	readonly settingOff = computed(() => this.setOffShown() && !this.setOffView()?.blocked && this.setOffPick());
+	readonly setOffPlan = computed<SetOffPlan>(() => {
+		const view = this.setOffView();
+		return view ? planSetOff(view, this.note.data()?.totalINR ?? 0) : { offINR: 0, restINR: 0, shares: [] };
+	});
+	/** The usual ways back show unless all of it is set off; a PayPal rest simply goes to the wallet. */
+	readonly payoutShown = computed(() => !this.settingOff() || (this.setOffPlan().restINR > 0 && !this.walletOnly()));
+	readonly setOffInvoices = computed(() =>
+		invoicesAfter(this.setOffPlan(), (key, params) => this.transloco.translate(key, params), this.inr),
+	);
 	readonly refundMethod = signal<'bank_transfer' | 'upi'>('bank_transfer');
 	readonly refundLedger = signal('');
 	readonly refundReference = signal('');
@@ -291,8 +316,15 @@ export class CreditNotePage {
 
 	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {
 		this.refundReference.set('');
+		this.setOffPick.set(true);
 		try {
-			this.split.set(await firstValueFrom(this.gateway.refundSplit(note.id)));
+			const [split, setOff] = await Promise.all([
+				firstValueFrom(this.gateway.refundSplit(note.id)),
+				// W24: without the read, the popup offers the usual ways back only.
+				firstValueFrom(this.refunds.setOff(note.orderId)).catch(() => null),
+			]);
+			this.split.set(split);
+			this.setOffView.set(setOff);
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 			return;
@@ -302,9 +334,16 @@ export class CreditNotePage {
 		this.modal = this.modals.open(refundModal, { centered: true, size: 'lg' });
 	}
 
+	/** Refund now can go: a refund by hand names its ledger and reference, unless all of it is set off. */
+	readonly canConfirm = computed(() => {
+		if (this.busy()) return false;
+		if (!this.payoutShown() || this.refundHow() !== 'by_hand') return true;
+		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
+	});
+
 	refund(note: CreditNote): Promise<void> {
 		const how = this.refundHow();
-		const write =
+		const payout =
 			how === 'wallet' || how === 'gateway'
 				? ({ how } as const)
 				: ({
@@ -313,7 +352,14 @@ export class CreditNotePage {
 						ledgerId: this.refundLedger(),
 						reference: this.refundReference(),
 					} as const);
-		return this.run(async () => void (await firstValueFrom(this.gateway.refund(note.id, write))), 'cn_refunded');
+		// W24: set off what they owe; anything over goes back the usual way, which the server checks again at save.
+		const write: CreditNoteRefundWrite = this.settingOff()
+			? { how: 'set_off', rest: this.setOffPlan().restINR > 0 ? payout : null }
+			: payout;
+		return this.run(
+			async () => void (await firstValueFrom(this.gateway.refund(note.id, write))),
+			this.settingOff() ? 'cn_set_off_done' : 'cn_refunded',
+		);
 	}
 
 	cancel(note: CreditNote): Promise<void> {

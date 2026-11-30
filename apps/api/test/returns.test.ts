@@ -93,12 +93,15 @@ interface Options {
 	wallet?: boolean;
 	/** The order's PayPal mark-up on its rate record (CA A2.10); none on orders saved before rates were kept. */
 	markupPercent?: number;
+	/** Wallet brief W24: what the business account owes on unpaid invoices (no set-off service when left out). */
+	owed?: number;
 }
 
 function setup(options: Options = {}) {
 	const invoices = options.invoices ?? [invoice()];
 	const returns: OrderReturn[] = [];
 	const notes: CreditNote[] = [];
+	const setOffs: Array<[number, string]> = [];
 	const debits: DebitNote[] = [];
 	const moves: { quantityDelta: number; heldDelta: number; reasonCode: string | null }[] = [];
 	const consumed: string[] = [];
@@ -251,6 +254,15 @@ function setup(options: Options = {}) {
 					paypal: options.paypal ? { gateway: 'paypal', refundPayment: answer } : null,
 				} as never),
 		options.wallet ? ({ move: async (input: unknown) => (walletMoves.push(input), input) } as never) : null,
+		options.owed === undefined
+			? null
+			: ({
+					view: async () => ({ owedINR: options.owed }),
+					apply: async (_orderId: string, amountINR: number, reference: string) => (
+						setOffs.push([amountINR, reference]),
+						Math.min(amountINR, options.owed as number)
+					),
+				} as never),
 	);
 	return {
 		service,
@@ -266,6 +278,7 @@ function setup(options: Options = {}) {
 		invoices,
 		entries,
 		walletMoves,
+		setOffs,
 	};
 }
 
@@ -1233,6 +1246,79 @@ describe('Refund now (B5)', () => {
 		});
 		const noRate = setup({ ...options, markupPercent: undefined });
 		expect((await noRate.service.refundSplit((await issuedFrom(noRate)).note.id)).markupINR).toBe(0);
+	});
+
+	it('sets Refund now off against what the business owes, in whole or in part with the rest paid back (W24)', async () => {
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000001',
+		};
+		// All of it set off: the refund is kept, nothing posted or paid out.
+		const whole = setup({ owed: 50_000 });
+		const { note } = await issuedFrom(whole);
+		const posted = whole.posted.length;
+		const kept = await whole.service.refund(note.id, { how: 'set_off', rest: null }, 'adm_1', NOW);
+		expect(kept.refund).toMatchObject({
+			status: 'kept',
+			method: 'set_off',
+			setOffINR: note.totalINR,
+			reference: note.number,
+		});
+		expect(whole.setOffs).toEqual([[note.totalINR, note.number]]);
+		expect(whole.posted).toHaveLength(posted);
+		// More than they owe: ₹1,000 set off, the rest paid by hand, the books and account moving by the rest only.
+		const part = setup({ owed: 1_000 });
+		const partNote = (await issuedFrom(part)).note;
+		await expect(part.service.refund(partNote.id, { how: 'set_off', rest: null }, 'adm_1', NOW)).rejects.toThrow(
+			'set_off_rest_needed',
+		);
+		const paid = await part.service.refund(partNote.id, { how: 'set_off', rest: byHand }, 'adm_1', NOW);
+		expect(paid.refund).toMatchObject({ status: 'paid', method: 'upi', setOffINR: 1_000 });
+		const rest = Math.round((partNote.totalINR - 1_000) * 100);
+		expect(part.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: rest }),
+			expect.objectContaining({ ledger: { id: 'led_cash' }, creditPaise: rest }),
+		]);
+		// No set-off service in this composition.
+		const none = setup();
+		await expect(
+			none.service.refund((await issuedFrom(none)).note.id, { how: 'set_off', rest: null }, 'adm_1', NOW),
+		).rejects.toThrow('set_off_unavailable');
+	});
+
+	it('keeps on the account the share an earlier set-off paid, and pays out only real money (W24)', async () => {
+		const setOffPay = {
+			id: 'pm_so',
+			method: 'setOff',
+			gateway: null,
+			state: 'received',
+			currency: 'INR',
+			amount: 1_404,
+			amountINR: 1_404,
+		};
+		const upi = { ...setOffPay, id: 'pm_upi', method: 'upi', amount: 3_276, amountINR: 3_276 };
+		const byHand = {
+			how: 'by_hand' as const,
+			method: 'upi' as const,
+			ledgerId: 'led_cash',
+			reference: 'UTR000002',
+		};
+		const mixed = setup({ payments: [setOffPay, upi] });
+		const { note } = await issuedFrom(mixed);
+		const total = Math.round(note.totalINR * 100);
+		const kept = Math.round((total * 140_400) / 468_000);
+		const paid = await mixed.service.refund(note.id, byHand, 'adm_1', NOW);
+		expect(paid.refund).toMatchObject({ status: 'paid', setOffINR: kept / 100 });
+		expect(mixed.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ debitPaise: total - kept }),
+			expect.objectContaining({ ledger: { id: 'led_cash' }, creditPaise: total - kept }),
+		]);
+		// Paid only by set-off: nothing is paid out; the refund is kept.
+		const only = setup({ payments: [setOffPay] });
+		const keptAll = await only.service.refund((await issuedFrom(only)).note.id, byHand, 'adm_1', NOW);
+		expect(keptAll.refund).toMatchObject({ status: 'kept', method: 'set_off', setOffINR: note.totalINR });
 	});
 
 	it('gives each share of an order paid partly from the wallet back where it came from, in proportion (wallet brief Q5 A)', async () => {

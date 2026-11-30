@@ -51,6 +51,10 @@ describe('returns gateway (accounts brief B)', () => {
 	});
 
 	it('turns refusal codes into word keys, naming the piece', () => {
+		expect(returnProblemKey('set_off_rest_needed')).toEqual({
+			key: 'rf_problem_set_off_rest_needed',
+			params: { sku: '' },
+		});
 		expect(returnProblemKey('return_too_many:BAN-3')).toEqual({
 			key: 'ret_problem_return_too_many',
 			params: { sku: 'BAN-3' },

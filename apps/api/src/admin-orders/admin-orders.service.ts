@@ -407,22 +407,31 @@ export class AdminOrdersService {
 
 	/**
 	 * bz06: a business receipt's share of one order on account, recorded on the order as a payment with
-	 * the receipt's number and settled (the order moves on when nothing is left due).
+	 * the receipt's number and settled (the order moves on when nothing is left due). Wallet brief W24: a refund set off
+	 * against the order is recorded the same way with method `setOff` and no receipt number, so receipts, payment reports
+	 * and Insights never count it as money in.
 	 */
 	async settleFromReceipt(
 		orderId: string,
-		share: { amountINR: number; receiptNumber: string | null; reference: string; receivedOn: string },
+		share: {
+			amountINR: number;
+			receiptNumber: string | null;
+			reference: string;
+			receivedOn: string;
+			method?: 'onAccount' | 'setOff';
+		},
 		actor: Actor,
 		context: TransactionContext,
 		now = new Date(),
 	): Promise<void> {
 		const order = await this.get(orderId);
 		const at = now.toISOString();
+		const method = share.method ?? 'onAccount';
 		await this.payments.save(
 			{
 				id: `pay_${randomUUID()}`,
 				orderId,
-				method: 'onAccount',
+				method,
 				state: 'received',
 				amountINR: share.amountINR,
 				currency: 'INR',
@@ -444,7 +453,7 @@ export class AdminOrdersService {
 		await this.settle(order, order.revision, actor, at, context, {
 			kind: 'payment',
 			detail: {
-				method: 'onAccount',
+				method,
 				amountINR: share.amountINR,
 				reference: share.reference,
 				receipt: share.receiptNumber,
@@ -613,6 +622,7 @@ export class AdminOrdersService {
 		input: StatusChangeWrite,
 		actor: Actor,
 		now = new Date(),
+		noticeFacts: Pick<OrderNoticeFacts, 'setOffINR'> = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const settings = await this.settings.get();
@@ -739,7 +749,10 @@ export class AdminOrdersService {
 				? this.chargeSplit(updated, leaving.parcel, actor, at, context)
 				: updated;
 		});
-		await this.notices?.send(saved, tells, await this.parcelFacts(saved, leaving.parcel?.shipment ?? null));
+		await this.notices?.send(saved, tells, {
+			...(await this.parcelFacts(saved, leaving.parcel?.shipment ?? null)),
+			...noticeFacts,
+		});
 		// Refused above without `cancel`, so a cancelled order always carries its reason.
 		const cancel = input.to === 'cancelled' ? input.cancel : undefined;
 		if (cancel)

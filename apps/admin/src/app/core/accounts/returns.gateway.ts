@@ -125,6 +125,8 @@ export const REFUND_DESTINATIONS = {
 /** The API's refusal codes for returns and notes as word keys: `return_too_many:BAN-3` → ret_problem_return_too_many. */
 export function returnProblemKey(message: string): { key: string; params: { sku: string } } | null {
 	const [code = '', first = '', second = ''] = message.split(':');
+	// W24: a set-off refused on Refund now reads as Cancel and refund's does.
+	if (code.startsWith('set_off_')) return { key: `rf_problem_${code}`, params: { sku: first } };
 	if (!code.startsWith('return_') && !code.startsWith('credit_note_')) return null;
 	if (code === 'credit_note_problem') return { key: `ret_problem_${first}`, params: { sku: second } };
 	return { key: `ret_problem_${code}`, params: { sku: first } };

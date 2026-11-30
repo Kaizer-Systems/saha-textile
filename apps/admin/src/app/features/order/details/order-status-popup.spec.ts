@@ -12,7 +12,7 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 
 import { indiaToday, OrderStatusPopup } from './order-status-popup';
 
-import type { AdminOrderDetail } from '@saha-textile/contracts';
+import type { AdminOrderDetail, SetOffView } from '@saha-textile/contracts';
 
 /** Update status (st01–st05) and, for a paid order not yet invoiced, Cancel and refund (accounts brief C1). */
 
@@ -47,7 +47,8 @@ const detail = (patch: { status?: string; payments?: unknown[]; lines?: number[]
 		allowedNext: patch.allowedNext ?? [option('processing'), option('cancelled')],
 	}) as unknown as AdminOrderDetail;
 
-function setup(fail: unknown = null) {
+/** W24: what the set-off read answers (nothing owed by default), or 'down' when it fails. */
+function setup(fail: unknown = null, setOff: SetOffView | 'down' | null = null) {
 	const close = vi.fn();
 	const orders = {
 		changeStatus: vi.fn((..._args: [string, { shipped?: { extraDeliveryINR?: number } }, ...unknown[]]) =>
@@ -64,6 +65,11 @@ function setup(fail: unknown = null) {
 		cancelAndRefund: vi.fn(() => (fail ? throwError(() => fail) : of([{ id: 'rf_1' }]))),
 		cancelWaitingPieces: vi.fn((..._args: [string, Record<string, unknown>]) =>
 			fail ? throwError(() => fail) : of({ vouchers: [], creditNoteId: null }),
+		),
+		setOff: vi.fn(() =>
+			setOff === 'down'
+				? throwError(() => new Error('down'))
+				: of(setOff ?? { buyerName: '', rows: [], owedINR: 0, paypal: false, blocked: null }),
 		),
 	};
 	const chart = vi.fn(() =>
@@ -801,6 +807,105 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 			'ord_1',
 			expect.objectContaining({ refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0002' } }),
 		);
+	});
+
+	describe('set off against what a business owes (wallet brief W24)', () => {
+		const row = (invoiceNumber: string, dueINR: number) => ({
+			orderId: `ord_${invoiceNumber}`,
+			orderNumber: 'ST-X',
+			invoiceNumber,
+			invoiceDate: '2026-11-02',
+			dueOn: null,
+			dueINR,
+		});
+		const owes = (rows = [row('INV/26-27/000041', 4_200), row('INV/26-27/000057', 3_000)], patch = {}) =>
+			({
+				buyerName: 'Bose Boutique',
+				rows,
+				owedINR: 7_200,
+				paypal: false,
+				blocked: null,
+				...patch,
+			}) as SetOffView;
+		const business = (payments: unknown[] = [gatewayPayment]) => {
+			const order = detail({ payments });
+			return {
+				...order,
+				order: { ...order.order, buyer: { name: 'Bose Boutique', businessId: 'biz_1' } },
+			} as unknown as AdminOrderDetail;
+		};
+
+		it('sets all of the paid money off, preselected, and cancels with no refund route', async () => {
+			const { popup, refunds } = setup(null, owes());
+			popup.start(business());
+			await vi.waitFor(() => expect(popup.setOffView()).not.toBeNull());
+			expect(refunds.setOff).toHaveBeenCalledWith('ord_1');
+			expect(popup.setOffShown()).toBe(false);
+			popup.to.set('cancelled');
+			expect([popup.setOffShown(), popup.settingOff(), popup.payoutShown(), popup.canSave()]).toEqual([
+				true,
+				true,
+				false,
+				true,
+			]);
+			expect(popup.setOffPlan()).toMatchObject({ offINR: 2_600, restINR: 0 });
+			expect(popup.setOffInvoices()).toBe('en.so_invoice_left.');
+			expect(popup.cancelView()?.button).toContain('so_cancel_button');
+			await popup.save();
+			expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+				'ord_1',
+				expect.objectContaining({ refund: { how: 'set_off', rest: null } }),
+			);
+		});
+
+		it('sets off what is owed and sends the rest back the way picked, or all of it when Refund it is picked', async () => {
+			const { popup, refunds } = setup(null, owes([row('INV/26-27/000041', 1_000)], { owedINR: 1_000 }));
+			popup.start(business());
+			await vi.waitFor(() => expect(popup.setOffView()).not.toBeNull());
+			popup.to.set('cancelled');
+			expect(popup.setOffPlan()).toMatchObject({ offINR: 1_000, restINR: 1_600 });
+			expect([popup.payoutShown(), popup.cancelView()?.button]).toEqual([true, 'en.so_cancel_button_rest']);
+			await popup.save();
+			expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
+				'ord_1',
+				expect.objectContaining({ refund: { how: 'set_off', rest: { how: 'gateway' } } }),
+			);
+			popup.setOffPick.set(false);
+			await popup.save();
+			expect(refunds.cancelAndRefund).toHaveBeenLastCalledWith(
+				'ord_1',
+				expect.objectContaining({ refund: { how: 'gateway' } }),
+			);
+		});
+
+		it('greys set-off for PayPal money while its switch is off, and offers none to a shopper, an unpaid order, pieces or a failed read', async () => {
+			const blocked = setup(null, owes(undefined, { paypal: true, blocked: 'paypal_set_off_off' }));
+			blocked.popup.start(business());
+			await vi.waitFor(() => expect(blocked.popup.setOffView()).not.toBeNull());
+			blocked.popup.to.set('cancelled');
+			expect([blocked.popup.setOffShown(), blocked.popup.settingOff(), blocked.popup.payoutShown()]).toEqual([
+				true,
+				false,
+				true,
+			]);
+			blocked.popup.mode.set('cancelPieces');
+			expect(blocked.popup.setOffShown()).toBe(false);
+
+			const shopper = setup(null, owes());
+			shopper.popup.start(detail({ payments: [gatewayPayment] }));
+			const unpaid = setup(null, owes());
+			unpaid.popup.start(business([]));
+			expect([shopper.refunds.setOff, unpaid.refunds.setOff].map((read) => read.mock.calls.length)).toEqual([
+				0, 0,
+			]);
+			expect(shopper.popup.setOffPlan()).toEqual({ offINR: 0, restINR: 0, shares: [] });
+
+			const down = setup(null, 'down');
+			down.popup.start(business());
+			await vi.waitFor(() => expect(down.refunds.setOff).toHaveBeenCalled());
+			down.popup.to.set('cancelled');
+			expect([down.popup.setOffView(), down.popup.setOffShown()]).toEqual([null, false]);
+		});
 	});
 
 	it('has no wallet part for a rupee order, nor before the order is read', () => {

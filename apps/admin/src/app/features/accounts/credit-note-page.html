@@ -614,7 +614,21 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			@if (walletOnly()) {
+			@if (setOffView(); as v) { @if (v.rows.length) {
+			<!-- Wallet brief W24: what the business still owes, and where the money goes. -->
+			<app-set-off-choice
+				[view]="v"
+				[amountINR]="n.totalINR"
+				[wallet]="walletOnly()"
+				[walletINR]="toWallet()"
+				[money]="inr"
+				[(setOff)]="setOffPick"
+			/>
+			@if (settingOff() && setOffPlan().restINR > 0) {
+			<p class="form-label mt-3 mb-1">
+				{{ (walletOnly() ? 'so_rest_wallet' : 'so_rest_how') | transloco: { rest: inr(setOffPlan().restINR) } }}
+			</p>
+			} } } @if (payoutShown()) { @if (walletOnly()) { @if (!setOffShown()) {
 			<!-- Wallet brief W10: a PayPal order's credit note goes back to the customer's wallet, in full. -->
 			<label class="form-check d-block">
 				<input
@@ -625,11 +639,12 @@
 				/>
 				{{ 'cn_refund_how_wallet' | transloco }}
 			</label>
-			@if (markup(); as m) {
+			} @if (markup(); as m) { @if (!setOffShown()) {
 			<span class="d-block small text-muted">
 				{{ (m.back ? 'cn_refund_wallet_help_back' : 'cn_refund_wallet_help_kept') | transloco: { number:
 				n.number, percent: m.percent } }}
 			</span>
+			}
 			<!-- W10 (version 4): the note, the PayPal mark-up given back or kept, and what reaches the wallet. -->
 			<div class="table-responsive mt-2 mb-3">
 				<table class="theme-table mb-0 table">
@@ -656,7 +671,7 @@
 					</tbody>
 				</table>
 			</div>
-			} @else {
+			} @else if (!setOffShown()) {
 			<span class="d-block small text-muted mb-3">
 				{{ 'cn_refund_wallet_help' | transloco: { number: n.number } }}
 			</span>
@@ -665,7 +680,7 @@
 				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(toWallet()), rest: inr(split()?.restINR ?? 0) }
 				}}
 			</p>
-			} @for (h of ['gateway', 'by_hand']; track h) {
+			} @if (!walletOnly() || !setOffShown()) { @for (h of ['gateway', 'by_hand']; track h) {
 			<label
 				class="form-check d-block"
 				[class.text-muted]="walletOnly()"
@@ -682,7 +697,7 @@
 				<span class="small">({{ 'cn_refund_not_paypal' | transloco }})</span>
 				}
 			</label>
-			} @if (refundHow() === 'by_hand') {
+			} } @if (refundHow() === 'by_hand') {
 			<div class="row g-2 mt-2">
 				<div class="col-md-4">
 					<label
@@ -736,6 +751,35 @@
 					/>
 				</div>
 			</div>
+			} } @if (settingOff()) {
+			<!-- W24: what setting it off changes. -->
+			<p class="form-label mt-3 mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-text-line"></i>
+					<div>
+						<b>{{ 'so_change_note_title' | transloco: { number: n.number } }}</b>
+						<span class="d-block">
+							{{ (setOffPlan().restINR > 0 ? 'so_change_note_rest' : 'so_change_note') | transloco: { who:
+							setOffView()?.buyerName, off: inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }}
+						</span>
+					</div>
+				</li>
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-file-list-3-line"></i>
+					<div>
+						<b>{{ 'so_change_invoices_title' | transloco }}</b>
+						<span class="d-block">{{ setOffInvoices() }}</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-mail-line"></i>
+					<div>
+						<b>{{ 'rf_change_customer_title' | transloco }}</b>
+						<span class="d-block">{{ 'so_change_customer_note' | transloco }}</span>
+					</div>
+				</li>
+			</ul>
 			}
 		</div>
 		<div class="modal-footer">
@@ -750,11 +794,13 @@
 				type="button"
 				class="btn btn-theme"
 				id="cn_refund_confirm"
-				[disabled]="busy() || (refundHow() === 'by_hand' && (!refundLedger() || refundReference().trim().length < 4))"
+				[disabled]="!canConfirm()"
 				(click)="refund(n)"
 			>
-				{{ (walletOnly() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly()
-				? toWallet() : n.totalINR) } }}
+				@if (settingOff()) { {{ (setOffPlan().restINR > 0 ? 'so_button_rest' : 'so_button') | transloco: { off:
+				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ?
+				'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ? toWallet() :
+				n.totalINR) } }} }
 			</button>
 		</div>
 	</ng-template>

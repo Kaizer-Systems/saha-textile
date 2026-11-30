@@ -8,6 +8,7 @@ import type {
 	EditLogEntry,
 	RefundByHand,
 	RefundVoucher,
+	SetOffView,
 	WaitingPiecesCancelResult,
 	WaitingPiecesCancelWrite,
 } from '@saha-textile/contracts';
@@ -30,6 +31,10 @@ export class RefundVouchersGateway {
 			`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(orderId)}/cancel-and-refund`,
 			write,
 		);
+	}
+	/** Wallet brief W24: the unpaid invoices this order's money could be set off against, and whether it may be. */
+	setOff(orderId: string): Observable<SetOffView> {
+		return this.http.get<SetOffView>(`${runtimeConfig.apiUrl}/admin/orders/${encodeURIComponent(orderId)}/set-off`);
 	}
 	/** OD11 Q2: pieces still waiting for a parcel cancelled once one has left, and their money given back. */
 	cancelWaitingPieces(orderId: string, write: WaitingPiecesCancelWrite): Observable<WaitingPiecesCancelResult> {
@@ -55,7 +60,12 @@ export class RefundVouchersGateway {
 	}
 }
 
-/** The API's refusals for Cancel and refund and refund vouchers as word keys: `nothing_to_refund` → rf_problem_nothing_to_refund. */
+/**
+ * The API's refusals for Cancel and refund and refund vouchers as word keys: `nothing_to_refund` →
+ * rf_problem_nothing_to_refund; a set-off's own (W24) too, `set_off_paypal_off` → rf_problem_set_off_paypal_off.
+ */
 export function refundProblemKey(message: string): string | null {
-	return message === 'nothing_to_refund' || message.startsWith('refund_') ? `rf_problem_${message}` : null;
+	return message === 'nothing_to_refund' || message.startsWith('refund_') || message.startsWith('set_off_')
+		? `rf_problem_${message}`
+		: null;
 }

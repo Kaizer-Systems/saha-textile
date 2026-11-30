@@ -15,6 +15,7 @@ const rows = [
 	{ key: 'locations', on: false, inUse: 0, needs: [] },
 	{ key: 'stores', on: false, inUse: 0, needs: ['locations'] },
 	{ key: 'payroll', on: true, inUse: 14, needs: [] },
+	{ key: 'paypal_set_off', on: false, inUse: 0, needs: ['paypal', 'business_accounts'] },
 ];
 
 function setup(permissions: string[]) {
@@ -40,6 +41,8 @@ describe('Settings › Features (accounts brief J3)', () => {
 		const { page, gateway } = setup(['setting.index', 'company.edit']);
 		for (let i = 0; i < 20 && !page.query.data(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
 		expect(page.rows().find((row) => row.key === 'payroll')?.locked).toBe(true);
+		// W24: PayPal set-off says it waits for the CA; the other switches carry no note.
+		expect(page.rows().map((row) => row.note)).toEqual([null, null, null, 'feature_note_paypal_set_off']);
 		page.toggle('stores', true);
 		expect(page.rows().find((row) => row.key === 'stores')?.missing).toBe('locations');
 		expect(page.blocked()).toBe(true);

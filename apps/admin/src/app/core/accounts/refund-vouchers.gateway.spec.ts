@@ -15,6 +15,7 @@ describe('refund vouchers gateway (C1, C2)', () => {
 		const cases: [Observable<unknown>, string, string][] = [
 			[gateway.cancelAndRefund('o/1', {} as never), 'POST', '/admin/orders/o%2F1/cancel-and-refund'],
 			[gateway.cancelWaitingPieces('o/1', {} as never), 'POST', '/admin/orders/o%2F1/cancel-waiting-pieces'],
+			[gateway.setOff('o/1'), 'GET', '/admin/orders/o%2F1/set-off'],
 			[gateway.get('r1'), 'GET', '/admin/accounts/refund-vouchers/r1'],
 			[gateway.log('r1'), 'GET', '/admin/accounts/refund-vouchers/r1/log'],
 			[gateway.pdf('r1'), 'GET', '/admin/accounts/refund-vouchers/r1/pdf'],
@@ -39,6 +40,7 @@ describe('refund vouchers gateway (C1, C2)', () => {
 	it('turns refusal codes into word keys', () => {
 		expect(refundProblemKey('nothing_to_refund')).toBe('rf_problem_nothing_to_refund');
 		expect(refundProblemKey('refund_needs_cash_or_bank')).toBe('rf_problem_refund_needs_cash_or_bank');
+		expect(refundProblemKey('set_off_paypal_off')).toBe('rf_problem_set_off_paypal_off');
 		expect(refundProblemKey('Someone else changed the order')).toBeNull();
 	});
 });

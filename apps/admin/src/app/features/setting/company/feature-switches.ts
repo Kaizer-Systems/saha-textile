@@ -11,6 +11,9 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import type { FeatureKey } from '@saha-textile/contracts';
 
+/** A line under a switch's name while it waits on someone (wallet brief W24: PayPal set-off waits for the CA). */
+const NOTES: Partial<Record<FeatureKey, string>> = { paypal_set_off: 'feature_note_paypal_set_off' };
+
 /**
  * Settings › Features (accounts brief J3, owner-approved 2026-11-23): each part of the software on
  * or off, with what it opens and how many records use it. A switch in use can't go off, and one
@@ -44,7 +47,7 @@ export class FeatureSwitchesSettings {
 						(need) => !(this.changes()[need] ?? this.query.data()?.rows.find((r) => r.key === need)?.on),
 					) ?? null)
 				: null;
-			return { ...row, on, locked: row.on && row.inUse > 0, missing };
+			return { ...row, on, locked: row.on && row.inUse > 0, missing, note: NOTES[row.key] ?? null };
 		}),
 	);
 	readonly dirty = computed(() => Object.keys(this.changes()).length > 0);

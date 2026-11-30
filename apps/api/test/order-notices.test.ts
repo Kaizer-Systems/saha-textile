@@ -218,6 +218,13 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		expect(svc.variables(order(), { channel: 'email', template: 'order_cancelled' }, {})).toMatchObject({
 			has_refund: false,
 		});
+		// W24: what is set off against unpaid invoices is never paid back, so the email names only the rest.
+		expect(
+			svc.variables(paid, { channel: 'email', template: 'order_cancelled' }, { setOffINR: 3_050 }),
+		).toMatchObject({ has_refund: true, refund_line: '₹20,000 goes back to the way you paid.' });
+		expect(
+			svc.variables(paid, { channel: 'email', template: 'order_cancelled' }, { setOffINR: 23_050 }),
+		).toMatchObject({ has_refund: false, refund_line: '' });
 		const soldOut = svc.variables(
 			placed,
 			{ channel: 'email', template: 'order_refunded_sold_out' },

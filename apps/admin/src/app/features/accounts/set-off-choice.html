@@ -1,0 +1,60 @@
+<!-- Wallet brief W24: the invoices still owed on, oldest first, then where the money goes. -->
+<p class="form-label mb-1">
+	{{ (view().rows.length === 1 ? 'so_owes_one' : 'so_owes_many') | transloco: { who: view().buyerName, count:
+	view().rows.length } }}
+</p>
+<div class="table-responsive">
+	<table class="theme-table mb-0 table w-100">
+		<thead>
+			<tr>
+				<th class="text-start">{{ 'so_invoice' | transloco }}</th>
+				<th>{{ 'so_date' | transloco }}</th>
+				<th>{{ 'so_due_by' | transloco }}</th>
+				<th class="text-end">{{ 'so_unpaid' | transloco }}</th>
+			</tr>
+		</thead>
+		<tbody>
+			@for (row of view().rows; track row.orderId) {
+			<tr>
+				<td class="text-start">{{ row.invoiceNumber }}</td>
+				<td>{{ day(row.invoiceDate) }}</td>
+				<td>{{ day(row.dueOn) }}</td>
+				<td class="text-end">{{ money()(row.dueINR) }}</td>
+			</tr>
+			}
+		</tbody>
+	</table>
+</div>
+<p class="form-label mt-3 mb-1">{{ 'so_where' | transloco: { amount: money()(amountINR()) } }}</p>
+<label
+	class="form-check d-block"
+	[class.text-muted]="blocked()"
+>
+	<input
+		class="form-check-input"
+		type="radio"
+		name="so_how"
+		id="so_how_set_off"
+		[disabled]="blocked()"
+		[checked]="setOff() && !blocked()"
+		(change)="setOff.set(true)"
+	/>
+	{{ 'so_set_off' | transloco }}
+</label>
+@if (blocked()) {
+<small class="d-block text-danger mb-2">{{ 'so_paypal_off' | transloco }}</small>
+} @else {
+<span class="d-block small text-muted mb-2">{{ sentence() }}</span>
+}
+<label class="form-check d-block">
+	<input
+		class="form-check-input"
+		type="radio"
+		name="so_how"
+		id="so_how_other"
+		[checked]="!setOff() || blocked()"
+		(change)="setOff.set(false)"
+	/>
+	{{ (wallet() ? 'cn_refund_how_wallet' : 'so_refund_it') | transloco }}
+</label>
+<span class="d-block small text-muted">{{ wallet() ? walletHelp() : ('so_refund_it_help' | transloco) }}</span>

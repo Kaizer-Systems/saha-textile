@@ -137,7 +137,9 @@ export const CreditNoteRefund = z.object({
 	 * How it was paid: the gateway's refund, a bank transfer or UPI typed by hand, cash from a till (P3), or the shop
 	 * wallet (an order paid through PayPal, owner 29 Nov), or by staff inside PayPal itself (W11, a PayPal refund record).
 	 */
-	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal']).nullable().default(null),
+	method: z.enum(['gateway', 'bank_transfer', 'upi', 'cash', 'wallet', 'paypal', 'set_off']).nullable().default(null),
+	/** Wallet brief W24: the part set off against the business account's unpaid tax invoices; left out when none. */
+	setOffINR: z.number().positive().optional(),
 	reference: z.string().nullable().default(null),
 	voucherId: Id.nullable().default(null),
 	/** A gateway refund (FX8): the payment it went back to, and the money in that payment's own currency. */
@@ -267,7 +269,7 @@ export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
  * Refund now (B5): back through the gateway the order was paid with, or paid by hand (bank transfer or UPI) from a
  * cash or bank ledger, with its reference.
  */
-export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
+const CreditNotePayout = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
 	/** An order paid through PayPal: its refunds go only to the customer's wallet, in full (owner, 29 Nov). */
 	z.object({ how: z.literal('wallet') }),
@@ -277,6 +279,15 @@ export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
 		ledgerId: Id,
 		reference: z.string().trim().min(4).max(60),
 	}),
+]);
+
+export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
+	...CreditNotePayout.options,
+	/**
+	 * Wallet brief W24: set off against the business account's unpaid tax invoices, oldest first; `rest` is how anything
+	 * over what they owe goes back.
+	 */
+	z.object({ how: z.literal('set_off'), rest: CreditNotePayout.nullable().default(null) }),
 ]);
 export type CreditNoteRefundWrite = z.infer<typeof CreditNoteRefundWrite>;
 

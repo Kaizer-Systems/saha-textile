@@ -26,6 +26,8 @@ export interface OrderNoticeFacts {
 	/** order_refunded_sold_out, refund_processed: the lines that sold out and the amount refunded. */
 	soldOutLineIds?: readonly string[];
 	refundedINR?: number;
+	/** order_cancelled (wallet brief W24): what of the paid money is set off against unpaid invoices, never paid back. */
+	setOffINR?: number;
 }
 
 const DAY = new Intl.DateTimeFormat('en-IN', {
@@ -250,11 +252,12 @@ export class OrderNoticesService {
 			case 'order_delivered':
 				return { ...base, ...parcelVariables(facts.parcel, 'delivered') };
 			case 'order_cancelled': {
-				const paidINR = order.balance?.paidINR ?? 0;
+				// W24: money set off against unpaid invoices isn't paid back, so the line names only the rest.
+				const backINR = Math.round(((order.balance?.paidINR ?? 0) - (facts.setOffINR ?? 0)) * 100) / 100;
 				return {
 					...base,
-					has_refund: paidINR > 0,
-					refund_line: paidINR > 0 ? `${noticeMoney(paidINR, 'INR')} goes back to the way you paid.` : '',
+					has_refund: backINR > 0,
+					refund_line: backINR > 0 ? `${noticeMoney(backINR, 'INR')} goes back to the way you paid.` : '',
 				};
 			}
 			case 'order_refunded_sold_out': {

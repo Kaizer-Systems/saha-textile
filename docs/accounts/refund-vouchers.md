@@ -3,14 +3,15 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-24'
-search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund
+last_verified: '2026-11-30'
+search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch
 source_of_truth:
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/refund-voucher-rules.ts
     - packages/adapters-db-mongo/src/repositories/returns.repository.ts
     - apps/api/src/returns/refund-vouchers.service.ts
     - apps/api/src/returns/refund-vouchers.controller.ts
+    - apps/api/src/returns/set-off.service.ts
     - apps/api/src/documents/refund-voucher-print.ts
     - apps/admin/src/app/features/order/details/order-status-popup.ts
     - apps/admin/src/app/features/accounts/refund-voucher-page.ts
@@ -81,16 +82,29 @@ The shop refunds a payment by itself in two cases (OD1): the pieces sold out bef
 
 A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers Try again and Pay by bank transfer, as any other.
 
+## Set-off against unpaid invoices (W24)
+
+A business account that buys on account can have a refund set off against what it still owes, instead of being paid out. Both refund popups offer it: **Refund now** on a credit note, and **Cancel and refund** on an order with no tax invoice. Cancelling pieces after a parcel has left never offers it (`set_off_not_for_pieces`).
+
+- **What it can settle.** The account's orders on account that have an issued tax invoice and something left to pay, the oldest invoice first (`GET /admin/orders/:id/set-off`). An order with no tax invoice has posted nothing to Sundry debtors, so it is never listed. A shopper never buys on account, so the choice never shows for one.
+- **The choice.** "Set it off against what they owe" is preselected. For money paid through PayPal it stays greyed, with the reason in red, until a super admin turns on **Set-off of PayPal refunds** on Settings › Features (CA question A2.9). The switch needs PayPal and Business accounts on, and every change to it is written to the audit log (`company.features.save`: who, the switch, before and after).
+- **Each share.** The money settles the invoices oldest first, as a business receipt would. Each share is an order payment with method `setOff`, no receipt number and the credit note's or cancelled order's number as its reference. Receipts, the payments report, settlements and Insights never count it as money received, and a later refund never pays a `setOff` share out.
+- **Re-checked at save.** The unpaid invoices and the PayPal switch are read again when the refund is saved. If the account now owes less and no way back was given for the rest, the save is refused (`set_off_rest_needed`).
+- **Anything over what is owed** goes back the usual way: the gateway, by hand, or the wallet for PayPal money.
+- **Credit note.** The note is already on the customer's account, so nothing new is posted. All of it set off leaves the note's refund **Kept** (method `set_off`); part of it records `setOffINR` and refunds the rest.
+- **Cancel before any invoice.** Each payment's share is a voucher with how `set_off` and status **Kept**: nothing is printed as paid and no gateway is asked. It posts Dr Customer advances, Cr Sundry debtors under `refundVoucher:<id>`, in the same transaction as the shares, so a later invoice never takes the advance again. The cancellation email names only the money paid back.
+
 ## API
 
 | Method | Path                                                    | Permission                       |
 | ------ | ------------------------------------------------------- | -------------------------------- |
 | POST   | `/admin/orders/:id/cancel-and-refund`                   | `order.edit` and `refund.action` |
+| GET    | `/admin/orders/:id/set-off`                             | `refund.action`                  |
 | GET    | `/admin/accounts/refund-vouchers/:id`, `…/log`, `…/pdf` | `accounts.index`                 |
 | POST   | `/admin/accounts/refund-vouchers/:id/retry`             | `refund.action`                  |
 | POST   | `/admin/accounts/refund-vouchers/:id/by-hand`           | `refund.action`                  |
 
-Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_not_by_gateway`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`.
+Refusals: `nothing_to_refund`, `refund_after_invoice_needs_credit_note`, `refund_payment_not_by_gateway`, `refund_needs_cash_or_bank`, `refund_needs_a_location`, `refund_voucher_already_refunded`, `refund_voucher_not_by_gateway`, `refund_voucher_changed`. Set-off: `set_off_unavailable`, `set_off_paypal_off`, `set_off_nothing_owed`, `set_off_rest_needed`, `set_off_not_for_pieces`.
 
 ## Collection
 

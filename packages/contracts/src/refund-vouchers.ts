@@ -19,10 +19,12 @@ export const RefundVoucherReason = z.enum([
 export type RefundVoucherReason = z.infer<typeof RefundVoucherReason>;
 
 /** `wallet`: a PayPal payment, or the wallet's own share of an order, goes back to the customer's wallet (owner, 29 Nov). */
-export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet']);
+/** `set_off` (wallet brief W24): the money stays on the business account and settles its unpaid tax invoices. */
+export const RefundVoucherHow = z.enum(['gateway', 'bank_transfer', 'wallet', 'set_off']);
 export type RefundVoucherHow = z.infer<typeof RefundVoucherHow>;
 
-export const RefundVoucherStatus = z.enum(['refunded', 'waiting_for_gateway', 'failed']);
+/** `kept`: set off against the buyer's unpaid invoices (W24), nothing paid out or printed as paid. */
+export const RefundVoucherStatus = z.enum(['refunded', 'waiting_for_gateway', 'failed', 'kept']);
 export type RefundVoucherStatus = z.infer<typeof RefundVoucherStatus>;
 
 export const RefundVoucher = z.object({
@@ -76,12 +78,46 @@ export type RefundByHand = z.infer<typeof RefundByHand>;
  * How a rupee payment goes back. A PayPal payment (and the wallet's own share) always goes to the customer's wallet, whatever
  * is chosen here; `wallet` may be sent for an order paid only that way.
  */
-export const RefundHowWrite = z.discriminatedUnion('how', [
+const RefundPayout = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
 	RefundByHand.extend({ how: z.literal('bank_transfer') }),
 	z.object({ how: z.literal('wallet') }),
 ]);
+
+export const RefundHowWrite = z.discriminatedUnion('how', [
+	...RefundPayout.options,
+	/**
+	 * W24: set off against the business account's unpaid tax invoices, oldest first. `rest` is how anything over what
+	 * they owe goes back, the usual way; refused as `set_off_rest_needed` when it is needed and missing.
+	 */
+	z.object({ how: z.literal('set_off'), rest: RefundPayout.nullable().default(null) }),
+]);
 export type RefundHowWrite = z.infer<typeof RefundHowWrite>;
+
+/** Wallet brief W24 (approved 30 Nov): one unpaid tax invoice a refund could be set off against. */
+export const SetOffRow = z.object({
+	orderId: Id,
+	orderNumber: z.string(),
+	invoiceNumber: z.string(),
+	invoiceDate: z.string(),
+	dueOn: z.string().nullable(),
+	dueINR: z.number().positive(),
+});
+export type SetOffRow = z.infer<typeof SetOffRow>;
+
+/**
+ * W24: what a refund could be set off against: the business account's unpaid tax invoices, oldest first, and whether
+ * set-off may be chosen. `blocked` says why not: the money came through PayPal and Settings › Features keeps PayPal
+ * set-off off until the CA answers A2.9.
+ */
+export const SetOffView = z.object({
+	buyerName: z.string(),
+	rows: z.array(SetOffRow),
+	owedINR: z.number().nonnegative(),
+	paypal: z.boolean(),
+	blocked: z.enum(['paypal_set_off_off']).nullable(),
+});
+export type SetOffView = z.infer<typeof SetOffView>;
 
 /** C1 "Cancel and refund": the existing cancel step's fields, and how the money goes back. */
 export const CancelAndRefundWrite = z.object({

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
 	BadRequestException,
 	ConflictException,
@@ -7,6 +9,7 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import {
+	AuditLog,
 	CompanyProfile,
 	type CompanyProfileWrite,
 	FEATURE_KEYS,
@@ -18,6 +21,7 @@ import {
 	type ShopDetails,
 } from '@saha-textile/contracts';
 import {
+	type AuditLogRepository,
 	type CompanyRepository,
 	FEATURE_NEEDS,
 	type ShopDetailsRepository,
@@ -27,7 +31,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { COMPANY_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, SHOP_DETAILS_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 const refuse = (codes: readonly string[]) =>
@@ -47,6 +51,7 @@ export class CompanyService {
 		@Inject(COMPANY_REPOSITORY) private readonly repository: CompanyRepository,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
 		private readonly templates: AccountsTemplatesService,
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 	) {}
 
 	async profile(): Promise<CompanyProfile> {
@@ -155,6 +160,28 @@ export class CompanyService {
 			updatedBy: actorId,
 		});
 		await this.repository.saveFeatures(features, expectedUpdatedAt);
+		// The switch's edit log (wallet brief W24): who turned what from what to what, kept with the books.
+		const was = (key: FeatureKey) => saved.on[key] ?? false;
+		const now = (key: FeatureKey) => features.on[key] ?? false;
+		const diffs = FEATURE_KEYS.filter((key) => was(key) !== now(key)).map((key) => ({
+			field: key,
+			before: was(key),
+			after: now(key),
+		}));
+		if (diffs.length)
+			await this.audit.append(
+				AuditLog.parse({
+					id: `aud_${randomUUID()}`,
+					actorUserId: actorId,
+					audience: 'admin',
+					action: 'company.features.save',
+					entityType: 'featureSwitches',
+					entityId: 'features',
+					retentionTier: 'books',
+					diffs,
+					createdAt: features.updatedAt,
+				}),
+			);
 		return features;
 	}
 }

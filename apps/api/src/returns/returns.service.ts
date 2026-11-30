@@ -118,6 +118,7 @@ import { REASON_WORDS } from '../documents/credit-note-print';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
+import { SetOffService } from './set-off.service';
 
 /** A goods line that put pieces back in stock (or into held) when its note was issued. */
 const backInStock = (line: CreditNoteLine): boolean =>
@@ -182,6 +183,8 @@ export class ReturnsService {
 		private readonly gateways: CheckoutGateways | null = null,
 		// Owner, 29 Nov: an order paid through PayPal is refunded to the customer's wallet, never through PayPal.
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		// Wallet brief W24: Refund now set off against the business account's unpaid tax invoices.
+		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
 	) {}
 
 	async returnSettings(): Promise<ReturnSettings> {
@@ -1199,19 +1202,27 @@ export class ReturnsService {
 		otherPays: OrderPayment[];
 		walletPaise: number;
 		restPaise: number;
+		keptPaise: number;
 	}> {
 		const live = (await this.payments.listByOrder(note.orderId)).filter(
 			(p) => p.amountINR > 0 && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
 		);
-		const walletPays = live.filter((p) => refundsToWallet(p));
-		const otherPays = live.filter((p) => !refundsToWallet(p));
+		// W24 (accounts chat): a share an earlier set-off paid was never money in, so it is never paid out: it stays on
+		// the business account.
+		const setOffPays = live.filter((p) => p.method === 'setOff');
+		const paidOut = live.filter((p) => p.method !== 'setOff');
+		const walletPays = paidOut.filter((p) => refundsToWallet(p));
+		const otherPays = paidOut.filter((p) => !refundsToWallet(p));
 		const sum = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		const totalPaise = Math.round(note.totalINR * 100);
+		// W24: a part already set off against the business account's unpaid invoices is not paid out again.
+		const afterSetOff = Math.round((note.totalINR - (note.refund?.setOffINR ?? 0)) * 100);
+		const keptPaise = setOffPays.length ? Math.round((afterSetOff * sum(setOffPays)) / sum(live)) : 0;
+		const totalPaise = afterSetOff - keptPaise;
 		const walletPaise = walletPays.length
 			? Math.round((totalPaise * sum(walletPays)) / (sum(walletPays) + sum(otherPays)))
 			: 0;
-		return { walletPays, otherPays, walletPaise, restPaise: totalPaise - walletPaise };
+		return { walletPays, otherPays, walletPaise, restPaise: totalPaise - walletPaise, keptPaise };
 	}
 
 	/**
@@ -1253,6 +1264,61 @@ export class ReturnsService {
 	}
 
 	/**
+	 * Wallet brief W24 (approved 30 Nov): Refund now set off against the business account's unpaid tax invoices, oldest
+	 * first, read again at save. Nothing is posted for the part set off (the issued note already credited Sundry
+	 * debtors; each share only settles an order, as a `setOff` payment). All of it set off: the refund is kept. More than
+	 * they owe: the rest goes back the way `rest` says, refused as `set_off_rest_needed` without one.
+	 */
+	private async refundBySetOff(
+		note: CreditNote,
+		write: Extract<CreditNoteRefundWrite, { how: 'set_off' }>,
+		actorId: string | null,
+		now: Date,
+	): Promise<CreditNote> {
+		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
+		const setOff = this.setOff;
+		const view = await setOff.view(note.orderId);
+		if (view.owedINR < note.totalINR && !write.rest)
+			throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
+		const at = now.toISOString();
+		const saved = await this.tx.withTransaction(async (context) => {
+			// Only an issued note is refunded, and an issued note always has its number.
+			const setOffINR = await setOff.apply(
+				note.orderId,
+				note.totalINR,
+				note.number as string,
+				{ id: actorId, name: null },
+				context,
+				now,
+			);
+			const all = setOffINR >= note.totalINR;
+			const next = await this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: all
+						? {
+								...note.refund,
+								status: 'kept',
+								method: 'set_off',
+								paidAt: at,
+								paidBy: actorId,
+								reference: note.number,
+								setOffINR,
+							}
+						: { ...note.refund, setOffINR },
+				}),
+				note.version,
+				context,
+			);
+			await this.log(actorId, 'creditNote.setOff', 'creditNote', note.id, { setOffINR }, context);
+			return next;
+		});
+		return saved.refund?.status === 'kept'
+			? saved
+			: this.refund(note.id, write.rest as Exclude<CreditNoteRefundWrite, { how: 'set_off' }>, actorId, now);
+	}
+
+	/**
 	 * B5 Refund now: back through the order's gateway payment (our own reference, so a retry never refunds twice), or
 	 * recorded as paid by hand from a cash or bank ledger. Posts the customer's credit against where the money went.
 	 */
@@ -1265,8 +1331,26 @@ export class ReturnsService {
 		const note = await this.creditNote(id);
 		if (note.status !== 'issued' || note.debitNoteId || note.refund?.status !== 'due')
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
-		const { walletPays, otherPays, walletPaise, restPaise } = await this.walletShare(note);
+		if (write.how === 'set_off') return this.refundBySetOff(note, write, actorId, now);
+		const { walletPays, otherPays, walletPaise, restPaise, keptPaise } = await this.walletShare(note);
 		const totalPaise = walletPaise + restPaise;
+		// W24: what an earlier set-off paid stays on the business account; the note's credit there already covers it.
+		const setOffINR = ((note.refund?.setOffINR ?? 0) * 100 + keptPaise) / 100;
+		if (keptPaise > 0 && totalPaise === 0)
+			return this.notes.save(
+				CreditNote.parse({
+					...note,
+					refund: {
+						...note.refund,
+						status: 'kept',
+						method: 'set_off',
+						paidAt: now.toISOString(),
+						paidBy: actorId,
+						setOffINR,
+					},
+				}),
+				note.version,
+			);
 		if (restPaise === 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
 		if (walletPaise === 0 && write.how === 'wallet')
@@ -1393,7 +1477,7 @@ export class ReturnsService {
 					)
 				: null;
 			const order = await this.order(note.orderId);
-			await this.account(order, note, 'refund', note.totalINR, actorId, at, context);
+			await this.account(order, note, 'refund', totalPaise / 100, actorId, at, context);
 			if (customerId && this.wallet)
 				await this.wallet.move(
 					{
@@ -1428,6 +1512,8 @@ export class ReturnsService {
 								}
 							: null,
 						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
+						// W24: the part set off (or kept for a set-off payment's share) stays on the record.
+						...(setOffINR ? { setOffINR } : {}),
 					},
 				}),
 				note.version,

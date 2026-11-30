@@ -59,6 +59,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
 import { ReturnsService } from './returns.service';
+import { SetOffService } from './set-off.service';
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 /**
@@ -75,7 +76,12 @@ const markupBack = (order: Order, payment: OrderPayment, how: Refunding, amountI
 export const paidPerPiece = (line: Pick<Order['lines'][number], 'lineTotalINR' | 'couponINR' | 'quantity'>): number =>
 	(line.lineTotalINR - (line.couponINR ?? 0)) / line.quantity;
 
-type Refunding = { how: 'gateway' } | ({ how: 'bank_transfer' } & RefundByHand) | { how: 'wallet' };
+type Refunding =
+	| { how: 'gateway' }
+	| ({ how: 'bank_transfer' } & RefundByHand)
+	| { how: 'wallet' }
+	// Wallet brief W24: set off against the business account's unpaid tax invoices.
+	| { how: 'set_off' };
 
 /**
  * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced. Cancel and refund
@@ -108,6 +114,8 @@ export class RefundVouchersService {
 		@Optional()
 		@Inject(PaymentRequestsService)
 		private readonly requests: Pick<PaymentRequestsService, 'cancelBeyondDue'> | null = null,
+		// Wallet brief W24: a cancel's money set off against the business account's unpaid tax invoices.
+		@Optional() @Inject(SetOffService) private readonly setOff: Pick<SetOffService, 'view' | 'apply'> | null = null,
 	) {}
 
 	/**
@@ -155,7 +163,12 @@ export class RefundVouchersService {
 			(p) => refundLeft(p, earlier).inrPaise > 0,
 		);
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
-		await this.refuseFor(paid, write.refund, before);
+		// W24: checked before anything is cancelled.
+		const setOff =
+			write.refund.how === 'set_off' ? await this.setOffPlan(orderId, paid, earlier, write.refund.rest) : null;
+		// The rest's route is checked as any refund's is; all of it set off needs no route.
+		if (!setOff) await this.refuseFor(paid, write.refund, before);
+		else if (setOff.rest) await this.refuseFor(paid, setOff.rest, before);
 		await this.adminOrders.changeStatus(
 			orderId,
 			{
@@ -169,9 +182,12 @@ export class RefundVouchersService {
 			},
 			actor,
 			now,
+			// W24: the cancel email names only what is paid back, not what is set off.
+			setOff ? { setOffINR: setOff.setOffINR } : {},
 		);
 		const order = await this.order(orderId);
 		const made: RefundVoucher[] = [];
+		if (setOff) return this.cancelBySetOff(order, paid, earlier, setOff, write, actor, now);
 		for (const payment of paid)
 			made.push(
 				await this.refund(
@@ -220,6 +236,8 @@ export class RefundVouchersService {
 		actor: Actor,
 		now = new Date(),
 	): Promise<WaitingPiecesCancelResult> {
+		// W24 sets off the whole order's money on Cancel and refund only; pieces cancelled after a parcel left go back.
+		if (write.refund.how === 'set_off') throw new BadRequestException(accountsRefusal('set_off_not_for_pieces'));
 		const before = await this.order(orderId);
 		// Which issued invoice holds each line (a line is invoiced once, with its first parcel).
 		const invoiceOf = new Map(
@@ -292,6 +310,78 @@ export class RefundVouchersService {
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
 	}
 
+	/**
+	 * Wallet brief W24: before a cancel is set off, what the business account owes on unpaid tax invoices, and how
+	 * anything over it goes back. Refused without the service, for PayPal money while its switch is off, when nothing is
+	 * owed, and when more was paid than is owed and no `rest` is given.
+	 */
+	private async setOffPlan(
+		orderId: string,
+		paid: OrderPayment[],
+		earlier: RefundVoucher[],
+		rest: Exclude<Refunding, { how: 'set_off' }> | null,
+	): Promise<{ owedINR: number; setOffINR: number; rest: Exclude<Refunding, { how: 'set_off' }> | null }> {
+		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
+		const view = await this.setOff.view(orderId);
+		if (view.blocked) throw new ConflictException(accountsRefusal('set_off_paypal_off'));
+		if (!view.rows.length) throw new ConflictException(accountsRefusal('set_off_nothing_owed'));
+		const leftPaise = paid.reduce((sum, payment) => sum + refundLeft(payment, earlier).inrPaise, 0);
+		const owedPaise = Math.round(view.owedINR * 100);
+		if (owedPaise < leftPaise && !rest) throw new BadRequestException(accountsRefusal('set_off_rest_needed'));
+		return { owedINR: view.owedINR, setOffINR: Math.min(owedPaise, leftPaise) / 100, rest };
+	}
+
+	/**
+	 * W24: each payment's money set off, up to what is owed, on a kept refund voucher (Dr Customer advances, Cr Sundry
+	 * debtors, under the voucher's usual key so a later invoice never takes the advance again); the rest of each payment
+	 * goes back the way `rest` says.
+	 */
+	private async cancelBySetOff(
+		order: Order,
+		paid: OrderPayment[],
+		earlier: RefundVoucher[],
+		plan: { owedINR: number; setOffINR: number; rest: Exclude<Refunding, { how: 'set_off' }> | null },
+		write: CancelAndRefundWrite,
+		actor: Actor,
+		now: Date,
+	): Promise<RefundVoucher[]> {
+		const made: RefundVoucher[] = [];
+		let owedPaise = Math.round(plan.owedINR * 100);
+		const buyerAsked = write.cancel.reason === 'customerAsked';
+		for (const payment of paid) {
+			const leftPaise = refundLeft(payment, earlier).inrPaise;
+			const sharePaise = Math.min(leftPaise, owedPaise);
+			owedPaise -= sharePaise;
+			if (sharePaise > 0)
+				made.push(
+					await this.refund(
+						order,
+						payment,
+						{ how: 'set_off' },
+						'order_cancelled',
+						actor,
+						now,
+						sharePaise / 100,
+						buyerAsked,
+					),
+				);
+			if (leftPaise > sharePaise)
+				made.push(
+					await this.refund(
+						order,
+						payment,
+						this.howFor(payment, plan.rest as Refunding),
+						'order_cancelled',
+						actor,
+						now,
+						undefined,
+						buyerAsked,
+					),
+				);
+		}
+		return made;
+	}
+
 	/** Asks the payment's gateway to give it back; null when it gave no answer (or there is no gateway to ask). */
 	private async askGateway(payment: OrderPayment, reference: string, amountMinor: number) {
 		const port = payment.gateway ? gatewayNamed(this.gateways, payment.gateway.id) : null;
@@ -352,8 +442,8 @@ export class RefundVouchersService {
 		// Owner, 30 Nov (CA A2.10): the 6% is the PayPal mark-up already in the price. The buyer's own cancel keeps it by
 		// refunding the rupee value; when the shop stops the sale, the mark-up goes back to the wallet as well.
 		const markupINR = buyerAsked ? 0 : markupBack(order, payment, how, amount.inr);
-		return this.tx.withTransaction((context) =>
-			this.issue(
+		return this.tx.withTransaction(async (context) => {
+			const done = await this.issue(
 				{
 					order,
 					payment,
@@ -368,8 +458,19 @@ export class RefundVouchersService {
 				actor,
 				now,
 				context,
-			),
-		);
+			);
+			// W24: the money set off settles the business account's unpaid invoices in the same step.
+			if (how.how === 'set_off')
+				await (this.setOff as Pick<SetOffService, 'apply'>).apply(
+					order.id,
+					done.amountINR,
+					order.orderNumber,
+					actor,
+					context,
+					now,
+				);
+			return done;
+		});
 	}
 
 	/**
@@ -433,8 +534,8 @@ export class RefundVouchersService {
 			locationId: string;
 			/** What goes back, in rupees and in the payment's currency (minor units); left out = the whole payment. */
 			amount?: { inr: number; minor: number };
-			/** The PayPal mark-up given back on top of `amount` (CA A2.10). */
-			markupINR?: number;
+			/** The PayPal mark-up given back on top of `amount` (CA A2.10); 0 when none. */
+			markupINR: number;
 		},
 		actor: Actor,
 		now: Date,
@@ -454,13 +555,14 @@ export class RefundVouchersService {
 			receiptDate: payment.receivedOn,
 			payee: order.buyer?.name ?? order.orderNumber,
 			amountINR: round2(input.amount?.inr ?? payment.amountINR),
-			markupINR: input.markupINR ?? 0,
+			markupINR: input.markupINR,
 			currency: payment.currency,
 			amount: input.amount ? input.amount.minor / 100 : payment.amount,
 			how: how.how,
 			reference,
 			reason,
-			status: refundStatusOf(answer.outcome),
+			// W24: money set off is kept on the business account: nothing paid out.
+			status: how.how === 'set_off' ? 'kept' : refundStatusOf(answer.outcome),
 			refusal: answer.refusal,
 			ledgerId: how.how === 'bank_transfer' ? how.ledgerId : null,
 			locationId,
@@ -491,7 +593,7 @@ export class RefundVouchersService {
 		context: TransactionContext,
 		order?: Order,
 	): Promise<RefundVoucher> {
-		if (voucher.status !== 'refunded') return voucher;
+		if (voucher.status !== 'refunded' && voucher.status !== 'kept') return voucher;
 		if (voucher.how === 'wallet') await this.toWallet(voucher, order, actorId, context);
 		// The payment reads Refunded once nothing is left on it; a part refund (OD11 Q2) leaves it received.
 		// A part refund records what has gone back on the payment, so the order's balance stops counting it and a later
@@ -512,9 +614,12 @@ export class RefundVouchersService {
 					voucher.amountINR,
 					voucher.how === 'wallet'
 						? { id: await this.walletLedger(actorId) }
-						: voucher.ledgerId
-							? { id: voucher.ledgerId }
-							: { role: 'gateway_clearing' },
+						: voucher.how === 'set_off'
+							? // W24 (accounts chat): the advance moves onto what the business owes, Cr Sundry debtors.
+								{ role: 'debtors_control' }
+							: voucher.ledgerId
+								? { id: voucher.ledgerId }
+								: { role: 'gateway_clearing' },
 					voucher.chargeINR,
 					voucher.markupINR > 0
 						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }

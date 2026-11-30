@@ -12,6 +12,7 @@ import { refundVoucherData } from '../documents/refund-voucher-print';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { RefundVouchersService } from './refund-vouchers.service';
+import { SetOffService } from './set-off.service';
 
 const actorOf = (principal?: AuthenticatedPrincipal) => ({ id: principal?.userId ?? null, name: null });
 
@@ -20,7 +21,22 @@ const actorOf = (principal?: AuthenticatedPrincipal) => ({ id: principal?.userId
 @Audience('admin')
 @Controller('admin/orders')
 export class CancelAndRefundController {
-	constructor(private readonly refunds: RefundVouchersService) {}
+	constructor(
+		private readonly refunds: RefundVouchersService,
+		private readonly setOff: SetOffService,
+	) {}
+
+	/**
+	 * Wallet brief W24: what a refund of this order's money (a cancel, or one of its credit notes) could be set off
+	 * against: the business account's unpaid tax invoices, oldest first, and whether set-off may be chosen.
+	 */
+	@Get(':id/set-off')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('refund.action')
+	@ApiOperation({ operationId: 'getOrderSetOff', summary: 'Unpaid invoices a refund of this order could settle' })
+	setOffView(@Param('id') id: string) {
+		return this.setOff.view(id);
+	}
 
 	@Post(':id/cancel-and-refund')
 	@HttpCode(200)

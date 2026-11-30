@@ -122,3 +122,22 @@ export function expenseBillPosting(bill: {
 	});
 	return out;
 }
+
+/**
+ * Brief 26 revision 10, H2: paying a bill from abroad in its currency. The supplier is settled at the bill's own rate
+ * (`settledINR`); the bank or card is credited the rupees it actually charged (`paidINR`). The difference is exchange
+ * gain (a credit) or loss (a debit). No TDS: section 195 waits for the CA (D12.8).
+ */
+export function foreignPaymentPosting(
+	settledINR: number,
+	paidINR: number,
+	paidFrom: { role: string } | { id: string },
+): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
+	const gap = paise(settledINR) - paise(paidINR);
+	return [
+		{ ledger: { role: 'creditors_control' }, debitPaise: paise(settledINR) },
+		{ ledger: paidFrom, creditPaise: paise(paidINR) },
+		...(gap > 0 ? [{ ledger: { role: 'exchange_difference' }, creditPaise: gap }] : []),
+		...(gap < 0 ? [{ ledger: { role: 'exchange_difference' }, debitPaise: -gap }] : []),
+	];
+}

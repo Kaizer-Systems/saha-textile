@@ -63,7 +63,12 @@ ours to pay under reverse charge, always IGST:
   import of services on the bill's own voucher (`importOfServices`, `expenseBillId`). GSTR-3B counts it in 3.1(d) and
   claims it in 4(A)(2). It is paid and cancelled through its bill (`self_invoice_from_bill`), and the supplier's
   statement shows the bill, not the self-invoice. Cancelling the bill cancels its self-invoice.
-- TDS under section 195 stays off until the CA answers D12.8.
+- **Paying it.** By a company credit card (Accounts › Banks, kind Credit card) or a bank transfer abroad: the payment
+  names how much of the bill it pays in its currency (`foreignAmount`) and the rupees charged (`amountINR`). The
+  supplier is settled at the bill's rate, the card or bank credited what it charged, and the difference posted to
+  Exchange gain or loss; the voucher keeps the currency, amount and rate charged (`foreign`), the gain or loss
+  (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
+- TDS under section 195 stays off until the CA answers D12.8 (`expense_bill_tds_abroad_waits`).
 
 ## Paying
 

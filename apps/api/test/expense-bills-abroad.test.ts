@@ -236,3 +236,83 @@ describe('a bill from a supplier outside India', () => {
 		});
 	});
 });
+
+describe('paying a bill from abroad', () => {
+	async function posted(over: Partial<ExpenseBillWrite> = {}) {
+		const draft = await build().service.create(write(over), now);
+		return ExpenseBillSchema.parse({
+			...draft,
+			id: 'eb_do',
+			number: 'EB/26-27/000041',
+			status: 'posted',
+			version: 1,
+		});
+	}
+	const pay = (over: Record<string, unknown> = {}) =>
+		({
+			amountINR: 4_034.4,
+			paidOn: '2026-11-05',
+			mode: 'cash',
+			reference: 'SWIFT 88214',
+			paidFromLedgerId: null,
+			version: 1,
+			tds: null,
+			foreignAmount: 48,
+			remittance: { form15caAck: '123456789012345', form15cbMediaId: null, notNeeded: false },
+			...over,
+		}) as never;
+
+	it('settles the US$ 48 at the bill’s rate and books the bank’s cheaper rate as exchange gain', async () => {
+		const { service, ledger } = build({ stored: await posted() });
+		const { bill, voucher } = await service.pay('eb_do', pay(), { userId: 'adm_ca' } as never, now);
+		const lines = (ledger.post.mock.calls[0] as unknown as [{ lines: unknown[] }])[0].lines;
+		expect(lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'creditors_control' }, debitPaise: 404_160 }),
+			expect.objectContaining({ ledger: { role: 'cash' }, creditPaise: 403_440 }),
+			expect.objectContaining({ ledger: { role: 'exchange_difference' }, creditPaise: 720 }),
+		]);
+		expect(voucher).toMatchObject({
+			amountINR: 4_034.4,
+			foreign: { currency: 'USD', amount: 48, rateINR: 84.05 },
+			exchangeINR: 7.2,
+			remittance: { form15caAck: '123456789012345', notNeeded: false },
+		});
+		expect(bill.paidINR).toBe(4_041.6);
+	});
+
+	it('refuses TDS on it until the CA answers, and more than the bill', async () => {
+		const { service } = build({ stored: await posted() });
+		await expect(
+			service.pay('eb_do', pay({ tds: { section: '195', ratePct: 10 } }), undefined, now),
+		).rejects.toMatchObject(refusal('expense_bill_tds_abroad_waits'));
+		await expect(service.pay('eb_do', pay({ foreignAmount: 49 }), undefined, now)).rejects.toMatchObject(
+			refusal('overpayment'),
+		);
+	});
+
+	it('pays a bill in rupees by its rupees, whatever foreign amount is sent, and keeps no remittance when none is given', async () => {
+		const rupees = await posted({
+			currency: 'INR',
+			rateINR: null,
+			lines: [{ ...write().lines[0], taxableINR: 4_000 } as never],
+		});
+		const { service } = build({ stored: rupees });
+		const { bill, voucher } = await service.pay(
+			'eb_do',
+			pay({ amountINR: 4_000, foreignAmount: 48, remittance: undefined }),
+			undefined,
+			now,
+		);
+		expect([bill.paidINR, voucher.remittance]).toEqual([4_000, null]);
+		expect(voucher).not.toHaveProperty('foreign');
+		const india = await posted({
+			supplierId: 'sup_wb',
+			rateINR: null,
+			lines: [{ ...write().lines[0], gstRatePct: 0, taxableINR: 1_000 } as never],
+		});
+		const domestic = build({ stored: india });
+		expect((await domestic.service.pay('eb_do', pay({ amountINR: 1_000 }), undefined, now)).bill.paidINR).toBe(
+			1_000,
+		);
+	});
+});

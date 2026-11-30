@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { expenseBillPosting, expenseBillTotals, inRupees } from '../src/ledger/expense-bills';
+import { expenseBillPosting, expenseBillTotals, foreignPaymentPosting, inRupees } from '../src/ledger/expense-bills';
 
 /**
  * Brief 26 revision 10, H2: DigitalOcean's US$ 48.00 bill at ₹ 84.20, an import of services: IGST 18% under reverse
@@ -76,5 +76,28 @@ describe('a bill from a supplier outside India', () => {
 			reverseCharge: true,
 		});
 		expect(free.map((row) => row.ledger)).toEqual([{ id: 'led_software' }, { role: 'creditors_control' }]);
+	});
+});
+
+describe('paying a bill from abroad in its currency', () => {
+	const bank = { id: 'led_hdfc' };
+	const net = (rows: ReturnType<typeof foreignPaymentPosting>) =>
+		rows.reduce((sum, row) => sum + (row.debitPaise ?? 0) - (row.creditPaise ?? 0), 0);
+
+	it('settles US$ 48 at the bill’s ₹ 84.20 and books the bank’s ₹ 84.05 as a ₹ 7.20 exchange gain', () => {
+		const rows = foreignPaymentPosting(4_041.6, 4_034.4, bank);
+		expect(rows).toEqual([
+			{ ledger: { role: 'creditors_control' }, debitPaise: 404_160 },
+			{ ledger: bank, creditPaise: 403_440 },
+			{ ledger: { role: 'exchange_difference' }, creditPaise: 720 },
+		]);
+		expect(net(rows)).toBe(0);
+	});
+
+	it('books a dearer rate as a loss, and nothing when the rates agree', () => {
+		const dearer = foreignPaymentPosting(4_041.6, 4_050, bank);
+		expect(dearer.at(-1)).toEqual({ ledger: { role: 'exchange_difference' }, debitPaise: 840 });
+		expect(net(dearer)).toBe(0);
+		expect(foreignPaymentPosting(4_041.6, 4_041.6, bank)).toHaveLength(2);
 	});
 });

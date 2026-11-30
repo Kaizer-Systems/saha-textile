@@ -34,6 +34,7 @@ import {
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
+	foreignPaymentPosting,
 	inRupees,
 	inrPerUnitOf,
 	istDay,
@@ -459,9 +460,16 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status !== 'posted') throw new ConflictException(accountsRefusal('expense_bill_not_posted'));
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
+		// Revision 10, H2: a bill from abroad paid in its currency settles at the bill's rate; the rupees charged may differ.
+		const foreign =
+			write.foreignAmount && bill.currency && bill.currency !== 'INR'
+				? { currency: bill.currency, amount: write.foreignAmount }
+				: null;
+		if (foreign && write.tds) throw refuse('expense_bill_tds_abroad_waits');
+		const settledINR = foreign ? Math.round(foreign.amount * Number(bill.rateINR) * 100) / 100 : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
-		if (write.amountINR + tdsINR > bill.totalINR - bill.paidINR + 0.005) throw refuse('overpayment');
+		if (settledINR + tdsINR > bill.totalINR - bill.paidINR + 0.005) throw refuse('overpayment');
 		if (write.paidOn > istDay(now)) throw refuse('paid_in_future');
 		if (write.paidOn < bill.billDate) throw refuse('expense_bill_paid_before_bill');
 		const from = await this.paidFrom(write);
@@ -475,7 +483,10 @@ export class ExpenseBillsService {
 				{
 					date: write.paidOn,
 					narration: `Payment voucher ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
-					lines: supplierPaymentPosting(write.amountINR, from, tdsINR).map((line) => ({
+					lines: (foreign
+						? foreignPaymentPosting(settledINR, write.amountINR, from)
+						: supplierPaymentPosting(write.amountINR, from, tdsINR)
+					).map((line) => ({
 						...line,
 						locationId: bill.locationId,
 					})),
@@ -509,6 +520,16 @@ export class ExpenseBillsService {
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				tdsINR,
+				...(foreign
+					? {
+							foreign: {
+								...foreign,
+								rateINR: Math.round((write.amountINR / foreign.amount) * 10_000) / 10_000,
+							},
+							exchangeINR: Math.round((settledINR - write.amountINR) * 100) / 100,
+						}
+					: {}),
+				remittance: write.remittance ?? null,
 				journalVoucherId: posted.id,
 				locationId: bill.locationId,
 				createdAt: at,
@@ -519,7 +540,7 @@ export class ExpenseBillsService {
 			const saved = await this.saved(
 				{
 					...bill,
-					paidINR: Math.round((bill.paidINR + write.amountINR + tdsINR) * 100) / 100,
+					paidINR: Math.round((bill.paidINR + settledINR + tdsINR) * 100) / 100,
 					paymentVouchers: [...bill.paymentVouchers, { id: voucher.id, number: voucher.number }],
 					updatedAt: at,
 				},

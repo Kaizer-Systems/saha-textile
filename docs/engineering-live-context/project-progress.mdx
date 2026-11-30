@@ -4450,6 +4450,16 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   1,500 and the supplier 8,333.33, issuing SI/26-27/000001; paid by transfer at ₹8,450, the voucher posts Dr supplier
   8,333.33 and exchange difference 116.67, Cr HDFC 8,450, keeping the 15CA acknowledgement. Not seen in a browser: the
   card-type column of a payout import (H9); its specs cover it.
+- 2026-11-30 — [DONE] **Accounts brief: the approved items still unbuilt, found by an audit of this work.** `f8d9cab3`
+  K3, a location's own page (D20): Settings › Locations › a name opens it; stock at cost, pieces, open orders and today's
+  cash sheet; tabs for stock (held, free, cost), orders, transfers, cash sheets, users and its P&L column; People here.
+  Cost layers placed before locations count as the default stock location's, as transfers draw them (the test copy's
+  purchases and opening stock carry no location). `b815b05e`, `07d7b996`: Settings › Features counts what uses each
+  switch (J3), so one in use can't go off; company profile and GST registration saves write an edit log row (F1).
+  Still open and why: the e-way bill's Update vehicle, Extend and Cancel need picture briefs (their pop-ups were never
+  drawn) and the orders chats' order card; e-invoice cancel waits for an enabled GSTIN and CA B6.4; year close still asks
+  for a March payroll when everyone left before March (rare; the payroll staff list isn't reachable from the ledger
+  module); the Features and location pages haven't been seen in a browser (the pane's session was locked).
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

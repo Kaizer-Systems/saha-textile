@@ -437,6 +437,48 @@
 									}
 								</div>
 							</li>
+							} @if (wallet(); as w) {
+							<!-- Wallet brief W1–W4: the customer's wallet, above Payment, whenever it holds a balance; it starts ticked. -->
+							<li>
+								<div class="checkout-icon">
+									<i class="ri-wallet-3-line"></i>
+								</div>
+								<div class="checkout-box">
+									<div class="checkout-title">
+										<h4>{{ 'chk_wallet' | transloco }}</h4>
+									</div>
+									<div class="checkout-detail">
+										<div class="form-check">
+											<input
+												class="form-check-input"
+												type="checkbox"
+												id="chk_use_wallet"
+												[checked]="useWallet()"
+												(change)="useWallet.set($any($event.target).checked)"
+											/>
+											<label
+												class="form-check-label"
+												for="chk_use_wallet"
+											>
+												{{ 'chk_wallet_use' | transloco }}
+												<b>{{ rupees(w.balanceINR) }}</b>
+											</label>
+										</div>
+										@if (walletUsed()) {
+										<p class="text-content mt-2 mb-0">
+											<b>{{ money(w.takes) }}</b>
+											{{ 'chk_wallet_comes_off' | transloco }} @if (walletLeftINR() > 0) { {{
+											'chk_wallet_stays' | transloco: { amount: rupees(walletLeftINR()) } }} }
+										</p>
+										@if (w.inrPerUnit) {
+										<p class="small text-content mt-1 mb-0">
+											{{ 'chk_wallet_rate' | transloco: { rupees: rupees(w.takesINR), one:
+											oneUnit(), rate: rateWords(w.inrPerUnit) } }}
+										</p>
+										} }
+									</div>
+								</div>
+							</li>
 							}
 							<!-- Payment: the currency picks the gateway; shoppers never see a gateway name. -->
 							<li>
@@ -458,6 +500,16 @@
 											<i class="ri-error-warning-line"></i>
 											<span>{{ 'chk_online_payment_not_open' | transloco }}</span>
 										</div>
+										} @else { @if (walletUsed() && toPay() === 0) {
+										<!-- W2: the wallet covers the whole order, so there is no gateway step. -->
+										<p class="text-content mb-0">{{ 'chk_pay_wallet_covers' | transloco }}</p>
+										} @else { @if (walletUsed()) {
+										<p class="text-content mb-0">
+											{{ 'chk_pay_rest_lead' | transloco }}
+											<b>{{ money(toPay()) }}</b>
+											{{ (quote.currency === 'INR' ? 'chk_pay_rest_inr' : 'chk_pay_rest_paypal') |
+											transloco }}
+										</p>
 										} @else { @if (quote.currency === 'INR') {
 										<p class="text-content mb-0">{{ 'chk_pay_inr_help' | transloco }}</p>
 										} @else {
@@ -466,7 +518,7 @@
 											<b>{{ money(quote.totals.total) }}</b>
 											{{ 'chk_pay_paypal_help_rest' | transloco }}
 										</p>
-										} } @if (quote.notes.includes('payFromIndiaInRupees')) {
+										} } } } @if (quote.notes.includes('payFromIndiaInRupees')) {
 										<div
 											class="alert alert-info d-flex align-items-start mt-3 mb-0 gap-2"
 											role="status"
@@ -615,11 +667,17 @@
 								<h4>{{ 'chk_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'chk_included' | transloco }}</h4>
 							</li>
+							} @if (walletUsed() && wallet(); as w) {
+							<!-- W1, W4: the wallet comes off the total, which becomes "To pay". -->
+							<li>
+								<h4>{{ 'chk_wallet' | transloco }}</h4>
+								<h4 class="price">−{{ money(w.takes) }}</h4>
+							</li>
 							}
 							<li class="list-total">
-								<h4>{{ 'chk_total' | transloco }}</h4>
+								<h4>{{ (walletUsed() ? 'chk_to_pay' : 'chk_total') | transloco }}</h4>
 								<h4 class="price">
-									{{ quote.payBlocked === 'pieceCannotShip' ? '—' : money(quote.totals.total) }}
+									{{ quote.payBlocked === 'pieceCannotShip' ? '—' : money(toPay()) }}
 								</h4>
 							</li>
 						</ul>
@@ -709,3 +767,40 @@
 		</div>
 	</div>
 </section>
+<!-- Wallet brief W5: the shop's own confirmation popup (icon, title, text, one button) when Pay found our rate moved. -->
+<ng-template
+	#rateChanged
+	let-modal
+>
+	@if (rateChange(); as change) {
+	<div class="modal-body">
+		<i class="ri-exchange-funds-line icon-box wo-bg"></i>
+		<h5
+			class="modal-title"
+			id="rate-changed-title"
+		>
+			{{ 'chk_rate_changed_title' | transloco }}
+		</h5>
+		@if (change.takesINR > 0) {
+		<p>
+			{{ 'chk_rate_changed_text' | transloco: { one: oneUnit(), before: rateWords(change.rateBefore), after:
+			rateWords(change.rateAfter), rupees: rupees(change.takesINR), takesAfter: money(change.takesAfter),
+			takesBefore: money(change.takesBefore), toPay: money(change.toPay) } }}
+		</p>
+		} @else {
+		<!-- Q7: no wallet on this order; the whole total was checked again. -->
+		<p>{{ 'chk_rate_changed_total' | transloco: { toPay: money(change.toPay) } }}</p>
+		}
+		<p>{{ 'chk_rate_changed_check' | transloco }}</p>
+		<div class="button-box">
+			<button
+				type="button"
+				class="btn theme-bg-color btn-md fw-bold text-light"
+				(click)="modal.close()"
+			>
+				{{ 'chk_rate_changed_ok' | transloco }}
+			</button>
+		</div>
+	</div>
+	}
+</ng-template>

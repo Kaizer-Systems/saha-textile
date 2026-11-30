@@ -1,5 +1,14 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, inject, linkedSignal, signal } from '@angular/core';
+import {
+	afterNextRender,
+	Component,
+	computed,
+	inject,
+	linkedSignal,
+	signal,
+	TemplateRef,
+	viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -32,6 +41,26 @@ import type {
 	CheckoutQuote,
 	PostalAddressInput,
 } from '@saha-textile/contracts';
+
+/**
+ * Wallet brief W5: what the rate popup says when Pay finds our rate moved: the rate before and after (₹ per unit), what
+ * the wallet takes off now and before, and the new amount to pay.
+ */
+export interface RateChange {
+	rateBefore: number;
+	rateAfter: number;
+	takesBefore: number;
+	takesAfter: number;
+	/** The wallet's rupees taken off (the same before and after; only their worth in the order's currency moves). */
+	takesINR: number;
+	toPay: number;
+}
+
+/** The figures a coded refusal carries (`issues[0].params`), e.g. `checkout_amount_changed`'s before and after. */
+export function refusalParams(error: unknown): Record<string, number> {
+	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, number> }[] } } })?.error?.error;
+	return payload?.issues?.[0]?.params ?? {};
+}
 
 /** "new" or a saved address's server id. */
 type Choice = 'new' | string;
@@ -161,6 +190,37 @@ export class Checkout {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 
+	/* The customer wallet (wallet brief W1–W5, approved 29 Nov): the step starts ticked; unticking keeps the balance. */
+	readonly useWallet = signal(true);
+	readonly wallet = computed(() => this.q()?.wallet ?? null);
+	/** The wallet takes something off this order. */
+	readonly walletUsed = computed(() => this.useWallet() && (this.wallet()?.takesINR ?? 0) > 0);
+	/** What is left to pay: after the wallet when it is used, otherwise the whole total. */
+	readonly toPay = computed(() => {
+		const q = this.q();
+		const wallet = this.wallet();
+		if (!q) return 0;
+		return this.walletUsed() && wallet ? wallet.toPay : q.totals.total;
+	});
+	/** The wallet's rupees left after this order, when it is used. */
+	readonly walletLeftINR = computed(() => {
+		const wallet = this.wallet();
+		return wallet && this.walletUsed() ? Math.max(0, wallet.balanceINR - wallet.takesINR) : 0;
+	});
+	/** W5: set when Pay finds our rate moved; the popup reads it. */
+	readonly rateChange = signal<RateChange | null>(null);
+	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
+
+	/** "£1" for the conversion line: one unit of the order's currency, without pence. */
+	oneUnit(): string {
+		return this.money(1).replace(/\.00$/, '');
+	}
+
+	/** "₹106.00": our rate, ₹ per unit, always with paise. */
+	rateWords(inrPerUnit: number | null | undefined): string {
+		return `₹${(inrPerUnit ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+	}
+
 	/** The default saved address starts chosen; with none saved, a new one. */
 	readonly delivery = computed<Choice>(() => {
 		const chosen = this.deliveryChoice();
@@ -201,8 +261,8 @@ export class Checkout {
 			addressInIndia: anyIndia ? india : null,
 			currency: this.currency(),
 			couponCodes: this.couponCodes(),
-			// The customer wallet step comes with its approved screens (wallet brief W1–W5); until then it isn't used.
-			useWallet: false,
+			// Wallet brief W1–W5: the quote prices the wallet in; what the screen showed goes with Pay only (W5).
+			useWallet: this.useWallet(),
 			expected: null,
 		};
 	});
@@ -331,7 +391,9 @@ export class Checkout {
 		if (q.payBlocked === 'pieceCannotShip') return t('chk_remove_cannot_ship');
 		// Revision 6, C5: with no gateway the Payment box says why; Pay keeps its amount and stays off.
 		if (q.payBlocked && q.payBlocked !== 'noGateway') return t(`chk_pay_off_${q.payBlocked}`);
-		const total = this.money(q.totals.total);
+		// W2: when the wallet covers the whole order there is nothing to pay at a gateway.
+		if (this.walletUsed() && this.toPay() === 0) return t('chk_place_order');
+		const total = this.money(this.toPay());
 		return q.currency === 'INR' ? t('chk_pay_amount', { amount: total }) : t('chk_pay_paypal', { amount: total });
 	}
 
@@ -415,6 +477,29 @@ export class Checkout {
 		content.first.set(outcome.firstCurrency);
 	}
 
+	/**
+	 * W5: our rate moved while the page was open. Nothing was charged; the page takes the new figures and the popup says
+	 * what changed: the rate, what the wallet takes off now, and the new amount to pay.
+	 */
+	async showRateChange(params: Record<string, number>, before: CheckoutQuote): Promise<void> {
+		await this.quote.refetch();
+		this.rateChange.set({
+			rateBefore: before.wallet?.inrPerUnit ?? 0,
+			rateAfter: params['inrPerUnitAfter'] ?? 0,
+			takesBefore: params['walletTakesBefore'] ?? 0,
+			takesAfter: params['walletTakesAfter'] ?? 0,
+			takesINR: this.wallet()?.takesINR ?? 0,
+			toPay: this.toPay(),
+		});
+		const popup = this.rateChangedPopup();
+		if (popup)
+			this.modals.open(popup, {
+				ariaLabelledBy: 'rate-changed-title',
+				centered: true,
+				windowClass: 'theme-modal text-center',
+			});
+	}
+
 	removeLine(lineId: string): void {
 		this.cartFacade.deleteCart(lineId);
 		void this.cart.refetch();
@@ -426,10 +511,19 @@ export class Checkout {
 		if (!request || !q || q.payBlocked || this.businessProblem() !== null || this.busy()) return;
 		this.busy.set(true);
 		this.error.set(null);
+		// W5 / Q7: with the wallet, or in a currency other than ₹, Pay sends what the screen showed; the server charges
+		// nothing when our rate has moved since.
+		const withWallet = this.useWallet() && !!q.wallet;
+		const expected =
+			withWallet || (q.currency ?? 'INR') !== 'INR'
+				? { total: q.totals.total, walletTakes: q.wallet?.takes ?? 0 }
+				: null;
 		try {
 			const handoff = await firstValueFrom(
 				this.gateway.place({
 					...request,
+					useWallet: withWallet,
+					expected,
 					buyer: this.buyer(),
 					idempotencyKey: `shop-${crypto.randomUUID()}`,
 				}),
@@ -439,6 +533,10 @@ export class Checkout {
 			// The server's own check of the business details (its GST State against the billing address) says so in
 			// the shopper's words, not as a failed payment (review A7).
 			const code = refusalCode(error, '');
+			if (code === 'checkout_amount_changed') {
+				await this.showRateChange(refusalParams(error), q);
+				return;
+			}
 			this.error.set(
 				this.transloco.translate(code.startsWith('buyer_') ? 'chk_buyer_refused' : 'chk_pay_failed'),
 			);

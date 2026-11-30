@@ -26,6 +26,7 @@ import { PAYMENT_MODES, parseRupees } from '@features/purchasing/shared/payment-
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { AttachmentsBox } from '@shared/ui/attachments-box/attachments-box';
+import { BillParcels } from '@features/accounts/delivery-bills/bill-parcels';
 
 import type {
 	AttachmentLink,
@@ -119,7 +120,17 @@ export function expenseLineWrite(
  */
 @Component({
 	selector: 'app-expense-bill-form',
-	imports: [AttachmentsBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, ShortDatePipe, TdsDeduct],
+	imports: [
+		AttachmentsBox,
+		BillParcels,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		Select2,
+		ShortDatePipe,
+		TdsDeduct,
+	],
 	templateUrl: './bill-form.html',
 })
 export class ExpenseBillFormPage {

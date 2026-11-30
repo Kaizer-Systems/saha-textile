@@ -2809,13 +2809,13 @@ came stayed "Awaiting payment" with no rule to end it.
 - **FX8 Final.** A foreign-currency (PayPal) order is refunded exactly what was paid, in the currency it was paid in;
   we absorb any difference in rupees. Every refund path sends the payment's own currency and amount, never a fresh
   conversion of rupees at today's rate:
-  - the shop's automatic refunds (sold out before payment, paid after a cancel) send the payment attempt's own
-    currency and amount;
-  - Cancel and refund (refund vouchers) gives each payment back in full, in its own currency;
-  - a credit note's Refund now goes back through the gateway that took the payment (it used to send rupees to the INR
-    gateway only). A part refund is the same share of what was paid (the note's rupees over the rupees the payment
-    counted for); the note records the payment, the currency and the amount. A refund larger than what is left on
-    that payment is refused with words ("pay the rest by hand"), never stretched.
+    - the shop's automatic refunds (sold out before payment, paid after a cancel) send the payment attempt's own
+      currency and amount;
+    - Cancel and refund (refund vouchers) gives each payment back in full, in its own currency;
+    - a credit note's Refund now goes back through the gateway that took the payment (it used to send rupees to the INR
+      gateway only). A part refund is the same share of what was paid (the note's rupees over the rupees the payment
+      counted for); the note records the payment, the currency and the amount. A refund larger than what is left on
+      that payment is refused with words ("pay the rest by hand"), never stretched.
 - How the difference is booked stays with the CA (**A2.5**, "Accountant approval"). The cancellation deduction
   (BUILD-BRIEF § 7.6 / § 8.3) comes off the same amount when it is set.
 - **Store balance comes later, with gift cards (A2.3, `DEC-CUSTOMER-CREDIT`).** Until then every refund goes back the
@@ -2901,6 +2901,7 @@ brief's REQUEST.md, last two sections.
   new A2.8 (wallet-only refunds under the E-Commerce Rules, FEMA, GST as a tender).
 
 **Developer's replies (29 Nov, later), verbatim in the orders brief's REQUEST.md:**
+
 - **GST on the wallet: Final.** "no need. its the same. it is a payment method just like gift cards, not a discount." A
   wallet payment is a tender, like a gift card under the CA's August gift-card ruling: the invoice keeps its full value
   and no GST arises when the balance is credited. Dropped from CA A2.8. (GST on the 6% kept stays a CA question, A2.7.)
@@ -2935,17 +2936,17 @@ account's wallet."
   what a customer owes, the worklist, the business wallet; Q10–Q16) and the new brief "Split charge, delivery bills and
   month-end shipping" (https://claude.ai/artifact/5r4GFhEgjqaChiRsNGdjc9, Q1–Q9).
 - **Wallet brief version 4 approved (owner, 30 Nov, relayed word for word: "version 4 approved as recommended"):**
-  - **The 6% is the PayPal mark-up already in the price.** A buyer's own cancel or return gets the payment's rupee value
-    and the mark-up stays with us. When the shop or the courier is the reason, the wallet gets the mark-up too. Booked
-    Dr "PayPal mark-up refunded" (CA A2.10 (a)). Built: 82eeab64, d2c75509. W9 and W10 show it.
-  - **Q18 A:** a payment that arrives after the shop cancelled an unpaid order counts as ours, refunded in full.
-  - **Q19 A:** the mark-up goes back for a return damaged on arrival, the wrong item or not as described, and for a parcel
-    the courier lost or damaged. Size or fit, a change of mind and "other" keep it.
-  - **Q20 A:** `paypalCancelChargePercent` takes nothing off any more and goes on the end-of-project cleanup list (W2).
-  - **W24 set-off:** when the customer owes on unpaid invoices, the refund popup offers to set the refund off against
-    them, oldest first. It is preselected for rupee refunds. For PayPal refunds it is greyed behind a super-admin switch
-    on Settings › Features, off until the CA answers A2.9.
-  - **P1, P2 and the W4 checkout line:** the new wording, in English and বাংলা, as drawn.
+    - **The 6% is the PayPal mark-up already in the price.** A buyer's own cancel or return gets the payment's rupee value
+      and the mark-up stays with us. When the shop or the courier is the reason, the wallet gets the mark-up too. Booked
+      Dr "PayPal mark-up refunded" (CA A2.10 (a)). Built: 82eeab64, d2c75509. W9 and W10 show it.
+    - **Q18 A:** a payment that arrives after the shop cancelled an unpaid order counts as ours, refunded in full.
+    - **Q19 A:** the mark-up goes back for a return damaged on arrival, the wrong item or not as described, and for a parcel
+      the courier lost or damaged. Size or fit, a change of mind and "other" keep it.
+    - **Q20 A:** `paypalCancelChargePercent` takes nothing off any more and goes on the end-of-project cleanup list (W2).
+    - **W24 set-off:** when the customer owes on unpaid invoices, the refund popup offers to set the refund off against
+      them, oldest first. It is preselected for rupee refunds. For PayPal refunds it is greyed behind a super-admin switch
+      on Settings › Features, off until the CA answers A2.9.
+    - **P1, P2 and the W4 checkout line:** the new wording, in English and বাংলা, as drawn.
 
 ## Owner decision round (2026-11-29) — Business Insights (admin analytics) brief
 
@@ -3035,3 +3036,7 @@ the alternative options for mcq should be there still in case owner or CA makes 
   what is built still to be added to the docx wherever necessary but not unnecessary points". So A2.6 (items that can't
   be returned) and D15.1 (FIFO valuation) came back for the CA to approve what is built, with B7.9 and D7.9 newly asked;
   old A1.3's business half, A2.3 and B2.7 stay out as unnecessary for the CA.
+
+## Owner decision (2026-11-30) — split-charge brief version 5, Q8: the delivery bill’s two popups
+
+Relayed word for word by the decisions chat: **"Approve as built"** — option A. The "Parcels on this bill" card shows on every posted bill of a delivery partner, with the "Upload the partner’s list" and "Pick parcels by hand" popups as built (brief https://claude.ai/artifact/5r4GFhEgjqaChiRsNGdjc9#v5), plus the two tidy-ups of ef6d8964 (the reason dropdown sized to its words; the upload popup opening on its file field).

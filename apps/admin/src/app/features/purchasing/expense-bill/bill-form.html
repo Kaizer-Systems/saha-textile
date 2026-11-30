@@ -570,6 +570,10 @@
 		</div>
 	</div>
 	} }
+	@if (bill.data(); as v) { @if (v.status === 'posted') {
+	<!-- Split-charge brief DB1–DB2: shown when the bill's supplier delivers our parcels (DB3). -->
+	<app-bill-parcels [billId]="v.id" />
+	} }
 
 	@if (bill.data(); as v) { @if (v.status !== 'cancelled' || v.attachments?.length) {
 	<!-- Revision 10, H6: the bill's files, the journal voucher's attachment box. -->

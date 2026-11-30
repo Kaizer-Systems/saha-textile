@@ -18,6 +18,7 @@ import {
 } from '../migrations/media-versions';
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
+import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
 
 /**
  * Every data migration, in id order. The release-steps runner applies each one once per
@@ -161,5 +162,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Company profit and loss (owner, 29 Nov 2026): payroll's expense ledgers made before now gain their roles, so the statement lists them under employee benefits and other expenses",
 		half: 'expand',
 		up: () => givePayrollExpenseRoles(),
+	},
+	{
+		id: '0019-wallet-refund-policy',
+		description:
+			"Wallet brief P1, P2 (approved 29 and 30 Nov 2026): the refund page and the shipping page's part for orders abroad say how refunds work now, PayPal-paid orders back to the wallet with the 6% mark-up kept on a cancel by choice; a page staff have edited is left as they wrote it",
+		half: 'expand',
+		up: () => updateWalletRefundPolicy(),
 	},
 ];

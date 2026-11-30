@@ -42,6 +42,9 @@ vi.mock('../src/migrations/shipping-premade', () => ({
 	seedPremadeShippingRuleSets: step('seedPremadeShippingRuleSets'),
 }));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
+vi.mock('../src/migrations/wallet-refund-policy', () => ({
+	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
+}));
 
 describe('the release data migrations list', () => {
 	it('runs each step’s own migration, in the listed order', async () => {
@@ -65,6 +68,7 @@ describe('the release data migrations list', () => {
 			'seedDocumentFormatsStep',
 			'addPaymentVoucherTdsFields',
 			'givePayrollExpenseRoles',
+			'updateWalletRefundPolicy',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

@@ -2,7 +2,7 @@
 /**
  * Writes the CA questionnaire as a Word form.
  *
- *   node scripts/ca-questionnaire/build-word.mjs [questionnaire.mdx] [out.docx]
+ *   node scripts/ca-questionnaire/build-word.mjs [questionnaire.mdx] [out.docx] [title]
  *
  * Defaults: the round-2 page in docs/engineering-live-context, written to
  * ".claude/Saha Textile - CA questions round 2.docx", beside the other documents for outside people (not committed).
@@ -28,7 +28,7 @@ export function main(args, io = { read: readFileSync, write: writeFileSync, log:
 		io.log(`Not written: ${problems.join('; ')}`);
 		return 1;
 	}
-	io.write(out, buildWord(questionnaire, { title: TITLE }));
+	io.write(out, buildWord(questionnaire, { title: args[2] ?? TITLE }));
 	const count = controlCount(questionnaire);
 	io.log(`Wrote ${out}: ${count.questions} questions, ${count.options} options.`);
 	return 0;

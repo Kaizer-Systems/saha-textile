@@ -3,7 +3,7 @@ title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 2'
 description: 'Open tax and compliance questions for the CA and accountant, each with options, for and against, and a recommended answer.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-11-29'
+last_verified: '2026-11-30'
 search_keywords: 'gst tax compliance clarifications round 2 ca accountant hsn place of supply loyalty gift card credit note rounding purchase stock'
 ---
 
@@ -154,6 +154,41 @@ What we need to know:
 - **(f) Custom.**
 
 Please also tell us if any other form or bank document is needed for these refunds or credits.
+
+**A2.9, question 5** (owner, 30 Nov) **The same money set off against an invoice the buyer still owes.**
+
+The situation:
+
+1. Some business customers buy from us on account: they get the goods now and pay the tax invoice within the days we agree, up to a credit limit. The invoice is in rupees, as every invoice is (export off, step 3 above).
+2. The same business may also pay another order through PayPal, in a foreign currency. That money reaches our bank as a foreign inward remittance, as in steps 1 and 2.
+3. If goods from the PayPal order come back, or it is cancelled, a refund falls due while the business still owes us on the unpaid invoice.
+4. Before any refund to a business is posted, our system checks for unpaid invoices. If there are some, a pop-up lists them and staff choose: set the refund off against them (what the business owes goes down, nothing goes into its wallet), or send the refund the usual way.
+   - A refund of money paid in rupees (bank transfer, UPI, card) can be set off from day one.
+   - A refund of a PayPal payment would otherwise go into the wallet (step 4 above). Setting it off is held behind a switch, "Allow set-off of PayPal refunds", which only a super admin can change. It stays off until you answer this question. While it is off, the refund goes into the wallet.
+5. A set-off is rupees against rupees, because the invoice and the wallet are both in rupees, so it creates no exchange difference. PayPal's own rate is covered by A2.5. GST does not change: the credit note is issued in the same way whichever route is chosen. Only the account it reduces changes: what the business owes us, instead of a wallet balance we owe the business.
+
+Worked example:
+
+| Date | What happens |
+| --- | --- |
+| 1 Dec | Roy Boutique, a business buying on account with 30 days to pay, orders sarees worth ₹15,000. Its tax invoice is issued, due on 31 Dec, and is not paid yet. |
+| 5 Dec | Roy Boutique pays for a separate ₹20,000 order in pounds through PayPal. PayPal puts about ₹19,900 into our bank, with its inward remittance advice. |
+| 12 Dec | One saree from the PayPal order, worth ₹6,000, comes back damaged. A credit note for ₹6,000 is issued, and the refund falls due. |
+| If set off | The ₹6,000 reduces the unpaid invoice. Roy Boutique now owes ₹9,000, and its wallet stays at ₹0. |
+| If not | The ₹6,000 goes into Roy Boutique's wallet. It still owes ₹15,000 and pays that separately, while we hold ₹6,000 of its money as wallet credit. |
+
+What we need to know:
+
+5. May a refund of money received as a foreign inward remittance through PayPal be set off against an earlier unpaid invoice of the same buyer, instead of being kept as wallet credit?
+6. If so, must anything be reported to the bank (for example, linking the remittance to the invoice it settled), and does the time limit of question 2 apply to the set-off as well?
+
+- **(a) Allowed, with nothing extra to report, for the same reason as A2.9 (a): the money was received for a domestic sale (export off), and the set-off only settles what the same buyer owes us for another domestic sale (Recommended).** What it means for us: a super admin turns the switch on, and staff can choose set-off in the pop-up for PayPal refunds too. For: we don't hold the buyer's money as wallet credit while the same buyer owes us, and the remittance is used against a sale to the buyer who sent it. Against: if the bank needs each remittance linked to the sale it paid for, set-offs we don't report could leave its records unmatched.
+- **(b) Allowed, but each set-off of PayPal money must be reported to the bank, linking the original remittance to the invoice it settled.** What it means for us: the switch is turned on, and every such set-off produces a short note for the bank (remittance, date, amount, invoice settled). For: clean bank records. Against: paperwork on every set-off.
+- **(c) Allowed only within the time limit of question 2 (for example, within one year of the remittance).** What it means for us: the switch is turned on, and the pop-up greys set-off, with the reason, for PayPal money older than the limit. For: stays within the advance rule. Against: one more rule for staff to follow.
+- **(d) Not allowed: a refund of a PayPal payment stays as wallet credit (or goes back through PayPal, if you choose A2.9 (e)), and the buyer pays its invoices separately.** What it means for us: the switch stays off; the pop-up still offers set-off for rupee refunds. For: the plainest FEMA position. Against: the buyer's account shows a debt and a wallet balance at the same time, and reminders for the unpaid invoice go out while we hold its money.
+- **(e) Custom.**
+
+If you choose A2.9 (e) above, this question falls away, because no PayPal refund would go into a wallet.
 
 ### A3. TCS and TDS on our sales
 

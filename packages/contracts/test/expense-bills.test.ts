@@ -49,6 +49,10 @@ describe('a line of an expense bill', () => {
 			blockedClause: ' b ',
 		};
 		expect(ExpenseBillLine.parse(staffLunch)).toMatchObject({ credit: 'blocked', blockedClause: 'b' });
+		// Brief 26 revision 10, H5: a line of equipment needs no expense ledger (it takes its kind's); any other line does.
+		const rack = { ...rent, expenseLedgerId: '', asset: { categoryKey: 'furniture', putToUseOn: '2026-11-30' } };
+		expect(ExpenseBillLine.parse(rack)).toMatchObject({ expenseLedgerId: '', asset: { locationId: null } });
+		expect(message(ExpenseBillLine.safeParse({ ...rent, expenseLedgerId: ' ' }))).toBe('expense_ledger_needed');
 		refused(ExpenseBillLine.safeParse({ ...staffLunch, blockedClause: 'x'.repeat(11) }).success);
 		refused(ExpenseBillLine.safeParse({ ...rent, credit: 'partial' }).success);
 	});

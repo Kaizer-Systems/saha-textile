@@ -14,39 +14,46 @@ import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 export const ExpenseCredit = z.enum(['claim', 'blocked']);
 export type ExpenseCredit = z.infer<typeof ExpenseCredit>;
 
-export const ExpenseBillLine = z.object({
-	expenseLedgerId: Id,
-	what: z.string().trim().min(1).max(200),
-	sac: z
-		.string()
-		.trim()
-		.regex(/^(\d{4}|\d{6}|\d{8})?$/, { message: 'sac_shape' })
-		.default(''),
-	taxableINR: z.number().nonnegative().max(1e10),
-	/** Up to 40%, the rate the GST Council's September 2025 change added; 12% and 28% stay for earlier bills. */
-	gstRatePct: z.number().min(0).max(40),
-	credit: ExpenseCredit.default('claim'),
-	/** Blocked lines: the clause of s.17(5) (e.g. `b` for food and staff welfare). */
-	blockedClause: z.string().trim().max(10).default(''),
-	/**
-	 * Brief 26 revision 10, H2: on a bill in another currency, the line's amount in that currency; its taxable value in
-	 * rupees is then worked out on the server at the bill's rate.
-	 */
-	foreignAmount: z.number().nonnegative().max(1e10).nullable().optional(),
-	/**
-	 * Brief 26 revision 10, H5: equipment on the bill: the line is a fixed asset of this kind (Accounts › Fixed assets'
-	 * categories), put to use on a day at a location (null: the billed location). Its ledger is the kind's, under Fixed
-	 * assets; posting adds it to the register at its cost (the taxable value, and the tax when its credit is blocked).
-	 */
-	asset: z
-		.object({
-			categoryKey: z.string().trim().min(2).max(40),
-			putToUseOn: IsoDate,
-			locationId: Id.nullable().default(null),
-		})
-		.nullable()
-		.optional(),
-});
+export const ExpenseBillLine = z
+	.object({
+		/** The expense ledger; left empty on a line of equipment (H5), which is booked to its kind's ledger. */
+		expenseLedgerId: z.string().trim().max(120),
+		what: z.string().trim().min(1).max(200),
+		sac: z
+			.string()
+			.trim()
+			.regex(/^(\d{4}|\d{6}|\d{8})?$/, { message: 'sac_shape' })
+			.default(''),
+		taxableINR: z.number().nonnegative().max(1e10),
+		/** Up to 40%, the rate the GST Council's September 2025 change added; 12% and 28% stay for earlier bills. */
+		gstRatePct: z.number().min(0).max(40),
+		credit: ExpenseCredit.default('claim'),
+		/** Blocked lines: the clause of s.17(5) (e.g. `b` for food and staff welfare). */
+		blockedClause: z.string().trim().max(10).default(''),
+		/**
+		 * Brief 26 revision 10, H2: on a bill in another currency, the line's amount in that currency; its taxable value in
+		 * rupees is then worked out on the server at the bill's rate.
+		 */
+		foreignAmount: z.number().nonnegative().max(1e10).nullable().optional(),
+		/**
+		 * Brief 26 revision 10, H5: equipment on the bill: the line is a fixed asset of this kind (Accounts › Fixed assets'
+		 * categories), put to use on a day at a location (null: the billed location). Its ledger is the kind's, under Fixed
+		 * assets; posting adds it to the register at its cost (the taxable value, and the tax when its credit is blocked).
+		 */
+		asset: z
+			.object({
+				categoryKey: z.string().trim().min(2).max(40),
+				putToUseOn: IsoDate,
+				locationId: Id.nullable().default(null),
+			})
+			.nullable()
+			.optional(),
+	})
+	.superRefine((line, ctx) => {
+		// Found in the browser check: the form clears the ledger when a line becomes equipment.
+		if (!line.asset && !line.expenseLedgerId)
+			ctx.addIssue({ code: 'custom', message: 'expense_ledger_needed', path: ['expenseLedgerId'] });
+	});
 export type ExpenseBillLine = z.infer<typeof ExpenseBillLine>;
 
 export const ExpenseBillStatus = z.enum(['draft', 'posted', 'cancelled']);

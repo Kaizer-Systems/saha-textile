@@ -4437,6 +4437,18 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   matching deduction once (same quarter, customer by name, section, tax within ₹1) and lists the rest with why. Also
   `afdcbb48`: GSTR-3B takes the blocked part of reverse-charge credit back in 4(B)(1) (CA D7.10 (a)). Open: the AIS
   CSV's columns are read by their headings; a real AIS download would confirm them.
+- 2026-11-30 — [DONE] **Brief 26 revisions 10 and 11: the last browser-check fixes.** `36c1f8f9`: Record payment's
+  cheque card says "Into our bank; the cheque number", not the UTR. `a6400f7a`: a provider's fee invoice Match makes
+  (or posts) its expense bill before the match is saved, so a failed bill leaves nothing half-matched; a payout row
+  with no clearing account falls back to the money-landing account of its kind (gateway or cash on delivery).
+  `c8c0dd94`: a line of equipment saves without an expense ledger (the contract required one, so every bill with
+  equipment was refused); seen in the browser: a ₹25,000 display rack posted, FA-0001 in the fixed asset register at
+  cost without GST, and cancelling the bill refused in words. `2ac66b4c`: a bill from abroad reads its rate to six
+  decimals (the day's rate 83.3333 was refused and every line came to ₹0). Checked through the API on the test copy:
+  a $100 bill at 83.3333 posts Dr expense 8,333.33 and input GST (reverse charge) 1,500, Cr reverse-charge payable
+  1,500 and the supplier 8,333.33, issuing SI/26-27/000001; paid by transfer at ₹8,450, the voucher posts Dr supplier
+  8,333.33 and exchange difference 116.67, Cr HDFC 8,450, keeping the 15CA acknowledgement. Not seen in a browser: the
+  card-type column of a payout import (H9); its specs cover it.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

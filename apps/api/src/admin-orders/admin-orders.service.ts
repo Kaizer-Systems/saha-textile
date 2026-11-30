@@ -560,6 +560,7 @@ export class AdminOrdersService {
 			payouts: await this.payoutsOf(payments),
 			allowedNext: allowedNextStatuses(machine, rules),
 			attention: attentionOf(order, requests, settings, now),
+			paypalCancelChargePercent: settings.paypalCancelChargePercent,
 			credit: await this.credit(order),
 			eDocuments: {
 				shown: eDocumentsRequired(machine, rules),

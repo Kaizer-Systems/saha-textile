@@ -8,6 +8,7 @@ import type {
 	CreditNote,
 	CreditNoteCancelChecks,
 	CreditNoteDraftWrite,
+	CreditNoteRefundSplit,
 	CreditNoteRefundWrite,
 	DebitNote,
 	EditLogEntry,
@@ -82,6 +83,10 @@ export class ReturnsGateway {
 	}
 	cancel(id: string, reason: string): Observable<CreditNote> {
 		return this.http.post<CreditNote>(this.note(id, '/cancel'), { reason });
+	}
+	/** Wallet brief W10: how the refund splits between the customer's wallet and the rest. */
+	refundSplit(id: string): Observable<CreditNoteRefundSplit> {
+		return this.http.get<CreditNoteRefundSplit>(this.note(id, '/refund-split'));
 	}
 	refund(id: string, write: CreditNoteRefundWrite): Observable<CreditNote> {
 		return this.http.post<CreditNote>(this.note(id, '/refund'), write);

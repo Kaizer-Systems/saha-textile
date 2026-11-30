@@ -21,7 +21,12 @@ import { cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
 
-import type { CreditNote, CreditNoteCancelChecks, CreditNoteLine } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	CreditNoteCancelChecks,
+	CreditNoteLine,
+	CreditNoteRefundSplit,
+} from '@saha-textile/contracts';
 
 /**
  * A credit note (accounts brief B4, B5, B8, B9 as drawn): a draft's lines from its invoice with Save and Issue, and
@@ -66,7 +71,14 @@ export class CreditNotePage {
 			this.auth.permissions().includes('refund.action')
 		);
 	});
-	readonly refundHow = signal<'gateway' | 'by_hand'>('gateway');
+	readonly refundHow = signal<'gateway' | 'by_hand' | 'wallet'>('gateway');
+	/** W10: how much of this refund goes back to the customer's wallet (a PayPal payment, or the wallet's own share). */
+	readonly split = signal<CreditNoteRefundSplit | null>(null);
+	/** W10: all of it goes to the wallet, so there is nothing to choose. */
+	readonly walletOnly = computed(() => {
+		const split = this.split();
+		return !!split && split.walletINR > 0 && split.restINR === 0;
+	});
 	readonly refundMethod = signal<'bank_transfer' | 'upi'>('bank_transfer');
 	readonly refundLedger = signal('');
 	readonly refundReference = signal('');
@@ -239,16 +251,24 @@ export class CreditNotePage {
 		this.modal = this.modals.open(debitModal, { centered: true });
 	}
 
-	openRefund(refundModal: TemplateRef<unknown>): void {
-		this.refundHow.set('gateway');
+	async openRefund(refundModal: TemplateRef<unknown>, note: CreditNote): Promise<void> {
 		this.refundReference.set('');
-		this.modal = this.modals.open(refundModal, { centered: true });
+		try {
+			this.split.set(await firstValueFrom(this.gateway.refundSplit(note.id)));
+		} catch (error) {
+			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			return;
+		}
+		this.refundHow.set(this.walletOnly() ? 'wallet' : 'gateway');
+		// The large popup: 724 px on a tablet (wallet brief version 3).
+		this.modal = this.modals.open(refundModal, { centered: true, size: 'lg' });
 	}
 
 	refund(note: CreditNote): Promise<void> {
+		const how = this.refundHow();
 		const write =
-			this.refundHow() === 'gateway'
-				? ({ how: 'gateway' } as const)
+			how === 'wallet' || how === 'gateway'
+				? ({ how } as const)
 				: ({
 						how: 'by_hand',
 						method: this.refundMethod(),

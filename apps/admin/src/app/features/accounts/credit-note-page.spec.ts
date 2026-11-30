@@ -54,6 +54,8 @@ function setup(
 		id?: string | null;
 		current?: CreditNote;
 		permissions?: string[];
+		/** W10: what the refund-split read answers, or 'down' when it fails. */
+		split?: { walletINR: number; restINR: number } | 'down';
 	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -79,6 +81,11 @@ function setup(
 		cancel: vi.fn(() => of(note({ status: 'cancelled' }))),
 		debitNote: vi.fn(() => of({ id: 'dn_1' })),
 		refund: vi.fn(() => of(note({ status: 'issued' }))),
+		refundSplit: vi.fn(() =>
+			options.split === 'down'
+				? throwError(() => new Error('down'))
+				: of(options.split ?? { walletINR: 0, restINR: 6_680 }),
+		),
 		getReturn: vi.fn(() => of({ id: 'ret_1', number: 'ST-2611-482190/R1' })),
 		creditNoteLog: vi.fn(() =>
 			of([
@@ -262,6 +269,29 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		expect(page.busy()).toBe(false);
 	});
 
+	it('refunds a PayPal order’s note only to the customer’s wallet, and says where the rest of a mixed one goes (W10)', async () => {
+		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const wallet = setup({ current: due, split: { walletINR: 6_680, restINR: 0 } });
+		await wallet.page.openRefund('refund' as never, due);
+		expect([wallet.page.walletOnly(), wallet.page.refundHow()]).toEqual([true, 'wallet']);
+		expect(wallet.opened).toEqual(['refund']);
+		await wallet.page.refund(due);
+		expect(wallet.gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'wallet' });
+
+		const mixed = setup({ current: due, split: { walletINR: 2_004, restINR: 4_676 } });
+		await mixed.page.openRefund('refund' as never, due);
+		expect([mixed.page.walletOnly(), mixed.page.refundHow(), mixed.page.split()?.walletINR]).toEqual([
+			false,
+			'gateway',
+			2_004,
+		]);
+
+		const down = setup({ current: due, split: 'down' });
+		await down.page.openRefund('refund' as never, due);
+		expect(down.opened).toEqual([]);
+		expect(down.notifier.showError).toHaveBeenCalled();
+	});
+
 	it('offers Refund now on an issued note with a refund due, paying by gateway or by hand from a cash or bank ledger', async () => {
 		const due = note({ status: 'issued', refund: { status: 'due' } as never });
 		const { fixture, page, gateway, opened } = setup({ current: due });
@@ -269,8 +299,9 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(page.canRefund()).toBe(true));
 		await vi.waitFor(() => expect(page.payFrom().map((l) => l.id)).toEqual(['led_hdfc']));
-		page.openRefund('refund' as never);
+		await page.openRefund('refund' as never, due);
 		expect(opened).toEqual(['refund']);
+		expect([page.walletOnly(), page.refundHow()]).toEqual([false, 'gateway']);
 		await page.refund(due);
 		expect(gateway.refund).toHaveBeenLastCalledWith('cn_1', { how: 'gateway' });
 		page.refundHow.set('by_hand');

@@ -275,6 +275,13 @@ export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
 ]);
 export type CreditNoteRefundWrite = z.infer<typeof CreditNoteRefundWrite>;
 
+/** Wallet brief W10: how much of a credit note's refund goes back to the customer's wallet, and the rest. */
+export const CreditNoteRefundSplit = z.object({
+	walletINR: z.number().nonnegative(),
+	restINR: z.number().nonnegative(),
+});
+export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
+
 export const CreditNoteCancel = z.object({ reason: z.string().trim().min(5).max(300) });
 export type CreditNoteCancel = z.infer<typeof CreditNoteCancel>;
 

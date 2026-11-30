@@ -24,6 +24,7 @@ import { OrderCouponPopup } from './order-coupon-popup';
 import type {
 	AdminCartLine,
 	AdminCheckoutPayment,
+	AdminCheckoutQuote,
 	AppliedCoupon,
 	AdminOrderAddressChoice,
 	AdminOrderCreate,
@@ -135,6 +136,26 @@ export class OrderCheckout {
 
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** W6: the customer's (or the business's) wallet starts ticked; staff untick it to keep the balance. */
+	readonly useWallet = signal(true);
+	/** What the wallet holds and takes off, from the quote; null when it holds nothing. */
+	readonly wallet = computed(() => this.quote.data()?.wallet ?? null);
+	/** The wallet's share when it takes something off: the summary's Wallet and "To pay" lines. */
+	readonly walletUsed = computed(() => {
+		const wallet = this.wallet();
+		return wallet && wallet.takesINR > 0 ? wallet : null;
+	});
+	/** Whose wallet it is, in full, as W6 and W22 draw it. */
+	readonly walletOwnerName = computed(() => {
+		const buyer = this.buyer();
+		if (!buyer) return '';
+		return buyer.kind === 'business' ? buyer.business.tradeName || buyer.business.legalName : buyer.customer.name;
+	});
+	/** W2: the wallet pays the whole order, so the methods step aside. */
+	readonly walletCovers = computed(() => {
+		const used = this.walletUsed();
+		return !!used && used.toPay <= 0;
+	});
 	/** Set once the order is saved, so clearing the draft doesn't send the page back to Create order. */
 	private placed = false;
 
@@ -238,8 +259,8 @@ export class OrderCheckout {
 			// ck05: the cash-on-delivery note goes on the order's first history line.
 			comment: this.method() === 'cashOnDelivery' && this.note().trim() ? this.note().trim() : null,
 			idempotencyKey: this.key,
-			// The customer wallet step comes with its approved screens (wallet brief W6); until then it isn't used.
-			useWallet: false,
+			useWallet: this.useWallet(),
+			// The figures to check again are added at Place order, from the quote this body asks for.
 			expected: null,
 		};
 	});
@@ -256,6 +277,7 @@ export class OrderCheckout {
 		return {
 			...body,
 			comment: null,
+			expected: body.useWallet ? { total: 0, walletTakes: 0 } : null,
 			payment:
 				method === 'upi' || method === 'bankTransfer'
 					? ({
@@ -298,6 +320,7 @@ export class OrderCheckout {
 	readonly overLimit = computed(() => this.methodOff().get('onAccount') === 'overLimit');
 
 	readonly placeWords = computed(() => {
+		if (this.walletCovers()) return this.t('ord_place_wallet');
 		const method = this.method();
 		if (method === 'bankTransfer')
 			return this.received()
@@ -419,6 +442,7 @@ export class OrderCheckout {
 		const method = this.method();
 		if (this.busy() || !this.body() || !quote || this.quote.isFetching()) return false;
 		if (quote.shipping.cannotShip.length) return false;
+		if (this.walletCovers()) return true;
 		const off = this.methodOff().get(method);
 		if (off && !(method === 'onAccount' && off === 'overLimit' && this.overrideAllowed())) return false;
 		if (method === 'upi' || method === 'bankTransfer') {
@@ -444,10 +468,11 @@ export class OrderCheckout {
 			const preferred = rows.find((row) => row.isDefault) ?? rows[0];
 			this.deliveryPick.set(preferred ? { kind: 'saved', id: preferred.id } : { kind: 'new' });
 		});
-		// The amount typed by hand opens at the order's ₹ total (K3).
+		// The amount typed by hand opens at the order's ₹ total (K3), less the wallet's share (W1).
 		effect(() => {
-			const total = this.quote.data()?.totals.totalINR;
-			if (total !== undefined && !this.amount()) this.amount.set(String(total));
+			const quote = this.quote.data();
+			if (!quote || this.amount()) return;
+			this.amount.set(String(Math.round((quote.totals.totalINR - (quote.wallet?.takesINR ?? 0)) * 100) / 100));
 		});
 	}
 
@@ -551,8 +576,17 @@ export class OrderCheckout {
 		if (!body || !this.canPlace()) return;
 		this.busy.set(true);
 		this.error.set(null);
+		// canPlace() above needs a quote, so there is one.
+		const quote = this.quote.data() as AdminCheckoutQuote;
+		const send: AdminOrderCreate = {
+			...body,
+			// W2: the wallet pays it all, so no payment is typed and no request is sent.
+			...(this.walletCovers() ? { payment: { method: 'paymentLink' } as AdminCheckoutPayment } : {}),
+			// Wallet brief Q7: the server checks these again and stops if the total or the wallet's share moved.
+			expected: { total: quote.totals.total, walletTakes: quote.wallet?.takes ?? 0 },
+		};
 		try {
-			const detail = await firstValueFrom(this.gateway.create(body));
+			const detail = await firstValueFrom(this.gateway.create(send));
 			const order = detail.order;
 			this.placed = true;
 			let toast = 'ord_order_placed';
@@ -576,9 +610,37 @@ export class OrderCheckout {
 			this.notifier.showSuccess(this.transloco.translate(toast, { number: order.orderNumber }));
 			await this.router.navigate(['/order/details', order.id]);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
+			const moved = amountChanged(error);
+			if (moved) {
+				// W5 at the admin: nothing is placed; the new figures come in and the sentence says what changed.
+				const walletMoved = moved.walletTakesBefore !== moved.walletTakesAfter;
+				this.error.set(
+					this.t(walletMoved ? 'ord_wallet_takes_changed' : 'ord_amount_changed', {
+						before: this.money(walletMoved ? moved.walletTakesBefore : moved.totalBefore),
+						after: this.money(walletMoved ? moved.walletTakesAfter : moved.totalAfter),
+					}),
+				);
+				this.amount.set('');
+				void this.quote.refetch();
+			} else this.error.set(apiProblem(error, this.transloco.translate('ord_action_failed')));
 		} finally {
 			this.busy.set(false);
 		}
 	}
+}
+
+/** What moved between the quote the screen showed and Place order (wallet brief Q7). */
+export interface AmountChanged {
+	totalBefore: number;
+	totalAfter: number;
+	walletTakesBefore: number;
+	walletTakesAfter: number;
+}
+
+/** The figures of a "checkout_amount_changed" refusal, or null for any other error. */
+export function amountChanged(error: unknown): AmountChanged | null {
+	// The API's exception filter wraps every refusal as { error: { code, message, issues } }.
+	const issues = (error as { error?: { error?: { issues?: { code: string; params?: AmountChanged }[] } } } | null)
+		?.error?.error?.issues;
+	return issues?.find((row) => row.code === 'checkout_amount_changed')?.params ?? null;
 }

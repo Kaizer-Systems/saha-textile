@@ -291,6 +291,17 @@ export class CreditNotesController {
 		return this.returns.cancel(id, body, principal);
 	}
 
+	@Get('credit-notes/:id/refund-split')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('refund.action')
+	@ApiOperation({
+		operationId: 'creditNoteRefundSplit',
+		summary: 'How a credit note’s refund splits between the customer’s wallet and the rest (wallet brief W10)',
+	})
+	refundSplit(@Param('id') id: string) {
+		return this.returns.refundSplit(id);
+	}
+
 	@Post('credit-notes/:id/refund')
 	@HttpCode(200)
 	@RequirePermissions('refund.action')

@@ -78,7 +78,7 @@
 				class="btn btn-theme"
 				id="cn_refund_open"
 				[disabled]="busy()"
-				(click)="openRefund(refundModal)"
+				(click)="openRefund(refundModal, n)"
 			>
 				<i class="ri-refund-2-line"></i>
 				{{ 'cn_refund_now' | transloco: { amount: inr(n.totalINR) } }}
@@ -612,16 +612,41 @@
 			></button>
 		</div>
 		<div class="modal-body theme-form theme-form-2">
-			@for (h of ['gateway', 'by_hand']; track h) {
+			@if (walletOnly()) {
+			<!-- Wallet brief W10: a PayPal order's credit note goes back to the customer's wallet, in full. -->
 			<label class="form-check d-block">
 				<input
 					class="form-check-input"
 					type="radio"
 					name="cn_refund_how"
+					checked
+				/>
+				{{ 'cn_refund_how_wallet' | transloco }}
+			</label>
+			<span class="d-block small text-muted mb-3">
+				{{ 'cn_refund_wallet_help' | transloco: { number: n.number } }}
+			</span>
+			} @else if (split()?.walletINR) {
+			<p class="small text-muted">
+				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(split()?.walletINR ?? 0), rest:
+				inr(split()?.restINR ?? 0) } }}
+			</p>
+			} @for (h of ['gateway', 'by_hand']; track h) {
+			<label
+				class="form-check d-block"
+				[class.text-muted]="walletOnly()"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="cn_refund_how"
+					[disabled]="walletOnly()"
 					[checked]="refundHow() === h"
 					(change)="refundHow.set($any(h))"
 				/>
-				{{ 'cn_refund_how_' + h | transloco }}
+				{{ 'cn_refund_how_' + h | transloco }} @if (walletOnly()) {
+				<span class="small">({{ 'cn_refund_not_paypal' | transloco }})</span>
+				}
 			</label>
 			} @if (refundHow() === 'by_hand') {
 			<div class="row g-2 mt-2">
@@ -694,7 +719,8 @@
 				[disabled]="busy() || (refundHow() === 'by_hand' && (!refundLedger() || refundReference().trim().length < 4))"
 				(click)="refund(n)"
 			>
-				{{ 'cn_refund_confirm' | transloco }}
+				{{ (walletOnly() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(n.totalINR) }
+				}}
 			</button>
 		</div>
 	</ng-template>

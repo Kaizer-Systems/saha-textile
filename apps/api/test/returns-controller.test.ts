@@ -292,6 +292,7 @@ describe('credit note routes', () => {
 		await routes.issue('cn_1', { version: 0 });
 		await routes.cancelChecks('cn_1', principal);
 		await routes.cancel('cn_1', { reason: 'Wrong invoice' }, principal);
+		await routes.refundSplit('cn_1');
 		await routes.refund('cn_1', { how: 'gateway' }, principal);
 		await routes.refund('cn_1', { how: 'gateway' });
 		await routes.courierClaim('cn_1', {} as never, principal);
@@ -309,6 +310,7 @@ describe('credit note routes', () => {
 			'issue',
 			'cancelChecks',
 			'cancel',
+			'refundSplit',
 			'refund',
 			'refund',
 			'courierClaim',

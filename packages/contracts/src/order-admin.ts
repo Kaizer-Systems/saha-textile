@@ -694,6 +694,11 @@ export const AdminOrderDetail = z.object({
 		.optional(),
 	allowedNext: z.array(AllowedNextStatus),
 	attention: z.array(AttentionReason),
+	/**
+	 * Wallet brief W9: the share kept when a PayPal payment is cancelled (Settings › Orders, set by a super admin), so the
+	 * cancel popups can show it to staff who may not open the settings; older clients may ignore it.
+	 */
+	paypalCancelChargePercent: z.number().min(0).max(25).optional(),
 	/** Business orders: the credit picture and standing at a glance. */
 	credit: z
 		.object({

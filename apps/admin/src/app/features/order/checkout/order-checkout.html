@@ -486,6 +486,52 @@
 								</div>
 							</li>
 
+							@if (wallet(); as wallet) {
+							<!-- Wallet brief W6 / W22: the buyer's wallet, above Payment, ticked to start with. -->
+							<li>
+								<div class="checkout-icon">
+									<i class="ri-wallet-3-line"></i>
+								</div>
+								<div class="checkout-box">
+									<div class="checkout-title">
+										<h4>{{ 'ord_wallet' | transloco }}</h4>
+									</div>
+									<div class="checkout-detail">
+										<div class="form-check">
+											<input
+												class="form-check-input"
+												type="checkbox"
+												id="ck_use_wallet"
+												[checked]="useWallet()"
+												(change)="useWallet.set($any($event.target).checked)"
+											/>
+											<label
+												class="form-check-label"
+												for="ck_use_wallet"
+											>
+												{{ 'ord_wallet_use' | transloco: { name: walletOwnerName() } }}
+												<b>{{ wallet.balanceINR | rupees }}</b>
+											</label>
+										</div>
+										<span class="d-block small text-muted mt-1">
+											@if (useWallet()) { {{ (wallet.takesINR < wallet.balanceINR ?
+											'ord_wallet_takes_rest' : 'ord_wallet_takes_all') | transloco: { takes:
+											money(wallet.takes), rest: (wallet.balanceINR - wallet.takesINR | rupees) }
+											}} {{ (buyer()?.kind === 'business' ? 'ord_wallet_untick_business' :
+											'ord_wallet_untick_person') | transloco }} } @else { {{ 'ord_wallet_kept' |
+											transloco }} }
+										</span>
+										@if (useWallet() && wallet.inrPerUnit) {
+										<span class="d-block small text-muted">
+											{{ 'ord_wallet_rate' | transloco: { inr: (wallet.takesINR | rupees), unit:
+											money(1), rate: (wallet.inrPerUnit | rupees) } }}
+										</span>
+										}
+									</div>
+								</div>
+							</li>
+							}
+
 							<li>
 								<div class="checkout-icon">
 									<i class="ri-bank-card-line"></i>
@@ -495,6 +541,9 @@
 										<h4>{{ 'ord_payment' | transloco }}</h4>
 									</div>
 									<div class="checkout-detail">
+										@if (walletCovers()) {
+										<p class="mb-0">{{ 'ord_wallet_covers' | transloco }}</p>
+										} @else {
 										<div class="row g-3">
 											@for (item of shownMethods(); track item) { @let off =
 											methodOff().get(item);
@@ -910,6 +959,7 @@
 											</ul>
 											} } } }
 										</div>
+										}
 									</div>
 								</div>
 							</li>
@@ -1008,10 +1058,21 @@
 								<h4>{{ 'ord_gst' | transloco }}</h4>
 								<h4 class="price">{{ 'ord_gst_included' | transloco }}</h4>
 							</li>
+							@if (walletUsed(); as used) {
+							<li>
+								<h4>{{ 'ord_wallet' | transloco }}</h4>
+								<h4 class="price">−{{ money(used.takes) }}</h4>
+							</li>
+							<li class="list-total">
+								<h4>{{ 'ord_to_pay' | transloco }}</h4>
+								<h4 class="price">{{ money(used.toPay) }}</h4>
+							</li>
+							} @else {
 							<li class="list-total">
 								<h4>{{ 'total' | transloco }}</h4>
 								<h4 class="price">{{ money(q.totals.total) }}</h4>
 							</li>
+							}
 						</ul>
 						<!-- cp06–cp07: coupons are applied from the coupon popup; a refused one says what to do instead. -->
 						<div class="small mt-2">

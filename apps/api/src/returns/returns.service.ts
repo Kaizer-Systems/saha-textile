@@ -18,6 +18,7 @@ import {
 	type CreditNoteDraftWrite,
 	type CreditNoteLine,
 	type CreditNoteRefund,
+	type CreditNoteRefundSplit,
 	type CreditNoteRefundWrite,
 	DebitNote,
 	type DebitNoteWrite,
@@ -1186,6 +1187,37 @@ export class ReturnsService {
 	}
 
 	/**
+	 * Owner, 29 Nov: money that came through PayPal (or from the wallet) goes back to the wallet. Wallet brief Q5 A: an
+	 * order paid partly that way and partly another gets each share back where it came from, in proportion: the
+	 * wallet's share to the nearest paisa, all of it when nothing else paid.
+	 */
+	private async walletShare(note: CreditNote): Promise<{
+		walletPays: OrderPayment[];
+		otherPays: OrderPayment[];
+		walletPaise: number;
+		restPaise: number;
+	}> {
+		const live = (await this.payments.listByOrder(note.orderId)).filter(
+			(p) => p.amountINR > 0 && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
+		);
+		const walletPays = live.filter((p) => refundsToWallet(p));
+		const otherPays = live.filter((p) => !refundsToWallet(p));
+		const sum = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
+		const totalPaise = Math.round(note.totalINR * 100);
+		const walletPaise = walletPays.length
+			? Math.round((totalPaise * sum(walletPays)) / (sum(walletPays) + sum(otherPays)))
+			: 0;
+		return { walletPays, otherPays, walletPaise, restPaise: totalPaise - walletPaise };
+	}
+
+	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
+	async refundSplit(id: string): Promise<CreditNoteRefundSplit> {
+		const { walletPaise, restPaise } = await this.walletShare(await this.creditNote(id));
+		return { walletINR: walletPaise / 100, restINR: restPaise / 100 };
+	}
+
+	/**
 	 * B5 Refund now: back through the order's gateway payment (our own reference, so a retry never refunds twice), or
 	 * recorded as paid by hand from a cash or bank ledger. Posts the customer's credit against where the money went.
 	 */
@@ -1198,21 +1230,8 @@ export class ReturnsService {
 		const note = await this.creditNote(id);
 		if (note.status !== 'issued' || note.debitNoteId || note.refund?.status !== 'due')
 			throw new ConflictException(accountsRefusal('credit_note_refund_not_due'));
-		// Owner, 29 Nov: money that came through PayPal (or from the wallet) goes back to the wallet. Wallet brief Q5 A:
-		// an order paid partly that way and partly another gets each share back where it came from, in proportion.
-		const live = (await this.payments.listByOrder(note.orderId)).filter(
-			(p) => p.amountINR > 0 && p.state !== 'failed' && p.state !== 'void' && p.state !== 'refunded',
-		);
-		const walletPays = live.filter((p) => refundsToWallet(p));
-		const otherPays = live.filter((p) => !refundsToWallet(p));
-		const sum = (list: readonly OrderPayment[]) =>
-			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
-		const totalPaise = Math.round(note.totalINR * 100);
-		// The wallet's share in the proportion it paid (to the nearest paisa); all of it when nothing else paid.
-		const walletPaise = walletPays.length
-			? Math.round((totalPaise * sum(walletPays)) / (sum(walletPays) + sum(otherPays)))
-			: 0;
-		const restPaise = totalPaise - walletPaise;
+		const { walletPays, otherPays, walletPaise, restPaise } = await this.walletShare(note);
+		const totalPaise = walletPaise + restPaise;
 		if (restPaise === 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
 		if (walletPaise === 0 && write.how === 'wallet')

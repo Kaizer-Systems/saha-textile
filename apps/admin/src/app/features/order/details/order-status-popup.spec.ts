@@ -589,6 +589,16 @@ describe('Cancel and refund a paid order (C1)', () => {
 			expect(popup.canSave()).toBe(false);
 		});
 
+		it('sends waiting pieces of a PayPal order back to the wallet, their share less the PayPal charge (W9)', async () => {
+			const { popup, refunds } = setup();
+			const base = parcelDetail(afterP1);
+			const paypal = { ...gatewayPayment, gateway: { ...gatewayPayment.gateway, id: 'paypal' } };
+			popup.startCancelPieces({ ...base, payments: [paypal], paypalCancelChargePercent: 6 } as AdminOrderDetail);
+			expect(popup.walletRefund()).toEqual({ percent: 6, paidINR: 1_000, keptINR: 60, backINR: 940, only: true });
+			await popup.save();
+			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({ refund: { how: 'wallet' } });
+		});
+
 		it('leaves out pieces of a set and lines with pieces under them, and counts each piece after its coupon', () => {
 			const { popup } = setup();
 			const detail = parcelDetail(afterP1);
@@ -629,5 +639,49 @@ describe('Cancel and refund a paid order (C1)', () => {
 			await none.popup.save();
 			expect(none.popup.error()).toContain('ord_action_failed');
 		});
+	});
+});
+
+describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet brief W9)', () => {
+	const paypal = { ...gatewayPayment, amountINR: 10_600, gateway: { ...gatewayPayment.gateway, id: 'paypal' } };
+
+	it('fixes the refund to the wallet, keeps the PayPal share, and says so in the button', async () => {
+		const { popup, refunds } = setup();
+		popup.start({ ...detail({ payments: [paypal] }), paypalCancelChargePercent: 6 } as AdminOrderDetail);
+		popup.to.set('cancelled');
+		expect(popup.walletRefund()).toEqual({ percent: 6, paidINR: 10_600, keptINR: 636, backINR: 9_964, only: true });
+		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund_wallet');
+		expect(popup.canSave()).toBe(true);
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ refund: { how: 'wallet' } }),
+		);
+	});
+
+	it('with a rupee part too, shows the wallet’s share and still asks how the rest goes back', async () => {
+		const { popup, refunds } = setup();
+		const wallet = { ...gatewayPayment, id: 'pay_w', method: 'wallet', amountINR: 3_000, gateway: null };
+		const upi = { ...gatewayPayment, id: 'pay_u', method: 'upi', amountINR: 7_000, gateway: null };
+		popup.start(detail({ payments: [wallet, upi] }));
+		popup.to.set('cancelled');
+		// No charge setting sent (an older server): nothing is kept.
+		expect(popup.walletRefund()).toEqual({ percent: 0, paidINR: 3_000, keptINR: 0, backINR: 3_000, only: false });
+		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund');
+		expect(popup.canSave()).toBe(false);
+		popup.refundLedger.set('led_hdfc');
+		popup.refundReference.set('NEFT0002');
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({ refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'NEFT0002' } }),
+		);
+	});
+
+	it('has no wallet part for a rupee order, nor before the order is read', () => {
+		const { popup } = setup();
+		expect(popup.walletRefund()).toBeNull();
+		popup.start(detail({ payments: [gatewayPayment] }));
+		expect(popup.walletRefund()).toBeNull();
 	});
 });

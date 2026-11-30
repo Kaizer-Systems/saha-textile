@@ -266,15 +266,22 @@ export class OrderStatusPopup {
 				{ count: pieces },
 			),
 			told: this.t(paidINR > 0 ? 'ord_cancel_told_refund' : 'ord_cancel_told_plain'),
-			button: paidINR > 0 ? this.t('ord_cancel_and_refund', { amount }) : this.t('ord_cancel_the_order'),
+			button:
+				paidINR > 0
+					? this.t(this.walletRefund()?.only ? 'ord_cancel_and_refund_wallet' : 'ord_cancel_and_refund', {
+							amount,
+						})
+					: this.t('ord_cancel_the_order'),
 		};
 	});
+	/** C1: the received payments with a receipt, the ones a refund gives back. */
+	private readonly paidWithReceipt = computed(() =>
+		(this.detail()?.payments ?? []).filter((p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber),
+	);
 	/** C1: the received payments with their receipts, what they add up to, and whether all came by the gateway. */
 	readonly refunding = computed(() => {
-		const paid = (this.detail()?.payments ?? []).filter(
-			(p) => p.state === 'received' && p.amountINR > 0 && !!p.receiptNumber,
-		);
-		const paidINR = Math.round(paid.reduce((sum, p) => sum + p.amountINR, 0) * 100) / 100;
+		const paid = this.paidWithReceipt();
+		const paidINR = sumINR(paid);
 		return {
 			paidINR,
 			amount: rupees(paidINR),
@@ -284,6 +291,32 @@ export class OrderStatusPopup {
 	});
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
+	/**
+	 * Wallet brief W9: what goes back to the customer's wallet (a PayPal payment, or the wallet's own share) and the
+	 * share kept from the PayPal part on a cancel. Cancelling waiting pieces gives back their value, shared between the
+	 * payments as the order was paid. `only` when every payment goes to the wallet, so there is nothing to choose.
+	 */
+	readonly walletRefund = computed(() => {
+		const detail = this.detail();
+		const paid = this.paidWithReceipt();
+		const paypal = sumINR(paid.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
+		const wallet = sumINR(paid.filter((p) => p.method === 'wallet'));
+		if (!detail || paypal + wallet <= 0) return null;
+		const all = sumINR(paid);
+		const base = this.mode() === 'cancelPieces' ? this.piecesValue() : all;
+		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
+		const percent = detail.paypalCancelChargePercent ?? 0;
+		const fromPaypal = share(paypal);
+		const keptINR = Math.round(fromPaypal * percent) / 100;
+		const paidINR = Math.round((fromPaypal + share(wallet)) * 100) / 100;
+		return {
+			percent,
+			paidINR,
+			keptINR,
+			backINR: Math.round((paidINR - keptINR) * 100) / 100,
+			only: paypal + wallet >= all,
+		};
+	});
 
 	async chooseRefund(how: 'gateway' | 'bank_transfer'): Promise<void> {
 		this.refundHow.set(how);
@@ -384,11 +417,13 @@ export class OrderStatusPopup {
 
 	/** A bank-transfer refund names the ledger it is paid from and its reference. */
 	private refundReady(): boolean {
-		if (!this.refundsOnCancel() || this.refundHow() !== 'bank_transfer') return true;
+		if (!this.refundsOnCancel() || this.walletRefund()?.only || this.refundHow() !== 'bank_transfer') return true;
 		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
 	}
 
 	private refundWrite() {
+		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs.
+		if (this.walletRefund()?.only) return { how: 'wallet' } as const;
 		return this.refundHow() === 'gateway'
 			? ({ how: 'gateway' } as const)
 			: ({
@@ -516,4 +551,9 @@ export class OrderStatusPopup {
 			this.busy.set(false);
 		}
 	}
+}
+
+/** Rupees received in these payments, to the paisa. */
+function sumINR(payments: readonly { amountINR: number }[]): number {
+	return Math.round(payments.reduce((sum, p) => sum + p.amountINR, 0) * 100) / 100;
 }

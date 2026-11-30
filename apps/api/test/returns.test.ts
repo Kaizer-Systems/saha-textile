@@ -1165,6 +1165,11 @@ describe('Refund now (B5)', () => {
 		// 30% was paid from the wallet: its share (to the nearest paisa) goes back there; the rest to the card.
 		const walletPaise = Math.round((Math.round(note.totalINR * 100) * 140_400) / 468_000);
 		const cardPaise = Math.round(note.totalINR * 100) - walletPaise;
+		// Wallet brief W10: the Refund now popup reads the same split before anything is refunded.
+		expect(await made.service.refundSplit(note.id)).toEqual({
+			walletINR: walletPaise / 100,
+			restINR: cardPaise / 100,
+		});
 		await expect(made.service.refund(note.id, { how: 'wallet' }, null, NOW)).rejects.toThrow(
 			'credit_note_refund_mixed_rest',
 		);

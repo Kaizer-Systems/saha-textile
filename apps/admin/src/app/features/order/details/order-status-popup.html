@@ -372,6 +372,46 @@
 		}
 		<div class="col-12">
 			<p class="form-label mb-1">{{ 'rf_refund' | transloco }}</p>
+			@if (walletRefund(); as w) {
+			<!-- Wallet brief W9: a PayPal payment (or the wallet's own share) goes back to the customer's wallet. -->
+			<label class="form-check d-block">
+				<input
+					class="form-check-input"
+					type="radio"
+					name="rf_wallet"
+					id="rf_how_wallet"
+					checked
+					[disabled]="!w.only"
+				/>
+				{{ 'rf_choose_wallet' | transloco }}
+			</label>
+			<span class="d-block small text-muted">{{ 'rf_wallet_paypal_help' | transloco }}</span>
+			<div class="table-responsive mt-2 mb-2">
+				<table class="theme-table mb-0 table">
+					<tbody>
+						<tr>
+							<td class="text-start">{{ 'rf_paid' | transloco }}</td>
+							<td class="text-end">{{ rupees(w.paidINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								{{ 'rf_wallet_kept' | transloco: { percent: w.percent } }}
+								<span class="small text-muted">({{ 'rf_wallet_where' | transloco }})</span>
+							</td>
+							<td class="text-end">−{{ rupees(w.keptINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								<b>{{ 'rf_wallet_back' | transloco }}</b>
+							</td>
+							<td class="text-end">
+								<b>{{ rupees(w.backINR) }}</b>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			} @if (!walletRefund()?.only) {
 			<label class="form-check d-block">
 				<input
 					class="form-check-input"
@@ -433,7 +473,7 @@
 					/>
 				</div>
 			</div>
-			}
+			} }
 		</div>
 		@if (mode() === 'status') {
 		<div class="col-12">
@@ -447,6 +487,19 @@
 						<span class="d-block">{{ 'rf_change_order' | transloco }}</span>
 					</div>
 				</li>
+				@if (walletRefund()?.only) {
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-wallet-3-line"></i>
+					<div>
+						<b>{{ 'rf_change_wallet_title' | transloco }}</b>
+						<span class="text-muted">· walletEntries</span>
+						<span class="d-block">
+							{{ 'rf_change_wallet' | transloco: { amount: rupees(walletRefund()?.backINR ?? 0), number:
+							d?.order?.orderNumber } }}
+						</span>
+					</div>
+				</li>
+				} @else {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-bank-card-line"></i>
 					<div>
@@ -458,12 +511,16 @@
 						</span>
 					</div>
 				</li>
+				}
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-file-text-line"></i>
 					<div>
 						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
 						<span class="text-muted">· refundVouchers</span>
-						<span class="d-block">{{ 'rf_change_voucher' | transloco: { receipt: r.receipts } }}</span>
+						<span class="d-block">
+							{{ (walletRefund()?.only ? 'rf_change_voucher_wallet' : 'rf_change_voucher') | transloco: {
+							receipt: r.receipts } }}
+						</span>
 					</div>
 				</li>
 				<li class="d-flex gap-2 py-2">
@@ -471,7 +528,10 @@
 					<div>
 						<b>{{ 'rf_change_customer_title' | transloco }}</b>
 						<span class="text-muted">· messageOutbox</span>
-						<span class="d-block">{{ 'rf_change_customer' | transloco }}</span>
+						<span class="d-block">
+							{{ (walletRefund()?.only ? 'rf_change_customer_wallet' : 'rf_change_customer') | transloco
+							}}
+						</span>
 					</div>
 				</li>
 			</ul>

@@ -142,6 +142,8 @@ describe('admin orders: the order page (od05–od08, st01–st05)', () => {
 			{ id: 'pay_cash', gateway: null } as OrderPayment,
 		);
 		expect((await svc.detail('ord_1')).payouts).toEqual({});
+		// Wallet brief W9: the cancel popups show the PayPal share kept, from Settings › Orders.
+		expect((await svc.detail('ord_1')).paypalCancelChargePercent).toBe(6);
 		const asked: string[][] = [];
 		Object.assign(svc, {
 			settlementsRepo: {

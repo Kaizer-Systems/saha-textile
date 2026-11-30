@@ -141,7 +141,8 @@ export interface Gstr3bInput {
 	/** The month's GSTR-1 as filed. */
 	gstr1Portal: Readonly<Record<string, unknown>>;
 	/** Self-invoices issued in the month (reverse charge, 3.1(d) and 4A(3)). */
-	selfInvoices: readonly (TaxHeads & { taxable: number })[];
+	/** Reverse charge, by self-invoice; an import of services (revision 10, H2) is claimed in 4(A)(2), the rest in 4(A)(3). */
+	selfInvoices: readonly (TaxHeads & { taxable: number; importOfServices?: boolean })[];
 	/** Whether a GSTR-2B has been imported for the month. */
 	twoBImported: boolean;
 	/** Credit from 2B's accepted lines (4A(5)). */
@@ -186,6 +187,7 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		input.selfInvoices.reduce((sum, s) => add(sum, s), zero()),
 		adjusted(input.adjustments, '3.1d'),
 	);
+	const imported = input.selfInvoices.filter((s) => s.importOfServices).reduce((sum, s) => add(sum, s), zero());
 	const adjusted4A = adjusted(input.adjustments, '4A');
 	const itcOther = add(add(input.itc2b, input.reclaimed), adjusted4A);
 	const isd = input.isdCredit ?? zero();
@@ -263,8 +265,8 @@ export function gstr3b(input: Gstr3bInput): Gstr3bResult {
 		itc_elg: {
 			itc_avl: [
 				{ ty: 'IMPG', ...amt(zero()) },
-				{ ty: 'IMPS', ...amt(zero()) },
-				{ ty: 'ISRC', ...amt(rcm) },
+				{ ty: 'IMPS', ...amt(imported) },
+				{ ty: 'ISRC', ...amt(add(rcm, imported, -1)) },
 				{ ty: 'ISD', ...amt(isd) },
 				{ ty: 'OTH', ...amt(itcOther) },
 			],

@@ -22,7 +22,26 @@ export interface ExpenseBillTotals {
 const lineTax = (line: Pick<ExpenseBillLine, 'taxableINR' | 'gstRatePct'>) =>
 	Math.round((paise(line.taxableINR) * line.gstRatePct) / 100);
 
-export function expenseBillTotals(lines: readonly ExpenseBillLine[], interState: boolean): ExpenseBillTotals {
+/**
+ * Brief 26 revision 10, H2: a bill in another currency: each line's taxable value in rupees at the bill's rate (₹ per
+ * unit), to the paisa, from its amount in that currency.
+ */
+export function inRupees<T extends Pick<ExpenseBillLine, 'taxableINR' | 'foreignAmount'>>(
+	lines: readonly T[],
+	rateINR: number,
+): T[] {
+	return lines.map((line) => ({ ...line, taxableINR: Math.round((line.foreignAmount ?? 0) * rateINR * 100) / 100 }));
+}
+
+/**
+ * A bill's totals. Under reverse charge (H2: a supplier outside India, an import of services) the GST is ours to pay,
+ * always IGST: the supplier is owed the taxable value only.
+ */
+export function expenseBillTotals(
+	lines: readonly ExpenseBillLine[],
+	interState: boolean,
+	reverseCharge = false,
+): ExpenseBillTotals {
 	let taxable = 0;
 	let claim = 0;
 	let blocked = 0;
@@ -39,7 +58,7 @@ export function expenseBillTotals(lines: readonly ExpenseBillLine[], interState:
 		sgstINR: interState ? 0 : inr(half),
 		igstINR: interState ? inr(claim) : 0,
 		blockedTaxINR: inr(blocked),
-		totalINR: inr(taxable + claim + blocked),
+		totalINR: inr(reverseCharge ? taxable : taxable + claim + blocked),
 	};
 }
 
@@ -51,12 +70,17 @@ export interface ExpensePostingLine {
 	narration: string;
 }
 
-/** EB1's voucher: each expense (blocked tax in its cost) and the input tax debited at the billed location, the supplier credited. */
+/**
+ * EB1's voucher: each expense (blocked tax in its cost) and the input tax debited at the billed location, the supplier
+ * credited. Under reverse charge (H2) the claimable tax is input tax under reverse charge and all the tax is payable
+ * under reverse charge; the supplier is credited the taxable value only.
+ */
 export function expenseBillPosting(bill: {
 	lines: readonly ExpenseBillLine[];
 	locationId: string;
 	billNumber: string;
 	interState: boolean;
+	reverseCharge?: boolean;
 }): ExpensePostingLine[] {
 	const at = bill.locationId;
 	const out: ExpensePostingLine[] = [];
@@ -65,19 +89,31 @@ export function expenseBillPosting(bill: {
 		if (cost)
 			out.push({ ledger: { id: line.expenseLedgerId }, locationId: at, debitPaise: cost, narration: line.what });
 	}
-	const totals = expenseBillTotals(bill.lines, bill.interState);
-	for (const [role, inr] of [
-		['input_cgst', totals.cgstINR],
-		['input_sgst', totals.sgstINR],
-		['input_igst', totals.igstINR],
-	] as const)
-		if (inr)
+	const totals = expenseBillTotals(bill.lines, bill.interState, bill.reverseCharge);
+	if (bill.reverseCharge) {
+		const narration = `Bill ${bill.billNumber}, reverse charge`;
+		const tax = paise(totals.igstINR) + paise(totals.blockedTaxINR);
+		if (totals.igstINR)
 			out.push({
-				ledger: { role },
+				ledger: { role: 'input_gst_rcm' },
 				locationId: at,
-				debitPaise: paise(inr),
-				narration: `Bill ${bill.billNumber}`,
+				debitPaise: paise(totals.igstINR),
+				narration,
 			});
+		if (tax) out.push({ ledger: { role: 'rcm_payable' }, locationId: at, creditPaise: tax, narration });
+	} else
+		for (const [role, inr] of [
+			['input_cgst', totals.cgstINR],
+			['input_sgst', totals.sgstINR],
+			['input_igst', totals.igstINR],
+		] as const)
+			if (inr)
+				out.push({
+					ledger: { role },
+					locationId: at,
+					debitPaise: paise(inr),
+					narration: `Bill ${bill.billNumber}`,
+				});
 	out.push({
 		ledger: { role: 'creditors_control' },
 		locationId: at,

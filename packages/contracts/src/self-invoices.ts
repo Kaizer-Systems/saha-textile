@@ -63,6 +63,12 @@ export const SelfInvoice = z.object({
 	/** Issued after the 30 days of Rule 47A. */
 	late: z.boolean(),
 	journalVoucherId: Id.nullable(),
+	/**
+	 * Brief 26 revision 10, H2: made by posting a bill from a supplier outside India: an import of services, reported in
+	 * GSTR-3B 4(A)(2) rather than 4(A)(3). Its posting is the bill's voucher.
+	 */
+	importOfServices: z.boolean().optional(),
+	expenseBillId: Id.nullable().optional(),
 	cancelReason: z.string().nullable(),
 	version: z.number().int().nonnegative(),
 	createdAt: IsoDateTime,

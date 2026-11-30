@@ -27,6 +27,11 @@ export const ExpenseBillLine = z.object({
 	credit: ExpenseCredit.default('claim'),
 	/** Blocked lines: the clause of s.17(5) (e.g. `b` for food and staff welfare). */
 	blockedClause: z.string().trim().max(10).default(''),
+	/**
+	 * Brief 26 revision 10, H2: on a bill in another currency, the line's amount in that currency; its taxable value in
+	 * rupees is then worked out on the server at the bill's rate.
+	 */
+	foreignAmount: z.number().nonnegative().max(1e10).nullable().optional(),
 });
 export type ExpenseBillLine = z.infer<typeof ExpenseBillLine>;
 
@@ -41,6 +46,13 @@ export const ExpenseBillWrite = z.object({
 	locationId: Id,
 	lines: z.array(ExpenseBillLine).min(1).max(50),
 	note: z.string().trim().max(500).default(''),
+	/** H2: the currency the bill is in (ISO 4217); absent, rupees. A supplier abroad bills in its own. */
+	currency: z
+		.string()
+		.regex(/^[A-Z]{3}$/, { message: 'currency_shape' })
+		.optional(),
+	/** H2: rupees per unit of that currency, the bill date's rate filled in and changeable; needed for any but rupees. */
+	rateINR: z.number().positive().max(1_000_000).nullable().optional(),
 });
 export type ExpenseBillWrite = z.infer<typeof ExpenseBillWrite>;
 
@@ -57,6 +69,16 @@ export const ExpenseBill = ExpenseBillWrite.extend({
 	status: ExpenseBillStatus,
 	/** Worked out on save: in-State bills split CGST and SGST, other States IGST. */
 	interState: z.boolean(),
+	/**
+	 * H2: a supplier outside India: an import of services, so the GST is ours to pay under reverse charge (always IGST).
+	 * The supplier is owed the taxable value only; posting makes the self-invoice.
+	 */
+	reverseCharge: z.boolean().optional(),
+	/** H2: the self-invoice posting it made (SI/26-27/000003). */
+	selfInvoiceId: Id.nullable().optional(),
+	selfInvoiceNumber: z.string().nullable().optional(),
+	/** H2: the bill's total in its own currency, as billed. */
+	foreignTotal: z.number().nonnegative().nullable().optional(),
 	taxableINR: z.number(),
 	cgstINR: z.number(),
 	sgstINR: z.number(),
@@ -90,6 +112,8 @@ export const ExpenseBillForm = z.object({
 		}),
 	),
 	ledgers: z.array(z.object({ id: Id, name: z.string() })),
+	/** H2: Settings › Currencies with their rate today, to fill in a foreign bill's rate (null: type it). */
+	currencies: z.array(z.object({ code: z.string(), inrPerUnit: z.number().positive().nullable() })).optional(),
 });
 export type ExpenseBillForm = z.infer<typeof ExpenseBillForm>;
 

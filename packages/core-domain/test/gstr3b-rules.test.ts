@@ -323,6 +323,20 @@ describe('GSTR-3B’s checks and the accountant’s changes', () => {
 		expect(changed.summary.find((row) => row.table === '6')?.tax).toBe(20);
 	});
 
+	it('claims an import of services in 4(A)(2) and other reverse charge in 4(A)(3), both in 3.1(d) (revision 10, H2)', () => {
+		const result = gstr3b({
+			...bare,
+			selfInvoices: [
+				{ taxable: 404_160, igst: 72_749, cgst: 0, sgst: 0, importOfServices: true },
+				{ taxable: 10_000, igst: 0, cgst: 900, sgst: 900 },
+			],
+		});
+		const elg = result.portal['itc_elg'] as { itc_avl: { ty: string; iamt: number; camt: number }[] };
+		expect(elg.itc_avl.find((row) => row.ty === 'IMPS')).toMatchObject({ iamt: 727.49, camt: 0 });
+		expect(elg.itc_avl.find((row) => row.ty === 'ISRC')).toMatchObject({ iamt: 0, camt: 9 });
+		expect(result.summary.find((row) => row.table === '3.1d')).toMatchObject({ records: 2, tax: 745.49 });
+	});
+
 	it('pays credit taken back beyond the credit there was like tax', () => {
 		const owing = gstr3b({ ...bare, itc2b: heads(1_000, 0, 0), reversedInBooks: heads(6_000, 0, 500) });
 		expect(owing.setOff.liability).toEqual(heads(5_000, 0, 500));

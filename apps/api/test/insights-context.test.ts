@@ -4,13 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { filtersOf, INSIGHTS_FRESH_MS, InsightsContext } from '../src/insights/insights-context';
 import { runInsightsRefresh } from '../src/insights/insights-refresh';
 
-import { context, fakeRepo, NOW, principal, SETTINGS } from './insights-fixtures';
+import { context, fakeRepo, NOW, principal, SETTINGS, type FakeRepo } from './insights-fixtures';
 
 /** Business Insights: who may see what, fresh summaries, and the dates asked for. */
 
 describe('the shared fakes', () => {
 	it('answer the reads a test leaves alone with nothing, and save what they are given', async () => {
-		const repo = fakeRepo();
+		// The fakes are vi.fn() mocks; called here as the plain functions they stand in for.
+		const repo = fakeRepo() as unknown as Record<keyof FakeRepo, (...args: unknown[]) => Promise<unknown>>;
 		const range = { from: '2026-11-01', to: '2026-11-29' };
 		for (const read of [
 			repo.returnsGrouped,

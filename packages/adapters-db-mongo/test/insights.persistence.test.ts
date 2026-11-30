@@ -540,6 +540,7 @@ async function seed(): Promise<void> {
 			OrderModel,
 			order('o6', {
 				status: 'paid',
+				placedWith: 'onAccount',
 				lines: [
 					line({
 						lineId: 'g1',
@@ -629,6 +630,20 @@ async function seed(): Promise<void> {
 			method: 'bankTransfer',
 			state: 'received',
 			amountINR: 4000,
+		}),
+		insertRaw(PaymentModel, {
+			_id: `${P}pay7`,
+			orderId: `${P}o3`,
+			method: 'setOff',
+			state: 'received',
+			amountINR: 5000,
+		}),
+		insertRaw(PaymentModel, {
+			_id: `${P}pay8`,
+			orderId: `${P}o6`,
+			method: 'setOff',
+			state: 'received',
+			amountINR: 900,
 		}),
 		insertRaw(PaymentModel, {
 			_id: `${P}pay6`,
@@ -891,10 +906,12 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(o6?.dims).toMatchObject({
 				customerId: null,
 				customerType: 'new',
-				payment: 'unpaid',
+				// Settled only by a set-off: sold on account, and the set-off is not how it was paid.
+				payment: 'onAccount',
 				kindId: `${P}flat`,
 				fabric: null,
 			});
+			expect((await rowsOf('o9'))[0]?.dims.payment).toBe('unpaid');
 			expect(await rowsOf('o4')).toEqual([]);
 			expect(await rowsOf('o5')).toEqual([]);
 			const returns = await rowsOf('o1', 'returns');

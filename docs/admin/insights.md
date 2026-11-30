@@ -47,6 +47,7 @@ flowchart LR
 - The worker's `insights-refresh` job rewrites orders changed since the watermark kept in `insightSettings/refresh`; `insights-nightly` re-derives the last 35 days. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
 - **Rebuild the figures** in Settings › Insights deletes every sales and returns row and writes them again from all orders. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
 - Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question.
+- How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
 ### The number dictionary
 

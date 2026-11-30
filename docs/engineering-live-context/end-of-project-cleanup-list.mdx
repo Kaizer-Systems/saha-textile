@@ -185,12 +185,13 @@ The pull request page (brief `E5WE6RSF2AJvpxDyDA1EJt`) replaced these on screen;
 
 Kept until Insights is live; remove in the end-of-project pass, not before.
 
-| #   | Piece                                                                     | Files                                                                                        | Replaced by                                |
-| --- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| BI1 | The home Dashboard's demo "Commission" line on the Monthly Revenue chart  | `apps/admin/src/app/features/dashboard/dashboard.ts` (reads `public/assets/data/chart.json`) | Nothing; the revenue line stays            |
-| BI2 | The unused demo method `getStatisticsCount()` reading `count.json`        | `apps/admin/src/app/features/dashboard/dashboard.ts`                                         | Nothing                                    |
-| BI3 | The dashboard contracts marked "TEMPORARY SHAPES"                         | `packages/contracts/src/dashboard.ts`                                                        | The Insights contracts (number dictionary) |
-| BI4 | ApexCharts on the home Dashboard, and the packages once nothing uses them | `apexcharts`, `ng-apexcharts` in `apps/admin/package.json`; `dashboard.ts` chart code        | The `ins-chart` frame (Apache ECharts)     |
+| #   | Piece                                                                                   | Files                                                                                        | Replaced by                                |
+| --- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| BI1 | The home Dashboard's demo "Commission" line on the Monthly Revenue chart                | `apps/admin/src/app/features/dashboard/dashboard.ts` (reads `public/assets/data/chart.json`) | Nothing; the revenue line stays            |
+| BI2 | The unused demo method `getStatisticsCount()` reading `count.json`                      | `apps/admin/src/app/features/dashboard/dashboard.ts`                                         | Nothing                                    |
+| BI3 | The dashboard contracts marked "TEMPORARY SHAPES"                                       | `packages/contracts/src/dashboard.ts`                                                        | The Insights contracts (number dictionary) |
+| BI4 | ApexCharts on the home Dashboard, and the packages once nothing uses them               | `apexcharts`, `ng-apexcharts` in `apps/admin/package.json`; `dashboard.ts` chart code        | The `ins-chart` frame (Apache ECharts)     |
+| BI5 | The "Set off" payment name, unused since set-off payments left "How they paid" (30 Nov) | `ins_payment_setOff` in `apps/admin/public/assets/i18n/en.json` and `bn.json`                | Nothing                                    |
 
 ## The wallet's first ledger name (2026-11-30)
 

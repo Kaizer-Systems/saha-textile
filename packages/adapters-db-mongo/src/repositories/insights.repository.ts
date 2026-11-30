@@ -374,7 +374,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const rows: InsightSalesRow[] = [];
 		for (const order of paid) {
 			const mine = paymentsOf.get(order.id) ?? [];
-			const main = [...mine].sort((a, b) => amountOf(b) - amountOf(a))[0];
+			// A set-off settles an invoice with a refund (wallet brief W24): no money came in, so it never says how they paid.
+			const main = mine
+				.filter((payment) => payment.method !== 'setOff')
+				.sort((a, b) => amountOf(b) - amountOf(a))[0];
+			const unpaidAs = order.placedWith === 'onAccount' ? 'onAccount' : 'unpaid';
 			const placedAt = new Date(order.createdAt as string);
 			const customer = insightCustomerKey(order);
 			rows.push(
@@ -402,7 +406,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 						return entry && entry.pieces > 0 ? entry.value / entry.pieces : null;
 					},
 					payment: {
-						method: main?.method === 'gateway' ? (order.gateway ?? 'gateway') : (main?.method ?? 'unpaid'),
+						method: main?.method === 'gateway' ? (order.gateway ?? 'gateway') : (main?.method ?? unpaidAs),
 						feesINR: mine.reduce((total, payment) => total + paypalFeeINR(payment.paypal), 0),
 					},
 					defaultGstPercent: 5,

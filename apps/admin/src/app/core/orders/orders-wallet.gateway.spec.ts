@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import { OrdersGateway, WALLET_PAGE_SIZE } from './orders.gateway';
+import { OrdersGateway, WALLET_PAGE_SIZE, WALLET_STATEMENT_PAGE_SIZE } from './orders.gateway';
 
 /** Wallet brief W8/W19/W21: one read for a person's wallet and a business account's. */
 describe('the wallet card’s read', () => {
@@ -17,6 +17,7 @@ describe('the wallet card’s read', () => {
 		const gateway = TestBed.inject(OrdersGateway);
 		gateway.wallet({ kind: 'customer', id: 'cus 1' }).subscribe();
 		gateway.wallet({ kind: 'business', id: 'biz_1' }, 3).subscribe();
+		gateway.wallet({ kind: 'business', id: 'biz_1' }, 1, { from: '2026-04-01', to: '2026-11-30' }).subscribe();
 		expect(get.mock.calls).toEqual([
 			[
 				`${runtimeConfig.apiUrl}/admin/customers/cus%201/wallet`,
@@ -25,6 +26,10 @@ describe('the wallet card’s read', () => {
 			[
 				`${runtimeConfig.apiUrl}/admin/businesses/biz_1/wallet`,
 				{ params: { page: 3, pageSize: WALLET_PAGE_SIZE } },
+			],
+			[
+				`${runtimeConfig.apiUrl}/admin/businesses/biz_1/wallet`,
+				{ params: { page: 1, pageSize: WALLET_STATEMENT_PAGE_SIZE, from: '2026-04-01', to: '2026-11-30' } },
 			],
 		]);
 	});

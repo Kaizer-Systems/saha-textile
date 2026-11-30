@@ -37,6 +37,18 @@
 	</ul>
 	} @else {
 	<p class="small text-muted mt-2 mb-3">{{ help() | transloco }}</p>
+	} @if (period(); as span) {
+	<!-- W21: the statement for the period, with its opening balance and the page's usual Export. -->
+	<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+		<span class="small text-muted">
+			{{ day(span.from) }} – {{ day(span.to) }} · {{ 'cwal_opening' | transloco: { amount: inr(wallet.openingINR)
+			} }}
+		</span>
+		<app-export-menu
+			id="biz_wallet_export"
+			[source]="exportSource"
+		/>
+	</div>
 	} @if (wallet.entries.length) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">

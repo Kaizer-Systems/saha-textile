@@ -3,8 +3,11 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
-import { injectWalletQuery, type WalletOwnerRef } from '@core/orders/orders.gateway';
+import { injectWalletQuery, type WalletOwnerRef, type WalletPeriod } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { indiaToday } from '@features/order/details/order-status-popup';
+import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
+import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
 
 import type { WalletViewEntry } from '@saha-textile/contracts';
@@ -18,7 +21,7 @@ import type { WalletViewEntry } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-customer-wallet',
 	templateUrl: './customer-wallet.html',
-	imports: [TranslocoModule, Pagination, NgTemplateOutlet],
+	imports: [TranslocoModule, Pagination, NgTemplateOutlet, ExportMenu],
 })
 export class CustomerWallet {
 	private readonly transloco = inject(TranslocoService);
@@ -28,10 +31,19 @@ export class CustomerWallet {
 	readonly embedded = input(false);
 	/** The plain line under the balance, said for a person or for a business account (W21). */
 	readonly help = computed(() => (this.owner()?.kind === 'business' ? 'cwal_help_business' : 'cwal_help'));
+	/** W21: the business statement's name in its export. */
+	readonly title = input('');
 	readonly page = signal(1);
+	/** W21: a business account's tab is a statement for the financial year so far, from its opening balance. */
+	readonly period = computed((): WalletPeriod | null => {
+		if (!this.embedded() || this.owner()?.kind !== 'business') return null;
+		const today = indiaToday();
+		return { from: yearStart(today), to: today };
+	});
 	readonly query = injectWalletQuery(
 		() => this.owner(),
 		() => this.page(),
+		() => this.period(),
 	);
 	readonly view = computed(() => this.query.data() ?? null);
 
@@ -47,6 +59,37 @@ export class CustomerWallet {
 	signed(value: number): string {
 		return `${value < 0 ? '−' : '+'}${rupees(Math.abs(value))}`;
 	}
+
+	/** W21: the statement shown, for the page's usual Export: one row per entry, money as numbers. */
+	readonly exportSource = (): ExportSource | null => {
+		const wallet = this.view();
+		const period = this.period();
+		if (!wallet || !period) return null;
+		const t = (key: string) => this.transloco.translate(key);
+		return {
+			fileName: `${this.title() || 'wallet'}-wallet_${period.from}_${period.to}`,
+			title: `${this.title()} · ${t('cwal_title')}`,
+			header: [
+				t('ord_col_date'),
+				t('what'),
+				t('ord_col_order'),
+				t('document'),
+				t('ord_col_amount'),
+				t('balance'),
+			],
+			rows: wallet.entries.map((entry) => [
+				entry.at.slice(0, 10),
+				this.what(entry),
+				entry.orderNumber,
+				entry.document.number,
+				entry.amountINR,
+				entry.balanceAfterINR,
+			]),
+			filters: [{ label: t('cwal_opening_label'), value: rupees(wallet.openingINR) }],
+			kinds: { 4: 'money', 5: 'money' },
+			area: 'accounts',
+		};
+	};
 
 	/** What an entry was, in words: a refund and why, a spend, or money taken back after a lost dispute. */
 	what(entry: WalletViewEntry): string {

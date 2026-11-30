@@ -5,6 +5,8 @@ import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
 import { shortDate } from '@core/purchasing/purchasing-format';
+import { indiaToday } from '@features/order/details/order-status-popup';
+import { yearStart } from '@features/purchasing/purchase-entry/differences-page';
 
 import { CustomerWallet } from './customer-wallet';
 
@@ -14,11 +16,11 @@ import type { WalletView, WalletViewEntry } from '@saha-textile/contracts';
 /** Wallet brief W8/W19: the customer wallet card on the customer's admin page. */
 
 const data = signal<WalletView | undefined>(undefined);
-const asked: Array<[() => WalletOwnerRef | null, () => number]> = [];
+const asked: Array<[() => WalletOwnerRef | null, () => number, () => unknown]> = [];
 vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
-	injectWalletQuery: (owner: () => WalletOwnerRef | null, page: () => number) => {
-		asked.push([owner, page]);
+	injectWalletQuery: (owner: () => WalletOwnerRef | null, page: () => number, period: () => unknown) => {
+		asked.push([owner, page, period]);
 		return { data };
 	},
 }));
@@ -108,5 +110,51 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 			'cwal_help_business',
 			true,
 		]);
+	});
+
+	it('makes a business account’s tab a statement for the financial year so far, and exports what it shows (W21)', () => {
+		const card = setup();
+		expect([card.period(), card.exportSource()]).toEqual([null, null]);
+		const fixture = TestBed.createComponent(CustomerWallet);
+		fixture.componentRef.setInput('owner', { kind: 'business', id: 'biz_1' });
+		fixture.componentRef.setInput('embedded', true);
+		fixture.componentRef.setInput('title', 'Bose Boutique');
+		const tab = fixture.componentInstance;
+		const today = indiaToday();
+		expect(tab.period()).toEqual({ from: yearStart(today), to: today });
+		expect(asked.at(-1)?.[2]()).toEqual(tab.period());
+		data.set(undefined);
+		expect(tab.exportSource()).toBeNull();
+		data.set({
+			customerId: 'biz_1',
+			balanceINR: 2_350,
+			heldINR: 0,
+			holds: [],
+			openingINR: 0,
+			entries: [
+				entry({ reason: 'cancelled', amountINR: 2_350, balanceAfterINR: 2_350 }),
+				entry({ document: { type: 'payment', id: 'p', number: null }, kind: 'spent', amountINR: -100 }),
+			],
+			total: 2,
+			page: 1,
+			pageSize: 100,
+		});
+		expect(tab.exportSource()).toEqual({
+			fileName: `Bose Boutique-wallet_${yearStart(today)}_${today}`,
+			title: 'Bose Boutique · cwal_title',
+			header: ['ord_col_date', 'what', 'ord_col_order', 'document', 'ord_col_amount', 'balance'],
+			rows: [
+				['2026-11-26', 'cwal_refund_cancelled', 'ST-2611-881068', 'CN/26-27/000038', 2_350, 2_350],
+				['2026-11-26', 'cwal_kind_spent(ST-2611-881068)', 'ST-2611-881068', null, -100, 4_680],
+			],
+			filters: [{ label: 'cwal_opening_label', value: '₹0' }],
+			kinds: { 4: 'money', 5: 'money' },
+			area: 'accounts',
+		});
+		fixture.componentRef.setInput('title', '');
+		expect(tab.exportSource()?.fileName).toBe(`wallet-wallet_${yearStart(today)}_${today}`);
+		// A person's card, embedded or not, reads no period.
+		fixture.componentRef.setInput('owner', { kind: 'customer', id: 'cus_1' });
+		expect(tab.period()).toBeNull();
 	});
 });

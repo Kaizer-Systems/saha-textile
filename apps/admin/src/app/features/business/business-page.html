@@ -56,6 +56,7 @@
 					<app-customer-wallet
 						[owner]="walletOwner()"
 						[embedded]="true"
+						[title]="b.tradeName || b.legalName"
 					/>
 					} @case ('details') {
 					<div class="customer-detail tracking-wrapper">

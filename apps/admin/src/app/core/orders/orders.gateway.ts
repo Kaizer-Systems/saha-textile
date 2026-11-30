@@ -203,11 +203,17 @@ export class OrdersGateway {
 	 * Wallet brief W8/W19/W21: a customer's or business account's wallet, its balance, what an open dispute holds, and
 	 * its entries newest first, a page at a time.
 	 */
-	wallet(owner: WalletOwnerRef, page = 1): Observable<WalletView> {
+	wallet(owner: WalletOwnerRef, page = 1, period: WalletPeriod | null = null): Observable<WalletView> {
 		const base = owner.kind === 'business' ? 'businesses' : 'customers';
+		// W21: a statement for a period reads up to the API's largest page, so its Export holds the period.
+		const params = period
+			? { page, pageSize: WALLET_STATEMENT_PAGE_SIZE, from: period.from, to: period.to }
+			: { page, pageSize: WALLET_PAGE_SIZE };
 		return this.http.get<WalletView>(
 			`${runtimeConfig.apiUrl}/admin/${base}/${encodeURIComponent(owner.id)}/wallet`,
-			{ params: { page, pageSize: WALLET_PAGE_SIZE } },
+			{
+				params,
+			},
 		);
 	}
 
@@ -396,13 +402,25 @@ export interface WalletOwnerRef {
 
 /** Wallet entries on a page of the customer or business wallet card. */
 export const WALLET_PAGE_SIZE = 20;
+/** W21: a period statement's page, the wallet read's largest. */
+export const WALLET_STATEMENT_PAGE_SIZE = 100;
 
-/** Wallet brief W8/W19/W21: the wallet card's read, by owner and page; off until the owner is known. */
-export function injectWalletQuery(owner: () => WalletOwnerRef | null, page: () => number) {
+/** W21: a statement's period, in Indian days, both included. */
+export interface WalletPeriod {
+	from: string;
+	to: string;
+}
+
+/** Wallet brief W8/W19/W21: the wallet card's read, by owner, page and period; off until the owner is known. */
+export function injectWalletQuery(
+	owner: () => WalletOwnerRef | null,
+	page: () => number,
+	period: () => WalletPeriod | null = () => null,
+) {
 	const gateway = inject(OrdersGateway);
 	return injectQuery(() => ({
-		queryKey: [...ORDERS_KEY, 'wallet', owner()?.kind, owner()?.id, page()],
-		queryFn: () => firstValueFrom(gateway.wallet(owner() as WalletOwnerRef, page())),
+		queryKey: [...ORDERS_KEY, 'wallet', owner()?.kind, owner()?.id, page(), period()?.from, period()?.to],
+		queryFn: () => firstValueFrom(gateway.wallet(owner() as WalletOwnerRef, page(), period())),
 		enabled: !!owner()?.id,
 	}));
 }

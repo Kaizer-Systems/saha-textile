@@ -67,27 +67,31 @@ export class PayPageWalletService {
 
 	/**
 	 * Pay with the wallet ticked. What the screen showed must still hold (our rate moves for £ and $), else nothing is
-	 * taken and `checkout_amount_changed` carries the new figures for the rate popup (W5).
+	 * taken and `checkout_amount_changed` carries the new figures for the rate popup (W5). Every refusal here is the
+	 * page's own (path `request`): it answers in the shopper's language, so the shop's error toast stays out of it.
 	 */
 	async pay(token: string, input: PayPageWalletPay, now = new Date()): Promise<PayPageWalletResult> {
 		const current = await this.current(token, now);
 		if (!current)
-			throw new ConflictException(
-				codedRefusal('request_not_active', 'This payment link is no longer open', 'pay'),
-			);
+			throw new ConflictException(codedRefusal('request_not_active', 'This payment link is no longer open'));
 		const { order, request } = current;
 		const wallet = await this.price(order, request);
 		if (!wallet || wallet.takesINR <= 0)
-			throw new ConflictException(codedRefusal('wallet_unavailable', 'The wallet is not available', 'wallet'));
+			throw new ConflictException(codedRefusal('wallet_unavailable', 'The wallet is not available'));
 		if (moved(input.expected.amount, request.amount) || moved(input.expected.walletTakes, wallet.takes))
 			throw new ConflictException(
-				codedRefusal('checkout_amount_changed', 'The amount changed; please check it and pay again', 'pay', {
-					totalBefore: input.expected.amount,
-					totalAfter: request.amount,
-					walletTakesBefore: input.expected.walletTakes,
-					walletTakesAfter: wallet.takes,
-					inrPerUnitAfter: wallet.inrPerUnit ?? 0,
-				}),
+				codedRefusal(
+					'checkout_amount_changed',
+					'The amount changed; please check it and pay again',
+					'request',
+					{
+						totalBefore: input.expected.amount,
+						totalAfter: request.amount,
+						walletTakesBefore: input.expected.walletTakes,
+						walletTakesAfter: wallet.takes,
+						inrPerUnitAfter: wallet.inrPerUnit ?? 0,
+					},
+				),
 			);
 		// The rest first: if the gateway can't take a new request, nothing has left the wallet yet.
 		const restINR = round2(request.amountINR - wallet.takesINR);

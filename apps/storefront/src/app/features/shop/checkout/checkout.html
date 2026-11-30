@@ -511,8 +511,7 @@
 										<p class="text-content mb-0">
 											{{ 'chk_pay_rest_lead' | transloco }}
 											<b>{{ money(toPay()) }}</b>
-											{{ (quote.currency === 'INR' ? 'chk_pay_rest_inr' : 'chk_pay_rest_paypal') |
-											transloco }}
+											<span>{{ restTail(quote.currency) | transloco }}</span>
 										</p>
 										} @else { @if (quote.currency === 'INR') {
 										<p class="text-content mb-0">{{ 'chk_pay_inr_help' | transloco }}</p>

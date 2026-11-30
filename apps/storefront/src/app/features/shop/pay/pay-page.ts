@@ -10,7 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
-import { type RateChange, refusalParams, shopMoney } from '@features/shop/checkout/checkout';
+import { payRestTail, type RateChange, refusalParams, shopMoney } from '@features/shop/checkout/checkout';
 
 import type { CheckoutWallet } from '@saha-textile/contracts';
 
@@ -164,17 +164,8 @@ export interface PayRateChange extends RateChange {
 																@if (walletUsed()) {
 																	<p class="text-content mb-0">
 																		{{ 'chk_pay_rest_lead' | transloco }}
-																		<b>
-																			{{
-																				money(toPay(page.amount), page.currency)
-																			}}
-																		</b>
-																		{{
-																			(page.currency === 'INR'
-																				? 'chk_pay_rest_inr'
-																				: 'chk_pay_rest_paypal'
-																			) | transloco
-																		}}
+																		<b>{{ restMoney(page) }}</b>
+																		<span>{{ restTail(page) | transloco }}</span>
 																	</p>
 																} @else {
 																	<p class="text-content mb-0">
@@ -430,6 +421,16 @@ export class PayPage {
 		return `₹${inrPerUnit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 	}
 
+	/** The words after that amount, in their own element right after it (see `payRestTail`). */
+	restTail(page: { currency: string }): string {
+		return payRestTail(page.currency);
+	}
+
+	/** "£0.47": the rest after the wallet, in the link's currency. */
+	restMoney(page: { amount: number; currency: string }): string {
+		return this.money(this.toPay(page.amount), page.currency);
+	}
+
 	/** What Pay takes now: after the wallet when it is used, otherwise what the link asks. */
 	toPay(amount: number): number {
 		const wallet = this.walletUsed() ? this.wallet() : null;
@@ -506,8 +507,7 @@ export class PayPage {
 		before: CheckoutWallet,
 		currency: string,
 	): Promise<void> {
-		await this.reload();
-		const after = this.wallet();
+		const after = await this.reload();
 		this.rateChange.set({
 			currency,
 			rateBefore: before.inrPerUnit ?? 0,
@@ -526,7 +526,12 @@ export class PayPage {
 			});
 	}
 
-	private async reload(): Promise<void> {
-		await Promise.all([this.view.refetch(), this.walletQuery.refetch()]);
+	/**
+	 * Reads the link and the wallet again, and answers the wallet's new figures from that read itself: the page's own
+	 * figures take it a moment after this settles, so the rate popup reading them showed the old amount to pay.
+	 */
+	private async reload(): Promise<CheckoutWallet | null> {
+		const [, wallet] = await Promise.all([this.view.refetch(), this.walletQuery.refetch()]);
+		return wallet?.data?.wallet ?? null;
 	}
 }

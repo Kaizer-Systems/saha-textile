@@ -133,6 +133,11 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 		expect(page.rateWords(null)).toBe('₹0.00');
 	});
 
+	it('picks the words after the rest to pay, which start with the comma', () => {
+		const { page } = render();
+		expect([page.restTail('INR'), page.restTail('USD')]).toEqual(['chk_pay_rest_inr', 'chk_pay_rest_paypal']);
+	});
+
 	it('sends what the screen showed with Pay, with the wallet or in another currency (W5, Q7)', async () => {
 		const { page, place } = render();
 		quoteData.set(quote());
@@ -168,6 +173,9 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 		const place = vi.fn(() => throwError(() => refusal));
 		const { page, open } = render({ template: '<ng-template #rateChanged></ng-template>', place });
 		quoteData.set(quote());
+		// The re-read answers the new figures before the page's own ones change: the popup takes the re-read's.
+		const after = { balanceINR: 5_000, takesINR: 5_000, takes: 46.69, inrPerUnit: 107.1, toPay: 274.06 };
+		refetchQuote.mockResolvedValueOnce({ data: quote({ wallet: { ...after, heldINR: 0, holds: [] } }) } as never);
 		await page.pay();
 		expect(refetchQuote).toHaveBeenCalled();
 		expect(page.rateChange()).toEqual({
@@ -176,10 +184,15 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 			takesBefore: 47.17,
 			takesAfter: 46.69,
 			takesINR: 5_000,
-			toPay: 273.58,
+			toPay: 274.06,
 		});
 		expect(open).toHaveBeenCalledOnce();
 		expect(page.error()).toBeNull();
+		// Unticked, the new total is what is left to pay.
+		page.useWallet.set(false);
+		refetchQuote.mockResolvedValueOnce({ data: quote({ totals: { total: 321.4, totalINR: 34_000 } }) } as never);
+		await page.pay();
+		expect(page.rateChange()?.toPay).toBe(321.4);
 	});
 
 	it('fills a rate change with zeros when the refusal or the quote lacks a figure, and opens nothing without its popup', async () => {

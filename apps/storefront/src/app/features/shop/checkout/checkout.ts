@@ -72,6 +72,15 @@ export function refusalParams(error: unknown): Record<string, number> {
 type Choice = 'new' | string;
 
 /** An amount in the order's currency, the way the shop writes money. */
+/**
+ * The words after the amount in "You pay the rest, ₹3,500, by card…" (checkout and pay page). They start with the
+ * comma, so the templates keep them in their own element right after the amount: a space before them would read
+ * "₹3,500 , by card".
+ */
+export function payRestTail(currency: string): string {
+	return currency === 'INR' ? 'chk_pay_rest_inr' : 'chk_pay_rest_paypal';
+}
+
 export function shopMoney(amount: number, currency: string): string {
 	if (currency === 'INR') return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 	try {
@@ -229,6 +238,8 @@ export class Checkout {
 	/** W5: set when Pay finds our rate moved; the popup reads it. */
 	readonly rateChange = signal<RateChange | null>(null);
 	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
+
+	readonly restTail = payRestTail;
 
 	/** "£1" for the conversion line: one unit of the order's currency, without pence. */
 	oneUnit(): string {
@@ -501,14 +512,18 @@ export class Checkout {
 	 * what changed: the rate, what the wallet takes off now, and the new amount to pay.
 	 */
 	async showRateChange(params: Record<string, number>, before: CheckoutQuote): Promise<void> {
-		await this.quote.refetch();
+		// The re-read's own answer: the page's figures take it a moment after this promise settles, so reading them
+		// here gave the old amount to pay.
+		const fresh = (await this.quote.refetch())?.data ?? before;
+		const wallet = fresh.wallet;
+		const walletUsed = this.useWallet() && !!wallet && wallet.takesINR > 0;
 		this.rateChange.set({
 			rateBefore: before.wallet?.inrPerUnit ?? 0,
 			rateAfter: params['inrPerUnitAfter'] ?? 0,
 			takesBefore: params['walletTakesBefore'] ?? 0,
 			takesAfter: params['walletTakesAfter'] ?? 0,
-			takesINR: this.wallet()?.takesINR ?? 0,
-			toPay: this.toPay(),
+			takesINR: wallet?.takesINR ?? 0,
+			toPay: walletUsed ? wallet.toPay : fresh.totals.total,
 		});
 		const popup = this.rateChangedPopup();
 		if (popup)

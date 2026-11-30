@@ -145,6 +145,10 @@ describe('PayPage: the wallet step (delivery charges brief Q7)', () => {
 		expect([page.toPay(1.42), page.walletLeftINR()]).toEqual([0.47, 0]);
 		expect([page.payKey(1.42, 'GBP'), page.payShown(1.42)]).toEqual(['chk_pay_paypal', 0.47]);
 		expect([page.oneUnit('GBP'), page.rateWords(106), page.rupees(100)]).toEqual(['£1', '₹106.00', '₹100']);
+		// "You pay the rest, £0.47, with PayPal…": the amount, then the words that start with the comma.
+		const link = { amount: 1.42, currency: 'GBP' };
+		expect([page.restMoney(link), page.restTail(link)]).toEqual(['£0.47', 'chk_pay_rest_paypal']);
+		expect(page.restTail({ currency: 'INR' })).toBe('chk_pay_rest_inr');
 	});
 
 	it('greys the step when a dispute holds it all, and names the rest when it holds part (W23)', () => {
@@ -227,6 +231,23 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 		walletData.set({
 			wallet: wallet({ balanceINR: 100, takesINR: 100, takes: 0.95, inrPerUnit: 106, toPay: 0.47 }),
 		});
+		// The re-read answers the new figures before the page's own ones change: the popup takes the re-read's.
+		refetch
+			.mockImplementationOnce(async () => undefined)
+			.mockImplementationOnce(
+				async () =>
+					({
+						data: {
+							wallet: wallet({
+								balanceINR: 100,
+								takesINR: 100,
+								takes: 0.93,
+								inrPerUnit: 107.1,
+								toPay: 0.49,
+							}),
+						},
+					}) as never,
+			);
 		await page.payNow({ ...link, amount: 1.42, currency: 'GBP' });
 		expect(page.rateChange()).toEqual({
 			currency: 'GBP',
@@ -235,7 +256,7 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 			takesBefore: 0.95,
 			takesAfter: 0.93,
 			takesINR: 100,
-			toPay: 0.47,
+			toPay: 0.49,
 		});
 		expect(open).toHaveBeenCalledOnce();
 		expect(page.error()).toBeNull();

@@ -13435,6 +13435,7 @@
 	"pm_card_help_upi": "QR কোড বা UPI আইডি; পেমেন্টের UPI রেফারেন্স",
 	"pm_card_help_card": "কার্ড মেশিনে; স্লিপের অ্যাপ্রুভাল কোড",
 	"pm_card_help_bankTransfer": "সরাসরি আমাদের ব্যাংকে; UTR",
+	"pm_card_help_cheque": "আমাদের ব্যাংকে; চেকের নম্বর",
 	"pm_card_help_cashOnDelivery": "ডেলিভারির সময় কুরিয়ার সংগ্রহ করেছে",
 	"pm_card_help_cash": "স্টোরের ক্যাশ শিটে",
 	"pm_card_help_gateway": "গেটওয়ে নিজেই রেকর্ড করে",

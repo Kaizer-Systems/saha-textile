@@ -122,6 +122,12 @@ export class PaymentMethodPickerComponent {
 		}
 	}
 
+	/** A card's line: why it is greyed, else how its kind is taken; a cheque is a bank transfer that gives its number. */
+	helpKey(method: PaymentMethodChoice): string {
+		if (method.off) return `pm_off_${method.off}`;
+		return method.systemKey === 'cheque' ? 'pm_card_help_cheque' : `pm_card_help_${method.kind}`;
+	}
+
 	/** The one usable instrument, shown rather than asked. */
 	onlyOne(method: PaymentMethodChoice): string | null {
 		const usable = method.instruments.filter((row) => !row.off);

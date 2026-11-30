@@ -37,7 +37,7 @@
 									[class.text-muted]="!m.off"
 									[class.text-danger]="!!m.off"
 								>
-									{{ (m.off ? 'pm_off_' + m.off : 'pm_card_help_' + m.kind) | transloco }}
+									{{ helpKey(m) | transloco }}
 								</span>
 							</label>
 						</div>

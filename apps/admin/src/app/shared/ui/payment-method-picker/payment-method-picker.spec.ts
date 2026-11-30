@@ -270,6 +270,16 @@ describe('the shared payment method picker', () => {
 		expect(down.host.methodId()).toBe('');
 	});
 
+	it('says why a card is greyed, else how its kind is taken, a cheque by its number', () => {
+		const { picker } = setup();
+		const cheque = { ...(METHODS[4] as PaymentMethodChoice), systemKey: 'cheque' } as PaymentMethodChoice;
+		expect([
+			picker.helpKey(METHODS[1] as PaymentMethodChoice),
+			picker.helpKey(METHODS[4] as PaymentMethodChoice),
+			picker.helpKey(cheque),
+		]).toEqual(['pm_off_no_bank', 'pm_card_help_bankTransfer', 'pm_card_help_cheque']);
+	});
+
 	it('names each method in the admin’s language, in English when it has no name in it', async () => {
 		const { host, picker, settle, element } = setup({ lang: 'bn' });
 		host.place.set('loc_b');

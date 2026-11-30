@@ -13435,6 +13435,7 @@
 	"pm_card_help_upi": "A QR code or UPI ID; the UPI reference from the payment",
 	"pm_card_help_card": "On a card machine; the approval code from its slip",
 	"pm_card_help_bankTransfer": "Straight into our bank; the UTR",
+	"pm_card_help_cheque": "Into our bank; the cheque number",
 	"pm_card_help_cashOnDelivery": "Collected by a courier on delivery",
 	"pm_card_help_cash": "Into the store's cash sheet",
 	"pm_card_help_gateway": "Recorded by the gateway itself",

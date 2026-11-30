@@ -12,6 +12,8 @@ import { ShippingModule } from '../shipping/shipping.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { FxModule } from '../fx/fx.module';
+import { PayPageWalletController } from './pay-page-wallet.controller';
+import { PayPageWalletService } from './pay-page-wallet.service';
 import { PaymentCallbacksController } from './payment-callbacks.controller';
 import { ShopCheckoutController } from './shop-checkout.controller';
 import { ShopCheckoutService } from './shop-checkout.service';
@@ -35,7 +37,7 @@ import { ShopPaymentsService } from './shop-payments.service';
 		// Brief 26 revision 8 (E2): checkout asks whether a gateway has its bank.
 		FxModule,
 	],
-	controllers: [ShopCheckoutController, PaymentCallbacksController],
-	providers: [ShopCheckoutService, ShopPaymentsService, ShopPaymentSweep],
+	controllers: [ShopCheckoutController, PaymentCallbacksController, PayPageWalletController],
+	providers: [ShopCheckoutService, ShopPaymentsService, ShopPaymentSweep, PayPageWalletService],
 })
 export class ShopCheckoutModule {}

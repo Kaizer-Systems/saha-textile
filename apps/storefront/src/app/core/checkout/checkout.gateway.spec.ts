@@ -35,6 +35,8 @@ describe('CheckoutGateway: the shop checkout’s calls to the API', () => {
 			[firstValueFrom(gateway.saveAddress('adr 1', body)), 'PUT', '/storefront/account/address-book/adr%201'],
 			[firstValueFrom(gateway.currencies()), 'GET', '/currency'],
 			[firstValueFrom(gateway.payPage('t/1')), 'GET', '/storefront/pay/t%2F1'],
+			[firstValueFrom(gateway.payPageWallet('t/1')), 'GET', '/storefront/pay/t%2F1/wallet'],
+			[firstValueFrom(gateway.payWithWallet('t/1', body)), 'POST', '/storefront/pay/t%2F1/wallet'],
 		];
 		for (const [, method, path] of calls) http.expectOne({ method, url: api(path) }).flush({});
 		await Promise.all(calls.map(([done]) => done));
@@ -43,6 +45,13 @@ describe('CheckoutGateway: the shop checkout’s calls to the API', () => {
 });
 
 describe('followHandoff: the browser goes to the gateway', () => {
+	it('stays put when there is no gateway step (the wallet paid it all)', () => {
+		const assign = vi.fn();
+		const createElement = vi.fn();
+		followHandoff({ kind: 'none' } as never, { location: { assign }, createElement } as never);
+		expect([assign.mock.calls.length, createElement.mock.calls.length]).toEqual([0, 0]);
+	});
+
 	it('follows a plain redirect', () => {
 		const assign = vi.fn();
 		followHandoff({ kind: 'redirect', url: 'https://pay.example/approve' }, { location: { assign } } as never);

@@ -1,14 +1,23 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal, type TemplateRef, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { refusalCode } from '@core/auth/refusal-code';
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
-import { shopMoney } from '@features/shop/checkout/checkout';
+import { type RateChange, refusalParams, shopMoney } from '@features/shop/checkout/checkout';
+
+import type { CheckoutWallet } from '@saha-textile/contracts';
+
+/** Wallet brief W5 on the pay page: the rate popup's figures, in the link's currency. */
+export interface PayRateChange extends RateChange {
+	currency: string;
+}
 
 /**
  * Pay for your order (orders brief shop10, shop11; concern K1): the order, where it goes and the total,
@@ -57,6 +66,89 @@ import { shopMoney } from '@features/shop/checkout/checkout';
 														</div>
 													</div>
 												</li>
+												@if (wallet(); as w) {
+													<!-- Delivery charges brief Q7: the checkout's Wallet step (wallet brief W1–W4, W23), ticked. -->
+													<li>
+														<div class="checkout-icon">
+															<i class="ri-wallet-3-line"></i>
+														</div>
+														<div class="checkout-box">
+															<div class="checkout-title">
+																<h4>{{ 'chk_wallet' | transloco }}</h4>
+															</div>
+															<div class="checkout-detail">
+																<div class="form-check">
+																	<input
+																		class="form-check-input"
+																		type="checkbox"
+																		id="pay_use_wallet"
+																		[checked]="useWallet() && !walletHold()?.all"
+																		[disabled]="!!walletHold()?.all"
+																		(change)="
+																			useWallet.set($any($event.target).checked)
+																		"
+																	/>
+																	<label
+																		class="form-check-label"
+																		for="pay_use_wallet"
+																	>
+																		{{ 'chk_wallet_use' | transloco }}
+																		<b>
+																			{{
+																				rupees(
+																					walletHold()?.all
+																						? w.heldINR
+																						: w.balanceINR
+																				)
+																			}}
+																		</b>
+																	</label>
+																</div>
+																@if (walletHold(); as hold) {
+																	<p class="text-content mt-2 mb-0">
+																		{{ hold.key | transloco: hold.params }}
+																	</p>
+																}
+																@if (walletUsed()) {
+																	<p class="text-content mt-2 mb-0">
+																		<b>{{ money(w.takes, page.currency) }}</b>
+																		{{ 'chk_wallet_comes_off' | transloco }}
+																		@if (walletLeftINR() > 0) {
+																			{{
+																				'chk_wallet_stays'
+																					| transloco
+																						: {
+																								amount: rupees(
+																									walletLeftINR()
+																								),
+																						  }
+																			}}
+																		}
+																	</p>
+																	@if (w.inrPerUnit) {
+																		<p class="small text-content mt-1 mb-0">
+																			{{
+																				'chk_wallet_rate'
+																					| transloco
+																						: {
+																								rupees: rupees(
+																									w.takesINR
+																								),
+																								one: oneUnit(
+																									page.currency
+																								),
+																								rate: rateWords(
+																									w.inrPerUnit
+																								),
+																						  }
+																			}}
+																		</p>
+																	}
+																}
+															</div>
+														</div>
+													</li>
+												}
 												<li>
 													<div class="checkout-icon"><i class="ri-bank-card-line"></i></div>
 													<div class="checkout-box">
@@ -64,14 +156,37 @@ import { shopMoney } from '@features/shop/checkout/checkout';
 															<h4>{{ 'chk_payment' | transloco }}</h4>
 														</div>
 														<div class="checkout-detail">
-															<p class="text-content mb-0">
-																{{
-																	(page.currency === 'INR'
-																		? 'chk_pay_inr_help'
-																		: 'pay_paypal_help'
-																	) | transloco
-																}}
-															</p>
+															@if (walletUsed() && toPay(page.amount) === 0) {
+																<p class="text-content mb-0">
+																	{{ 'pay_wallet_covers' | transloco }}
+																</p>
+															} @else {
+																@if (walletUsed()) {
+																	<p class="text-content mb-0">
+																		{{ 'chk_pay_rest_lead' | transloco }}
+																		<b>
+																			{{
+																				money(toPay(page.amount), page.currency)
+																			}}
+																		</b>
+																		{{
+																			(page.currency === 'INR'
+																				? 'chk_pay_rest_inr'
+																				: 'chk_pay_rest_paypal'
+																			) | transloco
+																		}}
+																	</p>
+																} @else {
+																	<p class="text-content mb-0">
+																		{{
+																			(page.currency === 'INR'
+																				? 'chk_pay_inr_help'
+																				: 'pay_paypal_help'
+																			) | transloco
+																		}}
+																	</p>
+																}
+															}
 														</div>
 													</div>
 												</li>
@@ -105,19 +220,39 @@ import { shopMoney } from '@features/shop/checkout/checkout';
 												</ul>
 											</div>
 											<ul class="summary-total">
+												@if (walletUsed() && wallet(); as w) {
+													<!-- W1, W4: the wallet comes off the amount, which becomes "To pay". -->
+													<li>
+														<h4>{{ 'chk_total' | transloco }}</h4>
+														<h4 class="price">{{ money(page.amount, page.currency) }}</h4>
+													</li>
+													<li>
+														<h4>{{ 'chk_wallet' | transloco }}</h4>
+														<h4 class="price">−{{ money(w.takes, page.currency) }}</h4>
+													</li>
+												}
 												<li class="list-total">
-													<h4>{{ 'chk_total' | transloco }}</h4>
-													<h4 class="price">{{ money(page.amount, page.currency) }}</h4>
+													<h4>
+														{{ (walletUsed() ? 'chk_to_pay' : 'chk_total') | transloco }}
+													</h4>
+													<h4 class="price">
+														{{ money(toPay(page.amount), page.currency) }}
+													</h4>
 												</li>
 											</ul>
+											@if (error(); as problem) {
+												<p class="small text-danger mt-2 mb-0">{{ problem | transloco }}</p>
+											}
 											<button
 												type="button"
 												class="btn btn-animation proceed-btn mt-3 w-100"
-												(click)="pay(page.payUrl)"
+												[disabled]="busy()"
+												(click)="payNow(page)"
 											>
 												{{
-													(page.currency === 'INR' ? 'chk_pay_amount' : 'chk_pay_paypal')
-														| transloco: { amount: money(page.amount, page.currency) }
+													payKey(page.amount, page.currency)
+														| transloco
+															: { amount: money(payShown(page.amount), page.currency) }
 												}}
 											</button>
 										</div>
@@ -179,6 +314,54 @@ import { shopMoney } from '@features/shop/checkout/checkout';
 				}
 			</div>
 		</section>
+		<!-- Wallet brief W5: the shop's own confirmation popup when Pay found our rate moved. -->
+		<ng-template
+			#rateChanged
+			let-modal
+		>
+			@if (rateChange(); as change) {
+				<div class="modal-body">
+					<i class="ri-exchange-funds-line icon-box wo-bg"></i>
+					<h5
+						class="modal-title"
+						id="pay-rate-changed-title"
+					>
+						{{ 'chk_rate_changed_title' | transloco }}
+					</h5>
+					@if (change.takesINR > 0) {
+						<p>
+							{{
+								'chk_rate_changed_text'
+									| transloco
+										: {
+												one: oneUnit(change.currency),
+												before: rateWords(change.rateBefore),
+												after: rateWords(change.rateAfter),
+												rupees: rupees(change.takesINR),
+												takesAfter: money(change.takesAfter, change.currency),
+												takesBefore: money(change.takesBefore, change.currency),
+												toPay: money(change.toPay, change.currency),
+										  }
+							}}
+						</p>
+					} @else {
+						<p>
+							{{ 'chk_rate_changed_total' | transloco: { toPay: money(change.toPay, change.currency) } }}
+						</p>
+					}
+					<p>{{ 'chk_rate_changed_check' | transloco }}</p>
+					<div class="button-box">
+						<button
+							type="button"
+							class="btn theme-bg-color btn-md fw-bold text-light"
+							(click)="modal.close()"
+						>
+							{{ 'chk_rate_changed_ok' | transloco }}
+						</button>
+					</div>
+				</div>
+			}
+		</ng-template>
 	`,
 	imports: [TranslocoModule],
 })
@@ -186,6 +369,7 @@ export class PayPage {
 	private readonly route = inject(ActivatedRoute);
 	private readonly gateway = inject(CheckoutGateway);
 	private readonly doc = inject(DOCUMENT);
+	private readonly modals = inject(NgbModal);
 
 	readonly token = toSignal(this.route.paramMap.pipe(map((params) => params.get('token'))), { initialValue: null });
 	readonly view = injectQuery(() => ({
@@ -196,8 +380,71 @@ export class PayPage {
 	}));
 	readonly ready = computed(() => !!this.view.data());
 
+	/* Delivery charges brief Q7: the customer's wallet, with the checkout's step (wallet brief W1–W5, W23), ticked. */
+	readonly walletQuery = injectQuery(() => ({
+		queryKey: ['pay-page-wallet', this.token()],
+		queryFn: () => firstValueFrom(this.gateway.payPageWallet(this.token() as string)),
+		enabled: !!this.token(),
+		retry: false,
+	}));
+	readonly useWallet = signal(true);
+	readonly wallet = computed<CheckoutWallet | null>(() => this.walletQuery.data()?.wallet ?? null);
+	/** The wallet takes something off this payment. */
+	readonly walletUsed = computed(() => this.useWallet() && (this.wallet()?.takesINR ?? 0) > 0);
+	/** The wallet's rupees left after this payment, when it is used. */
+	readonly walletLeftINR = computed(() => {
+		const wallet = this.wallet();
+		return wallet && this.walletUsed() ? Math.max(0, wallet.balanceINR - wallet.takesINR) : 0;
+	});
+	/** W23: all of it held greys the step and says why; part of it held names the rest. Null when nothing is held. */
+	readonly walletHold = computed(() => {
+		const wallet = this.wallet();
+		if (!wallet || wallet.heldINR <= 0) return null;
+		const order = wallet.holds[0]?.orderNumber ?? '';
+		const all = wallet.balanceINR === 0;
+		const key = `chk_wallet_held_${all ? 'all' : 'part'}${order ? '' : '_no_order'}`;
+		return { all, key, params: { amount: this.rupees(wallet.heldINR), order } };
+	});
+	readonly busy = signal(false);
+	/** A translation key for the line above Pay when paying went wrong. */
+	readonly error = signal<string | null>(null);
+	/** W5: set when Pay finds our rate moved; the popup reads it. */
+	readonly rateChange = signal<PayRateChange | null>(null);
+	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
+
 	money(amount: number, currency: string): string {
 		return shopMoney(amount, currency);
+	}
+
+	rupees(amount: number): string {
+		return shopMoney(amount, 'INR');
+	}
+
+	/** "£1" for the conversion line: one unit of the link's currency, without pence. */
+	oneUnit(currency: string): string {
+		return this.money(1, currency).replace(/\.00$/, '');
+	}
+
+	/** "₹106.00": our rate, ₹ per unit, always with paise. */
+	rateWords(inrPerUnit: number): string {
+		return `₹${inrPerUnit.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+	}
+
+	/** What Pay takes now: after the wallet when it is used, otherwise what the link asks. */
+	toPay(amount: number): number {
+		const wallet = this.walletUsed() ? this.wallet() : null;
+		return wallet ? wallet.toPay : amount;
+	}
+
+	/** Pay's words: "Pay ₹150", or "Pay £0.47 with PayPal" for the rest of a £ payment. */
+	payKey(amount: number, currency: string): string {
+		return currency === 'INR' || this.toPay(amount) === 0 ? 'chk_pay_amount' : 'chk_pay_paypal';
+	}
+
+	/** The amount on Pay: what is left to pay, or what the wallet takes when it covers it all. */
+	payShown(amount: number): number {
+		const wallet = this.walletUsed() ? this.wallet() : null;
+		return wallet && wallet.toPay === 0 ? wallet.takes : this.toPay(amount);
 	}
 
 	until(at: string): string {
@@ -217,5 +464,69 @@ export class PayPage {
 	/** Pay goes to the gateway's own request only now (K1). */
 	pay(url: string): void {
 		this.doc.location.assign(url);
+	}
+
+	/**
+	 * Pay (Q7). Without the wallet, the gateway's request as before. With it, the server checks the figures the page
+	 * showed, takes the wallet's share and opens the gateway's new request for the rest; when the wallet covers it all
+	 * the page shows the payment done. If our rate moved, nothing is taken and the popup says what changed (W5).
+	 */
+	async payNow(page: { amount: number; currency: string; payUrl: string }): Promise<void> {
+		const wallet = this.walletUsed() ? this.wallet() : null;
+		if (!wallet) {
+			this.pay(page.payUrl);
+			return;
+		}
+		if (this.busy()) return;
+		this.busy.set(true);
+		this.error.set(null);
+		try {
+			const result = await firstValueFrom(
+				this.gateway.payWithWallet(this.token() as string, {
+					expected: { amount: page.amount, walletTakes: wallet.takes },
+				}),
+			);
+			if (result.state === 'redirect' && result.url) this.pay(result.url);
+			else await this.reload();
+		} catch (error) {
+			if (refusalCode(error, '') === 'checkout_amount_changed')
+				await this.showRateChange(refusalParams(error), wallet, page.currency);
+			else {
+				this.error.set('chk_pay_failed');
+				await this.reload();
+			}
+		} finally {
+			this.busy.set(false);
+		}
+	}
+
+	/** W5: the page takes the new figures, and the popup says what changed. */
+	private async showRateChange(
+		params: Record<string, number>,
+		before: CheckoutWallet,
+		currency: string,
+	): Promise<void> {
+		await this.reload();
+		const after = this.wallet();
+		this.rateChange.set({
+			currency,
+			rateBefore: before.inrPerUnit ?? 0,
+			rateAfter: params['inrPerUnitAfter'] ?? 0,
+			takesBefore: params['walletTakesBefore'] ?? 0,
+			takesAfter: params['walletTakesAfter'] ?? 0,
+			takesINR: after?.takesINR ?? 0,
+			toPay: after?.toPay ?? 0,
+		});
+		const popup = this.rateChangedPopup();
+		if (popup)
+			this.modals.open(popup, {
+				ariaLabelledBy: 'pay-rate-changed-title',
+				centered: true,
+				windowClass: 'theme-modal text-center',
+			});
+	}
+
+	private async reload(): Promise<void> {
+		await Promise.all([this.view.refetch(), this.walletQuery.refetch()]);
 	}
 }

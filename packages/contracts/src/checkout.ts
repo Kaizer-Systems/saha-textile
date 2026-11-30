@@ -191,3 +191,23 @@ export const CheckoutConfirm = z.object({
 	cancelled: z.boolean().default(false),
 });
 export type CheckoutConfirm = z.infer<typeof CheckoutConfirm>;
+
+/**
+ * Delivery charges brief Q7 (approved 2026-11-30): the pay page offers the customer's wallet with the same step as
+ * checkout (wallet brief W1–W3), priced against the payment request open now; null when the order has no wallet to use.
+ */
+export const PayPageWallet = z.object({ wallet: CheckoutWallet.nullable() });
+export type PayPageWallet = z.infer<typeof PayPageWallet>;
+
+/** Pay on the pay page with the wallet ticked: what the screen showed, checked again on the server (W5). */
+export const PayPageWalletPay = z.object({
+	expected: z.object({ amount: z.number().nonnegative(), walletTakes: z.number().nonnegative() }),
+});
+export type PayPageWalletPay = z.infer<typeof PayPageWalletPay>;
+
+/** The wallet paid the request in full, or the gateway's new request for the rest opens now. */
+export const PayPageWalletResult = z.discriminatedUnion('state', [
+	z.object({ state: z.literal('paid') }),
+	z.object({ state: z.literal('redirect'), url: z.string() }),
+]);
+export type PayPageWalletResult = z.infer<typeof PayPageWalletResult>;

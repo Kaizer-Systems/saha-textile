@@ -1157,6 +1157,7 @@
 	"pay_paypal_help": "You’ll pay with PayPal (PayPal balance or card).",
 	"pay_paid_title": "This order is paid",
 	"pay_paid_text": "Order {{number}} is paid. Thank you!",
+	"pay_wallet_covers": "Your wallet covers this payment, so there is nothing more to pay.",
 	"pay_expired_title": "This payment link has expired",
 	"pay_expired_text": "The link for order {{number}} has expired. Nothing was charged. Ask us for a new link and we’ll send it straight away.",
 	"pay_call_us": "Call us",

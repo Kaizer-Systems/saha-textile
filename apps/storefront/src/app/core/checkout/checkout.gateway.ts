@@ -13,6 +13,9 @@ import type {
 	CheckoutQuote,
 	CheckoutRequest,
 	PayPageView,
+	PayPageWallet,
+	PayPageWalletPay,
+	PayPageWalletResult,
 	SavedAddressWrite,
 	ShopCurrency as ContractShopCurrency,
 } from '@saha-textile/contracts';
@@ -82,6 +85,19 @@ export class CheckoutGateway {
 	/** Our pay page (shop10, shop11): the order, its total and the gateway's request, or why it ended. */
 	payPage(token: string): Observable<PayPageView> {
 		return this.http.get<PayPageView>(this.api(`/storefront/pay/${encodeURIComponent(token)}`));
+	}
+
+	/** Delivery charges brief Q7: the pay page's wallet step, priced against the request the link opens now. */
+	payPageWallet(token: string): Observable<PayPageWallet> {
+		return this.http.get<PayPageWallet>(this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`));
+	}
+
+	/** Q7: pay the link with the wallet ticked, sending what the screen showed to be checked again (W5). */
+	payWithWallet(token: string, body: PayPageWalletPay): Observable<PayPageWalletResult> {
+		return this.http.post<PayPageWalletResult>(
+			this.api(`/storefront/pay/${encodeURIComponent(token)}/wallet`),
+			body,
+		);
 	}
 }
 

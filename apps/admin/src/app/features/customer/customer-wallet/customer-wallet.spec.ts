@@ -69,6 +69,7 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 			heldINR: 0,
 			holds: [],
 			entries: [],
+			openingINR: 0,
 			total: 0,
 			page: 1,
 			pageSize: 20,

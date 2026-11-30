@@ -96,6 +96,23 @@ describe.skipIf(!hasMongoEnv())('customer wallet persistence (integration, rs0)'
 		expect(await repo.held('cus_h')).toBe(0);
 	});
 
+	it('lists a period, and opens it on the balance after the last entry before it (wallet brief W21)', async () => {
+		await wipe();
+		const at = (day: string, key: string, amountINR: number, kind: WalletMove['kind'] = 'refund') =>
+			repo.apply(move({ customerId: 'cus_p', key, amountINR, kind, at: `${day}T10:00:00.000Z` }));
+		await at('2026-03-20', 'refundVoucher:p1:refund', 1_000);
+		await at('2026-04-10', 'refundVoucher:p2:refund', 2_000);
+		await at('2026-12-02', 'payment:p3:spent', -500, 'spent');
+		const since = '2026-03-31T18:30:00.000Z';
+		const before = '2026-11-30T18:30:00.000Z';
+		const period = await repo.list('cus_p', { page: 1, pageSize: 10, since, before });
+		expect([period.total, period.items.map((e) => e.key)]).toEqual([1, ['refundVoucher:p2:refund']]);
+		expect((await repo.list('cus_p', { page: 1, pageSize: 10, since })).total).toBe(2);
+		expect((await repo.list('cus_p', { page: 1, pageSize: 10, before })).total).toBe(2);
+		expect(await repo.balanceBefore('cus_p', since)).toBe(1_000);
+		expect(await repo.balanceBefore('cus_p', '2026-01-01T00:00:00.000Z')).toBe(0);
+	});
+
 	it('passes on any other write failure untouched', async () => {
 		await expect(repo.apply(move({ id: undefined as never, key: 'x:y:refund' }))).rejects.toThrow();
 	});

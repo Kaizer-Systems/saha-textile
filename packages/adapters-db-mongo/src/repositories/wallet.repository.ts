@@ -1,5 +1,5 @@
-import { WalletEntry, type WalletListQuery, type WalletMove } from '@saha-textile/contracts';
-import type { TransactionContext, WalletRepository } from '@saha-textile/core-domain';
+import { WalletEntry, type WalletMove } from '@saha-textile/contracts';
+import type { TransactionContext, WalletPageQuery, WalletRepository } from '@saha-textile/core-domain';
 
 import type { AggregateDoc } from '../models/purchasing.model';
 import { CustomerWalletModel, WalletEntryModel } from '../models/wallet.model';
@@ -88,17 +88,31 @@ export class MongoWalletRepository implements WalletRepository {
 		return doc ? entryOf(doc) : null;
 	}
 
-	async list(customerId: string, query: WalletListQuery): Promise<{ items: WalletEntry[]; total: number }> {
+	async list(customerId: string, query: WalletPageQuery): Promise<{ items: WalletEntry[]; total: number }> {
+		// Entries keep their time as an ISO string in UTC, so a period compares as text.
+		const at = {
+			...(query.since ? { $gte: query.since } : {}),
+			...(query.before ? { $lt: query.before } : {}),
+		};
+		const filter = Object.keys(at).length ? { customerId, at } : { customerId };
 		const [docs, total] = await Promise.all([
-			WalletEntryModel.find({ customerId })
+			WalletEntryModel.find(filter)
 				.sort({ at: -1, _id: -1 })
 				.skip((query.page - 1) * query.pageSize)
 				.limit(query.pageSize)
 				.lean<AggregateDoc[]>()
 				.exec(),
-			WalletEntryModel.countDocuments({ customerId }).exec(),
+			WalletEntryModel.countDocuments(filter).exec(),
 		]);
 		return { items: docs.map(entryOf), total };
+	}
+
+	async balanceBefore(customerId: string, at: string): Promise<number> {
+		const last = await WalletEntryModel.findOne({ customerId, at: { $lt: at } })
+			.sort({ at: -1, _id: -1 })
+			.lean<AggregateDoc>()
+			.exec();
+		return last ? Number(last['balanceAfterINR']) : 0;
 	}
 
 	async listForOrder(orderId: string): Promise<WalletEntry[]> {

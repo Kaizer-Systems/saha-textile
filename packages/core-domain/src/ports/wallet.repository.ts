@@ -1,4 +1,4 @@
-import type { WalletEntry, WalletListQuery, WalletMove } from '@saha-textile/contracts';
+import type { WalletEntry, WalletMove } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -6,6 +6,14 @@ import type { TransactionContext } from './transaction-manager.port';
  * The customer wallet's store (owner, 29 Nov 2026). The balance moves only by applying an entry, and in the same step as
  * the entry is written, so the two can never disagree.
  */
+/** One page of a wallet's entries, optionally inside a period: from `since` (included) to `before` (left out). */
+export interface WalletPageQuery {
+	page: number;
+	pageSize: number;
+	since?: string;
+	before?: string;
+}
+
 export interface WalletRepository {
 	/**
 	 * Writes the entry and moves the balance by its amount, returning the entry with the balance after it. Refused with
@@ -24,7 +32,9 @@ export interface WalletRepository {
 	/** What is held, in rupees. */
 	held(customerId: string, context?: TransactionContext): Promise<number>;
 	findByKey(key: string, context?: TransactionContext): Promise<WalletEntry | null>;
-	/** Newest first. */
-	list(customerId: string, query: WalletListQuery): Promise<{ items: WalletEntry[]; total: number }>;
+	/** Newest first; with `since` / `before` (instants), only the entries in that period (wallet brief W21). */
+	list(customerId: string, query: WalletPageQuery): Promise<{ items: WalletEntry[]; total: number }>;
+	/** The balance after the last entry before `at` (an instant): a statement's opening balance; 0 when there is none. */
+	balanceBefore(customerId: string, at: string): Promise<number>;
 	listForOrder(orderId: string): Promise<WalletEntry[]>;
 }

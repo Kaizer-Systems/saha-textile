@@ -44,6 +44,11 @@ const VOUCHER_REASON: Partial<Record<string, WalletEntryReason>> = {
 	line_cancelled: 'pieces_cancelled',
 };
 
+/** The instant an Indian day starts (IST, UTC+5:30), `plus` days on: a statement period's edges (wallet brief W21). */
+function istDayStart(day: string, plus = 0): string {
+	return new Date(Date.parse(`${day}T00:00:00+05:30`) + plus * 86_400_000).toISOString();
+}
+
 /** How many open disputes the wallet page looks through for holds; disputes are few, this is only a ceiling. */
 const OPEN_DISPUTES_SCANNED = 500;
 
@@ -127,11 +132,15 @@ export class WalletService {
 	}
 
 	async view(customerId: string, query: WalletListQuery): Promise<WalletView> {
-		const [balanceINR, heldINR, page, holds] = await Promise.all([
+		// W21: a period in Indian days runs from the start of `from` to the end of `to`.
+		const since = query.from ? istDayStart(query.from) : undefined;
+		const before = query.to ? istDayStart(query.to, 1) : undefined;
+		const [balanceINR, heldINR, page, holds, openingINR] = await Promise.all([
 			this.wallets.balance(customerId),
 			this.wallets.held(customerId),
-			this.wallets.list(customerId, query),
+			this.wallets.list(customerId, { page: query.page, pageSize: query.pageSize, since, before }),
 			this.holds(customerId),
+			since ? this.wallets.balanceBefore(customerId, since) : 0,
 		]);
 		const entries = await Promise.all(
 			page.items.map(async (entry) => ({ ...entry, reason: await this.reasonOf(entry) })),
@@ -142,6 +151,7 @@ export class WalletService {
 			heldINR,
 			holds,
 			entries,
+			openingINR,
 			total: page.total,
 			page: query.page,
 			pageSize: query.pageSize,

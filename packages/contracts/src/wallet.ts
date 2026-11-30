@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { IsoDate } from './purchasing';
 
 /**
  * The customer wallet (owner, 29 Nov 2026): refunds of an order paid through PayPal go here, never back through PayPal, at
@@ -61,6 +62,9 @@ export type WalletMove = z.infer<typeof WalletMove>;
 export const WalletListQuery = z.object({
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(20),
+	/** Wallet brief W21: a statement for a period, in Indian days, both included; the shop's own page sends neither. */
+	from: IsoDate.optional(),
+	to: IsoDate.optional(),
 });
 export type WalletListQuery = z.infer<typeof WalletListQuery>;
 
@@ -92,6 +96,8 @@ export const WalletView = z.object({
 	/** Each open dispute that holds part of it (W23); their amounts add up to heldINR. */
 	holds: z.array(WalletHold).default([]),
 	entries: z.array(WalletViewEntry),
+	/** W21: the balance as the period opened (after the last entry before `from`); 0 without a period. */
+	openingINR: z.number().nonnegative().default(0),
 	total: z.number().int().nonnegative(),
 	page: z.number().int().min(1),
 	pageSize: z.number().int().min(1),

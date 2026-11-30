@@ -25,6 +25,12 @@ describe('customer wallet contracts', () => {
 
 	it('pages by 20 unless asked, and takes the wallet as a way to pay', () => {
 		expect(WalletListQuery.parse({})).toEqual({ page: 1, pageSize: 20 });
+		// W21: a statement for a period, in Indian days.
+		expect(WalletListQuery.parse({ from: '2026-04-01', to: '2026-11-30' })).toMatchObject({
+			from: '2026-04-01',
+			to: '2026-11-30',
+		});
+		expect(WalletListQuery.safeParse({ from: '1 Apr 2026' }).success).toBe(false);
 		expect(PaymentMethod.parse('wallet')).toBe('wallet');
 	});
 
@@ -37,7 +43,7 @@ describe('customer wallet contracts', () => {
 			page: 1,
 			pageSize: 20,
 		});
-		expect(view).toMatchObject({ heldINR: 0, holds: [] });
+		expect(view).toMatchObject({ heldINR: 0, holds: [], openingINR: 0 });
 		expect(view.entries[0]?.reason).toBeNull();
 		expect(
 			WalletView.parse({

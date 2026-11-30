@@ -296,6 +296,25 @@ describe('the wallet page: why each refund came in, and what a dispute holds (wa
 		expect(view.heldINR).toBe(4_680);
 	});
 
+	it('lists a period in Indian days with the balance it opened on, and no opening balance without one (W21)', async () => {
+		const asked: unknown[] = [];
+		const periodRepo = {
+			...repo,
+			list: async (_customerId: string, query: unknown) => (asked.push(query), { items: [], total: 0 }),
+			balanceBefore: async (_customerId: string, at: string) => (asked.push(at), 2_350),
+		};
+		const service = new WalletService(periodRepo as never);
+		const view = await service.view('biz_1', { page: 1, pageSize: 20, from: '2026-04-01', to: '2026-11-30' });
+		expect(view.openingINR).toBe(2_350);
+		expect(asked).toEqual([
+			{ page: 1, pageSize: 20, since: '2026-03-31T18:30:00.000Z', before: '2026-11-30T18:30:00.000Z' },
+			'2026-03-31T18:30:00.000Z',
+		]);
+		asked.length = 0;
+		expect((await service.view('biz_1', { page: 2, pageSize: 10 })).openingINR).toBe(0);
+		expect(asked).toEqual([{ page: 2, pageSize: 10, since: undefined, before: undefined }]);
+	});
+
 	it('gives no reasons and no holds when those records are not wired in', async () => {
 		const service = new WalletService(repo as never);
 		const view = await service.view('cus_1', { page: 1, pageSize: 20 });

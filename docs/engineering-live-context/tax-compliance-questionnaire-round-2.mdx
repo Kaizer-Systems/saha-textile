@@ -1029,6 +1029,49 @@ Example: a Kanchipuram saree at Rs 26,700 with a free cotton petticoat (selling 
 - **(b) Your rule.**
 - **(c) Custom.**
 
+**D7.6** Where every charge lands in the books and the GST returns. Card machine providers, payment gateways and couriers keep their fees out of what they pay us, and send a monthly tax invoice for them. Other suppliers bill us from abroad, in advance, or for equipment. The table below is how our system posts each case today. Please confirm or correct each row.
+
+| #   | Charge or bill                                                                         | Debit                                                                              | Credit                                                                                         | GST, GSTR-3B                                             | GSTR-2B                           | TDS                                                                                                |
+| --- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | Card machine fee (MDR) kept out of a payout                                            | Bank charges, and input GST on the fee                                             | The machine's clearing account                                                                 | Input tax by the provider's State, table 4(A)(5)         | On the provider's monthly invoice | Only if you say so (A3.6)                                                                          |
+| 2   | Payment gateway fee kept (CCAvenue, PayPal)                                            | Payment gateway charges, and input GST                                             | The gateway's clearing account                                                                 | As row 1                                                 | On the gateway's monthly invoice  | Only if you say so (A3.6)                                                                          |
+| 3   | RuPay debit card or UPI taken on a card machine                                        | Nothing: no fee is charged                                                         | Nothing                                                                                        | None                                                     | None                              | None                                                                                               |
+| 4   | A courier's fee kept out of a cash-on-delivery remittance                              | Courier charges, and input GST                                                     | Cash on delivery held by that courier                                                          | By the courier's State, 4(A)(5)                          | On the courier's invoice          | Only if you say so (A3.6)                                                                          |
+| 5   | A difference between the fees kept and the monthly fee invoice                         | The same charges ledger, and input GST as invoiced                                 | The provider's clearing account (the other way round if lower)                                 | 4(A)(5), so GSTR-3B agrees with the invoice              | The invoice                       | None                                                                                               |
+| 6   | Terminal rent, set-up or annual fee, or a minimum-use shortfall, debited from our bank | Bank charges (or the ledger chosen), and input GST                                 | The bank                                                                                       | 4(A)(5)                                                  | The invoice                       | 2% as rent of plant or machinery (194-I(a)), or 194J if you treat it as a technical service (A3.6) |
+| 7   | The same, kept out of a payout                                                         | As row 6                                                                           | The provider's clearing account                                                                | 4(A)(5)                                                  | The invoice                       | As row 6                                                                                           |
+| 8   | The same, to be paid later                                                             | As row 6                                                                           | The provider, as a supplier                                                                    | 4(A)(5)                                                  | The invoice                       | At payment today; at booking if you say so (D12.7)                                                 |
+| 9   | A charge for a lost or damaged card machine                                            | The expense ledger chosen, and input GST                                           | The bank, the clearing account or the provider, as paid                                        | 4(A)(5) (see D7.7)                                       | The invoice                       | None                                                                                               |
+| 10  | A chargeback (the sale taken back by the buyer's bank)                                 | Held by payment gateways in disputes                                               | The clearing account                                                                           | No GST on the amount; a refund's credit note is separate | None                              | None                                                                                               |
+| 11  | A chargeback or retrieval fee                                                          | Payment gateway or bank charges, and input GST                                     | The clearing account or the bank                                                               | 4(A)(5)                                                  | The invoice                       | None                                                                                               |
+| 12  | A bill from a supplier abroad (hosting, software)                                      | The expense in rupees at the bill's date rate, and input IGST under reverse charge | The supplier, and output IGST under reverse charge                                             | 3.1(d) and 4(A)(2), by a self-invoice                    | Not in GSTR-2B                    | Under section 195 only once you answer D12.8; return 27Q                                           |
+| 13  | Paying that bill by card or bank transfer abroad                                       | The supplier                                                                       | The credit card account or the bank, at the rate paid; the difference to exchange gain or loss | None                                                     | None                              | None                                                                                               |
+| 14  | The card's foreign-currency markup and the GST on it                                   | Bank charges, and input GST                                                        | The credit card account or the bank                                                            | 4(A)(5)                                                  | On the card bank's invoice        | None                                                                                               |
+| 15  | A bill from a foreign provider's Indian company (advertising, tools)                   | The expense, and input GST                                                         | The supplier                                                                                   | 4(A)(5)                                                  | B2B                               | 194C or 194J by their limits                                                                       |
+| 16  | A prepaid recharge billed at the time of recharge (SMS credits)                        | Prepaid expenses, and input GST                                                    | The supplier                                                                                   | 4(A)(5), on the recharge invoice                         | B2B                               | By the TDS limits                                                                                  |
+| 17  | The same recharge as it is used up each month                                          | The expense ledger set for the supplier                                            | Prepaid expenses                                                                               | None                                                     | None                              | None                                                                                               |
+| 18  | A recharge held as an advance and billed monthly (a courier wallet)                    | Advances to suppliers                                                              | The bank                                                                                       | None at the recharge                                     | None                              | 194C when due on the advance (D12.7)                                                               |
+| 19  | That courier's monthly bill, set against the advance                                   | The expense and input GST, then the supplier                                       | The supplier, then Advances to suppliers                                                       | 4(A)(5)                                                  | B2B                               | None more                                                                                          |
+| 20  | A supplier's credit note on an expense bill                                            | The supplier                                                                       | The expense, and input GST                                                                     | Lowers 4(A)(5)                                           | Credit notes (CDNR)               | TDS on it reversed if deducted                                                                     |
+| 21  | Equipment on an expense bill                                                           | The fixed asset, and input GST (or into its cost where credit is blocked)          | The supplier                                                                                   | 4(A)(5); blocked credit shown and reversed in 4(B)(1)    | B2B                               | By the TDS limits                                                                                  |
+| 22  | TDS a business customer deducts from what it pays us                                   | TDS receivable (and the bank for the rest)                                         | The customer                                                                                   | None                                                     | None                              | Theirs; we claim it (A3.7)                                                                         |
+
+- **(a) Every row is right as posted (Recommended; how our system works today).** What it means for us: nothing changes. For: one consistent treatment for every provider and supplier. Against: none if the table is right.
+- **(b) Some rows need changing.** What it means for us: please write the row number and the right debit, credit, GST table or TDS; we change those rows. For: the books follow your reading. Against: none.
+- **(c) Custom.**
+
+**D7.7** A charge for a lost or damaged card machine (row 9). Providers bill a fixed amount (for example ₹5,000 plus 18% GST) when a terminal is lost or broken. We post it to an expense ledger the accountant chooses, with the GST claimed as input tax. Is the credit available, and which ledger fits?
+
+- **(a) An expense (repairs or loss of equipment), with the GST claimed as input tax (Recommended; how our system works today).** What it means for us: nothing changes. For: the charge is for a service used in the business. Against: if you see it as compensation rather than a supply, the credit may not be available.
+- **(b) An expense with no input tax claimed.** What it means for us: the GST goes into the expense. For: the safer reading if it is compensation. Against: a higher cost.
+- **(c) Custom.**
+
+**D7.8** GST on a bank's own charges (statement fees, transfer charges, card markups). A bank's invoice charges CGST and SGST when its branch and our account are in the same State, and IGST otherwise. Our system posts bank charges with CGST and SGST split at the location the account is kept at, and the accountant checks it against the bank's monthly GST invoice. For example, a ₹500 charge on our West Bengal current account posts ₹45 CGST and ₹45 SGST.
+
+- **(a) Split by the account's location, checked against the bank's invoice each month (Recommended; how our system works today).** What it means for us: nothing changes. For: matches most bank invoices. Against: a bank that bills from its head office in another State would show IGST instead, so the check matters.
+- **(b) Follow the bank's invoice for every charge.** What it means for us: the GST type is taken from each bank's invoice and may differ from the account's State. For: always matches GSTR-2B. Against: one more step each month.
+- **(c) Custom.**
+
 ### D8. Invoice form
 
 **D8.1** Signature on our emailed PDF invoices:
@@ -1500,6 +1543,42 @@ to invoice). Which document carries the extra charge?
 - **(b) Use the form number and rows the CA names now.** For: right from the first certificate. Against: only if the Rules are already notified.
 - **(c) Custom.**
 
+**F12** Professional tax in Maharashtra, in case a store opens there. Maharashtra charges ₹200 a month at the top slab and ₹300 in one month of the year, so the year adds up to ₹2,500. Most sources name February as the ₹300 month; one names March. Some people are exempt (for example people with certain disabilities, and parents of a child with a disability). Our system carries Maharashtra's slabs ready to use, with February as the ₹300 month and no exemptions set.
+
+- **(a) February is the ₹300 month; please list the exempt categories (Recommended).** What it means for us: we keep February and add the categories you name as a tick on the employee. For: matches most sources. Against: none.
+- **(b) March is the ₹300 month.** What it means for us: we move it. For: as the other source says. Against: none if right.
+- **(c) Custom.**
+
+**F13** Professional tax slabs in West Bengal. Our system deducts, by monthly salary: up to ₹10,000 nothing; ₹10,001–15,000 ₹110; ₹15,001–25,000 ₹130; ₹25,001–40,000 ₹150; above ₹40,000 ₹200; paid by the 21st of the next month. For example, a salary of ₹18,000 has ₹130 deducted.
+
+- **(a) These slabs and the due date are right (Recommended; how our system works today).** What it means for us: nothing changes. For: matches the schedule we hold. Against: none if current.
+- **(b) The slabs or the due date have changed.** What it means for us: please write the current slabs and date; we add them as a new version from the day they apply. For: right figures. Against: none.
+- **(c) Custom.**
+
+**F14** House rent allowance: the cities where rent counts at 50%. Under the Income-tax Rules 2026, from the tax year 2026-27, rent counts at 50% of salary in eight cities (Mumbai, Delhi, Kolkata, Chennai, Bengaluru, Hyderabad, Pune and Ahmedabad) and 40% elsewhere; under the old rules it was four cities. This matters for staff who choose the old regime. For example, an employee in Pune paying rent gets the 50% figure from April 2026.
+
+- **(a) Eight cities from 2026-27 (Recommended; how our system works today).** What it means for us: nothing changes. For: follows the 2026 Rules as we read them. Against: none if the Rules say so.
+- **(b) Four cities (Mumbai, Delhi, Kolkata, Chennai).** What it means for us: we change the list. For: as under the old rules. Against: under-states the exemption in the other four if the new Rules apply.
+- **(c) Custom.**
+
+**F15** Income tax on salaries for 2026-27 under the new regime. Our system uses: slabs of nothing up to ₹4 lakh, 5% to ₹8 lakh, 10% to ₹12 lakh, 15% to ₹16 lakh, 20% to ₹20 lakh, 25% to ₹24 lakh and 30% above; a ₹75,000 standard deduction; a rebate that removes the tax up to ₹12 lakh of taxable income (with relief just above it); surcharge from ₹50 lakh; 4% health and education cess; and taxable income and tax rounded to the nearest ₹10. For example, a salary of ₹12,75,000 has no tax after the deduction and the rebate.
+
+- **(a) These figures are right for 2026-27 (Recommended; how our system works today).** What it means for us: nothing changes; the next year's figures come as a new dated version. For: matches the 2025 Act as we read it. Against: none if right.
+- **(b) Some figures are different.** What it means for us: please write them; we add a corrected version. For: right TDS from the first month. Against: none.
+- **(c) Custom.**
+
+**F16** The Labour Codes as our payroll's source. Our payroll follows the Code on Wages, the Code on Social Security, the Occupational Safety, Health and Working Conditions Code and the Industrial Relations Code, in force from 21 November 2025, and West Bengal's rules under them. Each version of our payroll rules names the law it follows. Please give the Gazette notification numbers and dates for the Codes coming into force and for West Bengal's rules, so each version can cite them.
+
+- **(a) The CA gives the notification numbers and dates; we record them on each version (Recommended).** What it means for us: a source line on every payroll rule version. For: an inspector can trace each figure. Against: none.
+- **(b) Cite the Codes by name only.** What it means for us: nothing more to record. For: simpler. Against: harder to show which rules applied on a date.
+- **(c) Custom.**
+
+**F17** The leave a West Bengal store starts with. Our system starts each store in West Bengal with: earned leave of one day for every 20 days worked once 180 days are worked in the year, up to 30 days carried forward, the rest and any balance on leaving paid; casual leave of 10 days a year that lapses at the year's end; sick leave of 14 days a year at half pay, up to 56 days carried; maternity leave of 26 weeks after 80 days worked; and leave without pay. Staff can change any of it later by a dated version.
+
+- **(a) This starting set is right (Recommended; how our system works today).** What it means for us: nothing changes. For: follows the OSH Code and the West Bengal Shops and Establishments Act as we read them. Against: none if right.
+- **(b) Some types or numbers need changing.** What it means for us: please write them; we change the starting set. For: right from the first month. Against: none.
+- **(c) Custom.**
+
 ## G. Partnership and proprietorship
 
 **G1** The partnership (the owner and the owner's two parents): interest on capital and partners' remuneration.
@@ -1633,6 +1712,20 @@ Each statement adds up groups or ledgers of the chart. Income and expense ledger
 - **(b) For every kind.** For: useful to the owner. Against: not required for non-corporate entities.
 
 ---
+
+## R. Please also review in the admin before go-live
+
+**R1** Figures our system holds as dated rules, each marked "CA review" until you confirm it: the payroll rules (professional tax, minimum wages, bonus, leave, PF and ESI, labour welfare fund, income tax), the TDS sections and limits, the GST rate and reverse-charge lists, the limits (cash receipts, e-invoice, e-way bill), and the statement layouts. Starter charts of accounts and statements are in section T. Today each of these shows a "CA review" mark until it is confirmed. How would you like to confirm them?
+
+- **(a) Your office gets a read-only login, opens each rule and marks it confirmed or writes a correction; the mark then clears (Recommended).** What it means for us: a reviewer role that can only read and confirm. For: you see exactly what is in force, with its dates and sources. Against: someone in your office learns where each list is.
+- **(b) We export every rule to a spreadsheet; you return it marked.** What it means for us: our staff enter your answers. For: no login needed. Against: a copy that can drift from what is in force.
+- **(c) Custom.**
+
+**R2** When a law changes during the year (a new slab, a new limit), the change is added as a new dated version, and documents made before keep the rule they were made with. Who should review each new version before it applies?
+
+- **(a) Your office confirms each new version, as in R1, before its first day (Recommended).** What it means for us: a version made by our staff waits for your mark; one you make yourself needs no second mark. For: nothing changes without you. Against: a change near its first day needs a quick answer.
+- **(b) Our accounts staff apply it, and you review it at the month's end.** What it means for us: faster. For: no waiting. Against: a month of documents may follow a wrong figure.
+- **(c) Custom.**
 
 ## O. For the business owner
 

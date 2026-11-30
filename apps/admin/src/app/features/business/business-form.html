@@ -149,6 +149,10 @@
 					/>
 				</div>
 				<div class="col-md-4">
+					<!-- Brief 26 revision 10, H1: a supplier outside India has no State; the supplier form sets where it is. -->
+					@if (abroad(); as outside) {
+					<p class="form-control-plaintext mb-0">{{ outside.place }}</p>
+					} @else {
 					<select
 						class="form-select"
 						formControlName="stateCode"
@@ -158,13 +162,14 @@
 						<option [value]="state.code">{{ state.name }}</option>
 						}
 					</select>
+					}
 				</div>
 				<div class="col-md-3">
 					<input
 						class="form-control"
 						type="text"
-						inputmode="numeric"
-						maxlength="6"
+						[attr.inputmode]="abroad() ? 'text' : 'numeric'"
+						[maxlength]="abroad() ? 12 : 6"
 						formControlName="pin"
 						[placeholder]="'ord_pin_code' | transloco"
 						[attr.aria-label]="'ord_pin_code' | transloco"

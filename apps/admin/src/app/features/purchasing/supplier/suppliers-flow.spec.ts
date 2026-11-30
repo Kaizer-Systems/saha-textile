@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -44,6 +45,16 @@ function render<T>(
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: Router, useValue: router },
+			{
+				provide: GeoGateway,
+				useValue: {
+					countries: () =>
+						of([
+							{ code: 'IN', name: 'India' },
+							{ code: 'US', name: 'United States' },
+						]),
+				},
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { snapshot: { paramMap: convertToParamMap(routeId ? { id: routeId } : {}) } },
@@ -219,6 +230,73 @@ describe('SupplierForm', () => {
 		});
 		expect(toasts.showError).toHaveBeenCalledWith('Already used');
 		expect(page.saving()).toBe(false);
+	});
+
+	it('takes a supplier outside India: no GSTIN or State, a postal code of its own, and the currency it bills in', async () => {
+		const saveSupplier = vi.fn(() => of({ id: 'sup_do' }));
+		const { page } = render(SupplierForm, { saveSupplier, checkGstin: () => of(check()) });
+		await settle();
+		expect(page.countries().map((c) => c.code)).toEqual(['US']);
+		expect(page.currencies.find((c) => c.code === 'USD')?.name).toBe('US Dollar');
+		page.onGstinInput(GSTIN);
+		page.form.patchValue({ legalName: 'DigitalOcean LLC', line: '101 Avenue of the Americas', pin: 'NY 10013' });
+		page.form.controls.where.setValue('US');
+		page.onWhereChange();
+		expect([page.isAbroad(), page.gstinRequired(), page.gstinValue(), page.form.controls.kind.value]).toEqual([
+			true,
+			false,
+			'',
+			'unregistered',
+		]);
+		expect(page.canSave()).toBe(false);
+		page.form.controls.currency.setValue('USD');
+		expect(page.canSave()).toBe(true);
+		expect(page.body()).toMatchObject({
+			kind: 'unregistered',
+			gstin: null,
+			stateCode: '96',
+			address: { pin: 'NY 10013' },
+			abroad: { countryCode: 'US', currency: 'USD' },
+		});
+		page.form.controls.pin.setValue('far too long a postal code');
+		expect(page.form.controls.pin.valid).toBe(false);
+		// Back in India: a six-digit PIN again, and no country.
+		page.form.controls.where.setValue('IN');
+		page.onWhereChange();
+		page.form.controls.pin.setValue('741404');
+		expect(page.body()).toMatchObject({ abroad: null, stateCode: '19' });
+		page.form.controls.pin.setValue('NY 10013');
+		expect(page.form.controls.pin.valid).toBe(false);
+	});
+
+	it('opens a supplier abroad with its country and currency', async () => {
+		vi.useFakeTimers();
+		const supplier = {
+			id: 'sup_do',
+			gstin: null,
+			kind: 'unregistered',
+			legalName: 'DigitalOcean LLC',
+			shortName: 'DigitalOcean LLC',
+			address: { line: '101 Avenue of the Americas', city: 'New York', pin: '' },
+			stateCode: '96',
+			abroad: { countryCode: 'US', currency: 'USD' },
+			pan: null,
+			contactName: null,
+			phone: null,
+			email: null,
+			paymentTermsDays: 0,
+			usesItemCodes: false,
+			notes: null,
+			active: true,
+		};
+		const { page } = render(SupplierForm, { supplier: () => of(supplier) }, 'sup_do');
+		await vi.advanceTimersByTimeAsync(10);
+		expect([page.form.controls.where.value, page.form.controls.currency.value, page.isAbroad()]).toEqual([
+			'US',
+			'USD',
+			true,
+		]);
+		expect(page.form.controls.pin.valid).toBe(true);
 	});
 
 	it('opens a supplier for editing, saves it as an update, and cancels back to it', async () => {

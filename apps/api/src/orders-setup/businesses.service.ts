@@ -12,7 +12,6 @@ import {
 	Business,
 	LedgerEntry,
 	RETAIL_ZONE_ID,
-	gstStateName,
 	type BusinessBuyerOption,
 	type BusinessListQuery,
 	type BusinessListResponse,
@@ -48,6 +47,7 @@ import {
 } from '../infra/tokens';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
+import { placeName } from '../purchasing/suppliers.service';
 
 const round2 = (amount: number): number => Math.round((amount + Number.EPSILON) * 100) / 100;
 
@@ -198,8 +198,9 @@ export class BusinessesService {
 			gstin: input.gstin,
 			pan: input.pan ?? (input.gstin ? input.gstin.slice(2, 12) : null),
 			stateCode: input.stateCode,
-			stateName: gstStateName(input.stateCode) ?? '',
+			stateName: placeName(input.stateCode, input.abroad ?? null, ''),
 			registeredAddress: input.registeredAddress,
+			abroad: input.abroad,
 			addresses: [],
 			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
 			roles: {
@@ -257,8 +258,9 @@ export class BusinessesService {
 			gstin: input.gstin,
 			pan: input.pan ?? current.pan,
 			stateCode: input.stateCode,
-			stateName: gstStateName(input.stateCode) ?? current.stateName,
+			stateName: placeName(input.stateCode, input.abroad ?? null, current.stateName),
 			registeredAddress: input.registeredAddress,
+			abroad: input.abroad,
 			contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
 			roles: {
 				supplier: input.sellsToUs,

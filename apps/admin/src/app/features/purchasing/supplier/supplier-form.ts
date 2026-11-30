@@ -4,9 +4,11 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { OUTSIDE_INDIA_STATE } from '@saha-textile/contracts';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap } from 'rxjs';
 
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
@@ -16,6 +18,18 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierWrite } from '@saha-textile/contracts';
+
+/** "In India" on the Where they are list (brief 26 revision 10, H1); anything else is a country outside India. */
+export const IN_INDIA = 'IN';
+
+/** The currencies a supplier abroad may bill in: the browser's ISO 4217 list, named in English. */
+export function billingCurrencies(): { code: string; name: string }[] {
+	const names = new Intl.DisplayNames(['en'], { type: 'currency' });
+	return Intl.supportedValuesOf('currency').map((code) => ({ code, name: String(names.of(code)) }));
+}
+
+const PIN_IN_INDIA = [Validators.required, Validators.pattern(/^\d{6}$/)];
+const POSTAL_CODE_ABROAD = [Validators.pattern(/^[A-Za-z0-9 -]{0,12}$/)];
 
 /** A GSTIN as typed, made comparable: capitals, no spaces. */
 export const cleanGstin = (value: string) => value.replace(/\s+/g, '').toUpperCase();
@@ -72,13 +86,25 @@ export class SupplierForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly auth = inject(AuthStore);
+	private readonly geo = inject(GeoGateway);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	readonly states = toSignal(this.gateway.states(), { initialValue: [] as Array<{ code: string; name: string }> });
 	private readonly settings = injectInventorySettingsQuery(() => this.auth.permissions().includes('setting.index'));
 
+	/** H1: countries outside India for Where they are, and the currencies a supplier there may bill in. */
+	readonly countries = toSignal(
+		this.geo.countries().pipe(map((rows) => rows.filter((row) => row.code !== IN_INDIA))),
+		{
+			initialValue: [],
+		},
+	);
+	readonly currencies = billingCurrencies();
+
 	private readonly fb = inject(FormBuilder).nonNullable;
 	readonly form = this.fb.group({
+		where: [IN_INDIA],
+		currency: [''],
 		gstin: [''],
 		kind: ['regular' as SupplierKind, Validators.required],
 		legalName: ['', [Validators.required, Validators.maxLength(200)]],
@@ -166,6 +192,8 @@ export class SupplierForm {
 
 	private fill(supplier: Supplier): void {
 		this.form.reset({
+			where: supplier.abroad?.countryCode ?? IN_INDIA,
+			currency: supplier.abroad?.currency ?? '',
 			gstin: supplier.gstin ?? '',
 			kind: supplier.kind,
 			legalName: supplier.legalName,
@@ -185,6 +213,27 @@ export class SupplierForm {
 		});
 		this.loaded = true;
 		this.onGstinInput(supplier.gstin ?? '');
+		this.placeRules();
+	}
+
+	/** H1: outside India, a supplier has no GSTIN or State and its bills carry no GST from it. */
+	isAbroad(): boolean {
+		return this.form.controls.where.value !== IN_INDIA;
+	}
+
+	/** Where they are changed: abroad means unregistered with no GSTIN, and a postal code of the country's shape. */
+	onWhereChange(): void {
+		if (this.isAbroad()) {
+			this.form.controls.kind.setValue('unregistered');
+			this.onGstinInput('');
+		}
+		this.placeRules();
+	}
+
+	private placeRules(): void {
+		const { pin } = this.form.controls;
+		pin.setValidators(this.isAbroad() ? POSTAL_CODE_ABROAD : PIN_IN_INDIA);
+		pin.updateValueAndValidity({ emitEvent: false });
 	}
 
 	onGstinInput(raw: string): void {
@@ -228,27 +277,30 @@ export class SupplierForm {
 	});
 
 	gstinRequired(): boolean {
-		return this.form.controls.kind.value !== 'unregistered';
+		return !this.isAbroad() && this.form.controls.kind.value !== 'unregistered';
 	}
 
 	canSave(): boolean {
 		if (this.saving() || this.gstinBlocks()) return false;
 		if (this.gstinRequired() && !this.gstinValue()) return false;
+		if (this.isAbroad() && !this.form.controls.currency.value) return false;
 		return this.form.valid || this.form.disabled;
 	}
 
 	body(): SupplierWrite {
 		const value = this.form.getRawValue();
 		const text = (input: string) => input.trim() || null;
-		const gstin = this.gstinValue() || null;
+		const abroad = this.isAbroad() ? { countryCode: value.where, currency: value.currency } : null;
+		const gstin = abroad ? null : this.gstinValue() || null;
 		return {
 			legalName: value.legalName.trim(),
 			shortName: value.shortName.trim(),
-			kind: value.kind,
+			kind: abroad ? 'unregistered' : value.kind,
 			gstin,
 			pan: gstin ? gstin.slice(2, 12) : text(value.pan.toUpperCase()),
-			stateCode: gstin ? gstin.slice(0, 2) : value.stateCode,
+			stateCode: abroad ? OUTSIDE_INDIA_STATE : gstin ? gstin.slice(0, 2) : value.stateCode,
 			address: { line: value.line.trim(), city: value.city.trim(), pin: value.pin.trim() },
+			abroad,
 			contactName: text(value.contactName),
 			phone: text(value.phone),
 			email: text(value.email),

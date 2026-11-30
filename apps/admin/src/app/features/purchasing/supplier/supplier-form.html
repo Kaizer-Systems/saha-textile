@@ -4,6 +4,46 @@
 		[formGroup]="form"
 		(ngSubmit)="save()"
 	>
+		<!-- Brief 26 revision 10, H1: where the supplier is, and abroad, the currency it bills in. -->
+		<app-form-fields
+			[label]="'supplier_where'"
+			[for]="'supplier_where'"
+			[required]="true"
+		>
+			<select
+				class="form-select"
+				id="supplier_where"
+				formControlName="where"
+				(change)="onWhereChange()"
+			>
+				<option [value]="'IN'">{{ 'supplier_in_india' | transloco }}</option>
+				@for (country of countries(); track country.code) {
+				<option [value]="country.code">{{ 'supplier_outside_india' | transloco }} · {{ country.name }}</option>
+				}
+			</select>
+			@if (isAbroad()) {
+			<p class="help-text">{{ 'supplier_abroad_help' | transloco }}</p>
+			}
+		</app-form-fields>
+
+		@if (isAbroad()) {
+		<app-form-fields
+			[label]="'supplier_bills_in'"
+			[for]="'supplier_currency'"
+			[required]="true"
+		>
+			<select
+				class="form-select"
+				id="supplier_currency"
+				formControlName="currency"
+			>
+				<option value="">—</option>
+				@for (currency of currencies; track currency.code) {
+				<option [value]="currency.code">{{ currency.name }} ({{ currency.code }})</option>
+				}
+			</select>
+		</app-form-fields>
+		} @else {
 		<app-form-fields
 			[label]="'gstin'"
 			[for]="'supplier_gstin'"
@@ -67,6 +107,7 @@
 			</select>
 			<p class="help-text">{{ 'supplier_kind_help' | transloco }}</p>
 		</app-form-fields>
+		}
 
 		<app-form-fields
 			[label]="'legal_name'"
@@ -126,6 +167,7 @@
 			/>
 		</app-form-fields>
 
+		@if (!isAbroad()) {
 		<app-form-fields
 			[label]="'state'"
 			[for]="'supplier_state'"
@@ -144,23 +186,26 @@
 			<p class="help-text">{{ 'supplier_state_from_gstin' | transloco }}</p>
 			}
 		</app-form-fields>
+		}
 
 		<app-form-fields
-			[label]="'pin_code'"
+			[label]="isAbroad() ? 'addr_postal_postal' : 'pin_code'"
 			[for]="'supplier_pin'"
-			[required]="true"
+			[required]="!isAbroad()"
 		>
 			<input
 				class="form-control"
 				id="supplier_pin"
 				type="text"
-				inputmode="numeric"
-				maxlength="6"
+				[attr.inputmode]="isAbroad() ? 'text' : 'numeric'"
+				[maxlength]="isAbroad() ? 12 : 6"
 				formControlName="pin"
 				[class.is-invalid]="form.controls.pin.touched && form.controls.pin.invalid"
 			/>
 			@if (form.controls.pin.touched && form.controls.pin.invalid) {
-			<div class="invalid-feedback d-block">{{ 'pin_code_six_digits' | transloco }}</div>
+			<div class="invalid-feedback d-block">
+				{{ (isAbroad() ? 'supplier_postal_code_shape' : 'pin_code_six_digits') | transloco }}
+			</div>
 			}
 		</app-form-fields>
 

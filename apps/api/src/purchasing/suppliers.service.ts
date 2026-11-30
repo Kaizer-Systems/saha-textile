@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import {
 	type Supplier,
+	type SupplierAbroad,
 	type SupplierGstinCheck,
 	type SupplierListQuery,
 	type SupplierListResponse,
@@ -46,6 +47,16 @@ const fiscalYearStart = (fiscalYear: string): string => `${fiscalYear.slice(0, 4
  * Suppliers (s01–s03). A supplier's GSTIN sets the tax on every bill from them: West Bengal
  * gives CGST + SGST, any other State IGST, composition and unregistered no GST lines.
  */
+/**
+ * Where a supplier is, in words: its State in India (`unknown` for a code the list lacks), or "Outside India · United
+ * States" (brief 26 revision 10, H1). Used by the supplier and business forms, which write the same record.
+ */
+export function placeName(stateCode: string, abroad: SupplierAbroad | null, unknown = stateCode): string {
+	if (!abroad) return gstStateName(stateCode) ?? unknown;
+	const country = String(new Intl.DisplayNames(['en'], { type: 'region' }).of(abroad.countryCode));
+	return `Outside India · ${country}`;
+}
+
 @Injectable()
 export class SuppliersService {
 	constructor(
@@ -226,6 +237,7 @@ export class SuppliersService {
 		const now = new Date().toISOString();
 		// A registered supplier's State and PAN always come from the GSTIN (locked on the form).
 		const stateCode = body.gstin ? body.gstin.slice(0, 2) : body.stateCode;
+		const abroad = body.abroad ?? null;
 		return {
 			id,
 			legalName: body.legalName,
@@ -234,8 +246,9 @@ export class SuppliersService {
 			gstin: body.kind === 'unregistered' ? null : body.gstin,
 			pan: body.gstin ? panFromGstin(body.gstin) : body.pan,
 			stateCode,
-			stateName: gstStateName(stateCode) ?? stateCode,
+			stateName: placeName(stateCode, abroad),
 			address: body.address,
+			abroad,
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,

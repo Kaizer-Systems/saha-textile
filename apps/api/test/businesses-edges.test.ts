@@ -161,6 +161,24 @@ describe('businesses: changes', () => {
 			true,
 		);
 		expect(dropped.roles.customer).toBeNull();
+		// Brief 26 revision 10, H1: a supplier outside India keeps its country through the business form.
+		const abroad = await service.update(
+			created.id,
+			{
+				...write,
+				revision: 3,
+				customer: null,
+				kind: 'unregistered',
+				gstin: null,
+				stateCode: '96',
+				registeredAddress: { line: '1 Market St', city: 'San Francisco', pin: '94105' },
+				abroad: { countryCode: 'US', currency: 'USD' },
+			} as never,
+			'adm',
+			true,
+			true,
+		);
+		expect(abroad).toMatchObject({ stateName: 'Outside India · United States', abroad: { currency: 'USD' } });
 	});
 
 	it('sets standing and zone only for a business that buys from us', async () => {

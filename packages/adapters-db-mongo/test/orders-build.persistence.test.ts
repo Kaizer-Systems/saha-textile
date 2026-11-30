@@ -59,7 +59,21 @@ describe('orders build mapping (no database)', () => {
 			roles: { supplier: true, customer: null },
 			setOff: { mode: 'never' },
 			contacts: [{ name: 'Rina', email: 'rina@example.test', isAccounts: true }],
+			abroad: null,
 		});
+		// Brief 26 revision 10, H1: a supplier outside India reads with its country and currency.
+		const abroad = toBusiness({
+			_id: 'sup_2',
+			legalName: 'DigitalOcean LLC',
+			gstin: null,
+			pan: null,
+			stateCode: '96',
+			stateName: 'Outside India · United States',
+			address: { line: '101 Avenue of the Americas', city: 'New York', pin: '' },
+			abroad: { countryCode: 'US', currency: 'USD' },
+			active: true,
+		});
+		expect(abroad.abroad).toEqual({ countryCode: 'US', currency: 'USD' });
 	});
 
 	it('finds an order by every form of its number, the buyer and extra references', () => {

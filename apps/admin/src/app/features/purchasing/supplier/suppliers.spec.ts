@@ -10,6 +10,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -58,6 +59,16 @@ function render<T>(
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: Router, useValue: router },
+			{
+				provide: GeoGateway,
+				useValue: {
+					countries: () =>
+						of([
+							{ code: 'IN', name: 'India' },
+							{ code: 'US', name: 'United States' },
+						]),
+				},
+			},
 			{
 				provide: ActivatedRoute,
 				useValue: { snapshot: { paramMap: convertToParamMap(routeId ? { id: routeId } : {}) } },

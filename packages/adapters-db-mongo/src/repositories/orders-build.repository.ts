@@ -594,6 +594,7 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		stateName: row.stateName ?? '',
 		// Every supplier row is saved with its address; an empty one could never pass the contract anyway.
 		registeredAddress: row.address,
+		abroad: row.abroad ?? null,
 		addresses: row.addresses ?? [],
 		contacts: contacts.map((contact) => ({
 			...(contact as object),
@@ -710,6 +711,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 			stateCode: parsed.stateCode,
 			stateName: parsed.stateName,
 			address: parsed.registeredAddress,
+			abroad: parsed.abroad,
 			addresses: parsed.addresses,
 			contacts: parsed.contacts,
 			contactName: accounts?.name ?? null,

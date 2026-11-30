@@ -272,6 +272,33 @@ describe('business form: loading and the GSTIN (bz02)', () => {
 		expect(c.form.controls.kind.value).toBe('regular');
 	});
 
+	it('keeps a supplier outside India as the supplier form set it, with its place in words (revision 10, H1)', async () => {
+		const setup = services();
+		setup.gateway.get.mockReturnValue(
+			of(
+				business({
+					gstin: null,
+					pan: null,
+					stateCode: '96',
+					stateName: 'Outside India · United States',
+					registeredAddress: { line: '101 Avenue of the Americas', city: 'New York', pin: 'NY 10013' },
+					abroad: { countryCode: 'US', currency: 'USD' },
+				}),
+			),
+		);
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: setup.providers });
+		TestBed.overrideComponent(BusinessForm, { set: { imports: [], template: '' } });
+		const c = TestBed.createComponent(BusinessForm).componentInstance;
+		await settle();
+		expect(c.abroad()).toEqual({
+			value: { countryCode: 'US', currency: 'USD' },
+			place: 'Outside India · United States',
+		});
+		expect(c.form.controls.pin.valid).toBe(true);
+		expect(c.body()).toMatchObject({ stateCode: '96', abroad: { countryCode: 'US', currency: 'USD' } });
+	});
+
 	it('shows a business it cannot load, and starts a new one empty', async () => {
 		const failing = services();
 		failing.gateway.get.mockReturnValue(throwError(() => ({ error: { message: 'Not found' } })));

@@ -239,7 +239,26 @@ describe('suppliers', () => {
 			write({ kind: 'unregistered', gstin: null, pan: 'AAAPB1234C', stateCode: '99' }),
 			null,
 		);
-		expect(unregistered).toMatchObject({ gstin: null, pan: 'AAAPB1234C', stateName: '99' });
+		expect(unregistered).toMatchObject({ gstin: null, pan: 'AAAPB1234C', stateName: '99', abroad: null });
+		// Brief 26 revision 10, H1: a supplier outside India keeps its country and currency, and bills carry no GST.
+		const abroad = await service.create(
+			write({
+				legalName: 'DigitalOcean LLC',
+				kind: 'unregistered',
+				gstin: null,
+				stateCode: '96',
+				address: { line: '101 Avenue of the Americas', city: 'New York', pin: 'NY 10013' },
+				abroad: { countryCode: 'US', currency: 'USD' },
+			}),
+			null,
+		);
+		expect(abroad).toMatchObject({
+			stateCode: '96',
+			stateName: 'Outside India · United States',
+			abroad: { countryCode: 'US', currency: 'USD' },
+			taxType: 'none',
+		});
+		records.pop();
 		expect(records.map((r) => r.text)).toEqual([
 			expect.stringContaining(`(GSTIN ${SAME_PAN}, Bihar)`),
 			expect.stringContaining('(unregistered)'),
@@ -261,7 +280,7 @@ describe('suppliers', () => {
 		expect(records.at(-1)?.text).toContain('kind regular → unregistered');
 		await service.update('sup_y', write({ gstin: null, kind: 'regular', legalName: 'Supplier sup_y' }), 'u1');
 		expect(records.at(-1)?.text).toMatch(/changed supplier Supplier sup_y\.$/);
-		expect(saved).toHaveLength(5);
+		expect(saved).toHaveLength(6);
 		const unknownState = await service.create(write({ gstin: gstin('00AAAPB1234C1Z'), stateCode: '00' }), 'u1');
 		expect(unknownState.stateName).toBe('00');
 		expect(records.at(-1)?.text).toContain(', 00)');

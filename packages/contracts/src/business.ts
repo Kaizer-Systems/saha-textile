@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput, SavedAddressRow, SavedAddressWrite } from './address-book';
 import { Id, IsoDateTime, PriceINR } from './common';
-import { GstStateCode, Gstin, Pan } from './gst';
-import { IsoDate, Supplier, SupplierWrite } from './purchasing';
+import { Gstin, Pan } from './gst';
+import { IsoDate, Supplier, SupplierWrite, supplierPlaceIssues } from './purchasing';
 
 /**
  * Businesses: customers and suppliers as companies in one record (owner, 2026-11-20; brief bz01–bz06,
@@ -87,6 +87,8 @@ export const Business = z.object({
 	stateName: z.string(),
 	/** The registered address the supplier form keeps (line, city, PIN). */
 	registeredAddress: Supplier.shape.address,
+	/** Brief 26 revision 10, H1: a supplier outside India (the same field as the supplier form's). */
+	abroad: Supplier.shape.abroad,
 	/** Billing and delivery addresses for its orders, with the same rules as a customer's. */
 	addresses: z.array(SavedAddressRow).default([]),
 	contacts: z.array(BusinessContact).default([]),
@@ -114,8 +116,10 @@ export const BusinessWrite = z
 		kind: SupplierWrite.shape.kind,
 		gstin: Gstin.nullable().default(null),
 		pan: Pan.nullable().default(null),
-		stateCode: GstStateCode,
+		stateCode: SupplierWrite.shape.stateCode,
 		registeredAddress: SupplierWrite.shape.address,
+		/** H1: kept as the supplier form set it; the business form has no field of its own for it. */
+		abroad: SupplierWrite.shape.abroad,
 		contacts: z.array(BusinessContactWrite).max(20).default([]),
 		sellsToUs: z.boolean(),
 		/** Present when the business buys from us. */
@@ -144,6 +148,13 @@ export const BusinessWrite = z
 		}
 		if (value.gstin && value.gstin.slice(0, 2) !== value.stateCode) {
 			ctx.addIssue({ code: 'custom', path: ['stateCode'], message: 'state_differs_from_gstin' });
+		}
+		for (const issue of supplierPlaceIssues({ ...value, address: value.registeredAddress })) {
+			ctx.addIssue({
+				code: 'custom',
+				...issue,
+				path: issue.path[0] === 'address' ? ['registeredAddress', 'pin'] : issue.path,
+			});
 		}
 		if (!value.sellsToUs && !value.customer) {
 			ctx.addIssue({ code: 'custom', path: ['customer'], message: 'needs_a_role' });

@@ -44,9 +44,47 @@ export type PurchaseTaxType = z.infer<typeof PurchaseTaxType>;
 export const SupplierAddress = z.object({
 	line: z.string().trim().min(1).max(300),
 	city: z.string().trim().max(80).default(''),
-	pin: z.string().regex(/^\d{6}$/, { message: 'pin_shape' }),
+	/** A PIN of six digits in India; abroad, the postal code as written there (or none). */
+	pin: z
+		.string()
+		.trim()
+		.regex(/^[A-Za-z0-9 -]{0,12}$/, { message: 'pin_shape' }),
 });
 export type SupplierAddress = z.infer<typeof SupplierAddress>;
+
+/** GST's code for a place outside India ("Other Countries"); never offered among the States. */
+export const OUTSIDE_INDIA_STATE = '96';
+
+/**
+ * Brief 26 revision 10, H1: a supplier outside India. It has no GSTIN or State; its bills are an import of services, so
+ * the GST is ours to pay under reverse charge, always IGST. It bills in its own currency.
+ */
+export const SupplierAbroad = z.object({
+	/** ISO 3166 country code ("US"). */
+	countryCode: z.string().regex(/^[A-Z]{2}$/, { message: 'country_shape' }),
+	/** ISO 4217 currency it bills in ("USD"). */
+	currency: z.string().regex(/^[A-Z]{3}$/, { message: 'currency_shape' }),
+});
+export type SupplierAbroad = z.infer<typeof SupplierAbroad>;
+
+/** The supplier's place rules shared by the supplier and business forms (H1): India needs a State and a 6-digit PIN. */
+export function supplierPlaceIssues(value: {
+	abroad?: SupplierAbroad | null;
+	kind: SupplierKind;
+	gstin: string | null;
+	stateCode: string;
+	address: { pin: string };
+}): { path: string[]; message: string }[] {
+	if (value.abroad) {
+		const issues: { path: string[]; message: string }[] = [];
+		if (value.kind !== 'unregistered' || value.gstin)
+			issues.push({ path: ['kind'], message: 'abroad_has_no_gstin' });
+		if (value.stateCode !== OUTSIDE_INDIA_STATE) issues.push({ path: ['stateCode'], message: 'abroad_state' });
+		return issues;
+	}
+	if (value.stateCode === OUTSIDE_INDIA_STATE) return [{ path: ['abroad'], message: 'abroad_needs_country' }];
+	return /^\d{6}$/.test(value.address.pin) ? [] : [{ path: ['address', 'pin'], message: 'pin_shape' }];
+}
 
 export const Supplier = z.object({
 	id: Id,
@@ -59,6 +97,8 @@ export const Supplier = z.object({
 	/** The State's name, from its code (shown in lists and on the supplier page). */
 	stateName: z.string(),
 	address: SupplierAddress,
+	/** H1: outside India, with its country and the currency it bills in; null for a supplier in India. */
+	abroad: SupplierAbroad.nullable().optional(),
 	contactName: z.string().nullable(),
 	phone: z.string().nullable(),
 	email: z.string().nullable(),
@@ -80,8 +120,10 @@ export const SupplierWrite = z
 		kind: SupplierKind,
 		gstin: Gstin.nullable().default(null),
 		pan: Pan.nullable().default(null),
-		stateCode: GstStateCode,
+		/** A State in India; abroad, OUTSIDE_INDIA_STATE. */
+		stateCode: z.union([GstStateCode, z.literal(OUTSIDE_INDIA_STATE)]),
 		address: SupplierAddress,
+		abroad: SupplierAbroad.nullable().optional(),
 		contactName: OptionalText(120),
 		phone: OptionalText(30),
 		email: z
@@ -104,6 +146,7 @@ export const SupplierWrite = z
 		if (value.gstin && value.gstin.slice(0, 2) !== value.stateCode) {
 			ctx.addIssue({ code: 'custom', path: ['stateCode'], message: 'state_differs_from_gstin' });
 		}
+		for (const issue of supplierPlaceIssues(value)) ctx.addIssue({ code: 'custom', ...issue });
 	});
 export type SupplierWrite = z.infer<typeof SupplierWrite>;
 

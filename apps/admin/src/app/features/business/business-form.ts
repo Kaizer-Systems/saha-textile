@@ -35,6 +35,7 @@ import type {
 	BusinessStanding,
 	BusinessType,
 	BusinessWrite,
+	SupplierAbroad,
 	SupplierGstinCheck,
 	SupplierKind,
 } from '@saha-textile/contracts';
@@ -94,6 +95,12 @@ export class BusinessForm {
 	readonly zoneRows = computed(() =>
 		[...(this.zones.data() ?? [])].sort((a, b) => (a.system ? -1 : b.system ? 1 : a.name.localeCompare(b.name))),
 	);
+
+	/**
+	 * Brief 26 revision 10, H1: a supplier outside India, as the supplier form set it. This form has no field of its
+	 * own for it, so it keeps it and shows where the business is in words.
+	 */
+	readonly abroad = signal<{ value: SupplierAbroad; place: string } | null>(null);
 
 	private readonly fb = inject(FormBuilder).nonNullable;
 	readonly form = this.fb.group({
@@ -185,6 +192,13 @@ export class BusinessForm {
 
 	private fill(business: Business): void {
 		const customer = business.roles.customer;
+		this.abroad.set(business.abroad ? { value: business.abroad, place: business.stateName } : null);
+		// Abroad, the postal code is the country's own, not a six-digit PIN.
+		this.form.controls.pin.setValidators(
+			business.abroad
+				? [Validators.pattern(/^[A-Za-z0-9 -]{0,12}$/)]
+				: [Validators.required, Validators.pattern(/^\d{6}$/)],
+		);
 		this.contacts.clear();
 		for (const contact of business.contacts) this.contacts.push(this.contactGroup(contact));
 		if (!business.contacts.length) this.contacts.push(this.contactGroup());
@@ -428,6 +442,7 @@ export class BusinessForm {
 			pan: gstin ? gstin.slice(2, 12) : text(value.pan.toUpperCase()),
 			stateCode: gstin ? gstin.slice(0, 2) : value.stateCode,
 			registeredAddress: { line: value.line.trim(), city: value.city.trim(), pin: value.pin.trim() },
+			abroad: this.abroad()?.value ?? null,
 			contacts: value.contacts
 				.filter((contact) => contact.name.trim())
 				.map((contact) => ({

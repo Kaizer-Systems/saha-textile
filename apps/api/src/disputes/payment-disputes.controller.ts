@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
 	ChargebackWriteOffWrite,
+	DisputeLostPreviewQuery,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
@@ -26,8 +27,8 @@ export class PaymentDisputesController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('order.index')
 	@ApiOperation({ operationId: 'listOrderDisputes', summary: 'An order’s payment disputes and chargebacks' })
-	list(@Param('id') id: string) {
-		return this.disputes.listForOrder(id);
+	list(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.disputes.orderView(id, principal);
 	}
 
 	@Get('disputes/open')
@@ -48,6 +49,20 @@ export class PaymentDisputesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.disputes.open(id, body, principal?.userId ?? null);
+	}
+
+	@Get('disputes/:id/lost-preview')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'previewLostDispute',
+		summary: 'What recording a lost dispute would settle, before it is saved (wallet brief W16)',
+	})
+	lostPreview(
+		@Param('id') id: string,
+		@Query(new ZodValidationPipe(DisputeLostPreviewQuery)) query: DisputeLostPreviewQuery,
+	) {
+		return this.disputes.lostPreview(id, query.creditNoteId ?? null);
 	}
 
 	@Post('disputes/:id/confirm')

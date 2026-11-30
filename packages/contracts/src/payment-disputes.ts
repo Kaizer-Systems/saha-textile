@@ -195,4 +195,28 @@ export const ChargebackWriteOffWrite = z.object({
 export type ChargebackWriteOffWrite = z.infer<typeof ChargebackWriteOffWrite>;
 
 export const ChargebackWriteOffApprove = z.object({ version: z.number().int().nonnegative(), on: IsoDate });
+
+/**
+ * Wallet brief W16: what recording a lost dispute would settle, before it is saved: what the customer was owed, taken
+ * in turn from the wallet hold, an advance, the credit note chosen, and the rest owed; and the gap to the rupees held.
+ */
+export const DisputeLostPreview = z.object({
+	owedINR: Rupees,
+	walletINR: Rupees,
+	advanceINR: Rupees,
+	creditNoteINR: Rupees,
+	receivableINR: Rupees,
+	differenceINR: z.number(),
+});
+export type DisputeLostPreview = z.infer<typeof DisputeLostPreview>;
+
+/** Wallet brief W13–W17: an order's disputes, and whether the one looking may approve a write-off (a super admin). */
+export const OrderDisputesView = z.object({
+	disputes: z.array(PaymentDispute),
+	canApproveWriteOff: z.boolean(),
+});
+export type OrderDisputesView = z.infer<typeof OrderDisputesView>;
+
+export const DisputeLostPreviewQuery = z.object({ creditNoteId: Id.optional() });
+export type DisputeLostPreviewQuery = z.infer<typeof DisputeLostPreviewQuery>;
 export type ChargebackWriteOffApprove = z.infer<typeof ChargebackWriteOffApprove>;

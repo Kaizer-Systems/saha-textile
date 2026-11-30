@@ -25,7 +25,16 @@ import type {
 	EWayBillWrite,
 	InvoiceAddressWrite,
 	ManualPaymentWrite,
+	ChargebackRecoveryWrite,
+	ChargebackWriteOffApprove,
+	ChargebackWriteOffWrite,
+	DisputeLostPreview,
+	OrderDisputesView,
 	OrderWalletEntry,
+	PaymentDispute,
+	PaymentDisputeCloseWrite,
+	PaymentDisputeConfirmWrite,
+	PaymentDisputeOpenWrite,
 	PaypalRefund,
 	PaypalRefundWrite,
 	MarkPaymentReceivedWrite,
@@ -198,6 +207,48 @@ export class OrdersGateway {
 		return this.http.post<PaypalRefund>(this.api(`/${this.id(id)}/paypal-refunds`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
+	/* Wallet brief W13–W18: PayPal disputes and chargebacks on the order. */
+	private readonly dispute = (id: string, path = '') =>
+		`${runtimeConfig.apiUrl}/admin/disputes/${encodeURIComponent(id)}${path}`;
+
+	disputes(id: string): Observable<OrderDisputesView> {
+		return this.http.get<OrderDisputesView>(this.api(`/${this.id(id)}/disputes`));
+	}
+
+	recordDispute(id: string, body: PaymentDisputeOpenWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.api(`/${this.id(id)}/disputes`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	confirmDispute(disputeId: string, body: PaymentDisputeConfirmWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/confirm'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	lostPreview(disputeId: string, creditNoteId: string | null): Observable<DisputeLostPreview> {
+		return this.http.get<DisputeLostPreview>(this.dispute(disputeId, '/lost-preview'), {
+			params: creditNoteId ? { creditNoteId } : {},
+		});
+	}
+
+	closeDispute(disputeId: string, body: PaymentDisputeCloseWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/close'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	recoverDispute(disputeId: string, body: ChargebackRecoveryWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/recoveries'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	writeOffDispute(disputeId: string, body: ChargebackWriteOffWrite): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/write-off'), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	approveDisputeWriteOff(disputeId: string, body: ChargebackWriteOffApprove): Observable<PaymentDispute> {
+		return this.http.post<PaymentDispute>(
+			this.dispute(disputeId, '/write-off/approve'),
+			body,
+			PAGE_EXPLAINS_ERRORS,
+		);
+	}
+
 	recordPayment(id: string, body: ManualPaymentWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/payments`), body, PAGE_EXPLAINS_ERRORS);
 	}
@@ -320,16 +371,20 @@ export function injectAdminOrderQuery(id: () => string | null) {
 	}));
 }
 
-/** Wallet brief W12: the order's wallet entries and its PayPal refund records, for the Payments card's rows. */
-export function injectOrderRefundsQuery(id: () => string | null) {
+/**
+ * Wallet brief W12–W17: the order's wallet entries, its PayPal refund records and its disputes, for the Payments card's
+ * rows and blocks.
+ */
+export function injectOrderMoneyQuery(id: () => string | null) {
 	const gateway = inject(OrdersGateway);
 	return injectQuery(() => ({
-		queryKey: [...ORDERS_KEY, 'refund-rows', id()],
+		queryKey: [...ORDERS_KEY, 'money', id()],
 		queryFn: () =>
 			firstValueFrom(
 				forkJoin({
 					walletEntries: gateway.walletEntries(id() as string),
 					paypalRefunds: gateway.paypalRefunds(id() as string),
+					disputes: gateway.disputes(id() as string),
 				}),
 			),
 		enabled: !!id(),

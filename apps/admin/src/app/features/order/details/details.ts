@@ -9,7 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
-import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderRefundsQuery } from '@core/orders/orders.gateway';
+import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
@@ -17,6 +17,8 @@ import { askConfirmComment, askReason } from '@features/purchasing/shared/popups
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
+import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
+import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
@@ -26,7 +28,7 @@ import { OrderRequestPopup } from './order-request-popup';
 import { OrderReturnsCard } from './order-returns';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
 import { OrderShipsFromCard } from './order-ships-from';
-import { OrderStatusPopup, parcelShort, parcelStatusOf } from './order-status-popup';
+import { OrderStatusPopup, indiaToday, parcelShort, parcelStatusOf } from './order-status-popup';
 
 import type {
 	AdminOrderDetail,
@@ -35,6 +37,7 @@ import type {
 	OrderHistoryEntry,
 	OrderLine,
 	OrderPayment,
+	PaymentDispute,
 	PaymentRequest,
 	Shipment,
 } from '@saha-textile/contracts';
@@ -82,6 +85,7 @@ function firstName(name: string): string {
 		OrderShipsFromCard,
 		OrderInvoicesCard,
 		OrderReturnsCard,
+		OrderDisputes,
 	],
 })
 export class Details {
@@ -137,11 +141,48 @@ export class Details {
 			),
 	);
 	/** Wallet brief W12: the order's wallet entries (refunds in carry what a cancel kept) and its PayPal refund records. */
-	private readonly refundRows = injectOrderRefundsQuery(() => this.id());
+	private readonly moneyRows = injectOrderMoneyQuery(() => this.id());
 	readonly walletRefunds = computed(() =>
-		(this.refundRows.data()?.walletEntries ?? []).filter((entry) => entry.kind === 'refund' && entry.amountINR > 0),
+		(this.moneyRows.data()?.walletEntries ?? []).filter((entry) => entry.kind === 'refund' && entry.amountINR > 0),
 	);
-	readonly paypalRefunds = computed(() => this.refundRows.data()?.paypalRefunds ?? []);
+	readonly paypalRefunds = computed(() => this.moneyRows.data()?.paypalRefunds ?? []);
+	/** Wallet brief W13–W17: the order's disputes, and whether the one looking may approve a write-off. */
+	readonly disputes = computed(() => this.moneyRows.data()?.disputes.disputes ?? []);
+	readonly canApproveWriteOff = computed(() => !!this.moneyRows.data()?.disputes.canApproveWriteOff);
+	/** W13/W15: a draft to confirm or an open case, said at the top of the order. */
+	readonly disputeAlerts = computed(() => {
+		const name = this.order()?.buyer?.name ?? '';
+		return this.disputes()
+			.filter((dispute) => dispute.status === 'draft' || dispute.status === 'open')
+			.map((dispute) => {
+				const open = dispute.status === 'open';
+				const wallet = dispute.walletHeldINR > 0 ? rupees(dispute.walletHeldINR) : null;
+				return {
+					id: dispute.id,
+					open,
+					lead: open
+						? this.t('dsp_alert_open_lead', {
+								what: this.t(`dsp_what_${dispute.kind}`),
+								amount: rupees(dispute.heldINR ?? 0),
+								date: this.day(dispute.openedOn),
+							})
+						: this.t('dsp_alert_draft_lead'),
+					text: this.t(`dsp_alert_${open ? 'open' : 'draft'}${wallet ? '_wallet' : ''}`, {
+						amount: wallet,
+						name,
+					}),
+				};
+			});
+	});
+	/** W17: what lost disputes still leave the customer owing (owed less payments back and approved write-offs). */
+	readonly owedAfterDispute = computed(() =>
+		this.disputes().reduce((sum, dispute) => {
+			if (dispute.status !== 'lost') return sum;
+			const back = dispute.recoveries.reduce((total, r) => total + r.amountINR, 0);
+			const written = dispute.writeOff?.approvedAt ? dispute.writeOff.amountINR : 0;
+			return Math.round((sum + (dispute.close?.receivableINR ?? 0) - back - written) * 100) / 100;
+		}, 0),
+	);
 	readonly needsInvoiceAddress = computed(() => !!this.detail()?.attention.includes('invoiceAddressNeeded'));
 
 	/**
@@ -320,6 +361,24 @@ export class Details {
 					amount: rupees(num('amountINR') ?? 0),
 				},
 			);
+		} else if (entry.kind === 'dispute' && entry.to) {
+			// Wallet brief W15/W17: a dispute's stage, for staff only.
+			lead = t(`ord_hist_dispute_${entry.to}`);
+			const amount = (key: string) => rupees(num(key) ?? 0);
+			text = [
+				entry.to === 'open'
+					? t('ord_hist_dispute_held', { amount: amount('heldINR'), caseId: str('caseId') })
+					: '',
+				entry.to === 'draft' ? t('ord_hist_dispute_case', { caseId: str('caseId') }) : '',
+				entry.to === 'won' ? t('ord_hist_dispute_back', { amount: amount('backINR') }) : '',
+				entry.to === 'lost' && num('owedINR') ? t('ord_hist_dispute_owed', { amount: amount('owedINR') }) : '',
+				entry.to === 'lost' && num('walletINR')
+					? t('ord_hist_dispute_wallet', { amount: amount('walletINR') })
+					: '',
+				num('amountINR') !== null ? amount('amountINR') : '',
+			]
+				.filter(Boolean)
+				.join(' · ');
 		} else if (entry.kind === 'shipment' && str('parcel')) {
 			// OD11: one parcel left, moved on, or took an extra delivery charge for the split.
 			lead = str('parcel');
@@ -693,6 +752,38 @@ export class Details {
 		});
 		await (popup.componentInstance as OrderPaypalRefundPopup).start(detail);
 		if (await popup.result.catch(() => null)) await this.refresh('ppr_recorded');
+	}
+
+	/** W14: a case recorded by hand. */
+	recordDispute(): Promise<void> {
+		return this.disputePopup('record', null);
+	}
+
+	/** W13–W18: what a dispute block asked for; a write-off approval needs no popup. */
+	async onDisputeAction(action: DisputeAction): Promise<void> {
+		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
+		this.busy.set('approve');
+		try {
+			await firstValueFrom(
+				this.gateway.approveDisputeWriteOff(action.dispute.id, {
+					version: action.dispute.version,
+					on: indiaToday(),
+				}),
+			);
+			await this.refresh('dsp_approved');
+		} catch (error) {
+			this.notifier.showError(apiProblem(error, this.t('ord_action_failed')));
+		} finally {
+			this.busy.set(null);
+		}
+	}
+
+	private async disputePopup(mode: DisputePopupMode, dispute: PaymentDispute | null): Promise<void> {
+		const detail = this.detail();
+		if (!detail) return;
+		const popup = this.modals.open(OrderDisputePopup, { centered: true, size: 'lg', windowClass: 'theme-modal' });
+		await (popup.componentInstance as OrderDisputePopup).start(mode, detail, dispute);
+		if (await popup.result.catch(() => null)) await this.refresh('dsp_saved');
 	}
 
 	/** A staff member's first name for a W12 row, or a dash when the order doesn't name them. */

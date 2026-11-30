@@ -306,6 +306,8 @@ export const OrderHistoryEntry = z.object({
 		'shipment',
 		'closed',
 		'coupon',
+		/** Wallet brief W15/W17: a payment dispute's stage (staff only). */
+		'dispute',
 	]),
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),

@@ -12,8 +12,12 @@ import {
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
+	type CreditNote,
 	type CreditNoteRefund,
+	type DisputeLostPreview,
 	type Order,
+	type OrderDisputesView,
+	type OrderHistoryEntry,
 	type OrderPayment,
 	PaymentDispute,
 	type PaymentDisputeCloseWrite,
@@ -37,6 +41,7 @@ import {
 	istDay,
 	ledgerClass,
 	type LocationRepository,
+	type LostSplit,
 	lostSplit,
 	type MoneyLandingRepository,
 	type OrderPaymentRepository,
@@ -99,7 +104,7 @@ export interface DisputeNotice {
 export class PaymentDisputesService {
 	constructor(
 		@Inject(PAYMENT_DISPUTE_REPOSITORY) private readonly records: PaymentDisputeRepository,
-		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
+		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById' | 'update'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'findByGatewayReference' | 'save'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly vouchers: Pick<RefundVoucherRepository, 'listForOrder'>,
@@ -118,6 +123,15 @@ export class PaymentDisputesService {
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
 		return this.records.listForOrder(orderId);
+	}
+
+	/** Wallet brief W13–W17: the order page's disputes, and whether the one looking may approve a write-off. */
+	async orderView(orderId: string, principal?: AuthenticatedPrincipal): Promise<OrderDisputesView> {
+		const [disputes, canApproveWriteOff] = await Promise.all([
+			this.records.listForOrder(orderId),
+			this.ledger.isSuperAdmin(principal),
+		]);
+		return { disputes, canApproveWriteOff };
 	}
 
 	/** Drafts and open disputes, oldest first: the staff worklist (and the list for the year-end note). */
@@ -155,6 +169,7 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
+			await this.noteOnOrder(order, record, 'open', { heldINR: write.heldINR }, actorId, at, context);
 			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
 			return record;
 		});
@@ -193,6 +208,7 @@ export class PaymentDisputesService {
 				updatedAt: at,
 			});
 			await this.insert(record, context);
+			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context);
 			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
 			return record;
 		});
@@ -225,8 +241,53 @@ export class PaymentDisputesService {
 				confirmedBy: actorId,
 				updatedAt: at,
 			});
+			await this.noteOnOrder(order, next, 'open', { heldINR: write.heldINR }, actorId, at, context);
 			return this.save(next, write.version, context);
 		});
+	}
+
+	/**
+	 * Stage 3, lost: what the customer was owed for the disputed payment, and where each part is settled (lostSplit): the
+	 * wallet money still held, the payment still an advance when nothing is invoiced, the credit note chosen, the rest owed.
+	 */
+	private async lostSettlement(
+		record: PaymentDispute,
+		creditNoteId: string | null,
+	): Promise<{ owedINR: number; split: LostSplit; payment: OrderPayment; note: CreditNote | null }> {
+		const payment = (await this.payments.listByOrder(record.orderId)).find(
+			(p) => p.id === record.paymentId,
+		) as OrderPayment;
+		const invoiced = (await this.invoices.listForOrder(record.orderId)).some((i) => i.status === 'issued');
+		const advance =
+			!invoiced && payment.state === 'received'
+				? refundLeft(payment, await this.vouchers.listForOrder(record.orderId)).inrPaise / 100
+				: 0;
+		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
+		if (
+			creditNoteId &&
+			(!note || note.orderId !== record.orderId || note.status !== 'issued' || note.refund?.status !== 'due')
+		)
+			throw refuse('payment_dispute_note_not_open');
+		const owedINR = disputedShareINR(payment, record.amount);
+		return {
+			owedINR,
+			payment,
+			note,
+			split: lostSplit({
+				owedINR,
+				walletLeftINR: record.walletHeldINR,
+				advanceINR: advance,
+				creditNoteINR: note?.totalINR ?? 0,
+			}),
+		};
+	}
+
+	/** Wallet brief W16: the lost dispute's settlement, shown in the popup before it is saved. Nothing is written. */
+	async lostPreview(id: string, creditNoteId: string | null): Promise<DisputeLostPreview> {
+		const record = await this.get(id);
+		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
+		const { owedINR, split } = await this.lostSettlement(record, creditNoteId);
+		return { owedINR, ...split, differenceINR: round2(record.heldINR - owedINR) };
 	}
 
 	/** Stage 3: won (the money back out of the hold) or lost (it becomes the customer's refund). */
@@ -249,6 +310,7 @@ export class PaymentDisputesService {
 					context,
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
+				await this.noteOnOrder(order, record, 'won', { backINR: write.backINR }, actorId, at, context);
 				const close = {
 					...write,
 					voucherId: voucher,
@@ -262,27 +324,7 @@ export class PaymentDisputesService {
 					context,
 				);
 			});
-		const payment = (await this.payments.listByOrder(order.id)).find(
-			(p) => p.id === record.paymentId,
-		) as OrderPayment;
-		const invoiced = (await this.invoices.listForOrder(order.id)).some((i) => i.status === 'issued');
-		const advance =
-			!invoiced && payment.state === 'received'
-				? refundLeft(payment, await this.vouchers.listForOrder(order.id)).inrPaise / 100
-				: 0;
-		const note = write.creditNoteId ? await this.notes.get(write.creditNoteId) : null;
-		if (
-			write.creditNoteId &&
-			(!note || note.orderId !== order.id || note.status !== 'issued' || note.refund?.status !== 'due')
-		)
-			throw refuse('payment_dispute_note_not_open');
-		const owedINR = disputedShareINR(payment, record.amount);
-		const split = lostSplit({
-			owedINR,
-			walletLeftINR: record.walletHeldINR,
-			advanceINR: advance,
-			creditNoteINR: note?.totalINR ?? 0,
-		});
+		const { owedINR, split, payment, note } = await this.lostSettlement(record, write.creditNoteId);
 		const walletLedger: Ref =
 			split.walletINR > 0
 				? {
@@ -357,6 +399,15 @@ export class PaymentDisputesService {
 				at,
 				by: actorId,
 			};
+			await this.noteOnOrder(
+				order,
+				record,
+				'lost',
+				{ owedINR: split.receivableINR, walletINR: split.walletINR },
+				actorId,
+				at,
+				context,
+			);
 			return this.save({ ...record, status: 'lost', walletHeldINR: 0, close }, write.version, context);
 		});
 	}
@@ -380,6 +431,15 @@ export class PaymentDisputesService {
 				'chargebackRecovery',
 			);
 			const recovery = { ...write, voucherId: voucher, at: now.toISOString(), by: actorId };
+			await this.noteOnOrder(
+				await this.order(record.orderId),
+				record,
+				'recovery',
+				{ amountINR: write.amountINR },
+				actorId,
+				recovery.at,
+				context,
+			);
 			const { version: _version, ...entry } = recovery;
 			return this.save({ ...record, recoveries: [...record.recoveries, entry] }, write.version, context);
 		});
@@ -412,7 +472,18 @@ export class PaymentDisputesService {
 			},
 		};
 		if (!(await this.ledger.isSuperAdmin(principal)))
-			return this.tx.withTransaction((context) => this.save(asked, write.version, context));
+			return this.tx.withTransaction(async (context) => {
+				await this.noteOnOrder(
+					await this.order(record.orderId),
+					record,
+					'writeOffAsked',
+					{ amountINR: owing },
+					by,
+					at,
+					context,
+				);
+				return this.save(asked, write.version, context);
+			});
 		return this.approved(asked, write.version, istDay(now), by, at);
 	}
 
@@ -443,6 +514,15 @@ export class PaymentDisputesService {
 				context,
 				'chargebackWriteOff',
 			);
+			await this.noteOnOrder(
+				await this.order(record.orderId),
+				record,
+				'writtenOff',
+				{ amountINR: writeOff.amountINR },
+				by,
+				at,
+				context,
+			);
 			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
 				caseId: record.caseId,
 				amountINR: writeOff.amountINR,
@@ -458,6 +538,33 @@ export class PaymentDisputesService {
 	}
 
 	/* ------------------------------------------------------------------ helpers */
+
+	/**
+	 * Wallet brief W15/W17: the order's History says what happened to the case (staff only; the customer is never
+	 * told). Written in the same transaction as the step itself.
+	 */
+	private async noteOnOrder(
+		order: Order,
+		record: PaymentDispute,
+		to: 'draft' | 'open' | 'won' | 'lost' | 'recovery' | 'writeOffAsked' | 'writtenOff',
+		detail: Record<string, number>,
+		by: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<void> {
+		const entry: OrderHistoryEntry = {
+			at,
+			by,
+			byName: null,
+			kind: 'dispute',
+			from: null,
+			to,
+			comment: null,
+			messages: [],
+			detail: { caseId: record.caseId, kind: record.kind, ...detail },
+		};
+		await this.orders.update({ ...order, history: [...order.history, entry] }, order.revision, context);
+	}
 
 	/** What a lost dispute still leaves the customer owing: the receivable less what came back and was written off. */
 	private owing(record: PaymentDispute): number {

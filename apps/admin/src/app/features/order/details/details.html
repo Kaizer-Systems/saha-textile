@@ -21,7 +21,21 @@
 <div class="container-fluid">
 	<div class="row g-2">
 		<div class="col-xxl-9">
-			@if (needsInvoiceAddress()) {
+			<!-- Wallet brief W13/W15: a dispute to confirm (warning) or one open (danger), at the top of the order. -->
+			@for (alert of disputeAlerts(); track alert.id) {
+			<div
+				class="alert d-flex align-items-start gap-2"
+				[class.alert-warning]="!alert.open"
+				[class.alert-danger]="alert.open"
+				role="alert"
+			>
+				<i [class]="(alert.open ? 'ri-scales-3-line' : 'ri-error-warning-line') + ' mt-1'"></i>
+				<div>
+					<b>{{ alert.lead }}</b>
+					{{ alert.text }}
+				</div>
+			</div>
+			} @if (needsInvoiceAddress()) {
 			<div
 				class="alert alert-warning d-flex align-items-start gap-2"
 				role="alert"
@@ -466,6 +480,16 @@
 								{{ 'ord_request_online' | transloco }}
 							</button>
 							} @if (paypalPaid()) {
+							<!-- Wallet brief W14: a case PayPal's notices and the hourly check didn't bring in. -->
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-outline btn-sm"
+								(click)="recordDispute()"
+							>
+								<i class="ri-scales-3-line me-1"></i>
+								{{ 'dsp_record_button' | transloco }}
+							</button>
 							<!-- Wallet brief W11: a refund staff made inside PayPal, recorded for the books. -->
 							<button
 								*hasPermission="'accounts.post'"
@@ -479,6 +503,13 @@
 							}
 						</div>
 					</div>
+					<app-order-disputes
+						[disputes]="disputes()"
+						[payments]="d.payments"
+						[staff]="staffNames()"
+						[canApprove]="canApproveWriteOff()"
+						(act)="onDisputeAction($event)"
+					/>
 					<!-- pl01–pl05: the gateway's own request, our link beside it, and what has happened so far. -->
 					@for (request of requests(); track request.id) { @let paid = request.status === 'paid'; @let lapsed
 					= request === lapsedRequest() && (o.balance?.dueINR ?? 0) > 0;
@@ -1200,6 +1231,12 @@
 							<li class="d-flex justify-content-between">
 								<span class="text-muted">{{ 'ord_pay_paid_ahead' | transloco }}</span>
 								<span>{{ balance.paidAheadINR | rupees }}</span>
+							</li>
+							} @if (owedAfterDispute() > 0) {
+							<!-- Wallet brief W17: what a lost dispute left the customer owing, in red until nothing is left. -->
+							<li class="d-flex justify-content-between">
+								<span class="text-muted">{{ 'dsp_summary_owed' | transloco }}</span>
+								<b class="text-danger">{{ owedAfterDispute() | rupees }}</b>
 							</li>
 							}
 						</ul>

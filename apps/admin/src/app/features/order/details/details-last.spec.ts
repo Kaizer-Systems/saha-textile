@@ -22,10 +22,17 @@ const h = vi.hoisted(() => ({
 	refetch: vi.fn(async () => ({ data: undefined as unknown })),
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
-const refundRows = signal<{ walletEntries: unknown[]; paypalRefunds: unknown[] } | undefined>(undefined);
+const moneyRows = signal<
+	| {
+			walletEntries: unknown[];
+			paypalRefunds: unknown[];
+			disputes?: { disputes: unknown[]; canApproveWriteOff: boolean };
+	  }
+	| undefined
+>(undefined);
 vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
-	injectOrderRefundsQuery: (id: () => string | null) => (id(), { data: refundRows }),
+	injectOrderMoneyQuery: (id: () => string | null) => (id(), { data: moneyRows }),
 	injectAdminOrderQuery: (id: () => string | null) => (
 		id(),
 		{ data, isPending: () => false, isError: () => false, refetch: h.refetch }
@@ -120,6 +127,7 @@ function render(options: { lang?: string; popups?: unknown[] } = {}) {
 		}),
 	};
 	const gateway = {
+		approveDisputeWriteOff: vi.fn(() => of({})),
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
@@ -161,7 +169,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	data.set(undefined);
-	refundRows.set(undefined);
+	moneyRows.set(undefined);
 	h.reason = 'Called the buyer';
 	h.comment = null;
 	h.invalidate.mockClear();
@@ -631,7 +639,7 @@ describe('the order page: actions', () => {
 	it('records a refund made in PayPal on a PayPal order, and lists wallet and PayPal refunds (wallet brief W11, W12)', async () => {
 		const paypal = { id: 'p1', method: 'gateway', state: 'received', gateway: { id: 'paypal' } };
 		data.set(detail({}, { payments: [paypal], staff: { adm_1: 'Meera Sen' } }));
-		refundRows.set({
+		moneyRows.set({
 			walletEntries: [
 				{ id: 'w1', kind: 'refund', amountINR: 9_964 },
 				{ id: 'w2', kind: 'spent', amountINR: -500 },
@@ -652,12 +660,104 @@ describe('the order page: actions', () => {
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
 		// A rupee order, and before anything is read: no PayPal button, no rows.
 		data.set(detail({}, { payments: [{ ...paypal, gateway: { id: 'ccavenue' } }] }));
-		refundRows.set(undefined);
+		moneyRows.set(undefined);
 		expect([page.paypalPaid(), page.walletRefunds(), page.paypalRefunds()]).toEqual([false, [], []]);
 		data.set(undefined);
 		expect(page.paypalPaid()).toBe(false);
 		await page.recordPaypalRefund();
 		expect(modals.open).toHaveBeenCalledTimes(1);
+	});
+
+	it('says disputes at the top, owes what lost ones leave, and opens each dispute step (wallet brief W13–W18)', async () => {
+		data.set(detail({ buyer: { name: 'Kavya Sharma' } }));
+		const draft = {
+			id: 'd1',
+			status: 'draft',
+			kind: 'dispute',
+			walletHeldINR: 0,
+			heldINR: null,
+			openedOn: '2026-11-30',
+			recoveries: [],
+		};
+		const open = { ...draft, id: 'd2', status: 'open', walletHeldINR: 4_680, heldINR: 10_291 };
+		const openNoFigures = { ...draft, id: 'd7', status: 'open', heldINR: null };
+		const lost = {
+			...draft,
+			id: 'd3',
+			status: 'lost',
+			version: 5,
+			close: { receivableINR: 5_500 },
+			recoveries: [{ amountINR: 2_200 }],
+			writeOff: { amountINR: 3_300, approvedAt: '2027-01-07T05:00:00.000Z' },
+		};
+		const owing = { ...lost, id: 'd4', writeOff: null };
+		const won = { ...draft, id: 'd5', status: 'won' };
+		const noClose = { ...lost, id: 'd6', close: null, recoveries: [], writeOff: null };
+		moneyRows.set({
+			walletEntries: [],
+			paypalRefunds: [],
+			disputes: { disputes: [draft, open, lost, owing, won, noClose, openNoFigures], canApproveWriteOff: true },
+		});
+		const { page, notifier, gateway, modals } = render({ popups: [{ id: 'd1' }] });
+		expect(page.canApproveWriteOff()).toBe(true);
+		expect(page.disputeAlerts().map((a) => [a.id, a.open, a.text.split('(')[0]])).toEqual([
+			['d1', false, 'dsp_alert_draft'],
+			['d2', true, 'dsp_alert_open_wallet'],
+			['d7', true, 'dsp_alert_open'],
+		]);
+		expect(page.owedAfterDispute()).toBe(3_300);
+		await page.recordDispute();
+		await page.onDisputeAction({ kind: 'close', dispute: open as never });
+		expect(modals.open).toHaveBeenCalledTimes(2);
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_saved');
+		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
+		expect(gateway.approveDisputeWriteOff).toHaveBeenCalledWith('d4', { version: 5, on: expect.any(String) });
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_approved');
+		gateway.approveDisputeWriteOff.mockReturnValueOnce(throwError(() => ({ status: 0 })));
+		await page.onDisputeAction({ kind: 'approve', dispute: owing as never });
+		expect(notifier.showError).toHaveBeenCalledWith('ord_action_failed');
+		expect(page.busy()).toBeNull();
+		const closed = render({ popups: [new Error('closed')] });
+		await closed.page.onDisputeAction({ kind: 'recovery', dispute: lost as never });
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		// No order read yet: nothing opens; no buyer name and no disputes: nothing said.
+		data.set(undefined);
+		moneyRows.set(undefined);
+		await page.recordDispute();
+		expect(modals.open).toHaveBeenCalledTimes(2);
+		expect([page.disputes(), page.canApproveWriteOff(), page.disputeAlerts(), page.owedAfterDispute()]).toEqual([
+			[],
+			false,
+			[],
+			0,
+		]);
+	});
+
+	it('words each dispute stage in History (W15, W17)', () => {
+		data.set(detail());
+		const { page } = render();
+		const line = (to: string, detail: Record<string, unknown>) =>
+			page.historyLine({
+				at: '2026-11-30T05:00:00.000Z',
+				by: null,
+				kind: 'dispute',
+				to,
+				detail,
+				messages: [],
+			} as never);
+		expect([
+			line('open', { heldINR: 10_291, caseId: 'PP-D-1' }).lead,
+			line('open', { heldINR: 10_291, caseId: 'PP-D-1' }).text,
+		]).toEqual(['ord_hist_dispute_open', 'ord_hist_dispute_held(₹10,291|PP-D-1)']);
+		expect(line('draft', { caseId: 'PP-D-1' }).text).toBe('ord_hist_dispute_case(PP-D-1)');
+		expect(line('won', { backINR: 10_228 }).text).toBe('ord_hist_dispute_back(₹10,228)');
+		expect(line('lost', { owedINR: 5_500, walletINR: 4_680 }).text).toBe(
+			'ord_hist_dispute_owed(₹5,500) · ord_hist_dispute_wallet(₹4,680)',
+		);
+		expect(line('lost', { owedINR: 0, walletINR: 0 }).text).toBe('');
+		expect(line('recovery', { amountINR: 2_200 }).text).toBe('₹2,200');
+		expect(line('open', {}).text).toBe('ord_hist_dispute_held(₹0|)');
+		expect(line(null as never, {}).lead).toBeNull();
 	});
 
 	it('status, comment, payment, request and invoice address popups: closed changes nothing, an answer refreshes', async () => {

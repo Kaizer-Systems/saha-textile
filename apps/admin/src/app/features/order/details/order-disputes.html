@@ -1,0 +1,95 @@
+@for (dispute of disputes(); track dispute.id) {
+<div class="mb-3 rounded border p-3">
+	<div class="d-flex justify-content-between align-items-center mb-2">
+		<h6 class="mb-0">
+			<i class="ri-scales-3-line me-1"></i>
+			{{ title(dispute) }}
+		</h6>
+		<div [class]="'status-' + pill(dispute)">
+			<span>{{ 'dsp_status_' + dispute.status | transloco }}</span>
+		</div>
+	</div>
+	<ul class="list-unstyled small mb-0">
+		@for (fact of facts(dispute); track fact.label) {
+		<li class="mb-1">
+			<span class="text-muted">{{ fact.label }}:</span>
+			{{ fact.value }}
+		</li>
+		}
+	</ul>
+	@if (dispute.status === 'draft') {
+	<div class="d-flex mt-3 flex-wrap gap-2">
+		<button
+			*hasPermission="'accounts.post'"
+			type="button"
+			class="btn btn-theme btn-sm"
+			(click)="act.emit({ kind: 'confirm', dispute })"
+		>
+			<i class="ri-check-double-line me-1"></i>
+			{{ 'dsp_confirm_button' | transloco }}
+		</button>
+	</div>
+	<p class="help-text mt-2 mb-0">{{ 'dsp_confirm_help' | transloco: { caseId: dispute.caseId } }}</p>
+	} @else if (dispute.status === 'open') {
+	<div class="d-flex mt-3 flex-wrap gap-2">
+		<button
+			*hasPermission="'accounts.post'"
+			type="button"
+			class="btn btn-theme btn-sm"
+			(click)="act.emit({ kind: 'close', dispute })"
+		>
+			<i class="ri-flag-line me-1"></i>
+			{{ 'dsp_end_button' | transloco }}
+		</button>
+	</div>
+	} @if (owed(dispute); as owing) {
+	<div class="mt-3 rounded border p-3">
+		<div class="d-flex justify-content-between align-items-center mb-2">
+			<h6 class="mb-0">{{ 'dsp_owed_title' | transloco }}</h6>
+			<b>{{ inr(owing.left) }}</b>
+		</div>
+		@if (owing.lines.length) {
+		<ul class="list-unstyled small mb-0">
+			@for (line of owing.lines; track $index) {
+			<li class="mb-1">{{ line }}</li>
+			}
+		</ul>
+		} @if (owing.left > 0) {
+		<div class="d-flex mt-3 flex-wrap gap-2">
+			<button
+				*hasPermission="'accounts.post'"
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="act.emit({ kind: 'recovery', dispute })"
+			>
+				<i class="ri-add-line me-1"></i>
+				{{ 'dsp_payment_back_button' | transloco }}
+			</button>
+			@if (owing.asked && canApprove()) {
+			<button
+				type="button"
+				class="btn btn-theme btn-sm"
+				(click)="act.emit({ kind: 'approve', dispute })"
+			>
+				<i class="ri-check-line me-1"></i>
+				{{ 'dsp_approve_button' | transloco }}
+			</button>
+			} @else if (!owing.asked) {
+			<button
+				*hasPermission="'accounts.post'"
+				type="button"
+				class="btn btn-outline btn-sm"
+				(click)="act.emit({ kind: 'writeOff', dispute })"
+			>
+				<i class="ri-delete-bin-line me-1"></i>
+				{{ 'dsp_write_off_button' | transloco }}
+			</button>
+			}
+		</div>
+		@if (owing.asked && !canApprove()) {
+		<p class="help-text mt-2 mb-0">{{ 'dsp_approve_help' | transloco }}</p>
+		} }
+	</div>
+	}
+</div>
+}

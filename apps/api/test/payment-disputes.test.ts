@@ -61,9 +61,12 @@ function setup(options: Options = {}) {
 	const paymentsSaved: unknown[] = [];
 	const paid: unknown[][] = [];
 	const logged: unknown[][] = [];
+	const orderUpdates: { history: { kind: string; to: string; detail: Record<string, unknown> }[] }[] = [];
 	const order = {
 		id: 'ord_1',
 		orderNumber: 'ST-2611-482190',
+		revision: 3,
+		history: [],
 		shipsFromLocationId: options.shipsFrom === undefined ? 'loc_bar' : options.shipsFrom,
 		buyer: {
 			kind: 'person',
@@ -92,7 +95,10 @@ function setup(options: Options = {}) {
 				return next;
 			},
 		} as never,
-		{ findById: async () => (options.noOrder ? null : order) } as never,
+		{
+			findById: async () => (options.noOrder ? null : order),
+			update: async (next: (typeof orderUpdates)[number]) => (orderUpdates.push(next), next),
+		} as never,
 		{
 			listByOrder: async () => payments,
 			findByGatewayReference: async (_g: string, reference: string) =>
@@ -136,7 +142,9 @@ function setup(options: Options = {}) {
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{ gatewayClearing: async (...args: unknown[]) => (asked.push(args), options.clearing ?? null) },
 	);
-	return { service, records, posted, held, released, moves, paymentsSaved, paid, logged, asked };
+	/** The History line each step added to the order, as [stage, detail]. */
+	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
+	return { service, records, posted, held, released, moves, paymentsSaved, paid, logged, asked, history };
 }
 
 const code = (promise: Promise<unknown>) =>
@@ -316,6 +324,7 @@ describe('stage 3: the dispute ends', () => {
 				),
 			),
 		).toBe('payment_dispute_not_open');
+		expect(await code(made.service.lostPreview(record.id, null))).toBe('payment_dispute_not_open');
 		const nobody = setup({ customerId: null });
 		const other = await opened(nobody);
 		await nobody.service.close(
@@ -338,6 +347,16 @@ describe('stage 3: the dispute ends', () => {
 	it('closes lost: the wallet’s money taken back, then the advance, the rest owed by the customer', async () => {
 		const made = setup({ walletEntries: [{ kind: 'refund', amountINR: 3_000 }], vouchers: [] });
 		const record = await opened(made);
+		// Wallet brief W16: the popup shows the same settlement before it is saved, and nothing is written.
+		expect(await made.service.lostPreview(record.id, null)).toEqual({
+			owedINR: 10_600,
+			walletINR: 3_000,
+			advanceINR: 7_600,
+			creditNoteINR: 0,
+			receivableINR: 0,
+			differenceINR: -300,
+		});
+		expect(made.moves).toEqual([]);
 		const lost = await made.service.close(
 			record.id,
 			{ outcome: 'lost', version: 0, on: '2026-12-20', creditNoteId: null, note: '' },
@@ -484,6 +503,12 @@ describe('after a lost dispute: what the customer owes', () => {
 			NOW,
 		);
 		expect(back.recoveries).toEqual([expect.objectContaining({ amountINR: 600, voucherId: 'jv_3' })]);
+		// Wallet brief W15/W17: each stage is a line in the order's History, for staff only.
+		expect(made.history()).toEqual([
+			['open', { caseId: 'PP-D-12345', kind: 'dispute', heldINR: open.heldINR }],
+			['lost', { caseId: 'PP-D-12345', kind: 'dispute', owedINR: 10_600, walletINR: 0 }],
+			['recovery', { caseId: 'PP-D-12345', kind: 'dispute', amountINR: 600 }],
+		]);
 		expect(
 			await code(
 				made.service.recover(
@@ -619,6 +644,16 @@ describe('after a lost dispute: what the customer owes', () => {
 		).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
+	it('shows the order page its disputes, and whether the one looking may approve a write-off (W13–W17)', async () => {
+		const staff = setup();
+		const record = await staff.service.open('ord_1', open, null, NOW);
+		expect(await staff.service.orderView('ord_1', { userId: 'adm_2' } as never)).toEqual({
+			disputes: [expect.objectContaining({ id: record.id })],
+			canApproveWriteOff: false,
+		});
+		expect((await setup({ superAdmin: true }).service.orderView('ord_1')).canApproveWriteOff).toBe(true);
+	});
+
 	it('owes nothing on a dispute that is not lost', async () => {
 		const made = setup();
 		const record = await made.service.open('ord_1', open, null, NOW);
@@ -643,15 +678,22 @@ describe('payment dispute routes', () => {
 		);
 		const controller = new PaymentDisputesController(service as never);
 		const who = { userId: 'adm_1' } as never;
-		expect(await controller.list('ord_1')).toBe('listForOrder');
+		expect(await controller.list('ord_1', who)).toBe('orderView');
 		expect(await controller.open()).toBe('listOpen');
 		expect(await controller.record('ord_1', open, who)).toBe('open');
 		expect(await controller.confirm('pdp_1', {} as never)).toBe('confirm');
 		expect(await controller.close('pdp_1', {} as never, who)).toBe('close');
+		expect(await controller.lostPreview('pdp_1', { creditNoteId: 'cn_1' })).toBe('lostPreview');
+		expect(await controller.lostPreview('pdp_1', {})).toBe('lostPreview');
+		expect(calls.slice(-2).map((c) => c.slice(1))).toEqual([
+			['pdp_1', 'cn_1'],
+			['pdp_1', null],
+		]);
+		calls.splice(-2, 2);
 		expect(await controller.recover('pdp_1', {} as never)).toBe('recover');
 		expect(await controller.writeOff('pdp_1', {} as never, who)).toBe('writeOff');
 		expect(await controller.approve('pdp_1', {} as never, who)).toBe('approveWriteOff');
-		expect(calls.map((c) => c.at(-1))).toEqual(['ord_1', 'listOpen', 'adm_1', null, 'adm_1', null, who, who]);
+		expect(calls.map((c) => c.at(-1))).toEqual([who, 'listOpen', 'adm_1', null, 'adm_1', null, who, who]);
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);
 		expect(calls.slice(-2).map((c) => c.at(-1))).toEqual([null, null]);

@@ -4379,7 +4379,14 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   orders chat's `ae57ce98`); Record payment and business receipts pick the method then the instrument `c5c96654`;
   payout files picked by provider with terminal ID matching and per-machine clearing `25f7a2cf`; Setup to finish rows
   for rows without a bank (F6); the group Money on its way to the bank (shared chart v9) and balance sheets v5
-  `261ce7d3`. Create order's payment step waits for the orders chat's wallet step. Portal page docs/accounts/payment-methods.md.
+  `261ce7d3`. Wallet brief v3: Record payment and business receipts pick the method from cards with kind icons and the
+  instrument from an inline list (`f9274276`, `180ec929`); each payment keeps the machine's or QR code's name for the
+  admin (`dcf56634`); Create order's payment step shows one card per UPI, card and bank method with the same list, the
+  server checking the pick against the routed store (`5970b7fc`). Browser check on spare ports (API 4097, admin 4311,
+  computer and 820 px tablet) found and fixed: a staff-added row's clearing role broke the role pattern (UUID hyphens),
+  giving a row its own bank sent an empty date, the tree squeezed beside an empty side card and said "needs a bank" on
+  methods whose machines have one, refusals showed raw codes, and Record payment opened small. Portal page
+  docs/accounts/payment-methods.md.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

@@ -20,7 +20,11 @@
 	</div>
 	<p class="small text-muted mb-3">{{ 'pm_sub' | transloco }}</p>
 	<div class="row g-3">
-		<div class="col-xl-8">
+		<!-- F1 draws the table full width; the side card (F2) sits beside it only while a row is open. -->
+		<div
+			class="col-12"
+			[class.col-xl-8]="!!form()"
+		>
 			<div class="card">
 				<div class="card-body">
 					<div class="table-responsive">
@@ -30,7 +34,7 @@
 						>
 							<thead>
 								<tr>
-									<th class="text-start">{{ 'pm_col_method' | transloco }}</th>
+									<th class="w-25 text-start">{{ 'pm_col_method' | transloco }}</th>
 									<th>{{ 'pm_col_kind' | transloco }}</th>
 									<th>{{ 'pm_col_used_at' | transloco }}</th>
 									<th>{{ 'pm_col_pays_into' | transloco }}</th>
@@ -42,7 +46,7 @@
 							<tbody>
 								@for (row of rows(); track row.id) {
 								<tr
-									[class.text-muted]="!row.on || row.off === 'no_bank'"
+									[class.text-muted]="!row.on || waitsForBank(row)"
 									[id]="'pm_row_' + row.id"
 								>
 									<td [class]="'text-start ' + indent(row.depth)">
@@ -67,9 +71,9 @@
 											} {{ row.name.en }}
 										</span>
 										} @if (row.merchantId) {
-										<small class="text-muted">· MID {{ row.merchantId }}</small>
+										<small class="text-muted ms-1">· MID {{ row.merchantId }}</small>
 										} @if (row.terminalId) {
-										<small class="text-muted">· TID {{ row.terminalId }}</small>
+										<small class="text-muted ms-1">· TID {{ row.terminalId }}</small>
 										}
 									</td>
 									<td>{{ row.depth ? '' : ('pm_kind_' + row.kind | transloco) }}</td>
@@ -93,7 +97,7 @@
 									<td class="text-nowrap">
 										@if (!row.on) {
 										<span class="badge bg-light text-dark">{{ 'pm_off' | transloco }}</span>
-										} @else if (row.off === 'no_bank') {
+										} @else if (waitsForBank(row)) {
 										<span class="badge bg-light text-dark">{{ 'pm_needs_bank' | transloco }}</span>
 										} @else {
 										<i
@@ -165,7 +169,10 @@
 				</div>
 			</div>
 		</div>
-		<div class="col-xl-4">
+		<div
+			class="col-12"
+			[class.col-xl-4]="!!form()"
+		>
 			@if (form(); as f) {
 			<div class="card">
 				<div class="card-body">
@@ -406,7 +413,7 @@
 							type="button"
 							class="btn btn-theme btn-sm"
 							id="pm_form_bank_save"
-							[disabled]="busy() || !choice.bankId"
+							[disabled]="busy() || !choice.bankId || !choice.from"
 							(click)="saveBank()"
 						>
 							{{ 'save' | transloco }}
@@ -418,7 +425,7 @@
 						<a
 							href="javascript:void(0)"
 							id="pm_form_choose_bank"
-							(click)="newBank.set({ bankId: '', from: '' })"
+							(click)="chooseOwnBank()"
 						>
 							{{ 'pm_choose_its_own' | transloco }}
 						</a>

@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { PAYMENT_KIND_ICON, PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -163,6 +164,8 @@ export class PaymentMethodsPage {
 		return out;
 	});
 	readonly hasRows = (id: string) => (this.view.data()?.rows ?? []).some((row) => row.parentId === id);
+	/** F1/F6: "needs a bank" on a row that takes payments itself; a row holding others leaves it to them. */
+	readonly waitsForBank = (row: PaymentMethodRowView) => row.off === 'no_bank' && !this.hasRows(row.id);
 
 	/** Bootstrap's own left padding steps for each level, as the chart of accounts uses. */
 	indent(depth: number): string {
@@ -179,10 +182,20 @@ export class PaymentMethodsPage {
 	/** F1 "Used at" in words. */
 	usedAt(row: PaymentMethodRowView): string {
 		const t = (key: string) => this.transloco.translate(key);
+		// Set on no level up its chain: everywhere. The view can't say so by itself: "online orders only" looks the same.
+		if (!this.usedAtSet(row)) return t('pm_everywhere');
 		const parts = [...row.places];
-		if (row.online && row.places.length) parts.push(t('pm_online_orders'));
-		if (parts.length) return parts.join(', ');
-		return row.online ? t(row.depth ? 'pm_online_orders' : 'pm_everywhere') : t('pm_everywhere');
+		if (row.online) parts.push(t('pm_online_orders'));
+		return parts.join(', ') || t('pm_everywhere');
+	}
+
+	/** Whether the row, or a level above it, says where it is used. */
+	private usedAtSet(row: PaymentMethodRowView): boolean {
+		const rows = this.view.data()?.rows ?? [];
+		for (let at: PaymentMethodRowView | undefined = row; at; at = rows.find((r) => r.id === at?.parentId)) {
+			if (at.usedAt) return true;
+		}
+		return false;
 	}
 
 	/** F1 "Pays into": its own bank, "from <level>", not chosen, or nothing for cash and transfers. */
@@ -241,6 +254,11 @@ export class PaymentMethodsPage {
 		this.newBank.set(null);
 		this.locale.set('en');
 		this.form.set(blank(row));
+	}
+
+	/** A bank of its own, from today unless another day is typed (a change asks the day it applies from). */
+	chooseOwnBank(): void {
+		this.newBank.set({ bankId: '', from: indiaToday() });
 	}
 
 	edit(row: PaymentMethodRowView): void {
@@ -378,8 +396,7 @@ export class PaymentMethodsPage {
 			await this.queryClient.invalidateQueries({ queryKey: PAYMENT_METHOD_KEYS.all });
 			this.notifier.showSuccess(this.transloco.translate('pm_saved'));
 		} catch (error) {
-			const code = (error as { error?: { error?: { message?: string } } }).error?.error?.message ?? '';
-			const key = `pm_refused_${code}`;
+			const key = `pm_refused_${apiIssues(error)[0]?.code ?? ''}`;
 			const words = this.transloco.translate(key);
 			this.notifier.showError(words === key ? this.transloco.translate('pm_save_failed') : words);
 		} finally {

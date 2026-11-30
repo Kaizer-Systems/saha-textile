@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
 	PaymentChoices,
@@ -17,6 +18,9 @@ import type {
 	PaymentMethodWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The page words every refusal itself, so the writes keep the global error toast out. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const PAYMENT_METHOD_KEYS = {
 	all: ['payment-methods'] as const,
@@ -69,18 +73,22 @@ export class PaymentMethodsGateway {
 		return this.http.get<PaymentProviders>(this.url('/providers'), { params: { kind } });
 	}
 	add(write: PaymentMethodWrite): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(), write);
+		return this.http.post<PaymentMethodsView>(this.url(), write, QUIET);
 	}
 	edit(id: string, write: PaymentMethodEdit): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}`), write);
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}`), write, QUIET);
 	}
 	setBank(id: string, write: PaymentMethodBankWrite): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank`), write);
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank`), write, QUIET);
 	}
 	clearBank(id: string, version: number): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/bank/clear`), { version });
+		return this.http.post<PaymentMethodsView>(
+			this.url(`/${encodeURIComponent(id)}/bank/clear`),
+			{ version },
+			QUIET,
+		);
 	}
 	remove(id: string): Observable<PaymentMethodsView> {
-		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/remove`), {});
+		return this.http.post<PaymentMethodsView>(this.url(`/${encodeURIComponent(id)}/remove`), {}, QUIET);
 	}
 }

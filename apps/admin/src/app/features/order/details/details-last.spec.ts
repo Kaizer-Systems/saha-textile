@@ -768,9 +768,11 @@ describe('the order page: actions', () => {
 		await closed.page.requestPayment();
 		await closed.page.addInvoiceAddress();
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
-		const { page, notifier, gateway } = render({ popups: [true] });
+		const { page, notifier, gateway, modals } = render({ popups: [true] });
 		await page.updateStatus();
 		await page.recordPayment();
+		// Wallet brief V3.3: Record payment opens at the large size.
+		expect(modals.open).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ size: 'lg' }));
 		await page.requestPayment(request());
 		await page.addInvoiceAddress();
 		h.reason = null;

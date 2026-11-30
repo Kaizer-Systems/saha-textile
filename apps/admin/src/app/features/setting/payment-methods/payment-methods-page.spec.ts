@@ -212,6 +212,10 @@ describe('the payment methods tree (F1)', () => {
 	});
 
 	it('says where each row is used, what it pays into and where its money waits', async () => {
+		// Before the rows arrive, a row set nowhere reads as everywhere.
+		const early = setup();
+		expect(early.page.usedAt(ROWS[2] as PaymentMethodRowView)).toBe('pm_online_orders');
+		expect(early.page.usedAt(ROWS[3] as PaymentMethodRowView)).toBe('pm_everywhere');
 		const { page } = await loaded();
 		const by = (id: string) => ROWS.find((r) => r.id === id) as PaymentMethodRowView;
 		expect(page.usedAt(by('plutus'))).toBe('Behala store');
@@ -219,6 +223,11 @@ describe('the payment methods tree (F1)', () => {
 		expect(page.usedAt(by('pine'))).toBe('pm_online_orders');
 		expect(page.usedAt(by('card'))).toBe('pm_everywhere');
 		expect(page.usedAt({ ...by('card'), online: false })).toBe('pm_everywhere');
+		// Inside a method set nowhere: everywhere, not "online orders"; set to neither: everywhere too.
+		expect(page.usedAt({ ...by('pine'), usedAt: null })).toBe('pm_everywhere');
+		expect(page.usedAt({ ...by('pine'), usedAt: { online: false, locationIds: [] }, online: false })).toBe(
+			'pm_everywhere',
+		);
 		expect(page.paysIntoCell(by('cash'))).toEqual({ text: 'pm_no_bank_needed', muted: true });
 		expect(page.paysIntoCell(by('bank'))).toEqual({ text: 'pm_its_banks', muted: true });
 		expect(page.paysIntoCell(by('card'))).toEqual({ text: 'pm_not_chosen', muted: true });
@@ -232,6 +241,11 @@ describe('the payment methods tree (F1)', () => {
 		expect(page.bankRows(by('card'))).toEqual([]);
 		expect(page.bankRows({ ...by('bank'), depth: 1 })).toEqual([]);
 		expect([page.needsBank('card'), page.needsBank('cash')]).toEqual([true, false]);
+		// Card holds Pine Labs, so the rows inside it say whether a bank is missing; an empty Card would say so itself.
+		expect([page.waitsForBank(by('card')), page.waitsForBank({ ...by('card'), id: 'empty' })]).toEqual([
+			false,
+			true,
+		]);
 		expect(page.ways('card')).toBe(WAYS_BY_KIND.card);
 		expect(page.ways('cash')).toEqual([]);
 	});
@@ -350,6 +364,9 @@ describe('the side card (F2)', () => {
 		await page.saveBank();
 		page.edit(ROWS[3] as PaymentMethodRowView);
 		await page.saveBank();
+		// Choosing its own bank starts from today, so the day is never sent empty.
+		page.chooseOwnBank();
+		expect(page.newBank()).toEqual({ bankId: '', from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
 		page.newBank.set({ bankId: '', from: '2026-12-01' });
 		await page.saveBank();
 		expect(gateway.setBank).not.toHaveBeenCalled();
@@ -391,7 +408,24 @@ describe('the side card (F2)', () => {
 		quiet.page.addMethod();
 		await quiet.page.save();
 		expect(quiet.gateway.add).not.toHaveBeenCalled();
-		const named = await loaded({ fail: { error: { error: { message: 'payment_method_needs_bank' } } } });
+		// The API's refusal as it really comes: the code is the first issue's.
+		const named = await loaded({
+			fail: {
+				error: {
+					error: {
+						code: 'validation_failed',
+						message: 'Request validation failed.',
+						issues: [
+							{
+								path: ['request'],
+								message: 'payment_method_needs_bank',
+								code: 'payment_method_needs_bank',
+							},
+						],
+					},
+				},
+			},
+		});
 		named.page.addMethod();
 		named.page.setName('Paytm');
 		await named.page.save();

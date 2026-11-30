@@ -732,8 +732,10 @@ export class Details {
 	async recordPayment(): Promise<void> {
 		const order = this.order();
 		if (!order) return;
+		// Wallet brief V3.3: Record payment opens at the large size (724 px on an 820 px tablet).
 		const popup = this.modals.open(OrderPaymentPopup, {
 			centered: true,
+			size: 'lg',
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'order_payment_popup_title',
 		});

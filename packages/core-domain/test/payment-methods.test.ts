@@ -183,6 +183,14 @@ describe('settings taken from the nearest level above', () => {
 			role: 'payment_method_clearing_pine',
 			name: 'Pine Labs clearing',
 		});
+		// A row staff add has a UUID id: the role keeps to lower-case letters, digits and "_", 60 at most.
+		const added = methodClearing({
+			id: 'pm_6b1b85a7-fcb6-462b-ac3a-532ee9859f11',
+			name: { en: 'Pine Labs', bn: '' },
+		});
+		expect(added.role).toBe('payment_method_clearing_pm_6b1b85a7fcb6462bac3a532ee9859f11');
+		expect(added.role).toMatch(/^[a-z][a-z0-9_]{1,59}$/);
+		expect(methodClearing({ id: `pm_${'x'.repeat(50)}`, name: { en: 'Long', bn: '' } }).role).toHaveLength(60);
 	});
 
 	it('keeps the method’s printed name for a payment', () => {

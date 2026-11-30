@@ -393,9 +393,13 @@ export const MONEY_ON_ITS_WAY_GROUP: ChartTemplateGroup = {
 /** F7: the role every payment method's clearing also plays, so the balance sheet finds one made before the update. */
 export const PAYMENT_METHOD_CLEARING_ROLE = 'payment_method_clearing';
 
-/** The clearing ledger of the level that holds a row's bank (R9-D3), by role, made the first time it is used. */
+/**
+ * The clearing ledger of the level that holds a row's bank (R9-D3), by role, made the first time it is used. A role is
+ * lower-case letters, digits and "_" up to 60 long, so a row's id (`pm_` and a UUID) loses its hyphens: 24 + 35 = 59.
+ */
 export function methodClearing(holder: Pick<Node, 'id' | 'name'>): { role: string; name: string } {
-	return { role: `payment_method_clearing_${holder.id}`, name: `${holder.name.en} clearing` };
+	const key = holder.id.toLowerCase().replace(/[^a-z0-9_]/g, '');
+	return { role: `payment_method_clearing_${key}`.slice(0, 60), name: `${holder.name.en} clearing` };
 }
 
 /** What a recorded payment keeps of its method's name: the printed name then (R9-D4). */

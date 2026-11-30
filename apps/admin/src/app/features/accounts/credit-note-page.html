@@ -603,7 +603,9 @@
 		let-modal
 	>
 		<div class="modal-header">
-			<h5 class="mb-0">{{ 'cn_refund_now' | transloco: { amount: inr(n.totalINR) } }}</h5>
+			<h5 class="mb-0">
+				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : n.totalINR) } }}
+			</h5>
 			<button
 				type="button"
 				class="btn btn-close"
@@ -623,13 +625,45 @@
 				/>
 				{{ 'cn_refund_how_wallet' | transloco }}
 			</label>
+			@if (markup(); as m) {
+			<span class="d-block small text-muted">
+				{{ (m.back ? 'cn_refund_wallet_help_back' : 'cn_refund_wallet_help_kept') | transloco: { number:
+				n.number, percent: m.percent } }}
+			</span>
+			<!-- W10 (version 4): the note, the PayPal mark-up given back or kept, and what reaches the wallet. -->
+			<div class="table-responsive mt-2 mb-3">
+				<table class="theme-table mb-0 table">
+					<tbody>
+						<tr>
+							<td class="text-start">{{ 'cn_refund_note_row' | transloco: { number: n.number } }}</td>
+							<td class="text-end">{{ inr(n.totalINR) }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								{{ (m.back ? 'rf_markup_back' : 'rf_markup_kept') | transloco: { percent: m.percent } }}
+								<span class="small text-muted">· {{ m.why | transloco | lowercase }}</span>
+							</td>
+							<td class="text-end">{{ m.back ? '+ ' + inr(m.amountINR) : '—' }}</td>
+						</tr>
+						<tr>
+							<td class="text-start">
+								<b>{{ 'rf_wallet_back' | transloco }}</b>
+							</td>
+							<td class="text-end">
+								<b>{{ inr(toWallet()) }}</b>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			} @else {
 			<span class="d-block small text-muted mb-3">
 				{{ 'cn_refund_wallet_help' | transloco: { number: n.number } }}
 			</span>
-			} @else if (split()?.walletINR) {
+			} } @else if (split()?.walletINR) {
 			<p class="small text-muted">
-				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(split()?.walletINR ?? 0), rest:
-				inr(split()?.restINR ?? 0) } }}
+				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(toWallet()), rest: inr(split()?.restINR ?? 0) }
+				}}
 			</p>
 			} @for (h of ['gateway', 'by_hand']; track h) {
 			<label
@@ -719,8 +753,8 @@
 				[disabled]="busy() || (refundHow() === 'by_hand' && (!refundLedger() || refundReference().trim().length < 4))"
 				(click)="refund(n)"
 			>
-				{{ (walletOnly() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(n.totalINR) }
-				}}
+				{{ (walletOnly() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly()
+				? toWallet() : n.totalINR) } }}
 			</button>
 		</div>
 	</ng-template>

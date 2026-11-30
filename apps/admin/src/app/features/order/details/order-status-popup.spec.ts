@@ -667,9 +667,27 @@ describe('Cancel and refund a paid order (C1)', () => {
 		it('sends waiting pieces of a PayPal order back to the wallet, their share less the PayPal charge (W9)', async () => {
 			const { popup, refunds } = setup();
 			const base = parcelDetail(afterP1);
-			const paypal = { ...gatewayPayment, gateway: { ...gatewayPayment.gateway, id: 'paypal' } };
-			popup.startCancelPieces({ ...base, payments: [paypal], paypalCancelChargePercent: 6 } as AdminOrderDetail);
-			expect(popup.walletRefund()).toEqual({ percent: 6, paidINR: 1_000, keptINR: 60, backINR: 940, only: true });
+			const paypal = {
+				...gatewayPayment,
+				currency: 'GBP',
+				amount: 26,
+				gateway: { ...gatewayPayment.gateway, id: 'paypal' },
+			};
+			popup.startCancelPieces({
+				...base,
+				order: { ...base.order, currencyRecord: { markupPercent: 6 } },
+				payments: [paypal],
+			} as AdminOrderDetail);
+			// Wallet brief version 4: the customer asked, so the pieces' rupee value goes back and the mark-up stays.
+			expect(popup.walletRefund()).toEqual({
+				percent: 6,
+				ours: false,
+				paidINR: 1_000,
+				markupINR: 0,
+				backINR: 1_000,
+				only: true,
+				paypal: { currency: 'GBP', paid: 26, amount: 10, rate: 100 },
+			});
 			await popup.save();
 			expect(refunds.cancelWaitingPieces.mock.lastCall?.[1]).toMatchObject({ refund: { how: 'wallet' } });
 		});
@@ -718,17 +736,34 @@ describe('Cancel and refund a paid order (C1)', () => {
 });
 
 describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet brief W9)', () => {
-	const paypal = { ...gatewayPayment, amountINR: 10_600, gateway: { ...gatewayPayment.gateway, id: 'paypal' } };
+	const paypal = {
+		...gatewayPayment,
+		amountINR: 10_000,
+		currency: 'GBP',
+		amount: 106,
+		gateway: { ...gatewayPayment.gateway, id: 'paypal' },
+	};
 
-	it('fixes the refund to the wallet, keeps the PayPal share, and says so in the button', async () => {
+	it('fixes the refund to the wallet, gives the mark-up back by reason, and says so in the button (version 4)', async () => {
 		const { popup, refunds } = setup();
-		popup.start({ ...detail({ payments: [paypal] }), paypalCancelChargePercent: 6 } as AdminOrderDetail);
+		const order = detail({ payments: [paypal] });
+		popup.start({ ...order, order: { ...order.order, currencyRecord: { markupPercent: 6 } } } as AdminOrderDetail);
 		popup.to.set('cancelled');
-		expect(popup.walletRefund()).toEqual({ percent: 6, paidINR: 10_600, keptINR: 636, backINR: 9_964, only: true });
+		// The customer asked: the rupee value of the £106 goes back and the 6% mark-up stays with us.
+		expect(popup.walletRefund()).toEqual({
+			percent: 6,
+			ours: false,
+			paidINR: 10_000,
+			markupINR: 0,
+			backINR: 10_000,
+			only: true,
+			paypal: { currency: 'GBP', paid: 106, amount: 106, rate: 94.34 },
+		});
 		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund_wallet');
-		// The shop stopping the sale refunds in full (owner, 30 Nov).
+		expect([popup.unitOf('GBP'), popup.moneyIn(106, 'GBP')]).toEqual(['£1', '£106.00']);
+		// The shop stopping the sale gives the mark-up back too (owner, 30 Nov; CA A2.10).
 		popup.cancelReason.set('outOfStock');
-		expect(popup.walletRefund()).toMatchObject({ keptINR: 0, backINR: 10_600 });
+		expect(popup.walletRefund()).toMatchObject({ ours: true, markupINR: 600, backINR: 10_600 });
 		popup.cancelReason.set('customerAsked');
 		expect(popup.canSave()).toBe(true);
 		await popup.save();
@@ -744,8 +779,19 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		const upi = { ...gatewayPayment, id: 'pay_u', method: 'upi', amountINR: 7_000, gateway: null };
 		popup.start(detail({ payments: [wallet, upi] }));
 		popup.to.set('cancelled');
-		// No charge setting sent (an older server): nothing is kept.
-		expect(popup.walletRefund()).toEqual({ percent: 0, paidINR: 3_000, keptINR: 0, backINR: 3_000, only: false });
+		// The wallet's own share never carried a mark-up; an order with no rate on record has none to give back.
+		expect(popup.walletRefund()).toEqual({
+			percent: 0,
+			ours: false,
+			paidINR: 3_000,
+			markupINR: 0,
+			backINR: 3_000,
+			only: false,
+			paypal: null,
+		});
+		popup.cancelReason.set('fraudSuspected');
+		expect(popup.walletRefund()).toMatchObject({ ours: true, markupINR: 0, backINR: 3_000 });
+		popup.cancelReason.set('customerAsked');
 		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund');
 		expect(popup.canSave()).toBe(false);
 		popup.refundLedger.set('led_hdfc');

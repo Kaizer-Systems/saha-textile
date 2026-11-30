@@ -1,3 +1,4 @@
+import { LowerCasePipe } from '@angular/common';
 import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -32,9 +33,25 @@ import type {
  * A credit note (accounts brief B4, B5, B8, B9 as drawn): a draft's lines from its invoice with Save and Issue, and
  * what Issue changes; an issued note's prints, Cancel (super admin, month open) or a debit note when it can't be.
  */
+/** W10: a mark-up's reason that is a credit note's own kind rather than a return's reason. */
+const NOTE_KINDS: ReadonlySet<string> = new Set([
+	'goods_returned',
+	'price_adjustment',
+	'undelivered',
+	'lost_in_transit',
+]);
+
 @Component({
 	selector: 'app-credit-note-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, DocumentLockBanner, StockQuantityPipe],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		DocumentLockBanner,
+		StockQuantityPipe,
+		LowerCasePipe,
+	],
 	templateUrl: './credit-note-page.html',
 })
 export class CreditNotePage {
@@ -78,6 +95,27 @@ export class CreditNotePage {
 	readonly walletOnly = computed(() => {
 		const split = this.split();
 		return !!split && split.walletINR > 0 && split.restINR === 0;
+	});
+	/**
+	 * Wallet brief W10 (version 4, approved 30 Nov): the PayPal mark-up on the wallet's share. It goes back when the
+	 * return wasn't the customer's choice, and stays otherwise (CA A2.10); `why` names the return's reason or the note's
+	 * kind. Null without a PayPal share.
+	 */
+	readonly markup = computed(() => {
+		const split = this.split();
+		if (!split || split.markupPercent <= 0 || !split.markupWhy) return null;
+		const why = split.markupWhy;
+		return {
+			percent: split.markupPercent,
+			back: split.markupINR > 0,
+			amountINR: split.markupINR,
+			why: NOTE_KINDS.has(why) ? `cn_markup_why_${why}` : `ret_reason_${why}`,
+		};
+	});
+	/** W10: what reaches the wallet: its share of the note, and the mark-up when it goes back. */
+	readonly toWallet = computed(() => {
+		const split = this.split();
+		return split ? Math.round((split.walletINR + split.markupINR) * 100) / 100 : 0;
 	});
 	readonly refundMethod = signal<'bank_transfer' | 'upi'>('bank_transfer');
 	readonly refundLedger = signal('');

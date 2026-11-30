@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 
@@ -291,6 +292,7 @@ export class OrderStatusPopup {
 		const viaGateway = received.some((payment) => payment.method === 'gateway');
 		const pieces = detail.order.lines.reduce((sum, line) => sum + line.quantity, 0);
 		const amount = rupees(paidINR);
+		const wallet = this.walletRefund();
 		return {
 			refund:
 				paidINR > 0
@@ -307,8 +309,9 @@ export class OrderStatusPopup {
 			told: this.t(paidINR > 0 ? 'ord_cancel_told_refund' : 'ord_cancel_told_plain'),
 			button:
 				paidINR > 0
-					? this.t(this.walletRefund()?.only ? 'ord_cancel_and_refund_wallet' : 'ord_cancel_and_refund', {
-							amount,
+					? this.t(wallet?.only ? 'ord_cancel_and_refund_wallet' : 'ord_cancel_and_refund', {
+							// W9: a refund all to the wallet names what reaches it, the mark-up included when it goes back.
+							amount: rupees(wallet?.only ? wallet.backINR : paidINR),
 						})
 					: this.t('ord_cancel_the_order'),
 		};
@@ -331,32 +334,55 @@ export class OrderStatusPopup {
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
 	/**
-	 * Wallet brief W9: what goes back to the customer's wallet (a PayPal payment, or the wallet's own share) and the
-	 * share kept from the PayPal part on a cancel. Cancelling waiting pieces gives back their value, shared between the
-	 * payments as the order was paid. `only` when every payment goes to the wallet, so there is nothing to choose.
+	 * Wallet brief W9 (version 4, approved 30 Nov): what goes back to the customer's wallet (a PayPal payment, or the
+	 * wallet's own share). The PayPal part is its rupee value at the order's own rate; the 6% PayPal mark-up that was in
+	 * its price goes back too unless the customer asked to cancel (CA A2.10). Cancelling waiting pieces gives back their
+	 * value, shared between the payments as the order was paid. `only` when every payment goes to the wallet.
 	 */
 	readonly walletRefund = computed(() => {
 		const detail = this.detail();
 		const paid = this.paidWithReceipt();
-		const paypal = sumINR(paid.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
+		const paypalPays = paid.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal');
+		const paypal = sumINR(paypalPays);
 		const wallet = sumINR(paid.filter((p) => p.method === 'wallet'));
 		if (!detail || paypal + wallet <= 0) return null;
 		const all = sumINR(paid);
 		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
 		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
-		// Owner, 30 Nov: the PayPal share is kept only when the buyer asked; the shop stopping the sale refunds in full.
-		const percent = this.cancelReason() === 'customerAsked' ? (detail.paypalCancelChargePercent ?? 0) : 0;
+		const percent = detail.order.currencyRecord?.markupPercent ?? 0;
+		const ours = this.cancelReason() !== 'customerAsked';
 		const fromPaypal = share(paypal);
-		const keptINR = Math.round(fromPaypal * percent) / 100;
+		const markupINR = ours ? Math.round(fromPaypal * percent) / 100 : 0;
 		const paidINR = Math.round((fromPaypal + share(wallet)) * 100) / 100;
+		// The PayPal part in the currency it was paid in, and the order's rate (W9: "£106.00 at £1 = ₹94.34").
+		const [first] = paypalPays;
+		const rate = first ? Math.round((first.amountINR / first.amount) * 100) / 100 : 0;
 		return {
 			percent,
+			ours,
 			paidINR,
-			keptINR,
-			backINR: Math.round((paidINR - keptINR) * 100) / 100,
+			markupINR,
+			backINR: Math.round((paidINR + markupINR) * 100) / 100,
 			only: paypal + wallet >= all,
+			paypal: first
+				? {
+						currency: first.currency,
+						paid: paypalPays.reduce((sum, p) => sum + p.amount, 0),
+						amount: Math.round((fromPaypal / rate) * 100) / 100,
+						rate,
+					}
+				: null,
 		};
 	});
+
+	/** W9: "£1" beside the order's rate. */
+	unitOf(currency: string): string {
+		return money(1, currency).replace(/\.00$/, '');
+	}
+
+	moneyIn(amount: number, currency: string): string {
+		return money(amount, currency);
+	}
 
 	async chooseRefund(how: 'gateway' | 'bank_transfer'): Promise<void> {
 		this.refundHow.set(how);

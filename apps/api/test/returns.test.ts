@@ -1165,6 +1165,8 @@ describe('Refund now (B5)', () => {
 			walletINR: total / 100,
 			restINR: 0,
 			markupINR: markup / 100,
+			markupPercent: 6,
+			markupWhy: 'damaged_on_arrival',
 		});
 		const refunded = await made.service.refund(note.id, { how: 'wallet' }, 'adm_1', NOW);
 		expect(refunded.refund).toMatchObject({ method: 'wallet', amount: total / 100, markupINR: markup / 100 });
@@ -1183,7 +1185,11 @@ describe('Refund now (B5)', () => {
 		const mind = setup(options);
 		const kept = (await issuedFrom(mind)).note;
 		mind.returns[0] = { ...(mind.returns[0] as OrderReturn), reason: 'changed_mind' };
-		expect((await mind.service.refundSplit(kept.id)).markupINR).toBe(0);
+		expect(await mind.service.refundSplit(kept.id)).toMatchObject({
+			markupINR: 0,
+			markupPercent: 6,
+			markupWhy: 'changed_mind',
+		});
 		const back = await mind.service.refund(kept.id, { how: 'wallet' }, 'adm_1', NOW);
 		expect(back.refund?.markupINR).toBeUndefined();
 		expect(mind.posted.at(-1)?.lines).toHaveLength(2);
@@ -1192,7 +1198,10 @@ describe('Refund now (B5)', () => {
 		const lost = setup(options);
 		const lostNote = (await issuedFrom(lost)).note;
 		lost.notes[0] = { ...(lost.notes[0] as CreditNote), kind: 'lost_in_transit', returnId: null };
-		expect((await lost.service.refundSplit(lostNote.id)).markupINR).toBe(markup / 100);
+		expect(await lost.service.refundSplit(lostNote.id)).toMatchObject({
+			markupINR: markup / 100,
+			markupWhy: 'lost_in_transit',
+		});
 		// Only the PayPal share carries a mark-up: none for the wallet's own share, none with no rate on record.
 		const shared = setup({
 			...options,
@@ -1219,6 +1228,8 @@ describe('Refund now (B5)', () => {
 		expect(await rupees.service.refundSplit((await issuedFrom(rupees)).note.id)).toMatchObject({
 			walletINR: 0,
 			markupINR: 0,
+			markupPercent: 0,
+			markupWhy: null,
 		});
 		const noRate = setup({ ...options, markupPercent: undefined });
 		expect((await noRate.service.refundSplit((await issuedFrom(noRate)).note.id)).markupINR).toBe(0);
@@ -1254,6 +1265,8 @@ describe('Refund now (B5)', () => {
 			walletINR: walletPaise / 100,
 			restINR: cardPaise / 100,
 			markupINR: 0,
+			markupPercent: 0,
+			markupWhy: 'damaged_on_arrival',
 		});
 		await expect(made.service.refund(note.id, { how: 'wallet' }, null, NOW)).rejects.toThrow(
 			'credit_note_refund_mixed_rest',

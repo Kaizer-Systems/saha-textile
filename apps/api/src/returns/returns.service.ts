@@ -1218,15 +1218,21 @@ export class ReturnsService {
 	 * Owner, 30 Nov (CA A2.10): the PayPal share of a wallet refund gets the order's mark-up back when the return wasn't
 	 * the customer's choice (`markupBackOnCreditNote`); the wallet's own share never carried one.
 	 */
-	private async markupBack(note: CreditNote, order: Order, walletPays: OrderPayment[], walletPaise: number) {
-		const percent = order.currencyRecord?.markupPercent ?? 0;
+	private async markupBack(
+		note: CreditNote,
+		order: Order,
+		walletPays: OrderPayment[],
+		walletPaise: number,
+	): Promise<{ paise: number; percent: number; why: NonNullable<CreditNoteRefundSplit['markupWhy']> }> {
 		const sum = (list: readonly OrderPayment[]) =>
 			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
 		const paypalPaise = sum(walletPays.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
-		if (!percent || !paypalPaise) return 0;
 		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
-		if (!markupBackOnCreditNote(note.kind, entry?.reason ?? null)) return 0;
-		return markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent);
+		// W10: the return's reason, or the note's own kind (a parcel lost, a price agreed lower, refused at the door).
+		const why = entry?.reason ?? note.kind;
+		const percent = paypalPaise ? (order.currencyRecord?.markupPercent ?? 0) : 0;
+		if (!percent || !markupBackOnCreditNote(note.kind, entry?.reason ?? null)) return { paise: 0, percent, why };
+		return { paise: markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent), percent, why };
 	}
 
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
@@ -1234,8 +1240,16 @@ export class ReturnsService {
 		const note = await this.creditNote(id);
 		const { walletPays, walletPaise, restPaise } = await this.walletShare(note);
 		const markup =
-			walletPaise > 0 ? await this.markupBack(note, await this.order(note.orderId), walletPays, walletPaise) : 0;
-		return { walletINR: walletPaise / 100, restINR: restPaise / 100, markupINR: markup / 100 };
+			walletPaise > 0
+				? await this.markupBack(note, await this.order(note.orderId), walletPays, walletPaise)
+				: null;
+		return {
+			walletINR: walletPaise / 100,
+			restINR: restPaise / 100,
+			markupINR: (markup?.paise ?? 0) / 100,
+			markupPercent: markup?.percent ?? 0,
+			markupWhy: markup?.why ?? null,
+		};
 	}
 
 	/**
@@ -1276,7 +1290,7 @@ export class ReturnsService {
 				'current_liabilities',
 				actorId,
 			);
-			markupPaise = await this.markupBack(note, order, walletPays, walletPaise);
+			markupPaise = (await this.markupBack(note, order, walletPays, walletPaise)).paise;
 			// CA A2.10 (a): the mark-up given back is our cost, an indirect expense (CH-COMMON v11), made at first use.
 			if (markupPaise > 0)
 				markupLedger = await this.ledger.ensureRoleLedger(

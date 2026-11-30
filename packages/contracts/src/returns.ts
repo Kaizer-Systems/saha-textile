@@ -286,6 +286,9 @@ export const CreditNoteRefundSplit = z.object({
 	restINR: z.number().nonnegative(),
 	/** CA A2.10: the PayPal mark-up that goes to the wallet on top of `walletINR`; older servers leave it out. */
 	markupINR: z.number().nonnegative().default(0),
+	/** W10: the order's mark-up percent on the PayPal share (0 without one), and why it goes back or stays. */
+	markupPercent: z.number().nonnegative().default(0),
+	markupWhy: z.union([ReturnReason, CreditNoteKind]).nullable().default(null),
 });
 export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 

@@ -375,6 +375,11 @@
 				<option [value]="reason">{{ 'ord_cancel_' + reason | transloco }}</option>
 				}
 			</select>
+			@if (walletRefund()?.paypal) {
+			<p class="help-text mb-0">
+				{{ 'rf_markup_reason_help' | transloco: { percent: walletRefund()?.percent } }}
+			</p>
+			}
 		</div>
 		<div class="col-12">
 			<label
@@ -399,7 +404,11 @@
 			<div class="row g-2 small">
 				<div class="col-md-4">
 					<span class="text-muted d-block">{{ 'rf_paid' | transloco }}</span>
+					@if (walletRefund()?.paypal; as pp) {
+					<b>{{ 'rf_paid_paypal' | transloco: { amount: moneyIn(pp.paid, pp.currency) } }}</b>
+					} @else {
 					<b>{{ (r.viaGateway ? 'rf_paid_online' : 'rf_paid_other') | transloco: { amount: r.amount } }}</b>
+					}
 				</div>
 				<div class="col-md-4">
 					<span class="text-muted d-block">{{ 'rf_receipt' | transloco }}</span>
@@ -432,16 +441,27 @@
 				<table class="theme-table mb-0 table">
 					<tbody>
 						<tr>
-							<td class="text-start">{{ 'rf_paid' | transloco }}</td>
+							<td class="text-start">
+								{{ 'rf_wallet_value' | transloco }} @if (w.paypal; as pp) {
+								<span class="small text-muted">
+									({{ 'rf_wallet_value_rate' | transloco: { amount: moneyIn(pp.amount, pp.currency),
+									unit: unitOf(pp.currency), rate: rupees(pp.rate) } }})
+								</span>
+								}
+							</td>
 							<td class="text-end">{{ rupees(w.paidINR) }}</td>
 						</tr>
+						@if (w.paypal) {
 						<tr>
 							<td class="text-start">
-								{{ 'rf_wallet_kept' | transloco: { percent: w.percent } }}
-								<span class="small text-muted">({{ 'rf_wallet_where' | transloco }})</span>
+								{{ (w.ours ? 'rf_markup_back' : 'rf_markup_kept') | transloco: { percent: w.percent } }}
+								<span class="small text-muted">
+									· {{ (w.ours ? 'rf_markup_ours' : 'rf_markup_asked') | transloco }}
+								</span>
 							</td>
-							<td class="text-end">−{{ rupees(w.keptINR) }}</td>
+							<td class="text-end">{{ w.ours ? '+ ' + rupees(w.markupINR) : '—' }}</td>
 						</tr>
+						}
 						<tr>
 							<td class="text-start">
 								<b>{{ 'rf_wallet_back' | transloco }}</b>
@@ -536,8 +556,9 @@
 						<b>{{ 'rf_change_wallet_title' | transloco }}</b>
 						<span class="text-muted">· walletEntries</span>
 						<span class="d-block">
-							{{ 'rf_change_wallet' | transloco: { amount: rupees(walletRefund()?.backINR ?? 0), number:
-							d?.order?.orderNumber } }}
+							{{ (walletRefund()?.markupINR ? 'rf_change_wallet_markup' : 'rf_change_wallet') | transloco:
+							{ amount: rupees(walletRefund()?.backINR ?? 0), number: d?.order?.orderNumber, markup:
+							rupees(walletRefund()?.markupINR ?? 0) } }}
 						</span>
 					</div>
 				</li>
@@ -560,8 +581,9 @@
 						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
 						<span class="text-muted">· refundVouchers</span>
 						<span class="d-block">
-							{{ (walletRefund()?.only ? 'rf_change_voucher_wallet' : 'rf_change_voucher') | transloco: {
-							receipt: r.receipts } }}
+							{{ (walletRefund()?.only ? (walletRefund()?.markupINR ? 'rf_change_voucher_wallet_markup' :
+							'rf_change_voucher_wallet') : 'rf_change_voucher') | transloco: { receipt: r.receipts,
+							markup: rupees(walletRefund()?.markupINR ?? 0) } }}
 						</span>
 					</div>
 				</li>

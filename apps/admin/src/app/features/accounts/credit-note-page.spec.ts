@@ -55,7 +55,15 @@ function setup(
 		current?: CreditNote;
 		permissions?: string[];
 		/** W10: what the refund-split read answers, or 'down' when it fails. */
-		split?: { walletINR: number; restINR: number } | 'down';
+		split?:
+			| {
+					walletINR: number;
+					restINR: number;
+					markupINR?: number;
+					markupPercent?: number;
+					markupWhy?: string | null;
+			  }
+			| 'down';
 	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
@@ -84,7 +92,12 @@ function setup(
 		refundSplit: vi.fn(() =>
 			options.split === 'down'
 				? throwError(() => new Error('down'))
-				: of(options.split ?? { walletINR: 0, restINR: 6_680 }),
+				: of({
+						markupINR: 0,
+						markupPercent: 0,
+						markupWhy: null,
+						...(options.split ?? { walletINR: 0, restINR: 6_680 }),
+					}),
 		),
 		getReturn: vi.fn(() => of({ id: 'ret_1', number: 'ST-2611-482190/R1' })),
 		creditNoteLog: vi.fn(() =>
@@ -290,6 +303,44 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		await down.page.openRefund('refund' as never, due);
 		expect(down.opened).toEqual([]);
 		expect(down.notifier.showError).toHaveBeenCalled();
+	});
+
+	it('shows the PayPal mark-up given back or kept, by the return’s reason, and what reaches the wallet (W10, version 4)', async () => {
+		const due = note({ status: 'issued', refund: { status: 'due' } as never });
+		const back = setup({
+			current: due,
+			split: { walletINR: 10_000, restINR: 0, markupINR: 600, markupPercent: 6, markupWhy: 'damaged_on_arrival' },
+		});
+		expect([back.page.markup(), back.page.toWallet()]).toEqual([null, 0]);
+		await back.page.openRefund('refund' as never, due);
+		expect(back.page.markup()).toEqual({
+			percent: 6,
+			back: true,
+			amountINR: 600,
+			why: 'ret_reason_damaged_on_arrival',
+		});
+		expect(back.page.toWallet()).toBe(10_600);
+		const lost = setup({
+			current: due,
+			split: { walletINR: 10_000, restINR: 0, markupINR: 600, markupPercent: 6, markupWhy: 'lost_in_transit' },
+		});
+		await lost.page.openRefund('refund' as never, due);
+		expect(lost.page.markup()?.why).toBe('cn_markup_why_lost_in_transit');
+		const kept = setup({
+			current: due,
+			split: { walletINR: 10_000, restINR: 0, markupINR: 0, markupPercent: 6, markupWhy: 'changed_mind' },
+		});
+		await kept.page.openRefund('refund' as never, due);
+		expect([kept.page.markup()?.back, kept.page.toWallet()]).toEqual([false, 10_000]);
+		// No PayPal share, or an older server that sends no reason: no mark-up row.
+		for (const split of [
+			{ walletINR: 2_000, restINR: 0, markupINR: 0, markupPercent: 0, markupWhy: 'changed_mind' },
+			{ walletINR: 2_000, restINR: 0, markupINR: 0, markupPercent: 6, markupWhy: null },
+		]) {
+			const plain = setup({ current: due, split });
+			await plain.page.openRefund('refund' as never, due);
+			expect(plain.page.markup()).toBeNull();
+		}
 	});
 
 	it('offers Refund now on an issued note with a refund due, paying by gateway or by hand from a cash or bank ledger', async () => {

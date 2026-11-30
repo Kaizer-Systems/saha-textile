@@ -219,7 +219,8 @@ export function turnoverChecks(turnoverINR: number, stateCode: string) {
 		eInvoiceThirtyDays: turnoverINR >= 10 * crore,
 		annualReturn: turnoverINR > 2 * crore,
 		reconciliationStatement: turnoverINR > 5 * crore,
-		hsnDigits: (turnoverINR > 5 * crore ? 6 : 4) as 4 | 6,
+		// The law asks 6 digits above ₹5 crore and 4 below; the owner chose 6 on every invoice from day one (B2.1).
+		hsnDigits: 6 as 4 | 6,
 		qrmpAllowed: turnoverINR <= 5 * crore,
 		compositionAllowed: turnoverINR <= (COMPOSITION_LOWER_LIMIT_STATES.has(stateCode) ? 7_500_000 : 15_000_000),
 	};

@@ -181,7 +181,8 @@ export const GstRegistrationTerms = z.object({
 	eInvoiceThirtyDays: z.boolean().default(false),
 	annualReturn: z.boolean().default(true),
 	reconciliationStatement: z.boolean().default(false),
-	hsnDigits: z.union([z.literal(4), z.literal(6)]).default(4),
+	/** HSN digits printed on invoices: 6 on every invoice from day one (owner's answer to B2.1, final); 4 stays allowed. */
+	hsnDigits: z.union([z.literal(4), z.literal(6)]).default(6),
 });
 export type GstRegistrationTerms = z.infer<typeof GstRegistrationTerms>;
 

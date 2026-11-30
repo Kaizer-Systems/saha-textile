@@ -210,7 +210,7 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 			eInvoiceThirtyDays: false,
 			annualReturn: true,
 			reconciliationStatement: false,
-			hsnDigits: 4,
+			hsnDigits: 6,
 			qrmpAllowed: true,
 			compositionAllowed: false,
 		});
@@ -234,7 +234,7 @@ describe('company setup rules (accounts brief CT, owner-approved 2026-11-23)', (
 			eInvoiceThirtyDays: false,
 			annualReturn: true,
 			reconciliationStatement: false,
-			hsnDigits: 4,
+			hsnDigits: 6,
 		} as const;
 		expect(
 			termsProblems({ ...base, from: '2026-04-01', scheme: 'qrmp', lastYearTurnoverINR: 60_000_000 }, '19'),

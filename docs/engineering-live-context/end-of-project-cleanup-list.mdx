@@ -171,6 +171,17 @@ The pull request page (brief `E5WE6RSF2AJvpxDyDA1EJt`) replaced these on screen;
 | R81 | The Where money lands chooser for gateway money, now shown as words (E6) | `receivedByGateway` in `MoneyLanding` (`packages/contracts/src/ledger.ts`), its row in `money-landing-card`, the `receiptLanding('gateway', …)` fallbacks in `books-posting.ts`, `settlements.service.ts` and `reconcile.service.ts` | Each gateway's own clearing (`GATEWAY_CLEARING`, `BooksPostingService.gatewayClearing`), once every payment taken before revision 8 is paid out |
 | R82 | The shared "Payment gateway clearing" ledger                             | role `gateway_clearing` in CH-COMMON and the balance sheets' other current assets                                                                                                                                                    | The three gateway clearings, once the shared one holds nothing                                                                                  |
 
+## Business Insights brief (2026-11-29)
+
+Kept until Insights is live; remove in the end-of-project pass, not before.
+
+| #   | Piece                                                                     | Files                                                                                        | Replaced by                                |
+| --- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| BI1 | The home Dashboard's demo "Commission" line on the Monthly Revenue chart  | `apps/admin/src/app/features/dashboard/dashboard.ts` (reads `public/assets/data/chart.json`) | Nothing; the revenue line stays            |
+| BI2 | The unused demo method `getStatisticsCount()` reading `count.json`        | `apps/admin/src/app/features/dashboard/dashboard.ts`                                         | Nothing                                    |
+| BI3 | The dashboard contracts marked "TEMPORARY SHAPES"                         | `packages/contracts/src/dashboard.ts`                                                        | The Insights contracts (number dictionary) |
+| BI4 | ApexCharts on the home Dashboard, and the packages once nothing uses them | `apexcharts`, `ng-apexcharts` in `apps/admin/package.json`; `dashboard.ts` chart code        | The `ins-chart` frame (Apache ECharts)     |
+
 ## The wallet's first ledger name (2026-11-30)
 
 | #   | Piece                                                         | Files                                                                         | Replaced by                                                                                            |

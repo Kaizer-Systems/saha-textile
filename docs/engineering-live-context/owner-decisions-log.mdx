@@ -2934,3 +2934,55 @@ account's wallet."
 - **Pictures sent for approval (30 Nov):** wallet brief version 2 (W13–W23: PayPal disputes and chargebacks, the hold,
   what a customer owes, the worklist, the business wallet; Q10–Q16) and the new brief "Split charge, delivery bills and
   month-end shipping" (https://claude.ai/artifact/5r4GFhEgjqaChiRsNGdjc9, Q1–Q9).
+
+## Owner decision round (2026-11-29) — Business Insights (admin analytics) brief
+
+**Owner (29 Nov):** "Approve as is", on the Business Insights brief version 1
+(https://claude.ai/artifact/1BsJ7eTFKnVyuyjUovTUgN). That approves every picture and every recommendation in it (Q1–Q12
+all A). The request is kept verbatim in the brief's side-session notes (`analytics-dashboard-brief/REQUEST-1-VERBATIM.md`).
+
+- **Scope:** a new admin area, **Insights**, with tabs Overview · Sales · Products & stock · Customers · Money · Deep
+  dive · My boards · Reports. It has three layers:
+    - Everyday charts E1–E14, each with "Tells you / Do" lines in English and বাংলা; the Bengali goes through review
+    - Deep dive D1–D33 in groups A–G
+    - The chart builder (B1), boards (B2), and the Accounts report builder grown into a pivot with "Chart this" (B3)
+    - Interactions X1–X14 as drawn. The home Dashboard is unchanged.
+- **Q1 chart library:** Apache ECharts 6.1.0 for Insights, drawn through our own chart frame (`ins-chart`); no
+  third-party Angular wrapper. ApexCharts stays on the home Dashboard until the end-of-project clean-up. AGENTS.md §2
+  is updated to match.
+- **Q2 access:** the Administrator role sees everything. The owner can switch tabs on for other roles. Cost, margin and
+  profit figures still need the Accounts and stock-cost permissions they need today.
+- **Q3 visit counting:** yes, later, as its own chunk with its own brief: first-party, only after the shopper accepts the
+  analytics cookie, and nothing sent to Google or any other outside service.
+- **Q4 age and gender:** not collected.
+- **Q5 fabric, colour, occasion:** Settings › Insights maps the existing attribute codes once. No new product fields.
+- **Q6 map of India:** the tile map now. The official Survey of India boundary map comes later as an option. No other
+  boundary data is ever used.
+- **Q7 festival dates:** a Seasons list in Settings › Insights, filled in each year. The same dates draw the bands on
+  every time chart and feed festival lift.
+- **Q8:** no charts with two scales. The builder offers side by side or "100 = the first month" instead.
+- **Q9:** a weekly PDF of a board or report, from the shop's Gmail mailbox, later.
+- **Q10:** estimates of the coming weeks are shown, labelled "estimate", once there are 12 months of the shop's own sales.
+- **Q11:** the offline stores' company is never in this Insights; its own deployment may run its own copy.
+- **Q12:** weeks start on Monday.
+- **Genuinely custom, approved by name:**
+    - the chart frame and the chart keyboard layer
+    - the tile map and the plain-words strip
+    - the builder's shelves and chart-type gallery
+    - the 12-column board grid with four card sizes
+    - pivot rows that open, with heat colouring
+    - count-up numbers
+    - Settings › Insights
+
+    New CSS goes under one `ins-` prefix, with colour-only additions in the dark file.
+
+- **Build order:**
+    1. I1 data foundation: number dictionary, daily summaries in `analyticsDailyAggregates`, the nightly and
+       on-change job, backfill, daily search history, Settings › Insights, permissions, the Insights service
+    2. I2 chart frame and filter bar
+    3. I3 Overview and Everyday
+    4. I4 Deep dive
+    5. I5 chart builder
+    6. I6 boards
+    7. I7 pivot
+    8. I8 portal docs, e2e and full coverage of changed files

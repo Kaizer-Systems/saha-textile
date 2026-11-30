@@ -1,0 +1,120 @@
+---
+title: Business Insights
+wide: true
+description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
+status: implemented
+audience: [frontend, backend, operator]
+last_verified: '2026-11-30'
+source_of_truth:
+    - packages/contracts/src/insights.ts
+    - packages/core-domain/src/insights
+    - packages/core-domain/src/ports/insights.repository.ts
+    - packages/adapters-db-mongo/src/repositories/insights.repository.ts
+    - packages/adapters-db-mongo/src/models/insights.model.ts
+    - apps/api/src/insights
+    - apps/api/src/worker/media-worker.ts
+    - apps/admin/src/app/core/insights
+    - apps/admin/src/app/features/insights
+    - apps/admin/src/app/shared/ui/ins-chart
+    - apps/admin/src/app/shared/ui/ins-menu
+    - apps/admin/src/app/features/setting/insights-settings
+    - packages/core-domain/src/reports/report-shape.ts
+    - packages/core-domain/src/reports/report-engine.ts
+    - packages/contracts/src/reports.ts
+    - apps/api/src/insights/insights-report-sources.ts
+    - apps/admin/src/app/core/accounts/insight-reports.ts
+    - apps/admin/src/app/features/accounts/reports
+---
+
+# Business Insights
+
+Admin › Insights (`/insights`) is where the owner and the super admin see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a business-school set grouped by the question each chart answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
+
+## How the numbers are made
+
+Charts never scan orders. Every paid order line becomes one **summary row** in the `analyticsDailyAggregates` collection (grain `sales`), and every returned line one row of grain `returns`. A row holds the day in India, everything a chart can group or filter by (`dims`) and the summed parts every figure is worked out from (`metrics`).
+
+```mermaid
+flowchart LR
+    Orders[(orders, payments, returns)] -->|buildSalesRows| Rows[(analyticsDailyAggregates: sales and returns rows)]
+    Worker[insights-refresh every 2 min\ninsights-nightly 02:30 IST] --> Rows
+    API[Insights service] -->|refresh on read when older than 2 min| Rows
+    Rows --> API
+    API --> Admin[Admin › Insights]
+```
+
+- `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. A changed order's rows are deleted by `dims.orderId` and written again.
+- The worker's `insights-refresh` job rewrites orders changed since the watermark kept in `insightSettings/refresh`; `insights-nightly` re-derives the last 35 days. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
+- **Rebuild the figures** in Settings › Insights deletes every sales and returns row and writes them again from all orders. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
+- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question.
+
+### The number dictionary
+
+Each figure is defined once in `core-domain/src/insights/measures.ts` (`measureValue`) and used everywhere:
+
+| Figure                    | Meaning                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| Sales                     | What customers paid for goods after discounts, including GST, less cancelled orders |
+| Orders, pieces, customers | Distinct orders, pieces sold, distinct customers                                    |
+| Average bill              | Sales ÷ orders                                                                      |
+| Margin                    | Sales without GST less the first-in, first-out cost of the pieces                   |
+| Margin %                  | Margin ÷ sales without GST                                                          |
+| Discounts, GST, cost      | The summed parts                                                                    |
+
+Money is always rupees. Foreign orders count at the rupee amount the shop received; the currency is a filter. Average bill and margin % are ratios: they are never stacked or drawn as a pie.
+
+## Who sees what
+
+| Code              | Allows                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `insights.index`  | Open Insights; the Administrator sees every tab, other roles the tabs Settings › Insights gives them |
+| `insights.create` | Save charts, boards and timeline notes                                                               |
+| `insights.export` | Export tables as CSV or Excel                                                                        |
+| `insights.manage` | Settings › Insights, including tab access per role and Rebuild                                       |
+
+Cost, margin and profit also need `stock.cost`; running costs and profit also need `accounts.index`. The API applies every check: a hidden tab is not just hidden, its data is refused (`InsightsContext.allow`). Customer lists show only what the person may already see in Customers.
+
+## The admin side
+
+- **Chart frame** (`app-ins-chart`): loads ECharts 6.1 on first use, with only the chart types Insights draws (`core/insights/echarts-loader.ts`). It redraws in the other colours when the body's dark class changes, keeps the old picture dimmed while new figures load, and adds the keyboard layer ECharts lacks: ← → move between items, Enter picks one, the menu key or Shift+F10 opens the item menu. A press held on a mark opens the menu on a phone.
+- **Colours** come from the admin's named colours (`--ins-s1…s8` series, `--ins-q1…q7` ramp, `--ins-grid`, `--ins-axis`, `--ins-surface`), read by `ChartTokensStore`. Dark mode needs no second set. The **Colours + patterns** switch adds stripes and dots to every chart for each person on their device.
+- **Widget registry** (`features/insights/widgets.ts`): every Everyday (E1–E14) and Deep dive (D1–D33) chart is one definition — the API answer it reads, its own switches, its picture, its table view, its empty state and what a click on a mark filters. Tabs, the Deep dive and boards all draw from it, so a chart looks the same everywhere.
+- **Filter bar**: ready-made dates, the owner's festival seasons, a custom range through the shared period picker, Compare with, More filters (choices are the values the shop's sales hold for the dates picked), and chips for what is filtered or left out. The page address holds all of it (`InsightsState`), so a copied link opens the same view. "Make this my default" keeps a person's usual dates on their device.
+- **Right-click menu** (`app-ins-menu`): the Media page's menu look under the `ins-` prefix. On a mark it offers opening the saree, filtering the whole page to it, leaving it out, splitting a kind into its types, comparing, another chart shape, the table, adding to a board, copying the number, downloading the picture and a plain-words explanation.
+- **Plain-words strip** (`say.ts`): one good thing, one thing to watch and one thing to do today, written from the numbers with fixed sentences in English and বাংলা.
+
+## Builders
+
+- **Chart builder** (`/insights/builder`): pick what to count, what to group by and what to split by. `allowedTypes` greys out the types that would mislead and `recommendedType` marks the clearest (★). A second number is drawn as its own chart beside the first, never on a second scale. **Save as report** (for those who see Accounts) saves the chart as a report in Accounts › Reports on the order-lines source, its split as the Columns field, and opens it; a chart with filter-bar filters is not offered, because the report builder's conditions work on names, not the filter bar's ids.
+- **Boards** (`/insights/boards`): a person's own page of charts on a 12-column grid in four sizes (small 3, medium 6, large 8, full 12 columns), moved with the ⋮⋮ handle (CDK drag-drop). A board follows the page's dates or keeps its own, opens to its maker, roles or everyone, and can be the person's Insights home. **Shop screen** shows it full screen and refreshes its figures every five minutes.
+- **Reports** (`/insights/reports`): the sales summaries as a pivot — rows, columns and a figure, heat colours, kinds that open into their types, "Chart this" into the builder, and Export.
+
+## The Accounts report builder, grown into a pivot (B3)
+
+Accounts › Reports keeps its look, conditions (all / any / none, three deep), saved reports, sharing and Export, and gains:
+
+- **New sources**, read through `InsightsReportSources` in the API: sales order lines, orders, customers and returns from the daily summaries (brought up to date first, at most 50,000 lines a report), stock as it stands today, purchases by supplier, and shipments delivered. They are offered to people who hold `insights.index`, see the Insights **Reports** tab and may see the source's own area (`INSIGHT_REPORT_AREAS`: `order.index` for order lines, orders, returns and shipments, `customer.index`, `stock.index`, `purchase.index`); a saved report shared with someone outside that area says so instead of showing rows; cost, margin, stock value at cost and spend stay empty without `stock.cost`, and customers are named only for people who may see Customers.
+- **Sum up as** per value column (`aggregates`): sum, count, average, lowest, highest or distinct. A word or date column shows in a grouped report only when it is counted. A percent is always worked out from its sums.
+- **Date groups** (`buckets`): a grouped date reads as its day, week (from Monday), month, quarter or financial year (both from April).
+- **Columns** (`pivot`): a grouped list spreads one column's values (at most 24) across the table. Each figure repeats per value as `<figure>@<value>`, with its own total; the table shows two header rows and heat colours, using the Insights pivot table's classes.
+- **▸** opens a kind into its types (when the report is grouped by kind first); **right-click a number** for the rows behind it, the same report as a plain list with the row's groups and Columns value as conditions.
+- **Chart this** opens the chart builder on the report's first group, first figure and Columns field, for the same days (order lines and orders only).
+
+The engine keeps every report saved before B3 reading the same: the three choices default to sums, no date groups and no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
+
+Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first".
+
+## Settings › Insights
+
+- **Festival seasons**: names in every language, from and to. They are the date chips, the shaded bands on time charts and the festival-lift chart.
+- **Fabric, colour and occasion**: which product attributes play each part. Nothing changes on the products.
+- **Which level of the categories is a kind**, packing cost per order, and the demand-score weights.
+- **Who sees which tab**, per role.
+
+## Adding a chart
+
+1. If it needs new figures, add a route to `InsightsSalesService` or `InsightsStockService` reading the repository port, with its response schema in `contracts/src/insights.ts` and the path in `InsightReads` (`core/insights/insights.gateway.ts`).
+2. Write the option builder beside the others in `features/insights/charts/` (pure function, words through `w(key)`, colours through the tokens).
+3. Add its definition to `WIDGETS` and, if it belongs on a tab, to `TAB_CARDS`.
+4. Add its words (`ins_<id>_title` plus either `_tells`/`_do` or `_read`/`_act`/`_how`) to both `en.json` and `bn.json`.
+5. Cover the builder, the definition and the route with tests.

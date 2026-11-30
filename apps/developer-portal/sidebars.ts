@@ -146,6 +146,7 @@ const sidebars: SidebarsConfig = {
 						'admin/styles-and-dark-mode',
 						'admin/state-and-data',
 						'admin/home-dashboard',
+						'admin/insights',
 						'admin/forms-tables-and-crud',
 						'admin/product-bulk-actions-and-drafts',
 						'admin/inbox-and-mailboxes',

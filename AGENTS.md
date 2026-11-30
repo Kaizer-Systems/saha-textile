@@ -14,7 +14,7 @@
 - Storefront: **Angular 22 + AnalogJS** (SSR/SSG, file-based routing under `apps/storefront/src/app/pages`). PWA (offline catalogue + offline cart) via **`vite-plugin-pwa` / Workbox**.
 - Admin: **Angular 22** (Fastkart-style UI).
 - API: **NestJS 12 on Fastify 5** (`@nestjs/platform-fastify`).
-- UI/styling: **Bootstrap 5 + ng-bootstrap + SCSS**. **Fastkart** (Angular) is a UI/behaviour **reference only — never fork it.** Forms: Angular reactive/signal forms. Charts: ApexCharts.
+- UI/styling: **Bootstrap 5 + ng-bootstrap + SCSS**. **Fastkart** (Angular) is a UI/behaviour **reference only — never fork it.** Forms: Angular reactive/signal forms. Charts: **Apache ECharts 6.1** for the Insights area and every new chart, through our own `ins-chart` frame (owner, 2026-11-29, Business Insights brief Q1); ApexCharts stays on the home Dashboard until the end-of-project clean-up.
 - Client state: **NgRx hybrid** — `@ngrx/signals` (SignalStore) for feature/UI state + classic `@ngrx/store`/`effects`/`entity` where heavy client mutation warrants it (e.g. cart). Server state/data: **TanStack Angular Query**.
 - DB: **self-hosted Docker MongoDB 9.0.4** (single-node replica set for multi-document transactions) — **not Atlas**. Same Docker profile locally and in prod for parity. Media: **DigitalOcean Spaces** (S3-compatible, SGP).
 - Search: **self-hosted Meilisearch behind `SearchPort`** (Mongo is source of truth; Meili is a derived, rebuildable index). Do **not** use Mongo regex/`$text` for storefront typeahead.

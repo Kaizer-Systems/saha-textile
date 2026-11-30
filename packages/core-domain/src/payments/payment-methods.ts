@@ -178,8 +178,8 @@ export function childrenOf<T extends Pick<Node, 'parentId' | 'order' | 'name'>>(
 }
 
 /** The rows with nothing inside them, below a method: what staff pick from (Card › Pine Labs › Plutus 1). */
-export function instrumentsOf(rows: readonly Node[], methodId: string): Node[] {
-	const out: Node[] = [];
+export function instrumentsOf<T extends Node>(rows: readonly T[], methodId: string): T[] {
+	const out: T[] = [];
 	const walk = (id: string) => {
 		for (const child of childrenOf(rows, id)) {
 			if (rows.some((row) => row.parentId === child.id)) walk(child.id);
@@ -205,6 +205,30 @@ export function rowsNeedingBank(rows: readonly Node[]): Node[] {
 		if (chain.slice(1).some((level) => !level.on)) return false;
 		return !bankHolder(rows, row.id);
 	});
+}
+
+/**
+ * F5: the rows a payout file comes from, for one kind: every row below the method that holds its own bank or has rows
+ * inside, switched on, with its machines (itself when it has none inside).
+ */
+export function payoutProviders<T extends Node & { merchantId: string | null; terminalId: string | null }>(
+	rows: readonly T[],
+	kind: PaymentMethodKind,
+): { row: T; path: string[]; machines: T[] }[] {
+	const out: { row: T; path: string[]; machines: T[] }[] = [];
+	for (const row of rows) {
+		const chain = chainOf(rows, row.id);
+		const top = chain.at(-1) as T;
+		if (row.parentId === null || top.kind !== kind || chain.some((level) => !level.on)) continue;
+		const inside = instrumentsOf(rows, row.id);
+		if (!row.paysInto.length && !inside.length) continue;
+		const path = chain
+			.slice(0, -1)
+			.reverse()
+			.map((level) => level.name.en);
+		out.push({ row, path, machines: inside.length ? inside : [row] });
+	}
+	return out;
 }
 
 /** A bank account a transfer can land in, as Accounts › Banks lists it. */

@@ -17,6 +17,7 @@ const GAR = { locationId: 'loc_gar', name: 'Gariahat store', sheetOpen: true } a
 const choice = (
 	over: Partial<PaymentMethodChoice> & Pick<PaymentMethodChoice, 'id' | 'kind'>,
 ): PaymentMethodChoice => ({
+	systemKey: null,
 	name: { en: over.id, bn: '' },
 	label: null,
 	instruments: [],

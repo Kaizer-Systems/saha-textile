@@ -38,6 +38,30 @@
 			</div>
 			}
 		</div>
+		@if (providers().length) {
+		<!-- Brief 26 revision 9 (F5): the provider picked from Settings › Payment methods, not typed. -->
+		<div class="col-md-3">
+			<label
+				class="form-label-title"
+				for="stl_which"
+			>
+				{{ 'counter_which' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="stl_which"
+				[ngModel]="methodRowId()"
+				(ngModelChange)="pickProvider($event)"
+			>
+				<option value="">—</option>
+				@for (p of providers(); track p.id) {
+				<option [value]="p.id">
+					{{ p.path.join(' › ') }}{{ p.merchantId ? ' · MID ' + p.merchantId : '' }}
+				</option>
+				}
+			</select>
+		</div>
+		} @else {
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
@@ -52,7 +76,7 @@
 				(ngModelChange)="provider.set($event)"
 			/>
 		</div>
-		@if (kind() === 'card_machine') {
+		} @if (kind() === 'card_machine' && !providers().length) {
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
@@ -91,7 +115,7 @@
 				<option [value]="a.id">{{ a.shortName }}</option>
 				}
 			</select>
-			@if (gatewayBank() && bankAccountId() === gatewayBank()) {
+			@if (defaultBank() && bankAccountId() === defaultBank()) {
 			<small class="text-muted d-block">{{ 'stl_paid_into_default' | transloco: { gateway: provider() } }}</small>
 			}
 		</div>
@@ -177,6 +201,9 @@
 					<th>{{ 'stl_col_difference' | transloco }}</th>
 					}
 					<th>{{ 'stl_col_matched' | transloco }}</th>
+					@if (providerPicked() && kind() === 'card_machine') {
+					<th>{{ 'stl_col_machines' | transloco }}</th>
+					}
 				</tr>
 			</thead>
 			<tbody>
@@ -205,6 +232,8 @@
 					</td>
 					} @else {
 					<td>{{ 'stl_matched_n' | transloco: { matched: p.matched, total: p.rows.length } }}</td>
+					} @if (providerPicked() && kind() === 'card_machine') {
+					<td class="small">{{ machinesOf(p.rows) || '—' }}</td>
 					}
 				</tr>
 				}

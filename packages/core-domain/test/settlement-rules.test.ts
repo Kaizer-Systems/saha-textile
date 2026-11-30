@@ -168,6 +168,16 @@ describe('a card machine’s payout (revision 6, C2)', () => {
 				landing,
 			).map((r) => r.ledger),
 		).toEqual([{ id: 'b' }, { role: 'upi_card_clearing' }]);
+		// Revision 9 (F5): machines matched by terminal ID clear each machine's own clearing.
+		expect(
+			settlementRows('card_machine', payout, { id: 'led_hdfc' }, landing, [
+				{ ledger: { id: 'led_pine' }, paise: 1_200_000 },
+				{ ledger: { id: 'led_hdfc_machine' }, paise: 650_000 },
+			]).slice(4),
+		).toEqual([
+			{ ledger: { id: 'led_pine' }, creditPaise: 1_200_000 },
+			{ ledger: { id: 'led_hdfc_machine' }, creditPaise: 650_000 },
+		]);
 	});
 
 	it('pays the card sales of the batch’s own day, else of the day before the payout', () => {

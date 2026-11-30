@@ -9,6 +9,8 @@ import type {
 	PaymentMethodBankWrite,
 	PaymentMethodEdit,
 	PaymentMethodKind,
+	PaymentProviders,
+	PaymentProvidersQuery,
 	PaymentMethodsView,
 	PaymentMethodWrite,
 } from '@saha-textile/contracts';
@@ -17,6 +19,7 @@ import type { Observable } from 'rxjs';
 export const PAYMENT_METHOD_KEYS = {
 	all: ['payment-methods'] as const,
 	choices: (query: PaymentChoicesQuery) => ['payment-methods', 'choices', query] as const,
+	providers: (kind: PaymentProvidersQuery['kind']) => ['payment-methods', 'providers', kind] as const,
 };
 
 /**
@@ -45,6 +48,10 @@ export class PaymentMethodsGateway {
 		const params: Record<string, string> = { screen: query.screen };
 		if (query.locationId) params['locationId'] = query.locationId;
 		return this.http.get<PaymentChoices>(this.url('/choices'), { params });
+	}
+	/** F5: the card machine providers or couriers a payout file comes from. */
+	providers(kind: PaymentProvidersQuery['kind']): Observable<PaymentProviders> {
+		return this.http.get<PaymentProviders>(this.url('/providers'), { params: { kind } });
 	}
 	add(write: PaymentMethodWrite): Observable<PaymentMethodsView> {
 		return this.http.post<PaymentMethodsView>(this.url(), write);

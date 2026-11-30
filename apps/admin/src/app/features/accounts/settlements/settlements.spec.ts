@@ -386,6 +386,7 @@ describe('importing a payout file', () => {
 			gst: 6,
 			salesDate: null,
 			keptBack: null,
+			terminalId: null,
 		});
 		expect(page.dateFormat()).toBe('YYYY-MM-DD');
 		expect(page.read().rows).toHaveLength(2);
@@ -439,6 +440,7 @@ describe('importing a payout file', () => {
 			fileName: 'ccavenue.csv',
 			rows: page.read().rows,
 			locationId: null,
+			methodRowId: null,
 		});
 		expect(page.step()).toBe('check');
 		expect(page.preview()).toEqual(PREVIEW);

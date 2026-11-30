@@ -335,7 +335,7 @@ describe('the side card (F2)', () => {
 		const upi = row({ id: 'gpay', kind: 'upi', parentId: 'upi', upiId: 'shop@okhdfc', depth: 1 });
 		page.edit(upi);
 		expect(page.write(page.form() as never).upiId).toBe('shop@okhdfc');
-		expect(page.parents({ ...(page.form() as never), id: null })).toEqual([]);
+		expect(page.parents({ ...(page.form() as object), id: null } as never)).toEqual([]);
 	});
 
 	it('gives a row its own bank from a day, takes the level above’s again, and keeps the new version', async () => {

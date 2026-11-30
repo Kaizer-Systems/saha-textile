@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	MoneyLanding,
 	OrderPayment,
@@ -18,6 +18,7 @@ import {
 	UNSETTLED_AFTER_DAYS,
 	UNSETTLED_LOOKBACK_DAYS,
 	cardSalesDay,
+	instrumentsOf,
 	defaultStockLocation,
 	istDay,
 	payoutExpectation,
@@ -50,6 +51,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -89,7 +91,81 @@ export class SettlementsService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		private readonly ledger: LedgerService,
 		private readonly books: BooksPostingService,
+		/** Brief 26 revision 9 (F5): providers, couriers and their machines from Settings › Payment methods. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<PaymentMethodsService, 'rows' | 'clearingFor'> | null = null,
 	) {}
+
+	/** F5: what one machine took by card on a day, each machine and day read once per file. */
+	private machineSales(machineId: string, day: string, read: Map<string, Promise<number>>): Promise<number> {
+		const key = `${machineId}:${day}`;
+		const known = read.get(key);
+		if (known) return known;
+		const work = (async () => {
+			let paise = 0;
+			for (const payment of await this.payments.listCardReceived(day, day))
+				if (payment.instrumentId === machineId) paise += Math.round(payment.amountINR * 100);
+			return paise;
+		})();
+		read.set(key, work);
+		return work;
+	}
+
+	/**
+	 * F5: a provider's batch matched to its machine by terminal ID (the only machine when there is one), and to that
+	 * machine's card sales on the batch's day. No machine, or no sales, leaves it unmatched.
+	 */
+	private async matchMachineRow(
+		machines: readonly { id: string; terminalId: string | null }[],
+		row: SettlementRowWrite,
+		read: Map<string, Promise<number>>,
+	): Promise<SettlementRow> {
+		const salesDate = cardSalesDay(row);
+		const machine =
+			machines.find((m) => !!m.terminalId && m.terminalId === row.terminalId?.trim()) ??
+			(machines.length === 1 && !row.terminalId ? machines[0] : undefined);
+		return {
+			reference: row.reference,
+			grossPaise: row.grossPaise,
+			chargesPaise: row.chargesPaise,
+			gstPaise: row.gstPaise,
+			salesDate,
+			keptBackPaise: row.keptBackPaise,
+			expectedChargesPaise: null,
+			orderId: null,
+			orderNumber: null,
+			paymentId: null,
+			terminalId: row.terminalId ?? null,
+			instrumentId: machine?.id ?? null,
+			cardSalesPaise: machine ? await this.machineSales(machine.id, salesDate, read) : 0,
+		};
+	}
+
+	/** F5: the machines under the provider picked (itself when it has none inside). */
+	private async machinesOf(methodRowId: string): Promise<{ id: string; terminalId: string | null }[]> {
+		const rows = (await this.paymentMethods?.rows()) ?? [];
+		const inside = instrumentsOf(rows, methodRowId);
+		const own = rows.filter((row) => row.id === methodRowId);
+		return (inside.length ? inside : own).map((row) => ({ id: row.id, terminalId: row.terminalId }));
+	}
+
+	/** F5: a provider's payout clears each machine's own clearing, the shared one for a machine without. */
+	private async machineClearing(
+		rows: readonly SettlementRow[],
+		by: string | null,
+	): Promise<{ ledger: LedgerRef; paise: number }[]> {
+		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
+		for (const row of rows) {
+			const own = (await this.paymentMethods?.clearingFor(row.instrumentId, by)) ?? null;
+			const ledger: LedgerRef = own ?? { role: 'upi_card_clearing' };
+			const key = JSON.stringify(ledger);
+			const found = byLedger.get(key) ?? { ledger, paise: 0 };
+			found.paise += row.grossPaise;
+			byLedger.set(key, found);
+		}
+		return [...byLedger.values()];
+	}
 
 	/** Revision 6, C2: what the store's counter took by card on a day, each day read once per file. */
 	private cardSales(locationId: string, day: string, read: Map<string, Promise<number>>): Promise<number> {
@@ -117,10 +193,12 @@ export class SettlementsService {
 		rows: readonly SettlementRow[],
 		landing: MoneyLanding,
 		by: string | null,
+		/** Revision 9 (F5): a courier's own clearing, for rows whose payment's receipt can't be read. */
+		courier: LedgerRef | null = null,
 	): Promise<{ ledger: LedgerRef; paise: number }[]> {
 		const gateway = GATEWAYS[provider.trim().toLowerCase()] as PaymentGatewayId | undefined;
 		const own = gateway ? await this.books.gatewayClearing(gateway, by) : null;
-		const otherwise = own ?? (receiptLanding('gateway', landing) as LedgerRef);
+		const otherwise = courier ?? own ?? (receiptLanding('gateway', landing) as LedgerRef);
 		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
 		for (const row of rows) {
 			const receipt = row.paymentId ? await this.ledger.voucherByKey(`receipt:${row.paymentId}`) : null;
@@ -195,6 +273,23 @@ export class SettlementsService {
 		};
 	}
 
+	/**
+	 * What a payout clears: a gateway's rows each payment's clearing (revision 8); a provider's machines their own
+	 * clearings, and a courier's rows its own clearing (revision 9, F5); else one landing.
+	 */
+	private async clearingFor(
+		write: SettlementImportWrite,
+		rows: readonly SettlementRow[],
+		landing: MoneyLanding,
+		by: string | null,
+	): Promise<{ ledger: LedgerRef; paise: number }[]> {
+		if (write.kind === 'gateway') return this.clearingOf(write.provider, rows, landing, by);
+		if (!write.methodRowId) return [];
+		if (write.kind === 'card_machine') return this.machineClearing(rows, by);
+		const courier = (await this.paymentMethods?.clearingFor(write.methodRowId, by)) ?? null;
+		return courier ? this.clearingOf(write.provider, rows, landing, by, courier) : [];
+	}
+
 	/** Q10 before saving: the file's payouts with their rows matched, each marked when imported already. */
 	async preview(write: SettlementImportWrite): Promise<SettlementPreview> {
 		const payouts = payoutsOf(write.rows);
@@ -204,10 +299,14 @@ export class SettlementsService {
 			payouts.map((p) => p.payoutReference),
 		);
 		const read = new Map<string, Promise<number>>();
+		const machines =
+			write.kind === 'card_machine' && write.methodRowId ? await this.machinesOf(write.methodRowId) : null;
 		const match = (row: SettlementRowWrite) =>
-			write.kind === 'card_machine'
-				? this.matchCardRow(write.locationId as string, row, read)
-				: this.matchRow(write.kind, write.provider, row);
+			machines
+				? this.matchMachineRow(machines, row, read)
+				: write.kind === 'card_machine'
+					? this.matchCardRow(write.locationId as string, row, read)
+					: this.matchRow(write.kind, write.provider, row);
 		return {
 			payouts: await Promise.all(
 				payouts.map(async (payout) => {
@@ -256,10 +355,7 @@ export class SettlementsService {
 		const saved: Settlement[] = [];
 		for (const payout of fresh) {
 			const id = `stl_${randomUUID()}`;
-			const clearing =
-				posts && write.kind === 'gateway'
-					? await this.clearingOf(write.provider, payout.rows, landing, by)
-					: [];
+			const clearing = posts ? await this.clearingFor(write, payout.rows, landing, by) : [];
 			const settlement = await this.tx.withTransaction(async (context) => {
 				const voucher = posts
 					? await this.ledger.post(
@@ -302,6 +398,7 @@ export class SettlementsService {
 					differingRows: payout.differingRows,
 					matched: payout.matched,
 					locationId: write.locationId,
+					...(write.methodRowId ? { methodRowId: write.methodRowId } : {}),
 					voucherId: voucher?.id ?? null,
 					fileName: write.fileName,
 					createdAt: now.toISOString(),

@@ -13363,5 +13363,7 @@
 	"pm_label_machine": "Machine",
 	"pm_label_into": "Into",
 	"pm_label_courier": "Courier",
-	"ord_reference_card": "Approval code"
+	"ord_reference_card": "Approval code",
+	"stl_field_terminalId": "Terminal ID",
+	"stl_col_machines": "Machines"
 }

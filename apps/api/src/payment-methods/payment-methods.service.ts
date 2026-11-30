@@ -13,6 +13,7 @@ import {
 	type AuditLog,
 	type PaymentChoices,
 	type PaymentChoicesQuery,
+	type PaymentProviders,
 	type PaymentMethodBankWrite,
 	type PaymentMethodEdit,
 	type PaymentMethodKind,
@@ -34,6 +35,7 @@ import {
 	methodOf,
 	methodWriteRefusal,
 	paymentChoices,
+	payoutProviders,
 	pickedInstrument,
 	pickRefusal,
 	rowOff,
@@ -295,6 +297,25 @@ export class PaymentMethodsService {
 		}));
 		return {
 			methods: paymentChoices(rows, banks, query.screen, query.locationId, (id) => places.get(id) ?? id),
+		};
+	}
+
+	/** F5: the card machine providers or couriers a payout file comes from, with their machines and bank today. */
+	async providers(kind: 'card' | 'cashOnDelivery', now = new Date()): Promise<PaymentProviders> {
+		const rows = await this.rows(undefined, now);
+		const day = istDay(now);
+		return {
+			providers: payoutProviders(rows, kind).map(({ row, path, machines }) => ({
+				id: row.id,
+				path,
+				merchantId: row.merchantId,
+				bankAccountId: bankOn(rows, row.id, day),
+				machines: machines.map((machine) => ({
+					id: machine.id,
+					name: machine.name.en,
+					terminalId: machine.terminalId,
+				})),
+			})),
 		};
 	}
 

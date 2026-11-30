@@ -16,6 +16,7 @@ import {
 	methodOf,
 	methodWriteRefusal,
 	paymentChoices,
+	payoutProviders,
 	pickedInstrument,
 	pickRefusal,
 	printedName,
@@ -275,6 +276,18 @@ describe('a method whose machines all wait for a bank', () => {
 		const [card] = paymentChoices(set, [], 'counter', 'loc_b', place);
 		expect(card?.off).toBe('no_bank');
 		expect(card?.instruments).toEqual([{ id: 'a', path: ['a'], places: [], bankAccount: false, off: 'no_bank' }]);
+	});
+});
+
+describe('the providers a payout file comes from (F5)', () => {
+	it('lists each row below a method that holds a bank or rows inside, with its machines, leaving out what is off', () => {
+		const providers = payoutProviders(rows, 'card');
+		expect(providers.map((p) => [p.row.id, p.path, p.machines.map((m) => m.id)])).toEqual([
+			['pine', ['Pine Labs'], ['plutus1', 'plutus2']],
+			['plutus2', ['Pine Labs', 'plutus2'], ['plutus2']],
+		]);
+		expect(payoutProviders(rows, 'cashOnDelivery')).toEqual([]);
+		expect(payoutProviders(rows, 'upi').map((p) => p.row.id)).toEqual(['gpay', 'invoice_upi']);
 	});
 });
 

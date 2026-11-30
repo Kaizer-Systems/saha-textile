@@ -225,3 +225,22 @@ export type PaymentMethodRowView = z.infer<typeof PaymentMethodRowView>;
 
 export const PaymentMethodsView = z.object({ rows: z.array(PaymentMethodRowView) });
 export type PaymentMethodsView = z.infer<typeof PaymentMethodsView>;
+
+/** F5: a card machine provider or a courier whose payout file is imported, with its machines and its bank today. */
+export const PaymentProvidersQuery = z.object({ kind: z.enum(['card', 'cashOnDelivery']) });
+export type PaymentProvidersQuery = z.infer<typeof PaymentProvidersQuery>;
+
+export const PaymentProvider = z.object({
+	id: Id,
+	/** Its path below the method ("Pine Labs", or "Pine Labs › Plutus 2" for a machine with its own bank). */
+	path: z.array(z.string()),
+	merchantId: z.string().nullable(),
+	/** The bank its payouts reach today (its own or a level above's); null while none is chosen. */
+	bankAccountId: Id.nullable(),
+	machines: z.array(z.object({ id: Id, name: z.string(), terminalId: z.string().nullable() })),
+});
+export type PaymentProvider = z.infer<typeof PaymentProvider>;
+
+export const PaymentProviders = z.object({ providers: z.array(PaymentProvider) });
+export type PaymentProviders = z.infer<typeof PaymentProviders>;
+

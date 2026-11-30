@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@ne
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	PaymentChoicesQuery,
+	PaymentProvidersQuery,
 	PaymentMethodBankClear,
 	PaymentMethodBankWrite,
 	PaymentMethodEdit,
@@ -42,6 +43,16 @@ export class AdminPaymentMethodsController {
 	})
 	choices(@Query(new ZodValidationPipe(PaymentChoicesQuery)) query: PaymentChoicesQuery) {
 		return this.methods.choices(query);
+	}
+
+	@Get('providers')
+	@Header('Cache-Control', 'no-store')
+	@ApiOperation({
+		operationId: 'paymentProviders',
+		summary: 'Card machine providers or couriers whose payouts are imported (F5)',
+	})
+	providers(@Query(new ZodValidationPipe(PaymentProvidersQuery)) query: PaymentProvidersQuery) {
+		return this.methods.providers(query.kind);
 	}
 
 	@Post()

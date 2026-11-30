@@ -11,6 +11,7 @@ describe('the payment methods routes', () => {
 		const service = {
 			view: vi.fn(async () => 'view'),
 			choices: vi.fn(async () => 'choices'),
+			providers: vi.fn(async () => 'providers'),
 			add: vi.fn(async () => 'added'),
 			edit: vi.fn(async () => 'edited'),
 			setBank: vi.fn(async () => 'bank'),
@@ -22,11 +23,15 @@ describe('the payment methods routes', () => {
 		expect(await routes.view()).toBe('view');
 		expect(await routes.choices({ screen: 'counter', locationId: 'loc_b' })).toBe('choices');
 		expect(service.choices).toHaveBeenCalledWith({ screen: 'counter', locationId: 'loc_b' });
+		expect(await routes.providers({ kind: 'card' })).toBe('providers');
+		expect(service.providers).toHaveBeenCalledWith('card');
 		expect(await routes.add({ name: 'x' } as never, person)).toBe('added');
 		expect(service.add).toHaveBeenCalledWith({ name: 'x' }, 'adm_1');
 		expect(await routes.edit('pm_1', { version: 2 } as never)).toBe('edited');
 		expect(service.edit).toHaveBeenCalledWith('pm_1', { version: 2 }, null);
-		expect(await routes.setBank('pm_1', { bankAccountId: 'b', from: '2026-11-30', version: 0 }, person)).toBe('bank');
+		expect(await routes.setBank('pm_1', { bankAccountId: 'b', from: '2026-11-30', version: 0 }, person)).toBe(
+			'bank',
+		);
 		expect(await routes.clearBank('pm_1', { version: 3 }, person)).toBe('cleared');
 		expect(service.clearBank).toHaveBeenCalledWith('pm_1', 3, 'adm_1');
 		expect(await routes.remove('pm_1', person)).toBe('removed');

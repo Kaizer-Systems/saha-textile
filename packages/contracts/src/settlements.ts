@@ -28,6 +28,8 @@ export const SettlementRowWrite = z.object({
 	 * dispute it took the money for). It never reached the bank, and was already taken out of the gateway's clearing.
 	 */
 	keptBackPaise: z.number().int().nonnegative().default(0),
+	/** Brief 26 revision 9 (F5): the machine's terminal ID, which matches the row to it in Payment methods. */
+	terminalId: z.string().trim().max(60).nullable().optional(),
 });
 export type SettlementRowWrite = z.infer<typeof SettlementRowWrite>;
 
@@ -41,8 +43,13 @@ export const SettlementImportWrite = z
 		rows: z.array(SettlementRowWrite).min(1).max(5000),
 		/** A card machine's store: whose counter card sales the payout clears. */
 		locationId: Id.nullable().default(null),
+		/**
+		 * Brief 26 revision 9 (F5): the provider or courier picked from Settings › Payment methods; a card machine's rows
+		 * are then matched to its machines by terminal ID, at whatever store they are.
+		 */
+		methodRowId: Id.nullable().optional(),
 	})
-	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null, {
+	.refine((write) => write.kind !== 'card_machine' || write.locationId !== null || !!write.methodRowId, {
 		message: 'settlement_store_needed',
 		path: ['locationId'],
 	})
@@ -60,6 +67,8 @@ export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, da
 	cardSalesPaise: z.number().int().nonnegative().nullable().default(null),
 	/** Brief 26 revision 8 (R8-D2): the charges and GST its payment was expected to cost (null: nothing expected). */
 	expectedChargesPaise: z.number().int().nonnegative().nullable().default(null),
+	/** Revision 9 (F5): the machine its terminal ID matched (null: none, or a payout matched by store). */
+	instrumentId: Id.nullable().optional(),
 });
 export type SettlementRow = z.infer<typeof SettlementRow>;
 
@@ -90,6 +99,8 @@ export const Settlement = z.object({
 	matched: z.number().int().nonnegative(),
 	/** A card machine's store. */
 	locationId: Id.nullable().default(null),
+	/** Revision 9 (F5): the provider or courier picked from Payment methods. */
+	methodRowId: Id.nullable().optional(),
 	voucherId: Id.nullable(),
 	fileName: z.string(),
 	createdAt: IsoDateTime,

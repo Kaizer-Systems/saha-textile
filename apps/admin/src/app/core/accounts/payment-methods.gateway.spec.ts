@@ -26,6 +26,11 @@ describe('payment methods gateway (brief 26 revision 9)', () => {
 		expect(two.request.params.has('locationId')).toBe(false);
 		two.flush({ methods: [] });
 		await anywhere;
+		const providers = firstValueFrom(gateway.providers('card'));
+		const three = http.expectOne((r) => r.url.endsWith(`${base}/providers`));
+		expect(three.request.params.get('kind')).toBe('card');
+		three.flush({ providers: [] });
+		await providers;
 		const calls: [Promise<unknown>, string, unknown][] = [
 			[firstValueFrom(gateway.add({ name: 'x' } as never)), base, { name: 'x' }],
 			[firstValueFrom(gateway.edit('pm 1', { version: 1 } as never)), `${base}/pm%201`, { version: 1 }],
@@ -50,5 +55,6 @@ describe('payment methods gateway (brief 26 revision 9)', () => {
 			{ screen: 'counter' },
 		]);
 		expect(PAYMENT_KIND_ICON.card).toBe('ri-bank-card-2-line');
+		expect(PAYMENT_METHOD_KEYS.providers('card')).toEqual(['payment-methods', 'providers', 'card']);
 	});
 });

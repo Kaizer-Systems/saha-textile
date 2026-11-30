@@ -23,6 +23,7 @@ const NO_COLUMNS: PayoutColumns = {
 	gst: null,
 	salesDate: null,
 	keptBack: null,
+	terminalId: null,
 };
 
 describe('guessing a payout file’s columns', () => {
@@ -36,6 +37,7 @@ describe('guessing a payout file’s columns', () => {
 			'gst',
 			'salesDate',
 			'keptBack',
+			'terminalId',
 		]);
 	});
 
@@ -52,6 +54,7 @@ describe('guessing a payout file’s columns', () => {
 				gst: 6,
 				salesDate: null,
 				keptBack: null,
+				terminalId: null,
 			},
 		});
 	});
@@ -68,6 +71,7 @@ describe('guessing a payout file’s columns', () => {
 				gst: null,
 				salesDate: null,
 				keptBack: null,
+				terminalId: null,
 			},
 		});
 	});
@@ -82,6 +86,7 @@ describe('guessing a payout file’s columns', () => {
 			gross: 4,
 			salesDate: null,
 			keptBack: null,
+			terminalId: null,
 		});
 		expect(guessPayoutColumns([['UTR', 'Date', 'Reference', 'Tax amount']]).columns.gross).toBeNull();
 	});
@@ -99,6 +104,7 @@ describe('guessing a payout file’s columns', () => {
 			gross: 5,
 			salesDate: null,
 			keptBack: null,
+			terminalId: null,
 		});
 		expect(
 			guessPayoutColumns([['Settlement Ref', 'Settled Date', 'Transaction ID', 'Commission', 'Txn Amount']])
@@ -112,6 +118,7 @@ describe('guessing a payout file’s columns', () => {
 			gross: 4,
 			salesDate: null,
 			keptBack: null,
+			terminalId: null,
 		});
 	});
 
@@ -139,6 +146,7 @@ describe('reading a payout file’s rows', () => {
 		gst: 6,
 		salesDate: null,
 		keptBack: null,
+		terminalId: null,
 	};
 
 	it('reads each row after the heading in paise, skipping blank rows', () => {
@@ -187,6 +195,7 @@ describe('reading a payout file’s rows', () => {
 			gst: null,
 			salesDate: null,
 			keptBack: null,
+			terminalId: null,
 		};
 		const rows = [SHIPROCKET_HEADING, ['RM-7', '2026-11-20', 'AWB9', 'SO-9', '2,499.00']];
 		expect(payoutRows(rows, 0, shiprocket, 'YYYY-MM-DD')).toEqual({
@@ -265,6 +274,7 @@ describe('a card machine’s payout file (revision 6, C2)', () => {
 			charges: 5,
 			gross: 4,
 			keptBack: null,
+			terminalId: null,
 		});
 	});
 
@@ -341,5 +351,20 @@ describe('the settlements gateway', () => {
 			http.expectOne((req) => req.method === method && req.urlWithParams === api + path).flush({});
 		}
 		http.verify();
+	});
+});
+
+describe('a card machine provider’s file with terminal IDs (brief 26 revision 9, F5)', () => {
+	it('finds the terminal column and keeps each batch’s terminal ID', () => {
+		const heading = ['Settlement Date', 'UTR', 'Batch No', 'Terminal ID', 'Txn Amount', 'MDR', 'GST'];
+		const guessed = guessPayoutColumns([heading]);
+		expect(guessed.columns.terminalId).toBe(3);
+		const rows = [
+			heading,
+			['2026-12-01', 'PL-1', 'B1', '8812', '9000', '36', '6.48'],
+			['2026-12-01', 'PL-1', 'B2', '', '500', '2', '0.36'],
+		];
+		const read = payoutRows(rows, 0, guessed.columns, 'YYYY-MM-DD');
+		expect(read.rows.map((r) => r.terminalId)).toEqual(['8812', undefined]);
 	});
 });

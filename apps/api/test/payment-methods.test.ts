@@ -222,6 +222,30 @@ describe('the lists where payments are marked', () => {
 	});
 });
 
+describe('the providers a payout file comes from (F5)', () => {
+	it('lists a provider with its machines and its bank today', async () => {
+		const { service, current } = await seeded();
+		await service.add(add({ merchantId: '4471' }), null, NOW);
+		const pine = current().find((r) => r.name.en === 'Pine Labs') as PaymentMethodNode;
+		await service.add(
+			add({ parentId: pine.id, name: { en: 'Plutus 1', bn: '' }, terminalId: '8812', firstBank: null }),
+			null,
+			NOW,
+		);
+		const { providers } = await service.providers('card', NOW);
+		expect(providers).toEqual([
+			{
+				id: pine.id,
+				path: ['Pine Labs'],
+				merchantId: '4471',
+				bankAccountId: 'bank_hdfc',
+				machines: [{ id: expect.any(String), name: 'Plutus 1', terminalId: '8812' }],
+			},
+		]);
+		expect((await service.providers('cashOnDelivery', NOW)).providers).toEqual([]);
+	});
+});
+
 describe('where a payment’s money waits', () => {
 	it('is the clearing of the level holding the bank, made in its group, or in Current assets before the update', async () => {
 		const { service, ledger } = await seeded({ landing: { receivedByUpi: 'led_hdfc' } });

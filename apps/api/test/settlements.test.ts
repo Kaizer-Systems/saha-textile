@@ -34,6 +34,8 @@ interface Payment {
 	gateway: { id: string; reference: string | null } | null;
 	receivedOn: string | null;
 	amountINR: number;
+	/** Revision 9 (F5): the card machine it was taken on. */
+	instrumentId?: string | null;
 }
 const payment = (id: string, over: Partial<Payment> = {}): Payment => ({
 	id,
@@ -56,8 +58,20 @@ const ORDERS: { id: string; orderNumber: string; shipsFromLocationId?: string }[
 	{ id: 'ord_l1', orderNumber: 'ST-L1', shipsFromLocationId: 'loc_lake' },
 ];
 const CARD_PAYMENTS = [
-	payment('card_1', { orderId: 'ord_g1', method: 'card', receivedOn: '2026-11-11', amountINR: 12_000 }),
-	payment('card_2', { orderId: 'ord_g2', method: 'card', receivedOn: '2026-11-11', amountINR: 6_500 }),
+	payment('card_1', {
+		orderId: 'ord_g1',
+		method: 'card',
+		receivedOn: '2026-11-11',
+		amountINR: 12_000,
+		instrumentId: 'pm_plutus1',
+	}),
+	payment('card_2', {
+		orderId: 'ord_g2',
+		method: 'card',
+		receivedOn: '2026-11-11',
+		amountINR: 6_500,
+		instrumentId: 'pm_plutus2',
+	}),
 	payment('card_3', { orderId: 'ord_l1', method: 'card', receivedOn: '2026-11-11', amountINR: 900 }),
 	payment('card_4', { orderId: 'ord_gone', method: 'card', receivedOn: '2026-11-11', amountINR: 1 }),
 ];
@@ -103,6 +117,8 @@ function build(
 		/** Revision 8: the gateway's own clearing, and where each payment's receipt landed. */
 		own?: { id: string } | null;
 		receipts?: Record<string, string>;
+		/** Revision 9 (F5): Settings › Payment methods rows, and each row's clearing (left out: not wired). */
+		methods?: { rows: unknown[]; clearing: Record<string, string> };
 	} = {},
 ) {
 	const inserted: Settlement[] = [];
@@ -173,6 +189,15 @@ function build(
 			},
 		} as never,
 		{ willPost: async () => options.posts ?? true, gatewayClearing: async () => options.own ?? null } as never,
+		(options.methods
+			? {
+					rows: async () => options.methods?.rows,
+					clearingFor: async (id: string | null) => {
+						const ledger = id ? options.methods?.clearing[id] : undefined;
+						return ledger ? { id: ledger } : null;
+					},
+				}
+			: null) as never,
 	);
 	return { service, repo, payments, orders, audit, post, inserted };
 }
@@ -680,5 +705,146 @@ describe('a store’s card machine payouts (revision 6, C2)', () => {
 		await expect(service.import({ ...card(batches), locationId: 'loc_closed' }, poster, now)).rejects.toMatchObject(
 			refusal('location_unknown'),
 		);
+	});
+});
+
+describe('a card machine provider’s or a courier’s payout, picked from Payment methods (brief 26 revision 9, F5)', () => {
+	const node = (id: string, over: Record<string, unknown> = {}) => ({
+		id,
+		parentId: null,
+		kind: 'card',
+		name: { en: id, bn: '' },
+		order: 0,
+		on: true,
+		terminalId: null,
+		...over,
+	});
+	const METHOD_ROWS = [
+		node('pm_card'),
+		node('pm_pine', { parentId: 'pm_card' }),
+		node('pm_plutus1', { parentId: 'pm_pine', terminalId: '8812' }),
+		node('pm_plutus2', { parentId: 'pm_pine', terminalId: '8813', order: 1 }),
+		node('pm_mswipe', { parentId: 'pm_card', order: 1 }),
+		node('pm_cod', { kind: 'cashOnDelivery' }),
+	];
+	const methods = { rows: METHOD_ROWS, clearing: { pm_plutus1: 'led_pine', pm_cod: 'led_ship' } };
+	const machineRows = [
+		row({
+			payoutReference: 'PL-1',
+			date: '2026-11-12',
+			reference: 'b1',
+			grossPaise: 1_200_000,
+			chargesPaise: 0,
+			gstPaise: 0,
+			terminalId: ' 8812 ',
+		}),
+		row({
+			payoutReference: 'PL-1',
+			date: '2026-11-12',
+			reference: 'b2',
+			grossPaise: 650_000,
+			chargesPaise: 0,
+			gstPaise: 0,
+			terminalId: '8813',
+		}),
+	];
+
+	it('matches each batch to its machine by terminal ID, and to that machine’s card sales of its day', async () => {
+		const { service } = build({ methods });
+		const preview = await service.preview(
+			write({ kind: 'card_machine', provider: 'Pine Labs', methodRowId: 'pm_pine', rows: machineRows }),
+		);
+		expect(preview.payouts[0]?.rows.map((r) => [r.instrumentId, r.terminalId, r.cardSalesPaise])).toEqual([
+			['pm_plutus1', ' 8812 ', 1_200_000],
+			['pm_plutus2', '8813', 650_000],
+		]);
+		expect(preview.payouts[0]?.matched).toBe(2);
+		const unknown = await service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [row({ date: '2026-11-12', terminalId: '9999' })],
+			}),
+		);
+		expect(unknown.payouts[0]?.rows[0]).toMatchObject({ instrumentId: null, cardSalesPaise: 0 });
+		// Two batches of one machine and day read its sales once.
+		const twice = await build({ methods }).service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [
+					row({ date: '2026-11-12', terminalId: '8813' }),
+					row({ date: '2026-11-12', reference: 'b9', terminalId: '8813' }),
+				],
+			}),
+		);
+		expect(twice.payouts[0]?.rows.map((r) => r.cardSalesPaise)).toEqual([650_000, 650_000]);
+	});
+
+	it('takes the only machine for a batch with no terminal ID, the provider itself when it has none inside', async () => {
+		const { service } = build({ methods });
+		const lone = await service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Mswipe',
+				methodRowId: 'pm_mswipe',
+				rows: [row({ date: '2026-11-12' })],
+			}),
+		);
+		expect(lone.payouts[0]?.rows[0]).toMatchObject({
+			instrumentId: 'pm_mswipe',
+			cardSalesPaise: 0,
+			terminalId: null,
+		});
+		const none = build();
+		const unwired = await none.service.preview(
+			write({
+				kind: 'card_machine',
+				provider: 'Pine Labs',
+				methodRowId: 'pm_pine',
+				rows: [row({ date: '2026-11-12' })],
+			}),
+		);
+		expect(unwired.payouts[0]?.rows[0]).toMatchObject({ instrumentId: null, cardSalesPaise: 0 });
+	});
+
+	it('posts a provider’s payout against each machine’s clearing, the shared one for a machine without, and keeps the provider', async () => {
+		const { service, post, inserted } = build({ methods });
+		await service.import(
+			write({ kind: 'card_machine', provider: 'Pine Labs', methodRowId: 'pm_pine', rows: machineRows }),
+			undefined,
+		);
+		const lines = (post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }).lines;
+		expect(lines.filter((l) => l.creditPaise)).toEqual([
+			expect.objectContaining({ ledger: { id: 'led_pine' }, creditPaise: 1_200_000 }),
+			expect.objectContaining({ ledger: { role: 'upi_card_clearing' }, creditPaise: 650_000 }),
+		]);
+		expect(inserted[0]).toMatchObject({ methodRowId: 'pm_pine', provider: 'Pine Labs' });
+	});
+
+	it('posts a courier’s remittance against its own clearing, else where money lands', async () => {
+		const own = build({ methods });
+		await own.service.import(
+			write({ kind: 'cod', provider: 'Shiprocket', methodRowId: 'pm_cod', rows: [row({ reference: 'ST-2' })] }),
+			undefined,
+		);
+		const ownLines = (own.post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] }).lines;
+		expect(ownLines.find((l) => l.creditPaise)?.ledger).toEqual({ id: 'led_ship' });
+		const elsewhere = build({ methods: { rows: METHOD_ROWS, clearing: {} } });
+		await elsewhere.service.import(
+			write({ kind: 'cod', provider: 'Shiprocket', methodRowId: 'pm_cod', rows: [row({ reference: 'ST-2' })] }),
+			undefined,
+		);
+		const otherLines = (elsewhere.post.mock.calls[0]?.[0] as { lines: { ledger: unknown; creditPaise?: number }[] })
+			.lines;
+		expect(otherLines.find((l) => l.creditPaise)?.ledger).toEqual({ role: 'cod_receivable' });
+		const unwired = build();
+		await unwired.service.import(
+			write({ kind: 'cod', provider: 'Shiprocket', methodRowId: 'pm_cod', rows: [row({ reference: 'ST-2' })] }),
+			undefined,
+		);
+		expect(unwired.inserted[0]).toMatchObject({ methodRowId: 'pm_cod' });
 	});
 });

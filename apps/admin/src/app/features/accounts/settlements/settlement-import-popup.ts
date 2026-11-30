@@ -7,6 +7,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
+import { PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { SettlementsGateway } from '@core/accounts/settlements.gateway';
 import { injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -25,6 +26,12 @@ import type {
 	SettlementPreview,
 	StatementDateFormat,
 } from '@saha-textile/contracts';
+
+/** Revision 9 (F5): the Payment methods kind whose providers a payout kind comes from. */
+const PROVIDER_KIND: Partial<Record<SettlementKind, 'card' | 'cashOnDelivery'>> = {
+	card_machine: 'card',
+	cod: 'cashOnDelivery',
+};
 
 /** The provider a kind starts with; any other can be typed (a card machine by its bank's name). */
 /** Revision 8 (E4): the gateway a provider's name stands for, as Settings › Payment method keys it. */
@@ -58,11 +65,18 @@ export class SettlementImportPopup {
 	private readonly gateway = inject(SettlementsGateway);
 	private readonly banks = inject(BanksGateway);
 	private readonly places = inject(LocationsGateway);
+	private readonly methods = inject(PaymentMethodsGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 
 	/** Revision 7, D2: only a payment gateway's file has what it kept back. */
-	readonly fields = computed(() => PAYOUT_FIELDS.filter((f) => f !== 'keptBack' || this.kind() === 'gateway'));
+	readonly fields = computed(() =>
+		PAYOUT_FIELDS.filter(
+			(f) =>
+				(f !== 'keptBack' || this.kind() === 'gateway') &&
+				(f !== 'terminalId' || this.kind() === 'card_machine'),
+		),
+	);
 	readonly dateFormats = DATE_FORMATS;
 	readonly accounts = injectQuery(() => ({
 		queryKey: BANK_KEYS.list,
@@ -79,6 +93,22 @@ export class SettlementImportPopup {
 
 	readonly kind = signal<SettlementKind>('gateway');
 	readonly locationId = signal('');
+	/** Revision 9 (F5): the provider or courier picked from Settings › Payment methods. */
+	readonly methodRowId = signal('');
+	readonly providerList = injectQuery(() => {
+		const kind = PROVIDER_KIND[this.kind()];
+		return {
+			queryKey: PAYMENT_METHOD_KEYS.providers(kind ?? 'card'),
+			// Only fetched for a card machine's or a courier's file (enabled below).
+			queryFn: () => firstValueFrom(this.methods.providers(kind as 'card' | 'cashOnDelivery')),
+			enabled: !!kind,
+		};
+	});
+	/** The providers to pick from; none (or a gateway file) keeps the typed name and the store. */
+	readonly providers = computed(() =>
+		PROVIDER_KIND[this.kind()] ? (this.providerList.data()?.providers ?? []) : [],
+	);
+	readonly providerPicked = computed(() => this.providers().find((p) => p.id === this.methodRowId()) ?? null);
 	readonly provider = signal(PROVIDERS.gateway);
 	readonly bankAccountId = signal('');
 	private readonly routing = injectPaymentRoutingQuery();
@@ -88,6 +118,27 @@ export class SettlementImportPopup {
 		const banks = id ? (this.routing.data()?.settings.paysInto[id] ?? []) : [];
 		return banks[banks.length - 1]?.bankAccountId ?? '';
 	});
+	/** The bank Paid into starts at: the gateway's own (revision 8), or the provider's from Payment methods (revision 9). */
+	readonly defaultBank = computed(() => this.gatewayBank() || (this.providerPicked()?.bankAccountId ?? ''));
+
+	/** F5: a provider picked: its name goes on the payout, and its machines are matched by terminal ID. */
+	pickProvider(id: string): void {
+		const picked = this.providers().find((p) => p.id === id);
+		this.methodRowId.set(picked ? id : '');
+		if (picked) this.provider.set(picked.path.join(' › '));
+	}
+
+	/** F5's Machines column: how many batches of the payout each machine had. */
+	machinesOf(rows: readonly { instrumentId?: string | null }[]): string {
+		const names = new Map((this.providerPicked()?.machines ?? []).map((m) => [m.id, m.name]));
+		const counts = new Map<string, number>();
+		for (const row of rows) {
+			const name = row.instrumentId ? names.get(row.instrumentId) : undefined;
+			if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+		}
+		return [...counts].map(([name, count]) => `${name} (${count})`).join(' · ');
+	}
+
 	/** Revision 8 (E4): a payout checked against what its payments should have brought, in words. */
 	readonly difference = payoutDifference;
 	readonly fileName = signal('');
@@ -110,7 +161,7 @@ export class SettlementImportPopup {
 			!!this.bankAccountId() &&
 			this.provider().trim().length >= 2 &&
 			this.read().rows.length > 0 &&
-			(this.kind() !== 'card_machine' || !!this.locationId()),
+			(this.kind() !== 'card_machine' || !!this.locationId() || !!this.methodRowId()),
 	);
 	readonly fresh = computed(() => (this.preview()?.payouts ?? []).filter((p) => !p.already).length);
 
@@ -121,7 +172,7 @@ export class SettlementImportPopup {
 		// Revision 8 (E4): Paid into starts at the gateway's own bank and follows a change of gateway; a bank picked
 		// here stays.
 		effect(() => {
-			const bank = this.gatewayBank();
+			const bank = this.defaultBank();
 			const chosen = untracked(() => this.bankAccountId());
 			if (!chosen || chosen === this.filledBank) this.bankAccountId.set(bank);
 			this.filledBank = bank;
@@ -134,6 +185,7 @@ export class SettlementImportPopup {
 
 	setKind(kind: SettlementKind): void {
 		this.kind.set(kind);
+		this.methodRowId.set('');
 		this.provider.set(PROVIDERS[kind]);
 	}
 
@@ -171,7 +223,8 @@ export class SettlementImportPopup {
 			bankAccountId: this.bankAccountId(),
 			fileName: this.fileName(),
 			rows: this.read().rows,
-			locationId: this.kind() === 'card_machine' ? this.locationId() : null,
+			locationId: this.kind() === 'card_machine' && !this.methodRowId() ? this.locationId() : null,
+			methodRowId: this.methodRowId() || null,
 		};
 	}
 

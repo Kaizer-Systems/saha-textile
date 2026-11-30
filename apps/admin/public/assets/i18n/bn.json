@@ -13363,5 +13363,7 @@
 	"pm_label_machine": "মেশিন",
 	"pm_label_into": "যে অ্যাকাউন্টে",
 	"pm_label_courier": "কুরিয়ার",
-	"ord_reference_card": "অ্যাপ্রুভাল কোড"
+	"ord_reference_card": "অ্যাপ্রুভাল কোড",
+	"stl_field_terminalId": "টার্মিনাল আইডি",
+	"stl_col_machines": "মেশিন"
 }

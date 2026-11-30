@@ -115,7 +115,10 @@ export function settlementRows(
 					{ ledger: { role: 'bank_charges' }, debitPaise: payout.chargesPaise },
 					{ ledger: { role: 'input_cgst' }, debitPaise: payout.gstPaise - sgst },
 					{ ledger: { role: 'input_sgst' }, debitPaise: sgst },
-					{ ledger: { role: 'upi_card_clearing' }, creditPaise: payout.grossPaise },
+					// Brief 26 revision 9 (F5): each machine's own clearing; else the shared UPI and card clearing.
+					...(clearing.length
+						? clearing.map((c) => ({ ledger: c.ledger, creditPaise: c.paise }))
+						: [{ ledger: { role: 'upi_card_clearing' }, creditPaise: payout.grossPaise }]),
 				]
 			: [
 					{ ledger: bank, debitPaise: payout.netPaise },

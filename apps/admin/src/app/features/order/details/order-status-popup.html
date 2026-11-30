@@ -56,6 +56,8 @@
 				type="button"
 				class="dropdown-item d-flex justify-content-between align-items-center"
 				[class.active]="to() === option.to"
+				[class.fw-bold]="to() === option.to"
+				[class.opacity-100]="to() === option.to"
 				[class.disabled]="!option.allowed"
 				[class.text-muted]="!option.allowed"
 				[disabled]="!option.allowed"
@@ -78,6 +80,12 @@
 				<small class="text-muted ms-3">
 					{{ 'ord_hint_delivers_parcel' | transloco: { parcel: deliversParcel() } }}
 				</small>
+				} @if (to() === option.to) {
+				<!-- Wallet brief V3.2: the admin theme paints every item white, so the picked one is bold with a tick. -->
+				<i
+					class="ri-check-line text-theme ms-3"
+					aria-hidden="true"
+				></i>
 				}
 			</button>
 		</li>
@@ -93,6 +101,8 @@
 				type="button"
 				class="dropdown-item d-flex justify-content-between align-items-center"
 				[class.active]="parcelTo() === option.to"
+				[class.fw-bold]="parcelTo() === option.to"
+				[class.opacity-100]="parcelTo() === option.to"
 				[class.disabled]="!option.allowed"
 				[class.text-muted]="!option.allowed"
 				[disabled]="!option.allowed"
@@ -101,6 +111,11 @@
 			>
 				{{ 'ord_status_' + option.to | transloco }} @if (!option.allowed) {
 				<small class="text-danger ms-3">{{ 'ord_block_onlyFromCourier' | transloco }}</small>
+				} @if (parcelTo() === option.to) {
+				<i
+					class="ri-check-line text-theme ms-3"
+					aria-hidden="true"
+				></i>
 				}
 			</button>
 		</li>

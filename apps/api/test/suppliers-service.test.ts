@@ -71,13 +71,15 @@ function setup(options: { hasDocuments?: boolean } = {}) {
 		findById: async (id: string) =>
 			id === 'sup_none'
 				? null
-				: id === 'sup_msg'
-					? supplier(id, {
-							prepaidUses: [
-								{ id: 'ppu_1', date: '2026-10-31', amountINR: 1, note: '', journalVoucherId: 'jv' },
-							],
-						})
-					: supplier(id),
+				: id === 'sup_courier'
+					? supplier(id, { deliversParcels: true })
+					: id === 'sup_msg'
+						? supplier(id, {
+								prepaidUses: [
+									{ id: 'ppu_1', date: '2026-10-31', amountINR: 1, note: '', journalVoucherId: 'jv' },
+								],
+							})
+						: supplier(id),
 		findByGstin: async (value: string) => (value === BOSE ? supplier('sup_bose', { gstin: BOSE }) : null),
 		findByPan: async () => [
 			supplier('sup_bose', { gstin: BOSE }),
@@ -323,6 +325,22 @@ describe('suppliers', () => {
 });
 
 describe('how a supplier’s recharges are billed (brief 26 revision 10, H3)', () => {
+	it('marks a delivery partner, and a write that leaves the switch out keeps it as it was (split-charge brief DB3)', async () => {
+		const { service } = setup();
+		expect((await service.update('sup_bose', write({ deliversParcels: true }), 'u1')).deliversParcels).toBe(true);
+		// A writer that doesn't know the switch never turns it off; one that sends it can.
+		const courier = { gstin: null, kind: 'unregistered', stateCode: '19' };
+		expect((await service.update('sup_courier', write(courier), 'u1')).deliversParcels).toBe(true);
+		expect(
+			(await service.update('sup_courier', write({ ...courier, deliversParcels: false }), 'u1')).deliversParcels,
+		).toBe(false);
+		// A new supplier starts off.
+		expect(
+			(await service.create(write({ gstin: null, kind: 'unregistered', legalName: 'New courier' }), 'u1'))
+				.deliversParcels,
+		).toBe(false);
+	});
+
 	it('keeps the choice and, for a recharge billed at once, the ledger its use goes to and the uses made', async () => {
 		const { service } = setup();
 		const prepaid = await service.update(

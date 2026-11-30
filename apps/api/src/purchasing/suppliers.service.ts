@@ -261,7 +261,7 @@ export class SuppliersService {
 			email: body.email,
 			paymentTermsDays: body.paymentTermsDays,
 			usesItemCodes: body.usesItemCodes,
-			deliversParcels: body.deliversParcels,
+			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
 			notes: body.notes,
 			active: body.active,
 			taxType: purchaseTaxType(body.kind, stateCode, homeState),

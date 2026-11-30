@@ -163,8 +163,8 @@ export const SupplierWrite = z
 			.default(null),
 		paymentTermsDays: z.number().int().min(0).max(365),
 		usesItemCodes: z.boolean().default(false),
-		/** Split-charge brief DB3. */
-		deliversParcels: z.boolean().default(false),
+		/** Split-charge brief DB3. Left out, the stored value stays (a writer that doesn't know it never resets it). */
+		deliversParcels: z.boolean().optional(),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
 	})

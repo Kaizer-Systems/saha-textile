@@ -3,12 +3,25 @@ import { CategoryModel, ProductModel, ProductVariantModel } from '@saha-textile/
 /**
  * The products the accuracy suites buy and sell. The catalogue itself is not under test here, so it is written
  * straight to the database, as the purchasing flow test does: a cotton tant saree and a silk Banarasi (fabrics, 5%
- * GST at any price) and a kurta (a garment: 5% up to ₹2,500 a piece, 18% above).
+ * GST at any price) and a kurta (a garment: 5% up to ₹2,500 a piece, 18% above). Their HSN codes have 6 digits, as
+ * every invoice prints them (the owner's answer to B2.1).
  */
 export const CATALOGUE = {
-	tant: { productId: 'prd_acc_tant', variantId: 'var_acc_tant', sku: 'ACC-TNT-01', hsn: '5208', priceINR: 1_890 },
-	banarasi: { productId: 'prd_acc_ban', variantId: 'var_acc_ban', sku: 'ACC-BAN-01', hsn: '5007', priceINR: 15_500 },
-	kurta: { productId: 'prd_acc_kurta', variantId: 'var_acc_kurta', sku: 'ACC-KRT-01', hsn: '6211', priceINR: 3_200 },
+	tant: { productId: 'prd_acc_tant', variantId: 'var_acc_tant', sku: 'ACC-TNT-01', hsn: '520852', priceINR: 1_890 },
+	banarasi: {
+		productId: 'prd_acc_ban',
+		variantId: 'var_acc_ban',
+		sku: 'ACC-BAN-01',
+		hsn: '500720',
+		priceINR: 15_500,
+	},
+	kurta: {
+		productId: 'prd_acc_kurta',
+		variantId: 'var_acc_kurta',
+		sku: 'ACC-KRT-01',
+		hsn: '621142',
+		priceINR: 3_200,
+	},
 } as const;
 
 const titles: Record<keyof typeof CATALOGUE, string> = {
@@ -28,7 +41,7 @@ export async function addCatalogue(): Promise<void> {
 		depth: 0,
 		isBannerCollection: false,
 		displayOrder: 0,
-		hsnCode: '5208',
+		hsnCode: '520852',
 		returnable: true,
 	});
 	const entries = Object.entries(CATALOGUE) as [keyof typeof CATALOGUE, (typeof CATALOGUE)[keyof typeof CATALOGUE]][];

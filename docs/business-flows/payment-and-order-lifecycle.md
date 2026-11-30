@@ -121,7 +121,9 @@ Quote, label, pickup, transit, delivery, failure and cancellation are shipment e
 An order ships as one parcel by default. Staff may split it: the Shipped step lists every piece still at the shop
 with how many go in this parcel (all of them by default), and lowering a number leaves those pieces for a later
 parcel. A split can carry an extra delivery charge, prefilled ₹0; anything above ₹0 is added to the order's delivery
-and shows as due.
+and shows as due. The order page names it on the Shipping charge card (the parcel it is for, who asked and when, due
+or paid) and adds it to the Summary's total. Sending the parcel it is for while it is unpaid needs one tick in Send
+another parcel; it stays due.
 
 - **Records.** Each parcel is a `Shipment` with its own `status` (`shipped`, `out_for_delivery`, `delivered`) and
   `pieces` (`{ lineId, quantity }`). Parcels saved before quantities were recorded hold their lines whole
@@ -138,7 +140,9 @@ and shows as due.
 - **Pieces still at the shop.** Once a parcel has left, `POST admin/orders/:id/cancel-waiting-pieces` cancels pieces
   in no parcel: they go back on sale, their line shrinks or goes, and their money comes back on refund vouchers
   (a credit note draft for pieces already on a tax invoice). Refund vouchers refund part of a payment; a later
-  Cancel and refund gives back only what is left.
+  Cancel and refund gives back only what is left. When no piece is left to send, a split's extra charge not billed
+  yet is dropped too (`extraDeliveryINR` 0 on its parcel, off the order's delivery), so what was paid of it comes back
+  with the refund; a live payment link asking more than is then due is cancelled (`cancelBeyondDue`).
 - **Returns.** Each delivered parcel has its own return window, from its own delivery day; a return may name its
   parcel (`ReturnStart.shipmentId`).
 - **Messages.** `order_shipped` and `order_delivered` carry the parcel's number, its items, the order's items and
@@ -163,16 +167,20 @@ closed: it is spent only on the shop's own orders, never cashed out, topped up o
   account for an order made for a business, else the person's customer account; an order with neither (a counter
   sale with no customer) refuses wallet money.
 - **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own
-  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. Cancelling a
-  PayPal order keeps `OrderSettings.paypalCancelChargePercent` (6%, only a super admin changes it) as PayPal charges.
-  A problem with a shipment always refunds in full. Rupee payments go back the way they came.
+  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. The 6% is the
+  PayPal mark-up already in the order's foreign price (owner, 30 Nov; CA A2.10): when the buyer cancels or returns by
+  choice, the wallet gets the payment's rupee value and the mark-up stays with us; when the shop stops the sale or
+  the fault is ours or the courier's, the wallet also gets the mark-up, the rupee value × the order's
+  `currencyRecord.markupPercent` (`RefundVoucher.markupINR`). Rupee payments go back the way they came.
 - **Paid more than one way.** A refund of an order paid partly from the wallet (or through PayPal) and partly another
   way gives each share back where it came from, in the proportion it was paid (wallet brief Q5 A): cancelling waiting
   pieces makes one refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share
   to the wallet as a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back
   through the gateway or is paid by hand.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
-  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A credit note refunded to the
+  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income; a mark-up given back is
+  Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`, chart version 11) on the same
+  voucher, and the wallet entry notes it. A credit note refunded to the
   wallet posts Dr Customers, Cr Customer wallet balances. The ledger comes in the shared chart's version 6 (named "Shop
   wallet balances" there and in version 7; "Customer wallet balances" from version 8) and the four balance sheets'
   version 2. Books already set up keep the name they have until someone renames the ledger on Accounts › Ledgers;

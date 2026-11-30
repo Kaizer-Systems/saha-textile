@@ -51,6 +51,20 @@ describe('refund vouchers (accounts brief C, Rule 51)', () => {
 	});
 
 	it('keeps the 6% of a cancelled PayPal order as Other income, the rest going to the wallet', () => {
+		// Owner, 30 Nov (CA A2.10): the PayPal mark-up given back on top, a cost we bear; none when it is ₹0.
+		expect(
+			refundVoucherPosting(10_000, { id: 'led_wallet' }, 0, { ledger: { id: 'led_markup' }, amountINR: 600 }),
+		).toEqual([
+			{ ledger: { role: 'customer_advances' }, debitPaise: 1_000_000 },
+			{ ledger: { id: 'led_markup' }, debitPaise: 60_000 },
+			{ ledger: { id: 'led_wallet' }, creditPaise: 1_060_000 },
+		]);
+		expect(
+			refundVoucherPosting(10_000, { id: 'led_wallet' }, 0, { ledger: { id: 'led_markup' }, amountINR: 0 }),
+		).toEqual([
+			{ ledger: { role: 'customer_advances' }, debitPaise: 1_000_000 },
+			{ ledger: { id: 'led_wallet' }, creditPaise: 1_000_000 },
+		]);
 		expect(refundVoucherPosting(8_836, { id: 'led_wallet' }, 564)).toEqual([
 			{ ledger: { role: 'customer_advances' }, debitPaise: 940_000 },
 			{ ledger: { id: 'led_wallet' }, creditPaise: 883_600 },

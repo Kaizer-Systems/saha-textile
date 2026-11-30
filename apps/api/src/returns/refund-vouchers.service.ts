@@ -20,7 +20,6 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
-	cancelCharge,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	gatewayRefundReference,
@@ -44,6 +43,7 @@ import {
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.service';
+import { PaymentRequestsService } from '../admin-orders/payment-requests.service';
 import { type CheckoutGateways, gatewayNamed } from '../infra/payment-gateway-factory';
 import {
 	ADMIN_ORDER_REPOSITORY,
@@ -57,11 +57,19 @@ import {
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { OrderSettingsService } from '../orders-setup/order-settings.service';
 import { WalletService } from '../wallet/wallet.service';
 import { ReturnsService } from './returns.service';
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;
+/**
+ * Owner, 30 Nov (CA A2.10): a PayPal payment's price carried the order's mark-up (6%). When the shop is the reason the
+ * money goes back, the wallet gets that mark-up too: what goes back × the order's mark-up percent. Nothing for a rupee
+ * payment, or for money that doesn't go to the wallet.
+ */
+const markupBack = (order: Order, payment: OrderPayment, how: Refunding, amountINR: number): number =>
+	how.how === 'wallet' && payment.method === 'gateway' && payment.gateway?.id === 'paypal'
+		? round2((amountINR * (order.currencyRecord?.markupPercent ?? 0)) / 100)
+		: 0;
 
 /** What the buyer paid for one piece of a line: its share of the line's total less the line's coupon share. */
 export const paidPerPiece = (line: Pick<Order['lines'][number], 'lineTotalINR' | 'couponINR' | 'quantity'>): number =>
@@ -96,9 +104,10 @@ export class RefundVouchersService {
 		private readonly creditNotes: Pick<ReturnsService, 'priceAdjustment'> | null = null,
 		// Owner, 29 Nov: PayPal payments (and the wallet's own share) go back to the customer's wallet, never through PayPal.
 		@Optional() @Inject(WalletService) private readonly wallet: Pick<WalletService, 'move'> | null = null,
+		// Delivery charges brief SC6: a live payment link asking more than the order still owes is cancelled.
 		@Optional()
-		@Inject(OrderSettingsService)
-		private readonly orderSettings: Pick<OrderSettingsService, 'getSettings'> | null = null,
+		@Inject(PaymentRequestsService)
+		private readonly requests: Pick<PaymentRequestsService, 'cancelBeyondDue'> | null = null,
 	) {}
 
 	/**
@@ -109,12 +118,6 @@ export class RefundVouchersService {
 		if (refundsToWallet(payment)) return { how: 'wallet' };
 		if (asked.how === 'wallet') throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
 		return asked;
-	}
-
-	/** The share kept when a PayPal payment is cancelled (a setting, 6%); a wallet share or a rupee payment keeps none. */
-	private async chargePercent(payment: OrderPayment): Promise<number> {
-		if (payment.method !== 'gateway' || payment.gateway?.id !== 'paypal' || !this.orderSettings) return 0;
-		return (await this.orderSettings.getSettings()).paypalCancelChargePercent;
 	}
 
 	private async order(id: string): Promise<Order> {
@@ -284,6 +287,8 @@ export class RefundVouchersService {
 				),
 			);
 		}
+		// SC6: a link still open for more than is now due (a dropped extra charge) stops; best effort, after the money.
+		await this.requests?.cancelBeyondDue(orderId, actor, now).catch(() => null);
 		return { vouchers, creditNoteId: notes[0]?.id ?? null, creditNoteIds: notes.map((note) => note.id) };
 	}
 
@@ -344,9 +349,9 @@ export class RefundVouchersService {
 			how.how === 'gateway'
 				? await this.askGateway(payment, reference, amount.minor)
 				: { outcome: 'accepted' as const, refusal: null };
-		// Owner, 28–29 Nov: a cancelled PayPal payment keeps its charge; the rest goes to the wallet.
-		const charge =
-			how.how === 'wallet' && buyerAsked ? cancelCharge(amount.inr, await this.chargePercent(payment)) : null;
+		// Owner, 30 Nov (CA A2.10): the 6% is the PayPal mark-up already in the price. The buyer's own cancel keeps it by
+		// refunding the rupee value; when the shop stops the sale, the mark-up goes back to the wallet as well.
+		const markupINR = buyerAsked ? 0 : markupBack(order, payment, how, amount.inr);
 		return this.tx.withTransaction((context) =>
 			this.issue(
 				{
@@ -358,7 +363,7 @@ export class RefundVouchersService {
 					answer,
 					locationId,
 					amount,
-					chargeINR: charge?.keptINR ?? 0,
+					markupINR,
 				},
 				actor,
 				now,
@@ -393,18 +398,21 @@ export class RefundVouchersService {
 		const locationId = order.shipsFromLocationId ?? defaultStockLocation(await this.locations.list());
 		if (!locationId) return null;
 		const answer = { outcome: refund.outcome === 'unknown' ? null : refund.outcome, refusal: null };
+		// Sold out first, or paid after the shop cancelled it: our side, so PayPal money goes to the wallet in full,
+		// its mark-up too (owner, 30 Nov; CA A2.10).
+		const how: Refunding = refundsToWallet(payment) ? { how: 'wallet' } : { how: 'gateway' };
 		const run = (context: TransactionContext) =>
 			this.issue(
 				{
 					order,
 					payment,
-					// Sold out first, or paid after a cancel: our side, so PayPal money goes to the wallet in full.
-					how: refundsToWallet(payment) ? { how: 'wallet' } : { how: 'gateway' },
+					how,
 					reason: refund.reason,
 					reference: refund.reference,
 					answer,
 					locationId,
 					...(own.length ? { amount: { inr: left.inrPaise / 100, minor: left.minor } } : {}),
+					markupINR: markupBack(order, payment, how, own.length ? left.inrPaise / 100 : payment.amountINR),
 				},
 				{ id: null, name: 'System' },
 				now,
@@ -425,8 +433,8 @@ export class RefundVouchersService {
 			locationId: string;
 			/** What goes back, in rupees and in the payment's currency (minor units); left out = the whole payment. */
 			amount?: { inr: number; minor: number };
-			/** Kept as PayPal charges out of `amount` (a cancelled PayPal order); the rest goes back. */
-			chargeINR?: number;
+			/** The PayPal mark-up given back on top of `amount` (CA A2.10). */
+			markupINR?: number;
 		},
 		actor: Actor,
 		now: Date,
@@ -445,8 +453,8 @@ export class RefundVouchersService {
 			receiptNumber: payment.receiptNumber,
 			receiptDate: payment.receivedOn,
 			payee: order.buyer?.name ?? order.orderNumber,
-			amountINR: round2((input.amount?.inr ?? payment.amountINR) - (input.chargeINR ?? 0)),
-			chargeINR: input.chargeINR ?? 0,
+			amountINR: round2(input.amount?.inr ?? payment.amountINR),
+			markupINR: input.markupINR ?? 0,
 			currency: payment.currency,
 			amount: input.amount ? input.amount.minor / 100 : payment.amount,
 			how: how.how,
@@ -508,6 +516,9 @@ export class RefundVouchersService {
 							? { id: voucher.ledgerId }
 							: { role: 'gateway_clearing' },
 					voucher.chargeINR,
+					voucher.markupINR > 0
+						? { ledger: { id: await this.markupLedger(actorId) }, amountINR: voucher.markupINR }
+						: null,
 				).map((line) => ({ ...line, locationId: voucher.locationId })),
 				source: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
 				idempotencyKey: `refundVoucher:${voucher.id}`,
@@ -516,6 +527,16 @@ export class RefundVouchersService {
 			actorId,
 		);
 		return { ...voucher, voucherId: posted.id };
+	}
+
+	/** CA A2.10 (a): "PayPal mark-up refunded", an expense made at first use. */
+	private markupLedger(by: string | null): Promise<string> {
+		return this.ledger.ensureRoleLedger(
+			'paypal_markup_refunded',
+			'PayPal mark-up refunded',
+			'indirect_expenses',
+			by,
+		);
 	}
 
 	/** The customer wallet's ledger; books set up before it existed get it at first use (no migration). */
@@ -536,10 +557,10 @@ export class RefundVouchersService {
 			{
 				customerId,
 				kind: 'refund',
-				amountINR: voucher.amountINR,
+				amountINR: round2(voucher.amountINR + voucher.markupINR),
 				order: { id: voucher.orderId, number: voucher.orderNumber },
 				document: { type: 'refundVoucher', id: voucher.id, number: voucher.number },
-				note: voucher.chargeINR ? `PayPal charges kept: ₹${voucher.chargeINR}` : '',
+				note: voucher.markupINR ? `PayPal mark-up refunded: ₹${voucher.markupINR}` : '',
 				by: actorId,
 			},
 			new Date(voucher.createdAt),

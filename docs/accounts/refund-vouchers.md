@@ -58,6 +58,17 @@ Once the money has gone back (refunded):
 
 The payment is marked Refunded in the same transaction. Nothing is posted while a voucher waits or has failed.
 
+A PayPal payment goes back to the customer's wallet (Credit: Customer wallet balances). When the shop stops the sale, or
+the fault is ours or the courier's, the wallet also gets the PayPal mark-up that was in the order's foreign price
+(`markupINR`, the rupee value × the order's mark-up percent; CA A2.10). That extra is our cost:
+
+| Debit                                 | Credit                                           |
+| ------------------------------------- | ------------------------------------------------ |
+| Customer advance (the rupee value)    | Customer wallet balances (rupee value + mark-up) |
+| PayPal mark-up refunded (the mark-up) |                                                  |
+
+When the buyer cancels or returns by choice, `markupINR` is 0 and the mark-up stays with us.
+
 The receipt the refund gives back posted when the payment was recorded (Where money lands › Customer advance), so the two net to nothing on Customer advance.
 
 ## The shop's own refunds

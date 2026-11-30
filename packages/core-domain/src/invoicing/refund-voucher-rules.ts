@@ -31,10 +31,14 @@ export function refundVoucherPosting(
 	amountINR: number,
 	paidFrom: { role: string } | { id: string },
 	chargeINR = 0,
+	/** Owner, 30 Nov (CA A2.10): the PayPal mark-up given back on top, a cost we bear, when the fault is ours. */
+	markup: { ledger: { role: string } | { id: string }; amountINR: number } | null = null,
 ): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
+	const extra = markup ? paise(markup.amountINR) : 0;
 	const rows: { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] = [
 		{ ledger: { role: 'customer_advances' }, debitPaise: paise(amountINR) + paise(chargeINR) },
-		{ ledger: paidFrom, creditPaise: paise(amountINR) },
+		...(markup && extra > 0 ? [{ ledger: markup.ledger, debitPaise: extra }] : []),
+		{ ledger: paidFrom, creditPaise: paise(amountINR) + extra },
 	];
 	// The 6% kept on a cancelled PayPal order (owner, 29 Nov): income; its GST treatment waits for the CA (A2.7).
 	if (paise(chargeINR) > 0) rows.push({ ledger: { role: 'other_income' }, creditPaise: paise(chargeINR) });

@@ -52,6 +52,11 @@ export const RefundVoucher = z.object({
 	ledgerId: Id.nullable().default(null),
 	/** Rupees kept as "PayPal charges" on a cancelled PayPal order (6%, a setting); the rest went to the wallet. */
 	chargeINR: z.number().nonnegative().default(0),
+	/**
+	 * Owner, 30 Nov (CA A2.10): the PayPal mark-up given back on top of `amountINR` when the shop or the courier is at
+	 * fault; the wallet gets both. 0 when the buyer chose to cancel (the mark-up is kept by refunding the rupee value).
+	 */
+	markupINR: z.number().nonnegative().default(0),
 	locationId: Id,
 	voucherId: Id.nullable().default(null),
 	createdAt: IsoDateTime,

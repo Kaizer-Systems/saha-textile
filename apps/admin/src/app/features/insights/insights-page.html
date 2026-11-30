@@ -1,0 +1,179 @@
+<app-page-wrapper
+	[title]="'ins_title'"
+	[gridClass]="'col-sm-12'"
+>
+	<div
+		button
+		class="ins-head-buttons"
+	>
+		<div class="form-check form-switch ins-patterns">
+			<input
+				class="form-check-input"
+				type="checkbox"
+				role="switch"
+				id="ins_patterns"
+				[checked]="colours.tokens().patterns"
+				(change)="setPatterns($any($event.target).checked)"
+			/>
+			<label
+				class="form-check-label"
+				for="ins_patterns"
+			>
+				{{ 'ins_patterns' | transloco }}
+			</label>
+		</div>
+		@if (access.data()?.create) {
+		<a
+			class="btn btn-outline"
+			id="ins_new_chart"
+			routerLink="/insights/builder"
+			[queryParams]="state.toQuery()"
+		>
+			＋ {{ 'ins_new_chart' | transloco }}
+		</a>
+		} @if (access.data()?.export) {
+		<app-export-menu
+			[source]="summary"
+			id="ins_export_summary"
+		/>
+		} @if (access.data()?.create && tab() !== 'boards' && tab() !== 'reports') {
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="ins_add_tab_to_board"
+			(click)="openBoardMenu($event)"
+		>
+			＋ {{ 'ins_add_to_my_board' | transloco }}
+		</button>
+		}
+	</div>
+
+	@if (denied()) {
+	<div
+		class="ins-blank"
+		id="ins_denied"
+	>
+		{{ 'ins_no_access' | transloco }}
+	</div>
+	} @else if (access.isPending()) {
+	<div class="ins-blank">{{ 'ins_loading' | transloco }}</div>
+	} @else {
+	<ul
+		ngbNav
+		class="nav-tabs ins-tabs"
+		[activeId]="tab()"
+		(navChange)="$event.preventDefault(); go($event.nextId)"
+	>
+		@for (item of tabs(); track item) {
+		<li
+			[ngbNavItem]="item"
+			[domId]="'ins_tab_' + item"
+		>
+			<button ngbNavLink>{{ 'ins_tab_' + item | transloco }}</button>
+		</li>
+		}
+	</ul>
+
+	<app-ins-filter-bar
+		[access]="access.data() ?? null"
+		[refreshedAt]="overview.data()?.refreshedAt ?? null"
+		[now]="now()"
+	/>
+
+	@switch (tab()) { @case ('overview') { @if (say().length) {
+	<div
+		class="ins-say"
+		id="ins_say"
+		aria-live="polite"
+	>
+		@for (line of say(); track $index) {
+		<div class="ins-say-row">
+			<span [class]="'ins-say-k ins-say-' + line.tone">{{ 'ins_say_' + line.tone | transloco }}</span>
+			<span>{{ line.text }}</span>
+		</div>
+		}
+	</div>
+	}
+	<app-ins-card
+		widget="E1"
+		[params]="state.params()"
+		[access]="access.data() ?? null"
+		(openTab)="go($event)"
+	/>
+	<div class="row g-3 ins-grid">
+		@for (card of cards(); track card.id) {
+		<div [class]="span[card.span]">
+			<app-ins-card
+				[widget]="card.id"
+				[params]="state.params()"
+				[access]="access.data() ?? null"
+				[compact]="!!card.compact"
+			/>
+		</div>
+		}
+	</div>
+	} @case ('deep') { @for (group of deepCards(); track group.key) { @if (group.widgets.length) {
+	<section
+		class="ins-group"
+		[id]="'ins_group_' + group.key"
+	>
+		<h4 class="ins-group-h">{{ 'ins_group_' + group.key | transloco }}</h4>
+		<div class="row g-3 ins-grid">
+			@for (id of group.widgets; track id) {
+			<div class="col-lg-6 col-12">
+				<app-ins-card
+					[widget]="id"
+					[params]="state.params()"
+					[access]="access.data() ?? null"
+				/>
+			</div>
+			} @if (group.key === 'D') {
+			<div class="col-lg-6 col-12">
+				<div class="card ins-card h-100">
+					<div class="card-body">
+						<div class="ins-card-head">
+							<h5>{{ 'ins_demographics_title' | transloco }}</h5>
+							<span class="ins-badge">{{ 'ins_ready_new' | transloco }}</span>
+						</div>
+						<p class="ins-blank-text">{{ 'ins_demographics_text' | transloco }}</p>
+					</div>
+				</div>
+			</div>
+			}
+		</div>
+	</section>
+	} } } @case ('boards') {
+	<app-ins-boards
+		[access]="access.data() ?? null"
+		[params]="state.params()"
+	/>
+	} @case ('reports') {
+	<app-ins-reports
+		[access]="access.data() ?? null"
+		[params]="state.params()"
+	/>
+	} @default {
+	<div class="row g-3 ins-grid">
+		@for (card of cards(); track card.id) {
+		<div [class]="span[card.span]">
+			<app-ins-card
+				[widget]="card.id"
+				[params]="state.params()"
+				[access]="access.data() ?? null"
+			/>
+		</div>
+		}
+	</div>
+	} } }
+</app-page-wrapper>
+
+@if (boardMenu(); as menu) {
+<app-ins-menu
+	[items]="menu.items"
+	[title]="'ins_add_to_my_board' | transloco"
+	[at]="{ x: menu.x, y: menu.y }"
+	[view]="view()"
+	(choose)="addTabToBoard($event)"
+	(closed)="boardMenu.set(null)"
+/>
+}

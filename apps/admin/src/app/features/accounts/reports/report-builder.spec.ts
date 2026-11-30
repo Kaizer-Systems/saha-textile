@@ -1,4 +1,4 @@
-import { ApplicationRef, TemplateRef, type EmbeddedViewRef } from '@angular/core';
+import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
@@ -10,7 +10,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
+import { InsightsGateway } from '@core/insights/insights.gateway';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 
@@ -144,6 +146,9 @@ function mount(gateway: Record<string, unknown> = {}, options: { id?: string; da
 				},
 			},
 			{ provide: NotificationService, useValue: notifier },
+			// Business Insights B3: no Insights permission here, so the Insights sources stay out of the list.
+			{ provide: AuthStore, useValue: { permissions: signal<string[]>([]) } },
+			{ provide: InsightsGateway, useValue: { access: vi.fn(() => NEVER) } },
 			{
 				provide: ActivatedRoute,
 				useValue: {
@@ -243,6 +248,10 @@ describe('starting a new report', () => {
 				sort: null,
 				match: 'all',
 				groups: [],
+				// Business Insights B3: sums, no date groups, no Columns field.
+				aggregates: {},
+				buckets: {},
+				pivot: null,
 			},
 			...accountsRange({ period: 'this_month' }),
 			preview: true,

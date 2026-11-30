@@ -1,0 +1,130 @@
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoService } from '@jsverse/transloco';
+import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { BehaviorSubject, of } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
+
+import { InsSavedChart, specParams } from './saved-chart';
+
+import type { InsightChartSpec } from '@saha-textile/contracts';
+
+/** A built chart (B1) on a board or as the builder's preview: its query, its pictures and its numbers. */
+
+const spec = (over: Partial<InsightChartSpec> = {}): InsightChartSpec => ({
+	measure: 'sales',
+	second: null,
+	dim: 'kind',
+	split: null,
+	type: 'bar',
+	preset: 'last_30_days',
+	from: null,
+	to: null,
+	compare: 'last_year',
+	filters: { channel: 'shop' },
+	top: 12,
+	...over,
+});
+
+const answer = (measure: string) => ({
+	range: { from: '2026-11-01', to: '2026-11-30' },
+	compareRange: null,
+	refreshedAt: null,
+	measure,
+	dim: 'kind',
+	split: null,
+	rows: [
+		{ key: 'k1', label: { en: 'Sarees' }, splitKey: null, splitLabel: null, value: 300, compareValue: null },
+		{ key: 'k2', label: { en: 'Dupattas' }, splitKey: null, splitLabel: null, value: 100, compareValue: null },
+	],
+	total: 400,
+});
+
+function setup(chart: InsightChartSpec, dates: InsightParams | null = null) {
+	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const gateway = { read: vi.fn((_path: string, params: InsightParams) => of(answer(String(params['measure'])))) };
+	const transloco = {
+		translate: vi.fn((key: string) => key),
+		langChanges$: new BehaviorSubject('en'),
+		getActiveLang: () => 'en',
+	};
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({
+		providers: [
+			provideTanStackQuery(client),
+			{ provide: InsightsGateway, useValue: gateway },
+			{ provide: TranslocoService, useValue: transloco },
+		],
+	});
+	TestBed.overrideComponent(InsSavedChart, { set: { imports: [], template: '' } });
+	const fixture = TestBed.createComponent(InsSavedChart);
+	fixture.componentRef.setInput('spec', chart);
+	fixture.componentRef.setInput('dates', dates);
+	fixture.detectChanges();
+	return { fixture, chart: fixture.componentInstance, gateway };
+}
+
+const seriesType = (option: unknown) =>
+	((option as { series: Array<{ type: string }> }).series[0] as { type: string }).type;
+
+describe('built chart', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it('asks with its own dates, or the page’s or board’s in their place', () => {
+		expect(specParams(spec(), 'orders', null)).toEqual({
+			channel: 'shop',
+			preset: 'last_30_days',
+			from: null,
+			to: null,
+			compare: 'last_year',
+			measure: 'orders',
+			dim: 'kind',
+			split: null,
+			top: 12,
+		});
+		expect(specParams(spec(), 'sales', { preset: 'today', compare: 'none' })).toEqual({
+			channel: 'shop',
+			preset: 'today',
+			compare: 'none',
+			measure: 'sales',
+			dim: 'kind',
+			split: null,
+			top: 12,
+		});
+	});
+
+	it('draws one picture for one number, and gives its numbers as a grid', async () => {
+		const { chart, gateway } = setup(spec(), { preset: 'this_month' });
+		expect(chart.pictures()).toEqual([]);
+		expect(chart.cube()).toBeNull();
+		await vi.waitFor(() => expect(chart.first.data()).toBeDefined());
+		expect(gateway.read).toHaveBeenCalledWith(
+			'breakdown',
+			expect.objectContaining({ preset: 'this_month', measure: 'sales' }),
+		);
+		expect(gateway.read).toHaveBeenCalledTimes(1);
+		expect(chart.pictures()).toHaveLength(1);
+		expect(seriesType(chart.pictures()[0])).toBe('bar');
+		expect(chart.cube()?.dims.map((dim) => dim.name)).toEqual(['Sarees', 'Dupattas']);
+		expect(chart.cube()?.values).toEqual([[300, 100]]);
+	});
+
+	it('draws a second number as its own picture in the same type when that fits', async () => {
+		const { chart, gateway } = setup(spec({ second: 'orders' }));
+		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(2));
+		expect(gateway.read).toHaveBeenCalledWith(
+			'breakdown',
+			expect.objectContaining({ measure: 'orders', preset: 'last_30_days' }),
+		);
+		expect(seriesType(chart.pictures()[1])).toBe('bar');
+	});
+
+	it('swaps a misleading type for the second number’s own ★ (no pie of an average)', async () => {
+		const { chart } = setup(spec({ type: 'donut', second: 'aov' }));
+		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(2));
+		expect(seriesType(chart.pictures()[0])).toBe('pie');
+		expect(seriesType(chart.pictures()[1])).toBe('bar');
+	});
+});

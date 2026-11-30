@@ -35,4 +35,30 @@ $sidebar-gradient: linear-gradient(
 	--admin-on-yellow: #3d2a00;
 	// The bell's count.
 	--admin-alert: #d92d20;
+	// Business Insights charts (owner, 2026-11-29): eight series colours checked for colour blindness,
+	// fixed per kind and never re-ordered; a one-hue sequential ramp; recessive chart chrome.
+	--ins-s1: #2a78d6;
+	--ins-s2: #eb6834;
+	--ins-s3: #1baf7a;
+	--ins-s4: #eda100;
+	--ins-s5: #e87ba4;
+	--ins-s6: #008300;
+	--ins-s7: #6250d6;
+	--ins-s8: #e34948;
+	--ins-q1: #cde2fb;
+	--ins-q2: #9ec5f4;
+	--ins-q3: #6da7ec;
+	--ins-q4: #3987e5;
+	--ins-q5: #256abf;
+	--ins-q6: #184f95;
+	--ins-q7: #0d366b;
+	--ins-ghost: #9aa9ad;
+	--ins-grid: #e7eeec;
+	--ins-axis: #b9c6c3;
+	--ins-surface: #ffffff;
+	--ins-band: rgba(237, 161, 0, 0.12);
+	--ins-good: #0ca30c;
+	--ins-warn: #fab219;
+	--ins-serious: #ec835a;
+	--ins-critical: #d03b3b;
 }

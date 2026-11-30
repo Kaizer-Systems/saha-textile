@@ -20,6 +20,17 @@
 				{{ 'delete' | transloco }}
 			</button>
 			}
+			<!-- Business Insights B3: the same report in the chart builder. -->
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="report_chart_this"
+				[disabled]="!chartable()"
+				[title]="(chartable() ? 'ins_chart_this' : 'report_chart_this_cannot') | transloco"
+				(click)="chartThis()"
+			>
+				📊 {{ 'ins_chart_this' | transloco }}
+			</button>
 			<app-export-menu
 				id="report_export"
 				[disabled]="busy() || !columns().length"
@@ -58,7 +69,7 @@
 								[ngModel]="dataset()"
 								(ngModelChange)="setDataset($event)"
 							>
-								@for (d of datasets; track d) {
+								@for (d of datasets(); track d) {
 								<option [value]="d">{{ 'report_dataset_' + d | transloco }}</option>
 								}
 							</select>
@@ -309,9 +320,78 @@
 								<option [value]="c">{{ label(c) }}</option>
 								} }
 							</select>
-							} }
+							@if (groupBy()[n]; as g) { @if (typeOf(g) === 'date') {
+							<select
+								class="form-select mb-2"
+								[id]="'report_bucket_' + n"
+								[attr.aria-label]="'report_bucket' | transloco"
+								[ngModel]="buckets()[g] ?? 'day'"
+								(ngModelChange)="setBucket(g, $event)"
+							>
+								@for (b of bucketChoices; track b) {
+								<option [value]="b">{{ 'report_bucket_' + b | transloco }}</option>
+								}
+							</select>
+							} } } }
+							<!-- B3: the Columns shelf spreads the grouped list into a pivot. -->
+							@if (groupBy().length) {
+							<label
+								class="form-label-title d-block mt-2"
+								for="report_pivot"
+							>
+								{{ 'report_pivot' | transloco }}
+							</label>
+							<select
+								class="form-select mb-2"
+								id="report_pivot"
+								[ngModel]="pivot() ?? ''"
+								(ngModelChange)="setPivot($event)"
+							>
+								<option value="">{{ 'report_pivot_none' | transloco }}</option>
+								@for (c of pivotChoices(); track c) {
+								<option [value]="c">{{ label(c) }}</option>
+								}
+							</select>
+							@if (pivot(); as p) { @if (typeOf(p) === 'date') {
+							<select
+								class="form-select mb-2"
+								id="report_bucket_pivot"
+								[attr.aria-label]="'report_bucket' | transloco"
+								[ngModel]="buckets()[p] ?? 'day'"
+								(ngModelChange)="setBucket(p, $event)"
+							>
+								@for (b of bucketChoices; track b) {
+								<option [value]="b">{{ 'report_bucket_' + b | transloco }}</option>
+								}
+							</select>
+							} } }
 						</div>
 						<div class="col-md-6">
+							<!-- B3: counts, averages, lowest, highest and distinct alongside sums. -->
+							@if (figures().length) {
+							<span class="form-label-title d-block">{{ 'report_sum_up' | transloco }}</span>
+							@for (c of figures(); track c) {
+							<div class="d-flex align-items-center mb-2 gap-2">
+								<label
+									class="mb-0 flex-grow-1"
+									[for]="'report_agg_' + c"
+								>
+									{{ label(c) }}
+								</label>
+								<select
+									class="form-select w-auto"
+									[id]="'report_agg_' + c"
+									[ngModel]="shownAggregate(c)"
+									(ngModelChange)="setAggregate(c, $event)"
+								>
+									@if (!numeric(c)) {
+									<option value="">{{ 'report_agg_none' | transloco }}</option>
+									} @for (a of aggregatesFor(typeOf(c)); track a) {
+									<option [value]="a">{{ 'report_agg_' + a | transloco }}</option>
+									}
+								</select>
+							</div>
+							} }
 							<span class="form-label-title d-block">{{ 'report_totals' | transloco }}</span>
 							@for (f of summable(); track f.key) {
 							<div class="form-check">
@@ -362,29 +442,105 @@
 		<div class="col-xl-5">
 			<div class="card">
 				<div class="card-body">
-					<div class="title-header">
+					<div class="title-header d-flex align-items-center justify-content-between flex-wrap gap-2">
 						<h5>{{ 'report_preview' | transloco }}</h5>
+						@if (head()) {
+						<div
+							class="btn-group btn-group-sm ins-seg"
+							role="group"
+						>
+							<button
+								type="button"
+								class="btn btn-outline"
+								id="report_heat"
+								[class.active]="heat()"
+								(click)="heat.set(true)"
+							>
+								{{ 'ins_heat_colours' | transloco }}
+							</button>
+							<button
+								type="button"
+								class="btn btn-outline"
+								id="report_plain"
+								[class.active]="!heat()"
+								(click)="heat.set(false)"
+							>
+								{{ 'ins_plain' | transloco }}
+							</button>
+						</div>
+						}
 					</div>
 					@if (preview.error()) {
-					<div class="alert alert-warning py-2">{{ 'report_problem_failed' | transloco }}</div>
+					<div class="alert alert-warning py-2">{{ previewProblem() | transloco }}</div>
 					} @if (preview.data(); as t) {
-					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+					<div
+						class="table-responsive"
+						[class]="head() ? 'ins-pivot-wrap' : 'datatable-wrapper border-table'"
+					>
+						<!-- B3: a pivot reads as the Insights pivot table, which scrolls sideways instead of squeezing. -->
+						<table
+							class="table"
+							[class]="head() ? 'ins-table ins-pivot' : 'all-package theme-table no-footer'"
+						>
 							<thead>
+								@if (head(); as h) {
+								<tr>
+									@for (top of h.top; track $index) { @if (top.plain) {
+									<th rowspan="2">{{ label(top.field) }}</th>
+									} @else {
+									<th [attr.colspan]="top.span">{{ label(top.field) }}</th>
+									} }
+								</tr>
+								<tr>
+									@for (value of h.values; track $index) {
+									<th class="ins-n">{{ value }}</th>
+									}
+								</tr>
+								} @else {
 								<tr>
 									@for (c of t.columns; track c.key) {
 									<th>{{ label(c.key) }}</th>
 									}
 								</tr>
+								}
 							</thead>
 							<tbody>
-								@for (row of t.rows; track $index) {
+								@for (row of t.rows; track $index; let r = $index) {
 								<tr>
 									@for (v of row; track $index; let i = $index) {
-									<td class="text-nowrap">{{ cell(v, t.columns[i]?.type ?? 'text') }}</td>
+									<td
+										class="ins-heat text-nowrap"
+										[class.ins-n]="!!head() && i >= groupBy().length"
+										[style]="shade(t.columns[i]?.key ?? '', v)"
+										(contextmenu)="openMenu($event, row, i)"
+									>
+										@if (i === 0 && canOpen()) {
+										<button
+											type="button"
+											class="ins-open"
+											[id]="'report_open_' + r"
+											[attr.aria-expanded]="!!subRows(row)"
+											[title]="'ins_open_types' | transloco"
+											(click)="toggleOpen(row)"
+										>
+											{{ subRows(row) ? '▾' : '▸' }}
+										</button>
+										} {{ cell(v, t.columns[i]?.type ?? 'text') }}
+									</td>
 									}
 								</tr>
-								} @empty {
+								@for (sub of subRows(row) ?? []; track $index) {
+								<tr>
+									@for (v of sub; track $index; let i = $index) {
+									<td
+										class="text-nowrap"
+										[class.ins-lvl1]="i === 0"
+									>
+										{{ cell(v, t.columns[i]?.type ?? 'text') }}
+									</td>
+									}
+								</tr>
+								} } @empty {
 								<tr>
 									<td
 										class="text-muted"
@@ -413,6 +569,56 @@
 			</div>
 		</div>
 	</div>
+	<!-- B3: right-click a number for the rows behind it. -->
+	@if (menu(); as m) {
+	<app-ins-menu
+		[items]="menuItems"
+		[at]="{ x: m.x, y: m.y }"
+		[view]="view()"
+		(choose)="showBehind(behindTemplate)"
+		(closed)="menu.set(null)"
+	/>
+	}
+	<ng-template #behindTemplate>
+		<div class="modal-header">
+			<h5 class="modal-title">{{ 'report_rows_behind_title' | transloco }}</h5>
+			<button
+				type="button"
+				class="btn btn-close"
+				[title]="'close' | transloco"
+				(click)="closeBehind()"
+			></button>
+		</div>
+		<div class="modal-body">
+			@if (behind(); as b) {
+			<div class="table-responsive datatable-wrapper border-table">
+				<table
+					class="all-package theme-table no-footer table"
+					id="report_behind_table"
+				>
+					<thead>
+						<tr>
+							@for (c of b.columns; track c.key) {
+							<th>{{ label(c.key) }}</th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						@for (row of b.rows; track $index) {
+						<tr>
+							@for (v of row; track $index; let i = $index) {
+							<td class="text-nowrap">{{ cell(v, b.columns[i]?.type ?? 'text') }}</td>
+							}
+						</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			@if (b.truncated) {
+			<small class="text-muted d-block mt-2">{{ 'report_preview_first' | transloco: { count: b.count } }}</small>
+			} }
+		</div>
+	</ng-template>
 	<ng-template
 		#saveTemplate
 		let-modal

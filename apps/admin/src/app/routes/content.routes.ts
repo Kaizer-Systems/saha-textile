@@ -6,6 +6,11 @@ export const content: Routes = [
 		loadChildren: () => import('@features/dashboard/dashboard.routes'),
 	},
 	{
+		// Business Insights (owner, 2026-11-29): charts and reports for the owner and super admin.
+		path: 'insights',
+		loadChildren: () => import('@features/insights/insights.routes'),
+	},
+	{
 		path: 'account',
 		loadChildren: () => import('@features/account/account.routes'),
 	},

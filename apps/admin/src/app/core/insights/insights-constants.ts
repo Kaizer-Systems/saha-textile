@@ -1,0 +1,196 @@
+import type {
+	InsightChartType,
+	InsightDimension,
+	InsightMeasure,
+	InsightPreset,
+	InsightTab,
+	InsightWidget,
+} from '@saha-textile/contracts';
+
+/**
+ * Business Insights lists the admin needs at run time. The admin takes only types from the contracts
+ * (a runtime import breaks the Vite dev build), so these copies are held equal to the contracts by
+ * `insights-constants.spec.ts`.
+ */
+export const INSIGHT_TABS: readonly InsightTab[] = [
+	'overview',
+	'sales',
+	'products',
+	'customers',
+	'money',
+	'deep',
+	'boards',
+	'reports',
+];
+
+export const INSIGHT_PRESETS: readonly InsightPreset[] = [
+	'last_7_days',
+	'last_30_days',
+	'this_month',
+	'last_month',
+	'this_fy',
+	'last_fy',
+];
+
+export const INSIGHT_MEASURES: readonly InsightMeasure[] = [
+	'sales',
+	'orders',
+	'pieces',
+	'aov',
+	'customers',
+	'newCustomers',
+	'discounts',
+	'gst',
+	'margin',
+	'marginPct',
+	'cost',
+];
+export const INSIGHT_RATIO: readonly InsightMeasure[] = ['aov', 'marginPct'];
+export const INSIGHT_COST: readonly InsightMeasure[] = ['margin', 'marginPct', 'cost'];
+
+/** What the chart builder offers to group and split by (the time groups first). */
+export const BUILDER_DIMENSIONS: readonly InsightDimension[] = [
+	'month',
+	'week',
+	'day',
+	'weekday',
+	'hour',
+	'kind',
+	'product',
+	'state',
+	'country',
+	'market',
+	'channel',
+	'payment',
+	'customerType',
+	'priceBand',
+	'fabric',
+	'colour',
+	'occasion',
+	'saleEvent',
+	'supplier',
+];
+export const TIME_DIMENSIONS: readonly InsightDimension[] = [
+	'day',
+	'week',
+	'month',
+	'quarter',
+	'fy',
+	'weekday',
+	'hour',
+];
+export const BUILDER_SPLITS: readonly InsightDimension[] = [
+	'kind',
+	'customerType',
+	'market',
+	'channel',
+	'payment',
+	'priceBand',
+];
+
+export const CHART_TYPES: readonly InsightChartType[] = [
+	'bar',
+	'grouped',
+	'stacked',
+	'pct',
+	'line',
+	'area',
+	'donut',
+	'treemap',
+	'heatmap',
+	'tiles',
+	'table',
+];
+
+export const PRICE_BANDS = ['under_1500', '1500_3000', '3000_5000', '5000_8000', 'over_8000'] as const;
+
+export const WIDGETS: readonly InsightWidget[] = [
+	'E1',
+	'E2',
+	'E3',
+	'E4',
+	'E5',
+	'E6',
+	'E7',
+	'E8',
+	'E9',
+	'E10',
+	'E11',
+	'E12',
+	'E13',
+	'E14',
+	'D1',
+	'D2',
+	'D3',
+	'D4',
+	'D5',
+	'D6',
+	'D7',
+	'D8',
+	'D9',
+	'D10',
+	'D11',
+	'D12',
+	'D13',
+	'D14',
+	'D15',
+	'D16',
+	'D17',
+	'D18',
+	'D19',
+	'D20',
+	'D21',
+	'D22',
+	'D23',
+	'D24',
+	'D25',
+	'D26',
+	'D27',
+	'D28',
+	'D29',
+	'D30',
+	'D31',
+	'D32',
+	'D33',
+];
+
+/** Tile positions [column, row] for the tile map of India: every State the same size, roughly where it sits. */
+export const STATE_TILES: Readonly<Record<string, readonly [number, number]>> = {
+	JK: [3, 0],
+	LA: [4, 0],
+	PB: [2, 1],
+	HP: [3, 1],
+	UK: [4, 1],
+	UT: [4, 1],
+	RJ: [1, 2],
+	HR: [2, 2],
+	DL: [3, 2],
+	UP: [4, 2],
+	BR: [5, 2],
+	SK: [6, 2],
+	AR: [8, 2],
+	GJ: [0, 3],
+	MP: [2, 3],
+	CT: [3, 3],
+	CG: [3, 3],
+	JH: [4, 3],
+	WB: [5, 3],
+	ML: [6, 3],
+	AS: [7, 3],
+	NL: [8, 3],
+	MH: [1, 4],
+	TG: [2, 4],
+	TS: [2, 4],
+	OD: [4, 4],
+	OR: [4, 4],
+	TR: [6, 4],
+	MZ: [7, 4],
+	MN: [8, 4],
+	GA: [1, 5],
+	KA: [2, 5],
+	AP: [3, 5],
+	KL: [2, 6],
+	TN: [3, 6],
+	PY: [4, 6],
+	AN: [6, 6],
+};

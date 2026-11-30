@@ -1,0 +1,308 @@
+<div class="ins-boards">
+	<div class="ins-board-tabs">
+		@for (item of boards.data()?.items ?? []; track item.id) {
+		<button
+			type="button"
+			class="ins-chip"
+			[id]="'ins_board_' + item.id"
+			[class.ins-chip-on]="board()?.id === item.id"
+			(click)="choose(item.id)"
+		>
+			@if (item.home && item.mine) {
+			<i class="ri-home-4-line"></i>
+			} {{ item.name }} @if (!item.mine) {
+			<small class="text-muted">· {{ item.ownerName }}</small>
+			}
+		</button>
+		} @if (access()?.create) {
+		<button
+			type="button"
+			class="ins-chip"
+			id="ins_board_new"
+			(click)="create()"
+		>
+			＋ {{ 'ins_new_board' | transloco }}
+		</button>
+		}
+	</div>
+
+	@if (board(); as current) {
+	<div class="ins-board-bar">
+		<span class="ins-mini">
+			{{ (current.dates === 'page' ? 'ins_board_follows_page' : 'ins_preset_' + current.dates) | transloco }}
+		</span>
+		@if (current.mine) {
+		<button
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="ins_board_settings"
+			[class.active]="settingsOpen()"
+			(click)="settingsOpen.set(!settingsOpen())"
+		>
+			<i class="ri-settings-3-line"></i>
+			{{ 'ins_board_options' | transloco }}
+		</button>
+		}
+		<button
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="ins_shop_screen"
+			(click)="startShopScreen()"
+		>
+			<i class="ri-tv-2-line"></i>
+			{{ 'ins_shop_screen' | transloco }}
+		</button>
+		@if (access()?.create) {
+		<a
+			class="btn btn-sm btn-outline"
+			routerLink="/insights/builder"
+		>
+			＋ {{ 'ins_new_chart' | transloco }}
+		</a>
+		}
+	</div>
+
+	@if (settingsOpen() && current.mine) {
+	<div
+		class="card ins-board-options"
+		id="ins_board_options"
+	>
+		<div class="card-body row g-3">
+			<div class="col-md-4">
+				<label
+					class="form-label"
+					for="ins_board_name"
+				>
+					{{ 'ins_board_name' | transloco }}
+				</label>
+				<input
+					#name
+					id="ins_board_name"
+					class="form-control"
+					maxlength="80"
+					[value]="current.name"
+					(change)="rename(current, name.value)"
+				/>
+			</div>
+			<div class="col-md-4">
+				<label
+					class="form-label"
+					for="ins_board_dates"
+				>
+					{{ 'ins_board_dates' | transloco }}
+				</label>
+				<select
+					id="ins_board_dates"
+					class="form-select"
+					(change)="save(current, { dates: $any($event.target).value })"
+				>
+					@for (choice of dateChoices; track choice) {
+					<option
+						[value]="choice"
+						[selected]="current.dates === choice"
+					>
+						{{ (choice === 'page' ? 'ins_board_follows_page' : 'ins_preset_' + choice) | transloco }}
+					</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-4">
+				<div class="form-check form-switch mt-md-4">
+					<input
+						class="form-check-input"
+						type="checkbox"
+						role="switch"
+						id="ins_board_home"
+						[checked]="current.home"
+						(change)="save(current, { home: $any($event.target).checked })"
+					/>
+					<label
+						class="form-check-label"
+						for="ins_board_home"
+					>
+						{{ 'ins_board_home' | transloco }}
+					</label>
+				</div>
+			</div>
+			<div class="col-md-8">
+				<span class="form-label d-block">{{ 'report_who_opens' | transloco }}</span>
+				@for (choice of ['me', 'roles', 'all']; track choice) {
+				<div class="form-check form-check-inline">
+					<input
+						class="form-check-input"
+						type="radio"
+						name="ins_board_open"
+						[id]="'ins_board_open_' + choice"
+						[checked]="current.openTo === choice"
+						(change)="setOpenTo(current, $any(choice))"
+					/>
+					<label
+						class="form-check-label"
+						[for]="'ins_board_open_' + choice"
+					>
+						{{ 'report_open_' + choice | transloco }}
+					</label>
+				</div>
+				} @if (current.openTo === 'roles') {
+				<div class="mt-2">
+					@for (role of roleList.data()?.items ?? []; track role.id) {
+					<div class="form-check form-check-inline">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							[id]="'ins_board_role_' + role.id"
+							[checked]="current.roleIds.includes(role.id)"
+							(change)="toggleRole(current, role.id)"
+						/>
+						<label
+							class="form-check-label"
+							[for]="'ins_board_role_' + role.id"
+						>
+							{{ role.label }}
+						</label>
+					</div>
+					}
+				</div>
+				}
+			</div>
+			<div class="col-md-4 text-md-end">
+				<button
+					type="button"
+					class="btn btn-sm btn-outline text-danger"
+					id="ins_board_delete"
+					(click)="remove(current)"
+				>
+					<i class="ri-delete-bin-line"></i>
+					{{ 'ins_board_delete' | transloco }}
+				</button>
+			</div>
+		</div>
+	</div>
+	}
+
+	<div
+		#screen
+		class="ins-board"
+		[class.ins-board-screen]="shopScreen()"
+		cdkDropList
+		cdkDropListOrientation="mixed"
+		[cdkDropListDisabled]="!current.mine || shopScreen()"
+		(cdkDropListDropped)="drop(current, $event)"
+	>
+		@if (shopScreen()) {
+		<button
+			type="button"
+			class="btn btn-sm btn-outline ins-screen-exit"
+			id="ins_shop_screen_exit"
+			(click)="stopShopScreen()"
+		>
+			{{ 'ins_leave_shop_screen' | transloco }}
+		</button>
+		} @for (card of current.cards; track card.id) {
+		<div
+			class="ins-bw"
+			[class]="'ins-bw ins-bw-' + card.size"
+			cdkDrag
+		>
+			@if (current.mine && !shopScreen()) {
+			<div class="ins-bw-tools">
+				<span
+					class="ins-grip"
+					cdkDragHandle
+					[title]="'ins_drag_to_move' | transloco"
+				>
+					⋮⋮
+				</span>
+				@for (size of sizes; track size) {
+				<button
+					type="button"
+					class="ins-tool"
+					[id]="'ins_size_' + card.id + '_' + size"
+					[class.active]="card.size === size"
+					[title]="'ins_size_' + size | transloco"
+					(click)="resize(current, card, size)"
+				>
+					{{ size.toUpperCase() }}
+				</button>
+				}
+				<button
+					type="button"
+					class="ins-tool"
+					[id]="'ins_remove_' + card.id"
+					[title]="'ins_menu_remove' | transloco"
+					(click)="removeCard(current, card)"
+				>
+					<i class="ri-close-line"></i>
+				</button>
+			</div>
+			} @if (card.widget) {
+			<app-ins-card
+				[widget]="card.widget"
+				[params]="boardParams()"
+				[access]="access()"
+				[board]="true"
+				(removed)="removeCard(current, card)"
+			/>
+			} @else if (chartsById().get(card.chartId ?? ''); as built) {
+			<div class="card ins-card h-100">
+				<div class="card-body">
+					<div class="ins-card-head">
+						<h5>{{ built.name }}</h5>
+						@if (built.mine) {
+						<div class="ins-tools">
+							<a
+								class="ins-tool"
+								[routerLink]="['/insights', 'builder']"
+								[queryParams]="{ chart: built.id }"
+								[title]="'edit' | transloco"
+							>
+								<i class="ri-pencil-line"></i>
+							</a>
+						</div>
+						}
+					</div>
+					<app-ins-saved-chart
+						[spec]="built.spec"
+						[dates]="boardParams()"
+						[label]="built.name"
+					/>
+				</div>
+			</div>
+			} @else {
+			<div class="card ins-card h-100">
+				<div class="card-body ins-blank">{{ chartName(card.chartId) }}</div>
+			</div>
+			}
+		</div>
+		} @if (current.mine && !shopScreen()) {
+		<button
+			type="button"
+			class="ins-bw ins-bw-drop"
+			id="ins_board_add"
+			(click)="openAdd($event)"
+		>
+			＋ {{ 'ins_drop_a_chart' | transloco }}
+		</button>
+		}
+	</div>
+
+	@if (adding(); as menu) {
+	<app-ins-menu
+		[items]="menu.items"
+		[title]="'ins_add_a_chart' | transloco"
+		[at]="{ x: menu.x, y: menu.y }"
+		[view]="view()"
+		(choose)="add(current, $event)"
+		(closed)="adding.set(null)"
+	/>
+	} } @else if (boards.isSuccess()) {
+	<div
+		class="ins-blank"
+		id="ins_boards_empty"
+	>
+		{{ 'ins_no_boards' | transloco }}
+	</div>
+	} @else {
+	<div class="ins-blank">{{ (boards.isError() ? 'ins_load_failed' : 'ins_loading') | transloco }}</div>
+	}
+</div>

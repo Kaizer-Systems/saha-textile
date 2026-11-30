@@ -1,0 +1,152 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { ADMIN } from './support';
+
+/**
+ * Admin › Insights (Business Insights brief): the tabs, filter bar, cards, right-click menu, builder,
+ * boards, pivot and Settings › Insights, in light and dark mode and on a phone. Figures depend on the
+ * database, so each card is checked to draw a picture or say plainly why it cannot.
+ */
+
+async function signIn(page: Page): Promise<void> {
+	await page.goto(`${ADMIN}/insights/overview`);
+	await page.waitForLoadState('networkidle');
+	if (!page.url().includes('/auth/login')) return;
+	const email = process.env['E2E_ADMIN_EMAIL'];
+	const password = process.env['E2E_ADMIN_PASSWORD'];
+	test.skip(!email || !password, 'needs the test administrator (E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD)');
+	await page.locator('input[formcontrolname="identifier"]').fill(email as string);
+	await page.locator('input[formcontrolname="password"]').fill(password as string);
+	await page.locator('app-button button').first().click();
+	await expect(page).toHaveURL(/\/dashboard/);
+	await page.goto(`${ADMIN}/insights/overview`);
+	await page.waitForLoadState('networkidle');
+}
+
+/** Every card on the page either draws (a canvas) or says why it does not; none fails to load. */
+async function cardsSettle(page: Page): Promise<number> {
+	await expect(page.locator('app-ins-card').first()).toBeVisible();
+	await expect.poll(async () => page.locator('app-ins-card .ins-chart-loading').count(), { timeout: 20_000 }).toBe(0);
+	await expect(page.getByText('These figures could not be loaded.')).toHaveCount(0);
+	return page.locator('app-ins-card').count();
+}
+
+test.describe('Business Insights', () => {
+	test.beforeEach(async ({ page }) => {
+		await signIn(page);
+	});
+
+	test('Overview: strip, six tiles, the filter bar held in the address, and its cards', async ({ page }) => {
+		await expect(page.locator('#ins_filter_bar')).toBeVisible();
+		await expect(page.locator('.ins-tile')).toHaveCount(6);
+		await cardsSettle(page);
+		await page.locator('#ins_preset_this_fy').click();
+		await expect(page).toHaveURL(/preset=this_fy/);
+		await expect(page.locator('#ins_preset_this_fy')).toHaveAttribute('aria-pressed', 'true');
+		await page.locator('#ins_compare_previous').click();
+		await expect(page).toHaveURL(/compare=previous/);
+		// A copied address opens the same view.
+		await page.reload();
+		await expect(page.locator('#ins_preset_this_fy')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('#ins_compare_previous')).toHaveAttribute('aria-pressed', 'true');
+	});
+
+	test('every tab and the Deep dive groups draw their cards', async ({ page }) => {
+		for (const tab of ['sales', 'products', 'customers', 'money']) {
+			await page.locator(`#ins_tab_${tab}`).click();
+			await expect(page).toHaveURL(new RegExp(`/insights/${tab}`));
+			expect(await cardsSettle(page)).toBeGreaterThan(0);
+		}
+		await page.locator('#ins_tab_deep').click();
+		for (const group of ['A', 'B', 'C', 'D', 'E', 'F', 'G'])
+			await expect(page.locator(`#ins_group_${group}`)).toBeVisible();
+		expect(await cardsSettle(page)).toBe(33);
+	});
+
+	test('the keyboard layer opens the right-click menu, and the menu filters the whole page', async ({ page }) => {
+		await page.locator('#ins_tab_sales').click();
+		await cardsSettle(page);
+		const card = page.locator('#ins_e3');
+		test.skip((await card.locator('.ins-blank').count()) > 0, 'no sales in this database');
+		const chart = card.locator('.ins-chart');
+		await chart.focus();
+		await chart.press('ArrowRight');
+		await chart.press('Shift+F10');
+		await expect(page.locator('.ins-ctx')).toBeVisible();
+		await page.locator('#ins_menu_filter').click();
+		await expect(page.locator('.ins-chip-filter')).toHaveCount(1);
+		await expect(page).toHaveURL(/product=/);
+		await page.locator('.ins-chip-filter button').click();
+		await expect(page.locator('.ins-chip-filter')).toHaveCount(0);
+	});
+
+	test('a card turns into its table and goes full screen', async ({ page }) => {
+		await cardsSettle(page);
+		const card = page.locator('#ins_e2');
+		test.skip((await card.locator('.ins-blank').count()) > 0, 'no sales in this database');
+		await card.locator('#ins_table_toggle').click();
+		await expect(card.locator('table.ins-table')).toBeVisible();
+		await card.locator('#ins_full').click();
+		await expect(card).toHaveClass(/ins-card-full/);
+		await card.locator('#ins_full').click();
+		await expect(card).not.toHaveClass(/ins-card-full/);
+	});
+
+	test('the chart builder recommends a chart and greys out the misleading ones', async ({ page }) => {
+		await page.goto(`${ADMIN}/insights/builder`);
+		await expect(page.locator('#ins_type_area')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('#ins_type_donut')).toBeDisabled();
+		await page.locator('#ins_split').selectOption('kind');
+		await expect(page.locator('#ins_type_stacked')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('#ins_type_stacked .ins-star')).toBeVisible();
+		await expect(page.locator('#ins_sentence')).toContainText('split by kind of saree');
+		await page.locator('#ins_dim_kind').click();
+		await page.locator('#ins_split').selectOption('');
+		await expect(page.locator('#ins_type_bar')).toHaveAttribute('aria-pressed', 'true');
+		await expect(page.locator('#ins_type_donut')).toBeEnabled();
+	});
+
+	test('a board is made, holds a chart, and is deleted', async ({ page }) => {
+		await page.locator('#ins_tab_boards').click();
+		await page.locator('#ins_board_new').click();
+		await expect(page.locator('#ins_board_options')).toBeVisible();
+		await page.locator('#ins_board_add').click();
+		await page.locator('[id="ins_menu_widget:E5"]').click();
+		await expect(page.locator('.ins-bw.cdk-drag')).toHaveCount(1);
+		await page.locator('.ins-bw.cdk-drag button[id$="_xl"]').click();
+		await expect(page.locator('.ins-bw.cdk-drag')).toHaveClass(/ins-bw-xl/);
+		page.once('dialog', (dialog) => void dialog.accept());
+		await page.locator('#ins_board_delete').click();
+		await expect(page.locator('#ins_board_options')).toHaveCount(0);
+	});
+
+	test('Reports: a pivot with heat colours, and kinds that open into types', async ({ page }) => {
+		await page.locator('#ins_tab_reports').click();
+		const pivot = page.locator('#ins_pivot');
+		const empty = page.getByText('Nothing was sold in these dates.');
+		await expect(pivot.or(empty)).toBeVisible();
+		test.skip(await empty.isVisible(), 'no sales in this database');
+		await page.locator('#ins_pivot_plain').click();
+		await page.locator('#ins_pivot_heat').click();
+		const open = page.locator('button.ins-open').first();
+		await open.click();
+		await expect(open).toHaveAttribute('aria-expanded', 'true');
+	});
+
+	test('Settings › Insights opens with its sections', async ({ page }) => {
+		await page.goto(`${ADMIN}/setting/insights`);
+		await expect(page.locator('#ins_settings_form')).toBeVisible();
+		await expect(page.locator('#ins_role_colour')).toBeVisible();
+		await expect(page.locator('#ins_kind_level')).toBeVisible();
+	});
+
+	test('a phone gets one row of filters and no sideways scroll', async ({ page }) => {
+		await page.setViewportSize({ width: 375, height: 812 });
+		await page.goto(`${ADMIN}/insights/overview`);
+		await cardsSettle(page);
+		await expect(page.locator('#ins_phone_dates')).toBeVisible();
+		await expect(page.locator('#ins_preset_today')).toBeHidden();
+		const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+		expect(sideways).toBe(false);
+	});
+});

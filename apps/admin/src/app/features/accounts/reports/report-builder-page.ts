@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, DOCUMENT, effect, inject, signal, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -8,13 +8,30 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import {
+	INSIGHT_REPORT_AREAS,
+	INSIGHT_REPORT_SOURCES,
+	REPORT_BUCKETS,
+	REPORT_COST_FIELDS,
+	aggregatesFor,
+	alignRows,
+	behindSpec,
+	chartThisParams,
+	pivotHead,
+	pivotPart,
+	withConditions,
+} from '@core/accounts/insight-reports';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
+import { ChartTokensStore, inkOn } from '@core/insights/chart-tokens';
+import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { apiProblem, downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import {
 	ACCOUNTS_PRESETS,
 	PeriodPicker,
@@ -25,6 +42,8 @@ import {
 import { accountsRange } from '../accounts-period';
 
 import type {
+	ReportAggregate,
+	ReportBucket,
 	ReportDataset,
 	ReportDefinition,
 	ReportFieldType,
@@ -115,7 +134,7 @@ export function tableCsv(
  */
 @Component({
 	selector: 'app-report-builder-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu],
+	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu, InsMenu],
 	templateUrl: './report-builder-page.html',
 })
 export class ReportBuilderPage {
@@ -127,8 +146,28 @@ export class ReportBuilderPage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
+	private readonly auth = inject(AuthStore);
+	private readonly insights = inject(InsightsGateway);
+	private readonly colours = inject(ChartTokensStore);
+	private readonly page = inject(DOCUMENT);
 
-	readonly datasets = REPORT_DATASETS;
+	/** B3: the sales, stock, purchase and shipment sources join the list for those who see Insights › Reports. */
+	readonly insightAccess = injectQuery(() => ({
+		queryKey: INSIGHT_KEYS.access,
+		queryFn: () => firstValueFrom(this.insights.access()),
+		enabled: this.auth.permissions().includes('insights.index'),
+	}));
+	readonly datasets = computed<readonly ReportDataset[]>(() => {
+		if (!this.insightAccess.data()?.tabs.includes('reports')) return REPORT_DATASETS;
+		// Each source also needs its own area (orders, customers, stock or purchases).
+		const mine = this.auth.permissions();
+		return [
+			...REPORT_DATASETS,
+			...INSIGHT_REPORT_SOURCES.filter((d) => mine.includes(INSIGHT_REPORT_AREAS[d] as string)),
+		];
+	});
+	readonly aggregatesFor = aggregatesFor;
+	readonly bucketChoices = REPORT_BUCKETS;
 	readonly ops = FILTER_OPS;
 	/** N9: how the report's own conditions join, and its groups. */
 	readonly match = signal<ReportMatch>('all');
@@ -200,6 +239,11 @@ export class ReportBuilderPage {
 	readonly groupBy = signal<string[]>([]);
 	readonly totals = signal<string[]>([]);
 	readonly sort = signal<{ field: string; direction: 'asc' | 'desc' } | null>(null);
+	/** B3: how each value column is summed up (sum when not set), date groups, and the Columns shelf. */
+	readonly aggregates = signal<Record<string, ReportAggregate>>({});
+	readonly buckets = signal<Record<string, ReportBucket>>({});
+	readonly pivot = signal<string | null>(null);
+	readonly heat = signal(true);
 	readonly preset = signal<PeriodPreset | null>('this_month');
 	readonly range = signal(accountsRange({ period: 'this_month' }));
 	readonly busy = signal(false);
@@ -216,7 +260,13 @@ export class ReportBuilderPage {
 		queryFn: () => firstValueFrom(this.gateway.one(this.id() as string)),
 		enabled: !!this.id(),
 	}));
-	readonly fields = computed(() => this.catalogue.data()?.[this.dataset()] ?? []);
+	readonly fields = computed(() => {
+		const fields = this.catalogue.data()?.[this.dataset()] ?? [];
+		// B3: what goods cost is offered only to those who may see it (the API leaves it empty for anyone else).
+		return INSIGHT_REPORT_SOURCES.includes(this.dataset()) && !this.auth.permissions().includes('stock.cost')
+			? fields.filter((f) => !REPORT_COST_FIELDS.includes(f.key))
+			: fields;
+	});
 	readonly summable = computed(() => this.fields().filter((f) => f.summable && this.columns().includes(f.key)));
 	readonly spec = computed<ReportSpecInput>(() => ({
 		dataset: this.dataset(),
@@ -229,7 +279,14 @@ export class ReportBuilderPage {
 		groupBy: this.groupBy(),
 		totals: this.totals(),
 		sort: this.sort(),
+		aggregates: this.aggregates(),
+		buckets: this.buckets(),
+		pivot: this.pivot(),
 	}));
+	/** Why the preview could not be worked out, in the person's words (a shared report from an area they can't see). */
+	readonly previewProblem = computed(
+		() => `report_problem_${apiProblem(this.preview.error(), 'failed').split(':')[0]}`,
+	);
 	readonly preview = injectQuery(() => {
 		const run = { spec: this.spec(), ...this.range(), preview: true };
 		return {
@@ -259,7 +316,7 @@ export class ReportBuilderPage {
 			if (!fields || this.id() || this.started) return;
 			this.started = true;
 			const asked = this.asked();
-			if (asked && (REPORT_DATASETS as readonly string[]).includes(asked))
+			if (asked && ([...REPORT_DATASETS, ...INSIGHT_REPORT_SOURCES] as readonly string[]).includes(asked))
 				this.dataset.set(asked as ReportDataset);
 			this.columns.set((fields[this.dataset()] ?? []).slice(0, 5).map((f) => f.key));
 		});
@@ -281,6 +338,9 @@ export class ReportBuilderPage {
 		this.groupBy.set([...d.spec.groupBy]);
 		this.totals.set([...d.spec.totals]);
 		this.sort.set(d.spec.sort);
+		this.aggregates.set({ ...(d.spec.aggregates ?? {}) });
+		this.buckets.set({ ...(d.spec.buckets ?? {}) });
+		this.pivot.set(d.spec.pivot ?? null);
 		this.preset.set((d.periodPreset as PeriodPreset | null) ?? null);
 		this.range.set(
 			d.periodPreset ? accountsRange({ period: d.periodPreset as PeriodPreset }) : { from: d.from, to: d.to },
@@ -292,8 +352,11 @@ export class ReportBuilderPage {
 		this.moving.set(!!d.periodPreset);
 	}
 
+	/** A column's name; a pivot column is its figure and the value it is for. */
 	label(key: string): string {
-		return this.transloco.translate(`report_field_${key}`);
+		const { field, value } = pivotPart(key);
+		const name = this.transloco.translate(`report_field_${field}`);
+		return value === null ? name : `${name} · ${value}`;
 	}
 
 	typeOf(key: string): ReportFieldType {
@@ -314,6 +377,10 @@ export class ReportBuilderPage {
 		this.groupBy.set([]);
 		this.totals.set([]);
 		this.sort.set(null);
+		this.aggregates.set({});
+		this.buckets.set({});
+		this.pivot.set(null);
+		this.opened.set(new Map());
 	}
 
 	addColumn(key: string): void {
@@ -325,6 +392,9 @@ export class ReportBuilderPage {
 		this.totals.update((list) => list.filter((k) => k !== key));
 		this.groupBy.update((list) => list.filter((k) => k !== key));
 		if (this.sort()?.field === key) this.sort.set(null);
+		this.aggregates.update(({ [key]: _gone, ...rest }) => rest);
+		this.buckets.update(({ [key]: _gone, ...rest }) => rest);
+		if (this.pivot() === key) this.pivot.set(null);
 	}
 
 	addFilter(): void {
@@ -348,6 +418,171 @@ export class ReportBuilderPage {
 	/** Group by up to three fields, in order; an empty choice ends the list there. */
 	setGroup(index: number, key: string): void {
 		this.groupBy.update((list) => (key ? [...list.slice(0, index), key] : list.slice(0, index)));
+		if (!this.groupBy().length || this.groupBy().includes(this.pivot() ?? '')) this.pivot.set(null);
+		this.opened.set(new Map());
+	}
+
+	/* ---------------------------------------------------------------- B3 ---- */
+
+	/** Value columns and how each can be summed up. */
+	readonly figures = computed(() =>
+		this.columns().filter(
+			(c) => !this.groupBy().includes(c) && c !== this.pivot() && aggregatesFor(this.typeOf(c)).length,
+		),
+	);
+	/** Columns the Columns shelf can spread over: words and dates not already grouped. */
+	readonly pivotChoices = computed(() =>
+		this.columns().filter((c) => !this.groupBy().includes(c) && ['text', 'date'].includes(this.typeOf(c))),
+	);
+
+	/** Sum is the default: choosing it (or nothing) takes the choice off. */
+	setAggregate(key: string, aggregate: string): void {
+		this.aggregates.update(({ [key]: _old, ...rest }) =>
+			aggregate && aggregate !== 'sum' ? { ...rest, [key]: aggregate as ReportAggregate } : rest,
+		);
+	}
+
+	/** A day is the default: choosing it takes the date group off. */
+	setBucket(key: string, bucket: string): void {
+		this.buckets.update(({ [key]: _old, ...rest }) =>
+			bucket && bucket !== 'day' ? { ...rest, [key]: bucket as ReportBucket } : rest,
+		);
+	}
+
+	/** Money and numbers add up unless told otherwise; words and dates show nothing when grouped unless counted. */
+	numeric(key: string): boolean {
+		return ['money', 'number'].includes(this.typeOf(key));
+	}
+
+	shownAggregate(key: string): string {
+		return this.aggregates()[key] ?? (this.numeric(key) ? 'sum' : '');
+	}
+
+	/** The type rows opened under a kind's row, if it is open. */
+	subRows(row: ReadonlyArray<string | number | null>): Array<Array<string | number | null>> | undefined {
+		return this.opened().get(String(row[0]));
+	}
+
+	/** The Columns field spreads the figures; it is never one of them. */
+	setPivot(key: string): void {
+		this.pivot.set(key || null);
+		this.aggregates.update(({ [key]: _old, ...rest }) => rest);
+		this.opened.set(new Map());
+	}
+
+	/** The pivot table's two header rows, or null for a plain table. */
+	readonly head = computed(() => {
+		const table = this.preview.data();
+		return table ? pivotHead(table) : null;
+	});
+
+	/** The largest number of each figure across its pivot columns, for the heat colours. */
+	private readonly highest = computed(() => {
+		const table = this.preview.data();
+		const out = new Map<string, number>();
+		table?.columns.forEach((column, index) => {
+			const { field, value } = pivotPart(column.key);
+			if (value === null) return;
+			for (const row of table.rows)
+				out.set(field, Math.max(out.get(field) ?? 0, Math.abs(Number(row[index] ?? 0))));
+		});
+		return out;
+	});
+
+	/** A pivot cell's heat: the one-hue ramp by its share of its figure's largest cell, with readable ink. */
+	shade(key: string, value: string | number | null): { background: string; color: string } | null {
+		const { field, value: column } = pivotPart(key);
+		if (!this.heat() || column === null || typeof value !== 'number') return null;
+		const top = this.highest().get(field) || 1;
+		const fill = this.colours.tokens().q[
+			Math.max(0, Math.min(6, Math.round((Math.abs(value) / top) * 6)))
+		] as string;
+		return { background: fill, color: inkOn(fill) };
+	}
+
+	/** ▸ opens a kind into its types, when the report is grouped by kind first and the data has types. */
+	readonly canOpen = computed(() => this.groupBy()[0] === 'kind' && this.fields().some((f) => f.key === 'category'));
+	readonly opened = signal(new Map<string, Array<Array<string | number | null>>>());
+
+	async toggleOpen(row: ReadonlyArray<string | number | null>): Promise<void> {
+		const kind = String(row[0]);
+		const opened = new Map(this.opened());
+		if (opened.delete(kind)) {
+			this.opened.set(opened);
+			return;
+		}
+		const spec = this.spec();
+		const run = {
+			spec: {
+				...spec,
+				columns: spec.columns.map((c) => (c === 'kind' ? 'category' : c)),
+				groupBy: ['category', ...this.groupBy().slice(1)],
+				...withConditions(spec, [{ field: 'kind', op: 'is', values: [kind] }]),
+			},
+			...this.range(),
+			preview: true,
+		};
+		try {
+			const sub = await firstValueFrom(this.gateway.run(run));
+			this.opened.set(new Map(this.opened()).set(kind, alignRows(this.preview.data() as ReportTable, sub)));
+		} catch (error) {
+			this.problem(error);
+		}
+	}
+
+	/** Right-click a number: a menu offering the rows behind it. */
+	readonly menu = signal<{ x: number; y: number; row: ReadonlyArray<string | number | null>; key: string } | null>(
+		null,
+	);
+	readonly menuItems: InsMenuItem[] = [{ key: 'behind', icon: 'ri-list-check-2', label: 'report_rows_behind' }];
+	readonly behind = signal<ReportTable | null>(null);
+	private behindModal: NgbModalRef | null = null;
+
+	openMenu(event: MouseEvent, row: ReadonlyArray<string | number | null>, index: number): void {
+		const table = this.preview.data() as ReportTable;
+		if (!this.groupBy().length || index < this.groupBy().length || typeof row[index] !== 'number') return;
+		event.preventDefault();
+		this.menu.set({ x: event.clientX, y: event.clientY, row, key: (table.columns[index] as { key: string }).key });
+	}
+
+	view(): { width: number; height: number } {
+		const window = this.page.defaultView as Window;
+		return { width: window.innerWidth, height: window.innerHeight };
+	}
+
+	async showBehind(template: TemplateRef<unknown>): Promise<void> {
+		const menu = this.menu() as NonNullable<ReturnType<typeof this.menu>>;
+		this.menu.set(null);
+		const offersOrder = this.fields().some((f) => f.key === 'order');
+		const run = { spec: behindSpec(this.spec(), menu.row, menu.key, offersOrder), ...this.range(), preview: true };
+		try {
+			this.behind.set(await firstValueFrom(this.gateway.run(run)));
+			this.behindModal = this.modals.open(template, { size: 'xl', scrollable: true });
+		} catch (error) {
+			this.problem(error);
+		}
+	}
+
+	closeBehind(): void {
+		this.behindModal?.close();
+		this.behind.set(null);
+	}
+
+	/** "Chart this": the same report in the Insights chart builder, for the same days. */
+	readonly chartable = computed(() => chartThisParams(this.spec()));
+
+	chartThis(): void {
+		const params = this.chartable();
+		if (!params) return;
+		void this.router.navigate(['/insights', 'builder'], {
+			queryParams: { ...params, preset: 'custom', ...this.range() },
+		});
+	}
+
+	private problem(error: unknown): void {
+		this.notifier.showError(
+			this.transloco.translate(`report_problem_${apiProblem(error, 'failed').split(':')[0]}`),
+		);
 	}
 
 	toggleTotal(key: string): void {

@@ -11,4 +11,25 @@ body.dark-only {
 	--admin-warn: #f2c66d;
 	--admin-bad: #ff9b93;
 	--admin-info: #7dc4f0;
+	// Business Insights charts: the same eight hues stepped for the dark surface, and the ramp from dark to light.
+	--ins-s1: #3987e5;
+	--ins-s2: #d95926;
+	--ins-s3: #199e70;
+	--ins-s4: #c98500;
+	--ins-s5: #d55181;
+	--ins-s6: #0ca30c;
+	--ins-s7: #9085e9;
+	--ins-s8: #e66767;
+	--ins-q1: #1d3150;
+	--ins-q2: #1c4778;
+	--ins-q3: #1c5cab;
+	--ins-q4: #2a78d6;
+	--ins-q5: #5598e7;
+	--ins-q6: #86b6ef;
+	--ins-q7: #cde2fb;
+	--ins-ghost: #5d6f74;
+	--ins-grid: #233034;
+	--ins-axis: #3a4b50;
+	--ins-surface: #1c2128;
+	--ins-band: rgba(241, 180, 101, 0.12);
 }

@@ -1,0 +1,189 @@
+<div class="card ins-card ins-pivot-card">
+	<div class="card-body">
+		<div class="ins-pivot-controls row g-2 align-items-end">
+			<div class="col-md-3 col-6">
+				<label
+					class="form-label"
+					for="ins_pivot_rows"
+				>
+					{{ 'ins_rows' | transloco }}
+				</label>
+				<select
+					id="ins_pivot_rows"
+					class="form-select form-select-sm"
+					(change)="setRows($any($event.target).value)"
+				>
+					@for (dim of rowChoices; track dim) {
+					<option
+						[value]="dim"
+						[selected]="rowsBy() === dim"
+					>
+						{{ 'ins_dim_' + dim | transloco }}
+					</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-3 col-6">
+				<label
+					class="form-label"
+					for="ins_pivot_columns"
+				>
+					{{ 'ins_columns' | transloco }}
+				</label>
+				<select
+					id="ins_pivot_columns"
+					class="form-select form-select-sm"
+					(change)="setColumns($any($event.target).value)"
+				>
+					<option
+						value=""
+						[selected]="columnsBy() === null"
+					>
+						{{ 'ins_nothing' | transloco }}
+					</option>
+					@for (dim of columnChoices; track dim) { @if (dim !== rowsBy()) {
+					<option
+						[value]="dim"
+						[selected]="columnsBy() === dim"
+					>
+						{{ 'ins_dim_' + dim | transloco }}
+					</option>
+					} }
+				</select>
+			</div>
+			<div class="col-md-2 col-6">
+				<label
+					class="form-label"
+					for="ins_pivot_values"
+				>
+					{{ 'ins_values' | transloco }}
+				</label>
+				<select
+					id="ins_pivot_values"
+					class="form-select form-select-sm"
+					(change)="setMeasure($any($event.target).value)"
+				>
+					@for (measure of measures(); track measure) {
+					<option
+						[value]="measure"
+						[selected]="measure === current()"
+					>
+						{{ 'ins_measure_' + measure | transloco }}
+					</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-4 ins-pivot-actions col-6">
+				<div
+					class="btn-group btn-group-sm ins-seg"
+					role="group"
+				>
+					<button
+						type="button"
+						class="btn btn-outline"
+						id="ins_pivot_heat"
+						[class.active]="heat()"
+						(click)="heat.set(true)"
+					>
+						{{ 'ins_heat_colours' | transloco }}
+					</button>
+					<button
+						type="button"
+						class="btn btn-outline"
+						id="ins_pivot_plain"
+						[class.active]="!heat()"
+						(click)="heat.set(false)"
+					>
+						{{ 'ins_plain' | transloco }}
+					</button>
+				</div>
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_chart_this"
+					(click)="chartThis()"
+				>
+					📊 {{ 'ins_chart_this' | transloco }}
+				</button>
+				@if (access()?.export) {
+				<app-export-menu
+					[source]="exportSource"
+					id="ins_pivot_export"
+					[formats]="['csv', 'xlsx']"
+				/>
+				}
+			</div>
+		</div>
+
+		@if (answer.isError()) {
+		<div class="ins-blank">{{ 'ins_load_failed' | transloco }}</div>
+		} @else if (!rows().length) {
+		<div class="ins-blank">{{ (answer.isPending() ? 'ins_loading' : 'ins_nothing_sold') | transloco }}</div>
+		} @else {
+		<div
+			class="table-responsive ins-pivot-wrap"
+			[class.ins-chart-loading]="answer.isFetching()"
+		>
+			<table
+				class="ins-table ins-pivot table"
+				id="ins_pivot"
+			>
+				<thead>
+					<tr>
+						<th>{{ 'ins_dim_' + rowsBy() | transloco }}</th>
+						@for (column of columns(); track column.key) {
+						<th class="ins-n">{{ column.name }}</th>
+						} @if (!ratio()) {
+						<th class="ins-n">{{ 'ins_total' | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of rows(); track (row.sub ? 'sub:' : '') + row.key) {
+					<tr [class.ins-pivot-sub]="row.sub">
+						<td [class.ins-lvl1]="row.sub">
+							@if (rowsBy() === 'kind' && !row.sub) {
+							<button
+								type="button"
+								class="ins-open"
+								[id]="'ins_open_' + row.key"
+								[attr.aria-expanded]="opened().has(row.key)"
+								[title]="'ins_open_types' | transloco"
+								(click)="toggle(row)"
+							>
+								{{ opened().has(row.key) ? '▾' : '▸' }}
+							</button>
+							} {{ row.name }}
+						</td>
+						@for (value of row.values; track $index) {
+						<td
+							class="ins-n ins-heat"
+							[style.background]="row.sub ? null : shade(value)?.background"
+							[style.color]="row.sub ? null : shade(value)?.color"
+						>
+							{{ text(value) }}
+						</td>
+						} @if (!ratio()) {
+						<td class="ins-n">
+							<b>{{ text(row.total) }}</b>
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+				@if (totals(); as sums) {
+				<tfoot>
+					<tr class="ins-tot">
+						<td>{{ 'ins_total' | transloco }}</td>
+						@for (value of sums; track $index) {
+						<td class="ins-n">{{ text(value) }}</td>
+						}
+						<td class="ins-n">{{ text(answer.data()?.total ?? 0) }}</td>
+					</tr>
+				</tfoot>
+				}
+			</table>
+		</div>
+		}
+	</div>
+</div>

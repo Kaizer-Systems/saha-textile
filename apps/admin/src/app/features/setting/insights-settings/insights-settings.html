@@ -1,0 +1,260 @@
+<app-page-wrapper
+	[title]="'ins_settings_title'"
+	[gridClass]="'col-xxl-10 col-xl-11 m-auto'"
+>
+	@if (draft(); as settings) {
+	<form
+		class="ins-settings"
+		id="ins_settings_form"
+		(submit)="$event.preventDefault(); save()"
+	>
+		@if (stale(); as words) {
+		<div
+			class="alert alert-warning d-flex align-items-center gap-2"
+			id="ins_settings_stale"
+		>
+			<span>{{ words }}</span>
+			<button
+				type="button"
+				class="btn btn-sm btn-outline ms-auto"
+				(click)="reload()"
+			>
+				{{ 'ins_take_newer' | transloco }}
+			</button>
+		</div>
+		}
+
+		<h5 class="ins-settings-h">{{ 'ins_settings_seasons' | transloco }}</h5>
+		<p class="ins-mini">{{ 'ins_settings_seasons_help' | transloco }}</p>
+		<app-language-switch
+			[locales]="locales"
+			[active]="locale()"
+			(changed)="locale.set($event)"
+		/>
+		<div class="table-responsive">
+			<table class="ins-table table">
+				<thead>
+					<tr>
+						<th>{{ 'ins_season_name' | transloco }}</th>
+						<th>{{ 'ins_season_from' | transloco }}</th>
+						<th>{{ 'ins_season_to' | transloco }}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					@for (season of settings.seasons; track season.id) {
+					<tr>
+						<td>
+							<input
+								class="form-control form-control-sm"
+								[id]="'ins_season_name_' + $index"
+								[attr.aria-label]="'ins_season_name' | transloco"
+								[value]="season.name[locale()] ?? ''"
+								(change)="setSeasonName(season, $any($event.target).value)"
+							/>
+						</td>
+						<td>
+							<input
+								type="date"
+								class="form-control form-control-sm"
+								[id]="'ins_season_from_' + $index"
+								[attr.aria-label]="'ins_season_from' | transloco"
+								[value]="season.from"
+								(change)="setSeason(season.id, { from: $any($event.target).value })"
+							/>
+						</td>
+						<td>
+							<input
+								type="date"
+								class="form-control form-control-sm"
+								[id]="'ins_season_to_' + $index"
+								[attr.aria-label]="'ins_season_to' | transloco"
+								[value]="season.to"
+								(change)="setSeason(season.id, { to: $any($event.target).value })"
+							/>
+						</td>
+						<td class="text-end">
+							<button
+								type="button"
+								class="ins-tool"
+								[id]="'ins_season_remove_' + $index"
+								[title]="'ins_season_remove' | transloco"
+								(click)="removeSeason(season.id)"
+							>
+								<i class="ri-delete-bin-line"></i>
+							</button>
+						</td>
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		<button
+			type="button"
+			class="btn btn-sm btn-outline"
+			id="ins_season_add"
+			(click)="addSeason()"
+		>
+			＋ {{ 'ins_season_add' | transloco }}
+		</button>
+
+		<h5 class="ins-settings-h">{{ 'ins_settings_attributes' | transloco }}</h5>
+		<p class="ins-mini">{{ 'ins_settings_attributes_help' | transloco }}</p>
+		<div class="row g-3">
+			@for (role of ['fabric', 'colour', 'occasion']; track role) {
+			<div class="col-md-4">
+				<label
+					class="form-label"
+					[for]="'ins_role_' + role"
+				>
+					{{ 'ins_dim_' + role | transloco }}
+				</label>
+				<select
+					class="form-select"
+					[id]="'ins_role_' + role"
+					(change)="setRole($any(role), $any($event.target).value)"
+				>
+					<option value="">{{ 'ins_not_set' | transloco }}</option>
+					@for (attribute of attributes(); track attribute.code) {
+					<option
+						[value]="attribute.code"
+						[selected]="$any(settings.attributeRoles)[role] === attribute.code"
+					>
+						{{ attribute.name }}
+					</option>
+					}
+				</select>
+			</div>
+			}
+		</div>
+
+		<h5 class="ins-settings-h">{{ 'ins_settings_figures' | transloco }}</h5>
+		<div class="row g-3">
+			<div class="col-md-4">
+				<label
+					class="form-label"
+					for="ins_kind_level"
+				>
+					{{ 'ins_kind_level' | transloco }}
+				</label>
+				<select
+					class="form-select"
+					id="ins_kind_level"
+					(change)="setNumber('kindLevel', $any($event.target).value)"
+				>
+					@for (level of levels; track level) {
+					<option
+						[value]="level"
+						[selected]="settings.kindLevel === level"
+					>
+						{{ 'ins_kind_level_' + level | transloco }}
+					</option>
+					}
+				</select>
+			</div>
+			<div class="col-md-4">
+				<label
+					class="form-label"
+					for="ins_packing"
+				>
+					{{ 'ins_packing_per_order' | transloco }}
+				</label>
+				<input
+					type="number"
+					min="0"
+					class="form-control"
+					id="ins_packing"
+					[value]="settings.packingPerOrder"
+					(change)="setNumber('packingPerOrder', $any($event.target).value)"
+				/>
+			</div>
+		</div>
+
+		<h5 class="ins-settings-h">{{ 'ins_settings_demand' | transloco }}</h5>
+		<p class="ins-mini">{{ 'ins_settings_demand_help' | transloco }}</p>
+		<div class="row g-3">
+			@for (part of parts; track part) {
+			<div class="col-md-2 col-6">
+				<label
+					class="form-label"
+					[for]="'ins_weight_' + part"
+				>
+					{{ 'ins_demand_' + part | transloco }}
+				</label>
+				<input
+					type="number"
+					min="0"
+					max="100"
+					class="form-control"
+					[id]="'ins_weight_' + part"
+					[value]="settings.demandWeights[part]"
+					(change)="setWeight(part, $any($event.target).value)"
+				/>
+			</div>
+			}
+		</div>
+
+		<h5 class="ins-settings-h">{{ 'ins_settings_tabs' | transloco }}</h5>
+		<p class="ins-mini">{{ 'ins_settings_tabs_help' | transloco }}</p>
+		<div class="table-responsive">
+			<table class="ins-table table">
+				<thead>
+					<tr>
+						<th>{{ 'ins_role' | transloco }}</th>
+						@for (tab of tabsList; track tab) {
+						<th class="text-center">{{ 'ins_tab_' + tab | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (role of otherRoles(); track role.id) {
+					<tr>
+						<td>{{ role.label }}</td>
+						@for (tab of tabsList; track tab) {
+						<td class="text-center">
+							<input
+								type="checkbox"
+								class="form-check-input"
+								[id]="'ins_tab_' + role.id + '_' + tab"
+								[attr.aria-label]="role.label + ' · ' + ('ins_tab_' + tab | transloco)"
+								[checked]="hasTab(role.id, tab)"
+								(change)="toggleTab(role.id, tab)"
+							/>
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+
+		<div class="ins-settings-actions">
+			<button
+				type="button"
+				class="btn btn-outline"
+				id="ins_rebuild"
+				[disabled]="rebuilding()"
+				(click)="rebuild()"
+			>
+				<i class="ri-refresh-line"></i>
+				{{ (rebuilding() ? 'ins_rebuilding' : 'ins_rebuild') | transloco }}
+			</button>
+			<button
+				type="submit"
+				class="btn btn-theme"
+				id="ins_settings_save"
+				[disabled]="saving()"
+			>
+				{{ 'save' | transloco }}
+			</button>
+		</div>
+		@if (settings.updatedAt) {
+		<p class="ins-mini text-end">
+			{{ 'ins_settings_last_saved' | transloco: { who: settings.updatedBy ?? '—', when: settings.updatedAt } }}
+		</p>
+		}
+	</form>
+	} @else {
+	<div class="ins-blank">{{ (access.isError() ? 'ins_load_failed' : 'ins_loading') | transloco }}</div>
+	}
+</app-page-wrapper>

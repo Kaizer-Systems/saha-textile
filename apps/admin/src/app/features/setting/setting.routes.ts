@@ -158,4 +158,8 @@ export default [
 		loadComponent: () =>
 			import('./notification-settings/notification-settings').then((m) => m.NotificationSettings),
 	},
+	{
+		path: 'insights',
+		loadComponent: () => import('./insights-settings/insights-settings').then((m) => m.InsightsSettingsPage),
+	},
 ] as Routes;

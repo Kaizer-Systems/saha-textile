@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -71,6 +72,7 @@ export function counterWrites(lines: readonly CounterLine[]): CounterLineWrite[]
 })
 export class CounterSale {
 	private readonly gateway = inject(CounterGateway);
+	private readonly methodsGateway = inject(PaymentMethodsGateway);
 	private readonly orders = inject(OrdersGateway);
 	private readonly auth = inject(AuthStore);
 	private readonly modals = inject(NgbModal);
@@ -265,6 +267,13 @@ export class CounterSale {
 		const store = this.store();
 		const quote = this.quote.data();
 		if (!this.canPay() || !store || !quote) return;
+		// Revision 9 (F3): the methods taken at this store's counter; the popup keeps its fixed rows if they can't be read.
+		const methods = await firstValueFrom(
+			this.methodsGateway.choices({ screen: 'counter', locationId: store.locationId }),
+		).then(
+			(choices) => choices.methods,
+			() => null,
+		);
 		const popup = this.modals.open(CounterPayment, {
 			centered: true,
 			size: 'lg',
@@ -283,6 +292,7 @@ export class CounterSale {
 				buyer: { phone: this.phone(), name: this.name(), address: this.address(), gstin: this.gstin() },
 				expectedTotalINR: quote.totalINR,
 			},
+			methods,
 		};
 		(popup.componentInstance as CounterPayment).start(start);
 		const sold = (await popup.result.catch(() => null)) as CounterSaleDone | null;

@@ -2,10 +2,12 @@ import { UnauthorizedException } from '@nestjs/common';
 import type { WalletEntry, WalletMove } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { REFUND_VOUCHER_REPOSITORY } from '../src/infra/tokens';
 import { ReturnsModule } from '../src/returns/returns.module';
 import { ShopCheckoutModule } from '../src/shop-checkout/shop-checkout.module';
 import {
 	AdminBusinessWalletController,
+	AdminOrderWalletController,
 	AdminWalletController,
 	StorefrontWalletController,
 } from '../src/wallet/wallet.controller';
@@ -112,9 +114,43 @@ describe('a refund paid in PayPal instead', () => {
 	});
 });
 
+describe('an order’s wallet entries for its Payments card (wallet brief W12)', () => {
+	const entry = (id: string, type: string) =>
+		({ id, document: { type, id, number: null } }) as unknown as WalletEntry;
+	const wallets = {
+		listForOrder: async () => [
+			entry('rf_1', 'refundVoucher'),
+			entry('cn_1', 'creditNote'),
+			entry('rf_2', 'refundVoucher'),
+		],
+	};
+
+	it('carries the PayPal share each refund voucher kept, and nothing for other documents', async () => {
+		const vouchers = {
+			listForOrder: async () => [
+				{ id: 'rf_1', chargeINR: 636 },
+				{ id: 'rf_2', chargeINR: 0 },
+			],
+		};
+		const service = new WalletService(wallets as never, vouchers as never);
+		expect((await service.forOrder('ord_1')).map((e) => e.keptINR)).toEqual([636, 0, 0]);
+		// Without the vouchers' store (an older wiring), nothing is shown as kept.
+		expect((await new WalletService(wallets as never).forOrder('ord_1')).map((e) => e.keptINR)).toEqual([0, 0, 0]);
+	});
+
+	it('is wired to the refund vouchers’ store, optional and last', () => {
+		const params = Reflect.getMetadata('self:paramtypes', WalletService) as { index: number; param: unknown }[];
+		expect(params).toContainEqual({ index: 1, param: REFUND_VOUCHER_REPOSITORY });
+		expect(Reflect.getMetadata('optional:paramtypes', WalletService)).toContain(1);
+	});
+});
+
 describe('customer wallet routes', () => {
 	const calls: unknown[][] = [];
-	const service = { view: async (...args: unknown[]) => (calls.push(args), 'view') };
+	const service = {
+		view: async (...args: unknown[]) => (calls.push(args), 'view'),
+		forOrder: async (...args: unknown[]) => (calls.push(args), []),
+	};
 	const query = { page: 1, pageSize: 20 };
 
 	it('shows the shopper their own wallet, and refuses without a session', async () => {
@@ -135,6 +171,13 @@ describe('customer wallet routes', () => {
 		expect(await admin.view('biz_3', query)).toBe('view');
 		expect(calls.at(-1)).toEqual(['biz_3', query]);
 		expect(Reflect.getMetadata('controllers', WalletModule)).toContain(AdminBusinessWalletController);
+	});
+
+	it('lists an order’s own wallet entries for its Payments card (wallet brief W12)', async () => {
+		const admin = new AdminOrderWalletController(service as never);
+		expect(await admin.list('ord_9')).toEqual([]);
+		expect(calls.at(-1)).toEqual(['ord_9']);
+		expect(Reflect.getMetadata('controllers', WalletModule)).toContain(AdminOrderWalletController);
 	});
 });
 

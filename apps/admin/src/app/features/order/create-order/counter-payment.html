@@ -19,11 +19,83 @@
 			<thead>
 				<tr>
 					<th>{{ 'counter_how' | transloco }}</th>
+					@if (fromMethods()) {
+					<th>{{ 'counter_which' | transloco }}</th>
+					}
 					<th class="text-end">{{ 'amount' | transloco }}</th>
 					<th>{{ 'counter_reference' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
+				<!-- Brief 26 revision 9 (F3): the methods taken at this store, from Settings › Payment methods. -->
+				@for (m of methodRows(); track m.id) { @let e = entry(m.id); @let only = onlyOne(m);
+				<tr
+					[class.text-muted]="!!m.off"
+					[id]="'counter_method_' + m.id"
+				>
+					<td class="text-nowrap">
+						<i [class]="icons[m.kind] + ' me-1'"></i>
+						{{ m.name[$any(locale)] || m.name.en }}
+					</td>
+					<td>
+						@if (m.off) {
+						<span class="small">{{ 'counter_method_needs_bank' | transloco }}</span>
+						} @else if (!m.instruments.length) { — } @else if (only) {
+						<span class="small">{{ 'counter_only_one' | transloco: { name: only } }}</span>
+						} @else {
+						<select
+							class="form-select"
+							[id]="'counter_which_' + m.id"
+							[attr.aria-label]="'counter_which' | transloco"
+							[ngModel]="e.instrumentId"
+							(ngModelChange)="setEntry(m.id, { instrumentId: $event })"
+						>
+							<option value="">{{ 'counter_pick_which' | transloco }}</option>
+							@for (i of m.instruments; track i.id) {
+							<option
+								[value]="i.id"
+								[disabled]="!!i.off"
+							>
+								{{ i.off ? ('counter_no_bank_yet' | transloco: { name: i.path.join(' › ') }) :
+								i.path.join(' › ') }}
+							</option>
+							}
+						</select>
+						}
+					</td>
+					<td>
+						<div class="input-group">
+							<span class="input-group-text">₹</span>
+							<input
+								class="form-control text-end"
+								inputmode="decimal"
+								[id]="'counter_amount_' + m.id"
+								[attr.aria-label]="m.name.en"
+								[disabled]="!!m.off || (m.kind === 'cash' && !d.store.sheetOpen)"
+								[ngModel]="e.amount"
+								(ngModelChange)="setEntry(m.id, { amount: $event })"
+							/>
+						</div>
+					</td>
+					@if (m.kind === 'cash') {
+					<td class="text-muted small align-middle">
+						{{ (d.store.sheetOpen ? 'counter_cash_where' : 'counter_cash_sheet_closed') | transloco }}
+					</td>
+					} @else {
+					<td>
+						<input
+							class="form-control"
+							maxlength="120"
+							[id]="'counter_ref_' + m.id"
+							[attr.aria-label]="'counter_reference' | transloco"
+							[disabled]="!!m.off"
+							[ngModel]="e.reference"
+							(ngModelChange)="setEntry(m.id, { reference: $event })"
+						/>
+					</td>
+					}
+				</tr>
+				} @if (!fromMethods()) {
 				<tr>
 					<td>{{ 'ord_method_upi' | transloco }}</td>
 					<td>
@@ -96,6 +168,7 @@
 						/>
 					</td>
 				</tr>
+				}
 			</tbody>
 		</table>
 	</div>

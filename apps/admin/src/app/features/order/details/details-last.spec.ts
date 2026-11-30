@@ -22,8 +22,10 @@ const h = vi.hoisted(() => ({
 	refetch: vi.fn(async () => ({ data: undefined as unknown })),
 }));
 const data = signal<AdminOrderDetail | undefined>(undefined);
+const refundRows = signal<{ walletEntries: unknown[]; paypalRefunds: unknown[] } | undefined>(undefined);
 vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
+	injectOrderRefundsQuery: (id: () => string | null) => (id(), { data: refundRows }),
 	injectAdminOrderQuery: (id: () => string | null) => (
 		id(),
 		{ data, isPending: () => false, isError: () => false, refetch: h.refetch }
@@ -159,6 +161,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	data.set(undefined);
+	refundRows.set(undefined);
 	h.reason = 'Called the buyer';
 	h.comment = null;
 	h.invalidate.mockClear();
@@ -625,6 +628,38 @@ describe('the order page: more words', () => {
 });
 
 describe('the order page: actions', () => {
+	it('records a refund made in PayPal on a PayPal order, and lists wallet and PayPal refunds (wallet brief W11, W12)', async () => {
+		const paypal = { id: 'p1', method: 'gateway', state: 'received', gateway: { id: 'paypal' } };
+		data.set(detail({}, { payments: [paypal], staff: { adm_1: 'Meera Sen' } }));
+		refundRows.set({
+			walletEntries: [
+				{ id: 'w1', kind: 'refund', amountINR: 9_964 },
+				{ id: 'w2', kind: 'spent', amountINR: -500 },
+				{ id: 'w3', kind: 'refund', amountINR: -1 },
+			],
+			paypalRefunds: [{ id: 'ppr_1' }],
+		});
+		const { page, notifier, modals } = render({ popups: [{ id: 'ppr_1' }] });
+		expect(page.paypalPaid()).toBe(true);
+		expect(page.walletRefunds().map((e) => e.id)).toEqual(['w1']);
+		expect(page.paypalRefunds()).toEqual([{ id: 'ppr_1' }]);
+		expect([page.staffName('adm_1'), page.staffName('adm_9'), page.staffName(null)]).toEqual(['Meera', '—', '—']);
+		await page.recordPaypalRefund();
+		expect(modals.open).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ size: 'lg' }));
+		expect(notifier.showSuccess).toHaveBeenCalledWith('ppr_recorded');
+		const closed = render({ popups: [new Error('closed')] });
+		await closed.page.recordPaypalRefund();
+		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
+		// A rupee order, and before anything is read: no PayPal button, no rows.
+		data.set(detail({}, { payments: [{ ...paypal, gateway: { id: 'ccavenue' } }] }));
+		refundRows.set(undefined);
+		expect([page.paypalPaid(), page.walletRefunds(), page.paypalRefunds()]).toEqual([false, [], []]);
+		data.set(undefined);
+		expect(page.paypalPaid()).toBe(false);
+		await page.recordPaypalRefund();
+		expect(modals.open).toHaveBeenCalledTimes(1);
+	});
+
 	it('status, comment, payment, request and invoice address popups: closed changes nothing, an answer refreshes', async () => {
 		data.set(detail());
 		const closed = render({ popups: [new Error('closed')] });

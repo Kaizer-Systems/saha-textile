@@ -47,6 +47,13 @@ export const WalletEntry = z.object({
 });
 export type WalletEntry = z.infer<typeof WalletEntry>;
 
+/**
+ * Wallet brief W12: an entry as the order's Payments card shows it, with the PayPal share kept when the refund voucher
+ * behind it was a cancel (₹0 otherwise).
+ */
+export const OrderWalletEntry = WalletEntry.extend({ keptINR: z.number().nonnegative().default(0) });
+export type OrderWalletEntry = z.infer<typeof OrderWalletEntry>;
+
 /** A move asked of the wallet: everything but the balance, which the store works out as it applies the move. */
 export const WalletMove = WalletEntry.omit({ balanceAfterINR: true });
 export type WalletMove = z.infer<typeof WalletMove>;

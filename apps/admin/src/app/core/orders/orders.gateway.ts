@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, forkJoin, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
@@ -25,6 +25,9 @@ import type {
 	EWayBillWrite,
 	InvoiceAddressWrite,
 	ManualPaymentWrite,
+	OrderWalletEntry,
+	PaypalRefund,
+	PaypalRefundWrite,
 	MarkPaymentReceivedWrite,
 	OpenOrderClose,
 	OpenOrderClosePreview,
@@ -181,6 +184,20 @@ export class OrdersGateway {
 		return this.http.get<{ amountINR: number }>(this.api(`/${this.id(id)}/payments/prefill`));
 	}
 
+	/** Wallet brief W12: the order's wallet entries, each with what its refund voucher kept. */
+	walletEntries(id: string): Observable<OrderWalletEntry[]> {
+		return this.http.get<OrderWalletEntry[]>(this.api(`/${this.id(id)}/wallet-entries`));
+	}
+
+	/** Wallet brief W11/W12: refunds staff made inside PayPal, recorded for the books. */
+	paypalRefunds(id: string): Observable<PaypalRefund[]> {
+		return this.http.get<PaypalRefund[]>(this.api(`/${this.id(id)}/paypal-refunds`));
+	}
+
+	recordPaypalRefund(id: string, body: PaypalRefundWrite): Observable<PaypalRefund> {
+		return this.http.post<PaypalRefund>(this.api(`/${this.id(id)}/paypal-refunds`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
 	recordPayment(id: string, body: ManualPaymentWrite): Observable<Order> {
 		return this.http.post<Order>(this.api(`/${this.id(id)}/payments`), body, PAGE_EXPLAINS_ERRORS);
 	}
@@ -299,6 +316,22 @@ export function injectAdminOrderQuery(id: () => string | null) {
 	return injectQuery(() => ({
 		queryKey: [...ORDERS_KEY, 'detail', id()],
 		queryFn: () => firstValueFrom(gateway.detail(id() as string)),
+		enabled: !!id(),
+	}));
+}
+
+/** Wallet brief W12: the order's wallet entries and its PayPal refund records, for the Payments card's rows. */
+export function injectOrderRefundsQuery(id: () => string | null) {
+	const gateway = inject(OrdersGateway);
+	return injectQuery(() => ({
+		queryKey: [...ORDERS_KEY, 'refund-rows', id()],
+		queryFn: () =>
+			firstValueFrom(
+				forkJoin({
+					walletEntries: gateway.walletEntries(id() as string),
+					paypalRefunds: gateway.paypalRefunds(id() as string),
+				}),
+			),
 		enabled: !!id(),
 	}));
 }

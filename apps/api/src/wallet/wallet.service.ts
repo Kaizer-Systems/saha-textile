@@ -1,15 +1,21 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+	type OrderWalletEntry,
 	type WalletDocumentType,
 	type WalletEntry,
 	type WalletEntryKind,
 	type WalletListQuery,
 	type WalletView,
 } from '@saha-textile/contracts';
-import { type TransactionContext, type WalletRepository, walletKey } from '@saha-textile/core-domain';
+import {
+	type RefundVoucherRepository,
+	type TransactionContext,
+	type WalletRepository,
+	walletKey,
+} from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
 
-import { WALLET_REPOSITORY } from '../infra/tokens';
+import { REFUND_VOUCHER_REPOSITORY, WALLET_REPOSITORY } from '../infra/tokens';
 
 /** One move on a customer's wallet, from the document that causes it. */
 export interface WalletMoveInput {
@@ -31,7 +37,13 @@ const OUT: ReadonlySet<WalletEntryKind> = new Set(['spent', 'refund_undone', 'pa
  */
 @Injectable()
 export class WalletService {
-	constructor(@Inject(WALLET_REPOSITORY) private readonly wallets: WalletRepository) {}
+	constructor(
+		@Inject(WALLET_REPOSITORY) private readonly wallets: WalletRepository,
+		/** W12: the refund vouchers behind an order's entries, for the PayPal share a cancel kept. */
+		@Optional()
+		@Inject(REFUND_VOUCHER_REPOSITORY)
+		private readonly vouchers: Pick<RefundVoucherRepository, 'listForOrder'> | null = null,
+	) {}
 
 	async move(input: WalletMoveInput, at: Date, context?: TransactionContext): Promise<WalletEntry> {
 		const key = walletKey(input.document.type, input.document.id, input.kind);
@@ -107,5 +119,18 @@ export class WalletService {
 
 	listForOrder(orderId: string): Promise<WalletEntry[]> {
 		return this.wallets.listForOrder(orderId);
+	}
+
+	/** Wallet brief W12: an order's entries for its Payments card, each with what its refund voucher kept. */
+	async forOrder(orderId: string): Promise<OrderWalletEntry[]> {
+		const [entries, vouchers] = await Promise.all([
+			this.wallets.listForOrder(orderId),
+			this.vouchers?.listForOrder(orderId) ?? [],
+		]);
+		const kept = new Map(vouchers.map((voucher) => [voucher.id, voucher.chargeINR]));
+		return entries.map((entry) => ({
+			...entry,
+			keptINR: (entry.document.type === 'refundVoucher' && kept.get(entry.document.id)) || 0,
+		}));
 	}
 }

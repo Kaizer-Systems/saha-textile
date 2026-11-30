@@ -48,6 +48,8 @@ function setup(
 		customer?: boolean;
 		scope?: string[] | null;
 		problem?: string | null;
+		/** Revision 9 (F3): Settings › Payment methods (left out: not wired). */
+		methods?: unknown;
 	} = {},
 ) {
 	const saved: unknown[] = [];
@@ -113,6 +115,7 @@ function setup(
 				options.openSheet === false ? null : boxId === 'box_till' ? { id: 'sh1' } : null,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		(options.methods ?? null) as never,
 	);
 	return { service, saved, posted, moves };
 }
@@ -282,5 +285,88 @@ describe('counter routes', () => {
 		expect(sell).toHaveBeenCalledWith(sale(), principal);
 		expect(new Reflector().get(PERMISSIONS_KEY, CounterController.prototype.sell)).toEqual(['cash.count']);
 		expect(Reflect.getMetadata('providers', CounterModule)).toContain(CounterSalesService);
+	});
+});
+
+describe('payments picked from Settings › Payment methods (revision 9, F3)', () => {
+	const methods = (landing: Record<string, string | null> = { pm_phonepe: 'led_phonepe' }) => ({
+		resolve: vi.fn(
+			async (_screen: string, _place: string, kind: string, methodId: string, instrumentId?: string | null) => ({
+				methodId,
+				instrumentId: instrumentId ?? (kind === 'upi' ? 'pm_phonepe' : null),
+				methodName: { en: kind === 'cash' ? 'Cash' : 'UPI', bn: '' },
+			}),
+		),
+		landingFor: vi.fn(async (_m: string, instrumentId: string | null) => {
+			const id = instrumentId ? landing[instrumentId] : null;
+			return id ? { id } : null;
+		}),
+		markUsed: vi.fn(async () => undefined),
+	});
+
+	it('lands a QR code’s payment in its own clearing, keeps the method, and fixes the rows’ kind', async () => {
+		const wired = methods();
+		const { service, saved } = setup({ methods: wired });
+		await service.sell(
+			sale({
+				payments: [
+					{ method: 'upi', amountINR: 950, reference: '4410', methodId: 'pm_upi' },
+					{ method: 'cash', amountINR: 1000, reference: '', methodId: 'pm_cash' },
+				],
+			}),
+			principal,
+			NOW,
+		);
+		expect(wired.resolve).toHaveBeenCalledWith('counter', 'loc_gar', 'upi', 'pm_upi', undefined);
+		expect(saved[0]).toMatchObject({
+			ledgerId: 'led_phonepe',
+			methodId: 'pm_upi',
+			instrumentId: 'pm_phonepe',
+			methodName: { en: 'UPI' },
+		});
+		expect(saved[1]).toMatchObject({ ledgerId: 'led_till', methodId: 'pm_cash', instrumentId: null });
+		expect(wired.landingFor).toHaveBeenCalledTimes(1);
+		expect(wired.markUsed).toHaveBeenCalledWith(['pm_upi', 'pm_phonepe'], {});
+	});
+
+	it('needs no shared clearing when every payment has its own, and uses it for one without', async () => {
+		const own = setup({ clearing: false, methods: methods() });
+		await own.service.sell(
+			sale({
+				payments: [
+					{ method: 'upi', amountINR: 950, reference: '4410', methodId: 'pm_upi' },
+					{ method: 'cash', amountINR: 1000, reference: '' },
+				],
+			}),
+			principal,
+			NOW,
+		);
+		expect(own.saved[0]).toMatchObject({ ledgerId: 'led_phonepe' });
+		expect(own.saved[1]).not.toHaveProperty('methodId');
+		const none = setup({ clearing: false, methods: methods({}) });
+		await expect(
+			none.service.sell(
+				sale({
+					payments: [
+						{ method: 'upi', amountINR: 950, reference: '4410', methodId: 'pm_upi' },
+						{ method: 'cash', amountINR: 1000, reference: '' },
+					],
+				}),
+				principal,
+				NOW,
+			),
+		).rejects.toThrow('upi_card_clearing');
+		const shared = setup({ methods: methods({}) });
+		await shared.service.sell(
+			sale({
+				payments: [
+					{ method: 'upi', amountINR: 950, reference: '4410', methodId: 'pm_upi' },
+					{ method: 'cash', amountINR: 1000, reference: '' },
+				],
+			}),
+			principal,
+			NOW,
+		);
+		expect(shared.saved[0]).toMatchObject({ ledgerId: 'led_upi', methodId: 'pm_upi' });
 	});
 });

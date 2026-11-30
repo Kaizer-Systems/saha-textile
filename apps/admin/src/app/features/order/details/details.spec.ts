@@ -15,8 +15,10 @@ import { Details } from './details';
 import type { AdminOrderDetail } from '@saha-textile/contracts';
 
 const data = signal<AdminOrderDetail | undefined>(undefined);
+const refundRows = signal<{ walletEntries: unknown[]; paypalRefunds: unknown[] } | undefined>(undefined);
 vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
+	injectOrderRefundsQuery: (id: () => string | null) => (id(), { data: refundRows }),
 	injectAdminOrderQuery: (id: () => string | null) => (id(), { data, isPending: () => false, isError: () => false }),
 }));
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({

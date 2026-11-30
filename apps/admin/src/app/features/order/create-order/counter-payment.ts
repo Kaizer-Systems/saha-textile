@@ -5,11 +5,19 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
 import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 
-import type { CounterHere, CounterPaymentWrite, CounterSaleWrite } from '@saha-textile/contracts';
+import type {
+	CounterHere,
+	CounterPaymentMethod,
+	CounterPaymentWrite,
+	CounterSaleWrite,
+	PaymentInstrumentChoice,
+	PaymentMethodChoice,
+} from '@saha-textile/contracts';
 
 /** What the counter screen hands the payment popup. */
 export interface CounterPaymentStart {
@@ -20,7 +28,23 @@ export interface CounterPaymentStart {
 	/** Pieces, with a length of fabric counted once. */
 	pieces: number;
 	sale: Omit<CounterSaleWrite, 'payments' | 'cashHandedINR' | 'print'>;
+	/**
+	 * Brief 26 revision 9 (F3): the methods taken at this store's counter, from Settings › Payment methods. Null when
+	 * they couldn't be read: the popup keeps its fixed UPI, Cash and Card rows.
+	 */
+	methods?: PaymentMethodChoice[] | null;
 }
+
+/** The kinds the counter takes. */
+const COUNTER_KINDS: readonly string[] = ['cash', 'upi', 'card'];
+
+/** One method's row as typed (F3). */
+export interface MethodEntry {
+	amount: string;
+	reference: string;
+	instrumentId: string;
+}
+const EMPTY_ENTRY: MethodEntry = { amount: '', reference: '', instrumentId: '' };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -56,9 +80,56 @@ export class CounterPayment {
 	readonly print = signal<'a4' | 'roll80'>('roll80');
 	readonly busy = signal(false);
 	readonly problem = signal<{ key: string; params: Record<string, string> } | null>(null);
+	readonly icons = PAYMENT_KIND_ICON;
+	/** The language the admin is shown in, for a method's printed name. */
+	get locale(): string {
+		return this.transloco.getActiveLang();
+	}
+
+	/** F3: the counter's rows, the methods taken at this store in their set order. */
+	readonly methodRows = computed(() => (this.data()?.methods ?? []).filter((m) => COUNTER_KINDS.includes(m.kind)));
+	/** Rows from Settings › Payment methods; the fixed rows only when they couldn't be read. */
+	readonly fromMethods = computed(() => this.methodRows().length > 0);
+	readonly entries = signal<Readonly<Record<string, MethodEntry>>>({});
+
+	entry(id: string): MethodEntry {
+		return this.entries()[id] ?? EMPTY_ENTRY;
+	}
+
+	setEntry(id: string, change: Partial<MethodEntry>): void {
+		this.entries.update((all) => ({ ...all, [id]: { ...this.entry(id), ...change } }));
+	}
+
+	/** "Which": the machine or QR code picked, or the only one usable, picked by itself. */
+	instrumentOf(method: PaymentMethodChoice): string | null {
+		const chosen = this.entry(method.id).instrumentId;
+		if (chosen) return chosen;
+		const usable = method.instruments.filter((row) => !row.off);
+		return usable.length === 1 ? (usable[0] as PaymentInstrumentChoice).id : null;
+	}
+
+	/** The one usable machine or QR code, shown rather than asked. */
+	onlyOne(method: PaymentMethodChoice): string | null {
+		const usable = method.instruments.filter((row) => !row.off);
+		return method.instruments.length === 1 && usable.length === 1
+			? (usable[0] as PaymentInstrumentChoice).path.join(' › ')
+			: null;
+	}
 
 	/** The typed amounts, or null while any of them isn't a sum of money. */
 	readonly amounts = computed(() => {
+		if (this.fromMethods()) {
+			const handed = rupeesTyped(this.handed());
+			let cash = 0;
+			let other = 0;
+			for (const method of this.methodRows()) {
+				const amount = rupeesTyped(this.entry(method.id).amount);
+				if (amount === null) return null;
+				if (method.kind === 'cash') cash += amount;
+				else other += amount;
+			}
+			return handed === null ? null : { upi: round2(other), cash: round2(cash), card: 0, handed };
+		}
 		const upi = rupeesTyped(this.upi());
 		const cash = rupeesTyped(this.cash());
 		const card = rupeesTyped(this.card());
@@ -79,13 +150,31 @@ export class CounterPayment {
 		const typed = this.amounts();
 		if (!data || !typed || this.busy()) return false;
 		if (Math.abs(this.paidINR() - data.totalINR) > 0.005) return false;
+		if (!this.methodsReady()) return false;
 		return !typed.cash || (data.store.sheetOpen && typed.handed >= typed.cash);
 	});
+
+	/** F3/F6: every row with an amount can take it: not greyed, and its machine or QR code known. */
+	private readonly methodsReady = computed(() =>
+		this.methodRows().every((method) => {
+			if (!rupeesTyped(this.entry(method.id).amount)) return true;
+			if (method.off) return false;
+			return !method.instruments.length || this.instrumentOf(method) !== null;
+		}),
+	);
 
 	/** Cash by default when the till's sheet is open, else UPI. */
 	start(data: CounterPaymentStart): void {
 		this.data.set(data);
 		const total = data.totalINR.toFixed(2);
+		if (this.fromMethods()) {
+			const rows = this.methodRows();
+			const cash = data.store.sheetOpen ? rows.find((m) => m.kind === 'cash') : undefined;
+			const first = cash ?? rows.find((m) => m.kind !== 'cash' && !m.off);
+			if (first) this.setEntry(first.id, { amount: total });
+			if (cash) this.handed.set(total);
+			return;
+		}
 		if (data.store.sheetOpen) {
 			this.cash.set(total);
 			this.handed.set(total);
@@ -107,7 +196,11 @@ export class CounterPayment {
 		const debits = [
 			...(cash > 0 ? [this.transloco.translate('counter_dr_cash', { amount: this.rupees(cash) })] : []),
 			...(clearing > 0
-				? [this.transloco.translate('counter_dr_clearing', { amount: this.rupees(clearing) })]
+				? [
+						this.transloco.translate(this.fromMethods() ? 'counter_dr_on_its_way' : 'counter_dr_clearing', {
+							amount: this.rupees(clearing),
+						}),
+					]
 				: []),
 		];
 		return this.transloco.translate('counter_effect_books', {
@@ -121,11 +214,13 @@ export class CounterPayment {
 		const data = this.data();
 		const typed = this.amounts();
 		if (!data || !typed || !this.canTake()) return;
-		const payments: CounterPaymentWrite[] = [
-			{ method: 'upi' as const, amountINR: typed.upi, reference: this.upiRef().trim() },
-			{ method: 'cash' as const, amountINR: typed.cash, reference: '' },
-			{ method: 'card' as const, amountINR: typed.card, reference: this.cardRef().trim() },
-		].filter((p) => p.amountINR > 0);
+		const payments: CounterPaymentWrite[] = this.fromMethods()
+			? this.methodPayments()
+			: [
+					{ method: 'upi' as const, amountINR: typed.upi, reference: this.upiRef().trim() },
+					{ method: 'cash' as const, amountINR: typed.cash, reference: '' },
+					{ method: 'card' as const, amountINR: typed.card, reference: this.cardRef().trim() },
+				].filter((p) => p.amountINR > 0);
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
@@ -143,5 +238,22 @@ export class CounterPayment {
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** F3: a payment for each row with an amount, naming its method and its machine or QR code. */
+	private methodPayments(): CounterPaymentWrite[] {
+		return (
+			this.methodRows()
+				// Take is offered only once every amount is a sum of money (canTake).
+				.map((method) => ({ method, amount: Number(rupeesTyped(this.entry(method.id).amount)) }))
+				.filter((row) => row.amount > 0)
+				.map(({ method, amount }) => ({
+					method: method.kind as CounterPaymentMethod,
+					amountINR: amount,
+					reference: method.kind === 'cash' ? '' : this.entry(method.id).reference.trim(),
+					methodId: method.id,
+					instrumentId: method.instruments.length ? this.instrumentOf(method) : null,
+				}))
+		);
 	}
 }

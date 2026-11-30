@@ -13168,5 +13168,11 @@
 	"pm_refused_payment_method_unknown": "সারিটি আর নেই। পেজটি আবার লোড করুন।",
 	"pm_refused_payment_method_changed": "এর মধ্যে কেউ সারিটি বদলেছেন। আবার লোড করে চেষ্টা করুন।",
 	"wl_setup_payment_method_bank_missing": "পেমেন্টের মাধ্যম: {{name}} কোন ব্যাংক অ্যাকাউন্টে টাকা পাঠায় তা বেছে নিন",
-	"search_hint_setting_payment_methods": "কার্ড মেশিন, QR কোড, কুরিয়ার আর প্রতিটির টাকা কোন ব্যাংকে যায়"
+	"search_hint_setting_payment_methods": "কার্ড মেশিন, QR কোড, কুরিয়ার আর প্রতিটির টাকা কোন ব্যাংকে যায়",
+	"counter_which": "কোনটি",
+	"counter_only_one": "{{name}} (এখানে শুধু এটিই)",
+	"counter_pick_which": "বেছে নিন…",
+	"counter_no_bank_yet": "{{name}}, এখনও ব্যাংক নেই",
+	"counter_method_needs_bank": "সেটিংস › পেমেন্টের মাধ্যম-এ ব্যাংক দরকার",
+	"counter_dr_on_its_way": "ব্যাংকের পথে থাকা টাকা Dr {{amount}}"
 }

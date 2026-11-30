@@ -9,7 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
-import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery } from '@core/orders/orders.gateway';
+import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderRefundsQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
@@ -21,6 +21,7 @@ import { OrderEDocPopup } from './order-edoc-popup';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { OrderPaymentPopup } from './order-payment-popup';
+import { OrderPaypalRefundPopup } from './order-paypal-refund-popup';
 import { OrderRequestPopup } from './order-request-popup';
 import { OrderReturnsCard } from './order-returns';
 import { OrderSendPopup, type SendChannel, type SendOutcome } from './order-send-popup';
@@ -127,6 +128,20 @@ export class Details {
 	readonly requests = computed(() => [...(this.detail()?.requests ?? [])].reverse());
 	readonly history = computed(() => [...(this.order()?.history ?? [])].reverse());
 	readonly paypalRecord = computed(() => this.detail()?.payments.find((payment) => payment.paypal)?.paypal ?? null);
+	/** Wallet brief W11: the order was paid through PayPal, so a refund made inside PayPal can be recorded. */
+	readonly paypalPaid = computed(
+		() =>
+			!!this.detail()?.payments.some(
+				(payment) =>
+					payment.method === 'gateway' && payment.gateway?.id === 'paypal' && payment.state === 'received',
+			),
+	);
+	/** Wallet brief W12: the order's wallet entries (refunds in carry what a cancel kept) and its PayPal refund records. */
+	private readonly refundRows = injectOrderRefundsQuery(() => this.id());
+	readonly walletRefunds = computed(() =>
+		(this.refundRows.data()?.walletEntries ?? []).filter((entry) => entry.kind === 'refund' && entry.amountINR > 0),
+	);
+	readonly paypalRefunds = computed(() => this.refundRows.data()?.paypalRefunds ?? []);
 	readonly needsInvoiceAddress = computed(() => !!this.detail()?.attention.includes('invoiceAddressNeeded'));
 
 	/**
@@ -665,6 +680,24 @@ export class Details {
 		});
 		await (popup.componentInstance as OrderPaymentPopup).start(order);
 		if (await popup.result.catch(() => null)) await this.refresh('ord_payment_saved');
+	}
+
+	/** Wallet brief W11: record a refund staff made inside PayPal (the large popup). */
+	async recordPaypalRefund(): Promise<void> {
+		const detail = this.detail();
+		if (!detail) return;
+		const popup = this.modals.open(OrderPaypalRefundPopup, {
+			centered: true,
+			size: 'lg',
+			windowClass: 'theme-modal',
+		});
+		await (popup.componentInstance as OrderPaypalRefundPopup).start(detail);
+		if (await popup.result.catch(() => null)) await this.refresh('ppr_recorded');
+	}
+
+	/** A staff member's first name for a W12 row, or a dash when the order doesn't name them. */
+	staffName(id: string | null): string {
+		return (id && this.staffNames().get(id)) || '—';
 	}
 
 	/** Request online payment (oo07), or again after an expired or cancelled request (pl05). */

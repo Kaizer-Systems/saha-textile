@@ -13168,5 +13168,11 @@
 	"pm_refused_payment_method_unknown": "That row is gone. Reload the page.",
 	"pm_refused_payment_method_changed": "Someone changed this row meanwhile. Reload and try again.",
 	"wl_setup_payment_method_bank_missing": "Payment methods: choose the bank account {{name}} pays into",
-	"search_hint_setting_payment_methods": "Card machines, QR codes, couriers and the bank each pays into"
+	"search_hint_setting_payment_methods": "Card machines, QR codes, couriers and the bank each pays into",
+	"counter_which": "Which",
+	"counter_only_one": "{{name}} (the only one here)",
+	"counter_pick_which": "Choose…",
+	"counter_no_bank_yet": "{{name}}, no bank yet",
+	"counter_method_needs_bank": "Needs a bank in Settings › Payment methods",
+	"counter_dr_on_its_way": "Money on its way to the bank Dr {{amount}}"
 }

@@ -1,0 +1,252 @@
+<div class="modal-header">
+	<h2>{{ 'ppr_title' | transloco }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<p class="small text-muted">{{ 'ppr_intro' | transloco }}</p>
+	<div class="row g-3">
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_transaction"
+			>
+				{{ 'ppr_transaction' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ppr_transaction"
+				maxlength="40"
+				autocomplete="off"
+				[ngModel]="transactionId()"
+				(ngModelChange)="transactionId.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_date"
+			>
+				{{ 'ppr_date' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ppr_date"
+				type="date"
+				[max]="today"
+				[ngModel]="date()"
+				(ngModelChange)="date.set($event)"
+			/>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_amount"
+			>
+				{{ 'ppr_amount' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">{{ currency() }}</span>
+				<input
+					class="form-control"
+					id="ppr_amount"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="amount()"
+					(ngModelChange)="amount.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_rupees"
+			>
+				{{ 'ppr_rupees' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="ppr_rupees"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="rupeesDebited()"
+					(ngModelChange)="rupeesDebited.set($event)"
+				/>
+			</div>
+			@if (rate(); as r) {
+			<span class="d-block small text-muted mt-1">{{ rateWords(r) }}</span>
+			}
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_fee"
+			>
+				{{ 'ppr_fee' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="ppr_fee"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="fee()"
+					(ngModelChange)="fee.set($event)"
+				/>
+			</div>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_fee_gst"
+			>
+				{{ 'ppr_fee_gst' | transloco }}
+			</label>
+			<div class="input-group">
+				<span class="input-group-text">₹</span>
+				<input
+					class="form-control"
+					id="ppr_fee_gst"
+					inputmode="decimal"
+					autocomplete="off"
+					[ngModel]="feeGst()"
+					(ngModelChange)="feeGst.set($event)"
+				/>
+			</div>
+			<label class="form-check small mt-1">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					[checked]="gstInvoice()"
+					(change)="gstInvoice.set($any($event.target).checked)"
+				/>
+				{{ 'ppr_gst_invoice' | transloco }}
+			</label>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_taken_from"
+			>
+				{{ 'ppr_taken_from' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="ppr_taken_from"
+				[ngModel]="takenFrom()"
+				(ngModelChange)="chooseTakenFrom($event)"
+			>
+				<option value="paypal_balance">{{ 'ppr_taken_paypal_balance' | transloco }}</option>
+				<option value="bank">{{ 'ppr_taken_bank' | transloco }}</option>
+			</select>
+		</div>
+		@if (takenFrom() === 'bank') {
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_bank"
+			>
+				{{ 'ppr_bank' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="ppr_bank"
+				[ngModel]="bankLedgerId()"
+				(ngModelChange)="bankLedgerId.set($event)"
+			>
+				<option value="">—</option>
+				@for (bank of banks(); track bank.id) {
+				<option [value]="bank.id">{{ bank.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_against"
+			>
+				{{ 'ppr_against' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="ppr_against"
+				[ngModel]="against()"
+				(ngModelChange)="against.set($event)"
+			>
+				@for (choice of choices(); track choice.id) {
+				<option [value]="choice.type + ':' + choice.id">{{ choiceWords(choice) }}</option>
+				}
+			</select>
+		</div>
+		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="ppr_reason"
+			>
+				{{ 'ppr_reason' | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="ppr_reason"
+				maxlength="300"
+				[ngModel]="reason()"
+				(ngModelChange)="reason.set($event)"
+			/>
+		</div>
+		<div class="col-12">
+			<p class="form-label mb-1">{{ 'cn_cancel_changes' | transloco }}</p>
+			<ul class="list-unstyled small mb-0">
+				<li class="d-flex border-bottom gap-2 py-2">
+					<i class="ri-book-2-line"></i>
+					<div>
+						<b>{{ 'ppr_change_books_title' | transloco }}</b>
+						<span class="d-block">{{ booksWords() ?? ('ppr_change_books_empty' | transloco) }}</span>
+					</div>
+				</li>
+				<li class="d-flex gap-2 py-2">
+					<i class="ri-file-list-3-line"></i>
+					<div>
+						<b>{{ 'ppr_change_order_title' | transloco }}</b>
+						<span class="d-block">{{ 'ppr_change_order' | transloco }}</span>
+					</div>
+				</li>
+			</ul>
+		</div>
+	</div>
+	@if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<button
+		type="button"
+		class="btn btn-outline"
+		(click)="modal.dismiss()"
+	>
+		{{ 'close' | transloco }}
+	</button>
+	<button
+		type="button"
+		class="btn btn-animation btn-md fw-bold"
+		[disabled]="!canSave()"
+		(click)="save()"
+	>
+		{{ 'ppr_save' | transloco }}
+	</button>
+</div>

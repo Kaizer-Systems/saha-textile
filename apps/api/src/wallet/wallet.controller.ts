@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Param, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { WalletListQuery, type WalletView } from '@saha-textile/contracts';
+import { type OrderWalletEntry, WalletListQuery, type WalletView } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
@@ -71,5 +71,24 @@ export class AdminBusinessWalletController {
 		@Query(new ZodValidationPipe(WalletListQuery)) query: WalletListQuery,
 	): Promise<WalletView> {
 		return this.wallet.view(id, query);
+	}
+}
+
+/**
+ * Wallet brief W12: an order's own wallet entries (refunds into the wallet and its share spent on the order), for the
+ * order's Payments card. Read only.
+ */
+@ApiTags(API_TAGS.auth)
+@Audience('admin')
+@Controller('admin/orders')
+export class AdminOrderWalletController {
+	constructor(private readonly wallet: WalletService) {}
+
+	@Get(':id/wallet-entries')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('order.index')
+	@ApiOperation({ operationId: 'listOrderWalletEntries', summary: 'An order’s wallet entries, oldest first' })
+	list(@Param('id') id: string): Promise<OrderWalletEntry[]> {
+		return this.wallet.forOrder(id);
 	}
 }

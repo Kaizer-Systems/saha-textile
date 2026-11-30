@@ -444,9 +444,9 @@
 						<div class="d-flex align-items-center">
 							<h5>{{ 'ord_payments' | transloco }}</h5>
 						</div>
-						@if (!activeRequest() && o.status !== 'cancelled' && o.status !== 'open' && (o.balance?.dueINR
-						?? 0) > 0) {
 						<div class="d-flex flex-wrap gap-2">
+							@if (!activeRequest() && o.status !== 'cancelled' && o.status !== 'open' &&
+							(o.balance?.dueINR ?? 0) > 0) {
 							<button
 								*hasPermission="'order.payment'"
 								type="button"
@@ -465,8 +465,19 @@
 								<i class="ri-links-line me-1"></i>
 								{{ 'ord_request_online' | transloco }}
 							</button>
+							} @if (paypalPaid()) {
+							<!-- Wallet brief W11: a refund staff made inside PayPal, recorded for the books. -->
+							<button
+								*hasPermission="'accounts.post'"
+								type="button"
+								class="btn btn-outline btn-sm"
+								(click)="recordPaypalRefund()"
+							>
+								<i class="ri-paypal-line me-1"></i>
+								{{ 'ppr_record_button' | transloco }}
+							</button>
+							}
 						</div>
-						}
 					</div>
 					<!-- pl01–pl05: the gateway's own request, our link beside it, and what has happened so far. -->
 					@for (request of requests(); track request.id) { @let paid = request.status === 'paid'; @let lapsed
@@ -749,6 +760,56 @@
 											<span>{{ 'ord_pay_due_on_delivery' | transloco }}</span>
 										</div>
 									</td>
+								</tr>
+								}
+								<!-- Wallet brief W12: refunds that went to the customer's wallet, and refunds made in PayPal. -->
+								@for (entry of walletRefunds(); track entry.id) {
+								<tr>
+									<td>{{ 'ord_row_refunded_wallet' | transloco }}</td>
+									<td>{{ entry.document.number ?? '—' }}</td>
+									<td class="text-end text-nowrap">
+										−{{ entry.amountINR | rupees }} @if (entry.keptINR) {
+										<div class="small text-muted">
+											{{ 'ord_row_kept' | transloco: { amount: (entry.keptINR | rupees) } }}
+										</div>
+										}
+									</td>
+									<td class="text-nowrap">{{ when(entry.at) }}</td>
+									<td>{{ staffName(entry.by) }}</td>
+									@if (o.status !== 'open') {
+									<td>
+										<div class="status-success">
+											<span>{{ 'rf_status_refunded' | transloco }}</span>
+										</div>
+									</td>
+									}
+								</tr>
+								} @for (record of paypalRefunds(); track record.id) {
+								<tr>
+									<td>{{ 'ord_row_refunded_paypal' | transloco }}</td>
+									<td>
+										{{ record.transactionId }}
+										<div class="small text-muted">
+											{{ record.against.number ?? '—' }} · {{ record.reason }}
+										</div>
+									</td>
+									<td class="text-end text-nowrap">
+										−{{ moneyIn(record.amount, record.currency) }}
+										<div class="small text-muted">
+											{{ 'ord_row_paypal_rupees' | transloco: { rupees: (record.rupeesDebitedINR |
+											rupees), unit: moneyIn(1, record.currency), rate: (record.rate | rupees) }
+											}}
+										</div>
+									</td>
+									<td class="text-nowrap">{{ day(record.date) }}</td>
+									<td>{{ staffName(record.createdBy) }}</td>
+									@if (o.status !== 'open') {
+									<td>
+										<div class="status-pending">
+											<span>{{ 'ord_row_recorded' | transloco }}</span>
+										</div>
+									</td>
+									}
 								</tr>
 								}
 							</tbody>

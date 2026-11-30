@@ -40,7 +40,6 @@ import {
 	usedAtOf,
 	type AuditLogRepository,
 	type BankRepository,
-	type LedgerRef,
 	type LocationRepository,
 	type MoneyLandingRepository,
 	type PaymentMethodRepository,
@@ -324,7 +323,7 @@ export class PaymentMethodsService {
 	 * F7, R9-D3: the clearing ledger a payment taken by a row waits in, the one of the level holding its bank, made the
 	 * first time it is used. Null for a row (or a payment) with none: it posts as before.
 	 */
-	async clearingFor(rowId: string | null | undefined, by: string | null): Promise<LedgerRef | null> {
+	async clearingFor(rowId: string | null | undefined, by: string | null): Promise<{ id: string } | null> {
 		if (!rowId) return null;
 		const rows = await this.rows();
 		const top = methodOf(rows, rowId);
@@ -349,7 +348,7 @@ export class PaymentMethodsService {
 		methodId: string | null | undefined,
 		instrumentId: string | null | undefined,
 		by: string | null,
-	): Promise<LedgerRef | null> {
+	): Promise<{ id: string } | null> {
 		if (!methodId) return null;
 		const top = methodOf(await this.rows(), methodId);
 		if (top?.kind === 'bankTransfer') {

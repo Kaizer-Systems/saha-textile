@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	ForbiddenException,
+	Inject,
+	Injectable,
+	Optional,
+} from '@nestjs/common';
 import type {
 	AdminCartLine,
 	CounterSale,
@@ -42,6 +49,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { PaymentMethodsService, type ResolvedPick } from '../payment-methods/payment-methods.service';
 import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -126,6 +134,13 @@ export function counterAddress(
 	} as OrderAddress;
 }
 
+/** Revision 9 (F3): a counter payment's method pick, where it lands, and the methods it came from. */
+interface CounterPick {
+	pick: ResolvedPick;
+	ledgerId: string | null;
+	methods: Pick<PaymentMethodsService, 'markUsed'>;
+}
+
 /**
  * Counter mode (accounts brief P1, P2): a store sells over the counter. The sale is priced as Create order prices,
  * handed over at once (status delivered), its stock leaves the store at once, its tax invoice is issued now, and each
@@ -149,7 +164,34 @@ export class CounterSalesService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(CASH_REPOSITORY) private readonly cashRepo: Pick<CashRepository, 'boxes' | 'openSheet'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		/** Brief 26 revision 9 (F3): the counter's methods and machines from Settings › Payment methods. */
+		@Optional()
+		@Inject(PaymentMethodsService)
+		private readonly paymentMethods: Pick<
+			PaymentMethodsService,
+			'resolve' | 'landingFor' | 'markUsed'
+		> | null = null,
 	) {}
+
+	/**
+	 * F3: each payment's method row and machine or QR code, checked for this store, and the clearing of the level that
+	 * holds its bank. Null for a payment sent without a method (the fixed rows): it lands as before.
+	 */
+	private async picks(write: CounterSaleWrite, by: string | null): Promise<(CounterPick | null)[]> {
+		const methods = this.paymentMethods;
+		const out: (CounterPick | null)[] = [];
+		for (const pay of write.payments) {
+			if (!methods || !pay.methodId) {
+				out.push(null);
+				continue;
+			}
+			const pick = await methods.resolve('counter', write.locationId, pay.method, pay.methodId, pay.instrumentId);
+			const landing =
+				pay.method === 'cash' ? null : await methods.landingFor(pick.methodId, pick.instrumentId, by);
+			out.push({ pick, ledgerId: landing?.id ?? null, methods });
+		}
+		return out;
+	}
 
 	async sell(
 		write: CounterSaleWrite,
@@ -183,9 +225,11 @@ export class CounterSalesService {
 		if (cashLimit !== null && cashINR >= cashLimit) throw refuse('cash_receipt_over_limit');
 		if (cashINR > 0 && write.cashHandedINR < cashINR) throw refuse('cash_handed_short');
 		const tillLedger = cashINR > 0 ? await this.openTill(write.locationId) : null;
+		const picks = await this.picks(write, access.userId);
 		const chart = await this.ledger.chart();
 		const clearing = chart.ledgers.find((l) => l.active && rolesOf(l).includes('upi_card_clearing'))?.id ?? null;
-		if (write.payments.some((p) => p.method !== 'cash') && !clearing)
+		// The shared UPI and card clearing is needed only by a payment whose method row holds no clearing of its own.
+		if (write.payments.some((p, i) => p.method !== 'cash' && !picks[i]?.ledgerId) && !clearing)
 			throw refuse('voucher_problem:role_not_mapped:upi_card_clearing');
 		const customer = write.buyer.phone ? await this.customers.findByPhone(write.buyer.phone) : null;
 		const at = now.toISOString();
@@ -287,7 +331,8 @@ export class CounterSalesService {
 			const saved = await this.orders.create(order, `counter:${order.id}`, context, metaOf(order));
 			const invoice = await this.invoices.issueAtCounter(saved, actorId, at, context);
 			const receiptNumbers: string[] = [];
-			for (const pay of write.payments) {
+			for (const [i, pay] of write.payments.entries()) {
+				const picked = picks[i];
 				const receiptNumber = await this.numbers.issue('receipt', context, now);
 				receiptNumbers.push(receiptNumber);
 				const payment = {
@@ -305,13 +350,22 @@ export class CounterSalesService {
 					collectedBy: null,
 					receivedOn: istDay(now),
 					receiptNumber,
-					ledgerId: pay.method === 'cash' ? tillLedger : clearing,
+					ledgerId: pay.method === 'cash' ? tillLedger : (picked?.ledgerId ?? clearing),
 					note: null,
 					proofMediaId: null,
+					...(picked
+						? {
+								methodId: picked.pick.methodId,
+								instrumentId: picked.pick.instrumentId,
+								methodName: picked.pick.methodName,
+							}
+						: {}),
 					recordedBy: actorId,
 					recordedAt: at,
 				} as OrderPayment;
 				await this.payments.save(payment, context);
+				if (picked)
+					await this.paymentMethods?.markUsed([picked.pick.methodId, picked.pick.instrumentId], context);
 				await this.books.paymentReceived(payment, saved, context, actorId, { keepCustomerPayment: false });
 			}
 			return {

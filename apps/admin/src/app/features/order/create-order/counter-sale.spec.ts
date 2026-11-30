@@ -9,6 +9,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { CounterGateway, counterProblemKey } from '@core/counter/counter.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
@@ -62,6 +63,11 @@ const card = (patch: Partial<AdminProductCard> = {}): AdminProductCard =>
 		...patch,
 	}) as AdminProductCard;
 
+/** The methods taken at the Gariahat counter (revision 9, F3). */
+const COUNTER_METHODS = [
+	{ id: 'pm_cash', kind: 'cash', name: { en: 'Cash', bn: 'ক্যাশ' }, label: null, instruments: [], off: null },
+];
+
 function setup(
 	options: {
 		permissions?: string[];
@@ -72,6 +78,8 @@ function setup(
 		scan?: (code: string) => unknown;
 		customers?: () => unknown;
 		print?: () => unknown;
+		/** Revision 9 (F3): the counter's methods from Settings › Payment methods. */
+		methods?: () => unknown;
 	} = {},
 ) {
 	const queue = [...(options.answers ?? [])];
@@ -137,6 +145,14 @@ function setup(
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CounterGateway, useValue: gateway },
+			{
+				provide: PaymentMethodsGateway,
+				useValue: {
+					choices: vi.fn(() =>
+						options.methods ? (options.methods() as never) : of({ methods: COUNTER_METHODS }),
+					),
+				},
+			},
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: notifier },
@@ -407,6 +423,7 @@ describe('taking payment from the counter (P2)', () => {
 		await settle(fixture);
 		const start = (instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart;
 		expect(start).toMatchObject({ store: GAR, totalINR: 2000, gstINR: 95.24, pieces: 2 });
+		expect(start.methods).toEqual(COUNTER_METHODS);
 		expect(start.sale.buyer).toEqual({ phone: '9831122334', name: 'Shreya', address: '', gstin: '' });
 		expect(page.lines()).toEqual([]);
 		expect(page.name()).toBe('');
@@ -424,13 +441,18 @@ describe('taking payment from the counter (P2)', () => {
 		await closed.page.takePayment();
 		expect(closed.page.lines()).toHaveLength(1);
 
-		const noPrint = setup({ answers: [sold], print: () => throwError(() => new Error('down')) });
+		const noPrint = setup({
+			answers: [sold],
+			print: () => throwError(() => new Error('down')),
+			methods: () => throwError(() => new Error('older API')),
+		});
 		await settle(noPrint.fixture);
 		noPrint.page.toggle(true);
 		noPrint.page.addLine({ productId: 'p_a', variationId: null, soldBy: 'piece', scanned: true });
 		await settle(noPrint.fixture);
 		await noPrint.page.takePayment();
 		expect(noPrint.notifier.showError).toHaveBeenCalledWith('counter_print_failed');
+		expect(((noPrint.instance.start.mock.calls[0] as unknown[])[0] as CounterPaymentStart).methods).toBeNull();
 	});
 });
 

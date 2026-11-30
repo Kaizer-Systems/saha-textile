@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
 	type InvoiceCheck,
 	type Order,
@@ -12,7 +12,9 @@ import {
 	invoiceBuyerName,
 	buildInvoiceLines,
 	type CompanyRepository,
+	decideInvoiceAddress,
 	defaultStockLocation,
+	gstStateCodeOf,
 	gstStateName,
 	type InvoiceLineInput,
 	invoicePosting,
@@ -20,6 +22,7 @@ import {
 	termsOn,
 	type LocationRepository,
 	type ProductRepository,
+	type ShippingRuleRepository,
 	type ShopDetailsRepository,
 	type TaxInvoiceRepository,
 	type TransactionContext,
@@ -31,10 +34,12 @@ import {
 	COMPANY_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
+	SHIPPING_RULE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { LedgerService } from '../ledger/ledger.service';
@@ -68,7 +73,51 @@ export class InvoicesService {
 		private readonly ledger: LedgerService,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		private readonly books: BooksPostingService,
+		/** The "orders sent abroad" path (owner, 2026-11-19), which decides the address the invoice is made out to. */
+		@Optional()
+		@Inject(SHIPPING_RULE_REPOSITORY)
+		private readonly shippingRules: Pick<ShippingRuleRepository, 'getSettings'> | null = null,
 	) {}
+
+	/**
+	 * The address the invoice is made out to and its GST State, by the same rule as checkout and the order page
+	 * (decideInvoiceAddress). Under export off: the billing address in India, else the delivery address in India, else the
+	 * Indian address staff added or the one given at checkout; none of those refuses the invoice. Place of supply 96 is
+	 * only for standardExport, which isn't built. An order saved before addresses were kept takes the seller's State.
+	 */
+	private async billTo(order: Order): Promise<{
+		address: Partial<Record<'fullName' | 'line1' | 'city' | 'postalCode', string>>;
+		stateCode: string | null;
+	}> {
+		const addresses = order.addresses;
+		if (!addresses?.delivery) return { address: {}, stateCode: null };
+		// "Same as delivery" orders saved before billing was kept on its own.
+		const billing = addresses.billing ?? addresses.delivery;
+		const settings =
+			(this.shippingRules ? await this.shippingRules.getSettings() : null) ?? DEFAULT_SHIPPING_SETTINGS;
+		// An address saved before the country was kept is in the home country.
+		const withCountry = <T extends { country?: string; countryCode?: string | null }>(a: T) => ({
+			...a,
+			country: a.countryCode || a.country || settings.homeCountry,
+		});
+		const decision = decideInvoiceAddress({
+			policy: settings.abroadPolicy,
+			homeCountry: settings.homeCountry,
+			billing: withCountry(billing) as never,
+			delivery: withCountry(addresses.delivery) as never,
+			givenAtCheckout: (addresses.addressInIndia as never) ?? null,
+			addedByStaff: addresses.invoice?.source === 'staff' ? (addresses.invoice.address as never) : null,
+		});
+		if (decision.status === 'needed')
+			throw new BadRequestException(accountsRefusal('invoice_problem:invoice_address_needed'));
+		if (decision.status === 'notAllowed') {
+			if (decision.reason === 'deliveryAbroadRefused')
+				throw new BadRequestException(accountsRefusal('invoice_problem:delivery_abroad'));
+			return { address: addresses.delivery, stateCode: '96' };
+		}
+		const address = decision.address as typeof decision.address & { gstStateCode?: string };
+		return { address, stateCode: address.gstStateCode ?? gstStateCodeOf(address.state) };
+	}
 
 	async enabled(): Promise<boolean> {
 		return (await this.company.getFeatures())?.on.tax_invoices === true;
@@ -302,10 +351,9 @@ export class InvoicesService {
 			(location.gstRegistrationId ? await this.company.getRegistration(location.gstRegistrationId) : null) ??
 			(shop?.gstin ? await this.company.findRegistrationByGstin(shop.gstin) : null);
 		if (!registration) throw new BadRequestException(accountsRefusal('invoice_problem:no_gst_registration'));
-		const delivery = order.addresses?.delivery;
 		const sellerState = registration.stateCode;
-		const abroad = !!delivery?.country && !['IN', 'India'].includes(delivery.country);
-		const placeOfSupply = abroad ? '96' : (delivery?.gstStateCode ?? sellerState);
+		const billTo = await this.billTo(order);
+		const placeOfSupply = billTo.stateCode ?? sellerState;
 		const interState = placeOfSupply !== sellerState;
 		const date = istDay(at);
 		// G2: under composition the GSTIN issues bills of supply, and only inside its State.
@@ -362,10 +410,12 @@ export class InvoicesService {
 				stateCode: sellerState,
 			},
 			buyer: {
-				name: order.buyer ? invoiceBuyerName(order.buyer) : (delivery?.fullName ?? 'Customer'),
+				name: order.buyer ? invoiceBuyerName(order.buyer) : (billTo.address.fullName ?? 'Customer'),
 				gstin: order.buyer?.gstin ?? null,
 				taxId: order.buyer?.taxId ?? null,
-				address: [delivery?.line1, delivery?.city, delivery?.postalCode].filter(Boolean).join(', '),
+				address: [billTo.address.line1, billTo.address.city, billTo.address.postalCode]
+					.filter(Boolean)
+					.join(', '),
 				stateCode: placeOfSupply,
 			},
 			placeOfSupply,

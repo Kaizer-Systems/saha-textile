@@ -8328,6 +8328,8 @@
 	"inv_problem_no_lines": "Nothing in this parcel can be invoiced.",
 	"inv_problem_no_location": "The order has no location to ship from. Assign one in Ships from.",
 	"inv_problem_no_gst_registration": "The shipping location has no GST registration. Link one in Settings › Locations.",
+	"inv_problem_invoice_address_needed": "This order has no address in India for the invoice yet. Add the Indian invoice address on the order first.",
+	"inv_problem_delivery_abroad": "The shop does not send orders abroad, so this order cannot be invoiced.",
 	"inv_portal_document_number": "On the portal, enter it against tax invoice {{number}}.",
 	"inv_outside_india": "Outside India (96)",
 	"hold_reason_damaged": "Damaged (returned)",

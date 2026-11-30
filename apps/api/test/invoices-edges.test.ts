@@ -159,13 +159,86 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 		).rejects.toThrow('invoice_problem:no_gst_registration');
 	});
 
-	it('sends an order abroad as an export (place of supply 96), with the delivery State otherwise', async () => {
+	it('never invoices an order abroad as an export under export off: the Indian invoice address decides, or it waits', async () => {
+		// Owner log "Addresses and the invoice (export off)": with no address in India the invoice is refused.
+		const exportOff = () => {
+			const made = setup();
+			(made.service as unknown as { shippingRules: unknown }).shippingRules = {
+				getSettings: async () => ({ abroadPolicy: 'exportOffIndianInvoice', homeCountry: 'IN' }),
+			};
+			return made;
+		};
+		// With no settings saved the shop sends nothing abroad (indiaOnly), so such an invoice is refused too.
+		await expect(
+			setup().ship(
+				orderOf({
+					addresses: { delivery: { fullName: 'A', line1: 'B', city: 'C', postalCode: '1', country: 'US' } },
+				}),
+			),
+		).rejects.toThrow('invoice_problem:delivery_abroad');
 		const abroad = orderOf({
 			addresses: {
 				delivery: { fullName: 'A', line1: 'Main St', city: 'Austin', postalCode: '73301', country: 'US' },
 			},
 		});
-		expect(await setup().ship(abroad)).toMatchObject({ placeOfSupply: '96', interState: true });
+		await expect(exportOff().ship(abroad)).rejects.toThrow('invoice_problem:invoice_address_needed');
+		// Both abroad, with the Indian address given at checkout: a domestic invoice to it, by its State.
+		const withIndian = orderOf({
+			addresses: {
+				billing: { fullName: 'A', line1: 'Main St', city: 'Austin', postalCode: '73301', country: 'US' },
+				delivery: { fullName: 'A', line1: 'Main St', city: 'Austin', postalCode: '73301', country: 'US' },
+				addressInIndia: {
+					fullName: 'Ananya Das',
+					line1: '12 Park Street',
+					city: 'Mumbai',
+					state: 'Maharashtra',
+					postalCode: '400001',
+				},
+			},
+		});
+		expect(await exportOff().ship(withIndian)).toMatchObject({
+			placeOfSupply: '27',
+			interState: true,
+			buyer: { address: '12 Park Street, Mumbai, 400001', stateCode: '27' },
+		});
+		// The address staff added on the order wins over the one given at checkout.
+		const staffAdded = orderOf({
+			addresses: {
+				...(withIndian.addresses as object),
+				invoice: {
+					source: 'staff',
+					address: {
+						fullName: 'Ananya Das',
+						line1: '4 Ring Road',
+						city: 'Delhi',
+						state: 'Delhi',
+						postalCode: '110001',
+					},
+				},
+			} as never,
+		});
+		expect(await exportOff().ship(staffAdded)).toMatchObject({ placeOfSupply: '07' });
+		// Delivered in India, billed abroad: the Indian delivery address.
+		const giftToIndia = orderOf({
+			addresses: {
+				billing: { fullName: 'A', line1: 'Main St', city: 'Austin', postalCode: '73301', country: 'US' },
+				delivery: {
+					fullName: 'Ananya Das',
+					line1: 'Salt Lake',
+					city: 'Kolkata',
+					postalCode: '700091',
+					gstStateCode: '19',
+					country: 'IN',
+				},
+			},
+		});
+		expect(await exportOff().ship(giftToIndia)).toMatchObject({ placeOfSupply: '19', interState: false });
+		// standardExport (designed, not built) keeps the export's place of supply.
+		const standard = setup();
+		(standard.service as unknown as { shippingRules: unknown }).shippingRules = {
+			getSettings: async () => ({ abroadPolicy: 'standardExport', homeCountry: 'IN' }),
+		};
+		expect(await standard.ship(abroad)).toMatchObject({ placeOfSupply: '96', interState: true });
 		const unknownState = orderOf({
 			addresses: { delivery: { fullName: 'A', line1: 'X', city: 'Y', country: 'IN' } },
 		});

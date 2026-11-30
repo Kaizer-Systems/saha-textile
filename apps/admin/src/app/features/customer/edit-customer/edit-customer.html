@@ -1,3 +1,11 @@
 <app-page-wrapper>
 	<app-form-customer [type]="'edit'" />
 </app-page-wrapper>
+<!-- Wallet brief W8/W19: the customer's wallet, a card of its own under their details. -->
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-sm-12">
+			<app-customer-wallet [owner]="owner()" />
+		</div>
+	</div>
+</div>

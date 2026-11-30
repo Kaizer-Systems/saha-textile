@@ -31,6 +31,7 @@ import type {
 	DisputeLostPreview,
 	OrderDisputesView,
 	OrderWalletEntry,
+	WalletView,
 	PaymentDispute,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
@@ -196,6 +197,18 @@ export class OrdersGateway {
 	/** Wallet brief W12: the order's wallet entries, each with what its refund voucher kept. */
 	walletEntries(id: string): Observable<OrderWalletEntry[]> {
 		return this.http.get<OrderWalletEntry[]>(this.api(`/${this.id(id)}/wallet-entries`));
+	}
+
+	/**
+	 * Wallet brief W8/W19/W21: a customer's or business account's wallet, its balance, what an open dispute holds, and
+	 * its entries newest first, a page at a time.
+	 */
+	wallet(owner: WalletOwnerRef, page = 1): Observable<WalletView> {
+		const base = owner.kind === 'business' ? 'businesses' : 'customers';
+		return this.http.get<WalletView>(
+			`${runtimeConfig.apiUrl}/admin/${base}/${encodeURIComponent(owner.id)}/wallet`,
+			{ params: { page, pageSize: WALLET_PAGE_SIZE } },
+		);
 	}
 
 	/** Wallet brief W11/W12: refunds staff made inside PayPal, recorded for the books. */
@@ -375,6 +388,25 @@ export function injectAdminOrderQuery(id: () => string | null) {
  * Wallet brief W12–W17: the order's wallet entries, its PayPal refund records and its disputes, for the Payments card's
  * rows and blocks.
  */
+/** Whose wallet a card shows: a person's customer account or a business account. */
+export interface WalletOwnerRef {
+	kind: 'customer' | 'business';
+	id: string;
+}
+
+/** Wallet entries on a page of the customer or business wallet card. */
+export const WALLET_PAGE_SIZE = 20;
+
+/** Wallet brief W8/W19/W21: the wallet card's read, by owner and page; off until the owner is known. */
+export function injectWalletQuery(owner: () => WalletOwnerRef | null, page: () => number) {
+	const gateway = inject(OrdersGateway);
+	return injectQuery(() => ({
+		queryKey: [...ORDERS_KEY, 'wallet', owner()?.kind, owner()?.id, page()],
+		queryFn: () => firstValueFrom(gateway.wallet(owner() as WalletOwnerRef, page())),
+		enabled: !!owner()?.id,
+	}));
+}
+
 export function injectOrderMoneyQuery(id: () => string | null) {
 	const gateway = inject(OrdersGateway);
 	return injectQuery(() => ({

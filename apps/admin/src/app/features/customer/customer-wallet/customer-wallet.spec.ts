@@ -1,0 +1,99 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+
+import { TranslocoService } from '@jsverse/transloco';
+import { describe, expect, it, vi } from 'vitest';
+
+import { shortDate } from '@core/purchasing/purchasing-format';
+
+import { CustomerWallet } from './customer-wallet';
+
+import type { WalletOwnerRef } from '@core/orders/orders.gateway';
+import type { WalletView, WalletViewEntry } from '@saha-textile/contracts';
+
+/** Wallet brief W8/W19: the customer wallet card on the customer's admin page. */
+
+const data = signal<WalletView | undefined>(undefined);
+const asked: Array<[() => WalletOwnerRef | null, () => number]> = [];
+vi.mock('@core/orders/orders.gateway', async (original) => ({
+	...(await original<typeof import('@core/orders/orders.gateway')>()),
+	injectWalletQuery: (owner: () => WalletOwnerRef | null, page: () => number) => {
+		asked.push([owner, page]);
+		return { data };
+	},
+}));
+
+const t = (key: string, params?: Record<string, unknown>) =>
+	params && Object.keys(params).length ? `${key}(${Object.values(params).join('|')})` : key;
+
+const entry = (patch: Partial<WalletViewEntry>): WalletViewEntry =>
+	({
+		id: 'wal_1',
+		customerId: 'cus_1',
+		kind: 'refund',
+		amountINR: 4_680,
+		balanceAfterINR: 4_680,
+		orderId: 'ord_1',
+		orderNumber: 'ST-2611-881068',
+		document: { type: 'creditNote', id: 'cn_1', number: 'CN/26-27/000038' },
+		note: '',
+		key: 'k',
+		at: '2026-11-26T05:00:00.000Z',
+		by: null,
+		reason: null,
+		...patch,
+	}) as WalletViewEntry;
+
+function setup() {
+	TestBed.resetTestingModule();
+	TestBed.configureTestingModule({ providers: [{ provide: TranslocoService, useValue: { translate: t } }] });
+	TestBed.overrideComponent(CustomerWallet, { set: { imports: [], template: '' } });
+	const fixture = TestBed.createComponent(CustomerWallet);
+	fixture.componentRef.setInput('owner', { kind: 'customer', id: 'cus_1' });
+	fixture.detectChanges();
+	return fixture.componentInstance;
+}
+
+describe('the customer wallet card (wallet brief W8, W19)', () => {
+	it('reads the owner’s wallet a page at a time, and shows nothing before it arrives', () => {
+		data.set(undefined);
+		const card = setup();
+		expect(card.view()).toBeNull();
+		const [owner, page] = asked.at(-1) ?? [];
+		expect([owner?.(), page?.()]).toEqual([{ kind: 'customer', id: 'cus_1' }, 1]);
+		card.page.set(2);
+		expect(page?.()).toBe(2);
+		data.set({
+			customerId: 'cus_1',
+			balanceINR: 0,
+			heldINR: 0,
+			holds: [],
+			entries: [],
+			total: 0,
+			page: 1,
+			pageSize: 20,
+		});
+		expect(card.view()?.balanceINR).toBe(0);
+	});
+
+	it('words each entry: a refund and why, a spend, money given back or taken back, with money in and out', () => {
+		const card = setup();
+		expect(
+			[
+				entry({}),
+				entry({ reason: 'cancelled' }),
+				entry({ reason: 'parcel_lost' }),
+				entry({ kind: 'spent', amountINR: -5_000 }),
+				entry({ kind: 'taken_back_dispute', amountINR: -4_680 }),
+			].map((row) => card.what(row)),
+		).toEqual([
+			'cwal_refund',
+			'cwal_refund_cancelled',
+			'cwal_refund_parcel_lost',
+			'cwal_kind_spent(ST-2611-881068)',
+			'cwal_kind_taken_back_dispute(ST-2611-881068)',
+		]);
+		expect([card.signed(4_680), card.signed(-5_000), card.inr(9_080)]).toEqual(['+₹4,680', '−₹5,000', '₹9,080']);
+		expect(card.day('2026-11-26T05:00:00.000Z')).toBe(shortDate('2026-11-26T05:00:00.000Z'));
+	});
+});

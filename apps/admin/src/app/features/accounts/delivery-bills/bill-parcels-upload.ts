@@ -10,7 +10,7 @@ import { type DeliveryListColumnPick, pickDeliveryColumns, readDeliveryList } fr
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 
-import { deliveryProblemKey } from './delivery-words';
+import { counted, deliveryProblemKey } from './delivery-words';
 
 import type { BillParcelsView } from '@saha-textile/contracts';
 
@@ -36,6 +36,7 @@ export class BillParcelsUploadPopup {
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly fields = ['tracking', 'amount'] as const;
+	readonly counted = counted;
 
 	readonly heading = computed(() => this.table()[0] ?? []);
 	readonly read = computed(() => readDeliveryList(this.table(), this.columns()));

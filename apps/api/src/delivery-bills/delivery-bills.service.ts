@@ -374,13 +374,14 @@ export class DeliveryBillsService {
 		// Parcels sent in the month: what the customer was charged and what a bill says.
 		const sent = await this.shipments.listShippedBetween(from, to);
 		const onBill = new Map<string, { amountINR: number; partner: string }>();
-		for (const link of await this.links.listCovering(sent.map((parcel) => parcel.id)))
+		const covering = await this.links.listCovering(sent.map((parcel) => parcel.id));
+		for (const link of covering) {
+			// The partner's short name, as its bills show it; its legal name when it has none.
+			const found = await supplier(link.supplierId);
+			const partner = found?.shortName || found?.legalName || '';
 			for (const row of link.rows)
-				if (row.shipmentId)
-					onBill.set(row.shipmentId, {
-						amountINR: row.amountINR,
-						partner: (await supplier(link.supplierId))?.legalName ?? '',
-					});
+				if (row.shipmentId) onBill.set(row.shipmentId, { amountINR: row.amountINR, partner });
+		}
 		const oneSum = bills.filter((bill) => bill.mode === 'one_sum');
 		const parcels: ShippingMonthParcel[] = [];
 		let unbilled = 0;

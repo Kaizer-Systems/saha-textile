@@ -7,6 +7,11 @@ export function deliveryProblemKey(message: string): string | null {
 	return message.startsWith('bill_parcels_') ? `bp_problem_${message}` : null;
 }
 
+/** A count's word key: `_one` for exactly one ("1 row"), the plain key for any other count. */
+export function counted(key: string, count: number): string {
+	return count === 1 ? `${key}_one` : key;
+}
+
 /** "30 Nov": the day a parcel was sent, as the card's and the month page's tables show it. */
 export function dayMonth(date: string): string {
 	return new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', {

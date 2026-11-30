@@ -96,6 +96,7 @@ function setup(view: ShippingMonthView) {
 						ms_rows_of: '{{matched}} of {{rows}} rows',
 						ms_how_itemised: 'Itemised',
 						ms_how_itemised_reason: 'Itemised · {{count}} with a reason',
+						ms_how_itemised_reason_one: 'one row with a reason',
 						ms_how_one_sum: 'One sum',
 						ms_how_not_matched: 'Not matched yet',
 						ms_split_billed: '{{amount}} (split)',
@@ -162,6 +163,8 @@ describe('month-end shipping: charged and paid (MS1)', () => {
 		expect(made.page.parcelsOn(oneSum as never)).toBe('—');
 		expect(made.page.howMatched(itemised as never)).toBe('Itemised · 2 with a reason');
 		expect(made.page.howMatched({ ...(itemised as object), withReason: 0 } as never)).toBe('Itemised');
+		// One row reads "1 row", not "1 rows".
+		expect(made.page.howMatched({ ...(itemised as object), withReason: 1 } as never)).toBe('one row with a reason');
 		expect(made.page.howMatched(oneSum as never)).toBe('One sum');
 		expect(made.page.howMatched({ ...(oneSum as object), mode: 'not_matched' } as never)).toBe('Not matched yet');
 		const rows = (made.page.query.data()?.parcels ?? []).map((p) => [

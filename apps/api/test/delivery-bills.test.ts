@@ -48,7 +48,7 @@ const invoice = (shipmentId: string | null, shippingINR: number, status = 'issue
 interface Options {
 	bills?: Record<string, ReturnType<typeof bill>>;
 	posted?: ReturnType<typeof bill>[];
-	suppliers?: Record<string, { legalName: string; deliversParcels: boolean }>;
+	suppliers?: Record<string, { legalName: string; shortName?: string; deliversParcels: boolean }>;
 	links?: BillParcels[];
 	shipments?: Shipment[];
 	invoices?: Record<string, ReturnType<typeof invoice>>;
@@ -386,7 +386,7 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 				bill({ id: 'eb_4', billNumber: 'DL/2', taxableINR: 100, igstINR: 18 }),
 			],
 			suppliers: {
-				sup_dl: { legalName: 'Delhivery Ltd', deliversParcels: true },
+				sup_dl: { legalName: 'Delhivery Ltd', shortName: 'Delhivery', deliversParcels: true },
 				sup_dhl: { legalName: 'DHL Express', deliversParcels: true },
 				sup_rent: { legalName: 'Landlord', deliversParcels: false },
 			},
@@ -445,7 +445,7 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 				p.oneSum,
 			]),
 		).toEqual([
-			['ST-2611-775351/P1', '2026-11-28', 'Delhivery Ltd', 100, null, 168, false],
+			['ST-2611-775351/P1', '2026-11-28', 'Delhivery', 100, null, 168, false],
 			['ST-2611-775351/P2', null, null, 150, 'due', null, false],
 			['ST-2611-775352/P1', '2026-11-28', 'DHL', 150, 'billed', null, true],
 			['ST-2611-775353/P1', '2026-11-28', 'DTDC', null, null, null, false],
@@ -455,6 +455,15 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 		]);
 		// Parcels 3 and 4: sent in November, on no bill.
 		expect(view.unbilled).toBe(2);
+	});
+
+	it('names a partner with no short name by its legal name', async () => {
+		const view = await setup({
+			suppliers: { sup_dl: { legalName: 'Delhivery Ltd', deliversParcels: true } },
+			links: [link({ rows: [row({ shipmentId: 'shp_1', amountINR: 168 })] })],
+			shipments: [shipment(1)],
+		}).service.month('2026-11');
+		expect(view.parcels[0]?.partner).toBe('Delhivery Ltd');
 	});
 
 	it('stops reading invoices when a page comes back empty', async () => {

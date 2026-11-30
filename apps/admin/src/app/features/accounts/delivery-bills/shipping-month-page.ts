@@ -14,7 +14,7 @@ import { PeriodPicker, type PeriodChoice, type PeriodPreset } from '@shared/ui/p
 
 import { accountsHint, accountsRange } from '../accounts-period';
 import { monthName } from '../accounts-overview';
-import { dayMonth } from './delivery-words';
+import { counted, dayMonth } from './delivery-words';
 
 import type { ShippingMonthBill, ShippingMonthParcel } from '@saha-textile/contracts';
 
@@ -37,6 +37,7 @@ export class ShippingMonthPage {
 	readonly hint = accountsHint;
 	readonly money = rupees;
 	readonly day = dayMonth;
+	readonly counted = counted;
 	readonly month = signal(accountsRange({ period: 'this_month' }).from.slice(0, 7));
 	/** The parcels no bill covers yet, opened from the warning. */
 	readonly showUnbilled = signal(false);
@@ -81,7 +82,7 @@ export class ShippingMonthPage {
 	howMatched(bill: ShippingMonthBill): string {
 		if (bill.mode !== 'itemised') return this.t(`ms_how_${bill.mode}`);
 		return bill.withReason
-			? this.t('ms_how_itemised_reason', { count: bill.withReason })
+			? this.t(counted('ms_how_itemised_reason', bill.withReason), { count: bill.withReason })
 			: this.t('ms_how_itemised');
 	}
 

@@ -52,7 +52,8 @@
 		}
 	</div>
 	<small class="text-muted d-block">
-		{{ 'bp_rows_read' | transloco: { count: read().rows.length } }} @if (read().skipped.length) {
+		{{ counted('bp_rows_read', read().rows.length) | transloco: { count: read().rows.length } }} @if
+		(read().skipped.length) {
 		<span class="text-danger">{{ 'stl_rows_skipped' | transloco: { rows: read().skipped.join(', ') } }}</span>
 		}
 	</small>
@@ -75,6 +76,6 @@
 		[disabled]="!canSave()"
 		(click)="save()"
 	>
-		{{ 'bp_match_rows' | transloco: { count: read().rows.length } }}
+		{{ counted('bp_match_rows', read().rows.length) | transloco: { count: read().rows.length } }}
 	</button>
 </div>

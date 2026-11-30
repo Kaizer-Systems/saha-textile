@@ -121,7 +121,10 @@
 				@for (r of v.byReason; track r.reason) {
 				<li class="d-flex justify-content-between border-bottom py-1">
 					<span class="text-muted">{{ 'bp_reason_' + r.reason | transloco }}</span>
-					<span>{{ 'ms_reason_rows' | transloco: { count: r.rows, amount: money(r.amountINR) } }}</span>
+					<span>
+						{{ counted('ms_reason_rows', r.rows) | transloco: { count: r.rows, amount: money(r.amountINR) }
+						}}
+					</span>
 				</li>
 				}
 			</ul>

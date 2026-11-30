@@ -16,7 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { BillParcelsPickPopup } from './bill-parcels-pick';
 import { BillParcelsUploadPopup } from './bill-parcels-upload';
 import { monthName } from '../accounts-overview';
-import { dayMonth, deliveryProblemKey } from './delivery-words';
+import { counted, dayMonth, deliveryProblemKey } from './delivery-words';
 
 import type { BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
 
@@ -100,7 +100,7 @@ export class BillParcels {
 		const tax = bill.igstINR > 0 && bill.igstINR === bill.gstINR ? 'IGST' : 'GST';
 		const diff = Math.abs(totals.differenceINR);
 		return {
-			rows: this.t('bp_rows_on_bill', { count: totals.rows }),
+			rows: this.t(counted('bp_rows_on_bill', totals.rows), { count: totals.rows }),
 			counts:
 				this.t('bp_rows_matched', { matched: totals.matched, reason: totals.withReason }) +
 				(totals.open ? this.t('bp_rows_open', { open: totals.open }) : ''),

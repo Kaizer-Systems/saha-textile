@@ -28,10 +28,12 @@ import { ExportMenu, captured, type ExportSource } from '@shared/ui/export-menu/
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessSetOffPopup } from './business-setoff-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { CustomerWallet } from '../customer/customer-wallet/customer-wallet';
 
+import type { WalletOwnerRef } from '@core/orders/orders.gateway';
 import type { LedgerStatementRow } from '@saha-textile/contracts';
 
-export type BusinessTab = 'details' | 'customer' | 'supplier' | 'activity';
+export type BusinessTab = 'details' | 'customer' | 'wallet' | 'supplier' | 'activity';
 
 /** A statement as CSV for Export statement: date, document, debit, credit, balance, due. */
 export function statementCsv(rows: readonly LedgerStatementRow[], heads: readonly string[]): string {
@@ -59,7 +61,15 @@ export function statementCsv(rows: readonly LedgerStatementRow[], heads: readonl
 @Component({
 	selector: 'app-business-page',
 	templateUrl: './business-page.html',
-	imports: [HasPermissionDirective, RouterModule, RupeesPipe, ShortDatePipe, TranslocoModule, ExportMenu],
+	imports: [
+		HasPermissionDirective,
+		RouterModule,
+		RupeesPipe,
+		ShortDatePipe,
+		TranslocoModule,
+		ExportMenu,
+		CustomerWallet,
+	],
 })
 export class BusinessPage {
 	private readonly route = inject(ActivatedRoute);
@@ -73,6 +83,11 @@ export class BusinessPage {
 	readonly query = injectBusinessQuery(() => this.id());
 	readonly business = computed(() => this.query.data() ?? null);
 	readonly tab = signal<BusinessTab>('customer');
+	/** Wallet brief W21: the business account whose wallet its Wallet tab shows. */
+	readonly walletOwner = computed((): WalletOwnerRef | null => {
+		const id = this.business()?.id;
+		return id ? { kind: 'business', id } : null;
+	});
 	readonly receivable = injectBusinessLedgerQuery(
 		() => (this.business()?.roles.customer ? this.id() : null),
 		() => 'receivable',

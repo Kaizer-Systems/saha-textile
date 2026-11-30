@@ -147,3 +147,12 @@ describe('a business’s statement as a supplier, for the Export menu (EX1)', ()
 		expect(page.supplierStatementSource()?.title).toBe('Nadia');
 	});
 });
+
+describe('the business account’s Wallet tab (wallet brief W21)', () => {
+	it('shows the business account’s own wallet, and none before the business is read', async () => {
+		const { page } = mount();
+		await settle();
+		expect(page.walletOwner()).toEqual({ kind: 'business', id: 'biz_1' });
+		expect(mount({ business: null }).page.walletOwner()).toBeNull();
+	});
+});

@@ -1,4 +1,6 @@
-@if (view(); as wallet) {
+@if (view(); as wallet) { @if (embedded()) {
+<ng-container *ngTemplateOutlet="body; context: { $implicit: wallet }" />
+} @else {
 <!-- Wallet brief W8/W19: the customer's wallet, read only (no Add or Withdraw, Q2). -->
 <div class="card">
 	<div class="card-body">
@@ -7,67 +9,73 @@
 				<h5>{{ 'cwal_title' | transloco }}</h5>
 			</div>
 		</div>
-		<div class="wallet-sec theme-form">
-			<div class="wallet-amount">
-				<div class="wallet-icon">
-					<i class="ri-wallet-3-line"></i>
-				</div>
-				<div>
-					<h2>{{ inr(wallet.balanceINR) }}</h2>
-					<h5>{{ 'wallet_balance' | transloco }}</h5>
-				</div>
-			</div>
-		</div>
-		@if (wallet.heldINR > 0) {
-		<ul class="list-unstyled small mt-2 mb-3">
-			@for (hold of wallet.holds; track hold.orderNumber) {
-			<li>{{ 'cwal_held_line' | transloco: { amount: inr(hold.amountINR), order: hold.orderNumber } }}</li>
-			}
-			<li>{{ 'cwal_spendable_line' | transloco: { amount: inr(wallet.balanceINR - wallet.heldINR) } }}</li>
-		</ul>
-		} @else {
-		<p class="small text-muted mt-2 mb-3">{{ 'cwal_help' | transloco }}</p>
-		} @if (wallet.entries.length) {
-		<div class="table-responsive datatable-wrapper border-table">
-			<table class="all-package theme-table no-footer table">
-				<thead>
-					<tr>
-						<th>{{ 'ord_col_date' | transloco }}</th>
-						<th>{{ 'what' | transloco }}</th>
-						<th>{{ 'ord_col_order' | transloco }}</th>
-						<th>{{ 'document' | transloco }}</th>
-						<th class="text-end">{{ 'ord_col_amount' | transloco }}</th>
-						<th class="text-end">{{ 'balance' | transloco }}</th>
-					</tr>
-				</thead>
-				<tbody>
-					@for (entry of wallet.entries; track entry.id) {
-					<tr>
-						<td>{{ day(entry.at) }}</td>
-						<td class="text-start">
-							{{ what(entry) }} @if (entry.note) {
-							<small class="d-block text-muted">{{ entry.note }}</small>
-							}
-						</td>
-						<td>{{ entry.orderNumber }}</td>
-						<td>{{ entry.document.number || '—' }}</td>
-						<td class="text-end">{{ signed(entry.amountINR) }}</td>
-						<td class="text-end">{{ inr(entry.balanceAfterINR) }}</td>
-					</tr>
-					}
-				</tbody>
-			</table>
-		</div>
-		@if (wallet.total > wallet.pageSize) {
-		<app-pagination
-			[total]="wallet.total"
-			[currentPage]="page()"
-			[pageSize]="wallet.pageSize"
-			(setPage)="page.set($event)"
-		/>
-		} } @else {
-		<p class="text-muted mb-0">{{ 'cwal_empty' | transloco }}</p>
-		}
+		<ng-container *ngTemplateOutlet="body; context: { $implicit: wallet }" />
 	</div>
 </div>
-}
+} }
+<ng-template
+	#body
+	let-wallet
+>
+	<div class="wallet-sec theme-form">
+		<div class="wallet-amount">
+			<div class="wallet-icon">
+				<i class="ri-wallet-3-line"></i>
+			</div>
+			<div>
+				<h2>{{ inr(wallet.balanceINR) }}</h2>
+				<h5>{{ 'wallet_balance' | transloco }}</h5>
+			</div>
+		</div>
+	</div>
+	@if (wallet.heldINR > 0) {
+	<ul class="list-unstyled small mt-2 mb-3">
+		@for (hold of wallet.holds; track hold.orderNumber) {
+		<li>{{ 'cwal_held_line' | transloco: { amount: inr(hold.amountINR), order: hold.orderNumber } }}</li>
+		}
+		<li>{{ 'cwal_spendable_line' | transloco: { amount: inr(wallet.balanceINR - wallet.heldINR) } }}</li>
+	</ul>
+	} @else {
+	<p class="small text-muted mt-2 mb-3">{{ help() | transloco }}</p>
+	} @if (wallet.entries.length) {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th>{{ 'ord_col_date' | transloco }}</th>
+					<th>{{ 'what' | transloco }}</th>
+					<th>{{ 'ord_col_order' | transloco }}</th>
+					<th>{{ 'document' | transloco }}</th>
+					<th class="text-end">{{ 'ord_col_amount' | transloco }}</th>
+					<th class="text-end">{{ 'balance' | transloco }}</th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (entry of wallet.entries; track entry.id) {
+				<tr>
+					<td>{{ day(entry.at) }}</td>
+					<td class="text-start">
+						{{ what(entry) }} @if (entry.note) {
+						<small class="d-block text-muted">{{ entry.note }}</small>
+						}
+					</td>
+					<td>{{ entry.orderNumber }}</td>
+					<td>{{ entry.document.number || '—' }}</td>
+					<td class="text-end">{{ signed(entry.amountINR) }}</td>
+					<td class="text-end">{{ inr(entry.balanceAfterINR) }}</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	@if (wallet.total > wallet.pageSize) {
+	<app-pagination
+		[total]="wallet.total"
+		[currentPage]="page()"
+		[pageSize]="wallet.pageSize"
+		(setPage)="page.set($event)"
+	/>
+	} } @else {
+	<p class="text-muted mb-0">{{ 'cwal_empty' | transloco }}</p>
+	}
+</ng-template>

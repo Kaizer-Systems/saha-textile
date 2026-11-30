@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, input, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -9,7 +10,7 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 import type { WalletViewEntry } from '@saha-textile/contracts';
 
 /**
- * Wallet brief W8 and W19 (approved 29–30 Nov): a customer account's wallet on its admin page, read only. The balance
+ * Wallet brief W8, W19 and W21 (approved 29–30 Nov): a customer or business account's wallet on its admin page, read only. The balance
  * in the Points page's own wallet block, one plain line (or, while a PayPal dispute holds some of it, what is held for
  * which order and what can be spent now), then each entry with its order and the document behind it. No Add or
  * Withdraw: the balance moves only through refunds and orders (Q2).
@@ -17,12 +18,16 @@ import type { WalletViewEntry } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-customer-wallet',
 	templateUrl: './customer-wallet.html',
-	imports: [TranslocoModule, Pagination],
+	imports: [TranslocoModule, Pagination, NgTemplateOutlet],
 })
 export class CustomerWallet {
 	private readonly transloco = inject(TranslocoService);
 
 	readonly owner = input<WalletOwnerRef | null>(null);
+	/** W21: inside the business page's own card (its Wallet tab), so no card or title of its own. */
+	readonly embedded = input(false);
+	/** The plain line under the balance, said for a person or for a business account (W21). */
+	readonly help = computed(() => (this.owner()?.kind === 'business' ? 'cwal_help_business' : 'cwal_help'));
 	readonly page = signal(1);
 	readonly query = injectWalletQuery(
 		() => this.owner(),

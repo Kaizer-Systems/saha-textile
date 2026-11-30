@@ -5477,6 +5477,8 @@
 	"ord_extra_send_anyway": "Send it anyway; the {{amount}} stays due on the order",
 	"cwal_title": "Customer wallet",
 	"cwal_help": "Filled only by refunds of PayPal-paid orders; spent at checkout. Staff can’t add or take money here.",
+	"cwal_help_business": "Filled only by refunds of this business’s PayPal-paid orders; spent at Create order for this business. Staff can’t add or take money here.",
+	"biz_tab_wallet": "Wallet",
 	"cwal_held_line": "{{amount}} on hold while a PayPal dispute on order {{order}} is open",
 	"cwal_spendable_line": "{{amount}} can be spent now",
 	"cwal_empty": "Nothing has come into this wallet yet.",

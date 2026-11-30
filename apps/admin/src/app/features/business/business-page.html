@@ -30,8 +30,9 @@
 						class="nav nav-tabs mb-3"
 						role="tablist"
 					>
-						@for (item of ['details', 'customer', 'supplier', 'activity']; track item) { @if (item !==
-						'customer' || b.roles.customer) { @if (item !== 'supplier' || b.roles.supplier) {
+						@for (item of ['details', 'customer', 'wallet', 'supplier', 'activity']; track item) { @if
+						((item !== 'customer' && item !== 'wallet') || b.roles.customer) { @if (item !== 'supplier' ||
+						b.roles.supplier) {
 						<li
 							class="nav-item"
 							role="presentation"
@@ -50,7 +51,13 @@
 						} } }
 					</ul>
 
-					@switch (tab()) { @case ('details') {
+					@switch (tab()) { @case ('wallet') {
+					<!-- Wallet brief W21: the business account's own wallet, filled by refunds of its PayPal-paid orders. -->
+					<app-customer-wallet
+						[owner]="walletOwner()"
+						[embedded]="true"
+					/>
+					} @case ('details') {
 					<div class="customer-detail tracking-wrapper">
 						<ul>
 							<li>
@@ -325,7 +332,6 @@
 						</ul>
 						<p class="small text-muted mb-0">{{ 'biz_where_help' | transloco }}</p>
 					</div>
-					<p class="small text-muted mb-0">{{ 'biz_never_set_off_here' | transloco }}</p>
 				</div>
 			</div>
 			@if (b.roles.supplier && tab() === 'supplier') {

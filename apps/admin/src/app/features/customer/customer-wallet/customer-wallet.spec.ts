@@ -96,4 +96,16 @@ describe('the customer wallet card (wallet brief W8, W19)', () => {
 		expect([card.signed(4_680), card.signed(-5_000), card.inr(9_080)]).toEqual(['+₹4,680', '−₹5,000', '₹9,080']);
 		expect(card.day('2026-11-26T05:00:00.000Z')).toBe(shortDate('2026-11-26T05:00:00.000Z'));
 	});
+
+	it('says where a person’s or a business account’s money comes from, and sits inside the business page’s own card (W21)', () => {
+		const card = setup();
+		expect([card.help(), card.embedded()]).toEqual(['cwal_help', false]);
+		const fixture = TestBed.createComponent(CustomerWallet);
+		fixture.componentRef.setInput('owner', { kind: 'business', id: 'biz_1' });
+		fixture.componentRef.setInput('embedded', true);
+		expect([fixture.componentInstance.help(), fixture.componentInstance.embedded()]).toEqual([
+			'cwal_help_business',
+			true,
+		]);
+	});
 });

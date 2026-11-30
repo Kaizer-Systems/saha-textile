@@ -9,7 +9,7 @@ import {
 	TemplateRef,
 	viewChild,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -56,6 +56,12 @@ export interface RateChange {
 	toPay: number;
 }
 
+/** Wallet brief W2: an order the wallet paid in full, handed to the return page in the history state. */
+export interface WalletPaidOrder {
+	orderId: string;
+	orderNumber: string;
+}
+
 /** The figures a coded refusal carries (`issues[0].params`), e.g. `checkout_amount_changed`'s before and after. */
 export function refusalParams(error: unknown): Record<string, number> {
 	const payload = (error as { error?: { error?: { issues?: { params?: Record<string, number> }[] } } })?.error?.error;
@@ -97,6 +103,7 @@ export class Checkout {
 	private readonly transloco = inject(TranslocoService);
 	private readonly doc = inject(DOCUMENT);
 	private readonly modals = inject(NgbModal);
+	private readonly router = inject(Router);
 
 	constructor() {
 		afterNextRender(() => this.afterGatewayReturn());
@@ -540,6 +547,14 @@ export class Checkout {
 					idempotencyKey: `shop-${crypto.randomUUID()}`,
 				}),
 			);
+			if (handoff.handoff.kind === 'none') {
+				// W2: the wallet paid it all, so there is no gateway step; the return page's paid view says so.
+				const walletPaid: WalletPaidOrder = { orderId: handoff.orderId, orderNumber: handoff.orderNumber };
+				// The order used up the cart on the server; the header's cart reads it again.
+				this.cartFacade.getCartItems();
+				await this.router.navigate(['/checkout/payment-return'], { replaceUrl: true, state: { walletPaid } });
+				return;
+			}
 			followHandoff(handoff.handoff, this.doc);
 		} catch (error) {
 			// The server's own check of the business details (its GST State against the billing address) says so in

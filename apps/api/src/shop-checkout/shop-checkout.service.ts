@@ -545,9 +545,10 @@ export class ShopCheckoutService {
 			throw new BadRequestException(codedRefusal('currency_unknown', 'That currency is not on sale', 'currency'));
 		});
 		const gatewayId = code === 'INR' ? 'ccavenue' : 'paypal';
-		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into.
-		if (!this.gateways.get(gatewayId) || (this.routing && !(await this.routing.gatewayReady(gatewayId))))
-			payBlocked ??= 'noGateway';
+		// Revision 8 (E2): keys set, and a bank chosen for the gateway to pay into. Decided once the wallet is known
+		// (below): a wallet that pays the whole order needs no gateway (wallet brief W2).
+		const gatewayMissing =
+			!this.gateways.get(gatewayId) || (!!this.routing && !(await this.routing.gatewayReady(gatewayId)));
 		const convert = (amountINR: number) =>
 			code === 'INR'
 				? round2(amountINR)
@@ -634,6 +635,7 @@ export class ShopCheckoutService {
 				])
 			: [0, 0, []];
 		const takesINR = input.useWallet ? walletTake(balanceINR, totalINR) : 0;
+		if (gatewayMissing && !(takesINR > 0 && takesINR >= totalINR)) payBlocked ??= 'noGateway';
 		const wallet: CheckoutQuote['wallet'] =
 			wholeINR > 0
 				? {

@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { Component, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -5,6 +6,8 @@ import { TranslocoModule } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
 import { CheckoutGateway } from '@core/checkout/checkout.gateway';
+
+import type { WalletPaidOrder } from '@features/shop/checkout/checkout';
 
 import type { CheckoutPaymentOutcome } from '@saha-textile/contracts';
 
@@ -43,7 +46,10 @@ const SHOWN_HERE: ReadonlyArray<CheckoutPaymentOutcome['result']> = ['paid', 'pe
 											</p>
 											<a
 												class="btn btn-animation btn-md mt-2"
-												[routerLink]="['/account/order', result.orderId]"
+												[routerLink]="[
+													'/account/order/details',
+													result.orderNumber.toLowerCase(),
+												]"
 											>
 												{{ 'ret_see_order' | transloco }}
 											</a>
@@ -77,6 +83,7 @@ export class PaymentReturn implements OnInit {
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(CheckoutGateway);
+	private readonly doc = inject(DOCUMENT);
 
 	readonly outcome = signal<CheckoutPaymentOutcome | null>(null);
 	readonly failed = signal(false);
@@ -84,6 +91,12 @@ export class PaymentReturn implements OnInit {
 	async ngOnInit(): Promise<void> {
 		const query = this.route.snapshot.queryParamMap;
 		const attempt = query.get('attempt');
+		// Wallet brief W2: an order the wallet paid in full never went to a gateway; the checkout hands it over.
+		const placed = (this.doc.defaultView?.history.state as { walletPaid?: WalletPaidOrder } | null)?.walletPaid;
+		if (!attempt && placed) {
+			this.outcome.set({ ...placed, result: 'paid', popup: null, firstCurrency: null, soldOutLineIds: [] });
+			return;
+		}
 		if (!attempt) {
 			this.failed.set(true);
 			return;

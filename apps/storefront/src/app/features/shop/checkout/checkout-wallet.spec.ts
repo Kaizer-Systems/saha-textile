@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -34,6 +34,8 @@ vi.mock('@core/checkout/checkout.gateway', async (original) => ({
 	followHandoff: vi.fn(),
 }));
 
+const cartFacade = { deleteCart: vi.fn(), getCartItems: vi.fn() };
+
 const t = (key: string, params?: Record<string, unknown>) =>
 	params ? `${key}(${Object.values(params).join(',')})` : key;
 
@@ -51,7 +53,7 @@ const render = ({ template = '', place = vi.fn(() => of({ handoff: { kind: 'redi
 				useValue: { user: () => ({ address: [{ address_id: 'adr_home', is_default: true }] }) },
 			},
 			{ provide: SettingStore, useValue: { selectedCurrency: () => ({ code: 'GBP' }), setCurrency: vi.fn() } },
-			{ provide: CartFacade, useValue: { deleteCart: vi.fn() } },
+			{ provide: CartFacade, useValue: cartFacade },
 		],
 	});
 	TestBed.overrideComponent(Checkout, { set: { imports: [], template } });
@@ -242,6 +244,20 @@ describe('Shop checkout: the wallet step (wallet brief W1–W5)', () => {
 			key: 'chk_wallet_held_part_no_order',
 			params: { amount: '₹500', order: '' },
 		});
+	});
+
+	it('goes to the paid view when the wallet paid it all, with no gateway step (W2)', async () => {
+		const place = vi.fn(() => of({ orderId: 'o9', orderNumber: 'ST-2611-582543', handoff: { kind: 'none' } }));
+		const { page } = render({ place: place as never });
+		const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+		quoteData.set(quote({ currency: 'INR', totals: { total: 1_850, totalINR: 1_850 } }));
+		await page.pay();
+		expect(navigate).toHaveBeenCalledWith(['/checkout/payment-return'], {
+			replaceUrl: true,
+			state: { walletPaid: { orderId: 'o9', orderNumber: 'ST-2611-582543' } },
+		});
+		expect(cartFacade.getCartItems).toHaveBeenCalledOnce();
+		expect(page.error()).toBeNull();
 	});
 
 	it('reads a refusal’s figures, or none', () => {

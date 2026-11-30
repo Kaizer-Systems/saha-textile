@@ -56,6 +56,8 @@ interface Options {
 	/** Wallet brief W23: rupees an open dispute holds, and which dispute. */
 	walletHeld?: number;
 	walletHolds?: { orderNumber: string; amountINR: number; since: string }[];
+	/** No gateway set up (the test copy has no rupee gateway). */
+	noGateways?: boolean;
 }
 
 function harness(options: Options = {}) {
@@ -134,10 +136,14 @@ function harness(options: Options = {}) {
 		} as never,
 		{ get: async () => OrderSettings.parse({}) } as never,
 		{ getSettings: async () => null } as never,
-		new Map([
-			['ccavenue', {}],
-			['paypal', {}],
-		]) as never,
+		new Map(
+			options.noGateways
+				? []
+				: [
+						['ccavenue', {}],
+						['paypal', {}],
+					],
+		) as never,
 		{ withTransaction: async <T>(work: (context: object) => Promise<T>) => work({}) } as never,
 		(options.walletBalance === undefined
 			? null
@@ -365,6 +371,23 @@ describe('shop checkout: the customer’s wallet (owner, 29 Nov)', () => {
 			NOW,
 		);
 		expect(quote.wallet).toMatchObject({ takesINR: 5_000, takes: 49.82, inrPerUnit: 100.36 });
+	});
+
+	it('lets an order the wallet pays in full through with no gateway set up, and only then (W2)', async () => {
+		const whole = await harness({ walletBalance: 30_000, noGateways: true }).svc.quote(
+			withWallet(),
+			principal,
+			NOW,
+		);
+		expect(whole.payBlocked).toBeNull();
+		const part = await harness({ walletBalance: 5_000, noGateways: true }).svc.quote(withWallet(), principal, NOW);
+		expect(part.payBlocked).toBe('noGateway');
+		const unticked = await harness({ walletBalance: 30_000, noGateways: true }).svc.quote(
+			{ ...(place() as object) } as never,
+			principal,
+			NOW,
+		);
+		expect(unticked.payBlocked).toBe('noGateway');
 	});
 
 	it('pays the wallet’s share with the order, and starts the gateway for the rest', async () => {

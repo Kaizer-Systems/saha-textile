@@ -79,6 +79,15 @@ describe('Back from the gateway (OD1, shop04, shop05)', () => {
 		expect(broken.page.failed()).toBe(true);
 	});
 
+	it('says an order the wallet paid in full is placed, from what the checkout handed over (wallet brief W2)', async () => {
+		window.history.replaceState({ walletPaid: { orderId: 'o9', orderNumber: 'ST-2611-582543' } }, '');
+		const { page, confirm } = render({}, of(outcome({})));
+		await page.ngOnInit();
+		expect(page.outcome()).toEqual(outcome({ orderId: 'o9', orderNumber: 'ST-2611-582543' }));
+		expect(confirm).not.toHaveBeenCalled();
+		window.history.replaceState(null, '');
+	});
+
 	it('is its own page beside the checkout, behind the shop’s sign-in', async () => {
 		const page = await import('../../../../pages/checkout/payment-return.page');
 		const { AuthGuard } = await import('@core/guards/auth.guard');

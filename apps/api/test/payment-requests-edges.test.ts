@@ -194,3 +194,34 @@ describe('creating a payment request: the refusals and missing parts', () => {
 		).rejects.toBeInstanceOf(ConflictException);
 	});
 });
+
+describe('a request never asks more than is due (delivery charges brief SC6)', () => {
+	const live = (amountINR: number) =>
+		({
+			id: 'req_1',
+			orderId: 'ord_1',
+			number: 'ST-2611-482190/Q1',
+			gateway: 'ccavenue',
+			gatewayRequestId: null,
+			status: 'active',
+			amountINR,
+			expiresAt: '2026-12-01T00:00:00.000Z',
+		}) as never;
+	const actor = { id: 'adm_1', name: null };
+
+	it('cancels a live request asking more than the order now owes, and leaves the others', async () => {
+		const owesLess = order({ balance: { ...balance, paidINR: 29_850, dueINR: 150 } });
+		const asksMore = harness({ order: owesLess, requests: [live(300)] });
+		expect(await asksMore.svc.cancelBeyondDue('ord_1', actor, NOW)).toMatchObject({ id: 'req_1' });
+		expect(asksMore.saved).toMatchObject([{ id: 'req_1', status: 'cancelled' }]);
+		const within = harness({ order: owesLess, requests: [live(150)] });
+		expect(await within.svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();
+		expect(await harness().svc.cancelBeyondDue('ord_1', actor, NOW)).toBeNull();
+		// An order saved before it kept a balance owes nothing the request can be measured against: it goes.
+		const noBalance = harness({
+			order: { ...order(), balance: undefined } as unknown as Order,
+			requests: [live(1)],
+		});
+		expect(await noBalance.svc.cancelBeyondDue('ord_1', actor, NOW)).toMatchObject({ id: 'req_1' });
+	});
+});

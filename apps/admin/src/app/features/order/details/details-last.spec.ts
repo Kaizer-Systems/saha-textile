@@ -250,6 +250,53 @@ describe('the order page: words', () => {
 		expect(page.totalWords()).toBe('ord_total_paid_via(ord_via_upi)');
 	});
 
+	it('names a split’s extra delivery charge, whether it is due, and adds it to the Summary’s total (SC1)', () => {
+		const { page } = render();
+		expect([page.extraCharges(), page.summaryTotal()]).toEqual([[], '—']);
+		const shipment = (over: Record<string, unknown>) => ({
+			createdAt: '2026-11-30T05:00:00.000Z',
+			createdBy: 'adm_1',
+			extraDeliveryINR: 0,
+			extraBilledBy: null,
+			...over,
+		});
+		data.set(
+			detail(
+				{ totalPaid: 10_180, balance: { dueINR: 150 } },
+				{
+					staff: { adm_1: 'Meera Sen' },
+					shipments: [
+						shipment({ extraDeliveryINR: 150 }),
+						shipment({
+							extraDeliveryINR: 90,
+							createdBy: null,
+							extraBilledBy: { kind: 'taxInvoice', id: 't' },
+						}),
+						shipment({}),
+					],
+				},
+			),
+		);
+		expect(page.extraCharges()).toEqual([
+			{
+				parcel: 2,
+				amountINR: 150,
+				asked: page.day('2026-11-30T05:00:00.000Z'),
+				by: 'Meera',
+				due: true,
+				billed: false,
+			},
+			{ parcel: 3, amountINR: 90, asked: page.day('2026-11-30T05:00:00.000Z'), by: '—', due: true, billed: true },
+		]);
+		expect(page.summaryTotal()).toBe(page.money(10_420));
+		// Paid: nothing due; a foreign order keeps its own total with the rupees beside it.
+		data.set(detail({ totalPaid: 96.04, currency: 'GBP' }, { shipments: [shipment({ extraDeliveryINR: 150 })] }));
+		expect(page.extraCharges()[0]?.due).toBe(false);
+		expect(page.summaryTotal()).toBe(`${page.money(96.04)} + ${page.rupees(150)}`);
+		data.set(detail({ totalPaid: 2_000 }));
+		expect(page.summaryTotal()).toBe(page.money(2_000));
+	});
+
 	it('words the shipping reason in each language, and none while it is still being worked out', () => {
 		const trace = [JSON.stringify({ result: 'free', lineIds: ['a'], units: 1 })];
 		data.set(detail({ shipping: { pending: true, trace, pieces: [] } }));

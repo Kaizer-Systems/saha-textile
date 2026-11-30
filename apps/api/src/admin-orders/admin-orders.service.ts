@@ -1546,12 +1546,21 @@ export class AdminOrdersService {
 				const kept = shrinkLine(line, line.quantity - count);
 				return kept ? [kept] : [];
 			});
+			// Delivery charges brief SC6 (approved 30 Nov): with no piece left to send, a split's extra delivery charge not
+			// billed yet goes too: ₹0 on its parcel and off the order's delivery, so what was paid of it comes back with
+			// the refund and what wasn't is no longer due.
+			const dropped = shipmentProgress(lines, shipments).allShipped
+				? shipments.filter((parcel) => parcel.extraDeliveryINR > 0 && !parcel.extraBilledBy)
+				: [];
+			const droppedINR = round2(dropped.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0));
+			for (const parcel of dropped) await this.shipments.save({ ...parcel, extraDeliveryINR: 0 }, context);
 			// The order's coupon shrinks by the cancelled pieces' share, so they come back at what was paid for them,
 			// never at their price before the coupon (review A2, 30 Nov).
 			const couponINR = lineCoupons(lines);
 			const balance = order.balance && {
 				...order.balance,
 				couponINR: round2(Math.max(0, order.balance.couponINR - (lineCoupons(order.lines) - couponINR))),
+				shippingINR: round2(Math.max(0, order.balance.shippingINR - droppedINR)),
 			};
 			const settled = await this.settle(
 				{ ...order, lines, parcelState: parcelStateOf(lines, shipments), ...(balance ? { balance } : {}) },
@@ -1575,6 +1584,12 @@ export class AdminOrdersService {
 								0,
 							),
 						),
+						...(droppedINR > 0
+							? {
+									extraDroppedINR: droppedINR,
+									extraParcels: dropped.map((parcel) => parcel.number).join(','),
+								}
+							: {}),
 					},
 				},
 			);

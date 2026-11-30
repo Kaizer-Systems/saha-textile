@@ -17,7 +17,34 @@
 	</button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (d) { @if (mode() === 'status') {
+	@if (unpaidExtra(); as unpaid) {
+	<!-- Delivery charges brief SC5: the parcel the extra charge is for, sent before it is paid, with one tick. -->
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>
+			<b>{{ 'ord_extra_unpaid' | transloco: { amount: rupees(unpaid.amountINR) } }}</b>
+			@if (unpaid.linkOn) { {{ 'ord_extra_unpaid_link' | transloco: { date: unpaid.linkOn } }} }
+			<div class="form-check mt-2 mb-0">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					id="parcel_send_anyway"
+					[ngModel]="sendAnyway()"
+					(ngModelChange)="sendAnyway.set($event)"
+				/>
+				<label
+					class="form-check-label"
+					for="parcel_send_anyway"
+				>
+					{{ 'ord_extra_send_anyway' | transloco: { amount: rupees(unpaid.amountINR) } }}
+				</label>
+			</div>
+		</div>
+	</div>
+	} @if (d) { @if (mode() === 'status') {
 	<p class="small text-muted mb-3">
 		{{ 'ord_status_now' | transloco: { status: ('ord_status_' + d.order.status | transloco) } }}
 	</p>
@@ -254,8 +281,8 @@
 		</table>
 	</div>
 	<p class="help-text">
-		{{ (shipping() ? 'ord_parcel_pieces_help' : 'ord_cancel_pieces_help') | transloco: { amount:
-		rupees(piecesValue()) } }}
+		{{ (shipping() ? 'ord_parcel_pieces_help' : 'ord_cancel_pieces_help') | transloco: { amount: rupees(backValue())
+		} }}
 	</p>
 	@if (shipping() && split()) {
 	<div class="row g-3 mb-3">
@@ -422,8 +449,8 @@
 					[checked]="refundHow() === 'gateway'"
 					(change)="chooseRefund('gateway')"
 				/>
-				{{ 'rf_choose_gateway' | transloco: { amount: mode() === 'cancelPieces' ? rupees(piecesValue()) :
-				r.amount } }}
+				{{ 'rf_choose_gateway' | transloco: { amount: mode() === 'cancelPieces' ? rupees(backValue()) : r.amount
+				} }}
 			</label>
 			<label class="form-check d-block">
 				<input
@@ -575,7 +602,26 @@
 			(ngModelChange)="comment.set($event)"
 		></textarea>
 	</div>
-	@if (toldLine(); as told) {
+	@if (droppedExtra().length) {
+	<!-- Delivery charges brief SC6: the split's extra delivery charge goes with the last pieces still waiting. -->
+	<div class="mt-3">
+		<p class="form-label mb-1">{{ 'ord_extra_drop_title' | transloco }}</p>
+		<ul class="list-unstyled small mb-0">
+			@for (extra of droppedExtra(); track extra.parcel) {
+			<li class="d-flex border-bottom gap-2 py-2">
+				<i class="ri-truck-line"></i>
+				<div>
+					<b>
+						{{ 'ord_extra_drop_for' | transloco: { amount: rupees(extra.amountINR), parcel: extra.parcel }
+						}}
+					</b>
+					<span class="d-block">{{ 'ord_extra_drop_line' | transloco: { parcel: extra.parcel } }}</span>
+				</div>
+			</li>
+			}
+		</ul>
+	</div>
+	} @if (toldLine(); as told) {
 	<p class="small mb-0">
 		<i class="ri-notification-3-line"></i>
 		{{ told }}

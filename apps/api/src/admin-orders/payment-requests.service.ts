@@ -355,6 +355,18 @@ export class PaymentRequestsService {
 		return this.requestOf(orderId, requestId);
 	}
 
+	/**
+	 * A request is never for more than is due: once the order owes less than its live request asks (pieces cancelled, a
+	 * split's extra charge dropped, delivery charges brief SC6), that request is cancelled; staff can ask again for what
+	 * is still due. Null when nothing needed cancelling.
+	 */
+	async cancelBeyondDue(orderId: string, actor: Actor, now = new Date()): Promise<PaymentRequest | null> {
+		const order = await this.orders.get(orderId);
+		const live = (await this.requests.listByOrder(orderId)).find((request) => isRequestActive(request, now));
+		if (!live || live.amountINR <= (order.balance?.dueINR ?? 0)) return null;
+		return this.cancel(orderId, live.id, actor, now);
+	}
+
 	/** The shop's pay page (shop10, shop11): our link always shows the order's current request. */
 	async payPage(token: string, now = new Date()): Promise<PayPageView> {
 		const found = await this.requests.findByTokenHash(hashPayToken(token));

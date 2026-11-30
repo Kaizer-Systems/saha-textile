@@ -218,6 +218,40 @@ export class Details {
 			return null;
 		return { amountINR: detail.order.balance?.dueINR ?? detail.order.totalINR, by: this.createdByName() };
 	});
+	/**
+	 * Delivery charges brief SC1 (approved 30 Nov): a split's extra delivery charge, named after the parcel it is for
+	 * (P1's charge is for parcel 2), who asked for it and when, and whether it is still due. Paid last, so it is due
+	 * while the order owes anything; a charge dropped with the pieces (SC6) is ₹0 and gone.
+	 */
+	readonly extraCharges = computed(() => {
+		const detail = this.detail();
+		if (!detail) return [];
+		const due = (detail.order.balance?.dueINR ?? 0) > 0;
+		return detail.shipments.flatMap((shipment, index) =>
+			shipment.extraDeliveryINR > 0
+				? [
+						{
+							parcel: index + 2,
+							amountINR: shipment.extraDeliveryINR,
+							asked: this.day(shipment.createdAt),
+							by: this.staffName(shipment.createdBy),
+							due,
+							billed: !!shipment.extraBilledBy,
+						},
+					]
+				: [],
+		);
+	});
+	/** The Summary's total with the extra delivery added: in rupees, or beside a foreign total in rupees. */
+	readonly summaryTotal = computed(() => {
+		const order = this.order();
+		if (!order) return '—';
+		const extra = this.extraCharges().reduce((sum, charge) => sum + charge.amountINR, 0);
+		if (!extra) return this.money(order.totalPaid);
+		return this.foreign()
+			? `${this.money(order.totalPaid)} + ${rupees(extra)}`
+			: this.money(Math.round((order.totalPaid + extra) * 100) / 100);
+	});
 	readonly createdByName = computed(() => {
 		const order = this.order();
 		return order?.createdBy ? (this.staffNames().get(order.createdBy) ?? null) : null;

@@ -866,6 +866,73 @@ describe('cancelling pieces still waiting once a parcel has left (OD11 Q2)', () 
 		);
 	});
 
+	it('drops a split’s unbilled extra charge when no piece is left to send, and keeps it while one is (SC6)', async () => {
+		const made = build();
+		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 2 }], extraDeliveryINR: 150 });
+		expect(made.stored().balance).toMatchObject({ shippingINR: 150 });
+		// One waiting piece still to go: the charge stays.
+		const some = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite([{ lineId: 'b', quantity: 1 }], made.stored().revision),
+			STAFF,
+			NOW,
+		);
+		expect(some.balance).toMatchObject({ shippingINR: 150 });
+		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 150 });
+		expect(some.history.at(-1)?.detail).not.toHaveProperty('extraDroppedINR');
+		// The last waiting pieces gone: parcel 2 never leaves, so its charge goes.
+		const all = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite([{ lineId: 'c', quantity: 2 }], made.stored().revision),
+			STAFF,
+			NOW,
+		);
+		expect(all.balance).toMatchObject({ shippingINR: 0 });
+		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 0 });
+		expect(
+			all.history.find((entry) => entry.kind === 'lineRemoved' && entry.detail['extraDroppedINR']),
+		).toMatchObject({ detail: { extraDroppedINR: 150, extraParcels: 'ST-2611-482190/P1' } });
+	});
+
+	it('keeps an extra charge a document already billed', async () => {
+		const made = build({ status: 'out_for_delivery' });
+		made.shipments.push({
+			id: 'shp_old',
+			orderId: 'ord_1',
+			number: 'ST-2611-482190/P1',
+			lineIds: ['a'],
+			pieces: [{ lineId: 'a', quantity: 2 }],
+			mode: 'manual',
+			provider: null,
+			courierName: 'DTDC',
+			trackingNumber: 'D1',
+			trackingUrl: null,
+			shippedOn: '2026-11-27',
+			deliveredOn: null,
+			pod: null,
+			events: [],
+			status: 'out_for_delivery',
+			extraDeliveryINR: 90,
+			extraBilledBy: { kind: 'debitNote', id: 'dn_1' },
+			createdBy: null,
+			createdAt: '2026-11-27T05:00:00.000Z',
+		});
+		const saved = await made.service.cancelWaiting(
+			'ord_1',
+			cancelWrite(
+				[
+					{ lineId: 'b', quantity: 1 },
+					{ lineId: 'c', quantity: 2 },
+				],
+				0,
+			),
+			STAFF,
+			NOW,
+		);
+		expect(made.shipments[0]).toMatchObject({ extraDeliveryINR: 90 });
+		expect(saved.history.at(-1)?.detail).not.toHaveProperty('extraDroppedINR');
+	});
+
 	it('cancels waiting pieces on an order saved before it kept a balance', async () => {
 		const made = build({ noBalance: true });
 		await toShipped(made.service, { pieces: [{ lineId: 'a', quantity: 1 }] });

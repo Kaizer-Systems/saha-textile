@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 
 import { indiaToday, OrderStatusPopup } from './order-status-popup';
 
@@ -299,6 +300,8 @@ describe('Cancel and refund a paid order (C1)', () => {
 			courierName: 'DTDC',
 			trackingNumber: 'D1',
 			trackingUrl: null,
+			extraDeliveryINR: 0,
+			extraBilledBy: null,
 			...patch,
 		});
 		const parcelDetail = (
@@ -318,6 +321,7 @@ describe('Cancel and refund a paid order (C1)', () => {
 					],
 				},
 				payments: [gatewayPayment],
+				requests: [],
 				shipments: patch.shipments ?? [],
 				parcels: 'parcels' in patch ? patch.parcels : { leftByLine: { a: 2, b: 1 }, itemsByShipment: {} },
 				allowedNext: patch.allowedNext ?? [option('shipped')],
@@ -587,6 +591,77 @@ describe('Cancel and refund a paid order (C1)', () => {
 			});
 			popup.setCount('a', 0);
 			expect(popup.canSave()).toBe(false);
+		});
+
+		it('drops a split’s extra charge with the last waiting pieces, and gives back what was paid of it (SC6)', () => {
+			const { popup } = setup();
+			const charged = parcelDetail({
+				...afterP1,
+				parcels: { ...afterP1.parcels, leftByLine: { a: 1, b: 1 } },
+				shipments: [
+					parcel('p1', { extraDeliveryINR: 150, extraBilledBy: null }),
+					parcel('p2', { extraDeliveryINR: 90, extraBilledBy: { kind: 'taxInvoice', id: 'ti_1' } }),
+				],
+			});
+			popup.startCancelPieces(charged);
+			// P1's charge is for parcel 2; P2's was billed already, so it stays.
+			expect(popup.droppedExtra()).toEqual([{ parcel: 2, amountINR: 150 }]);
+			// Nothing due: all of it was paid, so it comes back with the pieces.
+			expect(popup.backValue()).toBe(2_150);
+			popup.detail.set({ ...charged, order: { ...charged.order, balance: { dueINR: 100 } } } as AdminOrderDetail);
+			expect(popup.backValue()).toBe(2_050);
+			// A piece still left to send: parcel 2 still goes, and so does its charge.
+			popup.setCount('b', 0);
+			expect([popup.droppedExtra(), popup.backValue()]).toEqual([[], 1_000]);
+			popup.setCount('a', 0);
+			expect(popup.droppedExtra()).toEqual([]);
+			popup.startParcel(charged);
+			expect(popup.droppedExtra()).toEqual([]);
+			popup.mode.set('cancelPieces');
+			popup.detail.set(null);
+			expect(popup.droppedExtra()).toEqual([]);
+			// An order page that sent no parcel counts: nothing has left, so there is no charge to drop.
+			popup.startCancelPieces(parcelDetail({ parcels: undefined }));
+			expect(popup.droppedExtra()).toEqual([]);
+		});
+
+		it('asks for one tick to send the parcel whose extra charge isn’t paid yet (SC5)', () => {
+			const { popup } = setup();
+			const base = parcelDetail({
+				...afterP1,
+				shipments: [parcel('p1', { extraDeliveryINR: 150, extraBilledBy: null })],
+			});
+			const due = {
+				...base,
+				order: { ...base.order, balance: { dueINR: 900 } },
+				requests: [
+					{ status: 'paid', createdAt: '2026-11-29T05:00:00.000Z' },
+					{ status: 'active', createdAt: '2026-11-30T05:00:00.000Z' },
+				],
+			} as unknown as AdminOrderDetail;
+			popup.startParcel(due);
+			expect(popup.unpaidExtra()).toEqual({ amountINR: 150, linkOn: shortDate('2026-11-30T05:00:00.000Z') });
+			typed(popup);
+			expect(popup.canSave()).toBe(false);
+			popup.sendAnyway.set(true);
+			expect(popup.canSave()).toBe(true);
+			popup.startParcel({ ...due, requests: [] } as AdminOrderDetail);
+			expect(popup.unpaidExtra()).toEqual({ amountINR: 150, linkOn: null });
+			// Paid, billed already, nothing owed on record, or not a parcel being sent: no warning.
+			popup.startParcel({ ...due, order: { ...due.order, balance: { dueINR: 0 } } } as AdminOrderDetail);
+			expect(popup.unpaidExtra()).toBeNull();
+			popup.startParcel({ ...base, requests: [] } as unknown as AdminOrderDetail);
+			expect(popup.unpaidExtra()).toBeNull();
+			popup.startParcel({
+				...due,
+				shipments: [parcel('p1', { extraDeliveryINR: 150, extraBilledBy: { kind: 'debitNote', id: 'dn_1' } })],
+			} as AdminOrderDetail);
+			expect(popup.unpaidExtra()).toBeNull();
+			popup.startCancelPieces(due);
+			expect(popup.unpaidExtra()).toBeNull();
+			popup.mode.set('parcel');
+			popup.detail.set(null);
+			expect(popup.unpaidExtra()).toBeNull();
 		});
 
 		it('sends waiting pieces of a PayPal order back to the wallet, their share less the PayPal charge (W9)', async () => {

@@ -117,7 +117,17 @@ afterEach(() => {
 describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () => {
 	it('names whose wallet it is, takes its share off, and opens a typed amount at what is left', () => {
 		addresses.set([home]);
-		quote.set(priced({ balanceINR: 3_000, takesINR: 3_000, takes: 3_000, inrPerUnit: null, toPay: 3_800 }));
+		quote.set(
+			priced({
+				balanceINR: 3_000,
+				takesINR: 3_000,
+				takes: 3_000,
+				inrPerUnit: null,
+				toPay: 3_800,
+				heldINR: 0,
+				holds: [],
+			}),
+		);
 		const { page, draft, fixture } = render();
 		fixture.detectChanges();
 		expect(page.wallet()?.balanceINR).toBe(3_000);
@@ -141,7 +151,9 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 
 	it('sends the tick to the server; the quote carries figures it never checks, and none once unticked', () => {
 		addresses.set([home]);
-		quote.set(priced({ balanceINR: 3_000, takesINR: 0, takes: 0, inrPerUnit: null, toPay: 6_800 }));
+		quote.set(
+			priced({ balanceINR: 3_000, takesINR: 0, takes: 0, inrPerUnit: null, toPay: 6_800, heldINR: 0, holds: [] }),
+		);
 		const { page } = render();
 		const quoteBody = () =>
 			(page as unknown as { quoteBody: () => { useWallet: boolean; expected: unknown } }).quoteBody();
@@ -157,7 +169,17 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 
 	it('when the wallet pays it all: nothing to type, “Place order”, and no payment request', async () => {
 		addresses.set([home]);
-		quote.set(priced({ balanceINR: 9_000, takesINR: 6_800, takes: 6_800, inrPerUnit: null, toPay: 0 }));
+		quote.set(
+			priced({
+				balanceINR: 9_000,
+				takesINR: 6_800,
+				takes: 6_800,
+				inrPerUnit: null,
+				toPay: 0,
+				heldINR: 0,
+				holds: [],
+			}),
+		);
 		const { page, gateway } = render();
 		page.method.set('upi');
 		page.reference.set('');
@@ -187,7 +209,17 @@ describe('admin checkout: the customer’s wallet (wallet brief W6, W22)', () =>
 
 	it('stops with the new figures when the total or the wallet’s share moved (Q7), and says which', async () => {
 		addresses.set([home]);
-		quote.set(priced({ balanceINR: 3_000, takesINR: 3_000, takes: 3_000, inrPerUnit: null, toPay: 3_800 }));
+		quote.set(
+			priced({
+				balanceINR: 3_000,
+				takesINR: 3_000,
+				takes: 3_000,
+				inrPerUnit: null,
+				toPay: 3_800,
+				heldINR: 0,
+				holds: [],
+			}),
+		);
 		const refusal = (params: Record<string, number>) => () =>
 			throwError(() => ({ error: { error: { issues: [{ code: 'checkout_amount_changed', params }] } } }));
 		const total = render(

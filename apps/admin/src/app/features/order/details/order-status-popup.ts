@@ -9,7 +9,7 @@ import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
-import { apiIssues, apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 
 import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 
@@ -152,6 +152,45 @@ export class OrderStatusPopup {
 	readonly piecesValue = computed(() =>
 		this.pieceRows().reduce((sum, row) => sum + row.unitINR * this.countOf(row), 0),
 	);
+	/**
+	 * Delivery charges brief SC6 (approved 30 Nov): cancelling every piece still waiting means the next parcel never
+	 * leaves, so a split's extra charge not billed yet is dropped, named after the parcel it was for (P1's charge is
+	 * for parcel 2).
+	 */
+	readonly droppedExtra = computed(() => {
+		const detail = this.detail();
+		if (this.mode() !== 'cancelPieces' || !detail) return [];
+		const waiting = Object.values(detail.parcels?.leftByLine ?? {}).reduce((sum, left) => sum + left, 0);
+		if (!this.parcelItems() || this.parcelItems() < waiting) return [];
+		return detail.shipments.flatMap((shipment, index) =>
+			shipment.extraDeliveryINR > 0 && !shipment.extraBilledBy
+				? [{ parcel: index + 2, amountINR: shipment.extraDeliveryINR }]
+				: [],
+		);
+	});
+	/**
+	 * Delivery charges brief SC5 (approved 30 Nov, Q1 A): sending the parcel a split's extra charge was for while that
+	 * charge is unpaid needs one tick; it stays due. Its payment link, when one is open, is named by the day it went.
+	 */
+	readonly unpaidExtra = computed(() => {
+		const detail = this.detail();
+		if (this.mode() !== 'parcel' || !detail) return null;
+		const extra = detail.shipments.reduce(
+			(sum, shipment) => sum + (shipment.extraBilledBy ? 0 : shipment.extraDeliveryINR),
+			0,
+		);
+		const amountINR = Math.min(extra, detail.order.balance?.dueINR ?? 0);
+		if (amountINR <= 0) return null;
+		const link = detail.requests.find((request) => request.status === 'active');
+		return { amountINR, linkOn: link ? shortDate(link.createdAt) : null };
+	});
+	readonly sendAnyway = signal(false);
+	/** What comes back: the pieces, and of a dropped extra charge what was paid of it (the charge is paid last). */
+	readonly backValue = computed(() => {
+		const dropped = this.droppedExtra().reduce((sum, extra) => sum + extra.amountINR, 0);
+		const due = this.detail()?.order.balance?.dueINR ?? 0;
+		return this.piecesValue() + Math.max(0, dropped - due);
+	});
 	readonly delivering = computed(() =>
 		this.mode() === 'updateParcel'
 			? this.parcelTo() === 'delivered'
@@ -303,7 +342,7 @@ export class OrderStatusPopup {
 		const wallet = sumINR(paid.filter((p) => p.method === 'wallet'));
 		if (!detail || paypal + wallet <= 0) return null;
 		const all = sumINR(paid);
-		const base = this.mode() === 'cancelPieces' ? this.piecesValue() : all;
+		const base = this.mode() === 'cancelPieces' ? this.backValue() : all;
 		const share = (part: number) => Math.round((base * part * 100) / all) / 100;
 		// Owner, 30 Nov: the PayPal share is kept only when the buyer asked; the shop stopping the sale refunds in full.
 		const percent = this.cancelReason() === 'customerAsked' ? (detail.paypalCancelChargePercent ?? 0) : 0;
@@ -391,7 +430,13 @@ export class OrderStatusPopup {
 
 	canSave(): boolean {
 		if (this.busy()) return false;
-		if (this.mode() === 'parcel') return this.courierReady() && !!this.shippedOn() && this.piecesReady();
+		if (this.mode() === 'parcel')
+			return (
+				this.courierReady() &&
+				!!this.shippedOn() &&
+				this.piecesReady() &&
+				(!this.unpaidExtra() || this.sendAnyway())
+			);
 		if (this.mode() === 'updateParcel')
 			return this.courierReady() && (this.parcelTo() !== 'delivered' || !!this.deliveredOn());
 		if (this.mode() === 'cancelPieces') return this.parcelItems() > 0 && this.refundReady();

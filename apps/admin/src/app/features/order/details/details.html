@@ -447,7 +447,27 @@
 						{{ 'ord_priced_by_on' | transloco: { name: set.name || set.id, version: set.version, date:
 						day(pricedAt()), time: time(pricedAt()) } }}
 					</p>
-					} }
+					} } @if (extraCharges().length) {
+					<!-- Delivery charges brief SC1: a split's extra delivery charge, and where it is billed. -->
+					<ul class="list-unstyled small mt-2 mb-0">
+						@for (extra of extraCharges(); track extra.parcel) {
+						<li class="d-flex justify-content-between border-bottom py-1">
+							<span class="text-muted">
+								{{ 'ord_extra_row' | transloco: { parcel: extra.parcel, date: extra.asked, name:
+								extra.by } }}
+							</span>
+							<span>
+								{{ rupees(extra.amountINR) }} ·
+								<b [class.text-danger]="extra.due">
+									{{ (extra.due ? 'ord_extra_due' : 'ord_extra_paid') | transloco }}
+								</b>
+							</span>
+						</li>
+						}
+					</ul>
+					@for (extra of extraCharges(); track extra.parcel) { @if (!extra.billed) {
+					<p class="help-text mt-2 mb-0">{{ 'ord_extra_help' | transloco: { parcel: extra.parcel } }}</p>
+					} } }
 				</div>
 			</div>
 			}
@@ -1210,13 +1230,19 @@
 									('ord_zone_' + zone | transloco) } }} } @else { {{ 'ord_shipping' | transloco }} }
 									<span>{{ o.shipping?.pending ? '—' : money(o.shipping?.value ?? 0) }}</span>
 								</li>
+								@for (extra of extraCharges(); track extra.parcel) {
+								<li>
+									{{ 'ord_sum_extra' | transloco: { parcel: extra.parcel } }}
+									<span>{{ rupees(extra.amountINR) }}</span>
+								</li>
+								}
 								<li>
 									{{ 'ord_gst_label_included' | transloco }}
 									<span>{{ 'ord_gst_amount_waits' | transloco }}</span>
 								</li>
 								<li class="fw-bold">
 									{{ totalWords() }}
-									<span>{{ money(o.totalPaid) }}</span>
+									<span>{{ summaryTotal() }}</span>
 								</li>
 							</ul>
 						</div>

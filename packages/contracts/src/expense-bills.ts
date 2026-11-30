@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
-import { SelfInvoicePayWrite } from './self-invoices';
+import { RemittanceRecord, SelfInvoicePayWrite } from './self-invoices';
 
 /**
  * Bills for services and expenses with their GST credit (brief 25 EB1, EB2; approved 2026-11-25): shop rent from a
@@ -118,5 +118,13 @@ export const ExpenseBillForm = z.object({
 export type ExpenseBillForm = z.infer<typeof ExpenseBillForm>;
 
 /** Pay a posted expense bill: the same fields as paying a self-invoice; a payment voucher is issued with it. */
-export const ExpenseBillPayWrite = SelfInvoicePayWrite;
+export const ExpenseBillPayWrite = SelfInvoicePayWrite.extend({
+	/**
+	 * Brief 26 revision 10, H2: on a bill in another currency, how much of it this pays in that currency; `amountINR` is
+	 * then the rupees the bank or card charged, and the difference from the bill's own rate is exchange gain or loss.
+	 */
+	foreignAmount: z.number().positive().max(1e10).nullable().optional(),
+	/** H2: Form 15CA / 15CB for a transfer abroad, or that neither was needed. */
+	remittance: RemittanceRecord.nullable().optional(),
+});
 export type ExpenseBillPayWrite = z.infer<typeof ExpenseBillPayWrite>;

@@ -5,9 +5,12 @@ import type { BankAccountKind, ChartTemplateLedger } from '@saha-textile/contrac
  * bank an IFSC names, and a masked account number.
  */
 
-/** A cash credit or an overdraft is money owed to the bank: it sits under the bank overdraft group (Loans). */
+/**
+ * A cash credit or an overdraft is money owed to the bank: it sits under the bank overdraft group (Loans). So does a
+ * company credit card (brief 26 revision 10, R10-D2): what is spent on it is owed to the bank until it is paid off.
+ */
 export function bankGroupFor(kind: BankAccountKind): 'bank_accounts' | 'bank_od' {
-	return kind === 'cash_credit' || kind === 'overdraft' ? 'bank_od' : 'bank_accounts';
+	return kind === 'cash_credit' || kind === 'overdraft' || kind === 'credit_card' ? 'bank_od' : 'bank_accounts';
 }
 
 /**

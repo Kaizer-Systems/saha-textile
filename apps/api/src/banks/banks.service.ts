@@ -55,7 +55,7 @@ const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
 /** Which chip an account counts under (BA1). */
 export function chipOf(kind: BankAccount['kind']): Exclude<BankChip, 'all'> {
-	if (kind === 'cash_credit' || kind === 'overdraft') return 'credit';
+	if (kind === 'cash_credit' || kind === 'overdraft' || kind === 'credit_card') return 'credit';
 	return kind === 'fixed_deposit' ? 'deposits' : 'current';
 }
 

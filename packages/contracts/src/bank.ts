@@ -9,7 +9,15 @@ import { IsoDate } from './purchasing';
  * maturity. The account number is kept whole for the owner and the accountant, masked for everyone else.
  */
 
-export const BankAccountKind = z.enum(['current', 'savings', 'cash_credit', 'overdraft', 'fixed_deposit']);
+/** `credit_card` (brief 26 revision 10, R10-D2): a company credit card, its statement imported and paid off like a bank's. */
+export const BankAccountKind = z.enum([
+	'current',
+	'savings',
+	'cash_credit',
+	'overdraft',
+	'fixed_deposit',
+	'credit_card',
+]);
 export type BankAccountKind = z.infer<typeof BankAccountKind>;
 
 /** RBI's IFSC: four letters for the bank, a zero, six letters or digits for the branch. */

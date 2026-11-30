@@ -10194,6 +10194,7 @@
 	"bank_kind_cash_credit": "ক্যাশ ক্রেডিট",
 	"bank_kind_overdraft": "ওভারড্রাফট",
 	"bank_kind_fixed_deposit": "ফিক্সড ডিপোজিট",
+	"bank_kind_credit_card": "ক্রেডিট কার্ড",
 	"bank_lands_receivedByGateway": "গেটওয়ে পেআউট",
 	"bank_lands_receivedByUpi": "UPI-তে পাওয়া",
 	"bank_lands_receivedByBank": "ব্যাংক ট্রান্সফারে পাওয়া",

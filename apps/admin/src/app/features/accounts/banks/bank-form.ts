@@ -59,6 +59,7 @@ export const BANK_KINDS: readonly BankAccountKind[] = [
 	'cash_credit',
 	'overdraft',
 	'fixed_deposit',
+	'credit_card',
 ];
 
 const blank = (): BankAccountWrite => ({
@@ -116,7 +117,7 @@ export class BankFormPage {
 	readonly upiText = signal('');
 	readonly busy = signal(false);
 	readonly problem = signal<string | null>(null);
-	readonly credit = computed(() => this.form().kind === 'cash_credit' || this.form().kind === 'overdraft');
+	readonly credit = computed(() => ['cash_credit', 'overdraft', 'credit_card'].includes(this.form().kind));
 	readonly deposit = computed(() => this.form().kind === 'fixed_deposit');
 	readonly ready = computed(() => {
 		const f = this.form();

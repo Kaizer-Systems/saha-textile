@@ -27,6 +27,7 @@ const CHIP_OF: Record<BankAccountRow['kind'], Chip> = {
 	cash_credit: 'credit',
 	overdraft: 'credit',
 	fixed_deposit: 'deposits',
+	credit_card: 'credit',
 };
 
 /** "₹4,34,388.00 Dr" from a debit-less-credit balance in paise. */

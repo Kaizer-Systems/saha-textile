@@ -7,8 +7,10 @@ import { BANK_LEDGERS, IFSC_BANKS, bankGroupFor, ifscBank, maskedNumber, opening
 describe('bank accounts', () => {
 	it('puts a cash credit or overdraft under the bank overdraft group, every other account under Bank accounts', () => {
 		expect(
-			['current', 'savings', 'fixed_deposit', 'cash_credit', 'overdraft'].map((k) => bankGroupFor(k as never)),
-		).toEqual(['bank_accounts', 'bank_accounts', 'bank_accounts', 'bank_od', 'bank_od']);
+			['current', 'savings', 'fixed_deposit', 'cash_credit', 'overdraft', 'credit_card'].map((k) =>
+				bankGroupFor(k as never),
+			),
+		).toEqual(['bank_accounts', 'bank_accounts', 'bank_accounts', 'bank_od', 'bank_od', 'bank_od']);
 	});
 
 	it('posts money in the account as a debit and a borrowed balance as a credit, against opening balance difference', () => {

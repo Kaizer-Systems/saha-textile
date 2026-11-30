@@ -10194,6 +10194,7 @@
 	"bank_kind_cash_credit": "Cash credit",
 	"bank_kind_overdraft": "Overdraft",
 	"bank_kind_fixed_deposit": "Fixed deposit",
+	"bank_kind_credit_card": "Credit card",
 	"bank_lands_receivedByGateway": "Gateway payouts",
 	"bank_lands_receivedByUpi": "UPI received",
 	"bank_lands_receivedByBank": "Bank transfers received",

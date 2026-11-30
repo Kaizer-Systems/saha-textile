@@ -141,6 +141,18 @@ export const PaymentVoucherAgainst = z.object({
 export type PaymentVoucherAgainst = z.infer<typeof PaymentVoucherAgainst>;
 
 /** A payment voucher (decision D5): every payment to a supplier gets one, with the reverse-charge block where it applies. */
+/**
+ * Brief 26 revision 10, H2: what is kept of a transfer abroad for the income-tax rules on remittances: Form 15CA's
+ * acknowledgement number, the CA's 15CB certificate (from Media), or that neither was needed. Whether one is needed is the
+ * CA's answer to D12.8.
+ */
+export const RemittanceRecord = z.object({
+	form15caAck: z.string().trim().max(40).nullable(),
+	form15cbMediaId: Id.nullable(),
+	notNeeded: z.boolean(),
+});
+export type RemittanceRecord = z.infer<typeof RemittanceRecord>;
+
 export const PaymentVoucher = z.object({
 	id: Id,
 	/** PV/26-27/000007. */
@@ -160,6 +172,14 @@ export const PaymentVoucher = z.object({
 	supplierPaymentId: Id.nullable(),
 	/** Brief 26 B2: TDS deducted with this payment (the bill settled by the amount and this). */
 	tdsINR: PriceINR.default(0),
+	/** H2: a bill from abroad paid in its currency: how much, and the rate the bank or card charged (₹ per unit). */
+	foreign: z
+		.object({ currency: z.string(), amount: z.number().positive(), rateINR: z.number().positive() })
+		.nullable()
+		.optional(),
+	/** H2: the bill's value of what was paid less the rupees paid: a gain above nothing, a loss below. */
+	exchangeINR: z.number().optional(),
+	remittance: RemittanceRecord.nullable().optional(),
 	journalVoucherId: Id.nullable(),
 	locationId: Id.nullable(),
 	createdAt: IsoDateTime,

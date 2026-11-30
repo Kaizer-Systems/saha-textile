@@ -172,6 +172,9 @@ describe('adding and changing a bank account (BA2)', () => {
 		page.set('kind', 'cash_credit');
 		fixture.detectChanges();
 		expect([page.credit(), page.deposit()]).toEqual([true, false]);
+		// Revision 10, R10-D2: a credit card has a limit, as a cash credit does.
+		page.set('kind', 'credit_card');
+		expect(page.credit()).toBe(true);
 		page.set('kind', 'fixed_deposit');
 		fixture.detectChanges();
 		expect(page.deposit()).toBe(true);
@@ -207,7 +210,7 @@ describe('adding and changing a bank account (BA2)', () => {
 		expect(page.problem()).toBe('bank_problem_bank_account_exists');
 		page.cancel();
 		expect(navigate).toHaveBeenLastCalledWith(['/accounts/banks', 'bank_1']);
-		expect([bankProblemKey('boom'), BANK_KINDS.length]).toEqual(['bank_problem_failed', 5]);
+		expect([bankProblemKey('boom'), BANK_KINDS.length]).toEqual(['bank_problem_failed', 6]);
 	});
 });
 

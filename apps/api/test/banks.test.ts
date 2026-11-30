@@ -196,8 +196,10 @@ describe('the bank accounts list and an account (BA1, BA3)', () => {
 		await noLanding.service.add(write(), manager, NOW);
 		expect((await noLanding.service.list(manager)).items[0]!.lands).toEqual([]);
 		expect(
-			['current', 'savings', 'cash_credit', 'overdraft', 'fixed_deposit'].map((k) => chipOf(k as never)),
-		).toEqual(['current', 'current', 'credit', 'credit', 'deposits']);
+			['current', 'savings', 'cash_credit', 'overdraft', 'fixed_deposit', 'credit_card'].map((k) =>
+				chipOf(k as never),
+			),
+		).toEqual(['current', 'current', 'credit', 'credit', 'deposits', 'credit']);
 	});
 
 	it('names the bank from an IFSC', () => {

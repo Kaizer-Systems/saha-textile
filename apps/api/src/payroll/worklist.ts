@@ -9,6 +9,7 @@ import {
 	Header,
 	Inject,
 	Injectable,
+	Logger,
 	NotFoundException,
 	Optional,
 	Param,
@@ -62,6 +63,8 @@ const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOStr
  */
 @Injectable()
 export class WorklistService {
+	private readonly logger = new Logger(WorklistService.name);
+
 	constructor(
 		@Inject(AttendanceDaysService)
 		private readonly attendance: Pick<
@@ -315,8 +318,15 @@ export class WorklistService {
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
 			out.push(...(await this.cashMoves.rows(principal, now)));
 		out.push(...(await this.layoutRows(principal)), ...(await this.releaseRows(principal)));
-		// W20: each row checks its own permission (posting to the books, or a super admin).
-		if (this.disputes) out.push(...(await this.disputes.worklistRows(principal)));
+		// W20: each row checks its own permission (posting to the books, or a super admin). A dispute read that fails
+		// leaves its rows out, never the whole worklist and the bell's count.
+		if (this.disputes)
+			out.push(
+				...(await this.disputes.worklistRows(principal).catch((error: unknown) => {
+					this.logger.warn(`Dispute rows left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 

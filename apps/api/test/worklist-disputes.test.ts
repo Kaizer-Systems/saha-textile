@@ -49,6 +49,13 @@ describe('dispute and write-off rows on the worklist (wallet brief W20)', () => 
 		expect(await build(false).service.rows(principal, NOW)).toEqual([]);
 	});
 
+	it('leaves the dispute rows out when their read fails, so the worklist and its count still answer', async () => {
+		const h = build();
+		h.disputes.worklistRows.mockRejectedValueOnce(new Error('listWaitingWriteOffs is not a function'));
+		await expect(h.service.rows(principal, NOW)).resolves.toEqual([]);
+		await expect(h.service.count(principal)).resolves.toEqual({ count: 2 });
+	});
+
 	it('approves or declines a write-off in the row, with the reason; without the service the row isn’t answerable', async () => {
 		const h = build();
 		await expect(h.service.answer(principal, 'write_off_to_approve:pdp_2', true)).resolves.toEqual({ done: true });

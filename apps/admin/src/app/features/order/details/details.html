@@ -967,6 +967,11 @@
 								<p class="small text-muted mb-0">
 									{{ 'ord_edoc_source_' + ewb.source | transloco }} · {{ when(ewb.at) }}
 								</p>
+								<!-- E-way bill actions brief (EW1–EW7): Update vehicle, Extend and Cancel. -->
+								<app-ewb-actions
+									[orderId]="o.id"
+									(changed)="ewbChanged()"
+								/>
 								} @else {
 								<p class="small text-danger mb-2">{{ 'ord_ewaybill_missing' | transloco }}</p>
 								<button

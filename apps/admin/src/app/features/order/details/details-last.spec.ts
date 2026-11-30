@@ -1166,4 +1166,46 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 			'ord_status_delivered · ord_hist_parcel_corrected',
 		);
 	});
+
+	it('words an e-way bill’s vehicle change, extension and cancel (EW7), and reads the order again after one', async () => {
+		data.set(detail({}));
+		const { page } = render();
+		const line = (detail: Record<string, unknown>) =>
+			page.historyLine({ at: 'x', by: null, byName: null, messages: [], kind: 'eDocument', detail } as never);
+		expect(
+			line({
+				kind: 'eWayBill',
+				action: 'partB',
+				number: '331001234567',
+				vehicle: 'WB02AK4410',
+				reason: 'breakdown',
+				byHand: true,
+			}),
+		).toMatchObject({
+			lead: 'ord_hist_ewb_partB',
+			text: '331001234567 · WB02AK4410 · ord_hist_ewb_reason_breakdown · ord_hist_ewb_by_hand',
+		});
+		expect(
+			line({
+				kind: 'eWayBill',
+				action: 'extend',
+				number: '331001234567',
+				validUntil: '2026-12-05T18:29:00.000Z',
+				reason: 'accident',
+				byHand: false,
+			}).text,
+		).toMatch(/^331001234567 · ord_hist_ewb_until\(.+\) · ord_hist_ewb_reason_accident$/);
+		expect(
+			line({ kind: 'eWayBill', action: 'extend', number: '331001234567', validUntil: null, reason: 'other' })
+				.text,
+		).toContain('ord_hist_ewb_until');
+		expect(
+			line({ kind: 'eWayBill', action: 'cancel', number: '331001234567', reason: 'dataEntryMistake' }).text,
+		).toBe('331001234567 · ord_hist_ewb_reason_dataEntryMistake');
+		const refresh = vi
+			.spyOn(page as unknown as { refresh: (m: string) => Promise<void> }, 'refresh')
+			.mockResolvedValue();
+		await page.ewbChanged();
+		expect(refresh).toHaveBeenCalledWith('ord_edoc_saved');
+	});
 });

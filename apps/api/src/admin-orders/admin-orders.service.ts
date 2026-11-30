@@ -7,6 +7,7 @@ import {
 	Injectable,
 	NotFoundException,
 	Optional,
+	type OnModuleInit,
 } from '@nestjs/common';
 import {
 	type AdminOrderDetail,
@@ -79,7 +80,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { EDocsService } from '../edocs/edocs.service';
+import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { InvoicesService } from '../invoicing/invoices.service';
@@ -302,7 +303,7 @@ export function dispatchedAt(shippedOn: string | null | undefined, now: string):
 }
 
 @Injectable()
-export class AdminOrdersService {
+export class AdminOrdersService implements OnModuleInit {
 	constructor(
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: AdminOrderRepository,
 		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: OrderPaymentRepository,
@@ -928,6 +929,49 @@ export class AdminOrdersService {
 			(await this.invoicesSvc?.currentFor(id)) ?? null,
 		);
 		return this.detail(id, now);
+	}
+
+	/** E-way bill actions brief (EW1–EW7, approved 1 Dec): the order keeps step with its e-way bill's Part B, extension and cancel. */
+	onModuleInit(): void {
+		this.edocs?.onEWayBillChange((change) =>
+			change.orderId ? this.eWayBillChanged(change.orderId, change) : Promise.resolve(),
+		);
+	}
+
+	/**
+	 * A vehicle change or an extension updates the order's e-way bill; a cancel clears it, so the card offers Generate
+	 * again and Shipped waits for a new one (EB-D4). Each is a row in the order's history.
+	 */
+	async eWayBillChanged(orderId: string, change: EWayBillChange): Promise<void> {
+		const order = await this.get(orderId);
+		const current = order.eWayBill ?? null;
+		const eWayBill =
+			change.action === 'cancel' || !current
+				? null
+				: {
+						...current,
+						validUntil: change.validUntil ?? current.validUntil,
+						vehicleOrDocumentNo: change.vehicleOrDocumentNo ?? current.vehicleOrDocumentNo,
+					};
+		const next: Order = {
+			...order,
+			eWayBill,
+			history: [
+				...order.history,
+				historyEntry({ id: change.by, name: null }, change.at, 'eDocument', {
+					detail: {
+						kind: 'eWayBill',
+						action: change.action,
+						number: change.ewbNumber,
+						vehicle: change.vehicleOrDocumentNo,
+						validUntil: change.validUntil,
+						reason: change.reason,
+						byHand: change.byHand,
+					},
+				}),
+			],
+		};
+		await this.orders.update(next, order.revision, undefined, metaOf(next));
 	}
 
 	/* ------------------------------------------------------------------------------------------ */

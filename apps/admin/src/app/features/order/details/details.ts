@@ -20,6 +20,7 @@ import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
+import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { OrderPaymentPopup } from './order-payment-popup';
@@ -78,6 +79,7 @@ function firstName(name: string): string {
 	templateUrl: './details.html',
 	styleUrls: ['./details.scss'],
 	imports: [
+		EWayBillActionsView,
 		HasPermissionDirective,
 		RouterModule,
 		RupeesPipe,
@@ -395,6 +397,19 @@ export class Details {
 					amount: rupees(num('amountINR') ?? 0),
 				},
 			);
+		} else if (entry.kind === 'eDocument' && str('action')) {
+			// E-way bill actions brief (EW7): a vehicle changed, the bill extended or cancelled, and why.
+			const action = str('action');
+			lead = t(`ord_hist_ewb_${action}`);
+			text = [
+				str('number'),
+				action === 'partB' ? str('vehicle') : '',
+				action === 'extend' ? t('ord_hist_ewb_until', { when: this.when(str('validUntil') ?? '') }) : '',
+				t(`ord_hist_ewb_reason_${str('reason')}`),
+				detail['byHand'] === true ? t('ord_hist_ewb_by_hand') : '',
+			]
+				.filter(Boolean)
+				.join(' · ');
 		} else if (entry.kind === 'dispute' && entry.to) {
 			// Wallet brief W15/W17: a dispute's stage, for staff only.
 			lead = t(`ord_hist_dispute_${entry.to}`);
@@ -1211,6 +1226,11 @@ export class Details {
 		} finally {
 			this.busy.set(null);
 		}
+	}
+
+	/** EW1–EW7: an e-way bill action saved in its box reads the order again (its validity, vehicle and history). */
+	ewbChanged(): Promise<void> {
+		return this.refresh('ord_edoc_saved');
 	}
 
 	private async refresh(message: string): Promise<void> {

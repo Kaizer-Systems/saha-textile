@@ -3,7 +3,7 @@
 		<h5>{{ 'my_wallet' | transloco }}</h5>
 	</div>
 </div>
-@if ((wallet$ | async)?.transactions?.data?.length) {
+@if (view()) { @if (hasAnything()) {
 <div class="total-box mt-0">
 	<div class="row">
 		<div class="col-12">
@@ -14,34 +14,42 @@
 						alt="wallet"
 					/>
 					<div class="totle-detail">
-						<h5>{{ 'wallet_balance'| transloco}}</h5>
-						<h3>{{ ((wallet$ | async) ? (wallet$ | async)?.balance! : 0) | currencySymbol }}</h3>
+						<h5>{{ 'wallet_balance' | transloco }}</h5>
+						<h3>{{ balance() }}</h3>
 					</div>
 				</div>
 			</div>
 		</div>
 	</div>
+	@if (holdLines().length) { @for (line of holdLines(); track $index) {
+	<p
+		class="mt-3 mb-0"
+		[innerHTML]="(line.order ? 'wallet_hold_line' : 'wallet_hold_line_no_order') | transloco: { amount: line.amount, order: line.order }"
+	></p>
+	} } @else {
+	<p class="mt-3 mb-0">{{ 'wallet_where_from' | transloco }}</p>
+	} @if (rows().length) {
 	<div class="wallet-table">
 		<h4 class="user-dashboard-title">{{ 'transactions' | transloco }}</h4>
 		<div class="table-responsive">
 			<table>
 				<tbody>
 					<tr>
-						<th>{{ 'no'| transloco}}.</th>
-						<th>{{ 'date'| transloco}}</th>
-						<th>{{ 'amount'| transloco}}</th>
-						<th>{{ 'remark'| transloco}}</th>
-						<th>{{ 'status'| transloco}}</th>
+						<th>{{ 'wallet_col_no' | transloco }}</th>
+						<th>{{ 'date' | transloco }}</th>
+						<th>{{ 'amount' | transloco }}</th>
+						<th>{{ 'remark' | transloco }}</th>
+						<th>{{ 'status' | transloco }}</th>
 					</tr>
-					@for (transaction of (wallet$ | async)?.transactions?.data; track transaction;let i = $index) {
+					@for (row of rows(); track row.no) {
 					<tr>
-						<td>{{ i + 1 }}</td>
-						<td>{{ transaction?.created_at | date: 'dd MMM yyyy hh:mm:a' }}</td>
-						<td>{{ transaction.amount | currencySymbol }}</td>
-						<td>{{ transaction.detail }}</td>
+						<td>{{ row.no }}</td>
+						<td>{{ row.at | shopDate }}</td>
+						<td>{{ row.amount }}</td>
+						<td>{{ row.remarkKey | transloco: { order: row.order } }}</td>
 						<td>
-							<div class="status-{{transaction.type}}">
-								<span>{{ transaction.type | titleCase }}</span>
+							<div [class]="statusClass[row.status]">
+								<span>{{ 'wallet_status_' + row.status | transloco }}</span>
 							</div>
 						</td>
 					</tr>
@@ -50,10 +58,9 @@
 			</table>
 		</div>
 	</div>
-	@if ((wallet$ | async)?.transactions?.data?.length) {
 	<nav class="custome-pagination">
 		<app-pagination
-			[total]="(wallet$ | async)?.transactions?.total!"
+			[total]="view()?.total ?? 0"
 			[currentPage]="filter()['page']"
 			[pageSize]="filter()['paginate']"
 			(setPage)="setPaginate($event)"
@@ -61,11 +68,11 @@
 	</nav>
 	}
 </div>
-} @if (!(wallet$ | async)?.transactions?.data?.length) {
+} @else {
 <app-no-data
 	[class]="'no-data-added'"
 	[image]="'assets/svg/empty-items.svg'"
 	[text]="'no_transaction_found' | transloco"
 	[description]="'no_wallet_description' | transloco"
 />
-}
+} }

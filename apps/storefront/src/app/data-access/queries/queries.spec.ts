@@ -106,7 +106,7 @@ beforeEach(() => {
 			{ provide: StateService, useValue: service('getStates') },
 			{ provide: StoreLocationService, useValue: service('getStores') },
 			{ provide: TagService, useValue: service('getTags') },
-			{ provide: WalletService, useValue: service('getUserTransaction') },
+			{ provide: WalletService, useValue: service('view') },
 			{ provide: HttpClient, useValue: http },
 			{ provide: TranslocoService, useValue: { getActiveLang: () => 'bn' } },
 		],

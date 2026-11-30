@@ -34,7 +34,6 @@ import { StateService } from './state.service';
 import { StoreLocationService } from './store-location.service';
 import { StoreService } from './store.service';
 import { TagService } from './tag.service';
-import { WalletService } from './wallet.service';
 import { WishlistService } from './wishlist.service';
 
 const http = {
@@ -60,7 +59,6 @@ const reads: [string, () => unknown, string, unknown][] = [
 	['refunds', () => TestBed.inject(RefundService).getRefunds({ a: 1 }), '/refund.json', { a: 1 }],
 	['stores', () => TestBed.inject(StoreService).getStores({ a: 1 }), '/store.json', { a: 1 }],
 	['tags', () => TestBed.inject(TagService).getTags({ a: 1 }), '/tag.json', { a: 1 }],
-	['wallet', () => TestBed.inject(WalletService).getUserTransaction({ a: 1 }), '/wallet.json', { a: 1 }],
 ];
 
 const plainReads: [string, () => unknown, string][] = [

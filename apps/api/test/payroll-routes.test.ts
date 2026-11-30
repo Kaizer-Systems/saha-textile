@@ -47,6 +47,7 @@ import { PayslipEditsController, PayslipEditsService } from '../src/payroll/pays
 import { SetupChecksService } from '../src/payroll/setup-checks';
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
 import { CashModule } from '../src/cash/cash.module';
+import { DisputesModule } from '../src/disputes/disputes.module';
 import { TransfersModule } from '../src/transfers/transfers.module';
 import { PenaltiesService } from '../src/payroll/penalties';
 import { Form16Controller, Form16Service } from '../src/payroll/form16';
@@ -155,6 +156,7 @@ describe('the payroll module', () => {
 			OrdersSetupModule,
 			TransfersModule,
 			CashModule,
+			DisputesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,

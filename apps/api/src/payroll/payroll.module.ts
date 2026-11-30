@@ -28,6 +28,7 @@ import {
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
+import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
 import { LedgerModule } from '../ledger/ledger.module';
@@ -68,6 +69,8 @@ export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmplo
 		OrdersSetupModule,
 		TransfersModule,
 		CashModule,
+		// Wallet brief W20: the worklist's dispute and write-off rows.
+		DisputesModule,
 	],
 	controllers: [
 		PayrollController,

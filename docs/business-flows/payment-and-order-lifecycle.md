@@ -226,6 +226,10 @@ our PayPal balance at once, often below zero, before it investigates. Each case 
   off in the month it is approved.
 - **Lists.** `GET admin/orders/:id/disputes` (an order's), `GET admin/disputes/open` (drafts and open ones, oldest
   first).
+- **Worklist** (wallet brief W20). The Accounts tab lists each draft to confirm, for whoever may post to the books
+  (`dispute_to_confirm`, Check, opens the order), and each write-off waiting, for super admins (`write_off_to_approve`):
+  ✓ approves it dated today, ✕ declines it with the reason, kept in the order's History, and the staff member may ask
+  again (`PaymentDisputesService.worklistRows`, `answerWriteOff`).
 
 ### Refunds made in PayPal
 

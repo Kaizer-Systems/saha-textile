@@ -26,6 +26,7 @@ import {
 	type PaymentDisputeOpenWrite,
 	type PaymentDisputeSource,
 	PaymentGatewayId,
+	type WorklistRow,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
@@ -76,6 +77,11 @@ import { WalletService } from '../wallet/wallet.service';
 
 type Ref = { role: string } | { id: string };
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
+/** W20: a currency's sign for a worklist row ("£" for GBP): zero in that currency, without its digits. */
+const currencySymbol = (code: string): string =>
+	new Intl.NumberFormat('en-IN', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
+		.format(0)
+		.replace(/[\d.,\s]/g, '');
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 /** Wallet entries that put a payment's money into the wallet, or took it back out (signed). */
 const WALLET_IN_OUT = new Set(['refund', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
@@ -502,6 +508,95 @@ export class PaymentDisputesService {
 		return this.approved(record, write.version, write.on, by, now.toISOString());
 	}
 
+	/**
+	 * Wallet brief W20 (approved 30 Nov): the worklist's Accounts rows. A dispute PayPal reported, to confirm with its
+	 * figures, for whoever may post to the books; a write-off of what a customer owes, waiting for a super admin.
+	 */
+	async worklistRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
+		const rows: WorklistRow[] = [];
+		if (principal?.permissions.includes('accounts.post'))
+			for (const record of (await this.records.listOpen(100)).filter((r) => r.status === 'draft'))
+				rows.push({
+					id: `dispute_to_confirm:${record.id}`,
+					kind: 'dispute_to_confirm',
+					needs: 'check',
+					area: 'accounts',
+					params: {
+						caseId: record.caseId,
+						orderNumber: record.orderNumber,
+						symbol: currencySymbol(record.currency),
+						amount: record.amount,
+					},
+					askedBy: null,
+					since: record.createdAt,
+					open: { path: ['/order/details', record.orderId], query: {} },
+					answerable: false,
+				});
+		if (await this.ledger.isSuperAdmin(principal))
+			for (const record of await this.records.listWaitingWriteOffs(100)) {
+				const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
+				const order = await this.orders.findById(record.orderId);
+				rows.push({
+					id: `write_off_to_approve:${record.id}`,
+					kind: 'write_off_to_approve',
+					needs: 'approve',
+					area: 'accounts',
+					params: {
+						amount: writeOff.amountINR,
+						name: order?.buyer?.name ?? record.orderNumber,
+						orderNumber: record.orderNumber,
+						caseId: record.caseId,
+						reason: writeOff.reason,
+					},
+					askedBy: writeOff.requestedBy,
+					since: writeOff.requestedAt,
+					open: { path: ['/order/details', record.orderId], query: {} },
+					answerable: true,
+				});
+			}
+		return rows;
+	}
+
+	/**
+	 * W20: ✓ or ✕ on a write-off in the worklist. ✓ approves it, dated today; ✕ declines it with a reason, which the
+	 * order's History keeps for the person who asked; they may ask again. Super admins only.
+	 */
+	async answerWriteOff(
+		id: string,
+		approve: boolean,
+		reason: string,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	) {
+		if (!(await this.ledger.isSuperAdmin(principal)))
+			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
+		const record = await this.get(id);
+		const writeOff = record.writeOff;
+		if (!writeOff || writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
+		const by = principal?.userId ?? null;
+		const at = now.toISOString();
+		if (approve) return this.approved(record, record.version, istDay(now), by, at);
+		return this.tx.withTransaction(async (context) => {
+			await this.noteOnOrder(
+				await this.order(record.orderId),
+				record,
+				'writeOffDeclined',
+				{ amountINR: writeOff.amountINR },
+				by,
+				at,
+				context,
+				reason.trim() || null,
+			);
+			await this.log.append(by, 'paymentDispute.writeOffDeclined', 'order', record.orderId, [], {
+				caseId: record.caseId,
+				amountINR: writeOff.amountINR,
+				reason,
+				requestedBy: writeOff.requestedBy,
+			});
+			return this.save({ ...record, writeOff: null }, record.version, context);
+		});
+	}
+
 	private approved(record: PaymentDispute, version: number, on: string, by: string | null, at: string) {
 		const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
 		return this.tx.withTransaction(async (context) => {
@@ -546,11 +641,12 @@ export class PaymentDisputesService {
 	private async noteOnOrder(
 		order: Order,
 		record: PaymentDispute,
-		to: 'draft' | 'open' | 'won' | 'lost' | 'recovery' | 'writeOffAsked' | 'writtenOff',
+		to: 'draft' | 'open' | 'won' | 'lost' | 'recovery' | 'writeOffAsked' | 'writtenOff' | 'writeOffDeclined',
 		detail: Record<string, number>,
 		by: string | null,
 		at: string,
 		context: TransactionContext,
+		comment: string | null = null,
 	): Promise<void> {
 		const entry: OrderHistoryEntry = {
 			at,
@@ -559,7 +655,7 @@ export class PaymentDisputesService {
 			kind: 'dispute',
 			from: null,
 			to,
-			comment: null,
+			comment,
 			messages: [],
 			detail: { caseId: record.caseId, kind: record.kind, ...detail },
 		};

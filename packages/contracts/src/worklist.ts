@@ -30,6 +30,10 @@ export const WorklistKind = z.enum([
 	'layout_review',
 	'layout_waiting',
 	'document_release',
+	// Wallet brief W20 (approved 30 Nov): a PayPal dispute to confirm, and a write-off of what a customer owes after a
+	// lost dispute, waiting for a super admin.
+	'dispute_to_confirm',
+	'write_off_to_approve',
 ]);
 export type WorklistKind = z.infer<typeof WorklistKind>;
 

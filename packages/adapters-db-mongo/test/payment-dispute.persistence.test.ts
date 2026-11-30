@@ -81,6 +81,57 @@ describe.skipIf(!hasMongoEnv())('payment disputes persistence (integration, rs0)
 		expect((await repo.get(first.id, undefined))?.status).toBe('won');
 	});
 
+	it('lists lost cases whose write-off waits for a super admin, the oldest asked first (wallet brief W20)', async () => {
+		const close = {
+			outcome: 'lost',
+			on: '2026-12-18',
+			at: '2026-12-18T05:00:00.000Z',
+			voucherId: 'jv_close',
+			walletINR: 0,
+			advanceINR: 0,
+			creditNoteINR: 0,
+			receivableINR: 5_500,
+			differenceINR: 0,
+		};
+		const asked = (requestedAt: string, approvedAt: string | null) => ({
+			amountINR: 3_300,
+			reason: 'Unreachable',
+			requestedAt,
+			requestedBy: 'adm_1',
+			approvedAt,
+			approvedBy: approvedAt ? 'adm_super' : null,
+			on: approvedAt ? '2027-01-07' : null,
+			voucherId: approvedAt ? 'jv_9' : null,
+		});
+		const later = await repo.insert(
+			dispute({
+				caseId: 'PP-W-2',
+				status: 'lost',
+				close,
+				writeOff: asked('2027-01-06T05:00:00.000Z', null),
+			} as never),
+		);
+		const sooner = await repo.insert(
+			dispute({
+				caseId: 'PP-W-1',
+				status: 'lost',
+				close,
+				writeOff: asked('2027-01-05T05:00:00.000Z', null),
+			} as never),
+		);
+		await repo.insert(
+			dispute({
+				caseId: 'PP-W-3',
+				status: 'lost',
+				close,
+				writeOff: asked('2027-01-04T05:00:00.000Z', '2027-01-07T05:00:00.000Z'),
+			} as never),
+		);
+		await repo.insert(dispute({ caseId: 'PP-W-4', status: 'lost', close } as never));
+		expect((await repo.listWaitingWriteOffs(10)).map((d) => d.id)).toEqual([sooner.id, later.id]);
+		expect(await repo.listWaitingWriteOffs(1)).toHaveLength(1);
+	});
+
 	it('passes on any other write error unchanged', async () => {
 		await expect(repo.insert(dispute({ id: undefined as never, caseId: 'PP-X' }))).rejects.toThrow();
 	});

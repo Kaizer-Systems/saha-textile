@@ -88,6 +88,8 @@ function setup(options: Options = {}) {
 				[...records.values()].find((r) => r.caseId === caseId) ?? null,
 			listForOrder: async (orderId: string) => [...records.values()].filter((r) => r.orderId === orderId),
 			listOpen: async () => [...records.values()].filter((r) => r.status === 'draft' || r.status === 'open'),
+			listWaitingWriteOffs: async () =>
+				[...records.values()].filter((r) => r.status === 'lost' && !!r.writeOff && !r.writeOff.approvedAt),
 			save: async (record: PaymentDispute, version: number) => {
 				if (options.saveError) throw new Error(options.saveError);
 				const next = { ...record, version: version + 1 };
@@ -144,7 +146,20 @@ function setup(options: Options = {}) {
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
-	return { service, records, posted, held, released, moves, paymentsSaved, paid, logged, asked, history };
+	return {
+		service,
+		records,
+		posted,
+		held,
+		released,
+		moves,
+		paymentsSaved,
+		paid,
+		logged,
+		asked,
+		history,
+		orderUpdates,
+	};
 }
 
 const code = (promise: Promise<unknown>) =>
@@ -532,6 +547,109 @@ describe('after a lost dispute: what the customer owes', () => {
 				null,
 			),
 		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	const asking = {
+		amountINR: 10_600,
+		reason: 'Buyer abroad, no reply in 90 days',
+		requestedAt: '2027-01-06T05:00:00.000Z',
+		requestedBy: 'adm_2',
+		approvedAt: null,
+		approvedBy: null,
+		on: null,
+		voucherId: null,
+	};
+
+	it('puts drafts to confirm and write-offs waiting in the worklist’s Accounts rows (wallet brief W20)', async () => {
+		const { made, lost } = await lostOne({ superAdmin: true });
+		const draft = await made.service.open('ord_1', { ...open, caseId: 'PP-D-DRAFT' }, null, NOW);
+		made.records.set(draft.id, { ...draft, status: 'draft' });
+		made.records.set(lost.id, { ...lost, writeOff: asking });
+		const poster = { userId: 'adm_1', permissions: ['accounts.post'] } as never;
+		const order = { path: ['/order/details', 'ord_1'], query: {} };
+		expect(await made.service.worklistRows(poster)).toEqual([
+			{
+				id: `dispute_to_confirm:${draft.id}`,
+				kind: 'dispute_to_confirm',
+				needs: 'check',
+				area: 'accounts',
+				params: { caseId: 'PP-D-DRAFT', orderNumber: 'ST-2611-482190', symbol: '£', amount: 100 },
+				askedBy: null,
+				since: draft.createdAt,
+				open: order,
+				answerable: false,
+			},
+			{
+				id: `write_off_to_approve:${lost.id}`,
+				kind: 'write_off_to_approve',
+				needs: 'approve',
+				area: 'accounts',
+				params: {
+					amount: 10_600,
+					name: 'Emma',
+					orderNumber: 'ST-2611-482190',
+					caseId: 'PP-D-12345',
+					reason: asking.reason,
+				},
+				askedBy: 'adm_2',
+				since: asking.requestedAt,
+				open: order,
+				answerable: true,
+			},
+		]);
+		// Neither posting nor a super admin: nothing waits on them.
+		expect(await setup().service.worklistRows({ userId: 'adm_9', permissions: [] } as never)).toEqual([]);
+		expect(await setup().service.worklistRows(undefined)).toEqual([]);
+		// An order no longer found names the row by its number.
+		const gone = setup({ superAdmin: true, noOrder: true });
+		gone.records.set(lost.id, { ...lost, writeOff: asking });
+		expect((await gone.service.worklistRows(undefined))[0]?.params['name']).toBe('ST-2611-482190');
+	});
+
+	it('approves or declines a write-off from the worklist, super admins only (W20)', async () => {
+		const { made, lost } = await lostOne();
+		made.records.set(lost.id, { ...lost, writeOff: asking });
+		await expect(
+			made.service.answerWriteOff(lost.id, true, '', { userId: 'adm_2' } as never, NOW),
+		).rejects.toBeInstanceOf(ForbiddenException);
+		const owner = await lostOne({ superAdmin: true });
+		const boss = { userId: 'adm_owner' } as never;
+		expect(await code(owner.made.service.answerWriteOff(owner.lost.id, true, '', boss, NOW))).toBe(
+			'payment_dispute_write_off_not_asked',
+		);
+		owner.made.records.set(owner.lost.id, { ...owner.lost, writeOff: asking });
+		const declined = await owner.made.service.answerWriteOff(
+			owner.lost.id,
+			false,
+			' Try the buyer once more ',
+			boss,
+			NOW,
+		);
+		expect(declined.writeOff).toBeNull();
+		expect(owner.made.orderUpdates.at(-1)?.history.at(-1)).toMatchObject({
+			kind: 'dispute',
+			to: 'writeOffDeclined',
+			comment: 'Try the buyer once more',
+			detail: { caseId: 'PP-D-12345', amountINR: 10_600 },
+		});
+		expect(owner.made.logged.at(-1)?.[1]).toBe('paymentDispute.writeOffDeclined');
+		// Asked again, and declined with no words: the History keeps no comment.
+		owner.made.records.set(owner.lost.id, {
+			...(owner.made.records.get(owner.lost.id) as PaymentDispute),
+			writeOff: asking,
+		});
+		await owner.made.service.answerWriteOff(owner.lost.id, false, '  ', undefined, NOW);
+		expect(owner.made.orderUpdates.at(-1)?.history.at(-1)).toMatchObject({ comment: null, by: null });
+		// Asked once more, and approved: posted today, as the popup's approval is.
+		owner.made.records.set(owner.lost.id, {
+			...(owner.made.records.get(owner.lost.id) as PaymentDispute),
+			writeOff: asking,
+		});
+		const approved = await owner.made.service.answerWriteOff(owner.lost.id, true, '', boss, NOW);
+		expect(approved.writeOff).toMatchObject({ approvedBy: 'adm_owner', on: '2026-11-30' });
+		expect(await code(owner.made.service.answerWriteOff(owner.lost.id, false, 'again', boss, NOW))).toBe(
+			'payment_dispute_write_off_not_asked',
+		);
 	});
 
 	it('writes off what is left: asked with a reason, approved by a super admin, posted in its month', async () => {

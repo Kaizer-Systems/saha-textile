@@ -43,6 +43,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PageGoLiveService } from '../page-builder/page-go-live.service';
 import { CashMovesService } from '../cash/cash-moves.service';
+import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
@@ -92,6 +93,10 @@ export class WorklistService {
 		@Optional()
 		@Inject(DOCUMENT_LOCK_REPOSITORY)
 		private readonly locks: Pick<DocumentLockRepository, 'heldBy'> | null = null,
+		/** Wallet brief W20: PayPal disputes to confirm and write-offs to approve (the Accounts tab). */
+		@Optional()
+		@Inject(PaymentDisputesService)
+		private readonly disputes: Pick<PaymentDisputesService, 'worklistRows' | 'answerWriteOff'> | null = null,
 	) {}
 
 	/** N2: where a page layout opens: its page in the builder. */
@@ -310,6 +315,8 @@ export class WorklistService {
 		if ((may('cash.count') || may('cash.manage')) && this.cashMoves)
 			out.push(...(await this.cashMoves.rows(principal, now)));
 		out.push(...(await this.layoutRows(principal)), ...(await this.releaseRows(principal)));
+		// W20: each row checks its own permission (posting to the books, or a super admin).
+		if (this.disputes) out.push(...(await this.disputes.worklistRows(principal)));
 		return out.sort((a, b) => b.since.localeCompare(a.since));
 	}
 
@@ -530,6 +537,11 @@ export class WorklistService {
 				{ approve, reason: reason || '', version: Number(t.params['version']) },
 				principal,
 			);
+			return { done: true };
+		}
+		// Wallet brief W20: ✓ approves a write-off; ✕ declines it with the reason, kept in the order's History.
+		if (kind === 'write_off_to_approve' && ref && this.disputes) {
+			await this.disputes.answerWriteOff(ref, approve, reason, principal);
 			return { done: true };
 		}
 		// Brief 26 B5: a deposit or a move made by someone else.

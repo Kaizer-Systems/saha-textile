@@ -25,7 +25,7 @@ describe('the worklist', () => {
 		expect(contracts.WorklistKind).toBe(WorklistKind);
 	});
 
-	it('knows seventeen kinds of item today (N2 transfers, claims, layouts and releases, B7 setup steps, B4-B5 cash)', () => {
+	it('knows nineteen kinds of item today (N2 transfers, claims, layouts and releases, B7 setup steps, B4-B5 cash, W20 disputes)', () => {
 		expect(WorklistKind.options).toEqual([
 			'attendance_change',
 			'leave_asked',
@@ -44,6 +44,8 @@ describe('the worklist', () => {
 			'layout_review',
 			'layout_waiting',
 			'document_release',
+			'dispute_to_confirm',
+			'write_off_to_approve',
 		]);
 	});
 

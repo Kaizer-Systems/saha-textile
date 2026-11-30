@@ -11,6 +11,8 @@ export interface PaymentDisputeRepository {
 	listForOrder(orderId: string): Promise<PaymentDispute[]>;
 	/** Drafts and open disputes, oldest first (the staff worklist and the year-end list). */
 	listOpen(limit: number): Promise<PaymentDispute[]>;
+	/** Wallet brief W20: lost cases whose write-off waits for a super admin, the oldest asked first. */
+	listWaitingWriteOffs(limit: number): Promise<PaymentDispute[]>;
 	/** Refused with `payment_dispute_changed` when someone saved it since `expectedVersion`; saves version + 1. */
 	save(dispute: PaymentDispute, expectedVersion: number, context?: TransactionContext): Promise<PaymentDispute>;
 }

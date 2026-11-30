@@ -20,6 +20,7 @@
 			<input
 				class="form-control"
 				id="bp_file"
+				ngbAutofocus
 				type="file"
 				accept=".csv,.tsv,.txt,text/csv,.xlsx,.xls"
 				(change)="readFile($any($event.target).files?.[0])"

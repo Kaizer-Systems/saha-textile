@@ -85,7 +85,7 @@
 							<a [routerLink]="['/order/details', row.orderId]">{{ row.parcelNumber }}</a>
 							} @else {
 							<select
-								class="form-select form-select-sm"
+								class="form-select form-select-sm w-auto"
 								[attr.aria-label]="'bp_reason_pick' | transloco"
 								[disabled]="!canEdit() || busy()"
 								[ngModel]="reasonOf(row)"

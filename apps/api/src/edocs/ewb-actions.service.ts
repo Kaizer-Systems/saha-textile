@@ -217,6 +217,7 @@ export class EWayBillActionsService {
 		by: string,
 		now: Date,
 		principal: AuthenticatedPrincipal | undefined,
+		where: { place: string | null; remainingKm: number | null },
 	): Promise<EWayBillActions> {
 		await this.repo.replace(next);
 		if (write.byHand) await this.logged(doc, action, by, 'manual', true, null, null, null);
@@ -228,6 +229,7 @@ export class EWayBillActionsService {
 			ewbNumber: next.ewbNumber as string,
 			validUntil: next.status === 'cancelled' ? null : next.validUntil,
 			vehicleOrDocumentNo: part ? (part.vehicleNo ?? part.transportDocNo) : null,
+			...where,
 			reason: write.reason,
 			remark: write.remark,
 			byHand: write.byHand,
@@ -274,7 +276,7 @@ export class EWayBillActionsService {
 			validUntil: answer?.validUntil ?? write.validUntil ?? doc.validUntil,
 			portalPdfId: write.portalPdfId ?? doc.portalPdfId,
 		});
-		return this.saved(doc, next, 'partB', write, by, now, principal);
+		return this.saved(doc, next, 'partB', write, by, now, principal, { place: write.fromPlace, remainingKm: null });
 	}
 
 	/** EW3: a longer validity, from where the goods are now; by hand the portal's new date, connected the system's. */
@@ -318,7 +320,10 @@ export class EWayBillActionsService {
 			validUntil: answer ? answer.validUntil : write.validUntil,
 			portalPdfId: write.portalPdfId ?? doc.portalPdfId,
 		});
-		return this.saved(doc, next, 'extend', write, by, now, principal);
+		return this.saved(doc, next, 'extend', write, by, now, principal, {
+			place: write.place,
+			remainingKm: write.remainingKm,
+		});
 	}
 
 	/** EW4: cancelled within 24 hours; the number is never used again, and the order or transfer needs a new one. */
@@ -340,6 +345,6 @@ export class EWayBillActionsService {
 			status: 'cancelled',
 			cancellation: { reason: write.reason, remark: write.remark, at: now.toISOString(), by },
 		});
-		return this.saved(doc, next, 'cancel', write, by, now, principal);
+		return this.saved(doc, next, 'cancel', write, by, now, principal, { place: null, remainingKm: null });
 	}
 }

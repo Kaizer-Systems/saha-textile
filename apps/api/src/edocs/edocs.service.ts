@@ -47,6 +47,10 @@ export interface EWayBillChange {
 	ewbNumber: string;
 	validUntil: string | null;
 	vehicleOrDocumentNo: string | null;
+	/** Where the goods were: the new vehicle's starting place (Update vehicle) or where they are now (Extend). */
+	place: string | null;
+	/** Extend: the distance still to go. */
+	remainingKm: number | null;
 	reason: string;
 	remark: string;
 	byHand: boolean;

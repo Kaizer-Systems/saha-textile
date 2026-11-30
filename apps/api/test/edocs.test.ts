@@ -85,6 +85,15 @@ class MemoryEDocs implements EDocRepository {
 	async findActive(kind: 'eInvoice' | 'eWayBill', documentId: string) {
 		return this.docs.find((d) => d.kind === kind && d.documentId === documentId && d.status === 'active') ?? null;
 	}
+	async findActiveByOrder(kind: 'eInvoice' | 'eWayBill', orderId: string) {
+		return this.docs.find((d) => d.kind === kind && d.orderId === orderId && d.status === 'active') ?? null;
+	}
+	async eWayBillsEnding(from: string, to: string, limit: number) {
+		return this.docs
+			.filter((d) => d.kind === 'eWayBill' && d.status === 'active' && !!d.validUntil)
+			.filter((d) => (d.validUntil as string) > from && (d.validUntil as string) <= to)
+			.slice(0, limit);
+	}
 	async findById(id: string) {
 		return this.docs.find((d) => d.id === id) ?? null;
 	}

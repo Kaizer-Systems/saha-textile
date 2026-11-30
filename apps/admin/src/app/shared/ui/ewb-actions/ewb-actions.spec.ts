@@ -56,9 +56,11 @@ function setup(
 ) {
 	const gateway = {
 		eWayBillActions: vi.fn(() => of(view)),
-		updatePartB: vi.fn(() => of(actions())),
-		extendEWayBill: vi.fn(() => of(actions())),
-		cancelEWayBill: vi.fn(() => of(actions({ document: { ...actions().document, status: 'cancelled' } }))),
+		updatePartB: vi.fn((_id: string, _write: object) => of(actions())),
+		extendEWayBill: vi.fn((_id: string, _write: object) => of(actions())),
+		cancelEWayBill: vi.fn((_id: string, _write: object) =>
+			of(actions({ document: { ...actions().document, status: 'cancelled' } })),
+		),
 	};
 	const ref = { close: vi.fn(), dismiss: vi.fn() };
 	const picker = {

@@ -1072,6 +1072,8 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 		ewbNumber: '341012345678',
 		validUntil: '2026-11-26T18:29:59.000Z',
 		vehicleOrDocumentNo: 'WB26C7781',
+		place: 'Barasat',
+		remainingKm: null,
 		reason: 'breakdown',
 		remark: '',
 		byHand: true,

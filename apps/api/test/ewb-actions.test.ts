@@ -145,6 +145,8 @@ describe('Update vehicle (EW2)', () => {
 			transferId: null,
 			action: 'partB',
 			vehicleOrDocumentNo: 'WB02AK4410',
+			place: 'Kharagpur',
+			remainingKm: null,
 			validUntil: '2026-12-03T18:29:59.000Z',
 			reason: 'breakdown',
 			byHand: true,
@@ -248,7 +250,12 @@ describe('Extend (EW3)', () => {
 			205,
 			'WB02AK4410',
 		]);
-		expect(changes[0]).toMatchObject({ action: 'extend', validUntil: '2026-12-05T18:29:59.000Z' });
+		expect(changes[0]).toMatchObject({
+			action: 'extend',
+			validUntil: '2026-12-05T18:29:59.000Z',
+			place: 'Baleshwar',
+			remainingKm: 205,
+		});
 	});
 
 	it('by hand, held in transit or by rail: the portal’s date is saved; without one it is refused', async () => {
@@ -316,7 +323,13 @@ describe('Cancel (EW4)', () => {
 			status: 'cancelled',
 			cancellation: { reason: 'orderCancelled', remark: 'Customer cancelled', by: 'usr_owner' },
 		});
-		expect(changes[0]).toMatchObject({ action: 'cancel', validUntil: null, reason: 'orderCancelled' });
+		expect(changes[0]).toMatchObject({
+			action: 'cancel',
+			validUntil: null,
+			reason: 'orderCancelled',
+			place: null,
+			remainingKm: null,
+		});
 		expect([view.partB.why, view.cancel.why]).toEqual(['cancelled', 'cancelled']);
 	});
 

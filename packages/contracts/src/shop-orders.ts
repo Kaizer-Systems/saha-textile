@@ -95,6 +95,22 @@ export const ShopOrderView = ShopOrderSummary.extend({
 	orderItems: z.number().int().nonnegative().default(0),
 	shippedItems: z.number().int().nonnegative().default(0),
 	deliveredItems: z.number().int().nonnegative().default(0),
+	/**
+	 * SC4 (delivery charges brief, approved 2026-11-30): the extra delivery staff charged when they split the order, one
+	 * line per parcel it pays for ("Extra delivery, parcel 2"), in the currency paid. Not counted in `total`.
+	 */
+	extraDelivery: z
+		.array(z.object({ parcel: z.number().int().positive(), amount: z.number().nonnegative() }))
+		.default([]),
+	/** What has been paid so far, in the currency paid; null on orders kept before they had a balance. */
+	paid: z.number().nonnegative().nullable().default(null),
+	/** What is still to pay (0 when paid up), in the currency paid. */
+	stillToPay: z.number().nonnegative().default(0),
+	/** Q2: the payment request open now: the pay page its email and SMS link to, and what it asks for. */
+	payRequest: z
+		.object({ url: z.string(), amount: z.number().positive(), currency: z.string().length(3) })
+		.nullable()
+		.default(null),
 });
 export type ShopOrderView = z.infer<typeof ShopOrderView>;
 

@@ -1,5 +1,5 @@
 import { Order } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { OrdersService } from '../src/orders/orders.service';
 import { shopOrderSummary, shopOrderView } from '../src/orders/shop-order-view';
@@ -195,5 +195,128 @@ describe('a shopper’s own orders (bundle builder brief E05–E06)', () => {
 		const half = { ...parcel, id: 'shp_2', lineIds: [] as string[] };
 		expect(shopOrderSummary(order, [parcel, half] as never).split).toMatchObject({ total: view.orderItems });
 		expect(shopOrderSummary(order, [parcel] as never).split).toMatchObject({ shipped: 1 });
+	});
+});
+
+describe('the shopper’s order page: extra delivery, what is paid and still to pay (delivery charges brief SC4, Q2)', () => {
+	const parcel = (number: string, extraDeliveryINR: number) => ({
+		id: `shp_${number}`,
+		orderId: order.id,
+		number: `ST-2611-482190/P${number}`,
+		lineIds: ['p'],
+		mode: 'manual',
+		provider: null,
+		courierName: 'DTDC',
+		trackingNumber: `D${number}`,
+		trackingUrl: null,
+		shippedOn: '2026-11-25',
+		deliveredOn: null,
+		pod: null,
+		events: [],
+		status: 'shipped',
+		extraDeliveryINR,
+		createdBy: null,
+		createdAt: '2026-11-25T05:00:00.000Z',
+	});
+	const balance = (paidINR: number, dueINR: number) => ({
+		goodsINR: 50500,
+		couponINR: 500,
+		shippingINR: 150,
+		totalINR: 50150,
+		paidINR,
+		dueINR,
+		paidAheadINR: 0,
+	});
+	const request = (over: Record<string, unknown>) => ({
+		id: 'prq_1',
+		orderId: order.id,
+		number: 'ST-2611-482190/Q1',
+		gateway: 'ccavenue',
+		currency: 'INR',
+		amount: 150,
+		amountINR: 150,
+		rateFromINR: 1,
+		markupPercent: 0,
+		gatewayRequestId: null,
+		gatewayUrl: null,
+		tokenHash: 'h',
+		ourUrl: 'https://sahatextile.com/pay/abc12',
+		sentTo: { email: null, mobile: null },
+		expiresAt: '2999-01-01T00:00:00.000Z',
+		status: 'active',
+		createdBy: 'staff_1',
+		createdAt: '2026-11-30T10:00:00.000Z',
+		...over,
+	});
+	const service = (saved: Order, requests: unknown[] | null) => {
+		const svc = new OrdersService(
+			...(Array.from({ length: 6 }, () => ({}) as never) as unknown as ConstructorParameters<
+				typeof OrdersService
+			>),
+		);
+		const listByOrder = vi.fn(async () => requests);
+		Object.assign(svc, {
+			orders: { findByOrderNumber: async () => saved },
+			shipments: { listByOrder: async () => [parcel('1', 150), parcel('2', 0)] },
+			paymentRequests: requests ? { listByOrder } : null,
+		});
+		return { svc, listByOrder };
+	};
+
+	it('names the parcel each extra charge pays for, and what is paid and still to pay, in rupees', () => {
+		const due = Order.parse({ ...order, balance: balance(50000, 150) });
+		const view = shopOrderView(due, [parcel('1', 150), parcel('2', 0), parcel('3', 99.5)] as never);
+		expect(view.extraDelivery).toEqual([
+			{ parcel: 2, amount: 150 },
+			{ parcel: 4, amount: 99.5 },
+		]);
+		expect(view).toMatchObject({ paid: 50000, stillToPay: 150, payRequest: null, total: 50000 });
+	});
+
+	it('turns the rupee figures into the currency paid at the order’s own rate', () => {
+		const pounds = Order.parse({
+			...order,
+			currency: 'GBP',
+			totalINR: 10600,
+			totalPaid: 100,
+			balance: { ...balance(10600, 150), totalINR: 10750 },
+		});
+		expect(shopOrderView(pounds, [parcel('1', 150)] as never)).toMatchObject({
+			extraDelivery: [{ parcel: 2, amount: 1.42 }],
+			paid: 100,
+			stillToPay: 1.42,
+		});
+	});
+
+	it('shows nothing paid or due on an order kept before balances, and reads a ₹0 order at 1:1', () => {
+		expect(shopOrderView(order)).toMatchObject({ extraDelivery: [], paid: null, stillToPay: 0, payRequest: null });
+		const free = Order.parse({ ...order, totalINR: 0, totalPaid: 0, balance: { ...balance(0, 150), totalINR: 0 } });
+		expect(shopOrderView(free, [parcel('1', 150)] as never).extraDelivery).toEqual([{ parcel: 2, amount: 150 }]);
+	});
+
+	it('offers the newest open request’s pay page while something is due, and none that ran out or has no link', async () => {
+		const due = Order.parse({ ...order, balance: balance(50000, 150) });
+		const { svc } = service(due, [
+			request({ id: 'old', createdAt: '2026-11-29T10:00:00.000Z', ourUrl: 'https://sahatextile.com/pay/old' }),
+			request({ id: 'new', amount: 120 }),
+			request({ id: 'paid', status: 'paid', createdAt: '2026-12-01T00:00:00.000Z' }),
+			request({ id: 'gone', expiresAt: '2026-11-30T11:00:00.000Z', createdAt: '2026-12-01T00:00:00.000Z' }),
+			request({ id: 'unlinked', ourUrl: null, createdAt: '2026-12-01T00:00:00.000Z' }),
+		]);
+		const view = await svc.shopView('cus_1', 'ST-2611-482190');
+		expect(view.payRequest).toEqual({ url: 'https://sahatextile.com/pay/abc12', amount: 120, currency: 'INR' });
+		expect(view.extraDelivery).toEqual([{ parcel: 2, amount: 150 }]);
+	});
+
+	it('asks for no request when nothing is due, and offers none when there is none open or no store to ask', async () => {
+		const paidUp = Order.parse({ ...order, balance: balance(50150, 0) });
+		const asked = service(paidUp, [request({})]);
+		expect((await asked.svc.shopView('cus_1', 'ST-2611-482190')).payRequest).toBeNull();
+		expect(asked.listByOrder).not.toHaveBeenCalled();
+		const due = Order.parse({ ...order, balance: balance(50000, 150) });
+		expect(
+			(await service(due, [request({ status: 'cancelled' })]).svc.shopView('cus_1', 'x')).payRequest,
+		).toBeNull();
+		expect((await service(due, null).svc.shopView('cus_1', 'x')).payRequest).toBeNull();
 	});
 });

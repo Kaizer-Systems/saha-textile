@@ -14,6 +14,7 @@ import {
 	type OrderRepository,
 	type PageQuery,
 	type Paginated,
+	type PaymentRequestRepository,
 	type ProductRepository,
 	type PromotionRepository,
 	type ShipmentRepository,
@@ -30,6 +31,7 @@ import { shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	CURRENCY_REPOSITORY,
 	ORDER_REPOSITORY,
+	PAYMENT_REQUEST_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PROMOTION_REPOSITORY,
 	SHIPMENT_REPOSITORY,
@@ -60,6 +62,10 @@ export class OrdersService {
 		@Optional()
 		@Inject(SHIPMENT_REPOSITORY)
 		private readonly shipments: Pick<ShipmentRepository, 'listByOrder'> | null = null,
+		/** Q2 (delivery charges brief): the order's payment requests, for the Pay button while one is open. */
+		@Optional()
+		@Inject(PAYMENT_REQUEST_REPOSITORY)
+		private readonly paymentRequests: Pick<PaymentRequestRepository, 'listByOrder'> | null = null,
 	) {}
 
 	/**
@@ -171,7 +177,31 @@ export class OrdersService {
 		const order =
 			(await this.orders.findByOrderNumber(typed)) ?? (await this.orders.findByOrderNumber(typed.toUpperCase()));
 		const own = ownOrder(order, userId);
-		return shopOrderView(own, (await this.shipments?.listByOrder(own.id)) ?? []);
+		return shopOrderView(own, (await this.shipments?.listByOrder(own.id)) ?? [], await this.openRequest(own));
+	}
+
+	/**
+	 * Q2: the payment request open now on the shopper's own order, newest first: its pay page (the link its email and SMS
+	 * carry) and what it asks for. None when nothing is due, or the request has no link of ours.
+	 */
+	private async openRequest(order: Order): Promise<ShopOrderView['payRequest']> {
+		if (!order.balance?.dueINR) return null;
+		const now = Date.now();
+		const open = ((await this.paymentRequests?.listByOrder(order.id)) ?? [])
+			.flatMap((request) =>
+				request.status === 'active' && request.ourUrl && Date.parse(request.expiresAt) > now
+					? [
+							{
+								url: request.ourUrl,
+								amount: request.amount,
+								currency: request.currency,
+								at: request.createdAt,
+							},
+						]
+					: [],
+			)
+			.sort((a, b) => b.at.localeCompare(a.at))[0];
+		return open ? { url: open.url, amount: open.amount, currency: open.currency } : null;
 	}
 
 	listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>> {

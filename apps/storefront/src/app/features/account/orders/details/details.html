@@ -286,13 +286,43 @@
 								{{ 'shipping' | transloco }}
 								<span>{{ money(o.shipping, o.currency) }}</span>
 							</li>
+							@for (extra of o.extraDelivery; track extra.parcel) {
+							<li>
+								{{ 'my_order_extra_delivery' | transloco: { n: extra.parcel } }}
+								<span>{{ money(extra.amount, o.currency) }}</span>
+							</li>
+							}
 							<li class="st-order-total">
 								{{ 'my_order_total_incl_gst' | transloco }}
-								<span>{{ money(o.total, o.currency) }}</span>
+								<span>{{ money(total(), o.currency) }}</span>
 							</li>
 						</ul>
+						@if (balance(); as b) {
+						<ul class="mt-2">
+							<li>
+								{{ 'my_order_paid' | transloco }}
+								<span>{{ money(b.paid, o.currency) }}</span>
+							</li>
+							<li>
+								{{ 'my_order_still_to_pay' | transloco }}
+								<span>{{ money(b.due, o.currency) }}</span>
+							</li>
+						</ul>
+						}
 					</div>
-					@if (saved()) {
+					@if (dueNote().length) {
+					<p class="st-order-note mt-1">
+						@for (sentence of dueNote(); track sentence.key) { {{ sentence.key | transloco: sentence.params
+						}} }
+					</p>
+					} @if (o.payRequest; as request) {
+					<a
+						class="btn theme-bg-color btn-md fw-bold text-light w-100"
+						[href]="request.url"
+					>
+						{{ 'chk_pay_amount' | transloco: { amount: payAmount() } }}
+					</a>
+					} @if (saved()) {
 					<p class="st-order-saved">
 						<i
 							class="ri-price-tag-3-line"

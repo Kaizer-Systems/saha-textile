@@ -14,7 +14,46 @@ import { OrderLines } from '../order-lines/order-lines';
 import { orderMoney, orderPill } from '../order-money';
 import { isSplit, parcelBlocks, splitFact, wherePieces } from '../order-parcels';
 
-import type { OrderStatus, ShopOrderLine } from '@saha-textile/contracts';
+import type { OrderStatus, ShopOrderLine, ShopOrderView } from '@saha-textile/contracts';
+
+/** A sentence's or a button's amount (SC4): "₹150", "₹150.50" with paise, "£1.42"; no space, no needless ".00". */
+export function shortMoney(amount: number, currency: string): string {
+	const digits = Number.isInteger(Math.round(amount * 100) / 100) ? 0 : 2;
+	const fraction = { minimumFractionDigits: digits, maximumFractionDigits: digits };
+	if (currency === 'INR') return `₹${amount.toLocaleString('en-IN', fraction)}`;
+	try {
+		return new Intl.NumberFormat('en-GB', { style: 'currency', currency, ...fraction }).format(amount);
+	} catch {
+		return `${currency} ${amount.toFixed(digits)}`;
+	}
+}
+
+/** One sentence of the Summary's "Still to pay" note, as a translation key and its words. */
+export interface DueSentence {
+	key: string;
+	params: Record<string, string>;
+}
+
+/**
+ * SC4 (delivery charges brief, approved 2026-11-30): why something is still to pay and how. A split's extra delivery
+ * reads as drawn ("Your order is coming in two parcels, and the second one carries ₹150 extra for delivery."), or, for
+ * a third parcel or more than one charge, as the later parcels; then, while a payment request is open, that its link
+ * went by email and SMS.
+ */
+export function dueSentences(order: ShopOrderView): DueSentence[] {
+	const out: DueSentence[] = [];
+	const extra = order.extraDelivery;
+	if (extra.length) {
+		const amount = shortMoney(
+			extra.reduce((sum, row) => sum + row.amount, 0),
+			order.currency,
+		);
+		const second = extra.length === 1 && extra.every((row) => row.parcel === 2) && order.parcels.length <= 2;
+		out.push({ key: second ? 'my_order_extra_due_second' : 'my_order_extra_due_later', params: { amount } });
+	}
+	if (order.payRequest) out.push({ key: 'my_order_link_sent', params: {} });
+	return out;
+}
 
 /**
  * One of the shopper's own orders (bundle builder brief E05, approved 2026-11-22): the steps so far, every line with
@@ -78,6 +117,31 @@ export class OrderDetails {
 	readonly saved = computed(() => {
 		const order = this.order();
 		return order ? orderSaved(order) : 0;
+	});
+
+	/** SC4: the Summary's total with the extra delivery a split added (the order's own total leaves it out). */
+	readonly total = computed(() => {
+		const order = this.order();
+		if (!order) return 0;
+		return Math.round((order.total + order.extraDelivery.reduce((sum, row) => sum + row.amount, 0)) * 100) / 100;
+	});
+
+	/** SC4: Paid and Still to pay, while something is still due on an order that was paid for. */
+	readonly balance = computed(() => {
+		const order = this.order();
+		return order?.paid && order.stillToPay > 0 ? { paid: order.paid, due: order.stillToPay } : null;
+	});
+
+	/** SC4: the plain sentence under Still to pay. */
+	readonly dueNote = computed(() => {
+		const order = this.order();
+		return order && this.balance() ? dueSentences(order) : [];
+	});
+
+	/** Q2: the Pay button's words, "Pay ₹150", while a payment request is open. */
+	readonly payAmount = computed(() => {
+		const request = this.order()?.payRequest;
+		return request ? shortMoney(request.amount, request.currency) : null;
 	});
 
 	/** A phone number as a dialable link: digits and the leading plus only. */

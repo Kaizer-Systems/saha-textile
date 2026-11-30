@@ -97,13 +97,40 @@ function cancelledBecause(order: Order): Pick<ShopOrderView, 'cancelReason' | 's
 	return { cancelReason: cancel?.detail['reason'] === 'notPaid' ? 'notPaid' : null, soldTitles: [] };
 }
 
+/**
+ * SC4: the order's rupee balance in the currency paid, at the rate the order itself was priced at (what its total in
+ * rupees came to in the currency paid; 1 for a rupee order).
+ */
+function inCurrencyPaid(order: Order): (inr: number) => number {
+	const perINR = order.totalINR > 0 ? order.totalPaid / order.totalINR : 1;
+	return (inr) => round2(inr * perINR);
+}
+
+/**
+ * SC4: a split's extra delivery charge is kept on the parcel that left when staff split the order, and pays for the
+ * next one to leave: the charge on parcel 1 reads "Extra delivery, parcel 2".
+ */
+function extraDeliveryOf(
+	shipments: readonly Shipment[],
+	money: (inr: number) => number,
+): ShopOrderView['extraDelivery'] {
+	return shipments.flatMap((shipment, index) =>
+		shipment.extraDeliveryINR > 0 ? [{ parcel: index + 2, amount: money(shipment.extraDeliveryINR) }] : [],
+	);
+}
+
 /** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
-export function shopOrderView(order: Order, shipments: readonly Shipment[] = []): ShopOrderView {
+export function shopOrderView(
+	order: Order,
+	shipments: readonly Shipment[] = [],
+	payRequest: ShopOrderView['payRequest'] = null,
+): ShopOrderView {
 	const progress = shipmentProgress(order.lines, shipments);
 	const delivery = order.addresses?.delivery ?? null;
 	const phone = delivery?.mobile ? `+${delivery.mobile.countryCallingCode} ${delivery.mobile.number}` : null;
 	const goods = round2(order.lines.reduce((sum, row) => sum + row.lineTotalPaid, 0));
 	const shipping = order.shipping?.value ?? 0;
+	const money = inCurrencyPaid(order);
 	return {
 		...shopOrderSummary(order, shipments),
 		lines: order.lines.map((row) => line(order, row)),
@@ -140,5 +167,10 @@ export function shopOrderView(order: Order, shipments: readonly Shipment[] = [])
 		orderItems: progress.orderItems,
 		shippedItems: progress.shippedItems,
 		deliveredItems: progress.deliveredItems,
+		// SC4 + Q2: the extra delivery, what is paid and still to pay, and the pay page of a request open now.
+		extraDelivery: extraDeliveryOf(shipments, money),
+		paid: order.balance ? money(order.balance.paidINR) : null,
+		stillToPay: order.balance ? money(order.balance.dueINR) : 0,
+		payRequest,
 	};
 }

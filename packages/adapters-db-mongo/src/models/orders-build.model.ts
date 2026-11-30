@@ -98,11 +98,14 @@ const ShipmentSchema = new Schema<OrdersBuildDoc>(
 		courierName: { type: String, required: true },
 		/** Lower-case tracking number, for the orders list search. */
 		trackingKey: { type: String, required: true },
+		/** Declared so the month-end shipping read (MS1) can filter on it: a loose schema drops undeclared filters. */
+		shippedOn: { type: String },
 		createdAt: { type: String, required: true },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Shipment },
 );
 ShipmentSchema.index({ orderId: 1, createdAt: 1 });
+ShipmentSchema.index({ shippedOn: 1 });
 ShipmentSchema.index({ trackingKey: 1 });
 ShipmentSchema.index({ courierName: 1 });
 

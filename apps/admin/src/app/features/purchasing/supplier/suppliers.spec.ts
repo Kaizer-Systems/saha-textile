@@ -117,6 +117,7 @@ const row = (over: Partial<SupplierListRow> = {}): SupplierListRow => ({
 	email: null,
 	paymentTermsDays: 30,
 	usesItemCodes: true,
+	deliversParcels: false,
 	notes: null,
 	active: true,
 	taxType: 'inter_state',

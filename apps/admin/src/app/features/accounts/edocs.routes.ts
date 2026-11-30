@@ -62,6 +62,11 @@ export default [
 		path: 'settlements',
 		loadComponent: () => import('./settlements/settlements-page').then((m) => m.SettlementsPage),
 	},
+	// Split-charge brief MS1 (Q5 A): month-end shipping, charged against paid.
+	{
+		path: 'shipping',
+		loadComponent: () => import('./delivery-bills/shipping-month-page').then((m) => m.ShippingMonthPage),
+	},
 	{ path: 'banks', loadComponent: () => import('./banks/banks-list').then((m) => m.BanksListPage) },
 	{ path: 'banks/new', loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage) },
 	{ path: 'banks/:id/edit', loadComponent: () => import('./banks/bank-form').then((m) => m.BankFormPage) },

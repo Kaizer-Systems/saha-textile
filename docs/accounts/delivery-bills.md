@@ -1,0 +1,61 @@
+---
+title: Delivery partners' bills and month-end shipping
+description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-11-30'
+search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
+source_of_truth:
+    - packages/contracts/src/delivery-bills.ts
+    - packages/core-domain/src/invoicing/delivery-bill-rules.ts
+    - packages/adapters-db-mongo/src/repositories/bill-parcels.repository.ts
+    - apps/api/src/delivery-bills/delivery-bills.service.ts
+    - apps/api/src/delivery-bills/delivery-bills.controller.ts
+    - apps/admin/src/app/features/accounts/delivery-bills/shipping-month-page.ts
+    - apps/admin/src/app/features/accounts/delivery-bills/bill-parcels.ts
+---
+
+# Delivery partners' bills and month-end shipping
+
+A delivery partner (Shiprocket, an offline courier, any added later) bills us as an ordinary expense bill to Courier charges. Linking that bill to our parcels is a step after posting, and it posts nothing. The month-end page only reads the books.
+
+## A delivery partner (DB3)
+
+A supplier is marked once on its record with **Delivers our parcels** (`Supplier.deliversParcels`). Only such a supplier's posted bills can be linked to parcels, and only they count on the month-end page.
+
+## Parcels on a bill (DB1, DB2)
+
+One link per expense bill (`billParcels`), itemised or kept as one sum:
+
+- **The partner's list.** A CSV read in the browser (an Excel file is saved as CSV first). Its tracking-number and amount columns are picked once per partner and remembered (`deliveryListColumns`). Each row is matched to our parcel by tracking number; case, spaces, dashes and a spreadsheet's leading apostrophe don't count.
+- **By hand.** Parcels sent in the bill's month and the one before that no bill lists yet, each with what the bill charged for it.
+- **A row that matches no parcel** gets a reason: return to us (RTO), return pickup, weight difference, cash-collection charge, or other with a note. A new upload of the same list keeps the reasons given.
+- **The sums.** The card counts matched rows and rows with a reason, and says whether the rows add up to the bill's taxable value.
+- **Kept as one sum.** The bill isn't split by parcel. It counts in full for its month and partner, and that partner's parcels that month show as paid in a bill kept as one sum (the parcel's typed courier names the partner).
+
+Every change is versioned (`bill_parcels_changed` when someone saved first) and written to the audit log under the bill.
+
+## Month-end shipping (MS1)
+
+Accounts › Shipping: charged and paid, for the month picked:
+
+- **Charged to customers.** The delivery charge on our issued tax invoices, taken out at each invoice's highest line rate, plus split charges billed on a debit note, with the output GST.
+- **Paid to delivery partners.** Their posted bills dated in the month, before GST, with the input GST.
+- **Shipping we paid for.** Paid less charged, before GST; and the GST difference.
+- **By delivery partner.** Each bill, how many of its rows matched, and how it was matched.
+- **By parcel.** What the customer was charged (a split's extra charge marked, "due" until the next parcel bills it), what the bill says, and the difference.
+- **Parcels on no bill yet** are counted and listed on a click. Export gives the by-parcel table.
+
+## API
+
+| Method | Path                                                                      | Permission       |
+| ------ | ------------------------------------------------------------------------- | ---------------- |
+| GET    | `/admin/expense-bills/:id/parcels`, `…/parcels/candidates`                | `accounts.index` |
+| POST   | `/admin/expense-bills/:id/parcels/upload`, `…/pick`, `…/reason`, `…/mode` | `accounts.edit`  |
+| GET    | `/admin/accounts/shipping-month?month=YYYY-MM`                            | `accounts.index` |
+
+Refusals: `bill_parcels_bill_not_posted`, `bill_parcels_not_delivery_partner`, `bill_parcels_changed`, `bill_parcels_parcel_unknown`, `bill_parcels_row_unknown`.
+
+## Collections
+
+`billParcels`: one per expense bill (unique `expenseBillId`), indexed by month and by the parcels its rows list. `deliveryListColumns`: one per partner, keyed by supplier id.

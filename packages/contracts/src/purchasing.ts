@@ -127,6 +127,8 @@ export const Supplier = z.object({
 	email: z.string().nullable(),
 	paymentTermsDays: z.number().int().nonnegative(),
 	usesItemCodes: z.boolean(),
+	/** Split-charge brief DB3: a delivery partner: its bills can be matched to parcels and it shows on month-end shipping. */
+	deliversParcels: z.boolean().default(false),
 	notes: z.string().nullable(),
 	active: z.boolean(),
 	taxType: PurchaseTaxType,
@@ -161,6 +163,8 @@ export const SupplierWrite = z
 			.default(null),
 		paymentTermsDays: z.number().int().min(0).max(365),
 		usesItemCodes: z.boolean().default(false),
+		/** Split-charge brief DB3. */
+		deliversParcels: z.boolean().default(false),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
 	})

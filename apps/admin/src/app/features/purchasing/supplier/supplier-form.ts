@@ -125,6 +125,7 @@ export class SupplierForm {
 		email: ['', [Validators.email, Validators.maxLength(200)]],
 		paymentTermsDays: [30, [Validators.required, Validators.min(0), Validators.max(365)]],
 		usesItemCodes: [false],
+		deliversParcels: [false],
 		notes: ['', Validators.maxLength(1000)],
 		active: [true],
 		/** Revision 10 (H1, H3): '' neither, 'advance' or 'prepaid'; for prepaid, the expense its use moves to. */
@@ -220,6 +221,7 @@ export class SupplierForm {
 			email: supplier.email ?? '',
 			paymentTermsDays: supplier.paymentTermsDays,
 			usesItemCodes: supplier.usesItemCodes,
+			deliversParcels: supplier.deliversParcels,
 			notes: supplier.notes ?? '',
 			active: supplier.active,
 			rechargeStyle: supplier.rechargeStyle ?? '',
@@ -323,6 +325,7 @@ export class SupplierForm {
 			email: text(value.email),
 			paymentTermsDays: Number(value.paymentTermsDays),
 			usesItemCodes: value.usesItemCodes,
+			deliversParcels: value.deliversParcels,
 			notes: text(value.notes),
 			active: value.active,
 			rechargeStyle:

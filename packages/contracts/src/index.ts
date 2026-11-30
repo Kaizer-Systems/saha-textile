@@ -68,6 +68,7 @@ export * from './address-book';
 export * from './document-numbering';
 export * from './document-formats';
 export * from './exports';
+export * from './delivery-bills';
 export * from './expense-bills';
 export * from './price-zone';
 export * from './business';

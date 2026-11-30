@@ -146,6 +146,8 @@ export const WALLET_REPOSITORY = Symbol('WalletRepository');
 export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
 /** Payment disputes and chargebacks (30 Nov 2026). */
 export const PAYMENT_DISPUTE_REPOSITORY = Symbol('PaymentDisputeRepository');
+/** Delivery partners' bills linked to parcels (split-charge brief DB1–DB2). */
+export const BILL_PARCELS_REPOSITORY = Symbol('BillParcelsRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');

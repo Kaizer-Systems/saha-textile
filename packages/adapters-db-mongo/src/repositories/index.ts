@@ -78,3 +78,4 @@ export * from './tds.repository';
 export * from './payment-dispute.repository';
 export * from './paypal-refund.repository';
 export * from './wallet.repository';
+export * from './bill-parcels.repository';

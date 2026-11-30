@@ -150,6 +150,9 @@ export const COLLECTION_NAMES = {
 	PaypalRefund: 'paypalRefunds',
 	/** Payment disputes and chargebacks (30 Nov 2026). */
 	PaymentDispute: 'paymentDisputes',
+	/** Delivery partners' bills linked to parcels, and their list headings (split-charge brief DB1–DB2, 30 Nov 2026). */
+	BillParcels: 'billParcels',
+	DeliveryListColumns: 'deliveryListColumns',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',
 	SelfInvoice: 'selfInvoices',
@@ -373,6 +376,8 @@ export const GRAPH_RECONCILIATION_OWED = [
 	'walletEntries',
 	'paypalRefunds',
 	'paymentDisputes',
+	'billParcels',
+	'deliveryListColumns',
 	'accountsTemplates',
 	'templateInstalls',
 	'selfInvoices',

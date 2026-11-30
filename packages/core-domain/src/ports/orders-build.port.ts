@@ -151,6 +151,11 @@ export interface ShipmentRepository {
 	save(shipment: Shipment, context?: TransactionContext): Promise<Shipment>;
 	/** Courier names used before, for the Shipped popup's suggestions. */
 	courierNames(limit: number): Promise<string[]>;
+	/** Split-charge brief DB1: the parcels with these tracking numbers, as typed or in capitals. */
+	findByTrackingNumbers(trackingNumbers: readonly string[]): Promise<Shipment[]>;
+	/** MS1: parcels sent between two days (both inclusive), oldest first. */
+	listShippedBetween(from: string, to: string): Promise<Shipment[]>;
+	findByIds(ids: readonly string[]): Promise<Shipment[]>;
 }
 
 /** Businesses: the supplier record of the purchases module with the customer side added. */

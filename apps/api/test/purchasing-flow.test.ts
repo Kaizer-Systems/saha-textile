@@ -434,6 +434,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		email: 'orders@bsw.example.test',
 		paymentTermsDays: 30,
 		usesItemCodes: true,
+		deliversParcels: false,
 		notes: null,
 		active: true,
 		...overrides,

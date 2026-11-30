@@ -564,6 +564,31 @@ export class MongoShipmentRepository implements ShipmentRepository {
 			.sort((a, b) => a.localeCompare(b))
 			.slice(0, limit);
 	}
+
+	async findByTrackingNumbers(trackingNumbers: readonly string[]): Promise<Shipment[]> {
+		const keys = [...new Set(trackingNumbers.map((tracking) => normalizeForSearch(tracking)).filter(Boolean))];
+		if (!keys.length) return [];
+		const docs = await ShipmentModel.find({ trackingKey: { $in: keys } })
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => Shipment.parse(fromDoc(doc)));
+	}
+
+	async listShippedBetween(from: string, to: string): Promise<Shipment[]> {
+		const docs = await ShipmentModel.find({ shippedOn: { $gte: from, $lte: to } })
+			.sort({ shippedOn: 1, createdAt: 1 })
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => Shipment.parse(fromDoc(doc)));
+	}
+
+	async findByIds(ids: readonly string[]): Promise<Shipment[]> {
+		if (!ids.length) return [];
+		const docs = await ShipmentModel.find({ _id: { $in: [...ids] } })
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map((doc) => Shipment.parse(fromDoc(doc)));
+	}
 }
 
 /* ---------------------------------------------------------------------------------------------- */

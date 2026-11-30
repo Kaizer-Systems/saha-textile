@@ -7,6 +7,8 @@ import {
 	walletOwner,
 	walletPayment,
 	walletTake,
+	markupBackOnCreditNote,
+	markupPaise,
 } from '../src/wallet/wallet-rules';
 
 /** Customer wallet rules (owner, 29 Nov 2026). */
@@ -69,5 +71,32 @@ describe('customer wallet rules', () => {
 			ledgerId: 'led_wallet',
 			gateway: null,
 		});
+	});
+});
+
+describe('the PayPal mark-up given back with a credit note (owner, 30 Nov; CA A2.10)', () => {
+	it('goes back for a return that wasn’t the customer’s choice or a lost parcel, never otherwise', () => {
+		expect(
+			(
+				[
+					'damaged_on_arrival',
+					'wrong_item',
+					'not_as_described',
+					'size_or_fit',
+					'changed_mind',
+					'other',
+				] as const
+			).map((reason) => markupBackOnCreditNote('goods_returned', reason)),
+		).toEqual([true, true, true, false, false, false]);
+		expect(markupBackOnCreditNote('lost_in_transit', null)).toBe(true);
+		expect(markupBackOnCreditNote('goods_returned', null)).toBe(false);
+		expect(markupBackOnCreditNote('price_adjustment', 'damaged_on_arrival')).toBe(false);
+		expect(markupBackOnCreditNote('undelivered', null)).toBe(false);
+	});
+
+	it('is the amount × the order’s mark-up, to the paisa, and never below nothing', () => {
+		expect([markupPaise(1_000_000, 6), markupPaise(468_000, 6), markupPaise(1_000, -6)]).toEqual([
+			60_000, 28_080, 0,
+		]);
 	});
 });

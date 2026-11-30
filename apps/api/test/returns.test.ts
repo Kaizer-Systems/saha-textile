@@ -91,6 +91,8 @@ interface Options {
 	/** The buyer's customer id, and the wallet's moves (owner, 29 Nov). */
 	customerId?: string;
 	wallet?: boolean;
+	/** The order's PayPal mark-up on its rate record (CA A2.10); none on orders saved before rates were kept. */
+	markupPercent?: number;
 }
 
 function setup(options: Options = {}) {
@@ -119,6 +121,9 @@ function setup(options: Options = {}) {
 					: {
 							...order,
 							...(options.counter ? { channel: 'counter', createdAt: NOW.toISOString() } : {}),
+							...(options.markupPercent
+								? { currencyRecord: { markupPercent: options.markupPercent } }
+								: {}),
 							buyer: options.business
 								? { businessId: 'biz_1' }
 								: options.customerId
@@ -222,7 +227,7 @@ function setup(options: Options = {}) {
 		} as never,
 		{
 			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
-			ensureRoleLedger: async () => 'led_wallet',
+			ensureRoleLedger: async (role: string) => (role === 'paypal_markup_refunded' ? 'led_markup' : 'led_wallet'),
 			isSuperAdmin: async (principal?: { userId: string }) => principal?.userId === 'adm_super',
 			chart: async () => ({
 				ledgers: [
@@ -1140,6 +1145,85 @@ describe('Refund now (B5)', () => {
 		}
 	});
 
+	it('gives the PayPal mark-up back with a return that wasn’t the customer’s choice, and keeps it otherwise (CA A2.10)', async () => {
+		const pounds = {
+			id: 'pm_gbp',
+			method: 'gateway',
+			gateway: { id: 'paypal', reference: 'CAP-9' },
+			state: 'received',
+			currency: 'GBP',
+			amount: 49.61,
+			amountINR: 4_680,
+		};
+		const options = { payments: [pounds], paypal: true, customerId: 'cus_1', wallet: true, markupPercent: 6 };
+		// Damaged on arrival: the note and its 6% mark-up go to the wallet, the mark-up booked as our cost.
+		const made = setup(options);
+		const { note } = await issuedFrom(made);
+		const total = Math.round(note.totalINR * 100);
+		const markup = Math.round((total * 6) / 100);
+		expect(await made.service.refundSplit(note.id)).toEqual({
+			walletINR: total / 100,
+			restINR: 0,
+			markupINR: markup / 100,
+		});
+		const refunded = await made.service.refund(note.id, { how: 'wallet' }, 'adm_1', NOW);
+		expect(refunded.refund).toMatchObject({ method: 'wallet', amount: total / 100, markupINR: markup / 100 });
+		expect(made.posted.at(-1)?.lines).toEqual([
+			expect.objectContaining({ ledger: { role: 'debtors_control' }, debitPaise: total }),
+			expect.objectContaining({ ledger: { id: 'led_markup' }, debitPaise: markup }),
+			expect.objectContaining({ ledger: { id: 'led_wallet' }, creditPaise: total + markup }),
+		]);
+		expect(made.walletMoves).toEqual([
+			expect.objectContaining({
+				amountINR: (total + markup) / 100,
+				note: `PayPal mark-up refunded: ₹${markup / 100}`,
+			}),
+		]);
+		// A change of mind keeps it: the note's rupees only, two lines.
+		const mind = setup(options);
+		const kept = (await issuedFrom(mind)).note;
+		mind.returns[0] = { ...(mind.returns[0] as OrderReturn), reason: 'changed_mind' };
+		expect((await mind.service.refundSplit(kept.id)).markupINR).toBe(0);
+		const back = await mind.service.refund(kept.id, { how: 'wallet' }, 'adm_1', NOW);
+		expect(back.refund?.markupINR).toBeUndefined();
+		expect(mind.posted.at(-1)?.lines).toHaveLength(2);
+		expect(mind.walletMoves).toEqual([expect.not.objectContaining({ note: expect.anything() })]);
+		// A parcel the courier lost gives it back, with no return behind it.
+		const lost = setup(options);
+		const lostNote = (await issuedFrom(lost)).note;
+		lost.notes[0] = { ...(lost.notes[0] as CreditNote), kind: 'lost_in_transit', returnId: null };
+		expect((await lost.service.refundSplit(lostNote.id)).markupINR).toBe(markup / 100);
+		// Only the PayPal share carries a mark-up: none for the wallet's own share, none with no rate on record.
+		const shared = setup({
+			...options,
+			payments: [
+				{ ...pounds, amountINR: 3_276 },
+				{
+					...pounds,
+					id: 'pm_w',
+					method: 'wallet',
+					gateway: null,
+					currency: 'INR',
+					amount: 1_404,
+					amountINR: 1_404,
+				},
+			],
+		});
+		const sharedNote = (await issuedFrom(shared)).note;
+		expect((await shared.service.refundSplit(sharedNote.id)).markupINR).toBe(
+			Math.round((Math.round((total * 327_600) / 468_000) * 6) / 100) / 100,
+		);
+		const walletOnly = setup({ ...options, payments: [{ ...pounds, method: 'wallet', gateway: null }] });
+		expect((await walletOnly.service.refundSplit((await issuedFrom(walletOnly)).note.id)).markupINR).toBe(0);
+		const rupees = setup({ ...options, payments: [] });
+		expect(await rupees.service.refundSplit((await issuedFrom(rupees)).note.id)).toMatchObject({
+			walletINR: 0,
+			markupINR: 0,
+		});
+		const noRate = setup({ ...options, markupPercent: undefined });
+		expect((await noRate.service.refundSplit((await issuedFrom(noRate)).note.id)).markupINR).toBe(0);
+	});
+
 	it('gives each share of an order paid partly from the wallet back where it came from, in proportion (wallet brief Q5 A)', async () => {
 		const refundCalls: { gatewayReference: string; amountMinor: number; currency: string }[] = [];
 		const fromWallet = {
@@ -1169,6 +1253,7 @@ describe('Refund now (B5)', () => {
 		expect(await made.service.refundSplit(note.id)).toEqual({
 			walletINR: walletPaise / 100,
 			restINR: cardPaise / 100,
+			markupINR: 0,
 		});
 		await expect(made.service.refund(note.id, { how: 'wallet' }, null, NOW)).rejects.toThrow(
 			'credit_note_refund_mixed_rest',

@@ -72,6 +72,9 @@ import {
 	type ProductVariantRepository,
 	refundInPaymentCurrency,
 	refundsToWallet,
+	markupBackOnCreditNote,
+	markupPaise as markupOn,
+	PAYPAL_MARKUP_LEDGER_NAME,
 	type RefundVoucherRepository,
 	restockCost,
 	returnWindow,
@@ -1211,10 +1214,28 @@ export class ReturnsService {
 		return { walletPays, otherPays, walletPaise, restPaise: totalPaise - walletPaise };
 	}
 
+	/**
+	 * Owner, 30 Nov (CA A2.10): the PayPal share of a wallet refund gets the order's mark-up back when the return wasn't
+	 * the customer's choice (`markupBackOnCreditNote`); the wallet's own share never carried one.
+	 */
+	private async markupBack(note: CreditNote, order: Order, walletPays: OrderPayment[], walletPaise: number) {
+		const percent = order.currencyRecord?.markupPercent ?? 0;
+		const sum = (list: readonly OrderPayment[]) =>
+			list.reduce((total, p) => total + Math.round(p.amountINR * 100), 0);
+		const paypalPaise = sum(walletPays.filter((p) => p.method === 'gateway' && p.gateway?.id === 'paypal'));
+		if (!percent || !paypalPaise) return 0;
+		const entry = note.returnId ? await this.returns.get(note.returnId) : null;
+		if (!markupBackOnCreditNote(note.kind, entry?.reason ?? null)) return 0;
+		return markupOn(Math.round((walletPaise * paypalPaise) / sum(walletPays)), percent);
+	}
+
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
 	async refundSplit(id: string): Promise<CreditNoteRefundSplit> {
-		const { walletPaise, restPaise } = await this.walletShare(await this.creditNote(id));
-		return { walletINR: walletPaise / 100, restINR: restPaise / 100 };
+		const note = await this.creditNote(id);
+		const { walletPays, walletPaise, restPaise } = await this.walletShare(note);
+		const markup =
+			walletPaise > 0 ? await this.markupBack(note, await this.order(note.orderId), walletPays, walletPaise) : 0;
+		return { walletINR: walletPaise / 100, restINR: restPaise / 100, markupINR: markup / 100 };
 	}
 
 	/**
@@ -1240,9 +1261,12 @@ export class ReturnsService {
 			throw new BadRequestException(accountsRefusal('credit_note_refund_mixed_rest'));
 		let customerId: string | null = null;
 		let walletLedger: string | null = null;
+		let markupPaise = 0;
+		let markupLedger: string | null = null;
 		const walletReference = gatewayRefundReference('WCN', note.id);
 		if (walletPaise > 0) {
-			customerId = walletOwner((await this.order(note.orderId)).buyer);
+			const order = await this.order(note.orderId);
+			customerId = walletOwner(order.buyer);
 			if (!customerId || !this.wallet)
 				throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
 			// Books set up before the wallet existed get its ledger at first use (no migration).
@@ -1252,7 +1276,22 @@ export class ReturnsService {
 				'current_liabilities',
 				actorId,
 			);
+			markupPaise = await this.markupBack(note, order, walletPays, walletPaise);
+			// CA A2.10 (a): the mark-up given back is our cost, an indirect expense (CH-COMMON v11), made at first use.
+			if (markupPaise > 0)
+				markupLedger = await this.ledger.ensureRoleLedger(
+					'paypal_markup_refunded',
+					PAYPAL_MARKUP_LEDGER_NAME,
+					'indirect_expenses',
+					actorId,
+				);
 		}
+		/** The wallet's lines: the customer's credit out, the mark-up as our cost, the wallet in with both. */
+		const walletLines = (debitPaise: number, locationId: string) => [
+			{ ledger: { role: 'debtors_control' }, locationId, debitPaise },
+			...(markupLedger ? [{ ledger: { id: markupLedger }, locationId, debitPaise: markupPaise }] : []),
+			{ ledger: { id: walletLedger as string }, locationId, creditPaise: debitPaise + markupPaise },
+		];
 		// The rest (or, with no wallet share, the whole note): back through the gateway or paid by hand.
 		let ledger: { role: string } | { id: string } = { id: walletLedger as string };
 		let reference = walletReference;
@@ -1308,10 +1347,17 @@ export class ReturnsService {
 				{
 					date: istDay(now),
 					narration: `Refund for credit note ${note.number} · ${reference}`,
-					lines: [
-						{ ledger: { role: 'debtors_control' }, locationId: note.locationId, debitPaise: mainPaise },
-						{ ledger, locationId: note.locationId, creditPaise: mainPaise },
-					],
+					lines:
+						write.how === 'wallet'
+							? walletLines(mainPaise, note.locationId)
+							: [
+									{
+										ledger: { role: 'debtors_control' },
+										locationId: note.locationId,
+										debitPaise: mainPaise,
+									},
+									{ ledger, locationId: note.locationId, creditPaise: mainPaise },
+								],
 					source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 					idempotencyKey: `creditNoteRefund:${note.id}`,
 				},
@@ -1324,18 +1370,7 @@ export class ReturnsService {
 						{
 							date: istDay(now),
 							narration: `Refund for credit note ${note.number} · ${walletReference}`,
-							lines: [
-								{
-									ledger: { role: 'debtors_control' },
-									locationId: note.locationId,
-									debitPaise: walletPaise,
-								},
-								{
-									ledger: { id: walletLedger as string },
-									locationId: note.locationId,
-									creditPaise: walletPaise,
-								},
-							],
+							lines: walletLines(walletPaise, note.locationId),
 							source: { type: 'creditNoteRefund', id: note.id, number: note.number },
 							idempotencyKey: `creditNoteRefund:${note.id}:wallet`,
 						},
@@ -1350,9 +1385,10 @@ export class ReturnsService {
 					{
 						customerId,
 						kind: 'refund',
-						amountINR: walletPaise / 100,
+						amountINR: (walletPaise + markupPaise) / 100,
 						order: { id: note.orderId, number: note.orderNumber },
 						document: { type: 'creditNote', id: note.id, number: note.number },
+						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
 						by: actorId,
 					},
 					now,
@@ -1377,6 +1413,7 @@ export class ReturnsService {
 									reference: walletReference,
 								}
 							: null,
+						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
 					},
 				}),
 				note.version,

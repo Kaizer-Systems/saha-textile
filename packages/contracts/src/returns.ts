@@ -153,6 +153,11 @@ export const CreditNoteRefund = z.object({
 		.object({ amountINR: z.number().positive(), paymentId: Id, voucherId: Id, reference: z.string().min(1) })
 		.nullable()
 		.default(null),
+	/**
+	 * CA A2.10: the PayPal mark-up given back to the wallet on top of the note (a return that wasn't the customer's
+	 * choice); left out when none.
+	 */
+	markupINR: z.number().nonnegative().optional(),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 
@@ -279,6 +284,8 @@ export type CreditNoteRefundWrite = z.infer<typeof CreditNoteRefundWrite>;
 export const CreditNoteRefundSplit = z.object({
 	walletINR: z.number().nonnegative(),
 	restINR: z.number().nonnegative(),
+	/** CA A2.10: the PayPal mark-up that goes to the wallet on top of `walletINR`; older servers leave it out. */
+	markupINR: z.number().nonnegative().default(0),
 });
 export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 

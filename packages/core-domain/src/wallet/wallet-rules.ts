@@ -1,8 +1,10 @@
 import type {
 	ChartTemplateLedger,
+	CreditNoteKind,
 	Order,
 	OrderBuyer,
 	OrderPayment,
+	ReturnReason,
 	WalletDocumentType,
 	WalletEntryKind,
 } from '@saha-textile/contracts';
@@ -50,6 +52,31 @@ export function cancelCharge(amountINR: number, percent: number): { keptINR: num
 	const total = paise(amountINR);
 	const kept = Math.round((total * Math.max(0, percent)) / 100);
 	return { keptINR: rupees(Math.min(kept, total)), backINR: rupees(total - Math.min(kept, total)) };
+}
+
+/** The expense a PayPal mark-up given back is booked to (CA A2.10 (a); the shared chart's version 11 places it). */
+export const PAYPAL_MARKUP_LEDGER_NAME = 'PayPal mark-up refunded';
+
+/**
+ * Owner, 30 Nov (CA A2.10): the 6% PayPal mark-up in a PayPal order's price goes back with a credit note's refund only
+ * when the customer didn't choose it: a return for damage on arrival, the wrong item or not as described, or a parcel
+ * the courier lost or damaged (wallet brief version 4, Q19 A). A return for size or fit, a change of mind or another
+ * reason, a price agreed lower and a parcel refused at the door keep it.
+ */
+export const MARKUP_BACK_RETURN_REASONS: readonly ReturnReason[] = [
+	'damaged_on_arrival',
+	'wrong_item',
+	'not_as_described',
+];
+
+export function markupBackOnCreditNote(kind: CreditNoteKind, reason: ReturnReason | null): boolean {
+	if (kind === 'lost_in_transit') return true;
+	return kind === 'goods_returned' && reason !== null && MARKUP_BACK_RETURN_REASONS.includes(reason);
+}
+
+/** The PayPal mark-up on a rupee amount, in paise: the amount × the order's mark-up percent, to the paisa. */
+export function markupPaise(amountPaise: number, percent: number): number {
+	return Math.round((amountPaise * Math.max(0, percent)) / 100);
 }
 
 /** One entry per document and kind: the same refund voucher never credits twice. */

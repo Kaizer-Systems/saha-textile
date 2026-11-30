@@ -60,6 +60,13 @@ The input tax line is a voucher of its own: each written-off piece's cost times 
 
 Refund: debit Sundry debtors, credit Gateway clearing (gateway) or the chosen cash or bank ledger (by hand). A gateway refund uses our own reference, `CN` and the note's id in letters and digits only (at most 30, CCAvenue's limit), so a retry never refunds twice.
 
+A PayPal payment's share goes to the customer's wallet instead (Credit: Customer wallet balances). When the return
+wasn't the customer's choice (damaged on arrival, the wrong item, not as described) or the courier lost or damaged the
+parcel, the wallet also gets the PayPal mark-up that was in the order's foreign price: the PayPal share × the order's
+mark-up percent, debited to PayPal mark-up refunded (CA A2.10 (a)) on the same voucher (`CreditNote.refund.markupINR`).
+The credit note itself stays at the invoice value, so its GST doesn't move. Size or fit, a change of mind and other
+reasons keep the mark-up; this reason list follows wallet brief version 4, Q19 A, until the owner approves it.
+
 A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
 
 ## Undoing a credit note

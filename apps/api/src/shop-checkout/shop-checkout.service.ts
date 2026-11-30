@@ -220,7 +220,8 @@ export class ShopCheckoutService {
 				codedRefusal('pay_blocked', 'Pay is off for this checkout', 'checkout', { reason: quote.payBlocked }),
 			);
 		}
-		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded.
+		// Wallet brief W5 / Q7: what the screen showed must still hold; our rate may have moved since it loaded. The
+		// refusal is the page's own (path `request`): its rate popup explains it, so the shop's error toast stays out.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const moved = (a: number, b: number) => Math.round(a * 100) !== Math.round(b * 100);
 		if (
@@ -228,7 +229,7 @@ export class ShopCheckoutService {
 			(moved(input.expected.total, quote.totals.total) || moved(input.expected.walletTakes, walletTakes))
 		)
 			throw new ConflictException(
-				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'pay', {
+				codedRefusal('checkout_amount_changed', 'The total changed; please check it and pay again', 'request', {
 					totalBefore: input.expected.total,
 					totalAfter: quote.totals.total,
 					walletTakesBefore: input.expected.walletTakes,

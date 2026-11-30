@@ -4466,6 +4466,18 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   drawn) and the orders chats' order card; e-invoice cancel waits for an enabled GSTIN and CA B6.4; year close still asks
   for a March payroll when everyone left before March (rare; the payroll staff list isn't reachable from the ledger
   module); the Features and location pages haven't been seen in a browser (the pane's session was locked).
+- 2026-11-30 — [DONE] **E-way bill actions (brief P6Yw7mXHGqsZ3xBTYyYRdm, approved as recommended).** `c7429594`
+  Update vehicle, Extend and Cancel on an e-way bill after it is made, by hand (save what the portal shows: new
+  valid-until, optional PDF) or connected (send, save the answer; an outage turns the pop-up into the by-hand one).
+  Rules in core `eWayBillActionsAt` (Extend 8 h either side of the end, within 360 days; Cancel within 24 h), routes
+  `/admin/edocs/e-way-bills/actions|ending` and `/:id/e-way-bill/part-b|extend|cancel`, every change in the activity
+  log and announced through `EDocsService.onEWayBillChange`. Admin: shared `app-ewb-actions` (buttons, three pop-ups,
+  Print e-way bill for the portal's PDF), the E-way bills list's "ends tonight" warning with Extend, the box on a
+  transfer's page. Transfers: the number typed at packing becomes a record at dispatch, and changes update the
+  transfer's copy. Checked through the API on a test copy (entry, vehicle, extend, cancel, refusals, log).
+  Open: the order card's tag and the order's own copy (orders build chat, agreed split); a transfer's validity isn't
+  known at dispatch, so it is saved with Update vehicle until the pack pop-up asks for it (needs a picture); the drawn
+  print for connected bills (EI11); e-invoice cancel (CA B6.4, GSTIN not enabled).
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

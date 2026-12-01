@@ -5,7 +5,13 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
-import { PAYMENT_KIND_ICON, PAYMENT_METHOD_KEYS, PaymentMethodsGateway } from './payment-methods.gateway';
+import {
+	instrumentOf,
+	onlyInstrument,
+	PAYMENT_KIND_ICON,
+	PAYMENT_METHOD_KEYS,
+	PaymentMethodsGateway,
+} from './payment-methods.gateway';
 
 describe('payment methods gateway (brief 26 revision 9)', () => {
 	it('reads the page and a screen’s list, and posts every change', async () => {
@@ -40,6 +46,13 @@ describe('payment methods gateway (brief 26 revision 9)', () => {
 				{ bankAccountId: 'b', from: '2026-11-30', version: 0 },
 			],
 			[firstValueFrom(gateway.clearBank('pm_1', 2)), `${base}/pm_1/bank/clear`, { version: 2 }],
+			[
+				firstValueFrom(
+					gateway.setFees('pm_1', { feeInvoicesFrom: 'sup_1', chargesLedgerId: null, version: 3 }),
+				),
+				`${base}/pm_1/fees`,
+				{ feeInvoicesFrom: 'sup_1', chargesLedgerId: null, version: 3 },
+			],
 			[firstValueFrom(gateway.remove('pm_1')), `${base}/pm_1/remove`, {}],
 		];
 		for (const [done, path, body] of calls) {
@@ -56,5 +69,22 @@ describe('payment methods gateway (brief 26 revision 9)', () => {
 		]);
 		expect(PAYMENT_KIND_ICON.card).toBe('ri-bank-card-2-line');
 		expect(PAYMENT_METHOD_KEYS.providers('card')).toEqual(['payment-methods', 'providers', 'card']);
+	});
+
+	it('picks the only usable instrument by itself, and shows a lone one rather than asking (F4)', () => {
+		const machine = (id: string, off: unknown = null) => ({
+			id,
+			path: ['Pine Labs', id],
+			places: [],
+			bankAccount: false,
+			off,
+		});
+		const method = (instruments: unknown[]) => ({ instruments }) as never;
+		expect(instrumentOf(method([machine('m1')]), 'm9')).toBe('m9');
+		expect(instrumentOf(method([machine('m1'), machine('m2', 'switchedOff')]), '')).toBe('m1');
+		expect(instrumentOf(method([machine('m1'), machine('m2')]), '')).toBeNull();
+		expect(onlyInstrument(method([machine('m1')]))).toBe('Pine Labs › m1');
+		expect(onlyInstrument(method([machine('m1', 'switchedOff')]))).toBeNull();
+		expect(onlyInstrument(method([machine('m1'), machine('m2')]))).toBeNull();
 	});
 });

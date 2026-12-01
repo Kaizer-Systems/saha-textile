@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import {
 	CheckoutPaymentIntent,
 	Client,
@@ -302,9 +304,9 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		const due = input.validUntil
 			? new Date(Date.parse(input.validUntil) + 5.5 * 3_600_000).toISOString().slice(0, 10)
 			: new Date(Date.now() + input.validDays * 86_400_000).toISOString().slice(0, 10);
-		const draft = await this.#rest<{ id?: string }>('POST', '/v2/invoicing/invoices', {
+		const invoice = (invoiceNumber: string) => ({
 			detail: {
-				invoice_number: input.reference,
+				invoice_number: invoiceNumber,
 				reference: input.orderNumber,
 				currency_code: input.currency,
 				note: input.note ?? `Order ${input.orderNumber}`,
@@ -320,6 +322,17 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 			})),
 			configuration: { allow_tip: false, tax_calculated_after_discount: true, tax_inclusive: true },
 		});
+		// PayPal refuses an invoice number it has seen (an earlier try whose save failed here, or the sandbox that
+		// development and staging share): one more try with a short suffix, so the request isn't stuck for good.
+		let invoiceNumber = input.reference;
+		let draft: { id?: string };
+		try {
+			draft = await this.#rest<{ id?: string }>('POST', '/v2/invoicing/invoices', invoice(invoiceNumber));
+		} catch (error) {
+			if ((error as PaymentGatewayError).gatewayCode !== 'DUPLICATE_INVOICE_NUMBER') throw error;
+			invoiceNumber = `${input.reference}-${randomBytes(3).toString('hex').slice(0, 4).toUpperCase()}`;
+			draft = await this.#rest<{ id?: string }>('POST', '/v2/invoicing/invoices', invoice(invoiceNumber));
+		}
 		if (!draft.id) throw new PaymentGatewayError('unreadable', 'PayPal invoice answer could not be read');
 		await this.#rest('POST', `/v2/invoicing/invoices/${encodeURIComponent(draft.id)}/send`, {
 			send_to_recipient: true,
@@ -334,7 +347,7 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		return {
 			gatewayRequestId: draft.id,
 			url,
-			auditRecord: { invoice_id: draft.id, invoice_number: input.reference },
+			auditRecord: { invoice_id: draft.id, invoice_number: invoiceNumber },
 		};
 	}
 
@@ -486,9 +499,12 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 			throw new PaymentGatewayError('unavailable', 'PayPal did not answer');
 		}
 		if (!response.ok) {
+			// PayPal's own reason (DUPLICATE_INVOICE_NUMBER, INVALID_PARAMETER_VALUE…), never its whole answer.
+			const code = paypalIssue(await response.text().catch(() => ''));
 			throw new PaymentGatewayError(
 				response.status >= 500 ? 'unavailable' : 'rejected',
-				`PayPal refused the call (${response.status})`,
+				`PayPal refused the call (${response.status}${code ? ` ${code}` : ''})`,
+				code,
 			);
 		}
 		const text = await response.text();
@@ -497,5 +513,16 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 		} catch {
 			throw new PaymentGatewayError('unreadable', 'PayPal answer could not be read');
 		}
+	}
+}
+
+/** The reason PayPal names in a refusal: its first detail's issue, else the error's name; null when it gives none. */
+function paypalIssue(text: string): string | null {
+	try {
+		const body = JSON.parse(text) as { name?: unknown; details?: Array<{ issue?: unknown }> };
+		const issue = body.details?.[0]?.issue ?? body.name;
+		return typeof issue === 'string' && /^[A-Z0-9_]{1,80}$/.test(issue) ? issue : null;
+	} catch {
+		return null;
 	}
 }

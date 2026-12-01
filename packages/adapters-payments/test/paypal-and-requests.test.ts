@@ -428,6 +428,70 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		});
 	});
 
+	it('tries once more with a suffix when PayPal has seen the invoice number, and names any other refusal', async () => {
+		const posted: string[] = [];
+		const refusal = (issue: unknown, status = 422) =>
+			new Response(JSON.stringify({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue }] }), { status });
+		const fetchWith = (first: Response) =>
+			vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+				const path = String(url).replace(config.apiBase, '');
+				if (path === '/v1/oauth2/token') return Response.json({ access_token: 'tok', expires_in: 3600 });
+				if (path === '/v2/invoicing/invoices' && init?.method === 'POST') {
+					posted.push(
+						(JSON.parse(String(init.body)) as { detail: { invoice_number: string } }).detail.invoice_number,
+					);
+					return posted.length === 1 ? first : Response.json({ id: 'INV2-9' });
+				}
+				if (path.endsWith('/send')) return Response.json({});
+				return Response.json({ detail: { metadata: { recipient_view_url: 'https://paypal.test/INV2-9' } } });
+			}) as unknown as typeof fetch;
+		const made = await gateway({}, {}, fetchWith(refusal('DUPLICATE_INVOICE_NUMBER'))).createPaymentRequest(input);
+		expect(posted[0]).toBe('ST-48213-90761/Q1');
+		expect(posted[1]).toMatch(/^ST-48213-90761\/Q1-[0-9A-F]{4}$/);
+		expect(made.auditRecord).toMatchObject({ invoice_id: 'INV2-9', invoice_number: posted[1] });
+		// Any other refusal goes up with PayPal's own reason, and no second try.
+		posted.length = 0;
+		await expect(
+			gateway({}, {}, fetchWith(refusal('INVALID_PARAMETER_VALUE'))).createPaymentRequest(input),
+		).rejects.toMatchObject({
+			failure: 'rejected',
+			gatewayCode: 'INVALID_PARAMETER_VALUE',
+			message: 'PayPal refused the call (422 INVALID_PARAMETER_VALUE)',
+		});
+		expect(posted).toHaveLength(1);
+	});
+
+	it.each([
+		['an answer that isn’t JSON', new Response('<html>busy</html>', { status: 503 }), null, 'unavailable'],
+		[
+			'its name when no detail names an issue',
+			new Response(JSON.stringify({ name: 'RATE_LIMIT_REACHED' }), { status: 429 }),
+			'RATE_LIMIT_REACHED',
+			'rejected',
+		],
+		[
+			'nothing it can’t trust as a code',
+			new Response(JSON.stringify({ details: [{ issue: 'not a <code>' }] }), { status: 400 }),
+			null,
+			'rejected',
+		],
+		[
+			'an answer it can’t read at all',
+			{ ok: false, status: 400, text: () => Promise.reject(new Error('reset')) },
+			null,
+			'rejected',
+		],
+	])('names %s', async (_what, answer, code, failure) => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(Response.json({ access_token: 'test' }))
+			.mockResolvedValueOnce(answer as Response);
+		await expect(gateway({}, {}, fetch).fetchPaymentRequestStatus('INV2-3')).rejects.toMatchObject({
+			failure,
+			gatewayCode: code,
+		});
+	});
+
 	it('reads a payment PayPal is still processing as pending, not open, so nothing cancels under it', async () => {
 		const fetch = vi
 			.fn<typeof globalThis.fetch>()

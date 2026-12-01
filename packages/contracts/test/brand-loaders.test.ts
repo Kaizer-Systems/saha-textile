@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { BrandLoaders, BrandLoaderUpload, BrandSettings, StorefrontBrand } from '../src/site-settings';
+import { BrandLoaders, BrandLoaderUpload, BrandSettings, LOADER_SCREENS, StorefrontBrand } from '../src/site-settings';
 
 const key = (n: number, ext = 'svg') => `brand/loaders/${String(n).padStart(16, 'a')}.${ext}`;
 const loader = (id: string, over: Record<string, unknown> = {}) => ({
@@ -29,6 +29,13 @@ describe('Brand Kit loaders (loader brief version 3, owner 1 Dec 2026)', () => {
 			loader('stitch1', { screens: ['cart'] }),
 		];
 		expect(BrandLoaders.safeParse(value).success).toBe(true);
+	});
+
+	it('knows the page change as a screen of its own (page-change brief rev 3, owner 2 Dec 2026)', () => {
+		expect(LOADER_SCREENS).toEqual(['currency_change', 'page_change', 'account', 'cart']);
+		expect(BrandLoaders.parse([loader('quick01', { active: true, screens: ['page_change'] })])[0]?.screens).toEqual(
+			['page_change'],
+		);
 	});
 
 	it('refuses a screen on two active loaders, two defaults, an inactive default and the same id twice', () => {

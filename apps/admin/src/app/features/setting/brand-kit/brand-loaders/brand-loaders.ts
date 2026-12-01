@@ -13,7 +13,7 @@ import type { BrandLoader, BrandLoaderUpload, LoaderScreen } from '@saha-textile
 export type LoaderSide = 'light' | 'dark';
 
 /** The contract's `LOADER_SCREENS`, in order (the admin may import only its types). */
-const SCREENS = ['currency_change', 'account', 'cart'] as const satisfies readonly LoaderScreen[];
+const SCREENS = ['currency_change', 'page_change', 'account', 'cart'] as const satisfies readonly LoaderScreen[];
 
 /** The files a loader may be: an animated SVG or WebP. */
 const FILE_TYPES: Readonly<Record<string, BrandLoaderUpload['type']>> = {

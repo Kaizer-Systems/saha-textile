@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LocaleSeo } from '@core/i18n/locale-seo';
+import { LoaderWarmUp } from '@core/navigation/loader-warm-up';
+import { PageChangeCover } from '@core/navigation/page-change-cover';
 import { AccountStore } from '@core/state/account.store';
 import { AuthStore } from '@core/state/auth.store';
 import { CurrencySwitch } from '@core/state/currency-switch';
@@ -23,8 +25,12 @@ const seo = vi.hoisted(() => ({
 	setDefaultImage: (() => undefined) as (url: string) => void,
 }));
 
+const cover = () => ({ mounted: signal(false), shown: signal(false) });
+
 const render = (signedIn = false, platform = 'browser') => {
 	const account = { loadUser: vi.fn() };
+	const pageChange = { cover: cover(), watch: vi.fn() };
+	const warmUp = { arm: vi.fn() };
 	const service = { preloader: signal(true) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -34,14 +40,16 @@ const render = (signedIn = false, platform = 'browser') => {
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: AccountStore, useValue: account },
 			{ provide: AuthStore, useValue: { isAuthenticated: signal(signedIn) } },
-			{ provide: CurrencySwitch, useValue: { busy: signal(false) } },
+			{ provide: CurrencySwitch, useValue: { cover: cover() } },
+			{ provide: PageChangeCover, useValue: pageChange },
+			{ provide: LoaderWarmUp, useValue: warmUp },
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});
 	TestBed.overrideComponent(Layout, { set: { imports: [], template: '' } });
 	const layout = TestBed.createComponent(Layout).componentInstance;
 	TestBed.tick();
-	return { layout, account, service };
+	return { layout, account, service, pageChange, warmUp };
 };
 
 describe('Layout', () => {
@@ -67,6 +75,12 @@ describe('Layout', () => {
 		expect(seo.setDefaultImage).toHaveBeenCalledWith('assets/images/app-icon-512.png');
 		document.getElementById('brand-organization')?.remove();
 		brand.data = undefined;
+	});
+
+	it('watches page changes for the slow-tap cover and readies its loader after the first touch (page-change brief rev 3)', () => {
+		const { pageChange, warmUp } = render();
+		expect(pageChange.watch).toHaveBeenCalledOnce();
+		expect(warmUp.arm).toHaveBeenCalledOnce();
 	});
 
 	it('drops the preloader', () => {

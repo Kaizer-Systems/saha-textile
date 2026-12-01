@@ -1617,6 +1617,7 @@
 	"loader_dark_file": "Dark file *",
 	"loader_choose_screens": "Choose screens…",
 	"loader_screen_currency_change": "Currency change",
+	"loader_screen_page_change": "Page change",
 	"loader_screen_account": "Account pages",
 	"loader_screen_cart": "Cart page",
 	"loader_help": "Each loader needs a light file and a dark file: square animated SVG or WebP, up to 300 KB each. An SVG is cleaned of scripts and outside links when it is uploaded, and kept as it is. Only active loaders play, and several can be active. A screen plays one loader: choosing it on one loader takes it off another. Screens nobody chooses play the default.",

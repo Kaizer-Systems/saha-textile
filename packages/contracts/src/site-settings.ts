@@ -178,9 +178,10 @@ export type BrandAppLinkResult = z.infer<typeof BrandAppLinkResult>;
 
 /**
  * Where a loading animation can play (loader brief version 3, approved 1 Dec 2026): over the page while the currency
- * changes, in the account box and in the cart box while they load.
+ * changes, in the account box and in the cart box while they load; and over the page when a tap inside the shop waits
+ * for the next page (page-change brief rev 3, approved 2 Dec 2026).
  */
-export const LOADER_SCREENS = ['currency_change', 'account', 'cart'] as const;
+export const LOADER_SCREENS = ['currency_change', 'page_change', 'account', 'cart'] as const;
 export const LoaderScreen = z.enum(LOADER_SCREENS);
 export type LoaderScreen = z.infer<typeof LoaderScreen>;
 

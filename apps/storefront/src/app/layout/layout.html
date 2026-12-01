@@ -9,11 +9,17 @@
 @if (siteConfigService.preloader()) {
 <app-loader />
 }
-<!-- Over the page while a new currency's rates arrive, instead of reloading the tab (3A). -->
-@if (currencySwitch.busy()) {
+<!-- Over the page while a new currency's rates arrive, instead of reloading the tab (3A), and while a tap waits for the
+     next page (page-change brief rev 3): only for waits over half a second, faded in and out by Bootstrap's own fade. -->
+@if (currencySwitch.cover.mounted()) {
 <app-loader
-	[loaderClass]="'loader-wrapper loader-veil'"
+	[loaderClass]="'loader-wrapper loader-veil fade' + (currencySwitch.cover.shown() ? ' show' : '')"
 	[screen]="'currency_change'"
+/>
+} @if (pageChange.cover.mounted()) {
+<app-loader
+	[loaderClass]="'loader-wrapper loader-veil fade' + (pageChange.cover.shown() ? ' show' : '')"
+	[screen]="'page_change'"
 />
 }
 

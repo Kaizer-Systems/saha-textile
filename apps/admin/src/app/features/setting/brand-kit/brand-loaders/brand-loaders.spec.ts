@@ -49,9 +49,10 @@ const svgFile = () => new File(['<svg/>'], 'drape-light.svg', { type: 'image/svg
 afterEach(() => vi.restoreAllMocks());
 
 describe('BrandLoaders (loader brief version 3, owner 1 Dec 2026)', () => {
-	it('lists the three screens in the reader’s words', () => {
+	it('lists the four screens in the reader’s words', () => {
 		expect(setup().box.screenOptions()).toEqual([
 			{ value: 'currency_change', label: 't:loader_screen_currency_change' },
+			{ value: 'page_change', label: 't:loader_screen_page_change' },
 			{ value: 'account', label: 't:loader_screen_account' },
 			{ value: 'cart', label: 't:loader_screen_cart' },
 		]);

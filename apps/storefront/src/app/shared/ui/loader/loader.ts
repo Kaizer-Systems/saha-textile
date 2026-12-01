@@ -2,6 +2,7 @@ import { Component, computed, inject, input } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
+import { loaderArt } from '@core/brand/loader-art';
 import { ThemeModeStore } from '@core/brand/theme-mode';
 import { injectBrandQuery, type LoaderScreen } from '@data-access/queries/brand.queries';
 
@@ -30,10 +31,6 @@ export class Loader {
 	readonly art = computed<string | null>(() => {
 		const screen = this.screen();
 		if (!screen) return null;
-		const loaders = this.brand.data()?.loaders ?? [];
-		const chosen =
-			loaders.find((loader) => loader.screens.includes(screen)) ?? loaders.find((loader) => loader.isDefault);
-		if (!chosen) return null;
-		return this.theme.dark() ? chosen.dark : chosen.light;
+		return loaderArt(this.brand.data()?.loaders ?? [], screen, this.theme.dark());
 	});
 }

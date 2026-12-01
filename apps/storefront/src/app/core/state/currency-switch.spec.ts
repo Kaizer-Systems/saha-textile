@@ -4,15 +4,16 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { HOLD_BACK_MS, SHORTEST_COVER_MS } from '@core/navigation/delayed-cover';
 import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
 import { CurrencyService } from '@data-access/services/currency.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { CURRENCIES_KEY, CurrencySwitch, LONGEST_WAIT_MS, RATES_KEPT_MS, SHORTEST_COVER_MS } from './currency-switch';
+import { CURRENCIES_KEY, CurrencySwitch, LONGEST_WAIT_MS, RATES_KEPT_MS } from './currency-switch';
 
 const usd = { code: 'USD', symbol: 'US$', exchange_rate: 0.0118 };
 const inr = { code: 'INR', symbol: '₹', exchange_rate: 1 };
@@ -57,19 +58,31 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('CurrencySwitch (3A)', () => {
-	it('covers the page while today’s rates arrive, uses them, reads the cart again, and stays at least half a second', async () => {
+	it('uses today’s rates and reads the cart again; a quick answer shows no cover at all (4A)', async () => {
 		const { switcher, getCurrencies, settings, cart, client } = setup();
 		const done = switcher.switchTo('USD');
-		expect(switcher.busy()).toBe(true);
 		await vi.advanceTimersByTimeAsync(0);
+		await done;
 		expect(getCurrencies).toHaveBeenCalledWith({ status: 1 });
 		expect(settings.setCurrency).toHaveBeenCalledWith(usd);
 		expect(cart.getCartItems).toHaveBeenCalledOnce();
 		expect(client.getQueryData([...CURRENCIES_KEY])).toEqual({ data: [inr, usd] });
-		expect(switcher.busy()).toBe(true);
-		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS);
+		await vi.advanceTimersByTimeAsync(HOLD_BACK_MS);
+		expect(switcher.cover.mounted()).toBe(false);
+	});
+
+	it('covers the page after half a second when the rates are slow, and leaves once they are in (4A)', async () => {
+		const answer = new Subject<{ data: unknown[] }>();
+		const { switcher, settings } = setup('browser', () => answer);
+		const done = switcher.switchTo('USD');
+		await vi.advanceTimersByTimeAsync(HOLD_BACK_MS);
+		expect(switcher.cover.mounted()).toBe(true);
+		answer.next({ data: [inr, usd] });
+		answer.complete();
 		await done;
-		expect(switcher.busy()).toBe(false);
+		expect(settings.setCurrency).toHaveBeenCalledWith(usd);
+		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS + 200);
+		expect(switcher.cover.mounted()).toBe(false);
 	});
 
 	it('takes no second change while one is running, and none on the server', async () => {
@@ -80,13 +93,13 @@ describe('CurrencySwitch (3A)', () => {
 		const server = setup('server');
 		await server.switcher.switchTo('USD');
 		expect(server.getCurrencies).not.toHaveBeenCalled();
-		expect(server.switcher.busy()).toBe(false);
+		expect(server.switcher.cover.mounted()).toBe(false);
 	});
 
 	it('keeps the currency and says so when the server fails', async () => {
 		const failing = setup('browser', () => throwError(() => new Error('down')));
 		const one = failing.switcher.switchTo('USD');
-		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS);
+		await vi.advanceTimersByTimeAsync(0);
 		await one;
 		expect(failing.settings.setCurrency).not.toHaveBeenCalled();
 		expect(failing.notification.showError).toHaveBeenCalledWith('t:currency_change_failed');
@@ -98,23 +111,23 @@ describe('CurrencySwitch (3A)', () => {
 		await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS - 1);
 		expect(silent.notification.showError).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
-		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS);
 		await two;
 		expect(silent.notification.showError).toHaveBeenCalledOnce();
-		expect(silent.switcher.busy()).toBe(false);
+		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS + 200);
+		expect(silent.switcher.cover.mounted()).toBe(false);
 	});
 
 	it('keeps the currency when the shop no longer sells it, or the answer has no list', async () => {
 		const gone = setup('browser', () => of({ data: [inr] }));
 		const three = gone.switcher.switchTo('USD');
-		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS);
+		await vi.advanceTimersByTimeAsync(0);
 		await three;
 		expect(gone.settings.setCurrency).not.toHaveBeenCalled();
 		expect(gone.notification.showError).toHaveBeenCalledOnce();
 
 		const empty = setup('browser', () => of({}));
 		const four = empty.switcher.switchTo('USD');
-		await vi.advanceTimersByTimeAsync(SHORTEST_COVER_MS);
+		await vi.advanceTimersByTimeAsync(0);
 		await four;
 		expect(empty.notification.showError).toHaveBeenCalledOnce();
 	});

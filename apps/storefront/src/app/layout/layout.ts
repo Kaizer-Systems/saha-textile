@@ -10,6 +10,8 @@ import { applyBrandHead } from '@core/brand/brand-head';
 import { ThemeModeStore } from '@core/brand/theme-mode';
 import { ShopEvents } from '@core/events/shop-events';
 import { LocaleSeo } from '@core/i18n/locale-seo';
+import { LoaderWarmUp } from '@core/navigation/loader-warm-up';
+import { PageChangeCover } from '@core/navigation/page-change-cover';
 import { AccountStore } from '@core/state/account.store';
 import { AuthStore } from '@core/state/auth.store';
 import { CurrencySwitch } from '@core/state/currency-switch';
@@ -55,6 +57,8 @@ export class Layout {
 	private platformId = inject<Object>(PLATFORM_ID);
 	siteConfigService = inject(SiteConfigService);
 	readonly currencySwitch = inject(CurrencySwitch);
+	readonly pageChange = inject(PageChangeCover);
+	private readonly loaderWarmUp = inject(LoaderWarmUp);
 	private siteConfigStore = inject(SiteConfigStore);
 	private accountStore = inject(AccountStore);
 	private authStore = inject(AuthStore);
@@ -78,6 +82,9 @@ export class Layout {
 	constructor() {
 		// Published launch and sale events: the top bar, the phone strip and the event popup.
 		this.shopEvents.load();
+		// The Brand Kit's loader over slow page changes, its file fetched after the first touch (page-change brief rev 3).
+		this.pageChange.watch();
+		this.loaderWarmUp.arm();
 		effect(() => {
 			const brand = this.brand.data();
 			if (!brand) return;

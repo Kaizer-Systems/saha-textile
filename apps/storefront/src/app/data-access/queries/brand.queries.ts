@@ -26,7 +26,7 @@ export interface BrandLogos {
 }
 
 /** Where a Brand Kit loader can play (`LOADER_SCREENS` in `@saha-textile/contracts`). */
-export type LoaderScreen = 'currency_change' | 'account' | 'cart';
+export type LoaderScreen = 'currency_change' | 'page_change' | 'account' | 'cart';
 
 /** An active loading animation: its light and dark files on the CDN, the screens it plays on, and whether it is the default. */
 export interface StorefrontLoader {

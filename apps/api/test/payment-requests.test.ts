@@ -177,6 +177,7 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 			amount: 30_000,
 			payUrl: 'https://payit.cc/1',
 			deliveryCity: 'Kolkata',
+			lifeHours: null,
 		});
 	});
 

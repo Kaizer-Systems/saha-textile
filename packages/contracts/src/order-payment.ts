@@ -388,6 +388,11 @@ export const PayPageView = z.discriminatedUnion('state', [
 		deliveryCity: z.string().nullable(),
 		deliveryCountry: z.string().nullable(),
 		expiresAt: IsoDateTime,
+		/**
+		 * A £/$ link's life in whole hours, sent to end (owner, 1 Dec: 24); null for rupees. The shop says "for 24 hours"
+		 * only for a link made under that rule (72 hours or less), so older 7-day links keep their words.
+		 */
+		lifeHours: z.number().int().positive().nullable().optional(),
 		/** The gateway's own request page; the pay page starts it only when Pay is pressed. */
 		payUrl: z.string().url(),
 	}),

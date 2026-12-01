@@ -126,6 +126,7 @@ function harness(options: { status?: Status | Error; cancelFails?: boolean; hour
 		{
 			listByOrder: async () => requests,
 			findById: async (id: string) => requests.find((row) => row.id === id) ?? null,
+			findByTokenHash: async (hash: string) => requests.find((row) => row.tokenHash === hash) ?? null,
 			save: async (request: PaymentRequest) => {
 				const index = requests.findIndex((row) => row.id === request.id);
 				if (index >= 0) requests[index] = request;
@@ -161,6 +162,9 @@ describe('pound and dollar links: one price for 24 hours', () => {
 			SENT,
 		);
 		expect(link).toMatchObject({ gateway: 'paypal', expiresAt: '2026-12-02T11:41:00.000Z', amount: 17.67 });
+		// The shop's pay page is told the link's life, so it says "for 24 hours".
+		const token = (link.ourUrl as string).split('/pay/')[1] as string;
+		expect(await made.svc.payPage(token, SENT)).toMatchObject({ state: 'payable', lifeHours: 24 });
 		expect(made.created[0]).toMatchObject({
 			validDays: 1,
 			validUntil: '2026-12-02T11:41:00.000Z',

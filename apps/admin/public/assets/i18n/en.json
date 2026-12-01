@@ -6734,6 +6734,7 @@
 	"ord_req_help_ours": "Send as SMS and Send as email use our own MSG91 messages and go only when pressed.",
 	"ord_req_paid_another_way": "Paid another way? Record it here; the request is cancelled.",
 	"ord_req_sms_india_only": "SMS goes only to Indian mobile numbers",
+	"ord_req_ended_send": "This request has ended. Request again to send a new one.",
 	"ord_request_paid_detail_toast": "Payment received: {{amount}} through {{gateway}}, reference {{reference}}. The order is Placed and the customer was emailed.",
 	"ord_pay_method_link": "Payment link · {{gateway}}",
 	"ord_pay_method_shop": "Shop checkout · {{gateway}}",

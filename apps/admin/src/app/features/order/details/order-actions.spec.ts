@@ -72,6 +72,7 @@ const preview = (over: Partial<PaymentRequestPreview> = {}): PaymentRequestPrevi
 	sendTo: { email: 'nandita@example.test', mobile: '+91 9830012345' },
 	smsReachable: true,
 	validDays: 7,
+	foreignLinkHours: 24,
 	currencies: [
 		{ code: 'INR', symbol: '₹', gateway: 'ccavenue', ready: true },
 		{ code: 'USD', symbol: 'US$', gateway: 'paypal', ready: true },

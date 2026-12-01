@@ -472,6 +472,10 @@ export class PaymentRequestsService {
 				deliveryCity: order.addresses?.delivery.city ?? null,
 				deliveryCountry: order.addresses?.delivery.countryCode ?? order.addresses?.delivery.country ?? null,
 				expiresAt: current.expiresAt,
+				lifeHours:
+					current.currency === 'INR'
+						? null
+						: Math.round((Date.parse(current.expiresAt) - Date.parse(current.createdAt)) / 3_600_000),
 				payUrl: current.gatewayUrl,
 			};
 		}

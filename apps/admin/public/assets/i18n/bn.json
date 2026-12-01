@@ -6734,6 +6734,7 @@
 	"ord_req_help_ours": "SMS পাঠান আর ইমেল পাঠান আমাদের নিজের MSG91 মেসেজ, শুধু চাপলে যায়।",
 	"ord_req_paid_another_way": "অন্যভাবে টাকা দিয়েছেন? এখানে লিখে রাখুন; রিকোয়েস্ট বাতিল হয়ে যাবে।",
 	"ord_req_sms_india_only": "SMS শুধু ভারতের মোবাইল নম্বরে যায়",
+	"ord_req_ended_send": "এই অনুরোধের মেয়াদ শেষ। নতুন পাঠাতে আবার অনুরোধ করুন।",
 	"ord_request_paid_detail_toast": "পেমেন্ট এসেছে: {{gateway}} দিয়ে {{amount}}, রেফারেন্স {{reference}}। অর্ডার হয়ে গেছে, ক্রেতাকে ইমেল করা হয়েছে।",
 	"ord_pay_method_link": "পেমেন্ট লিংক · {{gateway}}",
 	"ord_pay_method_shop": "শপ চেকআউট · {{gateway}}",

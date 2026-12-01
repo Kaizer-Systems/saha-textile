@@ -271,6 +271,7 @@ function build(options: Options = {}) {
 		{
 			withTransaction: vi.fn(async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' })),
 		} as never,
+		{ list: async () => [] } as never,
 	);
 	return { service, store, books, ledger, vouchers, records, chart };
 }

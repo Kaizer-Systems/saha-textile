@@ -1,5 +1,9 @@
 import { Module } from '@nestjs/common';
 
+import { APP_CONFIG } from '../config/app-config';
+import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
+import { employeeStoreFor } from '../payroll/employee-store';
+
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { LocationsModule } from '../locations/locations.module';
@@ -58,6 +62,8 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 		AccountsPrints,
 		AccountsOverviewService,
 		YearCloseService,
+		// B13 note 5: the year close asks who was employed in March (the same store payroll provides).
+		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		BooksImportService,
 		TdsService,
 		PaymentMethodsService,

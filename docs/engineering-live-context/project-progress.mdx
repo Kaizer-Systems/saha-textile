@@ -4497,6 +4497,11 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   the portal's times. Contracts: optional `ewayBillMadeAt`, `ewayBillValidUntil`, `ewayBillPdfId` on the transfer and
   its pack call. Words in English and বাংলা; portal pages accounts/transfers and gst-edocs/overview. Changed files at
   100%; the screens are still to be seen in a browser.
+- 2026-12-01 — [DONE] **Year close: no March payroll run wanted when nobody was employed in March (B13 note 5).** The
+  payroll check reads "not in use" when payroll has runs but no one on the employee list worked any day of March
+  (joined by 31 March and not left before 1 March). The ledger module now provides the employee store too (its factory
+  moved to `payroll/employee-store.ts`, still exported from the payroll module). Tests: year close (both sides of the
+  March edges), the proprietorship and salary accuracy runs with the whole app booted. Portal accounts/year-close.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

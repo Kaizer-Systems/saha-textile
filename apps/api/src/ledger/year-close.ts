@@ -38,6 +38,7 @@ import {
 	type CashRepository,
 	type ClosingLine,
 	type CompanyRepository,
+	type EmployeeRepository,
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
 	type GstReturnRepository,
@@ -59,6 +60,7 @@ import {
 	BANK_STATEMENT_REPOSITORY,
 	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GST_RETURN_REPOSITORY,
@@ -149,6 +151,8 @@ export class YearCloseService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'chart' | 'post' | 'reverse' | 'lockPeriods' | 'ensureRoleLedger'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 	) {}
 
 	private record(year: string, saved: YearCloseRecord | null): YearCloseRecord {
@@ -340,8 +344,8 @@ export class YearCloseService {
 		const fy = yearSpan(year);
 		const record = this.record(year, await this.store.get(year));
 		const march = fy.months[11] as string;
-		const [sheets, moving, banks, summary, assets, runs, registrations, filed, books, suspense] = await Promise.all(
-			[
+		const [sheets, moving, banks, summary, assets, runs, registrations, filed, books, suspense, staff] =
+			await Promise.all([
 				Promise.all(fy.months.map((m) => this.cash.unfinishedIn(m))),
 				Promise.all(fy.months.map((m) => this.transfers.inTransitFrom(m))),
 				this.banks.list(),
@@ -352,8 +356,8 @@ export class YearCloseService {
 				this.filings.list(),
 				this.readBooks(year),
 				this.suspensePaise(fy.to),
-			],
-		);
+				this.employees.list(),
+			]);
 		const wanted = this.wantedClosing(books);
 		const profile = await this.company.getProfile();
 		const { kind, choice } = await this.choiceFor(year, record, profile);
@@ -391,6 +395,8 @@ export class YearCloseService {
 		}
 		const filedKeys = new Set(filed.map((f) => `${f.gstRegistrationId}:${f.returnType}:${f.month}`));
 		const runFor = runs.find((r) => r.month === march);
+		// Someone on the books for any day of March: joined by its last day and not left before its first.
+		const employedInMarch = staff.some((e) => e.joinedOn <= fy.to && (!e.leftOn || e.leftOn >= `${march}-01`));
 		let closing: 'none' | 'posted' | 'stale' = 'none';
 		if (record.closingVoucherId) {
 			const voucher = await this.books.getVoucher(record.closingVoucherId);
@@ -428,7 +434,8 @@ export class YearCloseService {
 					(a.depreciatedThrough ?? '') < march &&
 					a.accumulatedPaise < Math.round((a.costINR - a.residualINR) * 100),
 			).length,
-			payrollMarchDone: runs.length ? runFor?.status === 'posted' || runFor?.status === 'paid' : null,
+			payrollMarchDone:
+				runs.length && employedInMarch ? runFor?.status === 'posted' || runFor?.status === 'paid' : null,
 			gst: needed.length ? { needed: needed.length, filed: needed.filter((k) => filedKeys.has(k)).length } : null,
 			suspensePaise: suspense,
 			suspenseCarried: !!record.suspenseNote,

@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-12-01'
 search_keywords: year close capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -24,8 +24,9 @@ the CA) closes.
 Cash sheets closed, banks reconciled to 31 March, a year-end stock count posted, no transfer in transit,
 depreciation to March, March's payroll posted, every GST return the year needs filed, suspense and clearing ledgers
 empty (or carried with a note), accruals confirmed, and the closing entries posted. A check for a part of the
-software not in use reads "not in use". The closing entries may be posted once every other check is done; the year
-may be closed once they are posted and up to date.
+software not in use reads "not in use", and so does the payroll check when nobody on the employee list worked any day
+of March (everyone left before 1 March, or joined after the 31st), since there is no March run to make. The closing
+entries may be posted once every other check is done; the year may be closed once they are posted and up to date.
 
 ## Where the year's profit goes
 

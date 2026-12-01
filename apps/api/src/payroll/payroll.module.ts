@@ -6,14 +6,13 @@ import {
 	MongoIssuedDocumentRepository,
 	MongoIncrementPlanRepository,
 	MongoAttendanceRepository,
-	MongoEmployeeRepository,
 	MongoPayrollAdvanceRepository,
 	MongoPayrollRulesRepository,
 	MongoSalaryTemplateRepository,
 	MongoStatutoryFilingRepository,
 } from '@saha-textile/adapters-db-mongo';
 
-import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { APP_CONFIG } from '../config/app-config';
 import {
 	ATTENDANCE_DAY_REPOSITORY,
 	PENALTY_MONTH_REPOSITORY,
@@ -52,12 +51,10 @@ import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
 import { SalaryRevisionsController, SalaryRevisionsService } from './salary-revisions';
 import { SalaryTemplatesService } from './salary-templates.service';
+import { employeeStoreFor } from './employee-store';
 
-/** Employees' store, sealing personal numbers with PAYROLL_PII_KEY when it is set (D29). */
-export function employeeStoreFor(config: Pick<AppConfig, 'payroll'>): MongoEmployeeRepository {
-	const key = config.payroll.piiKey;
-	return new MongoEmployeeRepository(key ? new Uint8Array(Buffer.from(key, 'base64')) : null);
-}
+/** Employees' store, sealing personal numbers with PAYROLL_PII_KEY when it is set (D29); also provided to the ledger. */
+export { employeeStoreFor };
 
 /** Payroll (accounts brief S). */
 @Module({

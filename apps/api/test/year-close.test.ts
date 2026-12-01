@@ -81,6 +81,8 @@ interface Options {
 	counts?: unknown[];
 	assets?: unknown[];
 	runs?: unknown[];
+	/** Who is on the books (B13 note 5); one person all year by default. */
+	employees?: { joinedOn: string; leftOn: string | null }[];
 	registrations?: unknown[];
 	filings?: unknown[];
 	cashOpen?: number;
@@ -172,6 +174,7 @@ function build(options: Options = {}) {
 		{ list: async () => options.filings ?? [] } as never,
 		ledger as never,
 		transactions as never,
+		{ list: async () => options.employees ?? [{ joinedOn: '2025-06-01', leftOn: null }] } as never,
 	);
 	return { service, store, books, statements, ledger, transactions, vouchers, saved: () => saved };
 }
@@ -294,6 +297,25 @@ describe('the year’s checks (T3)', () => {
 		});
 	});
 
+	it('wants no March run when nobody was on the books in March (B13 note 5)', async () => {
+		const runs = [{ month: '2027-01', status: 'paid' }];
+		// Everyone left before March, or joins after it: nothing to run.
+		const gone = build({
+			runs,
+			employees: [
+				{ joinedOn: '2025-06-01', leftOn: '2027-02-28' },
+				{ joinedOn: '2027-04-01', leftOn: null },
+			],
+		});
+		expect(await stateOf(gone.service, 'payroll')).toMatchObject({ state: 'not_in_use' });
+		// One day of March is enough: leaving on 1 March, or joining on 31 March.
+		for (const employees of [
+			[{ joinedOn: '2025-06-01', leftOn: '2027-03-01' }],
+			[{ joinedOn: '2027-03-31', leftOn: null }],
+		])
+			expect(await stateOf(build({ runs, employees }).service, 'payroll')).toMatchObject({ state: 'attention' });
+	});
+
 	it('needs each active GSTIN’s own returns: GSTR-1 and 3B (quarterly under QRMP), CMP-08, GSTR-6', async () => {
 		const { service } = build({
 			registrations: [
@@ -349,7 +371,12 @@ describe('confirming accruals and suspense (T3)', () => {
 			suspenseNote: null,
 			updatedAt: at,
 		});
-		await service.confirm(YEAR, { accruals: false, suspenseNote: 'Carried to next year', profitChoice: null }, ca, now);
+		await service.confirm(
+			YEAR,
+			{ accruals: false, suspenseNote: 'Carried to next year', profitChoice: null },
+			ca,
+			now,
+		);
 		expect(saved()).toMatchObject({ accrualsConfirmedBy: 'adm_ca', suspenseNote: 'Carried to next year' });
 		await service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: null }, ca);
 		expect(saved()?.suspenseNote).toBe('Carried to next year');

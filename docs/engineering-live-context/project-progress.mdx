@@ -4551,6 +4551,13 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   month; year close offering no year before the books; counter wording; the payslip's single computer-made line;
   Excel column widths. Open for the owner: payroll deducts PF, ESI, LWF, bonus and gratuity whatever their Feature
   switches say (LWF taken in December with its switch off).
+- 2026-12-02 — [DONE] **Payroll follows the Feature switches (owner, 2 Dec: "Follow the switches").** A scheme switched
+  off in Settings › Features (PF, ESI, labour welfare fund, bonus, gratuity) is neither deducted, provided nor posted:
+  the run, the income tax worked both ways, salary revision breakups and CTC template splits all leave it out
+  (`switchedOffSchemes`, apps/api/src/payroll/switched-off.ts). The schemes table reads "Switched off"; the run names a
+  switched-off scheme the law applies that month beside "State rules missing" (`schemesOff`, core
+  `schemesOffThatApply`) without holding it back. Accuracy suites switch the welfare fund on. Portal
+  accounts/payroll-rules.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

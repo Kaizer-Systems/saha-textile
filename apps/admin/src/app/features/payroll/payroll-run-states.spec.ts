@@ -139,6 +139,9 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(page.schemesOff(off as unknown as PayrollRun)).toBe('feature_pf and feature_lwf');
 		expect(page.schemesOff(run() as unknown as PayrollRun)).toBe('');
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(false);
+		// One scheme reads in the singular ("the law applies it").
+		const one = await opened(run({ schemesOff: ['lwf'] }));
+		expect(el(one.fixture, '#run_schemes_off')?.textContent).toContain('payroll_schemes_off_one');
 	});
 
 	it('has no warning for an empty list, and spans the new column when there are no rows', async () => {

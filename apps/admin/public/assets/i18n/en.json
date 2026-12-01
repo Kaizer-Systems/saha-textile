@@ -12418,6 +12418,7 @@
 	"payroll_problem_payroll_state_rules_missing": "Someone on this run works in a State the payroll rules don't cover yet. Add that State in Settings › Payroll rules, then prepare the run again.",
 	"payroll_state_missing": "State rules missing: {{states}}. The run can't be approved until they are added in Settings › Payroll rules.",
 	"payroll_schemes_off": "Switched off in Settings › Features, though the law applies them this month: {{schemes}}. Nothing of them is deducted, provided or posted.",
+	"payroll_schemes_off_one": "Switched off in Settings › Features, though the law applies it this month: {{schemes}}. Nothing of it is deducted, provided or posted.",
 	"payroll_col_state": "State rules",
 	"payroll_rule_deductions": "Deduction limit",
 	"payroll_rule_deductions_values": "Deductions, advances included, at most {{pct}}% of a month's wages",

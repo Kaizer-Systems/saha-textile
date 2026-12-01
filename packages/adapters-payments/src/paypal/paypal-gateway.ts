@@ -297,13 +297,17 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 	async createPaymentRequest(input: CreatePaymentRequestInput): Promise<CreatedPaymentRequest> {
 		if (!input.customer.email)
 			throw new PaymentGatewayError('invalid-request', 'PayPal invoices need an email address');
-		const due = new Date(Date.now() + input.validDays * 86_400_000).toISOString().slice(0, 10);
+		// £/$ links (owner, 1 Dec): due the day the link ends, in India; PayPal keeps an invoice payable past its due
+		// date, so our expiry job cancels it at the exact end.
+		const due = input.validUntil
+			? new Date(Date.parse(input.validUntil) + 5.5 * 3_600_000).toISOString().slice(0, 10)
+			: new Date(Date.now() + input.validDays * 86_400_000).toISOString().slice(0, 10);
 		const draft = await this.#rest<{ id?: string }>('POST', '/v2/invoicing/invoices', {
 			detail: {
 				invoice_number: input.reference,
 				reference: input.orderNumber,
 				currency_code: input.currency,
-				note: `Order ${input.orderNumber}`,
+				note: input.note ?? `Order ${input.orderNumber}`,
 				payment_term: { due_date: due },
 			},
 			primary_recipients: [
@@ -356,7 +360,8 @@ export class PayPalPaymentGateway implements PaymentGatewayPort, PaymentRequestP
 			UNPAID: 'open',
 			SCHEDULED: 'open',
 			DRAFT: 'open',
-			PAYMENT_PENDING: 'open',
+			// A payment PayPal is still processing: neither paid nor open, so it is never cancelled under it.
+			PAYMENT_PENDING: 'pending',
 		};
 		return {
 			gatewayRequestId,

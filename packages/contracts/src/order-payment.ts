@@ -288,6 +288,8 @@ export const PaymentRequest = z.object({
 	sends: z.array(PaymentRequestSend).default([]),
 	replacedBy: Id.nullable().default(null),
 	lastCheckedAt: IsoDateTime.nullable().default(null),
+	/** A £/$ link that ran out unpaid: the gateway's own request was cancelled too, with no email to the buyer. */
+	gatewayCancelled: z.boolean().optional(),
 	createdBy: z.string(),
 	createdAt: IsoDateTime,
 });
@@ -298,6 +300,7 @@ export const PaymentRequestWrite = z.object({
 	amountINR: PriceINR.positive(),
 	/** The currency picks the gateway: ₹ → the INR gateway, any other → PayPal. */
 	currency: z.string().length(3),
+	/** Rupee requests only; a £ or $ request lasts the store's `foreignLinkHours`, whatever is sent here. */
 	validDays: z.number().int().min(1).max(30).optional(),
 	revision: z.number().int().nonnegative(),
 });
@@ -336,6 +339,8 @@ export const PaymentRequestPreview = z.object({
 	/** Our own SMS goes only to Indian mobile numbers (pr01). */
 	smsReachable: z.boolean(),
 	validDays: z.number().int().min(1).max(30),
+	/** £ and $ requests: the hours their one price holds (shown, not asked). */
+	foreignLinkHours: z.number().int().min(1).max(72).default(24),
 	/** The currencies a request can be in: ₹ through the INR gateway, the rest through PayPal. */
 	currencies: z.array(
 		z.object({

@@ -44,6 +44,32 @@ export function requestExpiry(now: Date, validDays: number): string {
 	return new Date(now.getTime() + validDays * 86_400_000).toISOString();
 }
 
+/** £ and $ links (owner, 1 Dec): one price for a fixed number of hours from the moment it is sent. */
+export function requestExpiryHours(now: Date, hours: number): string {
+	return new Date(now.getTime() + hours * 3_600_000).toISOString();
+}
+
+const IST_MS = 5.5 * 3_600_000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** An instant as India writes it on the link (Q1 A): `2 Dec 2026, 17:11`. */
+export function indiaDateTime(iso: string): string {
+	const at = new Date(Date.parse(iso) + IST_MS);
+	const time = `${String(at.getUTCHours()).padStart(2, '0')}:${String(at.getUTCMinutes()).padStart(2, '0')}`;
+	return `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time}`;
+}
+
+/**
+ * The note on a £/$ link's PayPal request (brief L4; PayPal shows it as typed, in English): how long it is open, until
+ * when in India time, and what happens after.
+ */
+export function foreignLinkNote(orderNumber: string, hours: number, expiresAt: string): string {
+	return (
+		`Order ${orderNumber}. This request is open for ${hours} hours, until ${indiaDateTime(expiresAt)} India time. ` +
+		"If it isn't paid by then, it is cancelled; ask us and we'll send a new one straight away."
+	);
+}
+
 /** A request that is still usable now. */
 export function isRequestActive(request: { status: PaymentRequestStatus; expiresAt: string }, now: Date): boolean {
 	return request.status === 'active' && Date.parse(request.expiresAt) > now.getTime();

@@ -22,8 +22,13 @@ export const OrderSettings = z.object({
 	manualPaymentCurrency: z.enum(['homeCurrencyOnly', 'orderCurrency']).default('homeCurrencyOnly'),
 	/** Business accounts (credit, on account) on or off. */
 	businessAccounts: z.boolean().default(true),
-	/** How long a payment request and its link work. */
+	/** How long a rupee payment request and its link work. */
 	paymentLinkDays: z.number().int().min(1).max(30).default(7),
+	/**
+	 * £ and $ links (PayPal; owner, 1 Dec 2026): one price, fixed for this many hours from when it is sent. No screen yet,
+	 * like `paymentLinkDays`.
+	 */
+	foreignLinkHours: z.number().int().min(1).max(72).default(24),
 	/**
 	 * A shop order still awaiting payment this many hours after Pay was last pressed is cancelled ("Not paid"), once
 	 * the gateway has been asked one last time about every attempt; null never cancels it (owner, 2026-11-27: "Cancel

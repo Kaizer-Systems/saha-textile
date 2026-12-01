@@ -291,6 +291,38 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		expect((await requests.listExpired(new Date(), 500)).some((row) => row.id === `${P}q1`)).toBe(true);
 	});
 
+	it('lists ended requests never asked about first, then the longest since last asked (£/$ links, 1 Dec)', async () => {
+		const requests = new MongoPaymentRequestRepository();
+		const request = (n: number, lastCheckedAt: string | null) =>
+			PaymentRequest.parse({
+				id: `${P}qq${n}`,
+				orderId: `${P}a`,
+				number: `ST-1/Q${n}`,
+				gateway: 'paypal',
+				currency: 'GBP',
+				amount: 10,
+				amountINR: 1_000,
+				rateFromINR: 0.0094,
+				markupPercent: 6,
+				gatewayRequestId: `INV2-${n}`,
+				gatewayUrl: null,
+				tokenHash: `${P}qhash${n}`,
+				sentTo: { email: null, mobile: null },
+				expiresAt: '2001-01-01T00:00:00Z',
+				status: 'active',
+				lastCheckedAt,
+				createdBy: 'adm',
+				createdAt: now,
+			});
+		await requests.save(request(1, '2001-01-01T00:05:00.000Z'));
+		await requests.save(request(2, null));
+		await requests.save(request(3, '2001-01-01T00:01:00.000Z'));
+		const ours = (await requests.listExpired(new Date(), 500))
+			.map((row) => row.id)
+			.filter((id) => id.startsWith(`${P}qq`));
+		expect(ours).toEqual([`${P}qq2`, `${P}qq3`, `${P}qq1`]);
+	});
+
 	it('keeps a business as a supplier for purchases and adds the customer side', async () => {
 		const businesses = new MongoBusinessRepository();
 		await SupplierModel.create([

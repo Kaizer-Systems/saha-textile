@@ -418,6 +418,8 @@ export const AdminCheckoutQuote = z.object({
 	methodsOff: z.array(z.object({ method: z.string(), reason: z.string() })),
 	/** How long a payment request made at checkout lasts (Settings › Orders), for "Valid until" (ck01). */
 	linkValidDays: z.number().int().min(1).max(30).default(7),
+	/** A £ or $ order's link: one price for this many hours (owner, 1 Dec); null for rupees. */
+	linkValidHours: z.number().int().min(1).max(72).nullable().default(null),
 	/** The customer's wallet, when it holds a balance (owner, 29 Nov); null otherwise. */
 	wallet: CheckoutWallet.nullable().default(null),
 });

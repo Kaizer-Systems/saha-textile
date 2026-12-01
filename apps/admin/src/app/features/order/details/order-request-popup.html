@@ -119,6 +119,16 @@
 			>
 				{{ 'ord_valid_for' | transloco }}
 			</label>
+			<!-- £/$ links brief L2 (owner, 1 Dec): another currency's link lasts set hours, shown, not asked. -->
+			@if (foreignHours(); as hours) {
+			<input
+				class="form-control"
+				id="req_days"
+				readonly
+				[value]="'ord_hours' | transloco: { hours: hours }"
+			/>
+			<p class="help-text mb-0">{{ 'ord_valid_foreign_help' | transloco: { hours: hours } }}</p>
+			} @else {
 			<select
 				class="form-select"
 				id="req_days"
@@ -131,6 +141,7 @@
 				</option>
 				}
 			</select>
+			}
 		</div>
 		<div class="col-md-6">
 			<label

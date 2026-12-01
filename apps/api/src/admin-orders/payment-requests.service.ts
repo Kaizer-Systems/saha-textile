@@ -13,15 +13,19 @@ import {
 	type PaymentRequestMessagePreview,
 	type PaymentRequestWrite,
 } from '@saha-textile/contracts';
+import type { PaymentRequestStatusReport } from '@saha-textile/core-domain';
 import {
 	checkRequestAmount,
 	expectedSettlement,
+	foreignAmountFromINR,
+	foreignLinkNote,
 	isIndianMobile,
 	isRequestActive,
 	messageForm,
 	type NotificationPort,
 	type NotificationResult,
 	requestExpiry,
+	requestExpiryHours,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	type PaymentRequestRepository,
@@ -51,6 +55,14 @@ import { OrderNoticesService } from './order-notices.service';
 
 export const hashPayToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 const minor = (amount: number): number => Math.round(amount * 100);
+/** Who acts when the expiry job records or ends a link. */
+const SYSTEM: Actor = { id: null, name: 'System' };
+
+/**
+ * What the expiry job does with a link at its end (owner, 1 Dec): paid (recorded), cancelled at the gateway then ended,
+ * ended, or left to be asked again next pass.
+ */
+export type LinkEnd = 'paid' | 'cancelled' | 'expired' | 'waiting';
 
 /**
  * Payment requests (brief pl01–pl05, pr01–pr03, oo07; owner messages 16 and 18): the gateway sends
@@ -125,13 +137,24 @@ export class PaymentRequestsService {
 			sendTo: { email: contact.email, mobile },
 			smsReachable: contact.mobile?.countryCallingCode === '91',
 			validDays: settings.paymentLinkDays,
+			foreignLinkHours: settings.foreignLinkHours,
 			currencies,
 			problem,
 		};
 	}
 
-	/** Creates the gateway's request; the token of our link is returned once, inside `ourUrl`. */
-	async create(orderId: string, input: PaymentRequestWrite, actor: Actor, now = new Date()): Promise<PaymentRequest> {
+	/**
+	 * Creates the gateway's request; the token of our link is returned once, inside `ourUrl`. A £ or $ request is one
+	 * price for the store's `foreignLinkHours` (owner, 1 Dec), whatever `validDays` says; a rupee one lasts its days.
+	 * `from`: the link a wallet part-pay leaves a rest of (Q2 A): the rest keeps that link's price, with its own hours.
+	 */
+	async create(
+		orderId: string,
+		input: PaymentRequestWrite,
+		actor: Actor,
+		now = new Date(),
+		from: Pick<PaymentRequest, 'currency' | 'rateFromINR' | 'markupPercent'> | null = null,
+	): Promise<PaymentRequest> {
 		const order = await this.orders.get(orderId);
 		const settings = await this.settings.get();
 		if (!settings.adminPaymentMethods.paymentLink) {
@@ -165,10 +188,20 @@ export class PaymentRequestsService {
 				codedRefusal('no_contact', 'The billing contact has no email or mobile', 'currency'),
 			);
 		}
-		const conversion = await this.currency.convert(input.amountINR, input.currency);
+		const conversion =
+			from && gateway === 'paypal' && from.currency === input.currency.toUpperCase()
+				? {
+						currency: from.currency,
+						rateFromINR: from.rateFromINR,
+						markupPercent: from.markupPercent,
+						amount: foreignAmountFromINR(input.amountINR, from.rateFromINR, from.markupPercent),
+					}
+				: await this.currency.convert(input.amountINR, input.currency);
 		const existing = await this.requests.listByOrder(orderId);
 		const number = await this.numbers.childNumber('paymentRequest', order.orderNumber, existing.length + 1);
-		const validDays = input.validDays ?? settings.paymentLinkDays;
+		const hours = gateway === 'paypal' ? settings.foreignLinkHours : null;
+		const validDays = hours ? Math.ceil(hours / 24) : (input.validDays ?? settings.paymentLinkDays);
+		const expiresAt = hours ? requestExpiryHours(now, hours) : requestExpiry(now, validDays);
 		const created = await port.createPaymentRequest({
 			reference: number,
 			orderNumber: order.orderNumber,
@@ -176,6 +209,7 @@ export class PaymentRequestsService {
 			amountMinor: minor(conversion.amount),
 			customer: { name: contact.name, email: contact.email, mobile: contact.mobile },
 			validDays,
+			...(hours ? { validUntil: expiresAt, note: foreignLinkNote(order.orderNumber, hours, expiresAt) } : {}),
 			emailSubject: `Pay for your Saha Textile order ${order.orderNumber}`,
 			smsText: null,
 			items: [{ name: `Order ${order.orderNumber}`, quantity: 1, unitAmountMinor: minor(conversion.amount) }],
@@ -201,7 +235,7 @@ export class PaymentRequestsService {
 				email: contact.email,
 				mobile: contact.mobile ? `+${contact.mobile.countryCallingCode} ${contact.mobile.number}` : null,
 			},
-			expiresAt: requestExpiry(now, validDays),
+			expiresAt,
 			status: 'active',
 			attempts: [],
 			sends: [],
@@ -242,6 +276,22 @@ export class PaymentRequestsService {
 			);
 		}
 		const report = await port.fetchPaymentRequestStatus(request.gatewayRequestId);
+		const recorded = await this.apply(orderId, request, report, actor, now);
+		return { request: await this.requestOf(orderId, requestId), recorded: recorded !== null, payment: recorded };
+	}
+
+	/**
+	 * What the gateway reported, applied: each captured payment recorded once, the request's state, and the order
+	 * settled again with its messages. Shared by Check payment status and the expiry job. Returns the payment recorded,
+	 * or null.
+	 */
+	private async apply(
+		orderId: string,
+		request: PaymentRequest,
+		report: PaymentRequestStatusReport,
+		actor: Actor,
+		now: Date,
+	): Promise<OrderPayment | null> {
 		const at = now.toISOString();
 		let recorded: OrderPayment | null = null;
 		let changed: { before: Order; after: Order; receipt: string[] } | null = null;
@@ -333,7 +383,42 @@ export class PaymentRequestsService {
 			await this.orders.tell(before, after);
 			if (receipt.length) await this.notices?.send(after, receipt, { payment }, payment.id);
 		}
-		return { request: await this.requestOf(orderId, requestId), recorded: recorded !== null, payment: recorded };
+		return recorded;
+	}
+
+	/**
+	 * £/$ links at their end (owner, 1 Dec; the expiry job, every minute): PayPal is asked once. Paid, the payment is
+	 * recorded as Check payment status records it. Open, PayPal's request is cancelled without an email and the link
+	 * ends. A payment PayPal is still processing, a state it can't read, or PayPal not answering: the link waits and is
+	 * asked again next pass (`lastCheckedAt` moves it to the back of the queue). A payment that lands later is still
+	 * recorded, never refused. A gateway with no request of its own just ends.
+	 */
+	async closeAtEnd(request: PaymentRequest, now = new Date()): Promise<LinkEnd> {
+		const port = this.ports.get(request.gateway);
+		const id = request.gatewayRequestId;
+		if (!port || !id) return 'expired';
+		const wait = async (): Promise<LinkEnd> => {
+			await this.requests.save({ ...request, lastCheckedAt: now.toISOString() });
+			return 'waiting';
+		};
+		let report: PaymentRequestStatusReport;
+		try {
+			report = await port.fetchPaymentRequestStatus(id);
+		} catch {
+			return wait();
+		}
+		if (report.state === 'paid' || report.payments.length) {
+			await this.apply(request.orderId, request, report, SYSTEM, now);
+			return report.state === 'paid' ? 'paid' : 'waiting';
+		}
+		if (report.state === 'cancelled' || report.state === 'expired') return 'expired';
+		if (report.state !== 'open') return wait();
+		try {
+			await port.cancelPaymentRequest(id);
+		} catch {
+			return wait();
+		}
+		return 'cancelled';
 	}
 
 	async cancel(orderId: string, requestId: string, actor: Actor, now = new Date()): Promise<PaymentRequest> {

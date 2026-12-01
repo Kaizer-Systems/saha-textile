@@ -520,7 +520,11 @@ export class Details {
 
 	validLine(request: PaymentRequest): string {
 		const date = this.when(request.expiresAt);
-		if (request.status === 'expired') return this.t('ord_req_valid_expired', { date });
+		// £/$ links brief L3: a PayPal request the expiry job cancelled says so, and that no email went out.
+		if (request.status === 'expired')
+			return this.t(request.gatewayCancelled ? 'ord_req_valid_expired_cancelled' : 'ord_req_valid_expired', {
+				date,
+			});
 		if (request.currency !== 'INR') return this.t('ord_req_valid_fixed', { date });
 		const count = this.heldPieces();
 		if (!count) return date;

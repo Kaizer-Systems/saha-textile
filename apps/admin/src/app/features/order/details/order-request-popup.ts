@@ -50,6 +50,10 @@ export class OrderRequestPopup {
 	private asked = 0;
 
 	readonly amountValue = computed(() => parseRupees(this.amount()));
+	/** £/$ links (owner, 1 Dec): the hours another currency's link lasts; null for rupees, which keep their days. */
+	readonly foreignHours = computed(() =>
+		this.currency() === 'INR' ? null : (this.preview()?.foreignLinkHours ?? null),
+	);
 	readonly dayChoices = computed(() => {
 		const days = new Set<number>(VALID_DAYS);
 		days.add(this.validDays());

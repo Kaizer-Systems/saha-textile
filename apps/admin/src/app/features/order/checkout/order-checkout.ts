@@ -466,11 +466,19 @@ export class OrderCheckout {
 			.join(' · ');
 	});
 
-	/** ck01/ck02: "27 Nov, 15:02 (7 days); the price stays fixed until then". */
+	/**
+	 * ck01/ck02: "27 Nov, 15:02 (7 days); the price stays fixed until then"; a £ or $ link, "2 Dec, 17:11 (24 hours);
+	 * US$19.08 stays fixed until then" (owner, 1 Dec).
+	 */
 	readonly linkValidUntil = computed(() => {
 		const quote = this.quote.data();
 		if (!quote) return '';
 		const days = quote.linkValidDays;
+		const hours = quote.linkValidHours;
+		if (quote.currency !== 'INR' && hours) {
+			const until = shortDateTime(new Date(Date.now() + hours * 3_600_000).toISOString());
+			return this.t('ord_valid_until_hours', { until, hours, total: money(quote.totals.total, quote.currency) });
+		}
 		const until = shortDateTime(new Date(Date.now() + days * 86_400_000).toISOString());
 		return quote.currency === 'INR'
 			? this.t('ord_valid_until_inr', { until, days })

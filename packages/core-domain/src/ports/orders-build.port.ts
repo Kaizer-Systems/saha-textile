@@ -142,7 +142,7 @@ export interface PaymentRequestRepository {
 	findByTokenHash(tokenHash: string): Promise<PaymentRequest | null>;
 	findByGatewayRequestId(gateway: string, gatewayRequestId: string): Promise<PaymentRequest | null>;
 	save(request: PaymentRequest, context?: TransactionContext): Promise<PaymentRequest>;
-	/** Active requests whose expiry has passed, for the sweep that marks them expired. */
+	/** Active requests whose expiry has passed, for the sweep: never asked first, then the longest since last asked. */
 	listExpired(now: Date, limit: number): Promise<PaymentRequest[]>;
 }
 
@@ -278,6 +278,13 @@ export interface CreatePaymentRequestInput {
 	amountMinor: number;
 	customer: { name: string; email: string | null; mobile: { countryCallingCode: string; number: string } | null };
 	validDays: number;
+	/**
+	 * £/$ links (owner, 1 Dec): the moment the request ends; the gateway's due date is that day in India. Absent:
+	 * `validDays` from now.
+	 */
+	validUntil?: string;
+	/** What the gateway shows the buyer beside the request; absent: "Order <number>". */
+	note?: string;
 	/** The gateway's own message wording (CCAvenue lets us pass the SMS text and email subject). */
 	emailSubject: string;
 	smsText: string | null;
@@ -293,7 +300,8 @@ export interface CreatedPaymentRequest {
 
 export interface PaymentRequestStatusReport {
 	gatewayRequestId: string;
-	state: 'open' | 'paid' | 'partlyPaid' | 'cancelled' | 'expired' | 'unknown';
+	/** `pending`: a payment the gateway is still processing (PayPal's PAYMENT_PENDING); neither paid nor open. */
+	state: 'open' | 'pending' | 'paid' | 'partlyPaid' | 'cancelled' | 'expired' | 'unknown';
 	payments: ReadonlyArray<{
 		gatewayReference: string;
 		amountMinor: number;

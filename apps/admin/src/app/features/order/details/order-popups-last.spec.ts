@@ -269,7 +269,12 @@ describe('Request payment: the last cases', () => {
 		expect(c.buyerName()).toBe('Billing Name');
 		c.order.set(order({ buyer: null }));
 		expect([c.billedInIndia(), c.buyerName()]).toEqual([false, '']);
+		// £/$ links (owner, 1 Dec): another currency's link lasts the store's hours, shown, not asked.
+		expect(c.foreignHours()).toBeNull();
 		c.currency.set('USD');
+		expect(c.foreignHours()).toBeNull();
+		c.preview.set(preview({ foreignLinkHours: 24 }) as never);
+		expect(c.foreignHours()).toBe(24);
 		expect(c.symbol()).toBe('USD');
 		expect(c.money(10, 'INR')).toContain('10');
 		expect(make(OrderRequestPopup, {}, { lang: 'bn' }).c.money(10, 'INR')).toContain('10');

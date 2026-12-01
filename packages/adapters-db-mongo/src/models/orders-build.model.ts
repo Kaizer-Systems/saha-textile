@@ -52,6 +52,8 @@ const PaymentRequestSchema = new Schema<OrdersBuildDoc>(
 		expiresAt: { type: String, required: true },
 		tokenHash: { type: String, required: true },
 		gatewayKey: { type: String, default: null },
+		/** The expiry job's queue order (£/$ links, owner 1 Dec): declared, as every field a read sorts or filters by. */
+		lastCheckedAt: { type: String, default: null },
 		createdAt: { type: String, required: true },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.PaymentRequest },

@@ -470,6 +470,9 @@ describe('the order page: words', () => {
 		);
 		expect(page.requestedLine(request())).toContain('—');
 		expect(page.validLine(request({ status: 'expired' }))).toContain('ord_req_valid_expired');
+		expect(page.validLine(request({ status: 'expired', gatewayCancelled: true }))).toContain(
+			'ord_req_valid_expired_cancelled',
+		);
 		expect(page.validLine(request({ currency: 'USD' }))).toContain('ord_req_valid_fixed');
 		expect(page.validLine(request())).toContain('ord_req_valid_held_other');
 		data.set(detail({ lines: [line({ held: true })] }));

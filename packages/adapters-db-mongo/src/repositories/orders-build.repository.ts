@@ -528,7 +528,9 @@ export class MongoPaymentRequestRepository implements PaymentRequestRepository {
 	}
 
 	async listExpired(now: Date, limit: number): Promise<PaymentRequest[]> {
+		// Not asked yet first, then the longest waiting: a link PayPal keeps open can't hold up the others (owner, 1 Dec).
 		const docs = await PaymentRequestModel.find({ status: 'active', expiresAt: { $lte: now.toISOString() } })
+			.sort({ lastCheckedAt: 1, expiresAt: 1 })
 			.limit(limit)
 			.lean<OrdersBuildDoc[]>()
 			.exec();

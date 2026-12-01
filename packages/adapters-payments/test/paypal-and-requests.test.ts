@@ -400,6 +400,45 @@ describe('PayPal payment requests (Invoicing v2)', () => {
 		]);
 	});
 
+	it('makes a £/$ link due the day it ends in India, with our note naming the end (owner, 1 Dec)', async () => {
+		const bodies: unknown[] = [];
+		const fetchImpl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+			const path = String(url).replace(config.apiBase, '');
+			if (init?.method === 'POST' && path === '/v2/invoicing/invoices')
+				bodies.push(JSON.parse(String(init.body)));
+			const json = (body: unknown) =>
+				new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+			if (path === '/v1/oauth2/token') return json({ access_token: 'tok', expires_in: 3600 });
+			if (path === '/v2/invoicing/invoices' && init?.method === 'POST') return json({ id: 'INV2-2' });
+			if (path.endsWith('/send')) return json({});
+			return json({ detail: { metadata: { recipient_view_url: 'https://paypal.test/INV2-2' } } });
+		}) as unknown as typeof fetch;
+		// 20:00 UTC on 2 Dec is 01:30 on 3 Dec in India: PayPal's due date is the 3rd.
+		await gateway({}, {}, fetchImpl).createPaymentRequest({
+			...input,
+			validDays: 1,
+			validUntil: '2026-12-02T20:00:00.000Z',
+			note: 'Order ST-48213-90761. This request is open for 24 hours.',
+		});
+		expect(bodies[0]).toMatchObject({
+			detail: {
+				payment_term: { due_date: '2026-12-03' },
+				note: 'Order ST-48213-90761. This request is open for 24 hours.',
+			},
+		});
+	});
+
+	it('reads a payment PayPal is still processing as pending, not open, so nothing cancels under it', async () => {
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValueOnce(Response.json({ access_token: 'test' }))
+			.mockResolvedValueOnce(Response.json({ status: 'PAYMENT_PENDING' }));
+		await expect(gateway({}, {}, fetch).fetchPaymentRequestStatus('INV2-3')).resolves.toMatchObject({
+			state: 'pending',
+			payments: [],
+		});
+	});
+
 	it('refuses an invoice with no email (PayPal sends no SMS)', async () => {
 		await expect(
 			gateway({}).createPaymentRequest({

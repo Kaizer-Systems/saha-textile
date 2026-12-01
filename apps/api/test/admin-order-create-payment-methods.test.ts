@@ -335,10 +335,14 @@ describe('Create order’s payment from Settings › Payment methods', () => {
 		const { svc } = withMethods(harness(gbp, 200_000, 0, { manualPaymentCurrency: 'orderCurrency' }));
 		const body = input(typed({ methodId: 'pm_card' }));
 		const abroad = { ...body, cart: { ...body.cart, currency: 'GBP' } } as AdminOrderCreate;
-		expect((await svc.quote(abroad, rights)).methodsOff).toContainEqual({
+		const quote = await svc.quote(abroad, rights);
+		expect(quote.methodsOff).toContainEqual({
 			method: 'card',
 			reason: 'foreignCurrency',
 		});
+		// £/$ links (owner, 1 Dec): a pound order's link lasts the store's hours; a rupee order's has none.
+		expect(quote.linkValidHours).toBe(24);
+		expect((await harness().svc.quote(input(typed()), rights)).linkValidHours).toBeNull();
 		await expect(svc.create(abroad, actor, rights)).rejects.toMatchObject(refusal('foreignCurrency'));
 	});
 });

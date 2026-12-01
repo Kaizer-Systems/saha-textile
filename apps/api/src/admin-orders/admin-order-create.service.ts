@@ -959,6 +959,7 @@ export class AdminOrderCreateService {
 			credit,
 			methodsOff,
 			linkValidDays: settings.paymentLinkDays,
+			linkValidHours: view.currency === 'INR' ? null : settings.foreignLinkHours,
 		};
 		return {
 			quote,

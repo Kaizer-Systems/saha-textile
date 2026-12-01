@@ -81,11 +81,48 @@ describe('the payment request expiry sweep (pl05, ol03)', () => {
 				save: async (row: PaymentRequest) => saved.push(row),
 			} as never,
 			{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+			{ closeAtEnd: async () => 'expired' } as never,
 		);
 		expect(await sweep.sweep(new Date('2026-11-20T06:00:00.000Z'))).toBe(1);
 		expect(saved[0]?.status).toBe('expired');
 		expect(stored).toMatchObject({ paymentStatus: 'unpaid', status: 'awaiting_payment' });
 		expect(metas[0]).toEqual({ attention: ['requestExpiredUnpaid'] });
 		expect(stored.history.at(-1)).toMatchObject({ kind: 'paymentRequest', detail: { expired: true } });
+	});
+
+	it('asks PayPal about a £/$ link at its end: paid or waiting leave it, cancelled marks it, others just end (1 Dec)', async () => {
+		const run = async (gateway: string, end: string) => {
+			const saved: PaymentRequest[] = [];
+			const asked: unknown[] = [];
+			const settled: unknown[] = [];
+			const sweep = new PaymentRequestSweep(
+				{
+					get: async () => ({ revision: 2 }),
+					settle: async (...args: unknown[]) => void settled.push(args),
+				} as never,
+				{
+					listExpired: async () => [{ ...request, gateway }],
+					save: async (row: PaymentRequest) => saved.push(row),
+				} as never,
+				{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
+				{ closeAtEnd: async (...args: unknown[]) => (asked.push(args), end) } as never,
+			);
+			const marked = await sweep.sweep(new Date('2026-11-20T06:00:00.000Z'));
+			return { marked, saved, asked, settled };
+		};
+		const cancelled = await run('paypal', 'cancelled');
+		expect(cancelled.marked).toBe(1);
+		expect(cancelled.saved[0]).toMatchObject({ status: 'expired', gatewayCancelled: true });
+		expect(cancelled.asked).toHaveLength(1);
+		const ended = await run('paypal', 'expired');
+		expect(ended.saved[0]).toMatchObject({ status: 'expired' });
+		expect(ended.saved[0]).not.toHaveProperty('gatewayCancelled');
+		for (const end of ['paid', 'waiting']) {
+			const left = await run('paypal', end);
+			expect([left.marked, left.saved, left.settled]).toEqual([0, [], []]);
+		}
+		// A rupee link isn't asked: it just ends.
+		const rupee = await run('ccavenue', 'paid');
+		expect([rupee.marked, rupee.asked]).toEqual([1, []]);
 	});
 });

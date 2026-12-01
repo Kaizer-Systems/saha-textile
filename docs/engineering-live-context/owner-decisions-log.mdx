@@ -3087,3 +3087,15 @@ Picture brief version 3 (https://claude.ai/artifact/RKw5ghLQDqGu1MAnpDds3W). Wor
 - After upload, Drape (4B) is the only active loader. Several loaders may be active; a screen or action belongs to one active loader at a time.
 - Every loader needs both files (light and dark); a shop may upload its own.
 - The SEO and first-load question is open, to be answered after the build.
+
+## Owner decision (2026-12-02) — the page-change loader, Drape quick, and how loaders time themselves
+
+Page-change loader brief rev 3 (https://claude.ai/artifact/LLydvX9THH8Jh8ezCeM8SX), which answers the open SEO and first-load question with films of the shop on slowed phone lines. Word for word: **"Okay, going with all the recommended ones."** (1A, 2A, 3A, 4A), **"Yes, we'll go with the quick copy option. But can you bring down the quick copies time even further? ... actually 1.5 seconds."** (5B at 1.5 s) and **"Yes, 6A and 7A"**.
+
+- **No loader on any first load**, for shoppers, Google or crawlers: the server's first answer is the full page, the same for everyone. While it travels, the browser keeps the page the shopper came from on screen; there is no white screen to cover.
+- **1A, 2A, 3A:** a tap on a link inside the shop that has not brought the next page within 0.5 s is covered by the Brand Kit's loader on the see-through veil, over the whole screen, until the new page appears (its grey shapes then take over). The Brand Kit gains the screen "Page change" (পেজ বদল).
+- **Timing:** wait 0.5 s; once shown, stay at least 0.4 s; fade in and out with Bootstrap's own fade (0.15 s). **4A:** the currency change follows the same timing, so a quick change shows no cover.
+- **7A:** when the page arrives mid-round, the cover fades at once wherever the loader is; a ready page is never held for the animation. A long wait loops the loader under a still veil.
+- **5B, 6A:** "Drape quick", a re-timed copy of Drape with a 1.5 s round (the saree forms in about 0.5 s; the seal stays in view about 0.5 s), uploaded as its own loader through the admin and made the only active loader and the default; the original Drape stays, inactive. Files: `~/Downloads/Saha Textile loaders/saha-textile-loader-drape-quick-<light|dark>.svg`.
+- The loader files for Page change and Currency change are fetched quietly after the shopper's first touch, so the first slow tap plays at once; a first load and page tests download none of them.
+- Owner, mid-build: the change must pass thorough checks at simulated speeds, crawler against shopper, so that no tool or person finds anything negative; recorded in project-progress with the results.

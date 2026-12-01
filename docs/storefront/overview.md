@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, how it is organized, and what to check before changing it.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -129,7 +129,7 @@ The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is s
 
 ## Changing the currency
 
-The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The full-page loader covers the page with a see-through veil while the server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. The loader stays at least 0.5 s; with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
+The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see Sharing and Brand › Loading animations); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
 
 ## Directory ownership
 

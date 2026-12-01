@@ -4,7 +4,7 @@ wide: true
 description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, and how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts
@@ -17,6 +17,10 @@ source_of_truth:
     - packages/core-domain/src/media/loader-file.ts
     - apps/admin/src/app/features/setting/brand-kit/brand-loaders
     - apps/storefront/src/app/shared/ui/loader
+    - apps/storefront/src/app/core/navigation/page-change-cover.ts
+    - apps/storefront/src/app/core/navigation/delayed-cover.ts
+    - apps/storefront/src/app/core/navigation/loader-warm-up.ts
+    - apps/storefront/src/app/core/brand/loader-art.ts
     - apps/storefront/src/app/features/page/share-link
     - apps/storefront/src/app/data-access/services/share-link.service.ts
     - apps/api/src/catalog/share-settings.service.ts
@@ -93,11 +97,15 @@ The page uses the browser's `fetch` rather than the app's HTTP client, which alw
 Admin › Settings › Brand Kit › Loading animations holds the shop's loaders. Each is a pair of uploaded files, a light one and a dark one, both required: an animated SVG or WebP of at most 300 KB. No loader is part of the code.
 
 - **Upload.** `POST /admin/settings/brand/loader-files` checks the file (`checkLoaderFile` in `core-domain/src/media/loader-file.ts`). An SVG is rebuilt from an allowlist of SVG elements and attributes, so no script, event handler, foreign content or outside link survives, and a style that could fetch anything is refused. A WebP is kept byte for byte. The file goes to Spaces at `brand/loaders/<content hash>.<ext>`, public, with a one-year immutable cache. The media library's picture pipeline is not used, because it would turn an SVG into still pictures and keep one frame of an animated WebP.
-- **Screens.** A loader can play on Currency change (over the page), Account pages and the Cart page (in their boxes). Several loaders may be active, but a screen belongs to one active loader at a time: choosing it on one takes it off the others. One active loader may be the default, for every screen no loader has chosen.
-- **The shop.** `GET /storefront/brand` lists the active loaders with their files' addresses. `shared/ui/loader` shows the file for its screen, the dark one in dark mode, at 180 px; with none it shows its small spinner, and the cart box shows nothing.
-- **First page loads** never show a loader: the server sends the page's content in its first response.
+- **Screens.** A loader can play on Currency change and Page change (over the page), Account pages and the Cart page (in their boxes). Several loaders may be active, but a screen belongs to one active loader at a time: choosing it on one takes it off the others. One active loader may be the default, for every screen no loader has chosen.
+- **The shop.** `GET /storefront/brand` lists the active loaders with their files' addresses. `shared/ui/loader` shows the file for its screen (`core/brand/loader-art.ts`), the dark one in dark mode, at 180 px; with none it shows its small spinner, and the cart box shows nothing. A picture's animation starts from its beginning each time the loader appears.
+- **Page change.** A tap on a link inside the shop that has not brought the next page within 0.5 s is covered by the Page change loader on the see-through veil (`core/navigation/page-change-cover.ts`). The cover fades in and out with Bootstrap's own `.fade`/`.show` (0.15 s; none with reduced motion), stays at least 0.4 s once shown, and leaves as soon as the new page is there, wherever its loader is in its round; the page's grey shapes take over. The timing lives in `core/navigation/delayed-cover.ts` and the currency change uses it too. The page the server drew is never covered, nor a redirect while it settles.
+- **Ready before the first slow tap.** `core/navigation/loader-warm-up.ts` fetches the Page change and Currency change files into the browser's cache at low priority after the shopper's first touch, key or wheel (not a scroll), so the first slow tap shows its loader at once; a first load, and every page test, downloads none of them. It is a plain fetch, never a picture: Chrome runs one animation clock per loaded picture, so a picture loaded early would make the cover join its round part-way.
+- **First page loads** never show a loader: the server sends the page's content in its first response, the same for shoppers, Google and other crawlers.
+- **Starting set.** The local Brand Kit holds the eight designs from the loader brief and Drape quick, a re-timed copy of Drape with a 1.5 s round (the saree forms in about 0.5 s and the seal stays in view about 0.5 s), which is the active default. The original Drape is kept, inactive.
 
 ## Limitations
 
+- Chrome does not pass the reduce-motion setting into a picture, so an animated loader file keeps moving for shoppers who ask for less motion; only the cover's fade follows the setting.
 - Whether Instagram offers Stories for a shared picture depends on the phone and app version.
 - Pictures uploaded before a sharing size existed get it only when reprocessed.

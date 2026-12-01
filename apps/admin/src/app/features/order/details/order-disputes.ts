@@ -10,8 +10,10 @@ import type { ChargebackRecovery, OrderPayment, PaymentDispute } from '@saha-tex
 
 /** What a dispute block asks the order page to do. */
 export interface DisputeAction {
-	kind: 'confirm' | 'close' | 'recovery' | 'writeOff' | 'approve';
+	kind: 'confirm' | 'close' | 'recovery' | 'writeOff' | 'approve' | 'printReceipt';
 	dispute: PaymentDispute;
+	/** printReceipt: which payment back. */
+	index?: number;
 }
 
 /** One fact line of a block: its label key and the words beside it. */
@@ -151,7 +153,9 @@ export class OrderDisputes {
 	}
 
 	/** What a lost case leaves the customer owing: owed, paid back, an approved write-off, and what is left. */
-	owed(dispute: PaymentDispute): { left: number; lines: string[]; asked: boolean; written: boolean } | null {
+	owed(
+		dispute: PaymentDispute,
+	): { left: number; lines: string[]; receipts: (number | null)[]; asked: boolean; written: boolean } | null {
 		const owedINR = dispute.close?.receivableINR ?? 0;
 		if (dispute.status !== 'lost' || owedINR <= 0) return null;
 		const paidINR = dispute.recoveries.reduce((sum, r) => sum + r.amountINR, 0);
@@ -174,9 +178,16 @@ export class OrderDisputes {
 				Math.round((owedINR - paidINR - (written ? (writeOff as { amountINR: number }).amountINR : 0)) * 100) /
 				100,
 			lines,
+			// Wallet brief v5 (Q21 A): each payment back with a receipt number can print it; the write-off line can't.
+			receipts: lines.map((_line, at) => (dispute.recoveries[at]?.receiptNumber ? at : null)),
 			asked: !!writeOff && !written,
 			written,
 		};
+	}
+
+	/** Wallet brief v5: ask the order page to print a payment back's receipt. */
+	printReceipt(dispute: PaymentDispute, index: number): void {
+		this.act.emit({ kind: 'printReceipt', dispute, index });
 	}
 
 	/** The gateway's reason in words, or as the gateway gave it. */

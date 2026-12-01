@@ -133,6 +133,7 @@ function render(options: { lang?: string; popups?: unknown[] } = {}) {
 		packTick: vi.fn(() => of({})),
 		packingSlip: vi.fn(() => of(new Blob(['%PDF']))),
 		receiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
+		disputeReceiptPdf: vi.fn(() => of(new Blob(['%PDF']))),
 		changeStatus: vi.fn(() => of({})),
 		removeOpenLine: vi.fn(() => of({})),
 		markReceived: vi.fn(() => of({})),
@@ -850,9 +851,16 @@ describe('the order page: actions', () => {
 		expect(gateway.packTick).toHaveBeenCalledWith('ord_1', { lineId: 'l1', ticked: true, revision: 4 });
 		await page.printPackList();
 		await page.printReceipt('pay_1');
-		expect(open).toHaveBeenCalledTimes(2);
+		// Wallet brief v5: a payment back's receipt opens the same way.
+		await page.onDisputeAction({ kind: 'printReceipt', dispute: { id: 'pdp_1' } as never, index: 1 });
+		await page.onDisputeAction({ kind: 'printReceipt', dispute: { id: 'pdp_2' } as never });
+		expect(gateway.disputeReceiptPdf.mock.calls).toEqual([
+			['pdp_1', 1],
+			['pdp_2', 0],
+		]);
+		expect(open).toHaveBeenCalledTimes(4);
 		vi.advanceTimersByTime(60_000);
-		expect(urls['revokeObjectURL']).toHaveBeenCalledTimes(2);
+		expect(urls['revokeObjectURL']).toHaveBeenCalledTimes(4);
 		await page.markPacked();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ord_status_saved');
 		gateway.changeStatus.mockReturnValueOnce(

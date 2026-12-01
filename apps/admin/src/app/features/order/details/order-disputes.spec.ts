@@ -81,6 +81,26 @@ describe('the dispute blocks (wallet brief W13–W17)', () => {
 		expect(lines([upi])[0]).toMatch(
 			/: dsp_owed_paid_into\(₹1,000\|UPI\|HDFC Bank ··4410\) · ord_reference_bankTransfer 600412873310$/,
 		);
+		// Wallet brief v5: a payment back with a receipt can print it; one without, and the write-off line, can't.
+		const owing = card.owed(
+			of({
+				status: 'lost',
+				close,
+				recoveries: [back({ receiptNumber: 'RC/26-27/000502' }), back({})],
+				writeOff: {
+					amountINR: 1,
+					reason: 'Unreachable',
+					requestedAt: '2027-01-06T05:00:00.000Z',
+					requestedBy: null,
+					approvedAt: null,
+				},
+			}),
+		);
+		expect(owing?.receipts).toEqual([0, null, null]);
+		const emitted: unknown[] = [];
+		card.act.subscribe((action) => emitted.push(action));
+		card.printReceipt(base, 0);
+		expect(emitted).toEqual([{ kind: 'printReceipt', dispute: base, index: 0 }]);
 		// Its receipt, last, as W17 draws it.
 		expect(lines([{ ...upi, receiptNumber: 'RC/26-27/000502' }])[0]).toMatch(/600412873310 · RC\/26-27\/000502$/);
 		expect(lines([back({ receiptNumber: 'RC/26-27/000503' })])[0]).toMatch(
@@ -194,7 +214,7 @@ describe('the dispute blocks (wallet brief W13–W17)', () => {
 		expect(card.facts(lost).at(-1)?.value).toBe(
 			'dsp_settled_wallet(₹4,680) · dsp_settled_owed(₹5,500) · dsp_settled_exchange(₹111)',
 		);
-		expect(card.owed(lost)).toEqual({ left: 5_500, lines: [], asked: false, written: false });
+		expect(card.owed(lost)).toEqual({ left: 5_500, lines: [], receipts: [], asked: false, written: false });
 		const asked = of({
 			status: 'lost',
 			close,
@@ -213,6 +233,7 @@ describe('the dispute blocks (wallet brief W13–W17)', () => {
 				expect.stringContaining('dsp_owed_paid(₹2,200|UTR600412873310)'),
 				expect.stringContaining('dsp_owed_waiting'),
 			],
+			receipts: [null, null],
 			asked: true,
 			written: false,
 		});

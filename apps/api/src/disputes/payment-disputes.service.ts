@@ -75,6 +75,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import type { ReceiptPayment } from '../documents/record-prints';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
@@ -482,6 +483,28 @@ export class PaymentDisputesService {
 			);
 			return this.save({ ...record, recoveries: [...record.recoveries, recovery] }, write.version, context);
 		});
+	}
+
+	/**
+	 * Wallet brief version 5 (Q21 A, approved 1 Dec): a payment back's receipt, shaped as a payment's for the Receipt
+	 * format: the amount, how it came, its reference, the day received and its RC number. Refused when it has none.
+	 */
+	async recoveryReceipt(id: string, index: number): Promise<{ order: Order; payment: ReceiptPayment }> {
+		const record = await this.get(id);
+		const recovery = record.recoveries[index];
+		if (!recovery?.receiptNumber) throw new NotFoundException({ code: 'receipt_not_issued' });
+		return {
+			order: await this.order(record.orderId),
+			payment: {
+				receiptNumber: recovery.receiptNumber,
+				receivedOn: recovery.on,
+				recordedAt: recovery.at,
+				amountINR: recovery.amountINR,
+				method: recovery.method ?? 'bankTransfer',
+				reference: recovery.reference,
+				gateway: null,
+			},
+		};
 	}
 
 	/** A screen with no payment methods set up: a cash or bank ledger from the books' list. */

@@ -265,6 +265,11 @@ export class OrdersGateway {
 		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/recoveries'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
+	/** Wallet brief v5 (Q21 A): a payment back's receipt voucher, as a PDF. */
+	disputeReceiptPdf(disputeId: string, index: number): Observable<Blob> {
+		return this.http.get(this.dispute(disputeId, `/recoveries/${index}/receipt`), { responseType: 'blob' });
+	}
+
 	writeOffDispute(disputeId: string, body: ChargebackWriteOffWrite): Observable<PaymentDispute> {
 		return this.http.post<PaymentDispute>(this.dispute(disputeId, '/write-off'), body, PAGE_EXPLAINS_ERRORS);
 	}

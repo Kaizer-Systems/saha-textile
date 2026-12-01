@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, NotFoundException, Param, Post, Query, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	ChargebackRecoveryWrite,
@@ -9,10 +9,14 @@ import {
 	PaymentDisputeConfirmWrite,
 	PaymentDisputeOpenWrite,
 } from '@saha-textile/contracts';
+import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { DocumentFormatsService } from '../documents/document-formats.service';
+import { previewDocument } from '../documents/document-previews';
+import { orderReceiptData } from '../documents/record-prints';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
 
@@ -21,7 +25,10 @@ import { PaymentDisputesService } from './payment-disputes.service';
 @Audience('admin')
 @Controller('admin')
 export class PaymentDisputesController {
-	constructor(private readonly disputes: PaymentDisputesService) {}
+	constructor(
+		private readonly disputes: PaymentDisputesService,
+		private readonly formats: DocumentFormatsService,
+	) {}
 
 	@Get('orders/:id/disputes')
 	@Header('Cache-Control', 'no-store')
@@ -115,6 +122,28 @@ export class PaymentDisputesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.disputes.recover(id, body, principal?.userId ?? null);
+	}
+
+	@Get('disputes/:id/recoveries/:index/receipt')
+	@RequirePermissions('order.index')
+	@ApiOperation({
+		operationId: 'disputeRecoveryReceipt',
+		summary: 'The receipt voucher (RC) of a payment back after a lost dispute (PDF; wallet brief v5)',
+	})
+	async receipt(@Param('id') id: string, @Param('index') index: string, @Res() reply: FastifyReply) {
+		const at = Number(index);
+		if (!Number.isInteger(at) || at < 0) throw new NotFoundException({ code: 'receipt_not_issued' });
+		const { order, payment } = await this.disputes.recoveryReceipt(id, at);
+		const seller = await this.formats.seller(previewDocument('receipt').seller);
+		const pdf = await this.formats.renderActive('receipt', orderReceiptData(order, payment, seller));
+		void reply
+			.header('Content-Type', 'application/pdf')
+			.header(
+				'Content-Disposition',
+				`inline; filename="${String(payment.receiptNumber).replace(/\//g, '-')} receipt.pdf"`,
+			)
+			.header('Cache-Control', 'no-store')
+			.send(Buffer.from(pdf));
 	}
 
 	@Post('disputes/:id/write-off')

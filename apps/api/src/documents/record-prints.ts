@@ -32,7 +32,15 @@ export const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
 	cashOnDelivery: 'Cash on delivery',
 	onAccount: 'On account',
 	setOff: 'Set-off',
+	cash: 'Cash',
+	card: 'Card',
 };
+
+/** What a receipt voucher prints of money received: a payment, or a payment back after a lost dispute (W17). */
+export type ReceiptPayment = Pick<
+	OrderPayment,
+	'receiptNumber' | 'receivedOn' | 'recordedAt' | 'amountINR' | 'method' | 'reference' | 'gateway'
+>;
 
 /** Goods are supplied where delivery ends: the delivery State with its GST code, or outside India (96). */
 export function placeOfSupply(address: OrderAddress | null | undefined): string {
@@ -58,7 +66,7 @@ function addressLines(address: OrderAddress | null | undefined): string[] {
 const dayOf = (iso: string): string => istDay(iso);
 
 /** A receipt voucher for money received against an order (RC series, Rule 50). */
-export function orderReceiptData(order: Order, payment: OrderPayment, seller: DocumentData['seller']): DocumentData {
+export function orderReceiptData(order: Order, payment: ReceiptPayment, seller: DocumentData['seller']): DocumentData {
 	const number = payment.receiptNumber ?? '';
 	const billing = order.addresses?.billing ?? order.addresses?.delivery ?? null;
 	const payer = order.buyer?.gstin

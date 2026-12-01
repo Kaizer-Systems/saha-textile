@@ -228,7 +228,9 @@ our PayPal balance at once, often below zero, before it investigates. Each case 
   code, a bank account). It lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card
   in the UPI and card clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row,
   the instrument and the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs
-  its machine (`payment_dispute_card_needs_machine`). Where no payment methods are set up, a bank or cash ledger from
+  its machine (`payment_dispute_card_needs_machine`). Each payment back gets a receipt number from the RC series, given
+  when it is entered (as Record payment's), shown at the end of its line, and the print icon after it prints its receipt
+  voucher on the active Receipt format (`GET admin/disputes/:id/recoveries/:index/receipt`, `order.index`). Where no payment methods are set up, a bank or cash ledger from
   the books is picked instead (`ledgerId`). What can't be recovered is written off in full, GST included, with a reason
   and a super admin's approval (`POST admin/disputes/:id/write-off`, `…/write-off/approve`), posted to Bad debts written
   off in the month it is approved.

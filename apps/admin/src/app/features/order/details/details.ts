@@ -819,6 +819,7 @@ export class Details {
 
 	/** W13–W18: what a dispute block asked for; a write-off approval needs no popup. */
 	async onDisputeAction(action: DisputeAction): Promise<void> {
+		if (action.kind === 'printReceipt') return this.printDisputeReceipt(action.dispute.id, action.index ?? 0);
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
@@ -834,6 +835,16 @@ export class Details {
 		} finally {
 			this.busy.set(null);
 		}
+	}
+
+	/** Wallet brief v5 (Q21 A): a payment back's receipt opens as a payment's does. */
+	private async printDisputeReceipt(disputeId: string, index: number): Promise<void> {
+		await this.run('print-receipt', async () => {
+			const blob = await firstValueFrom(this.gateway.disputeReceiptPdf(disputeId, index));
+			const url = URL.createObjectURL(blob);
+			window.open(url, '_blank', 'noopener');
+			setTimeout(() => URL.revokeObjectURL(url), 60_000);
+		});
 	}
 
 	private async disputePopup(mode: DisputePopupMode, dispute: PaymentDispute | null): Promise<void> {

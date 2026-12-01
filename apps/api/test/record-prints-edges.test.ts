@@ -69,6 +69,20 @@ describe('receipts on account and journal vouchers, edges', () => {
 		expect(data.values).toMatchObject({ method: '', reference: '', placeOfSupply: ' (99)' });
 		const cheque = businessReceiptData(business as never, { ...entry, note: 'Cheque' } as never, seller);
 		expect(cheque.values).toMatchObject({ method: 'Cheque', reference: '' });
+		// A card or cash payment (and a payment back by either) is named in words on its receipt.
+		for (const [method, words] of [
+			['card', 'Card'],
+			['cash', 'Cash'],
+		])
+			expect(
+				orderReceiptData(
+					{ orderNumber: 'ST-1' } as never,
+					{ method, receivedOn: '2026-11-21', amountINR: 100 } as never,
+					seller,
+				).values,
+			).toMatchObject({
+				method: words,
+			});
 	});
 
 	it('a business without a GSTIN has no place of supply and no GSTIN line', () => {

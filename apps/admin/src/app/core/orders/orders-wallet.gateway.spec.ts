@@ -41,3 +41,16 @@ describe('the wallet card’s read', () => {
 		]);
 	});
 });
+
+/** Wallet brief v5 (Q21 A): a payment back's receipt as a PDF. */
+describe('a payment back’s receipt', () => {
+	it('asks for the dispute’s payment back by its place, as a file', () => {
+		const get = vi.fn(() => of(new Blob()));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [OrdersGateway, { provide: HttpClient, useValue: { get } }] });
+		TestBed.inject(OrdersGateway).disputeReceiptPdf('pdp 1', 2).subscribe();
+		expect(get).toHaveBeenCalledWith(`${runtimeConfig.apiUrl}/admin/disputes/pdp%201/recoveries/2/receipt`, {
+			responseType: 'blob',
+		});
+	});
+});

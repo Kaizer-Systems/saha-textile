@@ -50,8 +50,21 @@
 		</div>
 		@if (owing.lines.length) {
 		<ul class="list-unstyled small mb-0">
-			@for (line of owing.lines; track $index) {
-			<li class="mb-1">{{ line }}</li>
+			@for (line of owing.lines; track $index) { @let at = owing.receipts[$index];
+			<li class="mb-1">
+				{{ line }} @if (at !== null) {
+				<!-- Wallet brief v5 (Q21 A): the Payments row's own receipt link, after the receipt number. -->
+				<a
+					href="javascript:void(0)"
+					class="ms-1"
+					[title]="'ord_print_receipt' | transloco"
+					[attr.aria-label]="'ord_print_receipt' | transloco"
+					(click)="printReceipt(dispute, at)"
+				>
+					<i class="ri-printer-line"></i>
+				</a>
+				}
+			</li>
 			}
 		</ul>
 		} @if (owing.left > 0) {

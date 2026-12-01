@@ -550,6 +550,8 @@ describe('after a lost dispute: what the customer owes', () => {
 			NOW,
 		);
 		expect(back.recoveries).toEqual([expect.objectContaining({ amountINR: 600, voucherId: 'jv_3' })]);
+		// One picked from the books' list names no way: its receipt says bank transfer, as most are.
+		expect((await made.service.recoveryReceipt(lost.id, 0)).payment.method).toBe('bankTransfer');
 		// Wallet brief W15/W17: each stage is a line in the order's History, for staff only.
 		expect(made.history()).toEqual([
 			['open', { caseId: 'PP-D-12345', kind: 'dispute', heldINR: open.heldINR }],
@@ -619,6 +621,19 @@ describe('after a lost dispute: what the customer owes', () => {
 		// W17/W18 as drawn: its receipt, from the RC series, numbered when entered (as Record payment's), in the same work.
 		expect(back.recoveries[0]?.receiptNumber).toBe('RC/26-27/000501');
 		expect(made.issued).toEqual([['receipt', { tx: 1 }, NOW]]);
+		// Wallet brief v5: what its receipt prints.
+		expect(await made.service.recoveryReceipt(lost.id, 0)).toMatchObject({
+			order: { id: 'ord_1' },
+			payment: {
+				receiptNumber: 'RC/26-27/000501',
+				receivedOn: '2026-12-21',
+				amountINR: 2_200,
+				method: 'bankTransfer',
+				reference: '600412873310',
+				gateway: null,
+			},
+		});
+		await expect(made.service.recoveryReceipt(lost.id, 1)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('lands a payment back by its kind when no row says where: cash, UPI and a transfer (W18)', async () => {
@@ -965,7 +980,7 @@ describe('payment dispute routes', () => {
 					async (...args: unknown[]) => (calls.push([name, ...args]), name),
 			},
 		);
-		const controller = new PaymentDisputesController(service as never);
+		const controller = new PaymentDisputesController(service as never, {} as never);
 		const who = { userId: 'adm_1' } as never;
 		expect(await controller.list('ord_1', who)).toBe('orderView');
 		expect(await controller.open()).toBe('listOpen');
@@ -991,6 +1006,58 @@ describe('payment dispute routes', () => {
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);
 		expect(calls.slice(-2).map((c) => c.at(-1))).toEqual([null, null]);
+	});
+
+	it('prints a payment back’s receipt on the Receipt format, and refuses one with no receipt (wallet brief v5)', async () => {
+		const rendered: unknown[] = [];
+		const sent: Record<string, unknown> = {};
+		const reply = {
+			header(name: string, value: string) {
+				sent[name] = value;
+				return reply;
+			},
+			send(body: unknown) {
+				sent['body'] = body;
+				return reply;
+			},
+		};
+		const order = { orderNumber: 'ST-2611-881068', addresses: null, buyer: { name: 'Kavya Sharma' } };
+		const service = {
+			recoveryReceipt: async (id: string, index: number) => {
+				if (index > 0) throw new NotFoundException({ code: 'receipt_not_issued' });
+				return {
+					order,
+					payment: {
+						receiptNumber: 'RC/26-27/000502',
+						receivedOn: '2027-01-04',
+						recordedAt: '2027-01-04T06:00:00.000Z',
+						amountINR: 2_200,
+						method: 'upi',
+						reference: '600412873310',
+						gateway: null,
+					},
+				};
+			},
+		};
+		const formats = {
+			seller: async () => ({ name: 'Saha Textile' }),
+			renderActive: async (doc: string, data: unknown) => (rendered.push([doc, data]), new Uint8Array([37, 80])),
+		};
+		const controller = new PaymentDisputesController(service as never, formats as never);
+		await controller.receipt('pdp_1', '0', reply as never);
+		expect(rendered[0]).toEqual([
+			'receipt',
+			expect.objectContaining({
+				number: 'RC/26-27/000502',
+				values: expect.objectContaining({ amount: expect.stringContaining('2,200'), method: 'UPI' }),
+			}),
+		]);
+		expect(sent).toMatchObject({
+			'Content-Type': 'application/pdf',
+			'Content-Disposition': 'inline; filename="RC-26-27-000502 receipt.pdf"',
+		});
+		for (const bad of ['1', '-1', 'x', '1.5'])
+			await expect(controller.receipt('pdp_1', bad, reply as never)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('is provided by its module, which imports the wallet, the books and the returns', () => {

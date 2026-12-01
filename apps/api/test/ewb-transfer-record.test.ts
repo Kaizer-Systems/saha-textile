@@ -39,6 +39,25 @@ function setup(shopGstin: string | null = '19DBYPS6736R1ZZ') {
 }
 
 describe('a transfer’s e-way bill record (EW6)', () => {
+	it('takes the portal’s making time, validity and PDF when they were typed at packing (EW6B)', async () => {
+		const { service, docs } = setup();
+		await service.recordForTransfer(
+			transfer({
+				ewayBillMadeAt: '2026-11-30T10:40:00.000Z',
+				ewayBillValidUntil: '2026-12-01T18:29:00.000Z',
+				ewayBillPdfId: 'ast_ewb_pdf',
+			}),
+			{ name: 'Gariahat studio', gstin: null },
+			'adm_meera',
+			NOW,
+		);
+		expect(docs[0]).toMatchObject({
+			generatedAt: '2026-11-30T10:40:00.000Z',
+			validUntil: '2026-12-01T18:29:00.000Z',
+			portalPdfId: 'ast_ewb_pdf',
+		});
+	});
+
 	it('within one GSTIN: the challan, the shop’s GSTIN on both ends, the van, made at dispatch with no validity yet', async () => {
 		const { service, docs, calls } = setup();
 		await service.recordForTransfer(transfer(), { name: 'Gariahat studio', gstin: null }, 'adm_meera', NOW);

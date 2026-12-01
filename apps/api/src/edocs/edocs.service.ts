@@ -343,14 +343,24 @@ export class EDocsService {
 	}
 
 	/**
-	 * E-way bill actions brief (EW6): a branch transfer's e-way bill, entered on the pack pop-up, kept as a record at
-	 * dispatch so Update vehicle, Extend and Cancel work on it. Made by hand on the portal; its validity is unknown
-	 * until the portal's is saved (Update vehicle by hand), so Extend waits for it.
+	 * E-way bill actions brief (EW6): a branch transfer's e-way bill, entered at packing, kept as a record at dispatch so
+	 * Update vehicle, Extend and Cancel work on it. Made by hand on the portal, with the portal's two dates and PDF typed
+	 * beside the number (EW6B); a transfer packed before that has dispatch as its making time and no validity until
+	 * Update vehicle by hand saves the portal's.
 	 */
 	async recordForTransfer(
 		transfer: Pick<
 			StockTransfer,
-			'id' | 'number' | 'ewayBillNumber' | 'branchInvoice' | 'challanNumber' | 'valueINR' | 'vehicle'
+			| 'id'
+			| 'number'
+			| 'ewayBillNumber'
+			| 'ewayBillMadeAt'
+			| 'ewayBillValidUntil'
+			| 'ewayBillPdfId'
+			| 'branchInvoice'
+			| 'challanNumber'
+			| 'valueINR'
+			| 'vehicle'
 		>,
 		party: { name: string; gstin: string | null },
 		by: string,
@@ -384,8 +394,9 @@ export class EDocsService {
 				path: 'manual',
 				status: 'active',
 				ewbNumber: transfer.ewayBillNumber,
-				generatedAt: at,
-				validUntil: null,
+				generatedAt: transfer.ewayBillMadeAt ?? at,
+				validUntil: transfer.ewayBillValidUntil ?? null,
+				portalPdfId: transfer.ewayBillPdfId ?? null,
 				partB: {
 					mode: 'road',
 					// A registration number has letters and digits; words such as "our van" are left out.

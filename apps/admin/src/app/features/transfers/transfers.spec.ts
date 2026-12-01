@@ -511,6 +511,9 @@ describe('a transfer’s page (N4–N6)', () => {
 			photoAssetIds: ['ast_0', 'ast_0', 'ast_1', 'ast_2'],
 			vehicle: 'WB 02 AB 1234',
 			ewayBillNumber: '',
+			ewayBillMadeAt: null,
+			ewayBillValidUntil: null,
+			ewayBillPdfId: null,
 			version: 1,
 			dispatch: true,
 		});
@@ -539,7 +542,98 @@ describe('a transfer’s page (N4–N6)', () => {
 		heavy.page.setPacked('m', 20, 20);
 		expect(heavy.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
 		heavy.page.ewayEdit.set('341012345678');
+		// EW6B: the number alone is not enough; the portal's two dates come with it.
+		expect(heavy.page.canDispatch()).toBe(false);
+		heavy.page.madeEdit.set('2026-11-21T10:00');
+		heavy.page.validEdit.set('2099-12-31T23:59');
 		expect(heavy.page.canDispatch()).toBe(true);
+	});
+
+	it('takes the e-way bill’s two dates and the portal’s PDF beside the number, and words each date problem (EW6B)', async () => {
+		const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T11:00:00.000Z'));
+		const t = view({ estimatedValueINR: 60_000, sealNumber: 'S-1', lines: [line('a', { packed: 2 })] });
+		const gateway = gatewayFor(t);
+		const { fixture, page, instance } = mount(TransferPage, gateway, {
+			id: 'tr1',
+			answers: [[{ assetId: 'ast_pdf', name: 'ewb.pdf' }], undefined],
+		});
+		await settle(fixture);
+		const el = <E extends HTMLElement>(selector: string) =>
+			fixture.nativeElement.querySelector(selector) as E | null;
+		const type = (selector: string, value: string) => {
+			const input = el<HTMLInputElement>(selector) as HTMLInputElement;
+			input.value = value;
+			input.dispatchEvent(new Event('input'));
+			fixture.detectChanges();
+		};
+		const eway = () => page.checks()[2];
+		type('#tr_eway', '14102345679012');
+		expect(eway()).toMatchObject({ key: 'tr_check_eway', ok: false });
+		// Made 1 Dec, 4:10 pm and valid until 2 Dec, 11:59 pm, India time; it is 4:30 pm.
+		type('#tr_eway_made', '2026-12-01T16:10');
+		type('#tr_eway_valid', '2026-12-02T23:59');
+		expect([eway(), page.canDispatch()]).toEqual([
+			{ key: 'tr_check_eway', ok: true, params: { from: '₹50,000', until: '2 Dec, 11:59 pm' } },
+			true,
+		]);
+		type('#tr_eway_made', '2026-12-01T10:00');
+		type('#tr_eway_valid', '2026-12-01T12:00');
+		expect(eway()).toMatchObject({ key: 'tr_check_eway_ended', ok: false, params: { until: '1 Dec, 12:00 pm' } });
+		type('#tr_eway_made', '2026-12-01T17:00');
+		expect(eway()).toMatchObject({ key: 'tr_check_eway_dates_wrong', ok: false });
+		// The portal's PDF: picked from the file manager, shown by name, taken off again; a closed picker adds nothing.
+		expect(el('#tr_eway_pdf_file')).toBeNull();
+		(el<HTMLAnchorElement>('#tr_eway_pdf') as HTMLAnchorElement).click();
+		await settle(fixture);
+		expect(instance.start).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'ewb_pdf_file', accept: 'any', max: 1 }),
+		);
+		expect(el('#tr_eway_pdf_file')?.textContent).toContain('ewb.pdf');
+		type('#tr_eway_made', '2026-12-01T16:10');
+		type('#tr_eway_valid', '2026-12-02T23:59');
+		(el<HTMLButtonElement>('#tr_dispatch') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(gateway.pack).toHaveBeenLastCalledWith(
+			'tr1',
+			expect.objectContaining({
+				ewayBillNumber: '14102345679012',
+				ewayBillMadeAt: '2026-12-01T10:40:00.000Z',
+				ewayBillValidUntil: '2026-12-02T18:29:00.000Z',
+				ewayBillPdfId: 'ast_pdf',
+			}),
+		);
+		(el<HTMLAnchorElement>('#tr_eway_pdf_remove') as HTMLAnchorElement).click();
+		fixture.detectChanges();
+		expect([page.pdfOf(t as never), el('#tr_eway_pdf_file')]).toEqual([null, null]);
+		await page.attachPdf();
+		expect(page.pdfOf(t as never)).toBeNull();
+		// Under the threshold: not needed with no number, but a number typed anyway needs its dates.
+		page.ewayEdit.set('');
+		const small = view({ ewayBillNumber: null });
+		expect(page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
+		const under = mount(TransferPage, gatewayFor(small), { id: 'tr1' });
+		await settle(under.fixture);
+		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway_not_needed', ok: true });
+		under.page.ewayEdit.set('14102345679012');
+		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
+		// What was saved shows again: the dates in India time, the PDF named for what it is.
+		const saved = view({
+			ewayBillNumber: '14102345679012',
+			ewayBillMadeAt: '2026-12-01T10:40:00.000Z',
+			ewayBillValidUntil: '2026-12-02T18:29:00.000Z',
+			ewayBillPdfId: 'ast_saved',
+		});
+		const again = mount(TransferPage, gatewayFor(saved), { id: 'tr1' });
+		await settle(again.fixture);
+		expect([
+			again.page.madeOf(saved as never),
+			again.page.validOf(saved as never),
+			again.page.pdfOf(saved as never),
+		]).toEqual(['2026-12-01T16:10', '2026-12-02T23:59', { assetId: 'ast_saved', name: null }]);
+		expect((again.fixture.nativeElement.querySelector('#tr_eway_pdf_file') as HTMLElement).textContent).toContain(
+			'ewb_pdf_file',
+		);
+		now.mockRestore();
 	});
 
 	it('approves, rejects or cancels with a reason, and keeps a refusal in words', async () => {

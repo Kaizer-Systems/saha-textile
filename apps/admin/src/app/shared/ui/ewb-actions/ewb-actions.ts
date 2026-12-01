@@ -44,6 +44,11 @@ export function istInstant(local: string): string | undefined {
 	return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local) ? new Date(`${local}:00+05:30`).toISOString() : undefined;
 }
 
+/** The other way: a kept instant as the India date and time a date-and-time field shows (EW6B). */
+export function istLocal(iso: string | null | undefined): string {
+	return iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 16) : '';
+}
+
 /**
  * E-way bill actions brief (P6Yw7mXHGqsZ3xBTYyYRdm, approved 30 Nov 2026), EW1–EW4: Update vehicle, Extend and Cancel
  * for an order's or transfer's e-way bill. Each button shows only when it can be used, or greyed with why; each

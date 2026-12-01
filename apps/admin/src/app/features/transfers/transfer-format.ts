@@ -21,3 +21,22 @@ export const TRANSFER_STEPS = ['requested', 'packing', 'in_transit', 'received']
 export function quantityText(quantity: number, soldBy: 'piece' | 'metre'): string {
 	return soldBy === 'metre' ? `${(quantity / 10).toLocaleString('en-IN')} m` : String(quantity);
 }
+
+/**
+ * E-way bill actions brief EW6B (EB-D6): what is wrong with a typed e-way bill's dates, as the server's dispatch check
+ * reads them (core `transferEWayBillProblem`): both needed with a number, made on no later than now and valid until
+ * after it, and not already ended. Instants in; null when there is no number or nothing is wrong.
+ */
+export function ewayDatesProblem(
+	number: string,
+	madeAt: string | undefined,
+	validUntil: string | undefined,
+	now: number,
+): 'dates_missing' | 'dates_wrong' | 'ended' | null {
+	if (!number.trim()) return null;
+	if (!madeAt || !validUntil) return 'dates_missing';
+	const made = Date.parse(madeAt);
+	const valid = Date.parse(validUntil);
+	if (made > now || valid <= made) return 'dates_wrong';
+	return valid <= now ? 'ended' : null;
+}

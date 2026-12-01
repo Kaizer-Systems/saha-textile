@@ -90,6 +90,13 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 				boxes: 1,
 				vehicle: 'WB 26 C 4411',
 				ewayBillNumber,
+				// EW6B: the portal's dates, made an hour before it leaves and valid for the day after.
+				...(ewayBillNumber
+					? {
+							ewayBillMadeAt: new Date(at.getTime() - 3_600_000).toISOString(),
+							ewayBillValidUntil: new Date(at.getTime() + 86_400_000).toISOString(),
+						}
+					: {}),
 				version: transfer.version,
 				dispatch: true,
 			}),

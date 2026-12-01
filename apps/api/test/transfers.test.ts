@@ -280,6 +280,9 @@ const pack = (t: StockTransfer, patch: Record<string, unknown> = {}) =>
 		photoAssetIds: ['ast_box'],
 		vehicle: 'WB 02 AB 1234',
 		ewayBillNumber: '',
+		// EW6B: the portal's dates, made an hour before and valid till the next day's end (India time).
+		ewayBillMadeAt: '2026-11-24T05:00:00.000Z',
+		ewayBillValidUntil: '2026-11-25T18:29:00.000Z',
 		version: t.version,
 		dispatch: true,
 		...patch,
@@ -1124,6 +1127,61 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 			(await bare.service.pack(b.id, pack(b, { ewayBillNumber: '341012345670' }), bare.principal, NOW))
 				.ewayBillNumber,
 		).toBe('341012345670');
+	});
+
+	it('keeps the e-way bill’s dates and PDF as typed, and dispatches only with both, in order and not ended (EW6B)', async () => {
+		const edocs = edocsStandIn();
+		const s = setup({ edocs });
+		const t = await packing(s);
+		// Save keeps whatever is typed, half or whole, so packing can stop half way.
+		const half = await s.service.pack(
+			t.id,
+			pack(t, {
+				ewayBillNumber: '341012345678',
+				ewayBillMadeAt: undefined,
+				ewayBillValidUntil: undefined,
+				dispatch: false,
+			}),
+			s.principal,
+			NOW,
+		);
+		expect([half.ewayBillMadeAt, half.ewayBillValidUntil, half.ewayBillPdfId]).toEqual([null, null, null]);
+		const tries: [Record<string, unknown>, string][] = [
+			[{ ewayBillValidUntil: null }, 'eway_bill_dates_missing'],
+			[{ ewayBillMadeAt: '2026-11-24T06:30:00.000Z' }, 'eway_bill_dates_wrong'],
+			[{ ewayBillValidUntil: '2026-11-24T04:00:00.000Z' }, 'eway_bill_dates_wrong'],
+			[
+				{ ewayBillMadeAt: '2026-11-22T05:00:00.000Z', ewayBillValidUntil: '2026-11-23T18:29:00.000Z' },
+				'eway_bill_ended',
+			],
+		];
+		for (const [patch, code] of tries)
+			await expect(
+				s.service.pack(t.id, pack(half, { ewayBillNumber: '341012345678', ...patch }), s.principal, NOW),
+			).rejects.toThrow(`transfer_cannot_dispatch:${code}`);
+		const sent = await s.service.pack(
+			t.id,
+			pack(half, { ewayBillNumber: '341012345678', ewayBillPdfId: 'ast_ewb_pdf' }),
+			s.principal,
+			NOW,
+		);
+		expect(sent).toMatchObject({
+			status: 'in_transit',
+			ewayBillMadeAt: '2026-11-24T05:00:00.000Z',
+			ewayBillValidUntil: '2026-11-25T18:29:00.000Z',
+			ewayBillPdfId: 'ast_ewb_pdf',
+		});
+		expect(edocs.recordForTransfer).toHaveBeenCalledWith(sent, expect.anything(), 'adm_meera', NOW);
+		// Under the threshold a number typed anyway still needs its dates (EB-D6).
+		const small = await packing(s);
+		await expect(
+			s.service.pack(
+				small.id,
+				pack(small, { ewayBillNumber: '341012345670', ewayBillMadeAt: null }),
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_cannot_dispatch:eway_bill_dates_missing');
 	});
 
 	it('follows Update vehicle, Extend and Cancel on the transfer’s copy, in the audit log', async () => {

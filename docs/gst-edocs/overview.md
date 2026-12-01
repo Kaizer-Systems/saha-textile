@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-01'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -102,7 +102,7 @@ Update vehicle and Extend need `edocs.generate`, Cancel needs `edocs.cancel`; wi
 
 **Keeping copies in step.** Every change writes a row in the activity log, refusals included. `EDocsService.eWayBillChanged` then tells each listener: the order keeps its own copy of the number, validity and vehicle, and a transfer keeps its number and vehicle. A cancelled bill clears the copy, so an order still to ship needs a new e-way bill before Shipped.
 
-**Transfers.** The e-way bill number typed on a transfer's pack pop-up becomes a record when the goods leave: against the branch invoice (another GSTIN) or the delivery challan (same GSTIN), with the vehicle as Part B when it reads as a registration number. Its validity isn't known at dispatch; the portal's is saved with Update vehicle by hand, and Extend waits for it.
+**Transfers.** The e-way bill number typed at packing becomes a record when the goods leave: against the branch invoice (another GSTIN) or the delivery challan (same GSTIN), with the vehicle as Part B when it reads as a registration number. The portal's two dates are typed beside the number, its "Generated date" as **E-way bill made on** and its "Valid upto" as **Valid until**, and its PDF can be added there too. The record takes them as its making time, validity and portal PDF, so Extend's 8-hour window, Cancel's 24 hours and Print e-way bill work from the portal's own times. A transfer packed without the dates has dispatch as its making time and no validity until Update vehicle by hand saves the portal's.
 
 **The E-way bills list** warns about each bill ending within a day, or ended less than 8 hours ago, whose goods are still on their way (the order isn't delivered or cancelled, the transfer isn't received). Each warning's **Extend** opens the same pop-up.
 

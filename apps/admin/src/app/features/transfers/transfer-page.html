@@ -368,6 +368,71 @@
 								(ngModelChange)="ewayEdit.set($event)"
 							/>
 						</div>
+						<!-- E-way bill actions brief EW6B: the portal's two dates and its PDF, beside the number. -->
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_eway_made"
+							>
+								{{ 'tr_eway_made' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_eway_made"
+								type="datetime-local"
+								[ngModel]="madeOf(t)"
+								(ngModelChange)="madeEdit.set($event)"
+							/>
+						</div>
+						<div class="col-md-6">
+							<label
+								class="form-label-title"
+								for="tr_eway_valid"
+							>
+								{{ 'tr_eway_valid' | transloco }}
+							</label>
+							<input
+								class="form-control"
+								id="tr_eway_valid"
+								type="datetime-local"
+								[ngModel]="validOf(t)"
+								(ngModelChange)="validEdit.set($event)"
+							/>
+						</div>
+						<div class="col-12">
+							<p class="help-text mb-0">{{ 'tr_eway_dates_help' | transloco }}</p>
+						</div>
+						<div class="col-12">
+							<span class="form-label-title d-block">{{ 'tr_eway_pdf' | transloco }}</span>
+							@if (pdfOf(t); as file) {
+							<div
+								class="d-flex align-items-center small gap-2"
+								id="tr_eway_pdf_file"
+							>
+								<i class="ri-attachment-2"></i>
+								{{ file.name ?? ('ewb_pdf_file' | transloco) }}
+								<a
+									href="javascript:void(0)"
+									id="tr_eway_pdf_remove"
+									[title]="'accounts_remove_attachment' | transloco"
+									(click)="pdfEdit.set(null)"
+								>
+									<i class="ri-close-line"></i>
+								</a>
+							</div>
+							} @else {
+							<a
+								href="javascript:void(0)"
+								class="text-decoration-underline small"
+								id="tr_eway_pdf"
+								(click)="attachPdf()"
+							>
+								<i class="ri-attachment-2"></i>
+								{{ 'accounts_add_file' | transloco }}
+							</a>
+							<small class="text-muted">· {{ 'tr_eway_pdf_for' | transloco }}</small>
+							}
+						</div>
 					</div>
 				</div>
 			</div>

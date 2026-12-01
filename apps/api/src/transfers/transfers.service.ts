@@ -459,6 +459,10 @@ export class TransfersService implements OnModuleInit {
 				photoAssetIds: write.photoAssetIds,
 				vehicle: write.vehicle,
 				ewayBillNumber: write.ewayBillNumber || null,
+				// EW6B: kept as typed, so packing can stop half way; Dispatch checks them.
+				ewayBillMadeAt: write.ewayBillMadeAt ?? null,
+				ewayBillValidUntil: write.ewayBillValidUntil ?? null,
+				ewayBillPdfId: write.ewayBillPdfId ?? null,
 				updatedAt: at,
 			};
 			if (!write.dispatch) {
@@ -526,6 +530,9 @@ export class TransfersService implements OnModuleInit {
 			sealNumber: transfer.sealNumber,
 			ewayBillNeeded: estimated >= threshold,
 			ewayBillNumber: transfer.ewayBillNumber,
+			ewayBillMadeAt: transfer.ewayBillMadeAt,
+			ewayBillValidUntil: transfer.ewayBillValidUntil,
+			now: at,
 		});
 		if (blockers.length) throw refuse(`transfer_cannot_dispatch:${blockers.join(',')}`);
 		const all = await this.locations.list();

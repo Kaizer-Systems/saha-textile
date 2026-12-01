@@ -14,9 +14,9 @@ import { TRANSFER_KEYS, TransfersGateway, transferProblemKey } from '@core/trans
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
+import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from '@shared/ui/ewb-actions/ewb-actions';
 
-import { quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
+import { ewayDatesProblem, quantityText, TRANSFER_PILL, TRANSFER_STEPS } from './transfer-format';
 
 import type { BranchInvoice, TransferLine, TransferView } from '@saha-textile/contracts';
 
@@ -68,6 +68,10 @@ export class TransferPage {
 	readonly photos = signal<FmPicked[]>([]);
 	readonly vehicleEdit = signal<string | null>(null);
 	readonly ewayEdit = signal<string | null>(null);
+	/** EW6B: the portal's two dates as typed (India time), and its PDF; undefined = as saved. */
+	readonly madeEdit = signal<string | null>(null);
+	readonly validEdit = signal<string | null>(null);
+	readonly pdfEdit = signal<{ assetId: string; name: string | null } | null | undefined>(undefined);
 	readonly countEdits = signal<Record<string, Count>>({});
 	readonly short = signal<'carrier_claim' | 'transit_loss'>('carrier_claim');
 
@@ -87,6 +91,21 @@ export class TransferPage {
 		return this.ewayEdit() ?? t.ewayBillNumber ?? '';
 	}
 
+	madeOf(t: TransferView): string {
+		return this.madeEdit() ?? istLocal(t.ewayBillMadeAt);
+	}
+
+	validOf(t: TransferView): string {
+		return this.validEdit() ?? istLocal(t.ewayBillValidUntil);
+	}
+
+	/** A PDF saved earlier has no file name here, so it is named for what it is. */
+	pdfOf(t: TransferView): { assetId: string; name: string | null } | null {
+		const edit = this.pdfEdit();
+		if (edit !== undefined) return edit;
+		return t.ewayBillPdfId ? { assetId: t.ewayBillPdfId, name: null } : null;
+	}
+
 	boxesOf(t: TransferView): number | null {
 		const edit = this.boxesEdit();
 		return edit === undefined ? t.boxes : edit;
@@ -104,14 +123,23 @@ export class TransferPage {
 		const done = t.lines.reduce((sum, l) => sum + this.packedOf(l), 0);
 		const needed = t.lines.reduce((sum, l) => sum + l.quantity, 0);
 		const ewayNeeded = t.estimatedValueINR >= t.ewayBillFromINR;
+		const number = this.ewayOf(t).trim();
+		const validUntil = istInstant(this.validOf(t));
+		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).
+		const dates = ewayDatesProblem(number, istInstant(this.madeOf(t)), validUntil, Date.now());
+		const params = { from: this.rupees(t.ewayBillFromINR), until: ewbWhen(validUntil) };
+		const eway =
+			dates === 'ended' || dates === 'dates_wrong'
+				? { key: `tr_check_eway_${dates}`, ok: false, params }
+				: {
+						key: ewayNeeded || number ? 'tr_check_eway' : 'tr_check_eway_not_needed',
+						ok: (!ewayNeeded && !number) || (/^(\d{12}|\d{14})$/.test(number) && !dates),
+						params,
+					};
 		return [
 			{ key: 'tr_check_packed', ok: done === needed, params: { done: String(done), of: String(needed) } },
 			{ key: 'tr_check_seal', ok: !!this.sealOf(t).trim(), params: {} },
-			{
-				key: ewayNeeded ? 'tr_check_eway' : 'tr_check_eway_not_needed',
-				ok: !ewayNeeded || /^(\d{12}|\d{14})$/.test(this.ewayOf(t).trim()),
-				params: { from: this.rupees(t.ewayBillFromINR) },
-			},
+			eway,
 		];
 	});
 	readonly canDispatch = computed(() => !this.busy() && !!this.checks().length && this.checks().every((c) => c.ok));
@@ -247,6 +275,24 @@ export class TransferPage {
 			]);
 	}
 
+	/** EW6B (EB-D7): the portal's PDF from the file manager, for Print e-way bill once the goods leave. */
+	async attachPdf(): Promise<void> {
+		const popup = this.modals.open(FmPicker, {
+			size: 'xl',
+			windowClass: 'theme-modal media-modal fm-picker',
+			scrollable: true,
+		});
+		(popup.componentInstance as FmPicker).start({
+			title: 'ewb_pdf_file',
+			accept: 'any',
+			max: 1,
+			already: 0,
+			profile: null,
+		});
+		const picked = (await popup.result.catch(() => null)) as FmPicked[] | null;
+		if (picked?.[0]) this.pdfEdit.set({ assetId: picked[0].assetId, name: picked[0].name });
+	}
+
 	/** Save the checklist as it is, or dispatch it. */
 	pack(t: TransferView, dispatch: boolean): Promise<void> {
 		return this.act(
@@ -259,6 +305,9 @@ export class TransferPage {
 						photoAssetIds: [...t.photoAssetIds, ...this.photos().map((p) => p.assetId)],
 						vehicle: this.vehicleOf(t).trim(),
 						ewayBillNumber: this.ewayOf(t).trim(),
+						ewayBillMadeAt: istInstant(this.madeOf(t)) ?? null,
+						ewayBillValidUntil: istInstant(this.validOf(t)) ?? null,
+						ewayBillPdfId: this.pdfOf(t)?.assetId ?? null,
 						version: t.version,
 						dispatch,
 					}),

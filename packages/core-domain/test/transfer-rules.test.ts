@@ -9,6 +9,7 @@ import {
 	oneRate,
 	splitArrived,
 	transferDispatchPosting,
+	transferEWayBillProblem,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -153,6 +154,11 @@ describe('the cost layers that travel (D15)', () => {
 	});
 });
 
+/** EW6B: made 1 Dec, 4:10 pm and valid until 2 Dec, 11:59 pm, India time; checked at 1 Dec, 4:30 pm. */
+const MADE = '2026-12-01T10:40:00.000Z';
+const VALID = '2026-12-02T18:29:00.000Z';
+const NOW = '2026-12-01T11:00:00.000Z';
+
 describe('why Dispatch is off (N5)', () => {
 	it('names every check not met, and none when all are', () => {
 		expect(
@@ -164,6 +170,9 @@ describe('why Dispatch is off (N5)', () => {
 				sealNumber: ' ',
 				ewayBillNeeded: true,
 				ewayBillNumber: null,
+				ewayBillMadeAt: null,
+				ewayBillValidUntil: null,
+				now: NOW,
 			}),
 		).toEqual(['not_all_packed', 'seal_missing', 'eway_bill_missing']);
 		expect(
@@ -172,11 +181,56 @@ describe('why Dispatch is off (N5)', () => {
 				sealNumber: 'S-55120',
 				ewayBillNeeded: true,
 				ewayBillNumber: '341012345678',
+				ewayBillMadeAt: MADE,
+				ewayBillValidUntil: VALID,
+				now: NOW,
 			}),
 		).toEqual([]);
-		expect(dispatchBlockers({ lines: [], sealNumber: 'S-1', ewayBillNeeded: false, ewayBillNumber: null })).toEqual(
-			[],
-		);
+		expect(
+			dispatchBlockers({
+				lines: [],
+				sealNumber: 'S-1',
+				ewayBillNeeded: false,
+				ewayBillNumber: null,
+				ewayBillMadeAt: undefined,
+				ewayBillValidUntil: undefined,
+				now: NOW,
+			}),
+		).toEqual([]);
+	});
+
+	it('keeps a typed e-way bill only with its two dates, in order, and not yet ended (EW6B, EB-D6)', () => {
+		const typed = (madeAt: string | null | undefined, validUntil: string | null | undefined, now = NOW) =>
+			transferEWayBillProblem({ ewayBillNumber: '14102345679012', madeAt, validUntil, now });
+		expect(transferEWayBillProblem({ ewayBillNumber: ' ', madeAt: null, validUntil: null, now: NOW })).toBeNull();
+		expect(transferEWayBillProblem({ ewayBillNumber: null, madeAt: null, validUntil: null, now: NOW })).toBeNull();
+		expect(typed(MADE, VALID)).toBeNull();
+		expect([typed(null, VALID), typed(MADE, undefined)]).toEqual([
+			'eway_bill_dates_missing',
+			'eway_bill_dates_missing',
+		]);
+		// Made later than now, or valid until not after made on.
+		expect([typed('2026-12-01T11:05:00.000Z', VALID), typed(MADE, MADE)]).toEqual([
+			'eway_bill_dates_wrong',
+			'eway_bill_dates_wrong',
+		]);
+		// Ended: at its very minute, and after.
+		expect([typed(MADE, VALID, VALID), typed(MADE, VALID, '2026-12-03T00:00:00.000Z')]).toEqual([
+			'eway_bill_ended',
+			'eway_bill_ended',
+		]);
+		// Under the threshold a number typed anyway still needs its dates; Dispatch names the dates, not the number.
+		expect(
+			dispatchBlockers({
+				lines: [],
+				sealNumber: 'S-1',
+				ewayBillNeeded: false,
+				ewayBillNumber: '14102345679012',
+				ewayBillMadeAt: MADE,
+				ewayBillValidUntil: null,
+				now: NOW,
+			}),
+		).toEqual(['eway_bill_dates_missing']);
 	});
 
 	it('adds the transit loss and carrier claim ledgers to the shared chart', () => {

@@ -4483,6 +4483,16 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   Open: the order card's tag and the order's own copy (orders build chat, agreed split); a transfer's validity isn't
   known at dispatch, so it is saved with Update vehicle until the pack pop-up asks for it (needs a picture); the drawn
   print for connected bills (EI11); e-invoice cancel (CA B6.4, GSTIN not enabled).
+- 2026-12-01 — [DONE] **A transfer's e-way bill dates at packing (e-way bill actions brief addendum EW6B, EB-D6 and
+  EB-D7 approved as recommended).** Packing takes the portal's "Generated date" as E-way bill made on and its "Valid
+  upto" as Valid until beside the number (India time), and optionally its PDF from the file manager. A number, needed
+  or typed anyway, is kept only with both dates: Dispatch stays off while either is missing, while made on is later
+  than now or valid until isn't after it, and while the bill has ended (core `transferEWayBillProblem` inside
+  `dispatchBlockers`; refusals `transfer_cannot_dispatch:eway_bill_dates_missing|dates_wrong|ended`). The record kept
+  at dispatch takes them as its making time, validity and portal PDF, so Extend, Cancel and Print e-way bill work from
+  the portal's times. Contracts: optional `ewayBillMadeAt`, `ewayBillValidUntil`, `ewayBillPdfId` on the transfer and
+  its pack call. Words in English and বাংলা; portal pages accounts/transfers and gst-edocs/overview. Changed files at
+  100%; the screens are still to be seen in a browser.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

@@ -96,6 +96,10 @@ export const StockTransfer = z.object({
 	photoAssetIds: z.array(Id).default([]),
 	vehicle: z.string().default(''),
 	ewayBillNumber: z.string().nullable().default(null),
+	/** E-way bill actions brief EW6B (EB-D6, EB-D7): the portal's "Generated date" and "Valid upto", and its PDF. */
+	ewayBillMadeAt: IsoDateTime.nullable().optional(),
+	ewayBillValidUntil: IsoDateTime.nullable().optional(),
+	ewayBillPdfId: Id.nullable().optional(),
 	challanNumber: z.string().nullable().default(null),
 	branchInvoice: BranchInvoice.nullable().default(null),
 	valueINR: z.number().nonnegative().default(0),
@@ -149,6 +153,10 @@ export const TransferPackWrite = z.object({
 		.trim()
 		.regex(/^(\d{12}|\d{14})?$/, { message: 'eway_bill_shape' })
 		.default(''),
+	/** EW6B: the e-way bill's two dates as the portal shows them, and the portal's PDF from the file manager. */
+	ewayBillMadeAt: IsoDateTime.nullable().optional(),
+	ewayBillValidUntil: IsoDateTime.nullable().optional(),
+	ewayBillPdfId: Id.nullable().optional(),
 	version: z.number().int().nonnegative(),
 	/** Save the checklist and dispatch in one go. */
 	dispatch: z.boolean().default(false),

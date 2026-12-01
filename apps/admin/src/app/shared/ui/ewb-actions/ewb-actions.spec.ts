@@ -13,7 +13,7 @@ import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.intercepto
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
 
-import { EWayBillActionsView, ewbWhen, istInstant } from './ewb-actions';
+import { EWayBillActionsView, ewbWhen, istInstant, istLocal } from './ewb-actions';
 
 import type { EWayBillActions } from '@saha-textile/contracts';
 
@@ -353,6 +353,12 @@ describe('times and the gateway', () => {
 		expect(ewbWhen(null)).toBe('');
 		expect(istInstant('2026-12-05T23:59')).toBe('2026-12-05T18:29:00.000Z');
 		expect(istInstant('')).toBeUndefined();
+		// EW6B: and back, for a date-and-time field.
+		expect([istLocal('2026-12-05T18:29:00.000Z'), istLocal(null), istLocal(undefined)]).toEqual([
+			'2026-12-05T23:59',
+			'',
+			'',
+		]);
 	});
 
 	it('reads the actions by order or transfer and sends each change quietly', async () => {

@@ -1,21 +1,25 @@
-import { Component, DOCUMENT, effect, inject } from '@angular/core';
+import { Component, DOCUMENT, effect, inject, Injector } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { Router, RouterModule } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { NgbNavConfig } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbNavConfig } from '@ng-bootstrap/ng-bootstrap';
 import { LoadingBarRouterModule } from '@ngx-loading-bar/router';
+import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Observable } from 'rxjs';
 
 import { IdleLockService } from '@core/auth/idle-lock.service';
 import { injectBrandQuery } from '@core/brand/brand.gateway';
 import { applyThemeColor } from '@core/brand/theme-color';
 import { ThemeModeStore } from '@core/brand/theme-mode';
+import { warnOnLoadFailures } from '@core/data/load-failures';
+import { closePopupsOnHistory } from '@core/navigation/close-popups-on-history';
 import { AuthStore } from '@core/state/auth.store';
 import { SettingStore } from '@core/state/setting.store';
 import { UnsavedChanges } from '@core/unsaved/unsaved-changes';
 import { IValues } from '@data-access/interfaces/setting.interface';
+import { NotificationService } from '@data-access/services/notification.service';
 import { IdleLockModal } from '@shared/ui/idle-lock-modal/idle-lock-modal';
 
 @Component({
@@ -86,6 +90,17 @@ export class App {
 			if (this.auth.isAuthenticated()) this.idleLock.start();
 			else this.idleLock.stop();
 		});
+
+		// Back or Forward closes a pop-up left open over the page it belonged to.
+		closePopupsOnHistory(this.router, inject(NgbModal));
+
+		// A list that can't be fetched would read "No … yet": one warning says the server couldn't be reached.
+		const queries = inject(QueryClient, { optional: true });
+		const injector = inject(Injector);
+		if (queries)
+			warnOnLoadFailures(queries, () =>
+				injector.get(NotificationService).showError(this.translate.translate('load_failed_server')),
+			);
 
 		// Interceptor clears the session without navigating (startup deadlock). Once the
 		// router is live, leave the empty shell for login instead of Dashboard-only chrome.

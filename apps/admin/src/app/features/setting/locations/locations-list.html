@@ -122,7 +122,18 @@
 						colspan="8"
 						class="text-muted py-4 text-center"
 					>
-						{{ 'locations_empty' | transloco }}
+						<!-- A list that couldn't be read says so, never "No locations yet" (browser check, 2 Dec). -->
+						@if (query.isError()) {
+						<span id="locations_load_failed">{{ 'locations_load_failed' | transloco }}</span>
+						<button
+							type="button"
+							class="btn btn-sm btn-outline ms-2"
+							id="locations_try_again"
+							(click)="query.refetch()"
+						>
+							{{ 'try_again' | transloco }}
+						</button>
+						} @else { {{ 'locations_empty' | transloco }} }
 					</td>
 				</tr>
 				}

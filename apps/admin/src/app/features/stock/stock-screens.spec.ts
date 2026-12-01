@@ -452,15 +452,20 @@ describe('Stock counts (c01–c04)', () => {
 	it('starts a count for all stock, chosen categories or chosen SKUs, with counters', async () => {
 		h.users = {
 			items: [
-				{ id: 'u1', name: 'Asha Roy', email: 'a@x.test' },
-				{ id: 'u2', name: '', email: 'b@x.test' },
+				// Named as Users names a person: display name, else username, else email, else the id (2 Dec).
+				{ id: 'u1', displayName: 'Asha Roy', email: 'a@x.test' },
+				{ id: 'u2', displayName: '', username: 'bina', email: 'b@x.test' },
+				{ id: 'u3', email: 'c@x.test' },
+				{ id: 'u4', email: null },
 			],
 		};
 		const { c } = make(CountStart);
 		expect(c.categoryOptions()).toEqual([{ value: 'c1', label: 'Sarees' }]);
 		expect(c.staffOptions()).toEqual([
 			{ value: 'u1', label: 'Asha Roy' },
-			{ value: 'u2', label: 'b@x.test' },
+			{ value: 'u2', label: 'bina' },
+			{ value: 'u3', label: 'c@x.test' },
+			{ value: 'u4', label: 'u4' },
 		]);
 		c.kind.set('categories');
 		expect(c.canStart()).toBe(false);

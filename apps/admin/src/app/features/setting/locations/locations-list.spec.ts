@@ -187,6 +187,39 @@ describe('the locations list’s chips and search (K1)', () => {
 });
 
 describe('the locations list (K1)', () => {
+	it('says it couldn’t load the locations, with Try again, instead of "No locations yet"', async () => {
+		TestBed.resetTestingModule();
+		const list = vi.fn(() => throwError(() => new Error('down')));
+		TestBed.configureTestingModule({
+			imports: [
+				LocationsListPage,
+				TranslocoTestingModule.forRoot({
+					langs: { en: WORDS },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+			providers: [
+				provideRouter([]),
+				provideHttpClient(),
+				provideHttpClientTesting(),
+				provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+				{ provide: LocationsGateway, useValue: { list, stockHere: vi.fn() } },
+				{ provide: CompanyGateway, useValue: { registrations: () => of([]) } },
+				{ provide: AuthStore, useValue: { permissions: signal([]) } },
+				{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
+			],
+		});
+		const fixture = TestBed.createComponent(LocationsListPage);
+		await settle(fixture);
+		const root = fixture.nativeElement as HTMLElement;
+		expect(root.querySelector('#locations_load_failed')?.textContent).toContain('locations_load_failed');
+		expect(root.textContent).not.toContain('locations_empty');
+		(root.querySelector('#locations_try_again') as HTMLButtonElement).click();
+		await settle(fixture);
+		expect(list).toHaveBeenCalledTimes(2);
+	});
+
 	it('counts each chip, filters the rows, and writes kinds, place, GSTIN, stock value and the default as drawn', async () => {
 		const { fixture, page } = setup();
 		await settle(fixture);

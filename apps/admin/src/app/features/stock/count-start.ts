@@ -8,8 +8,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { injectAdminUsersQuery } from '@data-access/queries/admin-users.queries';
@@ -78,8 +78,21 @@ export class CountStart {
 	readonly staffOptions = computed<Select2Data>(() => {
 		if (!this.canListStaff()) return [];
 		const data = this.staff.data() as
-			{ items?: Array<{ id: string; name?: string | null; email: string }> } | undefined;
-		return (data?.items ?? []).map((user) => ({ value: user.id, label: user.name || user.email }));
+			| {
+					items?: Array<{
+						id: string;
+						displayName?: string | null;
+						username?: string | null;
+						email?: string | null;
+					}>;
+			  }
+			| undefined;
+		// Named as Users names a person (browser check, 2 Dec: an email in a picker that capitalises every word read
+		// "Owner@Saha-Textile.Test"); the email only when there is nothing else.
+		return (data?.items ?? []).map((user) => ({
+			value: user.id,
+			label: user.displayName || user.username || user.email || user.id,
+		}));
 	});
 
 	readonly scope = computed<StockCountScope>(() => ({

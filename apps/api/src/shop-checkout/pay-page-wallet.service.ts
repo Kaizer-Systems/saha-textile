@@ -94,7 +94,8 @@ export class PayPageWalletService {
 					},
 				),
 			);
-		// The rest first: if the gateway can't take a new request, nothing has left the wallet yet.
+		// The rest first: if the gateway can't take a new request, nothing has left the wallet yet. It keeps this link's
+		// rate, as the step priced it, with its own hours from now (£/$ links brief Q2 A).
 		const restINR = round2(request.amountINR - wallet.takesINR);
 		const rest =
 			restINR > 0
@@ -103,6 +104,7 @@ export class PayPageWalletService {
 						{ amountINR: restINR, currency: request.currency, revision: order.revision },
 						PAY_PAGE,
 						now,
+						request,
 					)
 				: null;
 		const done = await this.spend(order.id, request, wallet, rest === null, now);

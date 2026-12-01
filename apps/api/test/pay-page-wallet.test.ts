@@ -241,6 +241,8 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 			{ amountINR: 50, currency: 'INR', revision: 7 },
 			{ id: null, name: 'System' },
 			NOW,
+			// The open link, so the rest keeps its rate (£/$ links brief Q2 A).
+			request(),
 		]);
 	});
 

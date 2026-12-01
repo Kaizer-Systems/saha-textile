@@ -3,7 +3,6 @@ import { Component, DOCUMENT, effect, inject, PLATFORM_ID } from '@angular/core'
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RouterOutlet } from '@angular/router';
 
-import { LoadingBarModule } from '@ngx-loading-bar/core';
 import { Observable } from 'rxjs';
 
 import { applyBrandHead } from '@core/brand/brand-head';
@@ -38,7 +37,6 @@ const DEFAULT_SHARE_IMAGE = 'assets/images/app-icon-512.png';
 	templateUrl: './layout.html',
 	styleUrls: ['./layout.scss'],
 	imports: [
-		LoadingBarModule,
 		Loader,
 		Header,
 		RouterOutlet,

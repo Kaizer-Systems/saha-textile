@@ -125,18 +125,6 @@ div#loading-bar {
 	}
 }
 
-.loader-bg {
-	.ngx-bar {
-		background-color: var(--theme-color) !important;
-	}
-
-	.ngx-spinner {
-		color: var(--theme-color) !important;
-		right: 10px;
-		left: unset !important;
-	}
-}
-
 // skeleton loader
 .skeleton-body {
 	background-image: none !important;

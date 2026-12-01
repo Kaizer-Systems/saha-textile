@@ -22,7 +22,6 @@ import { provideToastr } from '@damjantonkli/ngx-toastr';
 import { provideTransloco } from '@jsverse/transloco';
 import { provideEffects } from '@ngrx/effects';
 import { provideState, provideStore } from '@ngrx/store';
-import { LoadingBarRouterModule } from '@ngx-loading-bar/router';
 import { provideTanStackQuery } from '@tanstack/angular-query-experimental';
 
 import { CartEffects } from '@core/state/cart/cart.effects';
@@ -102,7 +101,7 @@ export const appConfig: ApplicationConfig = {
 			useClass: LoaderInterceptor,
 			multi: true,
 		},
-		importProvidersFrom(BrowserModule, BrowserAnimationsModule, LoadingBarRouterModule),
+		importProvidersFrom(BrowserModule, BrowserAnimationsModule),
 		provideHttpClient(withInterceptorsFromDi(), withFetch()),
 		// Angular 22 caps an SSR fetch body at 1MB. The theme catalogue fixture is larger,
 		// and a capped read fails the render before the page can paint.

@@ -32,6 +32,7 @@ const month = (patch: Partial<ShippingMonthView> = {}): ShippingMonthView => ({
 	charged: { taxableINR: 1_450, gstINR: 174 },
 	paid: { taxableINR: 6_120, gstINR: 1_101.6 },
 	netINR: 4_670,
+	otherINR: 0,
 	bills: [
 		{
 			expenseBillId: 'eb_1',

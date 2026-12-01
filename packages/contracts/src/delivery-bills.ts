@@ -164,7 +164,10 @@ export const ShippingMonthBill = z.object({
 	supplierId: Id,
 	supplierName: z.string(),
 	billNumber: z.string(),
-	/** Before GST, and its GST: less the partner's credit notes on it by the month's end (H4). */
+	/**
+	 * Before GST: what the bill put on the courier ledgers (tax it can't claim included, a prepaid recharge not), less its
+	 * credit notes by the month's end (H4). GST: its claimable input tax, less the same credit notes.
+	 */
 	taxableINR: z.number(),
 	gstINR: z.number(),
 	mode: z.enum(['itemised', 'one_sum', 'not_matched']),

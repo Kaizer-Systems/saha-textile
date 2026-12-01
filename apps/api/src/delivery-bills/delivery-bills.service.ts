@@ -308,30 +308,25 @@ export class DeliveryBillsService {
 	}
 
 	/**
-	 * MS1 (accounts chat, 1 Dec): what the courier ledgers moved in the month, before GST, less what the partners' bills
-	 * in the table and their credit notes posted there. Year-closing entries (31 March) never count.
+	 * MS1 (accounts chat, 1 Dec): what the courier ledgers moved in the month, before GST, by voucher. Year-closing
+	 * entries (31 March) never count.
 	 */
-	private async otherCourierCharges(partnerBills: readonly ExpenseBill[], from: string, to: string): Promise<number> {
+	private async courierMoves(from: string, to: string): Promise<Map<string, number>> {
 		const chart = await this.books.chart();
 		const ledgers = chart.ledgers.filter(courierLedger);
 		const lines = (
 			await Promise.all(ledgers.map((ledger) => this.books.statementLines(ledger.id, from, to, [])))
 		).flat();
-		const onBills = new Set<string>();
-		for (const bill of partnerBills) {
-			if (bill.voucherId) onBills.add(bill.voucherId);
-			for (const note of bill.creditNotes ?? []) onBills.add(note.journalVoucherId);
-		}
 		const closing = new Set<string>();
 		for (const id of new Set(lines.filter((line) => line.date.endsWith('-03-31')).map((line) => line.voucherId))) {
 			const voucher = await this.books.getVoucher(id);
 			if (voucher?.source?.type === 'yearClose') closing.add(id);
 		}
-		let other = 0;
+		const moves = new Map<string, number>();
 		for (const line of lines)
-			if (!onBills.has(line.voucherId) && !closing.has(line.voucherId))
-				other += line.debitPaise - line.creditPaise;
-		return other;
+			if (!closing.has(line.voucherId))
+				moves.set(line.voucherId, (moves.get(line.voucherId) ?? 0) + line.debitPaise - line.creditPaise);
+		return moves;
 	}
 
 	/** MS1: the month's delivery charged on our invoices against delivery partners' posted bills, with their GST. */
@@ -394,10 +389,25 @@ export class DeliveryBillsService {
 		let paidTaxable = 0;
 		let paidGst = 0;
 		const byReason = new Map<ParcelRowReason, { rows: number; amount: number }>();
+		// Accounts chat's books read, 1 Dec: a row is what its bill put on the courier ledgers, less its credit notes by
+		// the month's end, so tax it can't claim counts, a prepaid recharge (booked to Prepaid expenses) doesn't, and
+		// Paid equals the ledgers' month exactly. A bill with no voucher counts its own figures. GST is the bill's.
+		const moves = await this.courierMoves(from, to);
+		const taken = new Set<string>();
+		const take = (voucherId: string) => {
+			taken.add(voucherId);
+			return moves.get(voucherId) ?? 0;
+		};
 		const bills = partnerBills.map((bill) => {
 			// H4: less the partner's credit notes on it by the month's end; its debit notes are bills of their own.
 			const net = billNet(bill, to);
-			paidTaxable += net.taxablePaise;
+			const booked = bill.voucherId
+				? take(bill.voucherId) +
+					(bill.creditNotes ?? [])
+						.filter((note) => note.date <= to)
+						.reduce((sum, note) => sum + take(note.journalVoucherId), 0)
+				: net.taxablePaise;
+			paidTaxable += booked;
 			paidGst += net.gstPaise;
 			const link = linkOf.get(bill.id) ?? null;
 			for (const row of link?.mode === 'itemised' ? link.rows : [])
@@ -411,7 +421,7 @@ export class DeliveryBillsService {
 				supplierId: bill.supplierId,
 				supplierName: bill.supplierName,
 				billNumber: bill.billNumber,
-				taxableINR: rupees(net.taxablePaise),
+				taxableINR: rupees(booked),
 				gstINR: rupees(net.gstPaise),
 				mode: link?.mode ?? ('not_matched' as const),
 				rows: totals.rows,
@@ -421,8 +431,10 @@ export class DeliveryBillsService {
 		});
 
 		// Courier charges in the books on no partner's bill this month: kept back from cash-on-delivery payouts, petty cash,
-		// a credit note on an earlier month's bill. Paid then agrees with the profit and loss.
-		const otherPaise = await this.otherCourierCharges(partnerBills, from, to);
+		// a prepaid partner's "used this month", a credit note on an earlier month's bill, a bill cancelled after its
+		// month. Paid then agrees with the profit and loss.
+		let otherPaise = 0;
+		for (const [voucherId, move] of moves) if (!taken.has(voucherId)) otherPaise += move;
 		paidTaxable += otherPaise;
 
 		// Parcels sent in the month: what the customer was charged and what a bill says.

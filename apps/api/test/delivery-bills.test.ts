@@ -596,6 +596,40 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 		expect(made.voucherReads).toEqual([]);
 	});
 
+	it('takes each row from what its bill put on the courier ledgers: no double count, blocked tax in (accounts read)', async () => {
+		const made = setup({
+			posted: [
+				// A prepaid partner's recharge: its line went to Prepaid expenses, so nothing of it is a courier charge.
+				bill({
+					id: 'eb_r',
+					billNumber: 'SR/RECHARGE',
+					taxableINR: 10_000,
+					igstINR: 1_800,
+					voucherId: 'jv_recharge',
+				}),
+				// Tax it can't claim is part of the cost: ₹500 + ₹90 blocked on the courier ledger.
+				bill({ id: 'eb_b', billNumber: 'DL/BLOCKED', taxableINR: 500, igstINR: 0, voucherId: 'jv_blocked' }),
+			],
+			ledgers: [{ id: 'led_courier_charges', systemKey: 'courier_charges', roles: [] }],
+			lines: {
+				led_courier_charges: [
+					{ voucherId: 'jv_blocked', date: '2026-11-30', debitPaise: 59_000, creditPaise: 0 },
+					// What the prepaid partner used this month: Dr Courier charges, Cr Prepaid expenses.
+					{ voucherId: 'jv_used', date: '2026-11-30', debitPaise: 600_000, creditPaise: 0 },
+				],
+			},
+			shipments: [],
+		});
+		const view = await made.service.month('2026-11');
+		expect(view.bills.map((b) => [b.billNumber, b.taxableINR, b.gstINR])).toEqual([
+			['SR/RECHARGE', 0, 1_800],
+			['DL/BLOCKED', 590, 0],
+		]);
+		expect(view.otherINR).toBe(6_000);
+		// Paid = the courier ledgers' month exactly: ₹590 + ₹6,000.
+		expect(view.paid.taxableINR).toBe(6_590);
+	});
+
 	it('leaves the year-closing entry of 31 March out of March’s courier charges', async () => {
 		const made = setup({
 			ledgers: [{ id: 'led_courier_charges', systemKey: 'courier_charges', roles: [] }],

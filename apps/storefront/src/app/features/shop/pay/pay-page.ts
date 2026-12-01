@@ -165,7 +165,9 @@ export interface PayRateChange extends RateChange {
 																	<p class="text-content mb-0">
 																		{{ 'chk_pay_rest_lead' | transloco }}
 																		<b>{{ restMoney(page) }}</b>
-																		<span>{{ restTail(page) | transloco }}</span>
+																		<!-- No <span> (the theme makes spans inline-block) and kept on one line, so no space comes before the comma. -->
+																		<!-- prettier-ignore -->
+																		<ng-container>{{ restTail(page) | transloco }}</ng-container>
 																	</p>
 																} @else {
 																	<p class="text-content mb-0">

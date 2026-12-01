@@ -511,7 +511,8 @@
 										<p class="text-content mb-0">
 											{{ 'chk_pay_rest_lead' | transloco }}
 											<b>{{ money(toPay()) }}</b>
-											<span>{{ restTail(quote.currency) | transloco }}</span>
+											<!-- No <span>: the theme makes every span inline-block, so the words would wrap as one block on a phone. -->
+											<ng-container>{{ restTail(quote.currency) | transloco }}</ng-container>
 										</p>
 										} @else { @if (quote.currency === 'INR') {
 										<p class="text-content mb-0">{{ 'chk_pay_inr_help' | transloco }}</p>

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { EmployeeModel, FixedAssetModel } from '../src/models/bank.model';
+import { TdsDeductionModel } from '../src/models/cash.model';
+import { TaxInvoiceModel } from '../src/models/ledger.model';
 import { LocationModel } from '../src/models/locations.model';
 import { PaymentModel } from '../src/models/orders-build.model';
 import { SupplierModel } from '../src/models/purchasing.model';
@@ -20,7 +22,16 @@ describe.skipIf(!hasMongoEnv())('what uses each feature switch (integration, rs0
 	const id = (name: string) => `${P}${name}`;
 	const today = '2098-11-30';
 	const use = new MongoFeatureUse();
-	const models = [LocationModel, SupplierModel, PaymentModel, SelfInvoiceModel, FixedAssetModel, EmployeeModel];
+	const models = [
+		LocationModel,
+		SupplierModel,
+		PaymentModel,
+		SelfInvoiceModel,
+		FixedAssetModel,
+		EmployeeModel,
+		TdsDeductionModel,
+		TaxInvoiceModel,
+	];
 	let before: Awaited<ReturnType<MongoFeatureUse['counts']>>;
 
 	beforeAll(async () => {
@@ -51,6 +62,20 @@ describe.skipIf(!hasMongoEnv())('what uses each feature switch (integration, rs0
 		await insertRaw(EmployeeModel, { _id: id('emp_1'), leftOn: null });
 		await insertRaw(EmployeeModel, { _id: id('emp_2'), leftOn: '2098-12-31' });
 		await insertRaw(EmployeeModel, { _id: id('emp_3'), leftOn: '2098-11-01' });
+		// TDS deducted (one reversed) and tax invoices (one cancelled): the rows added after the picture (2 Dec).
+		await insertRaw(TdsDeductionModel, {
+			_id: id('tds_1'),
+			source: { type: 'supplierPayment', id: id('pay_1') },
+			reversed: false,
+		});
+		await insertRaw(TdsDeductionModel, { _id: id('tds_2'), source: { type: 'supplierPayment', id: id('pay_2') } });
+		await insertRaw(TdsDeductionModel, {
+			_id: id('tds_3'),
+			source: { type: 'supplierPayment', id: id('pay_3') },
+			reversed: true,
+		});
+		await insertRaw(TaxInvoiceModel, { _id: id('ti_1'), number: id('TI1'), status: 'issued' });
+		await insertRaw(TaxInvoiceModel, { _id: id('ti_2'), number: id('TI2'), status: 'cancelled' });
 	});
 	afterAll(async () => {
 		await Promise.all(
@@ -70,7 +95,9 @@ describe.skipIf(!hasMongoEnv())('what uses each feature switch (integration, rs0
 			added('reverse_charge'),
 			added('fixed_assets'),
 			added('payroll'),
-		]).toEqual([1, 1, 2, 1, 1, 1, 2]);
+			added('tds'),
+			added('tax_invoices'),
+		]).toEqual([1, 1, 2, 1, 1, 1, 2, 2, 1]);
 		// Two more active locations means more than one, so the switch is in use.
 		expect(after.locations).toBeGreaterThan(1);
 	});

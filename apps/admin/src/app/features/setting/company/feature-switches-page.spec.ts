@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -59,6 +59,19 @@ const switches = (fixture: { nativeElement: HTMLElement }) =>
 	[...fixture.nativeElement.querySelectorAll('tbody input[type="checkbox"]')] as HTMLInputElement[];
 
 describe('the feature switches drawn (J3)', () => {
+	it('names what each count counts, one or many, and shows a bare count for a switch without words', () => {
+		const { page } = mount({});
+		TestBed.inject(TranslocoService).setTranslation(
+			{ feature_count_payroll: '{{count}} employees', feature_count_payroll_one: '1 employee' },
+			'en',
+		);
+		expect([page.inUseText('payroll', 14), page.inUseText('payroll', 1), page.inUseText('budgets', 3)]).toEqual([
+			'14 employees',
+			'1 employee',
+			'3',
+		]);
+	});
+
 	it('shows each switch, locks one in use, holds Save while a need is off, and saves the changes', async () => {
 		const { fixture, calls, notifier } = mount({});
 		await settle(fixture);

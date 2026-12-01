@@ -53,6 +53,13 @@ export class FeatureSwitchesSettings {
 	readonly dirty = computed(() => Object.keys(this.changes()).length > 0);
 	readonly blocked = computed(() => this.rows().some((row) => row.missing));
 
+	/** "14 employees", "1 store": the count with what it counts; a switch without its own words shows the number. */
+	inUseText(key: FeatureKey, count: number): string {
+		const word = `feature_count_${key}${count === 1 ? '_one' : ''}`;
+		const known = word in this.transloco.getTranslation(this.transloco.getActiveLang());
+		return known ? this.transloco.translate(word, { count }) : String(count);
+	}
+
 	toggle(key: FeatureKey, on: boolean): void {
 		this.changes.update((current) => ({ ...current, [key]: on }));
 	}

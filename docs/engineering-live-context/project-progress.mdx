@@ -4558,6 +4558,14 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   switched-off scheme the law applies that month beside "State rules missing" (`schemesOff`, core
   `schemesOffThatApply`) without holding it back. Accuracy suites switch the welfare fund on. Portal
   accounts/payroll-rules.
+- 2026-12-02 — [DONE] **Every document has a saved format, and three small admin fixes (owner: "Fix all four here").**
+  The local books had no saved format for the payslip, the salary revision letter and Form 16 Part B (the release step
+  0016 ran before they existed), so they printed from code. Now a type with none gets Saha Textile standard saved and
+  switched on when Document formats is opened or the document is printed, and printing never falls back to code
+  (`document_format_missing`). Counters are named as Users names a person; Back or Forward closes an open pop-up; the
+  locations list says it couldn't load, with Try again. A global "couldn't reach the server" warning was tried and
+  taken out: the existing error toast already says so. Browser-checked on own ports (all 20 types listed with a
+  format, counters by name, Back closing a pop-up).
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

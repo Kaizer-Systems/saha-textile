@@ -294,6 +294,17 @@ describe('StaticPage', () => {
 		page.set({ title: 'Terms' });
 		expect(view.content()).toBe('');
 	});
+
+	it('puts the cookie table where the text has a "[cookie-list]" line, and nowhere without one (2A)', () => {
+		const view = render('/privacy-policy');
+		page.set({ title: 'Privacy', content: '<p>Cookies.</p>\n<p> [Cookie-List] </p>\n<h3>Controlling</h3>' });
+		expect(view.parts()).toEqual({ before: '<p>Cookies.</p>\n', after: '\n<h3>Controlling</h3>' });
+		page.set({ title: 'Privacy', content: '<p>Cookies, no table: [cookie-list] inside a sentence.</p>' });
+		expect(view.parts()).toEqual({
+			before: '<p>Cookies, no table: [cookie-list] inside a sentence.</p>',
+			after: null,
+		});
+	});
 });
 
 describe('Gone', () => {

@@ -4,7 +4,7 @@ wide: true
 description: What the storefront is, how it is organized, and what to check before changing it.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-01'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
@@ -118,6 +118,18 @@ The layout in `scss/components/_cookie_bar.scss` keeps every button label whole 
 - On screens under 30rem tall, such as phones on their side, the whole Cookie settings popup scrolls.
 
 When you change a label or a size, check the box and the popup from 320 px to 4K wide, in both orientations, in every locale and at 200% browser text size. A label may wrap onto a second line but must never be cut off.
+
+### The cookie list and its version
+
+`core/consent/cookie-catalogue.ts` is the one list of what the shop stores. Cookie settings draws its rows from it, and so does the Privacy Policy's cookie table (`shared/ui/cookie/cookie-list`), which the page shows where its text, edited in Admin › Pages, has a line reading `[cookie-list]`. A page without that line shows no table.
+
+Any change to a line item, or a new one, raises `COOKIE_POLICY_VERSION` in the same release, so the box asks every visitor again. `cookie-catalogue.spec.ts` keeps a fingerprint of the list for each version (the items, their category, what a refusal does with them and their words in both languages) and fails until the version is raised and the new fingerprint recorded.
+
+The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is saved whatever the choice, and a refusal does not delete it.
+
+## Changing the currency
+
+The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The full-page loader covers the page with a see-through veil while the server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. The loader stays at least 0.5 s; with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
 
 ## Directory ownership
 

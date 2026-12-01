@@ -8,8 +8,19 @@ import { IBreadcrumb } from '@data-access/interfaces/breadcrumb';
 import { injectStaticPageQuery } from '@data-access/queries/page.queries';
 import { ShopDatePipe } from '@shared/pipes/shop-date.pipe';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
+import { CookieList } from '@shared/ui/cookie/cookie-list/cookie-list';
 
 const CRUMBS_JSONLD = 'page-crumbs';
+
+/** The line staff type in Admin › Pages where the cookie table goes (cookie brief option 2A, owner 1 Dec 2026). */
+const COOKIE_LIST_LINE = /<p>\s*\[cookie-list\]\s*<\/p>/i;
+
+/** The page's text before and after its "[cookie-list]" line; no line, and all of it comes before. */
+export function splitAtCookieList(html: string): { before: string; after: string | null } {
+	const found = COOKIE_LIST_LINE.exec(html);
+	if (!found) return { before: html, after: null };
+	return { before: html.slice(0, found.index), after: html.slice(found.index + found[0].length) };
+}
 
 /**
  * Shared presentational page for CMS-style static content (privacy policy, terms,
@@ -26,7 +37,7 @@ const CRUMBS_JSONLD = 'page-crumbs';
 @Component({
 	selector: 'app-static-page',
 	templateUrl: './static-page.html',
-	imports: [Breadcrumb, ShopDatePipe, TranslocoModule],
+	imports: [Breadcrumb, CookieList, ShopDatePipe, TranslocoModule],
 })
 export class StaticPage {
 	private router = inject(Router);
@@ -39,6 +50,8 @@ export class StaticPage {
 	private readonly pageQuery = injectStaticPageQuery(() => this.slug);
 
 	public readonly content = computed(() => this.pageQuery.data()?.content ?? '');
+	/** The text around the cookie table, when the page asks for one. */
+	public readonly parts = computed(() => splitAtCookieList(this.content()));
 	/** Choice 2: “Last updated” under the title, from the page's last save. */
 	public readonly updatedAt = computed(() => this.pageQuery.data()?.updatedAt ?? null);
 	public readonly breadcrumb = computed<IBreadcrumb | null>(() => {

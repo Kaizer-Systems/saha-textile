@@ -10,10 +10,17 @@
 			<i class="ri-time-line"></i>
 			{{ 'page_last_updated' | transloco: { date: (date | shopDate) } }}
 		</p>
-		}
+		} @let text = parts();
 		<div
 			class="ckeditor-content"
-			[innerHTML]="content()"
+			[innerHTML]="text.before"
 		></div>
+		@if (text.after !== null) {
+		<app-cookie-list />
+		<div
+			class="ckeditor-content"
+			[innerHTML]="text.after"
+		></div>
+		}
 	</div>
 </section>

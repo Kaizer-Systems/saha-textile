@@ -19,6 +19,7 @@ import {
 	expectedSettlement,
 	foreignAmountFromINR,
 	foreignLinkNote,
+	indiaDateTime,
 	isIndianMobile,
 	isRequestActive,
 	messageForm,
@@ -51,7 +52,7 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { AdminOrdersService, type Actor } from './admin-orders.service';
 import { BooksPostingService } from '../ledger/books-posting';
 import { PaymentRoutingService } from '../fx/payment-routing.service';
-import { OrderNoticesService } from './order-notices.service';
+import { noticeMoney, OrderNoticesService } from './order-notices.service';
 
 export const hashPayToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 const minor = (amount: number): number => Math.round(amount * 100);
@@ -548,9 +549,10 @@ export class PaymentRequestsService {
 			variables: {
 				name: order.buyer?.name ?? '',
 				order_number: channel === 'sms' ? messageForm(order.orderNumber) : order.orderNumber,
-				total: request.amountINR,
+				// What the link asks, in its own currency, and its end in India time, named (as the pay page writes it).
+				total: noticeMoney(request.amount, request.currency),
 				pay_url: request.ourUrl ?? '',
-				valid_until: request.expiresAt,
+				valid_until: `${indiaDateTime(request.expiresAt)} India time`,
 			},
 			...(order.userId ? { userId: order.userId } : {}),
 			idempotencyKey: `${request.id}:${channel}:${request.sends.length + 1}`,

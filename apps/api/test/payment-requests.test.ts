@@ -272,7 +272,13 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 		const out = await svc.sendMessage('ord_1', request.id, 'sms', actor, NOW);
 		expect(out.status).toBe('sent');
 		expect(sent).toMatchObject([
-			{ channel: 'sms', templateKey: 'order_payment_link', destination: '+91 9830012345' },
+			{
+				channel: 'sms',
+				templateKey: 'order_payment_link',
+				destination: '+91 9830012345',
+				// Readable for the email: what the link asks, and its end in India time.
+				variables: { total: '₹30,000', valid_until: '27 Nov 2026, 11:30 India time' },
+			},
 		]);
 		expect(out.request.sends).toMatchObject([{ channel: 'sms', by: 'adm_1' }]);
 		expect(settled).toContain('message');

@@ -780,6 +780,7 @@
 	"badge_back_in_stock": "আবার স্টকে",
 	"cart_stock_limit": "স্টকে এতগুলো নেই।",
 	"cart_update_failed": "আপনার কার্ট আপডেট করা গেল না। অনুগ্রহ করে আবার চেষ্টা করুন।",
+	"currency_change_failed": "মুদ্রা বদলানো গেল না। অনুগ্রহ করে আবার চেষ্টা করুন।",
 	"cart_line_unavailable": "এই আইটেমটি আর পাওয়া যাচ্ছে না।",
 	"cart_line_out_of_stock": "এই আইটেমটি স্টকে নেই।",
 	"cart_line_limited": "আর মাত্র {{count}}টি আছে। অনুগ্রহ করে পরিমাণ কমান।",

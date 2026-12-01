@@ -1,6 +1,6 @@
-import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-import { Component, PLATFORM_ID, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 
+import { CurrencySwitch, SHOP_CURRENCIES } from '@core/state/currency-switch';
 import { SettingStore } from '@core/state/setting.store';
 import { ICurrency } from '@data-access/interfaces/currency.interface';
 import { injectCurrenciesQuery } from '@data-access/queries/currency.queries';
@@ -19,33 +19,31 @@ import { Button } from '@shared/ui/button/button';
 	imports: [ClickOutsideDirective, Button],
 })
 export class Currency {
-	private readonly platformId = inject<object>(PLATFORM_ID);
-	private readonly document = inject(DOCUMENT);
 	private readonly settingStore = inject(SettingStore);
+	private readonly switcher = inject(CurrencySwitch);
 
 	readonly style = input<string>('basic');
 	readonly selectedCurrency = this.settingStore.selectedCurrency;
 	readonly open = signal(false);
 
-	private readonly currenciesQuery = injectCurrenciesQuery(() => ({ status: 1 }));
+	private readonly currenciesQuery = injectCurrenciesQuery(() => ({ ...SHOP_CURRENCIES }));
 	readonly currencies = computed<ICurrency[]>(() => this.currenciesQuery.data()?.data ?? []);
 
 	constructor() {
 		// The shop's own currencies (`GET /currency`): a saved choice takes today's rate, or falls back to ₹.
 		effect(() => this.settingStore.useCurrencies(this.currencies()));
+		this.switcher.watchReturns();
 	}
 
 	openDropDown(): void {
 		this.open.update((open) => !open);
 	}
 
+	/** No tab reload (3A): the loader covers the page while today's rates arrive, then the prices change. */
 	selectCurrency(currency: ICurrency): void {
 		this.open.set(false);
-		// Saved to localStorage inside the store, whatever the cookie choice, so it survives the reload.
-		this.settingStore.setCurrency(currency);
-		if (isPlatformBrowser(this.platformId)) {
-			this.document.location.reload();
-		}
+		if (currency.code === this.selectedCurrency()?.code) return;
+		void this.switcher.switchTo(currency.code);
 	}
 
 	hideDropdown(): void {

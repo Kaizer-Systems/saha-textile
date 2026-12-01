@@ -12,6 +12,7 @@ import { ShopEvents } from '@core/events/shop-events';
 import { LocaleSeo } from '@core/i18n/locale-seo';
 import { AccountStore } from '@core/state/account.store';
 import { AuthStore } from '@core/state/auth.store';
+import { CurrencySwitch } from '@core/state/currency-switch';
 import { SiteConfigStore } from '@core/state/site-config.store';
 import { ISiteConfig } from '@data-access/interfaces/site-config.interface';
 import { injectBrandQuery } from '@data-access/queries/brand.queries';
@@ -53,6 +54,7 @@ const DEFAULT_SHARE_IMAGE = 'assets/images/app-icon-512.png';
 export class Layout {
 	private platformId = inject<Object>(PLATFORM_ID);
 	siteConfigService = inject(SiteConfigService);
+	readonly currencySwitch = inject(CurrencySwitch);
 	private siteConfigStore = inject(SiteConfigStore);
 	private accountStore = inject(AccountStore);
 	private authStore = inject(AuthStore);

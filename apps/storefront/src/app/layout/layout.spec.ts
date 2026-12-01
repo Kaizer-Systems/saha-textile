@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocaleSeo } from '@core/i18n/locale-seo';
 import { AccountStore } from '@core/state/account.store';
 import { AuthStore } from '@core/state/auth.store';
+import { CurrencySwitch } from '@core/state/currency-switch';
 import { SiteConfigStore } from '@core/state/site-config.store';
 import { NO_BRAND } from '@data-access/queries/brand.queries';
 import { SiteConfigService } from '@data-access/services/site-config.service';
@@ -33,6 +34,7 @@ const render = (signedIn = false, platform = 'browser') => {
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: AccountStore, useValue: account },
 			{ provide: AuthStore, useValue: { isAuthenticated: signal(signedIn) } },
+			{ provide: CurrencySwitch, useValue: { busy: signal(false) } },
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});

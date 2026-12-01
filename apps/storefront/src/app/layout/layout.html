@@ -9,6 +9,13 @@
 @if (siteConfigService.preloader()) {
 <app-loader />
 }
+<!-- Over the page while a new currency's rates arrive, instead of reloading the tab (3A). -->
+@if (currencySwitch.busy()) {
+<app-loader
+	[loaderClass]="'loader-wrapper loader-veil'"
+	[screen]="'currency_change'"
+/>
+}
 
 <!-- Layout Partial -->
 <app-header />

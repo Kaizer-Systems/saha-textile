@@ -202,12 +202,6 @@ Kept until Insights is live; remove in the end-of-project pass, not before.
 | W2  | The PayPal cancel deduction, unused for refunds since 82eeab64 | `cancelCharge` (core `wallet/wallet-rules.ts`); `OrderSettings.paypalCancelChargePercent` and `AdminOrderDetail.paypalCancelChargePercent` (contracts), no longer read by the admin cancel popup (wallet brief version 4, approved) | The order's own mark-up on its rate record (CA A2.10; wallet brief version 4, Q20)                      |
 | W3  | The second note on a business page's "Where things stand" card | `biz_never_set_off_here`; and W9's old row words `rf_wallet_kept`, `rf_wallet_where`; all in `apps/admin/public/assets/i18n/en.json`, `bn.json`                                                                                     | `biz_where_help`, shown once (wallet brief W21)                                                         |
 
-## Page-change loader (2026-12-02)
-
-| #   | Piece                                                                                                                                                                                                                                                                       | Files                                                                                                                                                                                                                                                                     | Replaced by                                                                                                                     |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| PC1 | The shop's top progress bar and its small spinner on page changes. At the top of a page they are drawn in the same blue as the top strip and cannot be seen; once the page is scrolled, a thin blue bar and the spinner (top right) show during a tap, beside the new cover | `<ngx-loading-bar>` in `apps/storefront/src/app/layout/layout.html`, `LoadingBarModule` (`layout.ts`), `LoadingBarRouterModule` (`app.config.ts`), `.loader-bg` in `src/scss/components/_loader.scss`, the `@ngx-loading-bar/core` and `@ngx-loading-bar/router` packages | The Brand Kit's Page change loader after half a second (page-change brief rev 3); removal waits on the owner (brief question 9) |
-
 ## Decided, so not on this list (2026-11-16)
 
 The owner chose to remove these with the Legal Pages build instead of keeping them for the end:
@@ -216,3 +210,9 @@ The owner chose to remove these with the Legal Pages build instead of keeping th
   brief, choice A).
 - The eight legal page files the shop read before the API (Legal Pages brief, choice 4), with the language
   manifest's `pages` part that counted them.
+
+## Decided, so not on this list (2026-12-02)
+
+The owner chose to remove this with the page-change loader instead of keeping it for the end (page-change loader brief, question 9, answer 9A):
+
+- The shop's top progress bar on page changes: `<ngx-loading-bar>` in `layout.html`, `LoadingBarModule` (`layout.ts`), `LoadingBarRouterModule` (`app.config.ts`), its `.loader-bg` styles and the shop's two `@ngx-loading-bar` packages. The admin keeps its own bar.

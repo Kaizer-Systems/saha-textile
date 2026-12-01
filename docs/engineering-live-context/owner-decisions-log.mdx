@@ -3099,3 +3099,11 @@ Page-change loader brief rev 3 (https://claude.ai/artifact/LLydvX9THH8Jh8ezCeM8S
 - **5B, 6A:** "Drape quick", a re-timed copy of Drape with a 1.5 s round (the saree forms in about 0.5 s; the seal stays in view about 0.5 s), uploaded as its own loader through the admin and made the only active loader and the default; the original Drape stays, inactive. Files: `~/Downloads/Saha Textile loaders/saha-textile-loader-drape-quick-<light|dark>.svg`.
 - The loader files for Page change and Currency change are fetched quietly after the shopper's first touch, so the first slow tap plays at once; a first load and page tests download none of them.
 - Owner, mid-build: the change must pass thorough checks at simulated speeds, crawler against shopper, so that no tool or person finds anything negative; recorded in project-progress with the results.
+
+## Owner decision (2026-12-02) — remove the shop's top progress bar; fix the two findings properly
+
+Page-change loader brief rev 4 (https://claude.ai/artifact/LLydvX9THH8Jh8ezCeM8SX). Word for word: **"fix both of the above properly. 9A accepted."**, about the saree page's phone layout shift (0.186) and the first visit after a restart lacking first-screen styles.
+
+- **9A:** the shop's top progress bar (`ngx-loading-bar`) is removed; the Brand Kit cover is the one sign of a slow tap. The admin keeps its own bar.
+- **Both findings fixed at their cause** (Beasties' greedy pseudo-class strip; critical CSS warmed at every start, with pages arriving mid-run folded into one run). See project-progress, 2 Dec.
+- **Question 8 (reduce motion)** is not decided; the owner asked what it means.

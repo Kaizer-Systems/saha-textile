@@ -493,6 +493,16 @@ export class TransfersService implements OnModuleInit {
 		);
 	}
 
+	/** Whether Dispatch will make a branch invoice: each end registered, under two GSTINs. */
+	private async crossesGstins(transfer: StockTransfer, all: readonly Location[]): Promise<boolean> {
+		const byId = new Map(all.map((l) => [l.id, l]));
+		const [sender, receiver] = await Promise.all([
+			this.registrationOf(byId.get(transfer.fromLocationId)),
+			this.registrationOf(byId.get(transfer.toLocationId)),
+		]);
+		return !!sender && !!receiver && sender.gstin !== receiver.gstin;
+	}
+
 	private async registrationOf(location: Location | undefined) {
 		return location?.gstRegistrationId ? this.company.getRegistration(location.gstRegistrationId) : null;
 	}
@@ -810,8 +820,11 @@ export class TransfersService implements OnModuleInit {
 		if (!sender && !receiver) throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		const manage = !!principal?.permissions.includes('transfer.manage');
 		const open = transfer.status === 'requested' || transfer.status === 'packing';
+		const all = await this.locations.list();
 		return {
-			...this.rowOf(transfer, await this.locations.list()),
+			...this.rowOf(transfer, all),
+			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does (browser check, 1 Dec).
+			...(open ? { crossGstin: await this.crossesGstins(transfer, all) } : {}),
 			may: {
 				decide: manage && sender && transfer.status === 'requested',
 				pack: manage && sender && transfer.status === 'packing',

@@ -768,7 +768,11 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			may: { decide: true, pack: false, receive: false, cancel: true },
 			ewayBillFromINR: 1_00_000,
 			estimatedValueINR: 8_200,
+			crossGstin: false,
 		});
+		// Before Dispatch it already says which document it will go on: to another State's GSTIN, a branch invoice.
+		const cross = await s.service.request(ask({ toLocationId: 'loc_aga' }), s.principal, NOW);
+		expect((await s.service.view(cross.id, s.principal)).crossGstin).toBe(true);
 		await s.service.decide(t.id, { approve: true, reason: '', version: 0 }, s.principal, NOW);
 		const moving = await s.service.pack(
 			t.id,

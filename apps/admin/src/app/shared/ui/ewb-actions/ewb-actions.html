@@ -116,7 +116,7 @@
 		<ol class="small mb-3">
 			<li>{{ 'ewb_partb_step1' | transloco: { number: v.document.ewbNumber } }}</li>
 			<li>{{ 'ewb_partb_step2' | transloco }}</li>
-			<li>{{ 'ewb_partb_step3' | transloco }}</li>
+			<li>{{ words('ewb_partb_step3') | transloco }}</li>
 		</ol>
 		}
 		<div class="row g-3">
@@ -197,7 +197,7 @@
 		</div>
 		@if (byHand()) {
 		<ul class="small text-muted mt-3 mb-0">
-			<li>{{ 'ewb_partb_changes' | transloco }}</li>
+			<li>{{ words('ewb_partb_changes') | transloco }}</li>
 		</ul>
 		} @else {
 		<div class="alert alert-info mt-3 mb-0">{{ 'ewb_connected_partb' | transloco }}</div>
@@ -461,7 +461,7 @@
 			<ng-container *ngTemplateOutlet="remarkField" />
 		</div>
 		<ul class="small text-muted mt-3 mb-0">
-			<li>{{ 'ewb_cancel_changes' | transloco }}</li>
+			<li>{{ words('ewb_cancel_changes') | transloco }}</li>
 		</ul>
 		<ng-container *ngTemplateOutlet="problemLine" />
 	</div>

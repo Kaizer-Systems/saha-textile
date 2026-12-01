@@ -138,6 +138,9 @@ describe('the e-way bill buttons (EW1)', () => {
 		expect(el(fixture, 'ewb_ends_soon')?.textContent).toContain('It ends at 3 Dec');
 		expect(el(fixture, 'ewb_cancel')).toBeNull();
 		expect(el(fixture, 'ewb_hints')?.textContent).toContain('Cancel has gone.');
+		// What a save changes is said in a transfer's own words; an order keeps its own.
+		expect(fixture.componentInstance.words('ewb_cancel_changes')).toBe('ewb_cancel_changes_transfer');
+		expect(setup(tonight).fixture.componentInstance.words('ewb_cancel_changes')).toBe('ewb_cancel_changes');
 	});
 
 	it('shows nothing for a cancelled bill, one not made, or no order at all', async () => {

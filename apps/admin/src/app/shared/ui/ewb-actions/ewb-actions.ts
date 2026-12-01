@@ -146,6 +146,11 @@ export class EWayBillActionsView {
 		this.ref = this.modals.open(template, { size: 'lg', centered: true, windowClass: 'theme-modal' });
 	}
 
+	/** A line that tells what a save changes, in a transfer's own words on a transfer (browser check, 1 Dec). */
+	words(key: string): string {
+		return this.transferId() ? `${key}_transfer` : key;
+	}
+
 	/** Close the open pop-up without saving. */
 	modal(): void {
 		this.ref?.dismiss();

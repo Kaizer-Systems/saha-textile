@@ -4508,6 +4508,13 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
 - 2026-12-01 — [DONE] **Settings › Payment methods: the fee card lists every supplier, not only the first 100 (H9).**
   The "Fee invoices from" list reads every page of the supplier list (100 a page, the API's largest), with no change
   on the screen. The page's one uncovered branch (a row taking its places from the level above sends none) is tested.
+- 2026-12-01 — [DONE] **Browser check of the e-way bill actions and EW6B (own ports, transfers test database).** Packing
+  dates, help line, file manager for the portal PDF, the check line's four cases and Dispatch; after Dispatch the line
+  "Valid until … · Part B …", the ends-tonight warning, Extend (window 3:59 pm to 7:59 am), Update vehicle and Cancel,
+  each with one toast, and the E-way bills list row. Fixed what it found: a transfer at packing named the delivery
+  challan and "same GSTIN" for a move to another State's GSTIN (the view now says which document Dispatch will make);
+  the Update vehicle and Cancel pop-ups spoke of the order and Shipped on a transfer (transfer words). Open: after a
+  transfer's e-way bill is cancelled in transit, there is no place to enter the new one (needs a picture).
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

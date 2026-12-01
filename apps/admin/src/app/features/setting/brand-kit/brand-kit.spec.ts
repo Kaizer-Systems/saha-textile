@@ -159,6 +159,31 @@ describe('BrandKit', () => {
 		expect(notifier.showError).toHaveBeenCalledWith('brand_rejected');
 	});
 
+	it('loads the loaders and their file addresses, and saves the list with the kit', () => {
+		const loader = {
+			id: 'ldr_drape01',
+			name: 'Drape',
+			lightKey: 'brand/loaders/aaaaaaaaaaaaaaaa.svg',
+			darkKey: 'brand/loaders/bbbbbbbbbbbbbbbb.svg',
+			active: true,
+			screens: [],
+			isDefault: true,
+		};
+		const urls = { [loader.lightKey]: 'https://cdn.test/l.svg' };
+		const { page, gateway } = setup({ ...SAVED, loaders: [loader], loaderUrls: urls } as never);
+		expect(page.loaders()).toEqual([loader]);
+		expect(page.loaderUrls()).toEqual(urls);
+		page.loaders.set([{ ...loader, active: false, isDefault: false }]);
+		page.save();
+		expect(gateway.save).toHaveBeenCalledWith(
+			expect.objectContaining({ loaders: [{ ...loader, active: false, isDefault: false }] }),
+		);
+		expect(gateway.save.mock.calls[0]?.[0]).not.toHaveProperty('loaderUrls');
+		const old = setup();
+		expect(old.page.loaders()).toEqual([]);
+		expect(old.page.loaderUrls()).toEqual({});
+	});
+
 	it('shows a picked admin colour at once, and puts the saved one back if the page closes unsaved', () => {
 		const { page } = setup({ ...SAVED, adminThemeColor: '#112233' });
 		page.previewAdminColour('#7b3fa0');

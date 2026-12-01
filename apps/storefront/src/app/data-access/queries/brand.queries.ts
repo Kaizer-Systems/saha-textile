@@ -25,6 +25,18 @@ export interface BrandLogos {
 	iconsDark: Record<string, string>;
 }
 
+/** Where a Brand Kit loader can play (`LOADER_SCREENS` in `@saha-textile/contracts`). */
+export type LoaderScreen = 'currency_change' | 'account' | 'cart';
+
+/** An active loading animation: its light and dark files on the CDN, the screens it plays on, and whether it is the default. */
+export interface StorefrontLoader {
+	id: string;
+	light: string;
+	dark: string;
+	screens: LoaderScreen[];
+	isDefault: boolean;
+}
+
 /** `StorefrontBrand` from `@saha-textile/contracts`, as the storefront reads it. */
 export interface StorefrontBrand extends BrandLogos {
 	shopName: string;
@@ -38,6 +50,8 @@ export interface StorefrontBrand extends BrandLogos {
 	themeColor: string;
 	/** The admin's theme colour; the shop does not use it. */
 	adminThemeColor: string;
+	/** Loading animations uploaded in the Brand Kit (loader brief version 3); empty: the small spinner. */
+	loaders: StorefrontLoader[];
 	/** Whether the top bar shows the light/dark switch. */
 	modeSwitch: boolean;
 }
@@ -53,6 +67,7 @@ export const NO_BRAND: StorefrontBrand = {
 	modeSwitch: true,
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
+	loaders: [],
 };
 
 /** The Brand Kit. An unreachable API answers "no brand", so screens fall back to the shop name. */

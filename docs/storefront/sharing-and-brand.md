@@ -4,7 +4,7 @@ wide: true
 description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, and how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-01'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts
@@ -14,6 +14,9 @@ source_of_truth:
     - apps/storefront/src/server/middleware/web-manifest.ts
     - apps/storefront/src/app/layout/layout.ts
     - apps/api/src/media/brand.service.ts
+    - packages/core-domain/src/media/loader-file.ts
+    - apps/admin/src/app/features/setting/brand-kit/brand-loaders
+    - apps/storefront/src/app/shared/ui/loader
     - apps/storefront/src/app/features/page/share-link
     - apps/storefront/src/app/data-access/services/share-link.service.ts
     - apps/api/src/catalog/share-settings.service.ts
@@ -83,6 +86,16 @@ The page uses the browser's `fetch` rather than the app's HTTP client, which alw
 | Social profiles          | The footer icons and the organisation's `sameAs` list for search engines; YouTube comes from the YouTube setting         |
 | App store links          | A Google Play or App Store badge in the footer, shown only when its link is saved                                        |
 | Shop name and icons      | The web manifest (`/manifest.webmanifest`), built on the server from the Brand Kit                                       |
+| Loading animations       | The loader on the screens the Brand Kit names; see [Loading animations](#loading-animations)                             |
+
+## Loading animations
+
+Admin › Settings › Brand Kit › Loading animations holds the shop's loaders. Each is a pair of uploaded files, a light one and a dark one, both required: an animated SVG or WebP of at most 300 KB. No loader is part of the code.
+
+- **Upload.** `POST /admin/settings/brand/loader-files` checks the file (`checkLoaderFile` in `core-domain/src/media/loader-file.ts`). An SVG is rebuilt from an allowlist of SVG elements and attributes, so no script, event handler, foreign content or outside link survives, and a style that could fetch anything is refused. A WebP is kept byte for byte. The file goes to Spaces at `brand/loaders/<content hash>.<ext>`, public, with a one-year immutable cache. The media library's picture pipeline is not used, because it would turn an SVG into still pictures and keep one frame of an animated WebP.
+- **Screens.** A loader can play on Currency change (over the page), Account pages and the Cart page (in their boxes). Several loaders may be active, but a screen belongs to one active loader at a time: choosing it on one takes it off the others. One active loader may be the default, for every screen no loader has chosen.
+- **The shop.** `GET /storefront/brand` lists the active loaders with their files' addresses. `shared/ui/loader` shows the file for its screen, the dark one in dark mode, at 180 px; with none it shows its small spinner, and the cart box shows nothing.
+- **First page loads** never show a loader: the server sends the page's content in its first response.
 
 ## Limitations
 

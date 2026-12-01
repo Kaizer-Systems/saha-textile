@@ -4,9 +4,18 @@
 		<!-- The cart lives in the browser: the server holds the space, never a false "No Items Added"
 			 (see Cart.ready). One read of the cart and one @if/@else, so the two states never show together. -->
 		@if (!ready()) {
-		<!-- The theme's loader box (as on the account pages) only holds the space: its inner overlay is
-			 white with no dark-mode rule, so it is left out and nothing flashes in either mode. -->
-		<div class="custom-box-loader"></div>
+		<!-- The theme's loader box (as on the account pages) holds the space. Its overlay is see-through here: the
+			 theme's is white with no dark-mode rule, and nothing may flash in either mode. The Brand Kit's loader
+			 for the cart plays in it (loader brief version 3); with none, only the space is held. -->
+		<div class="custom-box-loader">
+			<div class="box-loader">
+				<app-loader
+					[loaderClass]="'custom-loader-wrapper bg-transparent'"
+					[screen]="'cart'"
+					[spinner]="false"
+				/>
+			</div>
+		</div>
 		} @else { @let items = (cartItem$ | async) ?? []; @if (items.length) { @if (!online()) {
 		<div
 			class="alert alert-warning d-flex align-items-center gap-2"

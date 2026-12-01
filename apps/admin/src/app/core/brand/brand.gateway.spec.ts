@@ -17,7 +17,7 @@ vi.mock('@tanstack/angular-query-experimental', () => ({
 vi.mock('@core/config/runtime-config', () => ({ runtimeConfig: { apiUrl: 'https://api.test' } }));
 
 const setup = () => {
-	const http = { get: vi.fn(() => of('read')), put: vi.fn(() => of('saved')) };
+	const http = { get: vi.fn(() => of('read')), put: vi.fn(() => of('saved')), post: vi.fn(() => of('posted')) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({ providers: [{ provide: HttpClient, useValue: http }] });
 	return { gateway: TestBed.inject(BrandGateway), http };
@@ -35,6 +35,15 @@ describe('BrandGateway', () => {
 			gateway.save(BrandSettings.parse({ shopName: 'S' })),
 		);
 		expect(http.put).toHaveBeenCalledOnce();
+	});
+
+	it('sends a loading animation file to be checked and kept on the CDN', async () => {
+		const { gateway, http } = setup();
+		expect(await firstValueFrom(gateway.uploadLoaderFile({ type: 'image/webp', data: 'AA==' }))).toBe('posted');
+		expect(http.post).toHaveBeenCalledWith('https://api.test/admin/settings/brand/loader-files', {
+			type: 'image/webp',
+			data: 'AA==',
+		});
 	});
 
 	it('answers with no brand when the API cannot be reached', async () => {

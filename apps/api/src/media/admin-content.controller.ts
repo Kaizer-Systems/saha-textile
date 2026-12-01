@@ -14,6 +14,9 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BrandAppLinkCheck,
 	type BrandAppLinkResult,
+	type BrandKitView,
+	type BrandLoaderFile,
+	BrandLoaderUpload,
 	BrandSettings,
 	type ContentBlock,
 	ContentBlockInput,
@@ -49,8 +52,8 @@ export class AdminContentController {
 	@Get('settings/brand')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'getBrandKit', summary: 'The Brand Kit settings' })
-	brandKit(): Promise<BrandSettings> {
-		return this.brand.settingsValue();
+	brandKit(): Promise<BrandKitView> {
+		return this.brand.adminView();
 	}
 
 	@Put('settings/brand')
@@ -58,6 +61,16 @@ export class AdminContentController {
 	@ApiOperation({ operationId: 'saveBrandKit', summary: 'Save the Brand Kit' })
 	saveBrandKit(@Body(new ZodValidationPipe(BrandSettings)) body: BrandSettings): Promise<BrandSettings> {
 		return this.brand.save(body);
+	}
+
+	/** A loading animation file (loader brief version 3): checked, cleaned if an SVG, kept on the CDN as it is. */
+	@Post('settings/brand/loader-files')
+	@RequirePermissions('setting.edit')
+	@ApiOperation({ operationId: 'uploadBrandLoaderFile', summary: 'Upload a light or dark loading animation file' })
+	uploadBrandLoaderFile(
+		@Body(new ZodValidationPipe(BrandLoaderUpload)) body: BrandLoaderUpload,
+	): Promise<BrandLoaderFile> {
+		return this.brand.uploadLoaderFile(body);
 	}
 
 	@Post('settings/brand/app-link')

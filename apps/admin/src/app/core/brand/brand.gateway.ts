@@ -9,6 +9,9 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import type {
 	BrandAppLinkResult,
 	BrandAppStore,
+	BrandKitView,
+	BrandLoaderFile,
+	BrandLoaderUpload,
 	BrandSettings,
 	ResolvedBrandLogos,
 	StorefrontBrand,
@@ -32,6 +35,7 @@ export const NO_BRAND: StorefrontBrand = {
 	modeSwitch: true,
 	themeColor: '#417394',
 	adminThemeColor: '#0da487',
+	loaders: [],
 };
 
 @Injectable({ providedIn: 'root' })
@@ -43,8 +47,14 @@ export class BrandGateway {
 		return this.http.get<StorefrontBrand>(`${runtimeConfig.apiUrl}/storefront/brand`);
 	}
 
-	settings(): Observable<BrandSettings> {
-		return this.http.get<BrandSettings>(`${runtimeConfig.apiUrl}/admin/settings/brand`);
+	/** The kit with each loader file's CDN address, for the previews. */
+	settings(): Observable<BrandKitView> {
+		return this.http.get<BrandKitView>(`${runtimeConfig.apiUrl}/admin/settings/brand`);
+	}
+
+	/** A loading animation file, checked and kept on the CDN as it is (loader brief version 3). */
+	uploadLoaderFile(body: BrandLoaderUpload): Observable<BrandLoaderFile> {
+		return this.http.post<BrandLoaderFile>(`${runtimeConfig.apiUrl}/admin/settings/brand/loader-files`, body);
 	}
 
 	save(value: BrandSettings): Observable<BrandSettings> {

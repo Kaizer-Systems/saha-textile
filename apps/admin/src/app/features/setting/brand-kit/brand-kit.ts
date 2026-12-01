@@ -15,7 +15,15 @@ import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 
-import type { BrandAppStore, BrandLogoSet, BrandSettings, BrandSocialNetwork } from '@saha-textile/contracts';
+import { BrandLoaders } from './brand-loaders/brand-loaders';
+
+import type {
+	BrandAppStore,
+	BrandLoader,
+	BrandLogoSet,
+	BrandSettings,
+	BrandSocialNetwork,
+} from '@saha-textile/contracts';
 
 /** The image slots of one logo set. */
 type SetSlot = Exclude<keyof BrandLogoSet, 'sealAsFavicon'>;
@@ -61,7 +69,16 @@ const STORES: readonly { key: BrandAppStore; label: string }[] = [
 @Component({
 	selector: 'app-brand-kit',
 	templateUrl: './brand-kit.html',
-	imports: [PageWrapper, ReactiveFormsModule, NgTemplateOutlet, TranslocoModule, FormFields, Button, ImageUpload],
+	imports: [
+		PageWrapper,
+		ReactiveFormsModule,
+		NgTemplateOutlet,
+		TranslocoModule,
+		FormFields,
+		Button,
+		ImageUpload,
+		BrandLoaders,
+	],
 })
 export class BrandKit implements OnDestroy {
 	private readonly gateway = inject(BrandGateway);
@@ -104,6 +121,9 @@ export class BrandKit implements OnDestroy {
 	/** Ticked: that set's phone logo is its browser icon, and the Browser icon slot stays hidden. */
 	readonly sealAsFavicon = { shop: signal(true), admin: signal(true) };
 	readonly adminOwnLogos = signal(false);
+	/** Loading animations (loader brief version 3), saved with the kit; their file addresses for the previews. */
+	readonly loaders = signal<BrandLoader[]>([]);
+	readonly loaderUrls = signal<Record<string, string>>({});
 
 	constructor() {
 		this.gateway.settings().subscribe((value) => {
@@ -117,6 +137,8 @@ export class BrandKit implements OnDestroy {
 			this.sealAsFavicon.shop.set(value.sealAsFavicon);
 			this.sealAsFavicon.admin.set(value.admin?.sealAsFavicon ?? true);
 			this.adminOwnLogos.set(value.adminOwnLogos);
+			this.loaders.set(value.loaders ?? []);
+			this.loaderUrls.set(value.loaderUrls ?? {});
 			this.savedAdminColour = value.adminThemeColor;
 		});
 	}
@@ -234,7 +256,7 @@ export class BrandKit implements OnDestroy {
 			this.notifier.showError(this.transloco.translate('app_link_check_first'));
 			return;
 		}
-		this.gateway.save(this.form.getRawValue() as BrandSettings).subscribe({
+		this.gateway.save({ ...this.form.getRawValue(), loaders: this.loaders() } as BrandSettings).subscribe({
 			next: () => {
 				this.savedAdminColour = this.form.controls.adminThemeColor.value;
 				void this.queryClient.invalidateQueries({ queryKey: ['brand'] });

@@ -77,7 +77,104 @@ describe('BrandService', () => {
 			modeSwitch: true,
 			themeColor: '#417394',
 			adminThemeColor: '#0da487',
+			loaders: [],
 		});
+	});
+
+	it('gives the shop its active loaders with their files on the CDN, and nothing for a kit saved before loaders', async () => {
+		const key = (name: string) => `brand/loaders/${name.padEnd(16, '0')}.svg`;
+		const loader = (id: string, active: boolean, extra: Record<string, unknown> = {}) => ({
+			id: `ldr_${id}`,
+			name: id,
+			lightKey: key(`${id}l`),
+			darkKey: key(`${id}d`),
+			active,
+			screens: [],
+			isDefault: false,
+			...extra,
+		});
+		const { service } = build(
+			kit({
+				loaders: [
+					loader('drape01', true, { isDefault: true }),
+					loader('loom001', false, { screens: ['cart'] }),
+					loader('paisley', true, { screens: ['account'] }),
+				],
+			}),
+		);
+		expect((await service.storefront()).loaders).toEqual([
+			{
+				id: 'ldr_drape01',
+				light: `https://cdn.test/${key('drape01l')}`,
+				dark: `https://cdn.test/${key('drape01d')}`,
+				screens: [],
+				isDefault: true,
+			},
+			{
+				id: 'ldr_paisley',
+				light: `https://cdn.test/${key('paisleyl')}`,
+				dark: `https://cdn.test/${key('paisleyd')}`,
+				screens: ['account'],
+				isDefault: false,
+			},
+		]);
+		expect((await build({ shopName: 'Old kit' }).service.storefront()).loaders).toEqual([]);
+	});
+
+	it('gives the admin each loader file’s CDN address with the kit, and none for a kit without loaders', async () => {
+		const light = 'brand/loaders/aaaaaaaaaaaaaaaa.svg';
+		const dark = 'brand/loaders/bbbbbbbbbbbbbbbb.webp';
+		const stored = kit({
+			loaders: [
+				{
+					id: 'ldr_drape01',
+					name: 'Drape',
+					lightKey: light,
+					darkKey: dark,
+					active: true,
+					screens: [],
+					isDefault: true,
+				},
+			],
+		});
+		expect((await build(stored).service.adminView()).loaderUrls).toEqual({
+			[light]: `https://cdn.test/${light}`,
+			[dark]: `https://cdn.test/${dark}`,
+		});
+		expect((await build({ shopName: 'Old kit' }).service.adminView()).loaderUrls).toEqual({});
+	});
+
+	it('keeps a loader file on the CDN under its content’s hash: an SVG cleaned, a WebP as it is', async () => {
+		const upload = vi.fn(async ({ key }: { key: string }) => ({ key, url: `https://cdn.test/${key}` }));
+		const storage = { getUrl: (key: string) => `https://cdn.test/${key}`, upload };
+		const service = new BrandService({} as never, {} as never, storage as never, {} as never);
+		const svg = '<svg viewBox="0 0 2 2"><script>alert(1)</script><circle r="1"/></svg>';
+		const saved = await service.uploadLoaderFile({
+			type: 'image/svg+xml',
+			data: Buffer.from(svg).toString('base64'),
+		});
+		expect(saved.key).toMatch(/^brand\/loaders\/[0-9a-f]{32}\.svg$/);
+		expect(saved.url).toBe(`https://cdn.test/${saved.key}`);
+		const [first] = upload.mock.calls[0] as unknown as [{ body: Uint8Array; contentType: string }];
+		expect(new TextDecoder().decode(first.body)).toBe('<svg viewBox="0 0 2 2"><circle r="1"/></svg>');
+		expect(upload).toHaveBeenCalledWith(
+			expect.objectContaining({
+				contentType: 'image/svg+xml',
+				visibility: 'public',
+				cacheControl: 'public, max-age=31536000, immutable',
+			}),
+		);
+		const webp = Buffer.from('RIFF\u0001\u0002\u0003\u0004WEBPVP8X');
+		const kept = await service.uploadLoaderFile({ type: 'image/webp', data: webp.toString('base64') });
+		expect(kept.key).toMatch(/\.webp$/);
+		await expect(
+			service.uploadLoaderFile({ type: 'image/webp', data: Buffer.from('GIF89a').toString('base64') }),
+		).rejects.toMatchObject({
+			response: {
+				issues: [{ path: 'data', code: 'loader_file_not_webp', message: 'This file is not a WebP picture' }],
+			},
+		});
+		expect(upload).toHaveBeenCalledTimes(2);
 	});
 
 	it('gives every screen the name, both images and the icons by size', async () => {

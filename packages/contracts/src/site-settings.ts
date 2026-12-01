@@ -177,6 +177,85 @@ export const BrandAppLinkResult = z.object({ found: z.boolean(), name: z.string(
 export type BrandAppLinkResult = z.infer<typeof BrandAppLinkResult>;
 
 /**
+ * Where a loading animation can play (loader brief version 3, approved 1 Dec 2026): over the page while the currency
+ * changes, in the account box and in the cart box while they load.
+ */
+export const LOADER_SCREENS = ['currency_change', 'account', 'cart'] as const;
+export const LoaderScreen = z.enum(LOADER_SCREENS);
+export type LoaderScreen = z.infer<typeof LoaderScreen>;
+
+/** A loader file kept on the CDN as uploaded (cleaned when it is an SVG). Its name is its content's hash. */
+export const LoaderFileKey = z.string().regex(/^brand\/loaders\/[0-9a-f]{16,64}\.(svg|webp)$/);
+
+/** One loading animation: a light file and a dark file, both required, and the screens it plays on. */
+export const BrandLoader = z.object({
+	id: z.string().regex(/^ldr_[a-z0-9]{6,32}$/),
+	name: z.string().trim().min(1).max(60),
+	lightKey: LoaderFileKey,
+	darkKey: LoaderFileKey,
+	/** Off: kept in the Brand Kit, shown nowhere. */
+	active: z.boolean().default(false),
+	screens: z.array(LoaderScreen).default([]),
+	/** Plays on every screen no active loader has chosen. At most one, and only an active one. */
+	isDefault: z.boolean().default(false),
+});
+export type BrandLoader = z.infer<typeof BrandLoader>;
+
+/**
+ * The Brand Kit's loaders. No screen belongs to two active loaders at once (owner, 1 Dec 2026: "no same page or
+ * action can be in more than one loader style at the same time"); several loaders may be active.
+ */
+export const BrandLoaders = z
+	.array(BrandLoader)
+	.max(24)
+	.default([])
+	.superRefine((loaders, ctx) => {
+		const ids = new Set<string>();
+		const taken = new Map<LoaderScreen, string>();
+		loaders.forEach((loader, index) => {
+			if (ids.has(loader.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: 'loader_id_twice' });
+			ids.add(loader.id);
+			if (loader.isDefault && !loader.active) {
+				ctx.addIssue({ code: 'custom', path: [index, 'isDefault'], message: 'loader_default_inactive' });
+			}
+			if (!loader.active) return;
+			for (const screen of new Set(loader.screens)) {
+				if (taken.has(screen)) {
+					ctx.addIssue({ code: 'custom', path: [index, 'screens'], message: 'loader_screen_taken' });
+				}
+				taken.set(screen, loader.id);
+			}
+		});
+		if (loaders.filter((loader) => loader.isDefault).length > 1) {
+			ctx.addIssue({ code: 'custom', path: [], message: 'loader_default_twice' });
+		}
+	});
+
+/** A loader file as the admin sends it: an SVG or a WebP, at most 300 KB, base64 encoded. */
+export const LOADER_FILE_MAX_BYTES = 300 * 1024;
+export const BrandLoaderUpload = z.object({
+	type: z.enum(['image/svg+xml', 'image/webp']),
+	data: z
+		.string()
+		.min(1)
+		.max(Math.ceil(LOADER_FILE_MAX_BYTES / 3) * 4)
+		.regex(/^[A-Za-z0-9+/]+={0,2}$/),
+});
+export type BrandLoaderUpload = z.infer<typeof BrandLoaderUpload>;
+export const BrandLoaderFile = z.object({ key: LoaderFileKey, url: z.string() });
+export type BrandLoaderFile = z.infer<typeof BrandLoaderFile>;
+
+/** An active loader as the shop reads it. */
+export const StorefrontLoader = z.object({
+	id: z.string(),
+	light: z.string(),
+	dark: z.string(),
+	screens: z.array(LoaderScreen),
+	isDefault: z.boolean(),
+});
+export type StorefrontLoader = z.infer<typeof StorefrontLoader>;
+
+/**
  * `brand` — the Brand Kit. Images live in the media library, so a new owner of this codebase
  * uploads their own after deployment and no brand sits in the code. Every value is stored once,
  * here; other screens (Sharing's X account) read and write these fields.
@@ -206,8 +285,14 @@ export const BrandSettings = z.object({
 		.string()
 		.regex(/^#[0-9a-fA-F]{6}$/)
 		.default('#0da487'),
+	/** Loading animations, uploaded as files, never part of the code (owner, 1 Dec 2026). */
+	loaders: BrandLoaders,
 });
 export type BrandSettings = z.infer<typeof BrandSettings>;
+
+/** The Brand Kit as the admin reads it: the stored value, plus each loader file's CDN address for its preview. */
+export const BrandKitView = BrandSettings.extend({ loaderUrls: z.record(z.string(), z.string()).default({}) });
+export type BrandKitView = z.infer<typeof BrandKitView>;
 
 const BrandImage = z.object({
 	url: z.string(),
@@ -246,6 +331,8 @@ export const StorefrontBrand = ResolvedBrandLogos.extend({
 	themeColor: z.string(),
 	/** The admin's theme colour (`--theme-color`). */
 	adminThemeColor: z.string(),
+	/** The active loading animations; empty: the shop shows its small spinner. */
+	loaders: z.array(StorefrontLoader).default([]),
 });
 export type StorefrontBrand = z.infer<typeof StorefrontBrand>;
 

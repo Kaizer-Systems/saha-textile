@@ -27,6 +27,16 @@
 			<p class="help-text mb-0">{{ 'brand_shop_logos_help' | transloco }}</p>
 		</div>
 		<ng-container *ngTemplateOutlet="logoSet; context: { $implicit: 'shop' }" />
+		<app-form-fields
+			id="brand_loaders_section"
+			[label]="'loading_animations'"
+			[for]="'loader_new_name'"
+		>
+			<app-brand-loaders
+				[(loaders)]="loaders"
+				[(urls)]="loaderUrls"
+			/>
+		</app-form-fields>
 
 		<div class="border-bottom mt-4 mb-3 pb-2">
 			<h5 class="fw-semibold mb-1">{{ 'brand_admin_logos' | transloco }}</h5>

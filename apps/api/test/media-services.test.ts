@@ -1000,10 +1000,16 @@ describe('media controllers', () => {
 			status: vi.fn(async () => 'status'),
 			refreshNow: vi.fn(async () => undefined),
 		};
-		const brand = { settingsValue: vi.fn(async () => 'kit'), save: vi.fn(async () => 'kept') };
+		const brand = {
+			adminView: vi.fn(async () => 'kit'),
+			save: vi.fn(async () => 'kept'),
+			uploadLoaderFile: vi.fn(async () => 'file'),
+		};
 		const controller = new AdminContentController(blocks as never, youtube as never, brand as never);
 		expect(await controller.brandKit()).toBe('kit');
 		expect(await controller.saveBrandKit({} as never)).toBe('kept');
+		expect(await controller.uploadBrandLoaderFile({ type: 'image/webp', data: 'AA==' })).toBe('file');
+		expect(brand.uploadLoaderFile).toHaveBeenCalledWith({ type: 'image/webp', data: 'AA==' });
 		expect(await controller.list({} as never)).toBe('blocks');
 		expect(await controller.save({} as never)).toBe('saved');
 		await controller.remove('k');

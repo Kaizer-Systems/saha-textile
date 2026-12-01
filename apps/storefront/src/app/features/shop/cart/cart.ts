@@ -16,6 +16,7 @@ import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { CartLineConfig } from '@shared/ui/cart-line-config/cart-line-config';
+import { Loader } from '@shared/ui/loader/loader';
 import { ProductConfigModal } from '@shared/ui/modal/product-config-modal/product-config-modal';
 import { NoData } from '@shared/ui/no-data/no-data';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
@@ -26,6 +27,7 @@ import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 	styleUrls: ['./cart.scss'],
 	providers: [CurrencySymbolPipe],
 	imports: [
+		Loader,
 		Breadcrumb,
 		RouterLink,
 		Button,

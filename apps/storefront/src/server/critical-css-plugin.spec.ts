@@ -4,11 +4,18 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import criticalCss from './plugins/critical-css';
+import criticalCss, {
+	WARM_GAP_MS,
+	WARM_HOME_LIMIT_MS,
+	WARM_RETRY_MS,
+	WARM_START_MS,
+	WARM_TRIES,
+} from './plugins/critical-css';
 
 type Listener = (value: unknown) => void;
 const fake = vi.hoisted(() => ({
 	exists: true,
+	max: 2,
 	workers: [] as Array<{
 		source: string;
 		options: { eval: boolean; workerData: Record<string, unknown> };
@@ -50,7 +57,9 @@ vi.mock('h3', () => ({
 }));
 vi.mock('./critical-css', () => ({
 	BEASTIES_OPTIONS: { pruneSource: false },
-	MAX_SAMPLES: 2,
+	get MAX_SAMPLES() {
+		return fake.max;
+	},
 	stylesheetLinks: () => [{ href: '/a.css' }],
 	criticalKey: (path: string) => (path === '/no-key' ? null : `key:${path}`),
 	pageShape: (html: string) => new Set(html.match(/\bs\d\b/g) ?? []),
@@ -61,14 +70,21 @@ vi.mock('./critical-css', () => ({
 	addedStyles: (_input: string, output: string) => output,
 	fontPreloads: () => new Set<string>(),
 	preloadedFontsOnly: (css: string) => (css === 'empty' ? '' : css),
+	warmPaths: (sitemap: string) =>
+		sitemap.includes('<loc>') ? { homes: ['/en/'], rest: ['/en/product/a'] } : { homes: [], rest: [] },
 }));
 
 type Hook = (event: unknown, response: { body?: unknown }) => void;
 const ARGV = process.argv[1];
 
-const boot = () => {
+type LocalFetch = (
+	path: string,
+	init?: { headers?: Record<string, string> },
+) => Promise<{ status: number; text(): Promise<string> }>;
+
+const boot = (localFetch?: LocalFetch) => {
 	let hook: Hook | null = null;
-	criticalCss({ hooks: { hook: (_name, fn) => (hook = fn as Hook) } });
+	criticalCss({ hooks: { hook: (_name, fn) => (hook = fn as Hook) }, localFetch });
 	return hook as Hook | null;
 };
 const visit = (hook: Hook, path: string, body: unknown = '<!doctype html> s1', over: Record<string, unknown> = {}) => {
@@ -83,13 +99,37 @@ const answer = (message: Record<string, unknown>, worker = fake.workers.at(-1)) 
 beforeEach(() => {
 	process.argv[1] = '/srv/shop/server/index.mjs';
 	fake.exists = true;
+	fake.max = 2;
 	fake.workers.length = 0;
 	delete process.env['ST_CRITICAL_CSS'];
+	delete process.env['ST_CRITICAL_CSS_WARM'];
 });
 afterEach(() => {
 	process.argv[1] = ARGV as string;
 	delete process.env['ST_CRITICAL_CSS'];
+	delete process.env['ST_CRITICAL_CSS_WARM'];
+	vi.useRealTimers();
 });
+
+/** A copy of the shop opening its own pages: each page goes through the plugin's hook, as Nitro's local request does. */
+const shop = (sitemaps: Array<{ status: number; body: string } | 'down'>, pages: Record<string, number> = {}) => {
+	const opened: Array<{ path: string; cookie?: string }> = [];
+	let hook: Hook | null = null;
+	const localFetch: LocalFetch = async (path, init) => {
+		opened.push({ path, cookie: init?.headers?.['cookie'] });
+		if (path === '/sitemap.xml') {
+			const next = sitemaps.shift() ?? { status: 503, body: '' };
+			if (next === 'down') throw new Error('refused');
+			return { status: next.status, text: async () => next.body };
+		}
+		const status = pages[path] ?? 200;
+		// A dark page links one more stylesheet, so its answer has a key of its own.
+		if (status === 200) visit(hook as Hook, init?.headers?.['cookie'] ? `${path}dark` : path);
+		return { status, text: async () => '<!doctype html> s1' };
+	};
+	hook = boot(localFetch);
+	return { opened, hook: () => hook as Hook };
+};
 
 describe('critical CSS plugin', () => {
 	it('stays out when there is no server entry, no public folder, or it is switched off', () => {
@@ -164,6 +204,126 @@ describe('critical CSS plugin', () => {
 		}
 		expect(visit(hook, '/page-32').header).toBe('inlined');
 		expect(visit(hook, '/page-0').header).toBe('pending');
+	});
+
+	it('warms its own pages after a start, in both colour modes, Home first and its answers before the rest', async () => {
+		vi.useFakeTimers();
+		const { opened } = shop(['down', { status: 503, body: '' }, { status: 200, body: '<loc>x</loc>' }]);
+		expect(opened).toEqual([]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS);
+		// The API is still starting: the sitemap is refused, then unavailable, then there.
+		expect(opened.map((page) => page.path)).toEqual(['/sitemap.xml']);
+		await vi.advanceTimersByTimeAsync(WARM_RETRY_MS * 2);
+		expect(opened.slice(3)).toEqual([{ path: '/en/', cookie: undefined }]);
+		// A moment later the dark Home; then the rest waits for Home's two answers.
+		await vi.advanceTimersByTimeAsync(WARM_GAP_MS * 3);
+		expect(opened.slice(3)).toEqual([
+			{ path: '/en/', cookie: undefined },
+			{ path: '/en/', cookie: 'st_theme=dark' },
+		]);
+		answer({ key: 'key:/en/', html: 'css-home' });
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(opened).toHaveLength(5);
+		answer({ key: 'key:/en/dark', html: 'css-home-dark' });
+		await vi.advanceTimersByTimeAsync(250 + WARM_GAP_MS * 2);
+		expect(opened.slice(5)).toEqual([
+			{ path: '/en/product/a', cookie: undefined },
+			{ path: '/en/product/a', cookie: 'st_theme=dark' },
+		]);
+	});
+
+	it('goes on with the rest when Home’s answers take longer than a minute', async () => {
+		vi.useFakeTimers();
+		const { opened } = shop([{ status: 200, body: '<loc>x</loc>' }]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_GAP_MS * 2);
+		expect(opened).toHaveLength(3);
+		await vi.advanceTimersByTimeAsync(WARM_HOME_LIMIT_MS);
+		expect(opened.at(-1)?.path).toBe('/en/product/a');
+	});
+
+	it('moves past a page that fails, and gives up quietly when the sitemap never comes', async () => {
+		vi.useFakeTimers();
+		const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const failing = shop([{ status: 200, body: '<loc>x</loc>' }], { '/en/': 500, '/en/product/a': 500 });
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_GAP_MS * 4);
+		expect(failing.opened.map((page) => page.path)).toEqual([
+			'/sitemap.xml',
+			'/en/',
+			'/en/',
+			'/en/product/a',
+			'/en/product/a',
+		]);
+		const silent = shop([]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_RETRY_MS * WARM_TRIES);
+		expect(silent.opened).toHaveLength(WARM_TRIES);
+		expect(silent.opened.every((page) => page.path === '/sitemap.xml')).toBe(true);
+		// Only the copy that never got its sitemap says so in the server's log.
+		expect(said.mock.calls).toEqual([
+			['critical CSS: no sitemap after two minutes; pages are worked out on their first visits instead'],
+		]);
+		said.mockRestore();
+	});
+
+	it('warms nothing when switched off, or where the server cannot open its own pages', async () => {
+		vi.useFakeTimers();
+		process.env['ST_CRITICAL_CSS_WARM'] = 'off';
+		const off = shop([{ status: 200, body: '<loc>x</loc>' }]);
+		expect(boot()).not.toBeNull();
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_RETRY_MS);
+		expect(off.opened).toEqual([]);
+	});
+
+	it('folds the new pages that came while an answer was worked out into one next run', () => {
+		const hook = boot() as Hook;
+		expect(visit(hook, '/p', '<!doctype html> s1').header).toBe('pending');
+		// While it runs: a new page waits; the same page again, or a page the run already holds, adds nothing.
+		expect(visit(hook, '/p', '<!doctype html> s2').header).toBe('pending');
+		visit(hook, '/p', '<!doctype html> s2');
+		visit(hook, '/p', '<!doctype html> s1');
+		expect(fake.workers[0]?.posted).toEqual([{ key: 'key:/p', html: 'doc:s1' }]);
+		answer({ key: 'key:/p', html: 'css-one' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s1+s2' });
+		answer({ key: 'key:/p', html: 'css-two' });
+		expect(visit(hook, '/p', '<!doctype html> s1 s2').header).toBe('inlined');
+	});
+
+	it('stops folding at the most an answer may hold, and runs nothing when the waiting pages add nothing', () => {
+		const hook = boot() as Hook;
+		visit(hook, '/p', '<!doctype html> s1');
+		visit(hook, '/p', '<!doctype html> s2');
+		visit(hook, '/p', '<!doctype html> s3');
+		answer({ key: 'key:/p', html: 'css-one' });
+		// Two at most (MAX_SAMPLES in this test): s3 is left out.
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s1+s2' });
+		visit(hook, '/p', '<!doctype html> s4');
+		answer({ key: 'key:/p', html: 'css-two' });
+		// The answer is full, so s4 starts no run of its own.
+		expect(fake.workers[0]?.posted).toHaveLength(2);
+		expect(visit(hook, '/p', '<!doctype html> s4').header).toBe('uncovered');
+	});
+
+	it('leaves out a waiting page that the pages before it in the same run already hold', () => {
+		fake.max = 3;
+		const hook = boot() as Hook;
+		visit(hook, '/p', '<!doctype html> s1');
+		visit(hook, '/p', '<!doctype html> s2');
+		// Neither the run (s1) nor the waiting s2 holds both, so it waits too; once s2 joins, the run holds it.
+		visit(hook, '/p', '<!doctype html> s1 s2');
+		answer({ key: 'key:/p', html: 'css-one' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s1+s2' });
+	});
+
+	it('still runs the waiting pages after a failed run, and forgets them when the worker fails', () => {
+		const hook = boot() as Hook;
+		visit(hook, '/p', '<!doctype html> s1');
+		visit(hook, '/p', '<!doctype html> s2');
+		answer({ key: 'key:/p', error: 'Beasties failed' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s2' });
+		visit(hook, '/p', '<!doctype html> s3');
+		fake.workers[0]?.listeners['error']?.(new Error('crashed'));
+		// A new worker starts with a new visit; nothing from before is posted to it.
+		visit(hook, '/q', '<!doctype html> s1');
+		expect(fake.workers[1]?.posted).toEqual([{ key: 'key:/q', html: 'doc:s1' }]);
 	});
 
 	it('starts a fresh worker after one fails, forgetting the work in flight', () => {

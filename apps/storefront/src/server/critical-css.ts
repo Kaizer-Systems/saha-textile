@@ -39,7 +39,22 @@ export const BEASTIES_OPTIONS = {
 	 * `@font-face` was judged unused. `allowRules`, Beasties' option for rules its matcher cannot judge, keeps exactly
 	 * the shop's three such selectors: the icon font's two and the cart's confetti pieces (in every page's HTML).
 	 */
-	allowRules: [/^\[class\^=(['"]?)ri-\1\]$/, /^\[class\*=(['"]?) ri-\1\]$/, /^\[class\|=(['"]?)confetti\1\]$/],
+	/*
+	 * Beasties 0.5.4 strips pseudo-classes before matching with a greedy pattern, `::?[a-z-]+(?:\(.+\))?`, which runs
+	 * from the first bracket to the last one in the selector. A selector with two bracketed pseudo-classes is cut into
+	 * another selector: `.product-left-box:not(.st-gallery-started) .product-main-1 .owl-item:not(.cloned) ~ .owl-item`
+	 * becomes `.product-left-box ~ .owl-item`, matches nothing, and is dropped. That rule is the one that keeps the
+	 * product gallery to its first photo before the carousel starts, so phones painted every photo one under another and
+	 * the buy box jumped about 990 px up when the full stylesheet arrived (layout shift 0.186, 2 Dec 2026). The last
+	 * pattern keeps every selector with two or more bracketed pseudo-classes (29 short rules, mostly Bootstrap's); the
+	 * rest are judged as before.
+	 */
+	allowRules: [
+		/^\[class\^=(['"]?)ri-\1\]$/,
+		/^\[class\*=(['"]?) ri-\1\]$/,
+		/^\[class\|=(['"]?)confetti\1\]$/,
+		/(?<!\\):[a-z-]+\([\s\S]*(?<!\\):[a-z-]+\(/i,
+	],
 	preload: false,
 	mergeStylesheets: false,
 	pruneSource: false,
@@ -57,8 +72,57 @@ const PAGE_TYPES: readonly { key: string; path: RegExp }[] = [
 	{ key: 'product', path: /^\/[a-z]{2}\/product\/[^/?]+\/?$/ },
 ];
 
-/** At most this many page shapes are combined into one answer; a page beyond them keeps its blocking stylesheets. */
-export const MAX_SAMPLES = 8;
+/**
+ * At most this many page shapes are combined into one answer; a page beyond them keeps its blocking stylesheets. Eight
+ * filled with saree pages before the suits were reached (2 Dec 2026: every page left uncovered after a start was a
+ * suit), so the catalogue's families (sarees, suits, dress materials, sets, bundles) need more room.
+ */
+export const MAX_SAMPLES = 16;
+
+/**
+ * Saree pages and category pages each language warms after a start, spread over the whole sitemap so they show the
+ * shapes that occur (labels, add-ons, swatches, sets). Opening a page is cheap; only a page with a new shape costs a
+ * Beasties run, and those stop at `MAX_SAMPLES` per answer. Measured on 2 Dec 2026, first visits of random pages
+ * after a start: 5 of 12 saree pages covered when 3 were warmed, 27 of 34 pages with 12 and 6, 37 of 42 with 40 and 16.
+ */
+export const WARM_PRODUCTS = 40;
+export const WARM_COLLECTIONS = 16;
+
+/** Up to `count` of `list`, evenly spread from its start to its end. */
+function spread<T>(list: readonly T[], count: number): T[] {
+	const step = Math.max(1, Math.floor(list.length / count));
+	return list.filter((_, index) => index % step === 0).slice(0, count);
+}
+
+/** What a started shop opens: every language's Home first, then its category and saree pages. */
+export interface WarmPlan {
+	homes: string[];
+	rest: string[];
+}
+
+/**
+ * The pages a freshly started shop opens itself to work out its answers before the first real visitor (2 Dec 2026):
+ * from its sitemap, each language's Home, then category pages and saree pages spread over the list. Paths only, in
+ * the sitemap's order of languages.
+ */
+export function warmPaths(sitemap: string, products = WARM_PRODUCTS, collections = WARM_COLLECTIONS): WarmPlan {
+	const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => {
+		try {
+			return new URL(String(match[1])).pathname;
+		} catch {
+			return '';
+		}
+	});
+	const languages = [...new Set(paths.map((path) => /^\/([a-z]{2})\//.exec(path)?.[1]).filter(Boolean))];
+	const plan: WarmPlan = { homes: [], rest: [] };
+	for (const language of languages) {
+		const own = (key: string) =>
+			paths.filter((path) => criticalKey(path, [{ tag: '', href: '/x.css' }])?.startsWith(`${key}:${language}|`));
+		plan.homes.push(...own('home').slice(0, 1));
+		plan.rest.push(...spread(own('collection'), collections), ...spread(own('product'), products));
+	}
+	return plan;
+}
 
 /** Local, render-blocking stylesheets in the page: `<link rel="stylesheet" href="/…">` without a media query. */
 export function stylesheetLinks(html: string): StylesheetLink[] {

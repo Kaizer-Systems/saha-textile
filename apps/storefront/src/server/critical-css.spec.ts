@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,6 +17,9 @@ import {
 	sampleBody,
 	samplesDocument,
 	stylesheetLinks,
+	WARM_COLLECTIONS,
+	WARM_PRODUCTS,
+	warmPaths,
 } from './critical-css';
 
 const page = (head: string, body = '<main>x</main>') =>
@@ -77,6 +81,99 @@ describe('critical CSS (speed baseline, option A)', () => {
 		for (const selector of ['[class*=owl-]', '[class^=status-] span', "[class^='ri-']:before", '.ri-search-line']) {
 			expect(kept(selector)).toBe(false);
 		}
+	});
+
+	it('keeps every selector with two bracketed pseudo-classes, which Beasties cuts into another selector', () => {
+		const kept = (selector: string) => BEASTIES_OPTIONS.allowRules.some((rule) => rule.test(selector));
+		// The gallery's rule, as the theme build writes it, and Bootstrap's input group, as its own build does.
+		expect(
+			kept('.product-left-box:not(.st-gallery-started) .product-main-1 .owl-item:not(.cloned)~.owl-item'),
+		).toBe(true);
+		expect(kept('.input-group>:not(:first-child):not(.dropdown-menu):not(.valid-tooltip)')).toBe(true);
+		expect(kept('.visually-hidden-focusable:not(:focus):not(:focus-within)')).toBe(true);
+		// One bracketed pseudo-class, or an escaped one in a class name, is judged normally.
+		for (const selector of [
+			'.owl-item:not(.cloned)',
+			'.a:not(.b) .c:hover',
+			'.btn:first-child',
+			'.w-1\\:not(x) .y',
+		]) {
+			expect(kept(selector)).toBe(false);
+		}
+	});
+
+	it('really keeps the gallery rule in the first-screen styles now, with Beasties itself', async () => {
+		const folder = mkdtempSync(join(tmpdir(), 'st-critical-'));
+		try {
+			writeFileSync(
+				join(folder, 'theme.css'),
+				[
+					'.product-left-box:not(.st-gallery-started) .product-main-1 .owl-item:not(.cloned)~.owl-item{display:none}',
+					'.unused-thing:not(.a) .other:not(.b){color:red}',
+					'.owl-item{float:left}',
+					'.nowhere{color:blue}',
+				].join('\n'),
+			);
+			const { default: Beasties } = await import('beasties');
+			// The worker hands these options over untyped; Beasties' own types do not list `preload: false`.
+			type Options = ConstructorParameters<typeof Beasties>[0];
+			const beasties = new Beasties({ ...BEASTIES_OPTIONS, path: folder, publicPath: '/' } as unknown as Options);
+			const html = page(
+				'<link rel="stylesheet" href="/theme.css">',
+				'<div class="product-left-box"><div class="product-main-1"><div class="owl-item cloned"></div>' +
+					'<div class="owl-item"></div><div class="owl-item"></div></div></div>',
+			);
+			const css = addedStyles(html, await beasties.process(html));
+			expect(css).toContain('.owl-item:not(.cloned)~.owl-item{display:none}');
+			expect(css).toContain('.owl-item{float:left}');
+			expect(css).not.toContain('.nowhere');
+		} finally {
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+
+	it('warms each language: its Home, its first category page and a few saree pages spread over the list', () => {
+		const loc = (path: string) => `<url><loc>https://shop.test${path}</loc></url>`;
+		const sarees = Array.from({ length: 9 }, (_, n) => `/product/saree-${n}`);
+		const sitemap = [
+			'/bn/',
+			'/bn/collections/sarees',
+			...sarees.map((path) => `/bn${path}`),
+			'/en/',
+			'/en/blog/a-post',
+			'/en/collections/sarees',
+			'/en/collections/sarees/pure-silk',
+			...sarees.map((path) => `/en${path}`),
+			'/en/privacy-policy',
+		]
+			.map(loc)
+			.join('');
+		expect([WARM_PRODUCTS, WARM_COLLECTIONS]).toEqual([40, 16]);
+		// Every language's Home first, then each language's category and saree pages.
+		expect(warmPaths(`<urlset><url><loc>not a url</loc></url>${sitemap}</urlset>`, 3, 1)).toEqual({
+			homes: ['/bn/', '/en/'],
+			rest: [
+				'/bn/collections/sarees',
+				'/bn/product/saree-0',
+				'/bn/product/saree-3',
+				'/bn/product/saree-6',
+				'/en/collections/sarees',
+				'/en/product/saree-0',
+				'/en/product/saree-3',
+				'/en/product/saree-6',
+			],
+		});
+		// Fewer pages than asked for: each once; by default every category and saree page of this small list.
+		expect(warmPaths([loc('/en/'), loc('/en/product/one')].join(''), 3)).toEqual({
+			homes: ['/en/'],
+			rest: ['/en/product/one'],
+		});
+		expect(warmPaths(sitemap).rest.filter((path) => path.startsWith('/en/'))).toEqual([
+			'/en/collections/sarees',
+			'/en/collections/sarees/pure-silk',
+			...sarees.map((path) => `/en${path}`),
+		]);
+		expect(warmPaths('The sitemap is unavailable.')).toEqual({ homes: [], rest: [] });
 	});
 
 	it('keeps only the font faces whose file the page preloads, and faces from the device', () => {

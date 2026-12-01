@@ -54,7 +54,7 @@ const preview = {
 	differenceINR: 111,
 };
 
-function setup(options: { fail?: unknown; previewFail?: boolean } = {}) {
+function setup(options: { fail?: unknown; previewFail?: boolean; lang?: string } = {}) {
 	const close = vi.fn();
 	const answer = () => (options.fail ? throwError(() => options.fail) : of({ id: 'pdp_1' }));
 	const orders = {
@@ -83,7 +83,7 @@ function setup(options: { fail?: unknown; previewFail?: boolean } = {}) {
 			{ provide: OrdersGateway, useValue: orders },
 			{ provide: ReturnsGateway, useValue: { view: () => of({ documents }) } },
 			{ provide: LedgerGateway, useValue: { chart } },
-			{ provide: TranslocoService, useValue: { translate: t } },
+			{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => options.lang ?? 'en' } },
 		],
 	});
 	TestBed.overrideComponent(OrderDisputePopup, { set: { imports: [], template: '' } });
@@ -92,6 +92,85 @@ function setup(options: { fail?: unknown; previewFail?: boolean } = {}) {
 }
 
 describe('the dispute popups (wallet brief W14, W16, W18)', () => {
+	it('takes a payment back by Record payment’s method cards and instrument list (W18, V3.3)', async () => {
+		const lost = dispute({ status: 'lost', close: { receivableINR: 5_500, on: '2026-12-18' } });
+		const { popup, orders } = setup();
+		await popup.start('recovery', detail(), lost);
+		const bank = {
+			id: 'pm_bank',
+			kind: 'bankTransfer',
+			systemKey: null,
+			name: { en: 'Bank transfer', bn: 'ব্যাংক ট্রান্সফার' },
+			label: 'into',
+			instruments: [{ id: 'bnk_hdfc', path: ['HDFC current ··4521'], places: [], bankAccount: true, off: null }],
+			off: null,
+		};
+		popup.choices.set([bank] as never);
+		expect([popup.fromMethods(), popup.ledgerList(), popup.recoveryKind(), popup.referenceLabel()]).toEqual([
+			true,
+			false,
+			null,
+			'dpp_reference',
+		]);
+		popup.reference.set('600412873310');
+		expect(popup.canSave()).toBe(false);
+		popup.onPick({ method: bank, methodId: 'pm_bank', instrumentId: 'bnk_hdfc', ready: true } as never);
+		expect([popup.recoveryKind(), popup.referenceLabel(), popup.canSave()]).toEqual([
+			'bankTransfer',
+			'ord_reference_bankTransfer',
+			true,
+		]);
+		expect(popup.changes()[0]?.text).toContain('|HDFC current ··4521|');
+		popup.place.set('loc_behala');
+		popup.paid.set('2200');
+		await popup.save();
+		expect(orders.recoverDispute).toHaveBeenCalledWith('pdp_1', {
+			version: 2,
+			amountINR: 2_200,
+			on: popup.today,
+			reference: '600412873310',
+			method: 'bankTransfer',
+			methodId: 'pm_bank',
+			instrumentId: 'bnk_hdfc',
+			placeLocationId: 'loc_behala',
+		});
+		// Cash has no instrument: the method's own name stands for where it went, and the reference is plain.
+		const cash = {
+			...bank,
+			id: 'pm_cash',
+			kind: 'cash',
+			name: { en: 'Cash', bn: '' },
+			label: null,
+			instruments: [],
+		};
+		popup.onPick({ method: cash, methodId: 'pm_cash', instrumentId: null, ready: true } as never);
+		expect([popup.referenceLabel(), popup.changes()[0]?.text]).toEqual([
+			'ord_reference',
+			expect.stringContaining('|Cash|'),
+		]);
+		// Nothing picked yet: the books' ledger it would have been, none here.
+		popup.onPick({ method: null, methodId: null, instrumentId: null, ready: false });
+		expect([popup.recoveryKind(), popup.changes()[0]?.text]).toEqual([null, expect.stringContaining('|—|')]);
+		// No methods set up here: the books' cash and bank list again.
+		popup.choices.set(null);
+		expect([popup.ledgerList(), popup.recoveryKind(), popup.referenceLabel()]).toEqual([
+			true,
+			null,
+			'dpp_reference',
+		]);
+		// In বাংলা, a method's Bengali name.
+		const bn = setup({ lang: 'bn' });
+		await bn.popup.start('recovery', detail(), lost);
+		bn.popup.choices.set([bank] as never);
+		bn.popup.onPick({
+			method: { ...bank, instruments: [] },
+			methodId: 'pm_bank',
+			instrumentId: null,
+			ready: true,
+		} as never);
+		expect(bn.popup.changes()[0]?.text).toContain('|ব্যাংক ট্রান্সফার|');
+	});
+
 	it('reads nothing typed as ₹0, saves nothing while busy, and settles a lost case with no credit note', async () => {
 		const { popup, orders } = setup();
 		expect(popup.payment()).toBeNull();

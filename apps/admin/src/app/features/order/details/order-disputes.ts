@@ -6,7 +6,7 @@ import { money } from '@core/orders/order-format';
 import { rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 
-import type { OrderPayment, PaymentDispute } from '@saha-textile/contracts';
+import type { ChargebackRecovery, OrderPayment, PaymentDispute } from '@saha-textile/contracts';
 
 /** What a dispute block asks the order page to do. */
 export interface DisputeAction {
@@ -128,6 +128,27 @@ export class OrderDisputes {
 		return facts;
 	}
 
+	/**
+	 * W18: a payment back with the way it came, where it landed and its reference ("UTR", "Approval code"); one recorded
+	 * before W18 (a books ledger picked) keeps its amount and reference only.
+	 */
+	private paidBack(r: ChargebackRecovery): string {
+		const amount = rupees(r.amountINR);
+		if (!r.method) return this.t('dsp_owed_paid', { amount, reference: r.reference });
+		const name = r.methodName;
+		const method =
+			(name && ((this.transloco.getActiveLang() === 'bn' && name.bn) || name.en)) ||
+			this.t(`ord_method_${r.method}`);
+		const phrase = r.instrumentName
+			? this.t('dsp_owed_paid_into', { amount, method, into: r.instrumentName })
+			: this.t('dsp_owed_paid_by', { amount, method });
+		const label =
+			r.method === 'cash'
+				? ''
+				: `${this.t(r.method === 'card' ? 'ord_reference_card' : 'ord_reference_bankTransfer')} `;
+		return `${phrase} · ${label}${r.reference}`;
+	}
+
 	/** What a lost case leaves the customer owing: owed, paid back, an approved write-off, and what is left. */
 	owed(dispute: PaymentDispute): { left: number; lines: string[]; asked: boolean; written: boolean } | null {
 		const owedINR = dispute.close?.receivableINR ?? 0;
@@ -135,15 +156,13 @@ export class OrderDisputes {
 		const paidINR = dispute.recoveries.reduce((sum, r) => sum + r.amountINR, 0);
 		const writeOff = dispute.writeOff;
 		const written = !!writeOff?.approvedAt;
-		const lines = dispute.recoveries.map(
-			(r) =>
-				`${shortDate(r.on)} · ${this.t('dsp_owed_paid', { amount: rupees(r.amountINR), reference: r.reference })}`,
-		);
+		// W17 as drawn: "4 Jan 2027: paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR 600412873310".
+		const lines = dispute.recoveries.map((r) => `${shortDate(r.on)}: ${this.paidBack(r)}`);
 		if (writeOff)
 			lines.push(
 				written
-					? `${shortDate(writeOff.on as string)} · ${this.t('dsp_owed_written', { amount: rupees(writeOff.amountINR) })}`
-					: `${shortDateTime(writeOff.requestedAt)} · ${this.t('dsp_owed_asked', {
+					? `${shortDate(writeOff.on as string)}: ${this.t('dsp_owed_written', { amount: rupees(writeOff.amountINR) })}`
+					: `${shortDateTime(writeOff.requestedAt)}: ${this.t('dsp_owed_asked', {
 							amount: rupees(writeOff.amountINR),
 							name: this.name(writeOff.requestedBy),
 							reason: writeOff.reason,

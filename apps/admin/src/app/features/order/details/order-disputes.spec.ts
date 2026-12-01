@@ -47,9 +47,13 @@ const base = {
 const of = (patch: Record<string, unknown>) => ({ ...base, ...patch }) as unknown as PaymentDispute;
 const payment = { id: 'pay_pp', amount: 96.04, currency: 'GBP' };
 
+let lang = 'en';
+
 function setup() {
 	TestBed.resetTestingModule();
-	TestBed.configureTestingModule({ providers: [{ provide: TranslocoService, useValue: { translate: t } }] });
+	TestBed.configureTestingModule({
+		providers: [{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => lang } }],
+	});
 	TestBed.overrideComponent(OrderDisputes, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(OrderDisputes);
 	fixture.componentRef.setInput('disputes', []);
@@ -59,6 +63,37 @@ function setup() {
 }
 
 describe('the dispute blocks (wallet brief W13–W17)', () => {
+	it('says how each payment back came and where it landed, as W17 draws it (W18)', () => {
+		const card = setup();
+		const close = { outcome: 'lost', on: '2026-12-18', receivableINR: 5_500 };
+		const back = (patch: Record<string, unknown>) => ({
+			amountINR: 1_000,
+			on: '2027-01-04',
+			reference: '600412873310',
+			...patch,
+		});
+		const lines = (recoveries: unknown[]) => card.owed(of({ status: 'lost', close, recoveries }))?.lines ?? [];
+		const upi = back({
+			method: 'upi',
+			methodName: { en: 'UPI', bn: 'ইউপিআই' },
+			instrumentName: 'HDFC Bank ··4410',
+		});
+		expect(lines([upi])[0]).toMatch(
+			/: dsp_owed_paid_into\(₹1,000\|UPI\|HDFC Bank ··4410\) · ord_reference_bankTransfer 600412873310$/,
+		);
+		lang = 'bn';
+		expect(lines([upi])[0]).toContain('dsp_owed_paid_into(₹1,000|ইউপিআই|HDFC Bank ··4410)');
+		expect(
+			lines([back({ method: 'card', methodName: { en: 'Card', bn: '' }, instrumentName: 'Plutus 2' })])[0],
+		).toContain('dsp_owed_paid_into(₹1,000|Card|Plutus 2) · ord_reference_card 600412873310');
+		lang = 'en';
+		expect(lines([back({ method: 'cash', methodName: null, instrumentName: null })])[0]).toMatch(
+			/: dsp_owed_paid_by\(₹1,000\|ord_method_cash\) · 600412873310$/,
+		);
+		// One recorded before W18, from the books' list: its amount and reference only.
+		expect(lines([back({})])[0]).toMatch(/: dsp_owed_paid\(₹1,000\|600412873310\)$/);
+	});
+
 	it('words a draft: how it came, why, how much and the wallet held', () => {
 		const card = setup();
 		expect([card.pill(base), card.title(base), card.reason(base)]).toEqual([

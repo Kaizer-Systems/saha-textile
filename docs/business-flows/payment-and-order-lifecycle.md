@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-28'
+last_verified: '2026-12-01'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -222,8 +222,14 @@ our PayPal balance at once, often below zero, before it investigates. Each case 
   refund, settled in turn on the wallet (its money taken back), the payment still held as an advance (it reads
   Refunded), the credit note when the goods came back, and the rest owed by the customer (Chargebacks due from
   customers, read under Trade receivables).
-- **After a lost dispute.** Money the customer pays back goes into a bank or cash ledger
-  (`POST admin/disputes/:id/recoveries`). What can't be recovered is written off in full, GST included, with a reason
+- **After a lost dispute.** Money the customer pays back is taken as Record payment takes a payment
+  (`POST admin/disputes/:id/recoveries`): where it was taken (`placeLocationId`), then the way (cash, UPI, card or a
+  transfer) from the Settings › Payment methods rows Record payment lists there, with its instrument (a machine, a QR
+  code, a bank account). It lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card
+  in the UPI and card clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row,
+  the instrument and the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs
+  its machine (`payment_dispute_card_needs_machine`). Where no payment methods are set up, a bank or cash ledger from
+  the books is picked instead (`ledgerId`). What can't be recovered is written off in full, GST included, with a reason
   and a super admin's approval (`POST admin/disputes/:id/write-off`, `…/write-off/approve`), posted to Bad debts written
   off in the month it is approved.
 - **Lists.** `GET admin/orders/:id/disputes` (an order's), `GET admin/disputes/open` (drafts and open ones, oldest

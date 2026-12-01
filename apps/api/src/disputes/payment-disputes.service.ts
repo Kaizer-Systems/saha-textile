@@ -9,6 +9,8 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import {
+	type ChargebackRecovery,
+	type ChargebackRecoveryMethod,
 	type ChargebackRecoveryWrite,
 	type ChargebackWriteOffApprove,
 	type ChargebackWriteOffWrite,
@@ -31,6 +33,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	bankLanding,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
 	type CreditNoteRepository,
@@ -51,9 +54,11 @@ import {
 	receiptLanding,
 	refundLeft,
 	type RefundVoucherRepository,
+	resolveRole,
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	upiLanding,
 	walletOwner,
 } from '@saha-textile/core-domain';
 
@@ -73,10 +78,17 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { ReturnsService } from '../returns/returns.service';
 import { WalletService } from '../wallet/wallet.service';
 
 type Ref = { role: string } | { id: string };
+/** W18: where a payment back landed, what it keeps of the pick, and the rows to mark used. */
+interface RecoveryLanding {
+	ledgerId: string;
+	facts: Partial<ChargebackRecovery>;
+	used: string[];
+}
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 /** W19: how many lost cases a customer's page looks through; lost disputes are few, this is only a ceiling. */
 const LOST_CASES_SCANNED = 500;
@@ -128,6 +140,9 @@ export class PaymentDisputesService {
 		private readonly log: EditLogService,
 		/** Brief 26 revision 8: a gateway's own clearing once it has a bank (the accounts side's helper). */
 		@Inject(BooksPostingService) private readonly books: Pick<BooksPostingService, 'gatewayClearing'>,
+		/** W18: the method, instrument and place a payment back is taken by, as Record payment's are. */
+		@Inject(PaymentMethodsService)
+		private readonly methods: Pick<PaymentMethodsService, 'placeOf' | 'resolve' | 'landingFor' | 'markUsed'>,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -425,21 +440,30 @@ export class PaymentDisputesService {
 	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
-		const chart = await this.ledger.chart();
-		const into = chart.ledgers.find((l) => l.id === write.ledgerId);
-		if (!into || ledgerClass(into, chart.groups) === 'other')
-			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
+		const landed = write.method
+			? await this.pickedLanding(write.method, write, actorId)
+			: await this.listedLanding(write.ledgerId as string);
 		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.post(
 				record,
 				`recovery${record.recoveries.length + 1}`,
 				write.on,
-				chargebackRecoveryPosting(write.amountINR, { id: into.id }),
+				chargebackRecoveryPosting(write.amountINR, { id: landed.ledgerId }),
 				actorId,
 				context,
 				'chargebackRecovery',
 			);
-			const recovery = { ...write, voucherId: voucher, at: now.toISOString(), by: actorId };
+			if (landed.used.length) await this.methods.markUsed(landed.used, context);
+			const recovery: ChargebackRecovery = {
+				amountINR: write.amountINR,
+				on: write.on,
+				reference: write.reference,
+				ledgerId: landed.ledgerId,
+				...landed.facts,
+				voucherId: voucher,
+				at: now.toISOString(),
+				by: actorId,
+			};
 			await this.noteOnOrder(
 				await this.order(record.orderId),
 				record,
@@ -449,9 +473,75 @@ export class PaymentDisputesService {
 				recovery.at,
 				context,
 			);
-			const { version: _version, ...entry } = recovery;
-			return this.save({ ...record, recoveries: [...record.recoveries, entry] }, write.version, context);
+			return this.save({ ...record, recoveries: [...record.recoveries, recovery] }, write.version, context);
 		});
+	}
+
+	/** A screen with no payment methods set up: a cash or bank ledger from the books' list. */
+	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
+		const chart = await this.ledger.chart();
+		const into = chart.ledgers.find((l) => l.id === ledgerId);
+		if (!into || ledgerClass(into, chart.groups) === 'other')
+			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
+		return { ledgerId: into.id, facts: {}, used: [] };
+	}
+
+	/**
+	 * W18 (wallet brief version 3, Q17 A; accounts chat, 1 Dec): taken as Record payment takes it. The place, then the
+	 * method row and instrument checked against what Record payment lists there; the money lands where that row's does
+	 * (a bank account, a machine's or QR code's clearing), else by its kind: cash in the cash ledger, UPI and card in
+	 * the UPI and card clearing, a transfer in "Where money lands"' bank.
+	 */
+	private async pickedLanding(
+		method: ChargebackRecoveryMethod,
+		write: ChargebackRecoveryWrite,
+		actorId: string | null,
+	): Promise<RecoveryLanding> {
+		const place = await this.methods.placeOf(actorId, write.placeLocationId);
+		const pick = await this.methods.resolve(
+			'recordPayment',
+			place.locationId ?? undefined,
+			method,
+			write.methodId,
+			write.instrumentId,
+		);
+		if (method === 'card' && !pick.methodId)
+			throw new BadRequestException(accountsRefusal('payment_dispute_card_needs_machine'));
+		const own = method === 'cash' ? null : await this.methods.landingFor(pick.methodId, pick.instrumentId, actorId);
+		const ref = method === 'cash' ? { role: 'cash' } : (own ?? (await this.landsBy(method)));
+		return {
+			ledgerId: 'id' in ref ? ref.id : await this.roleLedger(ref.role),
+			facts: {
+				method,
+				methodId: pick.methodId,
+				instrumentId: pick.instrumentId,
+				methodName: pick.methodName,
+				instrumentName: pick.instrumentName,
+				placeLocationId: place.locationId,
+				placeName: place.name,
+			},
+			used: [pick.methodId, pick.instrumentId].filter((used): used is string => !!used),
+		};
+	}
+
+	/** Where money of a kind lands when its row names no bank or clearing ("Where money lands"). */
+	private async landsBy(method: 'upi' | 'card' | 'bankTransfer'): Promise<Ref> {
+		const landing = await this.landing.get();
+		try {
+			return method === 'bankTransfer' ? bankLanding(landing) : upiLanding(landing);
+		} catch (error) {
+			throw new BadRequestException(accountsRefusal((error as Error).message));
+		}
+	}
+
+	/** The one ledger playing a role, so the payment back keeps the ledger it landed in. */
+	private async roleLedger(role: string): Promise<string> {
+		const chart = await this.ledger.chart();
+		try {
+			return resolveRole(chart.ledgers, role).id;
+		} catch (error) {
+			throw new BadRequestException(accountsRefusal((error as Error).message));
+		}
 	}
 
 	/** A write-off of what is still owed: asked with a reason; a super admin asking approves it at once. */

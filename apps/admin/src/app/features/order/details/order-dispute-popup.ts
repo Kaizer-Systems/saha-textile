@@ -12,20 +12,27 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
+import { PaymentMethodPickerComponent, type PaymentPick } from '@shared/ui/payment-method-picker/payment-method-picker';
+import { PaymentPlaceComponent } from '@shared/ui/payment-method-picker/payment-place';
 
 import { indiaToday } from './order-status-popup';
 
 import type {
 	AdminOrderDetail,
+	ChargebackRecoveryMethod,
 	DisputeLostPreview,
 	DisputeMoneyFrom,
 	Ledger,
 	OrderDocumentRow,
 	PaymentDispute,
 	PaymentDisputeKind,
+	PaymentMethodChoice,
 } from '@saha-textile/contracts';
 
 export type DisputePopupMode = 'confirm' | 'record' | 'close' | 'recovery' | 'writeOff';
+
+/** W18 (wallet brief version 3, V3.3): the ways a customer pays back, as Record payment takes them. */
+export const RECOVERY_KINDS: readonly ChargebackRecoveryMethod[] = ['upi', 'card', 'bankTransfer', 'cash'];
 
 /**
  * Wallet brief W14, W16 and W18 (approved 30 Nov): confirm a draft with PayPal's own figures, record a case by hand,
@@ -35,7 +42,7 @@ export type DisputePopupMode = 'confirm' | 'record' | 'close' | 'recovery' | 'wr
 @Component({
 	selector: 'app-order-dispute-popup',
 	templateUrl: './order-dispute-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, PaymentMethodPickerComponent, PaymentPlaceComponent, TranslocoModule],
 })
 export class OrderDisputePopup {
 	readonly modal = inject(NgbActiveModal);
@@ -75,6 +82,18 @@ export class OrderDisputePopup {
 	readonly paid = signal('');
 	readonly reference = signal('');
 	readonly writeOffReason = signal('');
+	/**
+	 * W18 (wallet brief version 3, Q17 A): the payment back is taken as Record payment takes it: where, then the method
+	 * cards and the instrument list. Null choices: no methods set up, so the books' cash and bank list stays.
+	 */
+	readonly recoveryKinds = RECOVERY_KINDS;
+	readonly choices = signal<PaymentMethodChoice[] | null | undefined>(undefined);
+	readonly fromMethods = computed(() => !!this.choices()?.length);
+	readonly ledgerList = computed(() => this.choices() !== undefined && !this.fromMethods());
+	readonly place = signal<string | null | undefined>(undefined);
+	readonly methodId = signal('');
+	readonly instrumentId = signal('');
+	readonly chosen = signal<PaymentPick | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
 
@@ -201,6 +220,7 @@ export class OrderDisputePopup {
 						'ppr_change_books_title',
 						this.t('dpp_change_books_recovery', {
 							amount: rupees(parseRupees(this.paid()) ?? 0),
+							into: this.into(),
 							left: rupees(Math.max(0, this.owing() - (parseRupees(this.paid()) ?? 0))),
 						}),
 					),
@@ -229,9 +249,8 @@ export class OrderDisputePopup {
 				return this.outcome() === 'lost' ? !!this.preview() : !!parseRupees(this.back());
 			case 'recovery': {
 				const amount = parseRupees(this.paid()) ?? 0;
-				return (
-					amount > 0 && amount <= this.owing() && !!this.bankLedgerId() && this.reference().trim().length >= 4
-				);
+				const landed = this.fromMethods() ? !!this.chosen()?.ready : !!this.bankLedgerId();
+				return amount > 0 && amount <= this.owing() && landed && this.reference().trim().length >= 4;
 			}
 			default:
 				return this.writeOffReason().trim().length >= 10;
@@ -250,6 +269,34 @@ export class OrderDisputePopup {
 			const view = await firstValueFrom(this.returns.view(detail.order.id));
 			this.notes.set(view.documents.filter((doc) => doc.kind === 'creditNote' && !doc.status));
 		}
+	}
+
+	/** The picker's choice: its kind names the reference ("UTR", "Approval code"). */
+	onPick(pick: PaymentPick): void {
+		this.chosen.set(pick);
+	}
+
+	/** The way picked from the list, once it is picked. */
+	readonly recoveryKind = computed(() =>
+		this.fromMethods() ? ((this.chosen()?.method?.kind as ChargebackRecoveryMethod | undefined) ?? null) : null,
+	);
+
+	/** The reference's label follows the way it came back, as in Record payment. */
+	readonly referenceLabel = computed(() => {
+		const kind = this.recoveryKind();
+		return !kind ? 'dpp_reference' : kind === 'cash' ? 'ord_reference' : `ord_reference_${kind}`;
+	});
+
+	/** Where the money lands, for "What changes": the instrument picked, else the method, else the books' ledger. */
+	private into(): string {
+		const pick = this.chosen();
+		if (this.fromMethods() && pick?.method) {
+			const instrument = pick.method.instruments.find((row) => row.id === pick.instrumentId);
+			if (instrument) return instrument.path.join(' › ');
+			const name = pick.method.name;
+			return (this.transloco.getActiveLang() === 'bn' && name.bn) || name.en;
+		}
+		return this.ledgersOf().find((ledger) => ledger.id === this.bankLedgerId())?.name ?? '—';
 	}
 
 	async chooseMoneyFrom(from: DisputeMoneyFrom): Promise<void> {
@@ -364,8 +411,8 @@ export class OrderDisputePopup {
 										version,
 										amountINR: parseRupees(this.paid()) as number,
 										on: this.on(),
-										ledgerId: this.bankLedgerId(),
 										reference: this.reference().trim(),
+										...this.landing(),
 									})
 								: this.orders.writeOffDispute(id, { version, reason: this.writeOffReason().trim() }),
 			);
@@ -375,5 +422,19 @@ export class OrderDisputePopup {
 		} finally {
 			this.busy.set(false);
 		}
+	}
+
+	/** W18: the method row, instrument and place picked; on a screen with no methods, the books' ledger. */
+	private landing() {
+		const place = this.place();
+		const where = place === undefined ? {} : { placeLocationId: place };
+		const pick = this.chosen();
+		if (!this.fromMethods() || !pick?.method) return { ledgerId: this.bankLedgerId(), ...where };
+		return {
+			method: pick.method.kind as ChargebackRecoveryMethod,
+			methodId: pick.methodId,
+			instrumentId: pick.instrumentId,
+			...where,
+		};
 	}
 }

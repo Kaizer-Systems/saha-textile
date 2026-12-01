@@ -50,6 +50,21 @@ describe('payment dispute contracts', () => {
 				reference: 'UT1',
 			}).success,
 		).toBe(false);
+		// W18: a way it came back (a method, as Record payment takes it) or, with no methods set up, a books ledger.
+		const back = { version: 2, amountINR: 500, on: '2026-12-21', reference: 'UTR-1234' };
+		const issue = ChargebackRecoveryWrite.safeParse(back).error?.issues[0];
+		expect(issue).toMatchObject({ message: 'payment_dispute_needs_method', path: ['method'] });
+		expect(ChargebackRecoveryWrite.safeParse({ ...back, ledgerId: 'led_h' }).success).toBe(true);
+		expect(
+			ChargebackRecoveryWrite.parse({
+				...back,
+				method: 'card',
+				methodId: 'pm_card',
+				instrumentId: 'mch_1',
+				placeLocationId: null,
+			}),
+		).toMatchObject({ method: 'card', placeLocationId: null });
+		expect(ChargebackRecoveryWrite.safeParse({ ...back, method: 'gateway' }).success).toBe(false);
 		expect(ChargebackWriteOffWrite.safeParse({ version: 2, reason: 'short' }).success).toBe(false);
 		expect(
 			WalletView.parse({ customerId: 'c', balanceINR: 0, entries: [], total: 0, page: 1, pageSize: 20 }).heldINR,

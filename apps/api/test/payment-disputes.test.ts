@@ -50,6 +50,10 @@ interface Options {
 	saveError?: string;
 	/** The gateway's own clearing (brief 26 revision 8), once it has a bank. */
 	clearing?: { id: string } | null;
+	/** W18: where a Settings › Payment methods row's money lands, and "Where money lands"' bank. */
+	methodLanding?: { id: string } | null;
+	receivedByBank?: string | null;
+	noCashLedger?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -62,6 +66,8 @@ function setup(options: Options = {}) {
 	const paid: unknown[][] = [];
 	const logged: unknown[][] = [];
 	const orderUpdates: { history: { kind: string; to: string; detail: Record<string, unknown> }[] }[] = [];
+	const resolved: unknown[][] = [];
+	const marked: unknown[][] = [];
 	const order = {
 		id: 'ord_1',
 		orderNumber: 'ST-2611-482190',
@@ -112,7 +118,7 @@ function setup(options: Options = {}) {
 		{ listForOrder: async () => options.vouchers ?? [] } as never,
 		{ listForOrder: async () => (options.invoiced ? [{ status: 'issued' }] : [{ status: 'cancelled' }]) } as never,
 		{ get: async () => options.note ?? null } as never,
-		{ get: async () => ({ receivedByGateway: null }) } as never,
+		{ get: async () => ({ receivedByGateway: null, receivedByBank: options.receivedByBank ?? null }) } as never,
 		{
 			list: async () =>
 				options.locations ?? [
@@ -131,6 +137,8 @@ function setup(options: Options = {}) {
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'grp_bank', systemKey: null },
 					{ id: 'led_rent', groupId: 'grp_exp', systemKey: null },
+					{ id: 'led_clearing', groupId: 'grp_bank', systemKey: 'upi_card_clearing' },
+					...(options.noCashLedger ? [] : [{ id: 'led_cash', groupId: 'grp_bank', systemKey: 'cash' }]),
 				],
 			}),
 			isSuperAdmin: async () => options.superAdmin ?? false,
@@ -144,6 +152,22 @@ function setup(options: Options = {}) {
 		{ paidElsewhere: async (...args: unknown[]) => (paid.push(args), args[0]) } as never,
 		{ append: async (...args: unknown[]) => void logged.push(args) } as never,
 		{ gatewayClearing: async (...args: unknown[]) => (asked.push(args), options.clearing ?? null) },
+		{
+			placeOf: async (_userId: string | null, given: string | null | undefined) =>
+				given ? { locationId: given, name: 'Behala' } : { locationId: null, name: null },
+			resolve: async (...args: [string, string | undefined, string, string | null, string | null]) => {
+				resolved.push(args);
+				const [, , , methodId, instrumentId] = args;
+				return {
+					methodId: methodId ?? null,
+					instrumentId: instrumentId ?? null,
+					methodName: methodId ? { en: 'Bank transfer', bn: 'ব্যাংক ট্রান্সফার' } : null,
+					instrumentName: instrumentId ? 'HDFC current ··4521' : null,
+				};
+			},
+			landingFor: async () => options.methodLanding ?? null,
+			markUsed: async (...args: unknown[]) => void marked.push(args),
+		} as never,
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
@@ -160,6 +184,8 @@ function setup(options: Options = {}) {
 		asked,
 		history,
 		orderUpdates,
+		resolved,
+		marked,
 	};
 }
 
@@ -548,6 +574,76 @@ describe('after a lost dispute: what the customer owes', () => {
 				null,
 			),
 		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('takes a payment back as Record payment does: the place, the method row and its instrument (W18)', async () => {
+		const { made, lost } = await lostOne({ methodLanding: { id: 'led_hdfc' } });
+		const back = await made.service.recover(
+			lost.id,
+			{
+				version: 1,
+				amountINR: 2_200,
+				on: '2026-12-21',
+				reference: '600412873310',
+				method: 'bankTransfer',
+				methodId: 'pm_bank',
+				instrumentId: 'bnk_hdfc',
+				placeLocationId: 'loc_behala',
+			},
+			'adm_1',
+			NOW,
+		);
+		expect(made.resolved).toEqual([['recordPayment', 'loc_behala', 'bankTransfer', 'pm_bank', 'bnk_hdfc']]);
+		expect(lines(made.posted, 2)).toEqual([
+			[{ id: 'led_hdfc' }, 220_000, 0],
+			[{ role: 'chargeback_receivable' }, 0, 220_000],
+		]);
+		expect(made.marked).toEqual([[['pm_bank', 'bnk_hdfc'], { tx: 1 }]]);
+		expect(back.recoveries[0]).toMatchObject({
+			ledgerId: 'led_hdfc',
+			method: 'bankTransfer',
+			methodId: 'pm_bank',
+			instrumentId: 'bnk_hdfc',
+			methodName: { en: 'Bank transfer' },
+			instrumentName: 'HDFC current ··4521',
+			placeLocationId: 'loc_behala',
+			placeName: 'Behala',
+			reference: '600412873310',
+		});
+		expect(back.recoveries[0]).not.toHaveProperty('version');
+	});
+
+	it('lands a payment back by its kind when no row says where: cash, UPI and a transfer (W18)', async () => {
+		const pay = (method: string, extra: Record<string, unknown> = {}) =>
+			({ version: 1, amountINR: 100, on: '2026-12-21', reference: 'REF-100', method, ...extra }) as never;
+		const cash = await lostOne();
+		await cash.made.service.recover(cash.lost.id, pay('cash'), null, NOW);
+		expect(lines(cash.made.posted, 2)?.[0]).toEqual([{ id: 'led_cash' }, 10_000, 0]);
+		expect(cash.made.marked).toEqual([]);
+		expect(cash.made.resolved).toEqual([['recordPayment', undefined, 'cash', undefined, undefined]]);
+		const upi = await lostOne();
+		const viaUpi = await upi.made.service.recover(upi.lost.id, pay('upi', { placeLocationId: null }), null, NOW);
+		expect(lines(upi.made.posted, 2)?.[0]).toEqual([{ id: 'led_clearing' }, 10_000, 0]);
+		expect(viaUpi.recoveries[0]).toMatchObject({ method: 'upi', methodId: null, placeLocationId: null });
+		const bank = await lostOne({ receivedByBank: 'led_hdfc' });
+		await bank.made.service.recover(bank.lost.id, pay('bankTransfer'), null, NOW);
+		expect(lines(bank.made.posted, 2)?.[0]).toEqual([{ id: 'led_hdfc' }, 10_000, 0]);
+	});
+
+	it('refuses a card with no machine, a transfer with no bank set, and cash with no cash ledger (W18)', async () => {
+		const pay = (method: string) =>
+			({ version: 1, amountINR: 100, on: '2026-12-21', reference: 'REF-100', method }) as never;
+		const card = await lostOne();
+		expect(await code(card.made.service.recover(card.lost.id, pay('card'), null))).toBe(
+			'payment_dispute_card_needs_machine',
+		);
+		const bank = await lostOne();
+		expect(await code(bank.made.service.recover(bank.lost.id, pay('bankTransfer'), null))).toBe(
+			'money_lands_not_set:received_by_bank',
+		);
+		const cash = await lostOne({ noCashLedger: true });
+		expect(await code(cash.made.service.recover(cash.lost.id, pay('cash'), null))).toBe('role_not_mapped:cash');
+		expect(cash.made.posted).toHaveLength(2);
 	});
 
 	const asking = {

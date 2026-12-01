@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { PaymentMethodName, PaymentPlaceWrite } from './payment-methods';
 import { IsoDate } from './purchasing';
 
 /**
@@ -48,11 +49,28 @@ export const PaymentDisputeClose = z.object({
 });
 export type PaymentDisputeClose = z.infer<typeof PaymentDisputeClose>;
 
+/** W18: how the customer paid back, as Record payment takes it (wallet brief version 3, Q17 A). */
+export const ChargebackRecoveryMethod = z.enum(['cash', 'upi', 'bankTransfer', 'card']);
+export type ChargebackRecoveryMethod = z.infer<typeof ChargebackRecoveryMethod>;
+
 export const ChargebackRecovery = z.object({
 	amountINR: z.number().positive(),
 	on: IsoDate,
+	/** The ledger the money landed in. */
 	ledgerId: Id,
 	reference: z.string().trim().min(4).max(60),
+	/**
+	 * W18 (wallet brief version 3, Q17 A): the way it came back, the Settings › Payment methods row and instrument picked
+	 * (a machine, a QR code, a bank account) with their names then, and the store it was taken at. Older payments back
+	 * and those picked from the books' list: none.
+	 */
+	method: ChargebackRecoveryMethod.nullable().optional(),
+	methodId: Id.nullable().optional(),
+	instrumentId: Id.nullable().optional(),
+	methodName: PaymentMethodName.nullable().optional(),
+	instrumentName: z.string().max(200).nullable().optional(),
+	placeLocationId: Id.nullable().optional(),
+	placeName: z.string().max(120).nullable().optional(),
 	voucherId: Id,
 	at: IsoDateTime,
 	by: Id.nullable().default(null),
@@ -183,9 +201,23 @@ export type PaymentDisputeCloseWrite = z.infer<typeof PaymentDisputeCloseWrite>;
 export const ChargebackRecoveryWrite = ChargebackRecovery.pick({
 	amountINR: true,
 	on: true,
-	ledgerId: true,
 	reference: true,
-}).extend({ version: z.number().int().nonnegative() });
+})
+	.extend({
+		/** A screen with no payment methods set up: the cash or bank ledger picked from the books' list. */
+		ledgerId: Id.optional(),
+		/** W18: the way it came back and, from Settings › Payment methods, the row and instrument picked there. */
+		method: ChargebackRecoveryMethod.optional(),
+		methodId: Id.nullable().optional(),
+		instrumentId: Id.nullable().optional(),
+		/** Where it was taken; the list it was picked from followed it. */
+		placeLocationId: PaymentPlaceWrite,
+		version: z.number().int().nonnegative(),
+	})
+	.refine((write) => !!write.method || !!write.ledgerId, {
+		message: 'payment_dispute_needs_method',
+		path: ['method'],
+	});
 export type ChargebackRecoveryWrite = z.infer<typeof ChargebackRecoveryWrite>;
 
 export const ChargebackWriteOffWrite = z.object({

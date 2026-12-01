@@ -395,7 +395,43 @@
 	</div>
 	} @if (m === 'recovery' && d) {
 	<div class="row g-3">
+		<!-- W18 (wallet brief version 3, V3.3): where it was taken, then Record payment's method cards and instrument list. -->
+		<app-payment-place
+			idPrefix="dpp"
+			[(place)]="place"
+		/>
+		<app-payment-method-picker
+			screen="recordPayment"
+			idPrefix="dpp"
+			[kinds]="recoveryKinds"
+			[place]="place()"
+			[(methodId)]="methodId"
+			[(instrumentId)]="instrumentId"
+			(listed)="choices.set($event)"
+			(pickChange)="onPick($event)"
+		/>
+		@if (ledgerList()) {
 		<div class="col-md-6">
+			<label
+				class="form-label-title"
+				for="dpp_into"
+			>
+				{{ 'dpp_into' | transloco }}
+			</label>
+			<select
+				class="form-select"
+				id="dpp_into"
+				[ngModel]="bankLedgerId()"
+				(ngModelChange)="bankLedgerId.set($event)"
+			>
+				<option value="">—</option>
+				@for (ledger of ledgersOf(); track ledger.id) {
+				<option [value]="ledger.id">{{ ledger.name }}</option>
+				}
+			</select>
+		</div>
+		}
+		<div class="col-md-4">
 			<label
 				class="form-label-title"
 				for="dpp_paid"
@@ -416,7 +452,22 @@
 				{{ 'dpp_amount_owed' | transloco: { amount: inr(owing()) } }}
 			</span>
 		</div>
-		<div class="col-md-6">
+		<div class="col-md-4">
+			<label
+				class="form-label-title"
+				for="dpp_reference"
+			>
+				{{ referenceLabel() | transloco }}
+			</label>
+			<input
+				class="form-control"
+				id="dpp_reference"
+				maxlength="60"
+				[ngModel]="reference()"
+				(ngModelChange)="reference.set($event)"
+			/>
+		</div>
+		<div class="col-md-4">
 			<label
 				class="form-label-title"
 				for="dpp_received"
@@ -430,40 +481,6 @@
 				[max]="today"
 				[ngModel]="on()"
 				(ngModelChange)="on.set($event)"
-			/>
-		</div>
-		<div class="col-md-6">
-			<label
-				class="form-label-title"
-				for="dpp_into"
-			>
-				{{ 'dpp_into' | transloco }}
-			</label>
-			<select
-				class="form-select"
-				id="dpp_into"
-				[ngModel]="bankLedgerId()"
-				(ngModelChange)="bankLedgerId.set($event)"
-			>
-				<option value="">—</option>
-				@for (ledger of ledgersOf(); track ledger.id) {
-				<option [value]="ledger.id">{{ ledger.name }}</option>
-				}
-			</select>
-		</div>
-		<div class="col-md-6">
-			<label
-				class="form-label-title"
-				for="dpp_reference"
-			>
-				{{ 'dpp_reference' | transloco }}
-			</label>
-			<input
-				class="form-control"
-				id="dpp_reference"
-				maxlength="60"
-				[ngModel]="reference()"
-				(ngModelChange)="reference.set($event)"
 			/>
 		</div>
 	</div>

@@ -101,8 +101,12 @@ export class ShippingMonthPage {
 	/** Charged less what the bill says; only when both are known. */
 	difference(parcel: ShippingMonthParcel): string {
 		if (parcel.chargedINR === null || parcel.onBillINR === null) return '—';
-		const diff = Math.round((parcel.chargedINR - parcel.onBillINR) * 100) / 100;
-		return diff < 0 ? `−${rupees(-diff)}` : rupees(diff);
+		return this.signed(Math.round((parcel.chargedINR - parcel.onBillINR) * 100) / 100);
+	}
+
+	/** An amount that can be below zero, with a true minus sign: a credit note on an earlier bill can leave one. */
+	signed(amountINR: number): string {
+		return amountINR < 0 ? `−${rupees(-amountINR)}` : rupees(amountINR);
 	}
 
 	/** Sent in the month and on no bill, not even one kept as one sum. */

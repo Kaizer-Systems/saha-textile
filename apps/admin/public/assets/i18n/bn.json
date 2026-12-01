@@ -10441,6 +10441,8 @@
 	"ms_how_itemised_reason": "আলাদা আলাদা · {{count}}টি সারির কারণ দেওয়া",
 	"ms_how_one_sum": "এক অঙ্কে",
 	"ms_how_not_matched": "এখনও মেলানো হয়নি",
+	"ms_other_routes": "পেআউট থেকে কেটে নেওয়া ও অন্য পথে দেওয়া",
+	"ms_how_books": "খাতার কুরিয়ার লেজার থেকে",
 	"ms_split_billed": "{{amount}} (ভাগ)",
 	"ms_split_due": "{{amount}} (ভাগ, বাকি)",
 	"ms_one_sum_cell": "এক অঙ্কে রাখা বিলে",

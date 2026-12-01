@@ -10441,6 +10441,8 @@
 	"ms_how_itemised_reason": "Itemised · {{count}} rows with a reason",
 	"ms_how_one_sum": "One sum",
 	"ms_how_not_matched": "Not matched yet",
+	"ms_other_routes": "Kept back from payouts and other routes",
+	"ms_how_books": "From the courier ledgers in the books",
 	"ms_split_billed": "{{amount}} (split)",
 	"ms_split_due": "{{amount}} (split, due)",
 	"ms_one_sum_cell": "in a bill kept as one sum",

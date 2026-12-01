@@ -112,6 +112,15 @@
 								{{ 'ms_no_bills' | transloco: { month: monthLabel() } }}
 							</td>
 						</tr>
+						} @if (v.otherINR) {
+						<tr id="ms_other_routes">
+							<td>{{ 'ms_other_routes' | transloco }}</td>
+							<td>—</td>
+							<td>—</td>
+							<td class="text-end text-nowrap">{{ signed(v.otherINR) }}</td>
+							<td class="text-end">—</td>
+							<td>{{ 'ms_how_books' | transloco }}</td>
+						</tr>
 						}
 					</tbody>
 				</table>

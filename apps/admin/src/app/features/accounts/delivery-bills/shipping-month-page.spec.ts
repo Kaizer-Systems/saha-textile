@@ -180,6 +180,18 @@ describe('month-end shipping: charged and paid (MS1)', () => {
 			['—', '—', '—'],
 		]);
 		expect(made.page.unbilled().map((p) => p.parcelNumber)).toEqual(['ST-2611-770000/P1']);
+		expect(made.fixture.nativeElement.querySelector('#ms_other_routes')).toBeNull();
+	});
+
+	it('adds one row for courier charges in the books on no partner’s bill, so the rows reach the paid total', async () => {
+		const made = setup(month({ otherINR: 185 }));
+		await made.loaded();
+		made.fixture.detectChanges();
+		const row = made.fixture.nativeElement.querySelector('#ms_other_routes') as HTMLElement;
+		expect(row.textContent).toContain('ms_other_routes');
+		expect(row.textContent).toContain('₹185');
+		expect(row.textContent).toContain('ms_how_books');
+		expect(made.page.signed(-20)).toBe('−₹20');
 	});
 
 	it('changes month, and exports the by-parcel table', async () => {

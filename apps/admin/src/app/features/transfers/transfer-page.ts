@@ -122,7 +122,8 @@ export class TransferPage {
 		if (!t) return [];
 		const done = t.lines.reduce((sum, l) => sum + this.packedOf(l), 0);
 		const needed = t.lines.reduce((sum, l) => sum + l.quantity, 0);
-		const ewayNeeded = t.estimatedValueINR >= t.ewayBillFromINR;
+		// Judged as Dispatch judges it: a branch invoice with its tax (browser check, 1 Dec).
+		const ewayNeeded = (t.ewayValueINR ?? t.estimatedValueINR) >= t.ewayBillFromINR;
 		const number = this.ewayOf(t).trim();
 		const validUntil = istInstant(this.validOf(t));
 		// EW6B: a number, needed or typed anyway, is kept only with the portal's two dates (EB-D6).

@@ -493,14 +493,32 @@ export class TransfersService implements OnModuleInit {
 		);
 	}
 
-	/** Whether Dispatch will make a branch invoice: each end registered, under two GSTINs. */
-	private async crossesGstins(transfer: StockTransfer, all: readonly Location[]): Promise<boolean> {
+	/**
+	 * What Dispatch will make, and the value its e-way bill is judged on as Dispatch judges it: a branch invoice when each
+	 * end is registered under two GSTINs, judged with its tax; otherwise a challan, at cost. A line Dispatch would refuse
+	 * (no HSN or rate) leaves the cost.
+	 */
+	private async dispatchOutlook(
+		transfer: StockTransfer,
+		all: readonly Location[],
+	): Promise<{ crossGstin: boolean; ewayValueINR: number }> {
 		const byId = new Map(all.map((l) => [l.id, l]));
 		const [sender, receiver] = await Promise.all([
 			this.registrationOf(byId.get(transfer.fromLocationId)),
 			this.registrationOf(byId.get(transfer.toLocationId)),
 		]);
-		return !!sender && !!receiver && sender.gstin !== receiver.gstin;
+		const estimated = await this.estimate(transfer);
+		if (!sender || !receiver || sender.gstin === receiver.gstin)
+			return { crossGstin: false, ewayValueINR: estimated };
+		const fallback = await this.defaultLocation();
+		const lines = [];
+		for (const line of transfer.lines) {
+			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
+			const valueINR = fifoDraw(open, line.quantity, line.soldBy).valueINR;
+			lines.push({ sku: line.sku, hsn: line.hsn, quantity: line.quantity, valueINR });
+		}
+		const built = branchInvoice(lines, gstinsInOneState(sender.gstin, receiver.gstin));
+		return { crossGstin: true, ewayValueINR: built.problems.length ? estimated : built.totalINR };
 	}
 
 	private async registrationOf(location: Location | undefined) {
@@ -823,8 +841,9 @@ export class TransfersService implements OnModuleInit {
 		const all = await this.locations.list();
 		return {
 			...this.rowOf(transfer, all),
-			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does (browser check, 1 Dec).
-			...(open ? { crossGstin: await this.crossesGstins(transfer, all) } : {}),
+			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does, and the value its
+			// e-way bill is judged on (browser check, 1 Dec).
+			...(open ? await this.dispatchOutlook(transfer, all) : {}),
 			may: {
 				decide: manage && sender && transfer.status === 'requested',
 				pack: manage && sender && transfer.status === 'packing',

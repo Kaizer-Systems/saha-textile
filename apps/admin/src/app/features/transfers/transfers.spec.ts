@@ -616,6 +616,10 @@ describe('a transfer’s page (N4–N6)', () => {
 		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway_not_needed', ok: true });
 		under.page.ewayEdit.set('14102345679012');
 		expect(under.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
+		// A branch invoice is judged with its tax, as Dispatch judges it: under the limit at cost, over it with IGST.
+		const taxed = mount(TransferPage, gatewayFor(view({ ewayValueINR: 51_000 })), { id: 'tr1' });
+		await settle(taxed.fixture);
+		expect(taxed.page.checks()[2]).toMatchObject({ key: 'tr_check_eway', ok: false });
 		// What was saved shows again: the dates in India time, the PDF named for what it is.
 		const saved = view({
 			ewayBillNumber: '14102345679012',

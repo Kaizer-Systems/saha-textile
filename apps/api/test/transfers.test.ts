@@ -518,6 +518,9 @@ describe('packing and dispatch (N5)', () => {
 		]);
 		const noHsn = setup();
 		const m = await packing(noHsn, ask({ toLocationId: 'loc_aga', lines: [{ variantId: 'v_mul', quantity: 10 }] }));
+		// Before Dispatch a line it would refuse leaves the e-way bill judged at cost.
+		const seen = await noHsn.service.view(m.id, noHsn.principal);
+		expect(seen.ewayValueINR).toBe(seen.estimatedValueINR);
 		await expect(noHsn.service.pack(m.id, pack(m), noHsn.principal, NOW)).rejects.toThrow(
 			'transfer_hsn_missing:MUL-WHT',
 		);
@@ -1006,6 +1009,12 @@ describe('States and GSTINs (REQUEST-37)', () => {
 		// Cost 8,200 is under 8,500; with 5% IGST the consignment is 8,610.
 		const s = setup({ threshold: 8_500 });
 		const t = await packing(s, ask({ toLocationId: 'loc_aga' }));
+		// The page judges it as Dispatch does, so its check asks for the bill before Dispatch is pressed.
+		expect(await s.service.view(t.id, s.principal)).toMatchObject({
+			crossGstin: true,
+			estimatedValueINR: 8_200,
+			ewayValueINR: 8_610,
+		});
 		await expect(s.service.pack(t.id, pack(t), s.principal, NOW)).rejects.toThrow(
 			'transfer_cannot_dispatch:eway_bill_missing',
 		);

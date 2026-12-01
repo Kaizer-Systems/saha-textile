@@ -225,6 +225,11 @@ export const TransferView = TransferRow.extend({
 	ewayBillFromINR: z.number(),
 	/** What the pieces would cost if dispatched now, from the sender's cost layers. */
 	estimatedValueINR: z.number(),
+	/**
+	 * Before Dispatch: the value its e-way bill is judged on, as Dispatch judges it (at cost on a challan, with its tax on
+	 * a branch invoice). Absent once dispatched.
+	 */
+	ewayValueINR: z.number().optional(),
 });
 export type TransferView = z.infer<typeof TransferView>;
 

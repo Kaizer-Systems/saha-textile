@@ -4515,6 +4515,11 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   challan and "same GSTIN" for a move to another State's GSTIN (the view now says which document Dispatch will make);
   the Update vehicle and Cancel pop-ups spoke of the order and Shipped on a transfer (transfer words). Open: after a
   transfer's e-way bill is cancelled in transit, there is no place to enter the new one (needs a picture).
+- 2026-12-01 — [DONE] **A transfer's e-way bill check judges a branch invoice with its tax, as Dispatch does.** At
+  packing the check compared the cost with the ₹50,000 limit, while Dispatch judges a branch invoice with its tax, so
+  a move just under the limit at cost could show every check ticked and still be refused. The view now sends
+  `ewayValueINR` before Dispatch (with its tax on a branch invoice, at cost on a challan or when a line has no HSN or
+  rate) and the check reads it. Tests: the view at 8,200 cost / 8,610 with IGST, the no-HSN fallback, the page check.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

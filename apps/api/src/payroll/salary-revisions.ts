@@ -38,6 +38,7 @@ import {
 	structureTotal,
 	typedOver,
 	type AuditLogRepository,
+	type CompanyRepository,
 	type CtcComponent,
 	type CtcSplit,
 	type EmployeeRepository,
@@ -57,6 +58,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -69,6 +71,7 @@ import { revisionLetterData } from '../documents/revision-letter';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
+import { switchedOffSchemes } from './switched-off';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const inr = (p: number) => p / 100;
@@ -142,6 +145,10 @@ export class SalaryRevisionsService {
 		@Optional()
 		@Inject(ISSUED_DOCUMENT_REPOSITORY)
 		private readonly issued: IssuedDocumentRepository | null = null,
+		// Owner, 2 Dec 2026: the breakup counts no switched-off PF, ESI or gratuity.
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
 
 	/** N12: a revision's letter as it is now (the person's details, the salary before and after). */
@@ -199,13 +206,14 @@ export class SalaryRevisionsService {
 		const { pay: rules, schemes, states } = await this.rules.forMonth(month);
 		const stateCode = (await this.locations.list()).find((l) => l.id === e.locationId)?.stateCode ?? e.ptState;
 		const stateRules = stateRulesFor(states, stateCode);
+		const off = await switchedOffSchemes(this.company);
 		const payOf = (s: SalaryStructure) =>
 			monthPay({
 				structure: s,
 				daysInMonth: 30,
 				paidDays: 30,
-				pfOn: e.pfOn,
-				esiOn: e.esiOn,
+				pfOn: e.pfOn && !off.has('pf'),
+				esiOn: e.esiOn && !off.has('esi'),
 				advanceDuePaise: 0,
 				tdsPaise: 0,
 				rules,
@@ -214,7 +222,7 @@ export class SalaryRevisionsService {
 		// What the employer pays inside the CTC: PF, ESI and the gratuity provision.
 		const cost: EmployerCost = (s) => {
 			const p = payOf(s);
-			return p.pfEmployerPaise + p.esiEmployerPaise + gratuityProvision(s, true, schemes);
+			return p.pfEmployerPaise + p.esiEmployerPaise + gratuityProvision(s, !off.has('gratuity'), schemes);
 		};
 		const now = paiseOf(e.structure);
 		const nowCtc = e.ctcYearINR ? Math.round(paise(e.ctcYearINR) / 12) : structureTotal(now) + cost(now);

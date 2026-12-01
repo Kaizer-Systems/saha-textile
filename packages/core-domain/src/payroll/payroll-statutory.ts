@@ -60,7 +60,10 @@ export const PAYROLL_SCHEMES_2026: PayrollSchemes = {
 const rupee = (paise: number) => Math.round(paise / 100) * 100;
 
 export type SchemeKey = 'pf' | 'esi' | 'bonus' | 'gratuity' | 'pt' | 'lwf';
-export type SchemeStatus = 'applies' | 'voluntary' | 'soon' | 'not_yet';
+export type SchemeStatus = 'applies' | 'voluntary' | 'soon' | 'not_yet' | 'switched_off';
+/** The schemes with a switch in Settings › Features; professional tax has none. */
+export type SwitchedScheme = Exclude<SchemeKey, 'pt'>;
+export const SWITCHED_SCHEMES: readonly SwitchedScheme[] = ['pf', 'esi', 'bonus', 'gratuity', 'lwf'];
 export interface SchemeLine {
 	scheme: SchemeKey;
 	/** The headcount it starts at; null when any salaried staff bring it in. */
@@ -74,6 +77,36 @@ export interface SchemeLine {
 /** S2: which schemes apply this month, from the headcount and pay. */
 export function schemeLines(
 	/** `esiOnAny`: someone within the ESI wage limit has ESI on (brief 26 B13: the run then deducts it). */
+	input: { headcount: number; esiEligible: number; pfOnAny: boolean; esiOnAny?: boolean },
+	s: PayrollSchemes,
+	/** The owner's decision of 2 Dec 2026: a scheme whose Feature switch is off reads "Switched off". */
+	off: ReadonlySet<SwitchedScheme> = new Set(),
+): SchemeLine[] {
+	const lines = schemeLinesByLaw(input, s);
+	return lines.map((l) => (l.scheme !== 'pt' && off.has(l.scheme) ? { ...l, status: 'switched_off' } : l));
+}
+
+/**
+ * The schemes the law applies this month whose Feature switch is off (owner, 2 Dec 2026: payroll follows the
+ * switches, and the run warns when the law says a switched-off scheme applies). The welfare fund applies in a month
+ * it is due for someone on the run.
+ */
+export function schemesOffThatApply(
+	input: { headcount: number; lwfDue: boolean },
+	s: PayrollSchemes,
+	off: ReadonlySet<SwitchedScheme>,
+): SwitchedScheme[] {
+	const applies: Record<SwitchedScheme, boolean> = {
+		pf: input.headcount >= s.pfHeadcount,
+		esi: input.headcount >= s.esiHeadcount,
+		bonus: input.headcount >= s.bonusHeadcount,
+		gratuity: input.headcount >= s.gratuityHeadcount,
+		lwf: input.lwfDue,
+	};
+	return SWITCHED_SCHEMES.filter((key) => off.has(key) && applies[key]);
+}
+
+function schemeLinesByLaw(
 	input: { headcount: number; esiEligible: number; pfOnAny: boolean; esiOnAny?: boolean },
 	s: PayrollSchemes,
 ): SchemeLine[] {

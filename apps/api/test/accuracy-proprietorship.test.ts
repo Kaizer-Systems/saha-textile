@@ -133,7 +133,17 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		);
 		// Switched on in Settings › Company › Features as the business would, before the first sale.
 		await company.saveFeatures(
-			{ locations: true, stores: true, tax_invoices: true, tds: true, payroll: true, pf: true, esi: true },
+			// The welfare fund is switched on: payroll follows the Feature switches (owner, 2 Dec 2026).
+			{
+				locations: true,
+				stores: true,
+				tax_invoices: true,
+				tds: true,
+				payroll: true,
+				pf: true,
+				esi: true,
+				lwf: true,
+			},
 			OWNER_ID,
 			true,
 			null,

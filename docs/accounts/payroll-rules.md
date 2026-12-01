@@ -24,6 +24,17 @@ PF and EPS (rates and wage ceiling), ESI (rates and gross limit), EPF administra
 headcounts at which PF, ESI, bonus and gratuity apply, the gratuity working, the most that may be deducted from a
 month's pay, and the PF and ESI due days.
 
+## The Feature switches
+
+Payroll follows Settings › Features (owner, 2 Dec 2026). A scheme whose switch is off (Provident fund, ESI, Bonus,
+Gratuity, Labour welfare fund) is neither deducted, provided nor posted: the run takes no PF or ESI from anyone and
+no admin charges or EDLI, no welfare fund, and provides no bonus or gratuity; the income tax worked both ways counts
+no PF under 80C; a salary revision's breakup and a CTC template's split count no employer PF, ESI or gratuity.
+Payroll → Employees' schemes table reads "Switched off" for such a scheme. When the law applies a switched-off scheme
+that month (its headcount reached, or the welfare fund due for someone on the run), the run names it in a warning
+beside "State rules missing" (`schemesOff` on the run); the run can still be approved. Professional tax has no
+switch. Without saved switches every scheme counts as off.
+
 ## Income tax on salary
 
 Each version holds the income-tax rules too (`incomeTax`; a version saved before uses the built-in 2026-27 rules):

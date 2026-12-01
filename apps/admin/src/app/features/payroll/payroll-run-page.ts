@@ -157,6 +157,13 @@ export class PayrollRunPage {
 		}
 	}
 
+	/** The schemes the law applies this month that are switched off, by their Features names, in a list. */
+	schemesOff(run: PayrollRun): string {
+		const lang = this.transloco.getActiveLang();
+		const names = (run.schemesOff ?? []).map((key) => this.transloco.translate(`feature_${key}`));
+		return new Intl.ListFormat(lang, { type: 'conjunction' }).format(names);
+	}
+
 	/** ST1: the States on the run with no payroll rules yet, by name. */
 	statesMissing(run: PayrollRun): string {
 		return (run.statesMissing ?? []).map(stateName).join(', ');

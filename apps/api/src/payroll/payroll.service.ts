@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	Attendance,
 	AttendanceWrite,
@@ -47,7 +54,10 @@ import {
 	statePt,
 	stateRulesFor,
 	structureOn,
+	schemesOffThatApply,
 	type AttendanceRepository,
+	type CompanyRepository,
+	type SwitchedScheme,
 	type AuditLogRepository,
 	type EmployeeRepository,
 	type IncomeTaxRules,
@@ -62,6 +72,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -72,6 +83,7 @@ import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PayrollRulesService } from './payroll-rules.service';
 import { applyEdits } from './payslip-edits';
+import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -247,7 +259,14 @@ export class PayrollService {
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
+
+	switchedOff(): Promise<Set<SwitchedScheme>> {
+		return switchedOffSchemes(this.company);
+	}
 
 	private mayseeWhole(principal: AuthenticatedPrincipal | undefined) {
 		return !!principal?.permissions.includes('accounts.lock');
@@ -402,12 +421,14 @@ export class PayrollService {
 			other: paise(e.structure.other),
 		};
 		const days = daysIn(month);
+		// Worked both ways as the run would deduct: a switched-off PF or ESI isn't taken (owner, 2 Dec 2026).
+		const off = await this.switchedOff();
 		const p = monthPay({
 			structure,
 			daysInMonth: days,
 			paidDays: days,
-			pfOn: e.pfOn,
-			esiOn: e.esiOn,
+			pfOn: e.pfOn && !off.has('pf'),
+			esiOn: e.esiOn && !off.has('esi'),
 			advanceDuePaise: 0,
 			tdsPaise: 0,
 			rules,
@@ -583,6 +604,7 @@ export class PayrollService {
 		if (!attendance?.lockedAt) throw refuse('payroll_attendance_not_locked');
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		const { pay: rules, schemes, states, incomeTax, bonus } = await this.rules.forMonth(month);
+		const off = await this.switchedOff();
 		// TX: the year so far, from the runs of the financial year before this month.
 		const fyStart = `${financialYearOf(month).slice(0, 4)}-04`;
 		const allRuns = await this.runs.list();
@@ -591,9 +613,11 @@ export class PayrollService {
 		const stateOf = new Map((await this.locations.list()).map((l) => [l.id, l.stateCode]));
 		const missing = new Set<string>();
 		const headcount = attendance.rows.filter((a) => people.has(a.employeeId)).length;
-		const gratuityApplies = headcount >= schemes.gratuityHeadcount;
+		const gratuityApplies = headcount >= schemes.gratuityHeadcount && !off.has('gratuity');
 		// BN1: the Bonus Act applies from its headcount; covered people's bonus is provided monthly when the rules say so.
-		const bonusApplies = headcount >= schemes.bonusHeadcount;
+		const bonusApplies = headcount >= schemes.bonusHeadcount && !off.has('bonus');
+		// A welfare fund due this month for someone, switched off or not: the run then warns that it isn't taken.
+		let lwfDue = false;
 		// Brief 26 PE2: the payslips edited on the draft being worked out again.
 		const edited = new Map((existing?.rows ?? []).map((r) => [r.employeeId, r.edits] as const));
 		const rows: PayrollRow[] = attendance.rows.flatMap((a) => {
@@ -620,8 +644,8 @@ export class PayrollService {
 			const base = {
 				structure,
 				daysInMonth: attendance.daysInMonth,
-				pfOn: e.pfOn,
-				esiOn: e.esiOn,
+				pfOn: e.pfOn && !off.has('pf'),
+				esiOn: e.esiOn && !off.has('esi'),
 				advanceDuePaise: Math.min(paise(e.advancePerMonthINR), paise(e.advanceDueINR)),
 				rules,
 				ptFor: (gross: number) =>
@@ -683,9 +707,11 @@ export class PayrollService {
 				...(owed.paise ? { arrears: { grossPaise: owed.paise, pfWagesPaise: owed.pfWagesPaise } } : {}),
 				...(extraPaise ? { extraPaise } : {}),
 			});
-			const lwf = stateRules
+			const due = stateRules
 				? stateLwf(month, pay.grossPaise, stateRules)
 				: { employeePaise: 0, employerPaise: 0 };
+			lwfDue ||= due.employeePaise + due.employerPaise > 0;
+			const lwf = off.has('lwf') ? { employeePaise: 0, employerPaise: 0 } : due;
 			const made: PayrollRow = {
 				employeeId: e.id,
 				name: e.name,
@@ -741,6 +767,7 @@ export class PayrollService {
 			pfAdminPaise: charges.adminPaise,
 			edliPaise: charges.edliPaise,
 			statesMissing: [...missing].sort(),
+			schemesOff: schemesOffThatApply({ headcount, lwfDue }, schemes, off),
 			voucherId: null,
 			payVoucherId: null,
 			approvedBy: null,

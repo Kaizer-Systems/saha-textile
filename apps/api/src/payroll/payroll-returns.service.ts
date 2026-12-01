@@ -1,4 +1,11 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+	BadRequestException,
+	ConflictException,
+	Inject,
+	Injectable,
+	NotFoundException,
+	Optional,
+} from '@nestjs/common';
 import type {
 	Employee,
 	Payslip,
@@ -26,6 +33,7 @@ import {
 	statutoryDue,
 	structureTotal,
 	tdsQuarter,
+	type CompanyRepository,
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
@@ -35,6 +43,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
+	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
@@ -47,6 +56,7 @@ import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollAdvancesService } from './payroll-advances.service';
 import { PayrollRulesService } from './payroll-rules.service';
+import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const paise = (inr: number) => Math.round(inr * 100);
@@ -97,6 +107,10 @@ export class PayrollReturnsService {
 		@Inject(PayrollAdvancesService) private readonly advances: Pick<PayrollAdvancesService, 'schedule'>,
 		@Inject(DocumentFormatsService)
 		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'renderActiveCopies'>,
+		// Owner, 2 Dec 2026: a scheme switched off in Settings › Features reads "Switched off" in the schemes table.
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
 
 	/**
@@ -157,6 +171,7 @@ export class PayrollReturnsService {
 				esiOnAny: esiEligible.some((e) => e.esiOn),
 			},
 			schemes,
+			await switchedOffSchemes(this.company),
 		);
 	}
 

@@ -130,9 +130,21 @@ describe('the payroll run’s States (ST1)', () => {
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
 	});
 
+	it('names the schemes the law applies but Features has switched off, and still lets the run approve', async () => {
+		const off = run({ schemesOff: ['pf', 'lwf'] });
+		const { fixture, page } = await opened(off);
+		expect(el(fixture, '#run_schemes_off')?.textContent).toContain('payroll_schemes_off');
+		expect(el(fixture, '#run_schemes_off')?.classList.contains('alert-warning')).toBe(true);
+		// The test words are their keys, so each scheme reads by its Features word.
+		expect(page.schemesOff(off as unknown as PayrollRun)).toBe('feature_pf and feature_lwf');
+		expect(page.schemesOff(run() as unknown as PayrollRun)).toBe('');
+		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(false);
+	});
+
 	it('has no warning for an empty list, and spans the new column when there are no rows', async () => {
-		const { fixture } = await opened(run({ rows: [], statesMissing: [] }));
+		const { fixture } = await opened(run({ rows: [], statesMissing: [], schemesOff: [] }));
 		expect(el(fixture, '#run_states_missing')).toBeNull();
+		expect(el(fixture, '#run_schemes_off')).toBeNull();
 		expect(el(fixture, 'tbody td[colspan]')?.getAttribute('colspan')).toBe('14');
 		expect(el<HTMLButtonElement>(fixture, '#run_approve')?.disabled).toBe(true);
 	});

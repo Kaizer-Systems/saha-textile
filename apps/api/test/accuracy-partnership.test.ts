@@ -138,7 +138,17 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 			null,
 		);
 		await company.saveFeatures(
-			{ locations: true, stores: true, tax_invoices: true, tds: true, payroll: true, pf: true, esi: true },
+			// The welfare fund is switched on: payroll follows the Feature switches (owner, 2 Dec 2026).
+			{
+				locations: true,
+				stores: true,
+				tax_invoices: true,
+				tds: true,
+				payroll: true,
+				pf: true,
+				esi: true,
+				lwf: true,
+			},
 			OWNER_ID,
 			true,
 			null,

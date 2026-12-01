@@ -13,6 +13,7 @@ import {
 	payslipHeads,
 	pfEstablishmentCharges,
 	schemeLines,
+	schemesOffThatApply,
 	statutoryDue,
 	structureFromTemplate,
 	tdsQuarter,
@@ -67,6 +68,35 @@ describe('the scheme rules in force from April 2026', () => {
 });
 
 describe('which schemes apply', () => {
+	it('reads "Switched off" for a scheme whose Feature switch is off, never for professional tax (owner, 2 Dec)', () => {
+		const lines = schemeLines({ headcount: 25, esiEligible: 6, pfOnAny: true }, S, new Set(['pf', 'lwf'] as const));
+		expect(Object.fromEntries(lines.map((l) => [l.scheme, l.status]))).toEqual({
+			pf: 'switched_off',
+			esi: 'applies',
+			bonus: 'applies',
+			gratuity: 'applies',
+			pt: 'applies',
+			lwf: 'switched_off',
+		});
+	});
+
+	it('names the switched-off schemes the law applies this month, in the Features order', () => {
+		const all = new Set(['pf', 'esi', 'bonus', 'gratuity', 'lwf'] as const);
+		expect(schemesOffThatApply({ headcount: 2, lwfDue: true }, S, all)).toEqual(['lwf']);
+		expect(schemesOffThatApply({ headcount: 2, lwfDue: false }, S, all)).toEqual([]);
+		expect(schemesOffThatApply({ headcount: 25, lwfDue: true }, S, all)).toEqual([
+			'pf',
+			'esi',
+			'bonus',
+			'gratuity',
+			'lwf',
+		]);
+		// A scheme that is on, or that the law doesn't reach yet, isn't named.
+		expect(schemesOffThatApply({ headcount: 12, lwfDue: true }, S, new Set(['esi', 'bonus'] as const))).toEqual([
+			'esi',
+		]);
+	});
+
 	const status = (headcount: number, pfOnAny = true) =>
 		Object.fromEntries(schemeLines({ headcount, esiEligible: 6, pfOnAny }, S).map((l) => [l.scheme, l.status]));
 

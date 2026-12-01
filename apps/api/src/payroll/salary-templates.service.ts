@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import type {
 	SalaryHead,
 	StructurePreview,
@@ -17,13 +17,15 @@ import {
 	structureFromTemplate,
 	wageShortfall,
 	wageTreatment,
+	type CompanyRepository,
 	type SalaryStructure,
 	type SalaryTemplateRepository,
 } from '@saha-textile/core-domain';
 
-import { SALARY_TEMPLATE_REPOSITORY } from '../infra/tokens';
+import { COMPANY_REPOSITORY, SALARY_TEMPLATE_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollRulesService } from './payroll-rules.service';
+import { switchedOffSchemes } from './switched-off';
 
 const paise = (inr: number) => Math.round(inr * 100);
 
@@ -37,6 +39,10 @@ export class SalaryTemplatesService {
 	constructor(
 		@Inject(SALARY_TEMPLATE_REPOSITORY) private readonly store: SalaryTemplateRepository,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		// Owner, 2 Dec 2026: a CTC's split counts no switched-off PF, ESI or gratuity.
+		@Optional()
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 	) {}
 
 	list(): Promise<SalaryTemplate[]> {
@@ -59,19 +65,20 @@ export class SalaryTemplatesService {
 	): Promise<StructurePreview> {
 		const month = new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 7);
 		const { pay: rules, schemes } = await this.rules.forMonth(month);
+		const off = await switchedOffSchemes(this.company);
 		const split = structureFromCtc(inPaise(components), Math.round(paise(ctcYearINR) / 12), (s) => {
 			const p = monthPay({
 				structure: s,
 				daysInMonth: 30,
 				paidDays: 30,
-				pfOn: true,
-				esiOn: true,
+				pfOn: !off.has('pf'),
+				esiOn: !off.has('esi'),
 				advanceDuePaise: 0,
 				tdsPaise: 0,
 				rules,
 				ptFor: () => 0,
 			});
-			return p.pfEmployerPaise + p.esiEmployerPaise + gratuityProvision(s, true, schemes);
+			return p.pfEmployerPaise + p.esiEmployerPaise + gratuityProvision(s, !off.has('gratuity'), schemes);
 		});
 		return {
 			...this.shown(components, split.structure),

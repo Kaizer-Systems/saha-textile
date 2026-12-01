@@ -97,7 +97,14 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 			true,
 			null,
 		);
-		await company.saveFeatures({ locations: true, stores: true, tds: true, payroll: true }, OWNER_ID, true, null);
+		// The welfare fund and gratuity are switched on: payroll follows the Feature switches (owner, 2 Dec 2026), and
+		// Bina's CTC carries her gratuity provision.
+		await company.saveFeatures(
+			{ locations: true, stores: true, tds: true, payroll: true, lwf: true, gratuity: true },
+			OWNER_ID,
+			true,
+			null,
+		);
 		ids.store = (
 			await service(app, LocationsService).create(
 				LocationWrite.parse({

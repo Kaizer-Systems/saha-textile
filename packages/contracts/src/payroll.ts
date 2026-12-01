@@ -555,6 +555,8 @@ export const PayrollRun = z.object({
 	edliPaise: z.number().int().optional(),
 	/** States of people on the run with no rules in the version used (ST1): the run can't be approved. */
 	statesMissing: z.array(z.string()).optional(),
+	/** Owner, 2 Dec 2026: schemes the law applies this month whose Feature switch is off; nothing of them is taken. */
+	schemesOff: z.array(z.enum(['pf', 'esi', 'bonus', 'gratuity', 'lwf'])).optional(),
 	voucherId: Id.nullable().default(null),
 	payVoucherId: Id.nullable().default(null),
 	paidOn: IsoDate.nullable().optional(),
@@ -1095,7 +1097,7 @@ export const SchemeLine = z.object({
 	startsAt: z.number().int().nullable(),
 	headcount: z.number().int(),
 	eligible: z.number().int().nullable(),
-	status: z.enum(['applies', 'voluntary', 'soon', 'not_yet']),
+	status: z.enum(['applies', 'voluntary', 'soon', 'not_yet', 'switched_off']),
 });
 export type SchemeLine = z.infer<typeof SchemeLine>;
 

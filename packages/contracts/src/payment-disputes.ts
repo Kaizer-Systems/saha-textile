@@ -71,6 +71,8 @@ export const ChargebackRecovery = z.object({
 	instrumentName: z.string().max(200).nullable().optional(),
 	placeLocationId: Id.nullable().optional(),
 	placeName: z.string().max(120).nullable().optional(),
+	/** Its receipt (RC series, as every payment received on an order; W17, W18 as drawn). Older ones: none. */
+	receiptNumber: z.string().nullable().optional(),
 	voucherId: Id,
 	at: IsoDateTime,
 	by: Id.nullable().default(null),

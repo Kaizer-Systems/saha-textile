@@ -134,7 +134,8 @@ export class OrderDisputes {
 	 */
 	private paidBack(r: ChargebackRecovery): string {
 		const amount = rupees(r.amountINR);
-		if (!r.method) return this.t('dsp_owed_paid', { amount, reference: r.reference });
+		const receipt = r.receiptNumber ? ` · ${r.receiptNumber}` : '';
+		if (!r.method) return this.t('dsp_owed_paid', { amount, reference: r.reference }) + receipt;
 		const name = r.methodName;
 		const method =
 			(name && ((this.transloco.getActiveLang() === 'bn' && name.bn) || name.en)) ||
@@ -146,7 +147,7 @@ export class OrderDisputes {
 			r.method === 'cash'
 				? ''
 				: `${this.t(r.method === 'card' ? 'ord_reference_card' : 'ord_reference_bankTransfer')} `;
-		return `${phrase} · ${label}${r.reference}`;
+		return `${phrase} · ${label}${r.reference}${receipt}`;
 	}
 
 	/** What a lost case leaves the customer owing: owed, paid back, an approved write-off, and what is left. */

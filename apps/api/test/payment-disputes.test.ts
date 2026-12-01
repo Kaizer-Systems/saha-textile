@@ -68,6 +68,7 @@ function setup(options: Options = {}) {
 	const orderUpdates: { history: { kind: string; to: string; detail: Record<string, unknown> }[] }[] = [];
 	const resolved: unknown[][] = [];
 	const marked: unknown[][] = [];
+	const issued: unknown[][] = [];
 	const order = {
 		id: 'ord_1',
 		orderNumber: 'ST-2611-482190',
@@ -168,6 +169,9 @@ function setup(options: Options = {}) {
 			landingFor: async () => options.methodLanding ?? null,
 			markUsed: async (...args: unknown[]) => void marked.push(args),
 		} as never,
+		{
+			issue: async (...args: unknown[]) => (issued.push(args), `RC/26-27/00050${issued.length}`),
+		} as never,
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
@@ -186,6 +190,7 @@ function setup(options: Options = {}) {
 		orderUpdates,
 		resolved,
 		marked,
+		issued,
 	};
 }
 
@@ -611,6 +616,9 @@ describe('after a lost dispute: what the customer owes', () => {
 			reference: '600412873310',
 		});
 		expect(back.recoveries[0]).not.toHaveProperty('version');
+		// W17/W18 as drawn: its receipt, from the RC series, numbered for the day it was received, in the same work.
+		expect(back.recoveries[0]?.receiptNumber).toBe('RC/26-27/000501');
+		expect(made.issued).toEqual([['receipt', { tx: 1 }, new Date('2026-12-21T06:30:00.000Z')]]);
 	});
 
 	it('lands a payment back by its kind when no row says where: cash, UPI and a transfer (W18)', async () => {

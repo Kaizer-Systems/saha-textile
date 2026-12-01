@@ -78,6 +78,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { BooksPostingService } from '../ledger/books-posting';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { ReturnsService } from '../returns/returns.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -143,6 +144,8 @@ export class PaymentDisputesService {
 		/** W18: the method, instrument and place a payment back is taken by, as Record payment's are. */
 		@Inject(PaymentMethodsService)
 		private readonly methods: Pick<PaymentMethodsService, 'placeOf' | 'resolve' | 'landingFor' | 'markUsed'>,
+		/** W17/W18: a payment back gets its receipt, from the RC series every payment on an order takes. */
+		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -454,12 +457,15 @@ export class PaymentDisputesService {
 				'chargebackRecovery',
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
+			// Accounts chat, 1 Dec: the RC series, numbered for the day it was received.
+			const receiptNumber = await this.numbers.issue('receipt', context, new Date(`${write.on}T12:00:00+05:30`));
 			const recovery: ChargebackRecovery = {
 				amountINR: write.amountINR,
 				on: write.on,
 				reference: write.reference,
 				ledgerId: landed.ledgerId,
 				...landed.facts,
+				receiptNumber,
 				voucherId: voucher,
 				at: now.toISOString(),
 				by: actorId,

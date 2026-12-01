@@ -81,6 +81,11 @@ describe('the dispute blocks (wallet brief W13–W17)', () => {
 		expect(lines([upi])[0]).toMatch(
 			/: dsp_owed_paid_into\(₹1,000\|UPI\|HDFC Bank ··4410\) · ord_reference_bankTransfer 600412873310$/,
 		);
+		// Its receipt, last, as W17 draws it.
+		expect(lines([{ ...upi, receiptNumber: 'RC/26-27/000502' }])[0]).toMatch(/600412873310 · RC\/26-27\/000502$/);
+		expect(lines([back({ receiptNumber: 'RC/26-27/000503' })])[0]).toMatch(
+			/dsp_owed_paid\(₹1,000\|600412873310\) · RC\/26-27\/000503$/,
+		);
 		lang = 'bn';
 		expect(lines([upi])[0]).toContain('dsp_owed_paid_into(₹1,000|ইউপিআই|HDFC Bank ··4410)');
 		expect(

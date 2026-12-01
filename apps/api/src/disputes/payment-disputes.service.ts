@@ -457,8 +457,9 @@ export class PaymentDisputesService {
 				'chargebackRecovery',
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
-			// Accounts chat, 1 Dec: the RC series, numbered for the day it was received.
-			const receiptNumber = await this.numbers.issue('receipt', context, new Date(`${write.on}T12:00:00+05:30`));
+			// Accounts chat, 1 Dec: the RC series, numbered when it is entered, as Record payment's are, so the series runs
+			// in order and a late entry never takes a closed year's number; `on` stays the day it was received.
+			const receiptNumber = await this.numbers.issue('receipt', context, now);
 			const recovery: ChargebackRecovery = {
 				amountINR: write.amountINR,
 				on: write.on,

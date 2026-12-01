@@ -616,9 +616,9 @@ describe('after a lost dispute: what the customer owes', () => {
 			reference: '600412873310',
 		});
 		expect(back.recoveries[0]).not.toHaveProperty('version');
-		// W17/W18 as drawn: its receipt, from the RC series, numbered for the day it was received, in the same work.
+		// W17/W18 as drawn: its receipt, from the RC series, numbered when entered (as Record payment's), in the same work.
 		expect(back.recoveries[0]?.receiptNumber).toBe('RC/26-27/000501');
-		expect(made.issued).toEqual([['receipt', { tx: 1 }, new Date('2026-12-21T06:30:00.000Z')]]);
+		expect(made.issued).toEqual([['receipt', { tx: 1 }, NOW]]);
 	});
 
 	it('lands a payment back by its kind when no row says where: cash, UPI and a transfer (W18)', async () => {

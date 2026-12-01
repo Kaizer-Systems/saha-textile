@@ -1290,6 +1290,7 @@
 	"my_order_extra_due_second": "আপনার অর্ডার দুটি পার্সেলে আসছে, আর দ্বিতীয়টির ডেলিভারিতে {{amount}} বাড়তি লাগছে।",
 	"my_order_extra_due_later": "আপনার অর্ডার একাধিক পার্সেলে আসছে, আর পরের পার্সেলগুলির ডেলিভারিতে {{amount}} বাড়তি লাগছে।",
 	"my_order_link_sent": "ইমেল ও SMS-এ আপনাকে পেমেন্ট লিংক পাঠিয়েছি।",
+	"my_order_link_sent_email": "আমরা আপনাকে ইমেলে একটি পেমেন্ট লিংক পাঠিয়েছি।",
 	"shop_order_status_open": "খোলা",
 	"shop_order_status_awaiting_payment": "পেমেন্টের অপেক্ষায়",
 	"shop_order_status_placed": "অর্ডার হয়েছে",

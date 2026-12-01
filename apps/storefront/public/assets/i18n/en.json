@@ -1290,6 +1290,7 @@
 	"my_order_extra_due_second": "Your order is coming in two parcels, and the second one carries {{amount}} extra for delivery.",
 	"my_order_extra_due_later": "Your order is coming in more than one parcel, and the later ones carry {{amount}} extra for delivery.",
 	"my_order_link_sent": "We've sent you a payment link by email and SMS.",
+	"my_order_link_sent_email": "We've sent you a payment link by email.",
 	"shop_order_status_open": "Open",
 	"shop_order_status_awaiting_payment": "Awaiting payment",
 	"shop_order_status_placed": "Placed",

@@ -137,6 +137,13 @@ describe('my order’s Summary: extra delivery, Paid, Still to pay and Pay (deli
 		]);
 	});
 
+	it('says a £ or $ link went by email only: PayPal sends no SMS (owner, 1 Dec)', () => {
+		const dollars = { url: 'https://sahatextile.com/pay/abc12', amount: 13.25, currency: 'USD' };
+		expect(dueSentences(view({ extraDelivery: [], payRequest: dollars }) as never)).toEqual([
+			{ key: 'my_order_link_sent_email', params: {} },
+		]);
+	});
+
 	it('speaks of the later parcels for a third parcel, two charges or a third parcel sent, and names no link without one', () => {
 		const later = { key: 'my_order_extra_due_later', params: { amount: '₹150' } };
 		expect(dueSentences(view({ extraDelivery: [{ parcel: 3, amount: 150 }], payRequest: null }) as never)).toEqual([

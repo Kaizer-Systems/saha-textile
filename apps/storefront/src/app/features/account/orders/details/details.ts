@@ -38,7 +38,7 @@ export interface DueSentence {
  * SC4 (delivery charges brief, approved 2026-11-30): why something is still to pay and how. A split's extra delivery
  * reads as drawn ("Your order is coming in two parcels, and the second one carries ₹150 extra for delivery."), or, for
  * a third parcel or more than one charge, as the later parcels; then, while a payment request is open, that its link
- * went by email and SMS.
+ * went by email and SMS, or by email alone for a £ or $ link.
  */
 export function dueSentences(order: ShopOrderView): DueSentence[] {
 	const out: DueSentence[] = [];
@@ -51,7 +51,12 @@ export function dueSentences(order: ShopOrderView): DueSentence[] {
 		const second = extra.length === 1 && extra.every((row) => row.parcel === 2) && order.parcels.length <= 2;
 		out.push({ key: second ? 'my_order_extra_due_second' : 'my_order_extra_due_later', params: { amount } });
 	}
-	if (order.payRequest) out.push({ key: 'my_order_link_sent', params: {} });
+	// PayPal sends a £ or $ link by email only (owner, 1 Dec); the rupee gateway sends it by email and SMS.
+	if (order.payRequest)
+		out.push({
+			key: order.payRequest.currency === 'INR' ? 'my_order_link_sent' : 'my_order_link_sent_email',
+			params: {},
+		});
 	return out;
 }
 

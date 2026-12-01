@@ -27,9 +27,13 @@ Stock › Stock by location lists each item's stock on hand at every active loca
 
 **Send stock** (header, for people who work at a location and hold `transfer.manage`) is the same pop-up the other way: from their own location (a chooser when they work at several) to any other, with what is free there. It says which document the move goes on before anything is sent: a delivery challan within one GSTIN, a branch invoice with CGST and SGST to another GSTIN of the same State, or with IGST to another State, and the e-way bill limit. A move to or from another State with no GST registration at that end is refused in the pop-up as on the server. Sending is the approval, so the pieces are kept at once and the transfer opens at its stock-out checklist.
 
+## The locations list
+
+Settings › Locations is drawn as accounts brief K1: chips for All, Warehouses, Stores and Inactive with their counts, a search by name, code or city, and each location with its kinds in words ("Warehouse · Courier pickup · Ships online", "Store (and warehouse)", "Office (no stock)"), its city, State and PIN, GSTIN, the stock held there at cost (an active warehouse only; the default location for online orders also counts stock not yet placed anywhere), its users and its status. The eye opens the location's page; the printer, shown for an active warehouse, prints its stock at cost as a PDF from the export writer.
+
 ## A location's own page
 
-Settings › Locations › a location's name opens its page (accounts brief K3, D20 "Books per location"). Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Switch off is the form's own action, refused in the same words while anything is still open or held there (brief 26 B8). The People here card lists the admin users who work there with their roles.
+Settings › Locations › a location's name opens its page (accounts brief K3, D20 "Books per location"). Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused in the same words while anything is still open or held there (brief 26 B8). The People here card lists the admin users who work there with their roles.
 
 Its tabs:
 

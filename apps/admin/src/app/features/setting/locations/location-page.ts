@@ -10,6 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -27,7 +28,7 @@ export type LocationTab = (typeof LOCATION_TABS)[number];
 /**
  * Settings › Locations › a location (accounts brief K3, D20 "Books per location"; owner-approved 2026-11-23): its stock
  * at cost, pieces, open orders and today's cash sheet; tabs for its stock, orders, transfers, cash sheets, users and
- * its own profit and loss; and the people who work there. Edit opens the location's form; Switch off is the form's
+ * its own profit and loss; and the people who work there. Edit opens the location's form; Deactivate is the form's
  * own action, refused in the same words while anything is still open or held there.
  */
 @Component({
@@ -94,13 +95,22 @@ export class LocationPageView {
 		})),
 	);
 
-	/** "GRH · Store, warehouse · 19ABCDE1234F1Z5": its short code, kinds and GSTIN. */
+	/** The P&L note's period in words, "1 Apr 2026 to 2 Dec 2026" (browser check, 2 Dec). */
+	readonly yearWords = { from: shortDate(this.year.from), to: shortDate(this.year.to) };
+	readonly day = shortDate;
+
+	/** "GRH · Store and warehouse · 19ABCDE1234F1Z5", as the K3 picture draws it: short code, kinds and GSTIN. */
 	subline(p: LocationPage): string {
 		const l: Location = p.location;
+		const lang = this.transloco.getActiveLang();
 		const kinds = (['store', 'warehouse', 'office'] as const)
 			.filter((kind) => l[kind])
-			.map((kind) => this.transloco.translate(`location_${kind}`));
-		return [l.shortCode, kinds.join(', '), p.gstin].filter(Boolean).join(' · ');
+			.map((kind, at) => {
+				const word = this.transloco.translate(`location_${kind}`);
+				return at ? word.toLocaleLowerCase(lang) : word;
+			});
+		const joined = new Intl.ListFormat(lang, { type: 'conjunction' }).format(kinds);
+		return [l.shortCode, joined, p.gstin].filter(Boolean).join(' · ');
 	}
 
 	/** Today's cash sheet: open since a time (India), closed, or not opened. */
@@ -121,7 +131,7 @@ export class LocationPageView {
 		this.stockPage.set(1);
 	}
 
-	/** The form's Switch off / Switch on, refused in its words while anything is still open or held here. */
+	/** The form's Deactivate / Activate, refused in its words while anything is still open or held here. */
 	async toggleActive(p: LocationPage): Promise<void> {
 		this.busy.set(true);
 		try {

@@ -63,6 +63,10 @@ export interface LocationRow extends Location {
 	people: number;
 	/** Brief 26 B7: an active store or cash location with no bank account linked ("Needs a bank account"). */
 	needsBank: boolean;
+	/** K1: the stock held there at cost; null for a location that holds none (an office, or one switched off). */
+	stockValuePaise: number | null;
+	/** K1: the default location for online orders ("BAR · default for online orders"). */
+	isDefault: boolean;
 }
 
 /**
@@ -287,9 +291,21 @@ export class LocationsService {
 		]);
 		const count = (id: string) => people.filter((u) => u.worksAt.includes(id)).length;
 		const needs = await this.needingBank(locations);
-		return locations
-			.filter((l) => scope.all || scope.ids.includes(l.id) || !l.active)
-			.map((l) => ({ ...l, people: count(l.id), needsBank: needs.has(l.id) }));
+		const home = defaultStockLocation(locations);
+		const shown = locations.filter((l) => scope.all || scope.ids.includes(l.id) || !l.active);
+		// K1 draws each warehouse's stock value; the default location also holds stock not yet placed anywhere.
+		const values = await Promise.all(
+			shown.map((l) =>
+				l.active && l.warehouse && this.use ? this.use.stockValuePaise(l.id, l.id === home) : null,
+			),
+		);
+		return shown.map((l, at) => ({
+			...l,
+			people: count(l.id),
+			needsBank: needs.has(l.id),
+			stockValuePaise: values[at] ?? null,
+			isDefault: l.id === home,
+		}));
 	}
 
 	private async check(write: LocationWrite, id: string | null): Promise<LocationWrite> {

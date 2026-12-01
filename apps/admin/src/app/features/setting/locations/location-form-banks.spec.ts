@@ -363,6 +363,7 @@ describe('the locations list flags a location without a bank account (B7)', () =
 				},
 				{ provide: CompanyGateway, useValue: { registrations: () => of([]) } },
 				{ provide: AuthStore, useValue: { permissions: signal(['setting.index']) } },
+				{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			],
 		});
 		const fixture = TestBed.createComponent(LocationsListPage);

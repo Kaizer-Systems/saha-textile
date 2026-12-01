@@ -18,6 +18,32 @@
 		</a>
 		}
 	</div>
+	<!-- K1: chips with their counts and the search, as other lists have them (the expense bills' row). -->
+	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
+		@for (c of chips; track c) {
+		<button
+			type="button"
+			class="align-items-center btn btn-sm d-flex"
+			[id]="'locations_chip_' + c"
+			[class.btn-theme]="chip() === c"
+			[class.btn-outline]="chip() !== c"
+			[attr.aria-pressed]="chip() === c"
+			(click)="chip.set(c)"
+		>
+			{{ 'locations_chip_' + c | transloco }}
+			<span class="ms-1">{{ counts()[c] }}</span>
+		</button>
+		}
+		<input
+			class="form-control ms-auto w-auto"
+			type="search"
+			id="locations_search"
+			[placeholder]="'locations_search' | transloco"
+			[attr.aria-label]="'locations_search' | transloco"
+			[ngModel]="search()"
+			(ngModelChange)="search.set($event)"
+		/>
+	</div>
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -26,40 +52,31 @@
 					<th>{{ 'location_kinds' | transloco }}</th>
 					<th>{{ 'address' | transloco }}</th>
 					<th>GSTIN</th>
-					<th>{{ 'location_people' | transloco }}</th>
+					<th class="text-end">{{ 'locations_stock_value' | transloco }}</th>
+					<th>{{ 'users' | transloco }}</th>
 					<th>{{ 'status' | transloco }}</th>
 					<th></th>
 				</tr>
 			</thead>
 			<tbody>
-				@for (l of query.data() ?? []; track l.id) {
+				@for (l of rows(); track l.id) {
 				<tr [class.opacity-50]="!l.active">
 					<td>
 						<!-- K3: the name opens the location's own page. -->
 						<a [routerLink]="['/setting/locations', l.id, 'page']">{{ l.name }}</a>
-						<small class="d-block text-muted">{{ l.shortCode }}</small>
-					</td>
-					<td>
-						@if (l.warehouse) {
-						<span class="badge bg-light text-dark me-1">{{ 'location_warehouse' | transloco }}</span>
-						} @if (l.store) {
-						<span class="badge bg-light text-dark me-1">{{ 'location_store' | transloco }}</span>
-						} @if (l.office) {
-						<span class="badge bg-light text-dark me-1">{{ 'location_office' | transloco }}</span>
-						} @if (l.shipsOnline) {
-						<span class="badge bg-light text-dark me-1">{{ 'location_ships_online' | transloco }}</span>
-						} @if (l.needsBank) {
-						<!-- Brief 26 B7: a store or cash location with no bank account linked. -->
-						<span class="badge bg-danger me-1">{{ 'location_needs_bank' | transloco }}</span>
-						}
-					</td>
-					<td>
-						{{ l.address }}
 						<small class="d-block text-muted">
-							{{ l.city }} {{ l.pin }} · {{ stateName(l.stateCode) }}
+							{{ l.shortCode }} @if (l.isDefault) { · {{ 'locations_default_online' | transloco }} }
 						</small>
 					</td>
+					<td>
+						{{ kinds(l) }} @if (l.needsBank) {
+						<!-- Brief 26 B7: a store or cash location with no bank account linked. -->
+						<span class="badge bg-danger ms-1">{{ 'location_needs_bank' | transloco }}</span>
+						}
+					</td>
+					<td>{{ place(l) }}</td>
 					<td class="text-nowrap">{{ gstinOf(l.gstRegistrationId) }}</td>
+					<td class="text-end text-nowrap">{{ money(l.stockValuePaise) }}</td>
 					<td>{{ l.people }}</td>
 					<td>
 						<div
@@ -74,20 +91,35 @@
 						<ul class="d-flex list-unstyled justify-content-center mb-0 gap-3">
 							<li>
 								<a
-									[routerLink]="['/setting/locations', l.id]"
-									[title]="(canEdit() ? 'edit' : 'view') | transloco"
-									[attr.aria-label]="(canEdit() ? 'edit' : 'view') | transloco"
+									[id]="'location_view_' + l.id"
+									[routerLink]="['/setting/locations', l.id, 'page']"
+									[title]="'view' | transloco"
+									[attr.aria-label]="'view' | transloco"
 								>
-									<i [class]="canEdit() ? 'ri-pencil-line' : 'ri-eye-line'"></i>
+									<i class="ri-eye-line"></i>
 								</a>
 							</li>
+							@if (l.warehouse && l.active) {
+							<li>
+								<a
+									href="javascript:void(0)"
+									[id]="'location_print_' + l.id"
+									[class.disabled]="printing() === l.id"
+									[title]="'locations_print_stock' | transloco"
+									[attr.aria-label]="'locations_print_stock' | transloco"
+									(click)="printStock(l)"
+								>
+									<i class="ri-printer-line"></i>
+								</a>
+							</li>
+							}
 						</ul>
 					</td>
 				</tr>
 				} @empty {
 				<tr>
 					<td
-						colspan="7"
+						colspan="8"
 						class="text-muted py-4 text-center"
 					>
 						{{ 'locations_empty' | transloco }}

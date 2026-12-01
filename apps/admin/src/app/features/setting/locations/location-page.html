@@ -240,7 +240,7 @@
 							<tbody>
 								@for (s of sheets.data()?.items ?? []; track s.id) {
 								<tr>
-									<td class="text-nowrap">{{ s.date }}</td>
+									<td class="text-nowrap">{{ day(s.date) }}</td>
 									<td>{{ s.boxName }}</td>
 									<td>{{ 'cash_status_' + s.status | transloco }}</td>
 									<td class="text-end text-nowrap">
@@ -291,13 +291,13 @@
 						</table>
 					</div>
 					} @case ('pl') {
-					<p class="small text-muted">{{ 'location_page_pl_note' | transloco: year }}</p>
+					<p class="small text-muted">{{ 'location_page_pl_note' | transloco: yearWords }}</p>
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<tbody>
 								@for (row of plRows(); track row.key) {
 								<tr>
-									<td>{{ indent(row.depth) }}{{ row.label }}</td>
+									<td [class]="'text-start ' + indent(row.depth)">{{ row.label }}</td>
 									<td class="text-end text-nowrap">{{ figure(row.paise) }}</td>
 								</tr>
 								} @empty {

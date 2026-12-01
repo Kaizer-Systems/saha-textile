@@ -79,7 +79,18 @@ function setup(page: LocationPage | Error = pageOf(), params: Record<string, str
 		),
 		setActive: vi.fn(() => of({})),
 	};
-	const cash = { sheets: vi.fn(() => of({ items: [], total: 0, counts: {} })) };
+	const cash = {
+		sheets: vi.fn(() =>
+			of({
+				items: [
+					{ id: 'cs_1', date: '2026-12-01', boxName: 'Counter', status: 'closed', countedPaise: 500_000 },
+					{ id: 'cs_2', date: '2026-12-02', boxName: 'Counter', status: 'open', countedPaise: null },
+				],
+				total: 2,
+				counts: {},
+			}),
+		),
+	};
 	const reports = {
 		plByLocation: vi.fn(() =>
 			of({
@@ -139,7 +150,8 @@ describe('a location’s page (K3)', () => {
 		const { fixture, view, gateway } = setup();
 		await settle(fixture);
 		expect(gateway.page).toHaveBeenCalledWith('loc_grh');
-		expect(text(fixture, 'location_page_subline')).toBe('GRH · Store, Warehouse · 19ABCDE1234F1Z5');
+		// As the K3 picture writes the kinds: "Store and warehouse" (browser check, 2 Dec).
+		expect(text(fixture, 'location_page_subline')).toBe('GRH · Store and warehouse · 19ABCDE1234F1Z5');
 		expect(text(fixture, 'location_page_value')).toBe('₹6,25,000.00');
 		expect(text(fixture, 'location_page_pieces')).toBe('412');
 		expect(text(fixture, 'location_page_cash')).toBe('Open since 10:02');
@@ -169,6 +181,10 @@ describe('a location’s page (K3)', () => {
 		view.tab.set('cash');
 		await settle(fixture);
 		expect(cash.sheets).toHaveBeenCalledWith(expect.objectContaining({ locationId: 'loc_grh', pageSize: 100 }));
+		// Sheet days in words, as the cash screens write them.
+		expect((fixture.nativeElement as HTMLElement).querySelector('tbody td')?.textContent?.trim()).toBe(
+			'1 Dec 2026',
+		);
 		view.tab.set('pl');
 		await settle(fixture);
 		expect(reports.plByLocation).toHaveBeenCalled();
@@ -176,6 +192,10 @@ describe('a location’s page (K3)', () => {
 			{ key: 'sales', label: 'Sales', depth: 0, paise: 1_000_000 },
 			{ key: 'rent', label: 'Rent', depth: 1, paise: 0 },
 		]);
+		// Each line indents by its class, never by printing the class (browser check, 2 Dec: "ps-2Income").
+		const firstCell = (fixture.nativeElement as HTMLElement).querySelector('tbody td') as HTMLElement;
+		expect([firstCell.textContent?.trim(), firstCell.classList.contains('ps-2')]).toEqual(['Sales', true]);
+		expect(view.yearWords.from).toMatch(/^1 Apr 20\d\d$/);
 		for (const tab of ['orders', 'transfers', 'users'] as const) {
 			view.tab.set(tab);
 			await settle(fixture);

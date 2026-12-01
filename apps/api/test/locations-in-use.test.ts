@@ -90,18 +90,20 @@ interface Options {
 const build = (options: Options = {}) => {
 	const repo = new MemoryLocations();
 	const usage = vi.fn(async () => options.use ?? idle);
+	// K1's stock value: the default location also counts stock placed before locations (F4).
+	const stockValuePaise = vi.fn(async (_id: string, unplaced: boolean) => (unplaced ? 900 : 100));
 	const service = new LocationsService(
 		repo,
 		shop,
 		company,
 		roles,
 		assignments,
-		options.use === null ? null : ({ usage } as never),
+		options.use === null ? null : ({ usage, stockValuePaise } as never),
 		options.banks === null ? null : ({ list: async () => options.banks ?? [] } as never),
 		options.boxes === null ? null : ({ boxes: async () => options.boxes ?? [] } as never),
 		options.people === null ? null : ({ list: async () => options.people ?? [] } as never),
 	);
-	return { service, repo, usage };
+	return { service, repo, usage, stockValuePaise };
 };
 
 describe('locations that need a bank account (B7)', () => {
@@ -129,6 +131,29 @@ describe('locations that need a bank account (B7)', () => {
 			loc_store_off_box: false,
 			loc_closed: false,
 		});
+		// K1 (browser check, 2 Dec): each active warehouse's stock value, the first one the default for online orders;
+		// a switched-off location shows none.
+		expect(rows.map((r) => [r.id, r.stockValuePaise, r.isDefault])).toEqual([
+			['loc_store', 900, true],
+			['loc_linked', 100, false],
+			['loc_cash', 100, false],
+			['loc_store_off_box', 100, false],
+			['loc_closed', null, false],
+		]);
+	});
+
+	it('shows no stock value without the stock reads, and none for an office', async () => {
+		const h = build({ use: null });
+		h.repo.rows.set('loc_store', place('loc_store', 'STR'));
+		h.repo.rows.set('loc_office', place('loc_office', 'OFC', { store: false, warehouse: false, office: true }));
+		expect((await h.service.list(admin)).map((r) => r.stockValuePaise)).toEqual([null, null]);
+		const withReads = build({});
+		withReads.repo.rows.set(
+			'loc_office',
+			place('loc_office', 'OFC', { store: false, warehouse: false, office: true }),
+		);
+		expect((await withReads.service.list(admin)).map((r) => r.stockValuePaise)).toEqual([null]);
+		expect(withReads.stockValuePaise).not.toHaveBeenCalled();
 	});
 
 	it('marks only stores when the books keep no bank accounts or cash boxes', async () => {

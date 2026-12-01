@@ -88,6 +88,8 @@ function mount(
 		],
 	});
 	const fixture = TestBed.createComponent(PayrollRunPage);
+	// The page opens on today's month; pin it to the run's, so the spec reads the same on any day.
+	fixture.componentInstance.month.set(current.month);
 	fixture.detectChanges();
 	return { fixture, page: fixture.componentInstance };
 }

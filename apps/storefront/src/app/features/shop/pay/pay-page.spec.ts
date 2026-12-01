@@ -87,6 +87,21 @@ describe('PayPage', () => {
 		expect(page.tel('+91 98300-12345')).toBe('tel:+919830012345');
 	});
 
+	it('names a £/$ link’s hours on the top line, and only the end for rupees or an older link in days (owner, 1 Dec)', () => {
+		const { page } = render('tok-1');
+		const link = { orderNumber: 'ST-2611-100002', expiresAt: '2026-12-02T11:41:00Z' };
+		expect(page.leadKey({ ...link, lifeHours: 24 })).toBe('pay_lead_hours');
+		expect(page.leadParams({ ...link, lifeHours: 24 })).toEqual({
+			number: 'ST-2611-100002',
+			until: '2 Dec, 17:11',
+			hours: 24,
+		});
+		expect(page.leadKey({ ...link, lifeHours: 168 })).toBe('pay_lead');
+		expect(page.leadKey({ ...link, lifeHours: null })).toBe('pay_lead');
+		expect(page.leadKey(link)).toBe('pay_lead');
+		expect(page.leadParams(link)).toMatchObject({ hours: null });
+	});
+
 	it('sends the shopper to the gateway only when Pay is pressed', () => {
 		const { page, assign } = render('tok-1');
 		page.pay('https://pay.example/start');

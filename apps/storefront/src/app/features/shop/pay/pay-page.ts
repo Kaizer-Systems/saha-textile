@@ -14,6 +14,13 @@ import { payRestTail, type RateChange, refusalParams, shopMoney } from '@feature
 
 import type { CheckoutWallet } from '@saha-textile/contracts';
 
+/** The pay page's top line: the order, the link's end and, for a £ or $ link, the hours its price holds. */
+interface PayLead {
+	orderNumber: string;
+	expiresAt: string;
+	lifeHours?: number | null;
+}
+
 /**
  * Wallet brief W5 on the pay page: the popup's figures, in the link's currency. A link keeps its own rate (owner,
  * 1 Dec), so the popup comes up when the wallet changed while the page was open (`walletChanged`), or when staff sent
@@ -41,10 +48,7 @@ export interface PayRateChange extends RateChange {
 							<div class="title-header mb-3">
 								<h2 class="mb-1">{{ 'pay_title' | transloco }}</h2>
 								<p class="text-content mb-0">
-									{{
-										'pay_lead'
-											| transloco: { number: page.orderNumber, until: until(page.expiresAt) }
-									}}
+									{{ leadKey(page) | transloco: leadParams(page) }}
 								</p>
 							</div>
 							<div class="row g-sm-4 g-3">
@@ -465,6 +469,18 @@ export class PayPage {
 	payShown(amount: number): number {
 		const wallet = this.walletUsed() ? this.wallet() : null;
 		return wallet && wallet.toPay === 0 ? wallet.takes : this.toPay(amount);
+	}
+
+	/**
+	 * The top line: a £ or $ link names the hours its one price holds (owner, 1 Dec: "24 hours"), its end in India time.
+	 * A rupee link, or one sent before that rule (days, not hours), names its end only.
+	 */
+	leadKey(page: PayLead): string {
+		return page.lifeHours && page.lifeHours <= 72 ? 'pay_lead_hours' : 'pay_lead';
+	}
+
+	leadParams(page: PayLead): Record<string, unknown> {
+		return { number: page.orderNumber, until: this.until(page.expiresAt), hours: page.lifeHours ?? null };
 	}
 
 	until(at: string): string {

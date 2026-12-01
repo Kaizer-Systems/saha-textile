@@ -67,7 +67,12 @@ export class Cart {
 		return item.unit_price ?? (item.variation ? item.variation.sale_price : item.product.sale_price);
 	}
 	public confettiItems = Array.from({ length: 150 }, (_, index) => index);
-	public confetti: number = 0;
+	/**
+	 * The free-shipping confetti: 0 not yet, 1 falling, 2 done. A signal, because its 4.5 s timer is no template event
+	 * and Angular 22 views redraw only for one or a signal: as a plain number the layer never left, and it sat over the
+	 * open side panel taking its clicks (Checkout did nothing; 1 Dec 2026).
+	 */
+	readonly confetti = signal(0);
 	public loader: boolean = false;
 
 	constructor() {
@@ -98,14 +103,12 @@ export class Cart {
 			this.shippingCal = (this.cartTotal * 100) / this.shippingFreeAmt;
 			if (this.shippingCal > 100) {
 				this.shippingCal = 100;
-				if (this.confetti == 0) {
-					this.confetti = 1;
-					setTimeout(() => {
-						this.confetti = 2;
-					}, 4500);
+				if (this.confetti() === 0) {
+					this.confetti.set(1);
+					setTimeout(() => this.confetti.set(2), 4500);
 				}
 			} else {
-				this.confetti = 0;
+				this.confetti.set(0);
 			}
 		});
 	}

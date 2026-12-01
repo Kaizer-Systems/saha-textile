@@ -293,7 +293,7 @@
 <!-- Free Shipping Celebration -->
 <div
 	class="confetti-wrapper"
-	[class.show]="confetti === 1 && (sidebarCartOpen$ | async)"
+	[class.show]="confetti() === 1 && (sidebarCartOpen$ | async)"
 >
 	@for (item of confettiItems; track item) {
 	<div class="confetti-{{item}}"></div>

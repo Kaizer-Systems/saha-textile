@@ -61,8 +61,10 @@
 }
 
 // The currency change's cover (loader brief version 3, as drawn): the page stays faintly in view behind the loader,
-// in the shop's own surface colour, light or dark.
-.loader-wrapper.loader-veil {
+// in the shop's own surface colour, light or dark. The dark theme paints every `.dark .loader-wrapper` solid
+// (#2a2d2d) and loads after this file, so the veil names `.dark` too, to outweigh it there.
+.loader-wrapper.loader-veil,
+.dark .loader-wrapper.loader-veil {
 	background-color: color-mix(in srgb, var(--st-surface) 85%, transparent);
 }
 

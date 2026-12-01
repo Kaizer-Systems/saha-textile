@@ -4502,6 +4502,9 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   (joined by 31 March and not left before 1 March). The ledger module now provides the employee store too (its factory
   moved to `payroll/employee-store.ts`, still exported from the payroll module). Tests: year close (both sides of the
   March edges), the proprietorship and salary accuracy runs with the whole app booted. Portal accounts/year-close.
+- 2026-12-01 — [DONE] **Settings › Payment methods: the fee card lists every supplier, not only the first 100 (H9).**
+  The "Fee invoices from" list reads every page of the supplier list (100 a page, the API's largest), with no change
+  on the screen. The page's one uncovered branch (a row taking its places from the level above sends none) is tested.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

@@ -114,7 +114,14 @@ const ROWS: PaymentMethodRowView[] = [
 ];
 
 function setup(
-	options: { permissions?: string[]; fail?: unknown; open?: string; view?: Record<string, unknown> } = {},
+	options: {
+		permissions?: string[];
+		fail?: unknown;
+		open?: string;
+		view?: Record<string, unknown>;
+		/** H9: how many suppliers the API holds (one per page past the first 100). */
+		suppliers?: number;
+	} = {},
 ) {
 	const notifier = { showError: vi.fn(), showSuccess: vi.fn() };
 	const answer = () =>
@@ -170,8 +177,20 @@ function setup(
 			{
 				provide: PurchasingGateway,
 				useValue: {
-					suppliers: () =>
-						of({ items: [{ id: 'sup_pine', legalName: 'Pine Labs Pvt Ltd', stateName: 'Maharashtra' }] }),
+					suppliers: (query: { page: number }) =>
+						of({
+							items:
+								query.page === 1
+									? [{ id: 'sup_pine', legalName: 'Pine Labs Pvt Ltd', stateName: 'Maharashtra' }]
+									: [
+											{
+												id: `sup_${query.page}`,
+												legalName: `Courier ${query.page}`,
+												stateName: 'Odisha',
+											},
+										],
+							total: options.suppliers ?? 1,
+						}),
 				},
 			},
 			{
@@ -372,6 +391,8 @@ describe('the side card (F2)', () => {
 		);
 		page.edit(ROWS[0] as PaymentMethodRowView);
 		expect(page.form()).toMatchObject({ system: true, ownPlaces: false, ownCharges: false, takenAt: TAKEN });
+		// A row that takes its places from the level above sends none of its own.
+		expect(page.write(page.form() as never).usedAt).toBeNull();
 		const upi = row({ id: 'gpay', kind: 'upi', parentId: 'upi', upiId: 'shop@okhdfc', depth: 1 });
 		page.edit(upi);
 		expect(page.write(page.form() as never).upiId).toBe('shop@okhdfc');
@@ -577,5 +598,12 @@ describe('who sends a provider’s fee invoices (brief 26 revision 10, H9)', () 
 			chargesLedgerId: null,
 			version: 0,
 		});
+	});
+
+	it('lists every supplier, past the API’s 100 a page', async () => {
+		const { page } = await loaded({ suppliers: 250 });
+		page.openFees(ROWS.find((r) => r.id === 'pine') as PaymentMethodRowView);
+		await vi.waitFor(() => expect(page.feeSuppliers()).toHaveLength(3));
+		expect(page.feeSuppliers().map((s) => s.id)).toEqual(['sup_pine', 'sup_2', 'sup_3']);
 	});
 });

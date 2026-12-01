@@ -25,6 +25,7 @@ import type {
 	PaymentMethodRowView,
 	PaymentMethodWrite,
 	PaymentTakenAt,
+	SupplierListResponse,
 } from '@saha-textile/contracts';
 
 /** The day in India, for a bank's "from" date. */
@@ -103,7 +104,7 @@ const blank = (parent: PaymentMethodRowView | null): MethodForm => ({
  * (methods of a fixed kind holding machines, QR codes or couriers as deep as needed), built from the chart of
  * accounts' tree and side card with revision 8's Pays into, Money waits in and Charges we expect rows.
  */
-/** H9: the suppliers a provider's fee invoices can come from, as many as one page of the API holds. */
+/** H9: the suppliers a provider's fee invoices can come from: every one, a page of the API's largest at a time. */
 const FEE_SUPPLIERS = { filter: 'all', page: 1, pageSize: 100 } as const;
 
 @Component({
@@ -205,7 +206,13 @@ export class PaymentMethodsPage {
 	private readonly purchasing = inject(PurchasingGateway);
 	private readonly suppliersQuery = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.suppliers, 'list', FEE_SUPPLIERS],
-		queryFn: () => firstValueFrom(this.purchasing.suppliers(FEE_SUPPLIERS)),
+		queryFn: async () => {
+			const first = await firstValueFrom(this.purchasing.suppliers(FEE_SUPPLIERS));
+			const rest: Promise<SupplierListResponse>[] = [];
+			for (let page = 2; page <= Math.ceil(first.total / FEE_SUPPLIERS.pageSize); page++)
+				rest.push(firstValueFrom(this.purchasing.suppliers({ ...FEE_SUPPLIERS, page })));
+			return { ...first, items: [...first.items, ...(await Promise.all(rest)).flatMap((r) => r.items)] };
+		},
 		enabled: !!this.fees(),
 	}));
 	readonly feeSuppliers = computed(() => this.suppliersQuery.data()?.items ?? []);

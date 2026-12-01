@@ -198,13 +198,13 @@ describe('expired payment requests: the remaining cases', () => {
 		vi.stubEnv('VITEST', '');
 		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '');
 		const requests = { listExpired: vi.fn(async () => []) };
-		const sweep = new PaymentRequestSweep({} as never, requests as never, {} as never);
+		const sweep = new PaymentRequestSweep({} as never, requests as never, {} as never, {} as never);
 		sweep.onApplicationBootstrap();
 		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
 		expect(requests.listExpired).toHaveBeenCalled();
 		sweep.onApplicationShutdown();
 		vi.stubEnv('SAHA_TEXTILE_DOCUMENTATION_BUILD', '1');
-		const quiet = new PaymentRequestSweep({} as never, requests as never, {} as never);
+		const quiet = new PaymentRequestSweep({} as never, requests as never, {} as never, {} as never);
 		quiet.onApplicationBootstrap();
 		quiet.onApplicationShutdown();
 	});
@@ -221,7 +221,7 @@ describe('expired payment requests: the remaining cases', () => {
 			get: vi.fn().mockRejectedValueOnce(new Error('order gone')).mockRejectedValueOnce('not an error'),
 		};
 		const transactions = { withTransaction: (work: (context: object) => Promise<unknown>) => work({}) };
-		const sweep = new PaymentRequestSweep(orders as never, requests as never, transactions as never);
+		const sweep = new PaymentRequestSweep(orders as never, requests as never, transactions as never, {} as never);
 		expect(await sweep.sweep()).toBe(0);
 		requests.listExpired.mockRejectedValueOnce(new Error('database down'));
 		expect(await sweep.sweep()).toBe(0);

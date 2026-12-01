@@ -4,7 +4,6 @@ import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ConsentStore } from '@core/consent/consent.store';
 import { SettingService } from '@data-access/services/setting.service';
 
 import { LoaderStore } from './loader.store';
@@ -49,17 +48,12 @@ describe('LoaderStore', () => {
 });
 
 describe('SettingStore', () => {
-	const setup = (
-		values: unknown = { general: { default_currency: { code: 'INR' } } },
-		platform = 'browser',
-		functional = true,
-	) => {
+	const setup = (values: unknown = { general: { default_currency: { code: 'INR' } } }, platform = 'browser') => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
 				{ provide: SettingService, useValue: { getSettingOption: () => of({ values }) } },
 				{ provide: PLATFORM_ID, useValue: platform },
-				{ provide: ConsentStore, useValue: { allows: () => functional } },
 			],
 		});
 		return TestBed.inject(SettingStore);
@@ -83,9 +77,9 @@ describe('SettingStore', () => {
 		expect(setup().selectedCurrency()).toEqual({ code: 'USD' });
 	});
 
-	it('forgets a chosen currency without consent', () => {
-		setup(undefined, 'browser', false).setCurrency({ code: 'USD' } as never);
-		expect(localStorage.getItem('selectedCurrency')).toBeNull();
+	it('keeps a chosen currency whatever the cookie choice, since the shopper picked it (strictly necessary)', () => {
+		setup().setCurrency({ code: 'USD' } as never);
+		expect(JSON.parse(localStorage.getItem('selectedCurrency') ?? '{}')).toEqual({ code: 'USD' });
 	});
 
 	it('has no currency when the settings name none', () => {

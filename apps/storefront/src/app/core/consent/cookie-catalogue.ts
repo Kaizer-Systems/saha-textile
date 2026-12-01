@@ -1,9 +1,12 @@
 /**
  * Every cookie and stored item the shop uses, in one list. The Cookie settings popup draws from
- * it, so what shoppers read cannot drift from what the code does. Adding a tool to an empty
- * category turns its switch on: change `COOKIE_POLICY_VERSION` then, so everyone is asked again.
+ * it, so what shoppers read cannot drift from what the code does.
+ *
+ * Any change to a line item, or a new one, raises `COOKIE_POLICY_VERSION` in the same release, so the box asks every
+ * visitor again (owner, 1 Dec 2026): a new item, an item moved between categories or kept differently on refusal, and
+ * new words for what an item does or how long it stays. cookie-catalogue.spec.ts fails until the version is raised.
  */
-export const COOKIE_POLICY_VERSION = '2026-11-10';
+export const COOKIE_POLICY_VERSION = '2026-12-01';
 
 /**
  * Set on `<html>` by the page head, before the first paint, for a visitor with no decision under this policy: the
@@ -32,6 +35,8 @@ export const NECESSARY_ITEMS: readonly CookieItem[] = [
 	{ name: 'st_csrf', purpose: 'cookie_item_csrf', keptFor: 'cookie_kept_visit' },
 	{ name: 'st_guest, ngrx_cart', purpose: 'cookie_item_cart', keptFor: 'cookie_kept_cart' },
 	{ name: 'st_wishlist, st_compare', purpose: 'cookie_item_lists', keptFor: 'cookie_kept_browser' },
+	// The shopper picks it, and the switch could not work without it (owner, 1 Dec 2026).
+	{ name: 'selectedCurrency', purpose: 'cookie_item_currency', keptFor: 'cookie_kept_cleared' },
 	{ name: 'st_consent', purpose: 'cookie_item_consent', keptFor: 'cookie_kept_year' },
 	{ name: 'sw.js', purpose: 'cookie_item_app', keptFor: 'cookie_kept_cleared' },
 	{ name: 'Google, Facebook', purpose: 'cookie_item_sign_in', keptFor: 'cookie_kept_by_them' },
@@ -40,7 +45,6 @@ export const NECESSARY_ITEMS: readonly CookieItem[] = [
 export const FUNCTIONAL_ITEMS: readonly CookieItem[] = [
 	{ name: 'st_locale', purpose: 'cookie_item_language', keptFor: 'cookie_kept_year' },
 	{ name: 'st_theme', purpose: 'cookie_item_theme', keptFor: 'cookie_kept_year' },
-	{ name: 'selectedCurrency', purpose: 'cookie_item_currency', keptFor: 'cookie_kept_cleared' },
 	{ name: 'st_recent', purpose: 'cookie_item_recent', keptFor: 'cookie_kept_cleared' },
 	{ name: 'st_search', purpose: 'cookie_item_search', keptFor: 'cookie_kept_cleared' },
 	{ name: 'st_newsletter', purpose: 'cookie_item_newsletter', keptFor: 'cookie_kept_newsletter' },
@@ -54,6 +58,6 @@ export const EMPTY_CATEGORIES: readonly OptionalCategory[] = ['analytics', 'targ
 
 /** What a refusal removes. Anything optional stored in the browser belongs here. */
 export const OPTIONAL_COOKIES: readonly string[] = ['st_locale', 'st_newsletter', 'st_events'];
-export const OPTIONAL_STORAGE: readonly string[] = ['st_recent', 'st_search', 'selectedCurrency'];
+export const OPTIONAL_STORAGE: readonly string[] = ['st_recent', 'st_search'];
 /** Functional cookies a refusal shortens to this visit instead of removing (the light/dark choice). */
 export const VISIT_ONLY_WHEN_REFUSED: readonly string[] = ['st_theme'];

@@ -109,7 +109,8 @@ describe('ConsentStore', () => {
 		expect(written[0]).not.toContain('Secure');
 		expect(written.slice(1).join()).toContain('st_locale=; Max-Age=0');
 		expect(written.slice(1).join()).toContain('st_newsletter=; Max-Age=0');
-		expect(removed).toEqual(['st_recent', 'st_search', 'selectedCurrency']);
+		// The currency the shopper picked is strictly necessary and stays.
+		expect(removed).toEqual(['st_recent', 'st_search']);
 	});
 
 	it('keeps one id across changes of mind', () => {

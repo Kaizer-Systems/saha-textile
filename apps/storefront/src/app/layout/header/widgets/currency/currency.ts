@@ -41,7 +41,7 @@ export class Currency {
 
 	selectCurrency(currency: ICurrency): void {
 		this.open.set(false);
-		// Persisted to localStorage inside the store so it survives the reload.
+		// Saved to localStorage inside the store, whatever the cookie choice, so it survives the reload.
 		this.settingStore.setCurrency(currency);
 		if (isPlatformBrowser(this.platformId)) {
 			this.document.location.reload();

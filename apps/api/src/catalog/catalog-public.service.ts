@@ -802,6 +802,12 @@ export class CatalogPublicService {
 	private card(product: Product, rows: ProductVariant[], assets: Map<string, MediaAsset>): CatalogCard {
 		const read = productReadModel(product, rows);
 		const primary = productGallery(product)[0];
+		// As the product page: variants exist when a group is a variation axis, and add-ons are their own groups.
+		const roles = new Set(
+			(product.optionGroups.length ? product.optionGroups : groupsFromAttributes(product)).map(
+				(group) => group.semanticRole,
+			),
+		);
 		return CatalogCard.parse({
 			id: product.id,
 			slug: product.slug,
@@ -815,6 +821,7 @@ export class CatalogPublicService {
 			inStock: read.sellable > 0 || read.madeToOrder,
 			madeToOrder: read.madeToOrder,
 			soldBy: product.soldBy,
+			hasOptions: (roles.has('variation_axis') && rows.length > 0) || roles.has('named_add_on'),
 		});
 	}
 

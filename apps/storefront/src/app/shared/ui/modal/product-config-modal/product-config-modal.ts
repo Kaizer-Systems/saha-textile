@@ -93,8 +93,12 @@ export class ProductConfigModal {
 	openModal(line?: ICart | null) {
 		if (!isPlatformBrowser(this.platformId)) return;
 		if (!line) {
-			// A card carries no metre rules: read the product page first for fabric (M01).
-			if (this.product().sold_by === 'metre' && !this.product().metre_rule) {
+			const card = this.product();
+			// A card carries no metre rules (M01), variants or add-ons, only that they exist: read the product page first.
+			const bare =
+				(card.sold_by === 'metre' && !card.metre_rule) ||
+				(!!card.has_options && !card.attributes?.length && !card.addon_groups?.length);
+			if (bare) {
 				this.productService.getProductPage(this.product().slug).subscribe((product) => {
 					this.fullProduct.set(product);
 					this.show(null);

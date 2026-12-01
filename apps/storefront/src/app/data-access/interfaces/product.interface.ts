@@ -59,6 +59,8 @@ export interface IProduct {
 	sold_by?: 'piece' | 'metre';
 	/** A set's card (bundle builder brief G02): its pieces, and whether the shopper must choose before adding. */
 	set_card?: { pieces: number; choose: boolean } | null;
+	/** A listing card's product with a variant or add-on to pick first: its Add opens the options popup. */
+	has_options?: boolean;
 	/** Made to order keeps selling whatever the stock (no length limit for fabric). */
 	made_to_order?: boolean;
 	/** The metre rules (shortest cut, step, quick lengths, width) of a metre product. */

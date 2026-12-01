@@ -44,6 +44,11 @@ export const CatalogCard = z
 		/** Fabric by the metre shows "/ m" after its price (M6). */
 		soldBy: z.enum(['piece', 'metre']).default('piece'),
 		/**
+		 * The shopper picks something first, a variant (colour, border) or an add-on: the card's Add opens the
+		 * options popup, since the cart refuses a variant product added without its variant.
+		 */
+		hasOptions: z.boolean().default(false),
+		/**
 		 * A set's card (bundle builder brief G02, approved 2026-11-22): how many pieces, and whether the shopper must
 		 * choose (a choice level, a size, a free item to pick). A fixed set adds straight from its card.
 		 */

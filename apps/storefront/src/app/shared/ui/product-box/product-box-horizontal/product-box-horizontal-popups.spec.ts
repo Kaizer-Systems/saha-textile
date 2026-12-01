@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -12,10 +12,14 @@ import { QUICK_VIEW_OPTIONS, QuickView } from '@shared/ui/modal/quick-view/quick
 
 import { ProductBoxHorizontal } from './product-box-horizontal';
 
-/** Stands in for the options popup, drawn once a card's options are asked for. */
+/**
+ * Stands in for the options popup, drawn once a card's options are asked for. Like the real one, opening it reads
+ * the product it was handed, which fails (NG0950) while that has not been set yet.
+ */
 @Component({ selector: 'app-config-popup', template: '' })
 class ConfigPopup {
-	readonly openModal = vi.fn();
+	readonly product = input.required<unknown>();
+	readonly openModal = vi.fn(() => this.product());
 }
 
 const render = (product?: unknown) => {
@@ -31,7 +35,12 @@ const render = (product?: unknown) => {
 		],
 	});
 	TestBed.overrideComponent(ProductBoxHorizontal, {
-		set: { imports: [ConfigPopup], template: '@if (asked().config) { <app-config-popup #configModal /> }' },
+		set: {
+			imports: [ConfigPopup],
+			// As the card: the popup's code loads on first ask (`@defer`), so it is found before its product is set.
+			template:
+				'@if (asked().config) { @defer (on immediate) { <app-config-popup #configModal [product]="product()" /> } }',
+		},
 	});
 	const fixture = TestBed.createComponent(ProductBoxHorizontal);
 	if (product) fixture.componentRef.setInput('product', product);
@@ -53,13 +62,16 @@ describe('ProductBoxHorizontal: pop-ups', () => {
 		expect(view.slug()).toBe('red-saree');
 	});
 
-	it('draws the options popup on first ask and opens it once drawn, then straight away', () => {
-		const { fixture, box } = render({ id: 1, slug: 'red-saree' });
+	it('draws the options popup on first ask and opens it once drawn with its product, then straight away', async () => {
+		const product = { id: 1, slug: 'red-saree' };
+		const { fixture, box } = render(product);
 		box.openConfig();
 		expect(box.asked().config).toBe(true);
 		fixture.detectChanges();
+		await fixture.whenStable();
 		const popup = box.configModal() as unknown as ConfigPopup;
 		expect(popup.openModal).toHaveBeenCalledOnce();
+		expect(popup.openModal).toHaveReturnedWith(product);
 		box.openConfig();
 		expect(popup.openModal).toHaveBeenCalledTimes(2);
 	});

@@ -93,3 +93,21 @@ describe('ProductConfigModal: fabric sold by the metre', () => {
 		expect(box.value).toBe('3.2 m');
 	});
 });
+
+describe('ProductConfigModal: a card with options', () => {
+	it('reads the product page first for a card with variants or add-ons to pick, and only then', () => {
+		const attributes = [{ id: 1, name: 'Colour' }];
+		const card = render({ has_options: true, variations: [] }, { attributes });
+		card.modal.openModal();
+		expect(card.getProductPage).toHaveBeenCalledWith('muslin');
+		expect(card.open).toHaveBeenCalledOnce();
+		expect(card.modal.configProduct().attributes).toEqual(attributes);
+		// The product page's own product already carries its options; a card without options has none to read.
+		for (const own of [{ has_options: true, attributes }, { has_options: true, addon_groups: [{}] }, {}]) {
+			const shown = render(own);
+			shown.modal.openModal();
+			expect(shown.getProductPage).not.toHaveBeenCalled();
+			expect(shown.open).toHaveBeenCalledOnce();
+		}
+	});
+});

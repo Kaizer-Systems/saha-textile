@@ -114,6 +114,11 @@ describe('cardToProduct', () => {
 		).toBe(900);
 	});
 
+	it('says whether the product has a variant or add-on to pick first', () => {
+		expect(cardToProduct(card()).has_options).toBe(false);
+		expect(cardToProduct(card({ hasOptions: true })).has_options).toBe(true);
+	});
+
 	it('shows a range as two variations', () => {
 		const product = cardToProduct(card({ price: { kind: 'range', minINR: 100, maxINR: 300 } }));
 		expect(product).toMatchObject({ price: 300, sale_price: 100 });

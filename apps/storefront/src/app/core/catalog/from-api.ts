@@ -45,6 +45,8 @@ export interface ApiCard {
 	inStock: boolean;
 	madeToOrder: boolean;
 	soldBy?: 'piece' | 'metre';
+	/** A variant or add-on to pick before it goes in the cart. */
+	hasOptions?: boolean;
 	/** A set's card (bundle builder brief G02): its pieces, and whether the shopper must choose. */
 	set?: { pieces: number; choose: boolean } | null;
 }
@@ -282,6 +284,7 @@ export function cardToProduct(card: ApiCard): IProduct {
 		product_thumbnail: attachment(card.image, card.id),
 		sold_by: card.soldBy ?? 'piece',
 		set_card: card.set ?? null,
+		has_options: card.hasOptions ?? false,
 		variations,
 		categories: [],
 		related_products: [],

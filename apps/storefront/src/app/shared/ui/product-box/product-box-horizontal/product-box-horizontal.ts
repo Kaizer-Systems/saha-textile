@@ -1,4 +1,15 @@
-import { Component, computed, effect, inject, viewChild, input, signal, untracked } from '@angular/core';
+import {
+	afterNextRender,
+	Component,
+	computed,
+	effect,
+	inject,
+	Injector,
+	viewChild,
+	input,
+	signal,
+	untracked,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -46,6 +57,7 @@ export class ProductBoxHorizontal {
 	private readonly compare = inject(CompareStore);
 	private cartFacade = inject(CartFacade);
 	private readonly modals = inject(NgbModal);
+	private readonly injector = inject(Injector);
 
 	// TODO: Skipped for migration because:
 	//  This input is used in a control flow expression (e.g. `@if` or `*ngIf`)
@@ -91,7 +103,9 @@ export class ProductBoxHorizontal {
 			untracked(() => {
 				if (this.opening === 'config' && options) {
 					this.opening = null;
-					options.openModal();
+					// The popup is found before its product is handed to it: opening it now read no product (NG0950),
+					// so a card's first Add did nothing. Open it once it has been drawn with its product.
+					afterNextRender(() => options.openModal(), { injector: this.injector });
 				}
 			});
 		});
@@ -130,6 +144,8 @@ export class ProductBoxHorizontal {
 		if (!product) return false;
 		return (
 			!!(product.attributes?.length && product.variations?.length) ||
+			// A listing card carries no variants or add-ons, only that there is something to pick.
+			!!product.has_options ||
 			!!product.addon_groups?.length ||
 			!!product.bundle ||
 			// A set with something to choose opens its choices (G02); a fixed set adds straight away.

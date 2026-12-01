@@ -66,6 +66,9 @@ describe('ProductBoxHorizontal', () => {
 		[{ attributes: [{}], variations: [{}] }, true],
 		[{ addon_groups: [{}] }, true],
 		[{ bundle: {} }, true],
+		// A listing card: no variants or add-ons on it, only that the product has some (colour, border).
+		[{ has_options: true, variations: [] }, true],
+		[{ has_options: false }, false],
 	])('decides whether %j needs a configurator', (product, expected) => {
 		expect(render().box.isConfigurable(product as never)).toBe(expected);
 	});

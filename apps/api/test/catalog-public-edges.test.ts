@@ -1450,3 +1450,44 @@ describe('variant photos, a set card that cannot be read, and a share picture of
 		expect(page.shareImageUrl).toBe('https://cdn.test/k/m1');
 	});
 });
+
+describe('card options', () => {
+	const axis = {
+		attributeCode: 'colour',
+		label: { en: 'Colour' },
+		semanticRole: 'variation_axis',
+		displayStyle: 'color_swatch',
+		terms: [{ code: 'red', label: { en: 'Red' } }],
+	};
+	const addOn = {
+		attributeCode: 'fall',
+		label: { en: 'Fall and pico' },
+		semanticRole: 'named_add_on',
+		displayStyle: 'rectangle',
+		defaultTermCode: 'none',
+		terms: [{ code: 'none', label: { en: 'None' }, isBase: true }],
+	};
+	const hasOptions = async (overrides: Record<string, unknown>, variants: Variant[] = [variant()]) =>
+		(await build({ rows: [product(overrides)], variants }).service.cardsForIds(['prd_1']))[0]?.hasOptions;
+
+	it('says a product with variants to pick has options, as the cart needs one picked', async () => {
+		expect(await hasOptions({ optionGroups: [axis] })).toBe(true);
+		// Products saved before option groups: an attribute used for variations is the axis.
+		const colour = {
+			code: 'colour',
+			label: { en: 'Colour' },
+			usedForVariations: true,
+			terms: [{ code: 'red', label: { en: 'Red' } }],
+		};
+		expect(await hasOptions({ attributes: [colour] })).toBe(true);
+	});
+
+	it('says an add-on is an option too, with or without variants', async () => {
+		expect(await hasOptions({ optionGroups: [addOn] }, [])).toBe(true);
+	});
+
+	it('has none for a plain product, or a variant axis with no variants to sell', async () => {
+		expect(await hasOptions({})).toBe(false);
+		expect(await hasOptions({ optionGroups: [axis] }, [])).toBe(false);
+	});
+});

@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseGateway } from '@core/accounts/year-close.gateway';
+import { CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -150,6 +151,7 @@ function mount(view: unknown, gateway: Record<string, unknown> = {}, permissions
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: YearCloseGateway, useValue: calls },
+			{ provide: CompanyGateway, useValue: { profile: () => of({ booksStartOn: null }) } },
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({ year: '2025-26' })) } },

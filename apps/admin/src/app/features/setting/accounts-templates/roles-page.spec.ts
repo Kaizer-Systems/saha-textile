@@ -85,6 +85,33 @@ function setup(options: { fail?: unknown; permissions?: string[]; rows?: unknown
 }
 
 describe('roles in the books (AT4)', () => {
+	it('names each role in words as drawn, and reads one without words from its key (browser check, 2 Dec)', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				RolesPage,
+				TranslocoTestingModule.forRoot({
+					langs: { en: { ar_role_customer_advances: 'Customer advance' } },
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+					preloadLangs: true,
+				}),
+			],
+			providers: [
+				provideRouter([]),
+				provideTanStackQuery(new QueryClient()),
+				{ provide: AccountsTemplatesGateway, useValue: { roles: () => of([]) } },
+				{ provide: LedgerGateway, useValue: { chart: () => of({ groups: [], ledgers: [] }) } },
+				{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
+				{ provide: AuthStore, useValue: { permissions: signal([]) } },
+			],
+		});
+		const page = TestBed.createComponent(RolesPage).componentInstance;
+		expect([page.roleName('customer_advances'), page.roleName('gateway_clearing_ccavenue')]).toEqual([
+			'Customer advance',
+			'Gateway clearing ccavenue',
+		]);
+	});
+
 	it('lists each role, who plays it and the template that set it, and counts the problems', async () => {
 		const { fixture, page } = setup();
 		expect([page.problems(), page.choices()]).toEqual([0, []]);
@@ -94,6 +121,7 @@ describe('roles in the books (AT4)', () => {
 		fixture.detectChanges();
 		expect(page.problems()).toBe(1);
 		expect(page.usedBy(rows[0] as never)).toBe('en.ar_doc_paymentVoucher, en.ar_doc_supplierPayment');
+		// Roles in words as drawn; a role with no words of its own reads from its key (browser check, 2 Dec).
 		const readOnly = setup({ permissions: [], rows: [rows[0], rows[2]] });
 		readOnly.fixture.detectChanges();
 		await vi.waitFor(() => expect(readOnly.page.roles.data()).toBeTruthy());

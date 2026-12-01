@@ -388,6 +388,7 @@ function blockHtml(
 	brand: RenderBrand,
 	formatName: string,
 	title: DocumentBlock | null,
+	computerMade = false,
 ): string {
 	switch (block.type) {
 		case 'brand':
@@ -455,7 +456,9 @@ function blockHtml(
 					: '';
 			// A document with no number of its own (a revision letter) names only its format.
 			const named = data.number ? `${e(data.number)} · ${e(formatName)}` : e(formatName);
-			return `<footer class="dz-foot"><span>This is a computer-generated document.</span>${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
+			// A payslip whose signature block already says it is computer-made doesn't say so twice (browser check, 2 Dec).
+			const generated = computerMade ? '' : '<span>This is a computer-generated document.</span>';
+			return `<footer class="dz-foot">${generated}${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
 		}
 	}
 }
@@ -487,13 +490,14 @@ export function documentHtml(
 			.replace(/[\r\n]+/g, ' ');
 	const running = `@top-left{content:"${cssText(`${data.title} ${data.number}`)}";font-size:7.5pt;font-weight:700;color:#3e4c59}@top-right{content:"${cssText(data.seller.name)}";font-size:7.5pt;color:#7b8794}`;
 	const colour = brand.themeColor ?? '#0e6b5c';
+	const computerMade = visible.some((block) => block.type === 'signature' && has(block, 'computerMade'));
 	const parts: string[] = [];
 	for (let at = 0; at < visible.length; at += 1) {
 		const block = visible[at]!;
 		// A title right after the brand sits on its right, as drawn (F05); on its own it prints full width.
 		const next = visible[at + 1];
 		const title = block.type === 'brand' && next?.type === 'title' ? next : null;
-		parts.push(blockHtml(block, data, brand, format.name, title));
+		parts.push(blockHtml(block, data, brand, format.name, title, computerMade));
 		if (title) at += 1;
 	}
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(`${data.title} ${data.number}`)}</title>

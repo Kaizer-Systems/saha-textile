@@ -10,7 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { booksWords } from '@core/accounts/books-refusal';
 import { ConvertGateway } from '@core/accounts/convert.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { drCr } from '@features/accounts/ledger-helpers';
 import { askConfirm } from '@features/purchasing/shared/popups';
@@ -62,6 +62,8 @@ export class ConvertPage {
 	readonly kind = signal<BusinessKind | ''>('');
 	readonly lastDay = signal(lastMonthEnd());
 	readonly preview = signal<ConvertPreview | null>(null);
+	/** The opening voucher's day in words, "1 Dec 2026" (browser check, 2 Dec). */
+	readonly day = shortDate;
 	/** Per row: `id:<ledgerId>`, `key:<key>` or `new`. */
 	readonly choice = signal<Readonly<Record<string, string>>>({});
 	readonly names = signal<Readonly<Record<string, string>>>({});

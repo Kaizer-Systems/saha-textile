@@ -57,9 +57,9 @@
 									href="javascript:void(0)"
 									(click)="open(lockModal, m)"
 								>
-									{{ m }}
+									{{ monthWords(m) }}
 								</a>
-								} @else { {{ m }} }
+								} @else { {{ monthWords(m) }} }
 							</td>
 							@for (c of columns; track c.key) {
 							<td>
@@ -113,7 +113,7 @@
 	let-modal
 >
 	<div class="modal-header">
-		<h5 class="mb-0">{{ 'accounts_lock_title' | transloco: { month: lockMonth() } }}</h5>
+		<h5 class="mb-0">{{ 'accounts_lock_title' | transloco: { month: monthWords(lockMonth()) } }}</h5>
 		<button
 			type="button"
 			class="btn btn-close"
@@ -135,7 +135,7 @@
 			(ngModelChange)="lockMonth.set($event)"
 		>
 			@for (m of months(); track m) {
-			<option [value]="m">{{ m }}</option>
+			<option [value]="m">{{ monthWords(m) }}</option>
 			}
 		</select>
 		<b class="d-block mb-1">{{ 'accounts_parts' | transloco }}</b>
@@ -256,7 +256,7 @@
 	let-modal
 >
 	<div class="modal-header">
-		<h5 class="mb-0">{{ 'accounts_gst_mark_title' | transloco: { month: fileMonth() } }}</h5>
+		<h5 class="mb-0">{{ 'accounts_gst_mark_title' | transloco: { month: monthWords(fileMonth()) } }}</h5>
 		<button
 			type="button"
 			class="btn btn-close"
@@ -345,7 +345,8 @@
 				<i class="ri-lock-line me-1"></i>
 				<b>{{ 'accounts_gst_change_lock' | transloco }}</b>
 				<div class="text-muted">
-					{{ 'accounts_gst_change_lock_body' | transloco: { month: fileMonth(), gstin: fileGstin() } }}
+					{{ 'accounts_gst_change_lock_body' | transloco: { month: monthWords(fileMonth()), gstin: fileGstin()
+					} }}
 				</div>
 			</li>
 			<li class="border-bottom py-2">

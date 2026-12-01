@@ -40,9 +40,14 @@
 					<td>
 						@if (m.off) {
 						<span class="small">{{ 'counter_method_needs_bank' | transloco }}</span>
-						} @else if (!m.instruments.length) {
+						} @else if (m.kind === 'cash') {
+						<!-- K4 draws cash with a dash only: it goes into the till's sheet, never a bank. -->
+						— } @else if (!m.instruments.length) {
 						<!-- Revision 11 (L2, K4): no machine here, so it posts to the method's own bank. -->
-						— <span class="small text-muted">{{ 'counter_posts_to_method' | transloco: { name: m.name.en } }}</span>
+						—
+						<span class="small text-muted">
+							{{ 'counter_posts_to_method' | transloco: { name: m.name.en } }}
+						</span>
 						} @else if (only) {
 						<span class="small">{{ 'counter_only_one' | transloco: { name: only } }}</span>
 						} @else {
@@ -269,7 +274,8 @@
 				<b>{{ 'counter_effect_stock_title' | transloco }}</b>
 				<span class="text-muted">· inventoryLedger</span>
 				<span class="d-block">
-					{{ 'counter_effect_stock' | transloco: { count: d.pieces, store: d.store.name } }}
+					{{ (d.pieces === 1 ? 'counter_effect_stock_one' : 'counter_effect_stock') | transloco: { count:
+					d.pieces, store: d.store.name } }}
 				</span>
 			</div>
 		</li>

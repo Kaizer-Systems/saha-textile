@@ -8,10 +8,11 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { YearCloseGateway } from '@core/accounts/year-close.gateway';
+import { CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { YearClosePage, checkIcon, lastEndedYear, yearChoices, yearLabel } from './year-close-page';
+import { YearClosePage, checkIcon, lastEndedYear, openingYear, yearChoices, yearLabel } from './year-close-page';
 
 /** Close the year (accounts brief T3): the ten checks, the closing entries, and the year locked. */
 
@@ -79,7 +80,10 @@ const CLOSED = {
 	closedBy: 'u1',
 };
 
-function mount(gateway: Record<string, unknown> = {}, options: { year?: string; permissions?: string[] } = {}) {
+function mount(
+	gateway: Record<string, unknown> = {},
+	options: { year?: string; permissions?: string[]; booksStartOn?: string | null } = {},
+) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -104,6 +108,10 @@ function mount(gateway: Record<string, unknown> = {}, options: { year?: string; 
 			provideTanStackQuery(queries),
 			provideRouter([]),
 			{ provide: YearCloseGateway, useValue: calls },
+			{
+				provide: CompanyGateway,
+				useValue: { profile: () => of({ booksStartOn: options.booksStartOn ?? null }) },
+			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: AuthStore, useValue: { permissions: signal(options.permissions ?? ALL) } },
 			{
@@ -152,6 +160,16 @@ describe('financial years', () => {
 		expect(yearChoices()).toHaveLength(4);
 	});
 
+	it('leaves out the years that ended before the books began, keeping the running one (browser check, 2 Dec)', () => {
+		const now = new Date('2026-12-02T06:00:00.000Z');
+		expect(yearChoices(now, '2026-04-01')).toEqual(['2026-27']);
+		expect(yearChoices(now, '2025-03-31')).toEqual(['2026-27', '2025-26', '2024-25']);
+		expect(yearChoices(now, '2030-04-01')).toEqual(['2026-27']);
+		// The page opens on the last ended year when it is offered, else on the running one.
+		expect(openingYear(['2026-27', '2025-26'], now)).toBe('2025-26');
+		expect(openingYear(['2026-27'], now)).toBe('2026-27');
+	});
+
 	it('draws each check as done, needing doing, a warning or not in use', () => {
 		expect(['ok', 'attention', 'warning', 'not_in_use'].map((s) => checkIcon(s as never))).toEqual([
 			'ri-checkbox-circle-line text-success',
@@ -163,10 +181,16 @@ describe('financial years', () => {
 });
 
 describe('the year close page (T3)', () => {
+	it('opens on the running year when the books began after the last one ended', async () => {
+		const { page, calls } = await yearClose({}, { booksStartOn: '2099-04-01' });
+		expect(page.years()).toEqual([yearChoices()[0]]);
+		expect(calls.view).toHaveBeenLastCalledWith(yearChoices()[0]);
+	});
+
 	it('opens the last ended year, showing what each check still has open', async () => {
 		const { fixture, page, calls } = await yearClose();
 		expect(calls.view).toHaveBeenCalledWith(lastEndedYear());
-		expect(page.years).toEqual(yearChoices());
+		expect(page.years()).toEqual(yearChoices());
 		const rows = lines(fixture);
 		expect(rows).toHaveLength(10);
 		const right = (i: number) => rows[i]?.querySelector('small.text-end')?.textContent?.trim();

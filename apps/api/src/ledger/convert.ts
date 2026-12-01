@@ -70,6 +70,12 @@ const gridStart = (day: string): string => {
 	return `${year - 1}-04-01`;
 };
 
+/** The first month Convert locks: the grid's, or the books' first month when they began later (browser check, 2 Dec). */
+export const lockFrom = (lastDay: string, booksStartOn: string | null): string => {
+	const grid = gridStart(lastDay);
+	return booksStartOn && booksStartOn > grid ? booksStartOn : grid;
+};
+
 /**
  * Convert (Postings and Convert brief AC1, AC2; AC-D1 in the same deployment, AC-D2 the super admin, Preview first,
  * no undo). The old books stay and are locked up to the last day of a month; the new kind's chart template is added;
@@ -106,7 +112,7 @@ export class ConvertService {
 	}
 
 	/** The rows to map, what they can go to, the months locked and what stops it. */
-	private async plan(kind: BusinessKind, lastDay: string, from: BusinessKind) {
+	private async plan(kind: BusinessKind, lastDay: string, from: BusinessKind, booksStartOn: string | null) {
 		const [chart, balances, template] = await Promise.all([
 			this.ledger.chart(),
 			this.books.balancesAt(lastDay, []),
@@ -134,12 +140,19 @@ export class ConvertService {
 			rows,
 			mapping: Object.fromEntries(rows.map((row) => [row.from, row.from])),
 		});
-		return { chart, rows, targets, template, problems, months: monthsThrough(gridStart(lastDay), lastDay) };
+		return {
+			chart,
+			rows,
+			targets,
+			template,
+			problems,
+			months: monthsThrough(lockFrom(lastDay, booksStartOn), lastDay),
+		};
 	}
 
 	async preview(query: ConvertQuery, principal: AuthenticatedPrincipal | undefined): Promise<ConvertPreview> {
 		const profile = await this.allowed(principal);
-		const plan = await this.plan(query.kind, query.lastDay, profile.kind);
+		const plan = await this.plan(query.kind, query.lastDay, profile.kind, profile.booksStartOn);
 		return {
 			from: profile.kind,
 			to: query.kind,
@@ -195,7 +208,7 @@ export class ConvertService {
 
 	async convert(write: ConvertWrite, principal: AuthenticatedPrincipal | undefined): Promise<ConvertResult> {
 		const profile = await this.allowed(principal);
-		const plan = await this.plan(write.kind, write.lastDay, profile.kind);
+		const plan = await this.plan(write.kind, write.lastDay, profile.kind, profile.booksStartOn);
 		const given = new Map(write.mapping.map((row) => [row.from, row.to]));
 		// Each row goes to an owners' ledger the preview offered, or to a new one named on the form.
 		const offered = new Set(plan.targets.map((t) => t.ledgerId ?? `key:${String(t.key)}`));

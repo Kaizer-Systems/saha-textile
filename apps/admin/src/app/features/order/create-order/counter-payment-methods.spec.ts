@@ -93,7 +93,17 @@ describe('Take payment from the store’s payment methods (F3)', () => {
 		const element = fixture.nativeElement as HTMLElement;
 		expect(element.querySelector('#counter_method_pm_upi')?.textContent).toContain('counter_only_one');
 		expect(element.querySelectorAll('#counter_which_pm_card option')).toHaveLength(4);
+		// K4 draws cash with a dash only: it goes into the till, never "its own bank" (browser check, 2 Dec).
+		expect(element.querySelector('#counter_method_pm_cash')?.textContent).not.toContain('counter_posts_to_method');
+		expect(element.textContent).toContain('counter_effect_stock');
 		expect(page.booksWords()).toBe('counter_effect_books');
+	});
+
+	it('says one piece leaves, not "1 items"', () => {
+		const { fixture, page } = popup();
+		page.start(start({ pieces: 1 }));
+		fixture.detectChanges();
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain('counter_effect_stock_one');
 	});
 
 	it('starts on the first usable method with the till closed, and on nothing when none is usable', () => {

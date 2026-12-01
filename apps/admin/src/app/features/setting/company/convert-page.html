@@ -115,7 +115,7 @@
 			<p class="help-text">{{ 'cv_nothing_to_map' | transloco }}</p>
 			}
 			<p class="help-text mb-1">
-				{{ 'cv_opening' | transloco: { date: p.openingDate, months: p.months.length } }}
+				{{ 'cv_opening' | transloco: { date: day(p.openingDate), months: p.months.length } }}
 			</p>
 			}
 			<p class="help-text mb-0">

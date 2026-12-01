@@ -80,7 +80,12 @@ export async function exportXlsx(request: ExportRequest, company: string): Promi
 	}
 	request.columns.forEach((column, i) => {
 		const col = sheet.getColumn(i + 1);
-		col.width = Math.min(40, Math.max(10, column.label.length + 4));
+		// Wide enough for the heading and the longest value as it shows (browser check, 2 Dec: "RC/26-27/000001" was cut).
+		const longest = [...request.rows, ...(request.totals ? [request.totals] : [])].reduce(
+			(most, r) => Math.max(most, shownCell(r[column.key] ?? null, column).length),
+			column.label.length,
+		);
+		col.width = Math.min(40, Math.max(10, longest + 4));
 		if (column.kind === 'money') col.numFmt = '"₹"#,##,##0.00';
 		if (column.kind === 'date') col.numFmt = 'dd mmm yyyy';
 	});

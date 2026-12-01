@@ -24,7 +24,7 @@
 				[ngModel]="year()"
 				(ngModelChange)="pick($event)"
 			>
-				@for (y of years; track y) {
+				@for (y of years(); track y) {
 				<option [value]="y">{{ y }}</option>
 				}
 			</select>

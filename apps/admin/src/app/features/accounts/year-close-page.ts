@@ -9,6 +9,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { YEAR_CLOSE_KEYS, YearCloseGateway } from '@core/accounts/year-close.gateway';
+import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -35,10 +36,22 @@ export function lastEndedYear(now = new Date()): string {
 	return yearLabel(day.slice(5) >= '04-01' ? y - 1 : y - 2);
 }
 
-/** The years offered: the one running now and the three before it. */
-export function yearChoices(now = new Date()): string[] {
+/**
+ * The years offered: the one running now and the three before it, leaving out any that ended before the books began
+ * (browser check, 2 Dec: a business whose books start in April 2026 was asked to close 2025-26).
+ */
+export function yearChoices(now = new Date(), booksStartOn: string | null = null): string[] {
 	const start = Number(lastEndedYear(now).slice(0, 4)) + 1;
-	return [0, 1, 2, 3].map((back) => yearLabel(start - back));
+	return [0, 1, 2, 3]
+		.map((back) => start - back)
+		.filter((year, at) => !at || !booksStartOn || `${year + 1}-03-31` >= booksStartOn)
+		.map(yearLabel);
+}
+
+/** The year the page opens on: the last one ended, or the running one when the books began after it ended. */
+export function openingYear(choices: readonly string[], now = new Date()): string {
+	const ended = lastEndedYear(now);
+	return choices.includes(ended) ? ended : (choices[0] as string);
 }
 
 /** A check's icon, as drawn: done, needs doing, a warning, or not in use. */
@@ -71,10 +84,14 @@ export class YearClosePage {
 	/** Rupees with the sign kept: a loss, a negative share or a capital below nil read with their minus. */
 	readonly money = (paise: number) => (paise < 0 ? `−${rupees(-paise)}` : rupees(paise));
 	readonly icon = checkIcon;
-	readonly years = yearChoices();
-	readonly year = toSignal(this.route.queryParamMap.pipe(map((q) => q.get('year') ?? lastEndedYear())), {
-		initialValue: lastEndedYear(),
-	});
+	private readonly company = inject(CompanyGateway);
+	readonly profile = injectQuery(() => ({
+		queryKey: COMPANY_KEYS.profile,
+		queryFn: () => firstValueFrom(this.company.profile()),
+	}));
+	readonly years = computed(() => yearChoices(new Date(), this.profile.data()?.booksStartOn ?? null));
+	private readonly asked = toSignal(this.route.queryParamMap.pipe(map((q) => q.get('year'))), { initialValue: null });
+	readonly year = computed(() => this.asked() ?? openingYear(this.years()));
 	readonly view = injectQuery(() => ({
 		queryKey: YEAR_CLOSE_KEYS.one(this.year()),
 		queryFn: () => firstValueFrom(this.gateway.view(this.year())),

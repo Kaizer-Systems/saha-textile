@@ -45,6 +45,18 @@ export class RolesPage {
 	readonly problems = computed(() => (this.roles.data() ?? []).filter((row) => row.problem).length);
 	readonly busy = signal(false);
 
+	/**
+	 * A role in words, as the AT4 picture draws it ("Customer advance"); a role a template adds without words of its
+	 * own reads from its key ("gateway_clearing_ccavenue" → "Gateway clearing ccavenue").
+	 */
+	roleName(key: string): string {
+		const word = `ar_role_${key}`;
+		if (word in this.transloco.getTranslation(this.transloco.getActiveLang()))
+			return this.transloco.translate(word);
+		const plain = key.replace(/_/g, ' ');
+		return plain.charAt(0).toUpperCase() + plain.slice(1);
+	}
+
 	usedBy(row: RoleRow): string {
 		return row.usedBy.map((type) => this.transloco.translate(`ar_doc_${type}`)).join(', ');
 	}

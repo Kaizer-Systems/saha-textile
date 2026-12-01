@@ -50,11 +50,11 @@ Saving the company profile or a GST registration writes one edit log row (retent
 
 ## Feature switches
 
-Settings › Features lists each switch with what it opens and how many records use it (accounts brief J3). A switch can't be switched off while its count is above nought, refused as `feature_in_use:<key>`. The counts come from where each record is kept: active locations once there are two or more, active stores, businesses that buy from us, PayPal payments received, cash on delivery still to come in, issued self-invoices, assets not disposed of, and staff who haven't left. Each save that changes a switch writes one edit log row.
+Settings › Features lists each switch with what it opens and how many records use it (accounts brief J3). A switch can't be switched off while its count is above nought, refused as `feature_in_use:<key>`. The counts come from where each record is kept: active locations once there are two or more, active stores, businesses that buy from us, PayPal payments received, cash on delivery still to come in, issued self-invoices, assets not disposed of, staff who haven't left, TDS deducted and not reversed, and tax invoices issued. The page writes each count with what it counts ("14 employees", "1 store") and "Off" for a switch that is off. Each save that changes a switch writes one edit log row.
 
 ## Convert
 
-Settings › Company › **Convert to another kind** (shown once the books exist) opens the Convert page: the new kind, the last day of the old books (the last day of a month, before today), and where each owners' account with a balance goes, with one more row for the profit or loss so far. Each row can go to an owners' ledger already in the books, to one of the new kind's chart that the books don't have yet, or to a new ledger named on the page. **Preview** shows the rows, the opening date and how many months will be locked; **Convert** asks once more and then, in the same deployment:
+Settings › Company › **Convert to another kind** (shown once the books exist) opens the Convert page: the new kind, the last day of the old books (the last day of a month, before today), and where each owners' account with a balance goes, with one more row for the profit or loss so far. Each row can go to an owners' ledger already in the books, to one of the new kind's chart that the books don't have yet, or to a new ledger named on the page. **Preview** shows the rows, the opening date and how many months will be locked (from the start of the year before, or from the books' first month when they began later); **Convert** asks once more and then, in the same deployment:
 
 1. adds the new kind's chart template to the books (groups and ledgers missing by key), and any owners' ledger named on the page;
 2. posts one opening voucher the day after the last day (`convert:<last day>`), location by location: each owners' account moved to where it goes, and every income and expense ledger closed into where the profit goes; asset and liability ledgers carry on as they are;
@@ -104,7 +104,7 @@ Two checks keep a statement from silently falling short:
 
 ## Roles
 
-Accounts › Roles lists every role the engine posts to, the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
+Accounts › Roles lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
 
 ## Versions
 

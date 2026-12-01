@@ -123,6 +123,8 @@ describe('Accounts › Periods and locks', () => {
 		await vi.waitFor(() => expect(page.activeRegistrations()).toHaveLength(2));
 		fixture.detectChanges();
 		expect(page.months()[0]).toBe('2026-04');
+		// Months in words, as the payroll screens write them (browser check, 2 Dec).
+		expect([page.monthWords('2026-04'), page.monthWords('')]).toEqual(['April 2026', '']);
 		expect(page.yearLabel()).toBe('2026-27');
 		page.year.set('last');
 		expect(page.months()[0]).toBe('2025-04');

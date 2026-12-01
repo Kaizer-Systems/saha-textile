@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ConvertController, ConvertService } from '../src/ledger/convert';
+import { ConvertController, ConvertService, lockFrom } from '../src/ledger/convert';
 
 /** Convert to another kind of business (Postings and Convert brief AC1, AC2; AC-D1, AC-D2). */
 
@@ -203,6 +203,13 @@ describe('the preview', () => {
 		expect(preview.months.at(-1)).toBe('2026-10');
 		const early = await setup().service.preview({ kind: 'llp', lastDay: '2026-02-28' }, owner);
 		expect(early.months[0]).toBe('2024-04');
+		// Books begun after the grid's first month lock from their own first month (browser check, 2 Dec: "20 months").
+		const begun = setup({
+			profile: { kind: 'proprietorship', legalName: 'K.R. Marketing', booksStartOn: '2026-04-01' },
+		});
+		expect((await begun.service.preview(query, owner)).months).toHaveLength(7);
+		expect(lockFrom('2026-10-31', null)).toBe('2025-04-01');
+		expect(lockFrom('2026-10-31', '2024-04-01')).toBe('2025-04-01');
 		const same = await setup().service.preview({ kind: 'proprietorship', lastDay: '2026-10-30' }, owner);
 		expect(same.problems).toEqual(['convert_same_kind', 'convert_last_day_not_month_end']);
 	});

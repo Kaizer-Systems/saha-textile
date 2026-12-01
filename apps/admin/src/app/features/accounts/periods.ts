@@ -12,6 +12,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { CatchUpCard } from './catch-up-card';
@@ -63,6 +64,8 @@ export class PeriodsPage {
 	}));
 	/** This financial year by default; the year before one click away. */
 	readonly year = signal<'this' | 'last'>('this');
+	/** A month in words, "April 2026", as the payroll screens name months (browser check, 2 Dec). */
+	readonly monthWords = (month: string) => (month ? monthLabel(month, this.transloco.getActiveLang()) : '');
 	readonly months = computed(() => {
 		const months = this.grid.data()?.months ?? [];
 		return this.year() === 'this' ? months.slice(12) : months.slice(0, 12);

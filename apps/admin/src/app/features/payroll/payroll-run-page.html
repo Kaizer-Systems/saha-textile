@@ -6,7 +6,7 @@
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
 			<h5 class="mb-1">
-				{{ 'payroll_run_title' | transloco: { month: month() } }} @if (r) {
+				{{ 'payroll_run_title' | transloco: { month: monthWords() } }} @if (r) {
 				<span class="badge bg-light text-dark ms-1 border">{{ 'payroll_status_' + r.status | transloco }}</span>
 				}
 			</h5>
@@ -153,6 +153,8 @@
 									<th>PF</th>
 									<th>ESI</th>
 									<th>PT</th>
+									<!-- ST2 draws the welfare fund beside professional tax, so a row adds up to its net. -->
+									<th>LWF</th>
 									<th>TDS</th>
 									<th>{{ 'payroll_col_advance' | transloco }}</th>
 									<th>{{ 'payroll_col_net' | transloco }}</th>
@@ -178,6 +180,7 @@
 									<td class="text-nowrap">{{ money(row.pfEmployeePaise) }}</td>
 									<td class="text-nowrap">{{ money(row.esiEmployeePaise) }}</td>
 									<td class="text-nowrap">{{ money(row.ptPaise) }}</td>
+									<td class="text-nowrap">{{ money(row.lwfEmployeePaise ?? 0) }}</td>
 									<td class="text-nowrap">{{ money(row.tdsPaise) }}</td>
 									<td class="text-nowrap">{{ money(row.advancePaise) }}</td>
 									<td class="fw-semibold text-nowrap">{{ money(row.netPaise) }}</td>
@@ -210,7 +213,7 @@
 								} @empty {
 								<tr>
 									<td
-										colspan="13"
+										colspan="14"
 										class="text-muted"
 									>
 										{{ 'payroll_run_none' | transloco }}
@@ -223,6 +226,7 @@
 									<td class="text-nowrap">{{ money(totals().pf) }}</td>
 									<td class="text-nowrap">{{ money(totals().esi) }}</td>
 									<td class="text-nowrap">{{ money(totals().pt) }}</td>
+									<td class="text-nowrap">{{ money(totals().lwf) }}</td>
 									<td class="text-nowrap">{{ money(totals().tds) }}</td>
 									<td class="text-nowrap">{{ money(totals().advance) }}</td>
 									<td class="text-nowrap">{{ money(totals().net) }}</td>

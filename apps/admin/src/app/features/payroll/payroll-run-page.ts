@@ -19,6 +19,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
+import { monthLabel } from './payroll-format';
 import { stateName } from './payroll-rules-page';
 
 import type { ChartOfAccounts, PayrollRow, PayrollRun, PayrollRunStatus } from '@saha-textile/contracts';
@@ -41,6 +42,7 @@ export function payrollTotals(rows: readonly PayrollRow[]) {
 		pf: sum((r) => r.pfEmployeePaise),
 		esi: sum((r) => r.esiEmployeePaise),
 		pt: sum((r) => r.ptPaise),
+		lwf: sum((r) => r.lwfEmployeePaise ?? 0),
 		tds: sum((r) => r.tdsPaise),
 		advance: sum((r) => r.advancePaise),
 		net: sum((r) => r.netPaise),
@@ -87,6 +89,8 @@ export class PayrollRunPage {
 	readonly icon = payrollStepIcon;
 	readonly money = rupees;
 	readonly month = signal(currentMonth());
+	/** The title's month in words, "December 2026" (browser check, 2 Dec). */
+	readonly monthWords = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly busy = signal(false);
 	readonly bankLedgerId = signal('');
 	readonly paidOn = signal(istToday());

@@ -48,6 +48,9 @@ describe('exports', () => {
 		expect(sheet.getCell('B6').value).toBeInstanceOf(Date);
 		expect(sheet.getRow(8).font?.bold).toBe(true);
 		expect(sheet.views[0]).toMatchObject({ state: 'frozen', ySplit: 5 });
+		// Each column fits its heading and its longest value as shown, within 10 and 40 (browser check, 2 Dec).
+		expect(sheet.getColumn(1).width).toBe('CN/26-27/000007'.length + 4);
+		expect(sheet.columns.every((c) => (c.width ?? 0) >= 10 && (c.width ?? 0) <= 40)).toBe(true);
 	});
 
 	it('prints money, dates and blanks as a reader expects, and escapes everything', () => {

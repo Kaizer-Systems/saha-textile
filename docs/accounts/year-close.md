@@ -19,6 +19,10 @@ source_of_truth:
 Accounts › Periods and locks › Close the year. The accountant prepares; someone with `accounts.lock` (the owner or
 the CA) closes.
 
+The page offers the year running now and the three before it, leaving out any year that ended before the books began
+(Settings › Company, books start), and opens on the last year that has ended, or on the running year when the books
+began after it.
+
 ## The ten checks
 
 Cash sheets closed, banks reconciled to 31 March, a year-end stock count posted, no transfer in transit,

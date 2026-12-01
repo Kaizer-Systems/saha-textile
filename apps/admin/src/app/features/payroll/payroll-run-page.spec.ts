@@ -178,11 +178,14 @@ describe('a run’s steps, totals and the ledgers pay leaves from', () => {
 			pf: 192_000,
 			esi: 11_250,
 			pt: 33_000,
+			lwf: 0,
 			tds: 5_000,
 			advance: 100_000,
 			net: 4_358_750,
 		});
-		expect(payrollTotals([])).toEqual({ gross: 0, pf: 0, esi: 0, pt: 0, tds: 0, advance: 0, net: 0 });
+		expect(payrollTotals([])).toEqual({ gross: 0, pf: 0, esi: 0, pt: 0, lwf: 0, tds: 0, advance: 0, net: 0 });
+		// The welfare fund's column adds up too (ST2, browser check 2 Dec).
+		expect(payrollTotals([{ ...ROWS[0], lwfEmployeePaise: 300 }] as never).lwf).toBe(300);
 	});
 
 	it('pays only from active cash, bank and overdraft ledgers, however deep', () => {

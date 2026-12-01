@@ -8,7 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
-import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
+import { apiIssues, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -43,6 +43,8 @@ export class RuleSetBuilderPage {
 		initialValue: '',
 	});
 	readonly canEdit = computed(() => this.auth.permissions().includes('accounts_template.edit'));
+	/** A row's dates in words, "1 Apr 2025 – 31 Mar 2026" (browser check, 2 Dec). */
+	readonly day = shortDate;
 	readonly kinds: readonly BusinessKind[] = [
 		'proprietorship',
 		'partnership',

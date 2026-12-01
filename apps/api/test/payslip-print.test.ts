@@ -257,6 +257,9 @@ describe('a payslip printed (PS3)', () => {
 		expect(html).toContain('<tr class="dz-pay-total">');
 		// The leave balance is off in our format.
 		expect(html).not.toContain('Days not paid');
+		// It says it is computer-made once, in its signature block, not again in the foot (browser check, 2 Dec).
+		expect(html).toContain('This payslip is computer-made and needs no signature.');
+		expect(html).not.toContain('This is a computer-generated document.');
 	});
 
 	it('prints empty heads when the format asks, a column it can’t name by its key, and nothing for an empty cell', () => {

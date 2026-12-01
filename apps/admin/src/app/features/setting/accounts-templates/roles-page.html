@@ -21,7 +21,7 @@
 			<tbody>
 				@for (row of roles.data() ?? []; track row.key) {
 				<tr>
-					<td class="text-start text-nowrap"><code>{{ row.key }}</code></td>
+					<td class="text-start">{{ roleName(row.key) }}</td>
 					<td class="text-start">{{ usedBy(row) }}</td>
 					<td class="text-start">
 						@if (canEdit() && row.target === 'ledger') {

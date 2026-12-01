@@ -27,13 +27,19 @@ function service(formats: DocumentFormat[], renderer: unknown = null) {
 		findActive: async (doc: DocumentKind) =>
 			[...store.values()].find((row) => row.doc === doc && row.active) ?? null,
 		remove: vi.fn(async (id: string) => void store.delete(id)),
+		create: vi.fn(async (row: DocumentFormat) => (store.set(row.id, row), row)),
 	};
 	const paperwork = {
 		logo: async () => ({ asset: null, shopName: 'K.R. Marketing', themeColor: '#0e6b5c' }),
 		loadStatic: async () => [],
 	};
 	return {
-		formats: new DocumentFormatsService(repo as never, {} as never, paperwork as never, renderer as never),
+		formats: new DocumentFormatsService(
+			repo as never,
+			{ get: async () => null } as never,
+			paperwork as never,
+			renderer as never,
+		),
 		repo,
 		store,
 	};
@@ -84,11 +90,45 @@ describe('the format a document is issued with (N12)', () => {
 		expect(kept).toEqual({ name: 'Letterhead', paper: 'a5', blocks: letter.blocks });
 		// A copy, so a later change to the format never changes what was kept.
 		expect(kept.blocks).not.toBe(letter.blocks);
+		// A document with no saved format gets ours saved and switched on first, and prints from that (owner, 2 Dec).
 		expect(await formats.activeFormat('payslip')).toEqual({
 			name: 'Saha Textile standard',
 			paper: 'a4',
 			blocks: ourBlocks('payslip'),
 		});
+	});
+
+	it('saves our standard for every document with none before listing them, never two (owner, 2 Dec)', async () => {
+		const letter = format('dfm_letter', 'revisionLetter', true);
+		const { formats, repo, store } = service([letter]);
+		const view = await formats.view();
+		const counts = view.groups.flatMap((g) => g.documents.map((d) => [d.doc, d.formats.length]));
+		expect(counts.every(([, n]) => (n as number) >= 1)).toBe(true);
+		// The revision letter kept its own; every other document got exactly ours, switched on.
+		expect(counts.find(([doc]) => doc === 'revisionLetter')).toEqual(['revisionLetter', 1]);
+		expect(store.get('dfm_payslip_standard')).toMatchObject({ active: true, seeded: true });
+		const made = repo.create.mock.calls.length;
+		await formats.view();
+		expect(repo.create.mock.calls.length).toBe(made);
+	});
+
+	it('takes a format saved at the same moment by another request, and says so when none can be saved', async () => {
+		const { formats, repo, store } = service([]);
+		// Another request saved it first: the create fails, but the format is there.
+		repo.create.mockImplementationOnce(async (row: DocumentFormat) => {
+			store.set(row.id, row);
+			throw new Error('E11000 duplicate key');
+		});
+		expect((await formats.activeFormat('form16')).name).toBe('Saha Textile standard');
+		// A failure that saved nothing is passed on.
+		repo.create.mockImplementationOnce(async () => {
+			throw new Error('database down');
+		});
+		await expect(formats.activeFormat('payslip')).rejects.toThrow('database down');
+		// A save that never lands leaves nothing to print from: refused in words.
+		repo.create.mockImplementationOnce(async (row: DocumentFormat) => row);
+		const refused = await formats.activeFormat('journal').catch((e: unknown) => [status(e), codeOf(e)]);
+		expect(refused).toEqual([503, 'document_format_missing']);
 	});
 
 	it('draws a document again on the format it was issued with', async () => {

@@ -34,6 +34,7 @@ import {
 	istDay,
 	numberingExamples,
 	ourBlocks,
+	seedDocumentFormats,
 	deleteRefusal,
 	switchOffRefusal,
 } from '@saha-textile/core-domain';
@@ -95,8 +96,40 @@ export class DocumentFormatsService {
 		};
 	}
 
+	/**
+	 * Every document has a saved format (owner, 2 Dec 2026: no format lives only in code). A document type with none,
+	 * one added after the release step that saved ours had run on these books (the payslip, the salary revision
+	 * letter and Form 16 Part B on the local books), gets our standard saved and switched on, made from its type as
+	 * that step made the others, before it is listed or printed.
+	 */
+	private async ensureFormats(only: DocumentKind | null = null): Promise<DocumentFormat[]> {
+		const all = await this.formats.list();
+		const missing = seedDocumentFormats().filter(
+			(seed) => seed.active && (!only || seed.doc === only) && !all.some((format) => format.doc === seed.doc),
+		);
+		for (const seed of missing) {
+			try {
+				await this.formats.create(DocumentFormat.parse(seed));
+			} catch (error) {
+				// Saved at the same moment by another request: it is there now, so nothing is lost.
+				if (!(await this.formats.findById(seed.id))) throw error;
+			}
+		}
+		return missing.length ? this.formats.list() : all;
+	}
+
+	/** The format a document prints with now, always one saved in the books. */
+	private async activeOf(doc: DocumentKind): Promise<DocumentFormat> {
+		const found = await this.formats.findActive(doc);
+		if (found) return found;
+		await this.ensureFormats(doc);
+		const made = await this.formats.findActive(doc);
+		if (!made) throw new ServiceUnavailableException({ code: 'document_format_missing' });
+		return made;
+	}
+
 	async view(): Promise<DocumentFormatsView> {
-		const [all, settings] = await Promise.all([this.formats.list(), this.numbering.get().catch(() => null)]);
+		const [all, settings] = await Promise.all([this.ensureFormats(), this.numbering.get().catch(() => null)]);
 		const examples = settings ? numberingExamples(settings, fiscalYearOf(istDay(new Date()))) : {};
 		return {
 			groups: DocumentGroup.options.map((group) => ({
@@ -221,12 +254,8 @@ export class DocumentFormatsService {
 
 	/** Brief 26 N12: the format a document prints with now, to keep with a document as issued. */
 	async activeFormat(doc: DocumentKind): Promise<{ name: string; paper: DocumentPaper; blocks: DocumentBlock[] }> {
-		const format = await this.formats.findActive(doc);
-		return {
-			name: format?.name ?? 'Saha Textile standard',
-			paper: format?.paper ?? 'a4',
-			blocks: [...(format?.blocks ?? ourBlocks(doc))],
-		};
+		const format = await this.activeOf(doc);
+		return { name: format.name, paper: format.paper, blocks: [...format.blocks] };
 	}
 
 	/** N12: a document drawn on the format it was issued with. */
@@ -243,12 +272,8 @@ export class DocumentFormatsService {
 		copies: readonly [DocumentData, ...DocumentData[]],
 		paper: DocumentPaper | null = null,
 	): Promise<Uint8Array> {
-		const format = await this.formats.findActive(doc);
-		const blocks = format?.blocks ?? ourBlocks(doc);
-		return this.pdf(
-			{ name: format?.name ?? 'Saha Textile standard', paper: paper ?? format?.paper ?? 'a4', blocks },
-			copies,
-		);
+		const format = await this.activeOf(doc);
+		return this.pdf({ name: format.name, paper: paper ?? format.paper, blocks: format.blocks }, copies);
 	}
 
 	private async pdf(

@@ -45,6 +45,12 @@ Exactly one format per document is active. A partial unique index on `doc` where
 
 The release step `0016-document-formats` seeds **Saha Textile standard** for every document (switched on) and, for the tax invoice, **Compact** (A5) and **Counter receipt** (80 mm roll), switched off. It never overwrites a stored format and never takes "active" from a document that already has one.
 
+Every document has a saved format: no format prints from code alone. A document type added after that step ran on a
+set of books (on the local books, the payslip, the salary revision letter and Form 16 Part B) gets **Saha Textile
+standard** saved and switched on, made from its type as the step made the others, the first time Settings › Document
+formats is opened or the document is printed. Two requests doing this at the same moment save it once. A document
+that still has no format to print from is refused as `document_format_missing`.
+
 ## The page (`/setting/document-formats`)
 
 One table per document under its group, with "numbers like TI/26-27/000001" from Settings › Document numbers and "N formats · exactly one active". Each row: name, paper, about, last changed, the switch with an Active or Off pill, and four actions — preview the example as a PDF, edit (opens the builder), make a copy (switched off) and download the example PDF.

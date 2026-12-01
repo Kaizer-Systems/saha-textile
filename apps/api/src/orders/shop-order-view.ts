@@ -107,6 +107,17 @@ function inCurrencyPaid(order: Order): (inr: number) => number {
 }
 
 /**
+ * SC4: what is still to pay, in the currency paid. While a link asks for all of it in that currency, it is the link's
+ * own amount, priced when the link was sent (£/$ links brief, owner 1 Dec), so it matches the Pay button; otherwise
+ * the order's own rate.
+ */
+function stillToPay(order: Order, money: (inr: number) => number, open: OpenPayRequest | null): number {
+	if (!order.balance) return 0;
+	const whole = open && open.currency === order.currency && open.amountINR === order.balance.dueINR;
+	return whole ? open.amount : money(order.balance.dueINR);
+}
+
+/**
  * SC4: a split's extra delivery charge is kept on the parcel that left when staff split the order, and pays for the
  * next one to leave: the charge on parcel 1 reads "Extra delivery, parcel 2".
  */
@@ -119,11 +130,14 @@ function extraDeliveryOf(
 	);
 }
 
+/** The payment request open now, with the rupees it asks for (kept off the shopper's view). */
+export type OpenPayRequest = NonNullable<ShopOrderView['payRequest']> & { amountINR?: number };
+
 /** One order as its shopper sees it (E05): the tree, the money, the steps so far and where it is going. */
 export function shopOrderView(
 	order: Order,
 	shipments: readonly Shipment[] = [],
-	payRequest: ShopOrderView['payRequest'] = null,
+	payRequest: OpenPayRequest | null = null,
 ): ShopOrderView {
 	const progress = shipmentProgress(order.lines, shipments);
 	const delivery = order.addresses?.delivery ?? null;
@@ -170,7 +184,9 @@ export function shopOrderView(
 		// SC4 + Q2: the extra delivery, what is paid and still to pay, and the pay page of a request open now.
 		extraDelivery: extraDeliveryOf(shipments, money),
 		paid: order.balance ? money(order.balance.paidINR) : null,
-		stillToPay: order.balance ? money(order.balance.dueINR) : 0,
-		payRequest,
+		stillToPay: stillToPay(order, money, payRequest),
+		payRequest: payRequest
+			? { url: payRequest.url, amount: payRequest.amount, currency: payRequest.currency }
+			: null,
 	};
 }

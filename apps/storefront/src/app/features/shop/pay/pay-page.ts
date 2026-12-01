@@ -14,9 +14,14 @@ import { payRestTail, type RateChange, refusalParams, shopMoney } from '@feature
 
 import type { CheckoutWallet } from '@saha-textile/contracts';
 
-/** Wallet brief W5 on the pay page: the rate popup's figures, in the link's currency. */
+/**
+ * Wallet brief W5 on the pay page: the popup's figures, in the link's currency. A link keeps its own rate (owner,
+ * 1 Dec), so the popup comes up when the wallet changed while the page was open (`walletChanged`), or when staff sent
+ * a new link meanwhile, which is priced at our rate that day.
+ */
 export interface PayRateChange extends RateChange {
 	currency: string;
+	walletChanged: boolean;
 }
 
 /**
@@ -128,7 +133,7 @@ export interface PayRateChange extends RateChange {
 																	@if (w.inrPerUnit) {
 																		<p class="small text-content mt-1 mb-0">
 																			{{
-																				'chk_wallet_rate'
+																				'pay_wallet_rate'
 																					| transloco
 																						: {
 																								rupees: rupees(
@@ -307,7 +312,7 @@ export interface PayRateChange extends RateChange {
 				}
 			</div>
 		</section>
-		<!-- Wallet brief W5: the shop's own confirmation popup when Pay found our rate moved. -->
+		<!-- Wallet brief W5: the shop's own confirmation popup when Pay found the figures moved (£/$ links brief L4). -->
 		<ng-template
 			#rateChanged
 			let-modal
@@ -319,9 +324,21 @@ export interface PayRateChange extends RateChange {
 						class="modal-title"
 						id="pay-rate-changed-title"
 					>
-						{{ 'chk_rate_changed_title' | transloco }}
+						{{ (change.walletChanged ? 'pay_wallet_changed_title' : 'chk_rate_changed_title') | transloco }}
 					</h5>
-					@if (change.takesINR > 0) {
+					@if (change.walletChanged) {
+						<p>
+							{{
+								'pay_wallet_changed_text'
+									| transloco
+										: {
+												takesAfter: money(change.takesAfter, change.currency),
+												takesBefore: money(change.takesBefore, change.currency),
+												toPay: money(change.toPay, change.currency),
+										  }
+							}}
+						</p>
+					} @else if (change.takesINR > 0) {
 						<p>
 							{{
 								'chk_rate_changed_text'
@@ -401,7 +418,7 @@ export class PayPage {
 	readonly busy = signal(false);
 	/** A translation key for the line above Pay when paying went wrong. */
 	readonly error = signal<string | null>(null);
-	/** W5: set when Pay finds our rate moved; the popup reads it. */
+	/** W5: set when Pay finds the figures moved; the popup reads it. */
 	readonly rateChange = signal<PayRateChange | null>(null);
 	private readonly rateChangedPopup = viewChild<TemplateRef<unknown>>('rateChanged');
 
@@ -472,7 +489,7 @@ export class PayPage {
 	/**
 	 * Pay (Q7). Without the wallet, the gateway's request as before. With it, the server checks the figures the page
 	 * showed, takes the wallet's share and opens the gateway's new request for the rest; when the wallet covers it all
-	 * the page shows the payment done. If our rate moved, nothing is taken and the popup says what changed (W5).
+	 * the page shows the payment done. If they moved, nothing is taken and the popup says what changed (W5).
 	 */
 	async payNow(page: { amount: number; currency: string; payUrl: string }): Promise<void> {
 		const wallet = this.walletUsed() ? this.wallet() : null;
@@ -503,19 +520,22 @@ export class PayPage {
 		}
 	}
 
-	/** W5: the page takes the new figures, and the popup says what changed. */
+	/** W5: the page takes the new figures, and the popup says what changed: the wallet, or a new link's total. */
 	private async showRateChange(
 		params: Record<string, number>,
 		before: CheckoutWallet,
 		currency: string,
 	): Promise<void> {
 		const after = await this.reload();
+		const takesBefore = params['walletTakesBefore'] ?? 0;
+		const takesAfter = params['walletTakesAfter'] ?? 0;
 		this.rateChange.set({
 			currency,
+			walletChanged: params['totalBefore'] === params['totalAfter'] && takesBefore !== takesAfter,
 			rateBefore: before.inrPerUnit ?? 0,
 			rateAfter: params['inrPerUnitAfter'] ?? 0,
-			takesBefore: params['walletTakesBefore'] ?? 0,
-			takesAfter: params['walletTakesAfter'] ?? 0,
+			takesBefore,
+			takesAfter,
 			takesINR: after?.takesINR ?? 0,
 			toPay: after?.toPay ?? 0,
 		});

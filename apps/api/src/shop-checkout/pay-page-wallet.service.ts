@@ -11,6 +11,7 @@ import type {
 import {
 	type PaymentRequestRepository,
 	type TransactionManagerPort,
+	foreignAmountFromINR,
 	isRequestActive,
 	walletOwner,
 	walletTake,
@@ -20,7 +21,6 @@ import { type Actor, AdminOrdersService } from '../admin-orders/admin-orders.ser
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
 import { hashPayToken, PaymentRequestsService } from '../admin-orders/payment-requests.service';
 import { codedRefusal } from '../common/coded-refusal';
-import { CurrencyService } from '../currency/currency.service';
 import type { PaymentRequestPorts } from '../infra/payment-gateway-factory';
 import { PAYMENT_REQUEST_PORTS, PAYMENT_REQUEST_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { WalletService } from '../wallet/wallet.service';
@@ -53,7 +53,6 @@ export class PayPageWalletService {
 		@Inject(PaymentRequestsService) private readonly paymentRequests: Pick<PaymentRequestsService, 'create'>,
 		@Inject(ShopPaymentsService) private readonly payments: Pick<ShopPaymentsService, 'spendWallet'>,
 		@Inject(WalletService) private readonly wallet: Pick<WalletService, 'available' | 'balance' | 'holds'>,
-		@Inject(CurrencyService) private readonly currency: Pick<CurrencyService, 'convert'>,
 		@Optional()
 		@Inject(OrderNoticesService)
 		private readonly notices: Pick<OrderNoticesService, 'plan' | 'send'> | null = null,
@@ -66,9 +65,11 @@ export class PayPageWalletService {
 	}
 
 	/**
-	 * Pay with the wallet ticked. What the screen showed must still hold (our rate moves for £ and $), else nothing is
-	 * taken and `checkout_amount_changed` carries the new figures for the rate popup (W5). Every refusal here is the
-	 * page's own (path `request`): it answers in the shopper's language, so the shop's error toast stays out of it.
+	 * Pay with the wallet ticked. What the screen showed must still hold: a link's rate never moves (owner, 1 Dec), but
+	 * the wallet can change while the page is open (spent elsewhere, or held by a dispute), and staff can replace the
+	 * link. Else nothing is taken and `checkout_amount_changed` carries the new figures for the page's popup. Every
+	 * refusal here is the page's own (path `request`): it answers in the shopper's language, so the shop's error toast
+	 * stays out of it.
 	 */
 	async pay(token: string, input: PayPageWalletPay, now = new Date()): Promise<PayPageWalletResult> {
 		const current = await this.current(token, now);
@@ -129,9 +130,11 @@ export class PayPageWalletService {
 	}
 
 	/**
-	 * The step's figures for one request: the wallet takes the smaller of what can be spent and what the request asks;
-	 * the rest is priced at our rate today (W4, Q6), as the new request for it will be. In £ or $ the wallet's share is
-	 * what the request asks less that rest, so the lines always add up to the amount shown.
+	 * The step's figures for one request: the wallet takes the smaller of what can be spent and what the request asks.
+	 * Everything is priced at the link's own rate, the one it was sent at (£/$ links brief, owner 1 Dec: one price for
+	 * its 24 hours), never today's: the rest, as the new request for it will be, and the rate the line under the wallet
+	 * names. In £ or $ the wallet's share is what the request asks less that rest, so the lines always add up to the
+	 * amount the link promised.
 	 */
 	private async price(order: Order, request: PaymentRequest): Promise<CheckoutWallet | null> {
 		const owner = walletOwner(order.buyer);
@@ -143,14 +146,15 @@ export class PayPageWalletService {
 		]);
 		if (wholeINR <= 0) return null;
 		const takesINR = walletTake(balanceINR, request.amountINR);
-		const conversion = await this.currency.convert(round2(request.amountINR - takesINR), request.currency);
+		const { rateFromINR, markupPercent } = request;
 		const rupees = request.currency === 'INR';
-		const toPay = takesINR > 0 ? conversion.amount : request.amount;
+		const rest = foreignAmountFromINR(round2(request.amountINR - takesINR), rateFromINR, markupPercent);
+		const toPay = takesINR > 0 ? rest : request.amount;
 		return {
 			balanceINR,
 			takesINR,
 			takes: rupees ? takesINR : round2(Math.max(0, request.amount - toPay)),
-			inrPerUnit: rupees ? null : round2(1 / (conversion.rateFromINR * (1 + conversion.markupPercent / 100))),
+			inrPerUnit: rupees ? null : round2(1 / (rateFromINR * (1 + markupPercent / 100))),
 			toPay,
 			heldINR: round2(Math.max(0, wholeINR - balanceINR)),
 			holds,

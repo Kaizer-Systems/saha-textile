@@ -27,7 +27,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CartService } from '../cart/cart.service';
-import { shopOrderSummary, shopOrderView } from './shop-order-view';
+import { type OpenPayRequest, shopOrderSummary, shopOrderView } from './shop-order-view';
 import {
 	CURRENCY_REPOSITORY,
 	ORDER_REPOSITORY,
@@ -184,7 +184,7 @@ export class OrdersService {
 	 * Q2: the payment request open now on the shopper's own order, newest first: its pay page (the link its email and SMS
 	 * carry) and what it asks for. None when nothing is due, or the request has no link of ours.
 	 */
-	private async openRequest(order: Order): Promise<ShopOrderView['payRequest']> {
+	private async openRequest(order: Order): Promise<OpenPayRequest | null> {
 		if (!order.balance?.dueINR) return null;
 		const now = Date.now();
 		const open = ((await this.paymentRequests?.listByOrder(order.id)) ?? [])
@@ -194,6 +194,7 @@ export class OrdersService {
 							{
 								url: request.ourUrl,
 								amount: request.amount,
+								amountINR: request.amountINR,
 								currency: request.currency,
 								at: request.createdAt,
 							},
@@ -201,7 +202,7 @@ export class OrdersService {
 					: [],
 			)
 			.sort((a, b) => b.at.localeCompare(a.at))[0];
-		return open ? { url: open.url, amount: open.amount, currency: open.currency } : null;
+		return open ? { url: open.url, amount: open.amount, amountINR: open.amountINR, currency: open.currency } : null;
 	}
 
 	listByUser(userId: string, query: PageQuery): Promise<Paginated<Order>> {

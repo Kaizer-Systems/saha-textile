@@ -288,6 +288,27 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 		});
 	});
 
+	it('shows the open link’s own amount as still to pay when it asks for all of it, in the currency paid', () => {
+		const pounds = Order.parse({
+			...order,
+			currency: 'GBP',
+			totalINR: 10600,
+			totalPaid: 100,
+			balance: { ...balance(10600, 150), totalINR: 10750 },
+		});
+		// The link was sent on a later day, at £1 = ₹105.63: £1.42 at the order's rate, £1.42 + 0.01 at the link's.
+		const link = { url: 'https://sahatextile.com/pay/abc12', amount: 1.43, currency: 'GBP' };
+		const view = shopOrderView(pounds, [parcel('1', 150)] as never, { ...link, amountINR: 150 });
+		expect(view).toMatchObject({ stillToPay: 1.43, payRequest: link });
+		expect(view.payRequest).toEqual(link);
+		// A link for part of it, or in another currency, leaves the figure at the order's own rate.
+		expect(shopOrderView(pounds, [], { ...link, amount: 0.96, amountINR: 100 }).stillToPay).toBe(1.42);
+		expect(shopOrderView(pounds, [], { ...link, currency: 'INR', amount: 150, amountINR: 150 }).stillToPay).toBe(
+			1.42,
+		);
+		expect(shopOrderView(pounds, [], link).stillToPay).toBe(1.42);
+	});
+
 	it('shows nothing paid or due on an order kept before balances, and reads a ₹0 order at 1:1', () => {
 		expect(shopOrderView(order)).toMatchObject({ extraDelivery: [], paid: null, stillToPay: 0, payRequest: null });
 		const free = Order.parse({ ...order, totalINR: 0, totalPaid: 0, balance: { ...balance(0, 150), totalINR: 0 } });
@@ -306,6 +327,8 @@ describe('the shopper’s order page: extra delivery, what is paid and still to 
 		const view = await svc.shopView('cus_1', 'ST-2611-482190');
 		expect(view.payRequest).toEqual({ url: 'https://sahatextile.com/pay/abc12', amount: 120, currency: 'INR' });
 		expect(view.extraDelivery).toEqual([{ parcel: 2, amount: 150 }]);
+		// The newest asks for all ₹150 due, so it is what is still to pay.
+		expect(view.stillToPay).toBe(120);
 	});
 
 	it('asks for no request when nothing is due, and offers none when there is none open or no store to ask', async () => {

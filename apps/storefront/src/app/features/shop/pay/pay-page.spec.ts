@@ -213,14 +213,20 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 		expect(payWithWallet).not.toHaveBeenCalled();
 	});
 
-	it('when our rate moved, takes the new figures and opens the popup; without its popup, opens nothing', async () => {
+	it('when staff sent a new link meanwhile, takes the new figures and opens the popup; without its popup, opens nothing', async () => {
 		const refusal = {
 			error: {
 				error: {
 					issues: [
 						{
 							code: 'checkout_amount_changed',
-							params: { inrPerUnitAfter: 107.1, walletTakesBefore: 0.95, walletTakesAfter: 0.93 },
+							params: {
+								totalBefore: 1.42,
+								totalAfter: 1.44,
+								inrPerUnitAfter: 107.1,
+								walletTakesBefore: 0.95,
+								walletTakesAfter: 0.93,
+							},
 						},
 					],
 				},
@@ -251,6 +257,7 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 		await page.payNow({ ...link, amount: 1.42, currency: 'GBP' });
 		expect(page.rateChange()).toEqual({
 			currency: 'GBP',
+			walletChanged: false,
 			rateBefore: 106,
 			rateAfter: 107.1,
 			takesBefore: 0.95,
@@ -271,6 +278,7 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 		await bare.page.payNow(link);
 		expect(bare.page.rateChange()).toEqual({
 			currency: 'INR',
+			walletChanged: false,
 			rateBefore: 0,
 			rateAfter: 0,
 			takesBefore: 0,
@@ -279,6 +287,52 @@ describe('PayPage: Pay with the wallet ticked (delivery charges brief Q7)', () =
 			toPay: 0,
 		});
 		expect(bare.open).not.toHaveBeenCalled();
+	});
+
+	it('names the wallet when only it changed while the page was open: a link keeps its rate (owner, 1 Dec)', async () => {
+		const refusal = {
+			error: {
+				error: {
+					issues: [
+						{
+							code: 'checkout_amount_changed',
+							params: {
+								totalBefore: 1.42,
+								totalAfter: 1.42,
+								inrPerUnitAfter: 106,
+								walletTakesBefore: 0.95,
+								walletTakesAfter: 0.47,
+							},
+						},
+					],
+				},
+			},
+		};
+		const { page, open } = render('tok-1', {
+			template: '<ng-template #rateChanged></ng-template>',
+			payWithWallet: vi.fn(() => throwError(() => refusal)),
+		});
+		walletData.set({
+			wallet: wallet({ balanceINR: 100, takesINR: 100, takes: 0.95, inrPerUnit: 106, toPay: 0.47 }),
+		});
+		refetch
+			.mockImplementationOnce(async () => undefined)
+			.mockImplementationOnce(
+				async () =>
+					({
+						data: {
+							wallet: wallet({ balanceINR: 50, takesINR: 50, takes: 0.47, inrPerUnit: 106, toPay: 0.95 }),
+						},
+					}) as never,
+			);
+		await page.payNow({ ...link, amount: 1.42, currency: 'GBP' });
+		expect(page.rateChange()).toMatchObject({
+			walletChanged: true,
+			takesBefore: 0.95,
+			takesAfter: 0.47,
+			toPay: 0.95,
+		});
+		expect(open).toHaveBeenCalledOnce();
 	});
 
 	it('says nothing was charged when Pay fails, and shows the page as it is now', async () => {

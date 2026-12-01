@@ -46,14 +46,24 @@ const order = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
+/** A £ link for the same ₹150, sent at £1 = ₹106.00 (₹112.36 bare, with the 6% markup). */
+const pounds = (over: Record<string, unknown> = {}) =>
+	request({
+		currency: 'GBP',
+		gateway: 'paypal',
+		amount: 1.42,
+		amountINR: 150,
+		rateFromINR: 0.0089,
+		markupPercent: 6,
+		...over,
+	});
+
 interface Setup {
 	requests?: unknown[];
 	found?: boolean;
 	saved?: Record<string, unknown>;
 	available?: number;
 	whole?: number;
-	/** Rupees per one unit of the request's currency at our rate today (106 for £, with the 6% markup). */
-	inrPerUnit?: number;
 	rest?: Record<string, unknown>;
 	notices?: boolean;
 	port?: boolean;
@@ -66,7 +76,6 @@ const setup = ({
 	saved = order(),
 	available = 5_000,
 	whole = available,
-	inrPerUnit = 1,
 	rest = request({ id: 'req_2', amount: 50, amountINR: 50, gatewayUrl: 'https://ccavenue.example/inv/2' }),
 	notices = true,
 	port = true,
@@ -111,15 +120,6 @@ const setup = ({
 		balance: vi.fn(async () => whole),
 		holds: vi.fn(async () => []),
 	};
-	const currency = {
-		convert: vi.fn(async (amountINR: number, code: string) => ({
-			amountINR,
-			currency: code,
-			rateFromINR: code === 'INR' ? 1 : 1 / inrPerUnit / 1.06,
-			markupPercent: code === 'INR' ? 0 : 6,
-			amount: Math.round((amountINR / inrPerUnit) * 100) / 100,
-		})),
-	};
 	const noticeService = {
 		plan: vi.fn((_o: unknown, templates: readonly string[]) => templates.map((template) => ({ template }))),
 		send: vi.fn(async (...args: unknown[]) => void calls.push(['send', ...args])),
@@ -132,10 +132,9 @@ const setup = ({
 		{ create } as never,
 		{ spendWallet } as never,
 		wallet as never,
-		currency as never,
 		notices ? (noticeService as never) : null,
 	);
-	return { service, calls, create, spendWallet, orders, noticeService, cancelPaymentRequest, currency };
+	return { service, calls, create, spendWallet, orders, noticeService, cancelPaymentRequest };
 };
 
 const kinds = (calls: unknown[][]) => calls.map((call) => call[0]);
@@ -158,9 +157,8 @@ describe('the pay page’s wallet step (delivery charges brief Q7)', () => {
 		});
 	});
 
-	it('prices a £ request at our rate today, so the wallet’s share and the rest add up to the amount asked', async () => {
-		const pounds = request({ currency: 'GBP', gateway: 'paypal', amount: 1.42, amountINR: 150 });
-		const { service } = setup({ requests: [pounds], available: 100, inrPerUnit: 106 });
+	it('prices a £ request at the link’s own rate, so the wallet’s share and the rest add up to the amount asked', async () => {
+		const { service } = setup({ requests: [pounds()], available: 100 });
 		expect((await service.view('tok', NOW)).wallet).toEqual({
 			balanceINR: 100,
 			takesINR: 100,
@@ -169,6 +167,17 @@ describe('the pay page’s wallet step (delivery charges brief Q7)', () => {
 			toPay: 0.47,
 			heldINR: 0,
 			holds: [],
+		});
+	});
+
+	it('keeps a link’s own rate whatever ours is now: one sent at £1 = ₹94.34 stays at it (owner, 1 Dec)', async () => {
+		// ₹1,500 at ₹94.34 is £15.90; ₹1,000 of it from the wallet, the other ₹500 is £5.30.
+		const older = pounds({ amount: 15.9, amountINR: 1_500, rateFromINR: 0.01 });
+		const { service } = setup({ requests: [older], available: 1_000 });
+		expect((await service.view('tok', NOW)).wallet).toMatchObject({
+			takes: 10.6,
+			inrPerUnit: 94.34,
+			toPay: 5.3,
 		});
 	});
 
@@ -241,8 +250,7 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 	});
 
 	it('takes nothing and says what changed when the amount or the wallet’s share moved since the page loaded', async () => {
-		const pounds = request({ currency: 'GBP', gateway: 'paypal', amount: 1.42, amountINR: 150 });
-		const { service, calls } = setup({ requests: [pounds], available: 100, inrPerUnit: 106 });
+		const { service, calls } = setup({ requests: [pounds()], available: 100 });
 		await expect(service.pay('tok', expected(1.42, 0.9), NOW)).rejects.toMatchObject({
 			status: 409,
 			response: {

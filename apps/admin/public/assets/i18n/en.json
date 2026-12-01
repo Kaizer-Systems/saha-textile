@@ -1685,7 +1685,6 @@
 	"admin_restarting_title": "Admin is restarting",
 	"admin_restarting_text": "This page will refresh by itself in a few seconds.",
 	"try_again": "Try again",
-	"load_failed_server": "Couldn't reach the server, so this page may look empty. Try again in a moment.",
 	"author": "Author",
 	"cover_image": "Cover image",
 	"cover_alt": "Cover alt text",

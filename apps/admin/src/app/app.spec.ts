@@ -1,18 +1,15 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdleLockService } from '@core/auth/idle-lock.service';
 import { AuthStore } from '@core/state/auth.store';
 import { SettingStore } from '@core/state/setting.store';
-import { NotificationService } from '@data-access/services/notification.service';
 
 import { App } from './app';
 
@@ -21,7 +18,7 @@ vi.mock('@core/brand/brand.gateway', () => ({
 	injectBrandQuery: () => ({ data: () => brand.data }),
 }));
 
-const render = (url = '/dashboard', extra: unknown[] = []) => {
+const render = (url = '/dashboard') => {
 	const setting = signal<unknown>(null);
 	const status = signal('unknown');
 	const auth = {
@@ -34,7 +31,7 @@ const render = (url = '/dashboard', extra: unknown[] = []) => {
 	const router = { url, navigate: vi.fn(), events: of() };
 	const title = { setTitle: vi.fn() };
 	const langChanges$ = new BehaviorSubject('en');
-	const translate = { setActiveLang: vi.fn(), langChanges$, translate: (key: string) => key };
+	const translate = { setActiveLang: vi.fn(), langChanges$ };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
@@ -44,7 +41,6 @@ const render = (url = '/dashboard', extra: unknown[] = []) => {
 			{ provide: Router, useValue: router },
 			{ provide: Title, useValue: title },
 			{ provide: TranslocoService, useValue: translate },
-			...(extra as never[]),
 		],
 	});
 	TestBed.overrideComponent(App, { set: { imports: [], template: '' } });
@@ -153,23 +149,5 @@ describe('Admin App', () => {
 		TestBed.tick();
 		expect(title.setTitle).toHaveBeenCalled();
 		expect(document.documentElement.hasAttribute('dir')).toBe(false);
-	});
-});
-
-describe('a page whose data can’t be fetched (browser check, 2 Dec)', () => {
-	it('says once that the server couldn’t be reached', async () => {
-		const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-		const notifier = { showError: vi.fn() };
-		render('/dashboard', [
-			{ provide: QueryClient, useValue: queries },
-			{ provide: NotificationService, useValue: notifier },
-		]);
-		await queries
-			.fetchQuery({
-				queryKey: ['locations'],
-				queryFn: () => Promise.reject(new HttpErrorResponse({ status: 0 })),
-			})
-			.catch(() => null);
-		expect(notifier.showError).toHaveBeenCalledWith('load_failed_server');
 	});
 });

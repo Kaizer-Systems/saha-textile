@@ -3067,3 +3067,15 @@ Relayed by the decisions chat. The developer asked which to choose and why, obje
 ## Owner decision (2026-12-01) — wallet brief version 5, Q21: printing a payment back's receipt
 
 Relayed word for word by the decisions chat: **"Approve as drawn"** — option A. On the order's "Owed by the customer" block (W17), a payment back after a lost PayPal dispute ends with its receipt number (RC series, given when it is entered) and the Payments row's own print icon after it ("Print receipt" on hover), which prints its receipt voucher on the active Receipt format (brief https://claude.ai/artifact/56WG37q1nZgduKj4hXU7Hh#v5).
+
+## Owner decision (2026-12-01) — the shop's currency is strictly necessary; cookie version rule; cookie table, currency switch and loaders
+
+Asked in the shop bugs session (the currency switch did nothing with cookies set to "Necessary only"). Picture brief: https://claude.ai/artifact/RKw5ghLQDqGu1MAnpDds3W.
+
+- **The currency a shopper picks is strictly necessary** (owner chose "Treat as necessary"; brief version 1, "rest of the brief approved"). It is saved whatever the cookie choice, Cookie settings lists it under Strictly necessary, and a refusal no longer deletes it.
+- **Cookie version rule**, word for word: **"yes raise cookie version again so that everytime anything related to cookie or its functionality gets an upgrade and new features are added to existing cookie line items of that popup or new line items added in a new release, then the popup should show again asking users new set of updated consent and permissions."** Version `2026-12-01`; `cookie-catalogue.spec.ts` fails until the version is raised after any change to a line item.
+- **Legal page text changes through Admin › Pages, never a release step**: **"content edit of the pages you do it via logging into admin and changing it from there because our pages arent static in front end, they are db controlled."**
+- **Cookie names stay in Cookie settings** (**"okay fine keep as is. no change."**). The Privacy Policy gains a cookie table drawn by the shop from its cookie list where the page has a "[cookie-list]" line (option 2A).
+- **The currency switch refreshes the page's content behind a loader instead of reloading the tab** (option 3A): today's rates and the cart's prices load while the loader covers the page; a tab coming back after an hour away fetches rates quietly.
+- **Loaders are content, not code**: **"none of them should be baked into code."** The kept designs become files saved to the owner's Downloads folder and are uploaded through Admin › Brand Kit as the starting set. Each loader is a light file and a dark file, both required, and loaders can be chosen screen by screen. Which designs to keep: open (brief version 3).
+

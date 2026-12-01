@@ -4,6 +4,7 @@ import {
 	LocationStockQuery,
 	TransferCancelWrite,
 	TransferDecisionWrite,
+	TransferEWayBillWrite,
 	TransferListQuery,
 	TransferPackWrite,
 	TransferReceiveWrite,
@@ -100,6 +101,20 @@ export class TransfersController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.transfers.pack(id, body, principal);
+	}
+
+	@Post(':id/e-way-bill')
+	@RequirePermissions('transfer.manage')
+	@ApiOperation({
+		operationId: 'transferEWayBill',
+		summary: 'A new e-way bill for goods on their way with none, as packing takes it (e-way bill actions EW6C)',
+	})
+	eWayBill(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(TransferEWayBillWrite)) body: TransferEWayBillWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.transfers.enterEWayBill(id, body, principal);
 	}
 
 	@Post(':id/receive')

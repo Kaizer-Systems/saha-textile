@@ -4520,6 +4520,14 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   a move just under the limit at cost could show every check ticked and still be refused. The view now sends
   `ewayValueINR` before Dispatch (with its tax on a branch invoice, at cost on a challan or when a line has no HSN or
   rate) and the check reads it. Tests: the view at 8,200 cost / 8,610 with IGST, the no-HSN fallback, the page check.
+- 2026-12-01 — [DONE] **A new e-way bill on a transfer already on its way (e-way bill actions brief addendum EW6C, EB-D8
+  and EB-D9 approved as recommended).** When a transfer's bill is cancelled in transit, its E-way bill line shows
+  "Enter the new e-way bill" (with a warning when the value needs one, a branch invoice judged with its tax; "Not
+  needed under ₹50,000" otherwise). The pop-up takes the packing fields and checks: number, vehicle as carried now,
+  the two dates, the portal's PDF. `POST /admin/transfers/:id/e-way-bill` (`transfer.manage` at the sender; in transit
+  with no bill; core `transferEWayBillProblem`) saves them, keeps the record as at Dispatch, audits
+  `transfer.eway_bill_entered`; the view's `may.ewayBill` drives the button. Browser-checked on own ports (cancel,
+  enter, the line back with its buttons). Words in English and বাংলা; portal accounts/transfers, gst-edocs/overview.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

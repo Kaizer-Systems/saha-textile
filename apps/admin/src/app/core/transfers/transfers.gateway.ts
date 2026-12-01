@@ -3,12 +3,15 @@ import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
+import { QUIET } from '../purchasing/purchasing.gateway';
+
 import type {
 	LocationStockQuery,
 	LocationStockView,
 	StockTransfer,
 	TransferCancelWrite,
 	TransferDecisionWrite,
+	TransferEWayBillWrite,
 	TransferList,
 	TransferListQuery,
 	TransferPackWrite,
@@ -61,6 +64,11 @@ export class TransfersGateway {
 		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/pack`), write);
 	}
 
+	/** EW6C: a new e-way bill for goods on their way with none; the pop-up words its own refusals. */
+	eWayBill(id: string, write: TransferEWayBillWrite): Observable<StockTransfer> {
+		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/e-way-bill`), write, QUIET);
+	}
+
 	receive(id: string, write: TransferReceiveWrite): Observable<StockTransfer> {
 		return this.http.post<StockTransfer>(this.api(`${this.id(id)}/receive`), write);
 	}
@@ -86,6 +94,8 @@ const TRANSFER_CODES = new Set([
 	'transfer_already_left',
 	'transfer_not_packing',
 	'transfer_not_in_transit',
+	// EW6C: a bill in place is changed with Update vehicle, Extend or Cancel.
+	'transfer_eway_bill_active',
 	'transfer_changed',
 	'location_unknown',
 	// REQUEST-37: goods leaving the State need a GST registration at each end.
@@ -98,6 +108,8 @@ export function transferProblemKey(message: string): { key: string; params: Reco
 	if (message === 'location_out_of_scope') return { key: 'cash_problem_location_out_of_scope', params: {} };
 	const [code, what = ''] = message.split(':');
 	if (code === 'transfer_cannot_dispatch') return { key: 'tr_problem_cannot_dispatch', params: { what } };
+	// EW6C: a new bill's dates, in the packing check's own words (eway_bill_dates_wrong, eway_bill_ended).
+	if (code === 'transfer_eway_bill') return { key: `tr_check_eway_${what.replace('eway_bill_', '')}`, params: {} };
 	if (
 		code === 'transfer_not_enough_stock' ||
 		code === 'cost_layers_missing' ||

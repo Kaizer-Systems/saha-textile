@@ -163,6 +163,24 @@ export const TransferPackWrite = z.object({
 });
 export type TransferPackWrite = z.infer<typeof TransferPackWrite>;
 
+/**
+ * E-way bill actions brief EW6C (EB-D8, EB-D9, approved 1 Dec): a new e-way bill for goods already on their way with
+ * none (its last one cancelled), as packing takes it: the number, the portal's two dates, the vehicle and its PDF.
+ */
+export const TransferEWayBillWrite = z.object({
+	ewayBillNumber: z
+		.string()
+		.trim()
+		.regex(/^(\d{12}|\d{14})$/, { message: 'eway_bill_shape' }),
+	ewayBillMadeAt: IsoDateTime,
+	ewayBillValidUntil: IsoDateTime,
+	ewayBillPdfId: Id.nullable().optional(),
+	/** As carried now; empty keeps the transfer's. */
+	vehicle: z.string().trim().max(80).default(''),
+	version: z.number().int().nonnegative(),
+});
+export type TransferEWayBillWrite = z.infer<typeof TransferEWayBillWrite>;
+
 /** N6: what arrived of each line and how much of it is damaged; what is short becomes a claim or a loss. */
 export const TransferReceiveWrite = z.object({
 	lines: z.array(
@@ -220,6 +238,8 @@ export const TransferView = TransferRow.extend({
 		pack: z.boolean(),
 		receive: z.boolean(),
 		cancel: z.boolean(),
+		/** EW6C: enter a new e-way bill for goods on their way with none. */
+		ewayBill: z.boolean().optional(),
 	}),
 	/** N5: the e-way bill is needed at this value (Settings › E-invoice and e-way bill). */
 	ewayBillFromINR: z.number(),

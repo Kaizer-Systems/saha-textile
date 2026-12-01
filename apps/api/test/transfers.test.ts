@@ -788,6 +788,8 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			pack: false,
 			receive: true,
 			cancel: false,
+			// On its way with no e-way bill (under the limit): one can still be entered (EW6C).
+			ewayBill: true,
 		});
 		expect((await s.service.view(moving.id, s.principal)).estimatedValueINR).toBe(8_200);
 		const looker = setup({ permissions: [] });
@@ -797,6 +799,7 @@ describe('the lists and the page (N1, N3, N4)', () => {
 			pack: false,
 			receive: false,
 			cancel: false,
+			ewayBill: false,
 		});
 		expect((await looker.service.view(l.id, undefined)).may.decide).toBe(false);
 		const far = setup({ scope: { all: false, ids: ['loc_aga'] } });
@@ -905,10 +908,18 @@ describe('the transfer’s print (N7, N8)', () => {
 describe('transfer routes', () => {
 	it('read behind transfer.index, ask behind transfer.create, act behind transfer.manage, wired into the API', async () => {
 		const svc = Object.fromEntries(
-			['stockByLocation', 'list', 'view', 'request', 'send', 'decide', 'pack', 'receive', 'cancel'].map((m) => [
-				m,
-				vi.fn(async () => m),
-			]),
+			[
+				'stockByLocation',
+				'list',
+				'view',
+				'request',
+				'send',
+				'decide',
+				'pack',
+				'enterEWayBill',
+				'receive',
+				'cancel',
+			].map((m) => [m, vi.fn(async () => m)]),
 		) as Record<string, unknown>;
 		svc['print'] = vi.fn(async () => ({ bytes: new Uint8Array([37]), fileName: 'DC-1.pdf' }));
 		const c = new TransfersController(svc as never);
@@ -920,6 +931,7 @@ describe('transfer routes', () => {
 		expect(await c.send({} as never, p)).toBe('send');
 		expect(await c.decide('t', {} as never, p)).toBe('decide');
 		expect(await c.pack('t', {} as never, p)).toBe('pack');
+		expect(await c.eWayBill('t', {} as never, p)).toBe('enterEWayBill');
 		expect(await c.receive('t', {} as never, p)).toBe('receive');
 		expect(await c.cancel('t', {} as never, p)).toBe('cancel');
 		const headers: Record<string, string> = {};
@@ -937,8 +949,8 @@ describe('transfer routes', () => {
 			new Reflector().get(PERMISSIONS_KEY, TransfersController.prototype[m]);
 		expect([perm('stock'), perm('list'), perm('view'), perm('print')]).toEqual(Array(4).fill(['transfer.index']));
 		expect(perm('request')).toEqual(['transfer.create']);
-		expect([perm('send'), perm('decide'), perm('pack'), perm('receive'), perm('cancel')]).toEqual(
-			Array(5).fill(['transfer.manage']),
+		expect([perm('send'), perm('decide'), perm('pack'), perm('eWayBill'), perm('receive'), perm('cancel')]).toEqual(
+			Array(6).fill(['transfer.manage']),
 		);
 		expect(Reflect.getMetadata('providers', TransfersModule)).toContain(TransfersService);
 	});
@@ -1050,6 +1062,7 @@ describe('sending stock without being asked (revision 6, C1)', () => {
 			pack: true,
 			receive: false,
 			cancel: true,
+			ewayBill: false,
 		});
 		// A request still waits for the sender, and says the receiver asked.
 		const asked = await setup().service.request(ask(), s.principal, NOW);
@@ -1220,5 +1233,76 @@ describe('a transfer’s e-way bill after dispatch (e-way bill actions brief, EW
 		await listener!(change({ transferId: 'tr_gone' }));
 		expect(s.audit.at(-1)).toBe('transfer.eway_bill_cancel');
 		setup().service.onModuleInit();
+	});
+
+	it('takes a new bill for goods on their way with none, as packing takes it (EW6C, EB-D8, EB-D9)', async () => {
+		const edocs = edocsStandIn();
+		const s = setup({ edocs });
+		s.service.onModuleInit();
+		const t = await packing(s);
+		const sent = await s.service.pack(t.id, pack(t, { ewayBillNumber: '341012345678' }), s.principal, NOW);
+		expect((await s.service.view(sent.id, s.principal)).may.ewayBill).toBe(false);
+		await edocs.listeners[0]!(change({ transferId: sent.id, action: 'cancel', validUntil: null }));
+		const bare = await s.service.view(sent.id, s.principal);
+		expect(bare.may.ewayBill).toBe(true);
+		const write = (patch: Record<string, unknown> = {}) =>
+			({
+				ewayBillNumber: '341012345679',
+				ewayBillMadeAt: '2026-11-24T05:30:00.000Z',
+				ewayBillValidUntil: '2026-11-25T18:29:00.000Z',
+				vehicle: '',
+				version: bare.version,
+				...patch,
+			}) as never;
+		// The same checks as Dispatch.
+		await expect(
+			s.service.enterEWayBill(sent.id, write({ ewayBillMadeAt: '2026-11-24T07:00:00.000Z' }), s.principal, NOW),
+		).rejects.toThrow('transfer_eway_bill:eway_bill_dates_wrong');
+		await expect(
+			s.service.enterEWayBill(
+				sent.id,
+				write({ ewayBillValidUntil: '2026-11-24T05:45:00.000Z' }),
+				s.principal,
+				NOW,
+			),
+		).rejects.toThrow('transfer_eway_bill:eway_bill_ended');
+		const entered = await s.service.enterEWayBill(
+			sent.id,
+			write({ ewayBillPdfId: 'ast_ewb_pdf' }),
+			s.principal,
+			NOW,
+		);
+		expect(entered).toMatchObject({
+			ewayBillNumber: '341012345679',
+			ewayBillMadeAt: '2026-11-24T05:30:00.000Z',
+			ewayBillValidUntil: '2026-11-25T18:29:00.000Z',
+			ewayBillPdfId: 'ast_ewb_pdf',
+			// No vehicle typed: the transfer's stays.
+			vehicle: 'WB 02 AB 1234',
+		});
+		expect(s.audit.at(-1)).toBe('transfer.eway_bill_entered');
+		expect(edocs.recordForTransfer).toHaveBeenLastCalledWith(entered, expect.anything(), 'adm_meera', NOW);
+		// A bill in place is changed through Update vehicle, Extend or Cancel; a new vehicle replaces the old.
+		await expect(s.service.enterEWayBill(sent.id, write(), s.principal, NOW)).rejects.toThrow(
+			'transfer_eway_bill_active',
+		);
+		await edocs.listeners[0]!(change({ transferId: sent.id, action: 'cancel', validUntil: null }));
+		const again = await s.service.enterEWayBill(
+			sent.id,
+			write({ vehicle: 'WB 02 AK 4410', version: entered.version + 1 }),
+			s.principal,
+			NOW,
+		);
+		expect([again.vehicle, again.ewayBillPdfId]).toEqual(['WB 02 AK 4410', null]);
+		// Only for goods on their way, and only at the sending end.
+		const waiting = await packing(s);
+		await expect(s.service.enterEWayBill(waiting.id, write(), s.principal, NOW)).rejects.toThrow(
+			'transfer_not_in_transit',
+		);
+		const outside = setup({ scope: { all: false, ids: ['loc_aga'] } });
+		outside.store.set(sent.id, s.store.get(sent.id) as StockTransfer);
+		await expect(outside.service.enterEWayBill(sent.id, write(), outside.principal, NOW)).rejects.toThrow(
+			'location_out_of_scope',
+		);
 	});
 });

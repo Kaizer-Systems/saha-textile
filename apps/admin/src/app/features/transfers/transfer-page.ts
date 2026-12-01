@@ -1,10 +1,10 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -278,6 +278,12 @@ export class TransferPage {
 
 	/** EW6B (EB-D7): the portal's PDF from the file manager, for Print e-way bill once the goods leave. */
 	async attachPdf(): Promise<void> {
+		const picked = await this.pickPdf();
+		if (picked) this.pdfEdit.set(picked);
+	}
+
+	/** The portal's PDF from the file manager, for packing and for a new bill on the way (EW6B, EW6C). */
+	private async pickPdf(): Promise<{ assetId: string; name: string } | null> {
 		const popup = this.modals.open(FmPicker, {
 			size: 'xl',
 			windowClass: 'theme-modal media-modal fm-picker',
@@ -291,7 +297,80 @@ export class TransferPage {
 			profile: null,
 		});
 		const picked = (await popup.result.catch(() => null)) as FmPicked[] | null;
-		if (picked?.[0]) this.pdfEdit.set({ assetId: picked[0].assetId, name: picked[0].name });
+		return picked?.[0] ? { assetId: picked[0].assetId, name: picked[0].name } : null;
+	}
+
+	/** After Dispatch: whether the consignment needs a bill, as Dispatch judged it (a branch invoice with its tax). */
+	ewayNeededNow(t: TransferView): boolean {
+		return (t.branchInvoice?.totalINR ?? t.valueINR) >= t.ewayBillFromINR;
+	}
+
+	/** EW6C (EB-D8, EB-D9): the pop-up for a new bill on goods already on their way with none. */
+	readonly entryFor = signal<TransferView | null>(null);
+	readonly entry = signal({ number: '', made: '', valid: '', vehicle: '' });
+	readonly entryPdf = signal<{ assetId: string; name: string } | null>(null);
+	readonly entryBusy = signal(false);
+	readonly entryProblem = signal<{ key: string; params: Record<string, string> } | null>(null);
+	private entryRef: NgbModalRef | null = null;
+
+	openEntry(t: TransferView, template: TemplateRef<unknown>): void {
+		this.entryFor.set(t);
+		this.entry.set({ number: '', made: '', valid: '', vehicle: t.vehicle });
+		this.entryPdf.set(null);
+		this.entryProblem.set(null);
+		this.entryRef = this.modals.open(template, { size: 'lg', centered: true, windowClass: 'theme-modal' });
+	}
+
+	setEntry(field: 'number' | 'made' | 'valid' | 'vehicle', value: string): void {
+		this.entry.update((entry) => ({ ...entry, [field]: value }));
+	}
+
+	closeEntry(): void {
+		this.entryRef?.dismiss();
+	}
+
+	async attachEntryPdf(): Promise<void> {
+		const picked = await this.pickPdf();
+		if (picked) this.entryPdf.set(picked);
+	}
+
+	/** The packing check on what the pop-up holds: met, or which words say what is wrong. */
+	readonly entryCheck = computed(() => {
+		const entry = this.entry();
+		const number = entry.number.trim();
+		const validUntil = istInstant(entry.valid);
+		const dates = ewayDatesProblem(number, istInstant(entry.made), validUntil, Date.now());
+		const key = dates === 'ended' || dates === 'dates_wrong' ? `tr_check_eway_${dates}` : 'tr_check_eway_entry';
+		return { key, ok: /^(\d{12}|\d{14})$/.test(number) && !dates, params: { until: ewbWhen(validUntil) } };
+	});
+
+	async saveEntry(t: TransferView): Promise<void> {
+		const entry = this.entry();
+		this.entryBusy.set(true);
+		this.entryProblem.set(null);
+		try {
+			await firstValueFrom(
+				this.gateway.eWayBill(t.id, {
+					ewayBillNumber: entry.number.trim(),
+					ewayBillMadeAt: istInstant(entry.made) as string,
+					ewayBillValidUntil: istInstant(entry.valid) as string,
+					ewayBillPdfId: this.entryPdf()?.assetId ?? null,
+					vehicle: entry.vehicle.trim(),
+					version: t.version,
+				}),
+			);
+			this.entryRef?.close();
+			this.notifier.showSuccess(this.transloco.translate('tr_ewb_entered'));
+			await this.queries.invalidateQueries({ queryKey: TRANSFER_KEYS.all });
+		} catch (error) {
+			const problem = transferProblemKey(apiProblem(error, 'cash_failed'));
+			this.entryProblem.set({
+				...problem,
+				params: { ...problem.params, until: ewbWhen(istInstant(entry.valid)) },
+			});
+		} finally {
+			this.entryBusy.set(false);
+		}
 	}
 
 	/** Save the checklist as it is, or dispatch it. */

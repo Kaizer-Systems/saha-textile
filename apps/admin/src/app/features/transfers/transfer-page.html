@@ -521,8 +521,8 @@
 						<li class="py-1">
 							<b>{{ 'tr_eway_bill' | transloco }}</b>
 							<span class="d-block">
-								{{ t.ewayBillNumber ?? ('tr_eway_from' | transloco: { from: rupees(t.ewayBillFromINR) })
-								}}
+								{{ t.ewayBillNumber ?? ((t.may.ewayBill && !ewayNeededNow(t) ? 'tr_eway_not_needed' :
+								'tr_eway_from') | transloco: { from: rupees(t.ewayBillFromINR) }) }}
 							</span>
 							@if (t.ewayBillNumber && t.status !== 'packing') {
 							<app-ewb-actions
@@ -530,6 +530,26 @@
 								[facts]="true"
 								(changed)="transfer.refetch()"
 							/>
+							}
+							<!-- E-way bill actions brief EW6C: goods on their way with no bill take a new one here. -->
+							@if (t.may.ewayBill) { @if (ewayNeededNow(t)) {
+							<div
+								class="alert alert-warning d-flex align-items-start mt-2 mb-2 gap-2 py-2"
+								id="tr_ewb_needed"
+								role="status"
+							>
+								<i class="ri-alarm-warning-line mt-1"></i>
+								<span>{{ 'tr_ewb_new_needed' | transloco }}</span>
+							</div>
+							}
+							<button
+								type="button"
+								class="btn btn-outline btn-sm mt-2"
+								id="tr_ewb_enter"
+								(click)="openEntry(t, ewbEntry)"
+							>
+								{{ 'tr_ewb_enter' | transloco }}
+							</button>
 							}
 						</li>
 						<li class="py-1">
@@ -586,3 +606,172 @@
 	</div>
 	}
 </app-page-wrapper>
+
+<!-- E-way bill actions brief EW6C (EB-D8): a new e-way bill for goods on their way with none, as packing takes it. -->
+<ng-template #ewbEntry>
+	@if (entryFor(); as t) {
+	<div class="modal-header">
+		<h2>{{ 'tr_ewb_entry_title' | transloco: { number: t.number } }}</h2>
+		<button
+			type="button"
+			class="btn btn-close"
+			[title]="'close' | transloco"
+			(click)="closeEntry()"
+		>
+			<i class="ri-close-line"></i>
+		</button>
+	</div>
+	<div class="modal-body theme-form theme-form-2">
+		<div class="alert alert-info d-flex align-items-start gap-2">
+			<i class="ri-information-line mt-1"></i>
+			<span>{{ 'tr_ewb_entry_alert' | transloco }}</span>
+		</div>
+		<ol class="small mb-3">
+			<li>
+				{{ 'tr_ewb_entry_step1' | transloco: { document: t.branchInvoice?.number ?? t.challanNumber ?? t.number
+				} }}
+			</li>
+			<li>{{ 'tr_ewb_entry_step2' | transloco }}</li>
+		</ol>
+		<div class="row g-3">
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_number"
+				>
+					{{ 'tr_eway_bill' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_number"
+					inputmode="numeric"
+					maxlength="14"
+					autocomplete="off"
+					[ngModel]="entry().number"
+					(ngModelChange)="setEntry('number', $event)"
+				/>
+				<p class="help-text mb-0">{{ 'ord_ewb_help' | transloco }}</p>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_vehicle"
+				>
+					{{ 'tr_vehicle' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_vehicle"
+					maxlength="80"
+					[ngModel]="entry().vehicle"
+					(ngModelChange)="setEntry('vehicle', $event)"
+				/>
+				<p class="help-text mb-0">{{ 'tr_ewb_entry_vehicle_help' | transloco }}</p>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_made"
+				>
+					{{ 'tr_eway_made' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_made"
+					type="datetime-local"
+					[ngModel]="entry().made"
+					(ngModelChange)="setEntry('made', $event)"
+				/>
+			</div>
+			<div class="col-md-6">
+				<label
+					class="form-label-title"
+					for="tr_ewb_entry_valid"
+				>
+					{{ 'tr_eway_valid' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="tr_ewb_entry_valid"
+					type="datetime-local"
+					[ngModel]="entry().valid"
+					(ngModelChange)="setEntry('valid', $event)"
+				/>
+			</div>
+			<div class="col-12">
+				<p class="help-text mb-0">{{ 'tr_eway_dates_help' | transloco }}</p>
+			</div>
+			<div class="col-12">
+				<span class="form-label-title d-block">{{ 'tr_eway_pdf' | transloco }}</span>
+				@if (entryPdf(); as file) {
+				<div
+					class="d-flex align-items-center small gap-2"
+					id="tr_ewb_entry_pdf_file"
+				>
+					<i class="ri-attachment-2"></i>
+					{{ file.name }}
+					<a
+						href="javascript:void(0)"
+						id="tr_ewb_entry_pdf_remove"
+						[title]="'accounts_remove_attachment' | transloco"
+						(click)="entryPdf.set(null)"
+					>
+						<i class="ri-close-line"></i>
+					</a>
+				</div>
+				} @else {
+				<a
+					href="javascript:void(0)"
+					class="text-decoration-underline small"
+					id="tr_ewb_entry_pdf"
+					(click)="attachEntryPdf()"
+				>
+					<i class="ri-attachment-2"></i>
+					{{ 'accounts_add_file' | transloco }}
+				</a>
+				<small class="text-muted">· {{ 'tr_eway_pdf_for' | transloco }}</small>
+				}
+			</div>
+		</div>
+		<p
+			class="d-flex small mt-3 mb-0 gap-2"
+			id="tr_ewb_entry_check"
+		>
+			<i
+				[class]="entryCheck().ok ? 'ri-checkbox-circle-line text-success' : 'ri-close-circle-line text-danger'"
+			></i>
+			<span>{{ entryCheck().key | transloco: entryCheck().params }}</span>
+		</p>
+		<ul class="small text-muted mt-3 mb-0">
+			<li>{{ 'tr_ewb_entry_changes' | transloco }}</li>
+		</ul>
+		@if (entryProblem(); as p) {
+		<p
+			class="small text-danger mt-3 mb-0"
+			id="tr_ewb_entry_problem"
+			role="alert"
+		>
+			{{ p.key | transloco: p.params }}
+		</p>
+		}
+	</div>
+	<div class="modal-footer">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="closeEntry()"
+		>
+			{{ 'close' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="tr_ewb_entry_save"
+			[disabled]="entryBusy() || !entryCheck().ok"
+			(click)="saveEntry(t)"
+		>
+			{{ 'ewb_save' | transloco }}
+		</button>
+	</div>
+	}
+</ng-template>

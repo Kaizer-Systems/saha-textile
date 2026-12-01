@@ -55,6 +55,8 @@ function mount<T>(
 			return {
 				componentInstance: instance,
 				result: answer === undefined ? Promise.reject(new Error('closed')) : Promise.resolve(answer),
+				close: vi.fn(),
+				dismiss: vi.fn(),
 			};
 		}),
 	};
@@ -640,6 +642,97 @@ describe('a transfer’s page (N4–N6)', () => {
 		now.mockRestore();
 	});
 
+	it('takes a new e-way bill for goods on their way with none, in a pop-up with the packing fields (EW6C)', async () => {
+		const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T14:00:00.000Z'));
+		const t = view({
+			status: 'in_transit',
+			vehicle: 'WB 26 C 7781',
+			valueINR: 54_000,
+			branchInvoice: {
+				number: 'TI/26-27/000003',
+				date: '2026-12-01',
+				fromGstin: '19AAAPT4321K1ZK',
+				toGstin: '21AAAPT4321K1ZZ',
+				taxableINR: 54_000,
+				igstINR: 2_700,
+				cgstINR: 0,
+				sgstINR: 0,
+				totalINR: 56_700,
+				ratePercent: 5,
+			},
+			may: { decide: false, pack: false, receive: false, cancel: false, ewayBill: true },
+		});
+		const refusal = { error: { message: 'transfer_eway_bill:eway_bill_ended' } };
+		const eWayBill = vi
+			.fn()
+			.mockReturnValueOnce(throwError(() => refusal))
+			.mockReturnValue(of({}));
+		const gateway = gatewayFor(t, { eWayBill });
+		const { fixture, page, modals, instance, notifier } = mount(TransferPage, gateway, {
+			id: 'tr1',
+			// The pop-up itself, then the file manager twice (a file, then closed).
+			answers: [true, [{ assetId: 'ast_pdf', name: 'ewb.pdf' }], undefined],
+		});
+		await settle(fixture);
+		const el = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLElement | null;
+		// Over the limit with its tax: the warning and the button; the line says it's needed.
+		expect([!!el('#tr_ewb_needed'), !!el('#tr_ewb_enter')]).toEqual([true, true]);
+		expect(page.ewayNeededNow(t as never)).toBe(true);
+		(el('#tr_ewb_enter') as HTMLButtonElement).click();
+		expect(modals.open).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ windowClass: 'theme-modal' }),
+		);
+		expect([page.entryFor()?.id, page.entry()]).toEqual([
+			'tr1',
+			{ number: '', made: '', valid: '', vehicle: 'WB 26 C 7781' },
+		]);
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: false });
+		page.setEntry('number', '14102345679120');
+		page.setEntry('made', '2026-12-01T19:40');
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: false });
+		page.setEntry('valid', '2026-12-02T23:59');
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_dates_wrong', ok: false });
+		page.setEntry('made', '2026-12-01T19:00');
+		page.setEntry('valid', '2026-12-01T19:10');
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_ended', params: { until: '1 Dec, 7:10 pm' } });
+		page.setEntry('valid', '2026-12-02T23:59');
+		page.setEntry('vehicle', ' WB 02 AK 4410 ');
+		expect(page.entryCheck()).toMatchObject({ key: 'tr_check_eway_entry', ok: true });
+		await page.attachEntryPdf();
+		expect(instance.start).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'ewb_pdf_file', max: 1 }));
+		expect(page.entryPdf()).toEqual({ assetId: 'ast_pdf', name: 'ewb.pdf' });
+		await page.attachEntryPdf();
+		expect(page.entryPdf()).toEqual({ assetId: 'ast_pdf', name: 'ewb.pdf' });
+		// A refusal stays in the pop-up, in the check's words with the date typed.
+		await page.saveEntry(t as never);
+		expect(page.entryProblem()).toEqual({ key: 'tr_check_eway_ended', params: { until: '2 Dec, 11:59 pm' } });
+		await page.saveEntry(t as never);
+		expect(eWayBill).toHaveBeenLastCalledWith('tr1', {
+			ewayBillNumber: '14102345679120',
+			ewayBillMadeAt: '2026-12-01T13:30:00.000Z',
+			ewayBillValidUntil: '2026-12-02T18:29:00.000Z',
+			ewayBillPdfId: 'ast_pdf',
+			vehicle: 'WB 02 AK 4410',
+			version: 1,
+		});
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('tr_ewb_entered');
+		page.entryPdf.set(null);
+		await page.saveEntry(t as never);
+		expect(eWayBill).toHaveBeenLastCalledWith('tr1', expect.objectContaining({ ewayBillPdfId: null }));
+		expect([page.entryProblem(), page.entryBusy()]).toEqual([null, false]);
+		page.openEntry(t as never, null as never);
+		page.closeEntry();
+		expect(page.entryPdf()).toBeNull();
+		// Under the limit: the button on its own, and the line says it isn't needed.
+		const small = mount(TransferPage, gatewayFor({ ...t, branchInvoice: null, valueINR: 9_000 }), { id: 'tr1' });
+		await settle(small.fixture);
+		const at = (selector: string) => small.fixture.nativeElement.querySelector(selector) as HTMLElement | null;
+		expect([!!at('#tr_ewb_needed'), !!at('#tr_ewb_enter')]).toEqual([false, true]);
+		expect(small.fixture.nativeElement.textContent).toContain('tr_eway_not_needed');
+		now.mockRestore();
+	});
+
 	it('approves, rejects or cancels with a reason, and keeps a refusal in words', async () => {
 		const asked = view({ status: 'requested', may: { decide: true, pack: false, receive: false, cancel: true } });
 		const gateway = gatewayFor(asked, {
@@ -829,6 +922,7 @@ describe('the transfers gateway, words and routes', () => {
 			[() => gateway.send({} as never), 'POST', '/send'],
 			[() => gateway.decide('t', {} as never), 'POST', '/t/decide'],
 			[() => gateway.pack('t', {} as never), 'POST', '/t/pack'],
+			[() => gateway.eWayBill('t', {} as never), 'POST', '/t/e-way-bill'],
 			[() => gateway.receive('t', {} as never), 'POST', '/t/receive'],
 			[() => gateway.cancel('t', {} as never), 'POST', '/t/cancel'],
 			[() => gateway.print('t'), 'GET', '/t/print'],
@@ -875,6 +969,12 @@ describe('the transfers gateway, words and routes', () => {
 			params: { role: '' },
 		});
 		expect(transferProblemKey('boom')).toEqual({ key: 'cash_failed', params: { code: 'boom' } });
+		// EW6C: a new bill's refusals, in the packing check's words.
+		expect([
+			transferProblemKey('transfer_eway_bill_active').key,
+			transferProblemKey('transfer_eway_bill:eway_bill_ended').key,
+			transferProblemKey('transfer_eway_bill:eway_bill_dates_wrong').key,
+		]).toEqual(['tr_problem_transfer_eway_bill_active', 'tr_check_eway_ended', 'tr_check_eway_dates_wrong']);
 	});
 
 	it('keeps the chips equal to the contract’s, words quantities, and lazy-loads every page', async () => {

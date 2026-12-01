@@ -21,6 +21,7 @@ import type {
 	TransferLine,
 	TransferList,
 	TransferListQuery,
+	TransferEWayBillWrite,
 	TransferPackWrite,
 	TransferReceiveWrite,
 	TransferRequestWrite,
@@ -41,6 +42,7 @@ import {
 	oneRate,
 	splitArrived,
 	transferDispatchPosting,
+	transferEWayBillProblem,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -480,6 +482,49 @@ export class TransfersService implements OnModuleInit {
 		return result;
 	}
 
+	/**
+	 * E-way bill actions brief EW6C (EB-D8, EB-D9, approved 1 Dec): a new e-way bill for goods already on their way with
+	 * none (its last one cancelled), taken as packing takes it and kept as a record as at Dispatch.
+	 */
+	async enterEWayBill(
+		id: string,
+		write: TransferEWayBillWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<StockTransfer> {
+		const scope = await this.scope(principal);
+		const at = now.toISOString();
+		const saved = await this.tx.withTransaction(async (context) => {
+			const transfer = await this.get(id, context);
+			if (!this.inReach(scope, transfer.fromLocationId))
+				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
+			// One with a bill changes it through Update vehicle, Extend or Cancel.
+			if (transfer.ewayBillNumber) throw conflict('transfer_eway_bill_active');
+			const problem = transferEWayBillProblem({
+				ewayBillNumber: write.ewayBillNumber,
+				madeAt: write.ewayBillMadeAt,
+				validUntil: write.ewayBillValidUntil,
+				now: at,
+			});
+			if (problem) throw refuse(`transfer_eway_bill:${problem}`);
+			const next: StockTransfer = {
+				...transfer,
+				ewayBillNumber: write.ewayBillNumber,
+				ewayBillMadeAt: write.ewayBillMadeAt,
+				ewayBillValidUntil: write.ewayBillValidUntil,
+				ewayBillPdfId: write.ewayBillPdfId ?? null,
+				vehicle: write.vehicle || transfer.vehicle,
+				updatedAt: at,
+			};
+			const result = await this.repo.save(next, write.version, context);
+			await this.log(scope.userId, 'transfer.eway_bill_entered', result, context);
+			return result;
+		});
+		await this.recordEWayBill(saved, scope.userId, now);
+		return saved;
+	}
+
 	/** EW6: the e-way bill typed at packing becomes a record once the goods leave, named to the receiving end. */
 	private async recordEWayBill(transfer: StockTransfer, by: string | null, now: Date): Promise<void> {
 		if (!this.edocs) return;
@@ -849,6 +894,7 @@ export class TransfersService implements OnModuleInit {
 				pack: manage && sender && transfer.status === 'packing',
 				receive: manage && receiver && transfer.status === 'in_transit',
 				cancel: manage && open,
+				ewayBill: manage && sender && transfer.status === 'in_transit' && !transfer.ewayBillNumber,
 			},
 			ewayBillFromINR: (await this.orderSettings.get()).eWayBillThresholdINR,
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,

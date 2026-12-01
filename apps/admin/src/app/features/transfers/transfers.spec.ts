@@ -670,8 +670,8 @@ describe('a transfer’s page (N4–N6)', () => {
 		const gateway = gatewayFor(t, { eWayBill });
 		const { fixture, page, modals, instance, notifier } = mount(TransferPage, gateway, {
 			id: 'tr1',
-			// The pop-up itself, then the file manager twice (a file, then closed).
-			answers: [true, [{ assetId: 'ast_pdf', name: 'ewb.pdf' }], undefined],
+			// The pop-up itself, then the file manager twice (a file, then closed), then the pop-up opened and closed again.
+			answers: [true, [{ assetId: 'ast_pdf', name: 'ewb.pdf' }], undefined, true],
 		});
 		await settle(fixture);
 		const el = (selector: string) => fixture.nativeElement.querySelector(selector) as HTMLElement | null;

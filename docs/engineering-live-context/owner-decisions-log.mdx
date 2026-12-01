@@ -3040,3 +3040,14 @@ the alternative options for mcq should be there still in case owner or CA makes 
 ## Owner decision (2026-11-30) — split-charge brief version 5, Q8: the delivery bill’s two popups
 
 Relayed word for word by the decisions chat: **"Approve as built"** — option A. The "Parcels on this bill" card shows on every posted bill of a delivery partner, with the "Upload the partner’s list" and "Pick parcels by hand" popups as built (brief https://claude.ai/artifact/5r4GFhEgjqaChiRsNGdjc9#v5), plus the two tidy-ups of ef6d8964 (the reason dropdown sized to its words; the upload popup opening on its file field).
+
+## Owner decision (2026-12-01) — £ and $ payment links: one price, fixed for 24 hours
+
+Relayed word for word by the decisions chat. First, after turning down a link life that follows our rate ("we can't really promise the customers … valid for this much amount of time"): **"24 hours"**. Then, on the brief https://claude.ai/artifact/U3H8muxAvqH963xkBx7hZe: **"Okay. Approve as recommended, as well as the delivery charges and bills brief Q9, that also build as recommended."**
+
+- A £ or $ payment link (PayPal) lasts 24 hours from when it is sent: store setting `foreignLinkHours` (1–72, default 24; no screen yet, like `paymentLinkDays`). Its price is our rate at that moment with the 6% markup. A rate update, fetched or typed, never changes or ends an open link. Rupee links keep `paymentLinkDays`.
+- Its pay page prices the wallet and what is left at the link's own rate. The checkout keeps our rate today and the W5 re-check at Pay.
+- At the end, the expiry job (every minute) asks PayPal once. Paid: recorded as "Check payment status" records it. Not paid: PayPal's request is cancelled without an email, the link is Expired, and the order shows "Link expired, unpaid". A payment PayPal is still processing, or PayPal not answering: asked again next pass. A payment that lands later is recorded, never refused.
+- While a link is open, the shopper's order page shows the link's amount as "Still to pay".
+- Q1 A: the end time is shown in India time, named. Q2 A: after a wallet part-pay, the request for the rest keeps the link's price and gets its own 24 hours. Q3 A: links already open at release keep their promised end, and PayPal's request is cancelled when it comes.
+- The corner case is accepted: a rate update inside the 24 hours moves only that payment's cushion within the 6% markup, and the customer pays the promised amount.

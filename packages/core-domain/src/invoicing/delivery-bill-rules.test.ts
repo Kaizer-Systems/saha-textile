@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	addPicked,
+	billNet,
 	billParcelTotals,
 	giveReason,
 	invoiceShipping,
 	matchUpload,
 	monthRange,
+	noteDelivery,
 	type ParcelFact,
 	sameCourier,
 	trackingKey,
@@ -180,5 +182,44 @@ describe('what the card and the month page add up (DB1, DB2, MS1)', () => {
 		expect(sameCourier('DTDC', 'Delhivery')).toBe(false);
 		expect(sameCourier('', 'Delhivery')).toBe(false);
 		expect(sameCourier('Delhivery', '—')).toBe(false);
+	});
+});
+
+describe('MS1: notes and credit notes on partners’ bills', () => {
+	it('counts only a note’s delivery lines, before GST and the GST on them', () => {
+		const line = (delivery: boolean, taxableINR: number, cgstINR: number, sgstINR: number, igstINR = 0) => ({
+			delivery,
+			taxableINR,
+			cgstINR,
+			sgstINR,
+			igstINR,
+		});
+		expect(noteDelivery([line(false, 5000, 125, 125), line(true, 150.5, 3.76, 3.76)])).toEqual({
+			taxablePaise: 15050,
+			gstPaise: 752,
+		});
+		expect(noteDelivery([line(true, 100, 0, 0, 5)])).toEqual({ taxablePaise: 10000, gstPaise: 500 });
+		expect(noteDelivery([line(false, 10, 1, 1)])).toEqual({ taxablePaise: 0, gstPaise: 0 });
+	});
+
+	it('takes a bill’s credit notes dated by the day off it, and leaves later ones for their own month', () => {
+		const note = (date: string, taxableINR: number, gst: number) => ({
+			id: `cn_${date}`,
+			number: `CN-${date}`,
+			date,
+			lines: [{ line: 0, taxableINR }],
+			taxableINR,
+			cgstINR: gst / 2,
+			sgstINR: gst / 2,
+			igstINR: 0,
+			blockedTaxINR: 0,
+			totalINR: taxableINR + gst,
+			journalVoucherId: `jv_${date}`,
+		});
+		const bill = { taxableINR: 600, cgstINR: 54, sgstINR: 54, igstINR: 0 };
+		expect(
+			billNet({ ...bill, creditNotes: [note('2026-11-20', 100, 18), note('2026-12-02', 50, 9)] }, '2026-11-30'),
+		).toEqual({ taxablePaise: 50000, gstPaise: 9000 });
+		expect(billNet(bill, '2026-11-30')).toEqual({ taxablePaise: 60000, gstPaise: 10800 });
 	});
 });

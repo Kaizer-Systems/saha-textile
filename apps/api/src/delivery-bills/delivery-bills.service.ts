@@ -22,15 +22,20 @@ import {
 	addPicked,
 	type AuditLogRepository,
 	type BillParcelsRepository,
+	billNet,
 	billParcelTotals,
 	type CompanyRepository,
+	type CreditNoteRepository,
 	type DebitNoteRepository,
 	type ExpenseBillRepository,
+	type GeneralLedgerRepository,
 	giveReason,
 	invoiceShipping,
 	matchUpload,
 	monthRange,
+	noteDelivery,
 	type ParcelFact,
+	rolesOf,
 	sameCourier,
 	type ShipmentRepository,
 	type SupplierRepository,
@@ -42,8 +47,10 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	BILL_PARCELS_REPOSITORY,
 	COMPANY_REPOSITORY,
+	CREDIT_NOTE_REPOSITORY,
 	DEBIT_NOTE_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
@@ -76,6 +83,9 @@ export class DeliveryBillsService {
 		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debitNotes: Pick<DebitNoteRepository, 'listForGstin'>,
 		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'listRegistrations'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'listForGstin'>,
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'chart' | 'statementLines' | 'getVoucher'>,
 	) {}
 
 	/** DB3: the bill's supplier delivers our parcels. */
@@ -297,19 +307,44 @@ export class DeliveryBillsService {
 		return all.filter((invoice) => invoice.status === 'issued');
 	}
 
+	/**
+	 * MS1 (accounts chat, 1 Dec): what the courier ledgers moved in the month, before GST, less what the partners' bills
+	 * in the table and their credit notes posted there. Year-closing entries (31 March) never count.
+	 */
+	private async otherCourierCharges(partnerBills: readonly ExpenseBill[], from: string, to: string): Promise<number> {
+		const chart = await this.books.chart();
+		const ledgers = chart.ledgers.filter(courierLedger);
+		const lines = (
+			await Promise.all(ledgers.map((ledger) => this.books.statementLines(ledger.id, from, to, [])))
+		).flat();
+		const onBills = new Set<string>();
+		for (const bill of partnerBills) {
+			if (bill.voucherId) onBills.add(bill.voucherId);
+			for (const note of bill.creditNotes ?? []) onBills.add(note.journalVoucherId);
+		}
+		const closing = new Set<string>();
+		for (const id of new Set(lines.filter((line) => line.date.endsWith('-03-31')).map((line) => line.voucherId))) {
+			const voucher = await this.books.getVoucher(id);
+			if (voucher?.source?.type === 'yearClose') closing.add(id);
+		}
+		let other = 0;
+		for (const line of lines)
+			if (!onBills.has(line.voucherId) && !closing.has(line.voucherId))
+				other += line.debitPaise - line.creditPaise;
+		return other;
+	}
+
 	/** MS1: the month's delivery charged on our invoices against delivery partners' posted bills, with their GST. */
 	async month(month: string): Promise<ShippingMonthView> {
 		const { from, to } = monthRange(month);
 		const invoices = await this.monthInvoices(from, to);
-		// A split's extra charge billed on a debit note against an earlier invoice (Q1, case B) is delivery charged too.
+		// A split's extra charge billed on a debit note against an earlier invoice (Q1, case B) is delivery charged too;
+		// delivery given back on a credit note (a defect, a lost parcel) comes off, and a debit note undoing one puts it back.
 		const registrations = await this.company.listRegistrations();
-		const notes = (
-			await Promise.all(
-				registrations.map((registration) => this.debitNotes.listForGstin(registration.gstin, from, to)),
-			)
-		)
-			.flat()
-			.filter((note) => note.kind === 'extra_charge');
+		const [debitNotes, creditNotes] = await Promise.all([
+			Promise.all(registrations.map((r) => this.debitNotes.listForGstin(r.gstin, from, to))),
+			Promise.all(registrations.map((r) => this.creditNotes.listForGstin(r.gstin, from, to))),
+		]);
 		let chargedTaxable = 0;
 		let chargedGst = 0;
 		// Each parcel's delivery charge before GST, and whether it was a split's extra charge (Q1: billed with this parcel).
@@ -324,9 +359,22 @@ export class DeliveryBillsService {
 					split: invoice.extraDeliveryINR > 0,
 				});
 		}
-		for (const note of notes) {
-			chargedTaxable += paise(note.taxableINR);
-			chargedGst += paise(note.cgstINR) + paise(note.sgstINR) + paise(note.igstINR);
+		for (const note of debitNotes.flat()) {
+			const delivery =
+				note.kind === 'extra_charge'
+					? {
+							taxablePaise: paise(note.taxableINR),
+							gstPaise: paise(note.cgstINR) + paise(note.sgstINR) + paise(note.igstINR),
+						}
+					: noteDelivery(note.lines);
+			chargedTaxable += delivery.taxablePaise;
+			chargedGst += delivery.gstPaise;
+		}
+		for (const note of creditNotes.flat()) {
+			if (note.status !== 'issued') continue;
+			const delivery = noteDelivery(note.lines);
+			chargedTaxable -= delivery.taxablePaise;
+			chargedGst -= delivery.gstPaise;
 		}
 
 		// Partners' posted bills dated in the month.
@@ -347,9 +395,10 @@ export class DeliveryBillsService {
 		let paidGst = 0;
 		const byReason = new Map<ParcelRowReason, { rows: number; amount: number }>();
 		const bills = partnerBills.map((bill) => {
-			const gst = paise(bill.cgstINR) + paise(bill.sgstINR) + paise(bill.igstINR);
-			paidTaxable += paise(bill.taxableINR);
-			paidGst += gst;
+			// H4: less the partner's credit notes on it by the month's end; its debit notes are bills of their own.
+			const net = billNet(bill, to);
+			paidTaxable += net.taxablePaise;
+			paidGst += net.gstPaise;
 			const link = linkOf.get(bill.id) ?? null;
 			for (const row of link?.mode === 'itemised' ? link.rows : [])
 				if (!row.shipmentId && row.reason) {
@@ -362,14 +411,19 @@ export class DeliveryBillsService {
 				supplierId: bill.supplierId,
 				supplierName: bill.supplierName,
 				billNumber: bill.billNumber,
-				taxableINR: bill.taxableINR,
-				gstINR: rupees(gst),
+				taxableINR: rupees(net.taxablePaise),
+				gstINR: rupees(net.gstPaise),
 				mode: link?.mode ?? ('not_matched' as const),
 				rows: totals.rows,
 				matched: totals.matched,
 				withReason: totals.withReason,
 			};
 		});
+
+		// Courier charges in the books on no partner's bill this month: kept back from cash-on-delivery payouts, petty cash,
+		// a credit note on an earlier month's bill. Paid then agrees with the profit and loss.
+		const otherPaise = await this.otherCourierCharges(partnerBills, from, to);
+		paidTaxable += otherPaise;
 
 		// Parcels sent in the month: what the customer was charged and what a bill says.
 		const sent = await this.shipments.listShippedBetween(from, to);
@@ -420,6 +474,7 @@ export class DeliveryBillsService {
 			charged: { taxableINR: rupees(chargedTaxable), gstINR: rupees(chargedGst) },
 			paid: { taxableINR: rupees(paidTaxable), gstINR: rupees(paidGst) },
 			netINR: rupees(paidTaxable - chargedTaxable),
+			otherINR: rupees(otherPaise),
 			bills,
 			parcels,
 			unbilled,
@@ -430,6 +485,11 @@ export class DeliveryBillsService {
 			})),
 		};
 	}
+}
+
+/** The ledgers shipping costs land in: whichever plays Courier charges, and the petty cash head Courier and postage. */
+function courierLedger(ledger: { systemKey: string | null; roles: readonly string[] }): boolean {
+	return rolesOf(ledger).includes('courier_charges') || ledger.systemKey === 'courier_postage';
 }
 
 /** The parcel after this one: `ST-2611-775359/P1` → `ST-2611-775359/P2`. */

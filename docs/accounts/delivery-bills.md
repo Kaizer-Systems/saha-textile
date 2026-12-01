@@ -3,7 +3,7 @@ title: Delivery partners' bills and month-end shipping
 description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-01'
 search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
 source_of_truth:
     - packages/contracts/src/delivery-bills.ts
@@ -39,8 +39,8 @@ Every change is versioned (`bill_parcels_changed` when someone saved first) and 
 
 Accounts › Shipping: charged and paid, for the month picked:
 
-- **Charged to customers.** The delivery charge on our issued tax invoices, taken out at each invoice's highest line rate, plus split charges billed on a debit note, with the output GST.
-- **Paid to delivery partners.** Their posted bills dated in the month, before GST, with the input GST.
+- **Charged to customers.** The delivery charge on our issued tax invoices, taken out at each invoice's highest line rate, plus split charges billed on a debit note, with the output GST. Delivery given back on an issued credit note dated in the month (its delivery lines) comes off; a debit note undoing such a credit note puts it back.
+- **Paid to delivery partners.** Their posted bills dated in the month, before GST, with the input GST, each less the partner's credit notes on it dated by the month's end. A partner's debit note is a bill of its own, so it counts as a bill. Courier charges in the books that no bill in the table carries are added, so the figure agrees with the profit and loss: charges a courier kept back from a cash-on-delivery payout, the petty cash head Courier and postage, and a credit note on an earlier month's bill. They are read from every ledger playing Courier charges and from Courier and postage; the year-closing entry of 31 March never counts. The view returns that part as `otherINR`.
 - **Shipping we paid for.** Paid less charged, before GST; and the GST difference.
 - **By delivery partner.** Each bill, how many of its rows matched, and how it was matched.
 - **By parcel.** What the customer was charged (a split's extra charge marked, "due" until the next parcel bills it), what the bill says, and the difference.

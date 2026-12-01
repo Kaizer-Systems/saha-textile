@@ -54,7 +54,18 @@ interface Options {
 	invoices?: Record<string, ReturnType<typeof invoice>>;
 	monthInvoices?: ReturnType<typeof invoice>[][];
 	totalInvoices?: number;
-	notes?: Array<{ kind: string; taxableINR: number; cgstINR: number; sgstINR: number; igstINR: number }>;
+	notes?: Array<{
+		kind: string;
+		taxableINR: number;
+		cgstINR: number;
+		sgstINR: number;
+		igstINR: number;
+		lines?: unknown[];
+	}>;
+	creditNotes?: Array<{ status: string; lines: unknown[] }>;
+	ledgers?: Array<{ id: string; systemKey: string | null; roles: string[] }>;
+	lines?: Record<string, Array<{ voucherId: string; date: string; debitPaise: number; creditPaise: number }>>;
+	vouchers?: Record<string, { source: { type: string } | null }>;
 	saveFails?: string;
 }
 
@@ -65,6 +76,8 @@ function setup(options: Options = {}) {
 	const audit: AuditLog[] = [];
 	const supplierReads: string[] = [];
 	const shipped: Array<[string, string]> = [];
+	const read: Array<[string, string, string]> = [];
+	const voucherReads: string[] = [];
 	const all = options.shipments ?? [shipment(1), shipment(2)];
 	const service = new DeliveryBillsService(
 		{
@@ -117,8 +130,22 @@ function setup(options: Options = {}) {
 		} as never,
 		{ listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }] } as never,
 		{ append: async (row: AuditLog) => (audit.push(row), row) },
+		{
+			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.creditNotes ?? []) : []),
+		} as never,
+		{
+			chart: async () => ({ groups: [], ledgers: options.ledgers ?? [] }),
+			statementLines: async (ledgerId: string, from: string, to: string) => {
+				read.push([ledgerId, from, to]);
+				return options.lines?.[ledgerId] ?? [];
+			},
+			getVoucher: async (id: string) => {
+				voucherReads.push(id);
+				return options.vouchers?.[id] ?? null;
+			},
+		} as never,
 	);
-	return { service, saved, columns, audit, supplierReads, shipped, links };
+	return { service, saved, columns, audit, supplierReads, shipped, links, read, voucherReads };
 }
 
 const upload = (rows: Array<{ trackingNumber: string; amountINR: number }>, version: number | null = null) => ({
@@ -370,7 +397,7 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 			totalInvoices: 5,
 			notes: [
 				{ kind: 'extra_charge', taxableINR: 150, cgstINR: 9, sgstINR: 9, igstINR: 0 },
-				{ kind: 'undoes_credit_note', taxableINR: 999, cgstINR: 0, sgstINR: 0, igstINR: 0 },
+				{ kind: 'undoes_credit_note', taxableINR: 999, cgstINR: 0, sgstINR: 0, igstINR: 0, lines: [] },
 			],
 			posted: [
 				bill(),
@@ -473,7 +500,118 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 			shipments: [],
 		}).service.month('2026-11');
 		expect(view.charged.taxableINR).toBe(100);
-		expect(view).toMatchObject({ bills: [], parcels: [], unbilled: 0, byReason: [] });
+		expect(view).toMatchObject({ bills: [], parcels: [], unbilled: 0, byReason: [], otherINR: 0 });
+	});
+
+	it('takes delivery given back on credit notes off what was charged, and puts back what a debit note undid', async () => {
+		const delivery = (taxableINR: number, igstINR: number) => ({
+			delivery: true,
+			taxableINR,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR,
+		});
+		const goods = { delivery: false, taxableINR: 5_000, cgstINR: 0, sgstINR: 0, igstINR: 600 };
+		const view = await setup({
+			monthInvoices: [[invoice('shp_1', 224)]],
+			totalInvoices: 1,
+			creditNotes: [
+				{ status: 'issued', lines: [goods, delivery(100, 12)] },
+				{ status: 'cancelled', lines: [delivery(50, 6)] },
+				{ status: 'issued', lines: [goods] },
+			],
+			notes: [
+				{
+					kind: 'undoes_credit_note',
+					taxableINR: 0,
+					cgstINR: 0,
+					sgstINR: 0,
+					igstINR: 0,
+					lines: [delivery(40, 4.8)],
+				},
+			],
+			shipments: [],
+		}).service.month('2026-11');
+		// ₹224 at 12% = ₹200 + ₹24; less ₹100 + ₹12 given back; plus ₹40 + ₹4.80 put back.
+		expect(view.charged).toEqual({ taxableINR: 140, gstINR: 16.8 });
+	});
+
+	it('nets partners’ credit notes off their bills, and counts courier charges on no bill so paid agrees with the books', async () => {
+		const creditNote = (date: string, taxableINR: number, igstINR: number, journalVoucherId: string) => ({
+			id: `cn_${journalVoucherId}`,
+			number: 'CN-1',
+			date,
+			lines: [{ line: 0, taxableINR }],
+			taxableINR,
+			cgstINR: 0,
+			sgstINR: 0,
+			igstINR,
+			blockedTaxINR: 0,
+			totalINR: taxableINR + igstINR,
+			journalVoucherId,
+		});
+		const made = setup({
+			posted: [
+				bill({
+					voucherId: 'jv_bill',
+					creditNotes: [
+						creditNote('2026-11-29', 100, 18, 'jv_cn'),
+						creditNote('2026-12-03', 50, 9, 'jv_late'),
+					],
+				}),
+				// A bill not yet given a voucher counts its own figures, and nothing of it in the books.
+				bill({ id: 'eb_2', billNumber: 'DL/3', taxableINR: 60, igstINR: 10.8, voucherId: null }),
+			],
+			ledgers: [
+				{ id: 'led_courier_charges', systemKey: 'courier_charges', roles: [] },
+				{ id: 'led_courier_postage', systemKey: 'courier_postage', roles: [] },
+				{ id: 'led_shiprocket', systemKey: null, roles: ['courier_charges'] },
+				{ id: 'led_rent', systemKey: 'rent', roles: [] },
+			],
+			lines: {
+				led_courier_charges: [
+					{ voucherId: 'jv_bill', date: '2026-11-30', debitPaise: 50_000, creditPaise: 0 },
+					{ voucherId: 'jv_cn', date: '2026-11-29', debitPaise: 0, creditPaise: 10_000 },
+					// Kept back from a cash-on-delivery payout, and a credit note on an October bill.
+					{ voucherId: 'jv_settlement', date: '2026-11-12', debitPaise: 18_500, creditPaise: 0 },
+					{ voucherId: 'jv_october_cn', date: '2026-11-15', debitPaise: 0, creditPaise: 2_000 },
+				],
+				led_courier_postage: [{ voucherId: 'jv_petty', date: '2026-11-03', debitPaise: 4_000, creditPaise: 0 }],
+			},
+			shipments: [],
+		});
+		const view = await made.service.month('2026-11');
+		// Bills: ₹500 − ₹100 (the December note waits for December) and ₹60; books outside them: ₹185 − ₹20 + ₹40.
+		expect(view.bills.map((b) => [b.billNumber, b.taxableINR, b.gstINR])).toEqual([
+			['DL/HR/2611/004417', 400, 72],
+			['DL/3', 60, 10.8],
+		]);
+		expect(view.otherINR).toBe(205);
+		expect(view.paid).toEqual({ taxableINR: 665, gstINR: 82.8 });
+		expect(made.read).toEqual([
+			['led_courier_charges', '2026-11-01', '2026-11-30'],
+			['led_courier_postage', '2026-11-01', '2026-11-30'],
+			['led_shiprocket', '2026-11-01', '2026-11-30'],
+		]);
+		expect(made.voucherReads).toEqual([]);
+	});
+
+	it('leaves the year-closing entry of 31 March out of March’s courier charges', async () => {
+		const made = setup({
+			ledgers: [{ id: 'led_courier_charges', systemKey: 'courier_charges', roles: [] }],
+			lines: {
+				led_courier_charges: [
+					{ voucherId: 'jv_cod', date: '2027-03-31', debitPaise: 30_000, creditPaise: 0 },
+					{ voucherId: 'jv_close', date: '2027-03-31', debitPaise: 0, creditPaise: 900_000 },
+					{ voucherId: 'jv_gone', date: '2027-03-31', debitPaise: 1_000, creditPaise: 0 },
+				],
+			},
+			vouchers: { jv_cod: { source: null }, jv_close: { source: { type: 'yearClose' } } },
+			shipments: [],
+		});
+		const view = await made.service.month('2027-03');
+		expect(view.otherINR).toBe(310);
+		expect(made.voucherReads).toEqual(['jv_cod', 'jv_close', 'jv_gone']);
 	});
 });
 

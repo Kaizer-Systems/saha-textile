@@ -164,6 +164,7 @@ export const ShippingMonthBill = z.object({
 	supplierId: Id,
 	supplierName: z.string(),
 	billNumber: z.string(),
+	/** Before GST, and its GST: less the partner's credit notes on it by the month's end (H4). */
 	taxableINR: z.number(),
 	gstINR: z.number(),
 	mode: z.enum(['itemised', 'one_sum', 'not_matched']),
@@ -197,6 +198,11 @@ export const ShippingMonthView = z.object({
 	paid: z.object({ taxableINR: z.number(), gstINR: z.number() }),
 	/** Paid less charged, before GST: what shipping cost us. */
 	netINR: z.number(),
+	/**
+	 * Courier charges in the books on no partner's bill in the table, before GST: kept back from cash-on-delivery payouts,
+	 * petty cash, a credit note on an earlier month's bill. Counted in `paid`, so it agrees with the profit and loss.
+	 */
+	otherINR: z.number().default(0),
 	bills: z.array(ShippingMonthBill),
 	parcels: z.array(ShippingMonthParcel),
 	/** Parcels sent in the month that no bill covers yet. */

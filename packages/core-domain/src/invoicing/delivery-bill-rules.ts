@@ -1,4 +1,11 @@
-import type { BillParcelRow, BillParcels, ParcelRowReason, TaxInvoice } from '@saha-textile/contracts';
+import type {
+	BillParcelRow,
+	BillParcels,
+	CreditNoteLine,
+	ExpenseBill,
+	ParcelRowReason,
+	TaxInvoice,
+} from '@saha-textile/contracts';
 
 import { splitTax } from './tax-invoice-rules';
 
@@ -149,4 +156,43 @@ export function sameCourier(courierName: string, supplierName: string): boolean 
 	const courier = trackingKey(courierName);
 	const supplier = trackingKey(supplierName);
 	return !!courier && !!supplier && (courier.includes(supplier) || supplier.includes(courier));
+}
+
+/** A tax's three heads in paise. */
+const gstPaise = (row: { cgstINR: number; sgstINR: number; igstINR: number }) =>
+	paise(row.cgstINR) + paise(row.sgstINR) + paise(row.igstINR);
+
+/**
+ * MS1: the delivery a credit or debit note gives back or charges again: its delivery lines (CA B7.3), before GST and
+ * the GST on them, in paise. A note with no delivery line comes to nothing.
+ */
+export function noteDelivery(
+	lines: readonly Pick<CreditNoteLine, 'delivery' | 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR'>[],
+): { taxablePaise: number; gstPaise: number } {
+	let taxable = 0;
+	let gst = 0;
+	for (const line of lines)
+		if (line.delivery) {
+			taxable += paise(line.taxableINR);
+			gst += gstPaise(line);
+		}
+	return { taxablePaise: taxable, gstPaise: gst };
+}
+
+/**
+ * MS1: what a delivery partner's bill came to by a day: its taxable value and GST less its credit notes dated by then
+ * (H4). Their debit notes are bills of their own (H4, `againstBillId`), so they count as bills.
+ */
+export function billNet(
+	bill: Pick<ExpenseBill, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR' | 'creditNotes'>,
+	byDay: string,
+): { taxablePaise: number; gstPaise: number } {
+	let taxable = paise(bill.taxableINR);
+	let gst = gstPaise(bill);
+	for (const note of bill.creditNotes ?? [])
+		if (note.date <= byDay) {
+			taxable -= paise(note.taxableINR);
+			gst -= gstPaise(note);
+		}
+	return { taxablePaise: taxable, gstPaise: gst };
 }

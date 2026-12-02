@@ -116,10 +116,10 @@ export const VERSION_PIXELS_COUNTED = 2000 * 2667;
 
 /**
  * The rough size of new versions, for the storage check and the Reprocess footer (R4-7, C01). A photo whose size is not
- * known yet counts as the largest.
+ * known yet (null or missing) counts as the largest.
  */
 export const estimateVersionBytes = (
-	photo: { width: number | null; height: number | null },
+	photo: { width?: number | null; height?: number | null },
 	versions: number,
 ): number => {
 	const pixels =

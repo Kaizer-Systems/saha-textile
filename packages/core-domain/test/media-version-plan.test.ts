@@ -562,5 +562,6 @@ describe('Reprocess: which versions a photo gets (media step 3a)', () => {
 		// A small photo counts its own pixels; one whose size is not known yet counts as the largest.
 		expect(estimateVersionBytes({ width: 1000, height: 1000 }, 3)).toBe(2_250_000);
 		expect(estimateVersionBytes({ width: null, height: 4000 }, 1)).toBe(4_000_500);
+		expect(estimateVersionBytes({}, 1)).toBe(4_000_500);
 	});
 });

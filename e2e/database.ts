@@ -18,7 +18,12 @@ const testLoginUrl = pathToFileURL(resolve(__dirname, '../scripts/secrets/test-l
 const adapterPackage = resolve(__dirname, '../packages/adapters-db-mongo/package.json');
 const mongoose = createRequire(adapterPackage)('mongoose') as typeof import('mongoose');
 
-const DATABASE = 'saha_textile_e2e';
+/**
+ * The test database: `E2E_DATABASE` for a run on its own ports with a database of its own, else the shared one. Only a
+ * name ending in `_e2e`, so a mistyped setting can never reach the working database (buy bar brief 3A, 2 Dec 2026).
+ */
+const DATABASE = process.env['E2E_DATABASE'] ?? 'saha_textile_e2e';
+if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
 
 const envFile = resolve(__dirname, '../apps/api/.env');
 if (existsSync(envFile)) process.loadEnvFile(envFile);

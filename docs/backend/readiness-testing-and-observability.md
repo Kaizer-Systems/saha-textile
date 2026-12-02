@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: scaffolded
 audience: [beginner, backend, operator]
-last_verified: '2026-11-15'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/infra/persistence.module.ts
@@ -100,9 +100,11 @@ The Playwright projects are `desktop` and `phone` for the shop, and `admin` for 
 The stack's default addresses are the API on `https://localhost:4000`, the shop on `https://localhost:4200` and the admin on `https://localhost:4300`. `E2E_API_URL`, `E2E_BASE_URL` and `E2E_ADMIN_URL` point the tests at another copy, so a second stack (for example from a worktree) can run beside the local servers:
 
 1. Build with `NODE_ENV=production pnpm build:product-apps`, and change the ports in the built `config.json` files (`apps/storefront/dist/analog/public`, `dist/client`, `dist/ssr` and `apps/admin/dist`). Change only the digits and keep each file the same length: the shop's server sends the length recorded at build time, and a longer file corrupts the next reply on a reused connection.
-2. Seed `saha_textile_e2e` and create the test administrator as `pnpm e2e:stack` does.
+2. Seed a database of its own and create the test administrator as `pnpm e2e:stack` does. Its name must end in `_e2e`, for example `saha_textile_mywork_e2e`.
 3. Start the API with `PORT` and `CORS_ALLOWED_ORIGINS` for the new shop and admin origins, the shop with `PORT` and `SAHA_TEXTILE_PUBLIC_CONFIG`, `node e2e/stack/tls-proxy.mjs <key> <cert> <shop port> <https port>` in front of it, and the admin with `vite preview --port`.
-4. Run `pnpm exec playwright test` with the three addresses, `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`.
+4. Run `pnpm exec playwright test` with the three addresses, `E2E_DATABASE` set to that database's name, `E2E_ADMIN_EMAIL` and `E2E_ADMIN_PASSWORD`.
+
+`E2E_DATABASE` names the database that the tests write their test data to through `e2e/database.ts`, and that `pnpm e2e:stack` seeds and starts its API on. Unset, it is `saha_textile_e2e`. Both refuse a name that does not end in `_e2e`, so a mistyped setting cannot reach the working database. The lock that keeps Home steady during a run (`e2e/home-lock.ts`) is named after the same database, so a second stack never waits for the first one. Without the setting, a second stack's tests would write to the shared `saha_textile_e2e` while its pages came from its own database.
 
 `pnpm lint` type-checks the `e2e` folder through `pnpm check:e2e-types`. The folder resolves `mongoose` from the database adapter, so database rows are typed.
 

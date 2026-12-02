@@ -100,7 +100,9 @@ test.describe('Cookie box', () => {
 			await gate;
 			await route.continue();
 		});
-		await page.goto('/en/');
+		// Not waiting for `load`: with Home's first-screen styles inlined from a copy's first visit (2 Dec 2026), the page
+		// is idle and asks for the box's code before `load`, and the held file would then hold `load` too.
+		await page.goto('/en/', { waitUntil: 'commit' });
 		await waking;
 		await page.locator('#cookie_accept_btn').click();
 		release();

@@ -9,10 +9,11 @@
  *                                      SPEED_GATE_ENFORCE=true makes a score below the floor fail
  *   pnpm e2e:stack -- e2e/admin.spec.ts --project=desktop
  *
- * Everything lands in `saha_textile_e2e` and the `products_e2e` search index, never in the
- * working database. The test administrator is created fresh on every run and its generated
- * password passes to Playwright through the environment. `--serve` prints it, because the only
- * reason to serve is to sign in by hand; it dies with that throwaway database.
+ * Everything lands in `saha_textile_e2e` (or the database `E2E_DATABASE` names, which must end in
+ * `_e2e`) and the `products_e2e` search index, never in the working database. The test
+ * administrator is created fresh on every run and its generated password passes to Playwright
+ * through the environment. `--serve` prints it, because the only reason to serve is to sign in
+ * by hand; it dies with that throwaway database.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -23,7 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { testDatabaseUri } from '../../scripts/secrets/test-login.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const DATABASE = 'saha_textile_e2e';
+const DATABASE = process.env.E2E_DATABASE ?? 'saha_textile_e2e';
+if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
 const SEARCH_INDEX = 'products_e2e';
 const ADMIN_EMAIL = 'e2e-admin@example.test';
 const STOREFRONT_PORT = '4210';

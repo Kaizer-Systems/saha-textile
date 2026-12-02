@@ -13,7 +13,7 @@ import { test as base } from '@playwright/test';
  * The lock is a folder beside the system's temporary files, named after the test database, so every process using
  * that database shares it. Entries carry the holder's process id; one whose process has ended is cleared.
  */
-const FOLDER = join(tmpdir(), 'saha-textile-e2e-home-lock-saha_textile_e2e');
+const FOLDER = join(tmpdir(), `saha-textile-e2e-home-lock-${process.env['E2E_DATABASE'] ?? 'saha_textile_e2e'}`);
 const WRITER = join(FOLDER, 'writer');
 /** A held lock never takes longer than this to come free; past it the hook fails and names the holders. */
 export const HOME_LOCK_WAIT_MS = 5 * 60_000;

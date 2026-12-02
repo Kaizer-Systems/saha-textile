@@ -13,7 +13,6 @@ import { PROCESSED_PHOTO_TYPES, fitsShape } from '../catalog/media-files';
 import { MEDIA_INGEST_POLICY } from './policy';
 import { SEEDED_MEDIA_ROLES } from './seeded-roles';
 
-const MB = 1024 * 1024;
 /** Every photo type the worker reads (media step 5); a profile can narrow its own list in Settings › Image profiles. */
 const ACCEPTS = [...PROCESSED_PHOTO_TYPES];
 
@@ -33,7 +32,7 @@ const profile = (
 	> &
 		Partial<Pick<MediaProfile, 'mainPhotoOnly'>>,
 ): MediaProfile => ({
-	maxBytes: 25 * MB,
+	maxBytes: MEDIA_INGEST_POLICY.maxBytes,
 	accepts: ACCEPTS,
 	enabled: true,
 	mainPhotoOnly: false,

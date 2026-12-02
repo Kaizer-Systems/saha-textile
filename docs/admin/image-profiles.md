@@ -41,7 +41,7 @@ Changing anything needs `setting.edit`; seeing the list needs `attachment.index`
 | Formats and quality  | The website's format is shown (WebP; PNG for icons). Emails and link previews get JPEG by themselves. The worker does not produce AVIF. Quality empty keeps each family's own (80–86).             |
 | Smallest photo       | px wide or on the short side, and **Warn only** or **Refuse**; empty for no limit.                                                                                                                 |
 | Fills offered        | White padding, Blurred fill, Colour bars, Crop (focal point); icon profiles offer White background and Brand colour. Each card shows the fill at the profile's shape. Stretching is never offered. |
-| Max upload           | 1–25 MB.                                                                                                                                                                                           |
+| Max upload           | 1–100 MB (25 MB until 2 Dec 2026; release step `0021-media-upload-100-mb` raised the starting profiles still on 25 MB; a limit an admin chose, and profiles an admin made, stay).                  |
 | Accepted image types | Every type the worker reads (JPEG, PNG, WebP, AVIF, GIF, TIFF, SVG, JPEG XL, JPEG 2000, BMP, ICO, PSD); HEIC is turned into a JPEG in the browser. Changing the list keeps the profile's version.  |
 | Status               | On or off.                                                                                                                                                                                         |
 
@@ -58,7 +58,7 @@ A new profile's key is made from its name (`Saree 2:3` → `saree_2x3`, a number
 | `in_use`              | A profile photos use is deleted.                       |
 | `keep_shape_fills`    | A profile that keeps the photo's shape is given fills. |
 | `fill_for_icons_only` | Brand colour on a profile that is not an icon profile. |
-| `too_large`           | An upload limit over 25 MB.                            |
+| `too_large`           | An upload limit over 100 MB.                           |
 | `unknown_family`      | Sizes for a family the profile does not make.          |
 
 Each add, edit and delete is audited (`media.profile.create`, `.update`, `.delete`, entity type `mediaProfile`). Release migration `0002-media-profile-sizes` gives profiles stored without sizes their family sizes and “each family's own” quality.

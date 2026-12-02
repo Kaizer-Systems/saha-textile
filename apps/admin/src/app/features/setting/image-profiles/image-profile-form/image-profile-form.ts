@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { PHOTO_UPLOAD_MAX_BYTES } from '@saha-textile/core-domain/media-files';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
@@ -73,9 +74,9 @@ export class ImageProfileForm {
 		minPx: new FormControl<number | null>(null, [Validators.min(1), Validators.max(8192)]),
 		minEdge: new FormControl<'width' | 'short'>('width', { nonNullable: true }),
 		minMode: new FormControl<'warn' | 'refuse'>('warn', { nonNullable: true }),
-		maxMb: new FormControl(25, {
+		maxMb: new FormControl(PHOTO_UPLOAD_MAX_BYTES / MB, {
 			nonNullable: true,
-			validators: [Validators.required, Validators.min(1), Validators.max(25)],
+			validators: [Validators.required, Validators.min(1), Validators.max(PHOTO_UPLOAD_MAX_BYTES / MB)],
 		}),
 		enabled: new FormControl(true, { nonNullable: true }),
 	});

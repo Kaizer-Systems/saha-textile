@@ -106,6 +106,7 @@ export class MediaService implements OnApplicationBootstrap {
 		const policy = MEDIA_INGEST_POLICY;
 		return {
 			maxBytes: policy.maxBytes,
+			reviewMaxBytes: policy.reviewMaxBytes,
 			maxLongEdge: policy.maxLongEdge,
 			maxMegapixels: policy.maxMegapixels,
 			minShortEdge: { ...policy.minShortEdge },

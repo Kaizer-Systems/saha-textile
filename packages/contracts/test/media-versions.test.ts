@@ -98,7 +98,8 @@ describe('image profiles', () => {
 		expect(MediaProfile.safeParse({ ...base, fills: ['crop', 'crop'] }).success).toBe(false);
 		expect(MediaProfile.safeParse({ ...base, roles: ['banner', 'banner'] }).success).toBe(false);
 		expect(MediaProfile.safeParse({ ...base, fills: ['as_is'] }).success).toBe(false);
-		expect(MediaProfile.safeParse({ ...base, maxBytes: 26 * 1024 * 1024 }).success).toBe(false);
+		expect(MediaProfile.safeParse({ ...base, maxBytes: 100 * 1024 * 1024 }).success).toBe(true);
+		expect(MediaProfile.safeParse({ ...base, maxBytes: 101 * 1024 * 1024 }).success).toBe(false);
 		expect(MediaProfile.safeParse({ ...base, name: '   ' }).success).toBe(false);
 	});
 });

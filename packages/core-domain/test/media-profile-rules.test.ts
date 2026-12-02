@@ -78,7 +78,9 @@ describe('adding and editing', () => {
 			changed: true,
 			profile: { version: 1, accepts: ['image/jpeg', 'image/tiff'] },
 		});
-		expect(applyProfileUpdate(seed('hero_21x9'), { maxBytes: 26 * 1024 * 1024 })).toEqual({ refusal: 'too_large' });
+		expect(applyProfileUpdate(seed('hero_21x9'), { maxBytes: 101 * 1024 * 1024 })).toEqual({
+			refusal: 'too_large',
+		});
 		const edited = applyProfileUpdate(seed('product_3x4'), { widths: { zoom: [2400, 2000] } });
 		expect(edited).toMatchObject({
 			changed: true,

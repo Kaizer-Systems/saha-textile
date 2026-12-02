@@ -14,6 +14,7 @@ import {
 	addCardWidth600,
 	addProfileSizes,
 	addSwatchV2Width360,
+	raiseProfileUploadLimit,
 	seedProfilesAndNameVersions,
 	widenProfileTypes,
 } from '../migrations/media-versions';
@@ -177,5 +178,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Payroll documents brief (approved 2 Dec 2026): saved document formats gain the heading’s phone and email ticks, the payslip’s income tax rows, the computer-made line, the letter’s own words and the return note’s signature block',
 		half: 'expand',
 		up: () => upgradeDocumentFormatsForSignatures(),
+	},
+	{
+		id: '0021-media-upload-100-mb',
+		description:
+			'Photo uploads (owner, 2 Dec 2026): the starting image profiles still on the 25 MB upload limit take 100 MB, so a full-size JPEG at quality 100 uploads as it is; a limit an admin changed, and profiles an admin made, stay',
+		half: 'expand',
+		up: () => raiseProfileUploadLimit(),
 	},
 ];

@@ -1,6 +1,11 @@
 import type { MediaPurpose } from '@saha-textile/contracts';
 
-import { VERSION_BYTES_SHARE, isProcessedPhoto } from '../catalog/media-files';
+import {
+	PHOTO_UPLOAD_MAX_BYTES,
+	REVIEW_PHOTO_MAX_BYTES,
+	VERSION_BYTES_SHARE,
+	isProcessedPhoto,
+} from '../catalog/media-files';
 
 /**
  * Ingest policy (`DEC-MEDIA-CAPS`, locked 2026-11-02). The presign handler refuses anything
@@ -8,7 +13,10 @@ import { VERSION_BYTES_SHARE, isProcessedPhoto } from '../catalog/media-files';
  * trust boundary. Served to clients through `GET /media/upload-rules`.
  */
 export const MEDIA_INGEST_POLICY = {
-	maxBytes: 25 * 1024 * 1024,
+	/** 100 MB since 2 Dec 2026 (owner): a full-size JPEG at quality 100 uploads as it is. Was 25 MB. */
+	maxBytes: PHOTO_UPLOAD_MAX_BYTES,
+	/** A customer's review photo keeps 25 MB. */
+	reviewMaxBytes: REVIEW_PHOTO_MAX_BYTES,
 	/** 8192 px since media step 2 (decision 8, 15 Nov 2026): a 48 MP iPhone photo is 8064 px wide. */
 	maxLongEdge: 8192,
 	maxMegapixels: 50,
@@ -110,6 +118,9 @@ export const checkIngest = (input: {
 	if (caps) return { refusal: caps, warnings: [] };
 	const longEdge = Math.max(input.width, input.height);
 	const shortEdge = Math.min(input.width, input.height);
+	if (input.purpose === 'review' && input.byteSize > policy.reviewMaxBytes) {
+		return { refusal: { code: 'too_large', maxBytes: policy.reviewMaxBytes }, warnings: [] };
+	}
 	const floor = policy.minShortEdge[input.purpose];
 	if (floor && shortEdge < floor) {
 		return { refusal: { code: 'below_minimum', minShortEdge: floor }, warnings: [] };

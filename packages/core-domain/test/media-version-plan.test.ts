@@ -191,7 +191,7 @@ describe('the checks before a version is made', () => {
 		expect(
 			checkVersionRequest({ ...base, profile: profile('product_3x4'), source: { width: 900, height: 1200 } }),
 		).toBe('below_minimum');
-		expect(checkVersionRequest({ ...base, profile: profile('product_3x4'), byteSize: 26 * 1024 * 1024 })).toBe(
+		expect(checkVersionRequest({ ...base, profile: profile('product_3x4'), byteSize: 101 * 1024 * 1024 })).toBe(
 			'too_large',
 		);
 		// HEIC is turned into a JPEG in the browser, so no profile takes it; the worker's own types are all taken.

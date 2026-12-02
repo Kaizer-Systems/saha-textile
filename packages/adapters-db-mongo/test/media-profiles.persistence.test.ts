@@ -5,6 +5,7 @@ import { buildMongoConfig } from '../src/config';
 import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
 import {
 	addCardWidth600,
+	raiseProfileUploadLimit,
 	addProfileSizes,
 	addSwatchV2Width360,
 	seedProfilesAndNameVersions,
@@ -129,6 +130,29 @@ describe.runIf(hasMongoEnv())('media profiles and versions persistence (rs0)', (
 		expect(await profiles.findByKey('own_4x5')).toMatchObject({ accepts: seeded });
 		expect(await widenProfileTypes()).toBe('let 0 built-in image profiles take every photo type the worker reads');
 		await profiles.save({ ...product, version: 1 });
+		await profiles.save(hero);
+		await profiles.delete('own_4x5');
+	});
+
+	it('migration 0021: starting profiles on the seeded 25 MB limit take 100 MB; an admin’s limit and own profile stay (2 Dec)', async () => {
+		const MB = 1024 * 1024;
+		const product = await profiles.findByKey('product_3x4');
+		const hero = await profiles.findByKey('hero_21x9');
+		const square = await profiles.findByKey('square_1x1');
+		if (!product || !hero || !square) throw new Error('profiles missing');
+		// Square 1:1 starts deletable (not built-in); it is still one of the starting profiles.
+		await profiles.save({ ...product, maxBytes: 25 * MB, version: 3 });
+		await profiles.save({ ...square, maxBytes: 25 * MB });
+		await profiles.save({ ...hero, maxBytes: 10 * MB });
+		await profiles.save({ ...product, key: 'own_4x5', name: 'Own 4:5', builtIn: false, maxBytes: 25 * MB });
+		expect(await raiseProfileUploadLimit()).toBe('starting image profiles raised to a 100 MB upload limit: 2');
+		expect(await profiles.findByKey('product_3x4')).toMatchObject({ maxBytes: 100 * MB, version: 3 });
+		expect(await profiles.findByKey('square_1x1')).toMatchObject({ maxBytes: 100 * MB, builtIn: false });
+		expect(await profiles.findByKey('hero_21x9')).toMatchObject({ maxBytes: 10 * MB });
+		expect(await profiles.findByKey('own_4x5')).toMatchObject({ maxBytes: 25 * MB });
+		expect(await raiseProfileUploadLimit()).toBe('starting image profiles raised to a 100 MB upload limit: 0');
+		await profiles.save({ ...product, version: 1 });
+		await profiles.save(square);
 		await profiles.save(hero);
 		await profiles.delete('own_4x5');
 	});

@@ -1,5 +1,6 @@
 import {
 	CAMERA_RAW,
+	PHOTO_UPLOAD_MAX_BYTES,
 	type PhotoShape,
 	fitsShape,
 	isProcessedPhoto,
@@ -23,8 +24,8 @@ import {
 
 import type { MediaFill, MediaProfile } from '@saha-textile/contracts';
 
-/** A photo over this is listed and left out (B04); other files have no limit from us. */
-export const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+/** A photo over this (100 MB since 2 Dec 2026) is listed and left out (B04); other files have no limit from us. */
+export const PHOTO_MAX_BYTES = PHOTO_UPLOAD_MAX_BYTES;
 
 /** One profile picked for a photo, with the fills ticked when its shape differs (“As is” when it fits). */
 export interface FmPick {

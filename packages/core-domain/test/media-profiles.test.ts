@@ -132,7 +132,7 @@ describe('the starting image profiles (F01 + the fills table, R4-1/R4-10; Banner
 		expect(byKey.get('category_3x4')?.minSize).toEqual({ edge: 'short', px: 1600, mode: 'refuse' });
 		const refusing = SEEDED_MEDIA_PROFILES.filter((profile) => profile.minSize?.mode === 'refuse');
 		expect(refusing.map((profile) => profile.key)).toEqual(['product_3x4', 'category_3x4']);
-		expect(SEEDED_MEDIA_PROFILES.every((profile) => profile.maxBytes === 25 * 1024 * 1024)).toBe(true);
+		expect(SEEDED_MEDIA_PROFILES.every((profile) => profile.maxBytes === 100 * 1024 * 1024)).toBe(true);
 	});
 });
 

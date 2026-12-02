@@ -1,5 +1,6 @@
 import type { ImageDerivative, MediaAsset, MediaVersion } from '@saha-textile/contracts';
 import {
+	MEDIA_INGEST_POLICY,
 	PROCESSED_PHOTO_TYPES,
 	SEEDED_MEDIA_PROFILES,
 	assignExistingVersions,
@@ -159,4 +160,22 @@ export async function addSwatchV2Width360(): Promise<string> {
 	).exec();
 	const changed = result.modifiedCount;
 	return `gave ${changed} built-in image profile${changed === 1 ? '' : 's'} a 360 px Image V2 swatch size`;
+}
+
+/** The upload limit every starting profile was seeded with before 2 Dec 2026. */
+const UPLOAD_LIMIT_BEFORE = 25 * 1024 * 1024;
+
+/**
+ * Release migration `0021-media-upload-100-mb` (owner, 2 Dec 2026, expand): the profiles a database starts with
+ * (built-in, and the starting ones an admin may delete, such as Hero 21:9) still on the seeded 25 MB upload limit take
+ * the new 100 MB, so a full-size JPEG at quality 100 uploads as it is. A limit an admin changed is left as it is, and
+ * so are profiles an admin made. The version stays: the limit changes no file already made. Safe to run again.
+ */
+export async function raiseProfileUploadLimit(): Promise<string> {
+	const result = await MediaProfileModel.updateMany(
+		{ _id: { $in: SEEDED_MEDIA_PROFILES.map((profile) => profile.key) }, maxBytes: UPLOAD_LIMIT_BEFORE },
+		{ $set: { maxBytes: MEDIA_INGEST_POLICY.maxBytes } },
+		{ timestamps: false },
+	).exec();
+	return `starting image profiles raised to a 100 MB upload limit: ${result.modifiedCount}`;
 }

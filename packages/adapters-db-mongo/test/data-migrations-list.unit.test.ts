@@ -35,6 +35,7 @@ vi.mock('../src/migrations/media-versions', () => ({
 	addCardWidth600: step('addCardWidth600'),
 	addProfileSizes: step('addProfileSizes'),
 	addSwatchV2Width360: step('addSwatchV2Width360'),
+	raiseProfileUploadLimit: step('raiseProfileUploadLimit'),
 	seedProfilesAndNameVersions: step('seedProfilesAndNameVersions'),
 	widenProfileTypes: step('widenProfileTypes'),
 }));
@@ -73,6 +74,7 @@ describe('the release data migrations list', () => {
 			'givePayrollExpenseRoles',
 			'updateWalletRefundPolicy',
 			'upgradeDocumentFormatsForSignatures',
+			'raiseProfileUploadLimit',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

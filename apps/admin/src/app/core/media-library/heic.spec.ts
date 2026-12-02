@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { heicToJpeg, type HeicConvert } from './heic';
 
-/** HEIC in the browser (media step 2d): full size, top quality first, colours kept. */
+/** HEIC in the browser (media step 2d): full size, top quality only (owner, 2 Dec 2026), colours kept. */
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
 const heic = (withProfile: boolean) => {
 	const profile = ascii('P3 profile');
@@ -29,11 +29,12 @@ describe('heicToJpeg', () => {
 		expect(String.fromCharCode(...bytes.slice(6, 17))).toBe('ICC_PROFILE');
 	});
 
-	it('steps the quality down to 95, then 90, while the JPEG is over 25 MB', async () => {
-		const sizes = [27 * 1024 * 1024, 26 * 1024 * 1024, 24 * 1024 * 1024];
-		const convert = vi.fn<HeicConvert>(async () => jpegOf(sizes.shift() ?? 10));
-		const made = await heicToJpeg(heic(false), convert);
-		expect(convert.mock.calls.map((call) => call[1])).toEqual([1, 0.95, 0.9]);
-		expect(made.size).toBe(24 * 1024 * 1024);
+	it('converts once at top quality and never steps it down (owner, 2 Dec 2026)', async () => {
+		const convert = vi.fn<HeicConvert>(async () => jpegOf(64));
+		const picked = new File([await heic(false).arrayBuffer()], 'pasted', { type: 'image/heif' });
+		const made = await heicToJpeg(picked, convert);
+		expect(convert.mock.calls.map((call) => call[1])).toEqual([1]);
+		expect(made.name).toBe('pasted.jpg');
+		expect(made.size).toBe(64);
 	});
 });

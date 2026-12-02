@@ -93,6 +93,16 @@ export function minSizeCheck(
 }
 
 /** Profiles a photo is suggested for at upload (B01): the first, in this order, that it already fits. */
+/**
+ * The largest photo an admin may upload (owner, 2 Dec 2026): 100 MB, so a camera's full-size JPEG at quality 100 uploads
+ * as it is, up to the 50-megapixel cap. Was 25 MB. Contracts hold the same number for their checks
+ * (`PHOTO_UPLOAD_MAX_BYTES`); the API's upload-rules test keeps the two equal.
+ */
+export const PHOTO_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+
+/** A customer's review photo stays at 25 MB at most. */
+export const REVIEW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+
 /** New versions take about this share of the original's bytes each (all their sizes together), for estimates. */
 export const VERSION_BYTES_SHARE = 0.35;
 

@@ -1,4 +1,5 @@
 import { HttpException, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminContentController } from '../src/media/admin-content.controller';
@@ -137,6 +138,10 @@ describe('MediaService', () => {
 	it('states the upload rules and the active languages', () => {
 		const { service } = mediaDeps();
 		expect(service.uploadRules().acceptedTypes).toContain('image/jpeg');
+		// The shop's own photos take 100 MB; a customer's review photo keeps 25 MB (owner, 2 Dec 2026). Core holds its own
+		// copy of both numbers (no runtime import of contracts), so this keeps the two equal.
+		expect(service.uploadRules()).toMatchObject({ maxBytes: 100 * 1024 * 1024, reviewMaxBytes: 25 * 1024 * 1024 });
+		expect([PHOTO_UPLOAD_MAX_BYTES, REVIEW_PHOTO_MAX_BYTES]).toEqual([100 * 1024 * 1024, 25 * 1024 * 1024]);
 		expect(service.activeLocales).toEqual(['en', 'bn']);
 		expect(MediaService.ADMIN_PURPOSES).toContain('banner');
 	});

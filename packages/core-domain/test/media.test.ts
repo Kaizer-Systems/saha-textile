@@ -67,9 +67,16 @@ describe('checkIngest — the locked caps', () => {
 		for (const contentType of ['image/webp', 'image/gif', 'image/avif']) {
 			expect(checkIngest({ ...base, contentType, width: 1600, height: 2133 }).refusal).toBeNull();
 		}
-		expect(checkIngest({ ...base, byteSize: 26 * 1024 * 1024, width: 1600, height: 2133 }).refusal?.code).toBe(
-			'too_large',
-		);
+		// 100 MB for the shop's own photos since 2 Dec 2026 (a full-size JPEG at quality 100); review photos keep 25 MB.
+		const MB = 1024 * 1024;
+		expect(checkIngest({ ...base, byteSize: 100 * MB, width: 1600, height: 2133 }).refusal).toBeNull();
+		expect(checkIngest({ ...base, byteSize: 100 * MB + 1, width: 1600, height: 2133 }).refusal).toEqual({
+			code: 'too_large',
+			maxBytes: 100 * MB,
+		});
+		const review = { ...base, purpose: 'review' as const, width: 1600, height: 2133 };
+		expect(checkIngest({ ...review, byteSize: 25 * MB }).refusal).toBeNull();
+		expect(checkIngest({ ...review, byteSize: 26 * MB }).refusal).toEqual({ code: 'too_large', maxBytes: 25 * MB });
 		// 8192 px since decision 8 (a 48 MP iPhone photo is 8064 × 6048); the 50 MP cap stays.
 		expect(checkIngest({ ...base, width: 8064, height: 6048 }).refusal).toBeNull();
 		expect(checkIngest({ ...base, width: 8193, height: 6000 }).refusal?.code).toBe('too_many_pixels');

@@ -3138,3 +3138,12 @@ Brief https://claude.ai/artifact/9qcUEzbQfUWnakPqU6DZ4G. Word for word: **"Yes, 
 ## Owner decision (2026-12-02) — no hidden words in the product photo's arrows
 
 Word for word: **"Yes, remove them"**, about the words "prev" and "next" the slider library writes, hidden, inside the product photo's arrow buttons, which accessibility checkers read as not matching the buttons' names ("Previous Slide", "Next Slide"). The arrows look the same and keep their names.
+
+## Owner decision (2026-12-02) — photos upload at full quality, up to 100 MB
+
+Word for word: **"Everything stays at 100%. No lowering of quality at all."** The shop's own photos (the Media page, every picker, image profiles) may now be up to **100 MB**, so a camera's full-size JPEG saved at quality 100 uploads as it is, up to the 50-megapixel cap. Measured on saree photos, a quality-100 JPEG takes 4.4 to 10.3 bits a pixel: about 37 MB for a 32 MP camera's full 3:4 frame (4638 × 6184) and about 64 MB at the largest 3:4 the shop takes (6123 × 8164). This replaces the 25 MB part of `DEC-MEDIA-CAPS`; 8192 px on the long edge and 50 megapixels stay.
+
+- HEIC photos are turned into a JPEG at quality 100 only; the admin no longer steps down to 95 and 90.
+- A customer's review photo keeps 25 MB, and its phone-side steps.
+- The original is kept exactly as uploaded. The website's own files are unchanged (WebP at each size's own quality, widest 2000 px), so pages are no heavier; only uploads, the worker's download and storage grow.
+- Release step `0021-media-upload-100-mb` gives the starting profiles still on 25 MB (built-in, and the deletable ones such as Hero 21:9) the 100 MB limit. A limit an admin chose, and profiles an admin made, stay.

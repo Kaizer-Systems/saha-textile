@@ -4,6 +4,17 @@ import { CatalogStatus } from './catalog';
 import { Id, IsoDateTime, LocalizedText } from './common';
 
 /**
+ * The largest photo an admin may upload with image profiles (owner, 2 Dec 2026): 100 MB, so a camera's full-size JPEG
+ * saved at quality 100 uploads as it is, up to the 50-megapixel cap (a quality-100 JPEG of a saree measures 4.4 to
+ * 10.3 bits a pixel, so about 64 MB at 50 megapixels). It was 25 MB (`DEC-MEDIA-CAPS`). Core's media-files hold the same
+ * number for the ingest policy and the browser; the API's upload-rules test keeps the two equal.
+ */
+export const PHOTO_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
+
+/** A customer's review photo stays at 25 MB at most: phone photos, never the shop's own. */
+export const REVIEW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+
+/**
  * The seeded image ROLE KEYS (owner log § Media, `DEC-IMG-PX` closed 2026-11-02).
  *
  * Roles live in the `mediaRoles` collection: these seeded keys are undeletable and
@@ -115,6 +126,8 @@ export type PlainFileFormat = z.infer<typeof PlainFileFormat>;
  */
 export const MediaUploadRules = z.object({
 	maxBytes: z.number().int().positive(),
+	/** A customer's review photo: smaller than the shop's own photos (`REVIEW_PHOTO_MAX_BYTES`). */
+	reviewMaxBytes: z.number().int().positive(),
 	maxLongEdge: z.number().int().positive(),
 	maxMegapixels: z.number().positive(),
 	minShortEdge: z.partialRecord(MediaPurpose, z.number().int().positive()),
@@ -240,11 +253,7 @@ export const MediaProfile = z
 		/** The fills an admin may tick when the photo's shape differs; empty when the shape is kept. */
 		fills: z.array(MediaFill.exclude(['as_is'])),
 		minSize: MediaProfileMinSize.nullable().default(null),
-		maxBytes: z
-			.number()
-			.int()
-			.positive()
-			.max(25 * 1024 * 1024),
+		maxBytes: z.number().int().positive().max(PHOTO_UPLOAD_MAX_BYTES),
 		accepts: z.array(z.string().regex(/^image\/[\w.+-]+$/)).min(1),
 		/** Made by itself for a product's main photo, never chosen (the link preview). */
 		mainPhotoOnly: z.boolean().default(false),
@@ -295,11 +304,7 @@ export const MediaProfileWrite = z.object({
 	quality: z.number().int().min(40).max(100).nullable(),
 	minSize: MediaProfileMinSize.nullable(),
 	fills: z.array(MediaFill.exclude(['as_is'])).max(5),
-	maxBytes: z
-		.number()
-		.int()
-		.positive()
-		.max(25 * 1024 * 1024),
+	maxBytes: z.number().int().positive().max(PHOTO_UPLOAD_MAX_BYTES),
 	accepts: z
 		.array(z.string().regex(/^image\/[\w.+-]+$/))
 		.min(1)

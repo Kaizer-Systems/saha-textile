@@ -152,7 +152,8 @@ describe('Reprocess (media step 3a: C01, C02, C07)', () => {
 		expect(line(popup, 'product_3x4')?.notes).toEqual(['fm_rp_crop_width:38']);
 		expect(line(popup, 'hero_21x9')?.notes).toEqual([]);
 		expect(popup.count()).toBe(3);
-		expect(popup.bytes()).toBe(1_050_000);
+		// Three versions, each from the photo's pixels counted up to the 2000 × 2667 px zoom (2 Dec 2026).
+		expect(popup.bytes()).toBe(3 * 4_000_500);
 		await popup.make();
 		expect(modals.open).toHaveBeenCalledTimes(1);
 		expect(modal.close).toHaveBeenCalledWith({
@@ -183,7 +184,8 @@ describe('Reprocess (media step 3a: C01, C02, C07)', () => {
 		expect(line(popup, 'square_1x1')?.refusal).toBeNull();
 		popup.toggleLine(line(popup, 'hero_21x9') as never);
 		expect(popup.count()).toBe(1);
-		expect(popup.bytes()).toBe(700_000);
+		// Each photo's versions from its own pixels, counted up to the 2000 × 2667 px zoom (2 Dec 2026).
+		expect(popup.bytes()).toBe(2 * 4_000_500);
 		expect(popup.lineNote(line(popup, 'hero_21x9') as never)).toBe('fm_rp_many_shapes');
 	});
 });

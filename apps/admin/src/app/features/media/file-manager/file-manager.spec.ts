@@ -964,7 +964,8 @@ describe('Reprocess from the Media page (C01, C03, C07, step 3a)', () => {
 			versions: [{ id: 'product_3x4.as_is', state: 'ready' }],
 		});
 		// One new version at 35% of the photo (R4-7).
-		expect(gateway.checkStorage).toHaveBeenCalledWith({ operation: 'versions', bytes: 350_000, approve: false });
+		// One version from the photo's pixels, counted up to the 2000 × 2667 px zoom (2 Dec 2026).
+		expect(gateway.checkStorage).toHaveBeenCalledWith({ operation: 'versions', bytes: 4_000_500, approve: false });
 		expect(gateway.addVersions).toHaveBeenCalledWith('med_1', {
 			versions: choice.versions,
 			reservationId: 'res_1',

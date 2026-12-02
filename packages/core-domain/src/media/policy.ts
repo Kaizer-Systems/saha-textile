@@ -3,7 +3,7 @@ import type { MediaPurpose } from '@saha-textile/contracts';
 import {
 	PHOTO_UPLOAD_MAX_BYTES,
 	REVIEW_PHOTO_MAX_BYTES,
-	VERSION_BYTES_SHARE,
+	VERSION_BYTES_PER_PIXEL,
 	isProcessedPhoto,
 } from '../catalog/media-files';
 
@@ -46,10 +46,11 @@ export const MEDIA_INGEST_POLICY = {
 	/** Presigned upload lifetime. */
 	uploadUrlTtlSeconds: 900,
 	/**
-	 * One version's files, as a share of the original's bytes: the storage check's estimate before a version is made
-	 * (R4-7). WebP sizes from 150 to 2000 px come to about a third of a top-quality JPEG original.
+	 * One version's files, in bytes for each pixel of the photo (counted up to the largest size made): the storage
+	 * check's estimate before a version is made (R4-7). Pixels since 2 Dec 2026, not a share of the original's bytes,
+	 * which went wrong once originals came at quality 100.
 	 */
-	versionBytesShare: VERSION_BYTES_SHARE,
+	versionBytesPerPixel: VERSION_BYTES_PER_PIXEL,
 	/** Moderation preview lifetime for private review photos. */
 	signedPreviewTtlSeconds: 600,
 	/** Orphans wait this long between soft and hard delete. */

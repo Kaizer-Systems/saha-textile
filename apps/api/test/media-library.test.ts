@@ -659,10 +659,11 @@ describe('plain files', () => {
 			['product_3x4.white', 'making'],
 			['square_1x1.as_is', 'making'],
 		]);
-		// The original plus an estimate of two versions passes the storage check.
+		// The original plus an estimate of two versions passes the storage check: pixels, counted up to the 2000 × 2667
+		// px zoom, at 0.75 bytes each (2 Dec 2026), whatever the original's file size.
 		expect(h.storageCheck.admit).toHaveBeenCalledWith(
 			'adm_1',
-			6_800_000,
+			4_000_000 + 8_001_000,
 			undefined,
 			`res_${presigned.assetId}`,
 			expect.any(Date),
@@ -1141,10 +1142,10 @@ describe('Reprocess: adding and removing versions (C01, C07, A31, step 3a)', () 
 			'hero_21x9.blur:making',
 		]);
 		expect(h.jobs).toContainEqual({ type: 'reprocess', assetId: 'med_w', reason: 'versions' });
-		// Two versions at 35% of the original each (R4-7).
+		// Two versions of a 4800 × 2400 photo, its pixels counted up to the 2000 × 2667 px zoom (R4-7).
 		expect(h.storageCheck.admit).toHaveBeenCalledWith(
 			'adm_1',
-			700_000,
+			8_001_000,
 			undefined,
 			expect.any(String),
 			expect.any(Date),

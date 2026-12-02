@@ -140,10 +140,7 @@ export class FmReprocess {
 	readonly count = computed(() => this.lines().reduce((sum, line) => sum + line.ticked.size, 0));
 	readonly noted = computed(() => this.lines().filter((line) => line.ticked.size && line.notes.length));
 	readonly bytes = computed(() =>
-		estimateVersionBytes(
-			this.photos().reduce((sum, photo) => sum + photo.bytes, 0),
-			this.count(),
-		),
+		this.photos().reduce((sum, photo) => sum + estimateVersionBytes(photo, this.count()), 0),
 	);
 
 	/** Set right after the popup opens: one photo with its versions, or many photos. */

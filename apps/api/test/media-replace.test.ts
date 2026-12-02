@@ -133,7 +133,14 @@ describe('Replace a photo (media step 3b)', () => {
 		const upload = await h.service.start('adm_1', 'med_r', NEW, NOW);
 		expect(upload.uploadUrl).toBe('https://spaces.test/media/med_r/original-20261116100000.jpg?signed');
 		// The new photo plus one version at 35% (R4-7).
-		expect(h.storageCheck.admit).toHaveBeenCalledWith('adm_1', 2_700_000, undefined, 'res_replace_med_r', NOW);
+		// The new photo, plus its one version from its pixels (3000 × 4000, counted up to the 2000 × 2667 px zoom).
+		expect(h.storageCheck.admit).toHaveBeenCalledWith(
+			'adm_1',
+			2_000_000 + 4_000_500,
+			undefined,
+			'res_replace_med_r',
+			NOW,
+		);
 		expect(h.files.get('med_r')?.replacing).toMatchObject({ phase: 'uploading', by: 'adm_1', width: 3000 });
 		// One at a time.
 		expect((await refusal(h.service.start('adm_1', 'med_r', NEW, NOW)))?.code).toBe('replacing');

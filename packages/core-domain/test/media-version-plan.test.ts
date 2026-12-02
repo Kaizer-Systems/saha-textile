@@ -257,7 +257,8 @@ describe('the checks before a version is made', () => {
 				format: 'image/webp',
 			}),
 		).toBe('media/med_7Hk2/hero-21x9-crop/banarasi-weave-closeup-banner-1920w-1f3a9c2e.webp');
-		expect(estimateVersionBytes(10_000_000, 2)).toBe(7_000_000);
+		// Pixels, counted up to the 2000 × 2667 px zoom: a 12 MP photo's two versions, whatever its file size.
+		expect(estimateVersionBytes({ width: 3000, height: 4000 }, 2)).toBe(8_001_000);
 	});
 });
 
@@ -558,6 +559,8 @@ describe('Reprocess: which versions a photo gets (media step 3a)', () => {
 		});
 		expect(cropKeeps({ width: 3000, height: 4000 }, { width: 21, height: 9 }).side).toBe('height');
 		expect(cropKeeps({ width: 2000, height: 1000 }, { width: 2, height: 1 }).share).toBe(1);
-		expect(estimateVersionBytes(1_000_000, 3)).toBe(1_050_000);
+		// A small photo counts its own pixels; one whose size is not known yet counts as the largest.
+		expect(estimateVersionBytes({ width: 1000, height: 1000 }, 3)).toBe(2_250_000);
+		expect(estimateVersionBytes({ width: null, height: 4000 }, 1)).toBe(4_000_500);
 	});
 });

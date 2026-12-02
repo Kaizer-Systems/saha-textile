@@ -721,7 +721,7 @@ export class MediaLibraryService {
 		const name = freeName(this.cleanName(request.fileName), await this.files.namesIn(request.folderId));
 		const id = `med_${randomUUID()}`;
 		// The storage check counts the versions to be made as well as the original (R4-7).
-		const bytes = request.byteSize + estimateVersionBytes(request.byteSize, versions.length);
+		const bytes = request.byteSize + estimateVersionBytes({ width, height }, versions.length);
 		await this.storageCheck.admit(actor, bytes, request.reservationId, `res_${id}`, now);
 		const key = originalStorageKey(id, request.contentType);
 		await this.assets.create({
@@ -1438,8 +1438,7 @@ export class MediaLibraryService {
 			if (plan.add.length || plan.retry.length) work.push({ asset, plan });
 		}
 		const bytes = work.reduce(
-			(sum, row) =>
-				sum + estimateVersionBytes(row.asset.originalByteSize, row.plan.add.length + row.plan.retry.length),
+			(sum, row) => sum + estimateVersionBytes(row.asset, row.plan.add.length + row.plan.retry.length),
 			0,
 		);
 		if (bytes > 0) {

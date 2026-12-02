@@ -103,12 +103,31 @@ export const PHOTO_UPLOAD_MAX_BYTES = 100 * 1024 * 1024;
 /** A customer's review photo stays at 25 MB at most. */
 export const REVIEW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 
-/** New versions take about this share of the original's bytes each (all their sizes together), for estimates. */
-export const VERSION_BYTES_SHARE = 0.35;
+/**
+ * A version's files (all its sizes together) take about this many bytes for each pixel of the photo, counted up to
+ * `VERSION_PIXELS_COUNTED`. Measured on the shop's photos on 2 Dec 2026: a product photo's version, thumbnails up to
+ * the 2000 px zoom, came to 0.53–0.75 bytes a pixel of its largest size. Pixels, not the original's file size: the
+ * same photo saved at quality 100 or at 80 makes the same files (owner, 2 Dec 2026).
+ */
+export const VERSION_BYTES_PER_PIXEL = 0.75;
 
-/** The rough size of new versions, for the storage check and the Reprocess footer (R4-7, C01). */
-export const estimateVersionBytes = (originalBytes: number, versions: number): number =>
-	Math.round(originalBytes * VERSION_BYTES_SHARE * versions);
+/** A version's largest file is about 2000 × 2667 px at most (the product zoom), so a bigger photo makes no bigger files. */
+export const VERSION_PIXELS_COUNTED = 2000 * 2667;
+
+/**
+ * The rough size of new versions, for the storage check and the Reprocess footer (R4-7, C01). A photo whose size is not
+ * known yet counts as the largest.
+ */
+export const estimateVersionBytes = (
+	photo: { width: number | null; height: number | null },
+	versions: number,
+): number => {
+	const pixels =
+		photo.width && photo.height
+			? Math.min(photo.width * photo.height, VERSION_PIXELS_COUNTED)
+			: VERSION_PIXELS_COUNTED;
+	return Math.round(pixels * VERSION_BYTES_PER_PIXEL * versions);
+};
 
 /**
  * How much of a photo a crop into `box` keeps (C01's note, “keeps only the middle 38% of the photo's width”): the

@@ -697,7 +697,7 @@ export class FileManager {
 			const onDemand = this.onDemandTemplate();
 			const refused = this.refusedTemplate();
 			if (!onDemand || !refused) return;
-			const bytes = photo.size + estimateVersionBytes(photo.size, details.versions.length);
+			const bytes = photo.size + estimateVersionBytes(size, details.versions.length);
 			const what = this.transloco.translate('fm_rpl_storage_what', { name: file.name });
 			const reservationId = await this.flow.storageCheck('replace', bytes, 1, what, { onDemand, refused });
 			if (reservationId === false) return;
@@ -864,10 +864,7 @@ export class FileManager {
 					versions: choice.label,
 					name: (photos[0] as MediaFileRow).name,
 				});
-		const bytes = estimateVersionBytes(
-			photos.reduce((sum, row) => sum + row.bytes, 0),
-			choice.versions.length,
-		);
+		const bytes = photos.reduce((sum, row) => sum + estimateVersionBytes(row, choice.versions.length), 0);
 		const reservationId = await this.flow.storageCheck('versions', bytes, photos.length, what, {
 			onDemand,
 			refused,

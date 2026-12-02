@@ -101,7 +101,7 @@ export class MediaReplaceService {
 		}
 		// checkReplace refuses a photo without versions, so it has its list here.
 		const versions = (asset.versions as MediaVersion[]).length;
-		const bytes = request.byteSize + estimateVersionBytes(request.byteSize, versions);
+		const bytes = request.byteSize + estimateVersionBytes(request, versions);
 		await this.storageCheck.admit(actor, bytes, request.reservationId, holdId(id), now);
 		const key = replacementOriginalKey(id, request.contentType, now);
 		const started = await this.assets.startReplace(id, {
@@ -161,13 +161,7 @@ export class MediaReplaceService {
 		await this.record(actor, 'media.focal', { name: fileName(asset), focal }, id);
 		const crops = versions.filter((version) => version.fill === 'crop');
 		if (!crops.length || !asset.width || !asset.height) return this.status(id);
-		await this.storageCheck.admit(
-			actor,
-			estimateVersionBytes(asset.originalByteSize, crops.length),
-			undefined,
-			holdId(id),
-			now,
-		);
+		await this.storageCheck.admit(actor, estimateVersionBytes(asset, crops.length), undefined, holdId(id), now);
 		const started = await this.assets.startReplace(id, {
 			key: asset.originalStorageKey,
 			contentType: asset.originalFormat,
@@ -251,7 +245,7 @@ export class MediaReplaceService {
 		await this.eachOlder(profile, async (asset, older) => {
 			photos += 1;
 			versions += older.length;
-			bytes += estimateVersionBytes(asset.originalByteSize, older.length);
+			bytes += estimateVersionBytes(asset, older.length);
 		});
 		const counts = await this.assets.refreshCounts(profile.key, profile.version);
 		return { photos, versions, bytes, running: counts.running, failed: counts.failed };

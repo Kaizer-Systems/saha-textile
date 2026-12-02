@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
+import { rupeesInWords } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -168,6 +169,8 @@ describe('a payslip as the rules made it', () => {
 			tdsPaise: 100_000,
 			advancePaise: 50_000,
 			netPaise: 1_700_000,
+			pfWagesPaise: 1_000_000,
+			epsPaise: 83_300,
 		});
 		expect(rulesOf(row({ headsPaise: undefined })).headsPaise).toEqual({});
 		expect([PAYSLIP_HEADS.length, PAYSLIP_DEDUCTIONS, EARNING_KINDS, DEDUCTION_KINDS]).toEqual([
@@ -390,6 +393,46 @@ describe('Edit payslip (PE1, PE2)', () => {
 		current.value = { month: '2026-11', status: 'draft', rows: [row({ edits: { ...saved, heads: {} } })] };
 		await page.run.refetch();
 		expect(page.edits().heads).toEqual({ hra: 70_000 });
+	});
+
+	it('keeps the run’s arrears, extra-day pay and welfare fund, and adds a one-off line to that payslip (payfix)', async () => {
+		// ₹3,000 of arrears (₹2,000 of them PF wages), ₹666.67 for an extra day and ₹3 of welfare fund, as the run made
+		// them: ESI on the ₹23,666.67, judged on the month's own ₹20,000.
+		const withArrears = row({
+			grossPaise: 2_366_667,
+			pfWagesPaise: 1_200_000,
+			pfEmployeePaise: 144_000,
+			esiEmployeePaise: 17_800,
+			netPaise: 2_039_567,
+			arrearsPaise: 300_000,
+			arrearsPfWagesPaise: 200_000,
+			extraDayPaise: 66_667,
+			lwfEmployeePaise: 300,
+		});
+		const { page, find, settle } = await editing({
+			run: { month: '2026-11', status: 'draft', rows: [withArrears] },
+		});
+		expect(page.lines()).toEqual(page.byRules());
+		expect(page.lines()).toMatchObject({ grossPaise: 2_366_667, pfWagesPaise: 1_200_000, netPaise: 2_039_567 });
+		page.addLine('taxable');
+		const id = page.edits().added[0]?.id ?? '';
+		page.setAdded(id, { name: 'Puja incentive' });
+		page.setAmount(id, '1000');
+		await settle();
+		// Only what follows the gross moves: ESI is 0.75% of ₹24,666.67, rounded up; PF and the tax stay.
+		expect(page.lines()).toMatchObject({
+			grossPaise: 2_366_667 + 100_000,
+			pfWagesPaise: 1_200_000,
+			pfEmployeePaise: 144_000,
+			esiEmployeePaise: 18_600,
+			ptPaise: 15_000,
+			netPaise: 2_039_567 + 100_000 - 800,
+		});
+		const lines = page.lines() as NonNullable<ReturnType<typeof page.lines>>;
+		expect(page.deductionsTotal(lines)).toBe(144_000 + 18_600 + 15_000 + 100_000 + 50_000 + 300);
+		expect(page.checks()).toEqual([]);
+		expect(page.inWords()).toBe(rupeesInWords(21_387.67));
+		expect(text(find('#pe_net'))).toBe(`${page.money(2_039_567)} → ${page.money(2_138_767)}`);
 	});
 
 	it('shows an approved run’s payslip without Save', async () => {

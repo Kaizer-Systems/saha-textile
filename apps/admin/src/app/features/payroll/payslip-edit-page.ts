@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+	keptLinesOf,
 	minimumWageShortfall,
 	NO_EDITS,
 	payslipChecks,
@@ -39,7 +40,7 @@ const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons
 const monthEnd = (month: string) =>
 	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
-/** The payslip as the rules made it: kept on an edited row, else the row itself. */
+/** The payslip as the rules made it: kept on an edited row, else the row itself (with its PF wages and pension). */
 export function rulesOf(row: PayrollRow): PayslipByRules {
 	return (
 		row.byRules ?? {
@@ -53,6 +54,8 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			tdsPaise: row.tdsPaise,
 			advancePaise: row.advancePaise,
 			netPaise: row.netPaise,
+			pfWagesPaise: row.pfWagesPaise,
+			epsPaise: row.epsPaise,
 		}
 	);
 }
@@ -141,11 +144,13 @@ export class PayslipEditPage {
 		return state && e ? statePt(this.month(), gross, state, ptPersonOf(e, this.month())) : 0;
 	};
 
+	/** Payfix: the payslip worked out as the run works it, the run's arrears, extra-day pay and welfare fund kept. */
 	private worked(edits: PayslipEditsInput) {
-		const base = this.base();
+		const row = this.row();
 		const e = this.employee();
 		const v = this.version();
-		if (!base || !e || !v) return null;
+		if (!row || !e || !v) return null;
+		const base = rulesOf(row);
 		return payslipFromLines({
 			rulesHeads: Object.fromEntries(PAYSLIP_HEADS.map((h) => [h, base.headsPaise[h] ?? 0])) as Record<
 				Head,
@@ -159,6 +164,7 @@ export class PayslipEditPage {
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
 			advancePaise: base.advancePaise,
+			kept: keptLinesOf(row, base.pfWagesPaise),
 		});
 	}
 

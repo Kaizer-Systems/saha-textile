@@ -285,7 +285,8 @@ describe('payslips (S6)', () => {
 			{ key: 'extra_day', name: '', paise: 70_000 },
 		]);
 		expect([before.otherDeductions, before.reimbursements]).toEqual([[], []]);
-		// Edited: the lines added on the edit page, each in its section, and the deductions' total with them.
+		// Edited: the arrears the run worked out stay (payfix), then the lines added on the edit page, each in its
+		// section, and the deductions' total with them.
 		const line = (id: string, kind: string, name: string, paise: number) => ({
 			id,
 			kind,
@@ -310,7 +311,10 @@ describe('payslips (S6)', () => {
 			'2026-10',
 			'emp_rahul',
 		);
-		expect(after.otherEarnings).toEqual([{ key: 'added', name: 'Puja sale incentive', paise: 150_000 }]);
+		expect(after.otherEarnings).toEqual([
+			{ key: 'arrears', name: '', paise: 50_000 },
+			{ key: 'added', name: 'Puja sale incentive', paise: 150_000 },
+		]);
 		expect(after.otherDeductions).toEqual([{ name: 'Canteen', paise: 30_000 }]);
 		expect(after.reimbursements).toEqual([{ name: 'Bus fare', paise: 12_000 }]);
 		expect(after.totalDeductionsPaise - before.totalDeductionsPaise).toBe(30_000);

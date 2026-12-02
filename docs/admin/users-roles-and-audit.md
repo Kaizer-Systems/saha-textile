@@ -123,7 +123,7 @@ Changing a role's permissions, or deleting it, raises the permissions version of
 
 **Settings › Audit trail** (`/setting/audit-trail`, `audit.index`) reads the log of what operators changed. It has its own permission so that administering a resource does not imply reading everyone's history.
 
-Filters: **Module**, **Action**, **Who**, and a date range (read in India time). The table shows **When**, **Who**, **Module**, **Action**, **Record** and **What changed**. Clicking a row opens the change in full, with each **Field**, its **Before** and **After**. **Previous** and **Next** page through 50 rows at a time; an Export menu downloads every row the filters match, reading 200 rows per request.
+Filters: **Module**, **Action**, **Who**, and a date range (read in India time). The table shows **When**, **Who**, **Module**, **Action**, **Record** and **What changed**. Clicking a row opens the change in full, with each **Field**, its **Before** and **After**. **Previous** and **Next** page through 50 rows at a time; an Export menu downloads every row the filters match, reading 200 rows per request. The export writes what the table shows: the person by name, the module and action in words and the record by name (never the codes or ids behind them), with **When** as the stored time.
 
 The modules offered are Orders, Purchases, Stock, Products, Accounts, Payroll, Attendance and leave, Cash, Banks, Customers, Users, Roles, Settings and Sign-in. A module is the part of an action name before its first dot, and choosing one sends `module=<name>`, which matches actions starting with `<name>.`. The screen sends `audience=admin`.
 

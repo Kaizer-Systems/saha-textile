@@ -395,6 +395,7 @@ describe('Settings › Audit trail (AU1)', () => {
 	it('exports every record the filters match, read 200 at a time, naming the module and days asked for', async () => {
 		const { page, gateway } = await trail();
 		const source = await page.exportSource();
+		// Payfix: in the words the table shows, never the codes or ids behind them.
 		expect(source).toEqual({
 			fileName: 'audit-trail',
 			title: 'atr_title',
@@ -404,20 +405,20 @@ describe('Settings › Audit trail (AU1)', () => {
 				[
 					'2026-11-25T06:00:00.000Z',
 					'Asha Das',
-					'payroll',
-					'payroll.rules.add',
-					'payroll_rules v5',
+					'Payroll',
+					'New version of the payroll rules',
+					'Payroll rules',
 					'pfRatePct: 12 → 10 · note: — → CA review · "New notification"',
 				],
-				['2026-11-25T06:00:00.000Z', '', 'login', 'login', '', ''],
-				['2026-11-25T06:00:00.000Z', 'usr_9', 'stock', 'stock.adjust', 'variant var_1', 'quantity: 4 → 3'],
+				['2026-11-25T06:00:00.000Z', 'wl_system', 'Login', 'Login', '', ''],
+				['2026-11-25T06:00:00.000Z', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
 			],
 		});
 		expect(gateway.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 200, audience: 'admin' });
 		page.set('module', 'payroll');
 		page.set('to', '2026-11-26');
 		expect((await page.exportSource()).filters).toEqual([
-			{ label: 'atr_module', value: 'payroll' },
+			{ label: 'atr_module', value: 'Payroll' },
 			{ label: 'atr_when', value: ' – 2026-11-26' },
 		]);
 		page.set('module', '');

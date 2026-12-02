@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { PAYROLL_RULES_2026 } from '../src/payroll/payroll-rules';
-import { NO_EDITS, payslipChecks, payslipFromLines, type PayslipEdits } from '../src/payroll/payslip-edits';
+import {
+	keptLinesOf,
+	NO_EDITS,
+	NO_KEPT_LINES,
+	payslipChecks,
+	payslipFromLines,
+	type PayslipEdits,
+} from '../src/payroll/payslip-edits';
 
 /** Brief 26 PE2: a payslip worked out from its lines, typed over and added to, and the checks before publishing. */
 const r = (rupees: number) => Math.round(rupees * 100);
@@ -135,5 +142,91 @@ describe('the checks before publishing (PE-D2)', () => {
 		// No pay, and nothing taken from it: nothing to say about the deductions.
 		const reasons = Object.fromEntries([...Object.keys(none), 'tds', 'advance'].map((k) => [k, 'left']));
 		expect(check(edits({ heads: none, deductions: { tds: 0, advance: 0 }, reasons }))).toEqual([]);
+	});
+});
+
+describe('an edited payslip keeps the lines the run worked out beside the heads (payfix)', () => {
+	// The run paid ₹3,200 of arrears (₹2,000 of them PF wages), ₹580 for an extra working day, and ₹3 of welfare fund.
+	const kept = {
+		arrearsPaise: r(3_200),
+		arrearsPfWagesPaise: r(2_000),
+		extraDayPaise: r(580),
+		lwfEmployeePaise: r(3),
+	};
+	const incentive = edits({
+		added: [{ id: 'p1', kind: 'taxable', name: 'Puja incentive', paise: r(1_500), oneOff: true }],
+	});
+
+	it('works the rules’ payslip as the run did: arrears and extra-day pay in the gross, the welfare fund off the net', () => {
+		const p = base(NO_EDITS, { kept });
+		// ESI is judged on the month's own ₹17,400, so the ₹21,180 with arrears and the extra day still pays it.
+		expect(p).toMatchObject({
+			grossPaise: r(17_400 + 3_200 + 580),
+			pfWagesPaise: r(8_700 + 2_000),
+			pfEmployeePaise: r(1_284),
+			esiEmployeePaise: r(159),
+			esiEmployerPaise: r(689),
+			ptPaise: r(150),
+			netPaise: r(21_180 - 1_284 - 159 - 150 - 500 - 1_000 - 3),
+		});
+	});
+
+	it('adds a one-off line to that payslip and changes nothing else but what follows the gross', () => {
+		const before = base(NO_EDITS, { kept });
+		const after = base(incentive, { kept });
+		expect(after.grossPaise).toBe(before.grossPaise + r(1_500));
+		expect([after.pfWagesPaise, after.pfEmployeePaise, after.ptPaise]).toEqual([
+			before.pfWagesPaise,
+			before.pfEmployeePaise,
+			before.ptPaise,
+		]);
+		// ESI follows the gross: 0.75% of ₹22,680, rounded up.
+		expect(after.esiEmployeePaise).toBe(r(171));
+		expect(after.netPaise).toBe(before.netPaise + r(1_500) - (r(171) - r(159)));
+	});
+
+	it('keeps the run’s own PF wages while no head is typed over, and works them from the heads once one is', () => {
+		// The run rounds the month's PF wages to the rupee; the heads carry the paise.
+		const own = { ...kept, pfWagesPaise: r(10_699.67) };
+		const arrearsLine = edits({
+			added: [{ id: 'a1', kind: 'arrears', name: 'August arrears', paise: r(400), oneOff: true }],
+		});
+		expect(base(arrearsLine, { kept: own }).pfWagesPaise).toBe(r(10_699.67 + 400));
+		expect(base(edits({ heads: { basic: r(9_000) } }), { kept: own }).pfWagesPaise).toBe(r(9_000 + 2_000));
+		expect(base(NO_EDITS, { kept }).pfWagesPaise).toBe(r(8_700 + 2_000));
+	});
+
+	it('reads the kept lines off a payroll row, none where the row has none', () => {
+		const row = {
+			arrearsPaise: r(3_200),
+			arrearsPfWagesPaise: r(2_000),
+			extraDayPaise: r(580),
+			lwfEmployeePaise: r(3),
+		};
+		expect(keptLinesOf(row, r(10_700))).toEqual({ ...kept, pfWagesPaise: r(10_700) });
+		expect(keptLinesOf({}, undefined)).toEqual(NO_KEPT_LINES);
+		expect(base()).toEqual(base(NO_EDITS, { kept: NO_KEPT_LINES }));
+	});
+
+	it('takes a person out of ESI only when the month’s own pay passes the limit', () => {
+		expect(base(edits({ heads: { special: r(9_000) } }), { kept }).esiEmployeePaise).toBe(0);
+		expect(base(NO_EDITS, { kept, esiOn: false }).esiEmployeePaise).toBe(0);
+	});
+
+	it('counts the welfare fund among the deductions the checks weigh against half the wages', () => {
+		// ₹7,497 recovered takes the deductions to exactly half of ₹21,180; the ₹3 welfare fund tips them over it.
+		const heavy = edits({
+			added: [{ id: 'x', kind: 'after_tax', name: 'Recovery', paise: r(7_497), oneOff: true }],
+		});
+		const checks = (k: typeof kept) =>
+			payslipChecks({
+				edited: base(heavy, { kept: k }),
+				byRules: base(NO_EDITS, { kept: k }),
+				edits: heavy,
+				ptFor,
+				minimumWageShortfallPaise: 0,
+			}).map((c) => c.code);
+		expect(checks({ ...kept, lwfEmployeePaise: 0 })).toEqual([]);
+		expect(checks(kept)).toEqual(['deductions_over_half']);
 	});
 });

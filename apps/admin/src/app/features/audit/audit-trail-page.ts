@@ -223,6 +223,10 @@ export class AuditTrailPage {
 		}
 	}
 
+	/**
+	 * Payfix: the export in the words the table shows: the person, the module and action, and the record by name,
+	 * never their codes or ids; the module asked for by its name too.
+	 */
 	readonly exportSource = async (): Promise<ExportSource> => {
 		const t = (key: string) => this.transloco.translate(key);
 		const all = await this.everything();
@@ -230,16 +234,16 @@ export class AuditTrailPage {
 			fileName: 'audit-trail',
 			title: t('atr_title'),
 			filters: [
-				...(this.module() ? [{ label: t('atr_module'), value: this.module() }] : []),
+				...(this.module() ? [{ label: t('atr_module'), value: t(`atr_module_${this.module()}`) }] : []),
 				...(this.from() || this.to() ? [{ label: t('atr_when'), value: `${this.from()} – ${this.to()}` }] : []),
 			],
 			header: [t('atr_when'), t('atr_who'), t('atr_module'), t('atr_action'), t('atr_record'), t('atr_what')],
 			rows: all.map((e) => [
 				e.createdAt,
-				e.actorName ?? e.actorUserId ?? '',
-				this.moduleOf(e),
-				e.action,
-				`${e.entityType ?? ''} ${e.entityId ?? ''}`.trim(),
+				this.who(e),
+				this.moduleName(e),
+				this.actionName(e),
+				this.record(e),
 				changeLine(e),
 			]),
 		};

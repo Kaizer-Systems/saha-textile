@@ -181,6 +181,48 @@ describe('what changed on the edited payslips (PE3)', () => {
 		]);
 	});
 
+	it('names only what the edit changed on a payslip with arrears and an extra day, its net the payslip’s (payfix)', async () => {
+		// The run paid ₹3,000 of arrears and ₹666.67 for an extra day; a ₹1,000 one-off line moved ESI and the net only.
+		const heads = { basic: 1_000_000, hra: 500_000, special: 500_000 };
+		const asRuled = {
+			...byRules,
+			headsPaise: heads,
+			grossPaise: 2_366_667,
+			pfEmployeePaise: 144_000,
+			esiEmployeePaise: 17_800,
+			netPaise: 2_039_567,
+			pfWagesPaise: 1_200_000,
+		};
+		const edited = row('e1', {
+			stateCode: '19',
+			headsPaise: heads,
+			grossPaise: 2_466_667,
+			pfEmployeePaise: 144_000,
+			esiEmployeePaise: 18_600,
+			ptPaise: 15_000,
+			tdsPaise: 100_000,
+			advancePaise: 50_000,
+			netPaise: 2_138_767,
+			arrearsPaise: 300_000,
+			extraDayPaise: 66_667,
+			lwfEmployeePaise: 300,
+			byRules: asRuled,
+			edits: {
+				heads: {},
+				added: [{ id: 'lp', kind: 'taxable', name: 'Puja incentive', paise: 100_000, oneOff: true }],
+				deductions: {},
+				reasons: {},
+			},
+		});
+		const { page } = await opened(editedRun());
+		const money = page.money;
+		expect(page.changes(asRun(run({ rows: [edited] })))).toEqual([
+			`Asha Das · Puja incentive (pe_kind_taxable): ${money(100_000)}`,
+			`Asha Das · pe_deduction_esi: ${money(17_800)} → ${money(18_600)}`,
+			`Asha Das · pe_net: ${money(2_039_567)} → ${money(2_138_767)}`,
+		]);
+	});
+
 	it('lists nothing for a row edited without the rules’ payslip, and reads a row with no heads as none', async () => {
 		const { page } = await opened(editedRun());
 		expect(page.changes(asRun(run({ rows: [{ ...editedRow(), byRules: undefined }] })))).toEqual([]);

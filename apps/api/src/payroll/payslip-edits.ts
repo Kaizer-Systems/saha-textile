@@ -21,6 +21,7 @@ import {
 	type PayslipByRules,
 } from '@saha-textile/contracts';
 import {
+	keptLinesOf,
 	minimumWageShortfall,
 	NO_EDITS,
 	payslipChecks,
@@ -52,7 +53,7 @@ const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const monthEnd = (month: string) =>
 	`${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
 
-/** The payslip as the rules made it, kept the first time it is edited. */
+/** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
 export function byRulesOf(row: PayrollRow): PayslipByRules {
 	return {
 		headsPaise: { ...(row.headsPaise ?? {}) },
@@ -65,6 +66,8 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		tdsPaise: row.tdsPaise,
 		advancePaise: row.advancePaise,
 		netPaise: row.netPaise,
+		pfWagesPaise: row.pfWagesPaise,
+		epsPaise: row.epsPaise,
 	};
 }
 
@@ -76,7 +79,8 @@ const unedited = (e: PayslipEditsInput) =>
 
 /**
  * Brief 26 PE2: a row with its edits applied: the payslip worked out from its lines (the rules' heads, typed over and
- * added to), its checks, and the payslip by the rules kept beside it. Edits that change nothing restore the rules'.
+ * added to, beside the run's arrears, extra-day pay and welfare fund, which no edit drops), its checks, and the payslip
+ * by the rules kept beside it. Edits that change nothing restore the rules'.
  */
 export function applyEdits(
 	row: PayrollRow,
@@ -111,6 +115,7 @@ export function applyEdits(
 		ptFor,
 		tdsPaise: base.tdsPaise,
 		advancePaise: base.advancePaise,
+		kept: keptLinesOf(row, base.pfWagesPaise),
 	};
 	const lines = payslipFromLines({ ...common, edits });
 	const byRules = payslipFromLines({ ...common, edits: NO_EDITS });
@@ -126,7 +131,6 @@ export function applyEdits(
 			monthEnd(ctx.month),
 		),
 	});
-	const lwf = plain.lwfEmployeePaise ?? 0;
 	return {
 		...plain,
 		grossPaise: lines.grossPaise,
@@ -139,7 +143,7 @@ export function applyEdits(
 		ptPaise: lines.ptPaise,
 		tdsPaise: lines.tdsPaise,
 		advancePaise: lines.advancePaise,
-		netPaise: lines.netPaise - lwf,
+		netPaise: lines.netPaise,
 		headsPaise: lines.heads,
 		otherDeductionsPaise: lines.otherDeductionsPaise,
 		reimbursementsPaise: lines.reimbursementsPaise,
@@ -149,9 +153,11 @@ export function applyEdits(
 	};
 }
 
-/** The rules' figures back on a row whose edits were all undone. */
+/** The rules' figures back on a row whose edits were all undone (its PF wages and pension too, when they were kept). */
 function restore(b: PayslipByRules): Partial<PayrollRow> {
 	return {
+		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
+		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,
 		pfEmployeePaise: b.pfEmployeePaise,

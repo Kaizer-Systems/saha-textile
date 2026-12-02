@@ -206,10 +206,17 @@ title, facts, text, signature, footer) it has six of its own: attendance (days, 
 out heads with nothing this month unless the format asks for them. The employee's name, the month and the net pay are
 always printed; Aadhaar never is, PAN shows its first two and last two characters, the bank account its last four, and the ESI number prints only for someone who pays ESI that month. Each income-tax row has its own tick: the slab tax, the 87A rebate, the surcharge, marginal relief and the cess print only when not nil, and "No income tax this year" stands in for a nil tax. The run keeps these figures, so a reprint never changes. The signature block follows the format's signature settings ([Document formats](../admin/document-formats.md)); a payslip with no signatory prints a computer-made line.
 
-A payslip lists every part of its gross and net: the heads, then arrears and extra day pay (on a payslip not
-edited), then each line added on the edit page under its own name; lines added as deductions sit with the deductions
-(and in their total), and reimbursements are listed after the deductions, paid beside the wages. The printed payslip
-lists the added lines the same way.
+A payslip lists every part of its gross and net: the heads, then arrears and extra day pay, then each line added on
+the edit page under its own name; lines added as deductions sit with the deductions (and in their total), and
+reimbursements are listed after the deductions, paid beside the wages. The printed payslip lists the added lines the
+same way.
+
+Editing a payslip keeps every line the run worked out for the person: arrears (and their PF wages), extra day pay and
+the labour welfare fund stay as the run made them, so the edited gross is the run's gross with the edit's own changes.
+PF wages stay the run's while no head is typed over; ESI follows the new gross but, as in the run, arrears and extra
+day pay never take anyone out of it; professional tax follows the State's slab for the new gross. Undoing every edit
+gives back the run's figures, its PF wages and pension share included (`PayslipByRules.pfWagesPaise`, `epsPaise`).
+The Publish pop-up lists only what the edit changed, and its net is the published payslip's.
 
 Each payslip takes a number from the PS series (Settings › Document numbers) when its run is paid, so a reprint
 carries the same number. `GET /admin/payroll/runs/:month/payslips.pdf` prints the run's payslips, each on its own

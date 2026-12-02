@@ -504,6 +504,12 @@ export const PayslipByRules = z.object({
 	tdsPaise: z.number().int(),
 	advancePaise: z.number().int(),
 	netPaise: z.number().int(),
+	/**
+	 * Payfix: the run's PF wages and pension share, so an edit that types no head keeps the run's PF wages and an edit
+	 * undone gives both back. Payslips edited before kept neither.
+	 */
+	pfWagesPaise: z.number().int().optional(),
+	epsPaise: z.number().int().optional(),
 });
 export type PayslipByRules = z.infer<typeof PayslipByRules>;
 

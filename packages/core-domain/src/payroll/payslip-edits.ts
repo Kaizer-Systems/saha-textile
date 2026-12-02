@@ -1,8 +1,9 @@
 /**
  * Payslips edited line by line before publishing (brief 26 PE2; approved 2026-11-26). Pure. A payslip is worked out
- * from its lines: each head earned (by the rules, or typed over), lines added in any section, and the deductions
- * worked from them (PF on the PF wages, ESI on the gross, professional tax by the State, TDS and the advance as the
- * run set them) unless typed over themselves. Paise throughout.
+ * from its lines: each head earned (by the rules, or typed over), the lines the run worked out beside the heads
+ * (arrears, extra-day pay, the welfare fund), lines added in any section, and the deductions worked from them (PF on
+ * the PF wages, ESI on the gross, professional tax by the State, TDS and the advance as the run set them) unless typed
+ * over themselves. Paise throughout.
  */
 
 import {
@@ -40,6 +41,42 @@ export interface PayslipEdits {
 
 export const NO_EDITS: PayslipEdits = { heads: {}, added: [], deductions: {}, reasons: {} };
 
+/**
+ * Payfix: what the run worked out beside the heads, which no edit types over and every edited payslip keeps: arrears of
+ * a revision dated back (in the gross, their PF wages in the PF wages), pay for extra working days (in the gross, not
+ * in the PF wages) and the labour welfare fund (off the net). As in the run, neither arrears nor extra-day pay takes
+ * anyone out of ESI.
+ */
+export interface KeptLines {
+	arrearsPaise: number;
+	arrearsPfWagesPaise: number;
+	extraDayPaise: number;
+	lwfEmployeePaise: number;
+	/** The run's own PF wages (rounded as it rounds them, arrears' in them), kept while no head is typed over. */
+	pfWagesPaise?: number;
+}
+
+export const NO_KEPT_LINES: KeptLines = {
+	arrearsPaise: 0,
+	arrearsPfWagesPaise: 0,
+	extraDayPaise: 0,
+	lwfEmployeePaise: 0,
+};
+
+/** Payfix: a payroll row's lines beside the heads, with the PF wages of its payslip by the rules when they were kept. */
+export function keptLinesOf(
+	row: { arrearsPaise?: number; arrearsPfWagesPaise?: number; extraDayPaise?: number; lwfEmployeePaise?: number },
+	pfWagesPaise: number | undefined,
+): KeptLines {
+	return {
+		arrearsPaise: row.arrearsPaise ?? 0,
+		arrearsPfWagesPaise: row.arrearsPfWagesPaise ?? 0,
+		extraDayPaise: row.extraDayPaise ?? 0,
+		lwfEmployeePaise: row.lwfEmployeePaise ?? 0,
+		...(pfWagesPaise === undefined ? {} : { pfWagesPaise }),
+	};
+}
+
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
 const EARNING_KINDS: readonly AddedLineKind[] = ['taxable', 'exempt', 'arrears'];
 const rupee = (paise: number) => Math.round(paise / 100) * 100;
@@ -67,9 +104,10 @@ export interface PayslipLines {
 }
 
 /**
- * PE2: a payslip from its lines. The heads earned are the rules' unless typed over; added earnings join the gross
- * (reimbursements are paid beside it, outside the wages); PF, ESI and professional tax are worked from them as the run
- * works them, and TDS and the advance stay as the run set them, each unless typed over.
+ * PE2: a payslip from its lines. The heads earned are the rules' unless typed over; the run's arrears and extra-day
+ * pay stay in the gross and added earnings join it (reimbursements are paid beside it, outside the wages); PF, ESI and
+ * professional tax are worked from them as the run works them, TDS and the advance stay as the run set them, each
+ * unless typed over, and the run's welfare fund stays off the net.
  */
 export function payslipFromLines(input: {
 	rulesHeads: Record<WageHead, number>;
@@ -80,20 +118,29 @@ export function payslipFromLines(input: {
 	ptFor: (grossPaise: number) => number;
 	tdsPaise: number;
 	advancePaise: number;
+	/** Payfix: the run's lines beside the heads; none when absent. */
+	kept?: KeptLines;
 }): PayslipLines {
 	const { edits, rules: r } = input;
+	const kept = input.kept ?? NO_KEPT_LINES;
 	const heads = { ...input.rulesHeads };
 	for (const h of HEADS) if (edits.heads[h] !== undefined) heads[h] = edits.heads[h] as number;
 	const added = (kinds: readonly AddedLineKind[]) =>
 		edits.added.filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
-	const grossPaise = HEADS.reduce((sum, h) => sum + heads[h], 0) + added(EARNING_KINDS);
+	// The pay without the run's arrears and extra-day pay: what ESI coverage is judged on, as in the run.
+	const ownPaise = HEADS.reduce((sum, h) => sum + heads[h], 0) + added(EARNING_KINDS);
+	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise;
 	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
-	const pfWagesPaise = codeWages(heads as SalaryStructure, pfHeads) + added(['arrears']);
+	const headTyped = HEADS.some((h) => edits.heads[h] !== undefined);
+	const pfWagesPaise =
+		(!headTyped && kept.pfWagesPaise !== undefined
+			? kept.pfWagesPaise
+			: codeWages(heads as SalaryStructure, pfHeads) + kept.arrearsPfWagesPaise) + added(['arrears']);
 	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
 	const ruled = {
 		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
 		esi:
-			input.esiOn && grossPaise > 0 && grossPaise <= r.esiGrossLimitPaise
+			input.esiOn && grossPaise > 0 && ownPaise <= r.esiGrossLimitPaise
 				? rupeeUp((grossPaise * r.esiEmployeePct) / 100)
 				: 0,
 		pt: grossPaise > 0 ? input.ptFor(grossPaise) : 0,
@@ -104,7 +151,14 @@ export function payslipFromLines(input: {
 	const esiDue = ruled.esi > 0;
 	const otherDeductionsPaise = added(['after_tax', 'before_tax', 'tax_adjustment']);
 	const reimbursementsPaise = added(['reimbursement']);
-	const deductions = take('pf') + take('esi') + take('pt') + take('tds') + take('advance') + otherDeductionsPaise;
+	const deductions =
+		take('pf') +
+		take('esi') +
+		take('pt') +
+		take('tds') +
+		take('advance') +
+		otherDeductionsPaise +
+		kept.lwfEmployeePaise;
 	return {
 		heads,
 		grossPaise,

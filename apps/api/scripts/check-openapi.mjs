@@ -49,6 +49,10 @@ const DECLARED_TAGS = [
 	'stores',
 	'mailboxes',
 	'wishlist',
+	'languages',
+	'purchases',
+	'stock',
+	'shipping',
 ];
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];

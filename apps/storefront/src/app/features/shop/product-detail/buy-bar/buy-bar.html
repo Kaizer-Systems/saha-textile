@@ -28,7 +28,7 @@
 							placement="top-start top auto"
 							autoClose="outside"
 							popoverClass="st-bar-pop"
-							[attr.aria-label]="axis.name"
+							[attr.aria-label]="axis.pick ? axis.pick.value + ', ' + axis.name : axis.name"
 						>
 							{{ axis.pick?.value ?? axis.name }}
 							<i
@@ -81,7 +81,7 @@
 						<button
 							type="button"
 							class="st-bar-chip"
-							[attr.aria-label]="'choose_design' | transloco"
+							[attr.aria-label]="chip.group + ': ' + chip.term + ', ' + ('choose_design' | transloco)"
 							(click)="host().openAddon('designs')"
 						>
 							{{ chip.group }}: {{ chip.term }}

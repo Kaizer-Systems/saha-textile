@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { TranslocoTestingModule } from '@jsverse/transloco';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { IProduct, IVariation } from '@data-access/interfaces/product.interface';
@@ -193,6 +194,39 @@ describe('the four looks from the renders', () => {
 		expect(boxes[0]?.classList.contains('is-on')).toBe(true);
 		expect(boxes[0]?.querySelector('.st-look-check')).not.toBeNull();
 		expect(boxes[1]?.classList.contains('is-off')).toBe(true);
+	});
+});
+
+describe('colour circles', () => {
+	it('carry the colour’s name for screen readers, sold out included, and whether they are chosen', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({
+			imports: [
+				VariantAttributes,
+				TranslocoTestingModule.forRoot({
+					langs: { en: { out_of_stock: 'Out of Stock' } },
+					preloadLangs: true,
+					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				}),
+			],
+		});
+		const fixture = TestBed.createComponent(VariantAttributes);
+		const component = fixture.componentInstance;
+		const item = product({
+			attributes: [{ id: 1, name: 'Colour', style: 'color', attribute_values: [{ ...red }, { ...blue }] }],
+			variations: [variation('R', [red]), variation('B', [blue], { stock_status: 'out_of_stock' })],
+		});
+		component.product = item;
+		component.attributes = item.attributes ?? [];
+		component.checkVariantAvailability(item);
+		fixture.detectChanges();
+		const buttons = [...(fixture.nativeElement as HTMLElement).querySelectorAll('ul.circle button')];
+		expect(
+			buttons.map((button) => [button.getAttribute('aria-label'), button.getAttribute('aria-pressed')]),
+		).toEqual([
+			['Red', 'true'],
+			['Blue, Out of Stock', 'false'],
+		]);
 	});
 });
 

@@ -61,9 +61,15 @@
 		placement="top"
 		ngbTooltip="{{value?.value}}"
 	>
+		<!-- A colour alone names nothing for a screen reader: the button carries the colour's name, and its state. -->
 		<button
+			type="button"
 			(click)="setVariant(product.variations, value)"
 			[style.background-color]="value.hex_color"
+			[attr.aria-label]="
+				soldOutAttributesIds.includes(value.id) ? value.value + ', ' + ('out_of_stock' | transloco) : value.value
+			"
+			[attr.aria-pressed]="variantIds.includes(value.id) && !soldOutAttributesIds.includes(value.id)"
 		></button>
 	</li>
 	} }

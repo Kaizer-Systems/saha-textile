@@ -129,6 +129,17 @@ describe('BuyBar', () => {
 			expect(popover.close).toHaveBeenCalledTimes(3);
 		});
 
+		it('names each chip by the words it shows first, then its option (WCAG 2.5.3, label in name)', () => {
+			const { el } = draw(chosen);
+			const names = [...el.querySelectorAll('.st-bar-chip')].map((chip) => chip.getAttribute('aria-label'));
+			expect(names).toEqual(['Lavender, Colour', '34, Blouse Size']);
+			const none = host({ product: signal(product), summary: signal(null) });
+			const bare = [...draw(none).el.querySelectorAll('.st-bar-chip')].map((chip) =>
+				chip.getAttribute('aria-label'),
+			);
+			expect(bare).toEqual(['Colour', 'Blouse Size']);
+		});
+
 		it('draws no chips for a product without options', () => {
 			expect(draw(host()).bar.axes()).toEqual([]);
 		});
@@ -142,6 +153,9 @@ describe('BuyBar', () => {
 			const stub = addon(false);
 			const { el } = draw(stub);
 			expect(el.querySelector('.st-bar-chip')?.textContent).toContain('Blouse: Boat Neck');
+			expect(el.querySelector('.st-bar-chip')?.getAttribute('aria-label')).toMatch(
+				/^Blouse: Boat Neck, .*choose_design$/,
+			);
 			expect(el.querySelector('.st-stock.is-low')?.textContent).toContain('measurements_needed');
 			expect(el.querySelector('#bar-buy')).toBeNull();
 			el.querySelector<HTMLButtonElement>('.st-bar-chip')?.click();

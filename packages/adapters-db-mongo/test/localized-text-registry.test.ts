@@ -65,6 +65,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'Order.statusTimeline': 'history',
 	'Order.buyer': 'who the order is for: ids, a name and contact details, frozen as written',
 	'Order.balance': 'amounts in rupees',
+	'Order.addresses': 'delivery, billing and invoice addresses, frozen as written',
 	'Order.parcelState': 'counts of pieces waiting and delivered',
 	'Supplier.roles': 'flags, a zone id, credit amounts and standing',
 	'Supplier.contacts': 'names, phone numbers and emails',

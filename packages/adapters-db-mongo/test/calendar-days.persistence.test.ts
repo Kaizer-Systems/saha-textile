@@ -49,10 +49,10 @@ describe.skipIf(!hasMongoEnv())('calendar days store (integration, rs0)', () => 
 		await disconnectMongo();
 	});
 
-	it('keeps marked days in their own collection, one the schema graph has yet to catch up with', () => {
+	it('keeps marked days in their own collection, which the schema graph maps', () => {
 		expect(COLLECTION_NAMES.CalendarDay).toBe('attendanceCalendar');
 		expect(CalendarDayModel.collection.collectionName).toBe('attendanceCalendar');
-		expect(NON_GRAPH_COLLECTIONS).toContain('attendanceCalendar');
+		expect(NON_GRAPH_COLLECTIONS).not.toContain('attendanceCalendar');
 	});
 
 	it('reads a month’s marked days by day then location, for some locations or every one, nothing either side', async () => {

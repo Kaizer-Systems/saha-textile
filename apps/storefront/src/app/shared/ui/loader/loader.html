@@ -1,14 +1,26 @@
 <div [class]="loaderClass()">
 	<div>
 		@if (art(); as src) {
-		<!-- The Brand Kit's loader for this screen; the words below name it for screen readers. -->
-		<img
-			class="brand-loader"
-			alt=""
-			width="180"
-			height="180"
-			[src]="src"
-		/>
+		<!-- The Brand Kit's loader for this screen; the words below name it for screen readers. A device set to reduce
+		     motion gets the still seal instead (8A). -->
+		<picture>
+			@if (still(); as seal) {
+			<source
+				[attr.media]="reducedMotion"
+				[attr.srcset]="seal.srcset"
+				[attr.sizes]="sizes"
+				[attr.width]="seal.width"
+				[attr.height]="seal.height"
+			/>
+			}
+			<img
+				class="brand-loader"
+				alt=""
+				width="180"
+				height="180"
+				[src]="src"
+			/>
+		</picture>
 		<h3>{{ 'loading' | transloco }}</h3>
 		} @else if (spinner()) {
 		<div class="loader"></div>

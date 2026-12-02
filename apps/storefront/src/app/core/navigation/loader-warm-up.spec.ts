@@ -19,24 +19,40 @@ const loader = (id: string, screens: string[], isDefault = false) => ({
 	isDefault,
 });
 
-const setup = (platform = 'browser', dark = false, answer: () => Promise<unknown> = () => Promise.resolve({})) => {
+const setup = (
+	platform = 'browser',
+	dark = false,
+	answer: () => Promise<unknown> = () => Promise.resolve({}),
+	reduce?: boolean,
+) => {
 	const listeners = new Map<string, () => void>();
 	const fetch = vi.fn((_url: string, _options: RequestInit) => answer());
+	const pictures: HTMLImageElement[] = [];
+	const matchMedia = reduce === undefined ? undefined : vi.fn((query: string) => ({ matches: reduce, media: query }));
 	const page = {
 		addEventListener: vi.fn((type: string, fn: () => void) => listeners.set(type, fn)),
 		removeEventListener: vi.fn((type: string) => listeners.delete(type)),
-		defaultView: { fetch } as { fetch: typeof fetch } | null,
+		defaultView: { fetch, matchMedia } as { fetch: typeof fetch; matchMedia?: typeof matchMedia } | null,
+		createElement: (tag: string) => {
+			const element = document.createElement(tag) as HTMLImageElement;
+			pictures.push(element);
+			return element;
+		},
+	};
+	const theme = {
+		dark: signal(dark),
+		pick: <T>(light: T | null | undefined, darkOne: T | null | undefined) => (dark && darkOne) || light || null,
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: DOCUMENT, useValue: page },
 			{ provide: PLATFORM_ID, useValue: platform },
-			{ provide: ThemeModeStore, useValue: { dark: signal(dark) } },
+			{ provide: ThemeModeStore, useValue: theme },
 		],
 	});
 	const fetched = () => fetch.mock.calls.map(([url]) => url);
-	return { warmUp: TestBed.inject(LoaderWarmUp), page, listeners, fetch, fetched };
+	return { warmUp: TestBed.inject(LoaderWarmUp), page, listeners, fetch, fetched, pictures, matchMedia };
 };
 
 describe('LoaderWarmUp (page-change brief rev 3, owner 2 Dec 2026)', () => {
@@ -80,6 +96,39 @@ describe('LoaderWarmUp (page-change brief rev 3, owner 2 Dec 2026)', () => {
 		windowless.page.defaultView = null;
 		windowless.warmUp.arm();
 		expect(() => windowless.listeners.get('wheel')?.()).not.toThrow();
+	});
+
+	it('on a device set to reduce motion, loads the still seal the loader will show instead, at its size (8A)', () => {
+		const seal = {
+			url: 'https://cdn.test/seal.webp',
+			srcset: 'https://cdn.test/seal-240.webp 240w',
+			width: 960,
+			height: 957,
+		};
+		const sealDark = { ...seal, srcset: 'https://cdn.test/seal-dark-240.webp 240w' };
+		brand.set({ loaders: [loader('quick', [], true)], seal, sealDark });
+		const still = setup('browser', true, undefined, true);
+		still.warmUp.arm();
+		still.listeners.get('touchstart')?.();
+		expect(still.matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)');
+		expect(still.fetch).not.toHaveBeenCalled();
+		expect(still.pictures).toHaveLength(1);
+		expect(still.pictures[0]?.getAttribute('srcset')).toBe('https://cdn.test/seal-dark-240.webp 240w');
+		expect(still.pictures[0]?.getAttribute('sizes')).toBe('180px');
+		// No seal in the Brand Kit: the loader file shows for everyone, so it is the file that is fetched.
+		brand.set({ loaders: [loader('quick', [], true)], seal: null, sealDark: null });
+		const noSeal = setup('browser', false, undefined, true);
+		noSeal.warmUp.arm();
+		noSeal.listeners.get('touchstart')?.();
+		expect(noSeal.pictures).toHaveLength(0);
+		expect(noSeal.fetched()).toEqual(['https://cdn.test/quick-light.svg']);
+		// Motion as usual: the loader file.
+		brand.set({ loaders: [loader('quick', [], true)], seal, sealDark });
+		const moving = setup('browser', false, undefined, false);
+		moving.warmUp.arm();
+		moving.listeners.get('touchstart')?.();
+		expect(moving.pictures).toHaveLength(0);
+		expect(moving.fetched()).toEqual(['https://cdn.test/quick-light.svg']);
 	});
 
 	it('does nothing on the server', () => {

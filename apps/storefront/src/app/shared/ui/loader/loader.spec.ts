@@ -20,7 +20,11 @@ const loader = (id: string, screens: string[], isDefault = false) => ({
 
 const render = (dark = false) => {
 	TestBed.resetTestingModule();
-	TestBed.configureTestingModule({ providers: [{ provide: ThemeModeStore, useValue: { dark: signal(dark) } }] });
+	const theme = {
+		dark: signal(dark),
+		pick: <T>(light: T | null | undefined, darkOne: T | null | undefined) => (dark && darkOne) || light || null,
+	};
+	TestBed.configureTestingModule({ providers: [{ provide: ThemeModeStore, useValue: theme }] });
 	TestBed.overrideComponent(Loader, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(Loader);
 	return { fixture, loader: fixture.componentInstance };
@@ -59,5 +63,25 @@ describe('Loader (loader brief version 3, owner 1 Dec 2026)', () => {
 		expect(view.art()).toBeNull();
 		brand.set({});
 		expect(view.art()).toBeNull();
+	});
+
+	it('offers the still seal to a device set to reduce motion, the dark seal in dark mode where there is one (8A)', () => {
+		const seal = {
+			url: 'https://cdn.test/seal.webp',
+			srcset: 'https://cdn.test/seal-240.webp 240w',
+			width: 960,
+			height: 957,
+		};
+		const sealDark = { ...seal, url: 'https://cdn.test/seal-dark.webp' };
+		brand.set({ loaders: [loader('drape', [], true)], seal, sealDark: null });
+		const light = render();
+		expect(light.loader.still()).toBe(seal);
+		expect(light.loader.reducedMotion).toBe('(prefers-reduced-motion: reduce)');
+		expect(light.loader.sizes).toBe('180px');
+		brand.set({ loaders: [], seal, sealDark });
+		expect(render(true).loader.still()).toBe(sealDark);
+		expect(render(false).loader.still()).toBe(seal);
+		brand.set(undefined);
+		expect(render().loader.still()).toBeNull();
 	});
 });

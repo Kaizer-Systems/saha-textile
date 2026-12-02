@@ -1,7 +1,7 @@
 import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { inject, Injectable, PLATFORM_ID } from '@angular/core';
 
-import { loaderArt } from '@core/brand/loader-art';
+import { LOADER_SIZES, REDUCED_MOTION, loaderArt } from '@core/brand/loader-art';
 import { ThemeModeStore } from '@core/brand/theme-mode';
 import { injectBrandQuery, type LoaderScreen } from '@data-access/queries/brand.queries';
 
@@ -17,6 +17,7 @@ const WARM_SCREENS: readonly LoaderScreen[] = ['page_change', 'currency_change']
  *
  * A plain fetch into the browser's cache, never a picture: Chrome runs one animation clock per loaded picture, so a
  * picture loaded early would make the cover join its round part-way (seen 2 Dec: the seal first, then the pleats).
+ * On a device set to reduce motion it is the still seal instead (8A).
  */
 @Injectable({ providedIn: 'root' })
 export class LoaderWarmUp {
@@ -32,7 +33,20 @@ export class LoaderWarmUp {
 		this.armed = true;
 		const warm = () => {
 			for (const type of FIRST_TOUCH) this.page.removeEventListener(type, warm);
-			const loaders = this.brand.data()?.loaders ?? [];
+			const brand = this.brand.data();
+			// Less motion asked for (8A): the covers show the still seal, so that is what is fetched, at the size the
+			// loader's picture will pick. A still picture has no clock, so loading it as a picture is safe.
+			const still = this.page.defaultView?.matchMedia?.(REDUCED_MOTION).matches
+				? this.theme.pick(brand?.seal, brand?.sealDark)
+				: null;
+			if (still) {
+				const picture = this.page.createElement('img');
+				picture.fetchPriority = 'low';
+				picture.sizes = LOADER_SIZES;
+				picture.srcset = still.srcset;
+				return;
+			}
+			const loaders = brand?.loaders ?? [];
 			const dark = this.theme.dark();
 			const files = new Set(WARM_SCREENS.map((screen) => loaderArt(loaders, screen, dark)));
 			for (const url of files) {

@@ -10,3 +10,13 @@ export function loaderArt(loaders: readonly StorefrontLoader[], screen: LoaderSc
 	if (!chosen) return null;
 	return dark ? chosen.dark : chosen.light;
 }
+
+/**
+ * A device set to reduce motion (iPhone Reduce Motion, Android Remove animations, and so on). Chrome never passes it
+ * into a picture's own animation, so the loader's picture offers the Brand Kit's still seal under this query instead
+ * (page-change brief question 8, 8A, owner 2 Dec 2026).
+ */
+export const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+
+/** The loader's drawn width (`.brand-loader`), from which the browser picks the still seal's size. */
+export const LOADER_SIZES = '180px';

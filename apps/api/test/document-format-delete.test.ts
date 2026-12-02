@@ -72,7 +72,7 @@ describe('deleting a format (N12)', () => {
 
 	it('is deleted at DELETE :id by those who may change settings', () => {
 		const formats = { remove: vi.fn(() => 'removed') };
-		const controller = new DocumentFormatsController(formats as never);
+		const controller = new DocumentFormatsController(formats as never, {} as never);
 		expect(controller.remove('dfm_invoice_compact')).toBe('removed');
 		expect(formats.remove).toHaveBeenCalledWith('dfm_invoice_compact');
 		expect(new Reflector().get(PERMISSIONS_KEY, DocumentFormatsController.prototype.remove)).toEqual([

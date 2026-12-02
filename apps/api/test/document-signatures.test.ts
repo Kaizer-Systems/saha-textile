@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormatsController } from '../src/documents/document-formats.controller';
 import { DocumentFormatsService, keepSignatures } from '../src/documents/document-formats.service';
-import { documentHtml } from '../src/documents/document-html';
+import { documentHtml, type RenderBrand } from '../src/documents/document-html';
 import type { DocumentData } from '../src/documents/document-data';
 import { DocumentSignaturesService, signatureKey } from '../src/documents/document-signatures.service';
 import { taxRows } from '../src/documents/payslip-print';
@@ -52,7 +52,13 @@ const data = (patch: Partial<DocumentData> = {}): DocumentData =>
 		...patch,
 	}) as DocumentData;
 /** The page's body only: the head's styles name every class. */
-const html = (blocks: DocumentBlock[], d = data(), brand = BRAND, options = {}, paper: 'a4' | 'roll80' = 'a4') => {
+const html = (
+	blocks: DocumentBlock[],
+	d = data(),
+	brand: RenderBrand = BRAND,
+	options = {},
+	paper: 'a4' | 'roll80' = 'a4',
+) => {
 	const page = documentHtml({ name: 'Ours', paper, blocks }, d, brand, options);
 	return page.slice(page.indexOf('<body'));
 };

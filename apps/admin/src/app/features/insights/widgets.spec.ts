@@ -318,6 +318,8 @@ const SAMPLE: InsightReads = {
 			{ country: 'GB', currency: null, sales: 20_000, paypalFees: 800, markup: 1_000 },
 		],
 	},
+	// The customer map is its own card on the Customers tab, not a widget.
+	'customers/map': { ...frame, states: [], abroad: null, countries: [] },
 	'money/unit-economics': {
 		...frame,
 		market: 'india',

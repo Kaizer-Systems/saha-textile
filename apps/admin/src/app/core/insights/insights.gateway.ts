@@ -19,6 +19,7 @@ import type {
 	InsightCohortsResponse,
 	InsightCostTreeResponse,
 	InsightCountRowsResponse,
+	InsightCustomerMapResponse,
 	InsightDeliveryResponse,
 	InsightDemandResponse,
 	InsightEventsResponse,
@@ -99,6 +100,7 @@ export interface InsightReads {
 	'customers/cohorts': InsightCohortsResponse;
 	'customers/repeat-gap': InsightRepeatGapResponse;
 	'customers/abroad': InsightAbroadResponse;
+	'customers/map': InsightCustomerMapResponse;
 	'money/unit-economics': InsightUnitEconomicsResponse;
 	'money/profit': InsightProfitResponse;
 	'money/costs': InsightCostTreeResponse;

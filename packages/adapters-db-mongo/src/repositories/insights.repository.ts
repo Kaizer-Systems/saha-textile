@@ -21,6 +21,7 @@ import {
 	buildSalesRows,
 	eachDay,
 	emptySums,
+	type InsightCustomerMapFacts,
 	type InsightDelivery,
 	type InsightFact,
 	type InsightEventFacts,
@@ -75,6 +76,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../models/index';
+import { readCustomerMapFacts } from './insights-customer-map';
 
 /* ------------------------------------------------------------------ fields ---- */
 
@@ -810,6 +812,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{ $limit: 200_000 },
 		]).exec();
 		return rows.map((row) => ({ customerId: row._id, orders: row.orders }));
+	}
+
+	async customerMapFacts(slice: InsightSlice, limit: number): Promise<InsightCustomerMapFacts[]> {
+		return readCustomerMapFacts(sliceMatch('sales', slice), limit);
 	}
 
 	async variantDaily(

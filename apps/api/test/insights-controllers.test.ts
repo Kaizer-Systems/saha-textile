@@ -115,10 +115,10 @@ describe('InsightsStoreController', () => {
 describe('InsightsModule', () => {
 	it('is part of the app with both controllers', () => {
 		expect(AppModule.forRoot({} as never).imports).toContain(InsightsModule);
-		expect(Reflect.getMetadata('controllers', InsightsModule)).toEqual([
-			InsightsController,
-			InsightsStoreController,
-		]);
+		// The Insights maps bring their own controllers (insights-customer-map.test.ts checks its own).
+		expect(Reflect.getMetadata('controllers', InsightsModule)).toEqual(
+			expect.arrayContaining([InsightsController, InsightsStoreController]),
+		);
 		// B3: the report builder's sources are lent to the reports module.
 		expect(Reflect.getMetadata('exports', InsightsModule)).toEqual([InsightsReportSources]);
 		expect(Reflect.getMetadata('providers', InsightsModule)).toContain(InsightsReportSources);

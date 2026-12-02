@@ -7,6 +7,7 @@ audience: [frontend, backend, operator]
 last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
+    - packages/contracts/src/insights-customer-map.ts
     - packages/core-domain/src/insights
     - packages/core-domain/src/ports/insights.repository.ts
     - packages/adapters-db-mongo/src/repositories/insights.repository.ts
@@ -88,6 +89,22 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
 - **Best sellers race**: Play on "Best sellers" steps through the months of the dates picked, from the first with sales to the last, one a second, the month shown below the bars. Each frame is that month's own top ten: bars swap places as the ranking changes, a saree that makes a month's top ten enters, and one that drops out of it leaves. Pause holds it, it stops on the last month, and Back to the chart returns to the ordinary picture. With reduced motion the bars jump without moving. The race reads one `breakdown` by saree split by month, with `perSplit` (each month keeps its own top ten) and `withKind` (each row names the saree's kind, so a bar keeps its kind's colour).
 - **Right-click menu** (`app-ins-menu`): the Media page's menu look under the `ins-` prefix. On a mark it offers opening the saree, showing its orders, filtering the whole page to it, leaving it out, splitting a kind into its types, comparing, another chart shape, the table, adding to a board, copying the number, downloading the picture and a plain-words explanation.
 - **Plain-words strip** (`say.ts`): one good thing, one thing to watch and one thing to do today, written from the numbers with fixed sentences in English and বাংলা.
+
+## The customer map
+
+"Our customers, State by State" opens the **Customers** tab (`app-ins-customer-map`, `features/insights/customer-map/`). It shows who buys from where without age or gender, which the shop records neither of. Each State with customers is a square on the same tile map as "Where orders come from" (`STATE_TILES`), and **Abroad** is one more square at the bottom right, marked AB.
+
+- **Colour by**: Come back again (the share of a State's customers who ordered more than once), Average bill, Business buyers (customers with a GSTIN) and Shop in বাংলা (the language the shop was used in). The scale under the map runs from the lowest to the highest figure on the map; the dot on a square is its number of customers.
+- **A square opens** (click, or ← → and Enter on the map) into its customers in four splits: new or coming back, business or individual, the language, and how they sign in. Below them are its top four cities and one sentence written from the numbers with fixed sentences, like the plain-words strip: few come back, mostly বাংলা, many businesses, or they come back well, checked in that order. Abroad also lists its countries with their customers. The square with the most customers opens first.
+- **Where a customer belongs**: where most of their orders in the dates picked were **delivered**, by the delivery address the summaries hold. The billing address and the GST invoice address never count, so a buyer abroad with an Indian address for GST counts abroad. A tie goes to the place of their latest order; orders to India without a known State don't count, and a customer with no known place is left off the map.
+- **The rules behind each figure** (core `customerMapTally`):
+    - Came back: more than one paid order up to the end of the dates: two or more in the dates, or one in the dates that was not their first.
+    - Business: a GSTIN on any of their orders in the dates.
+    - Language: the language most of their shop orders were placed in (a tie: their latest), else the language on their account, else English. Orders staff placed don't count.
+    - Sign-in, one way each: Google when they linked it, else Facebook, else a password, else a code by email; No shop account for an order staff placed for a business or a buyer whose account is gone.
+    - City: the city most of their orders to that place went to, written as on the latest; capitals and spaces don't make two cities.
+    - Average bill: all their sales in the dates ÷ all their orders in the dates.
+- **Reads**: `GET /admin/insights/customers/map` (`insights.index` and the Customers tab) takes the page's dates and filter bar. It reads the sales summaries once (`customerMapFacts`): one entry per order with its delivery place, and the order's language and GSTIN joined from the order itself, then each customer's account, linked providers and password record (its id only). At most 200,000 customers are read.
 
 ## Builders
 

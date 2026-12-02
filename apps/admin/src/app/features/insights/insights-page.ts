@@ -18,6 +18,7 @@ import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-men
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
 import { InsBoards } from './boards/boards';
+import { InsCustomerMap } from './customer-map/customer-map';
 import { InsFilterBar } from './filter-bar/filter-bar';
 import { InsCard, TILES } from './ins-card/ins-card';
 import { InsReports } from './reports/reports';
@@ -51,6 +52,7 @@ export const SPAN_CLASS: Readonly<Record<TabCard['span'], string>> = {
 		InsFilterBar,
 		InsCard,
 		InsBoards,
+		InsCustomerMap,
 		InsReports,
 	],
 	providers: [InsightsState],

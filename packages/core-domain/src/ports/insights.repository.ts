@@ -15,6 +15,7 @@ import type {
 	SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
 
+import type { InsightCustomerMapFacts } from '../insights/customer-map';
 import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
 import type { InsightSalesDims } from '../insights/sales-rows';
@@ -155,6 +156,11 @@ export interface InsightsRepository {
 	customerOrders(
 		slice: InsightSlice,
 	): Promise<Array<{ customerId: string; orders: Array<{ day: string; sales: number }> }>>;
+	/**
+	 * The customer map: each customer in the slice with their orders (from the summaries, so placed by the
+	 * delivery address), each order's language and GSTIN, and how their account signs in. At most `limit`.
+	 */
+	customerMapFacts(slice: InsightSlice, limit: number): Promise<InsightCustomerMapFacts[]>;
 	variantDaily(
 		range: InsightRange,
 	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>>;

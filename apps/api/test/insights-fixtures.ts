@@ -52,6 +52,7 @@ export function fakeRepo(over: Partial<FakeRepo> = {}): FakeRepo {
 		costFacts: vi.fn(async () => []),
 		orderKinds: vi.fn(async () => []),
 		customerOrders: vi.fn(async () => []),
+		customerMapFacts: vi.fn(async () => []),
 		variantDaily: vi.fn(async () => []),
 		summaryLines: vi.fn(async () => []),
 		reportNames: vi.fn(async () => ({ orders: {}, customers: {} })),

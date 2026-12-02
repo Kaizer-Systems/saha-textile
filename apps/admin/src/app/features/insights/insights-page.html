@@ -152,7 +152,9 @@
 		[access]="access.data() ?? null"
 		[params]="state.params()"
 	/>
-	} @default {
+	} @default { @if (tab() === 'customers') {
+	<app-ins-customer-map [params]="state.params()" />
+	}
 	<div class="row g-3 ins-grid">
 		@for (card of cards(); track card.id) {
 		<div [class]="span[card.span]">

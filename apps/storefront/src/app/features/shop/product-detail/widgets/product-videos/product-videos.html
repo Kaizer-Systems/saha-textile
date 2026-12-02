@@ -21,7 +21,7 @@
 	>
 		<owl-carousel-o
 			#carousel
-			[options]="options"
+			[options]="options | fitSlides: videos().length"
 			(translated)="slideChanged()"
 		>
 			@for (video of videos(); track video.videoId) {

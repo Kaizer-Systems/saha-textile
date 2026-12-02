@@ -88,7 +88,7 @@
 	[class]="'category-slider'"
 >
 	@if(isBrowser){
-	<owl-carousel-o [options]="sliderOption()!">
+	<owl-carousel-o [options]="sliderOption()! | fitSlides: categories.length">
 		@for (category of categories; track category) {
 		<ng-template carouselSlide>
 			@if (theme() === 'paris') {
@@ -170,7 +170,7 @@
 
 <!-- Category Style classic -->
 @if (categories && categories.length && style() === 'classic') {
-<owl-carousel-o [options]="sliderOption()!">
+<owl-carousel-o [options]="sliderOption()! | fitSlides: categories.length">
 	@for (category of categories; track category) {
 	<ng-template carouselSlide>
 		<div>

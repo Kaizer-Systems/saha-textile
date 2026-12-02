@@ -202,7 +202,7 @@
 			[description]="'video_rail_description' | transloco"
 		/>
 		<div class="product-arrow">
-			<owl-carousel-o [options]="blogSlider">
+			<owl-carousel-o [options]="blogSlider | fitSlides: railVideos().length">
 				@for (video of railVideos(); track video.videoId) {
 				<ng-template carouselSlide>
 					<app-video-card

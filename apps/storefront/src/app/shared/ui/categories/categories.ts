@@ -12,6 +12,7 @@ import { browseCategories } from '@core/catalog/category-scope';
 import { isConfiguredCategory } from '@core/catalog/configured-category';
 import { ICategory, ICategoryModel } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
+import { FitSlidesPipe } from '@shared/pipes/fit-slides.pipe';
 
 import { Button } from '../button/button';
 
@@ -19,7 +20,7 @@ import { Button } from '../button/button';
 	selector: 'app-categories',
 	templateUrl: './categories.html',
 	styleUrls: ['./categories.scss'],
-	imports: [Button, CarouselModule, ReactiveFormsModule, RouterLink, TranslocoModule],
+	imports: [Button, CarouselModule, FitSlidesPipe, ReactiveFormsModule, RouterLink, TranslocoModule],
 })
 export class Categories {
 	private route = inject(ActivatedRoute);

@@ -55,7 +55,7 @@
 	} @else { @if (slider()) {
 	<div class="product-box-slider">
 		<!-- Horizontal Product Box With Slider -->
-		<owl-carousel-o [options]="sliderOption()">
+		<owl-carousel-o [options]="sliderOption() | fitSlides: products.length">
 			@for (product of products; track product; let i = $index) {
 			<ng-template carouselSlide>
 				<div class="row m-0">

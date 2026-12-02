@@ -1,5 +1,7 @@
 <div class="slider-3-blog ratio_65 no-arrow product-wrapper">
-	<owl-carousel-o [options]="sliderOption()! ? sliderOption()! : bannerSlider ">
+	<owl-carousel-o
+		[options]="(sliderOption() ?? bannerSlider) | fitSlides: (loading() ? skeletonItems.length : blogs().length)"
+	>
 		@if (loading()) { @for (item of skeletonItems; track item) {
 		<ng-container carouselSlide>
 			<ng-template carouselSlide>

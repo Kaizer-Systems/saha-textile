@@ -5,7 +5,7 @@
 	}
 	<!-- .product-arrow = theme's styled owl-nav arrows -->
 	<div class="product-arrow blog-carousel">
-		<owl-carousel-o [options]="options()">
+		<owl-carousel-o [options]="options() | fitSlides: blogs().length">
 			@for (blog of blogs(); track blog.id) {
 			<ng-template carouselSlide>
 				<div class="blog-slide">

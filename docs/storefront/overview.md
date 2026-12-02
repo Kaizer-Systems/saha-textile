@@ -65,6 +65,7 @@ The page layer stays thin. A route identifies the customer journey and composes 
 | Home banners    | The hero and the promo row read `/storefront/banners`; see [Home page banners](#home-page-banners)                                                                               |
 | Header menu     | Fixed menu entries plus the live category tree; see [Header menu](#header-menu)                                                                                                  |
 | Cookie consent  | A first-visit box and a Cookie settings popup; see [Cookie box](#cookie-box)                                                                                                     |
+| Card sliders    | Cards keep the width the screen gives them however few there are; see [Card sliders](#card-sliders)                                                                              |
 
 ## Installable app
 
@@ -130,6 +131,10 @@ The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is s
 ## Changing the currency
 
 The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see Sharing and Brand › Loading animations); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
+
+## Card sliders
+
+Every slider of cards (Home's product rows, videos and posts, You may also like, the products a shopper has viewed, the Page Builder's rows, category rows, a product page's posts and videos, About us) passes its settings through `fitSlides` (`shared/pipes/fit-slides.pipe.ts`): `[options]="slider | fitSlides: cards.length"`. Cards per view stay what the screen width sets, however few cards there are, so two bestsellers are as wide as twenty new arrivals. Owl would otherwise lower cards per view to the number of cards and stretch each one; `skip_validateItems` stops that. At every breakpoint where all the cards already fit, looping (which would repeat the cards to fill the row), arrows, dots, autoplay and dragging are switched off, and the cards sit at the row's start. Rows with more cards than fit keep their settings exactly. A new slider of cards uses the pipe too; single-picture sliders (the hero, the product photo) do not need it.
 
 ## Directory ownership
 

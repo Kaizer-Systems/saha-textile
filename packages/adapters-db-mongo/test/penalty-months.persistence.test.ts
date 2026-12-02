@@ -105,6 +105,18 @@ describe.skipIf(!hasMongoEnv())('penalty months store (integration, rs0)', () =>
 		await expect(repo.save(monthOf(rahul, '2098-05'), 4)).rejects.toThrow('penalty_month_changed');
 	});
 
+	it('keeps an empty leave-by-type record made at a lock, and reads one saved without it as empty (payfix bug 1)', async () => {
+		// A lock that gave a compensatory off but took no leave makes the month with nothing taken by type.
+		const made = monthOf(rahul, '2098-07', { taken: { leaveByType: {}, withoutPay: 0 }, credited: { CO: 1 } });
+		await repo.save(made, null);
+		expect(await repo.get(rahul, '2098-07')).toEqual({ ...made, version: 0 });
+		const raw = await PenaltyMonthModel.findById(`${rahul}_2098-07`).lean().exec();
+		expect(raw).toMatchObject({ taken: { leaveByType: {} } });
+		// A month saved before the empty record was kept still reads.
+		await PenaltyMonthModel.updateOne({ _id: `${rahul}_2098-07` }, { $unset: { 'taken.leaveByType': 1 } }).exec();
+		expect((await repo.get(rahul, '2098-07'))?.taken).toEqual({ leaveByType: {}, withoutPay: 0 });
+	});
+
 	it('passes on a failure to make a month that is not a second save', async () => {
 		const nameless = { ...monthOf(priya, '2098-06'), id: undefined } as unknown as PenaltyMonth;
 		const failure = await repo.save(nameless, null).catch((error: unknown) => error);

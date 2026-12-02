@@ -383,6 +383,22 @@ th {
 	}
 }
 
+// Payfix (owner, REQUEST-24): a theme table that sizes each column to what it holds, with its headers on one line,
+// and scrolls sideways inside its .table-responsive wrapper instead of squeezing the columns until words break and
+// row actions stack (the theme table's fixed layout shares the width out equally). `table-fit` asks for it on any
+// theme table; a pinned-first-column table always needs it, or the pinned names are squeezed under the day columns.
+.theme-table.table-fit,
+.theme-table.table-sticky-first {
+	table-layout: auto;
+
+	// The list tables' 170px column minimum (.all-package) would make a month of day columns five screens wide.
+	> thead > tr > th {
+		white-space: nowrap;
+		min-width: 0;
+		width: auto;
+	}
+}
+
 .table {
 	margin-bottom: $table-b-margin;
 

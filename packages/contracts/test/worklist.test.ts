@@ -63,6 +63,11 @@ describe('the worklist', () => {
 		expect(WorklistRow.parse(fix)).toEqual(fix);
 	});
 
+	it('carries the asker’s name beside the id “Asked by me” matches on (payfix bug 7)', () => {
+		expect(WorklistRow.parse({ ...row, askedByName: 'Subhajit Mondal' }).askedByName).toBe('Subhajit Mondal');
+		refused(WorklistRow.safeParse({ ...row, askedByName: 7 }).success);
+	});
+
 	it('refuses a need, area or kind it does not know, figures that are not words or numbers, and a row with no since', () => {
 		refused(WorklistRow.safeParse({ ...row, needs: 'sign' }).success);
 		refused(WorklistRow.safeParse({ ...row, area: 'orders' }).success);

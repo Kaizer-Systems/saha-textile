@@ -39,6 +39,7 @@ import {
 	type PenaltyCorrection,
 	type PenaltyMonth,
 	type PenaltyMonthView,
+	type PersonLeave,
 } from '@saha-textile/contracts';
 import {
 	biometricPlan,
@@ -300,14 +301,42 @@ export class AttendanceDaysService {
 				on: f.on,
 				action: f.action,
 			})),
-			leave: (await this.leaveOf(e, today, context.leaveTypes(e.locationId))).map(({ type, rule, left }) => ({
+			leave: await this.leaveLines(e, today, context),
+		};
+	}
+
+	/** AT1: each type's leave left, what already waits, and how it may be taken (My attendance, and leave for someone). */
+	private async leaveLines(
+		e: Employee,
+		today: string,
+		context: Awaited<ReturnType<AttendanceDaysService['monthContext']>>,
+	): Promise<MyAttendance['leave']> {
+		return (await this.leaveOf(e, today, context.leaveTypes(e.locationId))).map(
+			({ type, rule, left, waiting }) => ({
 				key: type.key,
 				name: type.name,
 				left,
+				waiting,
 				halfDays: rule.taking.halfDays,
 				noticeDays: rule.taking.noticeDays ?? null,
-			})),
-		};
+			}),
+		);
+	}
+
+	/**
+	 * Payfix (REQUEST-23): the leave left by type of someone at a store in the user's charge, for the "Apply leave for
+	 * someone" pop-up, so its type list shows that person's days left before Save.
+	 */
+	async personLeave(
+		principal: AuthenticatedPrincipal | undefined,
+		employeeId: string,
+		now = new Date(),
+	): Promise<PersonLeave> {
+		const today = istDay(now);
+		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
+		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
+		await this.inScope(principal, e.locationId);
+		return { employeeId, leave: await this.leaveLines(e, today, await this.monthContext(monthOf(today))) };
 	}
 
 	/** AT2: a person's month counted from the days set, the rest settled by the store's calendar. */
@@ -316,9 +345,10 @@ export class AttendanceDaysService {
 		e: Employee,
 		records: readonly AttendanceDay[],
 		context: Awaited<ReturnType<AttendanceDaysService['monthContext']>>,
+		asOf: string | null = null,
 	) {
 		const set = records.filter(isSet);
-		const { days, unmarked, unmarkedDays } = settledMonth(month, e, set, context.calendarFor(e));
+		const { days, unmarked, unmarkedDays } = settledMonth(month, e, set, context.calendarFor(e), asOf);
 		return {
 			...monthFromDays(days, context.paidAs(e.locationId)),
 			unmarked,
@@ -655,21 +685,32 @@ export class AttendanceDaysService {
 		return out;
 	}
 
-	/** AT2: a store's month, each person's days and what the lock will count. */
+	/**
+	 * AT2: a store's month, each person's days and what the lock will count. Payfix (T A): counted so far in a month
+	 * still running (days to come are upcoming, never unmarked), and what still holds the company's lock at every
+	 * location, so the page offers Lock only when the lock would be taken.
+	 */
 	async grid(
 		principal: AuthenticatedPrincipal | undefined,
 		month: string,
 		locationId: string,
+		now = new Date(),
 	): Promise<AttendanceMonthGrid> {
 		await this.inScope(principal, locationId);
-		const people = (await this.employees.list()).filter((e) => e.locationId === locationId && onRoll(e, month));
-		const days = await this.days.month(month, { locationId });
+		const today = istDay(now);
+		const everyone = await this.employees.list();
+		const people = everyone.filter((e) => e.locationId === locationId && onRoll(e, month));
+		const all = await this.days.month(month, {});
+		const days = all.filter((d) => d.locationId === locationId);
 		const context = await this.monthContext(month);
 		const calendar = context.calendar(locationId);
+		const lockedAt = (await this.months.get(month))?.lockedAt ?? null;
 		return {
 			month,
 			locationId,
-			lockedAt: (await this.months.get(month))?.lockedAt ?? null,
+			today,
+			lockBlockers: lockedAt ? [] : await this.lockBlockers(principal, month, today, everyone, all, context),
+			lockedAt,
 			offDays: calendar.offDays,
 			holidays: calendar.holidays,
 			closures: calendar.closures,
@@ -677,10 +718,13 @@ export class AttendanceDaysService {
 			leaveTypes: context.leaveTypes(locationId).map((t) => ({ key: t.key, name: t.name })),
 			people: people.map((e) => {
 				const mine = days.filter((d) => d.employeeId === e.id);
-				const counted = this.count(month, e, mine, context);
+				const counted = this.count(month, e, mine, context, today);
 				return {
 					employeeId: e.id,
 					name: e.name,
+					code: e.code ?? '',
+					joinedOn: e.joinedOn,
+					leftOn: e.leftOn ?? null,
 					days: mine.filter((d) => isSet(d) || d.pending),
 					paidDays: counted.paidDays,
 					leaveByType: counted.leaveByType,
@@ -691,6 +735,52 @@ export class AttendanceDaysService {
 				};
 			}),
 		};
+	}
+
+	/**
+	 * Payfix (T A, bug 6): what holds the company's lock, location by location: past days nobody answered, days still
+	 * to come with no answer, changes waiting and incomplete days, exactly as `lock` refuses them. A store outside the
+	 * user's charge is counted without its name.
+	 */
+	private async lockBlockers(
+		principal: AuthenticatedPrincipal | undefined,
+		month: string,
+		today: string,
+		everyone: readonly Employee[],
+		all: readonly AttendanceDay[],
+		context: Awaited<ReturnType<AttendanceDaysService['monthContext']>>,
+	): Promise<AttendanceMonthGrid['lockBlockers']> {
+		const scope = await this.scope(principal);
+		const locations = await this.locations.list();
+		const by = new Map<string, AttendanceMonthGrid['lockBlockers'][number]>();
+		const of = (locationId: string) => {
+			const known = by.get(locationId);
+			if (known) return known;
+			const name =
+				!scope || scope.includes(locationId)
+					? (locations.find((l) => l.id === locationId)?.name ?? locationId)
+					: '';
+			const fresh = { locationId, name, unmarked: 0, upcoming: 0, waiting: 0, incomplete: 0 };
+			by.set(locationId, fresh);
+			return fresh;
+		};
+		for (const e of everyone.filter((x) => onRoll(x, month))) {
+			const open = this.count(
+				month,
+				e,
+				all.filter((d) => d.employeeId === e.id),
+				context,
+			).unmarkedDays;
+			if (!open.length) continue;
+			const at = of(e.locationId);
+			at.unmarked += open.filter((d) => d < today).length;
+			at.upcoming += open.filter((d) => d >= today).length;
+		}
+		for (const d of all) {
+			if (d.pending) of(d.locationId).waiting += 1;
+			else if (isSet(d) && d.status === 'incomplete') of(d.locationId).incomplete += 1;
+		}
+		return [...by.values()].sort((a, b) => a.locationId.localeCompare(b.locationId));
 	}
 
 	/**
@@ -1310,6 +1400,14 @@ export class AttendanceDaysController {
 	@ApiOperation({ operationId: 'attendanceAskLeave', summary: 'Ask for leave (AT1)' })
 	askLeave(@Body(new ZodValidationPipe(LeaveAsk)) body: LeaveAsk, @Principal() principal?: AuthenticatedPrincipal) {
 		return this.attendance.askLeave(principal, body);
+	}
+
+	@Get('leave/:employeeId')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('attendance.index')
+	@ApiOperation({ operationId: 'attendancePersonLeave', summary: 'Someone’s leave left by type (payfix, N3)' })
+	personLeave(@Param('employeeId') employeeId: string, @Principal() principal?: AuthenticatedPrincipal) {
+		return this.attendance.personLeave(principal, employeeId);
 	}
 
 	@Post('leave/:employeeId')

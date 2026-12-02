@@ -355,11 +355,39 @@ export const AttendanceMonthGrid = z.object({
 			leaveByType: z.record(z.string(), z.number()),
 			withoutPay: z.number(),
 			lateMarks: z.number().int(),
-			/** Days on the roll nobody marked or set, counted absent at the lock, and which. */
+			/** Days on the roll nobody marked or set, counted absent at the lock, and which (past days only). */
 			unmarked: z.number().int().default(0),
 			unmarkedDays: z.array(IsoDate).default([]),
+			/** The staff code, shown under the name (payfix G1). */
+			code: z.string().optional(),
+			/** The person's first and last day on the roll, so days outside it read as not employed. */
+			joinedOn: IsoDate.optional(),
+			leftOn: IsoDate.nullable().optional(),
 		}),
 	),
+	/**
+	 * Payfix (T A, bug 2): the day in India the month was counted to. Days after it are upcoming, never unmarked; a
+	 * month whose last day has not passed cannot be locked yet.
+	 */
+	today: IsoDate.optional(),
+	/**
+	 * Payfix (T A, bug 6): the lock is for the whole company's month, so the grid says what still holds it at every
+	 * location: days with no answer (past, and still to come), changes waiting and incomplete days. The name is blank
+	 * for a store outside the user's charge. Empty once the month is locked.
+	 */
+	lockBlockers: z
+		.array(
+			z.object({
+				locationId: Id,
+				name: z.string(),
+				/** Past days nobody answered, and days still to come with no answer yet. */
+				unmarked: z.number().int(),
+				upcoming: z.number().int(),
+				waiting: z.number().int(),
+				incomplete: z.number().int(),
+			}),
+		)
+		.default([]),
 	/** The store's weekly offs and holidays in the month, which days nobody marked fall back to. */
 	offDays: z.array(IsoDate).default([]),
 	holidays: z.array(z.object({ day: IsoDate, name: z.string() })).default([]),
@@ -390,6 +418,8 @@ export const MyAttendance = z.object({
 			name: z.string(),
 			/** Days left; null for a type given on request (maternity) or without pay. */
 			left: z.number().nullable(),
+			/** Days asked for and still waiting, which the next ask cannot also take (payfix, E-L03). */
+			waiting: z.number().default(0),
 			halfDays: z.boolean(),
 			noticeDays: z.number().int().nullable(),
 		}),
@@ -400,6 +430,13 @@ export const MyAttendance = z.object({
 		.optional(),
 });
 export type MyAttendance = z.infer<typeof MyAttendance>;
+
+/** Payfix (REQUEST-23): the leave left by type of someone a manager applies leave for, as My attendance shows it. */
+export const PersonLeave = z.object({
+	employeeId: Id,
+	leave: MyAttendance.shape.leave,
+});
+export type PersonLeave = z.infer<typeof PersonLeave>;
 
 export const PayrollRunStatus = z.enum(['draft', 'approved', 'posted', 'paid']);
 export type PayrollRunStatus = z.infer<typeof PayrollRunStatus>;
@@ -1123,6 +1160,16 @@ export const Payslip = z.object({
 	daysInMonth: z.number().int(),
 	paidDays: z.number(),
 	earnings: z.array(z.object({ head: SalaryHead, paise: z.number().int() })),
+	/**
+	 * Payfix (T A, bug 3): the rest of the gross: arrears, extra day pay and lines added on the edit page (by their
+	 * names), so the earnings add up to the gross.
+	 */
+	otherEarnings: z
+		.array(z.object({ key: z.enum(['arrears', 'extra_day', 'added']), name: z.string(), paise: z.number().int() }))
+		.default([]),
+	/** Lines added as deductions on the edit page, and reimbursements paid beside the wages. */
+	otherDeductions: z.array(z.object({ name: z.string(), paise: z.number().int() })).default([]),
+	reimbursements: z.array(z.object({ name: z.string(), paise: z.number().int() })).default([]),
 	grossPaise: z.number().int(),
 	deductions: z.array(
 		z.object({
@@ -1383,7 +1430,8 @@ export const PenaltyMonth = z.object({
 	locationId: Id,
 	corrections: z.array(PenaltyCorrection).max(100).default([]),
 	taken: z
-		.object({ leaveByType: z.record(z.string(), z.number()), withoutPay: z.number().nonnegative() })
+		// A lock that took no leave keeps an empty record; rows saved before it was kept read as empty (payfix bug 1).
+		.object({ leaveByType: z.record(z.string(), z.number()).default({}), withoutPay: z.number().nonnegative() })
 		.nullable()
 		.default(null),
 	/** Brief 26 N6: compensatory days off earned on extra working days, by leave type, kept at the lock. */

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 
+import { APP_CONFIG } from '../config/app-config';
+import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
+import { employeeStoreFor } from '../payroll/employee-store';
 import { AdminCustomersController } from './admin-customers.controller';
 import { AdminCustomersService } from './admin-customers.service';
 import { AdminNotificationsController } from './admin-notifications.controller';
@@ -39,6 +42,8 @@ import { RolesService } from './roles.service';
 		CustomerLifecycleService,
 		AdminNotificationsService,
 		AuditLogsService,
+		// Payfix (REQUEST-24): the audit trail names the employees its records are about (the store payroll provides).
+		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
 		AdminDashboardService,
 	],
 	exports: [RolesService, AdminUsersService, AdminCustomersService, AdminNotificationsService, AuditLogsService],

@@ -29,6 +29,7 @@ import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import type {
 	BonusRules,
@@ -98,6 +99,15 @@ export interface StateForm {
 
 /** The State whose set an older version's company-wide figures are. */
 const LEGACY_STATE = '19';
+
+/** Payfix (REQUEST-24): a holiday in the admin's dates with its weekday ("Fri, 2 Oct 2026"). */
+export function holidayDay(day: string): string {
+	const weekday = new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
+		timeZone: 'Asia/Kolkata',
+		weekday: 'short',
+	});
+	return `${weekday}, ${shortDate(day)}`;
+}
 
 /** "6, 12" → [6, 12]; anything not a month left out. */
 export function monthList(text: string): number[] {
@@ -730,7 +740,7 @@ const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOStrin
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, PeriodPicker],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {
@@ -763,6 +773,9 @@ export class PayrollRulesPage {
 	day(date: string | null): string {
 		return shortDate(date);
 	}
+
+	/** Payfix (REQUEST-24): how a holiday's picker writes its day. */
+	readonly holidayDay = holidayDay;
 
 	open(template: TemplateRef<unknown>): void {
 		const v = this.current();

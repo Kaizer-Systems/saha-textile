@@ -130,6 +130,30 @@ describe('a store’s month: its shift, weekly offs and holidays, and each day s
 			{ day: '2026-11-01', status: 'weekly_off' },
 		]);
 	});
+
+	it('counts a month still running only so far: upcoming days left out, today open until marked (payfix bug 2)', () => {
+		const calendar = { offDays: ['2026-11-08'], holidays: [] };
+		const roll = { joinedOn: '2026-10-01', leftOn: null };
+		// On the 4th: the 2nd is marked, the 3rd nobody marked, the 4th not yet; the rest of the month is to come.
+		const marked: DayRecord[] = [{ day: '2026-11-02', status: 'present' }];
+		const open = settledMonth('2026-11', roll, marked, calendar, '2026-11-04');
+		expect(open.days.map((d) => d.day)).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
+		expect(open.unmarkedDays).toEqual(['2026-11-01', '2026-11-03']);
+		// Today counts once someone marks it; a leave set on a day to come waits for its day.
+		const today = settledMonth(
+			'2026-11',
+			roll,
+			[
+				...marked,
+				{ day: '2026-11-04', status: 'present' },
+				{ day: '2026-11-20', status: 'leave', leaveKey: 'CL' },
+			],
+			calendar,
+			'2026-11-04',
+		);
+		expect(today.days.map((d) => d.day)).toEqual(['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+		expect(today.unmarked).toBe(2);
+	});
 });
 
 describe('a shift crossing midnight (PN-D3)', () => {

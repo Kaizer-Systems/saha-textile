@@ -15,8 +15,9 @@
 			{{ 'payroll_add_employee' | transloco }}
 		</button>
 	</div>
+	<!-- Payfix (REQUEST-24): columns sized to what they hold, the code under the name, the actions in one row. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-fit table">
 			<thead>
 				<tr>
 					<th>{{ 'payroll_col_name' | transloco }}</th>
@@ -24,65 +25,71 @@
 					<th>{{ 'payroll_col_joined' | transloco }}</th>
 					<th>PAN</th>
 					<th>UAN</th>
-					<th>{{ 'payroll_col_monthly' | transloco }}</th>
+					<th class="text-end">{{ 'payroll_col_monthly' | transloco }}</th>
 					<th></th>
 				</tr>
 			</thead>
 			<tbody>
 				@for (e of employees.data() ?? []; track e.id) {
 				<tr [class.text-muted]="!!e.leftOn">
-					<td>
+					<td class="text-nowrap">
 						{{ e.name }} @if (e.code) {
-						<small class="text-muted">· {{ e.code }}</small>
+						<small class="d-block text-muted">{{ e.code }}</small>
 						}
 					</td>
-					<td>{{ locationName(e.locationId) }}</td>
+					<td class="text-nowrap">{{ locationName(e.locationId) }}</td>
 					<td class="text-nowrap">{{ day(e.joinedOn) }}</td>
 					<td>{{ e.pan || '—' }}</td>
 					<td>{{ e.uan || '—' }}</td>
-					<td class="text-nowrap">₹{{ check(e.structure).total.toLocaleString('en-IN') }}</td>
+					<td class="text-end text-nowrap">₹{{ check(e.structure).total.toLocaleString('en-IN') }}</td>
 					<td>
-						<button
-							*hasPermission="'accounts.edit'"
-							type="button"
-							class="btn btn-sm p-0"
-							[title]="'edit' | transloco"
-							(click)="open(employeeModal, e)"
-						>
-							<i class="ri-pencil-line"></i>
-						</button>
-						<button
-							*hasPermission="'accounts.edit'"
-							type="button"
-							class="btn btn-sm ms-2 p-0"
-							[id]="'emp_revise_' + e.id"
-							[title]="'payroll_revise_pay' | transloco"
-							(click)="revise(e)"
-						>
-							<i class="ri-line-chart-line"></i>
-						</button>
-						@if (lastRevision(e); as from) {
-						<button
-							*hasPermission="'accounts.index'"
-							type="button"
-							class="btn btn-sm ms-2 p-0"
-							[id]="'emp_letter_' + e.id"
-							[title]="'payroll_revision_letter' | transloco"
-							(click)="openLetters(lettersModal, e)"
-						>
-							<i class="ri-file-text-line"></i>
-						</button>
-						}
-						<button
-							*hasPermission="'accounts.index'"
-							type="button"
-							class="btn btn-sm ms-2 p-0"
-							[id]="'emp_form16_' + e.id"
-							[title]="'payroll_form16' | transloco"
-							(click)="openForm16(form16Modal, e)"
-						>
-							<i class="ri-file-list-3-line"></i>
-						</button>
+						<ul>
+							<li *hasPermission="'accounts.edit'">
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[title]="'edit' | transloco"
+									(click)="open(employeeModal, e)"
+								>
+									<i class="ri-pencil-line"></i>
+								</button>
+							</li>
+							<li *hasPermission="'accounts.edit'">
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[id]="'emp_revise_' + e.id"
+									[title]="'payroll_revise_pay' | transloco"
+									(click)="revise(e)"
+								>
+									<i class="ri-line-chart-line"></i>
+								</button>
+							</li>
+							@if (lastRevision(e); as from) {
+							<li *hasPermission="'accounts.index'">
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[id]="'emp_letter_' + e.id"
+									[title]="'payroll_revision_letter' | transloco"
+									(click)="openLetters(lettersModal, e)"
+								>
+									<i class="ri-file-text-line"></i>
+								</button>
+							</li>
+							}
+							<li *hasPermission="'accounts.index'">
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[id]="'emp_form16_' + e.id"
+									[title]="'payroll_form16' | transloco"
+									(click)="openForm16(form16Modal, e)"
+								>
+									<i class="ri-file-list-3-line"></i>
+								</button>
+							</li>
+						</ul>
 					</td>
 				</tr>
 				} @empty {

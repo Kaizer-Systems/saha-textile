@@ -215,7 +215,20 @@ export class PayrollReturnsService {
 				recovery: n > 0 ? { n, of: recoveries.length } : null,
 			},
 		].filter((d) => d.paise > 0);
-		const total = deductions.reduce((s, d) => s + d.paise, 0);
+		// Payfix (T A, bug 3): lines added on the edit page, by their sections, so the payslip adds up to its gross
+		// and net. Arrears and extra day pay are in the gross of a payslip not edited.
+		const added = row.edits?.added ?? [];
+		const addedOf = (kinds: readonly string[]) =>
+			added.filter((l) => kinds.includes(l.kind)).map((l) => ({ name: l.name, paise: l.paise }));
+		const otherEarnings: Payslip['otherEarnings'] = [
+			...(!row.edits && row.arrearsPaise ? [{ key: 'arrears' as const, name: '', paise: row.arrearsPaise }] : []),
+			...(!row.edits && row.extraDayPaise
+				? [{ key: 'extra_day' as const, name: '', paise: row.extraDayPaise }]
+				: []),
+			...addedOf(['taxable', 'exempt', 'arrears']).map((l) => ({ key: 'added' as const, ...l })),
+		];
+		const otherDeductions = addedOf(['after_tax', 'before_tax', 'tax_adjustment']);
+		const total = deductions.reduce((s, d) => s + d.paise, 0) + otherDeductions.reduce((s, d) => s + d.paise, 0);
 		const last4 = employee?.bankAccount.slice(-4) ?? '';
 		return {
 			month,
@@ -231,6 +244,9 @@ export class PayrollReturnsService {
 				head: h,
 				paise: heads[h] as number,
 			})),
+			otherEarnings,
+			otherDeductions,
+			reimbursements: addedOf(['reimbursement']),
 			grossPaise: row.grossPaise,
 			deductions,
 			totalDeductionsPaise: total,

@@ -8,6 +8,9 @@ import {
 	Holiday,
 	LeaveAsk,
 	MyAttendance,
+	Payslip,
+	PenaltyMonth,
+	PersonLeave,
 	StatePayrollRules,
 	StoreShift,
 } from '../src/payroll';
@@ -162,6 +165,7 @@ describe('a store’s month', () => {
 			leaveTypes: [],
 			closures: [],
 			extraDays: [],
+			lockBlockers: [],
 		});
 		expect(AttendanceMonthGrid.parse({ ...grid, lockedAt: '2026-12-01T05:00:00.000Z' }).lockedAt).toBe(
 			'2026-12-01T05:00:00.000Z',
@@ -191,6 +195,7 @@ describe('a store’s month', () => {
 			// Brief 26 N5-N7: a day closed by the company and an extra working day.
 			closures: [{ day: '2026-11-11', reason: 'Waterlogging', paid: true }],
 			extraDays: [{ day: '2026-11-15', reason: 'Diwali week' }],
+			lockBlockers: [],
 		};
 		expect(AttendanceMonthGrid.parse(locked)).toEqual(locked);
 		refused(AttendanceMonthGrid.safeParse({ ...locked, leaveTypes: [{ key: 'EL' }] }).success);
@@ -200,6 +205,30 @@ describe('a store’s month', () => {
 		);
 		refused(AttendanceMonthGrid.safeParse({ ...locked, offDays: ['1 Nov'] }).success);
 		refused(AttendanceMonthGrid.safeParse({ ...locked, holidays: [{ day: '2026-11-08' }] }).success);
+	});
+
+	it('carries today, each person’s code and days on the roll, and what holds the lock at each store (payfix)', () => {
+		const running = {
+			...grid,
+			people: [{ ...person, code: 'ST-002', joinedOn: '2019-03-11', leftOn: null }],
+			today: '2026-12-02',
+			lockBlockers: [
+				{
+					locationId: 'loc_kolkata',
+					name: 'Kolkata shop',
+					unmarked: 2,
+					upcoming: 29,
+					waiting: 1,
+					incomplete: 0,
+				},
+			],
+		};
+		expect(AttendanceMonthGrid.parse(running)).toMatchObject(running);
+		refused(AttendanceMonthGrid.safeParse({ ...running, today: '2 Dec' }).success);
+		refused(
+			AttendanceMonthGrid.safeParse({ ...running, lockBlockers: [{ ...running.lockBlockers[0], upcoming: 0.5 }] })
+				.success,
+		);
 	});
 });
 
@@ -280,7 +309,8 @@ describe('My attendance (brief 26 AT1)', () => {
 	};
 
 	it('shows the person, their store’s shift, today not yet marked, the month so far and the leave left by type', () => {
-		expect(MyAttendance.parse(mine)).toEqual(mine);
+		// Nothing waiting unless said (payfix, E-L03).
+		expect(MyAttendance.parse(mine)).toEqual({ ...mine, leave: mine.leave.map((l) => ({ ...l, waiting: 0 })) });
 		expect(MyAttendance.parse({ ...mine, leaveByType: {}, leave: [] })).toMatchObject({
 			leaveByType: {},
 			leave: [],
@@ -310,5 +340,53 @@ describe('My attendance (brief 26 AT1)', () => {
 		refused(MyAttendance.safeParse({ ...mine, shift: { start: '10:00' } }).success);
 		refused(MyAttendance.safeParse({ ...mine, leaveByType: { CL: 'one' } }).success);
 		refused(MyAttendance.safeParse({ ...mine, employeeId: '' }).success);
+	});
+});
+
+describe('someone’s leave, a lock’s empty record and a payslip that adds up (payfix)', () => {
+	it('lists a person’s leave left as My attendance does', () => {
+		const leave = { key: 'CL', name: 'Casual leave', left: 5, waiting: 1.5, halfDays: true, noticeDays: null };
+		expect(PersonLeave.parse({ employeeId: 'emp_rina', leave: [leave] })).toEqual({
+			employeeId: 'emp_rina',
+			leave: [leave],
+		});
+		refused(PersonLeave.safeParse({ employeeId: '', leave: [] }).success);
+	});
+
+	it('reads a lock that kept nothing by type as an empty record (bug 1)', () => {
+		const month = { id: 'emp_rina_2026-11', employeeId: 'emp_rina', month: '2026-11', locationId: 'loc_g' };
+		expect(PenaltyMonth.parse({ ...month, taken: { withoutPay: 0 } }).taken).toEqual({
+			leaveByType: {},
+			withoutPay: 0,
+		});
+	});
+
+	it('lists a payslip’s other earnings, added deductions and reimbursements, none by default (bug 3)', () => {
+		const slip = {
+			month: '2026-11',
+			company: 'Saha Textile',
+			employeeId: 'emp_tapas',
+			name: 'Tapas Pal',
+			code: 'ST-004',
+			location: 'Gariahat store',
+			uan: '',
+			daysInMonth: 30,
+			paidDays: 30,
+			earnings: [{ head: 'basic', paise: 950_000 }],
+			grossPaise: 1_100_000,
+			deductions: [],
+			totalDeductionsPaise: 0,
+			netPaise: 1_100_000,
+			netWords: 'Eleven thousand rupees',
+			paidTo: null,
+			paidOn: null,
+			rulesFrom: '2026-04-01',
+			schemesFrom: null,
+			status: 'posted',
+		};
+		expect(Payslip.parse(slip)).toMatchObject({ otherEarnings: [], otherDeductions: [], reimbursements: [] });
+		const added = { ...slip, otherEarnings: [{ key: 'added', name: 'Puja sale incentive', paise: 150_000 }] };
+		expect(Payslip.parse(added).otherEarnings).toEqual(added.otherEarnings);
+		refused(Payslip.safeParse({ ...slip, otherEarnings: [{ key: 'bonus', name: '', paise: 1 }] }).success);
 	});
 });

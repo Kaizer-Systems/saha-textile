@@ -5,10 +5,10 @@
 	#dropdown="ngbDropdown"
 >
 	<a
-		class="txt-primary d-inline-block small mt-2"
 		role="button"
 		tabindex="0"
 		ngbDropdownAnchor
+		[class]="anchorClass()"
 		(click)="dropdown.toggle()"
 		(keydown.enter)="dropdown.toggle()"
 		(keydown.space)="dropdown.toggle()"
@@ -19,7 +19,17 @@
 		ngbDropdownMenu
 		[style.min-width.px]="240"
 	>
-		@for (preset of choices(); track preset) {
+		<!-- Payfix: a month to pick, the newest first, in the same menu. -->
+		@for (m of months(); track m) {
+		<button
+			type="button"
+			ngbDropdownItem
+			[class.active]="m === monthValue()"
+			(click)="chooseMonth(m, dropdown)"
+		>
+			{{ monthName()(m) }}
+		</button>
+		} @for (preset of presets(); track preset) {
 		<button
 			type="button"
 			ngbDropdownItem
@@ -31,7 +41,7 @@
 			<small class="text-muted">{{ days }}</small>
 			}
 		</button>
-		} @if (selected() === 'custom') {
+		} @if (selected() === 'custom' && !months().length) {
 		<div class="px-3 pt-2 pb-2">
 			<div class="dp-hidden position-absolute custom-dp-dropdown">
 				<div class="input-group">
@@ -86,6 +96,7 @@
 					<i class="ri-calendar-line"></i>
 				</button>
 			</div>
+			@if (!single()) {
 			<div class="input-group custom-dt-picker">
 				<input
 					class="form-control"
@@ -104,6 +115,7 @@
 					<i class="ri-calendar-line"></i>
 				</button>
 			</div>
+			}
 		</div>
 		}
 	</div>

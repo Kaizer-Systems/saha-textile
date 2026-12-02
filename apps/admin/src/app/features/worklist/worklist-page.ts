@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { apiProblem, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WORKLIST_KEYS, WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { rangeWords, weekdayDate } from '@features/payroll/attendance-words';
 import { askReason } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
@@ -75,8 +76,37 @@ export class WorklistPage {
 		return (this.list.data() ?? []).filter((r) => !need || r.needs === need).length;
 	}
 
+	/** Payfix (T A, bug 7): who asked, by name (a system row by the system's name). */
+	askedBy(r: WorklistRow): string {
+		return r.askedByName ?? r.askedBy ?? this.transloco.translate('wl_system');
+	}
+
 	/** What a row says, in the reader's words. */
 	what(r: WorklistRow): string {
+		// Payfix (T A, bug 7, G4): a day or a leave request names its days in words and its change by the statuses'
+		// names; a request over several days is one row with its first and last day.
+		if (r.kind === 'attendance_change' || r.kind === 'leave_asked') {
+			const p = r.params;
+			const status = (key: unknown) => this.transloco.translate(`att_status_${String(key)}`);
+			const days = Number(p['days'] ?? 1);
+			const range = rangeWords(String(p['day']), String(p['last'] ?? p['day']));
+			return this.transloco.translate(
+				r.kind === 'attendance_change'
+					? 'wl_what_attendance_change'
+					: days > 1
+						? 'wl_what_leave_asked_days'
+						: p['to'] === 'half'
+							? 'wl_what_leave_asked_half'
+							: 'wl_what_leave_asked',
+				{
+					...p,
+					day: r.kind === 'attendance_change' ? weekdayDate(String(p['day'])) : range,
+					from: status(p['from']),
+					to: status(p['to']),
+					days,
+				},
+			);
+		}
 		// Brief 26 B7: a setup row names its own missing step.
 		if (r.kind === 'setup') return this.transloco.translate(`wl_setup_${String(r.params['check'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
@@ -146,7 +176,7 @@ export class WorklistPage {
 				t(`wl_needs_${r.needs}`),
 				t(`wl_area_${r.area}`),
 				this.what(r),
-				r.askedBy ?? '',
+				this.askedBy(r),
 				r.since,
 			]),
 		};

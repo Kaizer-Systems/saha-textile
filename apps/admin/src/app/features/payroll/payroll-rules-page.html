@@ -19,8 +19,9 @@
 			{{ 'payroll_rules_add' | transloco }}
 		</button>
 	</div>
+	<!-- Payfix (REQUEST-24): columns sized to what they hold, so the values read in two or three lines. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table class="all-package theme-table no-footer table-fit table">
 			<thead>
 				<tr>
 					<th>{{ 'payroll_col_rule' | transloco }}</th>
@@ -33,7 +34,7 @@
 				@for (r of rows(); track $index) {
 				<tr>
 					<td>{{ 'payroll_rule_' + r.key | transloco: r.values }}</td>
-					<td>
+					<td class="text-nowrap">
 						@if (r.from) { {{ day(r.from) }} } @else { {{ 'payroll_rule_' + r.key + '_from' | transloco }} }
 					</td>
 					<td>{{ 'payroll_rule_' + r.key + '_values' | transloco: r.values }}</td>
@@ -88,7 +89,7 @@
 			<div class="row g-3">
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_from"
 					>
 						{{ 'payroll_rules_from' | transloco }}
@@ -103,7 +104,7 @@
 				</div>
 				<div class="col-md-8">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_note"
 					>
 						{{ 'payroll_rules_why' | transloco }}
@@ -121,7 +122,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pf"
 					>
 						{{ 'payroll_f_pf_rate' | transloco }}
@@ -137,7 +138,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pf_cap"
 					>
 						{{ 'payroll_f_pf_cap' | transloco }}
@@ -152,7 +153,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_eps"
 					>
 						{{ 'payroll_f_eps_rate' | transloco }}
@@ -168,7 +169,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_eps_cap"
 					>
 						{{ 'payroll_f_eps_cap' | transloco }}
@@ -183,7 +184,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_admin"
 					>
 						{{ 'payroll_f_pf_admin' | transloco }}
@@ -199,7 +200,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_admin_min"
 					>
 						{{ 'payroll_f_pf_admin_min' | transloco }}
@@ -214,7 +215,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_edli"
 					>
 						{{ 'payroll_f_edli' | transloco }}
@@ -230,7 +231,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pf_n"
 					>
 						{{ 'payroll_f_headcount' | transloco }}
@@ -245,7 +246,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pf_day"
 					>
 						{{ 'payroll_f_due_day' | transloco }}
@@ -265,7 +266,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_esi_ee"
 					>
 						{{ 'payroll_f_esi_ee' | transloco }}
@@ -281,7 +282,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_esi_er"
 					>
 						{{ 'payroll_f_esi_er' | transloco }}
@@ -297,7 +298,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_esi_limit"
 					>
 						{{ 'payroll_f_esi_limit' | transloco }}
@@ -312,7 +313,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_esi_n"
 					>
 						{{ 'payroll_f_headcount' | transloco }}
@@ -327,7 +328,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_esi_day"
 					>
 						{{ 'payroll_f_due_day' | transloco }}
@@ -346,7 +347,7 @@
 			<div class="row g-3 mt-1">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_max"
 					>
 						{{ 'payroll_f_max_deduction' | transloco }}
@@ -552,26 +553,35 @@
 									(change)="setLeaveType(t.key, { active: !t.active })"
 								/>
 							</td>
-							<td class="text-nowrap">
-								<button
-									type="button"
-									class="btn btn-sm"
-									[id]="'pr_leave_rules_' + t.key"
-									[class.btn-theme]="leaveOpen() === t.key"
-									[class.btn-outline]="leaveOpen() !== t.key"
-									(click)="openLeave(t.key)"
-								>
-									{{ 'payroll_leave_rules' | transloco }}
-								</button>
-								<button
-									type="button"
-									class="btn btn-outline text-danger btn-sm ms-1"
-									[title]="'remove' | transloco"
-									[attr.aria-label]="'remove' | transloco"
-									(click)="removeLeaveType(t.key)"
-								>
-									<i class="ri-delete-bin-line"></i>
-								</button>
+							<!-- Payfix (REQUEST-24): Rules and remove, two icon buttons in one row (the theme's row actions). -->
+							<td>
+								<ul>
+									<li>
+										<button
+											type="button"
+											class="btn btn-sm"
+											[id]="'pr_leave_rules_' + t.key"
+											[class.btn-theme]="leaveOpen() === t.key"
+											[class.btn-outline]="leaveOpen() !== t.key"
+											[title]="'payroll_leave_rules' | transloco"
+											[attr.aria-label]="'payroll_leave_rules' | transloco"
+											(click)="openLeave(t.key)"
+										>
+											<i class="ri-equalizer-line"></i>
+										</button>
+									</li>
+									<li>
+										<button
+											type="button"
+											class="btn btn-outline text-danger btn-sm"
+											[title]="'remove' | transloco"
+											[attr.aria-label]="'remove' | transloco"
+											(click)="removeLeaveType(t.key)"
+										>
+											<i class="ri-delete-bin-line"></i>
+										</button>
+									</li>
+								</ul>
 							</td>
 						</tr>
 						} @empty {
@@ -612,7 +622,7 @@
 						@if (r.when) {
 						<div class="col-md-6">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_when_designation"
 							>
 								{{ 'payroll_leave_when_designation' | transloco }}
@@ -627,7 +637,7 @@
 						</div>
 						<div class="col-md-6">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_when_department"
 							>
 								{{ 'payroll_leave_when_department' | transloco }}
@@ -643,7 +653,7 @@
 						}
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_year_start"
 							>
 								{{ 'payroll_leave_year' | transloco }}
@@ -666,7 +676,7 @@
 						@if (yearStartOf(r)) {
 						<div class="col-md-2">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_year_months"
 							>
 								{{ 'payroll_leave_year_months' | transloco }}
@@ -684,7 +694,7 @@
 						}
 						<div class="col-md-6">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_valid"
 							>
 								{{ 'payroll_leave_valid' | transloco }}
@@ -714,7 +724,7 @@
 						</div>
 						<div class="col-md-6">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_credit"
 							>
 								{{ 'payroll_leave_credit' | transloco }}
@@ -732,7 +742,9 @@
 						</div>
 						<div class="col-md-6">
 							@if (r.credit.kind === 'per_days_worked') {
-							<span class="form-label-title d-block">{{ 'payroll_leave_credit_every' | transloco }}</span>
+							<span class="form-label fs-6 fw-semibold d-block">
+								{{ 'payroll_leave_credit_every' | transloco }}
+							</span>
 							<div class="d-flex align-items-center gap-2">
 								<input
 									class="form-control w-auto"
@@ -756,7 +768,7 @@
 							</div>
 							} @else if (r.credit.kind !== 'none') {
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_days"
 							>
 								{{ 'payroll_leave_credit_days' | transloco }}
@@ -774,7 +786,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_wait"
 							>
 								{{ 'payroll_leave_wait' | transloco }}
@@ -790,7 +802,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_joiners"
 							>
 								{{ 'payroll_leave_joiners' | transloco }}
@@ -808,7 +820,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_rounding"
 							>
 								{{ 'payroll_leave_rounding' | transloco }}
@@ -826,7 +838,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_carry"
 							>
 								{{ 'payroll_leave_carry' | transloco }}
@@ -843,7 +855,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_above"
 							>
 								{{ 'payroll_leave_above' | transloco }}
@@ -860,7 +872,7 @@
 						</div>
 						<div class="col-md-4">
 							<label
-								class="form-label-title"
+								class="form-label fs-6 fw-semibold"
 								for="pr_leave_day_pay"
 							>
 								{{ 'payroll_leave_day_pay' | transloco }}
@@ -922,7 +934,7 @@
 					<div class="rounded border p-3">
 						<h6>{{ 'payroll_leave_try' | transloco }}</h6>
 						<label
-							class="form-label-title"
+							class="form-label fs-6 fw-semibold"
 							for="pr_leave_try_joined"
 						>
 							{{ 'payroll_col_joined' | transloco }}
@@ -935,7 +947,7 @@
 							(ngModelChange)="tryJoined.set($event)"
 						/>
 						<label
-							class="form-label-title mt-2"
+							class="form-label fs-6 fw-semibold mt-2"
 							for="pr_leave_try_worked"
 						>
 							{{ 'payroll_leave_try_worked' | transloco }}
@@ -994,14 +1006,21 @@
 						@for (h of st.holidays; track $index; let i = $index) {
 						<tr>
 							<td>
-								<input
-									class="form-control"
-									type="date"
+								<!-- Payfix (REQUEST-24): the day on the admin's date picker, in words; a new picker when the day
+								     changes, so a row never shows the day of a holiday removed above it. -->
+								@for (d of [h.day]; track d) {
+								<app-period-picker
 									[id]="'pr_holiday_day_' + i"
-									[attr.aria-label]="'date' | transloco"
-									[ngModel]="h.day"
-									(ngModelChange)="setHoliday(i, { day: $event })"
+									[choices]="[]"
+									[start]="'custom'"
+									[single]="true"
+									[future]="true"
+									[range]="{ from: d, to: d }"
+									[display]="holidayDay"
+									[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+									(picked)="setHoliday(i, { day: $event.from })"
 								/>
+								}
 							</td>
 							<td>
 								<input
@@ -1552,7 +1571,7 @@
 			<div class="row g-3">
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pt_freq"
 					>
 						{{ 'payroll_f_pt_frequency' | transloco }}
@@ -1571,7 +1590,7 @@
 				@if (st.ptFrequency === 'half_yearly' || st.ptFrequency === 'yearly') {
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pt_months"
 					>
 						{{ 'payroll_f_pt_months' | transloco }}
@@ -1586,7 +1605,7 @@
 				}
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pt_day"
 					>
 						{{ 'payroll_f_due_day' | transloco }}
@@ -1607,7 +1626,7 @@
 			<!-- Brief 26 PT1, PT2: who the slabs are for, what a half-yearly or yearly tax is worked on, who is exempt. -->
 			<div class="row g-3 mt-1">
 				<div class="col-md-4">
-					<span class="form-label-title d-block">{{ 'payroll_pt_slabs_who' | transloco }}</span>
+					<span class="form-label fs-6 fw-semibold d-block">{{ 'payroll_pt_slabs_who' | transloco }}</span>
 					<div class="d-flex flex-wrap gap-2">
 						<button
 							type="button"
@@ -1633,7 +1652,7 @@
 				</div>
 				@if (st.ptFrequency === 'half_yearly' || st.ptFrequency === 'yearly') {
 				<div class="col-md-4">
-					<span class="form-label-title d-block">{{ 'payroll_pt_basis' | transloco }}</span>
+					<span class="form-label fs-6 fw-semibold d-block">{{ 'payroll_pt_basis' | transloco }}</span>
 					@for (b of bases; track b) {
 					<div class="form-check">
 						<input
@@ -1656,7 +1675,7 @@
 				}
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_pt_exempt_age"
 					>
 						{{ 'payroll_pt_exempt_age' | transloco }}
@@ -1790,7 +1809,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_lwf_ee"
 					>
 						{{ 'payroll_f_lwf_ee' | transloco }}
@@ -1805,7 +1824,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_lwf_er"
 					>
 						{{ 'payroll_f_lwf_er' | transloco }}
@@ -1820,7 +1839,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_lwf_m"
 					>
 						{{ 'payroll_f_lwf_months' | transloco }}
@@ -1834,7 +1853,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_lwf_day"
 					>
 						{{ 'payroll_f_due_day' | transloco }}
@@ -1995,7 +2014,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_new_std"
 					>
 						{{ 'payroll_tax_f_new_standard' | transloco }}
@@ -2011,7 +2030,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_new_rebate"
 					>
 						{{ 'payroll_tax_f_new_rebate' | transloco }}
@@ -2027,7 +2046,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_old_std"
 					>
 						{{ 'payroll_tax_f_old_standard' | transloco }}
@@ -2043,7 +2062,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_old_rebate"
 					>
 						{{ 'payroll_tax_f_old_rebate_up_to' | transloco }}
@@ -2059,7 +2078,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_old_rebate_max"
 					>
 						{{ 'payroll_tax_f_old_rebate_max' | transloco }}
@@ -2075,7 +2094,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_cess"
 					>
 						{{ 'payroll_tax_f_cess' | transloco }}
@@ -2091,7 +2110,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_80c"
 					>
 						{{ 'payroll_tax_f_80c' | transloco }}
@@ -2107,7 +2126,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_home"
 					>
 						{{ 'payroll_tax_f_home_loan' | transloco }}
@@ -2123,7 +2142,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_tax_proof"
 					>
 						{{ 'payroll_tax_f_proof_month' | transloco }}
@@ -2182,7 +2201,7 @@
 					</div>
 					}
 					<label
-						class="form-label-title mt-2"
+						class="form-label fs-6 fw-semibold mt-2"
 						for="pr_tax_rounding"
 					>
 						{{ 'payroll_tax_rounding' | transloco }}
@@ -2372,7 +2391,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_rate"
 					>
 						{{ 'payroll_bonus_f_rate' | transloco }}
@@ -2388,7 +2407,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_ceiling"
 					>
 						{{ 'payroll_bonus_f_ceiling' | transloco }}
@@ -2404,7 +2423,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_limit"
 					>
 						{{ 'payroll_bonus_f_limit' | transloco }}
@@ -2420,7 +2439,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_min"
 					>
 						{{ 'payroll_bonus_f_minimum' | transloco }}
@@ -2436,7 +2455,7 @@
 				</div>
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_book"
 					>
 						{{ 'payroll_bonus_f_provision' | transloco }}
@@ -2456,7 +2475,7 @@
 			<div class="row g-3 mt-1">
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_law"
 					>
 						{{ 'payroll_bonus_f_law' | transloco }}
@@ -2473,7 +2492,7 @@
 				</div>
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_basis"
 					>
 						{{ 'payroll_bonus_f_basis' | transloco }}
@@ -2490,7 +2509,7 @@
 				</div>
 				<div class="col-md-4">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_days"
 					>
 						{{ 'payroll_bonus_f_days' | transloco }}
@@ -2544,7 +2563,7 @@
 			<div class="row g-3">
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_n"
 					>
 						{{ 'payroll_f_bonus_n' | transloco }}
@@ -2559,7 +2578,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_w"
 					>
 						{{ 'payroll_f_bonus_warn' | transloco }}
@@ -2574,7 +2593,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_gr_n"
 					>
 						{{ 'payroll_f_gratuity_n' | transloco }}
@@ -2589,7 +2608,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_gr_d"
 					>
 						{{ 'payroll_f_gratuity_days' | transloco }}
@@ -2604,7 +2623,7 @@
 				</div>
 				<div class="col-md-3">
 					<label
-						class="form-label-title"
+						class="form-label fs-6 fw-semibold"
 						for="pr_gr_m"
 					>
 						{{ 'payroll_f_gratuity_month' | transloco }}

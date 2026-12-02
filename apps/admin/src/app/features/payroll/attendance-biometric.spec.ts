@@ -79,6 +79,7 @@ const grid = (month: string, locationId: string, lockedAt: string | null) =>
 		closures: [],
 		extraDays: [],
 		lockedAt,
+		lockBlockers: [],
 	}) as unknown as AttendanceMonthGrid;
 
 afterEach(() => vi.unstubAllGlobals());

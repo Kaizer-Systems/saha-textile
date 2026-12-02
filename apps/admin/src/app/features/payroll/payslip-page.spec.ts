@@ -46,6 +46,9 @@ const PAYSLIP = {
 		{ key: 'esi', paise: 0, wagesPaise: null, recovery: null },
 		{ key: 'advance', paise: 100_000, wagesPaise: null, recovery: { n: 2, of: 5 } },
 	],
+	otherEarnings: [],
+	otherDeductions: [],
+	reimbursements: [],
 	totalDeductionsPaise: 280_000,
 	netPaise: 2_813_333,
 	netWords: 'Twenty-eight thousand one hundred thirty-three rupees and thirty-three paise',
@@ -138,5 +141,32 @@ describe('a payslip (S6)', () => {
 		const none = mount({});
 		await settle(none.fixture);
 		expect(none.calls.payslip).not.toHaveBeenCalled();
+	});
+
+	it('lists the rest of the gross, the deductions added and the reimbursements, so it adds up (payfix bug 3)', async () => {
+		const { fixture } = mount(
+			{ month: '2026-11', employeeId: 'e1' },
+			{
+				...PAYSLIP,
+				otherEarnings: [
+					{ key: 'arrears', name: '', paise: 50_000 },
+					{ key: 'added', name: 'Puja sale incentive', paise: 150_000 },
+				],
+				otherDeductions: [{ name: 'Canteen', paise: 30_000 }],
+				reimbursements: [{ name: 'Bus fare', paise: 12_000 }],
+			},
+		);
+		await settle(fixture);
+		const rows = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tr')].map((r) =>
+			[...r.querySelectorAll('td')].map((td) => td.textContent?.trim()).join(' '),
+		);
+		expect(rows).toContain('payroll_head_arrears ₹500.00');
+		expect(rows).toContain('Puja sale incentive ₹1,500.00');
+		expect(rows).toContain('Canteen ₹300.00');
+		expect(rows).toContain('Bus fare ₹120.00');
+		expect((fixture.nativeElement as HTMLElement).textContent).toContain('payroll_reimbursements');
+		// Back to the run of this month.
+		const back = (fixture.nativeElement as HTMLElement).querySelector('a[href^="/payroll/runs"]');
+		expect(back?.getAttribute('href')).toBe('/payroll/runs?month=2026-11');
 	});
 });

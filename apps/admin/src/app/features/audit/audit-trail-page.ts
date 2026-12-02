@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal, viewChild, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -6,10 +6,12 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
-import { shortDateTime } from '@core/purchasing/purchasing-format';
+import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AUDIT_KEYS, AuditGateway } from '@core/worklist/audit.gateway';
+import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import type { AuditLogEntry } from '@saha-textile/contracts';
 
@@ -38,6 +40,28 @@ export function shown(value: unknown): string {
 	return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+/**
+ * Payfix (REQUEST-24): a code in plain words where no word is kept for it, so the trail never shows a code
+ * ("biometric.upload" → "Biometric upload", "payrollRun" → "Payroll run").
+ */
+export function plain(code: string): string {
+	const words = code
+		.replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+		.replace(/[^a-zA-Z0-9]+/g, ' ')
+		.trim()
+		.toLowerCase();
+	return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Payfix: a record's id as what it is about and its day or month: `emp_1_2026-11-19` → `emp_1` and `2026-11-19`,
+ * `2026-10` → only the month, `v5` → only the record.
+ */
+export function splitRecord(id: string): { of: string; date: string } {
+	const found = /^(?:(.+)_)?(\d{4}-\d{2}(?:-\d{2})?)$/.exec(id);
+	return found ? { of: found[1] ?? '', date: found[2] } : { of: id, date: '' };
+}
+
 /** What changed, in one line: each field from → to, and the reason when one was given. */
 export function changeLine(e: AuditLogEntry): string {
 	const fields = e.diffs.map((d) => `${d.field}: ${shown(d.before)} → ${shown(d.after)}`);
@@ -52,7 +76,7 @@ export function changeLine(e: AuditLogEntry): string {
  */
 @Component({
 	selector: 'app-audit-trail-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, ExportMenu],
+	imports: [PageWrapper, TranslocoModule, FormsModule, ExportMenu, PeriodPicker],
 	templateUrl: './audit-trail-page.html',
 })
 export class AuditTrailPage {
@@ -93,6 +117,17 @@ export class AuditTrailPage {
 		queryKey: ['audit', 'people'] as const,
 		queryFn: () => firstValueFrom(this.gateway.people()),
 	}));
+	/** Payfix (REQUEST-24): employees and locations by name, so a record reads by its name, never its id. */
+	readonly records = injectQuery(() => ({
+		queryKey: ['audit', 'records'] as const,
+		queryFn: () => firstValueFrom(this.gateway.records()),
+	}));
+	readonly names = computed(() => new Map((this.records.data() ?? []).map((r) => [r.id, r.name])));
+	/** Payfix: the From–To days, on the admin's period picker (a range of past days). */
+	readonly picker = viewChild.required(PeriodPicker);
+	readonly days = (from: string, to: string) =>
+		from === to ? shortDate(from) : `${shortDate(from)} – ${shortDate(to)}`;
+
 	/** A record's person by name, else their id, else the system. */
 	who(e: AuditLogEntry): string {
 		return e.actorName ?? e.actorUserId ?? this.transloco.translate('wl_system');
@@ -104,11 +139,71 @@ export class AuditTrailPage {
 		this.page.set(1);
 	}
 
+	/** Payfix: days picked on the period picker; the filter goes back to the first page. */
+	setDates(choice: PeriodChoice): void {
+		this.from.set(choice.from ?? '');
+		this.to.set(choice.to ?? '');
+		this.page.set(1);
+	}
+
+	/** Payfix: any day again; the picker forgets the days it showed. */
+	clearDates(): void {
+		this.picker().fromDate.set(null);
+		this.picker().toDate.set(null);
+		this.setDates({ period: 'custom' });
+	}
+
 	/** The module of a record: its action's first part. */
 	readonly moduleOf = (e: AuditLogEntry) => {
 		const dot = e.action.indexOf('.');
 		return dot < 0 ? e.action : e.action.slice(0, dot);
 	};
+
+	/** A word kept for a code, else the code in plain words. */
+	private word(key: string, code: string): string {
+		const known = key in this.transloco.getTranslation(this.transloco.getActiveLang());
+		return known ? this.transloco.translate(key) : plain(code);
+	}
+
+	/** Payfix (REQUEST-24): the module in words ("Attendance and leave"). */
+	moduleName(e: AuditLogEntry): string {
+		const module = this.moduleOf(e);
+		return this.word(`atr_module_${module}`, module);
+	}
+
+	/** Payfix: the action in words ("Month locked"); one without words of its own reads from its code. */
+	actionName(e: AuditLogEntry): string {
+		const rest = e.action.slice(this.moduleOf(e).length + 1) || e.action;
+		return this.word(`atr_act_${e.action.replace(/[^a-zA-Z0-9]+/g, '_')}`, rest);
+	}
+
+	/** Payfix: a kind of record in words ("Payroll run"). */
+	private kind(type: string): string {
+		return this.word(`atr_kind_${type.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()}`, type);
+	}
+
+	/**
+	 * Payfix (REQUEST-24): the record by name: who or where it is about, then its day or month ("Ananya Chatterjee ·
+	 * 19 Nov 2026", "Gariahat store · December 2026", "October 2026"); a record the admin can't name reads as its kind
+	 * ("Payroll rules"). The id stays in the record, never on screen.
+	 */
+	record(e: AuditLogEntry): string {
+		const { of, date } = splitRecord(e.entityId ?? '');
+		const names = this.names();
+		const text = (value: unknown) => (typeof value === 'string' ? value : '');
+		const meta = e.metadata;
+		const person = [of, text(meta['employeeId'])].map((id) => names.get(id)).find((name) => !!name);
+		const places = [meta['locationId'], ...(Array.isArray(meta['locationIds']) ? meta['locationIds'] : [])]
+			.map((id) => names.get(text(id)))
+			.filter((name) => !!name)
+			.join(', ');
+		const month = text(meta['month']);
+		const when = date || (/^\d{4}-\d{2}$/.test(month) ? month : '');
+		const named = person ?? places;
+		const parts = [named || (e.entityType && (of || !when) ? this.kind(e.entityType) : '')];
+		if (when) parts.push(when.length === 7 ? monthLabel(when, this.transloco.getActiveLang()) : shortDate(when));
+		return parts.filter((part) => !!part).join(' · ');
+	}
 
 	show(template: TemplateRef<unknown>, e: AuditLogEntry): void {
 		this.open.set(e);

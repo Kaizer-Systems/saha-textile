@@ -199,6 +199,10 @@ describe('the employees page (S3)', () => {
 		expect(page.day('2025-06-01')).toBeTruthy();
 		expect(el(fixture, '#emp_add')).not.toBeNull();
 		expect(all(fixture, 'button[title="edit"]')).toHaveLength(2);
+		// Payfix (REQUEST-24): the staff code muted under the name, and the row's actions in one list (one row).
+		expect(rows[0]?.querySelector('td small.d-block.text-muted')?.textContent?.trim()).toBe('E-001');
+		expect(rows[1]?.querySelector('td small')).toBeNull();
+		expect(rows[0]?.querySelectorAll('td:last-child ul > li > button[title]').length).toBeGreaterThanOrEqual(3);
 	});
 
 	it('says when there is no one, and offers no changes to someone who may not edit', async () => {

@@ -141,6 +141,25 @@ changes a day at once, a manager's change waits for approval (`attendance.approv
 Lock the month counts each person's month from the days (weekly offs and holidays paid, days nobody marked absent)
 into the rows the payroll run reads; a locked month changes only by someone who may edit, while its run is a draft.
 
+The month grid pins each person's name (and staff code) on the left while the days scroll sideways; each day shows
+its number over its weekday. A day reads as its status letter in a coloured pill (the legend under the grid explains
+each): **C** a closure by the company, **WO** a weekly off or an extra working day not worked, **·** a past day nobody
+marked, a blank pill a day still to come, and **—** a day before the person joined or after they left. A month still
+running is counted so far: days after today are upcoming, never unmarked, and today stays open until someone marks it
+(`GET /admin/attendance/grid` returns `today`). The calendar view colours each day the same way, with the days of the
+months either side faded and today ringed; its legend chips are the calendar's own coloured cells.
+
+The lock is one for the whole company's month, so the grid also returns `lockBlockers`: for every location, the past
+days nobody answered, the days still to come with no answer, the changes waiting and the incomplete days, exactly what
+`POST /admin/attendance/lock/:month` refuses on (a location outside the user's charge is counted without its name).
+**Lock the month** is offered only when every location is clear; otherwise the page names the other locations still
+holding it, each with a link to its month, and says when the month can be locked. A refusal shows its own words once.
+
+Apply leave for someone picks the person in the admin's searchable select first; the leave types then show that
+person's days left and what already waits (`GET /admin/attendance/leave/:employeeId`), the days come from the admin's
+date-range calendar, and a half day is offered only for a type taken in half days. My attendance asks for leave the
+same way.
+
 ## Revising pay
 
 A salary structure is built from the monthly gross or from the yearly CTC (Basic as a % of the CTC, heads as a % of
@@ -186,6 +205,11 @@ title, facts, text, signature, footer) it has six of its own: attendance (days, 
 (and the month's cost to the company), the income-tax working the run used, and leave. Earnings and deductions leave
 out heads with nothing this month unless the format asks for them. The employee's name, the month and the net pay are
 always printed; Aadhaar never is, PAN shows its first two and last two characters, the bank account its last four, and the ESI number prints only for someone who pays ESI that month. Each income-tax row has its own tick: the slab tax, the 87A rebate, the surcharge, marginal relief and the cess print only when not nil, and "No income tax this year" stands in for a nil tax. The run keeps these figures, so a reprint never changes. The signature block follows the format's signature settings ([Document formats](../admin/document-formats.md)); a payslip with no signatory prints a computer-made line.
+
+A payslip lists every part of its gross and net: the heads, then arrears and extra day pay (on a payslip not
+edited), then each line added on the edit page under its own name; lines added as deductions sit with the deductions
+(and in their total), and reimbursements are listed after the deductions, paid beside the wages. The printed payslip
+lists the added lines the same way.
 
 Each payslip takes a number from the PS series (Settings › Document numbers) when its run is paid, so a reprint
 carries the same number. `GET /admin/payroll/runs/:month/payslips.pdf` prints the run's payslips, each on its own

@@ -91,4 +91,19 @@ describe('names in the audit trail (AU1)', () => {
 		new AuditLogsController(svc as never).people();
 		expect(svc.people).toHaveBeenCalled();
 	});
+
+	it('names the employees and locations records are about, and nothing without their stores (REQUEST-24)', async () => {
+		const employees = { list: vi.fn(async () => [{ id: 'emp_1', name: 'Ananya Chatterjee', code: 'ST-005' }]) };
+		const locations = { list: vi.fn(async () => [{ id: 'loc_1', name: 'Gariahat store', code: 'GRH' }]) };
+		const audit = { list: vi.fn() };
+		const named = new AuditLogsService(audit as never, null, employees as never, locations as never);
+		expect(await named.records()).toEqual([
+			{ id: 'emp_1', name: 'Ananya Chatterjee' },
+			{ id: 'loc_1', name: 'Gariahat store' },
+		]);
+		expect(await new AuditLogsService(audit as never).records()).toEqual([]);
+		const svc = { records: vi.fn(async () => []) };
+		await new AuditLogsController(svc as never).records();
+		expect(svc.records).toHaveBeenCalled();
+	});
 });

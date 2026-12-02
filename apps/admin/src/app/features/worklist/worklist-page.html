@@ -59,8 +59,12 @@
 		</button>
 		}
 	</div>
+	<!-- Payfix (REQUEST-24): columns sized to what they hold; the row's actions as three icons in one row. -->
 	<div class="table-responsive datatable-wrapper border-table">
-		<table class="all-package theme-table no-footer table">
+		<table
+			class="all-package theme-table no-footer table-fit table"
+			id="wl_table"
+		>
 			<thead>
 				<tr>
 					<th>{{ 'wl_col_needs' | transloco }}</th>
@@ -68,7 +72,7 @@
 					<th>{{ 'wl_col_what' | transloco }}</th>
 					<th>{{ 'wl_col_asked_by' | transloco }}</th>
 					<th>{{ 'wl_col_since' | transloco }}</th>
-					<th></th>
+					<th>{{ 'actions' | transloco }}</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -76,46 +80,57 @@
 				<tr>
 					<td>
 						<span
-							[class]="'badge ' + (r.needs === 'fix' ? 'bg-danger' : r.needs === 'check' ? 'bg-warning text-dark' : r.needs === 'waiting' ? 'bg-secondary' : 'badge-theme')"
+							[class]="'badge rounded-pill px-2 py-1 ' + (r.needs === 'fix' ? 'bg-danger' : r.needs === 'check' ? 'bg-warning text-dark' : r.needs === 'waiting' ? 'bg-light text-dark border' : 'badge-theme')"
 						>
 							{{ 'wl_needs_' + r.needs | transloco }}
 						</span>
 					</td>
-					<td>{{ 'wl_area_' + r.area | transloco }}</td>
-					<td>{{ what(r) }}</td>
-					<td>{{ r.askedBy ?? ('wl_system' | transloco) }}</td>
+					<td class="text-nowrap">{{ 'wl_area_' + r.area | transloco }}</td>
+					<td class="text-wrap">{{ what(r) }}</td>
+					<td class="text-nowrap">{{ askedBy(r) }}</td>
 					<td class="text-nowrap">{{ when(r.since) }}</td>
-					<td class="text-nowrap">
-						@if (r.answerable) {
-						<button
-							type="button"
-							class="btn btn-sm me-2 p-0"
-							[id]="'wl_yes_' + r.id"
-							[title]="'wl_approve' | transloco"
-							[disabled]="busy() === r.id"
-							(click)="approve(r)"
-						>
-							<i class="ri-check-line"></i>
-						</button>
-						<button
-							type="button"
-							class="btn btn-sm me-2 p-0"
-							[id]="'wl_no_' + r.id"
-							[title]="'wl_reject' | transloco"
-							[disabled]="busy() === r.id"
-							(click)="reject(r)"
-						>
-							<i class="ri-close-line"></i>
-						</button>
-						}
-						<a
-							class="btn btn-sm btn-outline"
-							[id]="'wl_open_' + r.id"
-							[routerLink]="r.open.path"
-							[queryParams]="r.open.query"
-						>
-							{{ 'wl_open' | transloco }}
-						</a>
+					<td>
+						<ul>
+							@if (r.answerable) {
+							<li>
+								<button
+									type="button"
+									class="btn btn-sm border-0 p-0"
+									[id]="'wl_yes_' + r.id"
+									[title]="'wl_approve' | transloco"
+									[attr.aria-label]="'wl_approve' | transloco"
+									[disabled]="busy() === r.id"
+									(click)="approve(r)"
+								>
+									<i class="ri-check-line text-success"></i>
+								</button>
+							</li>
+							<li>
+								<button
+									type="button"
+									class="btn btn-sm border-0 p-0"
+									[id]="'wl_no_' + r.id"
+									[title]="'wl_reject' | transloco"
+									[attr.aria-label]="'wl_reject' | transloco"
+									[disabled]="busy() === r.id"
+									(click)="reject(r)"
+								>
+									<i class="ri-close-line text-danger"></i>
+								</button>
+							</li>
+							}
+							<li>
+								<a
+									[id]="'wl_open_' + r.id"
+									[title]="'wl_open' | transloco"
+									[attr.aria-label]="'wl_open' | transloco"
+									[routerLink]="r.open.path"
+									[queryParams]="r.open.query"
+								>
+									<i class="ri-eye-line"></i>
+								</a>
+							</li>
+						</ul>
 					</td>
 				</tr>
 				} @empty {

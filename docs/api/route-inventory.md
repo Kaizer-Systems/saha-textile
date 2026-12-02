@@ -234,6 +234,7 @@ Every route needs an admin session and the named permission. Effective permissio
 | `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)  |
 | `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size) |
 | `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                            |
+| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name                   |
 | `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                             |
 | `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                               |
 | `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                  |
@@ -1287,6 +1288,7 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `POST`   | `/admin/attendance/me/out`                                             | `attendance.use`                 | Mark my day out                                                 |
 | `GET`    | `/admin/attendance/me/:month`                                          | `attendance.use`                 | My month’s days                                                 |
 | `POST`   | `/admin/attendance/me/leave`                                           | `attendance.use`                 | Ask for leave                                                   |
+| `GET`    | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`               | Someone’s leave left by type                                    |
 | `POST`   | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`               | Apply leave for someone, or ask for it                          |
 | `GET`    | `/admin/attendance/grid`                                               | `attendance.index`               | A store’s month, day by day                                     |
 | `PUT`    | `/admin/attendance/days/:employeeId/:day`                              | `attendance.index`               | Change a day, or ask for the change                             |

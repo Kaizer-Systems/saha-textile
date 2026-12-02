@@ -14,7 +14,14 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { currentMonth } from './attendance-page';
-import { PAYROLL_STEPS, PayrollRunPage, payingFrom, payrollStepIcon, payrollTotals } from './payroll-run-page';
+import {
+	PAYROLL_STEPS,
+	PayrollRunPage,
+	monthAsked,
+	payingFrom,
+	payrollStepIcon,
+	payrollTotals,
+} from './payroll-run-page';
 
 /** A month's payroll run (accounts brief S5): prepared, approved, posted and paid. */
 
@@ -267,7 +274,7 @@ describe('the payroll run page (S5)', () => {
 		const pay = el(fixture, '#run_pay') as HTMLButtonElement;
 		expect(pay.disabled).toBe(true);
 		enter(el(fixture, '#run_bank'), 'hdfc');
-		enter(el(fixture, '#run_paid_on'), '2026-12-01');
+		page.pickPaidOn('run', { period: 'custom', from: '2026-12-01', to: '2026-12-01' });
 		await settle(fixture);
 		expect(pay.disabled).toBe(false);
 		pay.click();
@@ -302,11 +309,11 @@ describe('the payroll run page (S5)', () => {
 
 	it('reads another month, and nothing for a month not filled in', async () => {
 		const { fixture, page, calls } = await payroll();
-		enter(el(fixture, '#run_month'), '2026-10');
+		page.month.set('2026-10');
 		await settle(fixture);
 		expect(calls.run).toHaveBeenLastCalledWith('2026-10');
 		const reads = calls.run.mock.calls.length;
-		enter(el(fixture, '#run_month'), '');
+		page.month.set('');
 		await settle(fixture);
 		expect(page.month()).toBe('');
 		expect(calls.run).toHaveBeenCalledTimes(reads);
@@ -325,5 +332,28 @@ describe('the payroll run page (S5)', () => {
 		expect(page.busy()).toBe(false);
 		const fresh = mount();
 		expect(fresh.page.banks()).toEqual([]);
+	});
+});
+
+describe('the run’s month and days in the admin’s words (payfix)', () => {
+	it('opens on the month a link names (back from a payslip’s edit page), else this month', async () => {
+		expect([monthAsked('2026-11'), monthAsked('2026-1'), monthAsked(null)]).toEqual([
+			'2026-11',
+			currentMonth(),
+			currentMonth(),
+		]);
+	});
+
+	it('offers a year of months by name, shows paid-on days in words, and draws the steps as one path', async () => {
+		const { fixture, page } = await payroll({ run: vi.fn(() => of(run('approved'))) });
+		expect(page.monthChoices()).toHaveLength(13);
+		expect(page.monthChoices()[0]).toBe(currentMonth());
+		expect(page.monthName('2026-11')).toBe('November 2026');
+		expect(page.dayText('2026-12-01')).toBe('1 Dec 2026');
+		page.pickPaidOn('run', { period: 'custom', from: '2026-12-03', to: '2026-12-03' });
+		expect(page.paidOn()).toBe('2026-12-03');
+		const steps = [...(el(fixture, '#run_steps')?.querySelectorAll(':scope > div') ?? [])] as HTMLElement[];
+		expect(steps.map((s) => s.classList.contains('border-success'))).toEqual([true, true, false, false]);
+		expect(el(fixture, '#run_steps')?.querySelectorAll('.ri-arrow-right-s-line')).toHaveLength(3);
 	});
 });

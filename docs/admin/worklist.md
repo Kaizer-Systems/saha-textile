@@ -32,7 +32,7 @@ Filters:
 - **All** and one tab per area with its count: **Attendance and leave**, **Payroll**, **Stock**, **Purchases and cash**, **Pages and content**, **Access** and **Setup to finish**.
 - **Approve**, **Fix** and **Check**, the three things a row can need.
 
-The table shows **Needs**, **From** (the area), **What**, **Asked by** and **Since**, newest first. A row has **Open**, which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
+The table shows **Needs** (a coloured pill), **From** (the area), **What**, **Asked by** (the person's name) and **Since**, newest first; its columns size to what they hold and the table scrolls sideways on a narrow screen. Dates in **What** read in words ("Thu, 19 Nov 2026", "18–19 Dec 2026") and a change to a day names both statuses. A leave asked over several days is one row, with its first and last day and how many days; a half day says so. Each row's actions are icons in one row, each named on hover: **Open** (an eye), which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once, for every day a leave request asked for. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
 
 When nothing waits, the page reads **Nothing waits on you.**
 
@@ -74,7 +74,7 @@ All routes are under `/admin/worklist`. The guard resolves the caller's full per
 | `POST /admin/worklist/:id/approve` | The tick.                                            |
 | `POST /admin/worklist/:id/reject`  | The cross, with `{ reason }` (up to 300 characters). |
 
-Responses carry `Cache-Control: no-store`. The row shape (`WorklistRow`) is in `packages/contracts/src/worklist.ts`: `id`, `kind`, `needs` (`approve`, `fix`, `check` or `waiting`), `area`, `params` (the figures the sentence uses), `askedBy`, `since`, `open` (the path and query to open) and `answerable`. The sentence for each kind is the `wl_what_<kind>` entry in `apps/admin/public/assets/i18n/en.json`. Rows are computed from the underlying records on each read; the worklist has no collection of its own.
+Responses carry `Cache-Control: no-store`. The row shape (`WorklistRow`) is in `packages/contracts/src/worklist.ts`: `id`, `kind`, `needs` (`approve`, `fix`, `check` or `waiting`), `area`, `params` (the figures the sentence uses), `askedBy` (the asker's id, which **Asked by me** matches on), `askedByName` (the asker's display name, else their email or username, for the **Asked by** column), `since`, `open` (the path and query to open) and `answerable`. Leave rows carry `day` and `last` (the request's first and last day) and `days` (a half day counts as 0.5); `WorklistService.answer` decides every waiting day of the request the row stands for. The sentence for each kind is the `wl_what_<kind>` entry in `apps/admin/public/assets/i18n/en.json`. Rows are computed from the underlying records on each read; the worklist has no collection of its own.
 
 ## Add a kind of row
 

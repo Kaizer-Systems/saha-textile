@@ -3,15 +3,17 @@
 	[title]="'payroll_attendance'"
 >
 	@let g = grid.data();
-	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+	<!-- Payfix (REQUEST-24): the month, the store and its state on the left, the view on the right; the actions below,
+	the primary one (Lock the month) last on the right. -->
+	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
+			<app-period-picker
 				id="att_month"
-				type="month"
-				[attr.aria-label]="'att_month' | transloco"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+				[months]="monthChoices()"
+				[monthValue]="month()"
+				[monthName]="monthName"
+				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+				(month)="month.set($event)"
 			/>
 			<select
 				class="form-select w-auto"
@@ -24,8 +26,35 @@
 				<option [value]="s.id">{{ s.name }}</option>
 				}
 			</select>
-			<small class="text-muted">{{ (locked() ? 'att_month_locked' : 'att_month_open') | transloco }}</small>
+			<span
+				id="att_month_state"
+				[class]="'badge ' + (locked() ? 'bg-dark' : 'bg-light text-dark border')"
+			>
+				{{ (locked() ? 'att_month_locked' : 'att_month_open') | transloco }}
+			</span>
 		</div>
+		<!-- Brief 26 PN3: the month's days, its calendar, or its penalties, as one segmented switch. -->
+		<div
+			class="btn-group"
+			role="group"
+			[attr.aria-label]="'att_view' | transloco"
+		>
+			@for (v of views; track v) {
+			<button
+				type="button"
+				class="btn btn-sm"
+				[id]="'att_view_' + v"
+				[class.btn-theme]="view() === v"
+				[class.btn-outline]="view() !== v"
+				[attr.aria-pressed]="view() === v"
+				(click)="view.set(v)"
+			>
+				{{ 'att_view_' + v | transloco }}
+			</button>
+			}
+		</div>
+	</div>
+	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			<select
 				class="form-select w-auto"
@@ -42,6 +71,8 @@
 				id="att_export"
 				[source]="exportSource"
 			/>
+		</div>
+		<div class="d-flex align-items-center flex-wrap gap-2">
 			<!-- Brief 26 N3: leave for someone without a login, applied at once or asked for. -->
 			<button
 				*hasPermission="'attendance.index'"
@@ -51,6 +82,7 @@
 				[disabled]="!g?.people?.length"
 				(click)="openLeave(leaveModal)"
 			>
+				<i class="ri-calendar-event-line"></i>
 				{{ 'att_leave_for' | transloco }}
 			</button>
 			@if (!locked()) {
@@ -66,53 +98,23 @@
 				<i class="ri-fingerprint-line"></i>
 				{{ 'att_bio_open' | transloco }}
 			</button>
+			<!-- Payfix (T A, bug 6): offered only when no location holds the company's lock; its hover says why not. -->
 			<button
 				*hasPermission="'attendance.edit'"
 				type="button"
 				class="btn btn-theme"
 				id="att_lock"
-				[disabled]="busy() || !g || blockers().length > 0"
+				[title]="lockWhy() ? (lockWhy() | transloco: { day: lastDay() }) : ''"
+				[disabled]="busy() || !lockable()"
 				(click)="lock()"
 			>
+				<i class="ri-lock-line"></i>
 				{{ 'att_lock' | transloco }}
 			</button>
 			}
 		</div>
 	</div>
-	<!-- Brief 26 PN3: the month's days, or its penalties. -->
-	<div class="d-flex mb-3 flex-wrap gap-2">
-		<button
-			type="button"
-			class="btn btn-sm"
-			id="att_view_grid"
-			[class.btn-theme]="view() === 'grid'"
-			[class.btn-outline]="view() !== 'grid'"
-			(click)="view.set('grid')"
-		>
-			{{ 'att_view_grid' | transloco }}
-		</button>
-		<button
-			type="button"
-			class="btn btn-sm"
-			id="att_view_calendar"
-			[class.btn-theme]="view() === 'calendar'"
-			[class.btn-outline]="view() !== 'calendar'"
-			(click)="view.set('calendar')"
-		>
-			{{ 'att_view_calendar' | transloco }}
-		</button>
-		<button
-			type="button"
-			class="btn btn-sm"
-			id="att_view_penalties"
-			[class.btn-theme]="view() === 'penalties'"
-			[class.btn-outline]="view() !== 'penalties'"
-			(click)="view.set('penalties')"
-		>
-			{{ 'att_view_penalties' | transloco }}
-		</button>
-	</div>
-	<!-- Brief 26 N8: the days that need an answer before the month can be locked. -->
+	<!-- Brief 26 N8: the days that need an answer before the month can be locked; each day's actions in one row. -->
 	@if (!locked() && blockers().length) {
 	<div
 		class="alert alert-danger"
@@ -124,46 +126,83 @@
 				<tbody>
 					@for (b of blockers(); track b.day) {
 					<tr>
-						<td class="text-nowrap">{{ shortDay(b.day) }}</td>
+						<td class="text-nowrap">{{ dayWords(b.day) }}</td>
 						<td>
 							{{ (b.nobody ? 'att_blocker_nobody' : 'att_blocker_some') | transloco: { n: b.people.length,
 							names: b.names } }}
 						</td>
-						<td class="text-end text-nowrap">
-							@if (b.nobody) {
-							<button
-								*hasPermission="'attendance.edit'"
-								type="button"
-								class="btn btn-sm btn-outline"
-								[id]="'att_blocker_closed_' + b.day"
-								(click)="openClosure(closureModal, b.day)"
-							>
-								{{ 'att_mark_closed' | transloco }}
-							</button>
-							<button
-								*hasPermission="'attendance.edit'"
-								type="button"
-								class="btn btn-sm btn-outline ms-2"
-								[id]="'att_blocker_everyone_' + b.day"
-								(click)="everyonePresent(b.day)"
-							>
-								{{ 'att_everyone_confirm' | transloco }}
-							</button>
-							}
-							<button
-								type="button"
-								class="btn btn-sm btn-outline ms-2"
-								[id]="'att_blocker_open_' + b.day"
-								(click)="openInGrid(b.day)"
-							>
-								{{ 'att_open_day' | transloco }}
-							</button>
+						<td>
+							<div class="d-flex justify-content-end flex-nowrap gap-2">
+								@if (b.nobody) {
+								<button
+									*hasPermission="'attendance.edit'"
+									type="button"
+									class="btn btn-sm btn-outline text-nowrap"
+									[id]="'att_blocker_closed_' + b.day"
+									(click)="openClosure(closureModal, b.day)"
+								>
+									{{ 'att_mark_closed' | transloco }}
+								</button>
+								<button
+									*hasPermission="'attendance.edit'"
+									type="button"
+									class="btn btn-sm btn-outline text-nowrap"
+									[id]="'att_blocker_everyone_' + b.day"
+									(click)="everyonePresent(b.day)"
+								>
+									{{ 'att_everyone_confirm' | transloco }}
+								</button>
+								}
+								<button
+									type="button"
+									class="btn btn-sm btn-outline text-nowrap"
+									[id]="'att_blocker_open_' + b.day"
+									(click)="openInGrid(b.day)"
+								>
+									{{ 'att_open_day' | transloco }}
+								</button>
+							</div>
 						</td>
 					</tr>
 					}
 				</tbody>
 			</table>
 		</div>
+	</div>
+	}
+	<!-- Payfix (T A, bug 6): what holds the company's lock at the other locations, each a step away. -->
+	@if (!locked() && (elsewhere().length || upcoming())) {
+	<div
+		class="alert alert-warning"
+		id="att_elsewhere"
+	>
+		@if (elsewhere().length) {
+		<b class="d-block mb-2">{{ 'att_elsewhere_title' | transloco }}</b>
+		@for (b of elsewhere(); track b.locationId) {
+		<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+			<span>
+				<b>{{ b.name || ('att_elsewhere_other' | transloco) }}</b>
+				· {{ elsewhereLine(b) }}
+			</span>
+			@if (b.name) {
+			<button
+				type="button"
+				class="btn btn-sm btn-outline text-nowrap"
+				[id]="'att_elsewhere_open_' + b.locationId"
+				(click)="locationId.set(b.locationId)"
+			>
+				{{ 'att_elsewhere_open' | transloco }}
+			</button>
+			}
+		</div>
+		} } @if (upcoming()) {
+		<span
+			class="d-block"
+			id="att_upcoming_note"
+		>
+			{{ 'att_upcoming_note' | transloco: { day: lastDay() } }}
+		</span>
+		}
 	</div>
 	} @if (view() === 'calendar') {
 	<app-attendance-calendar
@@ -177,33 +216,60 @@
 		[locationId]="locationId()"
 	/>
 	} @if (view() === 'grid') {
+	<!-- Payfix (G1): the names stay pinned on the left while the days scroll sideways; each day's number over its
+	weekday, on one line each. -->
 	<div class="table-responsive datatable-wrapper border-table mb-2">
-		<table class="all-package theme-table no-footer table-sticky-first table">
+		<table
+			class="theme-table no-footer table-sticky-first table"
+			id="att_grid"
+		>
 			<thead>
 				<tr>
-					<th>{{ 'att_day' | transloco }}</th>
+					<th>{{ 'payroll_col_name' | transloco }}</th>
 					@for (d of days(); track d) {
-					<th class="text-center">{{ dayNumber(d) }}</th>
+					<th
+						class="px-1 text-center"
+						[class.text-danger]="d === today()"
+					>
+						{{ dayNumber(d) }}
+						<small class="d-block fw-normal text-muted">{{ weekday(d) }}</small>
+					</th>
 					}
 				</tr>
 			</thead>
 			<tbody>
 				@for (p of g?.people ?? []; track p.employeeId) {
 				<tr>
-					<td class="text-nowrap">{{ p.name }}</td>
+					<td class="text-nowrap">
+						{{ p.name }} @if (p.code) {
+						<small class="d-block text-muted">{{ p.code }}</small>
+						}
+					</td>
 					@for (d of days(); track d) { @let c = cell(p, d);
-					<td class="p-1 text-center">
+					<td class="px-1 py-1 text-center">
+						@if (c.open) {
 						<button
 							type="button"
 							class="btn btn-sm border-0 p-0"
 							[id]="'att_cell_' + p.employeeId + '_' + d"
-							[title]="p.name + ' · ' + d + (c.waiting ? ' · ' + ('att_waiting' | transloco) : '')"
+							[title]="cellTitle(p, c)"
 							(click)="openDay(dayModal, p, d)"
 						>
-							<span [class]="'badge ' + (c.tone || 'bg-light text-muted border')">
-								{{ c.letter || '·' }}
-							</span>
+							@if (c.letter) {
+							<span [class]="'badge ' + c.tone">{{ c.letter }}</span>
+							} @else {
+							<span class="badge text-muted">&nbsp;</span>
+							}
 						</button>
+						} @else {
+						<span
+							class="text-muted"
+							[id]="'att_cell_' + p.employeeId + '_' + d"
+							[title]="cellTitle(p, c)"
+						>
+							—
+						</span>
+						}
 					</td>
 					}
 				</tr>
@@ -220,7 +286,22 @@
 			</tbody>
 		</table>
 	</div>
-	<small class="text-muted d-block mb-3">{{ 'att_legend' | transloco }}</small>
+	<!-- Payfix (G6): the legend: each letter in its colour, with its words. -->
+	<div
+		class="d-flex align-items-center mb-3 flex-wrap gap-3"
+		id="att_legend"
+	>
+		@for (l of legend; track l.kind) {
+		<span class="small text-nowrap">
+			<span [class]="'badge me-1 ' + l.tone">{{ l.letter }}</span>
+			{{ l.words | transloco }}
+		</span>
+		}
+		<span class="small text-nowrap">
+			<span class="text-muted me-1">—</span>
+			{{ 'att_not_employed' | transloco }}
+		</span>
+	</div>
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -260,7 +341,7 @@
 	>
 		@let f = form(); @if (f) {
 		<div class="modal-header">
-			<h5 class="modal-title">{{ f.person.name }} · {{ f.day }} · {{ f.was }}</h5>
+			<h5 class="modal-title">{{ f.person.name }} · {{ dayWords(f.day) }} · {{ f.was }}</h5>
 			<button
 				type="button"
 				class="btn btn-close"
@@ -397,7 +478,9 @@
 				(click)="modal.dismiss()"
 			></button>
 		</div>
-		<div class="modal-body">
+		<!-- Payfix (REQUEST-23, REQUEST-24): the person first, in the theme's searchable select; then the types with
+		that person's days left, the days in the admin's range calendar, a half day under them, and why. -->
+		<div class="modal-body theme-form theme-form-2">
 			<div class="mb-3">
 				<label
 					class="form-label-title"
@@ -405,86 +488,67 @@
 				>
 					{{ 'pnc_person' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="att_leave_person"
-					[ngModel]="l.employeeId"
-					(ngModelChange)="setLeave({ employeeId: $event })"
+					[data]="peopleChoices()"
+					[value]="l.employeeId"
+					[minCountForSearch]="0"
+					[placeholder]="'att_leave_pick_person' | transloco"
+					[noResultMessage]="'no_data_found' | transloco"
+					(update)="pickLeave('employeeId', $event)"
+				/>
+			</div>
+			<div class="mb-3">
+				<label
+					class="form-label-title"
+					for="att_leave_type"
 				>
-					@for (p of g?.people ?? []; track p.employeeId) {
-					<option [value]="p.employeeId">{{ p.name }}</option>
-					}
-				</select>
+					{{ 'pn_leave_type' | transloco }}
+				</label>
+				<select2
+					class="custom-select keep-case"
+					id="att_leave_type"
+					[data]="typeChoices()"
+					[value]="l.leaveKey"
+					[disabled]="!l.employeeId"
+					[noResultMessage]="'no_data_found' | transloco"
+					(update)="pickLeave('leaveKey', $event)"
+				/>
 			</div>
-			<div class="row g-2 mb-3">
-				<div class="col-md-6">
-					<label
-						class="form-label-title"
-						for="att_leave_type"
-					>
-						{{ 'pn_leave_type' | transloco }}
-					</label>
-					<select
-						class="form-select"
-						id="att_leave_type"
-						[ngModel]="l.leaveKey"
-						(ngModelChange)="setLeave({ leaveKey: $event })"
-					>
-						@for (t of g?.leaveTypes ?? []; track t.key) {
-						<option [value]="t.key">{{ t.name }}</option>
-						}
-					</select>
-				</div>
-				<div class="col-md-6 d-flex align-items-end">
-					<div class="form-check">
-						<input
-							class="form-check-input"
-							type="checkbox"
-							id="att_leave_half"
-							[checked]="l.half"
-							(change)="setLeave({ half: !l.half })"
-						/>
-						<label
-							class="form-check-label"
-							for="att_leave_half"
-						>
-							{{ 'att_leave_half' | transloco }}
-						</label>
-					</div>
-				</div>
-				<div class="col-6">
-					<label
-						class="form-label-title"
-						for="att_leave_from"
-					>
-						{{ 'location_from' | transloco }}
-					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="att_leave_from"
-						[ngModel]="l.from"
-						(ngModelChange)="setLeave({ from: $event })"
-					/>
-				</div>
-				@if (!l.half) {
-				<div class="col-6">
-					<label
-						class="form-label-title"
-						for="att_leave_to"
-					>
-						{{ 'location_to' | transloco }}
-					</label>
-					<input
-						class="form-control"
-						type="date"
-						id="att_leave_to"
-						[ngModel]="l.to"
-						(ngModelChange)="setLeave({ to: $event })"
-					/>
-				</div>
-				}
+			<div class="mb-2">
+				<span class="form-label-title d-block">
+					{{ (l.half ? 'att_leave_day' : 'att_leave_days') | transloco }}
+				</span>
+				<app-period-picker
+					id="att_leave_dates"
+					[choices]="[]"
+					[start]="'custom'"
+					[future]="true"
+					[single]="l.half"
+					[range]="{ from: l.from, to: l.to }"
+					[display]="rangeText"
+					[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+					(picked)="setLeaveDates($event)"
+				/>
 			</div>
+			@if (leaveHalfDays()) {
+			<div class="form-check mb-3">
+				<input
+					class="form-check-input"
+					type="checkbox"
+					id="att_leave_half"
+					[checked]="l.half"
+					(change)="setLeave({ half: !l.half })"
+				/>
+				<label
+					class="form-check-label"
+					for="att_leave_half"
+				>
+					{{ 'att_leave_half' | transloco }}
+				</label>
+			</div>
+			}
 			<div class="mb-2">
 				<label
 					class="form-label-title"
@@ -495,6 +559,7 @@
 				<input
 					class="form-control"
 					id="att_leave_reason"
+					maxlength="300"
 					[ngModel]="l.reason"
 					(ngModelChange)="setLeave({ reason: $event })"
 				/>
@@ -515,7 +580,7 @@
 				type="button"
 				class="btn btn-theme"
 				id="att_leave_save"
-				[disabled]="busy() || !l.employeeId || !l.leaveKey || !l.from || (!l.half && l.to < l.from)"
+				[disabled]="busy() || !l.employeeId || !l.leaveKey || !l.from || l.to < l.from || (l.half && !leaveHalfDays())"
 				(click)="saveLeave()"
 			>
 				{{ (mayEdit() ? 'att_leave_apply' : 'att_leave_ask') | transloco }}

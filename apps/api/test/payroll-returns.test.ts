@@ -273,6 +273,49 @@ describe('payslips (S6)', () => {
 		expect(slip.payslipNo).toBe('PS/26-27/000124');
 	});
 
+	it('lists the rest of the gross and every added line, so the payslip adds up (payfix bug 3)', async () => {
+		// Not edited: arrears and extra day pay are in the gross beside the heads.
+		const plain = row('emp_rahul', 'Rahul', { arrearsPaise: 50_000, extraDayPaise: 70_000 });
+		const before = await build({ runs: [run('2026-10', 'posted', [plain])] }).service.payslip(
+			'2026-10',
+			'emp_rahul',
+		);
+		expect(before.otherEarnings).toEqual([
+			{ key: 'arrears', name: '', paise: 50_000 },
+			{ key: 'extra_day', name: '', paise: 70_000 },
+		]);
+		expect([before.otherDeductions, before.reimbursements]).toEqual([[], []]);
+		// Edited: the lines added on the edit page, each in its section, and the deductions' total with them.
+		const line = (id: string, kind: string, name: string, paise: number) => ({
+			id,
+			kind,
+			name,
+			paise,
+			oneOff: true,
+		});
+		const edited = row('emp_rahul', 'Rahul', {
+			arrearsPaise: 50_000,
+			edits: {
+				heads: {},
+				deductions: {},
+				reasons: {},
+				added: [
+					line('a1', 'taxable', 'Puja sale incentive', 150_000),
+					line('a2', 'reimbursement', 'Bus fare', 12_000),
+					line('a3', 'after_tax', 'Canteen', 30_000),
+				],
+			} as never,
+		});
+		const after = await build({ runs: [run('2026-10', 'posted', [edited])] }).service.payslip(
+			'2026-10',
+			'emp_rahul',
+		);
+		expect(after.otherEarnings).toEqual([{ key: 'added', name: 'Puja sale incentive', paise: 150_000 }]);
+		expect(after.otherDeductions).toEqual([{ name: 'Canteen', paise: 30_000 }]);
+		expect(after.reimbursements).toEqual([{ name: 'Bus fare', paise: 12_000 }]);
+		expect(after.totalDeductionsPaise - before.totalDeductionsPaise).toBe(30_000);
+	});
+
 	it('refuses a month with no run and someone not in it', async () => {
 		const { service } = build();
 		const noRun = service.payslip('2026-05', 'emp_meera');

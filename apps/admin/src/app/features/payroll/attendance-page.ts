@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -18,9 +19,11 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { AttendanceCalendar, type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
+import { leaveChoice, monthChoices, rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel } from './payroll-format';
 
 import type {
@@ -81,25 +84,57 @@ export function currentMonth(now = new Date()): string {
 
 type Person = AttendanceMonthGrid['people'][number];
 
-/** One day's cell in the month grid: its letter, its colour, and whether a change waits on it. */
+/**
+ * One day's cell in the month grid: its letter, its colour, whether a change waits on it, and (payfix) whether it can
+ * be opened: a day before someone joined or after they left is not theirs.
+ */
 export interface GridCell {
 	day: string;
 	letter: string;
 	tone: string;
 	waiting: boolean;
 	record: AttendanceDay | null;
+	/** Payfix (T A, bugs 2 and 8): what the day is, for its hover name and the legend. */
+	kind: GridKind;
+	open: boolean;
 }
 
+/** Payfix: a cell's kind beyond the day's own status: closed, not marked (past), still to come, not on the roll. */
+export type GridKind = DayStatus | 'waiting' | 'closed' | 'unmarked' | 'upcoming' | 'not_employed';
+
 /** The theme's badge colours for each kind of day (AT2's legend). */
-const TONES: Record<DayStatus, string> = {
+const TONES: Record<GridKind, string> = {
 	present: 'bg-success',
 	half: 'bg-warning text-dark',
 	absent: 'bg-danger',
 	leave: 'bg-info text-dark',
 	weekly_off: 'bg-light text-dark border',
-	holiday: 'bg-secondary',
-	incomplete: 'bg-light text-dark border border-warning',
+	// The theme's bg-secondary has no fill: a holiday reads as an outlined H in the calendar's holiday colour.
+	holiday: 'bg-light text-info border border-info',
+	// Marked in, not out yet: filled amber, apart from a change waiting (outlined).
+	incomplete: 'bg-warning text-dark',
+	waiting: 'bg-light text-dark border border-warning',
+	closed: 'bg-dark',
+	unmarked: 'bg-light text-danger border border-danger',
+	upcoming: '',
+	not_employed: '',
 };
+
+/** Payfix (G6): the grid's legend: each kind's letter in its own colour, and its words. */
+export const GRID_LEGEND: readonly { kind: GridKind; letter: string; words: string; tone: string }[] = (
+	[
+		{ kind: 'present', letter: 'P', words: 'att_status_present' },
+		{ kind: 'half', letter: '½', words: 'att_status_half' },
+		{ kind: 'absent', letter: 'A', words: 'att_status_absent' },
+		{ kind: 'leave', letter: 'CL', words: 'att_legend_leave' },
+		{ kind: 'weekly_off', letter: 'WO', words: 'att_status_weekly_off' },
+		{ kind: 'holiday', letter: 'H', words: 'att_status_holiday' },
+		{ kind: 'closed', letter: 'C', words: 'att_cal_kind_closed' },
+		{ kind: 'incomplete', letter: '?', words: 'att_status_incomplete' },
+		{ kind: 'waiting', letter: '?', words: 'att_legend_waiting' },
+		{ kind: 'unmarked', letter: '·', words: 'att_not_marked' },
+	] as const
+).map((l) => ({ ...l, tone: TONES[l.kind] }));
 
 /** The reports the Export menu writes from the month (AT2). */
 export const ATTENDANCE_REPORTS = ['grid', 'late', 'absences', 'leave'] as const;
@@ -116,6 +151,9 @@ export interface DayForm {
 	reason: string;
 	was: string;
 }
+
+/** Today in India, `YYYY-MM-DD`. */
+const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** "10:05" on a day in India, as the instant the API keeps. */
 const instantOf = (day: string, time: string) => (time ? new Date(`${day}T${time}:00+05:30`).toISOString() : null);
@@ -146,6 +184,8 @@ export function fileBase64(file: Blob): Promise<string> {
 		AttendancePenalties,
 		AttendanceCalendar,
 		AdvancedDropdown,
+		PeriodPicker,
+		Select2,
 	],
 	templateUrl: './attendance-page.html',
 })
@@ -163,6 +203,7 @@ export class AttendancePage {
 	readonly report = signal<AttendanceReport>('grid');
 	/** Brief 26 PN3: the month as a grid of days, or its penalties. */
 	readonly view = signal<'grid' | 'calendar' | 'penalties'>('grid');
+	readonly views = ['grid', 'calendar', 'penalties'] as const;
 	readonly reports = ATTENDANCE_REPORTS;
 	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
@@ -211,20 +252,72 @@ export class AttendancePage {
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
 	readonly unmarked = computed(() => (this.grid.data()?.people ?? []).reduce((n, p) => n + p.unmarked, 0));
+	/** Payfix: the day the month was counted to (the server's), else today here. */
+	readonly today = computed(() => this.grid.data()?.today ?? istToday());
+	readonly legend = GRID_LEGEND;
+	/** Payfix (REQUEST-24): a month picked from a list, the newest first: a year back and the month ahead. */
+	readonly monthChoices = computed(() => monthChoices(this.today().slice(0, 7), 12, 1));
+	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 
-	/** AT2: a person's day: their record (a waiting change shown as "?"), else a holiday, a weekly off, or blank. */
+	/**
+	 * AT2: a person's day: their record (a waiting change shown as "?"), else a closure, a holiday or a weekly off;
+	 * payfix (bugs 2 and 8): a closure reads "C", a past day nobody answered "·", a day to come stays blank, and a
+	 * day before the person joined or after they left is not theirs.
+	 */
 	cell(person: Person, day: string): GridCell {
 		const grid = this.grid.data();
 		const record = person.days.find((d) => d.day === day) ?? null;
 		const set = record && (record.inAt || record.markedBy || record.changedBy) ? record : null;
-		if (record?.pending) return { day, letter: '?', tone: TONES.incomplete, waiting: true, record };
-		if (set) return { day, letter: dayLetter(set), tone: TONES[set.status], waiting: false, record: set };
-		if (grid?.holidays.some((h) => h.day === day))
-			return { day, letter: 'H', tone: TONES.holiday, waiting: false, record: null };
-		if (grid?.offDays.includes(day))
-			return { day, letter: 'WO', tone: TONES.weekly_off, waiting: false, record: null };
-		return { day, letter: '', tone: '', waiting: false, record: null };
+		const plain = (kind: GridKind, letter: string, open = true): GridCell => ({
+			day,
+			letter,
+			tone: TONES[kind],
+			waiting: false,
+			record: null,
+			kind,
+			open,
+		});
+		if ((person.joinedOn && day < person.joinedOn) || (person.leftOn && day > person.leftOn))
+			return plain('not_employed', '', false);
+		if (record?.pending)
+			return { day, letter: '?', tone: TONES.waiting, waiting: true, record, kind: 'waiting', open: true };
+		if (set)
+			return {
+				day,
+				letter: dayLetter(set),
+				tone: TONES[set.status],
+				waiting: false,
+				record: set,
+				kind: set.status,
+				open: true,
+			};
+		if (grid?.closures.some((c) => c.day === day)) return plain('closed', 'C');
+		if (grid?.holidays.some((h) => h.day === day)) return plain('holiday', 'H');
+		if (grid?.offDays.includes(day) || grid?.extraDays.some((x) => x.day === day)) return plain('weekly_off', 'WO');
+		if (person.unmarkedDays.includes(day)) return plain('unmarked', '·');
+		return plain('upcoming', '');
 	}
+
+	/** "Thu 19 Nov 2026 · Not marked": a cell's hover name. */
+	cellTitle(person: Person, c: GridCell): string {
+		const t = (key: string) => this.transloco.translate(key);
+		const what = c.waiting
+			? t('att_waiting')
+			: c.record
+				? t(`att_status_${c.record.status}`)
+				: c.kind === 'closed'
+					? t('att_cal_kind_closed')
+					: c.kind === 'upcoming'
+						? t('att_cal_kind_upcoming')
+						: c.kind === 'not_employed'
+							? t('att_not_employed')
+							: t(c.kind === 'unmarked' ? 'att_not_marked' : `att_status_${c.kind}`);
+		return `${person.name} · ${weekdayDate(c.day)} · ${what}`;
+	}
+
+	/** "Mon": the weekday under a day's number in the grid's header. */
+	readonly weekday = (day: string) =>
+		this.transloco.translate(`payroll_weekday_${new Date(`${day}T00:00:00Z`).getUTCDay()}`);
 
 	/** "CL 1 · SL 2". */
 	leaveLine(person: Person): string {
@@ -277,8 +370,12 @@ export class AttendancePage {
 				header: [t('payroll_col_name'), t('date'), t('att_day')],
 				rows: grid.people.flatMap((p) =>
 					this.days()
-						.filter((d) => this.cell(p, d).letter === 'A' || (p.unmarkedDays.includes(d) && d <= today))
-						.map((d) => [p.name, d, this.cell(p, d).letter ? t('att_status_absent') : t('att_not_marked')]),
+						.filter((d) => this.cell(p, d).kind === 'absent' || (p.unmarkedDays.includes(d) && d <= today))
+						.map((d) => [
+							p.name,
+							d,
+							this.cell(p, d).kind === 'absent' ? t('att_status_absent') : t('att_not_marked'),
+						]),
 				),
 			};
 		}
@@ -325,8 +422,50 @@ export class AttendancePage {
 		});
 	});
 
+	/**
+	 * Payfix (T A, bug 6): the lock is the whole company's month, so the page offers it only when no location holds it:
+	 * the other locations with days still to answer, changes waiting or days incomplete, each a link to its month.
+	 */
+	readonly elsewhere = computed(() =>
+		(this.grid.data()?.lockBlockers ?? []).filter(
+			(b) => b.locationId !== this.locationId() && b.unmarked + b.waiting + b.incomplete > 0,
+		),
+	);
+	/** Days with no answer yet still to come anywhere: the month locks once each has one (after its last day). */
+	readonly upcoming = computed(() => (this.grid.data()?.lockBlockers ?? []).reduce((n, b) => n + b.upcoming, 0));
+	readonly lockable = computed(() => {
+		const g = this.grid.data();
+		return (
+			!!g &&
+			!g.lockedAt &&
+			!this.blockers().length &&
+			g.lockBlockers.every((b) => b.unmarked + b.upcoming + b.waiting + b.incomplete === 0)
+		);
+	});
+	/** Why Lock is off, for its hover name. */
+	readonly lockWhy = computed(() => {
+		if (this.lockable()) return '';
+		const g = this.grid.data();
+		const here = g?.lockBlockers.find((b) => b.locationId === this.locationId());
+		if (this.blockers().length || here?.waiting || here?.incomplete) return 'att_lock_why_here';
+		return this.elsewhere().length ? 'att_lock_why_elsewhere' : 'att_lock_why_upcoming';
+	});
+	readonly lastDay = computed(() => weekdayDate(this.days().at(-1) ?? ''));
+
+	/** "1 day not marked · 2 changes waiting" for another location. */
+	elsewhereLine(b: AttendanceMonthGrid['lockBlockers'][number]): string {
+		const t = (key: string, n: number) => this.transloco.translate(key, { n });
+		return [
+			b.unmarked ? t('att_elsewhere_unmarked', b.unmarked) : '',
+			b.waiting ? t('att_elsewhere_waiting', b.waiting) : '',
+			b.incomplete ? t('att_elsewhere_incomplete', b.incomplete) : '',
+		]
+			.filter(Boolean)
+			.join(' · ');
+	}
+
 	async lock(): Promise<void> {
-		if (this.blockers().length) return;
+		if (!this.lockable()) return;
 		this.busy.set(true);
 		try {
 			await firstValueFrom(this.gateway.lock(this.month()));
@@ -343,12 +482,45 @@ export class AttendancePage {
 	/* ------------------------------------------------------------ brief 26 N3: leave for someone else */
 
 	readonly leave = signal<LeaveForm | null>(null);
+	/** Payfix (REQUEST-23): the person picked's leave left by type, for the type list. */
+	readonly personLeave = injectQuery(() => {
+		const id = this.leave()?.employeeId ?? '';
+		return {
+			queryKey: ATTENDANCE_KEYS.personLeave(id),
+			queryFn: () => firstValueFrom(this.gateway.personLeave(id)),
+			enabled: !!id,
+		};
+	});
+	/** Payfix (REQUEST-24): the people of the store, for the theme's searchable select. */
+	readonly peopleChoices = computed(() =>
+		(this.grid.data()?.people ?? []).map((p) => ({
+			value: p.employeeId,
+			label: p.code ? `${p.name} · ${p.code}` : p.name,
+		})),
+	);
+	/** The store's leave types, each with the person's days left and what already waits. */
+	readonly typeChoices = computed(() => {
+		const left = this.personLeave.data()?.leave ?? [];
+		const t = (key: string, params: Record<string, unknown>) => this.transloco.translate(key, params);
+		return (this.grid.data()?.leaveTypes ?? []).map((type) => ({
+			value: type.key,
+			label: leaveChoice(type, left.find((l) => l.key === type.key) ?? null, t),
+		}));
+	});
+	/** Whether the type picked takes half days (unknown until the person's leave is read: offered). */
+	readonly leaveHalfDays = computed(() => {
+		const l = this.leave();
+		return this.personLeave.data()?.leave.find((x) => x.key === l?.leaveKey)?.halfDays ?? true;
+	});
+	readonly rangeText = (from: string, to: string) => rangeWords(from, to);
 
 	openLeave(template: TemplateRef<unknown>): void {
 		const g = this.grid.data();
-		const first = this.days()[0] ?? '';
+		// The first day of the month, or today in the month still running.
+		const today = this.today();
+		const first = today.slice(0, 7) === this.month() ? today : (this.days()[0] ?? '');
 		this.leave.set({
-			employeeId: g?.people[0]?.employeeId ?? '',
+			employeeId: '',
 			leaveKey: g?.leaveTypes[0]?.key ?? '',
 			from: first,
 			to: first,
@@ -356,6 +528,16 @@ export class AttendancePage {
 			reason: '',
 		});
 		this.modal = this.modals.open(template, { centered: true });
+	}
+
+	/** Payfix: a person or type picked in the searchable select. */
+	pickLeave(field: 'employeeId' | 'leaveKey', event: Select2UpdateEvent): void {
+		this.setLeave({ [field]: event.value === null || event.value === undefined ? '' : String(event.value) });
+	}
+
+	/** Payfix: the days picked in the admin's date-range calendar (one day for a half day). */
+	setLeaveDates(choice: PeriodChoice): void {
+		this.setLeave({ from: choice.from ?? '', to: choice.to ?? '' });
 	}
 
 	/* ------------------------------------------------------------------ brief 26 B1: the biometric machine's report */
@@ -444,7 +626,13 @@ export class AttendancePage {
 	}
 
 	setLeave(patch: Partial<LeaveForm>): void {
-		this.leave.update((l) => (l ? { ...l, ...patch } : l));
+		this.leave.update((l) => {
+			if (!l) return l;
+			const next = { ...l, ...patch };
+			// A half day is one day; a type without half days takes whole days.
+			if (next.half) next.to = next.from;
+			return next;
+		});
 	}
 
 	async saveLeave(): Promise<void> {
@@ -635,6 +823,8 @@ export class AttendancePage {
 	}
 
 	readonly shortDay = (day: string) => shortDate(day);
+	/** "Thu, 19 Nov 2026": a day in the pop-ups' titles. */
+	readonly dayWords = (day: string) => weekdayDate(day);
 
 	readonly form = signal<DayForm | null>(null);
 
@@ -642,6 +832,7 @@ export class AttendancePage {
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
 		if (this.locked() && !this.mayEdit()) return;
 		const c = this.cell(person, day);
+		if (!c.open) return;
 		const r = c.record;
 		this.form.set({
 			person,
@@ -651,15 +842,17 @@ export class AttendancePage {
 			inTime: r?.inAt ? istTime(r.inAt) : '',
 			outTime: r?.outAt ? istTime(r.outAt) : '',
 			reason: '',
-			// What the grid shows: the day's own status, else its holiday or weekly off, else not marked.
+			// What the grid shows: the day's own status, else its closure, holiday or weekly off, else not marked.
 			was: this.transloco.translate(
 				r
 					? `att_status_${r.status}`
-					: c.letter === 'H'
-						? 'att_status_holiday'
-						: c.letter === 'WO'
-							? 'att_status_weekly_off'
-							: 'att_not_marked',
+					: c.kind === 'closed'
+						? 'att_cal_kind_closed'
+						: c.kind === 'holiday' || c.kind === 'weekly_off'
+							? `att_status_${c.kind}`
+							: c.kind === 'upcoming'
+								? 'att_cal_kind_upcoming'
+								: 'att_not_marked',
 			),
 		});
 		this.modal = this.modals.open(template, { centered: true });

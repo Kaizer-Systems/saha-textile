@@ -55,15 +55,17 @@
 		</button>
 	</div>
 	@if (tab() === 'hours') {
+	<!-- Payfix (REQUEST-24): the two cards one above the other, so every time and number shows whole at 1440 px;
+	     the tables size their columns to what they hold, the headers on one line. -->
 	<div class="row g-3">
-		<div class="col-xl-6">
+		<div class="col-12">
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header option-title">
 						<h5>{{ 'location_open' | transloco }}</h5>
 					</div>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th>{{ 'location_day' | transloco }}</th>
@@ -118,7 +120,7 @@
 				</div>
 			</div>
 		</div>
-		<div class="col-xl-6">
+		<div class="col-12">
 			<div class="card">
 				<div class="card-body">
 					<div class="title-header option-title d-flex justify-content-between align-items-center">
@@ -136,14 +138,14 @@
 						}
 					</div>
 					<div class="table-responsive datatable-wrapper border-table">
-						<table class="all-package theme-table no-footer table">
+						<table class="all-package theme-table no-footer table-fit table">
 							<thead>
 								<tr>
 									<th>{{ 'location_shift' | transloco }}</th>
 									<th>{{ 'location_from' | transloco }}</th>
 									<th>{{ 'location_to' | transloco }}</th>
-									<th>{{ 'emp_shift_full_day' | transloco }}</th>
-									<th>{{ 'emp_shift_grace' | transloco }}</th>
+									<th>{{ 'location_shift_full_day_short' | transloco }}</th>
+									<th>{{ 'location_shift_grace_short' | transloco }}</th>
 									<th></th>
 								</tr>
 							</thead>

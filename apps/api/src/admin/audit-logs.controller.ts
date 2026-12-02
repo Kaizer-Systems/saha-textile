@@ -52,4 +52,14 @@ export class AuditLogsController {
 	people() {
 		return this.auditLogs.people();
 	}
+
+	@Get('records')
+	@RequirePermissions('audit.index')
+	@ApiOperation({
+		operationId: 'auditLogRecords',
+		summary: 'The employees and locations records are about, by name, so the trail shows names (REQUEST-24)',
+	})
+	records() {
+		return this.auditLogs.records();
+	}
 }

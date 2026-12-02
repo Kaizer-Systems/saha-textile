@@ -5,8 +5,11 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from './attendance.gateway';
+
+import type { Observable } from 'rxjs';
 
 /** Attendance day by day (brief 26 AT1-AT3): a person's own days, a store's month, changes and the lock. */
 
@@ -159,6 +162,40 @@ describe('the attendance gateway', () => {
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/biometric`);
 		expect(post.request.body).toEqual(write);
 		post.flush({});
+		http.verify();
+	});
+});
+
+describe('the attendance gateway’s refusals and someone’s leave (payfix)', () => {
+	it('keeps the global error message out of every call whose page explains a refusal (bug 5)', () => {
+		const { gateway, http } = setUp();
+		const ask = { leaveKey: 'CL', from: '2026-12-01', to: '2026-12-01', half: false, reason: '' };
+		const calls: (() => Observable<unknown>)[] = [
+			() => gateway.me(),
+			() => gateway.markIn(),
+			() => gateway.markOut(),
+			() => gateway.askLeave(ask),
+			() => gateway.change('amit', '2026-11-07', { status: 'present' } as never),
+			() => gateway.lock('2026-11'),
+			() => gateway.leaveFor('amit', ask),
+			() => gateway.markDay('2026-11-26', { kind: 'closed' } as never),
+			() => gateway.unmarkDay('loc_b', '2026-11-26'),
+			() => gateway.biometric({} as never),
+		];
+		for (const call of calls) {
+			call().subscribe();
+			const [req] = http.match(() => true);
+			expect(req?.request.context.get(QUIET_ERRORS)).toBe(true);
+			req?.flush({});
+		}
+		http.verify();
+	});
+
+	it('reads someone’s leave left by type, keyed by the person', () => {
+		expect(ATTENDANCE_KEYS.personLeave('emp_a')).toEqual(['attendance', 'person-leave', 'emp_a']);
+		const { gateway, http } = setUp();
+		gateway.personLeave('emp a').subscribe();
+		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/leave/emp%20a`).flush({});
 		http.verify();
 	});
 });

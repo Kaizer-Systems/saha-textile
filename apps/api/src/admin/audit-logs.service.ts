@@ -1,8 +1,13 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { type AuditLogListQuery, type AuditLogListResponse, toAuditLogEntry } from '@saha-textile/contracts';
-import type { AdminUserRepository, AuditLogRepository } from '@saha-textile/core-domain';
+import type {
+	AdminUserRepository,
+	AuditLogRepository,
+	EmployeeRepository,
+	LocationRepository,
+} from '@saha-textile/core-domain';
 
-import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY } from '../infra/tokens';
+import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, EMPLOYEE_REPOSITORY, LOCATION_REPOSITORY } from '../infra/tokens';
 
 /** How the admin names a person: display name, else username, else email, else the id. */
 const nameOf = (u: { id: string; displayName?: string; username: string | null; email: string | null }) =>
@@ -29,7 +34,26 @@ export class AuditLogsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'> | null = null,
+		// Payfix (REQUEST-24): the employees and locations a record is about, so the trail names them, not their ids.
+		@Optional()
+		@Inject(EMPLOYEE_REPOSITORY)
+		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
 	) {}
+
+	/**
+	 * Payfix (REQUEST-24): every employee and location by name, so the trail shows "Ananya Chatterjee · 19 Nov 2026"
+	 * where a record's id was. Names only: reading them writes nothing, unlike the employees list's full view.
+	 */
+	async records(): Promise<{ id: string; name: string }[]> {
+		const [employees, locations] = await Promise.all([
+			this.employees ? this.employees.list() : [],
+			this.locations ? this.locations.list() : [],
+		]);
+		return [...employees, ...locations].map((r) => ({ id: r.id, name: r.name }));
+	}
 
 	/** Brief 26 AU1: everyone who can appear in the trail, by name, for the Who picker. */
 	async people(): Promise<{ id: string; name: string }[]> {

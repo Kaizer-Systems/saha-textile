@@ -1,4 +1,4 @@
-import { Component, type OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, type OnInit, computed, inject, input, output, signal } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import {
@@ -83,6 +83,24 @@ export class PeriodPicker implements OnInit {
 	/** The days a choice covers, shown beside it in the menu ("24 Oct – 23 Nov 2026"); none by default. */
 	readonly hint = input<(preset: PeriodPreset) => string | null>(() => null);
 
+	/** Payfix (REQUEST-24): days after today may be picked (leave asked ahead, holidays to come). */
+	readonly future = input(false);
+	/** Payfix: one click picks a single day (a holiday, the day pay left the bank). */
+	readonly single = input(false);
+	/** Payfix: the range (or the day, from = to) the field shows and opens on, `YYYY-MM-DD`. */
+	readonly range = input<{ from: string; to: string } | null>(null);
+	/** Payfix: how a range reads on the anchor, in the admin's dates; the two days as kept by default. */
+	readonly display = input<((from: string, to: string) => string) | null>(null);
+	/** Payfix: the anchor's look: a small link by default, a form box (`form-select`) in a form or a toolbar. */
+	readonly anchorClass = input('txt-primary d-inline-block small mt-2');
+	/** Payfix: a month to pick (`YYYY-MM`) in place of a period: the choices, the one shown and its name. */
+	readonly months = input<readonly string[]>([]);
+	readonly monthValue = input('');
+	readonly monthName = input<(month: string) => string>((month) => month);
+	readonly month = output<string>();
+	/** The periods offered: none while months are offered instead. */
+	readonly presets = computed(() => (this.months().length ? [] : this.choices()));
+
 	/** Emits only a complete dashboard choice, so a tile never asks for half a custom range. */
 	readonly changed = output<DashboardPeriodQuery>();
 	/** Every complete choice, whatever the list of choices. */
@@ -96,7 +114,7 @@ export class PeriodPicker implements OnInit {
 	/** The last day that can be picked: today, and no further than the API's limit from the start. */
 	readonly isDateDisabled = (date: { year: number; month: number; day: number }): boolean => {
 		const candidate = new Date(date.year, date.month - 1, date.day);
-		if (candidate > new Date()) return true;
+		if (!this.future() && candidate > new Date()) return true;
 		const from = this.fromDate();
 		if (!from || this.toDate()) return false;
 		const limit = new Date(from.year, from.month - 1 + CUSTOM_RANGE_MAX_MONTHS, from.day);
@@ -107,6 +125,17 @@ export class PeriodPicker implements OnInit {
 
 	ngOnInit(): void {
 		this.selected.set(this.start());
+		const range = this.range();
+		if (range) {
+			this.fromDate.set(NgbDate.from(this.formatter.parse(range.from)));
+			this.toDate.set(NgbDate.from(this.formatter.parse(range.to)));
+		}
+	}
+
+	/** Payfix: a month picked from the list. */
+	chooseMonth(month: string, dropdown: NgbDropdown): void {
+		this.month.emit(month);
+		dropdown.close();
 	}
 
 	/** The choice goes out to every listener that can take it: the dashboard only knows its own six. */
@@ -116,11 +145,16 @@ export class PeriodPicker implements OnInit {
 	}
 
 	label(): string {
+		if (this.months().length) return this.monthName()(this.monthValue());
 		const from = this.fromDate();
 		const to = this.toDate();
-		return this.selected() === 'custom' && from && to
-			? `${this.formatter.format(from)} – ${this.formatter.format(to)}`
-			: '';
+		if (this.selected() !== 'custom') return '';
+		// A field shows the range its page holds; otherwise the one picked here.
+		const range = this.range();
+		const [a, b] = range ? [range.from, range.to] : [this.formatter.format(from), this.formatter.format(to)];
+		if (!a || !b) return '';
+		const display = this.display();
+		return display ? display(a, b) : `${a} – ${b}`;
 	}
 
 	choose(preset: PeriodPreset, dropdown: NgbDropdown): void {
@@ -133,6 +167,14 @@ export class PeriodPicker implements OnInit {
 	}
 
 	onDateSelection(date: NgbDate, dropdown: NgbDropdown): void {
+		if (this.single()) {
+			this.fromDate.set(date);
+			this.toDate.set(date);
+			const day = this.formatter.format(date);
+			this.emit({ period: 'custom', from: day, to: day });
+			dropdown.close();
+			return;
+		}
 		const from = this.fromDate();
 		if (from && !this.toDate() && !date.before(from)) {
 			this.toDate.set(date);

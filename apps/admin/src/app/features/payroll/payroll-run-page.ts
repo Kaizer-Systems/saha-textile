@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -16,8 +16,10 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { askConfirm, askYesNo } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
 import { currentMonth } from './attendance-page';
+import { monthChoices, rangeWords } from './attendance-words';
 import { yearOf } from './employees-page';
 import { monthLabel } from './payroll-format';
 import { stateName } from './payroll-rules-page';
@@ -67,13 +69,18 @@ export function payingFrom(chart: ChartOfAccounts): { id: string; name: string }
 
 const istToday = (): string => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
+/** Payfix (T A, bug 4): the month a link names (`YYYY-MM`), else this month. */
+export function monthAsked(asked: string | null): string {
+	return asked && /^\d{4}-\d{2}$/.test(asked) ? asked : currentMonth();
+}
+
 /**
  * A month's payroll run (accounts brief S5): prepared from locked attendance, approved by someone who may lock the
  * books, posted as one payroll journal per location, then paid from a bank ledger.
  */
 @Component({
 	selector: 'app-payroll-run-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
 	templateUrl: './payroll-run-page.html',
 })
 export class PayrollRunPage {
@@ -88,7 +95,17 @@ export class PayrollRunPage {
 	readonly steps = PAYROLL_STEPS;
 	readonly icon = payrollStepIcon;
 	readonly money = rupees;
-	readonly month = signal(currentMonth());
+	private readonly route = inject(ActivatedRoute);
+	/**
+	 * The run's month: the one a link names (payfix, T A bug 4: back from a payslip's edit page, the run being
+	 * edited, not this month), else this month.
+	 */
+	readonly month = signal(monthAsked(this.route.snapshot.queryParamMap.get('month')));
+	/** Payfix (REQUEST-24): the months offered in the admin's period picker, a year back and this month. */
+	readonly monthChoices = computed(() => monthChoices(currentMonth(), 12, 0));
+	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	/** A day in the admin's words, for the paid-on pickers. */
+	readonly dayText = (from: string) => rangeWords(from, from);
 	/** The title's month in words, "December 2026" (browser check, 2 Dec). */
 	readonly monthWords = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly busy = signal(false);
@@ -117,6 +134,11 @@ export class PayrollRunPage {
 		return chart ? payingFrom(chart) : [];
 	});
 	readonly totals = computed(() => payrollTotals(this.run.data()?.rows ?? []));
+
+	/** Payfix: the day the pay (or the bonus) left the bank, picked in the admin's calendar. */
+	pickPaidOn(target: 'run' | 'bonus', choice: PeriodChoice): void {
+		(target === 'run' ? this.paidOn : this.bonusPaidOn).set(choice.from ?? '');
+	}
 
 	readonly stateName = stateName;
 	/** BN1: the month's financial year, its bonus, and the bank and day it is paid from. */

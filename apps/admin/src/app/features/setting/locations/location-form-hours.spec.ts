@@ -65,7 +65,7 @@ async function location() {
 
 describe('a location’s days, hours and shifts (N4)', () => {
 	it('shows the details first, and the days and hours on their own tab', async () => {
-		const { page, find, settle } = await location();
+		const { fixture, page, find, settle } = await location();
 		const details = find<HTMLButtonElement>('#location_tab_details') as HTMLButtonElement;
 		const hours = find<HTMLButtonElement>('#location_tab_hours') as HTMLButtonElement;
 		expect([page.tab(), details.classList.contains('btn-theme'), find('#location_open_1')]).toEqual([
@@ -79,6 +79,17 @@ describe('a location’s days, hours and shifts (N4)', () => {
 			'hours',
 			true,
 			false,
+		]);
+		// Payfix (REQUEST-24): both tables size their columns to what they hold, the shift headers short, on one line.
+		const tables = [...(fixture.nativeElement as HTMLElement).querySelectorAll('table')];
+		expect(tables.map((t) => t.classList.contains('table-fit'))).toEqual([true, true]);
+		expect([...(tables[1]?.querySelectorAll('th') ?? [])].map((th) => th.textContent?.trim())).toEqual([
+			'location_shift',
+			'location_from',
+			'location_to',
+			'location_shift_full_day_short',
+			'location_shift_grace_short',
+			'',
 		]);
 		details.click();
 		await settle();

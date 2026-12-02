@@ -154,10 +154,13 @@ AttendanceDaySchema.index({ employeeId: 1, day: 1 });
 AttendanceDaySchema.index({ locationId: 1, day: 1 });
 export const AttendanceDayModel = reuse('AttendanceDay', AttendanceDaySchema);
 
-/** Brief 26 PN3: one person's month of penalty corrections and what the lock took. */
+/**
+ * Brief 26 PN3: one person's month of penalty corrections and what the lock took. `minimize: false` keeps empty
+ * objects (a lock that took no leave keeps `taken.leaveByType: {}`), which the contract reads back (payfix bug 1).
+ */
 const PenaltyMonthSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true } },
-	{ ...loose, collection: COLLECTION_NAMES.PenaltyMonth },
+	{ ...loose, collection: COLLECTION_NAMES.PenaltyMonth, minimize: false },
 );
 PenaltyMonthSchema.index({ month: 1, employeeId: 1 });
 PenaltyMonthSchema.index({ 'corrections.status': 1, locationId: 1 });

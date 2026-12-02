@@ -785,3 +785,94 @@ describe('attendance in the audit trail (AT3, AU1)', () => {
 		});
 	});
 });
+
+describe('a month still running, and what holds the lock (payfix T A, bugs 2 and 6)', () => {
+	it('counts the month so far: days to come are upcoming, never unmarked, and today is open until marked', async () => {
+		const { service } = build({ access: { maySeeAll: true } });
+		await service.markIn(staff('priya'), at('10:00'));
+		await service.change(accountant, 'amit', '2026-11-03', present);
+		const grid = await service.grid(accountant, '2026-11', 'loc_gariahat', at('12:00'));
+		expect(grid.today).toBe('2026-11-25');
+		const [priya, amit] = grid.people;
+		expect(priya).toMatchObject({ code: '', joinedOn: '2025-01-01', leftOn: null });
+		for (const p of grid.people) expect(p.unmarkedDays.every((d) => d < '2026-11-25')).toBe(true);
+		expect(amit?.unmarkedDays).toContain('2026-11-24');
+		expect(amit?.unmarkedDays).not.toContain('2026-11-03');
+		expect(amit?.unmarked).toBe(priya ? priya.unmarked - 1 : -1);
+		// The days to come wait for their day; the lock still needs every one of them answered.
+		const here = grid.lockBlockers.find((b) => b.locationId === 'loc_gariahat');
+		expect(here).toEqual({
+			locationId: 'loc_gariahat',
+			name: 'Gariahat store',
+			unmarked: (priya?.unmarked ?? 0) + (amit?.unmarked ?? 0),
+			// Priya: the 26th, 27th, 28th and 30th; Amit: today as well.
+			upcoming: 9,
+			waiting: 0,
+			incomplete: 1,
+		});
+		expect(grid.lockBlockers.map((b) => [b.locationId, b.name])).toEqual([
+			['loc_far', 'Far store'],
+			['loc_gariahat', 'Gariahat store'],
+		]);
+	});
+
+	it('names only the stores in the user’s charge, counts changes waiting, and holds nothing once locked', async () => {
+		const { service } = build();
+		await service.change(manager, 'amit', '2026-11-04', present);
+		const grid = await service.grid(manager, '2026-11', 'loc_gariahat', at('12:00'));
+		expect(grid.lockBlockers.map((b) => [b.locationId, b.name, b.waiting])).toEqual([
+			['loc_far', '', 0],
+			['loc_gariahat', 'Gariahat store', 1],
+		]);
+		const locked = build({ month: NOV() });
+		expect((await locked.service.grid(manager, '2026-11', 'loc_gariahat', at('12:00'))).lockBlockers).toEqual([]);
+		// With every day answered and nothing waiting, no location holds the lock.
+		const unknown = build({ access: { maySeeAll: true } });
+		PEOPLE.push(person('lost', { locationId: 'loc_lost', joinedOn: '2026-11-30' }));
+		try {
+			const lost = await unknown.service.grid(
+				accountant,
+				'2026-11',
+				'loc_lost',
+				new Date('2026-12-05T06:00:00Z'),
+			);
+			expect(lost.lockBlockers.find((b) => b.locationId === 'loc_lost')).toMatchObject({
+				name: 'loc_lost',
+				unmarked: 1,
+				upcoming: 0,
+			});
+		} finally {
+			PEOPLE.pop();
+		}
+	});
+});
+
+describe('someone’s leave left, for applying leave for them (payfix, REQUEST-23)', () => {
+	it('lists each type’s days left and what already waits, for a person at a store in the user’s charge', async () => {
+		const { service } = build();
+		await service.askLeave(
+			staff('priya'),
+			{
+				leaveKey: 'CL',
+				from: '2026-12-01',
+				to: '2026-12-02',
+				half: false,
+				reason: '',
+			},
+			at('12:00'),
+		);
+		const leave = await service.personLeave(manager, 'priya', at('12:00'));
+		expect(leave.employeeId).toBe('priya');
+		expect(leave.leave.find((l) => l.key === 'CL')).toMatchObject({ left: 8 + 2, waiting: 2, halfDays: true });
+		expect((await service.summary(staff('priya'), at('12:00'))).leave.find((l) => l.key === 'CL')?.waiting).toBe(2);
+		await expect(service.personLeave(manager, 'far', at('12:00'))).rejects.toSatisfy((e) => status(e) === 403);
+		await expect(service.personLeave(manager, 'gone', at('12:00'))).rejects.toSatisfy((e) => status(e) === 404);
+		await expect(service.personLeave(manager, 'nobody')).rejects.toSatisfy((e) => status(e) === 404);
+	});
+
+	it('hands the route to the service with the signed-in person', () => {
+		const service = { personLeave: vi.fn() };
+		new AttendanceDaysController(service as never).personLeave('amit', manager);
+		expect(service.personLeave).toHaveBeenCalledWith(manager, 'amit');
+	});
+});

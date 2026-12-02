@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -14,6 +15,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
@@ -111,6 +113,7 @@ const grid = (over: Partial<AttendanceMonthGrid> = {}): AttendanceMonthGrid => (
 	closures: [],
 	extraDays: [],
 	lockedAt: null,
+	lockBlockers: [],
 	...over,
 });
 const STORES = [
@@ -150,6 +153,15 @@ async function attendance(options: Options = {}) {
 		unmarkDay: vi.fn(() => of({})),
 		markEveryone: vi.fn(() => of({})),
 		leaveFor: vi.fn(() => of([])),
+		personLeave: vi.fn((employeeId: string) =>
+			of({
+				employeeId,
+				leave: [
+					{ key: 'EL', name: 'Earned leave', left: 12, waiting: 0, halfDays: false, noticeDays: 7 },
+					{ key: 'CL', name: 'Casual leave', left: 5, waiting: 1.5, halfDays: true, noticeDays: null },
+				],
+			}),
+		),
 		...options.gateway,
 	};
 	TestBed.configureTestingModule({
@@ -214,7 +226,8 @@ async function attendance(options: Options = {}) {
 	// The Export menu is its own component; this page hands it the source.
 	TestBed.overrideComponent(AttendancePage, {
 		// The Export menu and the Penalties tab are their own components; this page hands them what they show.
-		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown] },
+		// Payfix: the theme's searchable select and the admin's period picker likewise.
+		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown, Select2, PeriodPicker] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.bare) TestBed.overrideComponent(AttendancePage, { set: { template: '' } });
@@ -289,9 +302,14 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		expect(gateway.grid).toHaveBeenLastCalledWith('2026-11', 'loc_s');
 		// The first store is taken only while none is picked.
 		expect(page.locationId()).toBe('loc_s');
-		const month = find<HTMLInputElement>('#att_month') as HTMLInputElement;
-		month.value = '2026-10';
-		month.dispatchEvent(new Event('input'));
+		// Payfix: the month is picked from the admin's period picker's month list, a year back and one ahead.
+		expect(page.monthChoices()).toHaveLength(14);
+		expect([page.monthChoices()[0], page.monthChoices()[1], page.monthName('2026-10')]).toEqual([
+			'2026-12',
+			'2026-11',
+			'October 2026',
+		]);
+		page.month.set('2026-10');
 		await settle();
 		expect(gateway.grid).toHaveBeenLastCalledWith('2026-10', 'loc_s');
 		expect(page.days()).toHaveLength(31);
@@ -325,6 +343,8 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			tone: 'bg-success',
 			waiting: false,
 			record: ASHA.days[0],
+			kind: 'present',
+			open: true,
 		});
 		expect([cell('2026-11-03').letter, cell('2026-11-03').tone]).toEqual(['A', 'bg-danger']);
 		expect([cell('2026-11-04').letter, cell('2026-11-04').tone]).toEqual(['CL', 'bg-info text-dark']);
@@ -334,30 +354,45 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			tone: 'bg-light text-dark border border-warning',
 			waiting: true,
 			record: ASHA.days[3],
+			kind: 'waiting',
+			open: true,
 		});
-		expect(cell('2026-11-06')).toEqual({ day: '2026-11-06', letter: '', tone: '', waiting: false, record: null });
-		expect([cell('2026-11-09').letter, cell('2026-11-09').tone]).toEqual([
-			'?',
-			'bg-light text-dark border border-warning',
-		]);
+		// A past day nobody marked needs an answer; a day nobody has marked yet that is not listed is still to come.
+		expect(cell('2026-11-06')).toEqual({
+			day: '2026-11-06',
+			letter: '·',
+			tone: 'bg-light text-danger border border-danger',
+			waiting: false,
+			record: null,
+			kind: 'unmarked',
+			open: true,
+		});
+		expect([cell('2026-11-28').letter, cell('2026-11-28').kind]).toEqual(['', 'upcoming']);
+		expect([cell('2026-11-09').letter, cell('2026-11-09').tone]).toEqual(['?', 'bg-warning text-dark']);
 		expect([cell('2026-11-10').letter, cell('2026-11-10').tone]).toEqual(['½', 'bg-warning text-dark']);
 		expect(cell('2026-11-14')).toEqual({
 			day: '2026-11-14',
 			letter: 'H',
-			tone: 'bg-secondary',
+			tone: 'bg-light text-info border border-info',
 			waiting: false,
 			record: null,
+			kind: 'holiday',
+			open: true,
 		});
 		expect([cell('2026-11-08').letter, cell('2026-11-08').tone]).toEqual(['WO', 'bg-light text-dark border']);
 		const button = (day: string) => find(`#att_cell_emp_1_${day}`) as HTMLButtonElement;
 		expect([button('2026-11-05').title, text(button('2026-11-05'))]).toEqual([
-			'Asha Das · 2026-11-05 · att_waiting',
+			'Asha Das · Thu, 5 Nov 2026 · att_waiting',
 			'?',
 		]);
-		expect([button('2026-11-06').title, text(button('2026-11-06'))]).toEqual(['Asha Das · 2026-11-06', '·']);
+		expect([button('2026-11-06').title, text(button('2026-11-06'))]).toEqual([
+			'Asha Das · Fri, 6 Nov 2026 · att_not_marked',
+			'·',
+		]);
 		const classes = (day: string) => [...(button(day).querySelector('span')?.classList ?? [])].sort();
-		expect(classes('2026-11-06')).toEqual(['badge', 'bg-light', 'border', 'text-muted']);
+		expect(classes('2026-11-06')).toEqual(['badge', 'bg-light', 'border', 'border-danger', 'text-danger']);
 		expect(classes('2026-11-02')).toEqual(['badge', 'bg-success']);
+		expect(classes('2026-11-28')).toEqual(['badge', 'text-muted']);
 		// Before the month is read, a day with no record is blank.
 		const loading = await attendance({ grid: null });
 		expect(loading.page.cell(RAFIQ, '2026-11-14').letter).toBe('');
@@ -373,7 +408,7 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			['Rafiq Ali', '26', '—', '0', '0', '0'],
 		]);
 		expect([page.unmarked(), page.dayNumber('2026-11-09')]).toEqual([3, 9]);
-		expect(text(find('#att_month + select + small'))).toBe('att_month_open');
+		expect(text(find('#att_month_state'))).toBe('att_month_open');
 	});
 
 	it('writes the month grid for the Export menu, or nothing before the month is read', async () => {
@@ -389,7 +424,19 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			],
 		});
 		expect(source?.header).toEqual(['payroll_col_name', ...Array.from({ length: 30 }, (_, i) => String(i + 1))]);
-		expect(source?.rows[0]?.slice(0, 11)).toEqual(['Asha Das', 'WO', 'P', 'A', 'CL', '?', '', '', 'WO', '?', '½']);
+		expect(source?.rows[0]?.slice(0, 11)).toEqual([
+			'Asha Das',
+			'WO',
+			'P',
+			'A',
+			'CL',
+			'?',
+			'·',
+			'·',
+			'WO',
+			'?',
+			'½',
+		]);
 		expect(source?.rows[1]?.[14]).toBe('H');
 		const loading = await attendance({ grid: null });
 		expect(loading.page.exportSource()).toBeNull();
@@ -462,7 +509,7 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 	it('offers no Lock on a locked month, nor to someone who may not edit, nor before the month is read', async () => {
 		const locked = await attendance({ grid: grid({ lockedAt: '2026-12-01T06:00:00.000Z' }) });
 		expect([locked.page.locked(), locked.find('#att_lock')]).toEqual([true, null]);
-		expect(text(locked.find('#att_month + select + small'))).toBe('att_month_locked');
+		expect(text(locked.find('#att_month_state'))).toBe('att_month_locked');
 		const viewer = await attendance({ permissions: ['attendance.index'] });
 		expect([viewer.page.mayEdit(), viewer.find('#att_lock')]).toEqual([false, null]);
 		const loading = await attendance({ grid: null });
@@ -483,7 +530,7 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			reason: '',
 			was: 'att_status_present',
 		});
-		expect(text(inModal('.modal-title'))).toBe('Asha Das · 2026-11-02 · att_status_present');
+		expect(text(inModal('.modal-title'))).toBe('Asha Das · Mon, 2 Nov 2026 · att_status_present');
 		expect([inModal('#att_day_in')?.value, inModal('#att_day_out')?.value]).toEqual(['10:12', '19:05']);
 		expect(inModal('#att_day_leave')).toBeNull();
 		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-04')?.click();
@@ -511,9 +558,13 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-08')?.click();
 		await redraw();
 		expect(page.form()?.was).toBe('att_status_weekly_off');
-		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-03')?.click();
+		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-07')?.click();
 		await redraw();
 		expect(page.form()?.was).toBe('att_not_marked');
+		// Payfix: a day still to come says so, and a closure says it was closed.
+		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-28')?.click();
+		await redraw();
+		expect(page.form()?.was).toBe('att_cal_kind_upcoming');
 	});
 
 	it('opens a day with no leave type where the store’s State has none', async () => {
@@ -933,53 +984,85 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			await h.redraw();
 		};
 
-		it('starts on the first person, the first leave type and the month’s first day', async () => {
+		it('starts with nobody picked, the first leave type and today in the month still running (payfix)', async () => {
 			const h = await attendance();
 			await open(h);
 			expect(h.page.leave()).toEqual({
-				employeeId: 'emp_1',
+				employeeId: '',
 				leaveKey: 'EL',
-				from: '2026-11-01',
-				to: '2026-11-01',
+				from: '2026-11-26',
+				to: '2026-11-26',
 				half: false,
 				reason: '',
 			});
-			expect([...(inModal<HTMLSelectElement>('#att_leave_person')?.options ?? [])].map((o) => o.value)).toEqual([
-				'emp_1',
-				'emp_2',
+			// The person in the theme's searchable select, with the staff code when there is one.
+			expect(h.page.peopleChoices()).toEqual([
+				{ value: 'emp_1', label: 'Asha Das' },
+				{ value: 'emp_2', label: 'Rafiq Ali' },
 			]);
-			expect([...(inModal<HTMLSelectElement>('#att_leave_type')?.options ?? [])].map((o) => o.value)).toEqual([
-				'EL',
-				'CL',
-			]);
+			// The types, without days left until a person is picked; the type list is off until then.
+			expect(h.page.typeChoices().map((t) => t.label)).toEqual(['Earned leave (EL)', 'Casual leave (CL)']);
+			expect(inModal('#att_leave_type')?.getAttribute('ng-reflect-disabled') ?? 'off').toBeTruthy();
+			expect(h.gateway.personLeave).not.toHaveBeenCalled();
 			const none = await attendance({ grid: grid({ people: [] }) });
 			expect(none.find<HTMLButtonElement>('#att_leave_for')?.disabled).toBe(true);
 			const noTypes = await attendance({ grid: grid({ leaveTypes: [] }) });
 			await open(noTypes);
 			expect(noTypes.page.leave()?.leaveKey).toBe('');
-			// Opened before the month is read, it starts empty.
+			// Opened before the month is read, it starts on the month's first day; a month not whole, on none.
 			const loading = await attendance({ grid: null });
+			loading.page.month.set('2026-10');
 			loading.page.openLeave({} as TemplateRef<unknown>);
-			expect(loading.page.leave()).toMatchObject({ employeeId: '', leaveKey: '', from: '2026-11-01' });
+			expect(loading.page.leave()).toMatchObject({ employeeId: '', leaveKey: '', from: '2026-10-01' });
 			const partMonth = await attendance({ grid: null });
 			partMonth.page.month.set('2026-1');
 			partMonth.page.openLeave({} as TemplateRef<unknown>);
 			expect(partMonth.page.leave()).toMatchObject({ from: '', to: '' });
 		});
 
+		it('lists the picked person’s days left by type, and offers a half day only where the type takes one', async () => {
+			const h = await attendance({ grid: grid({ people: [{ ...ASHA, code: 'ST-002' }, RAFIQ] }) });
+			await open(h);
+			expect(h.page.peopleChoices()[0]).toEqual({ value: 'emp_1', label: 'Asha Das · ST-002' });
+			h.page.pickLeave('employeeId', { value: 'emp_1' } as never);
+			await h.settle();
+			expect(h.gateway.personLeave).toHaveBeenCalledWith('emp_1');
+			expect(h.page.typeChoices()).toEqual([
+				{ value: 'EL', label: 'Earned leave (EL) · att_left_n' },
+				{ value: 'CL', label: 'Casual leave (CL) · att_left_n · att_waiting_n' },
+			]);
+			// Earned leave is taken in whole days: no half-day box.
+			expect([h.page.leaveHalfDays(), inModal('#att_leave_half')]).toEqual([false, null]);
+			h.page.pickLeave('leaveKey', { value: 'CL' } as never);
+			await h.redraw();
+			expect(h.page.leaveHalfDays()).toBe(true);
+			expect(inModal('#att_leave_half')).not.toBeNull();
+			// A type the person's leave does not name, or a cleared pick.
+			h.page.pickLeave('leaveKey', { value: null } as never);
+			expect([h.page.leave()?.leaveKey, h.page.leaveHalfDays()]).toEqual(['', true]);
+			h.page.pickLeave('employeeId', { value: undefined } as never);
+			expect(h.page.leave()?.employeeId).toBe('');
+			// The days come from the admin's range calendar, and read in the admin's dates.
+			h.page.setLeaveDates({ period: 'custom', from: '2026-12-18', to: '2026-12-19' });
+			expect([h.page.leave()?.from, h.page.leave()?.to]).toEqual(['2026-12-18', '2026-12-19']);
+			h.page.setLeaveDates({ period: 'custom' });
+			expect([h.page.leave()?.from, h.page.leave()?.to]).toEqual(['', '']);
+			expect(h.page.rangeText('2026-12-18', '2026-12-19')).toBe('18–19 Dec 2026');
+		});
+
 		it('holds Save until a person, a type and a first day are set, and while the last day is before the first', async () => {
 			const h = await attendance();
 			await open(h);
 			const save = inModal<HTMLButtonElement>('#att_leave_save') as HTMLButtonElement;
-			expect(save.disabled).toBe(false);
-			await enter(h.redraw, inModal('#att_leave_from'), '2026-11-10');
-			await enter(h.redraw, inModal('#att_leave_to'), '2026-11-08');
+			expect(save.disabled).toBe(true);
+			h.page.setLeave({ employeeId: 'emp_2', leaveKey: 'CL', from: '2026-11-10', to: '2026-11-08' });
+			await h.settle();
+			await h.redraw();
 			expect(save.disabled).toBe(true);
 			(inModal('#att_leave_half') as HTMLInputElement).click();
 			await h.redraw();
-			expect([inModal('#att_leave_to'), save.disabled]).toEqual([null, false]);
-			await enter(h.redraw, inModal('#att_leave_type'), 'CL');
-			await enter(h.redraw, inModal('#att_leave_person'), 'emp_2');
+			// A half day is one day.
+			expect([h.page.leave()?.to, save.disabled]).toEqual(['2026-11-10', false]);
 			h.page.setLeave({ leaveKey: '' });
 			await h.redraw();
 			expect(save.disabled).toBe(true);
@@ -987,6 +1070,10 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			await h.redraw();
 			expect(save.disabled).toBe(true);
 			h.page.setLeave({ employeeId: 'emp_2', from: '' });
+			await h.redraw();
+			expect(save.disabled).toBe(true);
+			// A half day on a type taken in whole days is held too.
+			h.page.setLeave({ from: '2026-11-10', leaveKey: 'EL', half: true });
 			await h.redraw();
 			expect(save.disabled).toBe(true);
 		});
@@ -1011,7 +1098,7 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			});
 			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_leave_applied');
 			expect(h.refs.at(-1)?.close).toHaveBeenCalled();
-			h.page.setLeave({ half: false });
+			h.page.setLeave({ half: false, to: '2026-11-12' });
 			await h.page.saveLeave();
 			expect(h.gateway.leaveFor).toHaveBeenLastCalledWith('emp_2', expect.objectContaining({ to: '2026-11-12' }));
 			h.gateway.leaveFor.mockReturnValueOnce(throwError(() => refusal('leave_not_enough')));
@@ -1037,5 +1124,148 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			await h.page.saveLeave();
 			expect([h.page.leave(), h.gateway.leaveFor.mock.calls.length]).toEqual([null, 0]);
 		});
+	});
+});
+
+describe('Payroll › Attendance: the roll, closures, days to come and what holds the lock (payfix)', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	const GOPAL: Person = {
+		...RAFIQ,
+		employeeId: 'emp_3',
+		name: 'Gopal Hazra',
+		code: 'ST-013',
+		joinedOn: '2026-11-12',
+	};
+	const GONE: Person = {
+		...RAFIQ,
+		employeeId: 'emp_4',
+		name: 'Gone Before',
+		joinedOn: '2020-01-01',
+		leftOn: '2026-11-10',
+	};
+	const blocker = (locationId: string, name: string, over: Record<string, number> = {}) => ({
+		locationId,
+		name,
+		unmarked: 0,
+		upcoming: 0,
+		waiting: 0,
+		incomplete: 0,
+		...over,
+	});
+	const month = (over: Partial<AttendanceMonthGrid> = {}) =>
+		grid({
+			people: [GOPAL, GONE],
+			today: '2026-11-26',
+			closures: [{ day: '2026-11-26', reason: 'Stock-taking', paid: true }],
+			extraDays: [{ day: '2026-11-22', reason: 'Wedding sale' }],
+			lockBlockers: [
+				blocker('loc_b', 'Barasat'),
+				blocker('loc_s', 'Sodepur', { unmarked: 1, waiting: 2, incomplete: 1 }),
+				blocker('loc_x', '', { unmarked: 3, upcoming: 4 }),
+			],
+			...over,
+		});
+
+	it('draws a day off the roll as not theirs, a closure as C, an extra day not worked as a weekly off', async () => {
+		const { page, find, redraw } = await attendance({ grid: month() });
+		expect(page.cell(GOPAL, '2026-11-10')).toMatchObject({ kind: 'not_employed', letter: '', open: false });
+		expect(page.cell(GONE, '2026-11-12')).toMatchObject({ kind: 'not_employed', open: false });
+		expect(page.cell(GONE, '2026-11-09').kind).toBe('upcoming');
+		expect(page.cell(GOPAL, '2026-11-26')).toMatchObject({ kind: 'closed', letter: 'C', tone: 'bg-dark' });
+		expect(page.cell(GOPAL, '2026-11-22')).toMatchObject({ kind: 'weekly_off', letter: 'WO' });
+		const off = find('#att_cell_emp_3_2026-11-10') as HTMLElement;
+		expect([off.tagName, text(off), off.title]).toEqual([
+			'SPAN',
+			'—',
+			'Gopal Hazra · Tue, 10 Nov 2026 · att_not_employed',
+		]);
+		expect((find('#att_cell_emp_3_2026-11-26') as HTMLElement).title).toBe(
+			'Gopal Hazra · Thu, 26 Nov 2026 · att_cal_kind_closed',
+		);
+		expect((find('#att_cell_emp_3_2026-11-14') as HTMLElement).title).toBe(
+			'Gopal Hazra · Sat, 14 Nov 2026 · att_status_holiday',
+		);
+		expect((find('#att_cell_emp_3_2026-11-27') as HTMLElement).title).toBe(
+			'Gopal Hazra · Fri, 27 Nov 2026 · att_cal_kind_upcoming',
+		);
+		// The name with the staff code under it, the day's weekday under its number, today marked.
+		expect(text(find('#att_grid tbody td'))).toBe('Gopal Hazra ST-013');
+		expect(page.weekday('2026-11-26')).toBe('payroll_weekday_4');
+		expect(find('#att_grid thead th.text-danger')?.textContent).toContain('26');
+		// A day off the roll opens nothing; a closure opens as closed.
+		page.openDay({} as TemplateRef<unknown>, GOPAL, '2026-11-10');
+		expect(page.form()).toBeNull();
+		find<HTMLButtonElement>('#att_cell_emp_3_2026-11-26')?.click();
+		await redraw();
+		expect(page.form()?.was).toBe('att_cal_kind_closed');
+		// The legend: each letter in its colour, and the dash for a day off the roll.
+		expect([...(find('#att_legend')?.querySelectorAll('.badge') ?? [])].map((b) => text(b))).toEqual(
+			page.legend.map((l) => l.letter),
+		);
+		expect(text(find('#att_legend'))).toContain('att_not_employed');
+	});
+
+	it('names what holds the lock at the other locations, opens their month, and says when the month can lock', async () => {
+		const { page, find, settle } = await attendance({ grid: month() });
+		expect(page.elsewhere().map((b) => b.locationId)).toEqual(['loc_s', 'loc_x']);
+		expect(page.elsewhereLine(page.elsewhere()[0] as never)).toBe(
+			'att_elsewhere_unmarked · att_elsewhere_waiting · att_elsewhere_incomplete',
+		);
+		expect(page.elsewhereLine(page.elsewhere()[1] as never)).toBe('att_elsewhere_unmarked');
+		expect(page.elsewhereLine(blocker('loc_y', 'Y', { waiting: 1 }))).toBe('att_elsewhere_waiting');
+		expect([page.upcoming(), page.lockable(), page.lockWhy(), page.lastDay()]).toEqual([
+			4,
+			false,
+			'att_lock_why_elsewhere',
+			'Mon, 30 Nov 2026',
+		]);
+		expect(find<HTMLButtonElement>('#att_lock')?.disabled).toBe(true);
+		expect(find('#att_lock')?.title).toBe('att_lock_why_elsewhere');
+		expect(text(find('#att_elsewhere'))).toContain('att_elsewhere_other');
+		expect(find('#att_elsewhere_open_loc_x')).toBeNull();
+		expect(find('#att_upcoming_note')).not.toBeNull();
+		find<HTMLButtonElement>('#att_elsewhere_open_loc_s')?.click();
+		await settle();
+		expect(page.locationId()).toBe('loc_s');
+	});
+
+	it('offers Lock only when no location holds it, and says why not otherwise', async () => {
+		const clear = await attendance({ grid: month({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
+		expect([clear.page.lockable(), clear.page.lockWhy(), clear.find('#att_elsewhere')]).toEqual([true, '', null]);
+		expect(clear.find('#att_lock')?.title).toBe('');
+		const waitingHere = await attendance({
+			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { waiting: 1 })] }),
+		});
+		expect(waitingHere.page.lockWhy()).toBe('att_lock_why_here');
+		const incompleteHere = await attendance({
+			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { incomplete: 1 })] }),
+		});
+		expect(incompleteHere.page.lockWhy()).toBe('att_lock_why_here');
+		const toCome = await attendance({
+			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { upcoming: 2 })] }),
+		});
+		expect([toCome.page.lockWhy(), toCome.find('#att_upcoming_note') !== null]).toEqual([
+			'att_lock_why_upcoming',
+			true,
+		]);
+		const unanswered = await attendance({ grid: grid({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
+		expect(unanswered.page.lockWhy()).toBe('att_lock_why_here');
+		const loading = await attendance({ grid: null });
+		expect([
+			loading.page.lockable(),
+			loading.page.lockWhy(),
+			loading.page.upcoming(),
+			loading.page.elsewhere(),
+			loading.page.peopleChoices(),
+			loading.page.typeChoices(),
+			loading.page.today(),
+		]).toEqual([false, 'att_lock_why_upcoming', 0, [], [], [], '2026-11-26']);
+		const lockedMonth = await attendance({ grid: month({ lockedAt: '2026-12-01T05:00:00.000Z' }) });
+		expect([lockedMonth.page.lockable(), lockedMonth.find('#att_elsewhere')]).toEqual([false, null]);
 	});
 });

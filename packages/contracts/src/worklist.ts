@@ -47,6 +47,8 @@ export const WorklistRow = z.object({
 	area: z.enum(['attendance', 'payroll', 'stock', 'purchases', 'content', 'access', 'accounts', 'setup']),
 	params: z.record(z.string(), z.union([z.string(), z.number()])),
 	askedBy: z.string().nullable(),
+	/** The asker's name, for the Asked by column (payfix bug 7); `askedBy` stays the id "Asked by me" matches on. */
+	askedByName: z.string().nullable().optional(),
 	since: z.string(),
 	open: z.object({ path: z.array(z.string()), query: z.record(z.string(), z.string()).default({}) }),
 	/** ✓ ✕ in the row: a yes-or-no item. */

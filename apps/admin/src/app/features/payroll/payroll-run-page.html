@@ -19,13 +19,13 @@
 			</small>
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<input
-				class="form-control w-auto"
+			<app-period-picker
 				id="run_month"
-				type="month"
-				[attr.aria-label]="'gstr2b_month' | transloco"
-				[ngModel]="month()"
-				(ngModelChange)="month.set($event)"
+				[months]="monthChoices()"
+				[monthValue]="month()"
+				[monthName]="monthName"
+				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+				(month)="month.set($event)"
 			/>
 			@if (!r || r.status === 'draft') {
 			<button
@@ -82,6 +82,7 @@
 				{{ 'payroll_post' | transloco }}
 			</button>
 			} @case ('posted') {
+			<!-- Payfix (REQUEST-24): the bank, the day (the admin's calendar) and Mark paid side by side. -->
 			<select
 				class="form-select w-auto"
 				id="run_bank"
@@ -94,13 +95,15 @@
 				<option [value]="b.id">{{ b.name }}</option>
 				}
 			</select>
-			<input
-				class="form-control w-auto"
+			<app-period-picker
 				id="run_paid_on"
-				type="date"
-				[attr.aria-label]="'payroll_paid_on' | transloco"
-				[ngModel]="paidOn()"
-				(ngModelChange)="paidOn.set($event)"
+				[choices]="[]"
+				[start]="'custom'"
+				[single]="true"
+				[range]="{ from: paidOn(), to: paidOn() }"
+				[display]="dayText"
+				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+				(picked)="pickPaidOn('run', $event)"
 			/>
 			<button
 				*hasPermission="'accounts.post'"
@@ -120,9 +123,18 @@
 		<div class="col-12">
 			<div class="card">
 				<div class="card-body">
-					<div class="d-flex flex-wrap gap-2">
-						@for (s of steps; track s; let i = $index) {
-						<div class="rounded border px-3 py-2">
+					<!-- Payfix (REQUEST-24): the four steps read as one path, an arrow between each. -->
+					<div
+						class="d-flex align-items-center flex-wrap gap-2"
+						id="run_steps"
+					>
+						@for (s of steps; track s; let i = $index) { @if (i) {
+						<i class="ri-arrow-right-s-line text-muted"></i>
+						}
+						<div
+							class="rounded border px-3 py-2 text-nowrap"
+							[class.border-success]="!!r && i <= steps.indexOf(r.status)"
+						>
 							<i [class]="icon(r?.status ?? 'draft', r ? i : i + 1)"></i>
 							<b class="ms-1">{{ 'payroll_status_' + s | transloco }}</b>
 						</div>
@@ -174,7 +186,7 @@
 							<tbody>
 								@for (row of r?.rows ?? []; track row.employeeId) {
 								<tr>
-									<td>
+									<td class="text-start text-nowrap">
 										<a
 											[routerLink]="['/payroll/runs', month(), 'payslips', row.employeeId]"
 											[title]="'payroll_payslip' | transloco"
@@ -182,17 +194,17 @@
 											{{ row.name }}
 										</a>
 									</td>
-									<td>{{ locationName(row.locationId) }}</td>
-									<td>{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>
-									<td>{{ row.paidDays }}</td>
-									<td class="text-nowrap">{{ money(row.grossPaise) }}</td>
-									<td class="text-nowrap">{{ money(row.pfEmployeePaise) }}</td>
-									<td class="text-nowrap">{{ money(row.esiEmployeePaise) }}</td>
-									<td class="text-nowrap">{{ money(row.ptPaise) }}</td>
-									<td class="text-nowrap">{{ money(row.lwfEmployeePaise ?? 0) }}</td>
-									<td class="text-nowrap">{{ money(row.tdsPaise) }}</td>
-									<td class="text-nowrap">{{ money(row.advancePaise) }}</td>
-									<td class="fw-semibold text-nowrap">{{ money(row.netPaise) }}</td>
+									<td class="text-nowrap">{{ locationName(row.locationId) }}</td>
+									<td class="text-nowrap">{{ row.stateCode ? stateName(row.stateCode) : '—' }}</td>
+									<td class="text-end">{{ row.paidDays }}</td>
+									<td class="text-end text-nowrap">{{ money(row.grossPaise) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.pfEmployeePaise) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.esiEmployeePaise) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.ptPaise) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.lwfEmployeePaise ?? 0) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.tdsPaise) }}</td>
+									<td class="text-end text-nowrap">{{ money(row.advancePaise) }}</td>
+									<td class="fw-semibold text-end text-nowrap">{{ money(row.netPaise) }}</td>
 									<!-- Brief 26 PE1: an edited payslip and its checks, and the way to edit it on a draft. -->
 									<td class="text-nowrap">
 										@if (row.edits) {
@@ -230,15 +242,20 @@
 								</tr>
 								} @if (r?.rows?.length) {
 								<tr class="fw-semibold">
-									<td colspan="4">{{ 'payroll_total' | transloco }}</td>
-									<td class="text-nowrap">{{ money(totals().gross) }}</td>
-									<td class="text-nowrap">{{ money(totals().pf) }}</td>
-									<td class="text-nowrap">{{ money(totals().esi) }}</td>
-									<td class="text-nowrap">{{ money(totals().pt) }}</td>
-									<td class="text-nowrap">{{ money(totals().lwf) }}</td>
-									<td class="text-nowrap">{{ money(totals().tds) }}</td>
-									<td class="text-nowrap">{{ money(totals().advance) }}</td>
-									<td class="text-nowrap">{{ money(totals().net) }}</td>
+									<td
+										colspan="4"
+										class="text-start"
+									>
+										{{ 'payroll_total' | transloco }}
+									</td>
+									<td class="text-end text-nowrap">{{ money(totals().gross) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().pf) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().esi) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().pt) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().lwf) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().tds) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().advance) }}</td>
+									<td class="text-end text-nowrap">{{ money(totals().net) }}</td>
 								</tr>
 								}
 							</tbody>
@@ -311,13 +328,16 @@
 							<option [value]="l.id">{{ l.name }}</option>
 							}
 						</select>
-						<input
-							class="form-control form-control-sm mb-2"
+						<app-period-picker
+							class="d-block mb-2"
 							id="run_bonus_day"
-							type="date"
-							[attr.aria-label]="'payroll_paid_on' | transloco"
-							[ngModel]="bonusPaidOn()"
-							(ngModelChange)="bonusPaidOn.set($event)"
+							[choices]="[]"
+							[start]="'custom'"
+							[single]="true"
+							[range]="{ from: bonusPaidOn(), to: bonusPaidOn() }"
+							[display]="dayText"
+							[anchorClass]="'form-control form-control-sm d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+							(picked)="pickPaidOn('bonus', $event)"
 						/>
 						<button
 							type="button"

@@ -188,7 +188,7 @@ describe('Edit payslip (PE1, PE2)', () => {
 
 	it('opens a draft payslip as the rules made it: its heads, every deduction, the totals and no checks', async () => {
 		const { page, find } = await editing();
-		expect(text(find('h5.mb-1'))).toBe('Asha Das · 2026-11');
+		expect(text(find('h5.mb-1'))).toBe('Asha Das · November 2026');
 		expect(text(find('h5.mb-1 + small'))).toBe('pe_sub');
 		expect(page.edits()).toEqual({ heads: {}, added: [], deductions: {}, reasons: {} });
 		expect(page.lines()).toEqual(page.byRules());
@@ -401,7 +401,7 @@ describe('Edit payslip (PE1, PE2)', () => {
 	it('works nothing out without the person, the rules in force, or the row', async () => {
 		const stranger = await editing({ employees: [] });
 		expect([stranger.page.lines(), stranger.page.byRules(), stranger.page.checks()]).toEqual([null, null, []]);
-		expect(text(stranger.find('h5.mb-1'))).toBe('e1 · 2026-11');
+		expect(text(stranger.find('h5.mb-1'))).toBe('e1 · November 2026');
 		expect([stranger.page.rule('basic'), stranger.page.now('pf'), stranger.page.inWords()]).toEqual([
 			0,
 			0,

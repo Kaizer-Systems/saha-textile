@@ -238,6 +238,12 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		expect(page.openType()).toMatchObject({ key: 'T1', name: '', paid: 'full', active: true });
 		expect(page.openRule()).toEqual((WB.at(-1) as LeaveTypes[number]).rules[0]);
 		expect(modal('#pr_leave_rules_T1')?.classList.contains('btn-theme')).toBe(true);
+		// Payfix (REQUEST-24): Rules and remove are two icon buttons, each named on hover, in one row.
+		const actions = [...(modal('#pr_leave_rules_T1')?.closest('ul')?.querySelectorAll('li > button') ?? [])];
+		expect(actions.map((b) => [b.getAttribute('title'), b.textContent?.trim()])).toEqual([
+			['payroll_leave_rules', ''],
+			['remove', ''],
+		]);
 		await click(redraw, modal('#pr_leave_add'));
 		expect(leaveKeys(page)).toEqual(['T1', 'T2']);
 		// Maharashtra already holds T3: its third type skips to T4.

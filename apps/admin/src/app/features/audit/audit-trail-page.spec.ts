@@ -1,5 +1,6 @@
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -8,11 +9,12 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { shortDateTime } from '@core/purchasing/purchasing-format';
+import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuditGateway } from '@core/worklist/audit.gateway';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
-import { AUDIT_MODULES, AuditTrailPage, changeLine, shown } from './audit-trail-page';
+import { AUDIT_MODULES, AuditTrailPage, changeLine, plain, shown, splitRecord } from './audit-trail-page';
 
 import type { AuditLogEntry } from '@saha-textile/contracts';
 
@@ -73,11 +75,24 @@ const PEOPLE = [
 	{ id: 'usr_1', name: 'Asha Das' },
 	{ id: 'usr_9', name: 'Mitali Sen' },
 ];
+/** Payfix (REQUEST-24): the employees and locations the trail names. */
+const RECORDS = [
+	{ id: 'emp_1', name: 'Ananya Chatterjee' },
+	{ id: 'loc_1', name: 'Gariahat store' },
+	{ id: 'loc_2', name: 'Siliguri store' },
+];
+/** Words the test keeps: the rest read from their codes. */
+const WORDS = {
+	atr_module_payroll: 'Payroll',
+	atr_act_payroll_rules_add: 'New version of the payroll rules',
+	atr_kind_payroll_rules: 'Payroll rules',
+};
 type Query = Record<string, string | number>;
 
 /** The trail as the API pages it: the screen's page of fifty, or the export's pages of 200. */
 async function trail(
 	read: ((query: Query) => { items: AuditLogEntry[]; total: number }) | null = () => ({ items: ENTRIES, total: 3 }),
+	records: { id: string; name: string }[] | null = RECORDS,
 ) {
 	TestBed.resetTestingModule();
 	const views: { detectChanges: () => void }[] = [];
@@ -87,12 +102,13 @@ async function trail(
 			read === null ? NEVER : of({ ...read(query), page: query['page'], pageSize: query['pageSize'] }),
 		),
 		people: vi.fn(() => of(PEOPLE)),
+		records: vi.fn(() => (records === null ? NEVER : of(records))),
 	};
 	TestBed.configureTestingModule({
 		imports: [
 			AuditTrailPage,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: WORDS },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -138,6 +154,7 @@ async function trail(
 		await settle(fixture);
 	};
 	const redrawModal = () => views.at(-1)?.detectChanges();
+	const picker = () => fixture.debugElement.query(By.directive(PeriodPicker)).componentInstance as PeriodPicker;
 	return {
 		fixture,
 		page: fixture.componentInstance,
@@ -146,6 +163,7 @@ async function trail(
 		find,
 		enter,
 		redrawModal,
+		picker,
 		settle: () => settle(fixture),
 	};
 }
@@ -155,6 +173,20 @@ const inModal = (selector: string) =>
 	[...document.querySelectorAll('.atr-test-modal')].at(-1)?.querySelector(selector) as HTMLElement | null;
 
 describe('a change as the trail shows it', () => {
+	it('reads a code in plain words, and a record id as what it is about and its day or month', () => {
+		expect([plain('biometric.upload'), plain('payrollRun'), plain('opening_leave.accept'), plain('x')]).toEqual([
+			'Biometric upload',
+			'Payroll run',
+			'Opening leave accept',
+			'X',
+		]);
+		expect([splitRecord('emp_1_2026-11-19'), splitRecord('2026-10'), splitRecord('v5')]).toEqual([
+			{ of: 'emp_1', date: '2026-11-19' },
+			{ of: '', date: '2026-10' },
+			{ of: 'v5', date: '' },
+		]);
+	});
+
 	it('shows nothing as a dash, an object as JSON, and anything else as it is', () => {
 		expect([shown(undefined), shown(null), shown(''), shown({ a: 1 }), shown(12), shown(false)]).toEqual([
 			'—',
@@ -187,12 +219,12 @@ describe('Settings › Audit trail (AU1)', () => {
 			[
 				when,
 				'Asha Das',
-				'payroll · payroll.rules.add',
-				'payroll_rules v5',
+				'Payroll · New version of the payroll rules',
+				'Payroll rules',
 				'pfRatePct: 12 → 10 · note: — → CA review · "New notification"',
 			],
-			[when, 'wl_system', 'login · login', '', '—'],
-			[when, 'usr_9', 'stock · stock.adjust', 'variant var_1', 'quantity: 4 → 3'],
+			[when, 'wl_system', 'Login · Login', '—', '—'],
+			[when, 'usr_9', 'Stock · Adjust', 'Variant', 'quantity: 4 → 3'],
 		]);
 		expect(ENTRIES.map((e) => page.who(e))).toEqual(['Asha Das', 'wl_system', 'usr_9']);
 		// An action without a module part is its own module.
@@ -204,7 +236,7 @@ describe('Settings › Audit trail (AU1)', () => {
 	});
 
 	it('narrows by module, action, person (picked by name) and India days, each change back to the first page', async () => {
-		const { page, gateway, find, enter } = await trail();
+		const { page, gateway, find, enter, picker, settle } = await trail();
 		expect([...(find<HTMLSelectElement>('#au_actor')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
 			['', 'atr_anyone'],
 			['usr_1', 'Asha Das'],
@@ -215,8 +247,18 @@ describe('Settings › Audit trail (AU1)', () => {
 		expect(page.page()).toBe(1);
 		await enter(find('#au_action'), '  payroll.rules.add  ');
 		await enter(find('#au_actor'), 'usr_1');
-		await enter(find('#au_from'), '2026-11-01');
-		await enter(find('#au_to'), '2026-11-26');
+		// Payfix (REQUEST-24): the days come from the period picker, a range of past days shown in the admin's dates.
+		expect([picker().single(), picker().future(), picker().anchorClass(), picker().label()]).toEqual([
+			false,
+			false,
+			'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap',
+			'',
+		]);
+		expect(find('#au_dates_clear')).toBeNull();
+		page.page.set(2);
+		picker().picked.emit({ period: 'custom', from: '2026-11-01', to: '2026-11-26' });
+		await settle();
+		expect(page.page()).toBe(1);
 		expect(gateway.list).toHaveBeenLastCalledWith({
 			page: 1,
 			pageSize: 50,
@@ -231,6 +273,68 @@ describe('Settings › Audit trail (AU1)', () => {
 		await enter(find('#au_actor'), '');
 		expect(page.query()).not.toHaveProperty('action');
 		expect(page.query()).not.toHaveProperty('actorUserId');
+		// One day reads as that day, a range as both; the clear button forgets them, on the picker too.
+		expect([page.days('2026-11-01', '2026-11-01'), page.days('2026-11-01', '2026-11-26')]).toEqual([
+			shortDate('2026-11-01'),
+			`${shortDate('2026-11-01')} – ${shortDate('2026-11-26')}`,
+		]);
+		picker().fromDate.set(picker().formatter.parse('2026-11-01') as never);
+		picker().toDate.set(picker().formatter.parse('2026-11-26') as never);
+		find<HTMLButtonElement>('#au_dates_clear')?.click();
+		await settle();
+		expect([page.from(), page.to(), picker().fromDate(), picker().toDate(), find('#au_dates_clear')]).toEqual([
+			'',
+			'',
+			null,
+			null,
+			null,
+		]);
+		expect(page.query()).not.toHaveProperty('from');
+	});
+
+	it('names a record by who or where it is about and its day or month, never by its id (REQUEST-24)', async () => {
+		const { page } = await trail();
+		const at = (over: Partial<AuditLogEntry>) => page.record(entry({ metadata: {}, ...over }));
+		expect([
+			at({ entityType: 'attendanceDay', entityId: 'emp_1_2026-11-19' }),
+			at({ entityType: 'attendanceMonth', entityId: 'loc_1_2026-12' }),
+			at({ entityType: 'attendanceMonth', entityId: '2026-10' }),
+			at({
+				entityType: 'calendarDay',
+				entityId: '2026-11-19',
+				metadata: { locationIds: ['loc_1', 'loc_gone', 'loc_2', 7] },
+			}),
+			at({ entityType: 'attendanceDay', entityId: 'x_2026-11-19', metadata: { locationId: 'loc_2' } }),
+			at({ entityType: 'payrollRun', entityId: 'pay_1', metadata: { employeeId: 'emp_1', month: '2026-11' } }),
+			at({ entityType: 'payrollRun', entityId: 'pay_1', metadata: { month: 'soon', locationIds: 'loc_1' } }),
+			at({ entityType: 'employee', entityId: 'emp_gone' }),
+			at({ entityType: 'employee', entityId: null }),
+			at({ entityType: 'attendanceDay', entityId: 'emp_gone_2026-11-19' }),
+			at({ entityType: null, entityId: 'x' }),
+			at({ entityType: null, entityId: null }),
+		]).toEqual([
+			`Ananya Chatterjee · ${shortDate('2026-11-19')}`,
+			'Gariahat store · December 2026',
+			'October 2026',
+			`Gariahat store, Siliguri store · ${shortDate('2026-11-19')}`,
+			`Siliguri store · ${shortDate('2026-11-19')}`,
+			'Ananya Chatterjee · November 2026',
+			'Payroll run',
+			'Employee',
+			'Employee',
+			`Attendance day · ${shortDate('2026-11-19')}`,
+			'',
+			'',
+		]);
+		// A word kept for the kind reads in the reader's language; the action's code without its module reads plainly.
+		expect(at({ entityType: 'payroll_rules', entityId: 'v5' })).toBe('Payroll rules');
+		expect(page.actionName(entry({ action: 'attendance.biometric.upload' }))).toBe('Biometric upload');
+		expect(page.moduleName(entry({ action: 'attendance.biometric.upload' }))).toBe('Attendance');
+	});
+
+	it('names records only once their names arrive: until then each reads as its kind', async () => {
+		const { page } = await trail(undefined, null);
+		expect(page.record(entry({ entityType: 'employee', entityId: 'emp_1', metadata: {} }))).toBe('Employee');
 	});
 
 	it('pages through the trail, held at either end', async () => {
@@ -265,8 +369,10 @@ describe('Settings › Audit trail (AU1)', () => {
 		const { page, opened, find, redrawModal } = await trail();
 		find('#atr_row_au1')?.click();
 		expect([page.open()?.id, opened]).toEqual(['au1', [{ centered: true, size: 'lg' }]]);
-		expect(text(inModal('.modal-title'))).toBe(`payroll.rules.add · ${shortDateTime('2026-11-25T06:00:00.000Z')}`);
-		expect(text(inModal('.modal-body p'))).toBe('atr_who: Asha Das · atr_record: payroll_rules v5');
+		expect(text(inModal('.modal-title'))).toBe(
+			`New version of the payroll rules · ${shortDateTime('2026-11-25T06:00:00.000Z')}`,
+		);
+		expect(text(inModal('.modal-body p'))).toBe('atr_who: Asha Das · atr_record: Payroll rules');
 		const rows = [...(inModal('tbody')?.querySelectorAll('tr') ?? [])].map((tr) =>
 			[...tr.querySelectorAll('td')].map((td) => text(td)),
 		);
@@ -276,13 +382,14 @@ describe('Settings › Audit trail (AU1)', () => {
 		]);
 		expect(inModal('#au_metadata')?.textContent?.trim()).toBe('{"reason":"New notification"}');
 		find('#atr_row_au2')?.click();
-		expect(text(inModal('.modal-body p'))).toBe('atr_who: wl_system · atr_record:');
+		expect(text(inModal('.modal-body p'))).toBe('atr_who: wl_system · atr_record: —');
 		expect(text(inModal('td[colspan="3"]'))).toBe('atr_no_fields');
 		expect(inModal('#au_metadata')?.textContent?.trim()).toBe('{}');
 		// Closed underneath: the pop-up names no one.
 		page.open.set(null);
 		redrawModal();
 		expect(text(inModal('.modal-body p'))).toBe('atr_who: · atr_record:');
+		expect(text(inModal('.modal-title'))).toBe('· —');
 	});
 
 	it('exports every record the filters match, read 200 at a time, naming the module and days asked for', async () => {

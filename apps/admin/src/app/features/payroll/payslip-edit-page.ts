@@ -23,6 +23,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { monthLabel } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 
 import type { AddedPayslipLine, PayrollRow, PayslipByRules, PayslipEditsInput } from '@saha-textile/contracts';
@@ -76,6 +77,8 @@ export class PayslipEditPage {
 	private readonly queries = inject(QueryClient);
 
 	readonly month = toSignal(this.route.paramMap.pipe(map((p) => p.get('month') ?? '')), { initialValue: '' });
+	/** Payfix (G4): the month in words in the title, "November 2026". */
+	readonly monthText = computed(() => monthLabel(this.month(), this.transloco.getActiveLang()));
 	readonly employeeId = toSignal(this.route.paramMap.pipe(map((p) => p.get('employeeId') ?? '')), {
 		initialValue: '',
 	});

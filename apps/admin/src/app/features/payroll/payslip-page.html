@@ -3,7 +3,12 @@
 	[title]="'payroll_payslip'"
 >
 	<div class="d-flex justify-content-between align-items-center d-print-none mb-3">
-		<a routerLink="/payroll/runs">{{ 'payroll_back_to_run' | transloco }}</a>
+		<a
+			routerLink="/payroll/runs"
+			[queryParams]="{ month: month() }"
+		>
+			{{ 'payroll_back_to_run' | transloco }}
+		</a>
 		<button
 			type="button"
 			class="btn btn-outline"
@@ -46,6 +51,15 @@
 										<td class="text-end text-nowrap">{{ money(e.paise) }}</td>
 									</tr>
 									}
+									<!-- Payfix (T A, bug 3): the rest of the gross: arrears, extra day pay and lines added. -->
+									@for (e of p.otherEarnings; track $index) {
+									<tr>
+										<td>
+											{{ e.key === 'added' ? e.name : ('payroll_head_' + e.key | transloco) }}
+										</td>
+										<td class="text-end text-nowrap">{{ money(e.paise) }}</td>
+									</tr>
+									}
 									<tr class="fw-semibold">
 										<td>
 											{{ 'payroll_gross_days' | transloco: { paid: p.paidDays, days: p.daysInMonth
@@ -71,6 +85,11 @@
 										</td>
 										<td class="text-end text-nowrap">{{ money(d.paise) }}</td>
 									</tr>
+									} @for (d of p.otherDeductions; track $index) {
+									<tr>
+										<td>{{ d.name }}</td>
+										<td class="text-end text-nowrap">{{ money(d.paise) }}</td>
+									</tr>
 									}
 									<tr class="fw-semibold">
 										<td>{{ 'payroll_total' | transloco }}</td>
@@ -80,6 +99,20 @@
 							</table>
 						</div>
 					</div>
+					@if (p.reimbursements.length) {
+					<!-- Payfix (bug 3): reimbursements are paid beside the wages, after the deductions. -->
+					<h6 class="mt-3">{{ 'payroll_reimbursements' | transloco }}</h6>
+					<table class="mb-0 table">
+						<tbody>
+							@for (x of p.reimbursements; track $index) {
+							<tr>
+								<td>{{ x.name }}</td>
+								<td class="text-end text-nowrap">{{ money(x.paise) }}</td>
+							</tr>
+							}
+						</tbody>
+					</table>
+					}
 					<div class="d-flex justify-content-between border-top mt-3 pt-2">
 						<b>{{ 'payroll_net_pay' | transloco }}</b>
 						<b class="text-nowrap">{{ money(p.netPaise) }}</b>

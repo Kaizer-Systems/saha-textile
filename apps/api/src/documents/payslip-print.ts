@@ -179,13 +179,28 @@ export function payslipData(input: PayslipInput): DocumentData {
 		},
 		zero: !row.extraDayPaise,
 	});
+	// Payfix (T A, bug 3): lines added on the payslip's edit page, each under its own name, in its section.
+	const added = row.edits?.added ?? [];
+	const addedRows = (kinds: readonly string[], label: (name: string) => string) =>
+		added
+			.filter((l) => kinds.includes(l.kind))
+			.map((l) => ({
+				cells: { head: label(l.name), monthlyRate: money(0), thisMonth: money(l.paise), yearToDate: '' },
+			}));
+	earnings.push(...addedRows(['taxable', 'exempt', 'arrears'], (name) => name).map((r) => ({ ...r, zero: false })));
 	const monthlyRate = Math.round(Object.values(employee?.structure ?? {}).reduce((s, v) => s + v, 0) * 100);
 	const deduction = (head: string, pick: (r: PayrollRow) => number) => {
 		const now = pick(row);
 		return { cells: { head, thisMonth: money(now), yearToDate: money(ytd(pick)) }, zero: !now };
 	};
 	const totalDeductions = (r: PayrollRow) =>
-		r.pfEmployeePaise + r.esiEmployeePaise + r.ptPaise + r.tdsPaise + (r.lwfEmployeePaise ?? 0) + r.advancePaise;
+		r.pfEmployeePaise +
+		r.esiEmployeePaise +
+		r.ptPaise +
+		r.tdsPaise +
+		(r.lwfEmployeePaise ?? 0) +
+		r.advancePaise +
+		(r.otherDeductionsPaise ?? 0);
 	const employerPf = row.pfEmployerPaise - row.epsPaise;
 	const pfCharges = input.pfChargesPaise;
 	const employerTotal =
@@ -242,6 +257,8 @@ export function payslipData(input: PayslipInput): DocumentData {
 						},
 						total: true,
 					},
+					// Reimbursements are paid beside the wages, after the gross.
+					...addedRows(['reimbursement'], (name) => `${name} (reimbursement, paid beside the wages)`),
 				],
 			},
 			deductions: {
@@ -252,6 +269,9 @@ export function payslipData(input: PayslipInput): DocumentData {
 					deduction('Income tax (TDS)', (r) => r.tdsPaise),
 					deduction('Labour welfare fund', (r) => r.lwfEmployeePaise ?? 0),
 					deduction('Advance recovery', (r) => r.advancePaise),
+					...addedRows(['after_tax', 'before_tax', 'tax_adjustment'], (name) => name).map(({ cells }) => ({
+						cells: { head: cells.head, thisMonth: cells.thisMonth },
+					})),
 					{
 						cells: {
 							head: 'Total deductions',

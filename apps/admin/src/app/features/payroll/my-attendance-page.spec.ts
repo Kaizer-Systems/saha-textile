@@ -1,16 +1,18 @@
-import { ApplicationRef, TemplateRef } from '@angular/core';
+import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { MyAttendancePage } from './my-attendance-page';
 
@@ -68,9 +70,9 @@ const ME: MyAttendance = {
 	present: 2.5,
 	leaveByType: { CL: 2 },
 	leave: [
-		{ key: 'EL', name: 'Earned leave', left: 0, halfDays: false, noticeDays: 15 },
-		{ key: 'CL', name: 'Casual leave', left: 5.5, halfDays: true, noticeDays: null },
-		{ key: 'ML', name: 'Maternity leave', left: null, halfDays: false, noticeDays: null },
+		{ key: 'EL', name: 'Earned leave', left: 0, waiting: 0, halfDays: false, noticeDays: 15 },
+		{ key: 'CL', name: 'Casual leave', left: 5.5, waiting: 0, halfDays: true, noticeDays: null },
+		{ key: 'ML', name: 'Maternity leave', left: null, waiting: 0, halfDays: false, noticeDays: null },
 	],
 };
 
@@ -152,6 +154,11 @@ async function myAttendance(gateway: Record<string, unknown> = server()) {
 			},
 		],
 	});
+	// The theme's searchable select and the admin's period picker are their own components; the page drives them.
+	TestBed.overrideComponent(MyAttendancePage, {
+		remove: { imports: [Select2, PeriodPicker] },
+		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+	});
 	const fixture = TestBed.createComponent(MyAttendancePage);
 	fixture.detectChanges();
 	await settle(fixture);
@@ -185,10 +192,17 @@ describe('My attendance (AT1)', () => {
 		const { page, find } = await myAttendance();
 		expect(text(find('#att_me_name'))).toBe('Asha Das · Barasat');
 		expect(text(find('#att_me_name + small'))).toBe(page.dayName('2026-11-26'));
-		expect(page.dayName('2026-11-26')).toMatch(/^Thu, 26 Nov,? 2026$/);
-		expect([page.monthLine(), text(find('#att_month_line'))]).toEqual(['2.5 present · 2 CL', '2.5 present · 2 CL']);
-		// Maternity is given on request: no balance to show.
-		expect([page.leaveLine(), text(find('#att_leave_line'))]).toEqual(['EL 0 · CL 5.5', 'EL 0 · CL 5.5']);
+		expect(page.dayName('2026-11-26')).toBe('Thu, 26 Nov 2026');
+		expect(text(find('#att_month_line'))).toBe('2.5 present · 2 CL');
+		// Maternity is given on request: no balance to show; each type a small badge.
+		expect(page.leaveLeft()).toEqual([
+			{ key: 'EL', left: 0 },
+			{ key: 'CL', left: 5.5 },
+		]);
+		expect([...(find('#att_leave_line')?.querySelectorAll('.badge') ?? [])].map((b) => text(b))).toEqual([
+			'EL 0',
+			'CL 5.5',
+		]);
 		expect(text(find('#att_today'))).toBe('att_not_in');
 		expect(text(find('#att_today + small'))).toBe('Shift 10:00 to 19:00');
 	});
@@ -245,9 +259,10 @@ describe('My attendance (AT1)', () => {
 		expect([
 			loading.page.problem(),
 			loading.page.state(),
-			loading.page.monthLine(),
-			loading.page.leaveLine(),
-		]).toEqual(['', 'out', '', '']);
+			loading.page.monthLeave(),
+			loading.page.leaveLeft(),
+			loading.page.typeChoices(),
+		]).toEqual(['', 'out', [], [], []]);
 		expect([loading.find('#att_problem'), loading.find('#att_me_name')]).toEqual([null, null]);
 	});
 
@@ -261,10 +276,19 @@ describe('My attendance (AT1)', () => {
 		const rows = [...(find('thead')?.closest('table')?.querySelectorAll('tbody tr') ?? [])].slice(
 			-2,
 		) as HTMLElement[];
+		// Payfix (bug 8): a day asked for shows what was asked, with a readable waiting pill, never "A".
 		expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => text(td)))).toEqual([
-			[page.dayName('2026-11-24'), 'P', '10:12', '19:05'],
-			[page.dayName('2026-11-25'), 'CL att_waiting', '—', '—'],
+			// The pills sit side by side (their margins part them).
+			['Tue 24 Nov', 'Patt_status_present', '10:12', '19:05'],
+			['Wed 25 Nov', 'Patt_status_presentatt_waiting', '—', '—'],
 		]);
+		expect(page.pill(day({ status: 'leave', leaveKey: 'CL' }))).toEqual({
+			letter: 'CL',
+			tone: 'bg-info text-dark',
+			words: 'Casual leave',
+		});
+		const asked = day({ status: 'absent', pending: { status: 'leave', leaveKey: 'SL' } as never });
+		expect(page.pill(asked)).toEqual({ letter: 'SL', tone: 'bg-info text-dark', words: 'att_status_leave' });
 		expect(page.letter(day({ status: 'half' }))).toBe('½');
 		find<HTMLButtonElement>('#att_my_days')?.click();
 		await settle();
@@ -290,45 +314,51 @@ describe('My attendance (AT1)', () => {
 		find<HTMLButtonElement>('#att_ask')?.click();
 		await redraw();
 		expect(page.ask()).toEqual({ leaveKey: 'EL', from: '2026-11-26', to: '2026-11-26', half: false, reason: '' });
-		const options = [...(inModal<HTMLSelectElement>('#att_ask_type')?.options ?? [])].map((o) => [
-			o.value,
-			text(o),
-		]);
-		expect(options).toEqual([
-			['EL', 'Earned leave (EL) · 0 left'],
-			['CL', 'Casual leave (CL) · 5.5 left'],
-			['ML', 'Maternity leave (ML) · att_no_balance'],
+		// The types in the theme's searchable select, each with the days left (and what waits).
+		expect(page.typeChoices()).toEqual([
+			{ value: 'EL', label: 'Earned leave (EL) · 0 left' },
+			{ value: 'CL', label: 'Casual leave (CL) · 5.5 left' },
+			{ value: 'ML', label: 'Maternity leave (ML) · att_no_balance' },
 		]);
 		expect(text(inModal('#att_ask_type + small'))).toBe('Ask 15 days ahead');
 		expect(inModal('#att_ask_half')).toBeNull();
-		await enter(redraw, inModal('#att_ask_type'), 'CL');
+		page.pickType({ value: 'CL' } as never);
+		await redraw();
 		expect(page.askType()?.key).toBe('CL');
 		expect(inModal('#att_ask_type + small')).toBeNull();
 		expect(inModal('#att_ask_half')).not.toBeNull();
+		page.pickType({ value: null } as never);
+		expect(page.ask().leaveKey).toBe('');
+		page.pickType({ value: undefined } as never);
+		expect(page.ask().leaveKey).toBe('');
 	});
 
 	it('keeps the dates in order, and a half day to one day', async () => {
 		const { find, redraw, page } = await myAttendance();
 		find<HTMLButtonElement>('#att_ask')?.click();
 		await redraw();
-		await enter(redraw, inModal('#att_ask_type'), 'CL');
-		await enter(redraw, inModal('#att_ask_to'), '2026-12-04');
-		await enter(redraw, inModal('#att_ask_from'), '2026-12-02');
+		page.pickType({ value: 'CL' } as never);
+		// The days come from the admin's range calendar, read in the admin's dates.
+		page.setAskDates({ period: 'custom', from: '2026-12-02', to: '2026-12-04' });
 		expect([page.ask().from, page.ask().to]).toEqual(['2026-12-02', '2026-12-04']);
-		// A later "from" moves "to" with it; an earlier "to" is taken as "from".
-		await enter(redraw, inModal('#att_ask_from'), '2026-12-06');
+		expect(page.rangeText('2026-12-02', '2026-12-04')).toBe('2–4 Dec 2026');
+		// A later "from" moves "to" with it.
+		page.setAsk({ from: '2026-12-06' });
 		expect(page.ask().to).toBe('2026-12-06');
-		await enter(redraw, inModal('#att_ask_to'), '2026-12-01');
-		expect(page.ask().to).toBe('2026-12-06');
-		await enter(redraw, inModal('#att_ask_to'), '2026-12-08');
+		page.setAskDates({ period: 'custom', from: '2026-12-06', to: '2026-12-08' });
+		await redraw();
 		(inModal('#att_ask_half') as HTMLInputElement).click();
 		await redraw();
-		expect([page.ask().half, page.ask().to, inModal('#att_ask_to')?.disabled]).toEqual([true, '2026-12-06', true]);
+		expect([page.ask().half, page.ask().to]).toEqual([true, '2026-12-06']);
 		(inModal('#att_ask_half') as HTMLInputElement).click();
 		await redraw();
-		expect([page.ask().half, inModal('#att_ask_to')?.disabled]).toEqual([false, false]);
+		expect(page.ask().half).toBe(false);
 		await enter(redraw, inModal('#att_ask_reason'), 'Sister’s wedding');
 		expect(page.ask().reason).toBe('Sister’s wedding');
+		page.setAskDates({ period: 'custom' });
+		expect([page.ask().from, page.ask().to]).toEqual(['', '']);
+		await redraw();
+		expect(inModal<HTMLButtonElement>('#att_ask_send')?.disabled).toBe(true);
 	});
 
 	it('sends the ask, says it went, and closes; or says why it was refused', async () => {
@@ -336,7 +366,8 @@ describe('My attendance (AT1)', () => {
 		const { find, redraw, page, notifier, refs } = await myAttendance(gateway);
 		find<HTMLButtonElement>('#att_ask')?.click();
 		await redraw();
-		await enter(redraw, inModal('#att_ask_type'), 'CL');
+		page.pickType({ value: 'CL' } as never);
+		await redraw();
 		inModal<HTMLButtonElement>('#att_ask_send')?.click();
 		await redraw();
 		await new Promise((resolve) => setTimeout(resolve, 0));

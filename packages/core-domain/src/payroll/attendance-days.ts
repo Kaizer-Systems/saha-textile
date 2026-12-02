@@ -223,21 +223,26 @@ export function dayLetter(d: DayRecord): string {
 /**
  * AT2: a person's month with every day on the roll settled: their own record; else a holiday; else a weekly off; else
  * not marked, which counts as absent (and is counted, so the lock can say how many).
+ *
+ * Payfix (T A, bug 2): with `asOf` (today, in a month still running) the month is counted so far: days after it are
+ * upcoming and left out, and today, while nobody has marked it, is still open, never unmarked.
  */
 export function settledMonth(
 	month: string,
 	roll: { joinedOn: string; leftOn: string | null },
 	records: readonly DayRecord[],
 	calendar: StoreCalendar,
+	asOf: string | null = null,
 ): { days: DayRecord[]; unmarked: number; unmarkedDays: string[] } {
 	const own = new Map(records.map((r) => [r.day, r]));
+	const counted = (day: string) => !asOf || day < asOf || (day === asOf && own.has(day));
 	const holidays = new Set(calendar.holidays.map((h) => h.day));
 	const closed = new Map((calendar.closures ?? []).map((c) => [c.day, c.paid]));
 	// N6: an extra working day not worked is the person's day off, never an absence.
 	const off = new Set([...calendar.offDays, ...(calendar.extraDays ?? []).map((x) => x.day)]);
 	const unmarkedDays: string[] = [];
 	const days = daysOfMonth(month)
-		.filter((day) => day >= roll.joinedOn && (!roll.leftOn || day <= roll.leftOn))
+		.filter((day) => day >= roll.joinedOn && (!roll.leftOn || day <= roll.leftOn) && counted(day))
 		.map((day): DayRecord => {
 			const record = own.get(day);
 			if (record) return record;

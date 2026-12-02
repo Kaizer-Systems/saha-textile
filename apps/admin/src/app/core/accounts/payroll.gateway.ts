@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET } from '@core/purchasing/purchasing.gateway';
 
 import type {
 	AdvanceGive,
@@ -76,7 +77,12 @@ export class PayrollGateway {
 
 	/** Brief 26 PE2: a draft payslip's edits saved; the run comes back worked out again. */
 	editPayslip(month: string, employeeId: string, edits: PayslipEditsInputValue): Observable<PayrollRun> {
-		return this.http.put<PayrollRun>(this.api(`runs/${month}/rows/${encodeURIComponent(employeeId)}/edits`), edits);
+		// Payfix (T A, bug 5): the run and payslip pages explain a refusal in their own words; no second message.
+		return this.http.put<PayrollRun>(
+			this.api(`runs/${month}/rows/${encodeURIComponent(employeeId)}/edits`),
+			edits,
+			QUIET,
+		);
 	}
 
 	/** Brief 26 PE4: a published run's edited figures kept as the salary from next month. */
@@ -168,14 +174,14 @@ export class PayrollGateway {
 	}
 
 	prepare(month: string): Observable<PayrollRun> {
-		return this.http.post<PayrollRun>(this.api(`runs/${month}`), {});
+		return this.http.post<PayrollRun>(this.api(`runs/${month}`), {}, QUIET);
 	}
 
 	step(
 		month: string,
 		write: Partial<PayrollStep> & { to: PayrollStep['to']; version: number },
 	): Observable<PayrollRun> {
-		return this.http.post<PayrollRun>(this.api(`runs/${month}/step`), write);
+		return this.http.post<PayrollRun>(this.api(`runs/${month}/step`), write, QUIET);
 	}
 
 	rules(): Observable<PayrollRulesVersion[]> {
@@ -200,7 +206,7 @@ export class PayrollGateway {
 	}
 
 	payBonus(year: string, write: BonusPay): Observable<BonusYear> {
-		return this.http.post<BonusYear>(this.api(`bonus/${year}/pay`), write);
+		return this.http.post<BonusYear>(this.api(`bonus/${year}/pay`), write, QUIET);
 	}
 
 	/** TX1: an employee's year of income tax worked both ways, as saved. */

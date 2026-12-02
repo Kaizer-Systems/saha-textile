@@ -1,44 +1,68 @@
 <!-- Brief 26 N5: the month at one location, a week a row, each day coloured by what it is; a click asks what to do. -->
+<!-- Payfix (REQUEST-24): seven equal columns; a label wraps inside its day (two lines at most), whole on hover. -->
 <div class="table-responsive datatable-wrapper border-table mb-2">
 	<table
 		class="table-bordered mb-0 table"
 		id="att_calendar"
+		[style.table-layout]="'fixed'"
 	>
 		<thead>
 			<tr>
 				@for (d of weekdays; track d) {
-				<th class="text-center">{{ 'payroll_weekday_' + d | transloco }}</th>
+				<th class="text-center text-nowrap">{{ 'payroll_weekday_' + d | transloco }}</th>
 				}
 			</tr>
 		</thead>
 		<tbody>
 			@for (week of weeks(); track $index) {
 			<tr>
-				@for (cell of week; track $index) { @if (cell) {
-				<td [class]="classOf(cell.kind)">
+				@for (cell of week; track cell.day) { @if (cell.kind === 'outside') {
+				<td class="text-muted p-1 opacity-50">
+					<span class="d-block p-1">{{ cell.number }}</span>
+				</td>
+				} @else {
+				<td
+					[class]="classOf(cell.kind)"
+					[class.border-dark]="cell.today"
+					[class.border-2]="cell.today"
+				>
 					<button
 						type="button"
 						class="btn btn-link text-reset text-decoration-none w-100 p-1 text-start"
 						[id]="'att_cal_' + cell.day"
-						[title]="'att_cal_kind_' + cell.kind | transloco"
+						[title]="('att_cal_kind_' + cell.kind | transloco) + (cell.label ? ' · ' + cell.label : '')"
 						(click)="pick.emit(cell)"
 					>
 						<b>{{ cell.number }}</b>
-						<small class="d-block text-truncate">
+						@if (cell.today) {
+						<span class="badge bg-dark ms-1">{{ 'att_cal_today' | transloco }}</span>
+						}
+						<small
+							class="d-block overflow-hidden text-wrap"
+							[style.max-height.em]="3"
+						>
 							{{ cell.label || ('att_cal_kind_' + cell.kind | transloco) }}
 						</small>
 					</button>
 				</td>
-				} @if (!cell) {
-				<td></td>
 				} }
 			</tr>
 			}
 		</tbody>
 	</table>
 </div>
-<div class="d-flex mb-3 flex-wrap gap-2">
-	@for (k of kinds; track k) {
-	<span [class]="'badge text-dark border ' + classOf(k)">{{ 'att_cal_kind_' + k | transloco }}</span>
-	}
+<!-- Payfix (bug 8): the legend's chips are the calendar's own coloured cells, so each key carries its colour. -->
+<div class="table-responsive mb-3">
+	<table
+		class="table-bordered table-sm small mb-0 table w-auto"
+		id="att_cal_legend"
+	>
+		<tbody>
+			<tr>
+				@for (k of kinds; track k) {
+				<td [class]="classOf(k) + ' text-nowrap px-2'">{{ 'att_cal_kind_' + k | transloco }}</td>
+				}
+			</tr>
+		</tbody>
+	</table>
 </div>

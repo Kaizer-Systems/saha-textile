@@ -1,18 +1,34 @@
 import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayLetter, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 
-import type { AttendanceDay, LeaveAsk } from '@saha-textile/contracts';
+import { leaveChoice, rangeWords, weekdayDate, weekdayShort } from './attendance-words';
+
+import type { AttendanceDay, DayStatus, LeaveAsk } from '@saha-textile/contracts';
+
+/** Payfix (G6): a day's status as a pill in its grid colour. */
+const PILL: Record<DayStatus, string> = {
+	present: 'bg-success',
+	half: 'bg-warning text-dark',
+	absent: 'bg-danger',
+	leave: 'bg-info text-dark',
+	weekly_off: 'bg-light text-dark border',
+	holiday: 'bg-light text-info border border-info',
+	incomplete: 'bg-warning text-dark',
+};
 
 /** Today in India, `YYYY-MM-DD`. */
 const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -23,7 +39,7 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
  */
 @Component({
 	selector: 'app-my-attendance-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, Select2],
 	templateUrl: './my-attendance-page.html',
 })
 export class MyAttendancePage {
@@ -36,14 +52,18 @@ export class MyAttendancePage {
 
 	readonly busy = signal(false);
 	readonly showDays = signal(false);
+	/** Payfix (T A, bug 5): the language's words, so lines worked out here read again once they arrive. */
+	private readonly words = toSignal(this.transloco.selectTranslation(), { initialValue: {} });
 	readonly me = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.me,
 		queryFn: () => firstValueFrom(this.gateway.me()),
 	}));
 
 	/** Brief 26 PN2: this month's penalties and warnings, "6 Nov: Late three days running (½ day)". */
-	readonly penaltyLine = computed(() =>
-		(this.me.data()?.penalties ?? [])
+	readonly penaltyLine = computed(() => {
+		// Read again once the language's words arrive (they are looked up here, not in the page).
+		this.words();
+		return (this.me.data()?.penalties ?? [])
 			.map((p) => {
 				const days = (p.action as { days?: number }).days;
 				const what =
@@ -52,8 +72,8 @@ export class MyAttendancePage {
 						: this.transloco.translate('att_penalty_days', { days });
 				return `${shortDate(p.on)}: ${p.ruleName} (${what})`;
 			})
-			.join(' · '),
-	);
+			.join(' · ');
+	});
 	readonly days = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.myMonth(this.me.data()?.today.slice(0, 7) ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.myMonth((this.me.data()?.today ?? '').slice(0, 7))),
@@ -67,35 +87,40 @@ export class MyAttendancePage {
 		return day.outAt ? 'done' : 'in';
 	});
 
-	/** "21 present · 1 CL". */
-	readonly monthLine = computed(() => {
-		const me = this.me.data();
-		if (!me) return '';
-		const present = this.transloco.translate('att_present_n', { n: me.present });
-		return [present, ...Object.entries(me.leaveByType).map(([key, n]) => `${n} ${key}`)].join(' · ');
-	});
+	/** "1 CL · 0.5 SL": the month's leave by type, after the days present (which the page words). */
+	readonly monthLeave = computed(() =>
+		Object.entries(this.me.data()?.leaveByType ?? {}).map(([key, n]) => `${n} ${key}`),
+	);
 
-	/** "EL 0 · CL 5.5 · SL 9.5"; a type given on request or without pay has no balance to show. */
-	readonly leaveLine = computed(() =>
-		(this.me.data()?.leave ?? [])
-			.filter((l) => l.left !== null)
-			.map((l) => `${l.key} ${l.left}`)
-			.join(' · '),
+	/** Payfix: each type's days left as a small badge, "CL 5"; a type given on request or without pay has none. */
+	readonly leaveLeft = computed(() =>
+		(this.me.data()?.leave ?? []).filter((l) => l.left !== null).map((l) => ({ key: l.key, left: l.left })),
 	);
 
 	readonly time = (iso: string) => istTime(iso);
-	/** "Wed, 25 Nov, 2026" (English digits and month names in both languages, as every date in the admin). */
-	readonly dayName = (day: string) =>
-		new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-			timeZone: 'Asia/Kolkata',
-			weekday: 'short',
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+	/** "Wed, 25 Nov 2026" (English digits and month names in both languages, as every date in the admin). */
+	readonly dayName = (day: string) => weekdayDate(day);
+	/** "Tue 1 Dec": a day in the month's list, on one line. */
+	readonly dayShort = (day: string) => weekdayShort(day);
 	/** Why the page can't show: most often a login not linked to an employee. */
 	readonly problem = computed(() => (this.me.error() ? apiProblem(this.me.error(), 'failed') : ''));
 	readonly letter = (d: AttendanceDay) => dayLetter(d);
+
+	/**
+	 * Payfix (T A, bug 8): a day as a pill: a change or leave asked for shows what was asked (never "A"), with a
+	 * "Waiting for approval" pill beside it; a set day shows its own status.
+	 */
+	pill(d: AttendanceDay): { letter: string; tone: string; words: string } {
+		const shown = d.pending ? { ...d, status: d.pending.status, leaveKey: d.pending.leaveKey } : d;
+		const type = this.me.data()?.leave.find((l) => l.key === shown.leaveKey);
+		return {
+			letter: dayLetter(shown),
+			tone: PILL[shown.status],
+			// A leave day by its type's name; any other day by its status, in the reader's words.
+			words:
+				shown.status === 'leave' && type ? type.name : this.transloco.translate(`att_status_${shown.status}`),
+		};
+	}
 
 	async mark(): Promise<void> {
 		this.busy.set(true);
@@ -112,6 +137,25 @@ export class MyAttendancePage {
 	readonly ask = signal<LeaveAsk>({ leaveKey: '', from: istToday(), to: istToday(), half: false, reason: '' });
 	/** The type picked, for its balance and whether it takes half days. */
 	readonly askType = computed(() => this.me.data()?.leave.find((l) => l.key === this.ask().leaveKey) ?? null);
+	/** Payfix (REQUEST-24): the types in the theme's searchable select, each with its days left and what waits. */
+	readonly typeChoices = computed(() => {
+		this.words();
+		const t = (key: string, params: Record<string, unknown>) => this.transloco.translate(key, params);
+		return (this.me.data()?.leave ?? []).map((l) => ({ value: l.key, label: leaveChoice(l, l, t) }));
+	});
+	readonly rangeText = (from: string, to: string) => rangeWords(from, to);
+
+	pickType(event: Select2UpdateEvent): void {
+		this.setAsk({
+			leaveKey: event.value === null || event.value === undefined ? '' : String(event.value),
+			half: false,
+		});
+	}
+
+	/** Payfix: the days picked in the admin's date-range calendar (one day for a half day). */
+	setAskDates(choice: PeriodChoice): void {
+		this.setAsk({ from: choice.from ?? '', to: choice.to ?? '' });
+	}
 
 	setAsk(patch: Partial<LeaveAsk>): void {
 		this.ask.update((a) => {

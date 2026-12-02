@@ -163,6 +163,8 @@ describe('transfers and expense claims on the worklist (N2)', () => {
 			area: 'stock',
 			params: { number: 'TR/26-27/000004', from: 'Barasat', to: 'Gariahat', version: 3 },
 			askedBy: 'adm_rina',
+			// No user store in this composition: the id stands for the name (payfix bug 7).
+			askedByName: 'adm_rina',
 			since: '2026-11-21T06:00:00.000Z',
 			open: { path: ['/transfers'], query: { id: 'tr_1' } },
 			answerable: true,
@@ -174,6 +176,7 @@ describe('transfers and expense claims on the worklist (N2)', () => {
 			area: 'purchases',
 			params: { number: 'EC/26-27/000002', name: 'Rina', amount: 450.5, what: 'Courier' },
 			askedBy: 'adm_rina',
+			askedByName: 'adm_rina',
 			since: '2026-11-20',
 			open: { path: ['/cash/claims'], query: { id: 'ec_1' } },
 			answerable: false,

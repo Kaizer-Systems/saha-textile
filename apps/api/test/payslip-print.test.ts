@@ -228,6 +228,45 @@ describe('a payslip’s figures (PS2)', () => {
 		expect(cells(data, 'taxWorking')).toEqual([]);
 	});
 
+	it('prints the lines added on the edit page, each in its section, the deductions’ total with them (payfix bug 3)', () => {
+		const line = (id: string, kind: string, name: string, paise: number) => ({
+			id,
+			kind,
+			name,
+			paise,
+			oneOff: true,
+		});
+		const edited = row('emp_meera', {
+			grossPaise: 33_500_00,
+			otherDeductionsPaise: 300_00,
+			edits: {
+				heads: {},
+				deductions: {},
+				reasons: {},
+				added: [
+					line('a1', 'taxable', 'Puja sale incentive', 1_500_00),
+					line('a2', 'reimbursement', 'Bus fare', 120_00),
+					line('a3', 'after_tax', 'Canteen', 300_00),
+				],
+			} as never,
+		});
+		const data = payslipData(input({ row: edited, earlier: [] }));
+		const earnings = cells(data, 'earnings') ?? [];
+		const gross = earnings.findIndex(([, , total]) => total);
+		expect(earnings[gross - 1]).toEqual([
+			{ head: 'Puja sale incentive', monthlyRate: '₹0.00', thisMonth: '₹1,500.00', yearToDate: '' },
+			false,
+			false,
+		]);
+		expect(earnings[gross + 1]?.[0]).toMatchObject({
+			head: 'Bus fare (reimbursement, paid beside the wages)',
+			thisMonth: '₹120.00',
+		});
+		const deductions = cells(data, 'deductions') ?? [];
+		expect(deductions.at(-2)?.[0]).toEqual({ head: 'Canteen', thisMonth: '₹300.00' });
+		expect(deductions.at(-1)?.[0]).toMatchObject({ head: 'Total deductions', thisMonth: '₹300.00' });
+	});
+
 	it('masks a short bank account no further, leaves out a missing PAN, and names the new regime', () => {
 		const data = payslipData(
 			input({

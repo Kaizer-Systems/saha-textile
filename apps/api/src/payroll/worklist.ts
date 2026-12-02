@@ -16,12 +16,13 @@ import {
 	Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { WorklistAnswer, type Employee, type WorklistRow } from '@saha-textile/contracts';
+import { WorklistAnswer, type AttendanceDay, type Employee, type WorklistRow } from '@saha-textile/contracts';
 import {
 	minimumWageShortfall,
 	ruleFor,
 	stateRulesFor,
 	type AdjustmentRequestRepository,
+	type AdminUserRepository,
 	type AuditLogRepository,
 	type DocumentLockRepository,
 	type EmployeeRepository,
@@ -34,6 +35,7 @@ import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
+	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	DOCUMENT_LOCK_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
@@ -53,6 +55,48 @@ import { SetupChecksService } from './setup-checks';
 
 const paise = (inr: number) => Math.round(inr * 100);
 const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
+/** A leave or a change asked for: one or more waiting days asked together (one leave request is one row). */
+interface Ask {
+	first: AttendanceDay;
+	last: AttendanceDay;
+	days: AttendanceDay[];
+	leave: boolean;
+	pending: NonNullable<AttendanceDay['pending']>;
+}
+
+/**
+ * Payfix (T A, bug 7): the waiting days grouped by the request that asked for them: a leave over several days was
+ * asked once (one person, one asker, one moment, one type), so it is one row; a change to a day is its own row.
+ */
+export function asksOf(waiting: readonly AttendanceDay[]): Ask[] {
+	const groups = new Map<string, AttendanceDay[]>();
+	for (const d of [...waiting].sort((a, b) => a.day.localeCompare(b.day))) {
+		const p = d.pending as NonNullable<AttendanceDay['pending']>;
+		const leave = !!p.leaveKey && (p.status === 'leave' || p.status === 'half');
+		const key = leave ? [d.employeeId, p.askedBy, p.askedAt, p.leaveKey, p.status].join('|') : d.id;
+		groups.set(key, [...(groups.get(key) ?? []), d]);
+	}
+	return [...groups.values()].map((days) => {
+		const first = days[0] as AttendanceDay;
+		const pending = first.pending as NonNullable<AttendanceDay['pending']>;
+		const leave = !!pending.leaveKey && (pending.status === 'leave' || pending.status === 'half');
+		return { first, last: days.at(-1) as AttendanceDay, days, leave, pending };
+	});
+}
+
+/** The row's words: the person, the first and last day, how many days (a half day as half), the change asked. */
+function askParams(a: Ask, name: (id: string) => string): WorklistRow['params'] {
+	return {
+		name: name(a.first.employeeId),
+		day: a.first.day,
+		last: a.last.day,
+		days: a.days.length * (a.pending.status === 'half' ? 0.5 : 1),
+		from: a.first.status,
+		to: a.pending.status,
+		leave: a.pending.leaveKey ?? '',
+	};
+}
 
 /**
  * The worklist (brief 26 WL1, WL2; approved 2026-11-26): rows worked out from their own places for the signed-in
@@ -100,7 +144,25 @@ export class WorklistService {
 		@Optional()
 		@Inject(PaymentDisputesService)
 		private readonly disputes: Pick<PaymentDisputesService, 'worklistRows' | 'answerWriteOff'> | null = null,
+		/** Payfix (T A, bug 7): the asker's name for the Asked by column. */
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
+
+	/**
+	 * Payfix (T A, bug 7): each row with its asker's name: a login's display name (else its email or username); an
+	 * asker kept by name already (a layout's, a stock request's) stays as it is.
+	 */
+	private async named(rows: WorklistRow[]): Promise<WorklistRow[]> {
+		const ids = [...new Set(rows.map((r) => r.askedBy).filter((id): id is string => !!id))];
+		const names = new Map<string, string>();
+		for (const id of ids) {
+			const user = this.admins ? await this.admins.findById(id).catch(() => null) : null;
+			names.set(id, user?.displayName || user?.email || user?.username || id);
+		}
+		return rows.map((r) => (r.askedBy ? { ...r, askedByName: names.get(r.askedBy) as string } : r));
+	}
 
 	/** N2: where a page layout opens: its page in the builder. */
 	private static layoutOpen(pageType: string, layoutId: string): WorklistRow['open'] {
@@ -216,23 +278,16 @@ export class WorklistService {
 		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
 		const out: WorklistRow[] = [];
 		if (may('attendance.approve'))
-			for (const d of await this.attendance.pending(principal)) {
-				const p = d.pending as NonNullable<typeof d.pending>;
-				const leave = !!p.leaveKey && (p.status === 'leave' || p.status === 'half');
+			for (const a of asksOf(await this.attendance.pending(principal))) {
+				const d = a.first;
 				out.push({
-					id: `${leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
-					kind: leave ? 'leave_asked' : 'attendance_change',
+					id: `${a.leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
+					kind: a.leave ? 'leave_asked' : 'attendance_change',
 					needs: 'approve',
 					area: 'attendance',
-					params: {
-						name: name(d.employeeId),
-						day: d.day,
-						from: d.status,
-						to: p.status,
-						leave: p.leaveKey ?? '',
-					},
-					askedBy: p.askedBy,
-					since: p.askedAt,
+					params: askParams(a, name),
+					askedBy: a.pending.askedBy,
+					since: a.pending.askedAt,
 					open: {
 						path: ['/payroll/attendance'],
 						query: {
@@ -327,7 +382,7 @@ export class WorklistService {
 					return [];
 				})),
 			);
-		return out.sort((a, b) => b.since.localeCompare(a.since));
+		return this.named(out.sort((a, b) => b.since.localeCompare(a.since)));
 	}
 
 	/**
@@ -348,16 +403,15 @@ export class WorklistService {
 		): WorklistRow => ({ id, kind, needs: 'waiting', area, params, askedBy: me, since, open, answerable: false });
 		const people = await this.employees.list();
 		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
-		for (const d of await this.attendance.myRequests(principal)) {
-			const p = d.pending as NonNullable<typeof d.pending>;
-			const leave = !!p.leaveKey && (p.status === 'leave' || p.status === 'half');
+		for (const a of asksOf(await this.attendance.myRequests(principal))) {
+			const d = a.first;
 			out.push(
 				waiting(
-					`${leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
-					leave ? 'leave_asked' : 'attendance_change',
+					`${a.leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
+					a.leave ? 'leave_asked' : 'attendance_change',
 					'attendance',
-					{ name: name(d.employeeId), day: d.day, from: d.status, to: p.status, leave: p.leaveKey ?? '' },
-					p.askedAt,
+					askParams(a, name),
+					a.pending.askedAt,
 					{ path: ['/payroll/attendance'], query: { month: d.day.slice(0, 7), locationId: d.locationId } },
 				),
 			);
@@ -429,7 +483,7 @@ export class WorklistService {
 					),
 				);
 		}
-		return out.sort((a, b) => b.since.localeCompare(a.since));
+		return this.named(out.sort((a, b) => b.since.localeCompare(a.since)));
 	}
 
 	/** PE5 and OB: salaries under the State's minimum wage, and opening leave carried above a type's cap. */
@@ -575,7 +629,13 @@ export class WorklistService {
 		}
 		if ((kind !== 'attendance_change' && kind !== 'leave_asked') || !ref || at < 1)
 			throw new BadRequestException(accountsRefusal('worklist_not_answerable'));
-		await this.attendance.decide(principal, ref.slice(0, at), ref.slice(at + 1), approve);
+		// Payfix (T A, bug 7): a leave asked over several days is answered for every day it asked for.
+		const ask =
+			kind === 'leave_asked'
+				? asksOf(await this.attendance.pending(principal)).find((a) => a.first.id === ref)
+				: undefined;
+		for (const d of ask?.days ?? [{ employeeId: ref.slice(0, at), day: ref.slice(at + 1) }])
+			await this.attendance.decide(principal, d.employeeId, d.day, approve);
 		return { done: true };
 	}
 }

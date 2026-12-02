@@ -118,7 +118,7 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		const { fixture, page, calls } = await opened();
 		expect(page.bonusYearLabel()).toBe(yearOf(currentMonth()));
 		expect(calls.bonusYear).toHaveBeenCalledWith(yearOf(currentMonth()));
-		enter(el(fixture, '#run_month'), '2027-04');
+		page.month.set('2027-04');
 		await settle(fixture);
 		expect(page.bonusYearLabel()).toBe('2027-28');
 		expect(calls.bonusYear).toHaveBeenLastCalledWith('2027-28');
@@ -131,13 +131,14 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		expect(card.querySelector('p')?.textContent).toContain('payroll_bonus_totals');
 		expect(page.bonusShort().map((s) => s.employeeId)).toEqual(['e2']);
 		expect([...card.querySelectorAll('small.text-warning')]).toHaveLength(1);
-		expect(card.querySelector('a')).toBeNull();
+		expect(card.querySelector('a[href]')).toBeNull();
 		const bank = el<HTMLSelectElement>(fixture, '#run_bonus_bank') as HTMLSelectElement;
 		expect([...bank.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', 'payroll_paid_from'],
 			['hdfc', 'HDFC current'],
 		]);
-		expect(el<HTMLInputElement>(fixture, '#run_bonus_day')?.value).toBe(page.bonusPaidOn());
+		// Payfix: the day in the admin's calendar, shown in words.
+		expect(el(fixture, '#run_bonus_day a')?.textContent?.trim()).toBe(page.dayText(page.bonusPaidOn()));
 		expect(el<HTMLButtonElement>(fixture, '#run_bonus_pay')?.disabled).toBe(true);
 	});
 
@@ -145,10 +146,10 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		const { fixture, page, calls, notifier, invalidate } = await opened();
 		const pay = () => el<HTMLButtonElement>(fixture, '#run_bonus_pay') as HTMLButtonElement;
 		enter(el(fixture, '#run_bonus_bank'), 'hdfc');
-		enter(el(fixture, '#run_bonus_day'), '');
+		page.pickPaidOn('bonus', { period: 'custom' });
 		fixture.detectChanges();
 		expect([page.bonusBank(), pay().disabled]).toEqual(['hdfc', true]);
-		enter(el(fixture, '#run_bonus_day'), '2027-04-07');
+		page.pickPaidOn('bonus', { period: 'custom', from: '2027-04-07', to: '2027-04-07' });
 		fixture.detectChanges();
 		expect(pay().disabled).toBe(false);
 		pay().click();

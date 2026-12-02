@@ -5,13 +5,14 @@
 	@let l = lines(); @let r = byRules();
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
 		<div>
-			<h5 class="mb-1">{{ employee()?.name ?? employeeId() }} · {{ month() }}</h5>
+			<h5 class="mb-1">{{ employee()?.name ?? employeeId() }} · {{ monthText() }}</h5>
 			<small class="text-muted">{{ (draft() ? 'pe_sub' : 'pe_not_draft') | transloco }}</small>
 		</div>
 		<div class="d-flex gap-2">
 			<a
 				class="btn btn-outline"
 				routerLink="/payroll/runs"
+				[queryParams]="{ month: month() }"
 			>
 				{{ 'cancel' | transloco }}
 			</a>
@@ -30,7 +31,7 @@
 		<div class="col-xl-8">
 			<h6>{{ 'pe_earnings' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table">
+				<table class="all-package theme-table no-footer table-fit table">
 					<thead>
 						<tr>
 							<th>{{ 'pe_col_line' | transloco }}</th>
@@ -48,8 +49,9 @@
 								<div class="d-flex justify-content-end gap-1">
 									<input
 										class="form-control form-control-sm w-auto text-end"
-										type="number"
-										min="0"
+										type="text"
+										inputmode="decimal"
+										size="10"
 										[id]="'pe_line_' + h"
 										[attr.aria-label]="'payroll_head_' + h | transloco"
 										[ngModel]="now(h) / 100"
@@ -85,7 +87,8 @@
 						<tr>
 							<td>
 								<input
-									class="form-control form-control-sm"
+									class="form-control form-control-sm w-auto"
+									size="24"
 									maxlength="80"
 									[id]="'pe_added_name_' + a.id"
 									[class.is-invalid]="!a.name.trim()"
@@ -102,15 +105,16 @@
 							<td class="text-end">
 								<input
 									class="form-control form-control-sm ms-auto w-auto text-end"
-									type="number"
-									min="0"
+									type="text"
+									inputmode="decimal"
+									size="10"
 									[id]="'pe_added_amount_' + a.id"
 									[attr.aria-label]="'pe_added_name' | transloco"
 									[ngModel]="a.paise / 100"
 									(ngModelChange)="setAmount(a.id, $event)"
 								/>
 							</td>
-							<td>
+							<td class="text-nowrap">
 								<div class="d-flex align-items-center gap-2">
 									<div class="form-check mb-0">
 										<input
@@ -167,7 +171,7 @@
 			</div>
 			<h6>{{ 'pe_deductions' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
-				<table class="all-package theme-table no-footer table">
+				<table class="all-package theme-table no-footer table-fit table">
 					<tbody>
 						@for (d of deductionKeys; track d) {
 						<tr>
@@ -177,8 +181,9 @@
 								<div class="d-flex justify-content-end gap-1">
 									<input
 										class="form-control form-control-sm w-auto text-end"
-										type="number"
-										min="0"
+										type="text"
+										inputmode="decimal"
+										size="10"
 										[id]="'pe_line_' + d"
 										[attr.aria-label]="'pe_deduction_' + d | transloco"
 										[ngModel]="now(d) / 100"
@@ -216,7 +221,8 @@
 						<tr>
 							<td>
 								<input
-									class="form-control form-control-sm"
+									class="form-control form-control-sm w-auto"
+									size="24"
 									maxlength="80"
 									[id]="'pe_added_name_' + a.id"
 									[class.is-invalid]="!a.name.trim()"
@@ -230,8 +236,9 @@
 							<td class="text-end">
 								<input
 									class="form-control form-control-sm ms-auto w-auto text-end"
-									type="number"
-									min="0"
+									type="text"
+									inputmode="decimal"
+									size="10"
 									[id]="'pe_added_amount_' + a.id"
 									[attr.aria-label]="'pe_added_name' | transloco"
 									[ngModel]="a.paise / 100"
@@ -281,7 +288,7 @@
 			<h6>{{ 'pe_live' | transloco }}</h6>
 			@if (l && r) {
 			<div class="table-responsive mb-3">
-				<table class="all-package theme-table no-footer table">
+				<table class="all-package theme-table no-footer table-fit table">
 					<tbody>
 						<tr>
 							<td>{{ 'rev_gross' | transloco }}</td>

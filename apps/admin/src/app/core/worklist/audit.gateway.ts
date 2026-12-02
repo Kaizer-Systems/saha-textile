@@ -23,4 +23,9 @@ export class AuditGateway {
 	people(): Observable<{ id: string; name: string }[]> {
 		return this.http.get<{ id: string; name: string }[]>(`${runtimeConfig.apiUrl}/admin/audit-logs/people`);
 	}
+
+	/** Payfix (REQUEST-24): the employees and locations records are about, by name, so rows show names, not ids. */
+	records(): Observable<{ id: string; name: string }[]> {
+		return this.http.get<{ id: string; name: string }[]>(`${runtimeConfig.apiUrl}/admin/audit-logs/records`);
+	}
 }

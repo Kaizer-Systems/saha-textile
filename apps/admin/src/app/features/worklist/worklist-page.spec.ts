@@ -35,8 +35,17 @@ const ROWS: WorklistRow[] = [
 		kind: 'leave_asked',
 		needs: 'approve',
 		area: 'payroll',
-		params: { name: 'Asha Das', days: 2 },
-		askedBy: 'Asha Das',
+		params: {
+			name: 'Asha Das',
+			day: '2026-12-18',
+			last: '2026-12-19',
+			days: 2,
+			from: 'absent',
+			to: 'leave',
+			leave: 'CL',
+		},
+		askedBy: 'adm_asha',
+		askedByName: 'Asha Das',
 		since: '2026-11-25T05:30:00.000Z',
 		open: { path: ['/payroll', 'attendance'], query: { month: '2026-11' } },
 		answerable: true,
@@ -89,7 +98,10 @@ async function worklist(options: Options = {}) {
 			TranslocoTestingModule.forRoot({
 				langs: {
 					en: {
-						wl_what_leave_asked: '{{ name }} asks for {{ days }} days',
+						wl_what_leave_asked: '{{ name }}, {{ leave }} on {{ day }}',
+						wl_what_leave_asked_days: '{{ name }} asks for {{ days }} days: {{ day }}',
+						wl_what_leave_asked_half: '{{ name }}, half a day of {{ leave }} on {{ day }}',
+						wl_what_attendance_change: '{{ name }}, {{ day }}: {{ from }} → {{ to }}',
 						wl_what_penalty_correction: '{{ name }}: {{ change }}',
 						pnc_change_cancel: 'cancel it',
 						wl_what_transfer_request: '{{ from }} to {{ to }}',
@@ -163,20 +175,27 @@ describe('the worklist (WL1)', () => {
 			[
 				'wl_needs_approve',
 				'wl_area_payroll',
-				'Asha Das asks for 2 days',
+				'Asha Das asks for 2 days: 18–19 Dec 2026',
 				'Asha Das',
 				shortDateTime(ROWS[0]?.since),
 			],
 			['wl_needs_fix', 'wl_area_payroll', 'wl_what_payslip_blocking', 'wl_system', shortDateTime(ROWS[1]?.since)],
 			['wl_needs_check', 'wl_area_stock', 'wl_what_stock_approval', 'Mitali Sen', shortDateTime(ROWS[2]?.since)],
 		]);
-		expect(rows.map((tr) => tr.querySelector('.badge')?.className)).toEqual([
-			'badge badge-theme',
-			'badge bg-danger',
-			'badge bg-warning text-dark',
+		// "Needs" as a readable pill.
+		expect(rows.map((tr) => [...(tr.querySelector('.badge')?.classList ?? [])].sort().join(' '))).toEqual([
+			'badge badge-theme px-2 py-1 rounded-pill',
+			'badge bg-danger px-2 py-1 rounded-pill',
+			'badge bg-warning px-2 py-1 rounded-pill text-dark',
 		]);
+		// Payfix (REQUEST-24): ✓, ✕ and Open as three icons in one row, each named on hover.
 		const open = find<HTMLAnchorElement>(`#wl_open_${id('leave_asked:la1')}`) as HTMLAnchorElement;
-		expect([open.getAttribute('href'), text(open)]).toEqual(['/payroll/attendance?month=2026-11', 'wl_open']);
+		expect([open.getAttribute('href'), text(open), open.title]).toEqual([
+			'/payroll/attendance?month=2026-11',
+			'',
+			'wl_open',
+		]);
+		expect(open.closest('ul')?.querySelectorAll('li i')).toHaveLength(3);
 		// ✓ and ✕ only on a yes-or-no item.
 		expect(find(`#wl_yes_${id('payslip_blocking:2026-11/e2')}`)).toBeNull();
 		expect(find<HTMLButtonElement>(`#wl_no_${id('stock_approval:sa9')}`)?.title).toBe('wl_reject');
@@ -267,7 +286,7 @@ describe('the worklist (WL1)', () => {
 		await settle();
 		expect([page.scope(), mine.classList.contains('btn-theme'), page.source()]).toEqual(['asked', true, [asked]]);
 		expect([page.countIn(''), page.countIn('stock'), page.countIn('payroll')]).toEqual([1, 1, 0]);
-		expect(find('tbody .badge')?.className).toBe('badge bg-secondary');
+		expect(find('tbody .badge')?.classList.contains('border')).toBe(true);
 		expect(find(`#wl_yes_${id(asked.id)}`)).toBeNull();
 		waiting.click();
 		await settle();
@@ -336,10 +355,21 @@ describe('the worklist (WL1)', () => {
 			fileName: 'worklist',
 			title: 'wl_title',
 			header: ['wl_col_needs', 'wl_col_from', 'wl_col_what', 'wl_col_asked_by', 'wl_col_since'],
-			rows: [['wl_needs_approve', 'wl_area_payroll', 'Asha Das asks for 2 days', 'Asha Das', ROWS[0]?.since]],
+			rows: [
+				[
+					'wl_needs_approve',
+					'wl_area_payroll',
+					'Asha Das asks for 2 days: 18–19 Dec 2026',
+					'Asha Das',
+					ROWS[0]?.since,
+				],
+			],
 		});
 		page.need.set('fix');
-		expect(page.exportSource().rows[0]?.[3]).toBe('');
+		expect(page.exportSource().rows[0]?.[3]).toBe('wl_system');
+		page.need.set('check');
+		// An asker kept by name only (no name looked up) reads as kept.
+		expect(page.exportSource().rows[0]?.[3]).toBe('Mitali Sen');
 	});
 
 	it('says so when nothing waits, and counts nothing before the list is read', async () => {
@@ -401,5 +431,39 @@ describe('the worklist (WL1)', () => {
 			'Cash move of ₹15,000 from Barasat till to Counter till',
 			'₹15,000 on its way from Barasat till to Counter till: count it and confirm',
 		]);
+	});
+
+	it('names a day’s change and a one-day or half-day leave with its day in words and the statuses’ names (payfix)', async () => {
+		const { page } = await worklist();
+		const row = (kind: WorklistRow['kind'], params: WorklistRow['params']): WorklistRow => ({
+			...(ROWS[0] as WorklistRow),
+			kind,
+			params,
+		});
+		expect(
+			page.what(
+				row('attendance_change', {
+					name: 'Moumita Ghosh',
+					day: '2026-11-19',
+					from: 'incomplete',
+					to: 'present',
+				}),
+			),
+		).toBe('Moumita Ghosh, Thu, 19 Nov 2026: att_status_incomplete → att_status_present');
+		expect(page.what(row('leave_asked', { name: 'Rina Das', day: '2026-12-07', to: 'leave', leave: 'CL' }))).toBe(
+			'Rina Das, CL on 7 Dec 2026',
+		);
+		expect(
+			page.what(
+				row('leave_asked', {
+					name: 'Rina Das',
+					day: '2026-12-09',
+					last: '2026-12-09',
+					days: 0.5,
+					to: 'half',
+					leave: 'CL',
+				}),
+			),
+		).toBe('Rina Das, half a day of CL on 9 Dec 2026');
 	});
 });

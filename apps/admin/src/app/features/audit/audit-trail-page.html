@@ -57,35 +57,30 @@
 					}
 				</select>
 			</div>
+			<!-- Payfix (REQUEST-24): From–To on the admin's period picker, the days in the admin's dates. -->
 			<div>
-				<label
-					class="form-label-title"
-					for="au_from"
-				>
-					{{ 'att_from' | transloco }}
-				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="au_from"
-					[ngModel]="from()"
-					(ngModelChange)="set('from', $event)"
-				/>
-			</div>
-			<div>
-				<label
-					class="form-label-title"
-					for="au_to"
-				>
-					{{ 'att_to' | transloco }}
-				</label>
-				<input
-					class="form-control"
-					type="date"
-					id="au_to"
-					[ngModel]="to()"
-					(ngModelChange)="set('to', $event)"
-				/>
+				<span class="form-label-title d-block">{{ 'atr_when' | transloco }}</span>
+				<div class="d-flex align-items-center gap-2">
+					<app-period-picker
+						id="au_dates"
+						[choices]="[]"
+						[start]="'custom'"
+						[labelPrefix]="'atr_dates_'"
+						[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+						[display]="days"
+						(picked)="setDates($event)"
+					/>
+					@if (from()) {
+					<button
+						type="button"
+						class="btn btn-close"
+						id="au_dates_clear"
+						[title]="'clear' | transloco"
+						[attr.aria-label]="'clear' | transloco"
+						(click)="clearDates()"
+					></button>
+					}
+				</div>
 			</div>
 		</div>
 		<app-export-menu
@@ -112,8 +107,8 @@
 				>
 					<td class="text-nowrap">{{ when(e.createdAt) }}</td>
 					<td>{{ who(e) }}</td>
-					<td>{{ moduleOf(e) }} · {{ e.action }}</td>
-					<td>{{ e.entityType }} {{ e.entityId }}</td>
+					<td>{{ moduleName(e) }} · {{ actionName(e) }}</td>
+					<td>{{ record(e) || '—' }}</td>
 					<td>{{ changeLine(e) || '—' }}</td>
 				</tr>
 				} @empty {
@@ -159,7 +154,7 @@
 	>
 		@let e = open();
 		<div class="modal-header">
-			<h5 class="modal-title">{{ e?.action }} · {{ when(e?.createdAt) }}</h5>
+			<h5 class="modal-title">{{ e ? actionName(e) : '' }} · {{ when(e?.createdAt) }}</h5>
 			<button
 				type="button"
 				class="btn btn-close"
@@ -169,8 +164,8 @@
 		</div>
 		<div class="modal-body">
 			<p class="mb-2">
-				{{ 'atr_who' | transloco }}: {{ e ? who(e) : '' }} · {{ 'atr_record' | transloco }}: {{ e?.entityType }}
-				{{ e?.entityId }}
+				{{ 'atr_who' | transloco }}: {{ e ? who(e) : '' }} · {{ 'atr_record' | transloco }}: {{ e ? record(e) ||
+				'—' : '' }}
 			</p>
 			<div class="table-responsive">
 				<table class="all-package theme-table no-footer table">

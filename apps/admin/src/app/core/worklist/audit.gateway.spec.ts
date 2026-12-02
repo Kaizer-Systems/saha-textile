@@ -45,4 +45,16 @@ describe('the audit gateway', () => {
 		).flush([]);
 		http.verify();
 	});
+
+	it('reads the employees and locations records are about, by name', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		const gateway = TestBed.inject(AuditGateway);
+		const http = TestBed.inject(HttpTestingController);
+		gateway.records().subscribe();
+		http.expectOne(
+			(req) => req.method === 'GET' && req.urlWithParams === `${runtimeConfig.apiUrl}/admin/audit-logs/records`,
+		).flush([]);
+		http.verify();
+	});
 });

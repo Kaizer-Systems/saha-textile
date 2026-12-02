@@ -1,8 +1,12 @@
 import type {
+	InsightBuilderDimension,
+	InsightBuilderMeasure,
 	InsightChartType,
 	InsightDimension,
+	InsightFactSource,
 	InsightMeasure,
 	InsightPreset,
+	InsightSource,
 	InsightTab,
 	InsightWidget,
 } from '@saha-textile/contracts';
@@ -45,8 +49,14 @@ export const INSIGHT_MEASURES: readonly InsightMeasure[] = [
 	'marginPct',
 	'cost',
 ];
-export const INSIGHT_RATIO: readonly InsightMeasure[] = ['aov', 'marginPct'];
-export const INSIGHT_COST: readonly InsightMeasure[] = ['margin', 'marginPct', 'cost'];
+export const INSIGHT_RATIO: readonly InsightBuilderMeasure[] = ['aov', 'marginPct'];
+export const INSIGHT_COST: readonly InsightBuilderMeasure[] = [
+	'margin',
+	'marginPct',
+	'cost',
+	'stockValue',
+	'purchaseSpend',
+];
 
 /** What the chart builder offers to group and split by (the time groups first). */
 export const BUILDER_DIMENSIONS: readonly InsightDimension[] = [
@@ -70,7 +80,7 @@ export const BUILDER_DIMENSIONS: readonly InsightDimension[] = [
 	'saleEvent',
 	'supplier',
 ];
-export const TIME_DIMENSIONS: readonly InsightDimension[] = [
+export const TIME_DIMENSIONS: readonly InsightBuilderDimension[] = [
 	'day',
 	'week',
 	'month',
@@ -194,3 +204,129 @@ export const STATE_TILES: Readonly<Record<string, readonly [number, number]>> = 
 	PY: [4, 6],
 	AN: [6, 6],
 };
+
+/** What the chart builder can look at ("Look at"). */
+export const BUILDER_SOURCES: readonly InsightSource[] = [
+	'sales',
+	'orders',
+	'stock',
+	'purchases',
+	'customers',
+	'returns',
+	'costs',
+];
+/** Sources read through their own route, not from the sales summaries. */
+export const FACT_SOURCES: readonly InsightFactSource[] = ['returns', 'stock', 'purchases', 'costs'];
+
+/** The numbers each source offers. */
+export const SOURCE_MEASURES: Readonly<Record<InsightSource, readonly InsightBuilderMeasure[]>> = {
+	sales: ['sales', 'pieces', 'discounts', 'gst', 'margin', 'marginPct', 'cost'],
+	orders: ['orders', 'aov'],
+	customers: ['customers', 'newCustomers'],
+	returns: ['returnedValue', 'returnedPieces'],
+	stock: ['stockPieces', 'stockValue'],
+	purchases: ['purchaseSpend', 'purchasePieces'],
+	costs: ['runningCost'],
+};
+
+/** What each source can be grouped and split by. */
+export const SOURCE_DIMENSIONS: Readonly<Record<InsightSource, readonly InsightBuilderDimension[]>> = {
+	sales: BUILDER_DIMENSIONS,
+	orders: BUILDER_DIMENSIONS,
+	customers: BUILDER_DIMENSIONS,
+	returns: [
+		'month',
+		'day',
+		'kind',
+		'category',
+		'product',
+		'state',
+		'country',
+		'market',
+		'channel',
+		'payment',
+		'customerType',
+		'priceBand',
+		'fabric',
+		'colour',
+		'occasion',
+		'supplier',
+		'reason',
+	],
+	stock: ['kind', 'category', 'product', 'supplier', 'location', 'ageBand'],
+	purchases: ['month', 'day', 'supplier', 'kind', 'category', 'product'],
+	costs: ['month', 'ledgerGroup', 'ledger'],
+};
+
+/** A field a "＋ Filter" condition can test, and whether its values are numbers. */
+export interface ConditionField {
+	key: string;
+	numeric: boolean;
+}
+const PLACE: readonly ConditionField[] = [
+	{ key: 'state', numeric: false },
+	{ key: 'city', numeric: false },
+	{ key: 'country', numeric: false },
+	{ key: 'market', numeric: false },
+	{ key: 'channel', numeric: false },
+	{ key: 'payment', numeric: false },
+	{ key: 'currency', numeric: false },
+	{ key: 'customerType', numeric: false },
+	{ key: 'priceBand', numeric: false },
+];
+const SALES_FIELDS: readonly ConditionField[] = [
+	...PLACE,
+	{ key: 'month', numeric: false },
+	{ key: 'weekday', numeric: true },
+	{ key: 'hour', numeric: true },
+];
+/** What conditions can test, by source. */
+export const SOURCE_CONDITION_FIELDS: Readonly<Record<InsightSource, readonly ConditionField[]>> = {
+	sales: SALES_FIELDS,
+	orders: SALES_FIELDS,
+	customers: SALES_FIELDS,
+	returns: [...PLACE, { key: 'reason', numeric: false }],
+	stock: [
+		{ key: 'supplier', numeric: false },
+		{ key: 'location', numeric: false },
+		{ key: 'ageBand', numeric: false },
+		{ key: 'ageDays', numeric: true },
+	],
+	purchases: [
+		{ key: 'supplier', numeric: false },
+		{ key: 'month', numeric: false },
+	],
+	costs: [
+		{ key: 'ledgerGroup', numeric: false },
+		{ key: 'ledger', numeric: false },
+		{ key: 'month', numeric: false },
+	],
+};
+
+/** The tests a condition offers on a word and on a number. */
+export const TEXT_TESTS = [
+	'is',
+	'isNot',
+	'in',
+	'notIn',
+	'contains',
+	'notContains',
+	'startsWith',
+	'endsWith',
+	'empty',
+	'notEmpty',
+] as const;
+export const NUMBER_TESTS = [
+	'is',
+	'isNot',
+	'in',
+	'notIn',
+	'gt',
+	'gte',
+	'lt',
+	'lte',
+	'between',
+	'notBetween',
+	'empty',
+	'notEmpty',
+] as const;

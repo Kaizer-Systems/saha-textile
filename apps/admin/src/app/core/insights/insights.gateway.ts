@@ -72,6 +72,7 @@ export interface InsightReads {
 	overview: InsightOverviewResponse;
 	series: InsightSeriesResponse;
 	breakdown: InsightBreakdownResponse;
+	'source-breakdown': InsightBreakdownResponse;
 	'stock/restock': InsightRestockResponse;
 	'stock/stock-outs': InsightStockOutsResponse;
 	'stock/ageing': InsightAgeingResponse;

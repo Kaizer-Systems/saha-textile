@@ -302,10 +302,12 @@ export function reportFromChart(
 	range: { from: string; to: string },
 ): ReportDefinitionWriteInput | null {
 	const { exclude, ...filters } = chart.filters;
-	if (Object.keys(filters).length || exclude?.length) return null;
-	const m = MEASURE_FIELDS[chart.measure];
-	const dim = dimField(chart.dim);
-	const split = chart.split ? dimField(chart.split) : null;
+	if (Object.keys(filters).length || exclude?.length || chart.conditions) return null;
+	// Returns, stock, purchases and running costs are not order data: a report on orders can't say the same thing.
+	if (!(chart.measure in MEASURE_FIELDS)) return null;
+	const m = MEASURE_FIELDS[chart.measure as InsightMeasure];
+	const dim = dimField(chart.dim as InsightDimension);
+	const split = chart.split ? dimField(chart.split as InsightDimension) : null;
 	if (split?.field === dim.field) return null;
 	if (m.dataset === 'orders' && [dim, ...(split ? [split] : [])].some((part) => !ORDER_FIELDS.includes(part.field)))
 		return null;

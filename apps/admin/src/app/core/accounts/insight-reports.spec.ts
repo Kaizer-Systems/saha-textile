@@ -328,6 +328,9 @@ describe('Save as report', () => {
 		expect(reportFromChart(chart({ filters: { kind: 'k1' } }), 'x', range)).toBeNull();
 		expect(reportFromChart(chart({ filters: { exclude: ['kind:k1'] } }), 'x', range)).toBeNull();
 		expect(reportFromChart(chart({ filters: { exclude: [] } }), 'x', range)).not.toBeNull();
+		const conditions = { match: 'all' as const, filters: [{ field: 'state', op: 'is' as const, values: ['WB'] }] };
+		expect(reportFromChart(chart({ conditions }), 'x', range)).toBeNull();
+		expect(reportFromChart(chart({ source: 'stock', measure: 'stockPieces', dim: 'kind' }), 'x', range)).toBeNull();
 		expect(reportFromChart(chart({ dim: 'month', split: 'week' }), 'x', range)).toBeNull();
 		expect(reportFromChart(chart({ measure: 'aov', dim: 'kind' }), 'x', range)).toBeNull();
 		expect(reportFromChart(chart({ measure: 'aov', dim: 'state', split: 'kind' }), 'x', range)).toBeNull();

@@ -30,7 +30,7 @@
 							[id]="'ins_source_' + item"
 							[class.ins-chip-on]="source() === item"
 							[disabled]="!usable(item)"
-							[title]="(usable(item) ? 'ins_source_' + item : 'ins_source_later') | transloco"
+							[title]="(usable(item) ? 'ins_source_' + item : 'ins_source_needs_books') | transloco"
 							(click)="chooseSource(item)"
 						>
 							{{ 'ins_source_' + item | transloco }}
@@ -38,14 +38,22 @@
 						}
 					</div>
 					<h6 class="ins-shelf-t">{{ 'ins_numbers' | transloco }}</h6>
-					<div class="ins-field-list">
+					<div
+						class="ins-field-list"
+						cdkDropList
+						cdkDropListSortingDisabled
+						[cdkDropListConnectedTo]="shelves"
+						[cdkDropListEnterPredicate]="acceptsNothing"
+					>
 						@for (item of measures(); track item) {
 						<button
 							type="button"
 							class="ins-chip"
+							cdkDrag
+							[cdkDragData]="{ kind: 'measure', key: item }"
 							[id]="'ins_measure_' + item"
 							[class.ins-chip-on]="measure() === item"
-							(click)="measure.set(item)"
+							(click)="chooseMeasure(item)"
 						>
 							{{ 'ins_measure_' + item | transloco }}
 						</button>
@@ -53,11 +61,19 @@
 					</div>
 					<h6 class="ins-shelf-t">{{ 'ins_group_by' | transloco }}</h6>
 					<p class="ins-mini">{{ 'ins_group_by_help' | transloco }}</p>
-					<div class="ins-field-list">
-						@for (item of dims; track item) {
+					<div
+						class="ins-field-list"
+						cdkDropList
+						cdkDropListSortingDisabled
+						[cdkDropListConnectedTo]="shelves"
+						[cdkDropListEnterPredicate]="acceptsNothing"
+					>
+						@for (item of dims(); track item) {
 						<button
 							type="button"
 							class="ins-chip"
+							cdkDrag
+							[cdkDragData]="{ kind: 'dim', key: item }"
 							[id]="'ins_dim_' + item"
 							[class.ins-chip-on]="dim() === item"
 							(click)="chooseDim(item)"
@@ -74,15 +90,33 @@
 			<div class="card ins-card">
 				<div class="card-body">
 					<div class="ins-shelves">
-						<div class="ins-shelf">
+						<div
+							class="ins-shelf"
+							id="ins_shelf_across"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsDim"
+							(cdkDropListDropped)="dropOn('across', $event)"
+						>
 							<span class="ins-shelf-t">{{ 'ins_shelf_across' | transloco }}</span>
 							<span class="ins-chip ins-chip-on">{{ 'ins_dim_' + dim() | transloco }}</span>
 						</div>
-						<div class="ins-shelf">
+						<div
+							class="ins-shelf"
+							id="ins_shelf_show"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsMeasure"
+							(cdkDropListDropped)="dropOn('show', $event)"
+						>
 							<span class="ins-shelf-t">{{ 'ins_shelf_show' | transloco }}</span>
 							<span class="ins-chip ins-chip-on">{{ 'ins_measure_' + measure() | transloco }}</span>
 						</div>
-						<div class="ins-shelf">
+						<div
+							class="ins-shelf"
+							id="ins_shelf_split"
+							cdkDropList
+							[cdkDropListEnterPredicate]="acceptsDim"
+							(cdkDropListDropped)="dropOn('split', $event)"
+						>
 							<label
 								class="ins-shelf-t"
 								for="ins_split"
@@ -92,7 +126,7 @@
 							<select
 								id="ins_split"
 								class="form-select form-select-sm"
-								(change)="split.set($any($event.target).value || null)"
+								(change)="chooseSplit($any($event.target).value || null)"
 							>
 								<option
 									value=""
@@ -128,17 +162,54 @@
 								>
 									{{ 'ins_nothing' | transloco }}
 								</option>
-								@for (item of allMeasures(); track item) { @if (item !== measure()) {
+								@for (item of others(); track item) {
 								<option
 									[value]="item"
 									[selected]="second() === item"
 								>
 									{{ 'ins_measure_' + item | transloco }}
 								</option>
-								} }
+								}
 							</select>
 						</div>
 					</div>
+
+					@if (canIndex()) {
+					<div class="form-check mb-2">
+						<input
+							class="form-check-input"
+							type="checkbox"
+							id="ins_index100"
+							[checked]="index100()"
+							(change)="index100.set($any($event.target).checked)"
+						/>
+						<label
+							class="form-check-label"
+							for="ins_index100"
+						>
+							{{ 'ins_index_100' | transloco }}
+						</label>
+					</div>
+					} @if (conditionsOpen() && conditions(); as group) {
+					<div
+						class="mb-2 rounded border p-2"
+						id="ins_conditions"
+					>
+						<app-ins-conditions
+							[fields]="conditionFields()"
+							[value]="group"
+							(changed)="conditions.set($event)"
+						/>
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="ins_conditions_clear"
+							(click)="clearFilter()"
+						>
+							{{ 'ins_filter_clear' | transloco }}
+						</button>
+					</div>
+					}
 
 					<div
 						class="ins-gallery"
@@ -283,6 +354,14 @@
 					</div>
 					}
 					<div class="d-flex justify-content-end mt-2 flex-wrap gap-2">
+						<button
+							type="button"
+							class="btn btn-sm btn-outline"
+							id="ins_chart_filter"
+							(click)="openFilter()"
+						>
+							＋ {{ 'ins_filter' | transloco }}
+						</button>
 						<!-- Business Insights B3: the chart as a saved report in Accounts › Reports. -->
 						@if (canReport()) {
 						<button

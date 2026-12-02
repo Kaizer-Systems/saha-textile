@@ -9,13 +9,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
-import { INSIGHT_MEASURES } from '@core/insights/insights-constants';
+import { BUILDER_SOURCES, SOURCE_MEASURES } from '@core/insights/insights-constants';
 import { DEFAULT_DATES_KEY } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { BUILDER_SOURCES, InsBuilderPage, SOURCE_MEASURES } from './builder-page';
+import { InsBuilderPage } from './builder-page';
 import { InsSavedChart } from './saved-chart';
 
 import type { InsightChartSpec } from '@saha-textile/contracts';
@@ -212,9 +212,10 @@ describe('chart builder', () => {
 		localStorage.removeItem(DEFAULT_DATES_KEY);
 	});
 
-	it('lists the sources, and the numbers the summaries hold today', () => {
+	it('lists the sources, and the numbers each holds', () => {
 		expect(BUILDER_SOURCES).toContain('returns');
 		expect(SOURCE_MEASURES['orders']).toEqual(['orders', 'aov']);
+		expect(SOURCE_MEASURES['stock']).toEqual(['stockPieces', 'stockValue']);
 	});
 
 	it('starts from the address: number, its source, grouping, split, type and the chart being edited', () => {
@@ -288,10 +289,11 @@ describe('chart builder', () => {
 	it('offers each source’s numbers, cost figures only with stock cost, and switches the number only when it must', async () => {
 		const { page } = setup();
 		expect(page.measures()).toEqual(['sales', 'pieces', 'discounts', 'gst']);
-		expect(page.allMeasures()).not.toContain('margin');
+		expect(page.others()).toEqual(['pieces', 'discounts', 'gst']);
 		expect(page.usable('sales')).toBe(true);
-		expect(page.usable('stock')).toBe(false);
-		page.chooseSource('stock');
+		expect(page.usable('stock')).toBe(true);
+		expect(page.usable('costs')).toBe(false);
+		page.chooseSource('costs');
 		expect(page.source()).toBe('sales');
 		page.measure.set('pieces');
 		page.chooseSource('sales');
@@ -300,12 +302,11 @@ describe('chart builder', () => {
 		expect(page.source()).toBe('orders');
 		expect(page.measure()).toBe('orders');
 		page.source.set('stock');
-		expect(page.measures()).toEqual([]);
+		expect(page.measures()).toEqual(['stockPieces']);
 
 		const costed = setup({ cost: true }).page;
 		await vi.waitFor(() => expect(costed.access.isSuccess()).toBe(true));
 		expect(costed.measures()).toEqual(SOURCE_MEASURES['sales']);
-		expect(costed.allMeasures()).toEqual(INSIGHT_MEASURES);
 	});
 
 	it('clears a split that equals the new grouping, and offers splits other than the grouping', () => {
@@ -360,8 +361,11 @@ describe('chart builder', () => {
 			query: { preset: 'custom', from: '2026-11-01', to: '2026-11-10', kind: 'k1', exclude: 'state:WB' },
 		}).page;
 		expect(custom.spec()).toEqual({
+			source: 'sales',
 			measure: 'sales',
 			second: null,
+			index100: false,
+			conditions: null,
 			dim: 'month',
 			split: null,
 			type: 'area',
@@ -597,5 +601,167 @@ describe('chart builder', () => {
 		expect(notifier.showError).toHaveBeenCalledWith('report_problem_report_source_not_allowed');
 		expect(navigate).not.toHaveBeenCalled();
 		expect(page.saving()).toBe(false);
+	});
+});
+
+describe('chart builder: every source, conditions, dragging and 100 = the first month', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+		localStorage.removeItem(DEFAULT_DATES_KEY);
+	});
+
+	it('moves to a source with its own number and grouping, and drops what no longer fits', () => {
+		const { page } = setup({ cost: true });
+		page.second.set('pieces');
+		page.split.set('kind');
+		page.chooseSource('stock');
+		expect(page.source()).toBe('stock');
+		expect(page.measure()).toBe('stockPieces');
+		expect(page.second()).toBeNull();
+		expect(page.dim()).toBe('kind');
+		expect(page.split()).toBeNull();
+		expect(page.dims()).toContain('ageBand');
+		page.split.set('location');
+		page.chooseSource('purchases');
+		expect(page.dim()).toBe('kind');
+		expect(page.split()).toBeNull();
+		page.dim.set('month');
+		page.chooseSource('stock');
+		expect(page.dim()).toBe('kind');
+		page.dim.set('kind');
+		page.split.set('kind');
+		page.chooseSource('returns');
+		expect(page.split()).toBeNull();
+		page.measure.set('returnedPieces');
+		page.second.set('returnedValue');
+		page.chooseSource('returns');
+		expect(page.measure()).toBe('returnedPieces');
+		expect(page.second()).toBe('returnedValue');
+		page.chooseMeasure('returnedValue');
+		expect(page.second()).toBeNull();
+		page.chooseMeasure('returnedPieces');
+		expect(page.measure()).toBe('returnedPieces');
+		expect(page.others()).toEqual(['returnedValue']);
+	});
+
+	it('lets running costs in only with the books', async () => {
+		expect(setup().page.usable('costs')).toBe(false);
+		const { page } = setup({ accounts: true });
+		await vi.waitFor(() => expect(page.access.isSuccess()).toBe(true));
+		expect(page.usable('costs')).toBe(true);
+		page.chooseSource('costs');
+		expect(page.measure()).toBe('runningCost');
+		expect(page.dim()).toBe('month');
+	});
+
+	it('starts from a source in the address, and from the source a number belongs to', () => {
+		const returns = setup({ query: { source: 'returns', measure: 'returnedPieces', dim: 'reason' } }).page;
+		expect(returns.source()).toBe('returns');
+		expect(returns.measure()).toBe('returnedPieces');
+		expect(returns.dim()).toBe('reason');
+		const stock = setup({ query: { measure: 'stockValue', dim: 'ageBand' } }).page;
+		expect(stock.source()).toBe('stock');
+		expect(stock.dim()).toBe('ageBand');
+		const wrong = setup({ query: { source: 'nowhere', measure: 'runningCost' } }).page;
+		expect(wrong.source()).toBe('costs');
+		const unknown = setup({ query: { source: 'stock', measure: 'warp' } }).page;
+		expect(unknown.source()).toBe('stock');
+		expect(unknown.measure()).toBe('sales');
+	});
+
+	it('opens "＋ Filter" with one empty test, takes it off again, and sends the filled ones', () => {
+		const { page } = setup();
+		expect(page.conditionFields().map((field) => field.key)).toContain('hour');
+		expect(page.spec().conditions).toBeNull();
+		page.openFilter();
+		expect(page.conditionsOpen()).toBe(true);
+		expect(page.conditions()).toEqual({ match: 'all', filters: [{ field: 'state', op: 'is', values: [''] }] });
+		expect(page.spec().conditions).toBeNull();
+		page.conditions.set({ match: 'all', filters: [{ field: 'state', op: 'is', values: ['WB'] }] });
+		expect(page.spec().conditions).toEqual({
+			match: 'all',
+			filters: [{ field: 'state', op: 'is', values: ['WB'] }],
+		});
+		page.openFilter();
+		expect(page.conditions()?.filters[0]?.values).toEqual(['WB']);
+		page.clearFilter();
+		expect(page.conditions()).toBeNull();
+		expect(page.conditionsOpen()).toBe(false);
+	});
+
+	it('starts conditions clean for another kind of data, and keeps them among sales, orders and customers', () => {
+		const { page } = setup();
+		page.openFilter();
+		page.chooseSource('orders');
+		expect(page.conditionsOpen()).toBe(true);
+		page.chooseSource('stock');
+		expect(page.conditions()).toBeNull();
+		expect(page.conditionsOpen()).toBe(false);
+	});
+
+	it('offers one chart for both numbers only over time, and sends the choice only then', () => {
+		const { page } = setup();
+		page.index100.set(true);
+		expect(page.canIndex()).toBe(false);
+		page.second.set('orders');
+		expect(page.canIndex()).toBe(true);
+		expect(page.spec().index100).toBe(true);
+		page.chooseDim('kind');
+		expect(page.canIndex()).toBe(false);
+		expect(page.spec().index100).toBe(false);
+	});
+
+	it('does with a dropped field what a click on it does, and accepts each kind only on its shelves', () => {
+		const { page } = setup();
+		const drop = (kind: 'measure' | 'dim', key: string) => ({ item: { data: { kind, key } } }) as never;
+		page.second.set('orders');
+		page.dropOn('show', drop('measure', 'orders'));
+		expect(page.measure()).toBe('orders');
+		expect(page.second()).toBeNull();
+		page.dropOn('across', drop('dim', 'kind'));
+		expect(page.dim()).toBe('kind');
+		page.dropOn('split', drop('dim', 'channel'));
+		expect(page.split()).toBe('channel');
+		page.dropOn('split', drop('dim', 'kind'));
+		expect(page.split()).toBeNull();
+		page.chooseSplit('market');
+		page.chooseSplit(null);
+		expect(page.split()).toBeNull();
+		const field = (kind: string) => ({ data: { kind } }) as never;
+		expect(page.acceptsDim(field('dim'))).toBe(true);
+		expect(page.acceptsDim(field('measure'))).toBe(false);
+		expect(page.acceptsMeasure(field('measure'))).toBe(true);
+		expect(page.acceptsMeasure(field('dim'))).toBe(false);
+		expect(page.acceptsNothing()).toBe(false);
+	});
+
+	it('fills source, conditions and the one-chart choice from a saved chart', async () => {
+		const conditions = {
+			match: 'any' as const,
+			filters: [{ field: 'ledger', op: 'contains' as const, values: ['rent'] }],
+		};
+		const spec = savedSpec({
+			source: 'costs',
+			measure: 'runningCost',
+			second: null,
+			dim: 'month',
+			split: null,
+			index100: true,
+			conditions,
+			type: 'line',
+		});
+		charts.items.push(savedChart('ch7', spec));
+		const { page } = setup({ query: { chart: 'ch7' } });
+		await vi.waitFor(() => expect(page.name()).toBe('Chart ch7'));
+		expect(page.source()).toBe('costs');
+		expect(page.conditions()).toEqual(conditions);
+		expect(page.conditionsOpen()).toBe(true);
+		expect(page.index100()).toBe(true);
+		const plain = setup({ query: { chart: 'ch1' } }).page;
+		await vi.waitFor(() => expect(plain.name()).toBe('Chart ch1'));
+		expect(plain.source()).toBe('sales');
+		expect(plain.conditions()).toBeNull();
+		expect(plain.conditionsOpen()).toBe(false);
+		charts.items.pop();
 	});
 });

@@ -5,6 +5,8 @@ import {
 	allowedTypes,
 	builderOption,
 	builderSentence,
+	indexedOption,
+	indexValues,
 	measureText,
 	recommendedType,
 	toCube,
@@ -509,5 +511,92 @@ describe('builderOption: line and area', () => {
 		expect(at(single, 'series.0.areaStyle')).toEqual({ opacity: 0.18 });
 		expect(at(single, 'series.0.itemStyle.color')).toBe(t.s[0]);
 		expect(at(single, 'series.0.data.0.itemStyle')).toBeUndefined();
+	});
+});
+
+describe('the other sources', () => {
+	it('reads their money as rupees and their pieces as counts', () => {
+		for (const measure of ['returnedValue', 'stockValue', 'purchaseSpend', 'runningCost'] as const)
+			expect(measureText(measure, 1500)).toBe('₹1,500');
+		for (const measure of ['returnedPieces', 'stockPieces', 'purchasePieces'] as const)
+			expect(measureText(measure, 1500)).toBe('1,500');
+	});
+
+	it('words a return reason and a time on the shelf, and leaves a place or a ledger as named', () => {
+		const known = words({ ins_reason_wrong_item: 'Wrong item', ins_stockage_0_30: 'Up to 30 days' });
+		expect(valueLabel('reason', 'wrong_item', null, known, 'en')).toBe('Wrong item');
+		expect(valueLabel('ageBand', '0_30', null, known, 'en')).toBe('Up to 30 days');
+		expect(valueLabel('reason', 'odd', null, known, 'en')).toBe('odd');
+		expect(valueLabel('location', 'l1', { en: 'Shop' }, known, 'en')).toBe('Shop');
+		expect(valueLabel('ledger', 'g1', 'Rent', known, 'en')).toBe('Rent');
+	});
+
+	it('gives a split by a source dimension its own name', () => {
+		const stock = answer(
+			'kind',
+			'location',
+			[row('k1', 3, { splitKey: 'l1', splitLabel: { en: 'Shop' } })],
+			'sales',
+		);
+		expect(toCube(w, stock, 'en').splits.map((item) => item.name)).toEqual(['Shop']);
+	});
+});
+
+describe('100 = the first period', () => {
+	it('indexes a figure to its first period with something in it, blank before', () => {
+		expect(indexValues([50, 100, 25])).toEqual([100, 200, 50]);
+		expect(indexValues([0, 40, 60])).toEqual([null, 100, 150]);
+		expect(indexValues([0, 0])).toEqual([null, null]);
+		expect(indexValues([3, 1])).toEqual([100, 33.3]);
+	});
+
+	const first = answer('month', null, [row('2026-10', 100), row('2026-11', 150)], 'sales');
+	const second = answer('month', null, [row('2026-11', 8), row('2026-12', 4)], 'orders');
+	const picture = indexedOption(t, w, { dim: 'month', measure: 'sales', second: 'orders' }, first, second, 'en');
+
+	it('draws both numbers on one chart with one scale, over every period either one has', () => {
+		expect(at(picture, 'xAxis.data')).toEqual(
+			['Oct 26', 'Nov 26', 'ins_month_12(…)'].slice(0, 2).concat([expect.any(String) as never]),
+		);
+		expect((picture as { series: unknown[] }).series).toHaveLength(2);
+		expect(at(picture, 'series.0.data.0.value')).toBe(100);
+		expect(at(picture, 'series.0.data.1.value')).toBe(150);
+		expect(at(picture, 'series.0.data.2.value')).toBe(0);
+		expect(at(picture, 'series.1.data.0.value')).toBeNull();
+		expect(at(picture, 'series.1.data.1.value')).toBe(100);
+		expect(at(picture, 'series.1.data.2.value')).toBe(50);
+		expect(at(picture, 'series.0.markLine.data.0.yAxis')).toBe(100);
+		expect(at(picture, 'series.1.markLine')).toBeUndefined();
+		expect((picture as { yAxis: unknown[] | object }).yAxis).toBeTruthy();
+	});
+
+	it('says the indexed figure and the real one in the tooltip, and a dash for a blank', () => {
+		const html = fn(
+			picture,
+			'tooltip.formatter',
+		)([
+			{
+				name: 'Oct 26',
+				color: '#aaaaaa',
+				seriesName: 'Sales',
+				value: 100,
+				data: { real: 100, measure: 'sales' },
+			},
+			{
+				name: 'Oct 26',
+				color: '#bbbbbb',
+				seriesName: 'Orders',
+				value: null,
+				data: { real: 0, measure: 'orders' },
+			},
+		]);
+		expect(html).toBe(
+			`<b>Oct 26</b>${tipRow('#aaaaaa', 'Sales', '100.0 · ₹100')}${tipRow('#bbbbbb', 'Orders', '– · 0')}`,
+		);
+		const single = fn(
+			picture,
+			'tooltip.formatter',
+		)({ name: 'Nov 26', color: '#aaaaaa', seriesName: 'Sales', value: 150, data: { real: 150, measure: 'sales' } });
+		expect(single).toBe(`<b>Nov 26</b>${tipRow('#aaaaaa', 'Sales', '150.0 · ₹150')}`);
 	});
 });

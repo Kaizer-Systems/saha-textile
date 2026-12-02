@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
 	INSIGHT_COST_MEASURES,
+	INSIGHT_SOURCE_COST_MEASURES,
+	type InsightBuilderMeasure,
 	type CreateInsightNoteRequest,
 	type InsightAccessResponse,
 	type InsightBoard,
@@ -36,6 +38,9 @@ export function canSee(item: Shared, viewer: Pick<InsightViewer, 'userId' | 'adm
 function canChange(item: Pick<Shared, 'ownerId'>, viewer: InsightViewer): boolean {
 	return item.ownerId === viewer.userId || viewer.permissions.has('insights.manage');
 }
+
+/** Numbers that need what goods cost: the sales ones and stock value and purchase spend. */
+const COST_MEASURES: readonly InsightBuilderMeasure[] = [...INSIGHT_COST_MEASURES, ...INSIGHT_SOURCE_COST_MEASURES];
 
 const stale = () => new ConflictException(codedRefusal('stale_revision', 'Someone else saved this first', 'revision'));
 const notYours = () => new ForbiddenException(codedRefusal('insights_not_yours', 'Only its maker can change this'));
@@ -141,7 +146,8 @@ export class InsightsStoreService {
 
 	private checkSpec(viewer: InsightViewer, input: SaveInsightChartRequest): void {
 		const measures = [input.spec.measure, input.spec.second ?? input.spec.measure];
-		if (measures.some((measure) => INSIGHT_COST_MEASURES.includes(measure))) this.ctx.need(viewer, 'stock.cost');
+		if (measures.some((measure) => COST_MEASURES.includes(measure))) this.ctx.need(viewer, 'stock.cost');
+		if (input.spec.source === 'costs') this.ctx.need(viewer, 'accounts.index');
 	}
 
 	async charts(principal: AuthenticatedPrincipal | undefined): Promise<InsightChartsResponse> {

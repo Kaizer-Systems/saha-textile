@@ -265,6 +265,185 @@ export const InsightSeriesResponse = InsightFrame.extend({
 });
 export type InsightSeriesResponse = z.infer<typeof InsightSeriesResponse>;
 
+/* ------------------------------------------------------------------ sources ---- */
+
+/** The kinds of data the chart builder looks at ("Look at"). */
+export const INSIGHT_SOURCES = ['sales', 'orders', 'stock', 'purchases', 'customers', 'returns', 'costs'] as const;
+export const InsightSource = z.enum(INSIGHT_SOURCES);
+export type InsightSource = z.infer<typeof InsightSource>;
+
+/** Sources that are not read from the sales summaries: each has its own read. */
+export const INSIGHT_FACT_SOURCES = ['returns', 'stock', 'purchases', 'costs'] as const;
+export const InsightFactSource = z.enum(INSIGHT_FACT_SOURCES);
+export type InsightFactSource = z.infer<typeof InsightFactSource>;
+
+/** What can be counted in returns, stock, purchases and running costs. */
+export const InsightSourceMeasure = z.enum([
+	'returnedPieces',
+	'returnedValue',
+	'stockPieces',
+	'stockValue',
+	'purchaseSpend',
+	'purchasePieces',
+	'runningCost',
+]);
+export type InsightSourceMeasure = z.infer<typeof InsightSourceMeasure>;
+
+/** What returns, stock, purchases and running costs can be grouped by, besides the dimensions sales share. */
+export const InsightSourceDimension = z.enum(['reason', 'location', 'ageBand', 'ledgerGroup', 'ledger']);
+export type InsightSourceDimension = z.infer<typeof InsightSourceDimension>;
+
+/** Anything the chart builder can count or group by, whichever data it looks at. */
+export const InsightBuilderMeasure = z.union([InsightMeasure, InsightSourceMeasure]);
+export type InsightBuilderMeasure = z.infer<typeof InsightBuilderMeasure>;
+export const InsightBuilderDimension = z.union([InsightDimension, InsightSourceDimension]);
+export type InsightBuilderDimension = z.infer<typeof InsightBuilderDimension>;
+
+/** The numbers each non-sales source offers. */
+export const INSIGHT_SOURCE_MEASURES: Readonly<Record<InsightFactSource, readonly InsightSourceMeasure[]>> = {
+	returns: ['returnedValue', 'returnedPieces'],
+	stock: ['stockPieces', 'stockValue'],
+	purchases: ['purchaseSpend', 'purchasePieces'],
+	costs: ['runningCost'],
+};
+/** What each non-sales source can be grouped and split by. */
+export const INSIGHT_SOURCE_DIMENSIONS: Readonly<Record<InsightFactSource, readonly InsightBuilderDimension[]>> = {
+	returns: [
+		'month',
+		'day',
+		'kind',
+		'category',
+		'product',
+		'state',
+		'country',
+		'market',
+		'channel',
+		'payment',
+		'customerType',
+		'priceBand',
+		'fabric',
+		'colour',
+		'occasion',
+		'supplier',
+		'reason',
+	],
+	stock: ['kind', 'category', 'product', 'supplier', 'location', 'ageBand'],
+	purchases: ['month', 'day', 'supplier', 'kind', 'category', 'product'],
+	costs: ['month', 'ledgerGroup', 'ledger'],
+};
+/** Source numbers that reveal what goods cost (need `stock.cost`). */
+export const INSIGHT_SOURCE_COST_MEASURES: readonly InsightSourceMeasure[] = ['stockValue', 'purchaseSpend'];
+/** The source dimensions that run along time. */
+export const INSIGHT_SOURCE_TIME_DIMENSIONS: readonly InsightBuilderDimension[] = ['month', 'day'];
+
+/** A field a condition may test, and whether its values are numbers. */
+export interface InsightConditionField {
+	key: string;
+	numeric: boolean;
+}
+const place: InsightConditionField[] = [
+	{ key: 'state', numeric: false },
+	{ key: 'city', numeric: false },
+	{ key: 'country', numeric: false },
+	{ key: 'market', numeric: false },
+	{ key: 'channel', numeric: false },
+	{ key: 'payment', numeric: false },
+	{ key: 'currency', numeric: false },
+	{ key: 'customerType', numeric: false },
+	{ key: 'priceBand', numeric: false },
+];
+const sales: InsightConditionField[] = [
+	...place,
+	{ key: 'month', numeric: false },
+	{ key: 'weekday', numeric: true },
+	{ key: 'hour', numeric: true },
+];
+/** What a "＋ Filter" condition can test, by source. */
+export const INSIGHT_CONDITION_FIELDS: Readonly<Record<InsightSource, readonly InsightConditionField[]>> = {
+	sales,
+	orders: sales,
+	customers: sales,
+	returns: [...place, { key: 'reason', numeric: false }],
+	stock: [
+		{ key: 'supplier', numeric: false },
+		{ key: 'location', numeric: false },
+		{ key: 'ageBand', numeric: false },
+		{ key: 'ageDays', numeric: true },
+	],
+	purchases: [
+		{ key: 'supplier', numeric: false },
+		{ key: 'month', numeric: false },
+	],
+	costs: [
+		{ key: 'ledgerGroup', numeric: false },
+		{ key: 'ledger', numeric: false },
+		{ key: 'month', numeric: false },
+	],
+};
+
+/** The tests a builder condition offers. */
+export const INSIGHT_CONDITION_OPS = [
+	'is',
+	'isNot',
+	'in',
+	'notIn',
+	'contains',
+	'notContains',
+	'startsWith',
+	'endsWith',
+	'empty',
+	'notEmpty',
+	'gt',
+	'gte',
+	'lt',
+	'lte',
+	'between',
+	'notBetween',
+] as const;
+export const InsightConditionOp = z.enum(INSIGHT_CONDITION_OPS);
+export type InsightConditionOp = z.infer<typeof InsightConditionOp>;
+/** Most levels a condition group nests. */
+export const INSIGHT_CONDITION_DEPTH = 3;
+
+export const InsightCondition = z.object({
+	field: z.string().trim().min(1).max(40),
+	op: InsightConditionOp,
+	values: z.array(z.string().max(80)).max(50),
+});
+export type InsightCondition = z.infer<typeof InsightCondition>;
+
+/** Conditions joined by all, any or none, with groups inside (the Accounts report builder's shape). */
+export interface InsightConditionGroup {
+	match: 'all' | 'any' | 'none';
+	filters: InsightCondition[];
+	groups?: InsightConditionGroup[];
+}
+const conditionDepth = (group: InsightConditionGroup): number =>
+	1 + Math.max(0, ...(group.groups ?? []).map(conditionDepth));
+export const InsightConditionGroup: z.ZodType<InsightConditionGroup> = z.lazy(() =>
+	z.object({
+		match: z.enum(['all', 'any', 'none']),
+		filters: z.array(InsightCondition).max(10),
+		groups: z.array(InsightConditionGroup).max(10).optional(),
+	}),
+);
+/** A condition tree no more than three groups deep. */
+export const InsightConditions = InsightConditionGroup.refine(
+	(group) => conditionDepth(group) <= INSIGHT_CONDITION_DEPTH,
+	{
+		message: 'conditions nest at most three deep',
+	},
+);
+/** `?conditions=` carries the tree as JSON. */
+export const InsightConditionsParam = z.preprocess((value) => {
+	if (typeof value !== 'string') return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return null;
+	}
+}, InsightConditions);
+
 /* --------------------------------------------------------------- breakdown ---- */
 
 export const InsightBreakdownQuery = RangeFields.extend(InsightFilters.shape)
@@ -276,6 +455,8 @@ export const InsightBreakdownQuery = RangeFields.extend(InsightFilters.shape)
 		withCompare: z
 			.preprocess((value) => value === true || value === 'true' || value === '1', z.boolean())
 			.default(false),
+		/** The chart builder's "＋ Filter", on top of the filter bar. */
+		conditions: InsightConditionsParam.optional(),
 	})
 	.superRefine(checkRange)
 	.superRefine((query, ctx) => {
@@ -284,6 +465,34 @@ export const InsightBreakdownQuery = RangeFields.extend(InsightFilters.shape)
 		}
 	});
 export type InsightBreakdownQuery = z.infer<typeof InsightBreakdownQuery>;
+
+/** The chart builder's read for returns, stock, purchases and running costs. */
+export const InsightSourceBreakdownQuery = RangeFields.extend(InsightFilters.shape)
+	.extend({
+		source: InsightFactSource,
+		measure: InsightSourceMeasure,
+		dim: InsightBuilderDimension,
+		split: InsightBuilderDimension.optional(),
+		top: z.coerce.number().int().min(1).max(INSIGHTS_MAX_ROWS).default(12),
+		conditions: InsightConditionsParam.optional(),
+	})
+	.superRefine(checkRange)
+	.superRefine((query, ctx) => {
+		if (!INSIGHT_SOURCE_MEASURES[query.source].includes(query.measure)) {
+			ctx.addIssue({ code: 'custom', message: 'this source does not hold that number', path: ['measure'] });
+		}
+		const dims = INSIGHT_SOURCE_DIMENSIONS[query.source];
+		if (!dims.includes(query.dim)) {
+			ctx.addIssue({ code: 'custom', message: 'this source cannot be grouped by that', path: ['dim'] });
+		}
+		if (query.split && !dims.includes(query.split)) {
+			ctx.addIssue({ code: 'custom', message: 'this source cannot be split by that', path: ['split'] });
+		}
+		if (query.split && query.split === query.dim) {
+			ctx.addIssue({ code: 'custom', message: 'split by something other than the grouping', path: ['split'] });
+		}
+	});
+export type InsightSourceBreakdownQuery = z.infer<typeof InsightSourceBreakdownQuery>;
 
 export const InsightBreakdownRow = z.object({
 	key: z.string(),
@@ -301,9 +510,9 @@ export const InsightBreakdownRow = z.object({
 export type InsightBreakdownRow = z.infer<typeof InsightBreakdownRow>;
 
 export const InsightBreakdownResponse = InsightFrame.extend({
-	measure: InsightMeasure,
-	dim: InsightDimension,
-	split: InsightDimension.nullable(),
+	measure: InsightBuilderMeasure,
+	dim: InsightBuilderDimension,
+	split: InsightBuilderDimension.nullable(),
 	rows: z.array(InsightBreakdownRow),
 	/** The whole slice's figure, for shares. */
 	total: z.number(),
@@ -795,17 +1004,23 @@ export type InsightChartType = z.infer<typeof InsightChartType>;
 
 /** A chart someone built in the chart builder. */
 export const InsightChartSpec = z.object({
-	measure: InsightMeasure,
+	/** What it looks at; sales when not said (charts saved before the other sources existed). */
+	source: InsightSource.optional(),
+	measure: InsightBuilderMeasure,
 	/** A second number drawn as its own chart beside the first, never on a second scale. */
-	second: InsightMeasure.nullable().optional(),
-	dim: InsightDimension,
-	split: InsightDimension.nullable(),
+	second: InsightBuilderMeasure.nullable().optional(),
+	/** With a second number over time: both indexed to their first period (= 100) on one chart. */
+	index100: z.boolean().optional(),
+	dim: InsightBuilderDimension,
+	split: InsightBuilderDimension.nullable(),
 	type: InsightChartType,
 	preset: InsightPreset,
 	from: InsightDay.nullable(),
 	to: InsightDay.nullable(),
 	compare: InsightCompare,
 	filters: InsightFilters.omit({ exclude: true }).extend({ exclude: z.array(InsightExclusion).max(10).optional() }),
+	/** "＋ Filter": conditions on top of the filter bar. */
+	conditions: InsightConditions.nullable().optional(),
 	top: z.number().int().min(1).max(INSIGHTS_MAX_ROWS),
 });
 export type InsightChartSpec = z.infer<typeof InsightChartSpec>;

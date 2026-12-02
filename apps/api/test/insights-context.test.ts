@@ -124,6 +124,36 @@ describe('InsightsContext', () => {
 		});
 	});
 
+	it("carries the builder's conditions on the slice, not among the filters", () => {
+		const ctx = context(fakeRepo());
+		const conditions = { match: 'all', filters: [{ field: 'state', op: 'is', values: ['WB'] }] };
+		expect(
+			ctx.slice({ from: '2026-11-01', to: '2026-11-02' }, { preset: 'x', source: 'returns', conditions }),
+		).toEqual({
+			range: { from: '2026-11-01', to: '2026-11-02' },
+			filters: {},
+			conditions,
+		});
+	});
+
+	it('refuses conditions on a field the source lacks or a test the field does not take, at any depth', () => {
+		const ctx = context(fakeRepo());
+		const group = (field: string, op: string, inner: object[] = []) => ({
+			match: 'all',
+			filters: [{ field, op, values: ['1'] }],
+			groups: inner,
+		});
+		expect(() => ctx.checkConditions('sales', group('state', 'contains') as never)).not.toThrow();
+		expect(() => ctx.checkConditions('sales', group('hour', 'between') as never)).not.toThrow();
+		expect(() => ctx.checkConditions('sales', group('product', 'is') as never)).toThrow(BadRequestException);
+		expect(() => ctx.checkConditions('sales', group('state', 'gt') as never)).toThrow(BadRequestException);
+		expect(() => ctx.checkConditions('sales', group('hour', 'contains') as never)).toThrow(BadRequestException);
+		expect(() =>
+			ctx.checkConditions('sales', { match: 'any', filters: [], groups: [group('nope', 'is')] } as never),
+		).toThrow(BadRequestException);
+		expect(() => ctx.checkConditions('sales', { match: 'any', filters: [] })).not.toThrow();
+	});
+
 	it('answers from fresh summaries and refreshes stale ones once at a time', async () => {
 		const fresh = context(fakeRepo());
 		expect(await fresh.fresh()).toBe(NOW.toISOString());

@@ -6,6 +6,7 @@ import {
 	isoAt,
 	paypalFeeINR,
 	productTerms,
+	conditionMatch,
 	sliceMatch,
 	supplierName,
 	variantTerms,
@@ -94,5 +95,18 @@ describe('insights adapter helpers', () => {
 			'dims.coupons': 'PUJA',
 			'dims.state': { $nin: ['WB'] },
 		});
+	});
+});
+
+describe('builder conditions on numbers', () => {
+	it('compare as numbers on a number field and as text on a text field', () => {
+		const test = (field: string, op: string, ...values: string[]) =>
+			conditionMatch({ match: 'all', filters: [{ field, op, values }] } as never);
+		for (const op of ['gt', 'gte', 'lt', 'lte', 'between', 'notBetween'])
+			expect(JSON.stringify(test('hour', op, '9', '17'))).toMatch(/\b9\b/);
+		for (const op of ['gt', 'gte', 'lt', 'lte', 'between', 'notBetween'])
+			expect(JSON.stringify(test('state', op, 'a', 'm'))).toContain('"a"');
+		expect(test('hour', 'isNot', '9')).toEqual({ $and: [{ 'dims.hour': { $not: { $eq: 9 } } }] });
+		expect(test('hour', 'in', '9', '10')).toEqual({ $and: [{ 'dims.hour': { $in: [9, 10] } }] });
 	});
 });

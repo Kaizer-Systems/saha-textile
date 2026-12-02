@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { InsightsContext } from './insights-context';
 import { InsightsReportSources } from './insights-report-sources';
 import { InsightsSalesService } from './insights-sales.service';
+import { InsightsSourceService } from './insights-source.service';
 import { InsightsStockService } from './insights-stock.service';
 import { InsightsStoreController } from './insights-store.controller';
 import { InsightsStoreService } from './insights-store.service';
@@ -14,6 +15,7 @@ import { InsightsController } from './insights.controller';
 	providers: [
 		InsightsContext,
 		InsightsSalesService,
+		InsightsSourceService,
 		InsightsStockService,
 		InsightsStoreService,
 		InsightsReportSources,

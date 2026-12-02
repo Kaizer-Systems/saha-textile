@@ -2,6 +2,8 @@ import {
 	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
 	type I18nString,
 	type InsightBoard,
+	type InsightBuilderDimension,
+	type InsightConditionGroup,
 	type InsightDimension,
 	type InsightFilters,
 	type InsightLabel,
@@ -20,6 +22,7 @@ import {
 	eachDay,
 	emptySums,
 	type InsightDelivery,
+	type InsightFact,
 	type InsightEventFacts,
 	type InsightExpenseLine,
 	type InsightGroup,
@@ -54,6 +57,7 @@ import {
 	InventoryLedgerModel,
 	JournalLineModel,
 	LedgerModel,
+	LocationModel,
 	type OrderDoc,
 	OrderModel,
 	OrderReturnModel,
@@ -123,6 +127,13 @@ const DIM_FIELDS: Record<InsightDimension, string> = {
 	supplier: '$dims.supplierId',
 };
 
+/** Grouping → summary field for returns: a return belongs to the day and month it came back, not the sale's. */
+const RETURN_DIM_FIELDS: Partial<Record<InsightBuilderDimension, unknown>> = {
+	...DIM_FIELDS,
+	month: { $substrBytes: ['$date', 0, 7] },
+	reason: '$dims.reason',
+};
+
 const SUM_FIELDS = [
 	'sales',
 	'taxable',
@@ -140,6 +151,111 @@ const SUM_FIELDS = [
 const RETURNED_STATUSES = ['received', 'checked', 'credit_note', 'refunded'];
 const PAID_PAYMENT_STATES = ['received', 'partRefunded', 'refunded'];
 const DAY_MS = 86_400_000;
+/** The most cost layers and purchase entries one builder read walks. */
+const STOCK_FACT_LIMIT = 200_000;
+const PURCHASE_FACT_LIMIT = 50_000;
+
+/** Builder condition field → summary field, and whether its values are numbers. */
+const CONDITION_FIELDS: Record<string, { path: string; numeric: boolean }> = {
+	state: { path: 'dims.state', numeric: false },
+	city: { path: 'dims.city', numeric: false },
+	country: { path: 'dims.country', numeric: false },
+	market: { path: 'dims.market', numeric: false },
+	channel: { path: 'dims.channel', numeric: false },
+	payment: { path: 'dims.payment', numeric: false },
+	currency: { path: 'dims.currency', numeric: false },
+	customerType: { path: 'dims.customerType', numeric: false },
+	priceBand: { path: 'dims.priceBand', numeric: false },
+	month: { path: 'dims.month', numeric: false },
+	weekday: { path: 'dims.weekday', numeric: true },
+	hour: { path: 'dims.hour', numeric: true },
+	reason: { path: 'dims.reason', numeric: false },
+};
+
+const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const exactly = (text: string) => new RegExp(`^${escapeRegex(text.trim())}$`, 'i');
+const anywhere = (text: string) => new RegExp(escapeRegex(text.trim()), 'i');
+
+/** One condition as a database test on a summary field; text is compared without regard to case. */
+function conditionTest(
+	field: { path: string; numeric: boolean },
+	condition: InsightConditionGroup['filters'][number],
+): Record<string, unknown> {
+	const { path, numeric } = field;
+	const [first = '', second = ''] = condition.values;
+	const typed = (value: string) => (numeric ? Number(value) : value);
+	const one = (value: string) => (numeric ? Number(value) : exactly(value));
+	const known = { [path]: { $nin: [null, ''] } };
+	switch (condition.op) {
+		case 'empty':
+			return { [path]: { $in: [null, ''] } };
+		case 'notEmpty':
+			return known;
+		case 'is':
+			return { [path]: one(first) };
+		case 'isNot':
+			return { [path]: { $not: numeric ? { $eq: Number(first) } : exactly(first) } };
+		case 'in':
+			return { [path]: { $in: condition.values.map(one) } };
+		case 'notIn':
+			return { [path]: { $nin: condition.values.map(one) } };
+		case 'contains':
+			return { [path]: anywhere(first) };
+		case 'notContains':
+			return { [path]: { $not: anywhere(first) } };
+		case 'startsWith':
+			return { [path]: new RegExp(`^${escapeRegex(first.trim())}`, 'i') };
+		case 'endsWith':
+			return { [path]: new RegExp(`${escapeRegex(first.trim())}$`, 'i') };
+		case 'gt':
+			return { [path]: { $gt: typed(first) } };
+		case 'gte':
+			return { [path]: { $gte: typed(first) } };
+		case 'lt':
+			return { [path]: { $lt: typed(first) } };
+		case 'lte':
+			return { [path]: { $lte: typed(first) } };
+		case 'between':
+			return { [path]: { $gte: typed(first), $lte: typed(second) } };
+		case 'notBetween':
+			return {
+				$and: [
+					known,
+					{
+						$nor: [
+							{
+								[path]: {
+									$gte: typed(first),
+									$lte: typed(second),
+								},
+							},
+						],
+					},
+				],
+			};
+	}
+}
+
+/**
+ * The chart builder's conditions as a `$match`: conditions and groups joined by all, any or none. A field the
+ * summaries don't hold is ignored (the API refuses those first). Null when the tree holds nothing to test.
+ */
+export function conditionMatch(group: InsightConditionGroup): Record<string, unknown> | null {
+	const parts = [
+		...group.filters.flatMap((condition) => {
+			const field = CONDITION_FIELDS[condition.field];
+			return field ? [conditionTest(field, condition)] : [];
+		}),
+		...(group.groups ?? []).flatMap((inner) => {
+			const match = conditionMatch(inner);
+			return match ? [match] : [];
+		}),
+	];
+	if (!parts.length) return null;
+	if (group.match === 'any') return { $or: parts };
+	if (group.match === 'none') return { $nor: parts };
+	return { $and: parts };
+}
 
 /** Builds the `$match` for a slice of one grain. */
 export function sliceMatch(grain: 'sales' | 'returns', slice: InsightSlice): Record<string, unknown> {
@@ -159,7 +275,8 @@ export function sliceMatch(grain: 'sales' | 'returns', slice: InsightSlice): Rec
 		const kept = match[field];
 		match[field] = kept === undefined ? { $nin: values } : { $eq: kept, $nin: values };
 	}
-	return match;
+	const conditions = slice.conditions ? conditionMatch(slice.conditions) : null;
+	return conditions ? { $and: [match, conditions] } : match;
 }
 
 function sumsOf(row: Record<string, unknown>): InsightSums {
@@ -206,6 +323,7 @@ interface CostLayerRow {
 	quantityReceived: number;
 	quantityRemaining: number;
 	receivedAt?: Date;
+	locationId?: string | null;
 }
 
 /** A product's base term per attribute: the term marked base, else the first. */
@@ -342,6 +460,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					Array<{
 						_id: string;
 						orderId: string;
+						reason?: string | null;
 						createdAt?: string;
 						lines?: Array<{ lineId: string; quantity: number; unitPriceINR: number }>;
 					}>
@@ -423,7 +542,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 					{
 						key: `${item._id}:${line.lineId}`,
 						date: day,
-						dims: sale.dims,
+						dims: { ...sale.dims, reason: item.reason ?? null },
 						metrics: { returns: line.quantity * line.unitPriceINR, returnedPieces: line.quantity },
 					},
 				];
@@ -589,6 +708,34 @@ export class MongoInsightsRepository implements InsightsRepository {
 		}));
 	}
 
+	async returnsCube(
+		slice: InsightSlice,
+		dim: InsightBuilderDimension,
+		split: InsightBuilderDimension | null,
+	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>> {
+		const field = (name: InsightBuilderDimension) => ({ $ifNull: [RETURN_DIM_FIELDS[name], null] });
+		const rows = await AnalyticsDailyAggregateModel.aggregate<{
+			_id: { k: unknown; s: unknown };
+			amount: number;
+			pieces: number;
+		}>([
+			{ $match: sliceMatch('returns', slice) },
+			{
+				$group: {
+					_id: { k: field(dim), s: split ? field(split) : null },
+					amount: { $sum: '$metrics.returns' },
+					pieces: { $sum: '$metrics.returnedPieces' },
+				},
+			},
+		]).exec();
+		return rows.map((row) => ({
+			key: row._id.k === null ? null : String(row._id.k),
+			split: row._id.s === null ? null : String(row._id.s),
+			amount: row.amount,
+			pieces: row.pieces,
+		}));
+	}
+
 	async orderKinds(slice: InsightSlice): Promise<Array<{ orderId: string; kinds: string[]; sales: number }>> {
 		const rows = await AnalyticsDailyAggregateModel.aggregate<{
 			_id: string;
@@ -698,7 +845,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		};
 	}
 
-	async labels(dim: InsightDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>> {
+	async labels(dim: InsightBuilderDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>> {
 		if (!keys.length) return {};
 		const list = [...keys];
 		switch (dim) {
@@ -748,6 +895,24 @@ export class MongoInsightsRepository implements InsightsRepository {
 					{ $group: { _id: '$dims.state', name: { $last: '$dims.stateName' } } },
 				]).exec();
 				return Object.fromEntries(rows.filter((row) => row.name).map((row) => [row._id, row.name as string]));
+			}
+			case 'location': {
+				const docs = await LocationModel.find({ _id: { $in: list } }, { name: 1, shortCode: 1 })
+					.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name ?? doc.shortCode]));
+			}
+			case 'ledger': {
+				const docs = await LedgerModel.find({ _id: { $in: list } }, { name: 1 })
+					.lean<Array<{ _id: string; name: string }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name]));
+			}
+			case 'ledgerGroup': {
+				const docs = await AccountGroupModel.find({ _id: { $in: list } }, { name: 1 })
+					.lean<Array<{ _id: string; name: string }>>()
+					.exec();
+				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name]));
 			}
 			default:
 				return {};
@@ -1338,6 +1503,159 @@ export class MongoInsightsRepository implements InsightsRepository {
 			systemKey: ledger.systemKey ?? null,
 			amount: (paise.get(ledger._id) as number) / 100,
 		}));
+	}
+
+	async stockFacts(): Promise<InsightFact[]> {
+		const layers = await InventoryCostLayerModel.find({ quantityRemaining: { $gt: 0 } })
+			.limit(STOCK_FACT_LIMIT)
+			.lean<CostLayerRow[]>()
+			.exec();
+		const [variants, categories, invoices, places] = await Promise.all([
+			ProductVariantModel.find(
+				{ _id: { $in: [...new Set(layers.map((layer) => layer.variantId))] } },
+				{ productId: 1 },
+			)
+				.lean<Array<{ _id: string; productId: string }>>()
+				.exec(),
+			this.categoryPaths(),
+			PurchaseInvoiceModel.find(
+				{ _id: { $in: layers.flatMap((layer) => (layer.purchaseInvoiceId ? [layer.purchaseInvoiceId] : [])) } },
+				{ supplierId: 1 },
+			)
+				.lean<Array<{ _id: string; supplierId: string }>>()
+				.exec(),
+			LocationModel.find({}, { name: 1, shortCode: 1 })
+				.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
+				.exec(),
+		]);
+		const productOf = new Map(variants.map((variant) => [variant._id, variant.productId]));
+		const products = await ProductModel.find({ _id: { $in: [...new Set(productOf.values())] } }, { categoryIds: 1 })
+			.lean<ProductRow[]>()
+			.exec();
+		const mainCategory = new Map(products.map((product) => [product._id, product.categoryIds?.[0]]));
+		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId]));
+		const suppliers = await this.supplierNames([...new Set(supplierOfInvoice.values())]);
+		const placeName = new Map(places.map((place) => [place._id, place.name ?? place.shortCode]));
+		return layers.map((layer) => {
+			const productId = productOf.get(layer.variantId) ?? null;
+			const main = productId ? mainCategory.get(productId) : undefined;
+			const supplierId = layer.purchaseInvoiceId
+				? (supplierOfInvoice.get(layer.purchaseInvoiceId) ?? null)
+				: null;
+			const locationId = layer.locationId ?? null;
+			return {
+				day: indiaDay(layer.receivedAt as Date),
+				path: main ? (categories.get(main) ?? [main]) : [],
+				dims: { product: productId, supplier: supplierId, location: locationId },
+				attrs: {
+					supplier: supplierId ? (suppliers.get(supplierId) ?? supplierId) : null,
+					location: locationId ? (placeName.get(locationId) ?? locationId) : null,
+				},
+				values: {
+					stockPieces: layer.quantityRemaining,
+					stockValue: layer.quantityRemaining * layer.unitCostINR,
+				},
+			};
+		});
+	}
+
+	async purchaseFacts(range: InsightRange): Promise<InsightFact[]> {
+		const entries = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			billDate: { $gte: range.from, $lte: range.to },
+		})
+			.limit(PURCHASE_FACT_LIMIT)
+			.lean<
+				Array<{
+					supplierId: string;
+					billDate: string;
+					lines?: Array<{ variantId?: string; quantity?: number; unitCostINR?: number }>;
+				}>
+			>()
+			.exec();
+		const variantIds = [
+			...new Set(
+				entries.flatMap((entry) =>
+					(entry.lines ?? []).flatMap((line) => (line.variantId ? [line.variantId] : [])),
+				),
+			),
+		];
+		const variants = await ProductVariantModel.find({ _id: { $in: variantIds } }, { productId: 1 })
+			.lean<Array<{ _id: string; productId: string }>>()
+			.exec();
+		const productOf = new Map(variants.map((variant) => [variant._id, variant.productId]));
+		const [products, categories, suppliers] = await Promise.all([
+			ProductModel.find({ _id: { $in: [...new Set(productOf.values())] } }, { categoryIds: 1 })
+				.lean<ProductRow[]>()
+				.exec(),
+			this.categoryPaths(),
+			this.supplierNames([...new Set(entries.map((entry) => entry.supplierId))]),
+		]);
+		const mainCategory = new Map(products.map((product) => [product._id, product.categoryIds?.[0]]));
+		return entries.flatMap((entry) =>
+			(entry.lines ?? []).map((line) => {
+				const productId = line.variantId ? (productOf.get(line.variantId) ?? null) : null;
+				const main = productId ? mainCategory.get(productId) : undefined;
+				const supplierId = entry.supplierId;
+				const pieces = Number(line.quantity ?? 0);
+				return {
+					day: entry.billDate,
+					path: main ? (categories.get(main) ?? [main]) : [],
+					dims: { product: productId, supplier: supplierId },
+					attrs: { supplier: suppliers.get(supplierId) ?? supplierId },
+					values: { purchasePieces: pieces, purchaseSpend: pieces * Number(line.unitCostINR ?? 0) },
+				};
+			}),
+		);
+	}
+
+	async costFacts(range: InsightRange): Promise<InsightFact[]> {
+		const rows = await JournalLineModel.aggregate<{ _id: { l: string; m: string }; paise: number }>([
+			{ $match: { date: { $gte: range.from, $lte: range.to }, closing: { $ne: true } } },
+			{
+				$group: {
+					_id: { l: '$ledgerId', m: { $substrBytes: ['$date', 0, 7] } },
+					paise: { $sum: { $subtract: [{ $ifNull: ['$debitPaise', 0] }, { $ifNull: ['$creditPaise', 0] }] } },
+				},
+			},
+		]).exec();
+		const ledgers = await LedgerModel.find({
+			_id: { $in: [...new Set(rows.map((row) => row._id.l))] },
+			nature: 'expense',
+		})
+			.lean<Array<{ _id: string; name: string; groupId: string; systemKey?: string | null }>>()
+			.exec();
+		const groups = await AccountGroupModel.find({
+			_id: { $in: [...new Set(ledgers.map((ledger) => ledger.groupId))] },
+		})
+			.lean<Array<{ _id: string; name: string }>>()
+			.exec();
+		const groupName = new Map(groups.map((group) => [group._id, group.name]));
+		const ledgerById = new Map(ledgers.map((ledger) => [ledger._id, ledger]));
+		return rows.flatMap((row) => {
+			const ledger = ledgerById.get(row._id.l);
+			if (!ledger) return [];
+			return [
+				{
+					day: `${row._id.m}-01`,
+					path: [],
+					dims: { ledger: ledger._id, ledgerGroup: ledger.groupId },
+					attrs: {
+						ledger: ledger.name,
+						ledgerGroup: groupName.get(ledger.groupId) ?? ledger.groupId,
+						systemKey: ledger.systemKey ?? null,
+					},
+					values: { runningCost: row.paise / 100 },
+				},
+			];
+		});
+	}
+
+	private async supplierNames(ids: readonly string[]): Promise<Map<string, string>> {
+		const docs = await SupplierModel.find({ _id: { $in: [...ids] } })
+			.lean<Array<Record<string, unknown> & { _id: string }>>()
+			.exec();
+		return new Map(docs.map((doc) => [doc._id, supplierName(doc)]));
 	}
 
 	/* ----- settings ----- */

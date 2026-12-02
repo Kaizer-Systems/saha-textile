@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { INSIGHT_PRICE_BANDS } from '@saha-textile/contracts';
 import { INSIGHT_PRICE_BAND_LIMITS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -130,6 +130,26 @@ describe('overview and series', () => {
 			ForbiddenException,
 		);
 		expect((await service().sales.series(NO_COST, q({ measure: 'sales' }))).points.length).toBeGreaterThan(0);
+	});
+});
+
+describe('breakdown conditions', () => {
+	it('passes valid conditions to the summaries and refuses ones the sales summaries lack', async () => {
+		const repo = fakeRepo({ grouped: vi.fn(async () => []) });
+		const conditions = { match: 'all', filters: [{ field: 'payment', op: 'in', values: ['upi', 'card'] }] };
+		await service(repo).sales.breakdown(OWNER, q({ dim: 'kind', measure: 'sales', top: 5, conditions }));
+		expect(repo.grouped).toHaveBeenCalledWith(expect.objectContaining({ conditions }), 'kind', null);
+		await expect(
+			service(repo).sales.breakdown(
+				OWNER,
+				q({
+					dim: 'kind',
+					measure: 'sales',
+					top: 5,
+					conditions: { match: 'all', filters: [{ field: 'x', op: 'is', values: [] }] },
+				}),
+			),
+		).rejects.toBeInstanceOf(BadRequestException);
 	});
 });
 

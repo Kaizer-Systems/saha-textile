@@ -6,6 +6,7 @@ import {
 	InsightChartSpec,
 	InsightQuery,
 	InsightSeriesQuery,
+	InsightSourceBreakdownQuery,
 	InsightUnitEconomicsQuery,
 	SaveInsightBoardRequest,
 	SaveInsightSettingsRequest,
@@ -169,5 +170,66 @@ describe('SaveInsightBoardRequest', () => {
 				}),
 			),
 		).toEqual(['a card holds one ready-made chart or one saved chart']);
+	});
+});
+
+describe("the builder's other sources", () => {
+	const base = { source: 'stock', measure: 'stockPieces', dim: 'kind' };
+
+	it("reads a source's number and groupings, and refuses ones the source lacks", () => {
+		expect(InsightSourceBreakdownQuery.parse(base)).toMatchObject({ top: 12, preset: 'last_30_days' });
+		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, measure: 'runningCost' }))).toEqual([
+			'this source does not hold that number',
+		]);
+		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, dim: 'month' }))).toEqual([
+			'this source cannot be grouped by that',
+		]);
+		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, split: 'state' }))).toEqual([
+			'this source cannot be split by that',
+		]);
+		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, split: 'kind' }))).toEqual([
+			'split by something other than the grouping',
+		]);
+		expect(InsightSourceBreakdownQuery.safeParse({ ...base, split: 'location' }).success).toBe(true);
+		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, preset: 'custom' }))).toEqual([
+			'a custom range needs a start and an end',
+		]);
+	});
+
+	it('reads conditions sent as JSON, up to three groups deep', () => {
+		const leaf = { match: 'all', filters: [{ field: 'state', op: 'is', values: ['WB'] }] };
+		const nest = (inner: object) => ({ match: 'any', filters: [], groups: [inner] });
+		const send = (conditions: unknown) =>
+			InsightBreakdownQuery.safeParse({ dim: 'kind', conditions: JSON.stringify(conditions) });
+		expect(send(leaf).success).toBe(true);
+		expect(send(nest(nest(leaf))).success).toBe(true);
+		expect(messages(send(nest(nest(nest(leaf)))))).toEqual(['conditions nest at most three deep']);
+		expect(InsightBreakdownQuery.safeParse({ dim: 'kind', conditions: 'not json' }).success).toBe(false);
+		expect(InsightBreakdownQuery.safeParse({ dim: 'kind', conditions: { ...leaf } }).success).toBe(true);
+		expect(InsightBreakdownQuery.safeParse({ dim: 'kind', conditions: 7 }).success).toBe(false);
+		expect(InsightBreakdownQuery.safeParse({ dim: 'kind' }).success).toBe(true);
+		expect(InsightSourceBreakdownQuery.safeParse({ ...base, conditions: JSON.stringify(leaf) }).success).toBe(true);
+	});
+
+	it('saves a chart that looks at another source, with conditions and a 100 = first month', () => {
+		const spec = {
+			source: 'costs',
+			measure: 'runningCost',
+			second: 'purchaseSpend',
+			index100: true,
+			dim: 'month',
+			split: null,
+			type: 'line',
+			preset: 'this_fy',
+			from: null,
+			to: null,
+			compare: 'none',
+			filters: {},
+			conditions: { match: 'all', filters: [{ field: 'ledger', op: 'contains', values: ['rent'] }] },
+			top: 12,
+		};
+		expect(InsightChartSpec.parse(spec)).toMatchObject({ source: 'costs', index100: true });
+		const { source: _source, index100: _index, conditions: _conditions, ...old } = spec;
+		expect(InsightChartSpec.safeParse(old).success).toBe(true);
 	});
 });

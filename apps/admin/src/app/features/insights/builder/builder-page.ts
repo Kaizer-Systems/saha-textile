@@ -1,3 +1,4 @@
+import { type CdkDrag, type CdkDragDrop, DragDropModule } from '@angular/cdk/drag-drop';
 import { Component, computed, DOCUMENT, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -9,7 +10,15 @@ import { firstValueFrom } from 'rxjs';
 import { reportFromChart } from '@core/accounts/insight-reports';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
-import { BUILDER_DIMENSIONS, CHART_TYPES, INSIGHT_COST, INSIGHT_MEASURES } from '@core/insights/insights-constants';
+import {
+	BUILDER_SOURCES,
+	CHART_TYPES,
+	INSIGHT_COST,
+	SOURCE_CONDITION_FIELDS,
+	SOURCE_DIMENSIONS,
+	SOURCE_MEASURES,
+	TIME_DIMENSIONS,
+} from '@core/insights/insights-constants';
 import { FILTER_KEYS, InsightsState, savedDates } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
@@ -19,27 +28,27 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
+import { InsConditions, pruneConditions } from './conditions';
 import { InsSavedChart } from './saved-chart';
 import { allowedTypes, builderSentence, recommendedType } from '../charts/builder';
 import { InsFilterBar } from '../filter-bar/filter-bar';
 
 import type {
+	InsightBuilderDimension,
+	InsightBuilderMeasure,
 	InsightChartSpec,
 	InsightChartType,
-	InsightDimension,
-	InsightMeasure,
+	InsightConditionGroup,
 	InsightOpenTo,
 	InsightPreset,
+	InsightSource,
 } from '@saha-textile/contracts';
 
-/** What the builder may look at. Only order lines are summarised today; the rest wait for their own summaries. */
-export const BUILDER_SOURCES = ['sales', 'orders', 'stock', 'purchases', 'customers', 'returns', 'costs'] as const;
-/** The measures each source offers. */
-export const SOURCE_MEASURES: Readonly<Record<string, readonly InsightMeasure[]>> = {
-	sales: ['sales', 'pieces', 'discounts', 'gst', 'margin', 'marginPct', 'cost'],
-	orders: ['orders', 'aov'],
-	customers: ['customers', 'newCustomers'],
-};
+/** What a chip dragged from the field list carries: a number to show or a field to group by. */
+export interface DraggedField {
+	kind: 'measure' | 'dim';
+	key: string;
+}
 
 const TYPE_ICONS: Readonly<Record<InsightChartType, string>> = {
 	bar: 'ri-bar-chart-horizontal-line',
@@ -63,7 +72,17 @@ const TYPE_ICONS: Readonly<Record<InsightChartType, string>> = {
  */
 @Component({
 	selector: 'app-ins-builder-page',
-	imports: [TranslocoModule, RouterLink, PageWrapper, ExportMenu, InsMenu, InsFilterBar, InsSavedChart],
+	imports: [
+		TranslocoModule,
+		RouterLink,
+		DragDropModule,
+		PageWrapper,
+		ExportMenu,
+		InsMenu,
+		InsFilterBar,
+		InsSavedChart,
+		InsConditions,
+	],
 	providers: [InsightsState],
 	templateUrl: './builder-page.html',
 })
@@ -81,15 +100,21 @@ export class InsBuilderPage {
 	private readonly page = inject(DOCUMENT);
 
 	readonly sources = BUILDER_SOURCES;
-	readonly dims = BUILDER_DIMENSIONS;
 	readonly types = CHART_TYPES;
 	readonly icons = TYPE_ICONS;
+	/** The shelves a field can be dropped on. */
+	readonly shelves = ['ins_shelf_across', 'ins_shelf_show', 'ins_shelf_split'];
 
-	readonly source = signal<string>('sales');
-	readonly measure = signal<InsightMeasure>('sales');
-	readonly second = signal<InsightMeasure | null>(null);
-	readonly dim = signal<InsightDimension>('month');
-	readonly split = signal<InsightDimension | null>(null);
+	readonly source = signal<InsightSource>('sales');
+	readonly measure = signal<InsightBuilderMeasure>('sales');
+	readonly second = signal<InsightBuilderMeasure | null>(null);
+	readonly dim = signal<InsightBuilderDimension>('month');
+	readonly split = signal<InsightBuilderDimension | null>(null);
+	/** With a second number over time: one chart, both numbers as a share of their first period. */
+	readonly index100 = signal(false);
+	/** "＋ Filter": conditions on top of the filter bar. */
+	readonly conditions = signal<InsightConditionGroup | null>(null);
+	readonly conditionsOpen = signal(false);
 	readonly type = signal<InsightChartType>('area');
 	/** Set once a person picks a type; until then the builder follows its own ★. */
 	readonly typeChosen = signal(false);
@@ -117,14 +142,16 @@ export class InsBuilderPage {
 
 	/** Numbers this person may count from the chosen source (cost figures need stock cost). */
 	readonly measures = computed(() =>
-		(SOURCE_MEASURES[this.source()] ?? []).filter(
-			(measure) => this.access.data()?.cost || !INSIGHT_COST.includes(measure),
-		),
+		SOURCE_MEASURES[this.source()].filter((measure) => this.access.data()?.cost || !INSIGHT_COST.includes(measure)),
 	);
-	readonly allMeasures = computed(() =>
-		INSIGHT_MEASURES.filter((measure) => this.access.data()?.cost || !INSIGHT_COST.includes(measure)),
-	);
-	readonly splits = computed(() => BUILDER_DIMENSIONS.filter((dim) => dim !== this.dim()));
+	/** The second number: any other of the source's numbers. */
+	readonly others = computed(() => this.measures().filter((measure) => measure !== this.measure()));
+	/** What the chosen source can be grouped and split by. */
+	readonly dims = computed(() => SOURCE_DIMENSIONS[this.source()]);
+	readonly splits = computed(() => this.dims().filter((dim) => dim !== this.dim()));
+	readonly conditionFields = computed(() => SOURCE_CONDITION_FIELDS[this.source()]);
+	/** Both numbers can share one chart indexed to the first period only along time. */
+	readonly canIndex = computed(() => this.second() !== null && TIME_DIMENSIONS.includes(this.dim()));
 
 	readonly choice = computed(() => ({ measure: this.measure(), dim: this.dim(), split: this.split() }));
 	/** How many groups the answer holds (the most it can hold until it arrives), for the pie's nine-slice limit. */
@@ -141,9 +168,12 @@ export class InsBuilderPage {
 		const filters = Object.fromEntries(
 			FILTER_KEYS.flatMap((key) => (this.state.filters()[key] ? [[key, this.state.filters()[key]]] : [])),
 		);
+		const conditions = pruneConditions(this.conditions());
 		return {
+			source: this.source(),
 			measure: this.measure(),
 			second: this.second(),
+			index100: this.canIndex() && this.index100(),
 			dim: this.dim(),
 			split: this.split(),
 			type: this.drawn(),
@@ -152,6 +182,7 @@ export class InsBuilderPage {
 			to: dates.preset === 'custom' ? dates.to : null,
 			compare: dates.compare,
 			filters: { ...filters, exclude: [...this.state.exclude()] },
+			conditions,
 			top: this.top(),
 		};
 	});
@@ -176,19 +207,22 @@ export class InsBuilderPage {
 	constructor() {
 		const read = (key: string) => this.route.snapshot.queryParamMap.get(key);
 		this.state.fromQuery(read, savedDates(this.storage()));
-		const measure = read('measure') as InsightMeasure | null;
-		if (measure && INSIGHT_MEASURES.includes(measure)) {
-			this.measure.set(measure);
-			this.source.set(
-				Object.keys(SOURCE_MEASURES).find((source) =>
-					(SOURCE_MEASURES[source] as readonly InsightMeasure[]).includes(measure),
-				) as string,
-			);
+		const source = read('source') as InsightSource | null;
+		if (source && BUILDER_SOURCES.includes(source)) this.source.set(source);
+		const measure = read('measure') as InsightBuilderMeasure | null;
+		if (measure) {
+			const owner = SOURCE_MEASURES[this.source()].includes(measure)
+				? this.source()
+				: BUILDER_SOURCES.find((item) => SOURCE_MEASURES[item].includes(measure));
+			if (owner) {
+				this.source.set(owner);
+				this.measure.set(measure);
+			}
 		}
-		const dim = read('dim') as InsightDimension | null;
-		if (dim && BUILDER_DIMENSIONS.includes(dim)) this.dim.set(dim);
-		const split = read('split') as InsightDimension | null;
-		if (split && split !== this.dim() && (BUILDER_DIMENSIONS.includes(split) || split === 'category'))
+		const dim = read('dim') as InsightBuilderDimension | null;
+		if (dim && this.dims().includes(dim)) this.dim.set(dim);
+		const split = read('split') as InsightBuilderDimension | null;
+		if (split && split !== this.dim() && (this.dims().includes(split) || split === 'category'))
 			this.split.set(split);
 		const type = read('type') as InsightChartType | null;
 		if (type && CHART_TYPES.includes(type)) {
@@ -224,6 +258,10 @@ export class InsBuilderPage {
 		this.openTo.set(chart.openTo);
 		this.roleIds.set(chart.roleIds);
 		this.revision.set(chart.revision);
+		this.source.set(spec.source ?? 'sales');
+		this.conditions.set(spec.conditions ?? null);
+		this.conditionsOpen.set(!!spec.conditions);
+		this.index100.set(!!spec.index100);
 		this.measure.set(spec.measure);
 		this.second.set(spec.second ?? null);
 		this.dim.set(spec.dim);
@@ -237,21 +275,70 @@ export class InsBuilderPage {
 		this.state.exclude.set(exclude ?? []);
 	}
 
-	/** Sources whose numbers the summaries hold today. */
-	usable(source: string): boolean {
-		return source in SOURCE_MEASURES;
+	/** Running costs come from the books, so they need the Accounts permission. */
+	usable(source: InsightSource): boolean {
+		return source !== 'costs' || !!this.access.data()?.accounts;
 	}
 
-	chooseSource(source: string): void {
-		const measures = SOURCE_MEASURES[source];
-		if (!measures) return;
+	/** Moves to another source: its first number and grouping when the ones chosen don't belong to it. */
+	chooseSource(source: InsightSource): void {
+		if (!this.usable(source)) return;
+		const before = SOURCE_CONDITION_FIELDS[this.source()];
 		this.source.set(source);
-		if (!measures.includes(this.measure())) this.measure.set(measures[0] as InsightMeasure);
+		const measures = this.measures();
+		if (!measures.includes(this.measure())) this.measure.set(measures[0] as InsightBuilderMeasure);
+		const second = this.second();
+		if (second !== null && !measures.includes(second)) this.second.set(null);
+		if (!this.dims().includes(this.dim())) this.dim.set(this.dims()[0] as InsightBuilderDimension);
+		if (this.split() !== null && !this.dims().includes(this.split() as InsightBuilderDimension))
+			this.split.set(null);
+		if (this.split() === this.dim()) this.split.set(null);
+		// Conditions name the fields of one kind of data; another kind starts clean.
+		if (SOURCE_CONDITION_FIELDS[source] !== before) {
+			this.conditions.set(null);
+			this.conditionsOpen.set(false);
+		}
 	}
 
-	chooseDim(dim: InsightDimension): void {
+	chooseMeasure(measure: InsightBuilderMeasure): void {
+		this.measure.set(measure);
+		if (this.second() === measure) this.second.set(null);
+	}
+
+	chooseDim(dim: InsightBuilderDimension): void {
 		this.dim.set(dim);
 		if (this.split() === dim) this.split.set(null);
+	}
+
+	chooseSplit(dim: string | null): void {
+		this.split.set(dim && dim !== this.dim() ? (dim as InsightBuilderDimension) : null);
+	}
+
+	/** "＋ Filter": opens the conditions with one empty test ready to fill. */
+	openFilter(): void {
+		this.conditionsOpen.set(true);
+		if (!this.conditions())
+			this.conditions.set({
+				match: 'all',
+				filters: [{ field: (this.conditionFields()[0] as { key: string }).key, op: 'is', values: [''] }],
+			});
+	}
+
+	clearFilter(): void {
+		this.conditions.set(null);
+		this.conditionsOpen.set(false);
+	}
+
+	/** Drag and drop: a field dropped on a shelf does what a click on it does. */
+	readonly acceptsDim = (drag: CdkDrag<DraggedField>) => drag.data.kind === 'dim';
+	readonly acceptsMeasure = (drag: CdkDrag<DraggedField>) => drag.data.kind === 'measure';
+	readonly acceptsNothing = () => false;
+
+	dropOn(shelf: 'across' | 'show' | 'split', event: CdkDragDrop<unknown, unknown, DraggedField>): void {
+		const field = event.item.data;
+		if (shelf === 'show') this.chooseMeasure(field.key as InsightBuilderMeasure);
+		else if (shelf === 'across') this.chooseDim(field.key as InsightBuilderDimension);
+		else this.chooseSplit(field.key);
 	}
 
 	chooseType(type: InsightChartType): void {

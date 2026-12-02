@@ -24,10 +24,10 @@ import { tileMap } from './everyday';
 import type { ChartTokens } from '@core/insights/chart-tokens';
 import type {
 	InsightBreakdownResponse,
+	InsightBuilderDimension,
+	InsightBuilderMeasure,
 	InsightChartType,
-	InsightDimension,
 	InsightLabel,
-	InsightMeasure,
 } from '@saha-textile/contracts';
 
 /**
@@ -36,22 +36,35 @@ import type {
  * no stacking of percentages, no tile map of anything but States.
  */
 export interface BuilderChoice {
-	measure: InsightMeasure;
-	dim: InsightDimension;
-	split: InsightDimension | null;
+	measure: InsightBuilderMeasure;
+	dim: InsightBuilderDimension;
+	split: InsightBuilderDimension | null;
 	type: InsightChartType;
 }
 
-const MONEY: readonly InsightMeasure[] = ['sales', 'aov', 'discounts', 'gst', 'margin', 'cost'];
+const MONEY: readonly InsightBuilderMeasure[] = [
+	'sales',
+	'aov',
+	'discounts',
+	'gst',
+	'margin',
+	'cost',
+	'returnedValue',
+	'stockValue',
+	'purchaseSpend',
+	'runningCost',
+];
 
 /** A figure as the measure reads: rupees, a percentage or a count. `short` gives axis-sized rupees. */
-export function measureText(measure: InsightMeasure, value: number, short = false): string {
+export function measureText(measure: InsightBuilderMeasure, value: number, short = false): string {
 	if (measure === 'marginPct') return `${Math.round(value)}%`;
 	if (MONEY.includes(measure)) return short ? inrShort(value) : inr(value);
 	return count(value);
 }
 
-const WORDED: Partial<Record<InsightDimension, string>> = {
+const WORDED: Partial<Record<InsightBuilderDimension, string>> = {
+	reason: 'ins_reason_',
+	ageBand: 'ins_stockage_',
 	payment: 'ins_payment_',
 	market: 'ins_market_',
 	customerType: 'ins_customer_',
@@ -61,7 +74,7 @@ const WORDED: Partial<Record<InsightDimension, string>> = {
 
 /** The name of one group: a date, a word from the translation files, a country, or the shop's own name. */
 export function valueLabel(
-	dim: InsightDimension,
+	dim: InsightBuilderDimension,
 	key: string,
 	label: InsightLabel | null,
 	w: Words,
@@ -129,7 +142,7 @@ export function toCube(w: Words, data: InsightBreakdownResponse, lang: string): 
 					? data.split
 						? w('ins_not_known')
 						: w(`ins_measure_${data.measure}`)
-					: valueLabel(data.split as InsightDimension, row.splitKey, row.splitLabel, w, lang);
+					: valueLabel(data.split as InsightBuilderDimension, row.splitKey, row.splitLabel, w, lang);
 			splits.set(row.splitKey, name);
 		}
 	}
@@ -335,6 +348,101 @@ export function builderOption(
 		yAxis: across ? groupAxis : figureAxis,
 		series,
 	});
+}
+
+/** Figures indexed to the first period that has something in it: that period is 100, the ones before it are blank. */
+export function indexValues(values: readonly number[]): Array<number | null> {
+	const start = values.findIndex((value) => value !== 0);
+	if (start < 0) return values.map(() => null);
+	const base = values[start] as number;
+	return values.map((value, index) => (index < start ? null : Math.round((value / base) * 1000) / 10));
+}
+
+/** Each group's figure with every split added together. */
+function totalsOf(data: InsightBreakdownResponse): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const row of data.rows) out.set(row.key, (out.get(row.key) ?? 0) + row.value);
+	return out;
+}
+
+/**
+ * Two numbers on one chart, each as a share of its own first period ("100 = the first month"): one scale for
+ * both, so the lines cross or not for what the numbers did, never for where two scales start.
+ */
+export function indexedOption(
+	t: ChartTokens,
+	w: Words,
+	choice: { dim: InsightBuilderDimension; measure: InsightBuilderMeasure; second: InsightBuilderMeasure },
+	first: InsightBreakdownResponse,
+	second: InsightBreakdownResponse,
+	lang: string,
+): Option {
+	const parts = [
+		{ measure: choice.measure, totals: totalsOf(first) },
+		{ measure: choice.second, totals: totalsOf(second) },
+	];
+	const keys = [...new Set(parts.flatMap((part) => [...part.totals.keys()]))].sort((a, b) =>
+		a.localeCompare(b, 'en', { numeric: true }),
+	);
+	const names = keys.map((key) => valueLabel(choice.dim, key, null, w, lang));
+	const series = parts.map((part, index) => {
+		const real = keys.map((key) => part.totals.get(key) ?? 0);
+		const indexed = indexValues(real);
+		return {
+			id: `b${index}`,
+			name: w(`ins_measure_${part.measure}`),
+			type: 'line',
+			smooth: 0.25,
+			symbolSize: 6,
+			lineStyle: { width: 2 },
+			itemStyle: { color: t.s[index] },
+			data: indexed.map((value, at) => ({ value, name: names[at], real: real[at], measure: part.measure })),
+			markLine:
+				index === 0
+					? {
+							silent: true,
+							symbol: 'none',
+							lineStyle: { color: t.axis, type: 'dashed' },
+							label: { color: t.muted, formatter: '100' },
+							data: [{ yAxis: 100 }],
+						}
+					: undefined,
+		};
+	});
+	return base(t, {
+		tooltip: tip(t, {
+			trigger: 'axis',
+			formatter: (raw: IndexedParams | IndexedParams[]) => {
+				const params = ([] as IndexedParams[]).concat(raw);
+				return `<b>${escapeHtml((params[0] as IndexedParams).name)}</b>${params
+					.map((p) =>
+						tipRow(
+							p.color,
+							p.seriesName,
+							`${p.value === null ? '–' : p.value.toFixed(1)} · ${measureText(p.data.measure, p.data.real)}`,
+						),
+					)
+					.join('')}`;
+			},
+		}),
+		legend: legend(t, { type: 'scroll' }),
+		grid: { left: 4, right: 10, top: 30, bottom: 4, containLabel: true },
+		xAxis: categoryAxis(t, {
+			data: names,
+			boundaryGap: false,
+			axisLabel: { color: t.muted, fontSize: 10, interval: 0, hideOverlap: true },
+		}),
+		yAxis: valueAxis(t, { scale: true, axisLabel: { color: t.muted, fontSize: 10 } }),
+		series,
+	});
+}
+
+interface IndexedParams {
+	name: string;
+	color: string;
+	seriesName: string;
+	value: number | null;
+	data: { real: number; measure: InsightBuilderMeasure };
 }
 
 interface Params {

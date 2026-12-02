@@ -178,6 +178,35 @@ describe('charts', () => {
 		).toMatchObject({ mine: true });
 	});
 
+	it('refuses stock value and purchase spend without stock.cost, and running costs without the books', async () => {
+		const { service } = store();
+		for (const measure of ['stockValue', 'purchaseSpend'] as const)
+			await expect(
+				service.createChart(MANAGER, {
+					name: 'Stock',
+					spec: { ...spec, source: 'stock', measure },
+					openTo: 'me',
+					roleIds: [],
+				}),
+			).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(
+			service.createChart(MANAGER, {
+				name: 'Costs',
+				spec: { ...spec, source: 'costs', measure: 'runningCost' },
+				openTo: 'me',
+				roleIds: [],
+			}),
+		).rejects.toBeInstanceOf(ForbiddenException);
+		expect(
+			await service.createChart(OWNER, {
+				name: 'Costs',
+				spec: { ...spec, source: 'costs', measure: 'runningCost' },
+				openTo: 'me',
+				roleIds: [],
+			}),
+		).toMatchObject({ mine: true });
+	});
+
 	it('changes and deletes only the maker’s charts', async () => {
 		const { repo, service } = store(
 			fakeRepo({

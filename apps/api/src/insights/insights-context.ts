@@ -1,9 +1,12 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import {
+	INSIGHT_CONDITION_FIELDS,
+	type InsightConditionGroup,
 	type InsightFilters,
 	type InsightQuery,
 	type InsightRange,
 	type InsightSettings,
+	type InsightSource,
 	InsightTab,
 } from '@saha-textile/contracts';
 import {
@@ -42,7 +45,37 @@ const RANGE_FIELDS = [
 	'top',
 	'withCompare',
 	'granularity',
+	'conditions',
+	'source',
 ] as const;
+
+/** The tests a text field takes, and the tests a number field takes. */
+const TEXT_TESTS = [
+	'is',
+	'isNot',
+	'in',
+	'notIn',
+	'contains',
+	'notContains',
+	'startsWith',
+	'endsWith',
+	'empty',
+	'notEmpty',
+];
+const NUMBER_TESTS = [
+	'is',
+	'isNot',
+	'in',
+	'notIn',
+	'gt',
+	'gte',
+	'lt',
+	'lte',
+	'between',
+	'notBetween',
+	'empty',
+	'notEmpty',
+];
 
 /** The filter bar's fields of a query, without its date and chart choices. */
 export function filtersOf(query: Record<string, unknown>): InsightFilters {
@@ -162,6 +195,35 @@ export class InsightsContext {
 	}
 
 	slice(range: InsightRange, query: Record<string, unknown>): InsightSlice {
-		return { range, filters: filtersOf(query) };
+		const conditions = query['conditions'] as InsightConditionGroup | undefined;
+		return { range, filters: filtersOf(query), ...(conditions ? { conditions } : {}) };
+	}
+
+	/** Refuses conditions on a field the source lacks, or a test that field does not take. */
+	checkConditions(source: InsightSource, group: InsightConditionGroup): void {
+		const fields = new Map(INSIGHT_CONDITION_FIELDS[source].map((field) => [field.key, field]));
+		const walk = (inner: InsightConditionGroup): void => {
+			for (const condition of inner.filters) {
+				const field = fields.get(condition.field);
+				if (!field)
+					throw new BadRequestException(
+						codedRefusal(
+							'insights_condition_field',
+							`Nothing here can be filtered by ${condition.field}`,
+							'conditions',
+						),
+					);
+				if (!(field.numeric ? NUMBER_TESTS : TEXT_TESTS).includes(condition.op))
+					throw new BadRequestException(
+						codedRefusal(
+							'insights_condition_test',
+							`${condition.field} cannot be tested with ${condition.op}`,
+							'conditions',
+						),
+					);
+			}
+			inner.groups?.forEach(walk);
+		};
+		walk(group);
 	}
 }

@@ -18,6 +18,7 @@ import {
 	InventoryLedgerModel,
 	JournalLineModel,
 	LedgerModel,
+	LocationModel,
 	OrderModel,
 	OrderReturnModel,
 	PaymentModel,
@@ -33,7 +34,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../src/models/index';
-import { MongoInsightsRepository } from '../src/repositories/insights.repository';
+import { conditionMatch, MongoInsightsRepository } from '../src/repositories/insights.repository';
 
 import { hasMongoEnv, insertRaw } from './mongo-test-env';
 
@@ -48,6 +49,7 @@ const at = (iso: string) => new Date(iso);
 
 const MODELS = [
 	AccountGroupModel,
+	LocationModel,
 	AttributeDefinitionModel,
 	CategoryModel,
 	CreditNoteModel,
@@ -319,7 +321,12 @@ async function seed(): Promise<void> {
 			goodsReceivedOn: '2031-02-12',
 			billDate: '2031-02-11',
 			totals: { totalINR: 10000 },
-			lines: [{ variantId: `${P}v1` }, { variantId: `${P}v1` }, {}],
+			lines: [
+				{ variantId: `${P}v1`, quantity: 2, unitCostINR: 1000 },
+				{ variantId: `${P}v1` },
+				{ variantId: `${P}nov` },
+				{},
+			],
 		}),
 		insertRaw(PurchaseInvoiceModel, {
 			_id: `${P}pi2`,
@@ -328,7 +335,7 @@ async function seed(): Promise<void> {
 			status: 'posted',
 			purchaseOrderId: `${P}po2`,
 			billDate: '2031-02-20',
-			lines: [{ variantId: `${P}v1` }],
+			lines: [{ variantId: `${P}v1` }, { variantId: `${P}v5`, quantity: 1, unitCostINR: 5 }],
 		}),
 		insertRaw(PurchaseInvoiceModel, {
 			_id: `${P}pi3`,
@@ -357,9 +364,12 @@ async function seed(): Promise<void> {
 			quantityRemaining: 3,
 			receivedAt: at('2031-02-12T05:00:00Z'),
 		}),
+		insertRaw(LocationModel, { _id: `${P}loc1`, shortCode: `${P}L1`, name: 'Shop' }),
+		insertRaw(LocationModel, { _id: `${P}loc2`, shortCode: `${P}L2` }),
 		insertRaw(InventoryCostLayerModel, {
 			_id: `${P}cl2`,
 			variantId: `${P}v1`,
+			locationId: `${P}loc1`,
 			purchaseInvoiceId: null,
 			unitCostINR: 3000,
 			quantityReceived: 1,
@@ -375,9 +385,44 @@ async function seed(): Promise<void> {
 			quantityRemaining: 0,
 			receivedAt: at('2031-02-14T05:00:00Z'),
 		}),
+		insertRaw(PurchaseInvoiceModel, {
+			_id: `${P}pi6`,
+			billNumberKey: `${P}pi6`,
+			supplierId: `${P}sgone`,
+			status: 'draft',
+		}),
+		insertRaw(PurchaseInvoiceModel, {
+			_id: `${P}pi7`,
+			billNumberKey: `${P}pi7`,
+			supplierId: `${P}sgone`,
+			status: 'posted',
+			purchaseOrderId: null,
+			billDate: '2031-02-24',
+			lines: [{ variantId: `${P}v1`, quantity: 1, unitCostINR: 1 }],
+		}),
+		insertRaw(InventoryCostLayerModel, {
+			_id: `${P}cl6`,
+			variantId: `${P}ghostv`,
+			locationId: `${P}locgone`,
+			purchaseInvoiceId: `${P}pi6`,
+			unitCostINR: 1,
+			quantityReceived: 1,
+			quantityRemaining: 1,
+			receivedAt: at('2031-02-16T05:00:00Z'),
+		}),
+		insertRaw(InventoryCostLayerModel, {
+			_id: `${P}cl5`,
+			variantId: `${P}v5`,
+			purchaseInvoiceId: `${P}pi2`,
+			unitCostINR: 5,
+			quantityReceived: 1,
+			quantityRemaining: 1,
+			receivedAt: at('2031-02-15T05:00:00Z'),
+		}),
 		insertRaw(InventoryCostLayerModel, {
 			_id: `${P}cl4`,
 			variantId: `${P}v2`,
+			locationId: `${P}loc2`,
 			purchaseInvoiceId: `${P}missing`,
 			unitCostINR: 100,
 			quantityReceived: 10,
@@ -1006,6 +1051,141 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 		});
 	});
 
+	describe('the chart builder', () => {
+		const slice = (conditions?: never) => ({ range: MARCH, filters: {}, ...(conditions ? { conditions } : {}) });
+
+		it('groups returns by reason, month and State, with a split', async () => {
+			const byReason = await repo.returnsCube(slice(), 'reason', null);
+			expect(byReason.find((row) => row.key === 'damaged_on_arrival')).toMatchObject({ amount: 5000, pieces: 1 });
+			expect(byReason.find((row) => row.key === null)).toMatchObject({ amount: 4000 });
+			const byMonth = await repo.returnsCube(slice(), 'month', 'state');
+			expect(byMonth.map((row) => [row.key, row.split, row.amount]).sort()).toEqual([
+				['2031-03', 'TRIPURA', 4000],
+				['2031-03', 'WB', 5000],
+			]);
+			expect(await repo.returnsCube(slice(), 'occasion', null)).toEqual([
+				{ key: null, split: null, amount: 9000, pieces: 2 },
+			]);
+		});
+
+		it('filters by conditions, joined by all, any or none, nested', async () => {
+			const test = (conditions: object) => repo.returnsCube(slice(conditions as never), 'state', null);
+			const filter = (field: string, op: string, ...values: string[]) => ({ field, op, values });
+			const keys = async (conditions: object) => (await test(conditions)).map((row) => row.key).sort();
+			expect(await keys({ match: 'all', filters: [filter('state', 'is', 'wb')] })).toEqual(['WB']);
+			expect(await keys({ match: 'none', filters: [filter('state', 'is', 'wb')] })).toEqual(['TRIPURA']);
+			expect(
+				await keys({
+					match: 'all',
+					filters: [],
+					groups: [
+						{
+							match: 'any',
+							filters: [filter('state', 'in', 'wb', 'x'), filter('state', 'startsWith', 'tri')],
+						},
+					],
+				}),
+			).toEqual(['TRIPURA', 'WB']);
+			expect(await keys({ match: 'all', filters: [], groups: [{ match: 'all', filters: [] }] })).toEqual([
+				'TRIPURA',
+				'WB',
+			]);
+			expect(await keys({ match: 'all', filters: [filter('nope', 'is', 'x')] })).toEqual(['TRIPURA', 'WB']);
+			const ops: Array<[string, string[], string[]]> = [
+				['isNot', ['WB'], ['TRIPURA']],
+				['notIn', ['WB'], ['TRIPURA']],
+				['contains', ['rip'], ['TRIPURA']],
+				['notContains', ['rip'], ['WB']],
+				['startsWith', ['w'], ['WB']],
+				['endsWith', ['b'], ['WB']],
+				['notEmpty', [], ['TRIPURA', 'WB']],
+				['empty', [], []],
+				['gt', ['WA'], ['WB']],
+				['gte', ['WB'], ['WB']],
+				['lt', ['WC'], ['TRIPURA', 'WB']],
+				['lte', ['TRIPURA'], ['TRIPURA']],
+				['between', ['A', 'U'], ['TRIPURA']],
+				['notBetween', ['A', 'U'], ['WB']],
+			];
+			for (const [op, values, expected] of ops)
+				expect(await keys({ match: 'all', filters: [filter('state', op, ...values)] }), op).toEqual(expected);
+			const numeric: Array<[string, string[], number]> = [
+				['is', ['10'], 0],
+				['isNot', ['10'], 2],
+				['in', ['10', '11'], 0],
+				['between', ['0', '23'], 2],
+			];
+			for (const [op, values, count] of numeric)
+				expect((await test({ match: 'all', filters: [filter('hour', op, ...values)] })).length, op).toBe(count);
+			expect(conditionMatch({ match: 'all', filters: [], groups: [] })).toBeNull();
+		});
+
+		it('reads sales with conditions too', async () => {
+			const all = await repo.grouped(slice(), null, null);
+			const abroad = await repo.grouped(
+				slice({ match: 'all', filters: [{ field: 'market', op: 'is', values: ['abroad'] }] } as never),
+				null,
+				null,
+			);
+			expect((abroad[0]?.sums.sales ?? 0) < (all[0]?.sums.sales ?? 0)).toBe(true);
+		});
+
+		it('lists stock by what was bought: pieces, value, supplier, place and product kind', async () => {
+			const all = await repo.stockFacts();
+			const orphan = all.find(
+				(fact) => fact.attrs['location'] === `${P}locgone` && fact.dims['product'] === null,
+			);
+			expect(orphan).toMatchObject({ path: [], attrs: { supplier: `${P}sgone` } });
+			const facts = all.filter((fact) => String(fact.dims['product']).startsWith(P));
+			const v1 = facts.filter((fact) => fact.values['stockPieces'] === 3);
+			expect(v1[0]).toMatchObject({
+				day: '2031-02-12',
+				dims: { product: `${P}p1`, supplier: `${P}s1`, location: null },
+				attrs: { supplier: 'Varanasi Weavers', location: null },
+				values: { stockPieces: 3, stockValue: 6000 },
+			});
+			expect(v1[0]?.path.length).toBeGreaterThan(0);
+			expect(facts.some((fact) => fact.dims['supplier'] === null)).toBe(true);
+			expect(facts.find((fact) => fact.dims['location'] === `${P}loc1`)?.attrs['location']).toBe('Shop');
+			expect(facts.find((fact) => fact.dims['location'] === `${P}loc2`)?.attrs['location']).toBe(`${P}L2`);
+		});
+
+		it('lists purchase lines and expense months as facts', async () => {
+			const purchases = (await repo.purchaseFacts({ from: '2031-02-01', to: '2031-02-28' })).filter(
+				(fact) => fact.dims['supplier'] === `${P}s1`,
+			);
+			expect(purchases[0]).toMatchObject({
+				day: '2031-02-11',
+				dims: { product: `${P}p1`, supplier: `${P}s1` },
+				attrs: { supplier: 'Varanasi Weavers' },
+				values: { purchasePieces: 2, purchaseSpend: 2000 },
+			});
+			expect(purchases.some((fact) => fact.values['purchasePieces'] === 0)).toBe(true);
+			const gone = await repo.purchaseFacts({ from: '2031-02-24', to: '2031-02-24' });
+			expect(gone.find((fact) => fact.dims['supplier'] === `${P}sgone`)?.attrs['supplier']).toBe(`${P}sgone`);
+			const costs = (await repo.costFacts(MARCH)).filter((fact) => String(fact.dims['ledger']).startsWith(P));
+			expect(costs.find((fact) => fact.dims['ledger'] === `${P}L1`)).toMatchObject({
+				day: '2031-03-01',
+				dims: { ledgerGroup: `${P}g1` },
+				attrs: { ledger: 'Rent', ledgerGroup: 'Indirect expenses', systemKey: `${P}rent` },
+				values: { runningCost: 400 },
+			});
+			expect(costs.find((fact) => fact.dims['ledger'] === `${P}L2`)?.attrs['ledgerGroup']).toBe(`${P}gMissing`);
+			expect(costs.some((fact) => fact.dims['ledger'] === `${P}L3`)).toBe(false);
+		});
+
+		it('names locations, ledgers and ledger groups', async () => {
+			expect(await repo.labels('ledger', [`${P}L1`])).toEqual({ [`${P}L1`]: 'Rent' });
+			expect(await repo.labels('ledgerGroup', [`${P}g1`])).toEqual({ [`${P}g1`]: 'Indirect expenses' });
+			expect(await repo.labels('location', [`${P}loc1`, `${P}loc2`])).toEqual({
+				[`${P}loc1`]: 'Shop',
+				[`${P}loc2`]: `${P}L2`,
+			});
+			expect(await repo.labels('location', [])).toEqual({});
+			expect(await repo.labels('reason', ['x'])).toEqual({});
+		});
+	});
+
 	describe('report sources (B3)', () => {
 		it('reads one grain’s summary rows in a range, oldest first, up to a limit', async () => {
 			const sales = await repo.summaryLines('sales', MARCH, 1000);
@@ -1152,7 +1332,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 				spent: 10000,
 				returnedPieces: 2,
 				leadDays: [10],
-				variantIds: [`${P}v1`],
+				variantIds: [`${P}v1`, `${P}nov`],
 			});
 			expect(facts.find((item) => item.supplierId === `${P}s2`)).toMatchObject({ spent: 0, leadDays: [10] });
 			expect(facts.find((item) => item.supplierId === `${P}s3`)).toMatchObject({

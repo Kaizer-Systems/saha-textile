@@ -250,6 +250,7 @@ export class InsightsSalesService {
 			'boards',
 		]);
 		this.checkMeasure(viewer, query.measure);
+		if (query.conditions) this.ctx.checkConditions('sales', query.conditions);
 		const refreshedAt = await this.ctx.fresh();
 		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
 		const slice = this.ctx.slice(range, query);

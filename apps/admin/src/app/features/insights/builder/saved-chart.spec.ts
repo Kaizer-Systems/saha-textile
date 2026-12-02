@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type InsightParams, InsightsGateway } from '@core/insights/insights.gateway';
 
-import { InsSavedChart, specParams } from './saved-chart';
+import { InsSavedChart, isIndexed, readsOwnSource, specParams } from './saved-chart';
 
 import type { InsightChartSpec } from '@saha-textile/contracts';
 
@@ -126,5 +126,44 @@ describe('built chart', () => {
 		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(2));
 		expect(seriesType(chart.pictures()[0])).toBe('pie');
 		expect(seriesType(chart.pictures()[1])).toBe('bar');
+	});
+});
+
+describe('built chart: other sources, conditions and 100 = the first month', () => {
+	afterEach(() => vi.restoreAllMocks());
+	const conditions = { match: 'all' as const, filters: [{ field: 'state', op: 'is' as const, values: ['WB'] }] };
+
+	it('sends the source of returns, stock, purchases and costs, and the conditions as JSON', () => {
+		expect(specParams(spec({ source: 'stock', conditions }), 'stockPieces', null)).toMatchObject({
+			source: 'stock',
+			conditions: JSON.stringify(conditions),
+		});
+		expect(specParams(spec({ source: 'orders' }), 'orders', null)).toMatchObject({
+			source: undefined,
+			conditions: undefined,
+		});
+		expect(readsOwnSource(spec({ source: 'returns' }))).toBe(true);
+		expect(readsOwnSource(spec({ source: 'orders' }))).toBe(false);
+		expect(readsOwnSource(spec())).toBe(false);
+	});
+
+	it('reads a source with its own route', async () => {
+		const { chart, gateway } = setup(spec({ source: 'returns', measure: 'returnedValue' }));
+		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(1));
+		expect(gateway.read).toHaveBeenCalledWith(
+			'source-breakdown',
+			expect.objectContaining({ source: 'returns', measure: 'returnedValue' }),
+		);
+	});
+
+	it('draws both numbers on one chart only over time and when asked', async () => {
+		expect(isIndexed(spec({ second: 'orders', index100: true, dim: 'month' }))).toBe(true);
+		expect(isIndexed(spec({ second: 'orders', index100: true, dim: 'kind' }))).toBe(false);
+		expect(isIndexed(spec({ second: null, index100: true, dim: 'month' }))).toBe(false);
+		expect(isIndexed(spec({ second: 'orders', dim: 'month' }))).toBe(false);
+		const { chart } = setup(spec({ second: 'orders', index100: true, dim: 'month', type: 'line' }));
+		await vi.waitFor(() => expect(chart.second.data()).toBeDefined());
+		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(1));
+		expect((chart.pictures()[0] as { series: unknown[] }).series).toHaveLength(2);
 	});
 });

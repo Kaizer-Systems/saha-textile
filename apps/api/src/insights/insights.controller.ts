@@ -6,6 +6,7 @@ import {
 	InsightQuery,
 	InsightReorderQuery,
 	InsightSeriesQuery,
+	InsightSourceBreakdownQuery,
 	InsightUnitEconomicsQuery,
 } from '@saha-textile/contracts';
 
@@ -14,6 +15,7 @@ import { Audience, type AuthenticatedPrincipal, RequirePermissions } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { InsightsSalesService } from './insights-sales.service';
+import { InsightsSourceService } from './insights-source.service';
 import { InsightsStockService } from './insights-stock.service';
 
 const range = new ZodValidationPipe(InsightQuery);
@@ -30,6 +32,7 @@ export class InsightsController {
 	constructor(
 		private readonly sales: InsightsSalesService,
 		private readonly stock: InsightsStockService,
+		private readonly sources: InsightsSourceService,
 	) {}
 
 	/* ---- overview and builder ---- */
@@ -71,6 +74,20 @@ export class InsightsController {
 		@Query(new ZodValidationPipe(InsightBreakdownQuery)) query: InsightBreakdownQuery,
 	) {
 		return this.sales.breakdown(principal, query);
+	}
+
+	@Get('source-breakdown')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('insights.index')
+	@ApiOperation({
+		operationId: 'insightsSourceBreakdown',
+		summary: 'Returns, stock, purchases or running costs grouped (and optionally split) for the chart builder',
+	})
+	sourceBreakdown(
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Query(new ZodValidationPipe(InsightSourceBreakdownQuery)) query: InsightSourceBreakdownQuery,
+	) {
+		return this.sources.breakdown(principal, query);
 	}
 
 	/* ---- stock and products ---- */

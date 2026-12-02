@@ -1,6 +1,8 @@
 import type {
 	I18nString,
 	InsightBoard,
+	InsightBuilderDimension,
+	InsightConditionGroup,
 	InsightDimension,
 	InsightFilters,
 	InsightLabel,
@@ -13,6 +15,7 @@ import type {
 	SaveInsightSettingsRequest,
 } from '@saha-textile/contracts';
 
+import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
 import type { InsightSalesDims } from '../insights/sales-rows';
 
@@ -20,6 +23,8 @@ import type { InsightSalesDims } from '../insights/sales-rows';
 export interface InsightSlice {
 	range: InsightRange;
 	filters: InsightFilters;
+	/** The chart builder's "＋ Filter" conditions, on top of the filter bar. */
+	conditions?: InsightConditionGroup | null;
 }
 
 /** One group of a breakdown. `key` is null when the slice is not grouped. */
@@ -131,6 +136,18 @@ export interface InsightsRepository {
 		slice: InsightSlice,
 		dim: InsightDimension,
 	): Promise<Array<{ key: string | null; amount: number; pieces: number }>>;
+	/** Returns grouped (and split) by any dimension a return holds, for the chart builder. */
+	returnsCube(
+		slice: InsightSlice,
+		dim: InsightBuilderDimension,
+		split: InsightBuilderDimension | null,
+	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>>;
+	/** Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, value at cost). */
+	stockFacts(): Promise<InsightFact[]>;
+	/** Purchase lines on posted entries billed in the range (spend at cost, pieces). */
+	purchaseFacts(range: InsightRange): Promise<InsightFact[]>;
+	/** Each expense ledger's net debit per month in the range. */
+	costFacts(range: InsightRange): Promise<InsightFact[]>;
 	orderKinds(slice: InsightSlice): Promise<Array<{ orderId: string; kinds: string[]; sales: number }>>;
 	customerOrders(
 		slice: InsightSlice,
@@ -147,7 +164,7 @@ export interface InsightsRepository {
 		customerIds: readonly string[],
 	): Promise<{ orders: Record<string, string>; customers: Record<string, string> }>;
 
-	labels(dim: InsightDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>>;
+	labels(dim: InsightBuilderDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>>;
 	/** Each colour term's swatch (`#rrggbb`), for the terms that have one. */
 	swatches(keys: readonly string[]): Promise<Record<string, string>>;
 	kinds(level: number): Promise<Array<{ id: string; label: I18nString }>>;

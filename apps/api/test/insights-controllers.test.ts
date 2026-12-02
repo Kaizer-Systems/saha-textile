@@ -28,7 +28,7 @@ const permissionsOf = (controller: object, method: string) =>
 	new Reflector().get(PERMISSIONS_KEY, (controller as Record<string, () => void>)[method] as never);
 
 describe('InsightsController', () => {
-	const controller = new InsightsController(echo(), echo());
+	const controller = new InsightsController(echo(), echo(), echo());
 	const p = { userId: 'u1' } as never;
 	const q = { preset: 'this_month' } as never;
 
@@ -36,6 +36,7 @@ describe('InsightsController', () => {
 		['overview', 'overview', [p, q]],
 		['series', 'series', [p, q]],
 		['breakdown', 'breakdown', [p, q]],
+		['sourceBreakdown', 'breakdown', [p, q]],
 		['restock', 'restock', [p]],
 		['stockOuts', 'stockOuts', [p]],
 		['ageing', 'ageing', [p]],

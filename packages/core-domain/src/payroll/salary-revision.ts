@@ -121,6 +121,13 @@ export function breakup(
 }
 
 /**
+ * A month's heads for its days, in whole rupees, exactly as the run pays them (`monthPay`). Arrears are what the new
+ * salary would have paid less what was paid, both rounded this way, so the preview and the run agree to the paisa
+ * (2 Dec 2026: a part month left 34 paise between them).
+ */
+const paidFor = (paise: number, share: number) => Math.round((paise * share) / 100) * 100;
+
+/**
  * SR4: arrears for a revision dated back: for each month already paid on the old structure, the difference in gross
  * for the days paid. One line on the next payslip, with the months in its note.
  */
@@ -129,13 +136,12 @@ export function arrears(
 	next: SalaryStructure,
 	paid: readonly { month: string; paidDays: number; daysInMonth: number }[],
 ): { paise: number; months: string[] } {
-	const diff = gross(next) - gross(old);
 	const months = paid.filter((m) => m.paidDays > 0 && m.daysInMonth > 0);
 	return {
-		paise: months.reduce(
-			(sum, m) => sum + Math.round((diff * Math.min(m.paidDays, m.daysInMonth)) / m.daysInMonth),
-			0,
-		),
+		paise: months.reduce((sum, m) => {
+			const share = Math.min(m.paidDays, m.daysInMonth) / m.daysInMonth;
+			return sum + paidFor(gross(next), share) - paidFor(gross(old), share);
+		}, 0),
 		months: months.map((m) => m.month),
 	};
 }
@@ -214,10 +220,13 @@ export function arrearsDue(input: {
 		if (m.month < input.since.slice(0, 7) || m.daysInMonth <= 0) continue;
 		const share = Math.min(m.paidDays, m.daysInMonth) / m.daysInMonth;
 		const due = input.dueOn(m.month);
-		const owed = Math.round(gross(due) * share) - m.paidPaise - input.arrearsPaid(m.month);
+		const owed = paidFor(gross(due), share) - m.paidPaise - input.arrearsPaid(m.month);
 		if (owed <= 0) continue;
 		byMonth.push({ month: m.month, paise: owed });
-		const pfDue = Math.round(input.pfHeads.reduce((sum, h) => sum + due[h], 0) * share);
+		const pfDue = paidFor(
+			input.pfHeads.reduce((sum, h) => sum + due[h], 0),
+			share,
+		);
 		pfWagesPaise += Math.max(0, Math.min(owed, pfDue - m.paidPfWagesPaise));
 	}
 	return { paise: byMonth.reduce((sum, m) => sum + m.paise, 0), pfWagesPaise, byMonth };

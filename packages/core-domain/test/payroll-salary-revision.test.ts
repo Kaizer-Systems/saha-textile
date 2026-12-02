@@ -163,17 +163,33 @@ describe('the structure in force, and arrears paid in a later month (SR2, SR4)',
 			pfHeads: ['basic', 'da'],
 			arrearsPaid: (m) => (m === '2026-10' ? r(500) : 0),
 		});
-		// September: ₹21,600 due, ₹20,000 paid; October: 15 of 31 days of ₹21,600, less what was paid and ₹500.
+		// September: ₹21,600 due, ₹20,000 paid; October: 15 of 31 days of ₹21,600 in whole rupees as the run pays it
+		// (₹10,452), less what was paid and ₹500.
 		expect(due.byMonth).toEqual([
 			{ month: '2026-09', paise: r(1_600) },
-			{ month: '2026-10', paise: 1_045_161 - 967_742 - r(500) },
+			{ month: '2026-10', paise: r(10_452) - 967_742 - r(500) },
 		]);
-		expect(due.paise).toBe(r(1_600) + 1_045_161 - 967_742 - r(500));
+		expect(due.paise).toBe(r(1_600) + r(10_452) - 967_742 - r(500));
 		// PF wages owed, never more than the arrears themselves (October's are under its PF wages owed).
-		expect(due.pfWagesPaise).toBe(r(1_000) + (1_045_161 - 967_742 - r(500)));
+		expect(due.pfWagesPaise).toBe(r(1_000) + (r(10_452) - 967_742 - r(500)));
 		expect(
 			arrearsDue({ since: '2026-09-01', months, dueOn: () => v1, pfHeads: ['basic'], arrearsPaid: () => 0 })
 				.paise,
 		).toBe(0);
+	});
+
+	it('agrees with the preview to the paisa on a part month, both in whole rupees as the run pays (2 Dec 2026)', () => {
+		// 15 of 31 days: ₹21,600 would have paid ₹10,452, ₹20,000 paid ₹9,677, so ₹775 (not the exact ₹774.19).
+		const october = { month: '2026-10', paidDays: 15, daysInMonth: 31 };
+		const part = [october];
+		expect(arrears(v1, v2, part).paise).toBe(r(775));
+		const run = arrearsDue({
+			since: '2026-10-01',
+			months: [{ ...october, paidPaise: r(9_677), paidPfWagesPaise: 0 }],
+			dueOn: () => v2,
+			pfHeads: ['basic'],
+			arrearsPaid: () => 0,
+		});
+		expect(run.paise).toBe(r(775));
 	});
 });

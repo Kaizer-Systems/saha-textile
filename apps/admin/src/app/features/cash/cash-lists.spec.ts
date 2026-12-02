@@ -204,6 +204,10 @@ describe('petty expenses and refills (O13)', () => {
 			['₹18.00', '—'],
 		]);
 		expect(page.floats().map((b) => b.id)).toEqual(['box_petty']);
+		// The period's total in rupees beside the filters, drawn once the list has arrived.
+		fixture.detectChanges();
+		expect(fixture.nativeElement.querySelector('#petty_total')).not.toBeNull();
+		expect(page.inr(24_000)).toBe('₹240.00');
 		page.setBox('box_petty');
 		expect(page.query()).toMatchObject({ boxId: 'box_petty' });
 		page.setBox('');

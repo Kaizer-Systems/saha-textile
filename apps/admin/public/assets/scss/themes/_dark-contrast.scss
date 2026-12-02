@@ -84,6 +84,16 @@ body.dark-only {
 	}
 }
 
+// The report builder's remove-condition crosses are bare icon buttons (`btn btn-sm p-0`), so they kept
+// Bootstrap's near-black button text on the dark card. They take the colours of the Insights conditions'
+// remove button (`.ins-tool`): muted grey, the theme ink on hover. Only the condition rows (`.d-flex`):
+// the column chips' crosses sit on a light badge and keep their dark text. Light mode is unchanged.
+body.dark-only app-report-builder-page .d-flex > .btn.p-0 {
+	--bs-btn-color: var(--admin-muted);
+	--bs-btn-hover-color: var(--theme-ink);
+	--bs-btn-active-color: var(--theme-ink);
+}
+
 // Red alerts get white text in dark mode but kept Bootstrap's dark-red link colour, so the lines of a
 // Go Live list (Blog, products, events) were red on red. Their links follow the alert's white text.
 body.dark-only {

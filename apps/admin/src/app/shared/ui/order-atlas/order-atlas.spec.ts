@@ -486,6 +486,7 @@ describe('OrderAtlas: the world', () => {
 		expect(element.dataset['ready']).toBeUndefined();
 	});
 
+	// The four tests that wait on real timers or animation frames take 30 s, as the route specs do: under a full admin run they can pass 5 s.
 	it('says the map could not load, and "Loading the map" while it waits', async () => {
 		const slow = vi.fn(
 			() => new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline')), 500)),
@@ -501,7 +502,7 @@ describe('OrderAtlas: the world', () => {
 		await atlas.setRange({ ...RANGE, key: 'double' });
 		atlas.stage.dispatchEvent(pointer('pointerdown'));
 		atlas.stage.dispatchEvent(new WheelEvent('wheel', { deltaY: 10 }));
-	});
+	}, 30_000);
 
 	it('draws nothing without a 2D context, and asks the system about reduced motion by default', async () => {
 		const { atlas } = await build({ context: () => null, reducedMotion: undefined });
@@ -639,7 +640,7 @@ describe('OrderAtlas: going in and out', () => {
 		await vi.advanceTimersByTimeAsync(300);
 		await going;
 		expect(status()?.hidden).toBe(true);
-	});
+	}, 30_000);
 });
 
 describe('OrderAtlas: new dates', () => {
@@ -690,7 +691,7 @@ describe('OrderAtlas: new dates', () => {
 		await vi.advanceTimersByTimeAsync(5000);
 		await out;
 		expect(keys()).toEqual(WORLD);
-	});
+	}, 30_000);
 });
 
 describe('OrderAtlas: the panel', () => {
@@ -963,7 +964,7 @@ describe('OrderAtlas: the rest', () => {
 		await vi.advanceTimersByTimeAsync(8000);
 		await going;
 		expect(keys()).toEqual(['FR', 'KOS']);
-	});
+	}, 30_000);
 
 	it('points at shapes at the country level, misses beside them, and finds none where a country has no States', async () => {
 		const { atlas } = await build();

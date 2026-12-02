@@ -4,7 +4,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
 	title: 'Saha Textile Developer Portal',
 	tagline: 'Private operating manual for the Saha Textile platform.',
-	favicon: 'img/logo.svg',
+	favicon: 'img/saha-textile-seal-180.png',
 	url: 'https://developers.sahatextile.com',
 	baseUrl: '/',
 	organizationName: 'Kaizer-Systems',
@@ -46,6 +46,16 @@ const config: Config = {
 			} satisfies Preset.Options,
 		],
 	],
+	headTags: [
+		{
+			// The sign-in ends on the dark canvas; cover the page from its first paint so it never
+			// shows bare before the arrival iris opens it. The cover lifts itself after 3 s regardless.
+			tagName: 'script',
+			attributes: {},
+			innerHTML:
+				"try{if(sessionStorage.getItem('saha_textile_developer_portal_arrival')==='granted'){var d=document.documentElement;d.setAttribute('data-portal-arrival','pending');setTimeout(function(){d.removeAttribute('data-portal-arrival')},3000)}}catch(e){}",
+		},
+	],
 	plugins: ['./plugins/portal-data', './plugins/portal-search'],
 	themes: ['@docusaurus/theme-mermaid'],
 	themeConfig: {
@@ -65,7 +75,7 @@ const config: Config = {
 			title: 'Saha Textile',
 			logo: {
 				alt: 'Saha Textile',
-				src: 'img/logo.svg',
+				src: 'img/saha-textile-seal.png',
 			},
 			items: [
 				{

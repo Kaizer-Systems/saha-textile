@@ -14,6 +14,8 @@ source_of_truth:
     - scripts/serve-developer-portal-persistent.mjs
     - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - apps/developer-portal-typedoc/typedoc.json
+    - apps/developer-portal-typedoc/theme/adapter.css
+    - apps/developer-portal-storybook/.storybook/main.ts
     - apps/developer-portal/src/css/nextgen-theme.css
 ---
 
@@ -31,7 +33,7 @@ The developer portal combines Docusaurus with four generated references. Docusau
 | `/tools/database-catalogue` | `/database/catalogue/` | Mongo catalogue generator |
 | None                        | `/api/openapi.json`    | OpenAPI build             |
 
-Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its launch button opens the generated site. The server redirects child roots to slash-terminated roots, so relative assets resolve correctly.
+Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its launch button opens the generated site after a six-second transition (see [Tool gateways](/frontend/portal-experience-layer#tool-gateways)). The server redirects child roots to slash-terminated roots, so relative assets resolve correctly.
 
 ## One Storybook, three top-level contexts
 
@@ -58,6 +60,8 @@ Application style bundles are compiled separately and enabled one at a time, so 
 - The database catalogue copies it during its build.
 
 Tool-specific selectors stay in tool adapters. Do not copy token values into them.
+
+The tools open dark, like the portal. Storybook's `managerHead` and `previewHead` (`.storybook/main.ts`) paint its page, its loading cover and its canvas dark before its own styles load. TypeDoc's default theme setting (`os`) follows the computer, so `theme/adapter.css` maps it to the portal's dark colours; choosing Light in TypeDoc still works.
 
 ## Storybook coverage
 

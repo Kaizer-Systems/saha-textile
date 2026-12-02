@@ -13,6 +13,7 @@ import {
 	clearSessionCookie,
 	createDeveloperPortalLocalAuth,
 	createSessionCookie,
+	developerPortalLoginAssets,
 	environmentWithoutDeveloperPortalCredentials,
 	formatPortalOrigin,
 	hasExpectedPortalOrigin,
@@ -45,20 +46,7 @@ const localCredentials = await readDeveloperPortalCredentials({
 	filePath: localAuthEnvironmentPath,
 });
 const localAuth = createDeveloperPortalLocalAuth(localCredentials);
-const localAuthAssets = new Map([
-	['/__portal/login/theme.css', join(repositoryRoot, 'apps', 'developer-portal', 'src', 'css', 'nextgen-theme.css')],
-	['/__portal/login/identity-loom.css', join(localAuthDirectory, 'identity-loom.css')],
-	['/__portal/login/identity-loom.js', join(localAuthDirectory, 'identity-loom.js')],
-	['/__portal/login/logo.svg', join(repositoryRoot, 'apps', 'developer-portal', 'static', 'img', 'logo.svg')],
-	[
-		'/__portal/login/inter.woff2',
-		portalRequire.resolve('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'),
-	],
-	[
-		'/__portal/login/jetbrains-mono.woff2',
-		portalRequire.resolve('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2'),
-	],
-]);
+const localAuthAssets = developerPortalLoginAssets({ repositoryRoot, resolveModule: portalRequire.resolve });
 
 const watchTargets = [
 	'apps/developer-portal',

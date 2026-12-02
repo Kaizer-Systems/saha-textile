@@ -16,10 +16,11 @@ import {
 	INSIGHT_COST,
 	SOURCE_CONDITION_FIELDS,
 	SOURCE_DIMENSIONS,
+	SOURCE_FILTERS,
 	SOURCE_MEASURES,
 	TIME_DIMENSIONS,
 } from '@core/insights/insights-constants';
-import { FILTER_KEYS, InsightsState, savedDates } from '@core/insights/insights-state';
+import { FILTER_KEYS, type InsightFilterKey, InsightsState, savedDates } from '@core/insights/insights-state';
 import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -150,6 +151,22 @@ export class InsBuilderPage {
 	readonly dims = computed(() => SOURCE_DIMENSIONS[this.source()]);
 	readonly splits = computed(() => this.dims().filter((dim) => dim !== this.dim()));
 	readonly conditionFields = computed(() => SOURCE_CONDITION_FIELDS[this.source()]);
+	/**
+	 * The filter bar's fields (chosen or left out) the chosen source is not described by, by name: its figures
+	 * ignore them, and the hint line under "Group by" says which.
+	 */
+	readonly unfiltered = computed(() => {
+		this.lang();
+		const kept: readonly string[] = SOURCE_FILTERS[this.source()];
+		const fields = [
+			...Object.keys(this.state.filters()),
+			...this.state.exclude().map((item) => item.slice(0, item.indexOf(':'))),
+		];
+		return [...new Set(fields)]
+			.filter((field) => !kept.includes(field as InsightFilterKey))
+			.map((field) => this.words(`ins_dim_${field}`))
+			.join(', ');
+	});
 	/** Both numbers can share one chart indexed to the first period only along time. */
 	readonly canIndex = computed(() => this.second() !== null && TIME_DIMENSIONS.includes(this.dim()));
 
@@ -193,8 +210,10 @@ export class InsBuilderPage {
 		const dates = this.words(`ins_preset_${preset}`);
 		const first = builderSentence(this.words, this.choice(), dates);
 		const second = this.second();
+		// The second number beside the first, or on the same chart when both are drawn as 100 = the first period.
+		const part = this.canIndex() && this.index100() ? 'ins_b1_second_indexed' : 'ins_b1_second_part';
 		return second
-			? `${first} ${this.words('ins_b1_second_part', { measure: this.words(`ins_measure_${second}`).toLowerCase() })}`
+			? `${first} ${this.words(part, { measure: this.words(`ins_measure_${second}`).toLowerCase() })}`
 			: first;
 	});
 

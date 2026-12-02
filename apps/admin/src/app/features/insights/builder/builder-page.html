@@ -60,7 +60,13 @@
 						}
 					</div>
 					<h6 class="ins-shelf-t">{{ 'ins_group_by' | transloco }}</h6>
-					<p class="ins-mini">{{ 'ins_group_by_help' | transloco }}</p>
+					<p
+						class="ins-mini"
+						id="ins_builder_hint"
+					>
+						{{ 'ins_group_by_help' | transloco }} @if (unfiltered()) { {{ 'ins_filters_not_here' |
+						transloco: { names: unfiltered() } }} }
+					</p>
 					<div
 						class="ins-field-list"
 						cdkDropList

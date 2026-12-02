@@ -264,6 +264,85 @@ describe('breakdown', () => {
 	});
 });
 
+describe('a ranking per split (the best-sellers race)', () => {
+	const months = [
+		day('p1', { sales: 900 }, '2026-10'),
+		day('p2', { sales: 500 }, '2026-10'),
+		day('p3', { sales: 100 }, '2026-10'),
+		day('p3', { sales: 800 }, '2026-11'),
+		day('p2', { sales: 800 }, '2026-11'),
+		day(null, { sales: 50 }, '2026-11'),
+	];
+	const kinds = [
+		day('p1', { sales: 900 }, 'k1'),
+		day('p2', { sales: 100 }, 'k1'),
+		day('p2', { sales: 1200 }, 'k2'),
+		day('p3', { sales: 900 }, 'unlabelled'),
+		day('p3', { sales: 10 }, 'k1'),
+		day(null, { sales: 50 }, null),
+	];
+	const grouped = vi.fn(async (_s: unknown, dim: string | null, split: string | null) => {
+		if (dim === null) return [day(null, { sales: 3000 })];
+		return split === 'kind' ? kinds : months;
+	});
+
+	it("keeps each month's own top, each row naming its kind", async () => {
+		const repo = fakeRepo({ grouped });
+		const out = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'product', split: 'month', top: 2, perSplit: true, withKind: true, measure: 'sales' }),
+		);
+		expect(out.rows.map((row) => [row.splitKey, row.key, row.value, row.kindKey])).toEqual([
+			['2026-10', 'p1', 900, 'k1'],
+			['2026-10', 'p2', 500, 'k2'],
+			['2026-11', 'p2', 800, 'k2'],
+			['2026-11', 'p3', 800, 'unlabelled'],
+		]);
+		expect(out.rows[0]?.kindLabel).toEqual({ en: 'L:k1' });
+		expect(out.rows[3]?.kindLabel).toBe('unlabelled');
+		expect(repo.labels).toHaveBeenCalledWith('kind', ['k1', 'k2', 'unlabelled']);
+		const all = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'product', split: 'month', top: 9, perSplit: true, withKind: true, measure: 'sales' }),
+		);
+		expect(all.rows.at(-1)).toMatchObject({ key: 'null', kindKey: null, kindLabel: null });
+	});
+
+	it('ranks all splits together without the switch, without a split, and along time', async () => {
+		const repo = fakeRepo({ grouped });
+		const together = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'product', split: 'month', top: 1, measure: 'sales' }),
+		);
+		expect(together.rows.map((row) => row.key)).toEqual(['p2', 'p2']);
+		expect(together.rows[0]).not.toHaveProperty('kindKey');
+		const unsplit = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'product', top: 1, perSplit: true, measure: 'sales' }),
+		);
+		expect(unsplit.rows.map((row) => row.key)).toEqual(['p2', 'p2']);
+		const time = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'month', split: 'product', top: 1, perSplit: true, measure: 'sales' }),
+		);
+		expect(time.rows).toHaveLength(6);
+	});
+
+	it("names a group's kind by its biggest share, and asks for no kind names when none is known", async () => {
+		const repo = fakeRepo({
+			grouped: vi.fn(async (_s: unknown, dim: string | null, split: string | null) =>
+				dim === null ? [] : split === 'kind' ? [day('p1', { sales: 1 }, null)] : [day('p1', { sales: 1 })],
+			),
+		});
+		const out = await service(repo).sales.breakdown(
+			OWNER,
+			q({ dim: 'product', top: 5, withKind: true, measure: 'sales' }),
+		);
+		expect(out.rows[0]).toMatchObject({ kindKey: null, kindLabel: null });
+		expect(repo.labels).not.toHaveBeenCalledWith('kind', expect.anything());
+	});
+});
+
 describe('A, why sales moved', () => {
 	it('builds the price, volume and mix bridge against last year when compare is off', async () => {
 		const repo = fakeRepo({

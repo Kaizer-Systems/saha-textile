@@ -141,6 +141,29 @@ export const InsightFilters = z.object({
 });
 export type InsightFilters = z.infer<typeof InsightFilters>;
 
+/** The filter bar's fields, less `exclude`. */
+export const INSIGHT_FILTER_KEYS = [
+	'kind',
+	'category',
+	'product',
+	'state',
+	'city',
+	'country',
+	'market',
+	'channel',
+	'customerType',
+	'payment',
+	'currency',
+	'fabric',
+	'colour',
+	'occasion',
+	'priceBand',
+	'saleEvent',
+	'coupon',
+	'supplier',
+] as const satisfies ReadonlyArray<Exclude<keyof InsightFilters, 'exclude'>>;
+export type InsightFilterKey = (typeof INSIGHT_FILTER_KEYS)[number];
+
 function daysBetween(from: string, to: string): number {
 	return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 }
@@ -331,6 +354,27 @@ export const INSIGHT_SOURCE_DIMENSIONS: Readonly<Record<InsightFactSource, reado
 	purchases: ['month', 'day', 'supplier', 'kind', 'category', 'product'],
 	costs: ['month', 'ledgerGroup', 'ledger'],
 };
+/** What the goods on the shelf or bought in are described by: their kind and type, the saree, its terms, price and supplier. */
+const GOODS_FILTERS: readonly InsightFilterKey[] = [
+	'kind',
+	'category',
+	'product',
+	'fabric',
+	'colour',
+	'occasion',
+	'priceBand',
+	'supplier',
+];
+/**
+ * The filter bar's fields each non-sales source is narrowed by. A return keeps everything its sale is described by;
+ * stock and purchases know only the goods; running costs come from the books and know none. The rest are left out.
+ */
+export const INSIGHT_SOURCE_FILTERS: Readonly<Record<InsightFactSource, readonly InsightFilterKey[]>> = {
+	returns: INSIGHT_FILTER_KEYS,
+	stock: GOODS_FILTERS,
+	purchases: GOODS_FILTERS,
+	costs: [],
+};
 /** Source numbers that reveal what goods cost (need `stock.cost`). */
 export const INSIGHT_SOURCE_COST_MEASURES: readonly InsightSourceMeasure[] = ['stockValue', 'purchaseSpend'];
 /** The source dimensions that run along time. */
@@ -446,15 +490,22 @@ export const InsightConditionsParam = z.preprocess((value) => {
 
 /* --------------------------------------------------------------- breakdown ---- */
 
+/** A yes/no switch read from a query string (`true` or `1`); off unless sent. */
+const queryFlag = z
+	.preprocess((value) => value === true || value === 'true' || value === '1', z.boolean())
+	.default(false);
+
 export const InsightBreakdownQuery = RangeFields.extend(InsightFilters.shape)
 	.extend({
 		measure: InsightMeasure.default('sales'),
 		dim: InsightDimension,
 		split: InsightDimension.optional(),
 		top: z.coerce.number().int().min(1).max(INSIGHTS_MAX_ROWS).default(12),
-		withCompare: z
-			.preprocess((value) => value === true || value === 'true' || value === '1', z.boolean())
-			.default(false),
+		withCompare: queryFlag,
+		/** Each split keeps its own top groups (a month's own best sellers), not the top of all splits together. */
+		perSplit: queryFlag,
+		/** Each row also names its group's kind of saree, so a race keeps every bar in its kind's colour. */
+		withKind: queryFlag,
 		/** The chart builder's "＋ Filter", on top of the filter bar. */
 		conditions: InsightConditionsParam.optional(),
 	})
@@ -506,6 +557,9 @@ export const InsightBreakdownRow = z.object({
 		.string()
 		.regex(/^#[0-9a-fA-F]{6}$/)
 		.optional(),
+	/** The group's kind of saree, when asked for (`withKind`). */
+	kindKey: z.string().nullable().optional(),
+	kindLabel: InsightLabel.nullable().optional(),
 });
 export type InsightBreakdownRow = z.infer<typeof InsightBreakdownRow>;
 

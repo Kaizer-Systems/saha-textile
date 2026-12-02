@@ -124,8 +124,14 @@ export class InsChart implements OnDestroy {
 		return this.chart;
 	}
 
-	private menuAt(params: EventParams, x: number, y: number): void {
-		this.zone.run(() => this.menu.emit({ ...toPick(params), x, y }));
+	private menuAt(chart: EChartsType, params: EventParams, x: number, y: number): void {
+		this.openMenu(chart, { ...toPick(params), x, y });
+	}
+
+	/** Opens the item menu; the mark's tooltip steps aside so it never covers the menu. */
+	private openMenu(chart: EChartsType, open: InsMenuOpen): void {
+		chart.dispatchAction({ type: 'hideTip' });
+		this.zone.run(() => this.menu.emit(open));
 	}
 
 	private create(element: HTMLDivElement, echarts: EChartsRuntime): EChartsType {
@@ -134,14 +140,20 @@ export class InsChart implements OnDestroy {
 		chart.on('contextmenu', (params) => {
 			const event = (params as EventParams).event?.event;
 			event?.preventDefault?.();
-			this.menuAt(params as EventParams, event?.clientX ?? 0, event?.clientY ?? 0);
+			this.menuAt(chart, params as EventParams, event?.clientX ?? 0, event?.clientY ?? 0);
 		});
 		chart.on('mousedown', (params) => {
 			this.release();
 			const at = (params as EventParams).event;
 			const box = element.getBoundingClientRect();
 			this.press = setTimeout(
-				() => this.menuAt(params as EventParams, box.left + (at?.offsetX ?? 0), box.top + (at?.offsetY ?? 0)),
+				() =>
+					this.menuAt(
+						chart,
+						params as EventParams,
+						box.left + (at?.offsetX ?? 0),
+						box.top + (at?.offsetY ?? 0),
+					),
 				LONG_PRESS_MS,
 			);
 		});
@@ -214,7 +226,7 @@ export class InsChart implements OnDestroy {
 		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 			event.preventDefault();
 			const box = this.host().nativeElement.getBoundingClientRect();
-			this.menu.emit({ ...pick, x: box.left + box.width / 2, y: box.top + box.height / 2 });
+			this.openMenu(chart, { ...pick, x: box.left + box.width / 2, y: box.top + box.height / 2 });
 		}
 	}
 

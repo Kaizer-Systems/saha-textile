@@ -141,7 +141,12 @@ const registry = vi.hoisted(() => {
 			height: 300,
 			ready: 'ready',
 			shapes: ['donut', 'bar'],
-			params: ({ drill }: DrawContext) => (drill ? { dim: 'category', kind: drill.key } : { dim: 'kind' }),
+			params: ({ drill, shape }: DrawContext) =>
+				drill
+					? { dim: 'category', kind: drill.key }
+					: shape === 'bar'
+						? { dim: 'kind', top: 20 }
+						: { dim: 'kind' },
 			empty: (d: Breakdown) => !d.rows.length,
 			option: ({ shape, drill }: DrawContext, d: Breakdown) => ({
 				series: [
@@ -1012,6 +1017,8 @@ describe('InsCard', () => {
 				{ series: [{ type: 'bar', name: '', data: expect.any(Array) }] },
 				{ notMerge: true },
 			);
+			// The shape reaches the card's own params, so a shape that reads more (rings) asks for it.
+			expect(component.query()).toMatchObject({ dim: 'kind', top: 20 });
 			component.openMarkMenu(pick({ dataIndex: 0 }));
 			const bar = component.menu()?.items.find((item) => item !== 'divider' && item.key === 'shape_bar');
 			expect(bar).toMatchObject({ disabled: true });
@@ -1209,23 +1216,31 @@ describe('InsCard', () => {
 
 	describe('E3 race (X8)', () => {
 		const MONTHS = ['2026-09', '2026-10', '2026-11'].flatMap((month, index) => [
-			{ key: 'p_1', label: 'Red Katan Silk', splitKey: month, splitLabel: month, value: 100 * (index + 1) },
-			{ key: 'p_2', label: 'Blue Tant', splitKey: month, splitLabel: month, value: 300 - 100 * index },
+			{
+				key: 'p_1',
+				label: 'Red Katan Silk',
+				splitKey: month,
+				splitLabel: month,
+				value: 100 * (index + 1),
+				kindKey: 'k1',
+				kindLabel: 'Banarasi',
+			},
+			{
+				key: 'p_2',
+				label: 'Blue Tant',
+				splitKey: month,
+				splitLabel: month,
+				value: 300 - 100 * index,
+				kindKey: 'k2',
+				kindLabel: 'Tant',
+			},
 		]);
-		const KINDS = [
-			{ key: 'p_1', label: 'Red Katan Silk', splitKey: 'k1', splitLabel: 'Banarasi', value: 600 },
-			{ key: 'p_2', label: 'Blue Tant', splitKey: 'k2', splitLabel: 'Tant', value: 600 },
-		];
 
 		async function race() {
 			vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 			const made = await card({ widget: 'E3', answers: { breakdown: PRODUCTS } });
 			made.gateway.read.mockImplementation((_path: string, params?: InsightParams) =>
-				params?.['split'] === 'month'
-					? of({ rows: MONTHS, total: 0 })
-					: params?.['split'] === 'kind' && params?.['top'] === 40
-						? of({ rows: KINDS, total: 0 })
-						: of(PRODUCTS),
+				params?.['split'] === 'month' ? of({ rows: MONTHS, total: 0 }) : of(PRODUCTS),
 			);
 			return made;
 		}
@@ -1241,7 +1256,14 @@ describe('InsCard', () => {
 			expect(el.querySelector('#ins_race_pause')).not.toBeNull();
 			expect(gateway.read).toHaveBeenCalledWith(
 				'breakdown',
-				expect.objectContaining({ split: 'month', measure: 'pieces', top: 40 }),
+				expect.objectContaining({
+					dim: 'product',
+					split: 'month',
+					measure: 'pieces',
+					top: 10,
+					perSplit: true,
+					withKind: true,
+				}),
 			);
 			expect((echart().setOption.mock.calls.at(-1)?.[0] as { series: Array<{ id: string }> }).series[0]?.id).toBe(
 				'race',

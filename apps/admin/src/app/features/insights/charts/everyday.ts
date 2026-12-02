@@ -13,6 +13,7 @@ import {
 	known,
 	legend,
 	monthLabel,
+	NAME_GAP,
 	nameIn,
 	type Option,
 	palette,
@@ -213,8 +214,10 @@ export function bestSellers(
 	const shown = (value: number) => (share ? (shareOf > 0 ? (value / shareOf) * 100 : 0) : value);
 	const figure = (value: number) =>
 		share ? `${Math.round(shown(value) * 10) / 10}%` : pieces ? count(value) : inr(value);
+	const labelWidth = narrow ? 120 : 200;
 	return base(t, {
-		grid: { left: 10, right: 60, top: 4, bottom: 4, containLabel: true },
+		// A fixed column for the names: measured room clipped long names on the left.
+		grid: { left: labelWidth + NAME_GAP, right: 60, top: 4, bottom: 4 },
 		tooltip: tip(t, {
 			trigger: 'item',
 			formatter: (p: { dataIndex: number }) => {
@@ -226,7 +229,7 @@ export function bestSellers(
 		yAxis: categoryAxis(t, {
 			data: items.map((row) => shorten(nameIn(row.label, lang), narrow ? 20 : 32)),
 			axisLine: { show: false },
-			axisLabel: { color: t.ink2, fontSize: 11, width: narrow ? 120 : 200, overflow: 'truncate' },
+			axisLabel: { color: t.ink2, fontSize: 11, width: labelWidth, overflow: 'truncate' },
 		}),
 		series: [
 			{

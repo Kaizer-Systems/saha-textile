@@ -389,6 +389,14 @@ describe('chart builder', () => {
 		expect(page.sentence()).toBe(
 			`${first} ins_b1_second_part ${JSON.stringify({ measure: 'ins_measure_orders' })}`,
 		);
+		// Both on one chart as 100 = the first period: the sentence says so.
+		page.index100.set(true);
+		expect(page.sentence()).toBe(
+			`${first} ins_b1_second_indexed ${JSON.stringify({ measure: 'ins_measure_orders' })}`,
+		);
+		// Grouped by something other than time, the one-chart choice does not apply.
+		page.chooseDim('kind');
+		expect(page.sentence()).toContain('ins_b1_second_part');
 	});
 
 	it('needs a name to save, then saves new and saves again with the revision and the roles', async () => {
@@ -642,6 +650,23 @@ describe('chart builder: every source, conditions, dragging and 100 = the first 
 		page.chooseMeasure('returnedPieces');
 		expect(page.measure()).toBe('returnedPieces');
 		expect(page.others()).toEqual(['returnedValue']);
+	});
+
+	it('names the filter bar fields the chosen source ignores, for the hint under Group by', async () => {
+		const { page } = setup({ accounts: true });
+		await vi.waitFor(() => expect(page.access.isSuccess()).toBe(true));
+		expect(page.unfiltered()).toBe('');
+		page.state.filters.set({ state: 'WB', kind: 'k1' });
+		page.state.exclude.set(['channel:admin', 'colour:red', 'state:KA']);
+		expect(page.unfiltered()).toBe('');
+		page.chooseSource('stock');
+		expect(page.unfiltered()).toBe('ins_dim_state, ins_dim_channel');
+		page.chooseSource('purchases');
+		expect(page.unfiltered()).toBe('ins_dim_state, ins_dim_channel');
+		page.chooseSource('returns');
+		expect(page.unfiltered()).toBe('');
+		page.chooseSource('costs');
+		expect(page.unfiltered()).toBe('ins_dim_state, ins_dim_kind, ins_dim_channel, ins_dim_colour');
 	});
 
 	it('lets running costs in only with the books', async () => {

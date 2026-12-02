@@ -99,7 +99,8 @@ export const INSIGHT_PRICE_BAND_LIMITS: ReadonlyArray<{ key: string; below: numb
 	{ key: 'over_8000', below: null },
 ];
 
-function priceBandOf(piecePrice: number): string {
+/** The price band a piece sold (or offered) at this price falls in. */
+export function priceBandOf(piecePrice: number): string {
 	// The last band has no upper bound, so a band is always found.
 	const band = INSIGHT_PRICE_BAND_LIMITS.find((item) => item.below === null || piecePrice < item.below) as {
 		key: string;

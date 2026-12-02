@@ -142,10 +142,13 @@ export interface InsightsRepository {
 		dim: InsightBuilderDimension,
 		split: InsightBuilderDimension | null,
 	): Promise<Array<{ key: string | null; split: string | null; amount: number; pieces: number }>>;
-	/** Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, value at cost). */
-	stockFacts(): Promise<InsightFact[]>;
-	/** Purchase lines on posted entries billed in the range (spend at cost, pieces). */
-	purchaseFacts(range: InsightRange): Promise<InsightFact[]>;
+	/**
+	 * Stock on the shelf by what was bought: one fact per cost layer with something left (pieces, value at cost).
+	 * `roles` names the attributes that are fabric, colour and occasion, so a fact carries those terms.
+	 */
+	stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
+	/** Purchase lines on posted entries billed in the range (spend at cost, pieces), with the same terms. */
+	purchaseFacts(range: InsightRange, roles: InsightSettings['attributeRoles']): Promise<InsightFact[]>;
 	/** Each expense ledger's net debit per month in the range. */
 	costFacts(range: InsightRange): Promise<InsightFact[]>;
 	orderKinds(slice: InsightSlice): Promise<Array<{ orderId: string; kinds: string[]; sales: number }>>;

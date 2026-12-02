@@ -230,6 +230,8 @@ describe('InsChart', () => {
 		});
 		expect(preventDefault).toHaveBeenCalled();
 		expect(events.menu[0]).toMatchObject({ name: 'Silk', value: 5, dataIndex: 0, x: 40, y: 60 });
+		// The mark's tooltip steps aside so it never covers the menu.
+		expect(echart().dispatchAction).toHaveBeenCalledWith({ type: 'hideTip' });
 	});
 
 	it('opens the menu at the corner when a right-click carries no pointer place', async () => {
@@ -410,7 +412,7 @@ describe('InsChart', () => {
 		});
 
 		it('opens the item menu in the middle of the frame with the menu key or Shift+F10', async () => {
-			const { key, events, host } = await frame({ option: BARS });
+			const { key, events, host, echart } = await frame({ option: BARS });
 			vi.spyOn(host, 'getBoundingClientRect').mockReturnValue({
 				left: 10,
 				top: 20,
@@ -426,6 +428,7 @@ describe('InsChart', () => {
 				{ name: 'Silk', value: 5, dataIndex: 0, seriesIndex: 0, data: ITEMS[0], x: 110, y: 70 },
 				{ name: '', value: 3, dataIndex: 1, seriesIndex: 0, data: ITEMS[1], x: 110, y: 70 },
 			]);
+			expect(echart().dispatchAction).toHaveBeenLastCalledWith({ type: 'hideTip' });
 		});
 
 		it('leaves F10 without Shift and other keys alone', async () => {

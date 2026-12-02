@@ -132,6 +132,34 @@ describe('stock', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 	});
 
+	it('is narrowed by the filter bar fields stock is described by, and leaves out the rest', async () => {
+		const repo = fakeRepo({
+			stockFacts: vi.fn(async () => [
+				fact({ dims: { product: 'p1', supplier: 's1', colour: 'red' } }),
+				fact({ path: ['k2'], dims: { product: 'p2', supplier: 's1', colour: 'blue' } }),
+				fact({ dims: { product: 'p3', supplier: 's2', colour: 'red' } }),
+			]),
+		});
+		const out = await service(repo).breakdown(
+			OWNER,
+			q({
+				source: 'stock',
+				measure: 'stockPieces',
+				dim: 'product',
+				kind: 'k1',
+				state: 'WB',
+				exclude: ['supplier:s2', 'state:KA'],
+			}),
+		);
+		expect(out.rows.map((row) => row.key)).toEqual(['p1']);
+		expect(repo.stockFacts).toHaveBeenCalledWith({ fabric: 'fabric', colour: 'colour', occasion: null });
+		const red = await service(repo).breakdown(
+			OWNER,
+			q({ source: 'stock', measure: 'stockPieces', dim: 'product', colour: 'red' }),
+		);
+		expect(red.rows.map((row) => row.key)).toEqual(['p1', 'p3']);
+	});
+
 	it('applies conditions on age', async () => {
 		const repo = fakeRepo({ stockFacts: vi.fn(async () => [fact(), fact({ day: '2025-01-01' })]) });
 		const conditions = { match: 'all', filters: [{ field: 'ageDays', op: 'gt', values: ['365'] }] };
@@ -160,7 +188,10 @@ describe('purchases', () => {
 			['2026-10', 100],
 			['2026-11', 900],
 		]);
-		expect(repo.purchaseFacts).toHaveBeenCalledWith({ from: '2026-10-31', to: '2026-11-29' });
+		expect(repo.purchaseFacts).toHaveBeenCalledWith(
+			{ from: '2026-10-31', to: '2026-11-29' },
+			{ fabric: 'fabric', colour: 'colour', occasion: null },
+		);
 		const pieces = await service(repo).breakdown(
 			OWNER,
 			q({ source: 'purchases', measure: 'purchasePieces', dim: 'supplier', split: 'kind' }),
@@ -209,6 +240,12 @@ describe('running costs', () => {
 			q({ source: 'costs', measure: 'runningCost', dim: 'ledgerGroup' }),
 		);
 		expect(out.rows.map((row) => [row.key, row.value])).toEqual([['g1', 5700]]);
+		// The books know nothing of kinds or States, so the filter bar leaves them as they are.
+		const filtered = await service(repo).breakdown(
+			OWNER,
+			q({ source: 'costs', measure: 'runningCost', dim: 'ledgerGroup', kind: 'k1', exclude: ['kind:k2'] }),
+		);
+		expect(filtered.total).toBe(5700);
 		await expect(
 			service(repo).breakdown(
 				principal(['insights.index', 'stock.cost']),

@@ -63,7 +63,12 @@ export const isIndexed = (spec: InsightChartSpec): boolean =>
 					(sized)="size.set([$event.width, $event.height])"
 				/>
 			} @empty {
-				<div class="ins-blank">{{ (first.isError() ? 'ins_load_failed' : 'ins_loading') | transloco }}</div>
+				<div class="ins-blank">
+					{{
+						(first.isError() ? 'ins_load_failed' : empty() ? 'ins_nothing_to_show' : 'ins_loading')
+							| transloco
+					}}
+				</div>
 			}
 		</div>
 	`,
@@ -101,12 +106,16 @@ export class InsSavedChart {
 		};
 	});
 
+	/** The answer came, and holds nothing for these dates and filters: the preview says so instead of drawing axes. */
+	readonly empty = computed(() => this.first.data()?.rows.length === 0);
+
 	readonly pictures = computed<Option[]>(() => {
 		this.lang();
 		const spec = this.spec();
 		const w = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		const t = this.colours.tokens();
 		const out: Option[] = [];
+		if (this.empty()) return out;
 		const first = this.first.data();
 		const both = this.second.data();
 		if (isIndexed(spec) && first && both) {

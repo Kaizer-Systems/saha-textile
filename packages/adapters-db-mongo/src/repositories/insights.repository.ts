@@ -39,6 +39,7 @@ import {
 	type InsightsRepository,
 	indiaDay,
 	insightCustomerKey,
+	priceBandOf,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -154,6 +155,9 @@ const DAY_MS = 86_400_000;
 /** The most cost layers and purchase entries one builder read walks. */
 const STOCK_FACT_LIMIT = 200_000;
 const PURCHASE_FACT_LIMIT = 50_000;
+/** What stock and purchases read of a variant and its product. */
+const GOODS_VARIANT_FIELDS = { productId: 1, optionSelections: 1, priceINR: 1, salePriceINR: 1 };
+const GOODS_PRODUCT_FIELDS = { categoryIds: 1, attributes: 1 };
 
 /** Builder condition field → summary field, and whether its values are numbers. */
 const CONDITION_FIELDS: Record<string, { path: string; numeric: boolean }> = {
@@ -339,6 +343,32 @@ export function productTerms(product: ProductRow): Record<string, string> {
 
 export function variantTerms(variant: VariantRow | undefined): Record<string, string> {
 	return Object.fromEntries((variant?.optionSelections ?? []).map((item) => [item.attributeCode, item.termCode]));
+}
+
+/** A variant as stock and purchases read it: its product, its own terms and what a piece sells for. */
+type GoodsVariantRow = Pick<VariantRow, '_id' | 'productId' | 'optionSelections'> & {
+	priceINR?: number;
+	salePriceINR?: number | null;
+};
+
+/**
+ * What the filter bar can narrow goods by besides their category, product and supplier: the fabric, colour and
+ * occasion terms (the variant's own, else the product's base term) and the band its selling price falls in.
+ */
+export function goodsDims(
+	variant: GoodsVariantRow | undefined,
+	product: ProductRow | undefined,
+	roles: InsightSettings['attributeRoles'],
+): Record<string, string | null> {
+	const terms = { ...(product ? productTerms(product) : {}), ...variantTerms(variant as VariantRow | undefined) };
+	const term = (code: string | null) => (code ? (terms[code] ?? null) : null);
+	const price = variant?.salePriceINR ?? variant?.priceINR;
+	return {
+		fabric: term(roles.fabric),
+		colour: term(roles.colour),
+		occasion: term(roles.occasion),
+		priceBand: typeof price === 'number' ? priceBandOf(price) : null,
+	};
 }
 
 /** Rupees PayPal kept on a payment: the fee times the payment's own rate, or by the share of rupees received. */
@@ -1505,7 +1535,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		}));
 	}
 
-	async stockFacts(): Promise<InsightFact[]> {
+	async stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]> {
 		const layers = await InventoryCostLayerModel.find({ quantityRemaining: { $gt: 0 } })
 			.limit(STOCK_FACT_LIMIT)
 			.lean<CostLayerRow[]>()
@@ -1513,9 +1543,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const [variants, categories, invoices, places] = await Promise.all([
 			ProductVariantModel.find(
 				{ _id: { $in: [...new Set(layers.map((layer) => layer.variantId))] } },
-				{ productId: 1 },
+				GOODS_VARIANT_FIELDS,
 			)
-				.lean<Array<{ _id: string; productId: string }>>()
+				.lean<GoodsVariantRow[]>()
 				.exec(),
 			this.categoryPaths(),
 			PurchaseInvoiceModel.find(
@@ -1528,17 +1558,22 @@ export class MongoInsightsRepository implements InsightsRepository {
 				.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
 				.exec(),
 		]);
-		const productOf = new Map(variants.map((variant) => [variant._id, variant.productId]));
-		const products = await ProductModel.find({ _id: { $in: [...new Set(productOf.values())] } }, { categoryIds: 1 })
+		const variantById = new Map(variants.map((variant) => [variant._id, variant]));
+		const products = await ProductModel.find(
+			{ _id: { $in: [...new Set(variants.map((variant) => variant.productId))] } },
+			GOODS_PRODUCT_FIELDS,
+		)
 			.lean<ProductRow[]>()
 			.exec();
-		const mainCategory = new Map(products.map((product) => [product._id, product.categoryIds?.[0]]));
+		const productById = new Map(products.map((product) => [product._id, product]));
 		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId]));
 		const suppliers = await this.supplierNames([...new Set(supplierOfInvoice.values())]);
 		const placeName = new Map(places.map((place) => [place._id, place.name ?? place.shortCode]));
 		return layers.map((layer) => {
-			const productId = productOf.get(layer.variantId) ?? null;
-			const main = productId ? mainCategory.get(productId) : undefined;
+			const variant = variantById.get(layer.variantId);
+			const productId = variant?.productId ?? null;
+			const product = productId ? productById.get(productId) : undefined;
+			const main = product?.categoryIds?.[0];
 			const supplierId = layer.purchaseInvoiceId
 				? (supplierOfInvoice.get(layer.purchaseInvoiceId) ?? null)
 				: null;
@@ -1546,7 +1581,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 			return {
 				day: indiaDay(layer.receivedAt as Date),
 				path: main ? (categories.get(main) ?? [main]) : [],
-				dims: { product: productId, supplier: supplierId, location: locationId },
+				dims: {
+					product: productId,
+					supplier: supplierId,
+					location: locationId,
+					...goodsDims(variant, product, roles),
+				},
 				attrs: {
 					supplier: supplierId ? (suppliers.get(supplierId) ?? supplierId) : null,
 					location: locationId ? (placeName.get(locationId) ?? locationId) : null,
@@ -1559,7 +1599,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		});
 	}
 
-	async purchaseFacts(range: InsightRange): Promise<InsightFact[]> {
+	async purchaseFacts(range: InsightRange, roles: InsightSettings['attributeRoles']): Promise<InsightFact[]> {
 		const entries = await PurchaseInvoiceModel.find({
 			status: 'posted',
 			billDate: { $gte: range.from, $lte: range.to },
@@ -1580,28 +1620,33 @@ export class MongoInsightsRepository implements InsightsRepository {
 				),
 			),
 		];
-		const variants = await ProductVariantModel.find({ _id: { $in: variantIds } }, { productId: 1 })
-			.lean<Array<{ _id: string; productId: string }>>()
+		const variants = await ProductVariantModel.find({ _id: { $in: variantIds } }, GOODS_VARIANT_FIELDS)
+			.lean<GoodsVariantRow[]>()
 			.exec();
-		const productOf = new Map(variants.map((variant) => [variant._id, variant.productId]));
+		const variantById = new Map(variants.map((variant) => [variant._id, variant]));
 		const [products, categories, suppliers] = await Promise.all([
-			ProductModel.find({ _id: { $in: [...new Set(productOf.values())] } }, { categoryIds: 1 })
+			ProductModel.find(
+				{ _id: { $in: [...new Set(variants.map((variant) => variant.productId))] } },
+				GOODS_PRODUCT_FIELDS,
+			)
 				.lean<ProductRow[]>()
 				.exec(),
 			this.categoryPaths(),
 			this.supplierNames([...new Set(entries.map((entry) => entry.supplierId))]),
 		]);
-		const mainCategory = new Map(products.map((product) => [product._id, product.categoryIds?.[0]]));
+		const productById = new Map(products.map((product) => [product._id, product]));
 		return entries.flatMap((entry) =>
 			(entry.lines ?? []).map((line) => {
-				const productId = line.variantId ? (productOf.get(line.variantId) ?? null) : null;
-				const main = productId ? mainCategory.get(productId) : undefined;
+				const variant = line.variantId ? variantById.get(line.variantId) : undefined;
+				const productId = variant?.productId ?? null;
+				const product = productId ? productById.get(productId) : undefined;
+				const main = product?.categoryIds?.[0];
 				const supplierId = entry.supplierId;
 				const pieces = Number(line.quantity ?? 0);
 				return {
 					day: entry.billDate,
 					path: main ? (categories.get(main) ?? [main]) : [],
-					dims: { product: productId, supplier: supplierId },
+					dims: { product: productId, supplier: supplierId, ...goodsDims(variant, product, roles) },
 					attrs: { supplier: suppliers.get(supplierId) ?? supplierId },
 					values: { purchasePieces: pieces, purchaseSpend: pieces * Number(line.unitCostINR ?? 0) },
 				};

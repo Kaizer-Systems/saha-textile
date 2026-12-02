@@ -115,6 +115,9 @@ export function nameIn(label: unknown, lang: string): string {
 	return typeof label === 'string' ? label : '';
 }
 
+/** Room between a fixed column of names and its bars: the axis label's own margin and a little air. */
+export const NAME_GAP = 24;
+
 /** Short text for an axis, ending in … when cut. */
 export function shorten(text: string, size: number): string {
 	return text.length > size ? `${text.slice(0, size - 1)}…` : text;

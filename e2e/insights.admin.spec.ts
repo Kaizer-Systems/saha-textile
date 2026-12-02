@@ -140,6 +140,32 @@ test.describe('Business Insights', () => {
 		await expect(page.locator('#ins_kind_level')).toBeVisible();
 	});
 
+	test('Best sellers plays month by month, What sells draws rings, and the builder names filters a source ignores', async ({
+		page,
+	}) => {
+		await page.goto(`${ADMIN}/insights/sales?preset=this_fy`);
+		await cardsSettle(page);
+		const best = page.locator('#ins_e3');
+		test.skip((await best.locator('.ins-blank').count()) > 0, 'no sales in this database');
+		await best.locator('#ins_race_play').click();
+		await expect(best.locator('#ins_race_pause')).toBeVisible();
+		await best.locator('#ins_race_pause').click();
+		await expect(best.locator('#ins_race_play')).toBeVisible();
+		await best.locator('#ins_race_stop').click();
+		await expect(best.locator('#ins_race_stop')).toHaveCount(0);
+		await page.locator('#ins_tab_products').click();
+		await cardsSettle(page);
+		const kinds = page.locator('#ins_e5');
+		await kinds.locator('#ins_more').click();
+		await page.locator('#ins_menu_shape_sunburst').click();
+		await expect(kinds.locator('.ins-blank')).toHaveCount(0);
+		await page.goto(`${ADMIN}/insights/builder?state=WB`);
+		await page.locator('#ins_source_stock').click();
+		await expect(page.locator('#ins_builder_hint')).toContainText("Filters that don't apply here: State");
+		await page.locator('#ins_source_returns').click();
+		await expect(page.locator('#ins_builder_hint')).not.toContainText("don't apply");
+	});
+
 	test('a phone gets one row of filters and no sideways scroll', async ({ page }) => {
 		await page.setViewportSize({ width: 375, height: 812 });
 		await page.goto(`${ADMIN}/insights/overview`);

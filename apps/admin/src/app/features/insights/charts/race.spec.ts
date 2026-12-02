@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Race, RACE_BARS, raceFrame, raceOf } from './race';
+import { monthsOf, type Race, RACE_BARS, raceFrame, raceOf } from './race';
 
 import type { Words } from './base';
 import type { ChartTokens } from '@core/insights/chart-tokens';
@@ -40,48 +40,81 @@ function row(key: string, value: number, extra: Partial<InsightBreakdownRow> = {
 	return { key, label: key, splitKey: null, splitLabel: null, value, compareValue: null, ...extra };
 }
 
-const months = [
-	row('p1', 500, { label: { en: 'Red Katan Silk Banarasi With A Long Name' }, splitKey: '2026-10' }),
-	row('p1', 100, { label: 'p1', splitKey: '2026-09' }),
-	row('p1', 50, { label: 'p1', splitKey: '2026-09' }),
-	row('p2', 300, { splitKey: '2026-10' }),
+const banarasi = { kindKey: 'k1', kindLabel: { en: 'Banarasi' } };
+const rows = [
+	row('p1', 500, { label: { en: 'Red Katan Silk Banarasi With A Long Name' }, splitKey: '2026-10', ...banarasi }),
+	row('p1', 100, { label: 'p1', splitKey: '2026-09', ...banarasi }),
+	row('p2', 300, { splitKey: '2026-10', kindKey: 'k2', kindLabel: 'Tant' }),
 	row('p3', 40, { splitKey: null }),
 ];
-const kinds = [
-	row('p1', 650, { splitKey: 'k1', splitLabel: { en: 'Banarasi' } }),
-	row('p2', 300, { splitKey: 'k2', splitLabel: 'Tant' }),
-];
+
+describe('monthsOf', () => {
+	it('lists every month of the dates, across the turn of the year', () => {
+		expect(monthsOf({ from: '2026-11-20', to: '2027-02-01' })).toEqual([
+			'2026-11',
+			'2026-12',
+			'2027-01',
+			'2027-02',
+		]);
+		expect(monthsOf({ from: '2026-11-01', to: '2026-11-30' })).toEqual(['2026-11']);
+	});
+});
 
 describe('raceOf (E3 race)', () => {
-	it('lists the months oldest first and what each saree sold in each', () => {
-		const race = raceOf(months, kinds);
-		expect(race.months).toEqual(['', '2026-09', '2026-10']);
-		const p1 = race.runners.find((runner) => runner.key === 'p1');
-		expect(p1?.byMonth.get('2026-09')).toBe(150);
+	it('frames every month from the first with sales to the last, a quiet month between included', () => {
+		const gap = raceOf([row('a', 5, { splitKey: '2026-11' }), row('b', 5, { splitKey: '2027-02' })]);
+		expect(gap.months).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+		expect(raceOf([]).months).toEqual([]);
+		expect(raceOf([row('c', 1)]).months).toEqual([]);
+	});
+
+	it('keeps what each saree sold in the months it was a best seller', () => {
+		const race = raceOf(rows);
+		expect(race.months).toEqual(['2026-09', '2026-10']);
+		expect(race.runners.map((runner) => runner.key)).toEqual(['p1', 'p2', 'p3']);
+		const p1 = race.runners[0];
+		expect(p1?.byMonth.get('2026-09')).toBe(100);
+		expect(p1?.byMonth.get('2026-10')).toBe(500);
 		expect(p1?.kindKey).toBe('k1');
-		expect(race.runners.find((runner) => runner.key === 'p3')?.kindKey).toBeNull();
-		expect(race.runners.find((runner) => runner.key === 'p3')?.kindLabel).toBeNull();
+		expect(race.runners[2]?.kindKey).toBeNull();
+		expect(race.runners[2]?.kindLabel).toBeNull();
+		expect(race.runners[2]?.byMonth.has('')).toBe(true);
+	});
+
+	it('lists runners that sold the same by their key', () => {
+		const race = raceOf([row('b', 5, { splitKey: '2026-09' }), row('a', 5, { splitKey: '2026-09' })]);
+		expect(race.runners.map((runner) => runner.key)).toEqual(['a', 'b']);
 	});
 });
 
 describe('raceFrame (E3 race)', () => {
-	const race: Race = raceOf(months.slice(0, 4), kinds);
+	const race: Race = raceOf(rows);
 
-	it('draws one month with every saree in a fixed row, sorted live, and the month on the chart', () => {
+	it("draws one month's own top ten, sorted live, with the month on the chart", () => {
 		const option = raceFrame(t, w, race, 0, false, 'en', false, false);
 		expect(at(option, 'series.0.id')).toBe('race');
 		expect(at(option, 'series.0.realtimeSort')).toBe(true);
 		expect(at(option, 'yAxis.max')).toBe(RACE_BARS - 1);
 		expect(at(option, 'yAxis.inverse')).toBe(true);
-		expect(at(option, 'series.0.data.0.value')).toBe(150);
-		expect(at(option, 'series.0.data.1.value')).toBe(0);
+		expect(at(option, 'yAxis.data')).toEqual(['p1', 'p2', 'p3']);
+		expect(at(option, 'series.0.data.0.value')).toBe(100);
 		expect(at(option, 'graphic.0.style.text')).toBe('Sep 26');
 		expect(at(option, 'animationDurationUpdate')).toBe(900);
 		expect(at(option, 'series.0.label.valueAnimation')).toBe(true);
 		const next = raceFrame(t, w, race, 1, false, 'en', true, false);
 		expect(at(next, 'series.0.data.0.value')).toBe(500);
+		expect(at(next, 'series.0.data.1.value')).toBe(300);
 		expect(at(next, 'graphic.0.style.text')).toBe('Oct 26');
-		expect((at(next, 'yAxis.data.0') as string).length).toBe(20);
+		expect((fn(next, 'yAxis.axisLabel.formatter')('p1') as string).length).toBe(20);
+	});
+
+	it('leaves a saree out of a month whose top ten it missed: no bar, no name, no figure', () => {
+		const september = raceFrame(t, w, race, 0, false, 'en', false, false);
+		expect(at(september, 'series.0.data.1')).toMatchObject({ value: 0, label: { show: false } });
+		expect(at(september, 'series.0.data.0')).not.toHaveProperty('label');
+		expect(fn(september, 'yAxis.axisLabel.formatter')('p2')).toBe('');
+		expect(fn(september, 'yAxis.axisLabel.formatter')('p1')).toContain('Red Katan');
+		expect(fn(september, 'tooltip.formatter')({ dataIndex: 1 })).toBe('');
 	});
 
 	it('keeps to the first and last month for a frame out of range, and moves nothing for reduced motion', () => {
@@ -101,23 +134,16 @@ describe('raceFrame (E3 race)', () => {
 		const pieces = raceFrame(t, w, race, 1, true, 'bn', false, false);
 		expect(fn(pieces, 'series.0.label.formatter')({ value: 12 })).toBe('12 ins_pcs');
 		expect(fn(pieces, 'tooltip.formatter')({ dataIndex: 0 })).toContain('500');
-		const bare = raceOf([row('p9', 5, { splitKey: '2026-10' })], []);
+		const bare = raceOf([row('p9', 5, { splitKey: '2026-10' })]);
 		expect(
-			fn(raceFrame(t, w, bare, 0, false, 'en', false, false), 'tooltip.formatter')({ dataIndex: 0 }),
+			fn(raceFrame(t, w, bare, 1, false, 'en', false, false), 'tooltip.formatter')({ dataIndex: 0 }),
 		).toContain('₹5');
 	});
 
-	it('names a saree by its id when it has no name, and tells a kind-less saree from a month it did not sell in', () => {
-		const bare = raceOf(
-			[
-				row('p7', 5, { label: '', splitKey: '2026-10' }),
-				row('p8', 9, { label: '', splitKey: '2026-09', splitLabel: null }),
-			],
-			[],
-		);
+	it('names a saree by its id when it has no name', () => {
+		const bare = raceOf([row('p7', 5, { label: '', splitKey: '2026-09' })]);
 		const option = raceFrame(t, w, bare, 0, false, 'en', false, false);
-		expect(at(option, 'yAxis.data')).toEqual(['p7', 'p8']);
-		expect(at(option, 'series.0.data.0.value')).toBe(0);
+		expect(fn(option, 'yAxis.axisLabel.formatter')('p7')).toBe('p7');
 		expect(fn(option, 'tooltip.formatter')({ dataIndex: 0 })).toContain('<b>p7</b>');
 	});
 

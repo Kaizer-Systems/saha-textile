@@ -102,6 +102,65 @@ function clampedBuckets(map: Map<string, InsightSums>, range: InsightRange): Map
 	return out;
 }
 
+/**
+ * A breakdown's groups ranked by their own figure (all splits together) and cut to the top, each group's splits
+ * beside it. Time groups keep every group, in time order; hours and weekdays are numbers, so "2" comes before "10".
+ */
+export function topGroups(
+	groups: readonly InsightGroup[],
+	value: (sums: InsightSums) => number,
+	time: boolean,
+	top: number,
+): InsightGroup[] {
+	const byKey = new Map<string, InsightSums>();
+	for (const row of groups) byKey.set(String(row.key), addSums(byKey.get(String(row.key)) ?? emptySums(), row.sums));
+	const ranked = [...byKey.entries()].sort(([a, x], [b, y]) =>
+		time ? a.localeCompare(b, 'en', { numeric: true }) : value(y) - value(x) || a.localeCompare(b),
+	);
+	const order = new Map((time ? ranked : ranked.slice(0, top)).map(([key], index) => [key, index]));
+	return groups
+		.filter((row) => order.has(String(row.key)))
+		.sort(
+			(a, b) =>
+				(order.get(String(a.key)) as number) - (order.get(String(b.key)) as number) ||
+				String(a.split).localeCompare(String(b.split)),
+		);
+}
+
+/**
+ * Each split value's own top groups (a month's own best sellers): splits in order, numbers as numbers, and within
+ * each the largest first. A group outside one split's top is left out of that split only.
+ */
+export function topOfEachSplit(
+	groups: readonly InsightGroup[],
+	value: (sums: InsightSums) => number,
+	top: number,
+): InsightGroup[] {
+	const bySplit = new Map<string, InsightGroup[]>();
+	for (const row of groups) bySplit.set(String(row.split), [...(bySplit.get(String(row.split)) ?? []), row]);
+	return [...bySplit.entries()]
+		.sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))
+		.flatMap(([, rows]) =>
+			rows
+				.sort((a, b) => value(b.sums) - value(a.sums) || String(a.key).localeCompare(String(b.key)))
+				.slice(0, top),
+		);
+}
+
+/** Each group's largest split (the kind most of a saree's sales fall in), by group key. */
+export function mainSplitOf(
+	pairs: readonly InsightGroup[],
+	value: (sums: InsightSums) => number,
+): Map<string, string | null> {
+	const best = new Map<string, { split: string | null; value: number }>();
+	for (const pair of pairs) {
+		const now = best.get(String(pair.key));
+		const figure = value(pair.sums);
+		if (!now || figure > now.value) best.set(String(pair.key), { split: pair.split, value: figure });
+	}
+	return new Map([...best].map(([key, item]) => [key, item.split]));
+}
+
 export function totalsOf(sums: InsightSums, returns: number, cost: boolean): InsightTotals {
 	return {
 		sales: tidy(sums.sales),
@@ -255,51 +314,47 @@ export class InsightsSalesService {
 		const { range, compareRange } = this.ctx.resolve(query, viewer.settings);
 		const slice = this.ctx.slice(range, query);
 		const split = query.split ?? null;
-		const [groups, total, compareGroups] = await Promise.all([
+		const [groups, total, compareGroups, kindPairs] = await Promise.all([
 			this.repo.grouped(slice, query.dim, split),
 			this.total(slice),
 			query.withCompare && compareRange
 				? this.repo.grouped({ ...slice, range: compareRange }, query.dim, split)
 				: null,
+			query.withKind ? this.repo.grouped(slice, query.dim, 'kind') : null,
 		]);
 		const value = (sums: InsightSums) => tidy(measureValue(query.measure, sums));
 		const compareOf = new Map(
 			(compareGroups ?? []).map((row) => [`${row.key}\u0000${row.split}`, value(row.sums)]),
 		);
 		const time = TIME_DIMENSIONS.includes(query.dim);
-		// Rank the groups by their own figure (all splits together), keep the top ones.
-		const byKey = new Map<string, InsightSums>();
-		for (const row of groups)
-			byKey.set(String(row.key), addSums(byKey.get(String(row.key)) ?? emptySums(), row.sums));
-		// Time groups in time order; hours and weekdays are numbers, so "2" comes before "10".
-		const ranked = [...byKey.entries()].sort(([a, x], [b, y]) =>
-			time ? a.localeCompare(b, 'en', { numeric: true }) : value(y) - value(x) || a.localeCompare(b),
-		);
-		const kept = new Set((time ? ranked : ranked.slice(0, query.top)).map(([key]) => key));
-		const order = new Map([...kept].map((key, index) => [key, index]));
-		const rows = groups.filter((row) => kept.has(String(row.key)));
+		const rows =
+			query.perSplit && split && !time
+				? topOfEachSplit(groups, value, query.top)
+				: topGroups(groups, value, time, query.top);
 		const keys = [...new Set(rows.flatMap((row) => (row.key === null ? [] : [row.key])))];
 		const splitKeys = [...new Set(rows.flatMap((row) => (row.split === null ? [] : [row.split])))];
-		const [labels, splitLabels, swatches] = await Promise.all([
+		const kindOf = kindPairs ? mainSplitOf(kindPairs, value) : null;
+		const kindKeys = [...new Set(rows.flatMap((row) => kindOf?.get(String(row.key)) ?? []))];
+		const [labels, splitLabels, swatches, kindLabels] = await Promise.all([
 			this.repo.labels(query.dim, keys),
 			split ? this.repo.labels(split, splitKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
 			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string>>({}),
+			kindKeys.length ? this.repo.labels('kind', kindKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
 		]);
-		const out: InsightBreakdownRow[] = rows
-			.sort(
-				(a, b) =>
-					(order.get(String(a.key)) as number) - (order.get(String(b.key)) as number) ||
-					String(a.split).localeCompare(String(b.split)),
-			)
-			.map((row) => ({
-				key: String(row.key),
-				label: (row.key !== null && labels[row.key]) || String(row.key),
-				splitKey: row.split,
-				splitLabel: row.split === null ? null : (splitLabels[row.split] ?? row.split),
-				value: value(row.sums),
-				compareValue: compareGroups ? (compareOf.get(`${row.key}\u0000${row.split}`) ?? 0) : null,
-				...(row.key !== null && swatches[row.key] ? { swatch: swatches[row.key] } : {}),
-			}));
+		const kindOfRow = (kinds: Map<string, string | null>, key: string | null) => {
+			const kindKey = kinds.get(String(key)) ?? null;
+			return { kindKey, kindLabel: kindKey === null ? null : (kindLabels[kindKey] ?? kindKey) };
+		};
+		const out: InsightBreakdownRow[] = rows.map((row) => ({
+			key: String(row.key),
+			label: (row.key !== null && labels[row.key]) || String(row.key),
+			splitKey: row.split,
+			splitLabel: row.split === null ? null : (splitLabels[row.split] ?? row.split),
+			value: value(row.sums),
+			compareValue: compareGroups ? (compareOf.get(`${row.key}\u0000${row.split}`) ?? 0) : null,
+			...(row.key !== null && swatches[row.key] ? { swatch: swatches[row.key] } : {}),
+			...(kindOf ? kindOfRow(kindOf, row.key) : {}),
+		}));
 		return InsightBreakdownResponse.parse({
 			range,
 			compareRange,

@@ -97,6 +97,7 @@ const SAMPLE: InsightReads = {
 		notes: [],
 	},
 	breakdown: breakdown('kind', null, [row('k1', { en: 'Banarasi', bn: 'বেনারসি' }, 90_000), row('k2', '', 40_000)]),
+	'source-breakdown': breakdown('kind', null, [row('k1', 'Banarasi', 12)], 'stockPieces'),
 	'stock/restock': {
 		rows: [
 			{

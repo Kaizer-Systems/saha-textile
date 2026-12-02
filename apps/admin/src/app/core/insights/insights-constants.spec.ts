@@ -6,7 +6,9 @@ import {
 	InsightBuilderMeasure,
 	INSIGHT_COST_MEASURES,
 	INSIGHT_SOURCE_COST_MEASURES,
+	INSIGHT_FILTER_KEYS,
 	INSIGHT_SOURCE_DIMENSIONS,
+	INSIGHT_SOURCE_FILTERS,
 	INSIGHT_SOURCE_MEASURES,
 	INSIGHT_SOURCES,
 	INSIGHT_PRICE_BANDS,
@@ -34,6 +36,7 @@ import {
 	PRICE_BANDS,
 	SOURCE_CONDITION_FIELDS,
 	SOURCE_DIMENSIONS,
+	SOURCE_FILTERS,
 	SOURCE_MEASURES,
 	NUMBER_TESTS,
 	STATE_TILES,
@@ -64,7 +67,10 @@ describe('Insights constants held equal to the contracts', () => {
 		for (const source of INSIGHT_FACT_SOURCES) {
 			expect([...SOURCE_MEASURES[source]]).toEqual([...INSIGHT_SOURCE_MEASURES[source]]);
 			expect([...SOURCE_DIMENSIONS[source]]).toEqual([...INSIGHT_SOURCE_DIMENSIONS[source]]);
+			expect([...SOURCE_FILTERS[source]]).toEqual([...INSIGHT_SOURCE_FILTERS[source]]);
 		}
+		for (const source of ['sales', 'orders', 'customers'] as const)
+			expect([...SOURCE_FILTERS[source]]).toEqual([...INSIGHT_FILTER_KEYS]);
 		for (const source of INSIGHT_SOURCES) {
 			expect([...SOURCE_CONDITION_FIELDS[source]]).toEqual([...INSIGHT_CONDITION_FIELDS[source]]);
 			for (const measure of SOURCE_MEASURES[source])

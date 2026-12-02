@@ -221,6 +221,7 @@ async function seed(): Promise<void> {
 			status: 'live',
 			stock: { tracked: true, quantity: 5 },
 			optionSelections: [{ attributeCode: `${P}colour`, termCode: `${P}red` }],
+			priceINR: 2500,
 		}),
 		insertRaw(ProductVariantModel, {
 			_id: `${P}v2`,
@@ -245,6 +246,8 @@ async function seed(): Promise<void> {
 			sku: 'V4',
 			status: 'live',
 			stock: { tracked: true, quantity: 2 },
+			priceINR: 9000,
+			salePriceINR: 1200,
 		}),
 		insertRaw(ProductVariantModel, {
 			_id: `${P}v6`,
@@ -1130,8 +1133,10 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect((abroad[0]?.sums.sales ?? 0) < (all[0]?.sums.sales ?? 0)).toBe(true);
 		});
 
+		const roles = { fabric: `${P}fabric`, colour: `${P}colour`, occasion: null };
+
 		it('lists stock by what was bought: pieces, value, supplier, place and product kind', async () => {
-			const all = await repo.stockFacts();
+			const all = await repo.stockFacts(roles);
 			const orphan = all.find(
 				(fact) => fact.attrs['location'] === `${P}locgone` && fact.dims['product'] === null,
 			);
@@ -1140,28 +1145,48 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			const v1 = facts.filter((fact) => fact.values['stockPieces'] === 3);
 			expect(v1[0]).toMatchObject({
 				day: '2031-02-12',
-				dims: { product: `${P}p1`, supplier: `${P}s1`, location: null },
+				dims: {
+					product: `${P}p1`,
+					supplier: `${P}s1`,
+					location: null,
+					fabric: `${P}silk`,
+					colour: `${P}red`,
+					occasion: null,
+					priceBand: '1500_3000',
+				},
 				attrs: { supplier: 'Varanasi Weavers', location: null },
 				values: { stockPieces: 3, stockValue: 6000 },
 			});
 			expect(v1[0]?.path.length).toBeGreaterThan(0);
+			expect(orphan?.dims).toMatchObject({ fabric: null, colour: null, priceBand: null });
 			expect(facts.some((fact) => fact.dims['supplier'] === null)).toBe(true);
 			expect(facts.find((fact) => fact.dims['location'] === `${P}loc1`)?.attrs['location']).toBe('Shop');
 			expect(facts.find((fact) => fact.dims['location'] === `${P}loc2`)?.attrs['location']).toBe(`${P}L2`);
 		});
 
 		it('lists purchase lines and expense months as facts', async () => {
-			const purchases = (await repo.purchaseFacts({ from: '2031-02-01', to: '2031-02-28' })).filter(
+			const purchases = (await repo.purchaseFacts({ from: '2031-02-01', to: '2031-02-28' }, roles)).filter(
 				(fact) => fact.dims['supplier'] === `${P}s1`,
 			);
 			expect(purchases[0]).toMatchObject({
 				day: '2031-02-11',
-				dims: { product: `${P}p1`, supplier: `${P}s1` },
+				dims: {
+					product: `${P}p1`,
+					supplier: `${P}s1`,
+					fabric: `${P}silk`,
+					colour: `${P}red`,
+					priceBand: '1500_3000',
+				},
 				attrs: { supplier: 'Varanasi Weavers' },
 				values: { purchasePieces: 2, purchaseSpend: 2000 },
 			});
 			expect(purchases.some((fact) => fact.values['purchasePieces'] === 0)).toBe(true);
-			const gone = await repo.purchaseFacts({ from: '2031-02-24', to: '2031-02-24' });
+			// A variant's sale price sets its band, and with no colour of its own it takes the product's.
+			const v4 = (await repo.purchaseFacts({ from: '2031-02-22', to: '2031-02-22' }, roles)).find(
+				(fact) => fact.dims['supplier'] === `${P}s3`,
+			);
+			expect(v4?.dims).toMatchObject({ colour: `${P}gold`, fabric: `${P}silk`, priceBand: 'under_1500' });
+			const gone = await repo.purchaseFacts({ from: '2031-02-24', to: '2031-02-24' }, roles);
 			expect(gone.find((fact) => fact.dims['supplier'] === `${P}sgone`)?.attrs['supplier']).toBe(`${P}sgone`);
 			const costs = (await repo.costFacts(MARCH)).filter((fact) => String(fact.dims['ledger']).startsWith(P));
 			expect(costs.find((fact) => fact.dims['ledger'] === `${P}L1`)).toMatchObject({

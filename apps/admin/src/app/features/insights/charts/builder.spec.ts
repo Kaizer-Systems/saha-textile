@@ -18,7 +18,6 @@ import type {
 	InsightBreakdownResponse,
 	InsightBreakdownRow,
 	InsightChartType,
-	InsightDimension,
 	InsightMeasure,
 } from '@saha-textile/contracts';
 
@@ -85,10 +84,10 @@ function row(key: string, value: number, extra: Partial<InsightBreakdownRow> = {
 }
 
 function answer(
-	dim: InsightDimension,
-	split: InsightDimension | null,
+	dim: InsightBreakdownResponse['dim'],
+	split: InsightBreakdownResponse['split'],
 	rows: InsightBreakdownRow[],
-	measure: InsightMeasure = 'sales',
+	measure: InsightBreakdownResponse['measure'] = 'sales',
 ): InsightBreakdownResponse {
 	return { ...frame, measure, dim, split, rows, total: rows.reduce((total, item) => total + item.value, 0) };
 }
@@ -401,6 +400,7 @@ describe('builderOption: bar without a split', () => {
 		expect(at(bar, 'xAxis.boundaryGap')).toBe(true);
 		expect(at(bar, 'yAxis.type')).toBe('value');
 		expect(at(bar, 'yAxis.max')).toBeUndefined();
+		expect(at(bar, 'yAxis.minInterval')).toBe(1);
 	});
 
 	it('writes short figures on the axis and the full figure in the tooltip', () => {
@@ -568,6 +568,8 @@ describe('100 = the first period', () => {
 		expect(at(picture, 'series.0.markLine.data.0.yAxis')).toBe(100);
 		expect(at(picture, 'series.1.markLine')).toBeUndefined();
 		expect((picture as { yAxis: unknown[] | object }).yAxis).toBeTruthy();
+		// Room on the right for the last period's name and the 100 line's label.
+		expect(at(picture, 'grid.right')).toBe(34);
 	});
 
 	it('says the indexed figure and the real one in the tooltip, and a dash for a blank', () => {

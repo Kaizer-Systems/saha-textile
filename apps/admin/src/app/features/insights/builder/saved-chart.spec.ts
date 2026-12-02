@@ -42,9 +42,9 @@ const answer = (measure: string) => ({
 	total: 400,
 });
 
-function setup(chart: InsightChartSpec, dates: InsightParams | null = null) {
+function setup(chart: InsightChartSpec, dates: InsightParams | null = null, reply = answer) {
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-	const gateway = { read: vi.fn((_path: string, params: InsightParams) => of(answer(String(params['measure'])))) };
+	const gateway = { read: vi.fn((_path: string, params: InsightParams) => of(reply(String(params['measure'])))) };
 	const transloco = {
 		translate: vi.fn((key: string) => key),
 		langChanges$: new BehaviorSubject('en'),
@@ -71,6 +71,15 @@ const seriesType = (option: unknown) =>
 
 describe('built chart', () => {
 	afterEach(() => vi.restoreAllMocks());
+
+	it('says there is nothing to show when the answer holds no rows, instead of drawing empty axes', async () => {
+		const { chart } = setup(spec());
+		await vi.waitFor(() => expect(chart.pictures()).toHaveLength(1));
+		expect(chart.empty()).toBe(false);
+		const none = setup(spec(), null, (measure) => ({ ...answer(measure), rows: [], total: 0 }));
+		await vi.waitFor(() => expect(none.chart.empty()).toBe(true));
+		expect(none.chart.pictures()).toEqual([]);
+	});
 
 	it('asks with its own dates, or the page’s or board’s in their place', () => {
 		expect(specParams(spec(), 'orders', null)).toEqual({

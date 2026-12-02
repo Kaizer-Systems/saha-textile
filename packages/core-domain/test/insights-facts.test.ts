@@ -9,6 +9,8 @@ import {
 	type InsightConditionRow,
 	type InsightConditionTree,
 	type InsightFact,
+	type InsightFactQuery,
+	priceBandOf,
 } from '../src/index';
 
 const NUMERIC = new Set(['hour', 'ageDays']);
@@ -166,5 +168,34 @@ describe('facts', () => {
 		expect(foldFacts(facts, { ...query, conditions: unnamed }).length).toBe(2);
 		const aged = { match: 'any', filters: [{ field: 'ageBand', op: 'is', values: ['over_180'] }] } as const;
 		expect(foldFacts(facts, { ...query, conditions: aged })).toEqual([{ key: 'k2', split: null, value: 5 }]);
+	});
+
+	it('keeps only the facts the filter bar describes, and leaves out what it leaves out', () => {
+		const facts = [
+			fact({ dims: { product: 'p1', supplier: 's1', colour: 'red', priceBand: 'under_1500' } }),
+			fact({ path: ['k1', 'c2'], dims: { product: 'p2', supplier: 's2', colour: 'blue' } }),
+			fact({ path: ['k2'], dims: { product: 'p3', supplier: 's1', colour: 'red' }, values: { stockPieces: 5 } }),
+		];
+		const fold = (over: Partial<InsightFactQuery>) => foldFacts(facts, { ...query, dim: 'product', ...over });
+		expect(fold({ filters: { kind: 'k1' } }).map((group) => group.key)).toEqual(['p1', 'p2']);
+		expect(fold({ filters: { category: 'c2' } }).map((group) => group.key)).toEqual(['p2']);
+		expect(fold({ filters: { category: 'k1', colour: 'red' } }).map((group) => group.key)).toEqual(['p1']);
+		expect(fold({ filters: { supplier: 's1', priceBand: 'under_1500' } }).map((group) => group.key)).toEqual([
+			'p1',
+		]);
+		expect(fold({ filters: {}, exclude: ['colour:red'] }).map((group) => group.key)).toEqual(['p2']);
+		expect(fold({ exclude: ['category:c1', 'kind:k2'] }).map((group) => group.key)).toEqual(['p2']);
+		expect(fold({ filters: { kind: 'k2' }, exclude: [] })).toEqual([{ key: 'p3', split: null, value: 5 }]);
+	});
+
+	it('names the band a price falls in', () => {
+		expect([1499, 1500, 2999.5, 4999, 7999, 8000].map(priceBandOf)).toEqual([
+			'under_1500',
+			'1500_3000',
+			'1500_3000',
+			'3000_5000',
+			'5000_8000',
+			'over_8000',
+		]);
 	});
 });

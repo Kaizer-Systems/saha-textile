@@ -48,6 +48,10 @@ export interface InsightFactQuery {
 	conditions?: InsightConditionTree | null;
 	/** The condition fields that hold numbers. */
 	numeric: ReadonlySet<string>;
+	/** The filter bar's choices this source is described by (the rest are left out before they get here). */
+	filters?: Readonly<Record<string, string>>;
+	/** The filter bar's "leave out" items, `<field>:<value>`, of fields this source is described by. */
+	exclude?: readonly string[];
 }
 
 /** What a fact says about itself: its attributes, its month and, for stock, its age. */
@@ -79,10 +83,26 @@ export function factKey(fact: InsightFact, dim: string, query: Pick<InsightFactQ
 	}
 }
 
-/** The facts that pass the conditions, added up by group (and split). */
+/** Whether a fact is described by one filter bar value: within a type of saree, or that exact kind, saree or term. */
+function factHolds(fact: InsightFact, field: string, value: string, query: InsightFactQuery): boolean {
+	return field === 'category' ? fact.path.includes(value) : factKey(fact, field, query) === value;
+}
+
+/** A fact stays when it holds every filter bar choice and none of the values left out. */
+function factPassesFilters(fact: InsightFact, query: InsightFactQuery): boolean {
+	for (const [field, value] of Object.entries(query.filters ?? {}))
+		if (!factHolds(fact, field, value, query)) return false;
+	return !(query.exclude ?? []).some((item) => {
+		const at = item.indexOf(':');
+		return factHolds(fact, item.slice(0, at), item.slice(at + 1), query);
+	});
+}
+
+/** The facts that pass the filter bar and the conditions, added up by group (and split). */
 export function foldFacts(facts: readonly InsightFact[], query: InsightFactQuery): InsightFactGroup[] {
 	const groups = new Map<string, InsightFactGroup>();
 	for (const fact of facts) {
+		if (!factPassesFilters(fact, query)) continue;
 		if (query.conditions && !conditionsPass(query.conditions, readFact(fact, query.today), query.numeric)) continue;
 		const key = factKey(fact, query.dim, query);
 		const split = query.split ? factKey(fact, query.split, query) : null;

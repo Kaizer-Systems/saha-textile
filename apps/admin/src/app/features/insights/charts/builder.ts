@@ -327,6 +327,8 @@ export function builderOption(
 	});
 	const figureAxis = valueAxis(t, {
 		max: choice.type === 'pct' ? 100 : undefined,
+		// Every figure is written whole, so ticks are whole too: tiny figures never read "₹0, ₹0, ₹1, ₹1".
+		minInterval: 1,
 		axisLabel: {
 			color: t.muted,
 			fontSize: 10,
@@ -426,7 +428,8 @@ export function indexedOption(
 			},
 		}),
 		legend: legend(t, { type: 'scroll' }),
-		grid: { left: 4, right: 10, top: 30, bottom: 4, containLabel: true },
+		// Room on the right for the last period's name and the 100 line's own label.
+		grid: { left: 4, right: 34, top: 30, bottom: 4, containLabel: true },
 		xAxis: categoryAxis(t, {
 			data: names,
 			boundaryGap: false,

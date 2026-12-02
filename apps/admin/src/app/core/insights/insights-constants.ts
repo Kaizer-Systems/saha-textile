@@ -1,3 +1,5 @@
+import { FILTER_KEYS, type InsightFilterKey } from './insights-state';
+
 import type {
 	InsightBuilderDimension,
 	InsightBuilderMeasure,
@@ -256,6 +258,31 @@ export const SOURCE_DIMENSIONS: Readonly<Record<InsightSource, readonly InsightB
 	stock: ['kind', 'category', 'product', 'supplier', 'location', 'ageBand'],
 	purchases: ['month', 'day', 'supplier', 'kind', 'category', 'product'],
 	costs: ['month', 'ledgerGroup', 'ledger'],
+};
+
+/** What goods on the shelf or bought in are described by. */
+const GOODS_FILTERS: readonly InsightFilterKey[] = [
+	'kind',
+	'category',
+	'product',
+	'fabric',
+	'colour',
+	'occasion',
+	'priceBand',
+	'supplier',
+];
+/**
+ * The filter bar's fields each source is narrowed by. Sales, orders, customers and returns know everything a sale is
+ * described by; stock and purchases know only the goods; running costs know none. The builder names the rest.
+ */
+export const SOURCE_FILTERS: Readonly<Record<InsightSource, readonly InsightFilterKey[]>> = {
+	sales: FILTER_KEYS,
+	orders: FILTER_KEYS,
+	customers: FILTER_KEYS,
+	returns: FILTER_KEYS,
+	stock: GOODS_FILTERS,
+	purchases: GOODS_FILTERS,
+	costs: [],
 };
 
 /** A field a "＋ Filter" condition can test, and whether its values are numbers. */

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	INSIGHT_FILTER_KEYS,
+	INSIGHT_SOURCE_FILTERS,
 	InsightBreakdownQuery,
 	InsightBreakdownRow,
 	InsightChartSpec,
+	InsightFilters,
 	InsightQuery,
 	InsightSeriesQuery,
 	InsightSourceBreakdownQuery,
@@ -70,6 +73,23 @@ describe('breakdowns and series', () => {
 		expect(InsightBreakdownQuery.parse({ dim: 'state', withCompare: true }).withCompare).toBe(true);
 		expect(InsightBreakdownQuery.parse({ dim: 'state', withCompare: 'no' }).withCompare).toBe(false);
 		expect(InsightBreakdownQuery.safeParse({ dim: 'state', preset: 'custom' }).success).toBe(false);
+	});
+
+	it('ranks each split on its own and names each row’s kind only when asked', () => {
+		expect(InsightBreakdownQuery.parse({ dim: 'product', split: 'month' })).toMatchObject({
+			perSplit: false,
+			withKind: false,
+		});
+		expect(
+			InsightBreakdownQuery.parse({ dim: 'product', split: 'month', perSplit: '1', withKind: 'true' }),
+		).toMatchObject({ perSplit: true, withKind: true });
+		const row = { key: 'p1', label: 'P', splitKey: '2026-04', splitLabel: '2026-04', value: 1, compareValue: null };
+		expect(InsightBreakdownRow.parse({ ...row, kindKey: 'k1', kindLabel: 'Tant' })).toMatchObject({
+			kindKey: 'k1',
+			kindLabel: 'Tant',
+		});
+		expect(InsightBreakdownRow.parse({ ...row, kindKey: null, kindLabel: null }).kindKey).toBeNull();
+		expect(InsightBreakdownRow.parse(row).kindKey).toBeUndefined();
 	});
 
 	it('defaults a series to sales and a unit-economics view to India', () => {
@@ -194,6 +214,19 @@ describe("the builder's other sources", () => {
 		expect(messages(InsightSourceBreakdownQuery.safeParse({ ...base, preset: 'custom' }))).toEqual([
 			'a custom range needs a start and an end',
 		]);
+	});
+
+	it('names the filter bar fields each source is narrowed by', () => {
+		expect([...INSIGHT_FILTER_KEYS].sort()).toEqual(
+			Object.keys(InsightFilters.shape)
+				.filter((key) => key !== 'exclude')
+				.sort(),
+		);
+		expect(INSIGHT_SOURCE_FILTERS.returns).toEqual(INSIGHT_FILTER_KEYS);
+		expect(INSIGHT_SOURCE_FILTERS.stock).toEqual(INSIGHT_SOURCE_FILTERS.purchases);
+		expect(INSIGHT_SOURCE_FILTERS.stock).not.toContain('state');
+		expect(INSIGHT_SOURCE_FILTERS.stock).toContain('supplier');
+		expect(INSIGHT_SOURCE_FILTERS.costs).toEqual([]);
 	});
 
 	it('reads conditions sent as JSON, up to three groups deep', () => {

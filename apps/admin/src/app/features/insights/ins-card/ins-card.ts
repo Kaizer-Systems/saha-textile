@@ -23,7 +23,7 @@ import { InsChart, type InsMenuOpen, type InsPick } from '@shared/ui/ins-chart/i
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
 import { count, dayLabel, inr, inrShort, nameIn, type Option, type Words } from '../charts/base';
-import { RACE_STEP_MS, raceFrame, raceOf } from '../charts/race';
+import { RACE_BARS, RACE_STEP_MS, raceFrame, raceOf } from '../charts/race';
 import { InsCountUpDirective } from '../count-up';
 import { type ColumnKind, type DrawContext, type MarkTarget, WIDGET_BY_ID, type WidgetDef } from '../widgets';
 
@@ -145,8 +145,11 @@ export class InsCard {
 		return { ...this.local(), ...out };
 	});
 
+	/** The card's own params: its switches, the kind it is split into and its shape (rings read the types too). */
 	readonly query = computed<InsightParams>(() => {
-		const own = this.def().params?.({ local: this.choices(), drill: this.drill() } as DrawContext) ?? {};
+		const own =
+			this.def().params?.({ local: this.choices(), drill: this.drill(), shape: this.shape() } as DrawContext) ??
+			{};
 		return { ...this.params(), ...own };
 	});
 
@@ -172,28 +175,17 @@ export class InsCard {
 		};
 	});
 
-	/** The race's two answers: the top sarees split by month, and the same sarees split by kind (their colours). */
-	private raceParams(split: 'month' | 'kind'): InsightParams {
-		return {
+	/** The race's answer: each month's own top ten sarees, each naming its kind (for its colour). */
+	readonly raceMonths = injectQuery<InsightBreakdownResponse>(() => {
+		const params: InsightParams = {
 			...this.params(),
 			dim: 'product',
-			split,
+			split: 'month',
 			measure: this.choices()['unit'] === 'pieces' ? 'pieces' : 'sales',
-			top: 40,
+			top: RACE_BARS,
+			perSplit: true,
+			withKind: true,
 		};
-	}
-
-	readonly raceMonths = injectQuery<InsightBreakdownResponse>(() => {
-		const params = this.raceParams('month');
-		return {
-			queryKey: INSIGHT_KEYS.read('breakdown', params),
-			queryFn: () => firstValueFrom(this.gateway.read('breakdown', params)),
-			enabled: this.raceAt() !== null,
-		};
-	});
-
-	readonly raceKinds = injectQuery<InsightBreakdownResponse>(() => {
-		const params = this.raceParams('kind');
 		return {
 			queryKey: INSIGHT_KEYS.read('breakdown', params),
 			queryFn: () => firstValueFrom(this.gateway.read('breakdown', params)),
@@ -203,8 +195,7 @@ export class InsCard {
 
 	readonly race = computed(() => {
 		const months = this.raceMonths.data();
-		const kinds = this.raceKinds.data();
-		return months && kinds ? raceOf(months.rows, kinds.rows) : null;
+		return months ? raceOf(months.rows) : null;
 	});
 
 	readonly context = computed<DrawContext>(() => {

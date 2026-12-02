@@ -164,18 +164,20 @@ The shop colour (`--theme-color`, `#417394`) reads well on white but not on the 
 
 The shop's own screens use named colours instead of typed values, so they work in both modes:
 
-| Name                                          | Light                           | Dark                            | Used for                                  |
-| --------------------------------------------- | ------------------------------- | ------------------------------- | ----------------------------------------- |
-| `--st-surface`                                | `#ffffff`                       | `#1d1d22`                       | Cards, tables, the search box             |
-| `--st-surface-soft`, `--st-surface-subtle`    | `#f8f8f8`, `#fafafa`            | `#1d1d22`                       | Pills, table heads, form panels           |
-| `--st-surface-hover`                          | `#f5f5f5`                       | `#33373a`                       | Hover rows                                |
-| `--st-text`, `--st-text-body`                 | `#222222`, `#4a5568`            | `#ffffff`, `#dddddd`            | Headings and body text                    |
-| `--st-text-muted` … `--st-text-faint-2`       | `#666666` … `#999999`           | `#b8b8b8` … `#a8a8a8`           | Helper and secondary text                 |
-| `--st-border` and variants                    | `#eeeeee` …                     | white at 12–30 %                | Borders and lines                         |
-| `--st-success`, `--st-warning`, `--st-danger` | `#237032`, `#e8590c`, `#e03131` | `#51cf66`, `#ff922b`, `#ff6b6b` | Stock and status text                     |
-| `--st-accent-text`                            | `var(--theme-color)`            | `var(--theme-text-on-dark)`     | The shop colour as text in our components |
-| `--st-text-unavailable`                       | `#6b6b6b`                       | `#a8a8a8`                       | Words on an option that can't be chosen   |
-| `--st-danger-text`                            | `#d32f2f`                       | `#ff8a80`                       | Red words such as "Out of Stock"          |
+| Name                                          | Light                           | Dark                            | Used for                                                                 |
+| --------------------------------------------- | ------------------------------- | ------------------------------- | ------------------------------------------------------------------------ |
+| `--st-surface`                                | `#ffffff`                       | `#1d1d22`                       | Cards, tables, the search box                                            |
+| `--st-surface-soft`, `--st-surface-subtle`    | `#f8f8f8`, `#fafafa`            | `#1d1d22`                       | Pills, table heads, form panels                                          |
+| `--st-surface-hover`                          | `#f5f5f5`                       | `#33373a`                       | Hover rows                                                               |
+| `--st-text`, `--st-text-body`                 | `#222222`, `#4a5568`            | `#ffffff`, `#dddddd`            | Headings and body text                                                   |
+| `--st-text-muted` … `--st-text-faint-2`       | `#666666` … `#999999`           | `#b8b8b8` … `#a8a8a8`           | Helper and secondary text                                                |
+| `--st-border` and variants                    | `#eeeeee` …                     | white at 12–30 %                | Borders and lines                                                        |
+| `--st-success`, `--st-warning`, `--st-danger` | `#237032`, `#e8590c`, `#e03131` | `#51cf66`, `#ff922b`, `#ff6b6b` | Stock and status text                                                    |
+| `--st-accent-text`                            | `var(--theme-color)`            | `var(--theme-text-on-dark)`     | The shop colour as text in our components                                |
+| `--st-text-unavailable`                       | `#6b6b6b`                       | `#a8a8a8`                       | Words on an option that can't be chosen                                  |
+| `--st-danger-text`                            | `#d32f2f`                       | `#ff8a80`                       | Red words such as "Out of Stock"                                         |
+| `--st-danger-on-tint`                         | `#c62828`                       | `#ff8a80`                       | Red words on a pale red tint: the "% off" label, the "Out of Stock" chip |
+| `--st-warning-text`                           | `#b54708`                       | the dark amber mix              | Amber words on a pale amber tint, such as "Only 2 left"                  |
 
 Light values live in `scss/utils/_shop-colours.scss` (part of the light theme) and dark values in `scss/shop-dark.scss`, which `dark.scss` imports, so they load only in dark mode. `shop-dark.scss` also holds the few dark fixes for the theme itself: Bootstrap tables, form labels, status pills, stock chips, the gallery arrows, the newsletter popup text, and hero text that keeps its light colours. Every rule in it is a colour.
 
@@ -189,6 +191,8 @@ A full audit measured every visible piece of text on 160 page-and-state combinat
 - Grey hint text `#777` and `#999` now `#666` and `#6b6b6b`; the Facebook button `#166fe5`.
 - The phone's bottom bar labels (Category, Search, My Wish, Cart): full white instead of 80 % white over the shop blue, 5.1 : 1 instead of 3.9 : 1 (decision D2, 17 Nov 2026).
 - The product page's out-of-stock option row: `--st-text-unavailable` (5.3 : 1) instead of `#b0b0b0` (2.2 : 1), and its "Out of Stock" label `--st-danger-text` (4.98 : 1) instead of `#ff4f4f` (3.2 : 1). In dark mode the row's grey #8c8c8c measured 4.13 : 1 on the dark page, so it is the shop's dark grey #a8a8a8 (5.9 : 1); the red stays #ff8a80 (decision D3).
+
+- The product page (Lighthouse accessibility 92–97 → 100 on every product kind, 2 Dec 2026): the "% off" label and the "Out of Stock" chip use `--st-danger-on-tint` (4.8–5.0 : 1 on their tints instead of 2.9 and 4.3; 5.1 in dark mode instead of 3.9); "Only 2 left" uses `--st-warning-text` (4.7 instead of 4.0); a set's piece count `--st-text-muted` (5.7 instead of 3.5); a sold-out option keeps its name in `--st-text-unavailable` at full strength while its box, the line across it and a picture stay faint (5.0 instead of 2.8, 7.1 in dark mode); and in dark mode the chosen option's words stay white on the shop blue (5.1 instead of 2.7, decision D4). The dark buttons' white words (`html.dark .btn-animation`, `!important`) also reach options drawn as shop buttons, so the dark sold-out rule is `!important` too.
 
 `e2e/dark-mode.spec.ts` keeps it that way (see [Quality and Definition of Done](../frontend/quality-and-definition-of-done.md)).
 

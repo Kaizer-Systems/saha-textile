@@ -28,6 +28,11 @@
 	--st-danger: #e03131;
 	// Red words on the page, such as "Out of Stock" (4.98 : 1 on white; decision D3).
 	--st-danger-text: #d32f2f;
+	// Red words on a pale red tint, such as the "% off" label and the "Out of Stock" chip (4.8–5.0 : 1 on the tint;
+	// contrast brief 1A, 2 Dec 2026): the red the shop already uses for the line across a sold-out option.
+	--st-danger-on-tint: #c62828;
+	// Amber words on a pale amber tint, such as "Only 2 left" (4.7 : 1 on the tint; contrast brief 2A, 2 Dec 2026).
+	--st-warning-text: #b54708;
 	// The shop colour as text: the real colour in light mode, a lighter tint in dark mode.
 	--st-accent-text: var(--theme-color);
 	// The sort and filter pickers read this; their own default (#999) was 2.7 : 1.

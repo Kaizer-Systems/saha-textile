@@ -29,6 +29,10 @@ html.dark {
 	--st-warning: #ff922b;
 	--st-danger: #ff6b6b;
 	--st-danger-text: #ff8a80;
+	// Red words on a red tint: the dark red words colour, 5.1 : 1 on its tint (contrast brief 1A, 2 Dec 2026).
+	--st-danger-on-tint: #ff8a80;
+	// Amber words: unchanged in dark mode, where they already passed (5.65 : 1; contrast brief 2A).
+	--st-warning-text: color-mix(in srgb, var(--st-warning) 72%, var(--st-text-body));
 	--st-accent-text: var(--theme-text-on-dark);
 }
 
@@ -61,6 +65,44 @@ html.dark .product-section .product-left-box .product-main-1 .owl-next {
 // copy swaps white text for charcoal everywhere, which is wrong on a coloured chip).
 html.dark .stock-chip {
 	color: #ffffff;
+}
+
+// D4 (contrast brief 5A, 2 Dec 2026): the chosen option's words on the shop blue stay white (5.1 : 1); the theme's dark
+// copy made them charcoal (2.7 : 1).
+html.dark .product-section .right-box-contain .product-package .select-package li.active button,
+html.dark
+	.variation-modal
+	.modal-content
+	.modal-body
+	.right-box-contain
+	.product-package
+	.select-package
+	li.active
+	button {
+	color: #ffffff;
+}
+
+// Contrast brief 4A (decision D3): a sold-out option's name in the dark "unavailable" grey (7 : 1), dimmer than the
+// names that can be chosen; the theme's dark copy painted every option name #dddddd, and the dark buttons' white words
+// (`html.dark .btn-animation`, !important) reach an option drawn as a shop button.
+html.dark .product-section .right-box-contain .product-package .select-package li.disabled button,
+html.dark
+	.variation-modal
+	.modal-content
+	.modal-body
+	.right-box-contain
+	.product-package
+	.select-package
+	li.disabled
+	button {
+	color: var(--st-text-unavailable) !important;
+	border-color: color-mix(in srgb, var(--st-border-strong) 50%, transparent);
+}
+
+// Contrast brief 1A: the "% off" label's tint follows its dark red words (5.1 : 1).
+html.dark .product-section .right-box-contain .offer-top,
+html.dark .variation-modal .modal-content .modal-body .right-box-contain .offer-top {
+	background-color: color-mix(in srgb, var(--st-danger-on-tint) 10%, transparent);
 }
 
 // D6: the store photo box on Contact Us (Bootstrap's bg-white) takes the dark card colour.

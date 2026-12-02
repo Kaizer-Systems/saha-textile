@@ -277,8 +277,9 @@
 		font-weight: 600;
 		margin-bottom: 12px;
 
+		// Contrast brief 3A (2 Dec 2026): the faint grey was 3.5 : 1.
 		.count {
-			color: var(--st-text-faint);
+			color: var(--st-text-muted);
 			font-weight: 400;
 		}
 	}

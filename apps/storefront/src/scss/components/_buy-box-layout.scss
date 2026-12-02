@@ -75,13 +75,14 @@
 	color: var(--st-success);
 	background-color: color-mix(in srgb, var(--st-success) 12%, transparent);
 
+	// Contrast brief 2A and 1A (2 Dec 2026): amber and red words that reach 4.5 : 1 on their tints.
 	&.is-low {
-		color: color-mix(in srgb, var(--st-warning) 72%, var(--st-text-body));
+		color: var(--st-warning-text);
 		background-color: color-mix(in srgb, var(--st-warning) 12%, transparent);
 	}
 
 	&.is-out {
-		color: var(--st-danger-text);
+		color: var(--st-danger-on-tint);
 		background-color: color-mix(in srgb, var(--st-danger-text) 10%, transparent);
 	}
 }

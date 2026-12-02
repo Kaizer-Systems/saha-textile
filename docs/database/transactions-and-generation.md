@@ -8,6 +8,7 @@ last_verified: '2026-12-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
+    - packages/adapters-db-mongo/scripts/catalogue
     - packages/adapters-db-mongo/catalogue
     - packages/adapters-db-mongo/src/transaction-manager.ts
     - packages/adapters-db-mongo/test/transaction.test.ts
@@ -121,13 +122,17 @@ A Mongoose schema edit does not migrate existing documents.
 
 ## Generated catalogue
 
-The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator imports the Mongoose models named in `scripts/generate-catalogue.ts` without opening a connection, and lists fields, defaults, enums, select rules and indexes. Paths with a `Mixed` shape are marked temporary. Credential, PIN, token, code, state, nonce and private-contact fields are named but excluded from synthetic examples.
+The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator finds every Mongoose model the adapter exports, without opening a connection, and describes each collection: its place on the cluster map, its fields (inside sub-documents too), defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, and the API routes and jobs whose code reaches it. Paths with a `Mixed` shape are marked as having no fixed shape. Credential, PIN, token, code, state, nonce and private-contact fields are named but left out of the example document.
+
+The build stops and names what is missing when a collection has no description in `scripts/catalogue/collection-notes.ts` or no cluster, or when an id field cannot be placed. [Database catalogue](/tools/database-catalogue) explains each check.
 
 Regenerate it with:
 
 ```bash
-pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue
+pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi <openapi.json>
 ```
+
+Without `--openapi`, routes are listed without links into the API reference.
 
 ### Planned generation pipeline
 

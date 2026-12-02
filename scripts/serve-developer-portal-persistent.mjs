@@ -264,7 +264,16 @@ async function buildCandidate() {
 		log(`build ${sequence}: generating the source-only MongoDB catalogue`);
 		await run(
 			process.execPath,
-			['--import', 'tsx', 'scripts/generate-catalogue.ts', '--output', mongodbCatalogueDirectory],
+			// The OpenAPI document just written, so "Used by" links land on each operation in the API reference.
+			[
+				'--import',
+				'tsx',
+				'scripts/generate-catalogue.ts',
+				'--output',
+				mongodbCatalogueDirectory,
+				'--openapi',
+				openApiPath,
+			],
 			{
 				cwd: join(repositoryRoot, 'packages/adapters-db-mongo'),
 			},

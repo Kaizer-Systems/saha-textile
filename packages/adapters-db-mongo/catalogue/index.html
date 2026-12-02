@@ -1,10 +1,11 @@
 <!doctype html>
 <!--
 	NEXT-GEN-UI
-	What: generated Schema Observatory entry shell.
-	Why: keeps current-model evidence visibly separate from the locked target constellation.
-	How: source metadata populates this dependency-free shell; the shared theme supplies visual tokens.
-	Tuning knobs: copy hierarchy, controls, catalogue panels, and responsive shell spacing.
+	What: generated Schema Observatory entry shell: the cluster map beside the chosen collection.
+	Why: a reader starts from where a collection sits and follows its links (approved brief, section 9, C1–C5).
+	How: catalogue.json, built from the models and the API source, fills this dependency-free shell; the shared
+	theme supplies the visual tokens.
+	Tuning knobs: copy hierarchy, controls, map and detail columns, and responsive shell spacing.
 -->
 <html
 	lang="en"
@@ -31,8 +32,11 @@
 			<header class="observatory-header">
 				<div>
 					<p class="eyebrow">Schema Observatory · generated from the code</p>
-					<h1>MongoDB catalogue</h1>
-					<p>The fields and indexes of every model, generated from the code. No database is queried.</p>
+					<h1>Database catalogue</h1>
+					<p>
+						Every collection, where it sits, what it links to and what uses it, generated from the code. No
+						database is queried.
+					</p>
 				</div>
 				<a
 					class="observatory-gateway"
@@ -46,10 +50,11 @@
 				class="truth-banner"
 				role="note"
 			>
-				<strong>Every model, generated from the code.</strong>
+				<strong>Every collection, generated from the code.</strong>
 				<span>
-					This page lists the fields and indexes of every MongoDB model, read from the code with no database
-					read. Fields marked as a temporary shape do not yet have a fixed layout.
+					Pick a star on the map, or a linked field, to move between collections. "Used by" lists the API
+					routes and background jobs whose code reaches the collection. Fields without a fixed shape are
+					marked.
 				</span>
 			</section>
 			<section
@@ -57,11 +62,11 @@
 				aria-label="Catalogue controls"
 			>
 				<label>
-					<span>Search models and fields</span>
+					<span>Find a collection or field</span>
 					<input
 						id="catalogue-search"
 						type="search"
-						placeholder="product, status, unique…"
+						placeholder="orders, customerId, status…"
 					/>
 				</label>
 				<div
@@ -71,11 +76,10 @@
 				></div>
 			</section>
 			<main class="observatory-main">
-				<nav
-					id="model-list"
-					class="model-list"
-					aria-label="Current MongoDB models"
-				></nav>
+				<div
+					id="catalogue-map"
+					class="catalogue-map"
+				></div>
 				<article
 					id="model-detail"
 					class="model-detail"

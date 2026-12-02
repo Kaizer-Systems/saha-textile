@@ -55,12 +55,12 @@ The adapter defines a model for every collection below. [Mongo adapter map](./cu
 | [Mongo adapter map](./current-adapter-map)                            | Find models, repositories, mappers and local commands         |
 | [Transactions and generated catalogue](./transactions-and-generation) | Understand atomic writes and the generated field reference    |
 | [Storefront cutover](./storefront-cutover)                            | See how catalogue data, search and old addresses fit together |
-| [Database catalogue](/tools/database-catalogue)                       | Read fields, defaults, enums and indexes for every model      |
+| [Database catalogue](/tools/database-catalogue)                       | Read fields, links, indexes and routes for every collection   |
 | [Contracts and validation](../backend/contracts-and-validation)       | Compare persistence, request, domain and response shapes      |
 
 ## Generated catalogue
 
-The catalogue generator imports model metadata without opening a database connection. It lists each listed model's fields, defaults, enums, select rules and indexes. Fields that are excluded by default, such as hashes and tokens, are named but left out of synthetic examples. Do not copy field tables by hand.
+The catalogue generator imports model metadata without opening a database connection. It describes every collection a model writes to: its fields, defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, and the API routes and jobs that use it. Fields that are excluded by default, such as hashes and tokens, are named but left out of the example document. The build stops and names any collection without a description or a place on the map, and any id field it cannot place. Do not copy field tables by hand; see [Database catalogue](/tools/database-catalogue).
 
 ## Storage enums
 
@@ -69,6 +69,6 @@ Enum values in Mongoose schemas derive from shared contract and domain option se
 ## Limitations
 
 - Schema Nebula shows 17 planned stars: tax rules, exchange-rate history, gateway configuration and analytics events among them. Returns and refunds are stored in `orderReturns`, `creditNotes` and `refundVouchers`, so the planned `returns` and `refunds` stars have no model under those names. `searchOutbox` has a model but stays on the map as planned, because the map keeps runtime machinery out of its solid stars.
-- Some models use `Mixed` nested fields, which the catalogue flags as temporary. The accounts families are loose documents, and the generator lists only the models named in `scripts/generate-catalogue.ts`, so the catalogue has no pages for them.
+- Some models use `Mixed` nested fields, which the catalogue flags as having no fixed shape. The accounts families are loose documents, so the catalogue lists only the few fields their schemas declare.
 - MongoDB integration tests run only with `RUN_DB_IT=1`. `pnpm coverage`, which CI runs, sets it.
 - Backup and restore procedures are planned. See [Operations overview](/operations/overview).

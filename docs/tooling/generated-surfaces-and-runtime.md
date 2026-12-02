@@ -11,6 +11,7 @@ source_of_truth:
     - apps/developer-portal-scalar
     - apps/api/src/generate-openapi.ts
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
+    - packages/adapters-db-mongo/scripts/catalogue
     - scripts/serve-developer-portal-persistent.mjs
     - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - apps/developer-portal-typedoc/typedoc.json
@@ -128,10 +129,10 @@ Build Scalar directly:
 corepack pnpm --filter @saha-textile/developer-portal-scalar build
 ```
 
-Generate the MongoDB catalogue directly:
+Generate the MongoDB catalogue directly. Pass the OpenAPI document with `--openapi` so its "Used by" routes link into the API reference; the portal build does this itself:
 
 ```bash
-corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist
+corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi ./openapi.json
 ```
 
 Run the complete portal:
@@ -161,7 +162,7 @@ Test Request needs the API running at the server named in the document, and it f
 5. Builds Storybook and TypeDoc.
 6. Builds the API and generates OpenAPI without MongoDB.
 7. Builds Scalar.
-8. Generates the MongoDB catalogue without database access.
+8. Generates the MongoDB catalogue without database access, linking its routes to the OpenAPI document from step 6.
 9. Builds Docusaurus.
 10. Checks that every surface produced an entry page.
 11. Copies generated output into one tree.

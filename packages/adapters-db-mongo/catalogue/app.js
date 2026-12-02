@@ -1,188 +1,331 @@
-const state = {
-	payload: undefined,
-	selectedCollection: undefined,
-	query: '',
-};
+/*
+ * NEXT-GEN-UI · Schema Observatory page
+ * What: the catalogue page: the cluster map (C2), then the chosen collection with its fields and the collections they
+ * point at (C3), its indexes in words (C4), the routes and jobs that use it (C5) and an example document.
+ * Why: a reader starts from where a collection sits and follows its links, instead of scrolling a list of names.
+ * How: catalogue.json is generated at build time; nothing here reads a database. `#orders` in the address opens a
+ * collection, so a link to one can be shared.
+ * Tuning knobs: USED_BY_SHOWN (routes before "Show all"), star sizes in mountCatalogue.
+ */
+import {
+	bestMatch,
+	countsText,
+	layoutMap,
+	NARROW_COLUMNS,
+	matches,
+	relatedCollections,
+	typeWords,
+	usedByRows,
+} from './catalogue-view.js';
 
-const list = document.querySelector('#model-list');
-const detail = document.querySelector('#model-detail');
-const counts = document.querySelector('#catalogue-counts');
-const search = document.querySelector('#catalogue-search');
+const SVG = 'http://www.w3.org/2000/svg';
+export const USED_BY_SHOWN = 12;
+/** Below this width (in CSS pixels) the map uses two columns. */
+export const NARROW_MAP = 560;
 
-function element(tag, className, text) {
-	const node = document.createElement(tag);
+function element(doc, tag, className, text) {
+	const node = doc.createElement(tag);
 	if (className) node.className = className;
 	if (typeof text === 'string') node.textContent = text;
 	return node;
 }
 
-function stringify(value) {
-	return typeof value === 'undefined' ? '—' : JSON.stringify(value);
+function svgElement(doc, tag, attributes) {
+	const node = doc.createElementNS(SVG, tag);
+	for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
+	return node;
 }
 
-function matches(model) {
-	if (!state.query) return true;
-	const haystack = [
-		model.collection,
-		model.model,
-		model.context,
-		model.purpose,
-		...model.fields.flatMap((field) => [field.path, field.type, field.elementType ?? '', ...field.enum]),
-	].join(' ');
-	return haystack.toLocaleLowerCase('en').includes(state.query);
-}
-
-function renderList() {
-	const visible = state.payload.models.filter(matches);
-	list.replaceChildren();
-	for (const model of visible) {
-		const button = element('button', 'model-button');
-		button.type = 'button';
-		button.dataset.active = model.collection === state.selectedCollection ? 'true' : 'false';
-		button.append(
-			element('span', 'model-button__context', model.context),
-			element('strong', '', model.collection),
-			element('span', '', `${model.fields.length} fields · ${model.indexes.length} indexes`),
-		);
-		button.addEventListener('click', () => {
-			state.selectedCollection = model.collection;
-			render();
-		});
-		list.append(button);
-	}
-	if (visible.length === 0) {
-		list.append(element('p', 'empty-state', 'No current model matches this search.'));
-	}
-	if (!visible.some((model) => model.collection === state.selectedCollection)) {
-		state.selectedCollection = visible[0]?.collection;
-	}
-}
-
-function renderFields(model, target) {
-	const section = element('section', 'catalogue-panel');
-	section.append(element('h2', '', 'Fields'));
-	const tableWrap = element('div', 'table-wrap');
-	const table = element('table');
-	const head = element('thead');
-	const headRow = element('tr');
-	for (const label of ['Path', 'BSON shape', 'Required', 'Default', 'Enum / policy']) {
-		headRow.append(element('th', '', label));
-	}
-	head.append(headRow);
-	const body = element('tbody');
-	for (const field of model.fields) {
-		const row = element('tr');
-		if (field.temporaryShape) row.dataset.temporary = 'true';
-		const type = field.elementType ? `${field.type}<${field.elementType}>` : field.type;
-		const policies = [
-			field.enum.length > 0 ? `enum: ${field.enum.join(', ')}` : '',
-			field.select === 'excluded-by-default' ? 'excluded by default' : '',
-			field.sensitive ? 'sensitive' : '',
-			field.temporaryShape ? 'temporary shape' : '',
-		]
-			.filter(Boolean)
-			.join(' · ');
-		row.append(
-			element('td', 'field-path', field.path),
-			element('td', '', type),
-			element('td', '', field.required ? 'yes' : 'no'),
-			element('td', '', stringify(field.default)),
-			element('td', 'field-policy', policies || '—'),
-		);
-		body.append(row);
-	}
-	table.append(head, body);
-	tableWrap.append(table);
-	section.append(tableWrap);
-	target.append(section);
-}
-
-function renderIndexes(model, target) {
-	const section = element('section', 'catalogue-panel');
-	section.append(element('h2', '', 'Indexes'));
-	if (model.indexes.length === 0) {
-		section.append(element('p', 'empty-state', 'No explicit indexes.'));
-	} else {
-		const grid = element('div', 'index-grid');
-		for (const index of model.indexes) {
-			const card = element('article', 'index-card');
-			card.append(
-				element('code', '', stringify(index.keys)),
-				element('span', '', Object.keys(index.options).length ? stringify(index.options) : 'standard'),
+/** Starts the page: loads catalogue.json, draws the map and opens the collection named in the address. */
+export function startCatalogue(doc, fetchCatalogue, location) {
+	const detail = doc.querySelector('#model-detail');
+	return fetchCatalogue('./catalogue.json')
+		.then((response) => {
+			if (!response.ok) throw new Error(`Catalogue request failed with ${response.status}`);
+			return response.json();
+		})
+		.then((payload) => mountCatalogue(doc, payload, location))
+		.catch((error) => {
+			detail.replaceChildren(
+				element(doc, 'p', 'empty-state', `The generated catalogue could not be loaded: ${error.message}`),
 			);
+		});
+}
+
+/** Draws the page for a loaded catalogue; returns `open`, which shows one collection. */
+export function mountCatalogue(doc, payload, location) {
+	const mapHost = doc.querySelector('#catalogue-map');
+	const detail = doc.querySelector('#model-detail');
+	const counts = doc.querySelector('#catalogue-counts');
+	const search = doc.querySelector('#catalogue-search');
+	const byCollection = new Map(payload.models.map((model) => [model.collection, model]));
+	const clusterLabels = new Map(payload.clusters.map((cluster) => [cluster.id, cluster.label]));
+	const narrow = mapHost.clientWidth > 0 && mapHost.clientWidth < NARROW_MAP;
+	const layout = layoutMap(payload.clusters, payload.models, narrow ? NARROW_COLUMNS : undefined);
+	const svg = svgElement(doc, 'svg', {
+		viewBox: `0 0 ${layout.width} ${layout.height}`,
+		role: 'group',
+		'aria-label': 'Collections grouped in clusters',
+	});
+	const lines = svgElement(doc, 'g', { class: 'map-links' });
+	svg.append(lines);
+	for (const cluster of layout.clusters) {
+		const group = svgElement(doc, 'g', { class: 'map-cluster' });
+		group.append(
+			svgElement(doc, 'circle', {
+				cx: cluster.x,
+				cy: cluster.y,
+				r: cluster.r,
+				fill: cluster.colour,
+				'fill-opacity': 0.06,
+				stroke: cluster.colour,
+				'stroke-opacity': 0.28,
+			}),
+		);
+		cluster.lines.forEach((line, index) => {
+			const label = svgElement(doc, 'text', {
+				x: cluster.x,
+				y: cluster.y - cluster.r - 8 - (cluster.lines.length - 1 - index) * 13,
+				'text-anchor': 'middle',
+				class: 'map-cluster-label',
+			});
+			label.textContent = line;
+			group.append(label);
+		});
+		svg.append(group);
+	}
+	const stars = new Map();
+	for (const [collection, place] of layout.stars) {
+		const model = byCollection.get(collection);
+		const star = svgElement(doc, 'circle', {
+			cx: place.x,
+			cy: place.y,
+			r: 4.5,
+			fill: place.colour,
+			class: 'map-star',
+			tabindex: 0,
+			role: 'button',
+			'aria-label': collection,
+			'data-collection': collection,
+		});
+		const title = svgElement(doc, 'title', {});
+		title.textContent = `${collection} · ${model.fields.length} fields · ${model.indexes.length} indexes`;
+		star.append(title);
+		star.addEventListener('click', () => open(collection, true));
+		star.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter' || event.key === ' ') {
+				event.preventDefault();
+				open(collection, true);
+			}
+		});
+		svg.append(star);
+		stars.set(collection, { star, place });
+	}
+	mapHost.replaceChildren(svg);
+
+	let query = '';
+	let current;
+	const visible = () => payload.models.filter((model) => matches(model, clusterLabels.get(model.cluster), query));
+
+	function filter() {
+		const shown = new Set(visible().map((model) => model.collection));
+		for (const [collection, { star }] of stars)
+			star.setAttribute('fill-opacity', shown.has(collection) ? '1' : '0.15');
+		counts.textContent = countsText(payload, query ? shown.size : undefined);
+	}
+
+	function drawLinks(model) {
+		lines.replaceChildren();
+		const here = stars.get(model.collection);
+		for (const [collection, { star }] of stars) {
+			star.setAttribute('r', collection === model.collection ? '7' : '4.5');
+			star.classList.toggle('is-selected', collection === model.collection);
+		}
+		for (const collection of relatedCollections(model)) {
+			const there = stars.get(collection);
+			if (!there) continue;
+			lines.append(
+				svgElement(doc, 'line', {
+					x1: here.place.x,
+					y1: here.place.y,
+					x2: there.place.x,
+					y2: there.place.y,
+					stroke: there.place.colour,
+					'stroke-opacity': 0.6,
+					'stroke-width': 1.2,
+					'stroke-dasharray': '3 3',
+				}),
+			);
+		}
+	}
+
+	function chip(collection, text) {
+		const button = element(doc, 'button', 'collection-chip', text);
+		button.type = 'button';
+		button.addEventListener('click', () => open(collection, true));
+		return button;
+	}
+
+	function panel(title) {
+		const section = element(doc, 'section', 'catalogue-panel');
+		section.append(element(doc, 'h2', '', title));
+		detail.append(section);
+		return section;
+	}
+
+	function renderFields(model) {
+		const section = panel('Fields');
+		const wrap = element(doc, 'div', 'table-wrap');
+		const table = element(doc, 'table');
+		const head = element(doc, 'thead');
+		const headRow = element(doc, 'tr');
+		for (const label of ['Field', 'Type', 'Points at']) headRow.append(element(doc, 'th', '', label));
+		head.append(headRow);
+		const body = element(doc, 'tbody');
+		for (const field of model.fields) {
+			const row = element(doc, 'tr');
+			if (field.temporaryShape) row.dataset.temporary = 'true';
+			const target = element(doc, 'td', 'field-target');
+			if (field.pointsAt) for (const to of field.pointsAt) target.append(chip(to, `${to} →`));
+			else if (field.pointsAtNote) target.append(element(doc, 'span', 'panel-note', field.pointsAtNote));
+			row.append(
+				element(doc, 'td', 'field-path', field.path),
+				element(doc, 'td', 'field-policy', typeWords(field)),
+				target,
+			);
+			body.append(row);
+		}
+		table.append(head, body);
+		wrap.append(table);
+		section.append(wrap);
+	}
+
+	function renderIndexes(model) {
+		const section = panel('Indexes');
+		if (model.indexes.length === 0) {
+			section.append(element(doc, 'p', 'empty-state', 'No indexes besides the document id.'));
+			return;
+		}
+		const grid = element(doc, 'div', 'index-grid');
+		for (const index of model.indexes) {
+			const card = element(doc, 'article', 'index-card');
+			card.title = index.declared;
+			card.append(element(doc, 'span', 'index-kind', index.kind), element(doc, 'span', 'index-text', index.text));
 			grid.append(card);
 		}
 		section.append(grid);
 	}
-	target.append(section);
-}
 
-function renderDetail() {
-	const model = state.payload.models.find((item) => item.collection === state.selectedCollection);
-	detail.replaceChildren();
-	if (!model) {
-		detail.append(element('p', 'empty-state', 'Choose a model constellation.'));
-		return;
+	function renderPointedAt(model) {
+		if (model.pointedAtBy.length === 0) return;
+		const section = panel('Pointed at by');
+		const chips = element(doc, 'div', 'chip-row');
+		for (const collection of model.pointedAtBy) chips.append(chip(collection, collection));
+		section.append(chips);
 	}
 
-	const header = element('header', 'model-heading');
-	const identity = element('div');
-	identity.append(
-		element('p', 'eyebrow', model.context),
-		element('h2', '', model.collection),
-		element('p', '', model.purpose),
-	);
-	const source = element('code', 'source-path', model.source);
-	header.append(identity, source);
-	detail.append(header);
-
-	if (model.limitations.length > 0) {
-		const warning = element('section', 'limitation-panel');
-		warning.append(element('strong', '', 'Temporary shapes detected'));
-		for (const limitation of model.limitations) warning.append(element('span', '', limitation));
-		detail.append(warning);
+	function usedRow(row) {
+		const item = element(doc, 'div', 'used-row');
+		item.append(element(doc, 'span', `used-method used-method--${row.method.toLowerCase()}`, row.method));
+		if (row.kind === 'job') {
+			item.append(element(doc, 'span', 'used-job', `${row.name}, ${row.schedule}`));
+			return item;
+		}
+		const path = element(doc, row.href ? 'a' : 'span', 'used-path', row.path);
+		if (row.href) path.href = row.href;
+		path.title = row.summary ?? row.operationId ?? 'Not in the API reference';
+		item.append(path);
+		return item;
 	}
 
-	renderFields(model, detail);
-	renderIndexes(model, detail);
+	function renderUsedBy(model) {
+		const section = panel('Used by');
+		const { routes, jobs } = usedByRows(payload, model);
+		if (routes.length + jobs.length === 0) {
+			section.append(element(doc, 'p', 'empty-state', 'No API route or job reaches this collection.'));
+			return;
+		}
+		const list = element(doc, 'div', 'used-list');
+		for (const row of routes.slice(0, USED_BY_SHOWN)) list.append(usedRow(row));
+		section.append(list);
+		if (routes.length > USED_BY_SHOWN) {
+			const more = element(doc, 'button', 'collection-chip', `Show all ${routes.length} routes`);
+			more.type = 'button';
+			more.addEventListener('click', () => {
+				for (const row of routes.slice(USED_BY_SHOWN)) list.append(usedRow(row));
+				more.remove();
+			});
+			section.append(more);
+		}
+		if (jobs.length > 0) {
+			const jobList = element(doc, 'div', 'used-list');
+			for (const row of jobs) jobList.append(usedRow(row));
+			section.append(jobList);
+		}
+	}
 
-	const example = element('section', 'catalogue-panel');
-	example.append(
-		element('h2', '', 'Synthetic shape preview'),
-		element(
-			'p',
-			'panel-note',
-			'Generated from schema metadata. Sensitive excluded-by-default fields are omitted; no record data is used.',
-		),
-		element('pre', '', JSON.stringify(model.example, null, 2)),
-	);
-	detail.append(example);
-}
-
-function render() {
-	renderList();
-	renderDetail();
-	const visibleCount = state.payload.models.filter(matches).length;
-	counts.textContent = `${visibleCount}/${state.payload.counts.currentModels} models · ${state.payload.counts.fields} fields · ${state.payload.counts.indexes} indexes · ${state.payload.counts.temporaryShapes} temporary shapes`;
-}
-
-search.addEventListener('input', (event) => {
-	state.query = event.currentTarget.value.trim().toLocaleLowerCase('en');
-	render();
-});
-
-fetch('./catalogue.json')
-	.then((response) => {
-		if (!response.ok) throw new Error(`Catalogue request failed with ${response.status}`);
-		return response.json();
-	})
-	.then((payload) => {
-		state.payload = payload;
-		state.selectedCollection = payload.models[0]?.collection;
-		render();
-	})
-	.catch((error) => {
-		detail.replaceChildren(
-			element('p', 'empty-state', `The generated catalogue could not be loaded: ${error.message}`),
+	function open(collection, fromReader) {
+		const model = byCollection.get(collection) ?? byCollection.get('orders') ?? payload.models[0];
+		detail.replaceChildren();
+		const header = element(doc, 'header', 'model-heading');
+		const identity = element(doc, 'div');
+		identity.append(
+			element(doc, 'p', 'eyebrow', clusterLabels.get(model.cluster)),
+			element(doc, 'h2', '', model.collection),
+			element(doc, 'p', '', model.purpose),
 		);
+		header.append(identity, element(doc, 'code', 'source-path', model.source));
+		detail.append(header);
+		const loose = model.fields.filter((field) => field.temporaryShape).map((field) => field.path);
+		if (loose.length > 0) {
+			const warning = element(doc, 'section', 'limitation-panel');
+			warning.append(
+				element(doc, 'strong', '', 'Fields without a fixed shape'),
+				element(doc, 'span', '', loose.join(', ')),
+			);
+			detail.append(warning);
+		}
+		renderFields(model);
+		renderIndexes(model);
+		renderPointedAt(model);
+		renderUsedBy(model);
+		const example = panel('Example document');
+		example.append(
+			element(
+				doc,
+				'p',
+				'panel-note',
+				'Made from the field list alone. Fields that are not returned unless asked for are left out; no stored data is used.',
+			),
+			element(doc, 'pre', '', JSON.stringify(model.example, null, 2)),
+		);
+		drawLinks(model);
+		current = model.collection;
+		if (fromReader) {
+			location.hash = model.collection;
+			if (typeof detail.scrollIntoView === 'function') detail.scrollIntoView({ block: 'nearest' });
+		}
+		return current;
+	}
+
+	search.addEventListener('input', (event) => {
+		query = event.currentTarget.value.trim().toLocaleLowerCase('en');
+		filter();
 	});
+	search.addEventListener('keydown', (event) => {
+		const best = query ? bestMatch(payload.models, clusterLabels, query) : undefined;
+		if (event.key === 'Enter' && best) {
+			event.preventDefault();
+			open(best.collection, true);
+		}
+	});
+	doc.defaultView.addEventListener('hashchange', () => {
+		const wanted = decodeURIComponent(location.hash.slice(1));
+		if (wanted !== current) open(wanted, false);
+	});
+	filter();
+	open(decodeURIComponent(location.hash.slice(1)), false);
+	return { open };
+}
+
+startCatalogue(document, (url) => fetch(url), window.location);

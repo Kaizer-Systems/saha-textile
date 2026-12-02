@@ -24,12 +24,14 @@ import {
 	valueAxis,
 	type Words,
 } from './base';
+import { monthsOf } from './race';
 
 import type {
 	InsightAbroadResponse,
 	InsightAgeingResponse,
 	InsightBreakdownRow,
 	InsightProfitResponse,
+	InsightRange,
 	InsightRisingResponse,
 	InsightSeriesResponse,
 	InsightStockOutsResponse,
@@ -920,4 +922,166 @@ export function profitSteps(w: Words, data: InsightProfitResponse): Step[] {
 		{ name: w('ins_step_running'), value: -data.running, note: w('ins_step_running_note') },
 		{ name: w('ins_step_profit'), value: data.profit, total: true },
 	];
+}
+
+/* --------------------------------------- E15 kinds, month by month ---- */
+
+/** How many kinds E15 draws on their own; past these, the smaller kinds add up to "Other". */
+export const MONTH_KINDS = 8;
+
+/** What E15 counts in (X9): money, pieces, or each kind's share of its month. */
+export type MonthKindsUnit = 'money' | 'pieces' | 'share';
+
+/** One band of E15's stacked bars: a kind, or "Other" (key null), with its figure in each month. */
+export interface MonthKind {
+	key: string | null;
+	label: unknown;
+	values: number[];
+}
+
+/** E15's answer laid out for drawing. */
+export interface MonthKinds {
+	/** `YYYY-MM`: every month of the dates picked, a quiet one too. */
+	months: string[];
+	/** The bands from the bottom of each bar up: the kinds in name order, then "Other". */
+	kinds: MonthKind[];
+}
+
+/**
+ * E15's months and kinds, from a breakdown by month split by kind. The eight kinds that sold the most over the dates
+ * keep a band of their own; the smaller kinds, and sales no kind holds, add up to "Other". The bands are in name
+ * order, so a kind stays at the same height in the stack whatever the switch shows, with "Other" on top.
+ */
+export function monthKinds(range: InsightRange, rows: readonly InsightBreakdownRow[], lang: string): MonthKinds {
+	const months = monthsOf(range);
+	const at = new Map(months.map((month, index) => [month, index]));
+	const sold = new Map<string | null, MonthKind & { total: number }>();
+	for (const row of rows) {
+		const index = at.get(row.key);
+		if (index === undefined) continue;
+		const kind = sold.get(row.splitKey) ?? {
+			key: row.splitKey,
+			label: row.splitLabel,
+			values: months.map(() => 0),
+			total: 0,
+		};
+		kind.values[index] = (kind.values[index] as number) + row.value;
+		kind.total += row.value;
+		sold.set(row.splitKey, kind);
+	}
+	const named = [...sold.values()]
+		.filter((kind) => kind.key !== null)
+		.sort((a, b) => b.total - a.total || String(a.key).localeCompare(String(b.key)));
+	const unkinded = sold.get(null);
+	const rest = [...named.slice(MONTH_KINDS), ...(unkinded ? [unkinded] : [])];
+	const name = (kind: MonthKind) => nameIn(kind.label, lang) || String(kind.key);
+	const kept = named
+		.slice(0, MONTH_KINDS)
+		.sort((a, b) => name(a).localeCompare(name(b), lang))
+		.map(({ key, label, values }) => ({ key, label, values }));
+	const other = rest.length
+		? [
+				{
+					key: null,
+					label: null,
+					values: months.map((_, index) =>
+						rest.reduce((sum, kind) => sum + (kind.values[index] as number), 0),
+					),
+				},
+			]
+		: [];
+	return { months, kinds: [...kept, ...other] };
+}
+
+/** A band's name: the kind's own, or "Other". */
+export function monthKindName(kind: MonthKind, w: Words, lang: string): string {
+	return kind.key === null ? w('ins_other_kinds') : nameIn(kind.label, lang) || kind.key;
+}
+
+/** Each band's figures as drawn: money or pieces as they are, or each kind's per cent of its month's whole. */
+export function monthKindFigures(data: MonthKinds, unit: MonthKindsUnit): number[][] {
+	if (unit !== 'share') return data.kinds.map((kind) => kind.values);
+	const wholes = data.months.map((_, index) =>
+		data.kinds.reduce((sum, kind) => sum + (kind.values[index] as number), 0),
+	);
+	return data.kinds.map((kind) =>
+		kind.values.map((value, index) => {
+			const whole = wholes[index] as number;
+			return whole > 0 ? (value / whole) * 100 : 0;
+		}),
+	);
+}
+
+/** The first and last day of one month within the dates picked (the page may start or end mid-month). */
+export function monthWithin(month: string, range: InsightRange): InsightRange {
+	const year = Number(month.slice(0, 4));
+	const last = new Date(Date.UTC(year, Number(month.slice(5, 7)), 0)).getUTCDate();
+	const from = `${month}-01`;
+	const to = `${month}-${String(last).padStart(2, '0')}`;
+	return { from: from < range.from ? range.from : from, to: to > range.to ? range.to : to };
+}
+
+/**
+ * E15 (X9): the months as stacked bars, one band per kind, counted in money, pieces, or each kind's share of its month
+ * (every bar then reaches 100%). The kinds take their colours the way "What sells, by kind" gives them (the same
+ * colours whenever the shop sells eight kinds or fewer), and "Other" is the palette's grey. Each place in the stack is
+ * one series with a fixed id, empty when there are fewer kinds: the bands keep their places from one switch to the
+ * next, so every bar grows or shrinks to its new height rather than being redrawn, and a kind that leaves takes its
+ * band with it.
+ */
+export function kindsByMonth(t: ChartTokens, w: Words, data: MonthKinds, unit: MonthKindsUnit, lang: string): Option {
+	const colours = palette(
+		data.kinds.flatMap((kind) => (kind.key === null ? [] : [kind.key])),
+		t,
+	);
+	const figures = monthKindFigures(data, unit);
+	const name = (kind: MonthKind) => monthKindName(kind, w, lang);
+	const colour = (kind: MonthKind) => (kind.key === null ? t.ghost : (colours.get(kind.key) as string));
+	const shown = (value: number) =>
+		unit === 'share'
+			? `${Math.round(value * 10) / 10}%`
+			: unit === 'pieces'
+				? `${count(value)} ${w('ins_pcs')}`
+				: inr(value);
+	return base(t, {
+		grid: { left: 4, right: 8, top: 52, bottom: 4, containLabel: true },
+		legend: legend(t, { type: 'scroll', data: data.kinds.map(name) }),
+		tooltip: tip(t, {
+			trigger: 'axis',
+			axisPointer: { type: 'shadow' },
+			formatter: (points: Array<{ dataIndex: number }>) => {
+				const index = points[0]?.dataIndex ?? 0;
+				const bands = data.kinds
+					.map((kind, slot) => ({ kind, value: (figures[slot] as number[])[index] as number }))
+					.filter((band) => band.value > 0)
+					.reverse();
+				return `<div class="ins-tip-head">${escapeHtml(monthLabel(data.months[index] ?? '', w))}</div>${bands
+					.map((band) => tipRow(colour(band.kind), name(band.kind), shown(band.value)))
+					.join('')}`;
+			},
+		}),
+		xAxis: categoryAxis(t, { data: data.months.map((month) => monthLabel(month, w)) }),
+		yAxis: valueAxis(t, {
+			max: unit === 'share' ? 100 : null,
+			axisLabel: {
+				color: t.muted,
+				fontSize: 11,
+				formatter: (value: number) =>
+					unit === 'share' ? `${value}%` : unit === 'pieces' ? count(value) : inrShort(value),
+			},
+		}),
+		series: Array.from({ length: MONTH_KINDS + 1 }, (_, slot) => {
+			const kind = data.kinds[slot];
+			return {
+				id: `e15_${slot}`,
+				name: kind ? name(kind) : '',
+				type: 'bar',
+				stack: 'kinds',
+				barWidth: '58%',
+				itemStyle: { color: kind ? colour(kind) : t.ghost, borderColor: t.surface, borderWidth: 1 },
+				data: figures[slot] ?? [],
+				universalTransition: { enabled: true },
+			};
+		}),
+	});
 }

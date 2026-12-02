@@ -8,7 +8,14 @@ import {
 	busyHours,
 	colours,
 	kindRings,
+	kindsByMonth,
 	kindsShape,
+	MONTH_KINDS,
+	monthKindFigures,
+	monthKindName,
+	monthKinds,
+	type MonthKinds,
+	monthWithin,
 	newReturning,
 	payments,
 	profitSteps,
@@ -834,5 +841,170 @@ describe('profitSteps (E14)', () => {
 			{ name: 'ins_step_running', value: -30, note: 'ins_step_running_note' },
 			{ name: 'ins_step_profit', value: 450, total: true },
 		]);
+	});
+});
+
+describe('monthKinds (E15)', () => {
+	const kind = (month: string, key: string | null, label: string, value: number) =>
+		row(month, value, { splitKey: key, splitLabel: key === null ? null : label });
+
+	it('lays out every month of the dates, a quiet one too, with each kind in each month and nothing outside them', () => {
+		const laid = monthKinds(
+			{ from: '2026-09-15', to: '2026-11-10' },
+			[
+				kind('2026-09', 'k2', 'Tant', 50),
+				kind('2026-09', 'k1', 'Banarasi', 100),
+				kind('2026-11', 'k1', 'Banarasi', 300),
+				kind('2026-12', 'k1', 'Banarasi', 999),
+			],
+			'en',
+		);
+		expect(laid).toEqual({
+			months: ['2026-09', '2026-10', '2026-11'],
+			kinds: [
+				{ key: 'k1', label: 'Banarasi', values: [100, 0, 300] },
+				{ key: 'k2', label: 'Tant', values: [50, 0, 0] },
+			],
+		});
+	});
+
+	it('keeps the eight kinds that sold the most, in name order, and adds the rest and unfiled sales up as Other', () => {
+		const sold = [
+			['kA', 'Zari', 100],
+			['kB', 'Tant', 90],
+			['kC', 'Silk', 80],
+			['kD', '', 70],
+			['kE', 'Kantha', 60],
+			['kF', 'Jamdani', 50],
+			['kG', 'Baluchari', 40],
+			['kI', 'Linen', 30],
+			['kH', 'Garad', 30],
+			['kJ', 'Cotton', 10],
+		] as const;
+		const laid = monthKinds(
+			frame.range,
+			[...sold.map(([key, label, value]) => kind('2026-11', key, label, value)), kind('2026-11', null, '', 5)],
+			'en',
+		);
+		expect(laid.kinds).toHaveLength(MONTH_KINDS + 1);
+		// A tie goes to the first key: Garad (kH) stays, Linen (kI) folds; a kind without a name sorts by its key.
+		expect(laid.kinds.map((band) => band.key)).toEqual(['kG', 'kH', 'kF', 'kE', 'kD', 'kC', 'kB', 'kA', null]);
+		expect(laid.kinds.at(-1)).toEqual({ key: null, label: null, values: [45] });
+	});
+
+	it('names a band by its kind, its key, or Other', () => {
+		const named = words({ ins_other_kinds: 'Other' });
+		expect(monthKindName({ key: 'k1', label: { en: 'Banarasi', bn: 'বেনারসি' }, values: [] }, named, 'bn')).toBe(
+			'বেনারসি',
+		);
+		expect(monthKindName({ key: 'k1', label: '', values: [] }, named, 'en')).toBe('k1');
+		expect(monthKindName({ key: null, label: null, values: [] }, named, 'en')).toBe('Other');
+	});
+
+	it('gives money and pieces as they are, and each band as its per cent of the month, nothing for an empty month', () => {
+		const laid: MonthKinds = {
+			months: ['2026-10', '2026-11'],
+			kinds: [
+				{ key: 'k1', label: 'Banarasi', values: [30, 0] },
+				{ key: null, label: null, values: [10, 0] },
+			],
+		};
+		expect(monthKindFigures(laid, 'money')).toEqual([
+			[30, 0],
+			[10, 0],
+		]);
+		expect(monthKindFigures(laid, 'pieces')).toEqual([
+			[30, 0],
+			[10, 0],
+		]);
+		expect(monthKindFigures(laid, 'share')).toEqual([
+			[75, 0],
+			[25, 0],
+		]);
+	});
+
+	it('gives a month its own first and last day, cut to the dates picked', () => {
+		const range = { from: '2026-11-05', to: '2026-11-20' };
+		expect(monthWithin('2026-11', range)).toEqual(range);
+		expect(monthWithin('2026-10', { from: '2026-09-01', to: '2026-12-31' })).toEqual({
+			from: '2026-10-01',
+			to: '2026-10-31',
+		});
+		expect(monthWithin('2028-02', { from: '2028-01-01', to: '2028-12-31' }).to).toBe('2028-02-29');
+	});
+});
+
+describe('kindsByMonth (E15)', () => {
+	const laid: MonthKinds = {
+		months: ['2026-10', '2026-11'],
+		kinds: [
+			{ key: 'k1', label: 'Banarasi', values: [150_000, 0] },
+			{ key: 'k2', label: { en: 'Tant' }, values: [50_000, 40_000] },
+			{ key: null, label: null, values: [0, 10_000] },
+		],
+	};
+	const named = words({ ins_month_10: 'Oct', ins_month_11: 'Nov', ins_other_kinds: 'Other', ins_pcs: 'pcs' });
+	const series = (option: unknown) =>
+		at(option, 'series') as Array<{
+			id: string;
+			name: string;
+			stack: string;
+			data: number[];
+			itemStyle: { color: string };
+			universalTransition: { enabled: boolean };
+		}>;
+
+	it('stacks a band per kind in the colour What sells gives it, Other in grey, and keeps every place', () => {
+		const option = kindsByMonth(t, named, laid, 'money', 'en');
+		const bands = series(option);
+		const colours = palette(['k1', 'k2'], t);
+		expect(bands.map((band) => band.id)).toEqual(
+			Array.from({ length: MONTH_KINDS + 1 }, (_, slot) => `e15_${slot}`),
+		);
+		expect(bands.slice(0, 3).map((band) => band.name)).toEqual(['Banarasi', 'Tant', 'Other']);
+		expect(bands.slice(0, 3).map((band) => band.itemStyle.color)).toEqual([
+			colours.get('k1'),
+			colours.get('k2'),
+			t.ghost,
+		]);
+		expect(bands[0]?.data).toEqual([150_000, 0]);
+		expect(bands.every((band) => band.stack === 'kinds' && band.universalTransition.enabled)).toBe(true);
+		// The places without a kind stay, empty and nameless, so a kind that leaves takes its band with it.
+		expect(bands.slice(3).every((band) => band.name === '' && band.data.length === 0)).toBe(true);
+		expect(bands[3]?.itemStyle.color).toBe(t.ghost);
+		expect(at(option, 'legend.data')).toEqual(['Banarasi', 'Tant', 'Other']);
+		expect(at(option, 'xAxis.data')).toEqual(['Oct 26', 'Nov 26']);
+	});
+
+	it('counts in rupees, pieces, or shares that fill each month to 100%', () => {
+		const money = kindsByMonth(t, named, laid, 'money', 'en');
+		expect(at(money, 'yAxis.max')).toBeNull();
+		expect(fn(money, 'yAxis.axisLabel.formatter')(150_000)).toBe('₹1.5 L');
+		const pieces = kindsByMonth(t, named, laid, 'pieces', 'en');
+		expect(fn(pieces, 'yAxis.axisLabel.formatter')(1200)).toBe('1,200');
+		const share = kindsByMonth(t, named, laid, 'share', 'en');
+		expect(at(share, 'yAxis.max')).toBe(100);
+		expect(fn(share, 'yAxis.axisLabel.formatter')(40)).toBe('40%');
+		expect(series(share)[0]?.data).toEqual([75, 0]);
+		expect(series(share)[2]?.data).toEqual([0, 20]);
+	});
+
+	it('lists a month’s kinds in the tooltip from the top of the bar down, leaving out the kinds with nothing', () => {
+		const colours = palette(['k1', 'k2'], t);
+		const money = kindsByMonth(t, named, laid, 'money', 'en');
+		expect(fn(money, 'tooltip.formatter')([{ dataIndex: 1 }])).toBe(
+			`<div class="ins-tip-head">Nov 26</div>${tipRow(t.ghost, 'Other', '₹10,000')}${tipRow(colours.get('k2') as string, 'Tant', '₹40,000')}`,
+		);
+		const pieces = kindsByMonth(t, named, laid, 'pieces', 'en');
+		expect(fn(pieces, 'tooltip.formatter')([{ dataIndex: 0 }])).toContain('1,50,000 pcs');
+		const share = kindsByMonth(t, named, laid, 'share', 'en');
+		expect(fn(share, 'tooltip.formatter')([{ dataIndex: 0 }])).toContain('75%');
+		expect(fn(share, 'tooltip.formatter')([{ dataIndex: 0 }])).toContain('25%');
+	});
+
+	it('draws nothing to point at when there are no months', () => {
+		const none = kindsByMonth(t, named, { months: [], kinds: [] }, 'money', 'en');
+		expect(fn(none, 'tooltip.formatter')([])).toBe('<div class="ins-tip-head">ins_month_0 </div>');
+		expect(series(none).every((band) => band.data.length === 0)).toBe(true);
 	});
 });

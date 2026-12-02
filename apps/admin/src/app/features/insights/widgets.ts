@@ -50,9 +50,15 @@ import {
 	bestSellers,
 	busyHours,
 	colours,
+	kindsByMonth,
 	type KindShape,
 	kindRings,
 	kindsShape,
+	monthKindFigures,
+	monthKindName,
+	monthKinds,
+	type MonthKindsUnit,
+	monthWithin,
 	newReturning,
 	payments,
 	profitSteps,
@@ -110,6 +116,8 @@ export interface MarkTarget {
 	key: InsightFilterKey;
 	value: string;
 	name: string;
+	/** The mark's own dates when it is one month of the page's (E15), for Show these orders. */
+	range?: { from: string; to: string };
 }
 
 export type Readiness =
@@ -219,6 +227,12 @@ function shareTable(ctx: DrawContext, d: InsightBreakdownResponse): InsightTable
 			d.total > 0 ? ((row[row.length - 1] as number) / d.total) * 100 : 0,
 		]),
 	};
+}
+
+/** E15's view: Share % from its switch, else money or pieces from the answer on show (the old one while the new loads). */
+function monthKindsUnit(ctx: DrawContext, d: InsightBreakdownResponse): MonthKindsUnit {
+	if (ctx.local['unit'] === 'share') return 'share';
+	return d.measure === 'pieces' ? 'pieces' : 'money';
 }
 
 const TIME = new Set(['day', 'week', 'month', 'quarter', 'fy', 'weekday', 'hour']);
@@ -571,6 +585,53 @@ export const WIDGETS: readonly WidgetDef[] = [
 			columns: [col(w, 'ins_step'), col(w, 'ins_amount', 'money')],
 			rows: profitSteps(w, d).map((step) => [step.name.replace(/\n/g, ' '), step.value]),
 		}),
+	}),
+	def({
+		id: 'E15',
+		group: 'E',
+		path: 'breakdown',
+		kind: 'chart',
+		height: 320,
+		ready: 'ready',
+		empty: (d) => !d.rows.length,
+		toggles: [{ key: 'unit', options: ['money', 'pieces', 'share'] }],
+		params: ({ local }) => ({
+			dim: 'month',
+			split: 'kind',
+			measure: local['unit'] === 'pieces' ? 'pieces' : 'sales',
+			top: 60,
+		}),
+		option: (ctx, d) =>
+			kindsByMonth(ctx.t, ctx.w, monthKinds(d.range, d.rows, ctx.lang), monthKindsUnit(ctx, d), ctx.lang),
+		table: (ctx, d) => {
+			const view = monthKinds(d.range, d.rows, ctx.lang);
+			const unit = monthKindsUnit(ctx, d);
+			const figures = monthKindFigures(view, unit);
+			const kind: ColumnKind = unit === 'share' ? 'percent' : unit === 'pieces' ? 'number' : 'money';
+			return {
+				columns: [
+					col(ctx.w, 'ins_dim_month'),
+					...view.kinds.map((band) => ({ label: monthKindName(band, ctx.w, ctx.lang), kind })),
+				],
+				rows: view.months.map((month, index) => [
+					monthLabel(month, ctx.w),
+					...figures.map((values) => values[index] as number),
+				]),
+			};
+		},
+		// A band of one month: its kind (not "Other"), and that month's dates for Show these orders.
+		target: (ctx, d, pick) => {
+			const view = monthKinds(d.range, d.rows, ctx.lang);
+			const band = view.kinds[pick.seriesIndex];
+			const month = view.months[pick.dataIndex];
+			if (!band?.key || !month) return null;
+			return {
+				key: 'kind',
+				value: band.key,
+				name: monthKindName(band, ctx.w, ctx.lang),
+				range: monthWithin(month, d.range),
+			};
+		},
 	}),
 
 	/* ===================================================== Layer 2 · Deep dive ==== */
@@ -1263,6 +1324,7 @@ export const TAB_CARDS: Readonly<
 	],
 	sales: [
 		{ id: 'E2', span: 12 },
+		{ id: 'E15', span: 12 },
 		{ id: 'E3', span: 6 },
 		{ id: 'E12', span: 6 },
 		{ id: 'E10', span: 6 },

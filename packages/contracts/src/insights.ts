@@ -1109,7 +1109,7 @@ export type SaveInsightChartRequest = z.infer<typeof SaveInsightChartRequest>;
 export const InsightChartsResponse = z.object({ items: z.array(InsightSavedChart) });
 export type InsightChartsResponse = z.infer<typeof InsightChartsResponse>;
 
-/** Ready-made charts a board can hold, by widget id: E1–E14 Everyday, D1–D33 Deep dive. */
+/** Ready-made charts a board can hold, by widget id: E1–E15 Everyday, D1–D33 Deep dive. */
 export const INSIGHT_WIDGETS = [
 	'E1',
 	'E2',
@@ -1125,6 +1125,7 @@ export const INSIGHT_WIDGETS = [
 	'E12',
 	'E13',
 	'E14',
+	'E15',
 	'D1',
 	'D2',
 	'D3',

@@ -209,6 +209,24 @@ const registry = vi.hoisted(() => {
 			table: breakdownTable,
 		},
 		{
+			id: 'E15',
+			group: 'E',
+			path: 'breakdown',
+			kind: 'chart',
+			height: 320,
+			ready: 'ready',
+			toggles: [{ key: 'unit', options: ['money', 'pieces', 'share'] }],
+			params: () => ({ dim: 'month', split: 'kind' }),
+			option: bars,
+			table: breakdownTable,
+			target: (_ctx: DrawContext, d: Breakdown, pick: { dataIndex: number }) => {
+				const row = d.rows[pick.dataIndex];
+				return row
+					? { key: 'kind', value: row.key, name: row.label, range: { from: '2026-10-01', to: '2026-10-31' } }
+					: null;
+			},
+		},
+		{
 			id: 'D16',
 			group: 'C',
 			path: 'stock/sell-through',
@@ -1178,6 +1196,25 @@ describe('InsCard', () => {
 			component.openMarkMenu(pick({ dataIndex: 0 }));
 			expect(keys()).not.toContain('show_orders');
 		});
+
+		it('opens it on a kind and the one month its band stands for (E15)', async () => {
+			const {
+				card: component,
+				keys,
+				chooseFrom,
+				navigate,
+			} = await card({
+				widget: 'E15',
+				permissions: ['order.index'],
+				answers: { breakdown: { ...BREAKDOWN, range: { from: '2026-09-15', to: '2026-11-10' } } },
+			});
+			component.openMarkMenu(pick({ dataIndex: 0 }));
+			expect(keys()).toContain('show_orders');
+			await chooseFrom(pick({ dataIndex: 0 }), 'show_orders');
+			expect(navigate).toHaveBeenLastCalledWith(['/order'], {
+				queryParams: { from: '2026-10-01', to: '2026-10-31', kindId: 'saree', label: 'Saree' },
+			});
+		});
 	});
 
 	describe('a card whose answer failed to load', () => {
@@ -1204,6 +1241,13 @@ describe('InsCard', () => {
 			expect(component.plain('tells')).toBe('ins_e3_tells');
 			component.setLocal('unit', 'share');
 			expect(component.plain('do')).toBe('ins_e3_do_share');
+		});
+
+		it('keeps one pair of lines for every view of Kinds, month by month', async () => {
+			const { card: component } = await card({ widget: 'E15' });
+			component.setLocal('unit', 'share');
+			expect(component.plain('tells')).toBe('ins_e15_tells');
+			expect(component.plain('do')).toBe('ins_e15_do');
 		});
 
 		it('filters the page, and does not split, on a click that stands for a type', async () => {

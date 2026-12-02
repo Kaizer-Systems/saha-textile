@@ -5,6 +5,7 @@ import { StaleRevisionError } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { CategoryModel } from '../src/models/category.model';
 import { SiteSettingModel } from '../src/models/content-block.model';
 import { OrderModel } from '../src/models/order.model';
 import {
@@ -97,6 +98,7 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 			SupplierModel.deleteMany({ _id: ours }).exec(),
 			PriceZoneModel.deleteMany({ _id: ours }).exec(),
 			CouponModel.deleteMany({ _id: ours }).exec(),
+			CategoryModel.deleteMany({ _id: ours }).exec(),
 		]);
 		await disconnectMongo();
 	});
@@ -142,6 +144,42 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect(await ids({ state: 'WB', productId: `${P}prod` })).toEqual([placed.id]);
 		expect(await ids({ state: 'West Bengal', productId: `${P}prod` })).toEqual([placed.id]);
 		expect(await ids({ state: 'ZZ', productId: `${P}prod` })).toEqual([]);
+	});
+
+	it('filters the list and its counts by a kind of saree: a line filed under the kind or a category below it', async () => {
+		const category = (key: string, path: string[]) => ({
+			_id: `${P}${key}`,
+			name: { en: key },
+			slug: `${P}${key}`.toLowerCase(),
+			parentId: path.length > 1 ? `${P}${path.at(-2)}` : null,
+			path: path.map((part) => `${P}${part}`),
+		});
+		await CategoryModel.insertMany([
+			category('kind', ['kind']),
+			category('type', ['kind', 'type']),
+			category('elsewhere', ['elsewhere']),
+		]);
+		const withLines = async (key: string, lines: Array<Record<string, unknown>>) => {
+			const made = order(key);
+			await orders.create(made, null);
+			await OrderModel.updateOne({ _id: made.id }, { $set: { lines } }, { strict: false }).exec();
+			return made.id;
+		};
+		// Filed by its main category, a type under the kind.
+		const byType = await withLines('bytype', [{ productId: `${P}p1`, mainCategoryId: `${P}type` }]);
+		// No main category: its first category counts.
+		const byFirst = await withLines('byfirst', [{ productId: `${P}p2`, categoryIds: [`${P}kind`] }]);
+		// The main category wins over a later category of the kind.
+		await withLines('elsewhere', [
+			{ productId: `${P}p3`, mainCategoryId: `${P}elsewhere`, categoryIds: [`${P}elsewhere`, `${P}kind`] },
+		]);
+		const query = { filter: 'all', page: 1, pageSize: 10 } as const;
+		const ids = async (kindId: string) =>
+			(await orders.list({ ...query, kindId } as never)).orders.map((item) => item.id).sort();
+		expect(await ids(`${P}kind`)).toEqual([byFirst, byType].sort());
+		expect(await ids(`${P}type`)).toEqual([byType]);
+		expect(await ids(`${P}nokind`)).toEqual([]);
+		expect((await orders.counts({ ...query, kindId: `${P}kind` } as never))['all']).toBe(2);
 	});
 
 	it('finds nothing for unknown ids, numbers and keys', async () => {

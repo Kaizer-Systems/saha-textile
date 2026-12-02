@@ -411,6 +411,10 @@ const BREAKDOWN: Partial<Record<InsightWidget, InsightBreakdownResponse>> = {
 		row('red', { en: 'Red' }, 5_000, { swatch: '#c0392b' }),
 		row('blue', { en: 'Blue' }, 9_000),
 	]),
+	E15: breakdown('month', 'kind', [
+		row('2026-11', '2026-11', 90_000, { splitKey: 'k1', splitLabel: { en: 'Banarasi', bn: 'বেনারসি' } }),
+		row('2026-11', '2026-11', 10_000),
+	]),
 	D23: breakdown(
 		'state',
 		null,
@@ -542,6 +546,7 @@ describe('the widget registry', () => {
 			E11: breakdown('month', 'customerType', []),
 			E12: breakdown('payment', null, []),
 			E13: breakdown('colour', null, []),
+			E15: breakdown('month', 'kind', []),
 			D1: variant('sales/bridge', { previous: 0, current: 0 }),
 			D2: variant('sales/calendar', { days: [] }),
 			D3: variant('sales/season-wheel', { years: [] }),
@@ -917,6 +922,48 @@ describe('Layer 1 · Everyday', () => {
 			460_000,
 		]);
 		expect(table('E14').rows).toHaveLength(9);
+	});
+
+	it('E15 kinds, month by month: the months split by kind, in rupees, pieces or each kind’s share of its month', () => {
+		expect(params('E15', ctx({ local: { unit: 'money' } }))).toEqual({
+			dim: 'month',
+			split: 'kind',
+			measure: 'sales',
+			top: 60,
+		});
+		expect(params('E15', ctx({ local: { unit: 'pieces' } }))).toMatchObject({ measure: 'pieces' });
+		expect(params('E15', ctx({ local: { unit: 'share' } }))).toMatchObject({ measure: 'sales' });
+		expect(widget('E15').toggles?.[0]).toEqual({ key: 'unit', options: ['money', 'pieces', 'share'] });
+		expect(TAB_CARDS.sales.map((card) => card.id).slice(0, 2)).toEqual(['E2', 'E15']);
+		const money = table('E15', undefined, ctx({ local: { unit: 'money' }, w: (key) => `[${key}]` }));
+		expect(money.columns).toEqual([
+			{ label: '[ins_dim_month]', kind: 'text' },
+			{ label: 'Banarasi', kind: 'money' },
+			{ label: '[ins_other_kinds]', kind: 'money' },
+		]);
+		expect(money.rows).toEqual([['[ins_month_11] 26', 90_000, 10_000]]);
+		// While a pieces answer is on show, it is counted as pieces whatever was asked last.
+		const pieces = { ...(sampleFor('E15') as InsightBreakdownResponse), measure: 'pieces' as const };
+		expect(table('E15', pieces, ctx({ local: { unit: 'money' } })).columns[1]?.kind).toBe('number');
+		const share = table('E15', pieces, ctx({ local: { unit: 'share' } }));
+		expect(share.columns[1]?.kind).toBe('percent');
+		expect(share.rows).toEqual([['ins_month_11 26', 90, 10]]);
+		const drawn = option('E15', undefined, ctx({ local: { unit: 'share' } })) as {
+			series: Array<{ data: number[] }>;
+		};
+		expect(drawn.series[0]?.data).toEqual([90]);
+	});
+
+	it('E15: a band of one month stands for its kind and that month’s dates; Other and empty places for nothing', () => {
+		expect(target('E15', pick({ seriesIndex: 0, dataIndex: 0 }), undefined, ctx({ lang: 'bn' }))).toEqual({
+			key: 'kind',
+			value: 'k1',
+			name: 'বেনারসি',
+			range: { from: '2026-11-01', to: '2026-11-30' },
+		});
+		expect(target('E15', pick({ seriesIndex: 1, dataIndex: 0 }))).toBeNull();
+		expect(target('E15', pick({ seriesIndex: 5, dataIndex: 0 }))).toBeNull();
+		expect(target('E15', pick({ seriesIndex: 0, dataIndex: 3 }))).toBeNull();
 	});
 });
 

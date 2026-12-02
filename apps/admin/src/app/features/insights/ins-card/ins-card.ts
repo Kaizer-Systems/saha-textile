@@ -348,9 +348,10 @@ export class InsCard {
 		this.local.update((now) => ({ ...now, [key]: value }));
 	}
 
-	/** The plain-words line for the view on show: Share % has its own words. */
+	/** The plain-words line for the view on show: Best sellers' Share % has its own words. */
 	plain(part: 'tells' | 'do'): string {
-		return `ins_${this.key()}_${part}${this.choices()['unit'] === 'share' ? '_share' : ''}`;
+		const share = this.widget() === 'E3' && this.choices()['unit'] === 'share';
+		return `ins_${this.key()}_${part}${share ? '_share' : ''}`;
 	}
 
 	/** ▶ Play: one frame per month, the bars re-ranking each time; it stops on the last month. */
@@ -427,7 +428,10 @@ export class InsCard {
 		const items: InsMenuItem[] = [];
 		if (target?.key === 'product')
 			items.push({ key: 'open_product', icon: 'ri-shirt-line', label: 'ins_menu_open_product' });
-		if ((target?.key === 'product' || target?.key === 'state') && this.auth.permissions().includes('order.index'))
+		// Orders of a product or a State on the page's dates, or of a kind in one month (E15).
+		const orders =
+			target?.key === 'product' || target?.key === 'state' || (target?.key === 'kind' && !!target.range);
+		if (orders && this.auth.permissions().includes('order.index'))
 			items.push({ key: 'show_orders', icon: 'ri-shopping-bag-3-line', label: 'ins_menu_show_orders' });
 		if (target && this.state) {
 			items.push({ key: 'filter', icon: 'ri-filter-3-line', label: 'ins_menu_filter' });
@@ -548,15 +552,20 @@ export class InsCard {
 		}
 	}
 
-	/** The orders list, opened on the page's dates and the one product or State the mark stands for. */
+	/**
+	 * The orders list, opened on the mark's dates (its month, else the page's) and the one product, State or kind the
+	 * mark stands for.
+	 */
 	private showOrders(target: MarkTarget): void {
-		const range = (this.data.data() as { range?: { from: string; to: string } } | undefined)?.range;
+		const range = target.range ?? (this.data.data() as { range?: { from: string; to: string } } | undefined)?.range;
+		const scope =
+			target.key === 'product'
+				? { productId: target.value }
+				: target.key === 'kind'
+					? { kindId: target.value }
+					: { state: target.value };
 		void this.router.navigate(['/order'], {
-			queryParams: {
-				...(range ? { from: range.from, to: range.to } : {}),
-				...(target.key === 'product' ? { productId: target.value } : { state: target.value }),
-				label: target.name,
-			},
+			queryParams: { ...(range ? { from: range.from, to: range.to } : {}), ...scope, label: target.name },
 		});
 	}
 

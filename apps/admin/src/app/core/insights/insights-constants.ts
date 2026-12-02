@@ -131,6 +131,7 @@ export const WIDGETS: readonly InsightWidget[] = [
 	'E12',
 	'E13',
 	'E14',
+	'E15',
 	'D1',
 	'D2',
 	'D3',

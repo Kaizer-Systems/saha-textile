@@ -140,7 +140,7 @@ test.describe('Business Insights', () => {
 		await expect(page.locator('#ins_kind_level')).toBeVisible();
 	});
 
-	test('Best sellers plays month by month, What sells draws rings, and the builder names filters a source ignores', async ({
+	test('Best sellers plays month by month, kinds show their share of each month, What sells draws rings, and the builder names filters a source ignores', async ({
 		page,
 	}) => {
 		await page.goto(`${ADMIN}/insights/sales?preset=this_fy`);
@@ -153,6 +153,10 @@ test.describe('Business Insights', () => {
 		await expect(best.locator('#ins_race_play')).toBeVisible();
 		await best.locator('#ins_race_stop').click();
 		await expect(best.locator('#ins_race_stop')).toHaveCount(0);
+		const months = page.locator('#ins_e15');
+		await months.locator('#ins_e15_share').click();
+		await expect(months.locator('#ins_e15_share')).toHaveAttribute('aria-pressed', 'true');
+		await expect(months.locator('.ins-blank')).toHaveCount(0);
 		await page.locator('#ins_tab_products').click();
 		await cardsSettle(page);
 		const kinds = page.locator('#ins_e5');

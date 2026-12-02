@@ -89,6 +89,11 @@ describe('orders (v2 record)', () => {
 		});
 		expect(() => OrderListQuery.parse({ state: '' })).toThrow();
 	});
+
+	it('takes one kind of saree on the orders list', () => {
+		expect(OrderListQuery.parse({ kindId: ' cat_banarasi ' })).toMatchObject({ kindId: 'cat_banarasi' });
+		expect(() => OrderListQuery.parse({ kindId: '' })).toThrow();
+	});
 });
 
 describe('addresses (DEC-ADDRESS)', () => {

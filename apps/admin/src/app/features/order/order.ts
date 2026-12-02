@@ -46,8 +46,8 @@ const OPEN_COLUMNS: ITableColumn[] = [
 	{ title: 'ord_col_balance', dataField: 'balance', width: 180 },
 ];
 
-/** The narrowing an address can carry: the order date range, one product, one State. */
-export type OrderScope = Partial<Pick<OrderListQuery, 'from' | 'to' | 'productId' | 'state'>>;
+/** The narrowing an address can carry: the order date range, one product, one State, one kind of saree. */
+export type OrderScope = Partial<Pick<OrderListQuery, 'from' | 'to' | 'productId' | 'state' | 'kindId'>>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -55,7 +55,13 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export function scopeOf(params: ParamMap): OrderScope {
 	const day = (key: string) => (DAY.test(params.get(key) ?? '') ? (params.get(key) as string) : undefined);
 	const word = (key: string) => params.get(key)?.trim().slice(0, 64) || undefined;
-	const scope = { from: day('from'), to: day('to'), productId: word('productId'), state: word('state') };
+	const scope = {
+		from: day('from'),
+		to: day('to'),
+		productId: word('productId'),
+		state: word('state'),
+		kindId: word('kindId'),
+	};
 	return Object.fromEntries(Object.entries(scope).filter(([, value]) => value !== undefined));
 }
 
@@ -83,10 +89,10 @@ export class Order {
 	private readonly params = signal<Params>({});
 	/**
 	 * What an address like `/order?from=…&to=…&productId=…` narrows the list to (Insights › Show these orders): a date
-	 * range, one product, one State. The person can clear it; it is read once, when the page opens.
+	 * range, one product, one State, one kind. The person can clear it; it is read once, when the page opens.
 	 */
 	readonly scope = signal<OrderScope>(scopeOf(this.route.snapshot.queryParamMap));
-	/** The product's or State's name as Insights showed it, for the note only. */
+	/** The product's, State's or kind's name as Insights showed it, for the note only. */
 	private readonly scopeLabel = (this.route.snapshot.queryParamMap.get('label') ?? '').trim().slice(0, 80);
 
 	readonly query = injectAdminOrdersQuery(() => ({
@@ -173,7 +179,7 @@ export class Order {
 		});
 	}
 
-	/** The words of the note over the table: the dates, and that one product or State is picked. */
+	/** The words of the note over the table: the dates, and that one product, State or kind is picked. */
 	readonly scopeNote = computed(() => {
 		this.lang();
 		const scope = this.scope();
@@ -184,6 +190,8 @@ export class Order {
 			parts.push(this.transloco.translate('ord_scope_product', { name: this.scopeLabel || scope.productId }));
 		if (scope.state)
 			parts.push(this.transloco.translate('ord_scope_state', { state: this.scopeLabel || scope.state }));
+		if (scope.kindId)
+			parts.push(this.transloco.translate('ord_scope_kind', { name: this.scopeLabel || scope.kindId }));
 		return parts.length ? parts.join(' · ') : null;
 	});
 

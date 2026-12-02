@@ -62,6 +62,8 @@ export const OrderListQuery = z.object({
 	productId: z.string().trim().min(1).max(64).optional(),
 	/** Only orders delivered to this State, by the code the address holds (Insights › Show these orders). */
 	state: z.string().trim().min(1).max(64).optional(),
+	/** Only orders with a line of this kind of saree: the kind's category or one under it (Insights › Show these orders). */
+	kindId: z.string().trim().min(1).max(64).optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(15),
 });

@@ -136,6 +136,14 @@ describe('orders list page (ol02–ol04, oo01)', () => {
 		expect(other.page.scopeNote()).toBe('ord_scope_dates(…,2026-11-30) · ord_scope_state(WB)');
 	});
 
+	it('reads one kind of saree from the address, sends it, and names it by its label or its id', () => {
+		const { page } = render({ from: '2026-10-01', to: '2026-10-31', kindId: 'cat_banarasi', label: 'Banarasi' });
+		const query = (asked[asked.length - 1] as () => Record<string, unknown>)();
+		expect(query).toMatchObject({ from: '2026-10-01', to: '2026-10-31', kindId: 'cat_banarasi' });
+		expect(page.scopeNote()).toBe('ord_scope_dates(2026-10-01,2026-10-31) · ord_scope_kind(Banarasi)');
+		expect(render({ kindId: 'cat_banarasi' }).page.scopeNote()).toBe('ord_scope_kind(cat_banarasi)');
+	});
+
 	it('ignores a day that is not YYYY-MM-DD and empty words', () => {
 		expect(
 			scopeOf(convertToParamMap({ from: '01/11/2026', to: '2026-11-30', productId: '  ', state: 'WB' })),

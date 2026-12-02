@@ -41,6 +41,7 @@ import type { QueryFilter } from 'mongoose';
 
 import { toOrder } from '../mappers';
 import {
+	CategoryModel,
 	CouponModel,
 	CouponUseModel,
 	LedgerEntryModel,
@@ -145,8 +146,28 @@ const STATUS_BY_FILTER: Readonly<Record<string, readonly string[]>> = {
 	cancelled: ['cancelled', 'refunded'],
 };
 
-function baseOrderFilter(query: OrderListQuery): FilterQuery<OrderDoc> {
+/** A kind's categories: the kind itself and every category under it (each category's path runs root to self). */
+async function kindCategories(kindId: string | undefined): Promise<string[] | null> {
+	if (!kindId) return null;
+	const rows = await CategoryModel.find({ path: kindId }, { _id: 1 }).lean<Array<{ _id: string }>>().exec();
+	return rows.map((row) => row._id);
+}
+
+/**
+ * `kinds` (from `kindCategories`) keeps orders with a line in one of those categories, read the way Insights files a
+ * sale under a kind: the line's main category, or its first category when it names no main one.
+ */
+function baseOrderFilter(query: OrderListQuery, kinds: readonly string[] | null): FilterQuery<OrderDoc> {
 	const filter: FilterQuery<OrderDoc> = {};
+	if (kinds)
+		filter.lines = {
+			$elemMatch: {
+				$or: [
+					{ mainCategoryId: { $in: [...kinds] } },
+					{ mainCategoryId: null, 'categoryIds.0': { $in: [...kinds] } },
+				],
+			},
+		};
 	if (query.payment) filter.paymentStatus = query.payment;
 	if (query.channel) filter.channel = query.channel;
 	if (query.buyerKind) filter['buyer.kind'] = query.buyerKind;
@@ -275,7 +296,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	}
 
 	async list(query: OrderListQuery): Promise<{ orders: Order[]; total: number }> {
-		const filter = withListFilter(baseOrderFilter(query), query.filter);
+		const filter = withListFilter(baseOrderFilter(query, await kindCategories(query.kindId)), query.filter);
 		const skip = (query.page - 1) * query.pageSize;
 		const [docs, total] = await Promise.all([
 			OrderModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.pageSize).lean<OrderDoc[]>().exec(),
@@ -285,7 +306,7 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 	}
 
 	async counts(query: OrderListQuery): Promise<Record<string, number>> {
-		const base = baseOrderFilter(query);
+		const base = baseOrderFilter(query, await kindCategories(query.kindId));
 		const filters = ['all', 'needsAttention', 'partShipped', 'partDelivered', ...Object.keys(STATUS_BY_FILTER)];
 		const counts = await Promise.all(
 			filters.map((name) => OrderModel.countDocuments(withListFilter(base, name)).exec()),

@@ -71,7 +71,7 @@ const render = (
 			{ provide: QueryClient, useValue: client },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
 			{ provide: ACTIVE_LOCALE, useValue: 'en' },
-			{ provide: ConsentStore, useValue: { allows: () => options.functional ?? true } },
+			{ provide: ConsentStore, useValue: { allows: () => options.functional ?? true, boxOpen: signal(false) } },
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: TranslocoService, useValue: { translate: () => 'Product' } },
 			...(options.response ? [{ provide: RESPONSE, useValue: options.response }] : []),

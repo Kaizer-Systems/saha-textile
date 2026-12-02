@@ -25,6 +25,23 @@ test.describe('the buy bar', () => {
 		await expect(page.locator('.st-bar-list .st-bar-choice').first()).toBeVisible();
 		expect(problems.errors).toEqual([]);
 	});
+
+	test('waits while the cookie box asks, and shows as soon as it is answered', async ({ page, problems }) => {
+		// A first visit: the cookie box sits where the bar would, so the bar waits for the answer (buy bar brief 1A,
+		// owner 2 Dec 2026), and then follows its usual rule without needing a scroll.
+		await page.context().clearCookies();
+		await page.goto('/en/product/kurti-palazzo-set');
+		const answer = page.locator('#cookie_necessary_btn');
+		await expect(answer).toBeVisible();
+		await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+		await page.waitForTimeout(300);
+		await expect(page.locator('body')).not.toHaveClass(/stickyCart/);
+		await answer.click();
+		await expect(answer).toBeHidden();
+		await expect(page.locator('body')).toHaveClass(/stickyCart/);
+		await expect(page.locator('app-buy-bar .st-bar')).toBeVisible();
+		expect(problems.errors).toEqual([]);
+	});
 });
 
 test.describe('a set page', () => {

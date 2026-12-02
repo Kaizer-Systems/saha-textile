@@ -9,6 +9,7 @@ import {
 	effect,
 	inject,
 	signal,
+	untracked,
 	viewChild,
 } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
@@ -184,6 +185,11 @@ export class ProductDetail {
 		this.isBrowser = isPlatformBrowser(this.platformId);
 		// The buy bar's switch also runs after each render, so a phone or a short laptop window shows it from the start.
 		afterEveryRender(() => this.onScroll());
+		// …and again the moment the cookie box is answered, so the bar it held back shows without waiting for a scroll.
+		effect(() => {
+			this.consent.boxOpen();
+			untracked(() => this.onScroll());
+		});
 
 		this.route.params.subscribe((params) => this.slug.set(params['slug']));
 		this.route.queryParamMap?.subscribe((params) => this.variantSku.set(params.get('variant')));
@@ -408,7 +414,8 @@ export class ProductDetail {
 
 	/**
 	 * The buy bar's switch (theme `stickyCart`; brief P4, HX-1): whenever the page's own Add to cart is out of view,
-	 * above (scrolled past) or below (a tall product, a short window, or behind a phone's bottom menu).
+	 * above (scrolled past) or below (a tall product, a short window, or behind a phone's bottom menu). Never while the
+	 * cookie box waits for an answer: it sits where the bar would, covering its buttons (buy bar brief 1A, 2 Dec 2026).
 	 */
 	@HostListener('window:scroll')
 	@HostListener('window:resize')
@@ -418,7 +425,8 @@ export class ProductDetail {
 		if (!button) return;
 		document.body.classList.toggle(
 			'stickyCart',
-			showBuyBar(button.getBoundingClientRect(), window.innerWidth, window.innerHeight),
+			!this.consent.boxOpen() &&
+				showBuyBar(button.getBoundingClientRect(), window.innerWidth, window.innerHeight),
 		);
 	}
 

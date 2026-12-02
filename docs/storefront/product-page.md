@@ -4,7 +4,7 @@ wide: true
 description: How the shop's product page lays out its first screen on phones and laptops, the photo gallery, option looks and table, the measurement row, the buy bar and its sheets, and set pages with their piece rows, picks, optional pieces and set price.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-11-21'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-detail.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-box/buy-box.ts
@@ -84,8 +84,10 @@ which opens the same form in a pop-up (`MeasurementsSheet`). On phones the pop-u
 `BuyBar` takes the buy box as its `host` and draws the same state: one markup for every kind of product, changed by
 modifiers.
 
-- **When it shows**: on phones from the first screen; on laptops whenever the buy box's own buttons are out of view
-  (`showBuyBar`).
+- **When it shows**: whenever the buy box's own buttons are out of view, above or below, on phones and laptops alike
+  (`showBuyBar`; on phones the bottom menu's 72 px count as out of view). Never while the cookie box waits for an
+  answer: on phones it sits where the bar would and would cover its buttons. Once the shopper answers, the bar follows
+  its usual rule at once, without needing a scroll.
 - **Summary line**: the chosen option's photo, the name, then the price with MRP and % off, or the chosen options as
   chips ("Lavender ▾", "34 ▾"). A chip opens a short list above it with each value's stock; a sold-out value is
   greyed. Choosing there chooses through the page's own buttons, so page, bar and cart always agree.
@@ -94,6 +96,11 @@ modifiers.
 - **Sets**: "Complete set · N pieces", its state and Configure set, which opens the set's part in a sheet whose footer
   shows "Set price · N pieces" and Add set to cart. Closing the sheet keeps the choices.
 - **Metre fabric** shows the length box in place of the quantity; sold out shows Notify me.
+- **Touch targets**: every version passes WCAG 2.5.8 (AA, 24 × 24 px or enough space around): − and + are 26 px,
+  the action buttons 40 px tall, the rows in a chip's list 32–34 px. The chips are 24.8 px tall in English and 22.8 px
+  in বাংলা, which passes by its spacing (nothing else within a 24 px circle around each). The 2 px between an option
+  chip row and an add-on chip row is the closest such space, so any change to the chips' padding or gaps needs the
+  check again.
 
 The sheets (`AddonSheet`) host the page's own parts in the shop's pop-up, so a choice made in a sheet is the same
 choice on the page.

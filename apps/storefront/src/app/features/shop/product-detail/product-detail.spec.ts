@@ -20,6 +20,8 @@ const product = signal<unknown>(undefined);
 const pending = signal(true);
 const failure = signal<unknown>(null);
 const rails = signal<unknown>(undefined);
+/** The cookie box: open until the shopper answers it. */
+const boxOpen = signal(false);
 vi.mock('@data-access/queries/product.queries', () => ({
 	RELATED_PRODUCTS_KEY: ['related'],
 	injectProductBySlugQuery: (slug: () => string, variant: () => string) => {
@@ -72,7 +74,7 @@ const render = (
 			{ provide: QueryClient, useValue: client },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
 			{ provide: ACTIVE_LOCALE, useValue: 'en' },
-			{ provide: ConsentStore, useValue: { allows: () => options.functional ?? true } },
+			{ provide: ConsentStore, useValue: { allows: () => options.functional ?? true, boxOpen } },
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: TranslocoService, useValue: { translate: () => 'Product' } },
 			...(options.response ? [{ provide: RESPONSE, useValue: options.response }] : []),
@@ -100,6 +102,7 @@ afterEach(() => {
 	pending.set(true);
 	failure.set(null);
 	rails.set(undefined);
+	boxOpen.set(false);
 	localStorage.clear();
 	document.body.classList.remove('stickyCart');
 	document.querySelector('.scroll-button')?.remove();
@@ -453,6 +456,17 @@ describe('ProductDetail sticky bar', () => {
 		page.onScroll();
 		expect(document.body.classList.contains('stickyCart')).toBe(true);
 		document.querySelector('.scroll-button')?.remove();
+	});
+
+	it('waits while the cookie box is open, and shows as soon as it is answered (1A)', () => {
+		boxOpen.set(true);
+		const { page } = render();
+		button(-10);
+		page.onScroll();
+		expect(document.body.classList.contains('stickyCart')).toBe(false);
+		boxOpen.set(false);
+		TestBed.tick();
+		expect(document.body.classList.contains('stickyCart')).toBe(true);
 	});
 
 	it('shows only while the page buttons are out of view, phones included (HX-1)', () => {

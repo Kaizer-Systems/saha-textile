@@ -128,7 +128,7 @@ function renderDetail() {
 	const header = element('header', 'model-heading');
 	const identity = element('div');
 	identity.append(
-		element('p', 'eyebrow', `${model.context} · ${model.status}`),
+		element('p', 'eyebrow', model.context),
 		element('h2', '', model.collection),
 		element('p', '', model.purpose),
 	);

@@ -3,7 +3,7 @@ title: Accounts menu, lists and Overview
 description: Accounts › Overview, Day book, Sales and purchases and the Vouchers tabs; the period presets, chips, picks bar, one-PDF print and CSV export they share; the voucher form's Receipt, Payment, Contra and Journal tabs.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-24'
+last_verified: '2026-12-02'
 search_keywords: accounts overview day book vouchers tabs receipts payment vouchers contra journal credit notes debit notes refund vouchers self-invoices stock adjustments sales and purchases tax invoices purchase bills period presets financial year picks print export CSV voucher form contra deposit slip waiting for someone
 source_of_truth:
     - packages/contracts/src/accounts-lists.ts
@@ -22,7 +22,7 @@ source_of_truth:
 
 # Accounts menu, lists and Overview
 
-The Accounts menu opens with **Overview**, then **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **E-invoices**, **E-way bills** and **Periods and locks**. Cash and bank, GST, Fixed assets, Reports and Import join the menu as those parts are built.
+The Accounts menu lists **Overview**, **Day book**, **Sales and purchases**, **Vouchers**, **Ledgers**, **Bank accounts**, **Settlements**, **Shipping: charged and paid**, **GST returns**, **Input credit check (GSTR-2B)**, **GST reports**, **TDS payable**, **E-invoices**, **E-way bills**, **Rent and recurring entries**, **Fixed assets**, **Reports**, **Periods and locks** and **Import**. Cash has its own **Cash** menu.
 
 ## Overview
 
@@ -30,8 +30,8 @@ The Accounts menu opens with **Overview**, then **Day book**, **Sales and purcha
 
 | Card              | What it shows                                                                                 |
 | ----------------- | --------------------------------------------------------------------------------------------- |
-| Cash in hand      | Balance of every ledger under the cash group, with how many ledgers                           |
-| Bank              | Balance of the bank ledgers, with their names                                                 |
+| Cash in hand      | Balance of every ledger under the cash group, with how many ledgers (or cash boxes)           |
+| Bank              | Balance of the bank ledgers, with their names, and the cash on delivery couriers hold         |
 | Customers owe us  | Balance of the customers (debtors) group                                                      |
 | We owe suppliers  | Balance of the suppliers (creditors) group                                                    |
 | GST for the month | Output GST less input GST posted in the month; due on the 20th of the next month, or a credit |
@@ -39,7 +39,7 @@ The Accounts menu opens with **Overview**, then **Day book**, **Sales and purcha
 | Profit this year  | Income less expenses from 1 April of this financial year to today                             |
 | Stock at cost     | Balance of the stock-in-hand ledger, and stock in transit when there is any                   |
 
-Balances come from the posted vouchers (`LedgerService.balances`), found by group and ledger roles, so a renamed ledger still counts, and follow the locations the person may see. **Waiting for someone** lists voucher drafts, credit-note drafts, self-invoices due soon, stock adjustments waiting for approval and refund vouchers that failed, each with a link to the tab where it is worked on. The cash-box, bank-line and cash-on-delivery rows arrive with those parts of the books.
+Balances come from the posted vouchers (`LedgerService.balances`), found by group and ledger roles, so a renamed ledger still counts, and follow the locations the person may see. **Waiting for someone** lists voucher drafts, credit-note drafts, self-invoices due within 5 days, stock adjustments waiting for approval, refunds the gateway refused, cash sheets closed with a difference, expense claims waiting for approval, bank lines to match and gateway payments in no payout after 7 days, each with a link to the screen where it is worked on.
 
 ## The lists
 
@@ -50,7 +50,7 @@ Every list is one table on the shared admin table, read from the posted document
 - **Search** on the server, in each tab's own fields: number, party, order number, reference or narration.
 - **Totals** for the period under the table.
 - **Picks bar**: tick rows, then **Print** (one PDF of the picked documents, each from a new page, in the order picked, on the tab's document format) or **Export** (CSV of the picked rows). Drafts and documents with no print are left out of the PDF.
-- **Export CSV** at the top exports the whole period.
+- The **Export** menu at the top exports every row of the chip, period and search as CSV, Excel or PDF.
 - Row icons open the document and print it; a draft voucher opens in the voucher form.
 
 A stock adjustment's value at cost and the input tax it reversed show only to people who may see cost, as on its own page.
@@ -59,29 +59,29 @@ A stock adjustment's value at cost and the input tax it reversed show only to pe
 
 `/accounts/vouchers/<tab>`; `/accounts/vouchers` opens Receipts.
 
-| Tab               | Chips                                                               | Reads                                                                                 |
-| ----------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Receipts          | All · Against orders · On account · Refunded                        | Order payments with a receipt number, business receipts, receipts typed by hand       |
-| Payment vouchers  | All · Reverse charge · Supplier bills · Cancelled                   | Payment vouchers and payments typed by hand                                           |
-| Contra            | All                                                                 | Contra vouchers                                                                       |
-| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs and reversals on business accounts |
-| Credit notes      | All · Drafts · Waiting for the buyer · Issued · Cancelled           | Credit notes                                                                          |
-| Debit notes       | All                                                                 | Debit notes                                                                           |
-| Refund vouchers   | All · Refunded · Waiting for the gateway · Failed                   | Refund vouchers, including the shop's own ([Refund vouchers](./refund-vouchers.md))   |
-| Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))              |
-| Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                            |
+| Tab               | Chips                                                               | Reads                                                                                                                  |
+| ----------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Receipts          | All · Against orders · On account · Refunded                        | Order payments with a receipt number, business receipts, receipts typed by hand                                        |
+| Payment vouchers  | All · Reverse charge · Supplier bills · Cancelled                   | Payment vouchers and payments typed by hand; Supplier bills counts payments against purchase entries and expense bills |
+| Contra            | All                                                                 | Contra vouchers                                                                                                        |
+| Journal vouchers  | All · Set-offs · Reversals · ITC reversed                           | Journals, reversals, input-tax reversals, set-offs and reversals on business accounts                                  |
+| Credit notes      | All · Drafts · Waiting for the buyer · Issued · Cancelled           | Credit notes                                                                                                           |
+| Debit notes       | All                                                                 | Debit notes                                                                                                            |
+| Refund vouchers   | All · Refunded · Waiting for the gateway · Failed                   | Refund vouchers, including the shop's own ([Refund vouchers](./refund-vouchers.md))                                    |
+| Self-invoices     | All · Drafts · Due soon · Unpaid · Paid                             | Self-invoices ([Self-invoices and payment vouchers](./self-invoices.md))                                               |
+| Stock adjustments | All · Waiting for approval · Posted · Reversed, and a reason filter | Numbered stock adjustments                                                                                             |
 
 Draft vouchers (journal, receipt, payment, contra) show in their kind's tab with the status Draft and no number.
 
 ### Day book
 
-`/accounts/day-book` lists every voucher of the period by date, with chips All · Receipts · Refunds · Credit notes · Payments · Self-invoices · Journals · Stock adjustments, and the columns Date, Voucher, Number, Party, Against, Money in, Money out, Stock, By and Status. **Export for the CA** downloads it as CSV.
+`/accounts/day-book` lists every voucher of the period by date, with chips All · Receipts · Refunds · Credit notes · Payments · Self-invoices · Journals · Stock adjustments, and the columns Date, Voucher, Number, Party, Against, Money in, Money out, Stock, By and Status. The same **Export** menu downloads it.
 
 ### Sales and purchases
 
 `/accounts/sales-and-purchases/<tab>` has two tabs with their counts:
 
-- **Tax invoices**: chips All · Online · Staff orders · Business (with a GSTIN); status Issued, Part credited, Credited or Cancelled, worked out from the issued credit notes against each invoice; the e-invoice IRN and e-way bill number when there are any. The counter chip arrives with counter mode.
+- **Tax invoices**: chips All · Online · Staff orders · Counter · Business (with a GSTIN); status Issued, Part credited, Credited or Cancelled, worked out from the issued credit notes against each invoice; the e-invoice IRN and e-way bill number when there are any.
 - **Purchase bills**: chips All · Posted · Void.
 
 Both filter by location (Every location, or one).

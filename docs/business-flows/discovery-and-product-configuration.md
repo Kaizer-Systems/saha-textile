@@ -4,14 +4,21 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
     - apps/storefront/src/app/shared/ui/product-config
     - apps/api/src/catalog
     - packages/contracts/src/product.ts
-    - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
+    - packages/contracts/src/product-bundle.ts
+    - packages/contracts/src/bundle-rules.ts
+    - packages/contracts/src/product-relation.ts
+    - packages/core-domain/src/bundle
+    - packages/core-domain/src/catalog/go-live.ts
+    - packages/core-domain/src/catalog/badges.ts
+    - apps/api/src/catalog/bundles
+    - apps/api/src/catalog/stock-alerts.controller.ts
 ---
 
 # Discovery and product configuration
@@ -106,20 +113,32 @@ Variant rows exist only for `variation_axis` groups. Named add-ons belong to the
 - A variant may set its SKU, MRP, selling price, stock, images, shipping dimensions, barcode and HSN. An empty field inherits the product.
 - Title, description and SEO stay on the product.
 - A selling price cannot exceed the MRP, and a sale window cannot end before it starts.
+- A product cannot go live without an HSN code: a variant's own, the product's, or its main category's.
 
 A named add-on group must offer a base term, such as `No Design`, and default to it.
 
-## Bundles
+## Bundles (sets)
 
-A bundle is a product that resolves to separate component lines.
+A set is a product of type `bundle`, built in the admin's bundle builder (`apps/api/src/catalog/bundles`). It resolves to separate order lines: each piece is stocked, invoiced and taxed as itself, at its share of the set price. The set carries no stock, HSN or tax of its own. A set can never contain another set, or itself.
 
-| Bundle type            | Behaviour                                |
-| ---------------------- | ---------------------------------------- |
-| `fixed_kit`            | Every component ships. None are optional |
-| `choose_one_per_group` | The customer picks within each group     |
-| `optional_addons`      | The customer may add components          |
+`ProductBundle` holds:
 
-The price policy is `sum_components`, `fixed_bundle_price` or `discounted_components`. A fixed price is required for the second and refused for the others. A bundle cannot contain itself, and bundles do not nest.
+| Field         | Holds                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `levels`      | Up to 12 levels. A level has a `code`, a label, `take` (how many the shopper takes), its items (a product, an optional pinned variant, a quantity and an optional `priceInSetINR`) or a category source (`limit` newest live products), and a `priceMode` (`difference`, `included` or `own`). A level that holds no more products than it takes is fixed; one that holds more is a choice. |
+| `extras`      | Up to 20 optional extras outside the levels, ticked by the shopper. An extra cannot also be a piece. A price of 0 reads "Free".                                                                                                                                                                                                                                                             |
+| `pricing`     | A price method (`methodId`), the numbers it asks for (`params`), the set's own rules, how rules combine (`first` or `all`), `capAtSeparately` and `roundTo` (`none`, `one`, `ten`).                                                                                                                                                                                                         |
+| `saleWindow`  | An optional start and end; outside it the set cannot be bought.                                                                                                                                                                                                                                                                                                                             |
+| `styledPhoto` | An optional photo of the whole set, shown first.                                                                                                                                                                                                                                                                                                                                            |
+| `stock`       | The worked-out stock (`setsPossible`, `state`, the sold-out pieces and choices), saved whenever a piece's stock moves. A fixed piece that is sold out stops the set; a set with choices sells while one full combination remains.                                                                                                                                                           |
+
+**Price methods** are records, not code (`/admin/catalog/bundle-price-methods`). A method starts from a fixed price typed on the bundle or from the chosen pieces added up, then applies rules of the form "if conditions then actions, otherwise actions". Conditions read facts about the picks (`pieces.count`, `pieces.subtotal`, `pieces.separately`, `level.pick`, `extras.has`, `extras.count`, `pieces.onSale`, `date`); actions are `priceIs`, `priceIsPieces`, `percentOff`, `amountOff`, `makeExtraFree`, `makePickFree`, `requireExtra`, `limitLevel` and `hideItem`. The core engine reads these blocks, so a saved rule can do no more than the blocks allow.
+
+**Choices.** The shopper's choice (`BundleChoice`) holds the picks per level, the variant for items with none pinned, the extras ticked, and the free items picked for a piece.
+
+**Routes.** `GET /admin/catalog/products/:idOrSlug/bundle/builder`, `POST …/bundle/draft`, `PUT …/bundle/build` and `PUT …/bundle/details`; the price methods have `GET`, `POST`, `PUT` and `DELETE` under `/admin/catalog/bundle-price-methods`. Go Live runs the builder's checks. Warnings include a garment piece's share of the set price crossing the ₹2,500 GST line.
+
+In the cart, a set's pieces, free items and extras sit beneath its line. Coupons and sale events treat sets through their own **Sets (bundles)** switch.
 
 ## Related products
 
@@ -150,7 +169,7 @@ product id
 
 Quantity applies after identity matching and is subject to stock.
 
-A product sold by the metre takes its quantity in whole tenths of a metre (2.5 m is 25). The shop starts at the product's shortest cut (1.0 m unless set), steps by 0.5 m, snaps a typed length to the nearest 0.1 m and says so, and refuses a length below the shortest cut or above what is free to sell. Its price is per metre: the line total is the price × metres, rounded to the paisa, with add-ons charged once per line. A metre line counts once in the bag, whatever its length. A cut that would leave a scrap shorter than the shortest cut is still allowed; what the shop should do then is an open owner question (`DEC-METRE-SCRAP`).
+A product sold by the metre takes its quantity in whole tenths of a metre (2.5 m is 25). The shop starts at the product's shortest cut (1.0 m unless set), steps by 0.5 m, snaps a typed length to the nearest 0.1 m and says so, and refuses a length below the shortest cut or above what is free to sell. Its price is per metre: the line total is the price × metres, rounded to the paisa, with add-ons charged once per line. A metre line counts once in the bag, whatever its length. A cut that would leave a scrap shorter than the shortest cut is allowed.
 
 Catalogue option, add-on, attribute and taxonomy labels are data, and the storefront renders them as returned. Interface text such as "View all" uses Transloco keys.
 
@@ -158,7 +177,7 @@ Catalogue option, add-on, attribute and taxonomy labels are data, and the storef
 
 - The storefront shows returned display values and performs immediate interaction checks.
 - Canonical price, sale price, promotion eligibility, add-on prices, bundle totals, tax basis and stock belong to the server.
-- A card shows one price only when every counted variant shares the same selling price and MRP. Otherwise it shows a range.
+- A category card's **Add** opens the options popup for a product with variants or add-ons. A card shows one price only when every counted variant shares the same selling price and MRP. Otherwise it shows a range.
 - Draft, disabled and discontinued products do not appear in public catalogue reads. The API enforces this for lists and direct reads.
 
 ## Failure and edge cases
@@ -170,7 +189,7 @@ Catalogue option, add-on, attribute and taxonomy labels are data, and the storef
 | Variant does not exist              | Disable the combination and keep prior valid selections                                  |
 | Required add-on missing             | Keep the product visible and block add-to-cart with a field message                      |
 | Measurement required                | Render data-defined fields and validate them                                             |
-| Variant sold out                    | Offer **Notify me**                                                                      |
+| Variant sold out                    | Offer **Notify me** (`POST /catalog/products/:idOrSlug/stock-alerts`)                    |
 | Currency changed                    | Refetch server-computed prices                                                           |
 | Metre length below the shortest cut | Show the shortest cut in red and turn Buy now and Add to cart off                        |
 | Shortest cut raised after adding    | The cart keeps the line, marks it below the shortest cut, and leaves it out of the total |

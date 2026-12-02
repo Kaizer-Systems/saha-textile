@@ -1,9 +1,9 @@
 ---
 title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
-status: scaffolded
+status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -50,7 +50,9 @@ Saving the company profile or a GST registration writes one edit log row (retent
 
 ## Feature switches
 
-Settings › Features lists each switch with what it opens and how many records use it (accounts brief J3). A switch can't be switched off while its count is above nought, refused as `feature_in_use:<key>`. The counts come from where each record is kept: active locations once there are two or more, active stores, businesses that buy from us, PayPal payments received, cash on delivery still to come in, issued self-invoices, assets not disposed of, staff who haven't left, TDS deducted and not reversed, and tax invoices issued. The page writes each count with what it counts ("14 employees", "1 store") and "Off" for a switch that is off. Each save that changes a switch writes one edit log row.
+Settings › Features lists each switch (**Feature**, **On**, **Opens**, **In use**). A switch that needs another on first (Stores needs Locations; Provident fund, ESI, Bonus, Gratuity and Labour welfare fund need Payroll) says so under its name. A switch can't be switched off while its count is above nought, refused as `feature_in_use:<key>`. The counts come from where each record is kept: active locations once there are two or more, active stores, businesses that buy from us, PayPal payments received, cash on delivery still to come in, issued self-invoices, assets not disposed of, staff who haven't left, TDS deducted and not reversed, and tax invoices issued. The page writes each count with what it counts ("14 employees", "1 store") and "Off" for a switch that is off. Each save that changes a switch writes one edit log row.
+
+Payroll follows the switches for Provident fund, ESI, Labour welfare fund, Bonus and Gratuity: a scheme that is off is neither deducted, provided nor posted ([Payroll rules](./payroll-rules.md)).
 
 ## Convert
 
@@ -79,15 +81,15 @@ The screens: Settings › Accounts templates has **Roles**, **Import** and **New
 
 ## Starter packs
 
-The library ships these starter templates, each marked for CA review and listed for the CA in `tax-compliance-questionnaire-round-3.mdx` (`packages/core-domain/src/templates/starter-packs.ts`):
+The library ships these starter templates, each marked for CA review (`packages/core-domain/src/templates/starter-packs.ts`):
 
-- each kind's chart gains its own items in a new version: a proprietorship's interest on capital and family loans; a firm's and an LLP's partners' drawings, loans from partners and an appropriation group with interest on capital and remuneration (an LLP also gains reserves and surplus); a company's securities premium, general reserve, dividend payable, tax provision and expense, deferred tax, directors' sitting fees and loans, and CSR;
+- each kind's chart gains its own items in a later version: a proprietorship's interest on capital and family loans; a firm's and an LLP's partners' drawings, loans from partners and an appropriation group with interest on capital and remuneration (an LLP also gains reserves and surplus); a company's securities premium, general reserve, dividend payable, tax provision and expense, deferred tax, directors' sitting fees and loans, and CSR;
 - `RS-TDS`: TDS sections, each under its 1961 number until 31 March 2026 and section 393 of the 2025 Act from 1 April 2026, with their rates and limits;
 - `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits;
 - `RS-DUE`: GST return due dates; version 2 adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6 (see [GST returns](./gst-returns.md));
-- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 (from 30 November 2026) lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 listed only named ledgers, so these were in the profit but on no line above it. The balance sheets' version 4 (from 1 December 2026, brief 26 revision 8) add each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines.
+- statements: `RP-NCE-PL` and `RP-NCE-BS-PROP` / `RP-NCE-BS-FIRM` (non-corporate), `RP-APPROP` (firms and LLPs), `RP-LLP-BS` and `RP-LLP-PL`, `RP-SCH3-BS` and `RP-SCH3-PL` (private limited and one person company). `RP-SCH3-PL` version 2 lists payroll's expense heads under employee benefits by their roles (`payroll_salaries`, `employer_pf`, `employer_esi`, `employer_lwf`, `gratuity_expense`, `bonus_expense`), and adds staff reimbursements, composition tax, the petty expense heads, theft and counterfeit losses, transit loss and bad debts to other expenses; version 1 listed only named ledgers, so these were in the profit but on no line above it. The balance sheets' version 4 adds each payment gateway's own clearing (roles `gateway_clearing_ccavenue`, `gateway_clearing_razorpay`, `gateway_clearing_paypal`) to other current assets, on top of version 3's wallet and disputes lines; version 5 adds the payment methods' clearing (below).
 
-A library started earlier receives the new templates as they ship and the new chart versions as updates to install. Every starter passes the checks a person's publish would face (`templates-starter-packs.test.ts`).
+A library that already exists receives each starter template it lacks, and each newer chart version as an update to install. Every starter passes the checks a person's publish would face (`templates-starter-packs.test.ts`).
 
 ## Report templates
 
@@ -104,7 +106,7 @@ Two checks keep a statement from silently falling short:
 
 ## Roles
 
-Accounts › Roles lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
+Settings › Accounts templates › **Roles** (`/setting/accounts-templates/roles`) lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
 
 ## Versions
 
@@ -113,11 +115,26 @@ A template keeps every version. Each has a `validFrom` and optional `validTo` da
 - `latestVersion(template)`: the newest version.
 - `versionOn(template, day)`: the newest version in force on a day, or none.
 
-The shared chart is at version 9 (1 Dec 2026): it adds the group **Money on its way to the bank** under current assets, where each payment method's and gateway's clearing is made (brief 26 revision 9). The four balance sheets are at version 5: other current assets read that group, ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the update sits in Current assets); `payment_method_clearing` is a first-use role.
+`CH-COMMON` is at version 11. Each version adds to the one before:
+
+| Version | Adds                                                                                                                     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 2       | the expense ledgers the reverse-charge list posts to                                                                     |
+| 3       | the petty expense heads and the ledgers cash differences and staff claims post to                                        |
+| 4       | transit loss, or a claim on the carrier, for a piece lost between locations                                              |
+| 5       | where a bank's interest goes, and the other side of opening balances typed in one by one                                 |
+| 6       | the shop wallet, a current liability                                                                                     |
+| 7       | what payment gateways hold back in disputes, what customers owe after a lost dispute, and bad debts written off          |
+| 8       | the wallet ledger named **Customer wallet balances**                                                                     |
+| 9       | the group **Money on its way to the bank** under current assets, where each payment method's and gateway's clearing sits |
+| 10      | Advances to suppliers, Prepaid expenses and TDS receivable under Loans and advances                                      |
+| 11      | PayPal mark-up refunded, under indirect expenses                                                                         |
+
+The four balance sheets are at version 5: other current assets read the group **Money on its way to the bank** ledger by ledger, and the role `payment_method_clearing` (a method clearing made before the group existed sits in Current assets). `payment_method_clearing` is a first-use role.
 
 ### Updates
 
-A newer version than the one installed shows as **Installed · update vN** in the library and is never installed by itself (AT-D5). Opening it shows what it changes (`versionChanges`: added, removed, renamed and changed items, entries or lines) and the company's own changes it keeps (`keptChanges`: a group or ledger the company renamed, and a role, or a rule set entry's expense, that goes to a ledger of the company's own). **Install from <day>** records the version; for a chart it first adds the groups and ledgers the books lack, by key (`chartInstallPlan`): nothing the company has is renamed, moved or removed, and a new ledger gives up any role someone in the books already plays. Documents dated before the version's first day keep the rule they were made with. Each install is in the edit log (`accounts.template.install`, with the versions before and after and what was added). The rules are in `packages/core-domain/src/templates/update-rules.ts`; the service is `apps/api/src/ledger/template-updates.ts`.
+A newer version than the one installed shows as **Installed · update vN** in the library and is never installed by itself. Opening it shows what it changes (`versionChanges`: added, removed, renamed and changed items, entries or lines) and the company's own changes it keeps (`keptChanges`: a group or ledger the company renamed, and a role, or a rule set entry's expense, that goes to a ledger of the company's own). **Install from** _day_ records the version; for a chart it first adds the groups and ledgers the books lack, by key (`chartInstallPlan`): nothing the company has is renamed, moved or removed, and a new ledger gives up any role someone in the books already plays. Documents dated before the version's first day keep the rule they were made with. Each install is in the edit log (`accounts.template.install`, with the versions before and after and what was added). The rules are in `packages/core-domain/src/templates/update-rules.ts`; the service is `apps/api/src/ledger/template-updates.ts`.
 
 ## Installing the books
 
@@ -140,8 +157,8 @@ The library row for each template says which version is installed and whether a 
 | `PUT /admin/accounts/templates/:code/draft`         | Save draft                                                                 | `accounts_template.edit` |
 | `GET /admin/accounts/templates/:code/changes`       | what the draft changes from the newest version                             | `accounts.index`         |
 | `POST /admin/accounts/templates/:code/publish`      | Publish the draft as the next version                                      | `accounts_template.edit` |
-| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books (AT6)                            | `accounts.index`         |
-| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes and what is kept (AT7)                    | `accounts.index`         |
+| `GET /admin/accounts/templates/:code/preview?asAt=` | a report template on this company's books                                  | `accounts.index`         |
+| `GET /admin/accounts/templates/:code/update`        | a newer version, what it changes and what is kept                          | `accounts.index`         |
 | `POST /admin/accounts/templates/:code/install`      | install that version (`{ version }`, the one shown)                        | `accounts_template.edit` |
 | `GET /admin/accounts/roles`                         | roles in this company's books                                              | `accounts.index`         |
 | `PUT /admin/accounts/roles/:key`                    | point a ledger role at another ledger (super admin)                        | `accounts_template.edit` |

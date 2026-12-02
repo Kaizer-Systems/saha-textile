@@ -3,7 +3,7 @@ title: Self-invoices and payment vouchers
 description: Reverse-charge supplies from unregistered suppliers (Rule 47A self-invoice within 30 days), payment vouchers for every payment to a supplier (Rule 52), the RS-RCM rule set they read, their postings and lists.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: self-invoice reverse charge RCM rule 47A rule 52 payment voucher PV SI unregistered supplier shop rent GTA advocate RS-RCM SAC input GST reverse charge payable supplier payment
 source_of_truth:
     - packages/contracts/src/self-invoices.ts
@@ -38,7 +38,7 @@ The "What" choices are the [accounts template](./accounts-templates.md) `RS-RCM`
 
 These starter entries are marked for CA review. A self-invoice keeps a copy of the entry it used (`rule`, with the template code and version), so a later version never changes it.
 
-The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds Legal and professional fees, Security services, Advertising and sponsorship and Freight inward; `CH-PVT` and `CH-OPC` add Directors' remuneration). New books are installed from version 2. Books installed from version 1 see version 2 as an update; until it is installed, issuing against an entry whose expense ledger is missing is refused with `voucher_problem:role_not_mapped:<role>`.
+The expense ledgers come with version 2 of the chart templates (`CH-COMMON` adds Legal and professional fees, Security services, Advertising and sponsorship and Freight inward; `CH-PVT` and `CH-OPC` add Directors' remuneration). New books are installed from the newest version. Books installed from version 1 see version 2 as an update; until it is installed, issuing against an entry whose expense ledger is missing is refused with `voucher_problem:role_not_mapped:<role>`.
 
 ## Self-invoice
 
@@ -77,7 +77,7 @@ Every payment to a supplier gets a payment voucher (`PV/26-27/000007`), made wit
 
 ### TDS on the voucher's print
 
-When TDS was deducted with the payment (any voucher: a self-invoice's, a purchase entry's or an expense bill's), its print adds two rows above the amount paid: **Bill amount** (what the payment settles: the amount paid plus the TDS) and **TDS deducted**, with the section, its name, the rate and the base it was worked on, for example `₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00`. The rows come from the deduction kept with the payment (`tdsDeductions`, under the voucher, or under the supplier payment for a purchase entry). A payment without TDS prints as before, since empty fields are left out. Settings › Document formats offers the two rows as fields of the payment block; data migration `0017-payment-voucher-tds-fields` adds them to every payment voucher format already stored, at the top of the block, and leaves the rest of each format as it was.
+When TDS was deducted with the payment (any voucher: a self-invoice's, a purchase entry's or an expense bill's), its print adds two rows above the amount paid: **Bill amount** (what the payment settles: the amount paid plus the TDS) and **TDS deducted**, with the section, its name, the rate and the base it was worked on, for example `₹800.00 · s.393 Contractor, others (2%) on ₹40,000.00`. The rows come from the deduction kept with the payment (`tdsDeductions`, under the voucher, or under the supplier payment for a purchase entry). A payment without TDS prints without them, since empty fields are left out. Settings › Document formats offers the two rows as fields of the payment block.
 
 ### Cancelling a payment voucher
 
@@ -92,28 +92,30 @@ A supplier's page (Purchases › Suppliers) lists their self-invoices and the pa
 
 ## Screens
 
-- Accounts › Self-invoices (A7): chips All, Drafts, Due soon (drafts still inside the 30 days), Unpaid, Paid, each counted; period and search (number, supplier, what); the 30-day clock; Record a reverse-charge supply.
-- Record a reverse-charge supply (D2), and a self-invoice's page (D3) with Print, Record payment, Cancel, its payment vouchers, edit log and what it changed.
-- Accounts › Payment vouchers (A6): chips All, Reverse charge, Supplier bills, Cancelled; period and search; view, print, Export CSV.
+- Accounts › Self-invoices: chips All, Drafts, Due soon (drafts still inside the 30 days), Unpaid, Paid, each counted; period and search (number, supplier, what); the 30-day clock; Record a reverse-charge supply.
+- Record a reverse-charge supply, and a self-invoice's page with Print, Record payment, Cancel, its payment vouchers, files, edit log and what it changed.
+- Accounts › Payment vouchers: chips All, Reverse charge, Supplier bills, Cancelled; period and search; view, print, Export CSV.
 - A payment voucher's page with its print and edit log.
 
 ## API
 
 | Method and path                                                     | Purpose                                        | Permission         |
 | ------------------------------------------------------------------- | ---------------------------------------------- | ------------------ |
-| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | A7 list with counts                            | `accounts.index`   |
+| `GET /admin/accounts/self-invoices?from=&to=&search=&filter=&page=` | list with counts                               | `accounts.index`   |
 | `GET /admin/accounts/self-invoices/form?receivedOn=`                | suppliers without a GSTIN, the list, our State | `accounts.index`   |
 | `POST /admin/accounts/self-invoices`, `PUT …/:id`, `DELETE …/:id`   | drafts                                         | `accounts.post`    |
 | `POST /admin/accounts/self-invoices/:id/issue`                      | issue                                          | `accounts.post`    |
 | `POST /admin/accounts/self-invoices/:id/pay`                        | pay, with its voucher                          | `purchase.payment` |
 | `POST /admin/accounts/self-invoices/:id/cancel`                     | cancel (super admin)                           | `accounts.post`    |
 | `GET …/self-invoices/:id`, `…/log`, `…/pdf`, `…/payment-vouchers`   | read                                           | `accounts.index`   |
-| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | A6 list and one voucher                        | `accounts.index`   |
+| `GET /admin/accounts/payment-vouchers?…`, `…/:id`, `…/log`, `…/pdf` | list and one voucher                           | `accounts.index`   |
 | `POST /admin/accounts/payment-vouchers/:id/cancel`                  | cancel a voucher (super admin)                 | `purchase.payment` |
 | `POST /admin/purchases/entries/:id/pay-with-voucher`                | a purchase entry's payment with its voucher    | `purchase.payment` |
 | `GET /admin/purchases/entries/:id/payment-vouchers`                 | its vouchers                                   | `purchase.index`   |
 
 Refusals travel as coded issues: `supplier_has_gstin`, `not_on_reverse_charge_list`, `received_in_future`, `self_invoice_not_draft`, `self_invoice_changed`, `self_invoice_not_issued`, `self_invoice_paid`, `self_invoice_needs_a_location`, `self_invoice_needs_a_gstin`, `overpayment`, `paid_in_future`, `paid_before_self_invoice`, `payment_needs_a_bank_ledger`, `payment_choose_bank_ledger`, `only_super_admin`, `month_filed`, `payment_not_recorded`, `payment_voucher_cancelled`, `month_locked`, `voucher_problem:role_not_mapped:<role>`.
+
+A self-invoice keeps up to 20 files beside it, such as the supplier's papers (`GET` and `POST /admin/accounts/self-invoices/:id/attachments`, with the whole new list). A payment voucher against a bill from abroad keeps the foreign amount and rate charged (`foreign`), the exchange gain or loss (`exchangeINR`) and a remittance record (`remittance`: Form 15CA's acknowledgement, the CA's 15CB certificate from the media library, or that neither was needed); see [Expense bills](./expense-bills.md).
 
 ## Collections
 

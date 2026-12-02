@@ -4,7 +4,7 @@ wide: true
 description: Adding, switching and removing languages for the admin and the shop, the rules the API applies, the to-do counts, the 301s for a language the shop stops showing, and the 30-day reminder before stored text is erased.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-17'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/language.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -29,7 +29,7 @@ Settings › Languages (`/setting/languages`) holds every language the shop and 
 | Shop   | The shop shows it at `/xx/…`, in its language menu, in the sitemap and in Google alternates. The badge reads **Draft** (never shown since it was added), **On** or **Off**.     |
 | To do  | Everything still empty in the language that stops the shop showing it. The red count opens the list by area; each line's **Open** shows that list filtered to the missing text. |
 
-The page and every change need `language.manage`, which only the Administrator role holds at first. Every signed-in admin reads the working list (`GET /admin/languages`), because every form shows every added language.
+The page and every change need `language.manage`, which the Administrator role holds by default. Every signed-in admin reads the working list (`GET /admin/languages`), because every form shows every added language.
 
 ## Writing a language's text (the Admin switch)
 
@@ -39,7 +39,7 @@ The Admin switch is only about the admin's own words. Writing a language's text 
 
 Every word the apps show that is not stored in the database ships as one file per language per app: `apps/admin/public/assets/i18n/xx.json` and `apps/storefront/public/assets/i18n/xx.json`, checked by `pnpm check:i18n-parity`. The API's build records which languages both apps ship (`dist/shipped-languages.json`, written by `write-language-manifest.ts` from the same commit; on a developer's Mac the API reads the files directly). The legal pages are counted from the database (Admin › Pages), with every other area.
 
-So a new language takes two steps:
+Adding a language takes two steps:
 
 1. A release brings its files for both apps.
 2. **Add a language** offers it; languages shipped in one app only show as "Not in this release yet".
@@ -67,7 +67,7 @@ Every change writes an audit row (`language.add`, `language.admin.switch`, `lang
 `GET /admin/languages/:code/todo` answers one line per area:
 
 - **Files from the release**: shop menu and button text, admin menu and button text. The admin's own words never stop the shop; they decide only the Admin switch.
-- **Text written in the admin**, counted only for what the shop shows: live products (title, both descriptions, search text, every option and value name, the delivery line once English has one), options and values, categories, photos the website uses (alt text in every language; a title or caption once English has one), active banners, live blog posts, categories and tags, published launches and sales, active stores, live FAQs, live search words, add-on templates, the four legal pages (Title and Content, written in Admin › Pages), and the Page Builder: each page's own search title, description and main heading (Page settings), and every word of the layouts the shop shows now or is scheduled to show (section titles, picture words and alt text), checked by the builder's own rules; a layout that has ended does not count. Its to-do line opens Store Front › Page Builder.
+- **Text written in the admin**, counted only for what the shop shows: live products and the level names of their bundles (title, both descriptions, search text, every option and value name, the delivery line once English has one), options and values, categories, photos the website uses (alt text in every language; a title or caption once English has one), active banners, live blog posts, categories and tags, published launches and sales, active stores, live FAQs, live search words, add-on templates, the four legal pages (Title and Content, written in Admin › Pages), and the Page Builder: each page's own search title, description and main heading (Page settings), and every word of the layouts the shop shows or is scheduled to show (section titles, picture words and alt text), checked by the builder's own rules; a layout that has ended does not count. Its to-do line opens Store Front › Page Builder.
 
 One list in the database adapter, `LOCALIZED_TEXT_REGISTRY`, names every stored per-language field with its rule. The same list counts the to-dos, filters a list page (`?missing=xx`), counts the items that hold a language's text, and erases it. A schema-walking test fails when a model gains a free-form field that is neither in the list nor named as not text.
 
@@ -79,7 +79,7 @@ Photos count when something the shop shows uses them (`MEDIA_OWNER_REGISTRY` wit
 
 ## Switching the shop off
 
-The public list (`GET /storefront/languages`) carries `redirect`: languages the shop showed once and does not show now. The shop's locale middleware answers every page under such a prefix with a 301 to the same page in English (`retiredLocaleRedirect`), before any saved redirect, kept for an hour so switching the language back on brings its pages back. The sitemap lists only the languages the shop shows; a language switched on later gets its pages from the English rows.
+The public list (`GET /storefront/languages`) carries `redirect`: languages the shop showed once and does not show. The shop's locale middleware answers every page under such a prefix with a 301 to the same page in English (`retiredLocaleRedirect`), before any saved redirect, kept for an hour so switching the language back on brings its pages back. The sitemap lists only the languages the shop shows; a language switched on later gets its pages from the English rows.
 
 ## The 30-day reminder
 

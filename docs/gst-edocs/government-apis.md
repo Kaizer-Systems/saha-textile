@@ -3,7 +3,7 @@ title: Government e-invoice and e-way bill APIs
 description: NIC's e-invoice API (auth v1.04, core v1.03), IRIS IRP 6, and NIC's e-way bill API v1.03 as the direct adapters use them.
 status: implemented
 audience: [backend]
-last_verified: '2026-11-23'
+last_verified: '2026-12-02'
 search_keywords: NIC IRP auth v1.04 generate IRN cancel SEK AppKey RSA AES ECB GENEWAYBILL VEHEWB CANEWB EXTENDVALIDITY IRIS IRP 6 einv-apisandbox
 source_of_truth:
     - packages/adapters-gst-edocs/src/nic-crypto.ts
@@ -14,7 +14,7 @@ source_of_truth:
 
 # Government e-invoice and e-way bill APIs
 
-Sources: the NIC e-invoice API developer portal (einv-apisandbox.nic.in, current version 1.04 for authentication and GSTIN details, 1.03 for the rest), the IRIS IRP knowledge base (einvoice6.gst.gov.in) and the NIC e-way bill API portal (docs.ewaybillgst.gov.in/apidocs, version 1.03), read on 23 November 2026.
+Sources: the NIC e-invoice API developer portal (einv-apisandbox.nic.in, version 1.04 for authentication and GSTIN details, 1.03 for the rest), the IRIS IRP knowledge base (einvoice6.gst.gov.in) and the NIC e-way bill API portal (docs.ewaybillgst.gov.in/apidocs, version 1.03).
 
 ## Session encryption (both systems)
 
@@ -39,11 +39,11 @@ Sources: the NIC e-invoice API developer portal (einv-apisandbox.nic.in, current
 
 Calls after sign-in carry `client_id`, `client_secret`, `Gstin`, `user_name` and `AuthToken`. Errors come as `ErrorDetails`: a list (or Base64 JSON list) of `{ErrorCode, ErrorMessage}`.
 
-The paths are NIC's service prefixes; each IRP publishes its own host, so the base address and, if needed, the paths are settings (`IRP_PATHS`). Confirm them in the IRP's sandbox before switching the path on.
+The paths are NIC's service prefixes; each IRP publishes its own host, so the base address and, if needed, the paths are settings (`IRP_PATHS`). Confirm them in the IRP's sandbox before turning the path on.
 
 ### The invoice JSON (INV-01 v1.1)
 
-`buildEInvoiceJson` in core builds it from our invoice:
+`buildEInvoiceJson` in core builds it from the invoice:
 
 - `TranDtls`: `TaxSch` "GST", `SupTyp` (B2B, SEZWP, SEZWOP, EXPWP, EXPWOP, DEXP), `RegRev`, `IgstOnIntra`.
 - `DocDtls`: `Typ` INV, CRN or DBN; `No` up to 16 characters (letters, digits, `/`, `-`; not starting with 0, `/` or `-`); `Dt` dd/mm/yyyy.
@@ -76,4 +76,4 @@ Action calls carry `client-id`, `client-secret`, `gstin` and `authtoken`. Errors
 
 ## Testing
 
-`packages/adapters-gst-edocs/test/edoc-adapters.test.ts` runs both direct adapters against a stand-in server that performs the same RSA sign-in and AES session encryption, so the encryption, headers and answer parsing are exercised end to end. Before switching a path on in production, run Test in Settings against the sandbox.
+`packages/adapters-gst-edocs/test/edoc-adapters.test.ts` and `edoc-adapters-edges.test.ts` run both direct adapters against a stand-in server that performs the same RSA sign-in and AES session encryption, so the encryption, headers and answer parsing are exercised end to end. Before switching a path on in production, run Test in Settings against the sandbox.

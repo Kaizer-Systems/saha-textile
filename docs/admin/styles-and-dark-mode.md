@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-11-15'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -16,6 +16,7 @@ source_of_truth:
     - apps/admin/public/assets/scss/themes/_dark-colours.scss
     - apps/admin/public/assets/scss/themes/_dark-contrast.scss
     - apps/admin/src/app/core/brand/theme-mode.ts
+    - apps/admin/src/app/core/insights/chart-tokens.ts
     - apps/admin/src/app/layout/header/widgets/mode
     - docker/images/admin-nginx.conf
     - e2e/dark-mode.admin.spec.ts
@@ -59,6 +60,22 @@ Where the fixes live:
 - **`themes/_contrast.scss`** (loaded last) holds what has no theme source: Bootstrap's `.text-muted`, `.text-success`, `.text-danger`, `.text-warning`, `.help-text`, the breadcrumb's last step, select placeholders, yellow badges, and amber links on the warning banner.
 - **`themes/_dark-contrast.scss`** holds dark fixes with no dark rule of their own: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, and the warning banner as dark amber instead of purple.
 
+## Chart colours
+
+Business Insights charts (see [Business Insights](./insights)) read their colours from `--ins-*` custom properties, declared beside the named admin colours: in `utils/_admin-colours.scss` for light and in `themes/_dark-colours.scss` for dark. `core/insights/chart-tokens.ts` (`readChartTokens`) reads them from the page at draw time and falls back to the light values, so a chart redraws in the right colours when the mode changes.
+
+| Name                                                          | Light                                      | Dark                                     | Used for                                                                                                 |
+| ------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `--ins-s1` to `--ins-s8`                                      | Eight series colours                       | Eight matching colours for the dark card | One colour per kind of series, fixed and never re-ordered, chosen to stay apart for colour-blind readers |
+| `--ins-q1` to `--ins-q7`                                      | A one-hue blue ramp, faint to strong       | The same ramp reversed                   | Sequential values such as heat maps                                                                      |
+| `--ins-ghost`                                                 | `#9aa9ad`                                  | `#5d6f74`                                | The comparison series drawn behind the current one                                                       |
+| `--ins-grid`, `--ins-axis`                                    | `#e7eeec`, `#b9c6c3`                       | `#233034`, `#3a4b50`                     | Grid lines and axes, kept quiet                                                                          |
+| `--ins-surface`                                               | `#ffffff`                                  | `#1c2128`                                | The chart's own background                                                                               |
+| `--ins-band`                                                  | `rgba(237, 161, 0, 0.12)`                  | `rgba(241, 180, 101, 0.12)`              | Highlighted bands, such as a festival window                                                             |
+| `--ins-good`, `--ins-warn`, `--ins-serious`, `--ins-critical` | `#0ca30c`, `#fab219`, `#ec835a`, `#d03b3b` | Same                                     | Status marks on health figures                                                                           |
+
+The chart's text uses the named admin colours (`--admin-ink-2`, `--admin-muted`, `--admin-ok`, `--admin-bad`), so it meets the same contrast rules as the rest of the admin.
+
 ## Choice boxes
 
 A box picked with its radio (a saved address, a payment method at checkout) carries `is-chosen` when it is the choice: `components/_choice-box.scss` draws a 2 px ring in the theme colour as an outline, so nothing moves or resizes when the choice changes. A line needs only 3 : 1, so the same ring serves both modes and has no dark twin. Use the class on any new picked box rather than writing another border.
@@ -84,7 +101,7 @@ The theme writes dark mode by hand as rules under `body.dark-only`, mostly in `t
 - border and outline colours. A shorthand such as `border: 1px solid #1d3436` becomes `border-color: #1d3436`, and `border-bottom: none` (the theme hiding a line in dark mode) becomes `border-bottom-color: transparent`, so the line keeps the light theme's width;
 - paint-only effects: `filter` (the theme inverts some icons), `opacity`, blend modes, and `animation: none` (the dark sidebar stops the moving gradient).
 
-Everything else is left out, for example padding, sizes, `display`, `font-weight` and border radius. The script prints how many declarations it kept and left out; `DARK_THEME_VERBOSE=1` lists every one. The result is about 1,670 declarations, about 190 KB raw and 19 KB compressed.
+Everything else is left out, for example padding, sizes, `display`, `font-weight` and border radius. The script prints how many declarations it kept and left out; `DARK_THEME_VERBOSE=1` lists every one.
 
 ## When it applies
 

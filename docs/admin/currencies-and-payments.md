@@ -4,11 +4,12 @@ wide: true
 description: Exchange rates (PayPal's own rates or the stored rates), the PayPal markup, the daily rate fetch, and which payment gateway takes each currency.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-20'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/fx.ts
     - packages/core-domain/src/fx/rates.ts
     - packages/core-domain/src/shipping/gateway-route.ts
+    - apps/api/src/fx/payment-routing.service.ts
     - packages/adapters-fx/src/exchangerate-api.ts
     - packages/adapters-db-mongo/src/migrations/fx-launch-symbols.ts
     - apps/api/src/fx
@@ -36,13 +37,13 @@ The chosen card has the theme-coloured border.
 
 ### PayPal markup
 
-One percentage for every currency (6 at launch), applied to the whole PayPal payment including shipping. PayPal's fixed fee per payment is absorbed. Only the super admin (an account holding the system Administrator role) can change it. Other admins see it read-only with a lock icon whose hover name says so, and the API refuses the change with `super_admin_only`. They can still change the rate source, the daily fetch and the rates, which follow the currency permission.
+One percentage for every currency (the stored default is 6), applied to the whole PayPal payment including shipping. PayPal's fixed fee per payment is absorbed. Only the super admin (an account holding the system Administrator role) can change it. Other admins see it read-only with a lock icon whose hover name says so, and the API refuses the change with `super_admin_only`. They can still change the rate source, the daily fetch and the rates, which follow the currency permission.
 
 ### Daily automatic fetch
 
 A switch and a time, in India time, written as 24-hour `HH:MM` (for example `12:30`). When the switch is on, the worker checks every 15 minutes and fetches once a day after that time (`fx-fetch-due` job). **Fetch now** fetches straight away. A failed fetch keeps the stored rates and shows the reason under the switch; the worker tries again in 15 minutes. Rates are never adjusted from past payments.
 
-The fetch uses ExchangeRate-API. Without a key it calls the open endpoint (`https://open.er-api.com/v6/latest/INR`); with `EXCHANGERATE_API_KEY` set on the server it calls the keyed endpoint. With the key the row reads "IST from ExchangeRate-API", as the brief draws it; without one it says the open endpoint is in use and that pages showing the rates need its credit link. The fetch writes every launch currency (US$, £, €, C$, A$, S$, NZ$) and any other stored currency, and marks each rate "Daily fetch".
+The fetch uses ExchangeRate-API. Without a key it calls the open endpoint (`https://open.er-api.com/v6/latest/INR`); with `EXCHANGERATE_API_KEY` set on the server it calls the keyed endpoint. With the key the row reads "IST from ExchangeRate-API"; without one it says the open endpoint is in use and that pages showing the rates need its credit link. The fetch writes every launch currency (US$, £, €, C$, A$, S$, NZ$) and any other stored currency, and marks each rate "Daily fetch".
 
 ExchangeRate-API publishes indicative mid-market rates, blended from central-bank and commercial sources and updated once a day on the free tiers. PayPal converts with its own rate, which is less favourable than mid-market; the PayPal markup covers that gap.
 
@@ -76,36 +77,38 @@ The pencil opens a popup to type the rate in rupees per unit and switch the curr
 
 ## Settings › General › Payment method
 
-A table shows which gateway takes each currency: ₹ goes to the active INR gateway, chosen in the select (CCAvenue now; Razorpay shows "not built yet" until its adapter exists; "None" stops rupee payments). Every other currency goes to PayPal. Shoppers never see a gateway name.
+A table shows which gateway takes each currency: ₹ goes to the active INR gateway, chosen in the select (`ccavenue`, `razorpay` or "None", which stops rupee payments). Razorpay shows "not built yet" and cannot be chosen, because the API's `built` flag for it is false; CCAvenue and PayPal are built. Every other currency goes to PayPal. Shoppers never see a gateway name.
 
 Two switches control the shopper popups:
 
 - **If a PayPal payment fails or comes back unpaid**: show "Choose your currency" on the cart, so a payer inside India can switch to ₹.
 - **If the INR gateway rejects a card from abroad**: show "Switch to your region's currency" when the gateway's reason says so.
 
-Tabs for PayPal, CCAvenue and Razorpay each show **Status** (takes new payments), **Test mode**, **Keys** and **Switched off**. Keys are never typed into the admin: the row only says whether they are set on the server. A switched-off gateway stops new payments only; refunds and payment updates for payments it already took keep working.
+Tabs for PayPal, CCAvenue and Razorpay each show **Status** (takes new payments), **Test mode**, **Keys**, **Pays into (required)**, **Money waits in** and **Charges we expect**. Keys are never typed into the admin: the row only says whether they are set on the server. **Pays into** is the bank account the gateway's payouts land in. A change takes effect from the day you give (`paysInto`, oldest first, each `from` later than the one before), so earlier payouts keep their bank. A gateway takes no payments, and its **Status** switch stays off, until keys are set on the server and a bank is chosen; the tab names the gateway in a warning. **Money waits in** names the clearing account made for that gateway the first time its bank is chosen, so two gateways' money is never mixed in one account. **Charges we expect** holds the agreed charge for each way of paying (**Credit and debit cards**, **UPI**, **Net banking**, **Wallets**): a percentage, a flat rupee amount and the GST percentage on it (18 by default). It is stored for CCAvenue and Razorpay. When a gateway's own record of a payment gives its charge, that figure is used instead; PayPal's record always does. A gateway with no bank also appears on the Worklist under **Setup to finish**, and the row opens that gateway's tab.
+
+A switched-off gateway stops new payments only; refunds and payment updates for payments it already took keep working.
 
 This tab saves through the Settings page's own Save button, and only when something on it changed.
 
 ## API
 
-| Route                             | Permission                      | Does                                                                       |
-| --------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| `GET /admin/fx`                   | `currency.index`                | Settings, the currency rows, whether the markup is editable for this admin |
-| `POST /admin/fx/settings`         | `currency.edit` (+ super admin) | Source, markup, daily fetch; refused when the revision is stale            |
-| `POST /admin/fx/currencies/:code` | `currency.edit`                 | A typed rate in rupees per unit, and on/off                                |
-| `POST /admin/fx/fetch-now`        | `currency.edit`                 | Fetches from ExchangeRate-API now                                          |
-| `GET /admin/payments/routing`     | `setting.index`                 | Gateway routing settings, which gateways are built, whether keys are set   |
-| `POST /admin/payments/routing`    | `setting.edit`                  | Saves routing; refuses a gateway that isn't built                          |
+| Route                             | Permission                      | Does                                                                                                   |
+| --------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET /admin/fx`                   | `currency.index`                | Settings, the currency rows, whether the markup is editable for this admin                             |
+| `POST /admin/fx/settings`         | `currency.edit` (+ super admin) | Source, markup, daily fetch; refused when the revision is stale                                        |
+| `POST /admin/fx/currencies/:code` | `currency.edit`                 | A typed rate in rupees per unit, and on/off                                                            |
+| `POST /admin/fx/fetch-now`        | `currency.edit`                 | Fetches from ExchangeRate-API now                                                                      |
+| `GET /admin/payments/routing`     | `setting.index`                 | Gateway routing settings, which gateways are built, whether keys are set                               |
+| `POST /admin/payments/routing`    | `setting.edit`                  | Saves routing; refuses a gateway that isn't built, one switched on without a bank, and an unknown bank |
 
 Every change is written to the audit log.
 
 ### Refusals
 
-A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency` and `gateway_not_built` (400). The admin reads them with `refusalCodes` and shows its own translated words; these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
+A refusal the page explains in its own words travels as `issues[0].code`: the envelope's own `code` is only the transport outcome (`validation_failed`), because the API's exception filter keeps nothing else from an exception (`apps/api/src/common/coded-refusal.ts`). The codes are `stale_revision` (409, someone else saved first; built with `staleSaveRefusal`, it carries `params.changedBy`, `params.changedAt` and `params.changedByYou`, so the toast reads "Manager changed these settings at 01:01" or "You changed these settings in another tab at 01:01"), `super_admin_only` (403), `fxaas_not_approved`, `rate_required`, `home_currency`, `gateway_not_built`, `pay_bank_needed` (a gateway switched on without a bank) and `pay_bank_unknown` (a bank account that does not exist), all 400. The admin reads them with `refusalCodes` and shows its own translated words; these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice.
 
 ## Data
 
-- Site settings keys `fx` and `payments.routing` hold the settings, each with a revision.
+- Site settings keys `fx` and `payments.routing` hold the settings, each with a revision. `payments.routing` also holds `paysInto` and `expectedCharges`.
 - The `currencies` collection holds one row per currency: `rateFromINR` (the multiplier pricing uses, 1 ÷ rupees per unit), `rateSetBy` (`fetch` or `staff`), `rateSetById` and `rateSetAt`.
 - Data migration `0009-fx-launch-currency-symbols` writes the launch symbols over a stored bare "$".

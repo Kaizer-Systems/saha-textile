@@ -3,10 +3,13 @@ title: Languages
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-17'
+last_verified: '2026-12-02'
 source_of_truth:
-    - docs/engineering-live-context/owner-decisions-log.mdx
     - packages/core-domain/src/catalog/languages.ts
+    - packages/core-domain/src/catalog/language-rules.ts
+    - scripts/check-i18n-parity.mjs
+    - apps/storefront/src/app/core/i18n/locale-fonts.ts
+    - packages/adapters-db-mongo/scripts/migrate-french-to-bengali.ts
     - apps/api/src/languages
     - apps/storefront/src/app/core/i18n/locale.ts
     - apps/storefront/src/app/core/i18n/active-locale.ts
@@ -18,7 +21,7 @@ source_of_truth:
 
 # Languages
 
-The shop serves English (`en`) and Bengali (`bn`); Settings › Languages adds others. English is the default and the fallback. Bengali replaced French on 8 November 2026; the decisions log holds the reasoning.
+The live languages are English (`en`) and বাংলা (`bn`); Settings › Languages adds others. English is the default and the fallback. French (`fr`) is not offered and is never added back: two live languages keep the multi-language code paths in use.
 
 ## Where each language lives
 
@@ -61,7 +64,7 @@ No sentence writes a language list or a plural by hand.
 
 ## Adding interface text
 
-Add every key to `en.json` and `bn.json` in the same change. `pnpm check:i18n-parity` fails when a key is missing, when a Bengali value has no Bengali letters, or when the brand is shortened instead of written as সাহা টেক্সটাইল. Values that read the same in both languages, such as brand names, go on its shared-words list.
+Add every key to `en.json` and `bn.json` in the same change, in both the admin (`apps/admin/public/assets/i18n`) and the storefront (`apps/storefront/public/assets/i18n`). `pnpm check:i18n-parity` runs in `pnpm lint` and fails when a key is missing or differs in structure, when a Bengali value has no Bengali letters, when a value holds text left from another language, or when the brand is shortened instead of written as সাহা টেক্সটাইল. Values that read the same in both languages, such as brand names, go on its shared-words list.
 
 ## How the Bengali is written
 
@@ -87,7 +90,7 @@ Interface text balances Bengali words with the English words shoppers and staff 
 - **Product names.** Gmail, WhatsApp, Google and similar names stay in English letters.
 - **Legal pages.** The privacy, shipping and other policy pages keep a formal register, so a word such as হালনাগাদ may stay there. Interface text describing the same thing uses the everyday word.
 
-The full glossary is in the decisions log. Catalogue words come from `packages/adapters-db-mongo/src/seed/demo-bengali.ts` and `scripts/showcase-catalogue-motifs-bn.ts`. The catalogue builder stops when a word has no Bengali, so English never lands in a Bengali field.
+Catalogue words come from `packages/adapters-db-mongo/src/seed/demo-bengali.ts` and `scripts/showcase-catalogue-motifs-bn.ts`. The catalogue builder stops when a word has no Bengali, so English never lands in a Bengali field.
 
 ## Numbers
 
@@ -104,7 +107,7 @@ Every stored name (profile, recipient, billing) and every delivery detail is in 
 
 ## The stored language
 
-A new account records the language of the page it was created on (`preferredLocale`), and an order records the language it was placed in (`locale`). Emails, the order page and later WhatsApp messages use it. The storefront names the page language on those two calls.
+A new account records the language of the page it was created on (`preferredLocale`), and an order records the language it was placed in (`locale`). Emails, the order page and messages use it. The storefront names the page language on those two calls.
 
 ## Type on Bengali pages
 

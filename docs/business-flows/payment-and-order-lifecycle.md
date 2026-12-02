@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -15,8 +15,12 @@ source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
     - packages/core-domain/src/payments/decide-payment-result.ts
     - packages/adapters-payments/src
-    - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
-    - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
+    - apps/api/src/wallet
+    - apps/api/src/disputes
+    - apps/api/src/returns/paypal-refunds.service.ts
+    - packages/core-domain/src/wallet
+    - packages/core-domain/src/disputes
+    - packages/core-domain/src/orders/shipments.ts
 ---
 
 # Payment and order lifecycle
@@ -121,7 +125,8 @@ Quote, label, pickup, transit, delivery, failure and cancellation are shipment e
 An order ships as one parcel by default. Staff may split it: the Shipped step lists every piece still at the shop
 with how many go in this parcel (all of them by default), and lowering a number leaves those pieces for a later
 parcel. A split can carry an extra delivery charge, prefilled ₹0; anything above ₹0 is added to the order's delivery
-and shows as due. The order page names it on the Shipping charge card (the parcel it is for, who asked and when, due
+and shows as due. The charge is billed on the tax invoice of the parcel sent separately, or on a debit note when that
+parcel's pieces were invoiced before. The order page names it on the Shipping charge card (the parcel it is for, who asked and when, due
 or paid) and adds it to the Summary's total. Sending the parcel it is for while it is unpaid needs one tick in Send
 another parcel; it stays due.
 
@@ -146,8 +151,8 @@ another parcel; it stays due.
 - **Returns.** Each delivered parcel has its own return window, from its own delivery day; a return may name its
   parcel (`ReturnStart.shipmentId`).
 - **Messages.** `order_shipped` and `order_delivered` carry the parcel's number, its items, the order's items and
-  how many have shipped or been delivered (`is_split`, `all_done`). Parcels before the last send email only until
-  their own SMS templates are approved (`PARCEL_SMS_AWAITING_DLT`).
+  how many have shipped or been delivered (`is_split`, `all_done`). Parcels before the last send email only; their SMS
+  waits for approved templates (`PARCEL_SMS_AWAITING_DLT`).
 - **Screens.** The admin order page lists each parcel with its pieces, status, courier and tracking, dates and
   proof; the orders list shows "1 of 2 parcels shipped · 2 of 21 items" under the status. The shop's order page
   shows one block per parcel with its own steps and tracking, and says which parcel holds each piece.
@@ -158,40 +163,38 @@ another parcel; it stays due.
 Refunds of an order paid through PayPal never go back through PayPal. They go to the customer's wallet, at the order's
 own rupee value. The wallet belongs to the customer account, a person or a business account, whether the order came
 through the shop or the admin. It is called "Wallet" in the shop and "Customer wallet" in the admin. The wallet is
-closed: it is spent only on the shop's own orders, never cashed out, topped up or transferred.
+closed: it is spent only on the shop's own orders, never cashed out, topped up or transferred. The full rules (entry
+kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 
 - **Record.** One balance per customer (`customerWallets`, in paise) and one entry per document and kind
   (`walletEntries`, unique `key`). The balance moves only together with an entry, by one conditional update that never
-  takes it below nothing. The shopper reads it at `GET storefront/wallet`, staff at `GET admin/customers/:id/wallet`, and a business
-  account's at `GET admin/businesses/:id/wallet`. The admin's customer page shows it in a Customer wallet card under
-  the customer's details (wallet brief W8, W19): the balance, what an open PayPal dispute holds and for which order,
-  and each entry with its order, document and note, 20 to a page; there is no Add or Withdraw. Under it, "Owed by the
-  customer" lists each lost PayPal dispute that still leaves them owing (what was owed, paid back and left, and a
-  write-off waiting), only when there is one (`GET admin/customers/:id/owed`, `…/businesses/:id/owed`). Whose wallet an order uses is `walletOwner(buyer)`: the business
-  account for an order made for a business, else the person's customer account; an order with neither (a counter
-  sale with no customer) refuses wallet money.
+  takes it below nothing. The shopper reads it at `GET /storefront/wallet`, staff at `GET /admin/customers/:id/wallet`,
+  and a business account's at `GET /admin/businesses/:id/wallet`. The admin's customer page shows it in a **Customer
+  wallet** card under the customer's details: the balance, what an open PayPal dispute holds and for which order, and
+  each entry with its order, document and note, 20 to a page; there is no Add or Withdraw. Under it, **Owed by the
+  customer** lists each lost PayPal dispute that still leaves them owing (what was owed, paid back and left, and a
+  write-off waiting), only when there is one (`GET /admin/customers/:id/owed`, `GET /admin/businesses/:id/owed`).
+  `walletOwner(buyer)` names whose wallet an order uses: the business account for an order made for a business, else
+  the person's customer account; an order with neither (a counter sale with no customer) refuses wallet money.
 - **Refunds in.** Cancel and refund, cancelling pieces still waiting, a credit note's Refund now and the shop's own
-  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. The 6% is the
-  PayPal mark-up already in the order's foreign price (owner, 30 Nov; CA A2.10): when the buyer cancels or returns by
-  choice, the wallet gets the payment's rupee value and the mark-up stays with us; when the shop stops the sale or
-  the fault is ours or the courier's, the wallet also gets the mark-up, the rupee value × the order's
-  `currencyRecord.markupPercent` (`RefundVoucher.markupINR`). Rupee payments go back the way they came.
+  automatic refunds all send a PayPal payment (and the wallet's own share of an order) to the wallet. A PayPal
+  payment's price carries the PayPal mark-up (6% by default). When the buyer cancels or returns by choice, the wallet
+  gets the payment's rupee value and the mark-up stays with the shop. When the shop stops the sale, or the fault is the
+  shop's or the courier's, the wallet also gets the mark-up, the rupee value × the order's `currencyRecord.markupPercent`
+  (`RefundVoucher.markupINR`). Rupee payments go back the way they came.
 - **Paid more than one way.** A refund of an order paid partly from the wallet (or through PayPal) and partly another
-  way gives each share back where it came from, in the proportion it was paid (wallet brief Q5 A): cancelling waiting
-  pieces makes one refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share
-  to the wallet as a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back
-  through the gateway or is paid by hand.
+  way gives each share back where it came from, in the proportion it was paid: cancelling waiting pieces makes one
+  refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share to the wallet as
+  a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back through the gateway
+  or is paid by hand.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
-  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income; a mark-up given back is
-  Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`, chart version 11) on the same
-  voucher, and the wallet entry notes it. A credit note refunded to the
-  wallet posts Dr Customers, Cr Customer wallet balances. The ledger comes in the shared chart's version 6 (named "Shop
-  wallet balances" there and in version 7; "Customer wallet balances" from version 8) and the four balance sheets'
-  version 2. Books already set up keep the name they have until someone renames the ledger on Accounts › Ledgers;
-  reports find it by its role, so nothing depends on the name. Books set up earlier get the ledger at the first wallet posting
-  (`LedgerService.ensureRoleLedger`), but the balance sheet only reads it once the new report version is installed in
-  Settings › Accounts templates, where it shows as an update. Until then the statement page names the wallet's ledger
-  as a ledger no line reads: install the update.
+  Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A mark-up given back is
+  Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`) on the same voucher, and the wallet
+  entry notes it. A credit note refunded to the wallet posts Dr Customers, Cr Customer wallet balances. Books set up
+  before the ledger existed get it at the first wallet posting (`LedgerService.ensureRoleLedger`), and keep the name
+  they have until someone renames the ledger on Accounts › Ledgers; reports find it by its role. The balance sheet
+  reads the ledger once the current report version is installed in Settings › Accounts templates, where it shows as an
+  update; until then the statement page names the wallet's ledger as a ledger no line reads.
 - **On the invoice.** A wallet payment is a tender (`PaymentMethod` `wallet`), never a discount; the tax invoice keeps
   its full value.
 - **In one step.** A shop order cancelled by the shop (pieces sold out before the payment landed, a payment after a
@@ -202,44 +205,48 @@ closed: it is spent only on the shop's own orders, never cashed out, topped up o
 - **Part refunds.** A payment refunded in part (pieces cancelled before they left) stays Received and records what went
   back, `OrderPayment.refundedINR`, the kept PayPal charge included, so the order's balance stops counting it and a
   later cancel gives back only the rest.
+- **Set-off.** A refund of a business customer's money can be set off against the business's unpaid tax invoices
+  instead of being paid out. The refund voucher then has status `kept`, and each share is a payment with method
+  `setOff` on the invoiced order.
 
 ### Payment disputes and chargebacks
 
 A buyer can dispute a payment with PayPal, or ask their bank to reverse it (a chargeback). PayPal takes the money from
-our PayPal balance at once, often below zero, before it investigates. Each case is one record per gateway and case
-(`paymentDisputes`).
+the shop's PayPal balance at once, often below zero, before it investigates. Each case is one record per gateway and
+case (`paymentDisputes`). The record's fields, routes and permissions are in
+[Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes#payment-disputes-and-chargebacks).
 
 - **Opening (stage 1).** Staff record the case, the amount in the buyer's currency, the rupees PayPal took (its own
-  figures) and any fee (`POST admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
-  `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) make a draft instead, which staff confirm with the
-  same figures (`POST admin/disputes/:id/confirm`). The books: Dr Held by payment gateways in disputes, Cr the PayPal
-  ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the fee to Gateway charges, its GST to
-  input IGST only with PayPal's tax invoice. Money from the order that went to the customer's wallet is held meanwhile and
-  can't be spent.
+  figures) and any fee (`POST /admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
+  `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) and the hourly check of PayPal's list make a draft
+  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`). The books: Dr Held by payment
+  gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
+  fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. Money from the order that went to the
+  customer's wallet is held meanwhile and can't be spent.
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
-- **Closing (stage 3, `POST admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap to
-  Exchange gain or loss, a refunded fee reversed, and the wallet is let go. Lost: the hold becomes the customer's
-  refund, settled in turn on the wallet (its money taken back), the payment still held as an advance (it reads
-  Refunded), the credit note when the goods came back, and the rest owed by the customer (Chargebacks due from
+- **Closing (stage 3, `POST /admin/disputes/:id/close`).** Won: what PayPal gives back comes out of the hold, any gap
+  goes to Exchange gain or loss, a refunded fee is reversed, and the wallet hold is let go. Lost: the hold becomes the
+  customer's refund, settled in turn on the wallet (its money taken back), the payment still held as an advance (it
+  reads Refunded), the credit note when the goods came back, and the rest owed by the customer (Chargebacks due from
   customers, read under Trade receivables).
 - **After a lost dispute.** Money the customer pays back is taken as Record payment takes a payment
-  (`POST admin/disputes/:id/recoveries`): where it was taken (`placeLocationId`), then the way (cash, UPI, card or a
-  transfer) from the Settings › Payment methods rows Record payment lists there, with its instrument (a machine, a QR
-  code, a bank account). It lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card
-  in the UPI and card clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row,
-  the instrument and the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs
-  its machine (`payment_dispute_card_needs_machine`). Each payment back gets a receipt number from the RC series, given
-  when it is entered (as Record payment's), shown at the end of its line, and the print icon after it prints its receipt
-  voucher on the active Receipt format (`GET admin/disputes/:id/recoveries/:index/receipt`, `order.index`). Where no payment methods are set up, a bank or cash ledger from
-  the books is picked instead (`ledgerId`). What can't be recovered is written off in full, GST included, with a reason
-  and a super admin's approval (`POST admin/disputes/:id/write-off`, `…/write-off/approve`), posted to Bad debts written
-  off in the month it is approved.
-- **Lists.** `GET admin/orders/:id/disputes` (an order's), `GET admin/disputes/open` (drafts and open ones, oldest
+  (`POST /admin/disputes/:id/recoveries`): where it was taken (`placeLocationId`), then the way (cash, UPI, card or a
+  transfer) from the Settings › Payment methods rows, with its instrument (a machine, a QR code, a bank account). It
+  lands where that row's money lands, else by its kind (cash in the cash ledger, UPI and card in the UPI and card
+  clearing, a transfer in the bank set in "Where money lands"); the record keeps the way, the row, the instrument and
+  the store, and the order shows "paid ₹2,200 by UPI into HDFC Bank ··4410 · UTR …". A card needs its machine
+  (`payment_dispute_card_needs_machine`). Each payment back gets a receipt number from the RC series, given when it is
+  entered, shown at the end of its line, and the print icon after it prints its receipt voucher on the active Receipt
+  format (`GET /admin/disputes/:id/recoveries/:index/receipt`, `order.index`). Where no payment methods are set up, a
+  bank or cash ledger from the books is picked instead (`ledgerId`). What can't be recovered is written off in full,
+  GST included, with a reason and a super admin's approval (`POST /admin/disputes/:id/write-off`,
+  `POST /admin/disputes/:id/write-off/approve`), posted to Bad debts written off in the month it is approved.
+- **Lists.** `GET /admin/orders/:id/disputes` (an order's), `GET /admin/disputes/open` (drafts and open ones, oldest
   first).
-- **Worklist** (wallet brief W20). The Accounts tab lists each draft to confirm, for whoever may post to the books
-  (`dispute_to_confirm`, Check, opens the order), and each write-off waiting, for super admins (`write_off_to_approve`):
-  ✓ approves it dated today, ✕ declines it with the reason, kept in the order's History, and the staff member may ask
-  again (`PaymentDisputesService.worklistRows`, `answerWriteOff`).
+- **Worklist.** The Accounts tab lists each draft to confirm, for whoever may post to the books (`dispute_to_confirm`,
+  Check, opens the order), and each write-off waiting, for super admins (`write_off_to_approve`): ✓ approves it dated
+  today, ✕ declines it with the reason, kept in the order's History, and the staff member may ask again
+  (`PaymentDisputesService.worklistRows`, `answerWriteOff`).
 
 ### Refunds made in PayPal
 
@@ -247,7 +254,7 @@ Staff can record a refund they made inside PayPal itself, for example after a co
 sent to PayPal or to the customer. The same record takes a dispute PayPal settled or a chargeback by the buyer's bank
 (`kind`: `refund`, `dispute`, `chargeback`).
 
-- **Routes.** `POST admin/orders/:id/paypal-refunds` (`accounts.post`) records one; `GET admin/orders/:id/paypal-refunds`
+- **Routes.** `POST /admin/orders/:id/paypal-refunds` (`accounts.post`) records one; `GET /admin/orders/:id/paypal-refunds`
   (`order.index`) lists them. Records are kept in `paypalRefunds`, one per PayPal transaction ID and one per document.
 - **What it settles.** One document, once:
     - an issued credit note still due, which is then marked paid with method `paypal`;
@@ -256,11 +263,11 @@ sent to PayPal or to the customer. The same record takes a dispute PayPal settle
     - a cancelled order whose PayPal payment is still held, which then reads Refunded.
 - **What staff enter.** PayPal's transaction ID and date, the amount in the buyer's currency, the rupees PayPal
   debited, PayPal's fee and the GST on it, where PayPal took the money from (its balance or the linked bank), and the
-  reason. PayPal's rate is worked out from the two amounts, never from our rate service.
+  reason. PayPal's rate is worked out from the two amounts, never from the shop's rate service.
 - **Books.** Dr the side the customer was owed on (Customers after a credit note, Customer advances after a
   cancellation, the wallet's ledger for wallet money); Cr where PayPal took the rupees from (the gateway's landing
   ledger, else Gateway clearing, or the bank it debited). The gap between the two goes to Exchange gain or loss. The fee
-  goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to our GSTIN.
+  goes to Gateway charges, with its GST to input IGST only when PayPal's tax invoice shows it charged to the shop's GSTIN.
 
 ## Idempotency and callback safety
 
@@ -327,7 +334,7 @@ Customers can read only their own orders. A mismatch returns not-found. An admin
 
 - `POST /orders` creates a `pending` order from the cart without an idempotency key, stock step or payment step. The shop checkout places orders through Pay (`POST /storefront/checkout/place`) instead; see [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
 - `PATCH /orders/:id/status` doesn't apply the status machine. Staff move orders through the admin order routes, which do.
-- Tax invoices are not issued: they need the HSN codes and rates as well as the invoice series.
+- Tax invoices are issued when an order ships only while the `tax_invoices` feature switch (Settings › Features) is on; with it off, issuing is refused as `tax_invoices_off`.
 
 ## Debugging checkpoints
 

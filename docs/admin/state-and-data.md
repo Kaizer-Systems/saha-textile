@@ -2,39 +2,53 @@
 title: Admin State and Data
 wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
     - apps/admin/src/app/core/interceptors/auth.interceptor.ts
     - apps/admin/src/app/core/state
+    - apps/admin/src/app/core/insights
+    - apps/admin/src/app/core/orders/order-draft.store.ts
+    - apps/admin/src/app/core/auth/session-refresh-lock.ts
+    - apps/admin/src/app/core/auth/csrf-tokens.ts
     - apps/admin/src/app/data-access/queries
     - apps/admin/src/app/data-access/services
 ---
 
 # Admin state and data
 
-The admin application combines server-state queries, application stores, a client cart and local reactive forms.
+The admin application combines server-state queries, application stores, two cart stores and local reactive forms. Server data comes through TanStack Query; typed gateways (one folder per area under `core/`) make the calls.
 
 ## Ownership map
 
-| Concern                          | Owner                              | Examples                                                             |
-| -------------------------------- | ---------------------------------- | -------------------------------------------------------------------- |
-| Remote list and detail lifecycle | TanStack Angular Query             | Products, categories, orders, roles, users, customers, notifications |
-| Transport                        | Typed gateways and `HttpClient`    | Gateways under `core/`, services under `data-access/services`        |
-| Session and shell state          | NgRx SignalStore                   | Auth, menu, loader, settings                                         |
-| Create-order cart                | Classic NgRx                       | Cart reducer and effects                                             |
-| Form interaction                 | Angular reactive forms and signals | Product, coupon, user, role, customer and account forms              |
-| Cross-cutting HTTP behaviour     | Interceptors                       | Cookie credentials, CSRF, loader, error handling                     |
+| Concern                          | Owner                              | Examples                                                                                                    |
+| -------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Remote list and detail lifecycle | TanStack Angular Query             | Products, categories, orders, roles, users, customers, notifications, Insights charts                       |
+| Transport                        | Typed gateways and `HttpClient`    | Gateways under `core/<area>/`, services under `data-access/services`                                        |
+| Session and shell state          | NgRx SignalStore (`core/state`)    | `AuthStore`, `MenuStore`, `LoaderStore`, `SettingStore`                                                     |
+| Insights view                    | `InsightsState` (`core/insights`)  | Dates, compare choice, filters and exclusions, mirrored in the page address                                 |
+| Counter-sale cart                | SignalStore (`OrderDraftStore`)    | The order being built on Create order: buyer, lines before the server prices them, the open order to add to |
+| Checkout demo cart               | Classic NgRx (`core/state/cart`)   | Cart reducer and effects behind the checkout page                                                           |
+| Form interaction                 | Angular reactive forms and signals | Product, coupon, user, role, customer and account forms                                                     |
+| Cross-cutting HTTP behaviour     | Interceptors                       | Cookie credentials, CSRF, loader, error handling, client build header                                       |
+
+## Insights
+
+Insights reads through `InsightsGateway` (`core/insights/insights.gateway.ts`), one method per chart family, with cache keys in `INSIGHT_KEYS`. The pages call it from `injectQuery`, so every chart caches by its full parameter object.
+
+`InsightsState` is provided by the Insights page and the chart builder, not at root. It holds the dates (`preset`, `from`, `to`, `season`, `compare`), the filters in `FILTER_KEYS`, the `exclude` list (at most ten `<dimension>:<value>` items) and the names shown on the filter chips. The page address holds all of it: `toQuery()` writes it, `fromQuery()` reads it and falls back to the start view (`last_30_days`, compared with last year) when a value is malformed, so a copied link opens the same view. "Make this my default" keeps a person's usual dates in this browser only (`saha-textile-insights-dates`). `echarts-loader.ts` loads Apache ECharts on first use and `chart-tokens.ts` reads the `--ins-*` colours (see [Styles and dark mode](./styles-and-dark-mode)). The chart frame, boards and builder are described in [Business Insights](./insights).
 
 ## Data sources
 
-| Source | Features                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API    | Auth, roles, operators, customers, notification settings, media library, banners, reviews, YouTube, product form, categories, attributes, redirects, add-on templates, FAQ, questions, blog posts, categories and tags, launch and sale events, stores, mailboxes and the inbox, search words, Storefront settings › Search, home page widgets, suppliers, purchase orders, purchase entries and returns, stock, counts, opening stock, stock reports, Settings › Purchases and stock and Shop details, the Stock menu badge and the bell's stock lines |
-| JSON   | Cart, countries, coupons, currencies, customer ledger, home page demo widgets, other navigation badges, notification inbox, order status, orders, pages, points, product tags, refunds, settings, shipping, states, tax, theme options                                                                                                                                                                                                                                                                                                                  |
+Most screens read the API through a gateway or a query. A few older screens read static JSON files from `public/assets/data`:
+
+| Source | Features                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API    | Auth, roles, operators, customers, businesses and zones, orders and counter sales, notification settings, media library and image profiles, banners, reviews, YouTube, products and bundles, categories, attributes, redirects, add-on templates, FAQ, questions, blog, events, stores, mailboxes and the inbox, languages, legal pages, Page Builder, search words, Storefront settings, shipping rules and couriers, currencies and exchange rates, suppliers, purchasing, stock, transfers, accounts, cash, payroll, e-documents, Insights, the worklist and the home page widgets |
+| JSON   | Checkout demo cart, countries and states, customer ledger wallet figures, the home page's commission chart, navigation badges (product approvals and refunds), the notification inbox, order statuses, points history, product tags, refunds, general settings, shipping countries, taxes and theme options                                                                                                                                                                                                                                                                           |
 
 ## Read path
 
@@ -47,13 +61,13 @@ flowchart LR
     Query --> View["data / pending / error state"]
 ```
 
-Query keys usually include the full parameter object. Keep parameters stable and serializable, and do not create different shapes for the same resource.
+Query keys usually include the full parameter object. Keep parameters stable and serializable, and do not create different shapes for the same resource. A gateway-backed query goes through a `Gateway` class (for example `OrdersGateway`, `MediaLibraryGateway`) bound in `app.config.ts` or provided in root; a JSON-backed query goes through a service in `data-access/services`.
 
 ## Write path
 
-In JSON-backed features, many list components mark status toggles, delete, bulk delete, approve, export, replicate, refund and settings actions as having no backend. Some forms load a record and then navigate without writing. These comments stop a local interaction being mistaken for a backend capability.
+In JSON-backed features, list components mark status toggles, delete, bulk delete, approve, export, replicate, refund and settings actions as having no backend. Some forms load a record and then navigate without writing. The comments in those components say so, so that a local interaction is not mistaken for a backend capability.
 
-API-backed features write through their gateways. Media uploads go directly to Spaces through `MediaUploadService`. `injectAdminCustomersQuery` takes a `live` or `deleted` view and keys its cache on it.
+API-backed features write through their gateways. Media uploads go directly to Spaces with signed addresses from the media gateway (see [Media page](./media-page)). `injectAdminCustomersQuery` takes a `live` or `deleted` view and keys its cache on it.
 
 ## Migrating a reader to the API
 
@@ -97,6 +111,7 @@ The admin application loads `public/config.json` at startup, through `provideApp
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from `GET /auth/admin/csrf` and is held in memory by `core/auth/csrf-tokens.ts`.
 - The idle lock's keep-alive refresh uses the same cross-tab lock as the interceptor's 401 rotation (`core/auth/session-refresh-lock.ts`), so two tabs never rotate one token at once.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
+- The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore`, and the global error handler turns failed calls into the admin's error messages.
 
 ## Security rules
 

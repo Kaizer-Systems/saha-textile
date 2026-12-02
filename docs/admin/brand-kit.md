@@ -4,9 +4,11 @@ wide: true
 description: The Settings › Brand Kit screen, what each field stores, how the admin's own logos and theme colour work, and how the values reach the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/features/setting/brand-kit
+    - apps/admin/src/app/features/setting/brand-kit/brand-loaders
+    - packages/core-domain/src/media/loader-file.ts
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/core/brand/theme-color.ts
     - apps/admin/public/assets/scss/utils/_theme-color.scss
@@ -18,9 +20,9 @@ source_of_truth:
 
 # Brand Kit
 
-Settings › Brand Kit (`/setting/brand`) holds everything that names and draws the shop: its name, logos, browser icons, link preview picture, social profiles, app store links and colours. It is one stored value, `brand` in site settings, validated by `BrandSettings` in `packages/contracts/src/site-settings.ts`. Pictures are uploaded through the media pipeline with the `brand` purpose, so another shop built from this code uploads its own after deployment.
+Settings › Brand Kit (`/setting/brand`) holds everything that names and draws the shop: its name, logos, browser icons, link preview picture, social profiles, app store links, colours and loading animations. It is one stored value, `brand` in site settings, validated by `BrandSettings` in `packages/contracts/src/site-settings.ts`. Pictures go through the media pipeline, so another shop built from this code uploads its own after deployment.
 
-Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand` and `POST /admin/settings/brand/app-link`.
+Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand`, `POST /admin/settings/brand/app-link` and `POST /admin/settings/brand/loader-files`. `GET` returns `BrandKitView`: the stored value plus `loaderUrls`, the CDN address of each loader file for the previews.
 
 ## Logo sets
 
@@ -34,7 +36,7 @@ A logo set has four pictures and a browser icon choice:
 | `sealDarkAssetId` | Phone logo, dark                | Optional dark version                                           |
 | `sealAsFavicon`   | Also use it as the browser icon | On by default. Off shows a Browser icon slot (`faviconAssetId`) |
 
-Each slot takes one picture. The uploader's `oneOnly` mode hides the add button while a picture is set, so it has to be removed before another is chosen. Dark slots preview on a dark tile (`tone="dark"`). Previews show the `brand_logo` size, which keeps a clear background.
+Each slot takes one picture. The uploader's `oneOnly` mode hides the add button while a picture is set, so it has to be removed before another is chosen. Dark slots preview on a dark tile (`tone="dark"`). Logo slots use the `logo_keep_shape` image profile, which keeps a clear background, and the browser icon uses `browser_icon_1x1`. The kit stores the version each picture shows in `imageVersions`, keyed by photo id; with none stored, the shop's own pick is used.
 
 **The admin uses its own logos** (`adminOwnLogos`) shows a second set for the admin, for a shop whose admin carries another company's brand. Each empty slot in the admin set falls back to the shop's picture; the API resolves the fallback, so the admin reads one finished set.
 
@@ -45,6 +47,24 @@ Each slot takes one picture. The uploader's `oneOnly` mode hides the add button 
 - **App store links** (`apps.android`, `apps.ios`): Google Play and App Store addresses. Validate asks Google Play, or Apple's lookup service, whether the app exists and shows its name. Only store hosts are contacted. A changed link must be validated before Save is accepted. The shop shows a store's badge only when its link is saved.
 - **Show the light/dark switch in the shop** (`modeSwitch`, on by default): shoppers can switch the shop between light and dark from the top bar. Off, every shopper sees the site mode.
 - **Browser bar colour** (`themeColor`): the shop's `theme-color` and web manifest colour.
+
+## Loading animations
+
+**Loading animations** (`loaders`) holds up to 24 loaders. Each is a light file and a dark file, both required, plus a name, an **Active** switch, the screens it plays on and a **Default** switch.
+
+| Field       | Rule                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| `lightKey`  | An SVG or WebP file on the CDN under `brand/loaders/`, named by a hash of its content         |
+| `darkKey`   | The same, for dark mode                                                                       |
+| `active`    | Off keeps the loader in the Brand Kit and shows it nowhere                                    |
+| `screens`   | Any of **Currency change**, **Page change**, **Account pages**, **Cart page**                 |
+| `isDefault` | Plays on every screen no active loader has chosen. At most one loader, and only an active one |
+
+A screen belongs to only one active loader at a time. The schema rejects a second active loader that takes the same screen (`loader_screen_taken`), a repeated id (`loader_id_twice`), a default that is not active (`loader_default_inactive`) and two defaults (`loader_default_twice`).
+
+`POST /admin/settings/brand/loader-files` takes `{ type, data }`, with `type` set to `image/svg+xml` or `image/webp` and `data` a base64 file of up to 300 KB. The API checks the file with `checkLoaderFile`. An SVG is rebuilt from an allowlist, which removes scripts and outside links; a WebP is kept byte for byte. The file is stored with a one-year immutable cache header and the call returns its `key` and `url`. A refused file returns a `400` with one of `loader_file_too_big`, `loader_file_not_svg` or `loader_file_not_webp`.
+
+`GET /storefront/brand` lists only the active loaders (`id`, `light`, `dark`, `screens`, `isDefault`). With none, the shop shows its small spinner.
 
 ## Admin theme colour
 
@@ -64,7 +84,7 @@ Charts read the colour at run time through `themeColor()`.
 
 ## Saving
 
-Save sends the whole value. The API refuses any picture whose media purpose is not `brand`, then stores the value and clears its 60-second brand cache. A new computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
+Save sends the whole value. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value and clears its 60-second brand cache. A new computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
 
 ## Limitations
 

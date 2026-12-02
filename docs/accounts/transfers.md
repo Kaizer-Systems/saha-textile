@@ -3,7 +3,7 @@ title: Stock transfers
 description: Stock by location, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses and carrier claims, and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 search_keywords: stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
@@ -19,7 +19,7 @@ source_of_truth:
 
 # Stock transfers
 
-A location asks another for stock, or a location sends stock without being asked; the sender approves, packs and dispatches it; the receiver counts what arrived. The cost layers travel with the pieces, so a transfer never changes what they cost (D15). Every step writes the stock, the books and the edit log in one transaction.
+A location asks another for stock, or a location sends stock without being asked; the sender approves, packs and dispatches it; the receiver counts what arrived. The cost layers travel with the pieces, so a transfer never changes what they cost. Every step writes the stock, the books and the edit log in one transaction.
 
 ## Stock by location
 
@@ -29,11 +29,11 @@ Stock › Stock by location lists each item's stock on hand at every active loca
 
 ## The locations list
 
-Settings › Locations is drawn as accounts brief K1: chips for All, Warehouses, Stores and Inactive with their counts, a search by name, code or city, and each location with its kinds in words ("Warehouse · Courier pickup · Ships online", "Store (and warehouse)", "Office (no stock)"), its city, State and PIN, GSTIN, the stock held there at cost (an active warehouse only; the default location for online orders also counts stock not yet placed anywhere), its users and its status. The eye opens the location's page; the printer, shown for an active warehouse, prints its stock at cost as a PDF from the export writer.
+Settings › Locations has chips for All, Warehouses, Stores and Inactive with their counts, a search by name, code or city, and each location with its kinds in words ("Warehouse · Courier pickup · Ships online", "Store (and warehouse)", "Office (no stock)"), its city, State and PIN, GSTIN, the stock held there at cost (an active warehouse only; the default location for online orders also counts stock placed at no location), its users and its status. The eye opens the location's page; the printer, shown for an active warehouse, prints its stock at cost as a PDF from the export writer.
 
 ## A location's own page
 
-Settings › Locations › a location's name opens its page (accounts brief K3, D20 "Books per location"). Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused in the same words while anything is still open or held there (brief 26 B8). The People here card lists the admin users who work there with their roles.
+Settings › Locations › a location's name opens its page. Across the top: what its stock cost, how many pieces it holds, its open orders, and today's cash sheet (open since when, closed, or not opened). Edit opens the location's form; Deactivate is the form's own action, refused while anything is still open or held there The People here card lists the admin users who work there with their roles.
 
 Its tabs:
 
@@ -62,7 +62,7 @@ Cost layers placed before locations carry no location; they count as the default
 
 - The pieces leave the sender oldest first: its own cost layers, and layers from before locations when it is the default stock location. A piece with no recorded cost is refused.
 - **Within one GSTIN:** a delivery challan is numbered (`DC/…`, Rule 55: not a sale), and the books move Stock in transit Dr · Stock-in-hand Cr at cost. No tax.
-- **To another GSTIN (N8):** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate. The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
+- **To another GSTIN:** two GSTINs are two persons under GST, so it is a supply at cost on a tax invoice from the sender's own series: IGST to another State, CGST and SGST (half the rate each) to another GSTIN of the same State. The sender posts Branch account Dr · Branch transfer sales Cr · Output IGST (or CGST and SGST) Cr, and the cost leaves its stock (Cost of goods sold Dr · Stock-in-hand Cr). Every line needs its HSN and rate. The branch invoice is a B2B supply in the sending GSTIN's GSTR-1 (table 4A, and the HSN summary), the receiving GSTIN as the buyer.
 - **Another State needs a registration at each end.** A location in another State with no GST registration of its own can't send or receive a transfer; within one State such a location shares the challan path.
 - **The e-way bill's dates.** A number typed at packing, needed or not, is kept only with the portal's two dates: **E-way bill made on** (its "Generated date") and **Valid until** (its "Valid upto"), in India time. Dispatch stays off until both are in, while made on is later than now or valid until isn't after it, and while the bill has already ended; the check line then says to extend it on the portal and type the new date. The server repeats the check (`transferEWayBillProblem` in core) and refuses with `transfer_cannot_dispatch:eway_bill_dates_missing`, `…dates_wrong` or `…ended`. The portal's PDF, picked from the file manager, becomes the record's PDF for Print e-way bill.
 - **A new bill on the way.** When a transfer's e-way bill is cancelled while the goods are still travelling, its E-way bill line offers **Enter the new e-way bill** (with a warning when the value needs one; a branch invoice is judged with its tax). The pop-up takes the same fields and checks as packing: the number, the vehicle as carried now, the two dates and the portal's PDF. `POST /admin/transfers/:id/e-way-bill` (`transfer.manage` at the sending location) works only while the transfer is in transit with no bill, keeps the record as at Dispatch and writes `transfer.eway_bill_entered` to the audit log.
@@ -75,7 +75,7 @@ Cost layers placed before locations carry no location; they count as the default
 - Within one GSTIN: Stock-in-hand (receiver) Dr · claim or loss Dr · Stock in transit Cr. Short pieces are goods lost (s.17(5)(h)), so the input tax claimed when they were bought is taken back at each line's rate: Stock loss Dr · Input CGST Cr · Input SGST Cr. A short line with no HSN or rate is refused until the product has one.
 - Across GSTINs: Stock-in-hand Dr · Input IGST (or CGST and SGST) Dr on what arrived · claim or loss Dr (cost and its tax: no input credit on lost goods) · Branch account Cr. Company reports net the branch accounts and branch transfer sales out.
 
-Shared chart v4 adds the Transit loss and Claims on carriers ledgers; existing books receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
+Version 4 of the shared chart adds the Transit loss and Claims on carriers ledgers; existing books receive them through the update on Settings › Accounts templates. Locking a month lists transfers that left in it and are still on the way.
 
 ## On the transfer's page
 

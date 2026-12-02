@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -12,6 +12,15 @@ source_of_truth:
     - apps/storefront/src/app/core/i18n
     - apps/storefront/src/server/middleware/locale.ts
     - apps/storefront/src/server/api-url.ts
+    - apps/storefront/src/server/middleware/preview.ts
+    - apps/storefront/src/server/middleware/search-visibility.ts
+    - apps/storefront/src/app/core/guards/auth.guard.ts
+    - apps/storefront/src/app/core/navigation
+    - apps/storefront/src/app/core/i18n/legacy-address.ts
+    - apps/storefront/src/app/pages/checkout
+    - apps/storefront/src/app/pages/pay
+    - apps/storefront/src/app/pages/s
+    - apps/storefront/src/app/pages/__preview
     - apps/storefront/vite.config.ts
     - apps/storefront/script-priority.vite.ts
 ---
@@ -28,7 +37,11 @@ This page explains how a URL becomes a rendered storefront page. The storefront 
 | `cart.page.ts`                      | `/<locale>/cart`              | Cart                   |
 | `auth/register.page.ts`             | `/<locale>/auth/register`     | Resumable registration |
 | `account/addresses.page.ts`         | `/<locale>/account/addresses` | Saved addresses        |
+| `account/order/index.page.ts`       | `/<locale>/account/order`     | The shopper's orders   |
 | `blog/[slug].page.ts`               | `/<locale>/blog/:slug`        | Blog detail            |
+| `checkout/index.page.ts`            | `/<locale>/checkout`          | Checkout               |
+| `pay/[token].page.ts`               | `/<locale>/pay/:token`        | Pay a payment request  |
+| `s/[code].page.ts`                  | `/<locale>/s/:code`           | Media share link       |
 | `product/[slug].page.ts`            | `/<locale>/product/:slug`     | Product detail         |
 | `collections/[...category].page.ts` | `/<locale>/collections/**`    | Nested category route  |
 | `[...not-found].page.ts`            | Catch-all                     | Unknown URL, HTTP 404  |
@@ -54,6 +67,18 @@ export default Collections;
 
 Keep querying, filtering, mutation, and presentation orchestration inside the appropriate feature/data layer.
 
+A folder's `index.page.ts` is its own route. A page named like its folder (`checkout.page.ts` beside `checkout/`) would become that folder's layout, so `/checkout/payment-return` would draw the checkout and never run the return page. The checkout therefore uses `checkout/index.page.ts`.
+
+### Guards
+
+| Guard                 | Where                                                             | What it does                                                                                 |
+| --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `AuthGuard`           | `account`, `checkout`, `checkout/payment-return`                  | Sends a signed-out shopper to `/auth/login` and remembers the route so sign-in returns there |
+| `guestOnlyGuard`      | `auth/login`, `auth/register`, `auth/otp`, `auth/forgot-password` | Sends a signed-in shopper to `/account/dashboard`                                            |
+| `ScrollPositionGuard` | Product, blog and category pages                                  | Makes sure `ScrollMemory` is running                                                         |
+
+The guards decide what to draw. The API authorizes every request against the session, so skipping a guard in the browser gives an empty page and `401` answers, not data.
+
 The registration route carries both guards. `guestOnlyGuard` keeps a signed-in customer on `/account/dashboard`. Its `canDeactivate` guard distinguishes in-app abandonment from a browser reload. Leaving discards server-held pending signup state without blocking navigation; reload does not run the guard and the page resumes through `GET /auth/storefront/signup`. Login, one-time-code, and forgot-password use the same guest-only activation guard.
 
 ## Scroll position after navigation
@@ -73,11 +98,27 @@ Back lands on the same content, not just the same pixel. Before leaving a page, 
 
 The router's own `withInMemoryScrolling` is set to `disabled`. Angular only scrolls once the application is stable after hydration, and the storefront keeps timers running inside Angular's zone (query cache clean-up, countdowns, refresh intervals), so that moment may never come. `ScrollPositionGuard` remains on the pages that list it and only makes sure `ScrollMemory` is running.
 
+## Page changes
+
+A tap on a link inside the shop swaps the page without a reload. When the next page has not arrived within 0.5 s, the Brand Kit's Page change loader covers the page on a see-through veil (`core/navigation/page-change-cover.ts`) and leaves as soon as the page is there. The page the server drew is never covered, and the cover never runs on the server. There is no progress bar at the top of the page. The loader's files, timing and reduced-motion seal are described in [Sharing and brand](./sharing-and-brand.md#loading-animations).
+
+### Pay links
+
+`/pay/<token>` is our pay page for a payment request, the link in a payment email or SMS. It opens in the visitor's language: an address without a language answers `302` to the remembered or default language, and it is never treated as an old WordPress address (`PAY_LINK` in `core/i18n/legacy-address.ts`). The page asks `GET /storefront/pay/:token` and draws one of three states: **payable** (the order, its total and **Pay**), **paid** and **expired**. **Pay** forwards to the gateway's current request only when pressed. A payable page also offers the shopper's wallet through `GET` and `POST /storefront/pay/:token/wallet`, and a £ or $ link keeps the rate it was sent at.
+
+### Checkout routes
+
+`/checkout` needs a signed-in shopper (guest checkout is off). The gateways send the shopper back to `/checkout/payment-return?attempt=…`, where the server asks the gateway itself before anything is marked paid. Paid, pending and refunded results are shown there; any other result returns to the checkout.
+
+### Preview address
+
+`/<locale>/__preview/<page type>` is the Page Builder's preview. `server/middleware/preview.ts` swaps the builder's one-time code (`?code=`) with the API for a session, keeps it in an `st_preview` cookie for an hour (httpOnly, limited to that language's preview path), and redirects to the same address without the code. Without a live session the answer is `404`. Every preview answer sends `noindex, nofollow`, no cache and no referrer, and only the admin may frame it.
+
 ## Locale URLs
 
 Every page is served under its language, `/en/…` or `/bn/…`, including private routes.
 
-**The locale is the router's base, not a route segment.** `provideLocaleRouting()` (`core/i18n/locale-routing.ts`) sets Angular's `APP_BASE_HREF` to `/<locale>`, read once from the requested URL (`ACTIVE_LOCALE`). Page files, `routerLink`s, menu data and `navigateByUrl` calls therefore stay locale-free (`/cart`, `/product/<slug>`), and `Location` adds and strips the prefix. The document's `<base href="/">` is unchanged, so relative asset URLs still resolve from the site root. Never write `/en/` into a link. The base adds it.
+**The locale is the router's base, not a route segment.** `provideLocaleRouting()` (`core/i18n/locale-routing.ts`) sets Angular's `APP_BASE_HREF` to `/<locale>`, read once from the requested URL (`ACTIVE_LOCALE`). Page files, `routerLink`s, menu data and `navigateByUrl` calls therefore stay locale-free (`/cart`, `/product/<slug>`), and `Location` adds and strips the prefix. The document's `<base href="/">` is unchanged, so relative asset URLs still resolve from the site root. Do not write `/en/` into a link. The base adds it.
 
 **Server rendering is in the page's language.** The same initializer loads that locale's dictionary before the first render and sets `<html lang>`. A dictionary that fails to load does not fail the render; the page falls back to Transloco's missing-key handling.
 
@@ -95,11 +136,11 @@ There is no redirect on browser language or IP. Old addresses are resolved first
 
 **The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders, and clicking records the choice in the `st_locale` cookie — which is the only input `/` reads.
 
-**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()` — the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`. The middleware keeps a copy of the redirect rows and live paths, read from the API at `serverApiUrl()` and refreshed every 15 seconds, and a `410` is not cached until the first load has finished. Only the first load after the server starts holds a request back, for at most 3 seconds; a failed load retries with backoff in the background, so a slow or absent API never delays later pages.
+**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()` — the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`. The middleware keeps a copy of the redirect rows and live paths, read from the API at `serverApiUrl()` and refreshed every 15 seconds, and a `410` is not cached until the first load has finished. Only the first load after the server starts holds a request back, for at most 3 seconds; a failed load retries with backoff in the background, so a slow or absent API never delays later pages.
 
 Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Keep middleware to valid JavaScript.
 
-`src/server/middleware/seo-files.ts` serves `/sitemap.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap`.
+`src/server/middleware/seo-files.ts` serves `/sitemap.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap`. On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
 
 ## Rendering mode
 
@@ -130,7 +171,7 @@ The configuration is:
 
 ### Script priority
 
-The page is complete before any script runs, so the application scripts are not needed for the first paint. Vite links the entry as `<script type="module">` and each script file it imports as `<link rel="modulepreload">`, which a browser fetches at high priority, so on a phone's line about 430 KB of scripts shared the bandwidth with the page's first picture and styles. A build step, `script-priority.vite.ts`, marks those tags `fetchpriority="low"` (the Fetch Priority API; Chrome gives an `async` script the same priority). The browser then gives the first picture, the stylesheets and the preloaded fonts the line first and fetches the scripts straight after; Angular's event replay keeps a tap made before hydration. On the builder Home in Lighthouse's phone setting, first paint went from 4.2 s to 1.0 s and Speed Index from 4.2 s to 1.8 s. Inline scripts and module scripts without `src` are left alone, and a tag that already names a priority keeps it.
+The page is complete before any script runs, so the application scripts are not needed for the first paint. Vite links the entry as `<script type="module">` and each script file it imports as `<link rel="modulepreload">`, which a browser fetches at high priority, so on a phone's line about 430 KB of scripts would share the bandwidth with the page's first picture and styles. A build step, `script-priority.vite.ts`, marks those tags `fetchpriority="low"` (the Fetch Priority API; Chrome gives an `async` script the same priority). The browser then gives the first picture, the stylesheets and the preloaded fonts the line first and fetches the scripts straight after; Angular's event replay keeps a tap made before hydration. Inline scripts and module scripts without `src` are left alone, and a tag that already names a priority keeps it.
 
 ## Browser-only safety
 

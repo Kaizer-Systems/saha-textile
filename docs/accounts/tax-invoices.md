@@ -3,7 +3,7 @@ title: Tax invoices
 description: Tax invoices issued when goods leave, numbered per GSTIN, with HSN and GST on every line, posted to the books, printed as the three Rule 48 copies, and registered as e-invoices.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-25'
+last_verified: '2026-12-02'
 search_keywords: tax invoice dispatch shipped GSTIN series HSN GST rate CGST SGST IGST place of supply rule 48 original duplicate triplicate e-invoice IRN e-way bill accounting tab checks
 source_of_truth:
     - packages/contracts/src/tax-invoice.ts
@@ -31,7 +31,7 @@ Issuing is switched by **Settings › Features › Tax invoices at dispatch** (`
 | Generate e-way bill or e-invoice on a packed order | The portal needs the invoice's number, so the invoice is issued first (`issueBeforeDispatch`), with no parcel yet. Pressing Generate again reuses it.      |
 | Mark shipped after that                            | The waiting invoice is tied to the parcel (`linkShipment`) instead of a second one being issued.                                                           |
 
-An order that isn't packed yet gets no invoice from Generate; its e-document is recorded against the order, as before invoices existed.
+An order that isn't packed yet gets no invoice from Generate; its e-document is recorded against the order.
 
 ## Numbers
 
@@ -47,7 +47,7 @@ GSTIN's State is refused (`invoice_problem:composition_inter_state`). See [GST r
 
 Shop prices include GST. For each line the taxable value is taken out of what the buyer paid at the line's rate: taxable = total ÷ (1 + rate), worked in paise.
 
-The rate comes from the line's HSN (`gstRateFor`) until the CA confirms the rates:
+The rate comes from the line's HSN (`gstRateFor`):
 
 | HSN chapter                           | Rate                               |
 | ------------------------------------- | ---------------------------------- |
@@ -66,9 +66,11 @@ Each line carries its unit of quantity code (UQC): `PCS` for products sold by th
 
 This applies to the invoice print, credit and debit notes, the return note, and the e-invoice and e-way bill JSON (quantity in metres, unit price per metre). For an `MTR` line the rate band above is read on the price per metre.
 
-Every invoice is marked `ratesPendingCa`. The admin screens show it ("Rates wait for the CA" on the order's invoice card, and in the invoice's Checks); the printed copies don't carry it.
+Every invoice is marked `ratesPendingCa`, because the rates are not confirmed by the CA. The admin screens show it ("Rates wait for the CA" on the order's invoice card, and in the invoice's Checks); the printed copies don't carry it.
 
-The place of supply is the delivery State (`96` abroad). The same State as the seller's registration means CGST and SGST, split in half; another State means IGST. The order's delivery charge goes on its first invoice, taxed at the highest rate on that invoice.
+The place of supply is the invoice address's State. An order sent abroad is invoiced to its Indian invoice address: the billing address when it is in India, else the delivery address in India, else the Indian address staff added or the customer gave at checkout. With none of those, issuing is refused (`invoice_problem:invoice_address_needed`) rather than reporting an export. The same State as the seller's registration means CGST and SGST, split in half; another State means IGST. The order's delivery charge goes on its first invoice, taxed at the highest rate on that invoice. A split order's extra delivery charge goes on the invoice of the parcel sent separately (`extraDeliveryINR`, taxed with that parcel's goods at their highest rate); when that parcel has no new pieces to invoice, a [debit note](./returns-and-credit-notes.md#an-extra-charge-on-an-earlier-invoice) bills it.
+
+A business buyer is billed by its name with its GSTIN printed; a business abroad gives its own tax ID instead (`taxId`), which is printed and carries no GST input credit.
 
 When a line can't be invoiced, Shipped or Generate is refused with `invoice_problem:<problem>[:<sku>]`. The admin shows it in words:
 
@@ -98,11 +100,11 @@ The invoice posts one voucher in the same transaction (`invoicePosting`, idempot
 
 E-documents are recorded against the invoice (`documentId` is the invoice's id). With a tested automatic e-invoice path, Generate sends the invoice as it is (`saleFromTaxInvoice`): the same number, date, lines and totals, with the delivery charge as one service line (SAC 996812). An export carrying IGST goes as `EXPWP`, one without IGST (under a LUT) as `EXPWOP`. A duplicate (error 2150) fetches the existing IRN; a refusal is shown with its code; no answer opens the by-hand popup. See [E-invoice and e-way bill](../gst-edocs/overview.md).
 
-The automatic e-way bill needs Part B (transporter or vehicle) from the courier booking, which isn't connected; Generate e-way bill opens the by-hand popup and names the invoice to enter on the portal.
+Generate e-way bill opens the by-hand popup and names the invoice to enter on the portal, because Part B (transporter or vehicle) isn't taken from a courier booking.
 
 ## Screens
 
-- **Order page › Tax invoice card:** each invoice with its number and day, **Print** and **Download** with the three copies or all three, **Email to buyer** (shown, waiting for invoice emails), and **Accounting** for people who may see the books.
+- **Order page › Tax invoice card:** each invoice with its number and day, **Print** and **Download** with the three copies or all three, **Email to buyer** (shown but switched off), and **Accounting** for people who may see the books.
 - **Accounts › the invoice's page** (`/accounts/invoices/:id`, `accounts.index`): Details, Accounting (the lines it posted, by ledger and location), Checks, Edit log and Prints, with "Checks it passed" beside: period open, number in series with no gap, place of supply, stock at cost, GST rates, and cancel (always through a credit note).
 
 ## API
@@ -117,4 +119,10 @@ The automatic e-way bill needs Part B (transporter or vehicle) from the courier 
 
 ## Cancelling
 
-An issued invoice isn't cancelled from here. Until the CA answers question B6.4 (cancel before dispatch, or a credit note), every correction is a credit note, which quotes the invoice.
+An issued invoice isn't cancelled from here. Every correction is a credit note, which quotes the invoice.
+
+## Limitations
+
+- The GST rates by HSN chapter are not confirmed by the CA; every invoice is marked `ratesPendingCa`.
+- Email to buyer is shown switched off: print or download the invoice.
+- The automatic e-way bill needs Part B from the courier booking, which isn't connected.

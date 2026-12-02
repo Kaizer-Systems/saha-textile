@@ -3,7 +3,7 @@ title: Launch and Sale Events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-23'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -61,7 +61,7 @@ Events live in the `shopEvents` collection. Each document holds:
 - The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
 - `previewTokenHash` and its expiry for the admin's preview link. Only the hash is kept.
 
-Indexes cover `status` with `startsAt` (the clock's reads), `previewTokenHash` (sparse) and `popupAssetIds`. The media owner registry reads `popupAssetIds`, so garbage collection never removes a picture an event uses. A document written with the older single `popupAssetId` field reads as a one-picture list, and the next save moves it to `popupAssetIds` and unsets the old field.
+Indexes cover `status` with `startsAt` (the clock's reads), `previewTokenHash` (sparse) and `popupAssetIds`. The media owner registry reads `popupAssetIds`, so garbage collection never removes a picture an event uses. A document that holds the single `popupAssetId` field reads as a one-picture list, and the next save moves it to `popupAssetIds` and unsets that field.
 
 ## Sale rules and pricing
 

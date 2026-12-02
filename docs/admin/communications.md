@@ -1,10 +1,10 @@
 ---
 title: Communications
 wide: true
-description: The Settings › Communications screen, the approved list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
+description: The Settings › Communications screen, the list of messages and channels, the rules the API applies to each switch, and how every sender obeys them.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-11-19'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/communication-use.ts
     - packages/core-domain/src/communications/communication-rules.ts
@@ -24,7 +24,7 @@ Reading needs `setting.index`; changing a switch needs `setting.edit`. The route
 
 ## The list of messages
 
-`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds the twenty-two approved messages: the twenty approved on 2026-11-13, plus an item on backorder and an item sold out before payment (order refunded), added from the 2026-11-17 orders decisions. The list is fixed in code because each row is a message the code actually sends; the admin only switches channels on and off. Each cell has:
+`COMMUNICATION_USES` in `packages/contracts/src/communication-use.ts` holds twenty-four messages: nine in **account and security**, eleven in **orders** (including an item on backorder, an item sold out before payment with the order refunded, payment requests and receipts, shipping, delivery, cancellation, refunds and the tax invoice), two in **shop updates** (`question_answered`, `back_in_stock`) and two in **marketing** (`sale_launch_announcement`, `newsletter`). The list is fixed in code because each row is a message the code actually sends; the admin only switches channels on and off. Each cell has:
 
 | Field       | Meaning                                                                                   |
 | ----------- | ----------------------------------------------------------------------------------------- |
@@ -37,7 +37,7 @@ The red (`danger`) cells are email verification and staff invitation by SMS or W
 
 ## Stored state
 
-`communicationSwitches` holds one row per message and channel that an operator changed, with `_id` `<use>.<channel>`, the new state, who changed it and when. A missing row means the recommended start state, so a new database behaves like the approved table without seeding. A red or unavailable cell reads as off whatever a row says: the lock is part of the rule, not of the data.
+`communicationSwitches` holds one row per message and channel that an operator changed, with `_id` `<use>.<channel>`, the new state, who changed it and when. A missing row means the recommended start state, so a new database behaves like the table above without seeding. A red or unavailable cell reads as off whatever a row says: the lock is part of the rule, not of the data.
 
 ## Rules for a change
 
@@ -64,8 +64,17 @@ A refusal is a domain refusal: `400` with one issue whose `path` is `request` an
 | `admin_invite`                               | `staff_invitation`                     |
 | `product_question_answered`, `back_in_stock` | `question_answered`, `back_in_stock`   |
 | `shop_event_announcement`                    | `sale_launch_announcement`             |
+| `order_confirmed`, `order_payment_link`      | `order_confirmed`, `payment_request`   |
+| `payment_receipt`, `payment_not_completed`   | `payment_receipt`, `payment_failed`    |
+| `order_on_backorder`                         | `order_on_backorder`                   |
+| `order_refunded_sold_out`                    | `order_refunded_sold_out`              |
+| `order_shipped`, `order_delivered`           | `order_shipped`, `order_delivered`     |
+| `order_cancelled`, `refund_processed`        | `order_cancelled`, `refund_processed`  |
+| `tax_invoice`                                | `tax_invoice`                          |
 
 `buildNotificationPort` gives the gate to both senders, in the API and in the worker. The MSG91 sender checks the channel kill switch from Notification settings first, which still wins, then the gate; a message switched off is recorded in the outbox as `suppressed_use_disabled` and MSG91 is never called. The console sender used in development logs the same decision and returns the same status. A template not in the table is never gated.
+
+Each email is sent from the address of its message's group. The API reads four settings, `MSG91_EMAIL_FROM_ACCOUNT`, `MSG91_EMAIL_FROM_ORDERS`, `MSG91_EMAIL_FROM_SHOP` and `MSG91_EMAIL_FROM_MARKETING`; a blank value falls back to the default address for that group, and a template outside the table sends as the account group.
 
 ## The page
 

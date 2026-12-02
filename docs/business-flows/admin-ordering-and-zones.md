@@ -3,7 +3,7 @@ title: Admin Ordering, Zones and Payments
 description: How staff create and run orders for shop customers and businesses, how business zones price a piece, how pieces are kept in stock for orders, and how payments, payment requests, open orders and the shop checkout quote work.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/order.ts
     - packages/contracts/src/order-admin.ts
@@ -23,7 +23,16 @@ source_of_truth:
     - apps/api/src/shop-checkout/shop-checkout.service.ts
     - apps/api/src/shop-checkout/shop-payments.service.ts
     - packages/core-domain/src/orders/shop-payment.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - packages/core-domain/src/orders/shipments.ts
+    - packages/contracts/src/order-settings.ts
+    - apps/api/src/admin-orders/admin-orders.controller.ts
+    - apps/api/src/orders-setup/orders-setup.controller.ts
+    - apps/api/src/orders-setup/order-settings.service.ts
+    - apps/api/src/orders-setup/zones.service.ts
+    - apps/api/src/orders-setup/businesses.service.ts
+    - apps/api/src/orders-setup/coupons.service.ts
+    - apps/api/src/orders-setup/document-numbers.service.ts
+    - apps/api/src/addresses/address-book.controller.ts
 ---
 
 # Admin ordering, zones and payments
@@ -56,7 +65,7 @@ The cart on Create order is priced exactly as the shop prices it; for a business
 
 On the screen, **Order for** switches between a shop customer, found by name, phone or email (`GET /admin/orders/customers`), and a business, found by name, phone or GSTIN (`GET /admin/businesses/buyers`), searched on the server as staff type. A business shows its credit, standing, zone and the GSTIN its invoices go to. The product cards (`GET /admin/orders/cards`) are priced for that buyer and currency; a product its zone has no price for is greyed with "Price not set for this zone" and can't be added. A product with colours or designs opens a variant list priced the same way (`GET /admin/orders/cards/:productId/variants`). Fabric sold by the metre is added at its shortest cut and counted in tenths of a metre. The order being built is kept for the browser tab, so going to checkout and back, or reloading, keeps it; prices are never kept, the server prices the cart each time.
 
-At checkout staff pick the delivery address from the buyer's saved addresses (`GET /admin/orders/buyer-addresses`) or type a new one with the country's rules, saved to the customer's addresses when ticked, with its name. Billing is the same as delivery unless unticked. When both addresses are outside India the optional Indian invoice address appears. **Apply a coupon** opens a list of the coupons this order can use (`POST /admin/orders/checkout/coupons`), each with what it would take off now, and the others with why they can't be used; a code can also be typed. The quote then shows each coupon as its own line, and one that can't be used says why.
+At checkout staff pick the delivery address from the buyer's saved addresses (`GET /admin/orders/buyer-addresses`) or type a new one with the country's rules, saved to the customer's addresses when ticked, with its name. Billing is the same as delivery unless unticked. When both addresses are outside India the optional Indian invoice address appears. **Apply a coupon** opens a list of the coupons this order can use (`POST /admin/orders/checkout/coupons`), each with what it would take off, and the others with why they can't be used; a code can also be typed. The quote then shows each coupon as its own line, and one that can't be used says why.
 
 Before placing, the checkout quote shows the totals in both currencies, the shipping charge with the rule set that priced it, the coupons and why any were refused, the business's credit, and the payment methods that can't be used with the reason. Placing:
 
@@ -68,14 +77,14 @@ Before placing, the checkout quote shows the totals in both currencies, the ship
 
 ## Moving an order along
 
-The status machine offers only the next steps an order can take; a blocked step names its reason. Shipped needs the courier and tracking number and, while required, the e-invoice IRN (business orders) and the e-way bill number (goods of ₹50,000 or more, shop orders too). Both are typed by hand until an integration exists: **Raise e-invoice** and **Raise e-way bill** ask the integration first and fall back to the manual popup. Each shipment is numbered off the order number (`ST-2611-482190/P1`). Every change is kept in the order's history with who made it and the comment.
+The status machine offers only the next steps an order can take; a blocked step names its reason. Shipped needs the courier and tracking number and, while required, the e-invoice IRN (business orders) and the e-way bill number (goods of ₹50,000 or more, shop orders too). **Raise e-invoice** and **Raise e-way bill** ask the e-documents integration first and fall back to a manual popup where the number is typed by hand (`PUT /admin/orders/:id/e-invoice` and `/e-way-bill`). The settings `eInvoiceRequired` (default on) and `eWayBillThresholdINR` (default 50,000) decide when each is required. Each shipment is numbered off the order number (`ST-2611-482190/P1`). Every change is kept in the order's history with who made it and the comment.
 
 ## Payments
 
-- **Typed by hand:** UPI, bank transfer and cash on delivery, each with the reference the customer gave. The popup opens with the amount due; less leaves the rest due, more is paid ahead. A bank transfer that hasn't arrived waits as pending and is marked received later. Each received payment gets a receipt number.
+- **Typed by hand:** UPI, card, bank transfer and cash on delivery (`ManualPaymentMethod`), each with the reference the customer gave, in rupees. The popup opens with the amount due (`GET /admin/orders/:id/payments/prefill`); less leaves the rest due, and more is taken only as an advance, kept on the order for later. The method is picked from the rows in Settings › Payment methods, then the machine, QR code or bank account, and the store it was taken at; the payment keeps those names. A method switched off for the order's currency is refused. A bank transfer that hasn't arrived waits as pending and is marked received later. Each received payment gets a receipt number.
 - **Payment requests:** the gateway sends its own request for no more than is due: rupees through the INR gateway's request service, other currencies through PayPal's invoicing, each priced at that day's rate with the markup. A new request replaces and cancels the old one. **Check payment status** asks the gateway and records each captured payment once.
-- **How long a request lasts:** a rupee request lasts the store's `paymentLinkDays` (staff pick 1, 3, 7, 14 or 30 days). A request in pounds or dollars is one price for `foreignLinkHours` (default 24, 1–72; no screen yet) from the moment it is sent, whatever days are asked: the popup shows the hours instead of asking, PayPal's request is due that day in India with a note naming the end in India time, and Create order's link line names the hours (`linkValidHours` on the quote). The rest after a wallet part-pay keeps the link's rate and markup, with its own hours from then.
-- **When a request runs out:** the expiry job (every minute) marks it expired and the order shows "Link expired, unpaid". A PayPal request is asked about once first: paid, the payment is recorded as **Check payment status** records it; open, PayPal's request is cancelled without an email (`gatewayCancelled`, shown in the request's Valid until line); a payment PayPal is still processing (`pending`), a state it can't read, or PayPal not answering leaves the request for the next pass, which takes the ones not asked about first. A payment that lands later is recorded, never refused. Requests already open when this went live keep their end time.
+- **How long a request lasts:** a rupee request lasts the store's `paymentLinkDays` (staff pick 1, 3, 7, 14 or 30 days). A request in pounds or dollars is one price for `foreignLinkHours` (default 24, 1–72; set through the order settings API only) from the moment it is sent, whatever days are asked: the popup shows the hours instead of asking, PayPal's request is due that day in India with a note naming the end in India time, and Create order's link line names the hours (`linkValidHours` on the quote). The rest after a wallet part-pay keeps the link's rate and markup, with its own hours from then.
+- **When a request runs out:** the expiry job (every minute) marks it expired and the order shows "Link expired, unpaid". A PayPal request is asked about once first: paid, the payment is recorded as **Check payment status** records it; open, PayPal's request is cancelled without an email (`gatewayCancelled`, shown in the request's Valid until line); a payment PayPal is still processing (`pending`), a state it can't read, or PayPal not answering leaves the request for the next pass, which takes the ones not asked about first. A payment that lands later is recorded, never refused.
 - **Our pay link:** `/pay/<token>` always shows the order's current request, or the paid page, or the expired page with **Call us** and **Email us** from the shop's details. The token is random and only its hash is stored. A request in pounds or dollars keeps the rate it was sent at: when the shopper pays part from their wallet, the wallet and the rest are priced at that rate, so the figures add up to the link's amount. While a request asks for all that is due, the shopper's order page shows its amount as **Still to pay**.
 - **Request online payment** on the order page asks the server first (`GET /admin/orders/:id/requests/preview`): the amount due, the gateway the chosen currency goes to, today's rate with the markup, who the gateway sends the request to, and why it can't go (payment links switched off, nothing due, more than due, the gateway not set up, no email or mobile). A customer billed in India who is asked in another currency is warned, with a one-click switch to rupees, because PayPal India only takes payers outside India. **Request again** on an expired or cancelled request shows the old request's rate and total beside the new one.
 
@@ -108,6 +117,50 @@ An open order lets a buyer collect pieces over weeks and take them in one shipme
 
 On the order page, ✕ on a held line says what the goods and the amount due become before the pieces go back on sale, with an optional comment kept in the history. **Close the order** shows the server's preview first (`GET /admin/orders/:id/open/close-preview`): the goods, one parcel's shipping, the order total, what is paid and what is due to close. Then staff choose to request the rest online at once (the request popup opens straight after closing), to record it by hand later, or, for a business within its credit, to put it on the business's account.
 
+## Split shipments
+
+An order ships as one parcel by default. Staff can send another parcel with pieces still at the shop (`POST /admin/orders/:id/parcels`, `order.update`), each parcel holding a quantity of each line, and move one parcel through its own statuses (`POST /admin/orders/:id/parcels/:shipmentId/status`). The order keeps one status; it becomes Delivered only when every piece has shipped and every parcel is delivered. The orders list has **Part shipped** and **Part delivered** filters. A parcel can carry an extra delivery charge (`extraDeliveryINR`), billed on the tax invoice of the parcel sent separately, or on a debit note when that parcel's pieces were invoiced before; the shopper's order page shows what is still to pay with a **Pay** button. Pieces still waiting for a parcel can be cancelled once one has left (`POST /admin/orders/:id/cancel-waiting-pieces`); the money goes back as in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Each parcel has its own return window.
+
+## Paying with the customer's wallet
+
+Create order shows the buyer's wallet when it holds a balance. The step starts ticked; staff can untick it. It takes the smaller of the balance and what is due, and Place order sends the figures the screen showed (`expected`) so the server can refuse when they differ. The rest is paid by the method chosen. A balance held by an open PayPal dispute is shown greyed, with the order named. The wallet's rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+## Order setup
+
+The setup screens read and write through `apps/api/src/orders-setup`:
+
+| Area                | Routes                                                                                                                                                                  | Permissions                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Coupons             | `GET`, `POST /admin/coupons`, `GET`, `PUT /admin/coupons/:id`, `POST /admin/coupons/:id/switch`, `POST /admin/coupons/bulk-switch`, `POST /admin/coupons/bulk-delete`   | `coupon.index`, `coupon.create`, `coupon.edit`, `coupon.destroy` |
+| Zones               | `GET`, `POST /admin/zones`, `GET`, `PUT`, `DELETE /admin/zones/:id`, `POST /admin/zones/try`, `POST /admin/zones/:id/status` (go live, back to draft, archive)          | `price_zone.index`, `.create`, `.edit`, `.destroy`               |
+| Order settings      | `GET`, `POST /admin/order-settings`                                                                                                                                     | `setting.index`, `setting.edit`                                  |
+| Document numbers    | `GET`, `POST /admin/order-settings/numbering`                                                                                                                           | `setting.index`, `setting.edit`                                  |
+| Businesses          | `GET`, `POST /admin/businesses`, `GET`, `PUT /admin/businesses/:id`, `POST …/standing`, `POST …/zone`, `GET …/ledger`, `GET …/balances`, `GET /admin/businesses/buyers` | `business.index`, `.create`, `.edit`, `.hold`, `.assign`         |
+| Set-off of accounts | `POST …/set-off-setting`, `POST …/set-offs`, `POST …/set-offs/:documentId/reverse`                                                                                      | `business.settle`                                                |
+
+A zone cannot be deleted while a business uses it, and RETAIL never. A business is put on standing Active, Credit on hold or Blocked with a reason. A save names the revision it was edited from and is refused when someone else saved first.
+
+**Order settings** (`OrderSettings`, saved with a `revision`) have no admin screen; the API reads and saves them:
+
+| Field                                      | Default                | Meaning                                                                                                  |
+| ------------------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `adminPaymentMethods`                      | all on                 | Which payment cards Create order offers: payment link, UPI, bank transfer, cash on delivery, on account. |
+| `manualPaymentCurrency`                    | `homeCurrencyOnly`     | Payments typed by staff in rupees only, or in the order's currency.                                      |
+| `businessAccounts`                         | on                     | Business credit and on-account orders.                                                                   |
+| `paymentLinkDays`                          | 7 (1 to 30)            | How long a rupee payment request lasts.                                                                  |
+| `foreignLinkHours`                         | 24 (1 to 72)           | How long a pound or dollar request keeps its price.                                                      |
+| `cancelUnpaidShopOrdersAfterHours`         | 24 (1 to 720, or null) | A shop order unpaid this long after Pay was last pressed is cancelled as "Not paid"; null never cancels. |
+| `holdAdminOrderPieces`                     | `fromSave`             | Admin order pieces are kept from save, or only while a request is open.                                  |
+| `inrGatewayForeignCards`                   | off                    | Whether the rupee gateway takes cards issued abroad.                                                     |
+| `warnIndiaBillingForeignCurrency`          | on                     | Warn before a foreign-currency request to a buyer billed in India.                                       |
+| `openOrders`                               | on, no reminder        | Open orders, with an optional reminder after 1 to 365 days.                                              |
+| `importDutyNotice`                         | `off`                  | Import duty notice at checkout: `off`, `buyerPaysOnDelivery` or `wePay`.                                 |
+| `eInvoiceRequired`, `eWayBillThresholdINR` | on, 50,000             | When Shipped waits for the IRN and the e-way bill number.                                                |
+| `paypalCancelChargePercent`                | 6 (0 to 25)            | Kept when a PayPal-paid order is cancelled; only a super admin changes it.                               |
+| `outForDeliveryOnlyFromCourier`            | on                     | "Out for delivery" shows only when a connected courier reports it.                                       |
+
+**Document numbers.** `DocumentNumbersService` issues each number inside the save that posts the document, so a draft or failed save never uses one up. A series' first issued number locks its format. Each type (`NumberedDocumentType`: tax invoice, credit note, debit note, receipt, refund voucher, delivery challan, payment voucher, self-invoice, purchase documents, journal, stock documents, payslip and others) has its own series, resetting by financial year or never; GST documents are limited to 16 characters.
+
 ## A customer's saved addresses
 
 On **Admin › Customers**, a saved customer's page has four tabs: Details, Addresses, Orders (their orders, newest first; a row opens the order) and Login and security (shown when an activation can be sent again). The Addresses tab shows each named address as a card with its name, the address on one line, the postal code, the phone and a Default badge; the card's radio makes it the default. **Add address** and the pencil on each card open the address popup: a name for the address ("Home", "Office"), the same address form as both checkouts and the shop account, and **Use as the default delivery address**. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The popup saves through `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data before saving. On a customer not saved yet, the addresses wait and are saved the same way once the customer is created.
@@ -118,15 +171,15 @@ An order whose billing and delivery addresses are both outside India, with no co
 
 ## Paying at the shop
 
-The checkout page is for signed-in shoppers: guest checkout is off at launch (OD6), so a guest who opens it is sent to sign in and comes back after. The pay page behind a payment link (`/pay/<token>`) stays open to anyone with the link.
+The checkout page is for signed-in shoppers: guest checkout is not offered, so a guest who opens it is sent to sign in and comes back after. The pay page behind a payment link (`/pay/<token>`) stays open to anyone with the link.
 
-**Pay** (`POST /storefront/checkout/place`) saves the order from the same figures the quote showed, takes its number, holds its pieces for 15 minutes (OD1) and sends the browser to the gateway: the INR gateway for rupees, PayPal for any other currency. New addresses ticked **Save to my addresses** are saved at this point. The same key pressed again reuses the order: a double press gets the same hand-off, and a press after an unfinished payment holds the pieces again and starts a new attempt.
+**Pay** (`POST /storefront/checkout/place`) saves the order from the same figures the quote showed, takes its number, holds its pieces for 15 minutes and sends the browser to the gateway: the INR gateway for rupees, PayPal for any other currency. New addresses ticked **Save to my addresses** are saved at this point. The same key pressed again reuses the order: a double press gets the same hand-off, and a press after an unfinished payment holds the pieces again and starts a new attempt.
 
 - **Attempts.** Each press is an attempt with its own id (`ST2611482190-1`, `-2`…), sent to the gateway as its order id. The attempt keeps the amount and currency it was sent, PayPal's order id, the gateway's reference once known, and when to ask again.
 - **Answers.** CCAvenue's return (`POST /payments/ccavenue/return`, then the shop's return page), its order status echo (`POST /payments/ccavenue/notify`), PayPal's return through the shop's return page, and PayPal's webhook (`POST /payments/paypal/webhook`, checked with `PAYPAL_WEBHOOK_ID` over PayPal's own bytes) all only name an attempt. The status enquiry decides, through core `decidePaymentResult`.
 - **Paid within the hold.** The payment is recorded once by its gateway reference, with a receipt number and, for PayPal, PayPal's own rate, fee and rupees received. The order is placed, its pieces leave the shopper's bag and its coupons count as used.
-- **Paid after the hold ended.** The pieces are held again when every one is still free and the order is placed. Otherwise the whole payment is refunded through the gateway with our own refund reference, the order is cancelled and the sold lines are named for the cart popup. Backorders (OD2) are not built, so none apply yet.
-- **Failed or cancelled.** The hold is let go at once and the shopper is back on the checkout, where the approved popup opens over the page: after PayPal, **Please choose your currency** with ₹ first for buyers billed in India; after the INR gateway refuses a card from abroad, **Switch to your region's currency**. With no popup, a line above Pay says the payment didn't go through. See [Checkout](./checkout.md#pay-and-the-return).
+- **Paid after the hold ended.** The pieces are held again when every one is still free and the order is placed. Otherwise the whole payment is refunded through the gateway with our own refund reference, the order is cancelled and the sold lines are named for the cart popup. Backorders are not supported.
+- **Failed or cancelled.** The hold is let go at once and the shopper is back on the checkout, where a popup opens over the page: after PayPal, **Please choose your currency** with ₹ first for buyers billed in India; after the INR gateway refuses a card from abroad, **Switch to your region's currency**. With no popup, a line above Pay says the payment didn't go through. See [Checkout](./checkout.md#pay-and-the-return).
 - **Review.** An answer that doesn't add up (another amount or currency, a paid return with no record yet) changes nothing: the attempt keeps its state, the order shows **Payment to check** under Needs attention, and the enquiry keeps running, since a CCAvenue return can arrive before its status record.
 - **The sweep.** Every minute the API asks again about pending attempts (2, 5, 10, 15, 30 and 60 minutes after Pay, then hourly for two days) and lets go of holds whose 15 minutes ran out, after one last enquiry.
 

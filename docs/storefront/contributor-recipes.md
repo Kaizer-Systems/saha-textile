@@ -3,12 +3,15 @@ title: Storefront Contributor Recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
     - apps/storefront/src/app/data-access
     - apps/storefront/src/app/core/state
+    - apps/storefront/src/app/core/guards
+    - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/shared/ui/menu/menu.ts
 ---
 
 # Storefront contributor recipes
@@ -21,12 +24,23 @@ These recipes give step-by-step checklists for common storefront changes. Start 
 
 1. Choose the file-based URL shape under `src/app/pages` — without a locale segment. The router's base serves it at `/en/…` and `/bn/…`, so links to it are written locale-free too (`/cart`, never `/en/cart`).
 2. Build the real feature under `src/app/features`; keep the page entry thin.
-3. Add `routeMeta` only for required guards or route behaviour.
+3. Add `routeMeta` only for required guards or route behaviour: `AuthGuard` for a page that needs a signed-in shopper, `guestOnlyGuard` for a sign-in screen. A page named like its folder becomes that folder's layout, so give a page inside a folder an `index.page.ts`.
 4. Reuse the shared layout rather than rebuilding header/footer composition.
 5. Verify direct SSR request, hydrated navigation, browser back/forward, and unknown parameters.
 6. Add metadata/SEO behaviour when the route is indexable. A customer-only page goes in `PRIVATE_PREFIXES` (`core/i18n/locale.ts`) so it gets `noindex` and no language alternates.
 
 **Done means:** the URL works on refresh, not only after navigating from the home page.
+
+## Recipe: add a slider of cards
+
+1. Pass the slider's settings through `fitSlides`: `[options]="slider | fitSlides: cards.length"` (`shared/pipes/fit-slides.pipe.ts`).
+2. Leave single-picture sliders (the hero, the product photo) out of it.
+3. Check the row with two cards and with twenty at 390, 768 and 1440 px: the cards keep the width the screen gives them, and a row whose cards all fit shows no arrows, dots or repeated cards.
+
+## Recipe: add a header menu entry
+
+1. Add the entry to `shared/data/menu.ts` with a translation key in both locale files.
+2. Do not write a product or post slug into it: it goes stale when the catalogue changes.
 
 ## Recipe: add a server-owned reader
 
@@ -104,5 +118,6 @@ Catalogue option, add-on, attribute, taxonomy and measurement labels are data. R
 - [ ] Loading, error, empty, and success states are intentional.
 - [ ] Repeated templates have a stable, non-duplicating track key.
 - [ ] Keyboard, touch, focus, and reduced-motion behaviour were considered.
-- [ ] Unit/e2e coverage matches the risk.
+- [ ] Every file you changed is at 100% coverage: run `pnpm coverage -- storefront` and check that none of your files is in its list of files with missed lines. CI fails a workspace below the floor in `scripts/coverage.mjs`.
+- [ ] Colours and text reach 4.5 : 1 in light and dark mode.
 - [ ] Portal status, sources and verification date are updated if behaviour changed.

@@ -1,15 +1,14 @@
 ---
 title: CCAvenue audit and go-live
 description: HDFC integration checklist, security-audit checks, hygiene, go-live steps, and best practices, as printed.
-status: planned
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-24'
+last_verified: '2026-12-02'
 search_keywords: CCAvenue security audit go-live SSL status API receipt
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
+    - packages/adapters-payments/src/ccavenue
     - docs/business-flows/payment-and-order-lifecycle.md
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
 ---
 
 # CCAvenue audit and go-live

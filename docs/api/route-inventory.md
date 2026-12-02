@@ -2,77 +2,123 @@
 title: API Route Inventory
 wide: true
 description: Every API route with its access rule.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-16'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/main.ts
+    - apps/api/src/bootstrap.ts
     - apps/api/src/openapi.ts
+    - apps/api/src/app.module.ts
     - apps/api/src/config/app-config.ts
-    - apps/api/src/health
-    - apps/api/src/auth
-    - apps/api/src/storefront
-    - apps/api/src/admin
-    - apps/api/src/admin/admin-customers.controller.ts
     - apps/api/src/first-admin.ts
-    - apps/api/src/privacy
-    - apps/api/src/catalog
-    - apps/api/src/cart
-    - apps/api/src/orders
-    - apps/api/src/currency
-    - apps/api/src/promotions
-    - apps/api/src/media
+    - apps/api/src/common/public-read.ts
+    - apps/api/src/auth/session.guard.ts
+    - apps/api/src/common/csrf.guard.ts
+    - apps/api/src/accounts-templates
+    - apps/api/src/addresses
+    - apps/api/src/admin
+    - apps/api/src/admin-orders
+    - apps/api/src/assets
+    - apps/api/src/auth
+    - apps/api/src/banks
     - apps/api/src/blog
+    - apps/api/src/cart
+    - apps/api/src/cash
+    - apps/api/src/catalog
+    - apps/api/src/communications
+    - apps/api/src/company
+    - apps/api/src/counter
+    - apps/api/src/currency
+    - apps/api/src/delivery-bills
+    - apps/api/src/disputes
+    - apps/api/src/documents
+    - apps/api/src/edocs
     - apps/api/src/events
-    - apps/api/src/stores
+    - apps/api/src/expense-bills
+    - apps/api/src/exports
+    - apps/api/src/fx
+    - apps/api/src/geo
+    - apps/api/src/gst
+    - apps/api/src/health
+    - apps/api/src/insights
+    - apps/api/src/invoicing
+    - apps/api/src/languages
+    - apps/api/src/ledger
+    - apps/api/src/legal
+    - apps/api/src/locations
     - apps/api/src/mailboxes
+    - apps/api/src/media
+    - apps/api/src/ops
+    - apps/api/src/orders
+    - apps/api/src/orders-setup
+    - apps/api/src/page-builder
+    - apps/api/src/payment-methods
+    - apps/api/src/payroll
+    - apps/api/src/privacy
+    - apps/api/src/promotions
+    - apps/api/src/purchasing
+    - apps/api/src/reports
+    - apps/api/src/returns
+    - apps/api/src/routing
+    - apps/api/src/security
+    - apps/api/src/self-invoices
+    - apps/api/src/shipping
+    - apps/api/src/shop-checkout
+    - apps/api/src/storefront
+    - apps/api/src/stores
+    - apps/api/src/transfers
+    - apps/api/src/wallet
     - apps/api/src/wishlist
-    - packages/adapters-db-mongo/src/models/auth-session.model.ts
-    - packages/adapters-db-mongo/src/models/auth-challenge.model.ts
-    - packages/adapters-db-mongo/src/models/auth-token.model.ts
-    - packages/adapters-db-mongo/src/models/auth-rate-limit.model.ts
-    - packages/adapters-db-mongo/src/repositories/auth.repository.ts
-    - packages/adapters-db-mongo/test/auth-persistence.test.ts
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
+    - apps/api/src/catalog/bundles
 ---
 
 # API route inventory
 
-This page lists every route the API exposes. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1111 routes in 50 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
-The tables are generated from the controllers in `apps/api/src`. The **Access** column shows who may call a route:
+The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
+
+The **Access** column shows who may call a route:
 
 - **Public** needs no session.
 - **Storefront session** needs a signed-in customer.
-- **Staff or admin session** needs a signed-in operator.
-- A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission).
+- **Admin session** needs a signed-in operator and no particular permission.
+- **Admin session (permission-aware)** needs an admin session; the answer depends on the permissions the caller holds.
+- **Staff or admin session** needs an operator whose role is `staff` or `admin`.
+- **Any session** needs a signed-in customer or operator; the route then checks ownership.
+- **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
+- A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them.
 
 Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF rule](/backend/security-and-identity#csrf-rule).
 
-## Runtime routes
+## Runtime and operations routes
 
-| Method | Route           | Access | Purpose                                                    |
-| ------ | --------------- | ------ | ---------------------------------------------------------- |
-| `GET`  | `/health/live`  | Public | Liveness probe — process is running (no dependency checks) |
-| `GET`  | `/health/ready` | Public | Readiness probe — required dependencies are usable         |
-| `GET`  | `/health`       | Public | Alias of `/health/live`                                    |
+The health probes need no session. The `/ops` routes are read-only and use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and each address is limited to 60 requests a minute. The API also serves its OpenAPI document at `GET /openapi.json`.
 
-The API also serves its OpenAPI document at `GET /openapi.json`.
+| Method | Route           | Access  | Purpose                                                            |
+| ------ | --------------- | ------- | ------------------------------------------------------------------ |
+| `GET`  | `/health/live`  | Public  | Liveness probe — process is running (no dependency checks)         |
+| `GET`  | `/health/ready` | Public  | Readiness probe — required dependencies are usable                 |
+| `GET`  | `/health`       | Public  | Legacy probe; alias of `/health/live`                              |
+| `GET`  | `/ops/jobs`     | Ops key | Queue job counts for the Release Console                           |
+| `GET`  | `/ops/messages` | Ops key | Message counts for the last `hours` hours, for the Release Console |
 
 ## CSRF token
+
+The response is `no-store`. It returns a 32-byte token in the body and sets the same value in an httpOnly cookie. The browser application keeps the token in memory and sends it in the `x-csrf-token` header. For a live session the route keeps a valid token, and rotates it only if the cookie is missing or does not match. The admin audience has its own route, `GET /auth/admin/csrf`.
 
 | Method | Route        | Access | Purpose                                                 |
 | ------ | ------------ | ------ | ------------------------------------------------------- |
 | `GET`  | `/auth/csrf` | Public | Issue a double-submit CSRF token (also set as a cookie) |
 
-The response is `no-store`. It returns a 32-byte token in the body and sets the same value in an httpOnly cookie. The browser application keeps the token in memory and sends it in the `x-csrf-token` header. For a live session the route keeps a valid token, and rotates it only if the cookie is missing or does not match.
-
 ## Storefront authentication routes
 
-These routes use the storefront cookie audience. A customer account exists only after both email and phone are verified through the signup routes.
+These routes use the storefront cookie audience. A customer account exists only after both email and phone are verified through the signup routes. `GET /auth/storefront/me` returns 200 with `{ user: null }` for a guest with no session cookies. An expired access cookie with a live refresh cookie returns 401 `session_expired`, so the browser can rotate the session.
 
 | Method   | Route                                      | Access                  | Purpose                                                                      |
 | -------- | ------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------- |
+| `GET`    | `/auth/storefront/session-notice`          | Public                  | Whether this browser was signed out when everyone was, after a key leak      |
 | `GET`    | `/auth/storefront/signup`                  | Public                  | The signup in flight for this browser, or null                               |
 | `DELETE` | `/auth/storefront/signup`                  | Public                  | Abandon the signup in flight for this browser                                |
 | `POST`   | `/auth/storefront/signup/start`            | Public                  | Begin a signup; no account exists until email and phone are verified         |
@@ -104,31 +150,42 @@ These routes use the storefront cookie audience. A customer account exists only 
 | `POST`   | `/auth/storefront/email/verify`            | Public                  | Complete email verification with a token                                     |
 | `POST`   | `/auth/storefront/email/verify/resend`     | Storefront session      | Re-send the verification email for the current account                       |
 
-`GET /auth/storefront/me` returns 200 with `{ user: null }` for a guest with no session cookies. An expired access cookie with a live refresh cookie returns 401 `session_expired`, so the browser can rotate the session.
-
 ## Storefront account routes
 
 These routes take the customer id from the session. A caller cannot name another customer's account.
 
-| Method   | Route                                      | Access             | Purpose                                                            |
-| -------- | ------------------------------------------ | ------------------ | ------------------------------------------------------------------ |
-| `GET`    | `/storefront/account/addresses`            | Storefront session | The signed-in customer's saved addresses                           |
-| `POST`   | `/storefront/account/addresses`            | Storefront session | Save a new address on the current account                          |
-| `PATCH`  | `/storefront/account/addresses/:addressId` | Storefront session | Patch one of the current account’s addresses                       |
-| `DELETE` | `/storefront/account/addresses/:addressId` | Storefront session | Remove one of the current account’s addresses                      |
-| `GET`    | `/storefront/account/contact`              | Storefront session | The email or phone change in flight on the current account, if any |
-| `POST`   | `/storefront/account/contact/email`        | Storefront session | Start changing the account email; sends a code to the new address  |
-| `POST`   | `/storefront/account/contact/phone`        | Storefront session | Start changing the account phone; sends a code to the new number   |
-| `POST`   | `/storefront/account/contact/resend`       | Storefront session | Send the verification code again                                   |
-| `POST`   | `/storefront/account/contact/confirm`      | Storefront session | Confirm the pending email or phone change; signs other devices out |
-| `DELETE` | `/storefront/account/contact`              | Storefront session | Abandon the pending change                                         |
-| `PATCH`  | `/storefront/account/profile`              | Storefront session | Change the current account's display name                          |
+| Method   | Route                                         | Access             | Purpose                                                            |
+| -------- | --------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
+| `POST`   | `/storefront/account/address-book`            | Storefront session | Save a named address, checked against the country rules            |
+| `PUT`    | `/storefront/account/address-book/:addressId` | Storefront session | Replace one saved address, checked again                           |
+| `GET`    | `/storefront/account/addresses`               | Storefront session | The signed-in customer's saved addresses                           |
+| `POST`   | `/storefront/account/addresses`               | Storefront session | Save a new address on the current account                          |
+| `PATCH`  | `/storefront/account/addresses/:addressId`    | Storefront session | Patch one of the current account’s addresses                       |
+| `DELETE` | `/storefront/account/addresses/:addressId`    | Storefront session | Remove one of the current account’s addresses                      |
+| `GET`    | `/storefront/account/contact`                 | Storefront session | The email or phone change in flight on the current account, if any |
+| `POST`   | `/storefront/account/contact/email`           | Storefront session | Start changing the account email; sends a code to the new address  |
+| `POST`   | `/storefront/account/contact/phone`           | Storefront session | Start changing the account phone; sends a code to the new number   |
+| `POST`   | `/storefront/account/contact/resend`          | Storefront session | Send the verification code again                                   |
+| `POST`   | `/storefront/account/contact/confirm`         | Storefront session | Confirm the pending email or phone change; signs other devices out |
+| `DELETE` | `/storefront/account/contact`                 | Storefront session | Abandon the pending change                                         |
+| `PATCH`  | `/storefront/account/profile`                 | Storefront session | Change the current account's display name                          |
 
 ## Admin authentication routes
+
+Access and refresh credentials travel only in cookies. `SessionGuard` protects every route by default, and a route opts out with `@Public()`. While an admin session is locked after 15 idle minutes, only the routes marked `@AllowWhileLocked()` answer; the rest return `session_locked`.
+
+The first administrator is created by an operator command, not over HTTP:
+
+```bash
+pnpm --filter @saha-textile/api bootstrap:first-admin -- --email owner@example.com
+```
+
+The command generates a password, prints it once, stores only its Argon2 hash and writes a critical audit event. It refuses to run if administrative authority already exists.
 
 | Method   | Route                                | Access                 | Purpose                                                                              |
 | -------- | ------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------ |
 | `GET`    | `/auth/admin/csrf`                   | Public                 | Issue the admin session's double-submit CSRF token                                   |
+| `GET`    | `/auth/admin/session-notice`         | Public                 | Whether this browser was signed out when everyone was, after a key leak              |
 | `POST`   | `/auth/admin/login`                  | Public                 | Admin password login by email or username                                            |
 | `POST`   | `/auth/admin/login/pin`              | Public                 | Admin PIN login (5 failures lock PIN use for 15 minutes)                             |
 | `POST`   | `/auth/admin/pin`                    | Staff or admin session | Set or change the admin PIN (requires password proof; weak PINs are refused)         |
@@ -140,6 +197,8 @@ These routes take the customer id from the session. A caller cannot name another
 | `POST`   | `/auth/admin/refresh`                | Public                 | Rotate the admin session                                                             |
 | `POST`   | `/auth/admin/logout`                 | Public                 | Revoke the admin session                                                             |
 | `GET`    | `/auth/admin/me`                     | Staff or admin session | Current admin profile — sanitized, never credential material                         |
+| `POST`   | `/auth/admin/lock`                   | Staff or admin session | Lock the admin session until the PIN or password                                     |
+| `POST`   | `/auth/admin/activity`               | Staff or admin session | Record that the operator is present                                                  |
 | `PATCH`  | `/auth/admin/profile`                | Staff or admin session | Update the signed-in operator’s display name and phone                               |
 | `GET`    | `/auth/admin/sessions`               | Staff or admin session | List the caller’s own live sessions                                                  |
 | `DELETE` | `/auth/admin/sessions/:id`           | Staff or admin session | Revoke one of the caller’s own sessions                                              |
@@ -150,11 +209,9 @@ These routes take the customer id from the session. A caller cannot name another
 | `POST`   | `/auth/admin/invites/accept`         | Public                 | Accept an admin invitation and set credentials (optional PIN; weak PINs are refused) |
 | `POST`   | `/auth/admin/resume`                 | Staff or admin session | Quick-resume an idle admin session with PIN or password                              |
 
-Access and refresh credentials travel only in cookies. `SessionGuard` protects every route by default, and a route opts out with `@Public()`.
+## Admin users, roles and audit routes
 
-## Admin authorization routes
-
-Every route below requires an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
+Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
 
 | Method   | Route                                | Access                   | Purpose                                                                  |
 | -------- | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------ |
@@ -164,14 +221,7 @@ Every route below requires an admin session and the named permission. Effective 
 | `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Revoke a role; refused for the last administrator (audited)              |
 | `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)  |
 | `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size) |
-| `GET`    | `/admin/dashboard/revenue`           | `dashboard.revenue`      | Revenue for one period (Total Revenue tile)                              |
-| `GET`    | `/admin/dashboard/revenue/monthly`   | `dashboard.revenue`      | Revenue by month for the last 12 months                                  |
-| `GET`    | `/admin/dashboard/orders`            | `dashboard.orders`       | Paid order count for one period (Total Orders tile)                      |
-| `GET`    | `/admin/dashboard/orders/recent`     | `dashboard.orders`       | The 5 newest orders in any status                                        |
-| `GET`    | `/admin/dashboard/customers`         | `dashboard.customers`    | Customer count, leaving out deleted accounts                             |
-| `GET`    | `/admin/dashboard/top-products`      | `dashboard.top_products` | The 4 best sellers for one period                                        |
-| `GET`    | `/admin/dashboard/stock`             | `dashboard.stock`        | The 8 live variants with the lowest stock, optionally by category        |
-| `GET`    | `/admin/dashboard/reviews`           | `dashboard.reviews`      | The 4 newest reviews in any moderation state                             |
+| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                            |
 | `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                             |
 | `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                               |
 | `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                  |
@@ -179,15 +229,24 @@ Every route below requires an admin session and the named permission. Effective 
 | `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                    |
 | `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                  |
 
-The first administrator is created by an operator command, not over HTTP:
+## Admin dashboard routes
 
-```bash
-pnpm --filter @saha-textile/api bootstrap:first-admin -- --email owner@example.com
-```
+The home Dashboard tiles. Each route needs its own `dashboard.*` permission.
 
-The command generates a password, prints it once, stores only its Argon2 hash and writes a critical audit event. It refuses to run if administrative authority already exists.
+| Method | Route                              | Access                   | Purpose                                        |
+| ------ | ---------------------------------- | ------------------------ | ---------------------------------------------- |
+| `GET`  | `/admin/dashboard/revenue`         | `dashboard.revenue`      | Revenue for one period (Total Revenue tile)    |
+| `GET`  | `/admin/dashboard/revenue/monthly` | `dashboard.revenue`      | Revenue by month for the last 12 months        |
+| `GET`  | `/admin/dashboard/orders`          | `dashboard.orders`       | Order count for one period (Total Orders tile) |
+| `GET`  | `/admin/dashboard/orders/recent`   | `dashboard.orders`       | The newest orders                              |
+| `GET`  | `/admin/dashboard/customers`       | `dashboard.customers`    | Customer count, leaving out deleted accounts   |
+| `GET`  | `/admin/dashboard/top-products`    | `dashboard.top_products` | Best sellers for one period                    |
+| `GET`  | `/admin/dashboard/stock`           | `dashboard.stock`        | Live variants with the lowest stock            |
+| `GET`  | `/admin/dashboard/reviews`         | `dashboard.reviews`      | The newest reviews, in any moderation state    |
 
 ## Admin notification routes
+
+These routes manage non-secret settings. The MSG91 key stays in the API environment.
 
 | Method  | Route                            | Access          | Purpose                                                           |
 | ------- | -------------------------------- | --------------- | ----------------------------------------------------------------- |
@@ -198,193 +257,166 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 | `GET`   | `/admin/notifications/templates` | `setting.index` | List notification templates (provider ids only; no secrets)       |
 | `PUT`   | `/admin/notifications/templates` | `setting.edit`  | Upsert template metadata and MSG91 Flow/WhatsApp ids (audited)    |
 
-These routes manage non-secret settings. The MSG91 key stays in the API environment.
-
 ## Admin communications routes
+
+See [Communications](../admin/communications.md) for the rules.
 
 | Method | Route                   | Access          | Purpose                                                                                    |
 | ------ | ----------------------- | --------------- | ------------------------------------------------------------------------------------------ |
 | `GET`  | `/admin/communications` | `setting.index` | Every approved message with its email, SMS and WhatsApp switches                           |
 | `PUT`  | `/admin/communications` | `setting.edit`  | Switch one message on or off for one channel (password for a cell with a warning; audited) |
 
-See [Communications](../admin/communications.md) for the rules.
-
 ## Admin language routes
 
-Settings › Languages. Every signed-in admin reads the working list; everything else needs `language.manage`. Every change is audited and answers the whole page.
+Settings › Languages. Every signed-in admin reads the working list; everything else needs `language.manage`. Every change is audited and answers the whole page. `GET /storefront/languages` is the public list the shop reads.
 
-| Method   | Route                                  | Access            | Purpose                                                                |
-| -------- | -------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
-| `GET`    | `/admin/languages`                     | Admin session     | Every added language with its Admin and Shop state, English first      |
-| `GET`    | `/admin/languages/settings`            | `language.manage` | The page: to-do totals, stored text, addresses, what the release ships |
-| `GET`    | `/admin/languages/reminders`           | `language.manage` | Deleted languages whose stored text the bell reminds about             |
-| `GET`    | `/admin/languages/:code/todo`          | `language.manage` | What is still empty in one language, by area                           |
-| `GET`    | `/admin/languages/:code/missing/:area` | `language.manage` | The items one list shows when filtered to what is missing              |
-| `POST`   | `/admin/languages`                     | `language.manage` | Add a language this release ships, as a draft                          |
-| `PUT`    | `/admin/languages/:code/admin`         | `language.manage` | Let staff use the admin in it, or stop                                 |
-| `PUT`    | `/admin/languages/:code/shop`          | `language.manage` | Show it on the shop once nothing is left, or take it off (301)         |
-| `DELETE` | `/admin/languages/:code`               | `language.manage` | Remove it from every list once the shop does not show it; text kept    |
-| `POST`   | `/admin/languages/:code/keep`          | `language.manage` | Keep a deleted language's text; the reminder waits 30 days             |
-| `POST`   | `/admin/languages/:code/erase`         | `language.manage` | Erase a deleted language's stored text after its name is typed         |
+| Method   | Route                                  | Access            | Purpose                                                                                             |
+| -------- | -------------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------- |
+| `GET`    | `/storefront/languages`                | Public            | The shop’s languages English first, the admin’s own languages, and those whose addresses answer 301 |
+| `GET`    | `/admin/languages`                     | Admin session     | Every added language with its Admin and Shop state                                                  |
+| `GET`    | `/admin/languages/settings`            | `language.manage` | Settings › Languages: every language with its to-do total, stored text and what this release ships  |
+| `GET`    | `/admin/languages/reminders`           | `language.manage` | Deleted languages whose stored text the bell reminds about (30 days unused, then every 30 days)     |
+| `GET`    | `/admin/languages/:code/todo`          | `language.manage` | What is still empty in one language, by area                                                        |
+| `GET`    | `/admin/languages/:code/missing/:area` | `language.manage` | The ids of the items one list shows when filtered to what is missing in a language                  |
+| `POST`   | `/admin/languages`                     | `language.manage` | Add a language this release ships, as a draft (audited)                                             |
+| `PUT`    | `/admin/languages/:code/admin`         | `language.manage` | Let staff use the admin in this language, or stop (audited)                                         |
+| `PUT`    | `/admin/languages/:code/shop`          | `language.manage` | Show this language on the shop once nothing is left, or take it off (301 to English; audited)       |
+| `DELETE` | `/admin/languages/:code`               | `language.manage` | Remove a language the shop does not show from every list; its text stays stored (audited)           |
+| `POST`   | `/admin/languages/:code/keep`          | `language.manage` | Keep a deleted language’s stored text; the bell reminds again in 30 days (audited)                  |
+| `POST`   | `/admin/languages/:code/erase`         | `language.manage` | Erase a deleted language’s stored text for good, after its name is typed (audited)                  |
 
 ## Admin customer routes
-
-| Method   | Route                                               | Access             | Purpose                                                                                               |
-| -------- | --------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/customers`                                  | `customer.index`   | Paginated live customer directory (optional search/status; never deleted customers)                   |
-| `GET`    | `/admin/customers/deleted`                          | `customer.restore` | Paginated soft-deleted customers (recycle bin)                                                        |
-| `POST`   | `/admin/customers`                                  | `customer.create`  | Create a customer without password; mint activation on selected channels                              |
-| `GET`    | `/admin/customers/:customerId`                      | `customer.index`   | Customer detail                                                                                       |
-| `GET`    | `/admin/customers/:customerId/orders`               | `customer.index`   | List orders for a specific customer                                                                   |
-| `PATCH`  | `/admin/customers/:customerId`                      | `customer.update`  | Patch customer profile fields                                                                         |
-| `DELETE` | `/admin/customers/:customerId`                      | `customer.destroy` | Soft-delete a customer: ends sessions, revokes links and codes, releases Google/Facebook (audited)    |
-| `POST`   | `/admin/customers/:customerId/restore`              | `customer.restore` | Restore a soft-deleted customer to its previous status; refused if the email/phone is taken (audited) |
-| `POST`   | `/admin/customers/:customerId/activation/resend`    | `customer.update`  | Remint activation token and send on selected channels                                                 |
-| `POST`   | `/admin/customers/:customerId/addresses`            | `customer.update`  | Add a saved address                                                                                   |
-| `PATCH`  | `/admin/customers/:customerId/addresses/:addressId` | `customer.update`  | Patch a saved address                                                                                 |
-| `DELETE` | `/admin/customers/:customerId/addresses/:addressId` | `customer.update`  | Remove a saved address                                                                                |
 
 A soft delete is one transaction. It sets the status to `deleted`, records the previous status, increases the token version, releases the customer's Google and Facebook links, and writes an audit record kept for seven years. After the commit it ends sessions and cancels outstanding links, codes and contact changes.
 
 A restore returns the customer to the previous status. It does not re-attach provider links, and it is refused with `customer_identifier_taken` if another live customer holds the email or phone. Deleted customers appear only in the `/admin/customers/deleted` list.
 
+| Method   | Route                                                  | Access             | Purpose                                                                                               |
+| -------- | ------------------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------- |
+| `POST`   | `/admin/customers/:customerId/address-book`            | `customer.update`  | Add a named address for a customer, checked                                                           |
+| `PUT`    | `/admin/customers/:customerId/address-book/:addressId` | `customer.update`  | Replace a customer’s saved address, checked                                                           |
+| `GET`    | `/admin/customers`                                     | `customer.index`   | Paginated live customer directory (optional search/status; never deleted customers)                   |
+| `GET`    | `/admin/customers/deleted`                             | `customer.restore` | Paginated soft-deleted customers (recycle bin)                                                        |
+| `POST`   | `/admin/customers`                                     | `customer.create`  | Create a customer without password; mint activation on selected channels                              |
+| `GET`    | `/admin/customers/:customerId`                         | `customer.index`   | Customer detail                                                                                       |
+| `GET`    | `/admin/customers/:customerId/orders`                  | `customer.index`   | List orders for a specific customer                                                                   |
+| `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`  | Patch customer profile fields                                                                         |
+| `DELETE` | `/admin/customers/:customerId`                         | `customer.destroy` | Soft-delete a customer: ends sessions, revokes links and codes, releases Google/Facebook (audited)    |
+| `POST`   | `/admin/customers/:customerId/restore`                 | `customer.restore` | Restore a soft-deleted customer to its previous status; refused if the email/phone is taken (audited) |
+| `POST`   | `/admin/customers/:customerId/activation/resend`       | `customer.update`  | Remint activation token and send on selected channels                                                 |
+| `POST`   | `/admin/customers/:customerId/addresses`               | `customer.update`  | Add a saved address                                                                                   |
+| `PATCH`  | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`  | Patch a saved address                                                                                 |
+| `DELETE` | `/admin/customers/:customerId/addresses/:addressId`    | `customer.update`  | Remove a saved address                                                                                |
+
 ## Admin catalogue routes
 
-| Method   | Route                                           | Access                        | Purpose                                                                            |
-| -------- | ----------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------- |
-| `GET`    | `/admin/catalog/addon-templates`                | `product.index`               | List add-on templates                                                              |
-| `POST`   | `/admin/catalog/addon-templates`                | `product.edit`                | Save an add-on template option                                                     |
-| `DELETE` | `/admin/catalog/addon-templates/:code`          | `product.edit`                | Remove an add-on template option                                                   |
-| `GET`    | `/admin/catalog/categories`                     | `category.index`              | Every category with its address and product count                                  |
-| `POST`   | `/admin/catalog/categories`                     | `category.create`             | Add a category                                                                     |
-| `POST`   | `/admin/catalog/categories/:id`                 | `category.edit`               | Save a category; a move or rename writes its redirects                             |
-| `DELETE` | `/admin/catalog/categories/:id`                 | `category.destroy`            | Delete an empty category                                                           |
-| `GET`    | `/admin/catalog/categories/:id/hsn-impact`      | `category.edit`               | Products whose HSN would follow a changed category HSN, and those with their own   |
-| `GET`    | `/admin/catalog/attributes`                     | `attribute.index`             | Every attribute and its values                                                     |
-| `POST`   | `/admin/catalog/attributes`                     | `attribute.edit`              | Add or save an attribute                                                           |
-| `DELETE` | `/admin/catalog/attributes/:code`               | `attribute.destroy`           | Delete an attribute no product uses                                                |
-| `GET`    | `/admin/catalog/products`                       | `product.index`               | List products for the admin, every status                                          |
-| `GET`    | `/admin/catalog/products/replacement-targets`   | `product.edit`                | Live products and collections a discontinued product may point to                  |
-| `POST`   | `/admin/catalog/products`                       | `product.create`              | Add a product; it starts disabled                                                  |
-| `POST`   | `/admin/catalog/products/:idOrSlug/go-live`     | `product.edit`                | Put a product on sale, or list what stops it; the form and the list both call this |
-| `GET`    | `/admin/catalog/products/:idOrSlug/bundle`      | `product.index`               | Read a bundle product's groups                                                     |
-| `POST`   | `/admin/catalog/products/:idOrSlug/bundle`      | `product.edit`                | Save a bundle product's groups                                                     |
-| `GET`    | `/admin/catalog/products/:idOrSlug`             | `product.index`               | Read one product and its variants for the admin form                               |
-| `POST`   | `/admin/catalog/products/:idOrSlug/discontinue` | `product.edit`                | Discontinue a product and write its redirect                                       |
-| `POST`   | `/admin/catalog/products/:idOrSlug`             | `product.edit`                | Save the product form fields                                                       |
-| `GET`    | `/admin/catalog/redirects`                      | `product.index`               | List redirect rows                                                                 |
-| `POST`   | `/admin/catalog/redirects`                      | `product.edit`                | Save a redirect, collapsing any chain                                              |
-| `DELETE` | `/admin/catalog/redirects`                      | `product.edit`                | Remove one redirect row                                                            |
-| `GET`    | `/admin/catalog/faq`                            | `faq.index`                   | List FAQ entries                                                                   |
-| `DELETE` | `/admin/catalog/faq/:id`                        | `faq.destroy`                 | Remove an FAQ entry                                                                |
-| `POST`   | `/admin/catalog/faq`                            | `faq.edit`                    | Save an FAQ entry                                                                  |
-| `GET`    | `/admin/catalog/questions`                      | `question_and_answer.index`   | List shopper questions                                                             |
-| `POST`   | `/admin/catalog/questions/:id/answer`           | `question_and_answer.edit`    | Answer a question and email the shopper                                            |
-| `POST`   | `/admin/catalog/questions/:id/reject`           | `question_and_answer.edit`    | Reject a question so it never shows                                                |
-| `DELETE` | `/admin/catalog/questions/:id`                  | `question_and_answer.destroy` | Delete a question                                                                  |
-| `GET`    | `/admin/search-terms`                           | `search_term.index`           | List search words, any status                                                      |
-| `GET`    | `/admin/search-terms/:id`                       | `search_term.index`           | One search word with its tagged products                                           |
-| `POST`   | `/admin/search-terms`                           | `search_term.create`          | Add a search word                                                                  |
-| `POST`   | `/admin/search-terms/:id`                       | `search_term.edit`            | Save a search word; Live needs every language and a tag                            |
-| `POST`   | `/admin/search-terms/status`                    | `search_term.edit`            | Bulk Go Live or Take off shop                                                      |
-| `DELETE` | `/admin/search-terms/:id`                       | `search_term.destroy`         | Delete a search word                                                               |
-| `GET`    | `/admin/storefront-settings/search`             | `theme_option.index`          | Which categories show first in search                                              |
-| `PUT`    | `/admin/storefront-settings/search`             | `theme_option.edit`           | Save Search; the shop re-indexes in the background                                 |
-| `GET`    | `/admin/storefront-settings/share`              | `theme_option.index`          | The share menu's apps and Story words; the X handle comes from the Brand Kit       |
-| `PUT`    | `/admin/storefront-settings/share`              | `theme_option.edit`           | Save Sharing; the X handle is written to the Brand Kit's X profile                 |
+Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and product questions, and the shop's storefront settings.
 
-Admin catalogue reads answer `no-store`.
+| Method   | Route                                              | Access                        | Purpose                                                                            |
+| -------- | -------------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------- |
+| `GET`    | `/admin/catalog/addon-templates`                   | `product.index`               | List add-on templates                                                              |
+| `POST`   | `/admin/catalog/addon-templates`                   | `product.edit`                | Save an add-on template option                                                     |
+| `DELETE` | `/admin/catalog/addon-templates/:code`             | `product.edit`                | Remove an add-on template option                                                   |
+| `GET`    | `/admin/catalog/product-drafts`                    | `product.index`               | My drafts or the team’s, newest save first                                         |
+| `GET`    | `/admin/catalog/product-drafts/:id`                | `product.index`               | Read one draft to carry on with it                                                 |
+| `POST`   | `/admin/catalog/product-drafts`                    | `product.index`               | Save the product form as a draft, unchecked                                        |
+| `POST`   | `/admin/catalog/product-drafts/:id`                | `product.index`               | Save over a draft                                                                  |
+| `DELETE` | `/admin/catalog/product-drafts/:id`                | `product.index`               | Discard a draft; the product is untouched                                          |
+| `GET`    | `/admin/catalog/products`                          | `product.index`               | List products for the admin, every status                                          |
+| `GET`    | `/admin/catalog/products/replacement-targets`      | `product.edit`                | Live products and collections a discontinued product may point to                  |
+| `GET`    | `/admin/catalog/products/:idOrSlug`                | `product.index`               | Read one product and its variants for the admin form                               |
+| `POST`   | `/admin/catalog/products`                          | `product.create`              | Add a product; it starts disabled                                                  |
+| `POST`   | `/admin/catalog/products/bulk/go-live`             | `product.edit`                | Go Live for many products, each checked as on the form                             |
+| `POST`   | `/admin/catalog/products/bulk/take-off`            | `product.edit`                | Take live products off the shop                                                    |
+| `POST`   | `/admin/catalog/products/bulk/discontinue`         | `product.edit`                | Discontinue many products, one redirect for all                                    |
+| `POST`   | `/admin/catalog/products/bulk/duplicate`           | `product.create`              | Copy products as products that are not live yet                                    |
+| `POST`   | `/admin/catalog/products/bulk/delete`              | `product.destroy`             | Delete products that were never live, stocked or ordered; the rest are refused     |
+| `POST`   | `/admin/catalog/products/:idOrSlug/go-live`        | `product.edit`                | Put a product on sale, or list what stops it. The form and the list both call this |
+| `GET`    | `/admin/catalog/products/:idOrSlug/bundle`         | `product.index`               | Read a bundle product's groups                                                     |
+| `POST`   | `/admin/catalog/products/:idOrSlug/bundle`         | `product.edit`                | Save a bundle product's groups                                                     |
+| `POST`   | `/admin/catalog/products/:idOrSlug/discontinue`    | `product.edit`                | Discontinue a product and write its redirect                                       |
+| `POST`   | `/admin/catalog/products/:idOrSlug`                | `product.edit`                | Save the product form fields                                                       |
+| `GET`    | `/admin/catalog/redirects`                         | `product.index`               | List redirect rows                                                                 |
+| `POST`   | `/admin/catalog/redirects`                         | `product.edit`                | Save a redirect, collapsing any chain                                              |
+| `DELETE` | `/admin/catalog/redirects`                         | `product.edit`                | Remove one redirect row                                                            |
+| `GET`    | `/admin/search-terms`                              | `search_term.index`           | Every search word, any status                                                      |
+| `POST`   | `/admin/search-terms/status`                       | `search_term.edit`            | Bulk Go Live or Take off shop                                                      |
+| `GET`    | `/admin/search-terms/:id`                          | `search_term.index`           | One search word with its tagged products, for the form                             |
+| `POST`   | `/admin/search-terms`                              | `search_term.create`          | Add a search word                                                                  |
+| `POST`   | `/admin/search-terms/:id`                          | `search_term.edit`            | Save a search word                                                                 |
+| `DELETE` | `/admin/search-terms/:id`                          | `search_term.destroy`         | Delete a search word                                                               |
+| `GET`    | `/admin/storefront-settings/search`                | `theme_option.index`          | Which categories show first in search                                              |
+| `PUT`    | `/admin/storefront-settings/search`                | `theme_option.edit`           | Save Search; the shop is re-indexed in the background                              |
+| `GET`    | `/admin/storefront-settings/share`                 | `theme_option.index`          | The share menu's shop-wide choices                                                 |
+| `PUT`    | `/admin/storefront-settings/share`                 | `theme_option.edit`           | Save Sharing                                                                       |
+| `GET`    | `/admin/catalog/categories`                        | `category.index`              | Every category with its address and product count                                  |
+| `POST`   | `/admin/catalog/categories`                        | `category.create`             | Add a category                                                                     |
+| `GET`    | `/admin/catalog/categories/:id/hsn-impact`         | `category.edit`               | Products that follow the category HSN, and those with their own                    |
+| `POST`   | `/admin/catalog/categories/:id`                    | `category.edit`               | Save a category; a move or rename writes its redirects                             |
+| `DELETE` | `/admin/catalog/categories/:id`                    | `category.destroy`            | Delete an empty category                                                           |
+| `GET`    | `/admin/catalog/attributes`                        | `attribute.index`             | Every attribute and its values                                                     |
+| `POST`   | `/admin/catalog/attributes`                        | `attribute.edit`              | Add or save an attribute                                                           |
+| `DELETE` | `/admin/catalog/attributes/:code`                  | `attribute.destroy`           | Delete an attribute no product uses                                                |
+| `GET`    | `/admin/catalog/products/:idOrSlug/bundle/builder` | `product.index`               | Open a bundle in the builder: its tabs, items, methods and checks                  |
+| `POST`   | `/admin/catalog/products/:idOrSlug/bundle/draft`   | `product.edit`                | Work a bundle out without saving: the live preview and checks                      |
+| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/build`   | `product.edit`                | Save a bundle's levels, extras and price rules; its photos follow                  |
+| `PUT`    | `/admin/catalog/products/:idOrSlug/bundle/details` | `product.edit`                | Save a bundle's Details, SEO, FAQ's and Status tabs                                |
+| `GET`    | `/admin/catalog/bundle-price-methods`              | `product.index`               | Every price method, with how many bundles use it                                   |
+| `GET`    | `/admin/catalog/bundle-price-methods/:id`          | `product.index`               | One price method for its builder                                                   |
+| `POST`   | `/admin/catalog/bundle-price-methods`              | `product.edit`                | Add a price method                                                                 |
+| `PUT`    | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`                | Save a price method; bundles using it price by the new version                     |
+| `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`                | Remove a price method no bundle uses                                               |
+| `GET`    | `/admin/catalog/faq`                               | `faq.index`                   | Every FAQ entry, any status                                                        |
+| `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                 | Delete one FAQ entry                                                               |
+| `POST`   | `/admin/catalog/faq`                               | `faq.edit`                    | Create or update one FAQ entry                                                     |
+| `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`   | Product questions, filtered and paged                                              |
+| `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`    | Reject a product question                                                          |
+| `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy` | Delete a product question                                                          |
+| `POST`   | `/admin/catalog/questions/:id/answer`              | `question_and_answer.edit`    | Answer a product question and publish it                                           |
 
 ## Admin media and content routes
 
-| Method   | Route                                 | Access               | Purpose                                                                                                                       |
-| -------- | ------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/content-blocks`               | `theme_option.index` | Banners by owner and position                                                                                                 |
-| `PUT`    | `/admin/content-blocks`               | `theme_option.edit`  | Create or replace the banner at its position and slot                                                                         |
-| `DELETE` | `/admin/content-blocks/:key`          | `theme_option.edit`  | Remove a banner                                                                                                               |
-| `GET`    | `/admin/settings/brand`               | `setting.index`      | The Brand Kit settings                                                                                                        |
-| `PUT`    | `/admin/settings/brand`               | `setting.edit`       | Save logo sets, link preview picture, profiles, store links and colours                                                       |
-| `POST`   | `/admin/settings/brand/app-link`      | `setting.edit`       | Check that a Google Play or App Store address belongs to a real app                                                           |
-| `GET`    | `/admin/settings/home-hero`           | `theme_option.index` | The selected home hero layout                                                                                                 |
-| `PUT`    | `/admin/settings/home-hero`           | `theme_option.edit`  | Select the home hero layout                                                                                                   |
-| `POST`   | `/admin/youtube/validate`             | `product.edit`       | Normalise a pasted YouTube link and confirm the video                                                                         |
-| `GET`    | `/admin/youtube/settings`             | `setting.index`      | YouTube rail settings                                                                                                         |
-| `PUT`    | `/admin/youtube/settings`             | `setting.edit`       | Edit the rail: handle, display count, placements                                                                              |
-| `GET`    | `/admin/media`                        | `attachment.index`   | Media library page with previews, usage counts and stale roles                                                                |
-| `GET`    | `/admin/media/roles`                  | `attachment.index`   | The image size ladder                                                                                                         |
-| `PUT`    | `/admin/media/roles/:key`             | `setting.edit`       | Edit a role; new widths apply to files made afterwards                                                                        |
-| `GET`    | `/admin/media/profiles`               | `attachment.index`   | Image profiles, built-in first, each with how many photos hold a version of it                                                |
-| `GET`    | `/admin/media/profiles/:key`          | `attachment.index`   | One image profile with its photo count                                                                                        |
-| `GET`    | `/admin/media/profiles/:key/refresh`  | `setting.edit`       | Bring older versions up to date (F02): photos and versions made with earlier settings, bytes, runs under way                  |
-| `POST`   | `/admin/media/profiles/:key/refresh`  | `setting.edit`       | Start it: each photo remade like a Replace on its own original, busy photos left for later (step 3e)                          |
-| `POST`   | `/admin/media/profiles`               | `setting.edit`       | Add an image profile; its key is made from the name                                                                           |
-| `PUT`    | `/admin/media/profiles/:key`          | `setting.edit`       | Edit or switch an image profile on or off; applies to versions made afterwards                                                |
-| `DELETE` | `/admin/media/profiles/:key`          | `setting.edit`       | Delete an image profile no photo uses; built-in profiles are never deleted                                                    |
-| `POST`   | `/admin/media/presign`                | `attachment.create`  | Start an upload: policy and storage checks, then a presigned PUT for the private original                                     |
-| `POST`   | `/admin/media/:assetId/finalize`      | `attachment.create`  | The upload finished; queue processing                                                                                         |
-| `GET`    | `/admin/media/:assetId/status`        | `attachment.index`   | Processing state of an upload                                                                                                 |
-| `GET`    | `/admin/media/:assetId`               | `attachment.index`   | One library item                                                                                                              |
-| `PATCH`  | `/admin/media/:assetId`               | `attachment.edit`    | Edit slug, alt, title and caption; a new slug on a photo with versions runs like a Replace (step 3d), else queues a reprocess |
-| `POST`   | `/admin/media/:assetId/reprocess`     | `attachment.edit`    | Regenerate every role from the retained original                                                                              |
-| `DELETE` | `/admin/media/:assetId`               | `attachment.destroy` | Soft-delete an unused image; GC removes files after 30 days                                                                   |
-| `GET`    | `/admin/reviews`                      | `review.index`       | Reviews with photo previews (signed while private)                                                                            |
-| `POST`   | `/admin/reviews/:reviewId/moderation` | `review.edit`        | Approve or reject a review and its photos                                                                                     |
+Banners, Brand Kit, home hero, YouTube rail, the image size ladder and profiles, uploads, and review moderation.
+
+| Method   | Route                                 | Access               | Purpose                                                                                   |
+| -------- | ------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/settings/brand`               | `setting.index`      | The Brand Kit settings                                                                    |
+| `PUT`    | `/admin/settings/brand`               | `setting.edit`       | Save the Brand Kit                                                                        |
+| `POST`   | `/admin/settings/brand/loader-files`  | `setting.edit`       | Upload a light or dark loading animation file                                             |
+| `POST`   | `/admin/settings/brand/app-link`      | `setting.edit`       | Check that a Google Play or App Store address belongs to a real app                       |
+| `GET`    | `/admin/content-blocks`               | `theme_option.index` | Banners by owner and position                                                             |
+| `PUT`    | `/admin/content-blocks`               | `theme_option.edit`  | Create or replace the banner at its position and slot                                     |
+| `DELETE` | `/admin/content-blocks/:key`          | `theme_option.edit`  | Remove a banner                                                                           |
+| `GET`    | `/admin/settings/home-hero`           | `theme_option.index` | The selected home hero layout                                                             |
+| `PUT`    | `/admin/settings/home-hero`           | `theme_option.edit`  | Select the home hero layout                                                               |
+| `POST`   | `/admin/youtube/validate`             | `product.edit`       | Normalise a pasted YouTube link and confirm the video                                     |
+| `GET`    | `/admin/youtube/settings`             | `setting.index`      | YouTube rail settings                                                                     |
+| `GET`    | `/admin/youtube/status`               | `setting.index`      | When the YouTube cache was last refreshed, and its last error                             |
+| `POST`   | `/admin/youtube/refresh`              | `setting.edit`       | Run the daily YouTube refresh now                                                         |
+| `PUT`    | `/admin/youtube/settings`             | `setting.edit`       | Edit the rail: handle, display count, placements                                          |
+| `GET`    | `/admin/media/profiles`               | `attachment.index`   | Image profiles, built-in first, each with how many photos hold a version of it            |
+| `GET`    | `/admin/media/profiles/:key`          | `attachment.index`   | One image profile with its photo count                                                    |
+| `POST`   | `/admin/media/profiles`               | `setting.edit`       | Add an image profile; its key is made from the name                                       |
+| `PUT`    | `/admin/media/profiles/:key`          | `setting.edit`       | Edit or switch an image profile on or off; applies to versions made afterwards            |
+| `GET`    | `/admin/media/profiles/:key/refresh`  | `setting.edit`       | Photos whose versions of this profile were made with earlier settings, and runs under way |
+| `POST`   | `/admin/media/profiles/:key/refresh`  | `setting.edit`       | Bring older versions up to date: remake them with today’s settings, old files kept 7 days |
+| `DELETE` | `/admin/media/profiles/:key`          | `setting.edit`       | Delete an image profile no photo uses; built-in profiles are never deleted                |
+| `GET`    | `/admin/media`                        | `attachment.index`   | Media library page with previews, usage counts and stale roles                            |
+| `GET`    | `/admin/media/roles`                  | `attachment.index`   | The image size ladder                                                                     |
+| `PUT`    | `/admin/media/roles/:key`             | `setting.edit`       | Edit a role; new widths apply to files made afterwards                                    |
+| `POST`   | `/admin/media/presign`                | `attachment.create`  | Start an upload: policy check, then a presigned PUT for the private original              |
+| `POST`   | `/admin/media/:assetId/finalize`      | `attachment.create`  | The upload finished; queue processing                                                     |
+| `GET`    | `/admin/media/:assetId/status`        | `attachment.index`   | Processing state of an upload                                                             |
+| `GET`    | `/admin/media/:assetId`               | `attachment.index`   | One library item                                                                          |
+| `PATCH`  | `/admin/media/:assetId`               | `attachment.edit`    | Edit slug, alt, title and caption; a new slug queues a reprocess                          |
+| `POST`   | `/admin/media/:assetId/reprocess`     | `attachment.edit`    | Regenerate every role from the retained original                                          |
+| `DELETE` | `/admin/media/:assetId`               | `attachment.destroy` | Soft-delete an unused image; GC removes files after 30 days                               |
+| `GET`    | `/admin/reviews`                      | `review.index`       | Reviews with photo previews (signed while private)                                        |
+| `POST`   | `/admin/reviews/:reviewId/moderation` | `review.edit`        | Approve or reject a review and its photos                                                 |
 
 ## Admin Media page routes
 
-The Media page works as a file manager. Every route below is under `/admin/media/library` and needs an admin session.
-
-| Method   | Route                            | Access               | Purpose                                                                                                               |
-| -------- | -------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/`                              | `attachment.index`   | A folder, a search, a category, Recent, Favourites or Trash                                                           |
-| `GET`    | `/tree`                          | `attachment.index`   | Every folder not in Trash, for the folder tree                                                                        |
-| `GET`    | `/activity`                      | `attachment.index`   | Who did what on the Media page, newest first; `?entityId=` lists one file's or folder's trail                         |
-| `GET`    | `/files/:id/details`             | `attachment.index`   | One file: facts, folder, uploader, where used, its versions with their files, per-photo pictures                      |
-| `POST`   | `/files/:id/versions`            | `attachment.edit`    | Reprocess one photo: add versions (a profile and a fill each), never twice; storage check first                       |
-| `DELETE` | `/files/:id/versions/:versionId` | `attachment.edit`    | Remove a version the website does not show, with its files; never the last one                                        |
-| `POST`   | `/versions`                      | `attachment.edit`    | The same versions for up to 200 photos; a fill is “As is” where a photo already fits                                  |
-| `POST`   | `/versions/status`               | `attachment.index`   | How many of these photos still have versions being made, for the tray                                                 |
-| `POST`   | `/files/:id/replace`             | `attachment.edit`    | Replace a photo: the new one is checked against every version, then uploads beside the old one                        |
-| `POST`   | `/files/:id/replace/finish`      | `attachment.edit`    | The new photo is uploaded: its versions are remade, then it takes the old one's place everywhere                      |
-| `GET`    | `/files/:id/replace`             | `attachment.index`   | Where a Replace has got, for its three steps                                                                          |
-| `DELETE` | `/files/:id/replace`             | `attachment.edit`    | Stop a Replace still uploading, or clear one that failed                                                              |
-| `PUT`    | `/files/:id/focal`               | `attachment.edit`    | Set the point every crop keeps; the photo's Crop versions are remade around it                                        |
-| `GET`    | `/nightly-check`                 | `attachment.index`   | The nightly Spaces check: used photos with files gone, and files no record knows (R5-5)                               |
-| `GET`    | `/clean-up`                      | `attachment.index`   | Clean up: files not used for 90 days, the 50 largest, later copies of the same file; never used ones or backups (A44) |
-| `GET`    | `/email-pictures`                | `attachment.index`   | Clean up › Email pictures: email pictures whose photo was deleted or replaced, kept for good (A50)                    |
-| `POST`   | `/email-pictures/delete`         | `attachment.destroy` | Delete chosen email pictures for good after the warning (A51); recorded ones only, audited                            |
-| `POST`   | `/zips/plan`                     | `attachment.index`   | What a .zip of the chosen folders and files would hold (name, files, bytes), for the storage check                    |
-| `POST`   | `/zips`                          | `attachment.index`   | Start a .zip under the storage check's hold; the worker writes it into Spaces; kept 24 hours (A30)                    |
-| `GET`    | `/zips`                          | `attachment.index`   | Your own .zip files of the last day, newest first, with real progress (A48)                                           |
-| `GET`    | `/zips/:id`                      | `attachment.index`   | One of your .zip files; another admin's answers 404                                                                   |
-| `POST`   | `/zips/:id/cancel`               | `attachment.index`   | Stop a .zip being made; nothing is kept                                                                               |
-| `GET`    | `/zips/:id/link`                 | `attachment.index`   | A five-minute link that saves the ready .zip under its name (A30B); 410 before it is ready or after its 24 hours      |
-| `POST`   | `/folders`                       | `attachment.create`  | A new folder; a taken name gets “(1)”                                                                                 |
-| `PATCH`  | `/folders/:id`                   | `attachment.edit`    | Rename a folder; file addresses never change                                                                          |
-| `PATCH`  | `/files/:id`                     | `attachment.edit`    | Rename a file; its extension and website address stay                                                                 |
-| `POST`   | `/move`                          | `attachment.edit`    | Move files and folders; never a folder into itself                                                                    |
-| `POST`   | `/trash/check`                   | `attachment.destroy` | Before Trash: the chosen images the website uses, folders included; nothing moves                                     |
-| `POST`   | `/trash`                         | `attachment.destroy` | Move to Trash; images the website uses stay, named with where they are used                                           |
-| `POST`   | `/restore`                       | `attachment.edit`    | Restore from Trash to the old folder, or to My files                                                                  |
-| `POST`   | `/delete-forever`                | `attachment.destroy` | Delete what is in Trash for good; stored files go through a queued job                                                |
-| `POST`   | `/undo/:undoId`                  | `attachment.edit`    | Undo your last move, rename or Trash, once                                                                            |
-| `PUT`    | `/favourites`                    | `attachment.edit`    | Star or unstar a folder or a file for yourself                                                                        |
-| `POST`   | `/duplicates`                    | `attachment.create`  | Before an upload: the same bytes in Media, or the same name                                                           |
-| `POST`   | `/files/presign`                 | `attachment.create`  | Start an upload: a plain file, or a photo with the versions to make; held against the plan                            |
-| `POST`   | `/files/:id/finalize`            | `attachment.create`  | The plain file is uploaded and ready                                                                                  |
-| `POST`   | `/files/:id/cancel`              | `attachment.create`  | Drop your own unfinished upload: its record, any stored bytes and its hold                                            |
-| `POST`   | `/files/:id/multipart`           | `attachment.create`  | Start a big upload (100 MB and over) in parts                                                                         |
-| `POST`   | `/files/:id/parts`               | `attachment.create`  | Signed addresses for the next parts, an hour each                                                                     |
-| `GET`    | `/files/:id/parts`               | `attachment.create`  | The parts already in Spaces, so a cut-off upload carries on                                                           |
-| `PUT`    | `/files/:id/visibility`          | `attachment.edit`    | Public gives a plain file a permanent address; private takes it away                                                  |
-| `GET`    | `/files/:id/address`             | `attachment.index`   | Preview (`as=view`) or Download (`as=save`): the original for five minutes                                            |
-| `GET`    | `/files/:id/links`               | `attachment.index`   | A file's share links, and its public address or website picture                                                       |
-| `POST`   | `/files/:id/links`               | `attachment.edit`    | Make a share link; its code is in this answer only                                                                    |
-| `PATCH`  | `/links/:linkId`                 | `attachment.edit`    | Stop a link for good, or give a live link a new end                                                                   |
-| `GET`    | `/storage`                       | `attachment.index`   | The storage bar and its details                                                                                       |
-| `POST`   | `/storage/check`                 | `attachment.create`  | Before work that adds stored data: go and hold the bytes, ask, or refuse                                              |
-| `DELETE` | `/storage/holds/:holdId`         | `attachment.create`  | End your own storage hold early                                                                                       |
-| `PUT`    | `/storage/settings`              | `attachment.edit`    | Super admins only: whether other admins may use on-demand storage                                                     |
+The Media page works as a file manager. Every route here is under `/admin/media/library` and needs an admin session. The sharing routes sit beside them.
 
 Rules the routes apply:
 
@@ -396,49 +428,108 @@ Rules the routes apply:
 - **Public files.** Only plain files are made public or private here. A public file has a permanent address, so links are made only for private files. Making a file private queues a CDN purge.
 - **Storage.** The plan is 250 GiB, counted in GiB like the bill. Running work holds its bytes for one hour or until it finishes, so two uploads near the limit cannot both pass. Past the plan, a super admin (a holder of the system Administrator role) is asked once per operation; other admins are refused unless a super admin allowed them, and then they are asked too.
 
+| Method   | Route                                                | Access               | Purpose                                                                                                         |
+| -------- | ---------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/admin/media/library/zips/plan`                     | `attachment.index`   | What a.zip of these would hold, for the storage check                                                           |
+| `POST`   | `/admin/media/library/zips`                          | `attachment.index`   | Start a.zip: the worker writes it, kept 24 hours                                                                |
+| `GET`    | `/admin/media/library/zips`                          | `attachment.index`   | Your own.zip files of the last day, newest first                                                                |
+| `GET`    | `/admin/media/library/zips/:id`                      | `attachment.index`   | One of your.zip files, with its real progress                                                                   |
+| `POST`   | `/admin/media/library/zips/:id/cancel`               | `attachment.index`   | Stop a.zip being made; nothing is kept                                                                          |
+| `GET`    | `/admin/media/library/zips/:id/link`                 | `attachment.index`   | A five-minute link that saves the ready.zip                                                                     |
+| `GET`    | `/admin/media/library`                               | `attachment.index`   | A folder, a search, a category, Recent, Favourites or Trash                                                     |
+| `GET`    | `/admin/media/library/tree`                          | `attachment.index`   | Every folder not in Trash, for the folder tree                                                                  |
+| `GET`    | `/admin/media/library/activity`                      | `attachment.index`   | Who did what on the Media page, newest first                                                                    |
+| `GET`    | `/admin/media/library/files/:id/details`             | `attachment.index`   | One file: its facts, where it is used, its versions with their files, and per-photo pictures                    |
+| `POST`   | `/admin/media/library/files/:id/versions`            | `attachment.edit`    | Reprocess one photo: add versions (a profile and a fill each); made from the original, never twice              |
+| `GET`    | `/admin/media/library/files/:id/cut-source`          | `product.edit`       | What the swatch cut pop-up draws: the photo, its size, and the square of a cut already used                     |
+| `POST`   | `/admin/media/library/files/:id/cuts`                | `product.edit`       | Save cut: a swatch picture made from a square of this photo; the photo itself never changes                     |
+| `DELETE` | `/admin/media/library/files/:id/versions/:versionId` | `attachment.edit`    | Remove a version the website does not show, with its files; never the last one                                  |
+| `POST`   | `/admin/media/library/files/:id/replace`             | `attachment.edit`    | Replace a photo: the new one is checked against every version, then uploads beside the old one                  |
+| `POST`   | `/admin/media/library/files/:id/replace/finish`      | `attachment.edit`    | The new photo is uploaded: its versions are remade, then it takes the old one’s place everywhere                |
+| `GET`    | `/admin/media/library/files/:id/replace`             | `attachment.index`   | Where a Replace has got, for its three steps                                                                    |
+| `PUT`    | `/admin/media/library/files/:id/focal`               | `attachment.edit`    | Set the point every crop keeps; the photo’s Crop versions are remade around it                                  |
+| `DELETE` | `/admin/media/library/files/:id/replace`             | `attachment.edit`    | Stop a Replace still uploading, or clear one that failed; the new photo’s bytes go                              |
+| `POST`   | `/admin/media/library/versions`                      | `attachment.edit`    | Add the same versions to many photos; a fill is “As is” where the photo already fits                            |
+| `POST`   | `/admin/media/library/versions/status`               | `attachment.index`   | How many of these photos still have versions being made, for the tray                                           |
+| `POST`   | `/admin/media/library/folders`                       | `attachment.create`  | A new folder; a taken name gets “(1)”                                                                           |
+| `PATCH`  | `/admin/media/library/folders/:id`                   | `attachment.edit`    | Rename a folder; file addresses never change                                                                    |
+| `PATCH`  | `/admin/media/library/files/:id`                     | `attachment.edit`    | Rename a file; its extension and website address stay                                                           |
+| `POST`   | `/admin/media/library/move`                          | `attachment.edit`    | Move files and folders; never a folder into itself                                                              |
+| `POST`   | `/admin/media/library/trash`                         | `attachment.destroy` | Move to Trash; images the website uses stay, and are named with where they are used                             |
+| `POST`   | `/admin/media/library/trash/check`                   | `attachment.destroy` | Before Trash: the chosen images, folders included, that the website uses (nothing moves)                        |
+| `POST`   | `/admin/media/library/restore`                       | `attachment.edit`    | Restore from Trash to the old folder, or to My files                                                            |
+| `GET`    | `/admin/media/library/clean-up`                      | `attachment.index`   | Clean up: files not used for 90 days, the largest, the same file twice; never used or backups                   |
+| `GET`    | `/admin/media/library/email-pictures`                | `attachment.index`   | Clean up › Email pictures: email pictures whose photo was deleted or replaced, kept for good                    |
+| `POST`   | `/admin/media/library/email-pictures/delete`         | `attachment.destroy` | Delete chosen email pictures for good, after the warning that old order emails lose them                        |
+| `POST`   | `/admin/media/library/delete-forever`                | `attachment.destroy` | Delete for good what is in Trash (audited)                                                                      |
+| `POST`   | `/admin/media/library/undo/:undoId`                  | `attachment.edit`    | Undo your last move, rename or Trash, once                                                                      |
+| `PUT`    | `/admin/media/library/favourites`                    | `attachment.edit`    | Star or unstar a folder or a file for yourself                                                                  |
+| `POST`   | `/admin/media/library/files/presign`                 | `attachment.create`  | Start an upload: a plain file, or a photo with the versions to make; named in its folder, held against the plan |
+| `POST`   | `/admin/media/library/files/:id/cancel`              | `attachment.create`  | Drop your own unfinished upload: its record, any stored bytes and its hold                                      |
+| `GET`    | `/admin/media/library/files/:id/address`             | `attachment.index`   | Preview or Download: the original from Spaces for five minutes, under its own name                              |
+| `POST`   | `/admin/media/library/files/:id/finalize`            | `attachment.create`  | The plain file is uploaded: it is ready                                                                         |
+| `POST`   | `/admin/media/library/files/:id/multipart`           | `attachment.create`  | Start a big upload in parts                                                                                     |
+| `POST`   | `/admin/media/library/files/:id/parts`               | `attachment.create`  | Signed addresses for the next parts of a big upload                                                             |
+| `GET`    | `/admin/media/library/files/:id/parts`               | `attachment.create`  | The parts of a big upload already in Spaces                                                                     |
+| `PUT`    | `/admin/media/library/files/:id/visibility`          | `attachment.edit`    | Public gives a plain file a permanent address; private takes it away                                            |
+| `POST`   | `/admin/media/library/duplicates`                    | `attachment.create`  | Before an upload: the same bytes in Media, or the same name                                                     |
+| `GET`    | `/admin/media/library/files/:id/links`               | `attachment.index`   | A file’s share links and its public address                                                                     |
+| `POST`   | `/admin/media/library/files/:id/links`               | `attachment.edit`    | Make a link: 1 hour to never, anyone or admins only, optional password; the code shows once                     |
+| `PATCH`  | `/admin/media/library/links/:linkId`                 | `attachment.edit`    | Stop a link for good, or give it a new end                                                                      |
+| `GET`    | `/admin/media/library/storage`                       | `attachment.index`   | The storage bar and its details                                                                                 |
+| `GET`    | `/admin/media/library/nightly-check`                 | `attachment.index`   | The nightly Spaces check: used photos with files gone, and files no record knows                                |
+| `POST`   | `/admin/media/library/storage/check`                 | `attachment.create`  | Before an operation that adds stored data: go (and hold the bytes), ask, or refuse                              |
+| `DELETE` | `/admin/media/library/storage/holds/:holdId`         | `attachment.create`  | End your own storage hold early                                                                                 |
+| `PUT`    | `/admin/media/library/storage/settings`              | `attachment.edit`    | Super admins only: whether other admins may use on-demand storage                                               |
+
 ## Admin legal pages routes
 
-| Method  | Route                | Access       | Purpose                                                                                    |
-| ------- | -------------------- | ------------ | ------------------------------------------------------------------------------------------ |
-| `GET`   | `/admin/pages`       | `page.index` | The four legal pages with what each language still misses (P1)                             |
-| `GET`   | `/admin/pages/:slug` | `page.index` | One legal page for its form (P3)                                                           |
-| `PATCH` | `/admin/pages/:slug` | `page.edit`  | Save a legal page: Title and Content in every shop language; cleaned; earlier version kept |
+| Method  | Route                | Access       | Purpose                                                                                            |
+| ------- | -------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
+| `GET`   | `/admin/pages`       | `page.index` | The four legal pages with what each language still misses                                          |
+| `GET`   | `/admin/pages/:slug` | `page.index` | One legal page for its form                                                                        |
+| `PATCH` | `/admin/pages/:slug` | `page.edit`  | Save a legal page: Title and Content in every shop language; content cleaned; earlier version kept |
 
 ## Admin Page Builder routes
 
-| Method   | Route                                               | Access                                    | Purpose                                                                                                                           |
-| -------- | --------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/page-builder/pages`                         | `theme_option.index`                      | The pages the builder arranges, with what shows now and the next switch (P1)                                                      |
-| `GET`    | `/admin/page-builder/pages/:type`                   | `theme_option.index`                      | One page: its schedule and its layouts with their status (A1)                                                                     |
-| `POST`   | `/admin/page-builder/pages/:type/layouts`           | `theme_option.edit`                       | New layout: blank or a copy of another layout (A2)                                                                                |
-| `PUT`    | `/admin/page-builder/pages/:type/settings`          | `theme_option.edit`                       | A page's own settings (P3); refused with `400 page_settings_incomplete` until every shop language has them                        |
-| `GET`    | `/admin/page-builder/coming-up`                     | `theme_option.index`                      | Every scheduled switch still ahead, on every page, soonest first (SG-17)                                                          |
-| `POST`   | `/admin/page-builder/layouts/:id/preview-code`      | `theme_option.index`                      | A code for the shop's /__preview address, used once within a minute (step 6)                                                      |
-| `POST`   | `/storefront/preview/exchange`                      | public (the shop's server)                | Swap a preview code for an hour-long session; a used or expired code is 404                                                       |
-| `GET`    | `/storefront/preview/layout`                        | public, with a session token              | A draft as the shop draws it; never cached, `noindex`                                                                             |
-| `POST`   | `/admin/page-builder/layouts/:id/lock`              | `theme_option.edit`                       | Take or keep the editing lock (heartbeat every 30 s; free after 2 minutes without one)                                            |
-| `DELETE` | `/admin/page-builder/layouts/:id/lock`              | `theme_option.edit`                       | Free the lock the asking admin holds                                                                                              |
-| `GET`    | `/admin/page-builder/blocks`                        | `theme_option.index`                      | Saved blocks, with how many layouts link each (P7)                                                                                |
-| `GET`    | `/admin/page-builder/layouts/:id/go-live`           | `theme_option.index`                      | What Go Live would change, its checks and speed budget, and whether this admin may go live (E1, P6)                               |
-| `POST`   | `/admin/page-builder/layouts/:id/go-live`           | `page_builder.go_live`                    | Go live now, at a time, or by itself once pictures are ready (E2, E5); `400 go_live_refused` lists what holds it                  |
-| `GET`    | `/admin/page-builder/layouts/:id/history`           | `theme_option.index`                      | A layout's saved revisions, newest first, with the one showing (E3, Q12)                                                          |
-| `POST`   | `/admin/page-builder/layouts/:id/bring-back`        | `theme_option.edit`                       | A saved revision becomes the draft again, as a new revision (E3)                                                                  |
-| `POST`   | `/admin/page-builder/layouts/:id/review-request`    | `theme_option.edit`                       | Ask the owner and super admins to review a draft (SG-18)                                                                          |
-| `DELETE` | `/admin/page-builder/layouts/:id/review-request`    | `page_builder.go_live`                    | Close a review without going live (SG-18)                                                                                         |
-| `POST`   | `/admin/page-builder/pages/:type/cancel-switch`     | `page_builder.go_live`                    | Take a switch still to come off the schedule (A1)                                                                                 |
-| `DELETE` | `/admin/page-builder/pages/:type/waiting/:layoutId` | `page_builder.go_live`                    | Take off a Go Live waiting for pictures (E5)                                                                                      |
-| `POST`   | `/admin/page-builder/pages/:type/put-back`          | `page_builder.go_live`                    | Bring back the layout that showed before the one showing now (SG-15)                                                              |
-| `PUT`    | `/admin/page-builder/pages/:type/safe-mode`         | `page_builder.go_live, super admin`       | Put the page on the shop's fixed code, or back on its layouts (SG-15)                                                             |
-| `GET`    | `/admin/page-builder/alerts`                        | `theme_option.index`                      | The bell's Page Builder lines: reviews asked (for those who may go live) and the nightly check (SG-12, SG-18)                     |
-| `GET`    | `/admin/page-builder/layouts/:id/export`            | `theme_option.index`                      | A layout (its draft) as a file for another environment (SG-22)                                                                    |
-| `POST`   | `/admin/page-builder/pages/:type/import`            | `theme_option.edit`                       | A layout file from another environment becomes a new layout of this page; `400 import_other_page` for another page's file (SG-22) |
-| `GET`    | `/admin/page-builder/pages/:type/sales`             | `theme_option.index`, `dashboard.revenue` | Paid orders while each layout showed, newest first (SG-23)                                                                        |
-| `POST`   | `/admin/page-builder/blocks`                        | `theme_option.edit`                       | Save a section as a block                                                                                                         |
-| `PUT`    | `/admin/page-builder/blocks/:id`                    | `theme_option.edit`                       | Change a block; linked layouts take it at their next Go Live                                                                      |
-| `DELETE` | `/admin/page-builder/blocks/:id`                    | `theme_option.edit`                       | Delete a block no layout links; refused with `409 block_in_use`                                                                   |
-| `GET`    | `/admin/page-builder/layouts/:id`                   | `theme_option.index`                      | A layout open in the builder, with what holds its Go Live                                                                         |
-| `PUT`    | `/admin/page-builder/layouts/:id/draft`             | `theme_option.edit`                       | Save the draft; refused with `409 layout_moved_on` over a newer revision                                                          |
-| `PATCH`  | `/admin/page-builder/layouts/:id`                   | `theme_option.edit`                       | Rename a layout (the name is seen by admins only)                                                                                 |
+The guard on most builder routes asks for `theme_option.index`; a few ask for `theme_option.edit` or `page_builder.go_live`. Saving a draft, adding layouts and blocks and similar changes then check in the service that the caller may draft that page: `theme_option.edit` covers every page, and `page_builder.draft_<page type>` covers one page. Going live, scheduling and putting back need `page_builder.go_live` for every page, or `page_builder.go_live_<page type>` for one. The two `/storefront/preview` routes serve the shop's server and are public.
+
+| Method   | Route                                                 | Access                                    | Purpose                                                                                               |
+| -------- | ----------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/page-builder/pages`                           | `theme_option.index`                      | The pages the builder arranges, with what shows now                                                   |
+| `GET`    | `/admin/page-builder/pages/:type`                     | `theme_option.index`                      | One page: its schedule and layouts with their status                                                  |
+| `PUT`    | `/admin/page-builder/pages/:type/settings`            | `theme_option.index`                      | A page's own settings: search title, description, main heading, share picture                         |
+| `GET`    | `/admin/page-builder/coming-up`                       | `theme_option.index`                      | Every scheduled switch still ahead, on every page                                                     |
+| `POST`   | `/admin/page-builder/pages/:type/layouts`             | `theme_option.index`                      | New layout: blank or a copy of another                                                                |
+| `GET`    | `/admin/page-builder/layouts/:id`                     | `theme_option.index`                      | A layout open in the builder, with what holds its Go Live                                             |
+| `POST`   | `/admin/page-builder/layouts/:id/lock`                | `theme_option.index`                      | Take or keep the editing lock (a heartbeat every 30 s; free after 2 minutes without one)              |
+| `DELETE` | `/admin/page-builder/layouts/:id/lock`                | `theme_option.index`                      | Free the editing lock held by the asking admin                                                        |
+| `PUT`    | `/admin/page-builder/layouts/:id/draft`               | `theme_option.index`                      | Save the draft; refused (409 layout_moved_on) over a newer revision                                   |
+| `GET`    | `/admin/page-builder/words-map`                       | `theme_option.index`                      | How words read over each spot of a picture's computer and phone versions, per colour choice           |
+| `PATCH`  | `/admin/page-builder/layouts/:id`                     | `theme_option.index`                      | Rename a layout (the name is seen by admins only)                                                     |
+| `GET`    | `/admin/page-builder/layouts/:id/go-live`             | `theme_option.index`                      | What Go Live would change, its checks and speed budget, and who may go live                           |
+| `POST`   | `/admin/page-builder/layouts/:id/go-live`             | `theme_option.index`                      | Go live now, at a time, or by itself once pictures are ready; 400 go_live_refused lists what holds it |
+| `GET`    | `/admin/page-builder/layouts/:id/history`             | `theme_option.index`                      | A layout's saved revisions, newest first                                                              |
+| `POST`   | `/admin/page-builder/layouts/:id/bring-back`          | `theme_option.index`                      | A saved revision becomes the draft again                                                              |
+| `POST`   | `/admin/page-builder/layouts/:id/review-request`      | `theme_option.index`                      | Ask the business owner and super admins to review a draft                                             |
+| `DELETE` | `/admin/page-builder/layouts/:id/review-request`      | `theme_option.index`                      | Close a review without going live                                                                     |
+| `POST`   | `/admin/page-builder/pages/:type/cancel-switch`       | `theme_option.index`                      | Take a switch still to come off the schedule                                                          |
+| `DELETE` | `/admin/page-builder/pages/:type/waiting/:layoutId`   | `theme_option.index`                      | Take off a Go Live waiting for pictures                                                               |
+| `POST`   | `/admin/page-builder/pages/:type/put-back`            | `theme_option.index`                      | Bring back the layout that showed before                                                              |
+| `PUT`    | `/admin/page-builder/pages/:type/safe-mode`           | `page_builder.go_live`                    | Put a page on the shop's fixed code, or back on its layouts; super admins only                        |
+| `GET`    | `/admin/page-builder/layouts/:id/export`              | `theme_option.index`                      | A layout as a file for another environment                                                            |
+| `POST`   | `/admin/page-builder/pages/:type/import`              | `theme_option.index`                      | A layout file from another environment becomes a new layout of this page                              |
+| `GET`    | `/admin/page-builder/pages/:type/sales`               | `theme_option.index`, `dashboard.revenue` | Paid orders while each layout showed                                                                  |
+| `GET`    | `/admin/page-builder/alerts`                          | `theme_option.index`                      | The bell's Page Builder lines: reviews asked, nightly check                                           |
+| `GET`    | `/admin/page-builder/blocks`                          | `theme_option.index`                      | Saved blocks, with how many layouts link each                                                         |
+| `POST`   | `/admin/page-builder/blocks`                          | `theme_option.edit`                       | Save a section as a block                                                                             |
+| `PUT`    | `/admin/page-builder/blocks/:id`                      | `theme_option.edit`                       | Change a block; linked layouts take it at their next Go Live                                          |
+| `DELETE` | `/admin/page-builder/blocks/:id`                      | `theme_option.edit`                       | Delete a block no layout links (409 block_in_use)                                                     |
+| `POST`   | `/admin/page-builder/layouts/:id/preview-code`        | `theme_option.index`                      | A code for /__preview, used once within a minute                                                      |
+| `POST`   | `/admin/page-builder/bundles/:productId/preview-code` | `product.edit`                            | A code for the bundle builder's shop preview, used once within a minute                               |
+| `POST`   | `/storefront/preview/exchange`                        | Public                                    | Swap a one-time preview code for a session                                                            |
+| `GET`    | `/storefront/preview/layout`                          | Public                                    | A draft as the shop draws it, for a preview session                                                   |
+| `GET`    | `/storefront/pages/:type/layout`                      | Public                                    | A page's live layout for one language, cached until its next change and at most a minute              |
 
 ## Admin blog routes
 
@@ -462,21 +553,22 @@ Rules the routes apply:
 
 ## Admin event routes
 
-| Method   | Route                                         | Access          | Purpose                                                   |
-| -------- | --------------------------------------------- | --------------- | --------------------------------------------------------- |
-| `GET`    | `/admin/events`                               | `event.index`   | Every launch and sale event, any state                    |
-| `GET`    | `/admin/events/category-products/:categoryId` | `event.index`   | A category's products and SKU prices                      |
-| `GET`    | `/admin/events/:id`                           | `event.index`   | One event for the form                                    |
-| `GET`    | `/admin/events/:id/review`                    | `event.index`   | Items, final prices, what stops Publish, and the reach    |
-| `POST`   | `/admin/events`                               | `event.create`  | Add a launch or a sale; it starts as a draft              |
-| `POST`   | `/admin/events/:id/publish`                   | `event.publish` | Arm the event and send its message, or list what stops it |
-| `POST`   | `/admin/events/:id/unpublish`                 | `event.publish` | Back to draft before the start                            |
-| `POST`   | `/admin/events/:id/cancel`                    | `event.cancel`  | Cancel for good; a running sale's prices go back at once  |
-| `POST`   | `/admin/events/:id/end-now`                   | `event.cancel`  | End a running sale now and keep its record                |
-| `POST`   | `/admin/events/:id/test-message`              | `event.edit`    | Send the event message to the signed-in admin             |
-| `POST`   | `/admin/events/:id/preview`                   | `event.index`   | A 30-minute link that opens the event popup on the shop   |
-| `POST`   | `/admin/events/:id`                           | `event.edit`    | Save the event form                                       |
-| `DELETE` | `/admin/events/:id`                           | `event.destroy` | Delete a draft                                            |
+| Method   | Route                                         | Access                         | Purpose                                                   |
+| -------- | --------------------------------------------- | ------------------------------ | --------------------------------------------------------- |
+| `POST`   | `/admin/events/sale-products`                 | `event.index`, `product.index` | Put products on sale from the product list                |
+| `GET`    | `/admin/events`                               | `event.index`                  | Every event, any state                                    |
+| `GET`    | `/admin/events/category-products/:categoryId` | `event.index`                  | A category’s products and SKU prices                      |
+| `GET`    | `/admin/events/:id`                           | `event.index`                  | One event for the form                                    |
+| `GET`    | `/admin/events/:id/review`                    | `event.index`                  | Items, final prices, what stops Publish, and the reach    |
+| `POST`   | `/admin/events`                               | `event.create`                 | Add a launch or a sale; it starts as a draft              |
+| `POST`   | `/admin/events/:id/publish`                   | `event.publish`                | Arm the event and send its message, or list what stops it |
+| `POST`   | `/admin/events/:id/unpublish`                 | `event.publish`                | Back to draft before the start                            |
+| `POST`   | `/admin/events/:id/cancel`                    | `event.cancel`                 | Cancel for good; a running sale’s prices go back at once  |
+| `POST`   | `/admin/events/:id/end-now`                   | `event.cancel`                 | End a running sale now and keep its record                |
+| `POST`   | `/admin/events/:id/preview`                   | `event.index`                  | A 30-minute link that opens the event popup on the shop   |
+| `POST`   | `/admin/events/:id/test-message`              | `event.edit`                   | Send the message to the signed-in admin                   |
+| `POST`   | `/admin/events/:id`                           | `event.edit`                   | Save the event form                                       |
+| `DELETE` | `/admin/events/:id`                           | `event.destroy`                | Delete a draft                                            |
 
 ## Admin store routes
 
@@ -486,196 +578,855 @@ Rules the routes apply:
 | `GET`    | `/admin/store-locations/:id`        | `setting.index` | One store with every language, for the form          |
 | `POST`   | `/admin/store-locations`            | `setting.edit`  | Add a store; it goes last in the order               |
 | `POST`   | `/admin/store-locations/order`      | `setting.edit`  | Save the order dragged in the list                   |
-| `POST`   | `/admin/store-locations/:id/active` | `setting.edit`  | Show or hide the store on Contact Us                 |
+| `POST`   | `/admin/store-locations/:id/active` | `setting.edit`  | The list's switch: show or hide on Contact Us        |
 | `POST`   | `/admin/store-locations/:id`        | `setting.edit`  | Save the store form                                  |
 | `DELETE` | `/admin/store-locations/:id`        | `setting.edit`  | Delete a store; its photos stay in the media library |
 
-## Admin shipping routes
+## Admin location routes
 
-| Method   | Route                                    | Access             | Purpose                                                                  |
-| -------- | ---------------------------------------- | ------------------ | ------------------------------------------------------------------------ |
-| `GET`    | `/admin/shipping/overview`               | `shipping.index`   | Zone settings, rule sets, exception count and the checks                 |
-| `POST`   | `/admin/shipping/settings`               | `shipping.edit`    | Save how each zone is priced and the path for orders sent abroad         |
-| `GET`    | `/admin/shipping/rule-sets`              | `shipping.index`   | Every rule set, pre-made and own, with where each is used                |
-| `POST`   | `/admin/shipping/rule-sets`              | `shipping.create`  | Start a rule set: blank, or a copy of another                            |
-| `POST`   | `/admin/shipping/try`                    | `shipping.index`   | Price rule blocks on real products without saving anything               |
-| `GET`    | `/admin/shipping/rule-sets/:id`          | `shipping.index`   | One rule set with its versions, where it is used and its checks          |
-| `POST`   | `/admin/shipping/rule-sets/:id`          | `shipping.edit`    | Save the working copy; the active version keeps pricing checkout         |
-| `POST`   | `/admin/shipping/rule-sets/:id/activate` | `shipping.edit`    | Make the saved working copy the new active version                       |
-| `DELETE` | `/admin/shipping/rule-sets/:id`          | `shipping.destroy` | Delete an own rule set that is not used anywhere (`?revision=` required) |
-| `GET`    | `/admin/shipping/exceptions`             | `shipping.index`   | Category and product exceptions, per zone                                |
-| `POST`   | `/admin/shipping/exceptions`             | `shipping.create`  | Add a category or product exception                                      |
-| `POST`   | `/admin/shipping/exceptions/:id`         | `shipping.edit`    | Change an exception                                                      |
-| `DELETE` | `/admin/shipping/exceptions/:id`         | `shipping.destroy` | Remove an exception; the site-wide choice applies again                  |
+| Method | Route                            | Access          | Purpose                                                               |
+| ------ | -------------------------------- | --------------- | --------------------------------------------------------------------- |
+| `GET`  | `/admin/locations`               | `setting.index` | Locations with their kinds, GSTIN and people (staff see only theirs)  |
+| `GET`  | `/admin/locations/:id/page`      | `setting.index` | A location's page: its figures, people, open orders and transfers     |
+| `GET`  | `/admin/locations/:id/stock`     | `setting.index` | The items held at a location, with their cost                         |
+| `POST` | `/admin/locations`               | `location.edit` | Add a warehouse, store or office                                      |
+| `PUT`  | `/admin/locations/:id`           | `location.edit` | Save a location over the copy read                                    |
+| `POST` | `/admin/locations/:id/active`    | `location.edit` | Switch a location off or on (never deleted once used)                 |
+| `GET`  | `/admin/locations/users/:userId` | `setting.index` | Where an admin user works                                             |
+| `PUT`  | `/admin/locations/users/:userId` | `location.edit` | Set where an admin user works, their home, may switch, may see all    |
+| `GET`  | `/admin/me/location`             | Admin session   | The location chip: current location, choices, may switch, may see all |
+| `PUT`  | `/admin/me/location`             | Admin session   | Move the chip to one location, or all (null) when allowed             |
+
+## Admin shipping routes
 
 Every write names the revision it started from; a stale write answers `409` with who changed it and when. Pre-made rule sets answer `403` to a save, an activation or a delete.
 
+| Method   | Route                                    | Access             | Purpose                                                                               |
+| -------- | ---------------------------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/shipping/overview`               | `shipping.index`   | Zone settings, rule sets, exception count and the checks                              |
+| `POST`   | `/admin/shipping/settings`               | `shipping.edit`    | Save how each zone is priced and the path for orders sent abroad                      |
+| `GET`    | `/admin/shipping/rule-sets`              | `shipping.index`   | Every rule set, pre-made and own, with where each is used                             |
+| `POST`   | `/admin/shipping/rule-sets`              | `shipping.create`  | Start a rule set: blank, or a copy of another                                         |
+| `POST`   | `/admin/shipping/try`                    | `shipping.index`   | Price rule blocks on real products without saving anything                            |
+| `POST`   | `/admin/shipping/try-cart`               | `shipping.index`   | Price a cart with the live settings, exceptions and active versions (the cart tester) |
+| `GET`    | `/admin/shipping/category-usage/:id`     | `shipping.index`   | How many products use a category’s charges, and how many set their own                |
+| `GET`    | `/admin/shipping/rule-sets/:id`          | `shipping.index`   | One rule set with its versions, where it is used and its checks                       |
+| `POST`   | `/admin/shipping/rule-sets/:id`          | `shipping.edit`    | Save the working copy; the active version keeps pricing checkout                      |
+| `POST`   | `/admin/shipping/rule-sets/:id/activate` | `shipping.edit`    | Make the saved working copy the new active version                                    |
+| `DELETE` | `/admin/shipping/rule-sets/:id`          | `shipping.destroy` | Delete an own rule set that is not used anywhere                                      |
+| `GET`    | `/admin/shipping/exceptions`             | `shipping.index`   | Category and product exceptions, per zone                                             |
+| `POST`   | `/admin/shipping/exceptions`             | `shipping.create`  | Add a category or product exception                                                   |
+| `POST`   | `/admin/shipping/exceptions/:id`         | `shipping.edit`    | Change an exception                                                                   |
+| `DELETE` | `/admin/shipping/exceptions/:id`         | `shipping.destroy` | Remove an exception; the site-wide choice applies again                               |
+
 ## Admin mailbox and inbox routes
 
-Every `/admin/mailboxes` route except the callback also needs a super admin (the system Administrator role).
+Every `/admin/mailboxes` route except the callback also needs a super admin (the system Administrator role). The Gmail token stays on the server. `mailbox.use` opens only the mailboxes whose access list names the operator, and each route also checks the named per-mailbox right. Deleting for good acts only on what Gmail says is in the Bin at that moment.
 
-| Method   | Route                                                                   | Access           | Purpose                                                                              |
-| -------- | ----------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------ |
-| `GET`    | `/admin/mailboxes`                                                      | `mailbox.manage` | Connected mailboxes, people counts, Contact Us mailbox, features needing a reconnect |
-| `POST`   | `/admin/mailboxes/connect`                                              | `mailbox.manage` | Google's sign-in address for connecting a mailbox                                    |
-| `GET`    | `/admin/mailboxes/oauth/callback`                                       | Public           | Google's answer; single-use state; returns to the admin's Mailboxes page             |
-| `GET`    | `/admin/mailboxes/people`                                               | `mailbox.manage` | Admin users to add to an access list, searched across every page                     |
-| `PUT`    | `/admin/mailboxes/contact-target`                                       | `mailbox.manage` | Choose where Contact Us messages go                                                  |
-| `GET`    | `/admin/mailboxes/:id/access`                                           | `mailbox.manage` | Who may use one mailbox, with rights, names and the list's version                   |
-| `PUT`    | `/admin/mailboxes/:id/access`                                           | `mailbox.manage` | Replace one mailbox's access list from the version read; 409 if it changed           |
-| `POST`   | `/admin/mailboxes/:id/refresh`                                          | `mailbox.manage` | Re-read the mailbox's send-as addresses from Gmail                                   |
-| `POST`   | `/admin/mailboxes/:id/disconnect`                                       | `mailbox.manage` | Stop the mailbox here, then withdraw access at Google                                |
-| `POST`   | `/admin/mailboxes/:id/withdraw-again`                                   | `mailbox.manage` | Ask Google again when it did not confirm a withdrawal                                |
-| `GET`    | `/admin/inbox`                                                          | `mailbox.use`    | The mailboxes the operator may open, with rights and unread counts                   |
-| `GET`    | `/admin/inbox/all/threads`                                              | Read (each)      | The newest Inbox conversations of every readable mailbox, each naming its mailbox    |
-| `GET`    | `/admin/inbox/:mailboxId/threads`                                       | Read             | One folder, label or category of a mailbox, a page at a time                         |
-| `GET`    | `/admin/inbox/:mailboxId/threads/:threadId`                             | Read             | A whole conversation, cleaned for display                                            |
-| `GET`    | `/admin/inbox/:mailboxId/messages/:messageId/attachments/:attachmentId` | Read             | One attachment, always as a download                                                 |
-| `POST`   | `/admin/inbox/:mailboxId/messages/read`                                 | Read             | Mark exactly these messages read or unread                                           |
-| `GET`    | `/admin/inbox/:mailboxId/labels`                                        | Read             | The mailbox's Gmail labels and the categories it uses                                |
-| `POST`   | `/admin/inbox/:mailboxId/labels`                                        | Labels           | Create a label                                                                       |
-| `PATCH`  | `/admin/inbox/:mailboxId/labels/:labelId`                               | Labels           | Rename a label                                                                       |
-| `DELETE` | `/admin/inbox/:mailboxId/labels/:labelId`                               | Labels           | Delete a label; its conversations keep their mail                                    |
-| `POST`   | `/admin/inbox/:mailboxId/send`                                          | Send             | Reply, forward or write; the message waits ten seconds in Drafts so it can be undone |
-| `GET`    | `/admin/inbox/:mailboxId/outbox/:outboxId`                              | Send             | Whether a message the operator sent has gone; the sender only                        |
-| `POST`   | `/admin/inbox/:mailboxId/outbox/:outboxId/cancel`                       | Send             | Undo Send: keep the message in Drafts; 409 once it is on its way                     |
-| `GET`    | `/admin/inbox/:mailboxId/settings`                                      | Settings         | The mailbox's filters, vacation reply and main signature, read live from Gmail       |
-| `POST`   | `/admin/inbox/:mailboxId/settings/filters`                              | Settings         | Add a filter, or replace one (new first, then the old deleted); never forwarding     |
-| `DELETE` | `/admin/inbox/:mailboxId/settings/filters/:filterId`                    | Settings         | Delete a filter that does not forward                                                |
-| `PUT`    | `/admin/inbox/:mailboxId/settings/vacation`                             | Settings         | Turn the vacation reply on or off, or change it                                      |
-| `PUT`    | `/admin/inbox/:mailboxId/settings/signature`                            | Settings         | Change the main address's signature; refused when it has pictures                    |
-| `GET`    | `/admin/inbox/:mailboxId/saved-replies`                                 | Send             | This mailbox's shared saved replies, then the operator's own                         |
-| `POST`   | `/admin/inbox/:mailboxId/saved-replies`                                 | Send / Settings  | Add a personal reply, or a shared one with the Settings right                        |
-| `PATCH`  | `/admin/inbox/:mailboxId/saved-replies/:replyId`                        | Send / Settings  | Change one's own reply, or this mailbox's shared one with the Settings right         |
-| `DELETE` | `/admin/inbox/:mailboxId/saved-replies/:replyId`                        | Send / Settings  | Delete one's own reply, or this mailbox's shared one with the Settings right         |
-| `GET`    | `/admin/inbox/:mailboxId/drafts`                                        | Send             | The mailbox's Gmail drafts, newest first, a page at a time                           |
-| `GET`    | `/admin/inbox/:mailboxId/drafts/:draftId`                               | Send             | One draft, to carry on writing it                                                    |
-| `POST`   | `/admin/inbox/:mailboxId/drafts`                                        | Send             | Save the compose box as a new Gmail draft                                            |
-| `PUT`    | `/admin/inbox/:mailboxId/drafts/:draftId`                               | Send             | Save over a draft from the version read; 412 if someone saved since                  |
-| `DELETE` | `/admin/inbox/:mailboxId/drafts/:draftId`                               | Send             | Discard a draft; refused while it is being sent                                      |
-| `POST`   | `/admin/inbox/:mailboxId/threads/:threadId/modify`                      | By action        | Read state, archive, move, spam, star, important, labels, Bin or restore             |
-| `POST`   | `/admin/inbox/:mailboxId/bulk`                                          | By action        | One action on chosen or matching conversations, each reported done or failed         |
-| `GET`    | `/admin/inbox/:mailboxId/bin`                                           | Delete forever   | What Empty Bin would delete, counted by Gmail now                                    |
-| `POST`   | `/admin/inbox/:mailboxId/bin/empty`                                     | Delete forever   | Delete everything in the Bin for good                                                |
-
-The Gmail token stays on the server. `mailbox.use` opens only the mailboxes whose access list names the operator, and each route also checks the named per-mailbox right. Deleting for good acts only on what Gmail says is in the Bin at that moment.
+| Method   | Route                                                                   | Access           | Purpose                                                                                           |
+| -------- | ----------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/inbox/:mailboxId/settings`                                      | `mailbox.use`    | A mailbox's filters, vacation reply and signature                                                 |
+| `POST`   | `/admin/inbox/:mailboxId/settings/filters`                              | `mailbox.use`    | Add a Gmail filter, or replace one (no forwarding)                                                |
+| `DELETE` | `/admin/inbox/:mailboxId/settings/filters/:filterId`                    | `mailbox.use`    | Delete a Gmail filter that does not forward                                                       |
+| `PUT`    | `/admin/inbox/:mailboxId/settings/vacation`                             | `mailbox.use`    | Turn the mailbox's vacation reply on, off or change it                                            |
+| `PUT`    | `/admin/inbox/:mailboxId/settings/signature`                            | `mailbox.use`    | Change the mailbox's main address signature                                                       |
+| `GET`    | `/admin/inbox`                                                          | `mailbox.use`    | The mailboxes I may open, with unread counts                                                      |
+| `GET`    | `/admin/inbox/all/threads`                                              | `mailbox.use`    | The newest conversations of every mailbox I may read, each naming its mailbox                     |
+| `GET`    | `/admin/inbox/:mailboxId/threads`                                       | `mailbox.use`    | One folder of a mailbox, a page at a time                                                         |
+| `GET`    | `/admin/inbox/:mailboxId/threads/:threadId`                             | `mailbox.use`    | A whole conversation, cleaned for display                                                         |
+| `GET`    | `/admin/inbox/:mailboxId/messages/:messageId/attachments/:attachmentId` | `mailbox.use`    | One attachment, always as a download                                                              |
+| `POST`   | `/admin/inbox/:mailboxId/send`                                          | `mailbox.use`    | Reply, forward or write; it waits 10 seconds in Drafts so it can be undone                        |
+| `GET`    | `/admin/inbox/:mailboxId/outbox/:outboxId`                              | `mailbox.use`    | Whether a message I sent has gone yet                                                             |
+| `POST`   | `/admin/inbox/:mailboxId/outbox/:outboxId/cancel`                       | `mailbox.use`    | Undo Send: keep the message in Drafts instead                                                     |
+| `GET`    | `/admin/inbox/:mailboxId/saved-replies`                                 | `mailbox.use`    | This mailbox's shared saved replies, then my own                                                  |
+| `POST`   | `/admin/inbox/:mailboxId/saved-replies`                                 | `mailbox.use`    | Add a shared (Settings right) or personal saved reply                                             |
+| `PATCH`  | `/admin/inbox/:mailboxId/saved-replies/:replyId`                        | `mailbox.use`    | Change a saved reply I may edit                                                                   |
+| `DELETE` | `/admin/inbox/:mailboxId/saved-replies/:replyId`                        | `mailbox.use`    | Delete a saved reply I may edit                                                                   |
+| `GET`    | `/admin/inbox/:mailboxId/drafts`                                        | `mailbox.use`    | The mailbox's Gmail drafts, newest first                                                          |
+| `GET`    | `/admin/inbox/:mailboxId/drafts/:draftId`                               | `mailbox.use`    | One draft, to carry on writing it                                                                 |
+| `POST`   | `/admin/inbox/:mailboxId/drafts`                                        | `mailbox.use`    | Save the compose box to Gmail as a new draft                                                      |
+| `PUT`    | `/admin/inbox/:mailboxId/drafts/:draftId`                               | `mailbox.use`    | Save the compose box over its Gmail draft                                                         |
+| `DELETE` | `/admin/inbox/:mailboxId/drafts/:draftId`                               | `mailbox.use`    | Discard a draft (deletes it in Gmail)                                                             |
+| `POST`   | `/admin/inbox/:mailboxId/threads/:threadId/modify`                      | `mailbox.use`    | Mark read or unread, archive, move, spam, star, important, label, Bin or restore one conversation |
+| `POST`   | `/admin/inbox/:mailboxId/messages/read`                                 | `mailbox.use`    | Mark exactly these messages read or unread, nothing else in their conversations                   |
+| `GET`    | `/admin/inbox/:mailboxId/labels`                                        | `mailbox.use`    | The mailbox's own Gmail labels and categories                                                     |
+| `POST`   | `/admin/inbox/:mailboxId/labels`                                        | `mailbox.use`    | Create a Gmail label (Labels right)                                                               |
+| `PATCH`  | `/admin/inbox/:mailboxId/labels/:labelId`                               | `mailbox.use`    | Rename a Gmail label (Labels right)                                                               |
+| `DELETE` | `/admin/inbox/:mailboxId/labels/:labelId`                               | `mailbox.use`    | Delete a Gmail label; its conversations keep their mail (Labels right)                            |
+| `POST`   | `/admin/inbox/:mailboxId/bulk`                                          | `mailbox.use`    | One action on chosen or matching conversations, each reported done or failed                      |
+| `GET`    | `/admin/inbox/:mailboxId/bin`                                           | `mailbox.use`    | What Empty Bin would delete, counted by Gmail now                                                 |
+| `POST`   | `/admin/inbox/:mailboxId/bin/empty`                                     | `mailbox.use`    | Delete everything in the Bin for good (Delete forever right)                                      |
+| `GET`    | `/admin/mailboxes`                                                      | `mailbox.manage` | Connected mailboxes, how many may read or send, and the Contact Us mailbox                        |
+| `POST`   | `/admin/mailboxes/connect`                                              | `mailbox.manage` | Google's sign-in address for connecting a mailbox                                                 |
+| `GET`    | `/admin/mailboxes/oauth/callback`                                       | Public           | Google's answer; returns to the admin's Mailboxes tab                                             |
+| `GET`    | `/admin/mailboxes/people`                                               | `mailbox.manage` | Admin users to add to an access list, searched by name, email or username                         |
+| `PUT`    | `/admin/mailboxes/contact-target`                                       | `mailbox.manage` | Where Contact Us messages go                                                                      |
+| `GET`    | `/admin/mailboxes/:id/access`                                           | `mailbox.manage` | Who may use one mailbox, with their rights and names                                              |
+| `PUT`    | `/admin/mailboxes/:id/access`                                           | `mailbox.manage` | Replace one mailbox's access list                                                                 |
+| `POST`   | `/admin/mailboxes/:id/refresh`                                          | `mailbox.manage` | Re-read the mailbox's send-as addresses from Gmail                                                |
+| `POST`   | `/admin/mailboxes/:id/disconnect`                                       | `mailbox.manage` | Stop the mailbox here, then withdraw access at Google                                             |
+| `POST`   | `/admin/mailboxes/:id/withdraw-again`                                   | `mailbox.manage` | Ask Google again to withdraw a disconnected mailbox's access                                      |
 
 ## Admin purchases and stock routes
 
 Suppliers, purchase orders, purchase entries, purchase returns, stock, counts, opening stock, reports and the two settings pages (Purchases and stock, Shop details). Cost and value fields are left out of every answer for an operator without `stock.cost`. The rules behind each route are in [Purchases and stock](/admin/purchases-and-stock).
 
-| Method   | Route                                                      | Access                                        | Purpose                                                                      |
-| -------- | ---------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------- |
-| `GET`    | `/admin/purchases/items/search`                            | `purchase.index`                              | Find by SKU, name, barcode or the supplier's own code                        |
-| `GET`    | `/admin/purchases/items/by-variants`                       | `purchase.index`                              | Item details for lines that arrive as variant ids (receiving an order)       |
-| `GET`    | `/admin/purchases/items/products/:productId/variants`      | `purchase.index`                              | Every colour or size of a product, for the variant grid                      |
-| `POST`   | `/admin/purchases/items/import`                            | `purchase.create`                             | Match a supplier spreadsheet's rows; only clean rows are ready               |
-| `GET`    | `/admin/purchases/items/draft-product-defaults`            | `purchase.create`, `product.create`           | Next SKU, HSN and returnability a draft product would get                    |
-| `POST`   | `/admin/purchases/items/draft-product`                     | `purchase.create`, `product.create`           | Make a draft product for a new design on the bill                            |
-| `GET`    | `/admin/purchases/entries`                                 | `purchase.index`                              | Entries with stock and payment status, and the tiles                         |
-| `GET`    | `/admin/purchases/entries/:id`                             | `purchase.index`                              | One entry; cost and margin only with stock.cost                              |
-| `POST`   | `/admin/purchases/entries`                                 | `purchase.create`                             | Save a new draft; the same bill twice is refused                             |
-| `PUT`    | `/admin/purchases/entries/:id`                             | `purchase.create`                             | Save a draft; a stale copy is refused with who changed it                    |
-| `DELETE` | `/admin/purchases/entries/:id`                             | `purchase.create`                             | Delete a draft (a posted entry is voided instead)                            |
-| `POST`   | `/admin/purchases/entries/:id/goods-check`                 | `purchase.check`                              | Good, damaged and missing per line                                           |
-| `GET`    | `/admin/purchases/entries/:id/post-preview`                | `purchase.post`                               | What posting will change, and the warnings to accept                         |
-| `POST`   | `/admin/purchases/entries/:id/post`                        | `purchase.post`                               | Post to stock; the same request key never posts twice                        |
-| `POST`   | `/admin/purchases/entries/:id/void`                        | `purchase.void`                               | Void while nothing from it has moved on                                      |
-| `GET`    | `/admin/purchases/entries/:id/payments`                    | `purchase.index`                              | Payments recorded against the entry                                          |
-| `POST`   | `/admin/purchases/entries/:id/payments`                    | `purchase.payment`                            | Record a full or part payment                                                |
-| `POST`   | `/admin/purchases/entries/:id/payments/:paymentId/reverse` | `purchase.payment`                            | Reverse a payment with a reason                                              |
-| `GET`    | `/admin/purchases/entries/:id/activity`                    | `purchase.index`                              | The audit trail in sentences (p10b)                                          |
-| `GET`    | `/admin/purchase-orders`                                   | `purchase_order.index`                        | Orders with late badges and filter counts                                    |
-| `GET`    | `/admin/purchase-orders/items/search`                      | `purchase_order.create`                       | Find by SKU, name, barcode or the supplier's own code                        |
-| `GET`    | `/admin/purchase-orders/:id`                               | `purchase_order.index`                        | One order: ordered, received and still to come                               |
-| `GET`    | `/admin/purchase-orders/:id/activity`                      | `purchase_order.index`                        | The audit trail in sentences                                                 |
-| `GET`    | `/admin/purchase-orders/:id/receive-draft`                 | `purchase.create`                             | A purchase entry filled with what is still to come                           |
-| `GET`    | `/admin/purchase-orders/:id/pdf`                           | `purchase_order.index`                        | The order as a PDF (vendor invoice template)                                 |
-| `POST`   | `/admin/purchase-orders`                                   | `purchase_order.create`                       | A new draft order with its number                                            |
-| `PUT`    | `/admin/purchase-orders/:id`                               | `purchase_order.create`                       | Change a draft order                                                         |
-| `DELETE` | `/admin/purchase-orders/:id`                               | `purchase_order.create`                       | Delete a draft order                                                         |
-| `POST`   | `/admin/purchase-orders/:id/copy`                          | `purchase_order.create`                       | Copy as a new draft                                                          |
-| `POST`   | `/admin/purchase-orders/:id/send`                          | `purchase_order.send`                         | Email with the PDF, or mark sent after a download                            |
-| `POST`   | `/admin/purchase-orders/:id/close`                         | `purchase_order.cancel`                       | Close with what is short                                                     |
-| `POST`   | `/admin/purchase-orders/:id/cancel`                        | `purchase_order.cancel`                       | Cancel before anything is received                                           |
-| `GET`    | `/admin/purchase-returns`                                  | `purchase_return.index`                       | Returns and debit notes, drafts made by the goods check included             |
-| `GET`    | `/admin/purchase-returns/returnable`                       | `purchase_return.index`                       | Per entry line: received, returned before, free to return and why            |
-| `GET`    | `/admin/purchase-returns/for-entry/:entryId`               | `purchase_return.index`                       | A purchase entry's returns (its Returns tab)                                 |
-| `GET`    | `/admin/purchase-returns/:id`                              | `purchase_return.index`                       | One return                                                                   |
-| `GET`    | `/admin/purchase-returns/:id/activity`                     | `purchase_return.index`                       | The audit trail in sentences                                                 |
-| `POST`   | `/admin/purchase-returns`                                  | `purchase_return.create`                      | A return draft from a posted entry; quantities are capped                    |
-| `PUT`    | `/admin/purchase-returns/:id`                              | `purchase_return.create`                      | Change a draft return                                                        |
-| `DELETE` | `/admin/purchase-returns/:id`                              | `purchase_return.create`                      | Delete a draft return                                                        |
-| `POST`   | `/admin/purchase-returns/:id/send`                         | `purchase_return.send`                        | Number the debit note, take goods out of stock; never twice                  |
-| `POST`   | `/admin/purchase-returns/:id/settle`                       | `purchase_return.settle`                      | Credit note, refund, later bill or written off; part settlements stay open   |
-| `GET`    | `/admin/purchases/entries/:id/receipt-pdf`                 | `purchase.index`                              | The goods receipt: what was counted, good, damaged, missing                  |
-| `GET`    | `/admin/purchase-returns/:id/debit-note-pdf`               | `purchase_return.index`                       | The debit note of a sent return                                              |
-| `GET`    | `/admin/purchase-returns/:id/challan-pdf`                  | `purchase_return.index`                       | The delivery challan of goods sent back                                      |
-| `POST`   | `/admin/purchases/labels/pdf`                              | `purchase.index`                              | Barcode labels on A4 sheets, many items per sheet                            |
-| `GET`    | `/admin/stock`                                             | `stock.index`                                 | All stock with tiles; value only with stock.cost                             |
-| `GET`    | `/admin/stock/alerts`                                      | Staff or admin session                        | The bell: approvals waiting, my decisions, late orders, bills near the limit |
-| `POST`   | `/admin/stock/alerts/seen`                                 | Staff or admin session                        | Mark decisions on my own requests as seen                                    |
-| `GET`    | `/admin/stock/held`                                        | `stock.index`                                 | Held pieces by reason, overdue past the reminder                             |
-| `GET`    | `/admin/stock/items/:variantId`                            | `stock.index`                                 | Stock history and cost layers of one item                                    |
-| `GET`    | `/admin/stock/items/:variantId/holds`                      | `stock.index`                                 | Open holds on one item                                                       |
-| `POST`   | `/admin/stock/adjustments/preview`                         | `stock.index`                                 | What a change would do, whether it waits for approval, and why not           |
-| `POST`   | `/admin/stock/adjustments`                                 | `stock.adjust`                                | Write off or add: applies for approvers, else a request                      |
-| `POST`   | `/admin/stock/holds`                                       | `stock.hold`                                  | Move to held or release; never needs approval                                |
-| `GET`    | `/admin/stock/approvals`                                   | `stock.approve`                               | Write-offs and count differences waiting, approved or rejected               |
-| `POST`   | `/admin/stock/approvals/:id/approve`                       | `stock.approve`                               | Approve; nobody decides their own request                                    |
-| `POST`   | `/admin/stock/approvals/:id/reject`                        | `stock.approve`                               | Reject with a reason the requester sees                                      |
-| `GET`    | `/admin/stock-counts`                                      | `stock_count.count`                           | Counting, to review, waiting for approval, posted                            |
-| `GET`    | `/admin/stock-counts/:id`                                  | `stock_count.count`                           | One count; a blind count hides expected figures from counters                |
-| `POST`   | `/admin/stock-counts`                                      | `stock_count.create`                          | Start a count; the shop keeps selling                                        |
-| `POST`   | `/admin/stock-counts/:id/entries`                          | `stock_count.count`                           | Counted figures from one phone or screen                                     |
-| `POST`   | `/admin/stock-counts/:id/finish`                           | `stock_count.post`                            | Counting done; the count goes to review                                      |
-| `POST`   | `/admin/stock-counts/:id/recount`                          | `stock_count.post`                            | Send differing lines back to the counters                                    |
-| `POST`   | `/admin/stock-counts/:id/post`                             | `stock_count.post`                            | Post the differences, or send them for approval                              |
-| `GET`    | `/admin/opening-stock`                                     | `stock.opening`                               | Posted opening-stock loads                                                   |
-| `POST`   | `/admin/opening-stock/check`                               | `stock.opening`                               | Ready, cost missing, unknown SKU, already has stock                          |
-| `POST`   | `/admin/opening-stock`                                     | `stock.opening`                               | Post when every row is ready; once per SKU                                   |
-| `GET`    | `/admin/stock-reports/reorder`                             | `stock_report.index`                          | What to reorder and from whom                                                |
-| `POST`   | `/admin/stock-reports/reorder/orders`                      | `stock_report.index`, `purchase_order.create` | Ticked lines become one draft order per supplier                             |
-| `GET`    | `/admin/stock-reports/ageing`                              | `stock_report.index`                          | Value in age bands, oldest first                                             |
-| `GET`    | `/admin/stock-reports/valuation`                           | `stock_report.index`, `stock.cost`            | Stock value at cost on any day                                               |
-| `GET`    | `/admin/stock-reports/purchase-register`                   | `stock_report.index`, `purchase.index`        | Posted bills for the CA                                                      |
-| `GET`    | `/admin/stock-reports/movements`                           | `stock_report.index`                          | Every stock movement, filtered                                               |
-| `GET`    | `/admin/stock-reports/unpaid-bills`                        | `stock_report.index`, `purchase.index`        | Unpaid bills, oldest first, near the 180-day rule                            |
-| `GET`    | `/admin/settings/inventory`                                | `setting.index`                               | Purchases and stock settings                                                 |
-| `POST`   | `/admin/settings/inventory`                                | `setting.edit`                                | Save; every change is audited                                                |
-| `GET`    | `/admin/settings/shop-details`                             | `setting.index`                               | The shop's name, GSTIN and address on documents                              |
-| `GET`    | `/admin/settings/shop-details/impact`                      | `shop_details.edit`                           | What a new GSTIN changes: State and suppliers                                |
-| `PUT`    | `/admin/settings/shop-details`                             | `setting.index`                               | Save; every change is audited with old and new values                        |
-| `GET`    | `/admin/suppliers`                                         | `supplier.index`                              | Suppliers with what is owed, filters All / Owed money / Inactive             |
-| `GET`    | `/admin/suppliers/states`                                  | `supplier.index`                              | GST State codes and names, for the supplier form                             |
-| `GET`    | `/admin/suppliers/gstin-check`                             | `supplier.index`                              | Check digit, State, PAN, and suppliers already using it                      |
-| `GET`    | `/admin/suppliers/:id`                                     | `supplier.index`                              | One supplier for the form                                                    |
-| `GET`    | `/admin/suppliers/:id/summary`                             | `supplier.index`                              | Supplier page tiles and statement                                            |
-| `GET`    | `/admin/suppliers/:id/activity`                            | `supplier.index`                              | The audit trail in sentences                                                 |
-| `POST`   | `/admin/suppliers`                                         | `supplier.create`                             | Add a supplier; the same GSTIN twice is refused                              |
-| `PUT`    | `/admin/suppliers/:id`                                     | `supplier.edit`                               | Change a supplier; posted bills keep their tax                               |
-| `POST`   | `/admin/suppliers/:id/item-codes`                          | `supplier.edit`                               | Link one of the supplier's own codes to a variant                            |
-| `DELETE` | `/admin/suppliers/:id`                                     | `supplier.destroy`                            | Soft delete; refused while it has entries or orders                          |
+The bell's two routes need only an admin session: each operator reads and clears their own lines. A save from Shop details reaches the server with `setting.index` so that a refusal for lacking `shop_details.edit` is written to the audit log.
 
-The bell's two routes need only an operator session: each operator reads and clears their own lines. A save from Shop details reaches the server with `setting.index` so that a refusal for lacking `shop_details.edit` is written to the audit log.
+| Method   | Route                                                      | Access                                        | Purpose                                                                                       |
+| -------- | ---------------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/purchases/items/search`                            | `purchase.index`                              | Find by SKU, name, barcode or the supplier's own code                                         |
+| `GET`    | `/admin/purchases/items/by-variants`                       | `purchase.index`                              | Item details for lines that arrive as variant ids (receiving an order)                        |
+| `GET`    | `/admin/purchases/items/products/:productId/variants`      | `purchase.index`                              | Every colour or size of a product, for the variant grid                                       |
+| `POST`   | `/admin/purchases/items/import`                            | `purchase.create`                             | Match a supplier spreadsheet's rows; only clean rows are ready                                |
+| `GET`    | `/admin/purchases/items/draft-product-defaults`            | `purchase.create`, `product.create`           | Next SKU, HSN and returnability a draft product would get                                     |
+| `POST`   | `/admin/purchases/items/draft-product`                     | `purchase.create`, `product.create`           | Make a draft product for a new design on the bill                                             |
+| `GET`    | `/admin/purchases/entries`                                 | `purchase.index`                              | Entries with stock and payment status, and the tiles                                          |
+| `GET`    | `/admin/purchases/entries/differences`                     | `purchase.index`                              | Posted bill lines whose HSN or GST rate differs from our product, with the reason             |
+| `GET`    | `/admin/purchases/entries/:id`                             | `purchase.index`                              | One entry; cost and margin only with stock.cost                                               |
+| `POST`   | `/admin/purchases/entries`                                 | `purchase.create`                             | Save a new draft; the same bill twice is refused                                              |
+| `PUT`    | `/admin/purchases/entries/:id`                             | `purchase.create`                             | Save a draft; a stale copy is refused with who changed it                                     |
+| `DELETE` | `/admin/purchases/entries/:id`                             | `purchase.create`                             | Delete a draft (a posted entry is voided instead)                                             |
+| `POST`   | `/admin/purchases/entries/:id/goods-check`                 | `purchase.check`                              | Good, damaged and missing per line                                                            |
+| `GET`    | `/admin/purchases/entries/:id/post-preview`                | `purchase.post`                               | What posting will change, and the warnings to accept                                          |
+| `POST`   | `/admin/purchases/entries/:id/post`                        | `purchase.post`                               | Post to stock; the same request key never posts twice                                         |
+| `POST`   | `/admin/purchases/entries/:id/void`                        | `purchase.void`                               | Void while nothing from it has moved on                                                       |
+| `GET`    | `/admin/purchases/entries/:id/payments`                    | `purchase.index`                              | Payments recorded against the entry                                                           |
+| `POST`   | `/admin/purchases/entries/:id/payments`                    | `purchase.payment`                            | Record a full or part payment                                                                 |
+| `POST`   | `/admin/purchases/entries/:id/payments/:paymentId/reverse` | `purchase.payment`                            | Reverse a payment with a reason                                                               |
+| `GET`    | `/admin/purchases/entries/:id/activity`                    | `purchase.index`                              | The audit trail in sentences                                                                  |
+| `GET`    | `/admin/purchase-orders`                                   | `purchase_order.index`                        | Orders with late badges and filter counts                                                     |
+| `GET`    | `/admin/purchase-orders/items/search`                      | `purchase_order.create`                       | Find by SKU, name, barcode or the supplier's own code                                         |
+| `GET`    | `/admin/purchase-orders/:id`                               | `purchase_order.index`                        | One order: ordered, received and still to come                                                |
+| `GET`    | `/admin/purchase-orders/:id/activity`                      | `purchase_order.index`                        | The audit trail in sentences                                                                  |
+| `GET`    | `/admin/purchase-orders/:id/receive-draft`                 | `purchase.create`                             | A purchase entry filled with what is still to come                                            |
+| `GET`    | `/admin/purchase-orders/:id/pdf`                           | `purchase_order.index`                        | The order as a PDF (vendor invoice template)                                                  |
+| `POST`   | `/admin/purchase-orders`                                   | `purchase_order.create`                       | A new draft order with its number                                                             |
+| `PUT`    | `/admin/purchase-orders/:id`                               | `purchase_order.create`                       | Change a draft order                                                                          |
+| `DELETE` | `/admin/purchase-orders/:id`                               | `purchase_order.create`                       | Delete a draft order                                                                          |
+| `POST`   | `/admin/purchase-orders/:id/copy`                          | `purchase_order.create`                       | Copy as a new draft                                                                           |
+| `POST`   | `/admin/purchase-orders/:id/send`                          | `purchase_order.send`                         | Email with the PDF, or mark sent after a download                                             |
+| `POST`   | `/admin/purchase-orders/:id/close`                         | `purchase_order.cancel`                       | Close with what is short                                                                      |
+| `POST`   | `/admin/purchase-orders/:id/cancel`                        | `purchase_order.cancel`                       | Cancel before anything is received                                                            |
+| `GET`    | `/admin/purchase-returns`                                  | `purchase_return.index`                       | Returns and debit notes, drafts made by the goods check included                              |
+| `GET`    | `/admin/purchase-returns/returnable`                       | `purchase_return.index`                       | Per entry line: received, returned before, free to return and why                             |
+| `GET`    | `/admin/purchase-returns/for-entry/:entryId`               | `purchase_return.index`                       | A purchase entry's returns (its Returns tab)                                                  |
+| `GET`    | `/admin/purchase-returns/:id`                              | `purchase_return.index`                       | One return                                                                                    |
+| `GET`    | `/admin/purchase-returns/:id/activity`                     | `purchase_return.index`                       | The audit trail in sentences                                                                  |
+| `POST`   | `/admin/purchase-returns`                                  | `purchase_return.create`                      | A return draft from a posted entry; quantities are capped                                     |
+| `PUT`    | `/admin/purchase-returns/:id`                              | `purchase_return.create`                      | Change a draft return                                                                         |
+| `DELETE` | `/admin/purchase-returns/:id`                              | `purchase_return.create`                      | Delete a draft return                                                                         |
+| `POST`   | `/admin/purchase-returns/:id/send`                         | `purchase_return.send`                        | Number the debit note, take goods out of stock; never twice                                   |
+| `POST`   | `/admin/purchase-returns/:id/settle`                       | `purchase_return.settle`                      | Credit note, refund, later bill or written off; part settlements stay open                    |
+| `GET`    | `/admin/stock-counts/:id/sheet-pdf`                        | `stock_count.count`                           | The stock count sheet; a counter on a blind count gets no expected figures                    |
+| `GET`    | `/admin/opening-stock/:id/pdf`                             | `stock.opening`                               | One opening-stock load; cost only with stock.cost                                             |
+| `GET`    | `/admin/purchases/entries/:id/receipt-pdf`                 | `purchase.index`                              | The goods receipt: what was counted, good, damaged, missing                                   |
+| `GET`    | `/admin/purchase-returns/:id/debit-note-pdf`               | `purchase_return.index`                       | The debit note of a sent return                                                               |
+| `GET`    | `/admin/purchase-returns/:id/challan-pdf`                  | `purchase_return.index`                       | The delivery challan of goods sent back                                                       |
+| `POST`   | `/admin/purchases/labels/pdf`                              | `purchase.index`                              | Barcode labels on A4 sheets, many items per sheet                                             |
+| `GET`    | `/admin/stock/adjustments/:id`                             | `stock.index`                                 | A posted stock adjustment and what it changed                                                 |
+| `POST`   | `/admin/stock/adjustments/:id/reverse`                     | `stock.approve`                               | Super admin: the opposite adjustment and a reversing voucher; the original is marked reversed |
+| `GET`    | `/admin/stock/adjustments/:id/pdf`                         | `stock.index`                                 | A stock adjustment on its document format                                                     |
+| `GET`    | `/admin/stock`                                             | `stock.index`                                 | All stock with tiles; value only with stock.cost                                              |
+| `GET`    | `/admin/stock/alerts`                                      | Admin session                                 | The bell: approvals waiting, my decisions, late orders, bills near the limit                  |
+| `POST`   | `/admin/stock/alerts/seen`                                 | Admin session                                 | Mark decisions on my own requests as seen                                                     |
+| `GET`    | `/admin/stock/held`                                        | `stock.index`                                 | Held pieces by reason, overdue past the reminder                                              |
+| `GET`    | `/admin/stock/items/:variantId`                            | `stock.index`                                 | Stock history and cost layers of one item                                                     |
+| `GET`    | `/admin/stock/items/:variantId/holds`                      | `stock.index`                                 | Open holds on one item                                                                        |
+| `POST`   | `/admin/stock/adjustments/preview`                         | `stock.index`                                 | What a change would do, whether it waits for approval, and why not                            |
+| `POST`   | `/admin/stock/adjustments`                                 | `stock.adjust`                                | Write off or add: applies for approvers, else a request                                       |
+| `POST`   | `/admin/stock/holds`                                       | `stock.hold`                                  | Move to held or release; never needs approval                                                 |
+| `GET`    | `/admin/stock/approvals`                                   | `stock.approve`                               | Write-offs and count differences waiting, approved or rejected                                |
+| `POST`   | `/admin/stock/approvals/:id/approve`                       | `stock.approve`                               | Approve; nobody decides their own request                                                     |
+| `POST`   | `/admin/stock/approvals/:id/reject`                        | `stock.approve`                               | Reject with a reason the requester sees                                                       |
+| `GET`    | `/admin/stock-counts`                                      | `stock_count.count`                           | Counting, to review, waiting for approval, posted                                             |
+| `GET`    | `/admin/stock-counts/:id`                                  | `stock_count.count`                           | One count; a blind count hides expected figures from counters                                 |
+| `POST`   | `/admin/stock-counts`                                      | `stock_count.create`                          | Start a count; the shop keeps selling                                                         |
+| `POST`   | `/admin/stock-counts/:id/entries`                          | `stock_count.count`                           | Counted figures from one phone or screen                                                      |
+| `POST`   | `/admin/stock-counts/:id/finish`                           | `stock_count.post`                            | Counting done; the count goes to review                                                       |
+| `POST`   | `/admin/stock-counts/:id/recount`                          | `stock_count.post`                            | Send differing lines back to the counters                                                     |
+| `POST`   | `/admin/stock-counts/:id/post`                             | `stock_count.post`                            | Post the differences, or send them for approval                                               |
+| `GET`    | `/admin/opening-stock`                                     | `stock.opening`                               | Posted opening-stock loads                                                                    |
+| `POST`   | `/admin/opening-stock/check`                               | `stock.opening`                               | Ready, cost missing, unknown SKU, already has stock                                           |
+| `POST`   | `/admin/opening-stock`                                     | `stock.opening`                               | Post when every row is ready; once per SKU                                                    |
+| `GET`    | `/admin/stock-reports/reorder`                             | `stock_report.index`                          | What to reorder and from whom                                                                 |
+| `POST`   | `/admin/stock-reports/reorder/orders`                      | `stock_report.index`, `purchase_order.create` | Ticked lines become one draft order per supplier                                              |
+| `GET`    | `/admin/stock-reports/ageing`                              | `stock_report.index`                          | Value in age bands, oldest first                                                              |
+| `GET`    | `/admin/stock-reports/valuation`                           | `stock_report.index`, `stock.cost`            | Stock value at cost on any day                                                                |
+| `GET`    | `/admin/stock-reports/purchase-register`                   | `stock_report.index`, `purchase.index`        | Posted bills for the CA                                                                       |
+| `GET`    | `/admin/stock-reports/movements`                           | `stock_report.index`                          | Every stock movement, filtered                                                                |
+| `GET`    | `/admin/stock-reports/unpaid-bills`                        | `stock_report.index`, `purchase.index`        | Unpaid bills, oldest first, near the 180-day rule                                             |
+| `GET`    | `/admin/settings/inventory`                                | `setting.index`                               | Purchases and stock settings                                                                  |
+| `POST`   | `/admin/settings/inventory`                                | `setting.edit`                                | Save; every change is audited                                                                 |
+| `GET`    | `/admin/settings/shop-details`                             | `setting.index`                               | The shop's name, GSTIN and address on documents                                               |
+| `GET`    | `/admin/settings/shop-details/impact`                      | `shop_details.edit`                           | What a new GSTIN changes: State and suppliers                                                 |
+| `PUT`    | `/admin/settings/shop-details`                             | `setting.index`                               | Save; every change is audited with old and new values                                         |
+| `GET`    | `/admin/suppliers`                                         | `supplier.index`                              | Suppliers with what is owed, filters All / Owed money / Inactive                              |
+| `GET`    | `/admin/suppliers/states`                                  | `supplier.index`                              | GST State codes and names, for the supplier form                                              |
+| `GET`    | `/admin/suppliers/gstin-check`                             | `supplier.index`                              | Check digit, State, PAN, and suppliers already using it                                       |
+| `GET`    | `/admin/suppliers/:id`                                     | `supplier.index`                              | One supplier for the form                                                                     |
+| `GET`    | `/admin/suppliers/:id/summary`                             | `supplier.index`                              | Supplier page tiles and statement                                                             |
+| `GET`    | `/admin/suppliers/:id/activity`                            | `supplier.index`                              | The audit trail in sentences                                                                  |
+| `POST`   | `/admin/suppliers`                                         | `supplier.create`                             | Add a supplier; the same GSTIN twice is refused                                               |
+| `PUT`    | `/admin/suppliers/:id`                                     | `supplier.edit`                               | Change a supplier; posted bills keep their tax                                                |
+| `POST`   | `/admin/suppliers/:id/item-codes`                          | `supplier.edit`                               | Link one of the supplier's own codes to a variant                                             |
+| `DELETE` | `/admin/suppliers/:id`                                     | `supplier.destroy`                            | Soft delete; refused while it has entries or orders                                           |
+
+## Admin order routes
+
+Orders placed in the admin, payments and payment requests, shipments, invoices and order documents.
+
+| Method | Route                                              | Access           | Purpose                                                                                                       |
+| ------ | -------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/orders`                                    | `order.index`    | Orders with search, filters, date range and the four tiles                                                    |
+| `POST` | `/admin/orders/cart`                               | `order.create`   | Price the create-order cart for the chosen buyer and currency (zone prices for businesses)                    |
+| `GET`  | `/admin/orders/cards`                              | `order.create`   | Product cards priced for the buyer; a product the zone does not price is greyed                               |
+| `GET`  | `/admin/orders/cards/:productId/variants`          | `order.create`   | A product’s variants priced for the buyer, for the variant picker on Create order                             |
+| `GET`  | `/admin/orders/customers`                          | `order.create`   | Shop customers for the Create order picker, found by name, phone or email                                     |
+| `GET`  | `/admin/orders/buyer-addresses`                    | `order.create`   | The chosen buyer’s saved addresses, for the checkout                                                          |
+| `POST` | `/admin/orders/checkout/coupons`                   | `order.create`   | Coupons this order can use, with what each would take off or why it cannot be used                            |
+| `POST` | `/admin/orders/checkout/quote`                     | `order.create`   | The checkout summary before placing: totals, shipping with its reason, coupons, credit, methods off           |
+| `POST` | `/admin/orders`                                    | `order.create`   | Place an order for a shop customer or a business (its pieces are kept from now on)                            |
+| `GET`  | `/admin/orders/:id`                                | `order.index`    | Everything the order page shows, in one read                                                                  |
+| `POST` | `/admin/orders/:id/status`                         | `order.update`   | Move the order one step on the status machine                                                                 |
+| `POST` | `/admin/orders/:id/parcels`                        | `order.update`   | Send another parcel with pieces still at the shop                                                             |
+| `POST` | `/admin/orders/:id/parcels/:shipmentId/status`     | `order.update`   | Mark one parcel out for delivery or delivered                                                                 |
+| `POST` | `/admin/orders/:id/comments`                       | `order.edit`     | Add a staff comment to the order history                                                                      |
+| `PUT`  | `/admin/orders/:id/pack-ticks`                     | `order.update`   | Tick or untick one piece on the Pack list                                                                     |
+| `PUT`  | `/admin/orders/:id/invoice-address`                | `order.address`  | Add the staff-only Indian invoice address                                                                     |
+| `GET`  | `/admin/orders/:id/payments/prefill`               | `order.payment`  | The amount the Record payment popup opens with (amount due now)                                               |
+| `POST` | `/admin/orders/:id/payments`                       | `order.payment`  | Record a payment typed by hand (UPI, bank transfer, cash on delivery)                                         |
+| `POST` | `/admin/orders/:id/payments/:paymentId/received`   | `order.payment`  | Mark a bank transfer that has now arrived as received                                                         |
+| `GET`  | `/admin/orders/:id/requests/preview`               | `order.send`     | What a payment request would be if sent now: gateway, rate, recipient, and why it cannot go                   |
+| `POST` | `/admin/orders/:id/requests`                       | `order.send`     | Ask the gateway to send its payment request (never more than is due)                                          |
+| `POST` | `/admin/orders/:id/requests/:requestId/check`      | `order.payment`  | Check payment status with the gateway now                                                                     |
+| `POST` | `/admin/orders/:id/requests/:requestId/cancel`     | `order.send`     | Cancel the payment request (the link stops working)                                                           |
+| `GET`  | `/admin/orders/:id/requests/:requestId/message`    | `order.send`     | The exact SMS or email before Send as SMS / Send as email (and why it can’t go)                               |
+| `POST` | `/admin/orders/:id/requests/:requestId/send`       | `order.send`     | Send our own SMS or email about the request (only when pressed; never automatic)                              |
+| `POST` | `/admin/orders/:id/open/lines`                     | `order.open`     | Add pieces to an open order (kept from now on)                                                                |
+| `POST` | `/admin/orders/:id/open/remove-line`               | `order.open`     | Remove a line from an open order (its pieces go back on sale)                                                 |
+| `GET`  | `/admin/orders/:id/open/close-preview`             | `order.open`     | What closing an open order would do: one parcel’s shipping and what is due                                    |
+| `POST` | `/admin/orders/:id/open/close`                     | `order.open`     | Close an open order: shipping for one parcel, then what is due                                                |
+| `POST` | `/admin/orders/:id/e-invoice/raise`                | `order.edit`     | Raise the e-invoice (not connected: type it by hand)                                                          |
+| `PUT`  | `/admin/orders/:id/e-invoice`                      | `order.edit`     | Type the e-invoice IRN, Ack No and date by hand                                                               |
+| `POST` | `/admin/orders/:id/e-way-bill/raise`               | `order.edit`     | Raise the e-way bill (not connected: type it by hand)                                                         |
+| `PUT`  | `/admin/orders/:id/e-way-bill`                     | `order.edit`     | Type the e-way bill details by hand                                                                           |
+| `GET`  | `/admin/orders/:id/payments/:paymentId/receipt`    | `order.index`    | The receipt voucher (RC) of money received against an order (PDF)                                             |
+| `GET`  | `/admin/orders/:id/packing-slip`                   | `order.index`    | Print pack list: every piece flat with a tick box and where it came from, no prices (PDF)                     |
+| `GET`  | `/admin/orders/:id/invoices`                       | `order.index`    | The tax invoices issued for an order                                                                          |
+| `GET`  | `/admin/orders/:id/invoices/:invoiceId/accounting` | `accounts.index` | A tax invoice's posted lines and checks                                                                       |
+| `GET`  | `/admin/orders/:id/invoices/:invoiceId/pdf`        | `order.index`    | One copy of a tax invoice: original for recipient, duplicate for transporter or triplicate for supplier (PDF) |
+| `GET`  | `/admin/accounts/invoices/:id`                     | `accounts.index` | One tax invoice                                                                                               |
+| `GET`  | `/admin/accounts/invoices/:id/accounting`          | `accounts.index` | A tax invoice's posted lines and checks                                                                       |
+| `GET`  | `/admin/orders/:id/ships-from`                     | `order.index`    | Where an order ships from, with free stock per location                                                       |
+| `POST` | `/admin/orders/:id/ships-from`                     | `order.edit`     | Assign or change where an order ships from                                                                    |
+
+## Order routing settings routes
+
+| Method | Route                           | Access          | Purpose                                             |
+| ------ | ------------------------------- | --------------- | --------------------------------------------------- |
+| `GET`  | `/admin/settings/order-routing` | `setting.index` | How a new online order gets its ships-from location |
+| `PUT`  | `/admin/settings/order-routing` | `setting.edit`  | Save order routing over the copy read               |
+
+## Orders setup routes
+
+Coupons, price zones, order settings and business accounts.
+
+| Method   | Route                                                | Access               | Purpose                                                                            |
+| -------- | ---------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------- |
+| `POST`   | `/admin/coupons/try`                                 | `coupon.index`       | What an unsaved coupon takes off a real cart, line by line, and why                |
+| `GET`    | `/admin/businesses/:id/open-orders`                  | `order.payment`      | Orders on account that still owe money, oldest first (the receipt’s Settles table) |
+| `POST`   | `/admin/businesses/:id/receipts`                     | `order.payment`      | Record a receipt on account (RC number) and settle the orders it pays              |
+| `POST`   | `/admin/businesses/:id/addresses`                    | `business.edit`      | Add a delivery address to a business                                               |
+| `PUT`    | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`      | Change one of a business’s delivery addresses                                      |
+| `DELETE` | `/admin/businesses/:id/addresses/:addressId`         | `business.edit`      | Remove one of a business’s delivery addresses                                      |
+| `GET`    | `/admin/coupons`                                     | `coupon.index`       | Coupons, searched and filtered                                                     |
+| `GET`    | `/admin/coupons/:id`                                 | `coupon.index`       | One coupon                                                                         |
+| `POST`   | `/admin/coupons`                                     | `coupon.create`      | Save a new coupon from the builder                                                 |
+| `PUT`    | `/admin/coupons/:id`                                 | `coupon.edit`        | Save a coupon                                                                      |
+| `POST`   | `/admin/coupons/:id/switch`                          | `coupon.edit`        | The row switch: turn one coupon on or off                                          |
+| `POST`   | `/admin/coupons/bulk-switch`                         | `coupon.edit`        | Turn every ticked coupon on or off                                                 |
+| `POST`   | `/admin/coupons/bulk-delete`                         | `coupon.destroy`     | Delete every ticked coupon (a used one is turned off instead)                      |
+| `GET`    | `/admin/zones`                                       | `price_zone.index`   | Zones with their businesses, rule counts and any mistakes in their rules           |
+| `POST`   | `/admin/zones/try`                                   | `price_zone.index`   | Try it: what these rules (saved or not) do to real products, line by line          |
+| `GET`    | `/admin/zones/:id`                                   | `price_zone.index`   | One zone and its rules                                                             |
+| `POST`   | `/admin/zones`                                       | `price_zone.create`  | Save a new zone (a draft until it goes live)                                       |
+| `PUT`    | `/admin/zones/:id`                                   | `price_zone.edit`    | Save a zone’s rules (a new version when the rules change)                          |
+| `POST`   | `/admin/zones/:id/status`                            | `price_zone.edit`    | Go live, back to draft, or archive                                                 |
+| `DELETE` | `/admin/zones/:id`                                   | `price_zone.destroy` | Delete a zone no business uses (never RETAIL)                                      |
+| `GET`    | `/admin/order-settings`                              | `setting.index`      | The named order settings                                                           |
+| `POST`   | `/admin/order-settings`                              | `setting.edit`       | Save the named order settings                                                      |
+| `GET`    | `/admin/order-settings/numbering`                    | `setting.index`      | Document number formats with an example of each                                    |
+| `POST`   | `/admin/order-settings/numbering`                    | `setting.edit`       | Save the number formats (a used series is locked)                                  |
+| `GET`    | `/admin/businesses`                                  | `business.index`     | Businesses with roles, zone, both balances and standing                            |
+| `GET`    | `/admin/businesses/buyers`                           | `order.create`       | Businesses that buy from us, by name, phone or GSTIN                               |
+| `GET`    | `/admin/businesses/:id`                              | `business.index`     | One business                                                                       |
+| `POST`   | `/admin/businesses`                                  | `business.create`    | Add a business (zone and credit need their own permissions)                        |
+| `PUT`    | `/admin/businesses/:id`                              | `business.edit`      | Save a business                                                                    |
+| `POST`   | `/admin/businesses/:id/standing`                     | `business.hold`      | Active, credit on hold or blocked, with a reason                                   |
+| `POST`   | `/admin/businesses/:id/zone`                         | `business.assign`    | Put a business in a zone                                                           |
+| `GET`    | `/admin/businesses/:id/ledger`                       | `business.index`     | One account (receivable or payable) with a running balance                         |
+| `GET`    | `/admin/businesses/:id/documents/:documentId/pdf`    | `business.index`     | A receipt (RC) or journal voucher (JV) of the account, on its document format      |
+| `POST`   | `/admin/businesses/:id/set-off-setting`              | `business.settle`    | Set-off: never, or under a standing written agreement                              |
+| `POST`   | `/admin/businesses/:id/set-offs`                     | `business.settle`    | Record a set-off (JV number) in both accounts                                      |
+| `POST`   | `/admin/businesses/:id/set-offs/:documentId/reverse` | `business.settle`    | Reverse a set-off with its own reason (a reversing journal entry in both accounts) |
+| `GET`    | `/admin/businesses/:id/balances`                     | `business.index`     | Where things stand: what they owe us and what we owe them (bills plus set-offs)    |
+
+## Admin returns and refund routes
+
+Returns, credit notes, refund vouchers and PayPal refunds.
+
+| Method   | Route                                               | Access                        | Purpose                                                                               |
+| -------- | --------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/orders/:id/paypal-refunds`                  | `order.index`                 | Refunds staff recorded as made inside PayPal                                          |
+| `POST`   | `/admin/orders/:id/paypal-refunds`                  | `accounts.post`               | Record a refund, dispute or chargeback made in PayPal                                 |
+| `GET`    | `/admin/orders/:id/set-off`                         | `refund.action`               | Unpaid invoices a refund of this order could settle                                   |
+| `POST`   | `/admin/orders/:id/cancel-and-refund`               | `order.edit`, `refund.action` | Cancel a paid order before its invoice, and refund it                                 |
+| `POST`   | `/admin/orders/:id/cancel-waiting-pieces`           | `order.edit`, `refund.action` | Cancel pieces still waiting for a parcel once one has left, and give their money back |
+| `GET`    | `/admin/accounts/refund-vouchers/:id`               | `accounts.index`              | One refund voucher                                                                    |
+| `GET`    | `/admin/accounts/refund-vouchers/:id/log`           | `accounts.index`              | A refund voucher’s edit log                                                           |
+| `GET`    | `/admin/accounts/refund-vouchers/:id/pdf`           | `accounts.index`              | A refund voucher as a PDF                                                             |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/retry`         | `refund.action`               | Ask the gateway again (same reference)                                                |
+| `POST`   | `/admin/accounts/refund-vouchers/:id/by-hand`       | `refund.action`               | Pay a refused refund by bank transfer instead                                         |
+| `GET`    | `/admin/orders/:id/returns`                         | `order.index`                 | What can come back, the windows, and every return and note                            |
+| `POST`   | `/admin/orders/:id/returns`                         | `order.edit`                  | Start a return (nothing moves until its credit note)                                  |
+| `POST`   | `/admin/orders/:id/price-adjustment`                | `order.edit`                  | A credit note draft for a price agreed lower                                          |
+| `POST`   | `/admin/orders/:id/parcels/:shipmentId/undelivered` | `order.edit`                  | A credit note draft for a parcel brought back                                         |
+| `POST`   | `/admin/orders/:id/parcels/:shipmentId/lost`        | `order.edit`                  | A credit note draft for a parcel the courier lost or damaged                          |
+| `GET`    | `/admin/returns/:id`                                | `order.index`                 | One return                                                                            |
+| `GET`    | `/admin/returns/:id/pdf`                            | `order.index`                 | The return note as a PDF                                                              |
+| `POST`   | `/admin/returns/:id/step`                           | `order.edit`                  | Pickup booked or Received                                                             |
+| `POST`   | `/admin/returns/:id/check`                          | `order.edit`                  | What happens to each returned piece                                                   |
+| `POST`   | `/admin/returns/:id/credit-note`                    | `order.edit`                  | Make the credit note draft from a checked return                                      |
+| `GET`    | `/admin/accounts/credit-notes/:id/pdf`              | `accounts.index`              | A credit note as a PDF                                                                |
+| `GET`    | `/admin/accounts/credit-notes/:id/log`              | `accounts.index`              | A credit note’s edit log                                                              |
+| `GET`    | `/admin/accounts/debit-notes/:id`                   | `accounts.index`              | One debit note                                                                        |
+| `GET`    | `/admin/accounts/debit-notes/:id/pdf`               | `accounts.index`              | A debit note as a PDF                                                                 |
+| `GET`    | `/admin/accounts/credit-notes`                      | `accounts.index`              | Credit notes in a period                                                              |
+| `GET`    | `/admin/accounts/credit-notes/:id`                  | `accounts.index`              | One credit note                                                                       |
+| `PUT`    | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Save a credit note draft                                                              |
+| `DELETE` | `/admin/accounts/credit-notes/:id`                  | `accounts.post`               | Delete a credit note draft                                                            |
+| `POST`   | `/admin/accounts/credit-notes/:id/issue`            | `accounts.post`               | Issue: the number, stock, the books (one transaction)                                 |
+| `GET`    | `/admin/accounts/credit-notes/:id/cancel-checks`    | `accounts.index`              | Why a credit note may or may not be cancelled                                         |
+| `POST`   | `/admin/accounts/credit-notes/:id/cancel`           | `accounts.post`               | Cancel an issued credit note (super admin, month open)                                |
+| `GET`    | `/admin/accounts/credit-notes/:id/refund-split`     | `refund.action`               | How a credit note’s refund splits between the customer’s wallet and the rest          |
+| `POST`   | `/admin/accounts/credit-notes/:id/refund`           | `refund.action`               | Refund an issued credit note (gateway or by hand)                                     |
+| `POST`   | `/admin/accounts/credit-notes/:id/courier-claim`    | `accounts.post`               | Record what the courier paid for a lost parcel                                        |
+| `POST`   | `/admin/accounts/credit-notes/:id/debit-note`       | `accounts.post`               | Undo a credit note with a debit note this month                                       |
+
+## Admin payment dispute routes
+
+| Method | Route                                           | Access           | Purpose                                                               |
+| ------ | ----------------------------------------------- | ---------------- | --------------------------------------------------------------------- |
+| `GET`  | `/admin/orders/:id/disputes`                    | `order.index`    | An order’s payment disputes and chargebacks                           |
+| `GET`  | `/admin/customers/:id/owed`                     | `customer.index` | What a customer still owes after lost payment disputes                |
+| `GET`  | `/admin/businesses/:id/owed`                    | `business.index` | What a business account still owes after lost disputes                |
+| `GET`  | `/admin/disputes/open`                          | `accounts.index` | Drafts and open payment disputes, oldest first                        |
+| `POST` | `/admin/orders/:id/disputes`                    | `accounts.post`  | Record a dispute or chargeback the gateway opened                     |
+| `GET`  | `/admin/disputes/:id/lost-preview`              | `accounts.post`  | What recording a lost dispute would settle, before it is saved        |
+| `POST` | `/admin/disputes/:id/confirm`                   | `accounts.post`  | Confirm a draft dispute with the gateway’s figures                    |
+| `POST` | `/admin/disputes/:id/close`                     | `accounts.post`  | Record how a dispute ended: won or lost                               |
+| `POST` | `/admin/disputes/:id/recoveries`                | `accounts.post`  | Record money a customer paid back after a lost dispute                |
+| `GET`  | `/admin/disputes/:id/recoveries/:index/receipt` | `order.index`    | The receipt voucher (RC) of a payment back after a lost dispute (PDF) |
+| `POST` | `/admin/disputes/:id/write-off`                 | `accounts.post`  | Ask to write off what a customer still owes                           |
+| `POST` | `/admin/disputes/:id/write-off/approve`         | `accounts.post`  | Approve a write-off (super admin)                                     |
+
+## Wallet routes
+
+The wallet balance and its entries, for the customer, a business account and an order.
+
+| Method | Route                              | Access             | Purpose                                                  |
+| ------ | ---------------------------------- | ------------------ | -------------------------------------------------------- |
+| `GET`  | `/storefront/wallet`               | Storefront session | Your wallet: the balance and its entries                 |
+| `GET`  | `/admin/customers/:id/wallet`      | `customer.index`   | A customer’s wallet: the balance and its entries         |
+| `GET`  | `/admin/businesses/:id/wallet`     | `business.index`   | A business account’s wallet: the balance and its entries |
+| `GET`  | `/admin/orders/:id/wallet-entries` | `order.index`      | An order’s wallet entries, oldest first                  |
+
+## Admin document format routes
+
+| Method   | Route                                    | Access          | Purpose                                                                  |
+| -------- | ---------------------------------------- | --------------- | ------------------------------------------------------------------------ |
+| `GET`    | `/admin/document-formats/signatures`     | `setting.index` | Signatures saved for formats, with the formats using each                |
+| `POST`   | `/admin/document-formats/signatures`     | `setting.edit`  | Save the picker’s cut as a signature (super admin)                       |
+| `PUT`    | `/admin/document-formats/:id/signature`  | `setting.edit`  | Stamp a saved signature on a format, or take it off                      |
+| `GET`    | `/admin/document-formats`                | `setting.index` | Every document with its formats and what it may show                     |
+| `GET`    | `/admin/document-formats/:id`            | `setting.index` | One format, as the builder opens it                                      |
+| `POST`   | `/admin/document-formats`                | `setting.edit`  | Make new layout: from our format or blank                                |
+| `PUT`    | `/admin/document-formats/:id`            | `setting.edit`  | Save a format after its document’s checks                                |
+| `POST`   | `/admin/document-formats/:id/duplicate`  | `setting.edit`  | Copy a format, switched off                                              |
+| `POST`   | `/admin/document-formats/:id/switch-on`  | `setting.edit`  | Use this format; the document’s other one goes off                       |
+| `POST`   | `/admin/document-formats/:id/switch-off` | `setting.edit`  | Always refused with the reason: one active format per document           |
+| `DELETE` | `/admin/document-formats/:id`            | `setting.edit`  | Delete a format not in use, when the document keeps another              |
+| `POST`   | `/admin/document-formats/:id/preview`    | `setting.index` | The builder’s live preview: unsaved blocks drawn with the example (HTML) |
+| `GET`    | `/admin/document-formats/:id/pdf`        | `setting.index` | The saved format with the example, as a PDF                              |
+| `POST`   | `/admin/document-formats/:id/pdf`        | `setting.index` | Preview PDF: unsaved blocks with the example                             |
+
+## Admin e-document routes
+
+| Method   | Route                                | Access           | Purpose                                                                                         |
+| -------- | ------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/edocs/settings`              | `setting.index`  | The paths, enabled-from date, threshold and keys (never the secrets)                            |
+| `PUT`    | `/admin/edocs/settings`              | `edocs.settings` | Choose the path per document (automatic only after Test passes)                                 |
+| `PUT`    | `/admin/edocs/keys`                  | `edocs.settings` | Save a path’s keys, sealed with EDOC_KEYS_KEY; blank secrets keep the stored ones               |
+| `DELETE` | `/admin/edocs/keys/:path`            | `edocs.settings` | Remove a path’s keys; a document using it goes back to by hand                                  |
+| `POST`   | `/admin/edocs/keys/:path/test`       | `edocs.settings` | Sign in with the path’s keys and record the result                                              |
+| `GET`    | `/admin/edocs/documents`             | `order.index`    | E-invoices or e-way bills, newest first, with the period and search                             |
+| `GET`    | `/admin/edocs/activity`              | `edocs.settings` | Every call and by-hand entry, newest first (no keys)                                            |
+| `GET`    | `/admin/edocs/e-way-bills/actions`   | `order.index`    | An order's or transfer's e-way bill and which of Update vehicle, Extend and Cancel are open now |
+| `GET`    | `/admin/edocs/e-way-bills/ending`    | `order.index`    | E-way bills ending within a day, or ended within 8 hours, whose goods are still on their way    |
+| `POST`   | `/admin/edocs/:id/e-way-bill/part-b` | `edocs.generate` | A new vehicle or transport document for an e-way bill                                           |
+| `POST`   | `/admin/edocs/:id/e-way-bill/extend` | `edocs.generate` | Extend an e-way bill's validity                                                                 |
+| `POST`   | `/admin/edocs/:id/e-way-bill/cancel` | `edocs.cancel`   | Cancel an e-way bill within 24 hours                                                            |
+
+## Admin document lock routes
+
+Edit locks on a document, so two people do not change one document at once.
+
+| Method   | Route                                             | Access        | Purpose                                            |
+| -------- | ------------------------------------------------- | ------------- | -------------------------------------------------- |
+| `GET`    | `/admin/document-locks/:documentType/:documentId` | Admin session | Who holds a document for editing, if anyone        |
+| `POST`   | `/admin/document-locks/ask-release`               | Admin session | Ask the person editing a document to let it go     |
+| `POST`   | `/admin/document-locks`                           | Admin session | Take a document for editing, or learn who holds it |
+| `POST`   | `/admin/document-locks/heartbeat`                 | Admin session | Keep a held document lock alive                    |
+| `POST`   | `/admin/document-locks/take-over`                 | Admin session | Take a document from its holder (super admin)      |
+| `DELETE` | `/admin/document-locks/:documentType/:documentId` | Admin session | Let a held document go                             |
+
+## Admin accounts: books, journals and settings routes
+
+The books: accounts, journals, periods, imports, year close, account templates and the company page.
+
+| Method   | Route                                              | Access                   | Purpose                                                                                            |
+| -------- | -------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/accounts/templates`                        | `accounts.index`         | Every accounts template, with whether this company's kind unlocks it                               |
+| `GET`    | `/admin/accounts/templates/opens`                  | `accounts.index`         | What a kind of company unlocks                                                                     |
+| `GET`    | `/admin/accounts/templates/:code`                  | `accounts.index`         | One accounts template with every version                                                           |
+| `POST`   | `/admin/accounts/templates`                        | `accounts_template.edit` | Start a new template as a draft                                                                    |
+| `POST`   | `/admin/accounts/templates/import`                 | `accounts_template.edit` | Import a template saved from another deployment                                                    |
+| `PUT`    | `/admin/accounts/templates/:code/draft`            | `accounts_template.edit` | Save the builder draft                                                                             |
+| `GET`    | `/admin/accounts/templates/:code/changes`          | `accounts.index`         | What the draft changes from the newest version                                                     |
+| `POST`   | `/admin/accounts/templates/:code/publish`          | `accounts_template.edit` | Publish the draft as the next version                                                              |
+| `GET`    | `/admin/company`                                   | `setting.index`          | The kind of business, its numbers and its owners                                                   |
+| `PUT`    | `/admin/company`                                   | `setting.index`          | Save the company profile over the copy read                                                        |
+| `GET`    | `/admin/company/registrations`                     | `setting.index`          | Every GSTIN with its dated terms                                                                   |
+| `POST`   | `/admin/company/registrations`                     | `setting.index`          | Add a GSTIN                                                                                        |
+| `PUT`    | `/admin/company/registrations/:id`                 | `setting.index`          | Add dated terms or change names; earlier terms stay                                                |
+| `GET`    | `/admin/company/features`                          | `setting.index`          | Each feature switch with what uses it                                                              |
+| `PUT`    | `/admin/company/features`                          | `setting.index`          | Switch features on or off                                                                          |
+| `GET`    | `/admin/accounts/lists/:tab`                       | `accounts.index`         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
+| `GET`    | `/admin/accounts/day-book`                         | `accounts.index`         | The Day book: every voucher made in a period, by date                                              |
+| `POST`   | `/admin/accounts/lists/:tab/pdf`                   | `accounts.index`         | The picked documents of one tab as one PDF                                                         |
+| `GET`    | `/admin/accounts/overview`                         | `accounts.index`         | Accounts › Overview: cash, bank, dues, GST, profit, stock                                          |
+| `GET`    | `/admin/accounts/catch-up`                         | `accounts.lock`          | Documents saved before the books took them                                                         |
+| `POST`   | `/admin/accounts/catch-up`                         | `accounts.lock`          | Post them, each on its own date, once                                                              |
+| `GET`    | `/admin/accounts/import`                           | `accounts.index`         | Books brought in so far                                                                            |
+| `POST`   | `/admin/accounts/import/check`                     | `accounts.post`          | Read a file and match its ledgers; nothing saved                                                   |
+| `POST`   | `/admin/accounts/import`                           | `accounts.post`          | Bring the books in as one opening journal                                                          |
+| `POST`   | `/admin/accounts/import/:id/undo`                  | `accounts.lock`          | Undo an import while nothing new is posted                                                         |
+| `GET`    | `/admin/company/convert/preview`                   | `accounts_template.edit` | What converting to another kind would do                                                           |
+| `POST`   | `/admin/company/convert`                           | `accounts_template.edit` | Convert to another kind of business                                                                |
+| `GET`    | `/admin/accounts/chart`                            | `accounts.index`         | Groups and ledgers, made for the kind of business                                                  |
+| `POST`   | `/admin/accounts/templates/set-up-books`           | `accounts_template.edit` | Install the books from the templates the kind unlocks                                              |
+| `POST`   | `/admin/accounts/chart/groups`                     | `accounts.edit`          | Add a group under another                                                                          |
+| `POST`   | `/admin/accounts/chart/ledgers`                    | `accounts.edit`          | Add a ledger to a group                                                                            |
+| `PUT`    | `/admin/accounts/chart/ledgers/:id`                | `accounts.edit`          | Rename, move or switch off a ledger over the copy read                                             |
+| `GET`    | `/admin/accounts/balances`                         | `accounts.index`         | Every ledger’s balance on a day, debit positive                                                    |
+| `GET`    | `/admin/accounts/ledgers/:id/statement`            | `accounts.index`         | Opening, entries with a running balance, closing                                                   |
+| `GET`    | `/admin/accounts/vouchers`                         | `accounts.index`         | Vouchers in a period, newest first                                                                 |
+| `GET`    | `/admin/accounts/vouchers/drafts`                  | `accounts.post`          | Vouchers saved as drafts, newest first                                                             |
+| `GET`    | `/admin/accounts/vouchers/drafts/:id`              | `accounts.post`          | One draft voucher                                                                                  |
+| `POST`   | `/admin/accounts/vouchers/drafts`                  | `accounts.post`          | Save a voucher as a draft (no number yet)                                                          |
+| `PUT`    | `/admin/accounts/vouchers/drafts/:id`              | `accounts.post`          | Save a draft over the copy read                                                                    |
+| `DELETE` | `/admin/accounts/vouchers/drafts/:id`              | `accounts.post`          | Throw a draft away (it was never posted)                                                           |
+| `GET`    | `/admin/accounts/vouchers/:id`                     | `accounts.index`         | One voucher with its lines                                                                         |
+| `POST`   | `/admin/accounts/vouchers`                         | `accounts.post`          | Post a journal, receipt, payment or contra typed by hand                                           |
+| `POST`   | `/admin/accounts/vouchers/:id/reverse`             | `accounts.post`          | Undo a posted voucher on a date (super admin)                                                      |
+| `GET`    | `/admin/accounts/periods`                          | `accounts.index`         | Months of this year and the last, each part’s state                                                |
+| `POST`   | `/admin/accounts/gst-filings`                      | `accounts.lock`          | Mark a GST return filed with its ARN; locks that month                                             |
+| `GET`    | `/admin/accounts/periods/checks`                   | `accounts.lock`          | What still needs doing in a month before it is locked                                              |
+| `POST`   | `/admin/accounts/periods`                          | `accounts.lock`          | Close or lock months, part by part, with a reason                                                  |
+| `GET`    | `/admin/accounts/money-landing`                    | `accounts.index`         | Where money lands, by each way of paying                                                           |
+| `PUT`    | `/admin/accounts/money-landing`                    | `accounts.edit`          | Set where money lands                                                                              |
+| `GET`    | `/admin/accounts/templates/:code/preview`          | `accounts.index`         | A report template on this company’s books                                                          |
+| `GET`    | `/admin/accounts/roles`                            | `accounts.index`         | Roles in this company's books                                                                      |
+| `PUT`    | `/admin/accounts/roles/:key`                       | `accounts_template.edit` | Point a role at another ledger (super admin)                                                       |
+| `GET`    | `/admin/accounts/templates/:code/update`           | `accounts.index`         | A newer template version and what it changes                                                       |
+| `POST`   | `/admin/accounts/templates/:code/install`          | `accounts_template.edit` | Install a newer template version                                                                   |
+| `GET`    | `/admin/accounts/year-close/:year`                 | `accounts.index`         | A financial year’s close: its checks and state                                                     |
+| `POST`   | `/admin/accounts/year-close/:year/confirm`         | `accounts.post`          | Confirm accruals, or carry suspense with a note                                                    |
+| `POST`   | `/admin/accounts/year-close/:year/closing-entries` | `accounts.post`          | Post the year’s closing entries                                                                    |
+| `POST`   | `/admin/accounts/year-close/:year/close`           | `accounts.lock`          | Close and lock the year                                                                            |
+
+## Admin accounts: banks, cash and transfers routes
+
+| Method | Route                                             | Access                 | Purpose                                                                                  |
+| ------ | ------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
+| `GET`  | `/admin/accounts/banks/matching-rules`            | `accounts.index`       | How statement lines are matched                                                          |
+| `PUT`  | `/admin/accounts/banks/matching-rules`            | `accounts.edit`        | Add or change a matching rule                                                            |
+| `GET`  | `/admin/accounts/banks/:id/reconcile`             | `accounts.index`       | Statement lines with their suggested matches                                             |
+| `GET`  | `/admin/accounts/banks/:id/reconcile/entries`     | `accounts.index`       | Entries of the books a line can be linked to                                             |
+| `GET`  | `/admin/accounts/banks/:id/brs`                   | `accounts.index`       | Bank reconciliation statement as at a day                                                |
+| `POST` | `/admin/accounts/banks/:id/reconcile/accept-sure` | `accounts.edit`        | Accept every sure match in the period                                                    |
+| `POST` | `/admin/accounts/banks/:id/lines/:lineId/accept`  | `accounts.edit`        | Accept a line’s suggested match                                                          |
+| `POST` | `/admin/accounts/banks/:id/lines/:lineId/reject`  | `accounts.edit`        | Turn down a line’s suggested match                                                       |
+| `POST` | `/admin/accounts/banks/:id/lines/:lineId/link`    | `accounts.edit`        | Link a line to entries that come to its amount                                           |
+| `POST` | `/admin/accounts/banks/:id/lines/:lineId/unmatch` | `accounts.edit`        | Break a line’s match                                                                     |
+| `GET`  | `/admin/accounts/banks/layouts`                   | `accounts.index`       | Saved statement layouts                                                                  |
+| `PUT`  | `/admin/accounts/banks/layouts`                   | `accounts.edit`        | Save a statement layout, once per bank                                                   |
+| `POST` | `/admin/accounts/banks/:id/lines/preview`         | `accounts.edit`        | Read a statement file’s rows by a layout                                                 |
+| `POST` | `/admin/accounts/banks/:id/lines`                 | `accounts.edit`        | Save a statement’s lines, each once                                                      |
+| `GET`  | `/admin/accounts/banks/:id/lines`                 | `accounts.index`       | An account’s imported statement lines                                                    |
+| `GET`  | `/admin/accounts/banks`                           | `accounts.index`       | Bank accounts with their balance in the books                                            |
+| `GET`  | `/admin/accounts/banks/ifsc`                      | `accounts.index`       | The bank an IFSC names, from the app’s own list                                          |
+| `GET`  | `/admin/accounts/banks/:id`                       | `accounts.index`       | One bank account                                                                         |
+| `POST` | `/admin/accounts/banks`                           | `accounts.edit`        | Add a bank account: its ledger and opening balance                                       |
+| `PUT`  | `/admin/accounts/banks/:id`                       | `accounts.edit`        | Change a bank account’s details                                                          |
+| `POST` | `/admin/accounts/banks/transfer`                  | `accounts.edit`        | Move money between two bank accounts: one contra                                         |
+| `PUT`  | `/admin/accounts/banks/location/:locationId`      | `accounts.edit`        | The bank accounts used at a location, from its form                                      |
+| `GET`  | `/admin/accounts/settlements`                     | `accounts.index`       | Payouts and COD remittances in a period                                                  |
+| `POST` | `/admin/accounts/settlements/preview`             | `accounts.edit`        | A payout file’s payouts, matched, before saving                                          |
+| `POST` | `/admin/accounts/settlements`                     | `accounts.edit`        | Import a payout file and post each payout                                                |
+| `GET`  | `/admin/accounts/settlements/:id`                 | `accounts.index`       | One payout with its rows                                                                 |
+| `GET`  | `/admin/cash/settings`                            | `cash.settings`        | Cash boxes, the notes and coins counted, and the rules                                   |
+| `PUT`  | `/admin/cash/settings`                            | `cash.settings`        | Save the cash boxes, notes and coins, and rules                                          |
+| `GET`  | `/admin/cash/choices`                             | `cash.index`           | Boxes, banks, petty heads and staff a cash screen offers                                 |
+| `GET`  | `/admin/cash/today`                               | `cash.index`           | Today's sheet of a box, or what stands in the way of one                                 |
+| `GET`  | `/admin/cash/sheets`                              | `cash.index`           | Every box and day, with every chip counted                                               |
+| `POST` | `/admin/cash/sheets`                              | `cash.count`           | Open a sheet by counting the float                                                       |
+| `GET`  | `/admin/cash/sheets/:id`                          | `cash.index`           | One sheet; amounts only for a manager while it is open                                   |
+| `POST` | `/admin/cash/sheets/:id/count`                    | `cash.count`           | A close count; the answer never says how much or which way                               |
+| `POST` | `/admin/cash/sheets/:id/submit-difference`        | `cash.count`           | Close a sheet with a difference, for a manager                                           |
+| `POST` | `/admin/cash/sheets/:id/moves`                    | `cash.count`           | A bank deposit, cash from the bank, or a move to another box                             |
+| `POST` | `/admin/cash/moves/:id/receive`                   | `cash.count`           | The receiving location confirms what arrived of a cash move                              |
+| `POST` | `/admin/cash/sheets/:id/settle`                   | `cash.manage`          | Settle a difference in one of the ten ways                                               |
+| `POST` | `/admin/cash/suspense/release`                    | `cash.manage`          | Let unexplained excess go to other income when due                                       |
+| `GET`  | `/admin/cash/petty/check`                         | `cash.count`           | A petty expense's checks before it is paid                                               |
+| `GET`  | `/admin/cash/petty`                               | `cash.index`           | Petty expenses in a period                                                               |
+| `POST` | `/admin/cash/petty`                               | `cash.count`           | Pay a petty expense from a box with its sheet open                                       |
+| `GET`  | `/admin/cash/boxes/:id/refill`                    | `cash.manage`          | What a fixed float spent since its last refill                                           |
+| `POST` | `/admin/cash/boxes/:id/refill`                    | `cash.manage`          | Refill a fixed float from a bank                                                         |
+| `GET`  | `/admin/cash/claims`                              | `cash.index`           | Staff expense claims, with every chip counted                                            |
+| `POST` | `/admin/cash/claims`                              | `expense_claim.create` | A staff member’s own-pocket spend with its bill                                          |
+| `GET`  | `/admin/cash/claims/:id`                          | `cash.index`           | One expense claim                                                                        |
+| `POST` | `/admin/cash/claims/:id/decide`                   | `cash.manage`          | Approve (and pay back) or reject an expense claim                                        |
+| `GET`  | `/admin/counter/summary`                          | `cash.count`           | A store's day at the counter; the cashier's copy leaves out cash                         |
+| `GET`  | `/admin/counter/sales`                            | `cash.count`           | A counter bill by its order or tax invoice number                                        |
+| `GET`  | `/admin/counter/sales/:orderId`                   | `cash.count`           | A counter bill: the lines that can still come back                                       |
+| `POST` | `/admin/counter/sales/:orderId/exchange`          | `cash.count`           | Exchange at the counter: a credit note for what comes back, a new sale for what goes out |
+| `GET`  | `/admin/counter/here`                             | `cash.count`           | The stores this person sells at, and whether each sheet is open                          |
+| `GET`  | `/admin/counter/scan`                             | `cash.count`           | What a scanned SKU is                                                                    |
+| `POST` | `/admin/counter/quote`                            | `cash.count`           | The counter items priced, with the tax their invoice will show                           |
+| `POST` | `/admin/counter/sales`                            | `cash.count`           | Sell over the counter: invoice, stock, cash sheet and books at once                      |
+| `GET`  | `/admin/counter/sales/:orderId/print`             | `cash.count`           | A counter sale's tax invoice on its format's paper or the 80 mm roll (PDF)               |
+| `GET`  | `/admin/transfers/stock`                          | `transfer.index`       | Each item's stock at each location, and in transit                                       |
+| `GET`  | `/admin/transfers`                                | `transfer.index`       | Transfers to and from the locations in reach                                             |
+| `GET`  | `/admin/transfers/:id`                            | `transfer.index`       | A transfer and what this person may do with it now                                       |
+| `POST` | `/admin/transfers`                                | `transfer.create`      | Ask another location for stock                                                           |
+| `POST` | `/admin/transfers/send`                           | `transfer.manage`      | Send stock without being asked: kept at once, packing starts                             |
+| `POST` | `/admin/transfers/:id/decide`                     | `transfer.manage`      | Approve (keep the pieces) or reject at the sender                                        |
+| `POST` | `/admin/transfers/:id/pack`                       | `transfer.manage`      | Save the stock-out checklist, or dispatch it                                             |
+| `POST` | `/admin/transfers/:id/e-way-bill`                 | `transfer.manage`      | A new e-way bill for goods on their way with none, as packing takes it                   |
+| `POST` | `/admin/transfers/:id/receive`                    | `transfer.manage`      | Receive what arrived on the stock-in checklist                                           |
+| `POST` | `/admin/transfers/:id/cancel`                     | `transfer.manage`      | Cancel a transfer before it leaves                                                       |
+| `GET`  | `/admin/transfers/:id/print`                      | `transfer.index`       | The delivery challan, or the branch invoice to another GSTIN (PDF)                       |
+
+## Admin accounts: fixed assets routes
+
+| Method   | Route                                        | Access           | Purpose                           |
+| -------- | -------------------------------------------- | ---------------- | --------------------------------- |
+| `GET`    | `/admin/accounts/assets/recurring`           | `accounts.index` | Rent and recurring entries        |
+| `POST`   | `/admin/accounts/assets/recurring`           | `accounts.edit`  | Add a recurring entry             |
+| `PUT`    | `/admin/accounts/assets/recurring/:id`       | `accounts.edit`  | Change a recurring entry          |
+| `DELETE` | `/admin/accounts/assets/recurring/:id`       | `accounts.edit`  | Remove a recurring entry          |
+| `GET`    | `/admin/accounts/assets`                     | `accounts.index` | The fixed asset register          |
+| `GET`    | `/admin/accounts/assets/categories`          | `accounts.index` | Kinds of asset with their presets |
+| `GET`    | `/admin/accounts/assets/depreciation/:month` | `accounts.index` | A month’s depreciation            |
+| `POST`   | `/admin/accounts/assets/depreciation/:month` | `accounts.post`  | Post a month’s depreciation once  |
+| `GET`    | `/admin/accounts/assets/:id`                 | `accounts.index` | A fixed asset                     |
+| `POST`   | `/admin/accounts/assets`                     | `accounts.post`  | Add a fixed asset                 |
+| `PUT`    | `/admin/accounts/assets/:id`                 | `accounts.edit`  | Change a fixed asset              |
+| `POST`   | `/admin/accounts/assets/:id/dispose`         | `accounts.post`  | Dispose of a fixed asset          |
+
+## Admin accounts: bills and invoices routes
+
+| Method   | Route                                                | Access             | Purpose                                                    |
+| -------- | ---------------------------------------------------- | ------------------ | ---------------------------------------------------------- |
+| `GET`    | `/admin/expense-bills/:id/parcels`                   | `accounts.index`   | A delivery partner’s bill and the parcels it is linked to  |
+| `GET`    | `/admin/expense-bills/:id/parcels/candidates`        | `accounts.index`   | Parcels no bill lists yet, to pick by hand                 |
+| `POST`   | `/admin/expense-bills/:id/parcels/upload`            | `accounts.edit`    | Match the partner’s list to parcels by tracking number     |
+| `POST`   | `/admin/expense-bills/:id/parcels/pick`              | `accounts.edit`    | Add parcels to the bill by hand                            |
+| `POST`   | `/admin/expense-bills/:id/parcels/reason`            | `accounts.edit`    | Why a row of the list matches no parcel                    |
+| `POST`   | `/admin/expense-bills/:id/parcels/mode`              | `accounts.edit`    | Keep the bill as one sum, or match its parcels             |
+| `GET`    | `/admin/accounts/shipping-month`                     | `accounts.index`   | Shipping charged on our invoices against partners’ bills   |
+| `GET`    | `/admin/expense-bills`                               | `accounts.index`   | Expense bills                                              |
+| `GET`    | `/admin/expense-bills/form`                          | `accounts.index`   | Locations and expense ledgers for the form                 |
+| `GET`    | `/admin/expense-bills/:id`                           | `accounts.index`   | One expense bill                                           |
+| `POST`   | `/admin/expense-bills`                               | `accounts.edit`    | Save a new expense bill as a draft                         |
+| `PUT`    | `/admin/expense-bills/:id`                           | `accounts.edit`    | Change a draft expense bill                                |
+| `POST`   | `/admin/expense-bills/:id/post`                      | `accounts.post`    | Post an expense bill to the books                          |
+| `GET`    | `/admin/expense-bills/:id/payment-vouchers`          | `accounts.index`   | The payment vouchers that paid a bill                      |
+| `POST`   | `/admin/expense-bills/:id/pay`                       | `purchase.payment` | Pay an expense bill; its payment voucher is issued         |
+| `GET`    | `/admin/expense-bills/:id/attachments`               | `accounts.index`   | The bill's files with links                                |
+| `POST`   | `/admin/expense-bills/:id/attachments`               | `accounts.edit`    | Keep files with a bill                                     |
+| `POST`   | `/admin/expense-bills/:id/credit-notes`              | `accounts.edit`    | Record the supplier's credit note on a bill                |
+| `POST`   | `/admin/expense-bills/:id/set-off`                   | `accounts.edit`    | Set a bill against the supplier's advance                  |
+| `POST`   | `/admin/expense-bills/:id/cancel`                    | `accounts.post`    | Cancel an expense bill (a posted one is reversed)          |
+| `GET`    | `/admin/suppliers/:id/prepayments`                   | `accounts.index`   | Advances held and prepaid recharges                        |
+| `POST`   | `/admin/suppliers/:id/advances`                      | `accounts.edit`    | Pay a supplier before their bill                           |
+| `POST`   | `/admin/suppliers/:id/prepaid-use`                   | `accounts.edit`    | Used this month of a prepaid recharge                      |
+| `GET`    | `/admin/accounts/fee-invoices`                       | `accounts.index`   | Providers' monthly fee invoices                            |
+| `GET`    | `/admin/accounts/fee-invoices/booked`                | `accounts.index`   | What a provider's month of payouts booked                  |
+| `POST`   | `/admin/accounts/fee-invoices`                       | `accounts.edit`    | Save a fee invoice as typed                                |
+| `POST`   | `/admin/accounts/fee-invoices/:id/match`             | `accounts.edit`    | Match a fee invoice: post what it still has to             |
+| `GET`    | `/admin/accounts/self-invoices`                      | `accounts.index`   | Self-invoices by the day received, with every chip counted |
+| `GET`    | `/admin/accounts/self-invoices/form`                 | `accounts.index`   | Suppliers without a GSTIN and the reverse-charge list      |
+| `POST`   | `/admin/accounts/self-invoices`                      | `accounts.post`    | Save a reverse-charge supply as a draft                    |
+| `GET`    | `/admin/accounts/self-invoices/:id`                  | `accounts.index`   | One self-invoice                                           |
+| `PUT`    | `/admin/accounts/self-invoices/:id`                  | `accounts.post`    | Save a draft self-invoice                                  |
+| `DELETE` | `/admin/accounts/self-invoices/:id`                  | `accounts.post`    | Delete a draft self-invoice                                |
+| `POST`   | `/admin/accounts/self-invoices/:id/issue`            | `accounts.post`    | Issue a self-invoice (SI number and posting)               |
+| `POST`   | `/admin/accounts/self-invoices/:id/pay`              | `purchase.payment` | Pay the supplier and issue the payment voucher             |
+| `GET`    | `/admin/accounts/self-invoices/:id/attachments`      | `accounts.index`   | The self-invoice's files with links                        |
+| `POST`   | `/admin/accounts/self-invoices/:id/attachments`      | `accounts.edit`    | Keep files with a self-invoice                             |
+| `POST`   | `/admin/accounts/self-invoices/:id/cancel`           | `accounts.post`    | Cancel an unpaid self-invoice (super admin)                |
+| `GET`    | `/admin/accounts/self-invoices/:id/payment-vouchers` | `accounts.index`   | The payment vouchers of a self-invoice                     |
+| `GET`    | `/admin/accounts/self-invoices/:id/log`              | `accounts.index`   | A self-invoice’s edit log                                  |
+| `GET`    | `/admin/accounts/self-invoices/:id/pdf`              | `accounts.index`   | A self-invoice as a PDF                                    |
+| `GET`    | `/admin/accounts/payment-vouchers`                   | `accounts.index`   | Payment vouchers by date, with every chip counted          |
+| `GET`    | `/admin/accounts/payment-vouchers/:id`               | `accounts.index`   | One payment voucher                                        |
+| `GET`    | `/admin/accounts/payment-vouchers/:id/log`           | `accounts.index`   | A payment voucher’s edit log                               |
+| `POST`   | `/admin/accounts/payment-vouchers/:id/cancel`        | `purchase.payment` | Cancel a payment voucher (super admin, month open)         |
+| `GET`    | `/admin/accounts/payment-vouchers/:id/pdf`           | `accounts.index`   | A payment voucher as a PDF                                 |
+| `POST`   | `/admin/purchases/entries/:id/pay-with-voucher`      | `purchase.payment` | Record a payment and issue its voucher                     |
+| `GET`    | `/admin/purchases/entries/:id/payment-vouchers`      | `purchase.index`   | The payment vouchers of a purchase entry                   |
+
+## Admin accounts: GST and TDS routes
+
+| Method | Route                                        | Access           | Purpose                                               |
+| ------ | -------------------------------------------- | ---------------- | ----------------------------------------------------- |
+| `GET`  | `/admin/accounts/gst/annual`                 | `accounts.index` | GSTR-9 and the monthly returns against the books      |
+| `POST` | `/admin/accounts/gst/annual/notes`           | `accounts.edit`  | Why a GSTR-9 table differs from the books             |
+| `GET`  | `/admin/accounts/gst/by-month`               | `accounts.index` | Input and output tax by month for a GSTIN             |
+| `GET`  | `/admin/accounts/gst/returns/calendar`       | `accounts.index` | A GSTIN’s returns with due dates and status           |
+| `POST` | `/admin/accounts/gst/returns`                | `accounts.edit`  | Prepare a return from the books                       |
+| `GET`  | `/admin/accounts/gst/returns/:id`            | `accounts.index` | A prepared return with its tables and checks          |
+| `POST` | `/admin/accounts/gst/returns/:id/step`       | `accounts.post`  | Accountant checked, or approved by the CA             |
+| `POST` | `/admin/accounts/gst/returns/:id/set-off`    | `accounts.post`  | Post a GSTR-3B’s set-off and challan payment          |
+| `POST` | `/admin/accounts/gst/returns/:id/distribute` | `accounts.post`  | Post an approved GSTR-6’s distribution to each GSTIN  |
+| `GET`  | `/admin/accounts/gst/2b`                     | `accounts.index` | A month’s GSTR-2B against our purchases               |
+| `POST` | `/admin/accounts/gst/2b`                     | `accounts.edit`  | Import the GSTR-2B file from the portal               |
+| `POST` | `/admin/accounts/gst/2b/decisions`           | `accounts.edit`  | Record what was done on the portal for a 2B line      |
+| `GET`  | `/admin/accounts/tds/choices`                | `accounts.index` | The TDS sections a payment on a day can deduct under  |
+| `GET`  | `/admin/accounts/tds/quote`                  | `accounts.index` | Whether TDS applies to a payment, its rate and amount |
+| `GET`  | `/admin/accounts/tds/payable`                | `accounts.index` | TDS payable by month and section, with challans       |
+| `POST` | `/admin/accounts/tds/challans`               | `accounts.edit`  | Record a challan paying a month’s TDS                 |
+| `GET`  | `/admin/accounts/tds/26q`                    | `accounts.index` | A quarter’s deductions for the 26Q                    |
+| `GET`  | `/admin/accounts/tds/receivable`             | `accounts.index` | TDS customers deducted from us                        |
+| `POST` | `/admin/accounts/tds/receivable/import`      | `accounts.edit`  | Tick "In 26AS" from a 26AS or AIS file                |
+| `POST` | `/admin/accounts/tds/receivable/:id/26as`    | `accounts.edit`  | Tick that a deduction shows in our 26AS               |
+
+## Admin accounts: reports routes
+
+| Method   | Route                                      | Access           | Purpose                                        |
+| -------- | ------------------------------------------ | ---------------- | ---------------------------------------------- |
+| `GET`    | `/admin/accounts/export`                   | `accounts.index` | Export the books for the CA or another program |
+| `GET`    | `/admin/accounts/reports/caro-stock`       | `accounts.index` | Stock counts against CARO 3’s 10% line         |
+| `GET`    | `/admin/accounts/reports/catalogue`        | `accounts.index` | The kinds of data and their fields             |
+| `POST`   | `/admin/accounts/reports/run`              | `accounts.index` | A report’s table for a period                  |
+| `GET`    | `/admin/accounts/reports/saved`            | `accounts.index` | Saved reports this person may open             |
+| `GET`    | `/admin/accounts/reports/saved/:id`        | `accounts.index` | A saved report                                 |
+| `POST`   | `/admin/accounts/reports/saved`            | `accounts.index` | Save a report as a template                    |
+| `PUT`    | `/admin/accounts/reports/saved/:id`        | `accounts.index` | Change a saved report (its maker only)         |
+| `DELETE` | `/admin/accounts/reports/saved/:id`        | `accounts.index` | Delete a saved report (its maker only)         |
+| `GET`    | `/admin/accounts/reports/ageing/:side`     | `accounts.index` | Customer or supplier outstanding with ageing   |
+| `GET`    | `/admin/accounts/reports/audit`            | `accounts.lock`  | Every change across the books in a period      |
+| `GET`    | `/admin/accounts/reports/cash-flow`        | `accounts.index` | Cash flow for a period, indirect method        |
+| `GET`    | `/admin/accounts/reports/ratios`           | `accounts.index` | The usual ratios for a period                  |
+| `GET`    | `/admin/accounts/reports/pl-by-location`   | `accounts.index` | Profit and loss for a period by location       |
+| `GET`    | `/admin/accounts/reports/statements/:kind` | `accounts.index` | Balance sheet or profit and loss as at a day   |
+
+## Admin FX and payment method routes
+
+| Method | Route                                   | Access           | Purpose                                                                        |
+| ------ | --------------------------------------- | ---------------- | ------------------------------------------------------------------------------ |
+| `GET`  | `/admin/fx`                             | `currency.index` | Rate source, markup, daily fetch and every currency’s rate                     |
+| `POST` | `/admin/fx/settings`                    | `currency.edit`  | Save the rate source, the daily fetch and (super admin only) the PayPal markup |
+| `POST` | `/admin/fx/currencies/:code`            | `currency.edit`  | Type a rate (₹ per unit) or switch a currency on or off                        |
+| `POST` | `/admin/fx/fetch-now`                   | `currency.edit`  | Fetch today’s rates now from ExchangeRate-API                                  |
+| `GET`  | `/admin/payments/routing`               | `setting.index`  | Which gateway takes each currency, and whether keys are set                    |
+| `POST` | `/admin/payments/routing`               | `setting.edit`   | Choose the active INR gateway, PayPal, test mode and popups                    |
+| `GET`  | `/admin/payment-methods`                | `setting.index`  | Payment methods and what is inside each                                        |
+| `GET`  | `/admin/payment-methods/choices`        | Admin session    | The methods and instruments a payment screen offers                            |
+| `GET`  | `/admin/payment-methods/providers`      | Admin session    | Card machine providers or couriers whose payouts are imported                  |
+| `POST` | `/admin/payment-methods`                | `setting.edit`   | Add a method, or a row inside one                                              |
+| `POST` | `/admin/payment-methods/:id`            | `setting.edit`   | Save a row, or move it                                                         |
+| `POST` | `/admin/payment-methods/:id/fees`       | `setting.edit`   | Who sends its fee invoices, where charges go                                   |
+| `POST` | `/admin/payment-methods/:id/bank`       | `setting.edit`   | The bank a row pays into, from a day                                           |
+| `POST` | `/admin/payment-methods/:id/bank/clear` | `setting.edit`   | Take the bank from the level above again                                       |
+| `POST` | `/admin/payment-methods/:id/remove`     | `setting.edit`   | Remove a row no payment used                                                   |
+
+## Admin payroll routes
+
+Payroll runs, employees, pay revisions, attendance and the worklist.
+
+| Method   | Route                                                                  | Access                           | Purpose                                                         |
+| -------- | ---------------------------------------------------------------------- | -------------------------------- | --------------------------------------------------------------- |
+| `GET`    | `/admin/attendance/me`                                                 | `attendance.use`                 | My attendance: today, the month and leave left                  |
+| `POST`   | `/admin/attendance/me/in`                                              | `attendance.use`                 | Mark my day in                                                  |
+| `POST`   | `/admin/attendance/me/out`                                             | `attendance.use`                 | Mark my day out                                                 |
+| `GET`    | `/admin/attendance/me/:month`                                          | `attendance.use`                 | My month’s days                                                 |
+| `POST`   | `/admin/attendance/me/leave`                                           | `attendance.use`                 | Ask for leave                                                   |
+| `POST`   | `/admin/attendance/leave/:employeeId`                                  | `attendance.index`               | Apply leave for someone, or ask for it                          |
+| `GET`    | `/admin/attendance/grid`                                               | `attendance.index`               | A store’s month, day by day                                     |
+| `PUT`    | `/admin/attendance/days/:employeeId/:day`                              | `attendance.index`               | Change a day, or ask for the change                             |
+| `POST`   | `/admin/attendance/lock/:month`                                        | `attendance.edit`                | Lock a month from the days, for the payroll run                 |
+| `GET`    | `/admin/attendance/stores`                                             | `attendance.index`               | The stores in my charge                                         |
+| `GET`    | `/admin/attendance/pending`                                            | `attendance.approve`             | Days waiting on approval                                        |
+| `POST`   | `/admin/attendance/days/:employeeId/:day/approve`                      | `attendance.approve`             | Approve a waiting change                                        |
+| `POST`   | `/admin/attendance/days/:employeeId/:day/reject`                       | `attendance.approve`             | Turn down a waiting change                                      |
+| `GET`    | `/admin/attendance/calendar`                                           | `attendance.index`               | Days marked on a location’s calendar                            |
+| `POST`   | `/admin/attendance/calendar/:day`                                      | `attendance.edit`                | Mark an extra working day or a closure                          |
+| `DELETE` | `/admin/attendance/calendar/:locationId/:day`                          | `attendance.edit`                | Take a mark off a calendar day                                  |
+| `POST`   | `/admin/attendance/everyone/:locationId/:day`                          | `attendance.edit`                | Mark everyone without a mark on a day                           |
+| `POST`   | `/admin/attendance/biometric`                                          | `attendance.edit`                | Preview, then mark, a month from the biometric machine’s report |
+| `GET`    | `/admin/attendance/penalties`                                          | `attendance.index`               | A store’s penalties for a month                                 |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month`                       | `attendance.index`               | Correct a month’s penalties, or ask to                          |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/approve` | `attendance.approve`             | Approve a waiting penalty correction                            |
+| `POST`   | `/admin/attendance/penalties/:employeeId/:month/:correctionId/reject`  | `attendance.approve`             | Turn down a waiting penalty correction                          |
+| `GET`    | `/admin/payroll/employees/:id/form16`                                  | `accounts.index`                 | The years a person’s Form 16 Part B can be made for             |
+| `GET`    | `/admin/payroll/employees/:id/form16/:year`                            | `accounts.index`                 | A person’s Form 16 Part B for a year, as a PDF                  |
+| `GET`    | `/admin/payroll/increment-plans`                                       | `accounts.index`                 | Increment plans saved by name                                   |
+| `PUT`    | `/admin/payroll/increment-plans`                                       | `accounts.edit`                  | Save an increment plan by its name                              |
+| `DELETE` | `/admin/payroll/increment-plans/:id`                                   | `accounts.edit`                  | Remove an increment plan                                        |
+| `POST`   | `/admin/payroll/increments/preview`                                    | `accounts.edit`                  | Work out an increment cycle                                     |
+| `POST`   | `/admin/payroll/increments/accept`                                     | `accounts.edit`                  | Accept an increment cycle’s rows                                |
+| `GET`    | `/admin/payroll/rules`                                                 | `accounts.index`                 | Payroll rule versions, oldest first                             |
+| `POST`   | `/admin/payroll/rules`                                                 | `accounts.lock`                  | Add a dated payroll rule version                                |
+| `GET`    | `/admin/payroll/schemes/:month`                                        | `accounts.index`                 | Which schemes apply in a month                                  |
+| `GET`    | `/admin/payroll/structures`                                            | `accounts.index`                 | Salary structure templates                                      |
+| `POST`   | `/admin/payroll/structures/preview`                                    | `accounts.index`                 | What a structure gives on a monthly pay                         |
+| `POST`   | `/admin/payroll/structures`                                            | `accounts.edit`                  | Add a salary structure template                                 |
+| `PUT`    | `/admin/payroll/structures/:id`                                        | `accounts.edit`                  | Change a salary structure template                              |
+| `GET`    | `/admin/payroll/runs/:month/payslips/:employeeId`                      | `accounts.index`                 | One person’s payslip for a month                                |
+| `GET`    | `/admin/payroll/runs/:month/payslips.pdf`                              | `accounts.index`                 | A run’s payslips, or one person’s, as a PDF                     |
+| `GET`    | `/admin/payroll/statutory`                                             | `accounts.index`                 | Statutory returns due and filed                                 |
+| `GET`    | `/admin/payroll/statutory/:kind/:period/file`                          | `accounts.index`                 | The file a portal takes for a return                            |
+| `POST`   | `/admin/payroll/statutory/:kind/:period/filed`                         | `accounts.post`                  | Mark a statutory return filed                                   |
+| `GET`    | `/admin/payroll/advances`                                              | `accounts.index`                 | Advances given, with their schedules                            |
+| `GET`    | `/admin/payroll/advances/:employeeId`                                  | `accounts.index`                 | One person’s advance schedule                                   |
+| `POST`   | `/admin/payroll/advances/:employeeId`                                  | `accounts.post`                  | Give an advance, paid from cash or bank                         |
+| `GET`    | `/admin/payroll/employees`                                             | `accounts.index`                 | Employees, numbers masked unless the person may see them        |
+| `POST`   | `/admin/payroll/employees`                                             | `accounts.edit`                  | Add an employee                                                 |
+| `PUT`    | `/admin/payroll/employees/:id`                                         | `accounts.edit`                  | Change an employee                                              |
+| `GET`    | `/admin/payroll/employees/:id/income-tax/:month`                       | `accounts.index`                 | An employee’s year of income tax worked both ways               |
+| `GET`    | `/admin/payroll/bonus/:year`                                           | `accounts.index`                 | The year’s statutory bonus per person                           |
+| `POST`   | `/admin/payroll/bonus/:year/pay`                                       | `accounts.post`                  | Pay the year’s statutory bonus                                  |
+| `GET`    | `/admin/payroll/attendance/:month`                                     | `accounts.index`                 | A month’s attendance                                            |
+| `PUT`    | `/admin/payroll/attendance/:month`                                     | `accounts.edit`                  | Save or lock a month’s attendance                               |
+| `GET`    | `/admin/payroll/runs`                                                  | `accounts.index`                 | Payroll runs                                                    |
+| `GET`    | `/admin/payroll/runs/:month`                                           | `accounts.index`                 | A month’s payroll run, or null                                  |
+| `POST`   | `/admin/payroll/runs/:month`                                           | `accounts.edit`                  | Prepare a month’s payroll from its attendance                   |
+| `POST`   | `/admin/payroll/runs/:month/step`                                      | `accounts.post`                  | Approve, post or pay a month’s payroll                          |
+| `POST`   | `/admin/payroll/runs/:month/keep-figures`                              | `accounts.edit`                  | Keep a published run’s edited figures as the salary             |
+| `PUT`    | `/admin/payroll/runs/:month/rows/:employeeId/edits`                    | `accounts.edit`                  | Edit a payslip on a draft run                                   |
+| `POST`   | `/admin/payroll/employees/:id/revision/preview`                        | `accounts.edit`                  | Work out a pay revision                                         |
+| `GET`    | `/admin/payroll/employees/:id/revision/letters`                        | `accounts.index`                 | The revision letters issued to a person                         |
+| `GET`    | `/admin/payroll/employees/:id/revision/letter/:from`                   | `accounts.index`                 | The revision letter for a saved revision, as a PDF              |
+| `POST`   | `/admin/payroll/employees/:id/revision`                                | `accounts.edit`                  | Accept a pay revision                                           |
+| `GET`    | `/admin/worklist`                                                      | Admin session (permission-aware) | Everything waiting on me                                        |
+| `GET`    | `/admin/worklist/count`                                                | Admin session (permission-aware) | How many items wait on me, for the bell                         |
+| `POST`   | `/admin/worklist/:id/approve`                                          | Admin session (permission-aware) | Answer a yes-or-no row with ✓                                   |
+| `POST`   | `/admin/worklist/:id/reject`                                           | Admin session (permission-aware) | Answer a yes-or-no row with ✕, with a reason                    |
+| `GET`    | `/admin/worklist/mine`                                                 | Admin session (permission-aware) | What I asked for that still waits                               |
+
+## Admin Insights routes
+
+Business Insights: charts, boards, day notes and settings. Each route needs the named `insights.*` permission.
+
+| Method   | Route                                     | Access            | Purpose                                                               |
+| -------- | ----------------------------------------- | ----------------- | --------------------------------------------------------------------- |
+| `GET`    | `/admin/insights/access`                  | `insights.index`  | Tabs, permissions and settings for the person asking                  |
+| `PUT`    | `/admin/insights/settings`                | `insights.manage` | Save Settings › Insights over the revision read                       |
+| `POST`   | `/admin/insights/rebuild`                 | `insights.manage` | Rewrite every daily summary from the orders                           |
+| `GET`    | `/admin/insights/notes`                   | `insights.index`  | Notes pinned to the days of a range                                   |
+| `POST`   | `/admin/insights/notes`                   | `insights.create` | Pin a note to a day                                                   |
+| `DELETE` | `/admin/insights/notes/:id`               | `insights.create` | Take a note off (its writer, or someone who manages Insights)         |
+| `GET`    | `/admin/insights/charts`                  | `insights.index`  | Saved charts this person may see                                      |
+| `POST`   | `/admin/insights/charts`                  | `insights.create` | Save a chart from the chart builder                                   |
+| `PUT`    | `/admin/insights/charts/:id`              | `insights.create` | Change a saved chart over the revision read                           |
+| `DELETE` | `/admin/insights/charts/:id`              | `insights.create` | Delete a saved chart (its maker only)                                 |
+| `GET`    | `/admin/insights/boards`                  | `insights.index`  | Boards this person may see                                            |
+| `POST`   | `/admin/insights/boards`                  | `insights.create` | Make a board                                                          |
+| `PUT`    | `/admin/insights/boards/:id`              | `insights.index`  | Change a board, or make it your home                                  |
+| `DELETE` | `/admin/insights/boards/:id`              | `insights.create` | Delete a board (its maker only)                                       |
+| `GET`    | `/admin/insights/overview`                | `insights.index`  | Tiles and their small trends for the dates and filters chosen         |
+| `GET`    | `/admin/insights/series`                  | `insights.index`  | One figure over time, with the compare range moved onto the same days |
+| `GET`    | `/admin/insights/breakdown`               | `insights.index`  | One figure grouped (and optionally split) by any dimension            |
+| `GET`    | `/admin/insights/stock/restock`           | `insights.index`  | Sarees running out soon, with when and how many to order              |
+| `GET`    | `/admin/insights/stock/stock-outs`        | `insights.index`  | Sarees sold out more than once in 90 days                             |
+| `GET`    | `/admin/insights/stock/ageing`            | `insights.index`  | Stock by kind and time since a piece last sold                        |
+| `GET`    | `/admin/insights/stock/cover`             | `insights.index`  | Weeks of stock by kind                                                |
+| `GET`    | `/admin/insights/stock/sell-through`      | `insights.index`  | Share of stock sold, this season against the last                     |
+| `GET`    | `/admin/insights/stock/fabric-colour`     | `insights.index`  | Sell-through for each fabric and colour                               |
+| `GET`    | `/admin/insights/stock/gmroi`             | `insights.index`  | Margin earned per rupee of stock, by kind                             |
+| `GET`    | `/admin/insights/stock/missed`            | `insights.index`  | Sales missed while sold out, by kind                                  |
+| `GET`    | `/admin/insights/stock/reorder`           | `insights.index`  | One saree's stock over four months with its reorder point             |
+| `GET`    | `/admin/insights/stock/suppliers`         | `insights.index`  | Supplier scorecard                                                    |
+| `GET`    | `/admin/insights/products/abc`            | `insights.index`  | Sarees in A, B, C and X, Y, Z                                         |
+| `GET`    | `/admin/insights/products/rising`         | `insights.index`  | Sarees selling faster in the last two weeks                           |
+| `GET`    | `/admin/insights/products/portfolio`      | `insights.index`  | Kinds by growth and margin                                            |
+| `GET`    | `/admin/insights/products/basket`         | `insights.index`  | Kinds bought together                                                 |
+| `GET`    | `/admin/insights/products/order-values`   | `insights.index`  | Order bills by kind, as dots                                          |
+| `GET`    | `/admin/insights/products/return-reasons` | `insights.index`  | Why things come back                                                  |
+| `GET`    | `/admin/insights/sales/bridge`            | `insights.index`  | Sales change split into volume, price and mix                         |
+| `GET`    | `/admin/insights/sales/calendar`          | `insights.index`  | Sales of every day of the last year                                   |
+| `GET`    | `/admin/insights/sales/season-wheel`      | `insights.index`  | Monthly sales of three financial years                                |
+| `GET`    | `/admin/insights/sales/festival-lift`     | `insights.index`  | How much busier each season is, in India and abroad                   |
+| `GET`    | `/admin/insights/sales/forecast`          | `insights.index`  | The next eight weeks, estimated                                       |
+| `GET`    | `/admin/insights/sales/events`            | `insights.index`  | A sale event against what was expected without it                     |
+| `GET`    | `/admin/insights/customers/rfm`           | `insights.index`  | Customer groups by recency, frequency and money                       |
+| `GET`    | `/admin/insights/customers/cohorts`       | `insights.index`  | Do new customers come back                                            |
+| `GET`    | `/admin/insights/customers/repeat-gap`    | `insights.index`  | Days between first and second orders                                  |
+| `GET`    | `/admin/insights/customers/abroad`        | `insights.index`  | Sales abroad by country with PayPal fees and markup                   |
+| `GET`    | `/admin/insights/money/unit-economics`    | `insights.index`  | What one average order leaves behind                                  |
+| `GET`    | `/admin/insights/money/profit`            | `insights.index`  | From what customers paid down to profit                               |
+| `GET`    | `/admin/insights/money/costs`             | `insights.index`  | Running costs by head                                                 |
+| `GET`    | `/admin/insights/orders/flow`             | `insights.index`  | Orders from placing to doorstep                                       |
+| `GET`    | `/admin/insights/orders/delivery`         | `insights.index`  | Delivery days by zone                                                 |
+| `GET`    | `/admin/insights/orders/returns-by-state` | `insights.index`  | Returns and undelivered parcels by State                              |
+| `GET`    | `/admin/insights/demand/board`            | `insights.index`  | Demand score per saree                                                |
+| `GET`    | `/admin/insights/demand/search-misses`    | `insights.index`  | Searches that found nothing                                           |
+
+## Admin export routes
+
+| Method | Route            | Access        | Purpose                               |
+| ------ | ---------------- | ------------- | ------------------------------------- |
+| `POST` | `/admin/exports` | Admin session | A list or report as CSV, Excel or PDF |
 
 ## Public catalogue routes
 
+Listing, product and home reads are cacheable for 60 seconds with `stale-while-revalidate=300`, and carry an ETag. `GET /catalog/cards`, `GET /catalog/search` and the legacy redirect list are `no-store`. `GET /catalog/search/trending` is cacheable for five minutes.
+
+The server enforces public visibility, not the caller. Public repository calls default to the `public` audience, resolve the status filter to `live`, and return 404 for hidden products. The public routes accept no `status` parameter.
+
 | Method | Route                                      | Access             | Purpose                                                                        |
 | ------ | ------------------------------------------ | ------------------ | ------------------------------------------------------------------------------ |
+| `GET`  | `/catalog/blog/posts`                      | Public             | Live posts, sticky first then newest, one page at a time                       |
+| `GET`  | `/catalog/blog/posts/:slug`                | Public             | One live post by its address                                                   |
+| `GET`  | `/catalog/blog/categories`                 | Public             | Live blog categories that hold a live post                                     |
+| `GET`  | `/catalog/blog/tags`                       | Public             | Live blog tags that hold a live post                                           |
 | `GET`  | `/catalog/search`                          | Public             | Typeahead and search results, one page at a time                               |
 | `POST` | `/catalog/search/clicks`                   | Public             | Count a product opened from search results                                     |
-| `GET`  | `/catalog/search/trending`                 | Public             | Products most opened from search lately, or bestsellers                        |
+| `GET`  | `/catalog/search/trending`                 | Public             | Products most opened from search lately                                        |
 | `GET`  | `/catalog/categories`                      | Public             | Get the full category taxonomy tree                                            |
-| `GET`  | `/catalog/categories/:slug`                | Public             | Get a single category by slug                                                  |
 | `GET`  | `/catalog/categories/menu`                 | Public             | The shop menu, in the language asked for                                       |
+| `GET`  | `/catalog/categories/:slug`                | Public             | Get a single category by slug                                                  |
 | `GET`  | `/catalog/faq`                             | Public             | Live FAQ entries for one page                                                  |
 | `GET`  | `/catalog/questions`                       | Public             | Answered questions for one product                                             |
 | `POST` | `/catalog/questions`                       | Public             | Ask a product question                                                         |
 | `GET`  | `/catalog/products`                        | Public             | List live products with filtering and pagination                               |
 | `GET`  | `/catalog/products/legacy-redirects`       | Public             | Redirect rows for the storefront resolver                                      |
 | `GET`  | `/catalog/products/:idOrSlug/relations`    | Public             | Saved related, upsell, cross-sell, and bought-together cards                   |
-| `GET`  | `/catalog/products/:idOrSlug/trending`     | Public             | Trending in the product's categories, topped up with bestsellers               |
+| `GET`  | `/catalog/products/:idOrSlug/trending`     | Public             | Trending in this product's categories, topped up with its bestsellers          |
 | `GET`  | `/catalog/products/:idOrSlug/gallery`      | Public             | Gallery frames for quick view and the product page                             |
 | `GET`  | `/catalog/products/:idOrSlug/view`         | Public             | Card and product-page read model for one live product                          |
 | `GET`  | `/catalog/products/:idOrSlug`              | Public             | Get a single product by id or slug                                             |
@@ -686,72 +1437,68 @@ The bell's two routes need only an operator session: each operator reads and cle
 | `GET`  | `/catalog/recent-purchases`                | Public             | Real sales from the last day, without buyer data                               |
 | `GET`  | `/catalog/seo-route`                       | Public             | Head data for one public address                                               |
 | `GET`  | `/catalog/sitemap`                         | Public             | Indexable addresses for the sitemap                                            |
-| `GET`  | `/catalog/live-paths`                      | Public             | Live product slugs and category paths                                          |
 | `GET`  | `/catalog/share-settings`                  | Public             | The share menu's shop-wide choices                                             |
-| `GET`  | `/catalog/code/:code`                      | Public             | The product slug behind a short `/p/<code>` address                            |
-| `GET`  | `/catalog/reviews`                         | Public             | A product's approved reviews and rating summary                                |
-| `GET`  | `/catalog/blog/posts`                      | Public             | Live posts, sticky first then newest, one page at a time                       |
-| `GET`  | `/catalog/blog/posts/:slug`                | Public             | One live post by its address                                                   |
-| `GET`  | `/catalog/pages/:slug`                     | Public             | One legal page in one language, English where it is empty                      |
-| `GET`  | `/catalog/blog/categories`                 | Public             | Blog categories that hold a live post                                          |
-| `GET`  | `/catalog/blog/tags`                       | Public             | Blog tags that hold a live post                                                |
+| `GET`  | `/catalog/code/:code`                      | Public             | The product slug behind a short `/p/:code` address                             |
+| `GET`  | `/catalog/live-paths`                      | Public             | Live product slugs and category paths                                          |
 | `GET`  | `/catalog/events`                          | Public             | Published launch and sale events, with the server clock                        |
-| `GET`  | `/catalog/events/preview`                  | Public             | One event's popup through the admin's 30-minute preview link, published or not |
+| `GET`  | `/catalog/events/preview`                  | Public             | One event’s popup through the admin’s 30-minute preview link, published or not |
+| `GET`  | `/catalog/pages/:slug`                     | Public             | One legal page in one language, English where it is empty                      |
 | `GET`  | `/catalog/store-locations`                 | Public             | Active stores in display order, in one language                                |
 
-Listing, product and home reads are cacheable for 60 seconds with `stale-while-revalidate=300`, and carry an ETag. `GET /catalog/cards`, `GET /catalog/search` and the legacy redirect list are `no-store`. `GET /catalog/search/trending` is cacheable for five minutes.
-
-### Public visibility rule
-
-The server enforces public visibility, not the caller. Public repository calls default to the `public` audience, resolve the status filter to `live`, and return 404 for hidden products. The public routes accept no `status` parameter.
-
 ## Storefront media and review routes
-
-| Method  | Route                                          | Access                | Purpose                                                                                        |
-| ------- | ---------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------- |
-| `GET`   | `/media/upload-rules`                          | Public                | Size, type and count limits for uploads                                                        |
-| `GET`   | `/storefront/banners`                          | Public                | A page's live banners, resolved for the locale                                                 |
-| `GET`   | `/storefront/pages/:type/layout`               | Public                | A page's live Page Builder layout for one language; cached until its next change, at most 60 s |
-| `GET`   | `/storefront/brand`                            | Public                | Logo sets, icons, link preview picture, profiles, store links and colours                      |
-| `GET`   | `/storefront/languages`                        | Public                | The shop's languages, the admin's own languages, and the 301s to English                       |
-| `GET`   | `/share/:code`                                 | Public (rate-limited) | Check a Media share link; an admin session opens admins-only links                             |
-| `POST`  | `/share/:code`                                 | Public (rate-limited) | Open a password link; wrong passwords are limited per link and address                         |
-| `GET`   | `/storefront/youtube/rail`                     | Public                | Cached latest channel videos for a placement                                                   |
-| `POST`  | `/storefront/reviews/photos/presign`           | Storefront session    | Start a review photo upload (verified buyers only)                                             |
-| `POST`  | `/storefront/reviews/photos/:assetId/finalize` | Storefront session    | The photo upload finished; queue processing                                                    |
-| `GET`   | `/storefront/reviews/photos/:assetId/status`   | Storefront session    | Processing state of a review photo                                                             |
-| `GET`   | `/storefront/reviews/mine`                     | Storefront session    | Whether you can review a product, are waiting for delivery, or your review                     |
-| `POST`  | `/storefront/reviews`                          | Storefront session    | Submit a review with up to five photos; held for moderation                                    |
-| `PATCH` | `/storefront/reviews/:reviewId`                | Storefront session    | Edit your review; it waits for approval again                                                  |
 
 Uploads go directly to Spaces through a presigned PUT. The API does not proxy image bytes. Review photos stay private until a moderator approves them.
 
 A share link that opens answers with a Spaces address valid for five minutes, which names the download after the file. Every dead end (an unknown, stopped or expired code, or a file in Trash) answers `expired`. Answers carry `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` and `Referrer-Policy: no-referrer`.
 
+| Method  | Route                                          | Access             | Purpose                                                                       |
+| ------- | ---------------------------------------------- | ------------------ | ----------------------------------------------------------------------------- |
+| `GET`   | `/share/:code`                                 | Public             | Check a share link: open, password, admins only or expired                    |
+| `POST`  | `/share/:code`                                 | Public             | Open a password link                                                          |
+| `GET`   | `/storefront/brand`                            | Public             | The shop's name, logo, seal and icons                                         |
+| `GET`   | `/media/upload-rules`                          | Public             | Size, type and count limits for uploads                                       |
+| `GET`   | `/storefront/banners`                          | Public             | A page's live banners, resolved for the locale                                |
+| `GET`   | `/storefront/youtube/rail`                     | Public             | Cached latest channel videos for a placement                                  |
+| `GET`   | `/storefront/youtube/videos`                   | Public             | The channel's cached videos and Shorts for /videos                            |
+| `POST`  | `/storefront/reviews/photos/presign`           | Storefront session | Start a review photo upload (verified buyers only)                            |
+| `POST`  | `/storefront/reviews/photos/:assetId/finalize` | Storefront session | The photo upload finished; queue processing                                   |
+| `GET`   | `/storefront/reviews/photos/:assetId/status`   | Storefront session | Processing state of a review photo                                            |
+| `GET`   | `/storefront/reviews/mine`                     | Storefront session | Whether you can review this product, are waiting for delivery, or your review |
+| `PATCH` | `/storefront/reviews/:reviewId`                | Storefront session | Edit your review; it waits for approval again                                 |
+| `POST`  | `/storefront/reviews`                          | Storefront session | Submit a review with up to five photos; held for moderation                   |
+| `GET`   | `/catalog/reviews`                             | Public             | A product's approved reviews and rating summary                               |
+
 ## Storefront wishlist and contact routes
+
+The wishlist has no customer id in any route; the session names the owner. Wishlist writes and Contact Us messages are rate-limited.
 
 | Method   | Route                             | Access             | Purpose                                             |
 | -------- | --------------------------------- | ------------------ | --------------------------------------------------- |
+| `POST`   | `/storefront/contact-messages`    | Public             | Send a Contact Us message to the shop               |
 | `GET`    | `/storefront/wishlist`            | Storefront session | Your saved product ids, and cards for those on sale |
 | `POST`   | `/storefront/wishlist`            | Storefront session | Save a product; saving it again changes nothing     |
 | `POST`   | `/storefront/wishlist/merge`      | Storefront session | Move the guest list into the account on sign-in     |
 | `DELETE` | `/storefront/wishlist/:productId` | Storefront session | Remove a saved product                              |
-| `POST`   | `/storefront/contact-messages`    | Public             | Send a Contact Us message to the shop's mailbox     |
 
-The wishlist has no customer id in any route; the session names the owner. Wishlist writes and Contact Us messages are rate-limited.
-
-## Currency and promotion routes
-
-| Method | Route                  | Access | Purpose                                                  |
-| ------ | ---------------------- | ------ | -------------------------------------------------------- |
-| `GET`  | `/currency`            | Public | List enabled currencies                                  |
-| `GET`  | `/currency/convert`    | Public | Convert a canonical INR amount into a target currency    |
-| `GET`  | `/promotions/active`   | Public | List active promotions                                   |
-| `POST` | `/promotions/validate` | Public | Validate a coupon code and return the matching promotion |
+## Currency, promotion and geography routes
 
 These routes support price display. They do not produce a checkout total.
 
+| Method | Route                  | Access | Purpose                                                                                       |
+| ------ | ---------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| `GET`  | `/currency`            | Public | List enabled currencies, each with the rate the shop shows prices at (PayPal markup included) |
+| `GET`  | `/currency/convert`    | Public | Convert a canonical INR amount into a target currency                                         |
+| `GET`  | `/geo/countries`       | Public | Countries with phone codes and address labels                                                 |
+| `GET`  | `/geo/countries/:code` | Public | One country with its States or regions                                                        |
+| `GET`  | `/geo/pin/:pin`        | Public | What an Indian PIN code tells an address form (null until the PIN directory is loaded)        |
+| `GET`  | `/promotions/active`   | Public | List active promotions                                                                        |
+| `POST` | `/promotions/validate` | Public | Validate a coupon code and return the matching promotion                                      |
+
 ## Cart routes
+
+Cart routes are reachable without an account. Ownership is still enforced: a signed-in customer owns a cart through the session, and a guest owns one through the hashed `st_guest` cookie. A mismatch returns 404.
+
+The browser sends choices, never prices. Every read re-prices each line from the live product, and a write is refused when the choice is unavailable or the stock is short. Cart writes are rate-limited.
 
 | Method   | Route                         | Access | Purpose                                            |
 | -------- | ----------------------------- | ------ | -------------------------------------------------- |
@@ -761,50 +1508,67 @@ These routes support price display. They do not produce a checkout total.
 | `DELETE` | `/cart/current/lines/:lineId` | Public | Remove a line                                      |
 | `GET`    | `/cart/:id`                   | Public | Read a cart by id, for its owner or support staff  |
 
-Cart routes are reachable without an account. Ownership is still enforced: a signed-in customer owns a cart through the session, and a guest owns one through the hashed `st_guest` cookie. A mismatch returns 404.
+## Storefront checkout and payment routes
 
-The browser sends choices, never prices. Every read re-prices each line from the live product, and a write is refused when the choice is unavailable or the stock is short. Cart writes are rate-limited.
+Checkout holds the order's pieces for 15 minutes and hands the browser to the payment gateway. The gateway routes under `/payments` carry no session or cookies; each one only names a payment attempt, and the status enquiry to the gateway decides how it ended. Every failure is answered the same way, so a forged post learns nothing.
+
+| Method | Route                                              | Access             | Purpose                                                                                                 |
+| ------ | -------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/storefront/pay/:token`                           | Public             | What the pay page shows for a payment link                                                              |
+| `GET`  | `/storefront/pay/:token/wallet`                    | Public             | The wallet step for a payment link                                                                      |
+| `POST` | `/storefront/pay/:token/wallet`                    | Public             | Pay a payment link with the wallet ticked                                                               |
+| `POST` | `/payments/ccavenue/return`                        | Public             | CCAvenue return post; redirects the browser to the shop’s result page                                   |
+| `POST` | `/payments/ccavenue/notify`                        | Public             | CCAvenue order status echo; answers `{ received: true }`                                                |
+| `POST` | `/payments/paypal/webhook`                         | Public             | PayPal webhook; the signature is checked over the raw body, an unverified call is refused with 400      |
+| `POST` | `/storefront/checkout/quote`                       | Storefront session | The checkout as the shopper will pay it: shipping with its reason, coupons, notes and whether Pay is on |
+| `POST` | `/storefront/checkout/place`                       | Storefront session | Pay: saves the order, holds its pieces for 15 minutes and hands the browser to the gateway              |
+| `GET`  | `/storefront/checkout/attempts/:attemptId`         | Storefront session | How one of the shopper’s payments ended                                                                 |
+| `POST` | `/storefront/checkout/attempts/:attemptId/confirm` | Storefront session | The return page asks the gateway how the payment ended (the return itself proves nothing)               |
 
 ## Order routes
 
-| Method  | Route                | Access         | Purpose                                        |
-| ------- | -------------------- | -------------- | ---------------------------------------------- |
-| `POST`  | `/orders`            | Public         | Create an order from a cart                    |
-| `GET`   | `/orders`            | Public         | List the authenticated user’s orders           |
-| `GET`   | `/orders/:id`        | Public         | Get one of the caller’s own orders             |
-| `PATCH` | `/orders/:id/status` | `order.update` | Update an order’s status (admin audience only) |
+These routes need a session but not a particular audience; ownership decides the answer. Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
 
-Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
+| Method  | Route                       | Access         | Purpose                                                    |
+| ------- | --------------------------- | -------------- | ---------------------------------------------------------- |
+| `POST`  | `/orders`                   | Any session    | Create an order from a cart                                |
+| `GET`   | `/orders`                   | Any session    | List the authenticated user’s orders                       |
+| `GET`   | `/orders/mine`              | Any session    | The signed-in shopper’s own orders, as the shop shows them |
+| `GET`   | `/orders/mine/:orderNumber` | Any session    | One of the signed-in shopper’s own orders                  |
+| `GET`   | `/orders/:id`               | Any session    | Get one of the caller’s own orders                         |
+| `PATCH` | `/orders/:id/status`        | `order.update` | Update an order’s status (admin audience only)             |
 
 ## Privacy routes
 
-| Method | Route              | Access  | Purpose                                                  |
-| ------ | ------------------ | ------- | -------------------------------------------------------- |
-| `GET`  | `/privacy/consent` | Public  | Current effective consent for the caller (user or guest) |
-| `POST` | `/privacy/consent` | Public  | Record a consent decision (append-only)                  |
-| `POST` | `/privacy/export`  | Session | Request a personal-data export (acknowledged)            |
-| `POST` | `/privacy/erase`   | Session | Request account erasure (acknowledged for review)        |
-
 Consent changes are append-only: each change adds a `consentEvents` row. Export and erasure requests return an acknowledgement.
+
+| Method | Route              | Access      | Purpose                                                  |
+| ------ | ------------------ | ----------- | -------------------------------------------------------- |
+| `GET`  | `/privacy/consent` | Public      | Current effective consent for the caller (user or guest) |
+| `POST` | `/privacy/consent` | Public      | Record a consent decision (append-only)                  |
+| `POST` | `/privacy/export`  | Any session | Request a personal-data export; acknowledged with 202    |
+| `POST` | `/privacy/erase`   | Any session | Request account erasure; acknowledged with 202           |
 
 ## Global request controls
 
 `apps/api/src/bootstrap.ts` applies these to every request:
 
 - Helmet security headers.
-- A rate limit keyed by client IP. Cacheable public reads are exempt; search and all writes count.
+- A rate limit keyed by client IP. Cacheable public reads under `/catalog`, `/storefront/banners`, `/storefront/youtube` and `/storefront/languages` are exempt, except search; search and all writes count.
 - CORS with exact allowed origins and credentials.
-- A correlation id in the `x-request-id` header.
+- A correlation id in the `x-request-id` header, and `X-Robots-Tag: noindex, nofollow` on every answer.
 - Log redaction for credentials and sensitive body fields.
 - One error shape, `ApiErrorResponse`, for every failure.
 - Response compression with Brotli or gzip above 1 KB.
 
+Four global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard and the session guard.
+
 ## Limitations
 
-- No route takes a payment, books a shipment or processes a refund or return.
-- `POST /orders` has no idempotency key, stock reservation or quote. A retried request can create a second order.
-- Export and erasure requests are acknowledged but not executed.
+- `POST /orders` has no idempotency key. A retried request can create a second order. The shop's checkout (`POST /storefront/checkout/place`) uses an idempotency key.
+- `POST /privacy/export` and `POST /privacy/erase` acknowledge the request with 202 and do not run an export or an erasure.
 - Health readiness answers 503 when MongoDB or Redis is down. Search is reported but not required, because the shop lists from MongoDB without it.
+- Page Builder write routes mostly show `theme_option.index` as their access because the guard asks for that code; the service then checks the page-level draft or go-live permission.
 
 ## Adding a route
 

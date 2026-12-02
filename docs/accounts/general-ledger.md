@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -28,7 +28,7 @@ The first read of the chart seeds it from the [accounts templates](./accounts-te
 - the ledgers the posting rules need, found by `systemKey` (output and input GST, stock in hand and in transit, customers, suppliers, gateway clearing, customer advances, cost of goods sold and so on);
 - the owners' accounts for the kind: Capital and Drawings for a proprietorship, partners' capital and current accounts for a firm or LLP, share capital and reserves for a company.
 
-Setting up a firm's or LLP's books also makes each partner's own ledgers from Settings › Company: "<name> capital" (an LLP's "<name> contribution") and, with fixed capital, "<name> current account", each playing its own role (`partner_capital_<id>`, `partner_current_<id>`).
+Setting up a firm's or LLP's books also makes each partner's own ledgers from Settings › Company: "_name_ capital" (an LLP's "_name_ contribution") and, with fixed capital, "_name_ current account", each playing its own role (`partner_capital_<id>`, `partner_current_<id>`).
 
 Ledgers with `handPosting: false` are control ledgers: only documents post to them, never a voucher typed by hand. They can be renamed but keep their group.
 
@@ -75,7 +75,7 @@ If the document's transaction fails, neither the document nor its voucher is sav
 
 ## Roles
 
-Posting rules never name a ledger. They post to a role, and the company's books say which ledger plays it (accounts templates). Today's system keys are the first roles: a ledger or group installed with a system key plays that role until its own `roles` list says otherwise, so books made before roles existed need no change.
+Posting rules never name a ledger. They post to a role, and the company's books say which ledger plays it (accounts templates). System keys are the first roles: a ledger or group installed with a system key plays that role until its own `roles` list says otherwise, so books made before roles existed need no change.
 
 - A role with no active ledger refuses the posting with `voucher_problem:role_not_mapped:<role>`; a role played by more than one active ledger refuses with `voucher_problem:role_ambiguous:<role>`. A posting never guesses.
 - Group roles decide cash and bank: a ledger under a group playing `cash_in_hand` is cash; under `bank_accounts` or `bank_od`, bank.
@@ -105,7 +105,7 @@ The posting rules that read it live in `packages/core-domain/src/ledger/money-po
 
 A bank receipt or payment with no bank account set is refused with `money_lands_not_set:received_by_bank` or `money_lands_not_set:paid_by_bank`.
 
-Brief 26 revision 9 (F7): a payment recorded with a method from Settings › Payment methods lands in that method's own bank (a transfer picked into a bank account) or the clearing of the level holding its bank (`PaymentMethodsService.landingFor`), so the card shows the UPI, bank transfer and courier rows as one row of words ("Each method's own setting"). Their stored choices still land payments recorded without a method. Method clearings sit in the group Money on its way to the bank (shared chart v9) with the shared role `payment_method_clearing`; `LedgerService.ensureRoleLedger` takes the roles a ledger also plays from the start. See [Payment methods](./payment-methods.md).
+A payment recorded with a method from Settings › Payment methods lands in that method's own bank (a transfer picked into a bank account) or the clearing of the level holding its bank (`PaymentMethodsService.landingFor`), so the card shows the UPI, bank transfer and courier rows as one row of words ("Each method's own setting"). Their stored choices still land payments recorded without a method. Method clearings sit in the group Money on its way to the bank (shared chart version 9 and later) with the shared role `payment_method_clearing`; `LedgerService.ensureRoleLedger` takes the roles a ledger also plays from the start. See [Payment methods](./payment-methods.md).
 
 ## Receipts and purchases
 
@@ -132,7 +132,11 @@ When the books can't take a posting, the step is refused with a code the admin p
 
 A payment on an order is posted by Record payment and Mark received on the order page, by a payment typed at Create order, by a paid payment link and by shop checkout. A payment through the gateway (shop checkout or a payment link) is the customer's money, already paid, so it is never refused: when the books can't take it, the payment is kept, the reason is logged and **Post them** posts it once the cause is fixed. A payment still on its way (a transfer the bank hasn't received) posts nothing until it is marked received. A business receipt's share of an order on account is recorded on the order as a payment on account, which posts nothing more: the receipt itself was posted.
 
-**TDS a business customer deducted** (brief 26 revision 10, H7). A business that deducts TDS from what it pays us is entered on the receipt: the amount and the section they deducted under (194Q first, then 194C, 194J, 194H, 194-O). The receipt then settles its orders by the money and the TDS together; its voucher adds TDS receivable (made at first use, under Loans and advances) debited and Customers credited by that much (`tdsDeductedPosting`), and the deduction is kept in `tdsReceivables`. Accounts › TDS payable lists the quarter's deductions under **Deducted from us** (`GET /admin/accounts/tds/receivable?from=&to=`), each ticked by hand once our 26AS shows it (`POST …/receivable/:id/26as`, with the day), or from the file: **Import 26AS or AIS file** takes the 26AS text file TRACES exports (unzipped; "^" between fields, Part I's deductors and their transactions) or the AIS's TDS details as CSV (its heading found by the amount and TDS columns), read in the browser (`POST …/receivable/import`, `readTdsStatement`). A row ticks a deduction of the same quarter, the same customer by name (a business keeps no TAN with us), the same section (or section 393 of the 2025 Act) and the same tax within ₹1, each once either way (`matchTdsStatement`); rows 26AS hasn't booked (status U or O), rows with nothing of ours and rows already ticked are listed with why. A file that is neither is refused (`tds_statement_unreadable`). What happens to a deduction that never reaches 26AS waits for the CA (A3.8).
+**TDS a business customer deducted.** A business that deducts TDS from what it pays us is entered on the receipt: the amount and the section they deducted under (194Q first, then 194C, 194J, 194H, 194-O). The receipt then settles its orders by the money and the TDS together; its voucher adds TDS receivable (made at first use, under Loans and advances) debited and Customers credited by that much (`tdsDeductedPosting`), and the deduction is kept in `tdsReceivables`. Accounts › TDS payable lists the quarter's deductions under **Deducted from us** (`GET /admin/accounts/tds/receivable?from=&to=`), each ticked by hand once our 26AS shows it (`POST …/receivable/:id/26as`, with the day), or from the file: **Import 26AS or AIS file** takes the 26AS text file TRACES exports (unzipped; "^" between fields, Part I's deductors and their transactions) or the AIS's TDS details as CSV (its heading found by the amount and TDS columns), read in the browser (`POST …/receivable/import`, `readTdsStatement`). A row ticks a deduction of the same quarter, the same customer by name (a business keeps no TAN with us), the same section (or section 393 of the 2025 Act) and the same tax within ₹1, each once either way (`matchTdsStatement`); rows 26AS hasn't booked (status U or O), rows with nothing of ours and rows already ticked are listed with why. A file that is neither is refused (`tds_statement_unreadable`).
+
+## Limitations
+
+- A TDS deduction by a customer that never reaches Form 26AS has no rule for what happens next; it stays unticked in the **Deducted from us** list.
 
 ## Documents saved before the books took them
 
@@ -148,7 +152,7 @@ Each month has a state per part of the books (sales, purchases, stock, cash, ban
 - **Closed for staff**: only holders of `accounts.lock` post, for adjustments.
 - **Locked**: nobody posts.
 
-**Lock a month** first lists what still needs doing in that month: draft vouchers dated in it, reversals due, stock counts still open and stock changes waiting for approval. Cash sheets, transfers, depreciation and payroll show as not in use until those features exist. A lock may go ahead anyway.
+**Lock a month** first lists what still needs doing in that month: draft vouchers dated in it, reversals due, stock counts still open and stock changes waiting for approval. Four more checks cover cash sheets still open or waiting for a manager, transfers still on the way, assets whose depreciation for the month isn't posted, and the month's payroll still to post (from the first payroll month). A lock may go ahead anyway.
 
 **GSTR-3B.** The Periods screen shows whether each month's GSTR-3B is filed. Mark filed takes the ARN, the date and the portal's acknowledgement (`gstReturns`); from then on that month (a quarter's three months for a quarterly return) locks for that GSTIN in the parts the return covers (see [GST returns](./gst-returns.md#locks)), and vouchers there are refused with `gst_filed`.
 

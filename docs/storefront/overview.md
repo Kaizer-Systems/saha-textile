@@ -8,7 +8,13 @@ last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app
     - apps/storefront/vite.config.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/storefront/src/app/features/shop/checkout
+    - apps/storefront/src/app/features/shop/pay
+    - apps/storefront/src/app/features/account
+    - apps/storefront/src/app/features/blog
+    - apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts
+    - apps/storefront/src/app/core/consent
+    - apps/storefront/src/app/core/state/currency-switch.ts
 ---
 
 # Storefront orientation
@@ -42,7 +48,7 @@ The page layer stays thin. A route identifies the customer journey and composes 
 
 | Capability      | How it works                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Routing         | About 40 page files, including dynamic slug and catch-all routes                                                                                                                 |
+| Routing         | About 45 page files, including dynamic slug and catch-all routes                                                                                                                 |
 | Rendering       | Dynamic server rendering through Nitro. Nothing is prerendered                                                                                                                   |
 | Locale URLs     | Every page is served under `/en/` or `/bn/`. The router base carries the locale                                                                                                  |
 | Catalogue       | Home, category pages, cards, product pages and redirects read `/catalog/*`                                                                                                       |
@@ -52,15 +58,18 @@ The page layer stays thin. A route identifies the customer journey and composes 
 | Product media   | Cards and the gallery use `ResolvedImage` with `srcset`, and banners use `<picture>`                                                                                             |
 | Product gallery | The main photo slider moves on by itself, but holds while the pointer is over a photo (the hover zoom) and while the full-screen gallery, opened by a click or a tap, is showing |
 | Cart            | Held and priced by the API at `/cart/current`; classic NgRx mirrors it in the browser                                                                                            |
+| Checkout        | Signed-in shoppers only; the server prices every step and hands the order to a payment gateway; see [Checkout and payment](#checkout-and-payment)                                |
+| Pay page        | `/pay/<token>` pays a payment request sent by email or SMS; see [Checkout and payment](#checkout-and-payment)                                                                    |
+| Wallet          | **Wallet** in the account lists the shopper's balance and statements; checkout and the pay page can spend it                                                                     |
 | Saved lists     | Wishlist hearts saved to the account (a session cookie for guests), and a compare page                                                                                           |
 | Content         | Blog, launch and sale countdowns with the event popup, and Contact Us with store cards and a message form                                                                        |
 | Authentication  | Verified signup, email or phone sign-in, social sign-in, recovery and guarded account routes                                                                                     |
-| Account         | Profile, addresses, sign-in methods, sessions and contact changes use the API                                                                                                    |
+| Account         | Profile, addresses, sign-in methods, orders, wallet and contact changes use the API; see [Account](#account)                                                                     |
 | Stock alerts    | **Notify me** on a sold-out variant, with replay after sign-in                                                                                                                   |
 | Brand           | Logos, icons, the browser bar colour, footer profiles and app badges come from `/storefront/brand`; a badge shows only when its link is saved                                    |
 | Sharing         | The product page's share button uses the phone's share sheet where there is one, else a popover; its apps come from `/catalog/share-settings`                                    |
 | Short address   | `/p/<product code>` looks up the slug through `/catalog/code/:code` and answers with a 301 to the product page, for Instagram captions                                           |
-| Newsletter      | The popup opens on half-page scroll, after 30 seconds or on desktop exit intent, and never on cart, checkout, account or sign-in pages                                           |
+| Newsletter      | The popup opens on half-page scroll, after 30 seconds or on desktop exit intent, and never on cart, checkout, account, sign-in or pay pages                                      |
 | SEO             | Canonical and `hreflang` tags, `/sitemap.xml`, `/robots.txt`, redirects and `410` answers                                                                                        |
 | Home banners    | The hero and the promo row read `/storefront/banners`; see [Home page banners](#home-page-banners)                                                                               |
 | Header menu     | Fixed menu entries plus the live category tree; see [Header menu](#header-menu)                                                                                                  |
@@ -108,13 +117,13 @@ To add a menu entry, add it to `shared/data/menu.ts` with a translation key in b
 
 `shared/ui/cookie` holds the first-visit box and the Cookie settings popup. `core/consent/consent.store.ts` keeps the choice in the `st_consent` cookie, and optional features check `ConsentStore.allows(category)` before they run.
 
-The box is drawn with the page (decision D1, 17 Nov 2026). The server draws it in every page with `hidden`, so the HTML is the same for every visitor and can be cached. A small script in the page head (`consent-ask.vite.ts`, added to `index.html` at build) runs before the first paint: when the visitor has no `st_consent` decision for the current `COOKIE_POLICY_VERSION`, it adds `st-consent-ask` to `<html>`, and the box's own style shows it. A first-time visitor therefore sees the page and the box together, and a returning visitor never sees the box, not even for a moment. The script sits right after the charset line, before any stylesheet, so it never waits for one. The box is in its own `@defer (on idle; hydrate on idle)` block in `layout.html`: the server draws it, its code loads once the page is idle, a tap before then is replayed, and once it has run it removes the mark so `[hidden]` follows `ConsentStore.boxOpen` alone. Before this, the box was drawn by the browser after the scripts; on the category page it was the largest thing on a phone's first screen and set Largest Contentful Paint (7.5 s in Lighthouse's phone test). `e2e/consent.spec.ts` checks the first paint with every app script blocked.
+The box is drawn with the page. The server draws it in every page with `hidden`, so the HTML is the same for every visitor and can be cached. A small script in the page head (`consent-ask.vite.ts`, added to `index.html` at build) runs before the first paint: when the visitor has no `st_consent` decision for the current `COOKIE_POLICY_VERSION`, it adds `st-consent-ask` to `<html>`, and the box's own style shows it. A first-time visitor therefore sees the page and the box together, and a returning visitor never sees the box, not even for a moment. The script sits right after the charset line, before any stylesheet, so it never waits for one. The box is in its own `@defer (on idle; hydrate on idle)` block in `layout.html`: the server draws it, its code loads once the page is idle, a tap before then is replayed, and once it has run it removes the mark so `[hidden]` follows `ConsentStore.boxOpen` alone. Drawing the box in the browser after the scripts would make it the largest thing on a phone's first screen on the category page and set Largest Contentful Paint. `e2e/consent.spec.ts` checks the first paint with every app script blocked.
 
 A tap before the box wakes can reach it twice on a slow phone. The head script notes which button was tapped, and the box carries that tap out once awake in case Angular dropped its replay; Angular's replay of the same tap can still arrive after that. So the box's buttons act only while no decision exists (a decision is never saved or recorded twice), and the Cookie settings popup opens once however often it is asked, again after it closes. The box also stops its pending carry-out when it is destroyed.
 
 The layout in `scss/components/_cookie_bar.scss` keeps every button label whole at any screen size, language and browser text size:
 
-- Both templates set `--cookie-label-chars` to the length of the longest button label (`longestLabel()`). Buttons are at least that wide, and they stack at equal width when the box is too narrow to hold them side by side. A new language or a longer label needs no stylesheet change.
+- Both templates set `--cookie-label-chars` to the length of the longest button label (`longestLabel()`). Buttons are at least that wide, and they stack at equal width when the box is too narrow to hold them side by side. A longer label or another language needs no stylesheet change.
 - Sizes are in `rem`, so the box grows with the browser's text size. The box is at most 23.125rem wide and scrolls inside itself when it would be taller than the screen. On phones it sits above the bottom navigation bar.
 - On screens under 30rem tall, such as phones on their side, the whole Cookie settings popup scrolls.
 
@@ -124,13 +133,50 @@ When you change a label or a size, check the box and the popup from 320 px to 4K
 
 `core/consent/cookie-catalogue.ts` is the one list of what the shop stores. Cookie settings draws its rows from it, and so does the Privacy Policy's cookie table (`shared/ui/cookie/cookie-list`), which the page shows where its text, edited in Admin › Pages, has a line reading `[cookie-list]`. A page without that line shows no table.
 
-Any change to a line item, or a new one, raises `COOKIE_POLICY_VERSION` in the same release, so the box asks every visitor again. `cookie-catalogue.spec.ts` keeps a fingerprint of the list for each version (the items, their category, what a refusal does with them and their words in both languages) and fails until the version is raised and the new fingerprint recorded.
+Any change to a line item, or an added one, raises `COOKIE_POLICY_VERSION` in the same release, so the box asks every visitor again. `cookie-catalogue.spec.ts` keeps a fingerprint of the list for each version (the items, their category, what a refusal does with them and their words in both languages) and fails until the version is raised and the new fingerprint recorded.
 
 The currency a shopper picks (`selectedCurrency`) is strictly necessary: it is saved whatever the choice, and a refusal does not delete it.
 
 ## Changing the currency
 
 The top bar's currency picker changes the currency without reloading the tab (`core/state/currency-switch.ts`). The server gives today's rates (`GET /currency`), the cart is read again, and the prices change; the scroll position stays. When that takes over 0.5 s, the Currency change loader covers the page with a see-through veil, on the same timing as a slow page change (see Sharing and Brand › Loading animations); with no answer in 10 s the currency stays as it was and a message says so. A tab that comes back into view after an hour or more fetches today's rates quietly. Checkout always prices on the server with that day's rate.
+
+## Account
+
+`/account` is a shell with a sidebar and a content area, behind `AuthGuard`. The content area shows the Brand Kit's Account loader while a page loads. Each page names its own browser tab.
+
+| Page            | Route                    | Data                                                                                                      |
+| --------------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Dashboard       | `/account/dashboard`     | The signed-in profile (`AccountStore`)                                                                    |
+| Sign-in methods | `/account/login-methods` | The API                                                                                                   |
+| Notifications   | `/account/notifications` | JSON file                                                                                                 |
+| Bank details    | `/account/bank-details`  | JSON file (`payment-account.json`)                                                                        |
+| Wallet          | `/account/wallet`        | `GET /storefront/wallet`: why each refund came in, which disputes hold money, and statements for a period |
+| Points          | `/account/point`         | JSON file                                                                                                 |
+| Orders          | `/account/order`         | `GET /orders/mine`; see [Sets, My orders and quick view](./sets-orders-and-quick-view.md)                 |
+| Refunds         | `/account/refund`        | JSON file                                                                                                 |
+| Addresses       | `/account/addresses`     | The API (`/storefront/account/addresses`)                                                                 |
+
+The sign-in pages are under `/auth`: `login`, `register`, `otp`, `forgot-password`, `update-password` and `activate`.
+
+## Checkout and payment
+
+`/checkout` is one page with these parts, each priced by the server through `CheckoutGateway`:
+
+- **Buying as**: Personal, or Business with a GSTIN (India) or a foreign tax ID. The order and its invoice carry it.
+- **Delivery and billing address**: a saved address or a new one that follows the country's rules, with **Save to my addresses**. An optional **Address in India** step appears only when both addresses are abroad and the server asks for it.
+- **Shipping**: the charge, with the reason line under it. A piece that cannot go to the delivery country shows why and a **Remove** button, and **Pay** stays off until it is gone.
+- **Coupon**: says why a code did or did not apply.
+- **Wallet**: starts ticked when the shopper has a balance. A balance that an open PayPal dispute holds is greyed with the order named.
+- **Payment**: the gateway follows the currency, an INR online gateway for rupees and PayPal for other currencies. Without the gateway keys the page says online payment is not open and offers rupees only.
+
+**Pay** places the order (`POST /storefront/checkout/place`) and sends the browser to the gateway, by redirect or by a signed form post. A wallet that covers the whole order places it with no gateway and lands on the paid view. When the rate has moved since the shopper last saw it, a popup shows the new amount first. A payment that the gateway refuses can open a popup to choose another currency.
+
+The gateway returns the shopper to `/checkout/payment-return`; see [Routing and rendering](./routing-and-rendering.md#checkout-routes). The pay page, `/pay/<token>`, is described under [Pay links](./routing-and-rendering.md#pay-links).
+
+## Blog
+
+`/blogs` lists posts in the Blog list layout with a sidebar, and `/blog/<slug>` shows a post. Both read `GET /catalog/blog`.
 
 ## Card sliders
 
@@ -162,8 +208,7 @@ Every slider of cards (Home's product rows, videos and posts, You may also like,
 
 ## Limitations
 
-- Checkout is closed: the page says so, and nothing places an order or takes a payment.
-- Order history, refunds, wallet, points and notifications read JSON files.
+- Notifications, bank details, points and refunds in the account read JSON files, not the API.
 - The newsletter form has no subscribe endpoint.
 - Offline catalogue, offline cart and image caching are planned. The service worker has no `fetch` listener until then.
 

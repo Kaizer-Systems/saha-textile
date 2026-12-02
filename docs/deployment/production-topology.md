@@ -1,20 +1,24 @@
 ---
 title: Hosting Topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
-status: planned
+status: implemented
 audience: [operator, backend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - docker/production/compose.yaml
     - docker/production/nginx/edge.conf.template
     - docker/production/nginx/proxy.conf
-    - docker/production/nginx/tls.conf
+    - docker/production/nginx/tls-cloudflare.conf
+    - docker/production/nginx/tls-public.conf
+    - docker/production/nginx/edge-cloudflare.conf
+    - docker/production/nginx/edge-public.conf
+    - docker/production/bin/renew-certs.sh
     - docs/engineering-live-context/production-deployment-plan.mdx
 ---
 
 # Hosting topology
 
-Each hosted environment is one DigitalOcean droplet running Docker Compose, behind Cloudflare. Media and backups live in DigitalOcean Spaces.
+Each hosted environment is one DigitalOcean droplet running Docker Compose, behind Cloudflare. Media and backups live in DigitalOcean Spaces. Staging, production and a development server all use the same stack; the Release Console creates the droplet, its firewall, its tunnel and its DNS records (see [Release Console](/tooling/release-console)).
 
 ## Traffic path
 
@@ -51,7 +55,7 @@ flowchart TB
     Droplet -->|"nightly, encrypted"| BK[("Spaces backup bucket")]
 ```
 
-Only Nginx publishes a port. SSH has no open port: `cloudflared` dials out to Cloudflare, and people and deploy jobs come in through that connection after Cloudflare Access has checked them.
+The diagram shows the default mode, `EDGE_TLS=cloudflare`. Only Nginx publishes a port. SSH has no open port: `cloudflared` dials out to Cloudflare, and people and deploy jobs come in through that connection after Cloudflare Access has checked them.
 
 ## Hostnames
 
@@ -82,21 +86,33 @@ Caps and measurements are per copy. Nginx spreads requests over both copies and 
 | Production | Basic, 4 vCPU, 8 GiB, 160 GiB SSD | $48 a month                                    |
 | Staging    | Basic, 2 vCPU, 4 GiB, 80 GiB SSD  | Billed only while it exists, up to $24 a month |
 
+The Release Console's create screen reads the sizes and prices live from DigitalOcean.
+
 ## Cloudflare
 
-| Control                          | Setting                                                                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Encryption mode                  | Full (strict): Cloudflare checks the Origin Certificate on Nginx                                                         |
-| Origin Certificate               | One per environment, 15 years. Cloudflare sends no expiry warning                                                        |
-| Authenticated Origin Pulls       | Our own zone certificate. Nginx refuses any connection without it, so another Cloudflare account cannot reach the origin |
-| Minimum TLS                      | 1.2, with Always Use HTTPS                                                                                               |
-| WAF                              | Free Managed Ruleset and up to 5 custom rules                                                                            |
-| Rate limiting                    | One rule, 10-second window, counted per IP, on sign-in and one-time-code paths                                           |
-| Bot Fight Mode                   | Off. No rule can skip it, and it can challenge API and webhook traffic                                                   |
-| Rocket Loader, email obfuscation | Off. Both rewrite HTML and can break server-rendered pages                                                               |
-| Staging                          | Cloudflare Access login on `staging.` and `admin-staging.`; `api-staging.` stays reachable                               |
+| Control                          | Setting                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Encryption mode                  | Full (strict): Cloudflare checks the Origin Certificate on Nginx                                                          |
+| Origin Certificate               | One per environment, 15 years. Cloudflare sends no expiry warning                                                         |
+| Authenticated Origin Pulls       | Our own zone certificate. Nginx refuses any connection without it, so another Cloudflare account cannot reach the origin  |
+| Minimum TLS                      | 1.2, with Always Use HTTPS                                                                                                |
+| WAF                              | Free Managed Ruleset and up to 5 custom rules                                                                             |
+| Rate limiting                    | One rule, 10-second window, counted per IP, on sign-in and one-time-code paths                                            |
+| Bot Fight Mode                   | Off. No rule can skip it, and it can challenge API and webhook traffic                                                    |
+| Rocket Loader, email obfuscation | Off. Both rewrite HTML and can break server-rendered pages                                                                |
+| Staging                          | Cloudflare Access login on `staging.` and `admin-staging.`; `api-staging.` stays reachable                                |
+| Search engines                   | Only the production shop is indexable; staging and development answer `Disallow: /` and `X-Robots-Tag: noindex, nofollow` |
 
 ## Nginx edge
+
+The edge has two modes, chosen by `EDGE_TLS` in the release's `release.env`. `nginx/edge.conf.template` includes the matching snippets, `edge-<mode>.conf` and `tls-<mode>.conf`.
+
+| Mode         | Use                                                          | Certificate and visitor address                                                                                                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cloudflare` | The default: the domain is proxied by Cloudflare             | Cloudflare Origin Certificate (`tls-cloudflare.conf`), client certificate check for Authenticated Origin Pulls, visitor address from `CF-Connecting-IP`                                                                                                                                                |
+| `public`     | A domain whose DNS is at DigitalOcean, not behind Cloudflare | A Let's Encrypt certificate that `bin/renew-certs.sh` gets by DNS-01 (when a deploy finds it missing or within 30 days of its end, and daily from the server's timer); visitor address from the connection; no Cloudflare firewall, protection or cache. The Cloud Firewall then opens 443 to everyone |
+
+The list below describes the `cloudflare` mode.
 
 - **Origin lock.** A connection from outside the Docker network must present the Authenticated Origin Pulls certificate. Without one it gets 403, and a wrong certificate fails with 400.
 - **Real client address.** Taken from `CF-Connecting-IP` only on connections that passed the origin lock, and passed to the API for rate limits and audit.
@@ -123,4 +139,5 @@ Caps and measurements are per copy. Nginx spreads requests over both copies and 
 ## Related pages
 
 - [Release pipeline](/deployment/release-pipeline)
+- [Compose and Kubernetes](/deployment/compose-and-kubernetes)
 - [Deploy and recovery](/deployment/deploy-and-recovery)

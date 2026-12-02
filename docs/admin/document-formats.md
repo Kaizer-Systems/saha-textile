@@ -4,14 +4,16 @@ wide: true
 description: How every printable document is laid out — one active format per document, the format builder, the renderer that turns a format and a document into HTML and PDF, and which screens print on it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-23'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/document-formats.ts
     - packages/core-domain/src/documents/specs.ts
     - packages/core-domain/src/documents/formats.ts
-    - packages/adapters-db-mongo/src/models/document-format.model.ts
+    - packages/adapters-db-mongo/src/models/purchasing.model.ts
     - packages/adapters-db-mongo/src/repositories/document-format.repository.ts
     - packages/adapters-db-mongo/src/migrations/document-formats.ts
+    - packages/adapters-db-mongo/src/migrations/document-formats-signatures.ts
+    - packages/adapters-db-mongo/src/models/bank.model.ts
     - apps/api/src/documents
     - packages/core-domain/src/documents/words.ts
     - apps/admin/src/app/features/setting/document-formats
@@ -19,7 +21,7 @@ source_of_truth:
 
 # Settings › Document formats
 
-A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection, so the same record feeds the builder's preview, the PDF and every print.
+A **document format** is the layout one kind of document prints with: its blocks in order, each block showing only fields that document has, plus the paper (A4, A5 or an 80 mm counter roll). Formats are data in the `documentFormats` collection (`DocumentFormatModel` in `models/purchasing.model.ts`), so the same record feeds the builder's preview, the PDF and every print.
 
 ## Documents
 
@@ -46,22 +48,19 @@ Block types: logo and seller, title and copy label, document details, addresses,
 - **Saving a signature.** **Upload signature** opens the picker in the browser: the scan never leaves the device. A wide 3 : 1 box sits over the picture; drag the picture, drag the box, or click to centre the box; zoom with the buttons, the slider, the wheel or two fingers. Confirm cuts out only the box at 900 × 300 px with the near-white paper made clear and saves that PNG in private storage (`document-signatures/<id>.png`, collection `documentSignatures`). **Use a saved signature** lists every saved signature with the formats using it, and points this format at the same file. **Remove** takes it off this format only.
 - **Who and when.** Only a super admin (the Administrator role) saves, uses or removes a signature (`document_signature_super_admin_only`), and each change goes in the audit log (`document_format.signature.save`, `.use`, `.remove`). Saving a format keeps its stored signature whatever the builder sends. Each signature block keeps when each signature began, so a reprint uses the signature its document was issued with; a document with no issue date prints today's.
 - **Endpoints.** `GET /admin/document-formats/signatures` (the list, signed 10-minute image addresses and `mayChange`), `POST /admin/document-formats/signatures` (`{ png, name, title }`, refused unless it is a 900 × 300 PNG of 600 KB or less), `PUT /admin/document-formats/:id/signature` (`{ blockId, signatureId | null }`).
-- **Formats saved before.** The release step `0020-document-formats-signatures` gives them the phone and email ticks, the payslip's tax row ticks, the computer-made line's tick, the letter's wording block and the return note's signature block, keeping everything else they chose.
+- **Stored formats.** The release step `0020-document-formats-signatures` adds to a stored format the phone and email ticks, the payslip's tax row ticks, the computer-made line's tick, the letter's wording block and the return note's signature block, keeping everything else they chose.
 
 ## One active format per document
 
 Exactly one format per document is active. A partial unique index on `doc` where `active: true` enforces it, and switching runs in one transaction: the old format goes off, the new one on.
 
 - **Switch on** (`POST /admin/document-formats/:id/switch-on`) answers with the format that went off, and the page says "Tax invoice now prints with "Compact". "Saha Textile standard" was switched off."
+- **Delete** (`DELETE /admin/document-formats/:id`) removes a format that is not in use. It is refused with `document_format_delete_active` for the active format, `document_format_delete_seeded` for a format Saha Textile seeds (copy it instead) and `document_format_delete_only_format` for the last format a document has. The row's delete icon shows only for a switched-off, non-seeded format on a document with more than one format.
 - **Switch off** (`POST …/switch-off`) is always refused with a reason the page shows under that document's table: `document_format_only_format` (make another layout first) or `document_format_switch_another`.
 
-The release step `0016-document-formats` seeds **Saha Textile standard** for every document (switched on) and, for the tax invoice, **Compact** (A5) and **Counter receipt** (80 mm roll), switched off. It never overwrites a stored format and never takes "active" from a document that already has one.
+The release step `0016-document-formats` seeds **Saha Textile standard** for every document (switched on) and, for the tax invoice, **Compact** (A5) and **Counter receipt** (80 mm roll), and for the payslip **Compact** (A5), all switched off. It never overwrites a stored format and never takes "active" from a document that already has one.
 
-Every document has a saved format: no format prints from code alone. A document type added after that step ran on a
-set of books (on the local books, the payslip, the salary revision letter and Form 16 Part B) gets **Saha Textile
-standard** saved and switched on, made from its type as the step made the others, the first time Settings › Document
-formats is opened or the document is printed. Two requests doing this at the same moment save it once. A document
-that still has no format to print from is refused as `document_format_missing`.
+Every document has a saved format: no format prints from code alone. When a document type has no format on a set of books, **Saha Textile standard** is saved and switched on, made from its type as the release step makes the others, the first time Settings › Document formats is opened or the document is printed. Two requests doing this at the same moment save it once. A document that still has no format to print from is refused as `document_format_missing` (503).
 
 ## The page (`/setting/document-formats`)
 
@@ -93,22 +92,35 @@ PDFs go through `DocumentRendererPort` (the Chromium adapter) with the Brand Kit
 
 ## What prints on it
 
-| Document                                            | Where                                                                        | Endpoint                                              |
-| --------------------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Packing slip                                        | Orders › Order › Pack list › **Print pack list**                             | `GET /admin/orders/:id/packing-slip`                  |
-| Purchase order                                      | Purchases › Purchase order PDF                                               | `GET /admin/purchase-orders/:id/pdf`                  |
-| Goods receipt                                       | Purchase entry PDF                                                           | purchasing prints                                     |
-| Debit note, delivery challan                        | Purchase return PDFs                                                         | purchasing prints                                     |
-| Receipt voucher (order)                             | Orders › Order › Payments, the printer beside the receipt number             | `GET /admin/orders/:id/payments/:paymentId/receipt`   |
-| Receipt voucher, journal voucher (business account) | Businesses › Business › Customer account, the printer beside an RC or JV row | `GET /admin/businesses/:id/documents/:documentId/pdf` |
-| Stock count sheet                                   | Stock › Counts › Count, the printer beside the count number                  | `GET /admin/stock-counts/:id/sheet-pdf`               |
-| Opening stock                                       | Stock › Opening stock › Posted loads, the printer beside each number         | `GET /admin/opening-stock/:id/pdf`                    |
+Each print asks `DocumentFormatsService.renderActive` (or `renderActiveCopies`) for the document's active format.
+
+| Document                                            | Where                                                                        | Endpoint                                                                 |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Tax invoice                                         | The order's invoice card, the invoice page and the counter                   | `GET /admin/orders/:id/invoices/:invoiceId/pdf`                          |
+| Credit note, return note                            | The Accounts lists, and the return's own page                                | `GET /admin/accounts/credit-notes/:id/pdf`, `GET /admin/returns/:id/pdf` |
+| Refund voucher                                      | Accounts › Vouchers, refund vouchers tab                                     | `GET /admin/accounts/refund-vouchers/:id/pdf`                            |
+| Self-invoice                                        | Accounts › Vouchers                                                          | `GET /admin/accounts/self-invoices/:id/pdf`                              |
+| Payment voucher                                     | Accounts › Vouchers                                                          | `GET /admin/accounts/payment-vouchers/:id/pdf`                           |
+| Packing slip                                        | Orders › Order › Pack list › **Print pack list**                             | `GET /admin/orders/:id/packing-slip`                                     |
+| Purchase order                                      | Purchases › Purchase order PDF                                               | `GET /admin/purchase-orders/:id/pdf`                                     |
+| Goods receipt                                       | Purchase entry PDF                                                           | purchasing prints                                                        |
+| Debit note, delivery challan                        | Purchase return PDFs, and a debit note on the Accounts lists                 | purchasing prints, `GET /admin/accounts/debit-notes/:id/pdf`             |
+| Receipt voucher (order)                             | Orders › Order › Payments, the printer beside the receipt number             | `GET /admin/orders/:id/payments/:paymentId/receipt`                      |
+| Receipt voucher, journal voucher (business account) | Businesses › Business › Customer account, the printer beside an RC or JV row | `GET /admin/businesses/:id/documents/:documentId/pdf`                    |
+| Stock adjustment                                    | Stock adjustment page                                                        | `GET /admin/stock/adjustments/:id/pdf`                                   |
+| Stock count sheet                                   | Stock › Counts › Count, the printer beside the count number                  | `GET /admin/stock-counts/:id/sheet-pdf`                                  |
+| Opening stock                                       | Stock › Opening stock › Posted loads, the printer beside each number         | `GET /admin/opening-stock/:id/pdf`                                       |
+| Payslip                                             | Payroll › Runs                                                               | `GET /admin/payroll/runs/:month/payslips.pdf`                            |
+| Salary revision letter                              | The employee's revisions                                                     | `GET /admin/payroll/employees/:id/revision/letter/:from`                 |
+| Form 16 Part B                                      | The employee's Form 16 for a year                                            | `GET /admin/payroll/employees/:id/form16/:year`                          |
+
+The accounts lists' picks bar prints the picked documents of one tab in one PDF, each from a new page, on that tab's format. A salary revision letter is kept as issued: it prints on the format it was issued with, which `activeFormat` and `renderWith` keep with the letter.
 
 The packing slip prints the Pack list flat: every piece with a tick box and where it came from ("Peacock Blue set, piece 1", "Free with piece 1 of …", "Line 2"), and no prices.
 
 ## Limitations
 
 - A receipt voucher prints the place of supply from the delivery State (outside India: 96) and the amount in words (`rupeesInWords`, core documents). A count sheet follows the count's blind rule: a counter who may not see expected figures gets none on paper. Opening stock prints cost and value only for `stock.cost`.
-- Tax invoices wait on the CA's answers. Credit notes and refund vouchers wait on returns and refunds, payment vouchers on supplier payments, self-invoices on reverse-charge purchases, and stock adjustments on a number series of their own: each has a format, a preview and a PDF of its worked example, but nothing issues it yet.
+- No document type lets more than one format be switched on at once (`MULTI_ACTIVE_DOCS` is empty).
 - The theme's invoice template remains in `purchasing/` as the fallback when no formats are present.
 - HSN codes, rates and the GSTIN in the worked examples are examples.

@@ -3,11 +3,10 @@ title: Beginner Path
 description: First-day orientation for the repository, architecture, and contribution workflow.
 status: implemented
 audience: [beginner]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - AGENTS.md
     - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
-    - docs/engineering-live-context/execution-roadmap.mdx
 ---
 
 # Beginner path
@@ -16,14 +15,15 @@ Use this path if the repository is new to you, or if you are unsure which applic
 
 ## Repository orientation
 
-Saha Textile is one repository containing four applications:
+Saha Textile is one repository containing these applications:
 
-| Application      | Used by              | Responsibility                                                     |
-| ---------------- | -------------------- | ------------------------------------------------------------------ |
-| Storefront       | Shoppers             | Catalogue browsing, product detail, cart, account and checkout     |
-| Admin            | Staff                | Catalogue, order, customer, content and operational workflows      |
-| API              | Storefront and admin | Authentication, validation, business operations and HTTP contracts |
-| Developer portal | Engineers            | Architecture, workflows, references and procedures                 |
+| Application      | Used by              | Responsibility                                                                                    |
+| ---------------- | -------------------- | ------------------------------------------------------------------------------------------------- |
+| Storefront       | Shoppers             | Catalogue browsing, product detail, cart, account and checkout                                    |
+| Admin            | Staff                | Catalogue, order, customer, content and operational workflows                                     |
+| API              | Storefront and admin | Authentication, validation, business operations and HTTP contracts                                |
+| Developer portal | Engineers            | Architecture, workflows, references and procedures                                                |
+| Release Console  | Release operators    | Releases, servers, tracing and repository pages (see [Release Console](/tooling/release-console)) |
 
 Shared packages hold domain rules, contracts, configuration and adapters. Dependencies point inward toward the domain. User interfaces call the API; they never call database or payment adapters directly.
 
@@ -49,6 +49,6 @@ You do not need to read every directory. Start by identifying the application, r
 4. Run the formatter, type check and focused tests.
 5. Update the matching portal page in the same change if behaviour changed.
 
-## When to ask first
+## When to check first
 
-Ask before making assumptions about pricing, authentication, authorization, payment, inventory, persistence shape, customer data, production infrastructure, or anything on a page marked **Planned**, **Deferred** or **Deprecated**.
+Confirm the intended behaviour with the team before you change pricing, authentication, authorization, payment, inventory, persistence shape, customer data or production infrastructure, or anything on a page marked **Planned**, **Deferred** or **Deprecated**.

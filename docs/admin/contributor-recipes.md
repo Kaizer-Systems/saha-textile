@@ -3,12 +3,14 @@ title: Admin Contributor Recipes
 description: Step-by-step recipes for routes, lists, forms, API actions and permissions.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/routes
     - apps/admin/src/app/features
     - apps/admin/src/app/data-access
     - apps/admin/src/app/shared
+    - apps/admin/src/app/shared/data/menu.ts
+    - apps/admin/src/app/shared/directives
 ---
 
 # Admin contributor recipes
@@ -21,8 +23,8 @@ source_of_truth:
 4. Add typed interfaces or shared contracts before transport methods.
 5. Add query functions for server-owned reads.
 6. Reuse shared table, fields, modal, pagination, and upload primitives when appropriate.
-7. Add navigation only after the route and permission behaviour are defined.
-8. Update the application atlas.
+7. Add the sidebar entry in `shared/data/menu.ts` only after the route and permission behaviour are defined. Each entry names its permission, and the sidebar shows it only to operators who hold that permission.
+8. Update the [application atlas](./application-atlas).
 
 ## Recipe: add a list screen
 
@@ -65,11 +67,15 @@ The customer recycle bin shows the pattern. The default list hides deleted custo
 2. Point flag sprites at local `/assets/images/flags/flags.png` (and `@2x`); do not invent a parallel flag asset.
 3. Prefer shared form-field / select2 templates already used on CRM and checkout address forms.
 
+## Recipe: capitalise names and addresses
+
+Put the `appTitleCase` attribute on a name or address `input`. When the field loses focus, `titleCaseWords` from `@saha-textile/core-domain/title-case` starts each word with a capital and leaves the rest as typed, then the directive fires an `input` event so reactive forms, `ngModel` and plain bindings take the new value. Leave it off PIN code, email and GSTIN fields.
+
 ## Recipe: add permission-aware UI
 
 1. Name the action in domain language.
 2. Decide whether unavailable actions are hidden or disabled with explanation.
-3. Use the shared permission directive.
+3. Use the shared `hasPermission` directive (`shared/directives/has-permission.directive.ts`).
 4. Send the request normally when invoked.
 5. Require the API to authorize actor, action, and resource.
 6. Handle 403 without treating it as a generic system failure.

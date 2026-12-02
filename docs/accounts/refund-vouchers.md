@@ -3,7 +3,7 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch
 source_of_truth:
     - packages/contracts/src/refund-vouchers.ts
@@ -22,7 +22,7 @@ source_of_truth:
 
 Money paid for an order that is cancelled before anything was invoiced is an advance returned with no supply. The law wants a refund voucher against the receipt (CGST Rule 51). Once a tax invoice exists, the credit note is the tax document and the refund is paid against it instead (see [Returns and credit notes](./returns-and-credit-notes.md)).
 
-## Cancel and refund (C1)
+## Cancel and refund
 
 On a paid order before Packed, Update status › Cancelled shows what was paid, its receipt, and that it has no invoice. The Refund choice is either:
 
@@ -33,7 +33,7 @@ On a paid order before Packed, Update status › Cancelled shows what was paid, 
 
 The cancel itself is the order's own Cancelled step, unchanged (stock released, the customer told). The API then gives back each received payment in full, each with its own voucher. A paid order that already has an issued tax invoice is refused (`refund_after_invoice_needs_credit_note`).
 
-## The voucher (C2)
+## The voucher
 
 | Field              | Detail                                                                                       |
 | ------------------ | -------------------------------------------------------------------------------------------- |
@@ -59,22 +59,22 @@ Once the money has gone back (refunded):
 
 The payment is marked Refunded in the same transaction. Nothing is posted while a voucher waits or has failed.
 
-A PayPal payment goes back to the customer's wallet (Credit: Customer wallet balances). When the shop stops the sale, or
+A PayPal payment goes back to the customer's wallet (Credit: Customer wallet balances). When the shop stops the sale (out of stock, fraud suspected, other), or
 the fault is ours or the courier's, the wallet also gets the PayPal mark-up that was in the order's foreign price
-(`markupINR`, the rupee value × the order's mark-up percent; CA A2.10). That extra is our cost:
+(`markupINR`, the rupee value × the order's mark-up percent). That extra is our cost:
 
 | Debit                                 | Credit                                           |
 | ------------------------------------- | ------------------------------------------------ |
 | Customer advance (the rupee value)    | Customer wallet balances (rupee value + mark-up) |
 | PayPal mark-up refunded (the mark-up) |                                                  |
 
-When the buyer cancels or returns by choice, `markupINR` is 0 and the mark-up stays with us.
+When the buyer asked to cancel (the cancel reason **customerAsked**), `markupINR` is 0 and the mark-up stays with us (the refund is the order's rupee value).
 
 The receipt the refund gives back posted when the payment was recorded (Where money lands › Customer advance), so the two net to nothing on Customer advance.
 
 ## The shop's own refunds
 
-The shop refunds a payment by itself in two cases (OD1): the pieces sold out before the money arrived, or the money arrived after the order was cancelled. The shop asks the gateway with its own reference (`R` and the payment attempt's id); the payment is recorded first and its receipt posts in that step. Once the refund is saved, the payment gets its refund voucher:
+The shop refunds a payment by itself in two cases: the pieces sold out before the money arrived, or the money arrived after the order was cancelled. The shop asks the gateway with its own reference (`R` and the payment attempt's id); the payment is recorded first and its receipt posts in that step. Once the refund is saved, the payment gets its refund voucher:
 
 - reason **Sold out before payment** or **Paid after the order was cancelled**, made by the system (no person named);
 - status from the gateway's answer: Refunded (and posted, as above), Waiting for the gateway, or Failed;
@@ -82,14 +82,14 @@ The shop refunds a payment by itself in two cases (OD1): the pieces sold out bef
 
 A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers Try again and Pay by bank transfer, as any other.
 
-## Set-off against unpaid invoices (W24)
+## Set-off against unpaid invoices
 
 A business account that buys on account can have a refund set off against what it still owes, instead of being paid out. Both refund popups offer it: **Refund now** on a credit note, and **Cancel and refund** on an order with no tax invoice. Cancelling pieces after a parcel has left never offers it (`set_off_not_for_pieces`).
 
 - **What it can settle.** The account's orders on account that have an issued tax invoice and something left to pay, the oldest invoice first (`GET /admin/orders/:id/set-off`). An order with no tax invoice has posted nothing to Sundry debtors, so it is never listed. A shopper never buys on account, so the choice never shows for one.
-- **The choice.** "Set it off against what they owe" is preselected. For money paid through PayPal it stays greyed, with the reason in red, until a super admin turns on **Set-off of PayPal refunds** on Settings › Features (CA question A2.9). The switch needs PayPal and Business accounts on, and every change to it is written to the audit log (`company.features.save`: who, the switch, before and after).
+- **The choice.** "Set it off against what they owe" is preselected. For money paid through PayPal it stays greyed, with the reason in red, until a super admin turns on **Set-off of PayPal refunds** on Settings › Features. The switch needs PayPal and Business accounts on, and every change to it is written to the audit log (`company.features.save`: who, the switch, before and after).
 - **Each share.** The money settles the invoices oldest first, as a business receipt would. Each share is an order payment with method `setOff`, no receipt number and the credit note's or cancelled order's number as its reference. Receipts, the payments report, settlements and Insights never count it as money received, and a later refund never pays a `setOff` share out.
-- **Re-checked at save.** The unpaid invoices and the PayPal switch are read again when the refund is saved. If the account now owes less and no way back was given for the rest, the save is refused (`set_off_rest_needed`).
+- **Re-checked at save.** The unpaid invoices and the PayPal switch are read again when the refund is saved. If the account owes less and no way back was given for the rest, the save is refused (`set_off_rest_needed`).
 - **Anything over what is owed** goes back the usual way: the gateway, by hand, or the wallet for PayPal money.
 - **Credit note.** The note is already on the customer's account, so nothing new is posted. All of it set off leaves the note's refund **Kept** (method `set_off`); part of it records `setOffINR` and refunds the rest.
 - **Cancel before any invoice.** Each payment's share is a voucher with how `set_off` and status **Kept**: nothing is printed as paid and no gateway is asked. It posts Dr Customer advances, Cr Sundry debtors under `refundVoucher:<id>`, in the same transaction as the shares, so a later invoice never takes the advance again. The cancellation email names only the money paid back.

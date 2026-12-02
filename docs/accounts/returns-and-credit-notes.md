@@ -3,7 +3,7 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card
 source_of_truth:
     - packages/contracts/src/returns.ts
@@ -44,8 +44,8 @@ A **price adjustment** is a credit note without goods: each line lowered by an a
 | Deadline (CGST Act s.34) | 30 November after the end of the invoice's financial year                                                                                                                                                                                                     |
 | One note, one invoice    | Several notes may quote one invoice; together they never give back more than it, in pieces or money                                                                                                                                                           |
 | Part of a line           | Each piece's share of the line; the last pieces take what is left, so the notes add up to the line exactly                                                                                                                                                    |
-| Delivery share           | ₹0 until the CA answers B7.3 ("free delivery" or "waits for the CA")                                                                                                                                                                                          |
-| Written-off pieces       | Not added back; Issue takes back their input tax (s.17(5)(h), decision D9), see Posting                                                                                                                                                                       |
+| Delivery share           | A delivery share line at ₹0: a return gives none of the delivery charge back                                                                                                                                                                                  |
+| Written-off pieces       | Not added back; Issue takes back their input tax (s.17(5)(h)), see Posting                                                                                                                                                                                    |
 | Fabric by the metre      | Return lines carry the invoice line's unit (`MTR`). Quantities stay in tenths of a metre; the order's returns card, the return page, the credit note page and the counter exchange show and take metres (2.3 typed is 23 kept), and the price reads per metre |
 
 ## Posting
@@ -56,16 +56,29 @@ A **price adjustment** is a credit note without goods: each line lowered by an a
 | Stock in hand (restocked and damaged pieces at cost)    | Cost of goods sold (the same)    |
 | Stock loss (written-off pieces' input tax)              | Input CGST and Input SGST        |
 
-The input tax line is a voucher of its own: each written-off piece's cost times the line's GST rate, split into CGST and SGST (purchases are taken as made within the State until the CA answers B7.6). Nothing is posted when no piece was written off. Cancel and debit notes post its opposite.
+The input tax line is a voucher of its own: each written-off piece's cost times the line's GST rate, split into CGST and SGST (purchases are taken as made within the State). Nothing is posted when no piece was written off. Cancel and debit notes post its opposite.
 
 Refund: debit Sundry debtors, credit Gateway clearing (gateway) or the chosen cash or bank ledger (by hand). A gateway refund uses our own reference, `CN` and the note's id in letters and digits only (at most 30, CCAvenue's limit), so a retry never refunds twice.
 
 A PayPal payment's share goes to the customer's wallet instead (Credit: Customer wallet balances). When the return
-wasn't the customer's choice (damaged on arrival, the wrong item, not as described) or the courier lost or damaged the
-parcel, the wallet also gets the PayPal mark-up that was in the order's foreign price: the PayPal share × the order's
-mark-up percent, debited to PayPal mark-up refunded (CA A2.10 (a)) on the same voucher (`CreditNote.refund.markupINR`).
-The credit note itself stays at the invoice value, so its GST doesn't move. Size or fit, a change of mind and other
-reasons keep the mark-up; this reason list follows wallet brief version 4, Q19 A, until the owner approves it.
+wasn't the customer's choice, the wallet also gets the PayPal mark-up that was in the order's foreign price: the PayPal
+share × the order's mark-up percent, debited to PayPal mark-up refunded on the same voucher
+(`CreditNote.refund.markupINR`). The credit note itself stays at the invoice value, so its GST doesn't move. The
+mark-up goes back for these:
+
+| Credit note                                               | Mark-up  |
+| --------------------------------------------------------- | -------- |
+| Goods returned: damaged on arrival                        | Refunded |
+| Goods returned: wrong item                                | Refunded |
+| Goods returned: not as described                          | Refunded |
+| Parcel lost or damaged by the courier (`lost_in_transit`) | Refunded |
+| Goods returned: size or fit                               | Kept     |
+| Goods returned: changed mind                              | Kept     |
+| Goods returned: other                                     | Kept     |
+| Price adjustment                                          | Kept     |
+| Parcel refused at the door (`undelivered`)                | Kept     |
+
+The rule is `markupBackOnCreditNote` in `packages/core-domain/src/wallet/wallet-rules.ts`. A refund popup shows the mark-up given back or kept, with the reason. A refund can also be set off against what a business account owes ([Refund vouchers](./refund-vouchers.md#set-off-against-unpaid-invoices)).
 
 A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
 
@@ -76,9 +89,9 @@ A business buyer's own account (Customers › the business) gets an entry for ea
 
 ## An extra charge on an earlier invoice
 
-A debit note also bills money charged after an invoice (Section 34(3); a supplementary invoice is a debit note in law). Today it carries a split order's extra delivery when the parcel sent separately has no new pieces to invoice, because they went on the first parcel's invoice. When the parcel does have new pieces, the extra delivery goes on that parcel's own invoice instead ([tax invoices](./tax-invoices.md)).
+A debit note also bills money charged after an invoice (Section 34(3); a supplementary invoice is a debit note in law). It carries a split order's extra delivery when the parcel sent separately has no new pieces to invoice, because they went on the first parcel's invoice. When the parcel does have new pieces, the extra delivery goes on that parcel's own invoice instead ([tax invoices](./tax-invoices.md)).
 
-- **Its line**: one delivery line, "Extra delivery charge", under the courier service code 996812, at the rate given (the parcel's goods' highest rate on that invoice until the CA answers D20.1; none on a bill of supply). The amount includes GST, as a delivery charge does, split CGST and SGST or IGST as the invoice is.
+- **Its line**: one delivery line, "Extra delivery charge", under the courier service code 996812, at the rate given (the parcel's goods' highest rate on that invoice; none on a bill of supply). The amount includes GST, as a delivery charge does, split CGST and SGST or IGST as the invoice is.
 - **Its posting**: as an invoice's, with no stock: the order's customer advance first, then Sundry debtors, against Sales and output GST. Its voucher (`debitNote:<id>`) counts in the order's advance, so a later invoice never uses the same money.
 - **One per parcel**: asked again for the same shipment, it returns the note already made. It runs in the caller's transaction (the dispatch), refuses an invoice of another order or a cancelled one, and is in the edit log as `debitNote.extraCharge`.
 - **In GSTR-1**: with the other debit notes (9B for a registered buyer, 9B unregistered for a large inter-State sale, otherwise netted into B2CS). In the HSN summary its line joins the invoices' delivery row (996812, no unit, no quantity); the credit note's delivery-share line does too.
@@ -91,7 +104,7 @@ The issued note's page shows its edit log: When, Who (with their role the first 
 
 ## One person edits a draft at a time
 
-A draft is held by the person editing it (document locks, decision D10). They keep it while they are active on the page; it is released when they leave or after 2 minutes without activity. Everyone else reads the draft under a banner naming the holder and their role, since when and how long ago they were last active, with Save and Issue switched off. They can:
+A draft is held by the person editing it (document locks). They keep it while they are active on the page; it is released when they leave or after 2 minutes without activity. Everyone else reads the draft under a banner naming the holder and their role, since when and how long ago they were last active, with Save and Issue switched off. They can:
 
 - **Ask them to release it**: the holder's page shows who asked and a Release it button.
 - **Take over** (super admin): logged with both names.

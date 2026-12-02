@@ -2,9 +2,9 @@
 title: Transactions and Generated Catalogue
 wide: true
 description: How atomic writes work, and how the database catalogue is generated.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -17,9 +17,12 @@ source_of_truth:
     - apps/api/src/orders/orders.service.ts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
-    - docs/engineering-live-context/saha-textile-technical-knowledgebase.mdx
+    - apps/api/src/orders-setup/document-numbers.service.ts
+    - apps/api/src/shop-checkout/shop-checkout.service.ts
+    - apps/api/src/ledger/ledger.service.ts
+    - apps/api/src/returns/returns.service.ts
+    - packages/adapters-db-mongo/src/repositories/orders-build.repository.ts
+    - packages/core-domain/src/ports/purchasing.repository.ts
 ---
 
 # Transactions and generated catalogue
@@ -34,7 +37,7 @@ A single-node replica set provides transactions, not high availability. Backups 
 
 ## How transactions work
 
-`TransactionManagerPort` describes an atomic unit of work without exposing a Mongoose `ClientSession`. `MongoTransactionManager` implements it. Nested calls join the outer session through `AsyncLocalStorage`.
+`TransactionManagerPort` describes an atomic unit of work without exposing a Mongoose `ClientSession`. `MongoTransactionManager` implements it with `withTransaction(work)`. Nested calls join the outer session through `AsyncLocalStorage`. The driver's own retry loop handles transient errors, so `work` may run more than once and must repeat safely in memory. An error thrown inside aborts the transaction and reaches the caller unchanged.
 
 ```mermaid
 sequenceDiagram
@@ -43,7 +46,7 @@ sequenceDiagram
     participant Session as Mongo session
     participant Repos as Session-aware repositories
 
-    UseCase->>UoW: execute(work)
+    UseCase->>UoW: withTransaction(work)
     UoW->>Session: withTransaction
     Session->>Repos: order/payment/inventory/cart/audit writes
     alt all succeed
@@ -57,30 +60,26 @@ sequenceDiagram
 
 ## Transactional workflows
 
-These workflows use transactions:
+Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                    | Records that commit together                       |
-| --------------------------- | -------------------------------------------------- |
-| Signup finalisation         | Customer, password credential, provider identity   |
-| Contact-change confirmation | Proof consumption, identifier change, audit record |
-| Order creation              | Order save, cart removal                           |
-| Customer soft delete        | Status change, provider release, audit record      |
-| Customer restore            | Status change, audit record                        |
-| Admin invite                | Invite, audit record                               |
-| Product save                | Product, variants, redirect for a changed address  |
-| Product discontinuation     | Product, redirect                                  |
-| Review moderation           | Review decision, product rating aggregate          |
-| Review edit by its author   | Review, rating aggregate when it was approved      |
+| Workflow                                  | Records that commit together                                                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Signup finalisation                       | Customer, password credential, provider identity                                            |
+| Contact-change confirmation               | Proof consumption, identifier change, audit record                                          |
+| Customer soft delete and restore          | Status change, provider release, audit record                                               |
+| Admin invite                              | Invite, audit record                                                                        |
+| Product save and discontinuation          | Product, variants, redirect for a changed address                                           |
+| Review moderation and edit                | Review decision, product rating aggregate                                                   |
+| Shop order placement                      | Order number, stock reservation, the order, the wallet spend and the order's updated totals |
+| Order creation by the older order route   | Order save, cart removal                                                                    |
+| Credit notes, returns and refund vouchers | Document number, stock put back, books voucher, the order's account and the document itself |
+| Payment disputes                          | The dispute, its books voucher, the wallet hold and the note on the order                   |
+| Posting a voucher by hand                 | The voucher with its lines, and deletion of the draft it was posted from                    |
+| Stock transfers                           | Document number, the transfer, its log entry and the stock and voucher steps of each stage  |
 
-### Planned workflows
+Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
-These need transactions when they are built:
-
-- Guest-to-user cart merge.
-- Order placement with payment attempt, stock and audit records.
-- A verified payment callback.
-- Purchase-invoice posting.
-- Returns and refunds.
+The repositories for legal pages, document formats, shipping rule sets and page layouts open their own transaction when a change touches several documents, such as making one version active and ending the previous one.
 
 Do not wrap external network calls inside a database transaction. Use durable state, provider idempotency and reconciliation around the local changes.
 
@@ -96,14 +95,14 @@ Do not wrap external network calls inside a database transaction. Use durable st
 
 ## Document numbering
 
-Order, tax-invoice and purchase-invoice numbering policy is an open business decision. Before you build it, the decision log must define:
+Document numbers come from `DocumentNumbersService`, with the format of each series kept in the `orders.numbering` site setting (Settings › Document numbers).
 
-- Financial-year reset or perpetual mode.
-- Company code, separators and padding.
-- Gapless policy and cancellation handling.
-- Separate sequences for each document type.
-
-Business periods use India financial-year boundaries in IST. Stored timestamps are UTC. `OrdersService` generates an interim order number from the date and a random suffix.
+- `sequences` holds one counter per series and period, with `_id` `<series>:<period>`. The period is the financial year for a series that resets each year, and `all` otherwise. A series can also keep a separate counter per GST registration.
+- `NumberAllocatorPort.next` takes the next number inside the caller's transaction, so a draft or a failed save never uses a number up. `peek` shows the next number without taking it.
+- The first number a series issues locks its format.
+- Order numbers use `ST-YYMM-NNNNNN` by default: the IST year and month, then random digits. Uniqueness is the order's unique index, and the caller retries on a clash. Sequenced and random-group formats exist too. Parcel, return and payment-request numbers are children of the order number.
+- Business periods use India financial-year boundaries in IST. Stored timestamps are UTC.
+- Accounting and order history is never deleted to keep numbering gapless. A document is cancelled or voided with an audit state.
 
 ## Migration discipline
 
@@ -122,7 +121,7 @@ A Mongoose schema edit does not migrate existing documents.
 
 ## Generated catalogue
 
-The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator imports every exported Mongoose model without opening a connection, and lists fields, defaults, enums, select rules and indexes. Paths with a `Mixed` shape are marked temporary. Credential, PIN, token, code, state, nonce and private-contact fields are named but excluded from synthetic examples.
+The portal publishes a source-only database reference, the Schema Observatory, at `/database/catalogue/`. The generator imports the Mongoose models named in `scripts/generate-catalogue.ts` without opening a connection, and lists fields, defaults, enums, select rules and indexes. Paths with a `Mixed` shape are marked temporary. Credential, PIN, token, code, state, nonce and private-contact fields are named but excluded from synthetic examples.
 
 Regenerate it with:
 
@@ -186,5 +185,7 @@ A backup that has never been restored is not a recovery plan.
 
 ## Limitations
 
-- Cart merge and stock moves do not use transactions.
+- Stock moves made by `applyDelta` rely on one conditional update, not on a transaction.
+- The generator lists 61 models. The accounts families (books, tax documents, banking and cash, payroll, locations, wallet, disputes and Insights) are not in it.
 - Generated pages do not show DTO mappings, migration history or retention rules.
+- Merging a guest cart into a customer's cart at sign-in does not use a transaction.

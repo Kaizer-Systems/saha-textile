@@ -3,9 +3,9 @@ title: Security, Sessions, and Authorization
 wide: true
 description: Authentication, cookie sessions, CSRF, authorization and identity flows.
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -15,9 +15,11 @@ source_of_truth:
     - apps/api/src/cart/cart.controller.ts
     - apps/api/src/common/cookies.ts
     - apps/api/src/common/csrf.guard.ts
+    - apps/api/src/common/cookie-audience.guard.ts
     - apps/api/src/infra/argon2-jwt.auth.ts
     - apps/api/src/config/app-config.ts
-    - apps/api/.env.example
+    - apps/api/src/shop-checkout/payment-callbacks.controller.ts
+    - packages/core-domain/src/auth
     - packages/adapters-db-mongo/src/models/customer.model.ts
     - packages/adapters-db-mongo/src/models/admin-user.model.ts
     - packages/adapters-db-mongo/src/models/auth-session.model.ts
@@ -25,13 +27,12 @@ source_of_truth:
     - packages/adapters-db-mongo/src/models/auth-token.model.ts
     - packages/adapters-db-mongo/src/models/auth-rate-limit.model.ts
     - packages/adapters-db-mongo/src/repositories/auth.repository.ts
-    - packages/adapters-db-mongo/test/auth-persistence.test.ts
     - packages/contracts/src/auth.ts
     - packages/contracts/src/auth-internal.ts
     - packages/contracts/src/admin-auth.ts
     - packages/contracts/src/session.ts
-    - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - packages/contracts/src/audit.ts
+    - packages/contracts/src/permission.ts
 ---
 
 # Security, sessions, and authorization
@@ -142,13 +143,13 @@ Never use `GET` for a state-changing operation.
 
 ## Audience and privilege separation
 
-| Actor            | Audience        | Allowed surface                                       |
-| ---------------- | --------------- | ----------------------------------------------------- |
-| Guest cart owner | None            | Its own cart and public catalogue actions             |
-| Customer         | `storefront`    | Own account, cart, orders and permitted public writes |
-| Staff or admin   | `admin`         | Admin routes permitted by role and permission         |
-| Provider webhook | Signature-based | One verified callback capability                      |
-| Internal job     | Internal        | A narrow scheduled capability                         |
+| Actor            | Audience                     | Allowed surface                                       |
+| ---------------- | ---------------------------- | ----------------------------------------------------- |
+| Guest cart owner | None                         | Its own cart and public catalogue actions             |
+| Customer         | `storefront`                 | Own account, cart, orders and permitted public writes |
+| Staff or admin   | `admin`                      | Admin routes permitted by role and permission         |
+| Payment gateway  | Signature or gateway enquiry | The payment callback routes under `/payments`         |
+| Internal job     | Internal                     | A narrow scheduled capability                         |
 
 Customers and operators are separate populations in separate collections, `customers` and `adminUsers`. An admin session never becomes customer authority, and a storefront session never authorizes an admin route.
 
@@ -218,7 +219,7 @@ Whether an identifier has an account is disclosed only after control of it is pr
 - After a signup code for email or phone. The person can then sign in directly through `signup/sign-in-existing`, which allows active accounts only and attaches nothing from the signup.
 - At the provider callback for an address Google proved. The person is offered a one-time code instead, because `email_verified` alone is never accepted as sign-in proof.
 
-Meta proves nothing about its address, so a Facebook signup finds out through the email code. Accounts are never linked on a matching address. The owner signs in and connects the provider behind step-up.
+Meta proves nothing about its address, so a Facebook signup finds out through the email code. Accounts are never linked on a matching address. The account holder signs in and connects the provider behind step-up.
 
 ### Sign-in and account changes
 
@@ -254,7 +255,7 @@ After the commit, the service revokes what could still reach the account. Each s
 
 A restore puts back the status recorded at delete time. A customer deleted before that status was recorded comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
 
-A restore is refused with `customer_identifier_taken` when another live customer now holds the email or phone. The message names which one. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
+A restore is refused with `customer_identifier_taken` when another live customer holds the email or phone. The message names which one. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
 
 ## Admin identity
 
@@ -322,6 +323,10 @@ In local development `OTP_LOCAL_FIXED_CODE` can fix the code. It is refused in p
 
 A connected Gmail mailbox's refresh token is encrypted with `MAILBOX_TOKEN_KEY` before it is stored, and it never appears in a request, a response or a log. Only mailboxes on `MAILBOX_DOMAIN` can be connected. An operator opens a mailbox only when its access list names them; `mailbox.manage` changes those lists.
 
+## Key rotation
+
+The API accepts the previous access, refresh and CSRF signing secrets and the previous mailbox token key for 30 days after a planned key change (`JWT_ACCESS_SECRET_PREVIOUS`, `JWT_REFRESH_SECRET_PREVIOUS`, `CSRF_SECRET_PREVIOUS`, `MAILBOX_TOKEN_KEY_PREVIOUS`), so nobody is signed out. New tokens always use the current key. After a leak the previous values are left blank, and everyone is signed out. `GET /auth/admin/session-notice` tells the sign-in page when this browser was signed out that way, so the page can say so.
+
 ## Secrets at startup
 
 A strict deployment refuses to start with unsafe secrets or settings. See [Deployment hardening](./composition-and-adapters#deployment-hardening).
@@ -344,10 +349,10 @@ A strict deployment refuses to start with unsafe secrets or settings. See [Deplo
 
 ## Audit records
 
-Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, `catalog_admin` for five, and `books` for eight (every change to the books: vouchers, ledgers and month locks). Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
+Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, `catalog_admin` for five, and `books` for eight (every change to the books: vouchers, ledgers and month locks). Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes, and `GET /admin/audit-logs/people`, which lists everyone who can appear in the trail by name. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
 
 ## Limitations
 
 - Pending-intent continuation is partial: a guest's stock-alert request replays after sign-in and a guest's saved hearts merge into the account, while checkout intent does not.
-- `POST /orders` has no idempotency key.
-- Hosted access to the developer portal is not designed yet.
+- `POST /orders` has no idempotency key. The shop's checkout (`POST /storefront/checkout/place`) takes one.
+- The API provides no sign-in for the developer portal.

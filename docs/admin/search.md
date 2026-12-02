@@ -4,7 +4,7 @@ wide: true
 description: How the header search finds admin pages, tabs and Brand Kit sections, how results are matched and ranked, and how to add a new page to it.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/core/admin-search/admin-search.ts
     - apps/admin/src/app/layout/header/widgets/search
@@ -15,16 +15,16 @@ source_of_truth:
 
 # Admin search
 
-The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has about fifty places, so a list built from the menu answers instantly and needs no API call. Product search is separate and stays on Meilisearch; see [Storefront Search](../storefront/search.md).
+The search box in the admin header finds places in the admin: menu pages, the tabs inside Storefront settings, and the sections of the Brand Kit. It runs entirely in the browser. The admin has more than a hundred places, so a list built from the menu answers instantly and needs no API call. Product search is separate and stays on Meilisearch; see [Storefront Search](../storefront/search.md).
 
 ## What it lists
 
 `searchEntries()` in `core/admin-search/admin-search.ts` builds the list from two sources:
 
-| Source                              | Entries                                                                                                                                  |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `shared/data/menu.ts` (the sidebar) | Every menu row with a path, with its parent rows as the trail and the parent's icon                                                      |
-| `SECTIONS` in `admin-search.ts`     | Storefront settings › Search, YouTube and Sharing; Brand Kit logo, phone logo, admin logos, sharing and profiles, and admin theme colour |
+| Source                              | Entries                                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shared/data/menu.ts` (the sidebar) | Every menu row with a path, with its parent rows as the trail and the parent's icon                                                                    |
+| `SECTIONS` in `admin-search.ts`     | Storefront settings › Search, YouTube and Sharing; Brand Kit full logo, phone logo and icon, admin logos, sharing and profiles, and admin theme colour |
 
 Each entry has an `id` (the path with `/` and `-` turned into `_`, such as `setting_brand`), a title key, the trail keys above it, an icon, extra search words and the permission codes that open it.
 

@@ -1,11 +1,11 @@
 ---
 title: Schema Nebula
-description: Interactive map of existing and planned MongoDB collections and their relationships.
+description: Interactive map of MongoDB collections, with solid and planned stars, and their relationships.
 slug: /database/schema-nebula
 wide: true
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 search_keywords: 'schema nebula collections database mongodb star map models ghosts graph relationships bounded context DEC'
 source_of_truth:
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -22,7 +22,6 @@ source_of_truth:
     - packages/adapters-db-mongo/test/rbac-persistence.test.ts
     - packages/contracts/src/notification.ts
     - packages/contracts/src/stock-alert.ts
-    - packages/contracts/src/stock-alert.ts
     - docs/_data/portal-manifest.json
     - docs/_data/instruments/schema-nebula.json
     - apps/developer-portal/plugins/portal-data/compiler.js
@@ -38,7 +37,7 @@ import { SchemaNebula } from '@site/src/components/SchemaNebula';
 
 ## How to read the map
 
-Schema Nebula is an interactive map of the MongoDB collections in the platform design. Each star is one physical collection. The map is not a live database browser, and it does not show data.
+Schema Nebula is an interactive map of the MongoDB collections in the platform design. Each star is one physical collection, and one collection is one star. The map is not a live database browser, and it does not show data.
 
 | Signal             | Meaning                                                |
 | ------------------ | ------------------------------------------------------ |
@@ -49,7 +48,9 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-`authRateLimits`, `pendingSignups` and `pendingContactChanges` are short-lived runtime collections and do not appear on the map.
+The map has 196 stars: 179 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll. Business Insights collections (`insightSettings`, `insightNotes`, `insightCharts`, `insightBoards`) sit with `analyticsDailyAggregates`, whose grains are `site`, `product`, `variant`, `category`, `search_query`, `currency`, `gateway`, `sales` and `returns`.
+
+Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `storageReservations` and `mailboxOutbox`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 
 ## Controls
 
@@ -62,7 +63,9 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 
 ## How the data is maintained
 
-The collection list is in `docs/_data/instruments/schema-nebula.json`. The portal build compares it with the model files in `packages/adapters-db-mongo/src/models`, the collection references, the open decision register and the page metadata. Adding or removing a model without updating the file fails the build.
+The collection list is in `docs/_data/instruments/schema-nebula.json`. Each node names its cluster, its purpose, the model file that holds it (`currentModel`, for solid stars) and the collections it references by id. The portal build compares the list with the model files in `packages/adapters-db-mongo/src/models`, the collection references, the decision register and the page metadata. It fails when a model file has no node, when a node names a missing model file, or when the counts in `apps/developer-portal/plugins/portal-data/compiler.js` differ from the file.
+
+To add a collection, add its model, its name in `collection-names.ts`, a node in the data file, and (when the model shares a file with others) its entry in the compiler's `SCHEMA_NEBULA_GROUPED_MODEL_FILES`. Then update `SCHEMA_NEBULA_NODE_COUNT` and `SCHEMA_NEBULA_EXISTING_MODEL_COUNT` in the compiler and the count in `packages/adapters-db-mongo/test/collection-names.test.ts`. That test fails when a collection has a model but no node, unless it is listed as runtime-only or in `GRAPH_RECONCILIATION_OWED`.
 
 ## Related pages
 

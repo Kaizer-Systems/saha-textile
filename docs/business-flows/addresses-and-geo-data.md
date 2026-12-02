@@ -3,21 +3,37 @@ title: Addresses and Country Data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-20'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
+    - apps/api/src/addresses/address-book.controller.ts
+    - apps/api/src/addresses/address-book.service.ts
+    - apps/api/src/geo/geo.controller.ts
     - packages/adapters-geo/src/geo-data.adapter.ts
     - scripts/geo/build.mjs
     - scripts/geo/upload.mjs
     - apps/api/src/geo/geo.module.ts
     - .github/workflows/geo-refresh.yml
-    - docs/engineering-live-context/owner-decisions-log.mdx
 ---
 
 # Addresses and country data
 
-Every address form (the shop account, the admin customer page and both checkouts) checks an address against its country: the chosen country limits the State list and sets the phone code, which can still be changed for the phone only. A mobile number is required, 10 digits in India and the country's own lengths abroad. In India the PIN code fills the city and State and the State must match it, once the PIN directory is loaded.
+Every address form (the shop account, the admin customer page and both checkouts) checks an address against its country: the chosen country limits the State list and sets the phone code, which can still be changed for the phone only. A mobile number is required, 10 digits in India and the country's own lengths abroad. In India the PIN code fills the city and State and the State must match it when the PIN directory is loaded. Names and address lines start each word with a capital.
+
+## Saved addresses
+
+`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The State's name and GST code come from the country data, never from the form.
+
+| Route                                                      | Who                          | What                                                      |
+| ---------------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
+| `POST /storefront/account/address-book`                    | The signed-in customer       | Saves a named address (`label`, `isDefault`).             |
+| `PUT /storefront/account/address-book/:addressId`          | The signed-in customer       | Replaces every field of one saved address, checked again. |
+| `GET`, `PATCH`, `DELETE /storefront/account/addresses`     | The signed-in customer       | Lists, patches and removes saved addresses.               |
+| `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
+| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one of a customer's addresses.                   |
+
+There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
 
 ## Where the data comes from
 

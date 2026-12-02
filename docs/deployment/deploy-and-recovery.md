@@ -1,9 +1,9 @@
 ---
 title: Deploy and Recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
-status: scaffolded
+status: implemented
 audience: [operator, backend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -11,6 +11,9 @@ source_of_truth:
     - docker/production/bin/rollback.sh
     - docker/production/bin/backup.sh
     - docker/production/bin/restore.sh
+    - docker/production/bin/receive-release.sh
+    - docker/production/bin/observe.sh
+    - .github/workflows/deploy.yml
     - docker/production/required-secrets.txt
     - scripts/production-proof.sh
     - scripts/build-fallback-pages.mjs
@@ -37,32 +40,36 @@ The scripts in `docker/production/bin/` deploy, roll back, back up and restore o
 ├── current -> releases/<id>
 ├── previous -> releases/<id>
 ├── certs/                 Origin Certificate, Origin CA root, origin pull certificate
+├── data-secrets/          the six files the database, Redis and search containers read
 ├── edge/                  the files the running Nginx reads
 └── status/last-backup
 ```
 
-Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk.
+Each release keeps its own secrets and public config, so a rollback returns to the settings that release ran with. The newest three releases and their images stay on disk. `data-secrets/` sits beside the releases, because the database, Redis and search containers keep running from one release to the next and Compose never re-reads a running container's mounts.
 
 ## Deploy
 
-`bin/deploy.sh <release-folder>` runs these steps. Every step is safe to repeat.
+The deploy workflow ships the release folder through the Cloudflare tunnel to the `deploy` user, whose key can run only `bin/receive-release.sh`. That script signs in to GHCR with the job's own token, runs `bin/deploy.sh <release-folder>` and signs out. `deploy.sh` runs these steps, and every step is safe to repeat.
 
-1. Check the release: images pinned by digest, every required name present, certificates in place, and the CCAvenue host allowed by the storefront's CSP.
-2. In production, take an encrypted backup.
-3. Pull the images.
-4. Render the public `config.json` files.
-5. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
-6. Start the replica set once, and keep the API's database user in step with its password.
-7. Read Meilisearch's Default Admin API Key with the master key, so it is never stored as a separate secret.
-8. Run the [release steps](./release-steps.md), `node dist/release-steps.js`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
+1. Check the release: images pinned by digest, every required name present, certificates in place, and the CCAvenue host allowed by the storefront's CSP. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
+2. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
+3. In production, take an encrypted backup.
+4. Pull the images by digest.
+5. Render the public `config.json` files.
+6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
+7. When the release rotates secrets, change each running service (see Rotation below).
+8. Start the replica set once, and keep the API's database user in step with its password.
+9. Read Meilisearch's Default Admin API Key with the master key, so it is never stored as a separate secret.
+10. Run the [release steps](./release-steps.md), `node dist/release-steps.js`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
     - **System roles and permissions:** first-run setup adds the administrator role, currencies and notification templates when missing and leaves existing rows alone. Then a check confirms that the Administrator role holds every permission code.
     - **Database indexes:** compared with the models and rebuilt where they differ.
     - **Data migrations:** each listed migration runs once and is recorded in `releaseMigrations`.
     - **Search index:** settings and search words are applied. The index is built only when the search version rises: `products_v<N>` is built beside the live one, the deploy waits on the engine's own progress, and changes saved during the build are replayed into it. If search is down and the version is unchanged, this step is skipped and the release goes ahead; product changes wait in the search change queue until search returns.
-9. Swap the apps side by side.
-10. Install the back-in-a-moment pages, with the shop's name and logo.
-11. Check that MongoDB and Redis are up (search may read `degraded`) and that both `config.json` files parse and name the right API.
-12. Mark the release as current.
+11. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
+12. Swap the apps side by side.
+13. Install the back-in-a-moment pages, with the shop's name and logo.
+14. Check that MongoDB and Redis are up (search may read `degraded`) and that both `config.json` files parse and name the right API.
+15. Mark the release as current.
 
 ### Side-by-side swap
 
@@ -99,7 +106,7 @@ The proof sends requests continuously during a deploy, a failed deploy and a rol
 
 ### When a deploy fails
 
-A new container that never becomes healthy is removed and the old one keeps serving. If a later step fails, the previous release is swapped back. The workflow run shows the failure, and the logs stay on the droplet.
+A new container that never becomes healthy is removed and the old one keeps serving. If a later step fails, the previous release is swapped back, with the server's own certificates and data-service files if the release replaced them. The workflow run shows the failure and prints step names only; the container logs stay on the droplet, because the repository is public and anyone signed in to GitHub can read Actions logs.
 
 An API started with unsafe settings exits with code 1 and a list of the problems, naming variables and never values.
 
@@ -127,7 +134,9 @@ docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | h
 
 ## Rollback
 
-`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login.
+`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. After a leak, deploy a fix instead.
+
+From GitHub or the Release Console, run the deploy workflow with `action: rollback`: it sends the server the single line `rollback`, and the live release's `bin/rollback.sh` does the swap. Every live release is also tagged `<environment>-<release id>`, so an older version can be deployed again.
 
 ## Secrets
 
@@ -144,9 +153,11 @@ docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | h
 
 Files mount read-only into the containers that need them, so values never appear in `docker inspect`. The storefront and admin receive no secrets.
 
-**Rotation:** create the new value, update the GitHub secret, deploy, check, revoke the old value. `CSRF_SECRET` also protects refresh tokens, guest carts and one-time codes, so rotating it signs everyone out; rotate it only after a leak.
+The values come from the environment's Infisical project (`/api`, `/backup`, `/infrastructure` and `/deployment` folders). The deploy job writes them into the release folder, so a release carries its own copy.
 
-**Master copy:** GitHub cannot show a stored secret again, so a copy lives in the operator's password manager. The backup private key also has a second copy, because backups are unreadable without it.
+**Rotation:** put the new value in Infisical, deploy, check, revoke the old value. For the six data-service files (the database's app and administrator passwords, its keyfile, the Redis password and the search master key), start the deploy with `rotate` (and `restart_database` to use a new keyfile at once). The deploy changes each running service before the switch, keeps the old copies in `<release>/data-secrets-before/` until the release is live, and puts everything back on a failure. Without `rotate`, a release whose values differ is refused. The database administrator's name cannot change on a running database. After a planned change of a sign-in, CSRF or mailbox key, the previous value stays set as `<NAME>_PREVIOUS` for 30 days (`pnpm secrets:rotate`), so nobody is signed out. `CSRF_SECRET` also protects refresh tokens, guest carts and one-time codes, so rotating it after a leak signs everyone out.
+
+**Master copy:** Infisical is the source, and a copy of each environment's secrets lives in the operator's password manager. The backup private key also has a second copy, because backups are unreadable without it.
 
 ## Backups
 
@@ -182,7 +193,12 @@ It refuses without the confirmation, replaces the shop database, then rebuilds t
 | Backups                 | The last backup time, read by the worker, which emails when it is too old |
 | Logs                    | Docker's own logs on the droplet, read over SSH                           |
 
-A super admin screen in the admin app will show the droplet metrics, with a switcher and a comparison view when there is more than one droplet, and the pending patches with a reboot button that needs the operator's PIN.
+The Release Console shows the servers (**Run › Servers**) and the logs and database figures. It reads each server through the read-only `observer` login, whose key can run only `bin/observe.sh` (`containers`, `logs`, `releases`, `disk`), and through the API's read-only `/ops` address, so it needs no agent and no open port. The admin application has no server screens.
+
+## Copying data between environments
+
+- `pnpm db:copy -- --from <local|stack|development|staging> --to <stack|development|staging|production>` reports each side's collections and documents. `--apply --confirm <destination database>` copies the shop database. Production is never a source and this computer's own database is never a destination. Users are not copied, so the destination keeps its own logins.
+- `pnpm spaces:copy -- --from <bucket> --to <bucket>` reports what a copy would do; `--apply` does it, and a production bucket also needs `--confirm <its name>`. Nothing in the destination is deleted.
 
 ## Related pages
 

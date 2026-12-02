@@ -1,10 +1,10 @@
 ---
 title: CCAvenue
 slug: /payments/ccavenue
-description: "The INR gateway role: HDFC's documentation and the calls this project will make."
-status: scaffolded
+description: "The INR gateway role: HDFC's documentation and the calls this project makes."
+status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-12-02'
 search_keywords: CCAvenue HDFC VAS K R MARKETING ONLINE integration kit non-seamless initiateTransaction encResp orderStatusTracker refundOrder DoWebTrans working key access code
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts
@@ -14,8 +14,8 @@ source_of_truth:
     - docs/business-flows/payment-and-order-lifecycle.md
     - docs/api/route-inventory.md
     - docs/engineering-live-context/environment-variables.mdx
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
+    - packages/core-domain/src/ledger/gateway-clearing.ts
+    - apps/api/src/shop-checkout/payment-callbacks.controller.ts
 ---
 
 # CCAvenue
@@ -42,7 +42,7 @@ This page has two sections. **Section 1** is what HDFC and CCAvenue provided, tr
 
 Every CCAvenue document says the same three values come from the CCAvenue **M.A.R.S** account, **Settings → API Keys**:
 
-| Value                               | Used for                                                     | Where it will live in this project          |
+| Value                               | Used for                                                     | Where it lives in this project              |
 | ----------------------------------- | ------------------------------------------------------------ | ------------------------------------------- |
 | Merchant ID                         | `merchant_id` inside the encrypted transaction request       | `CCAVENUE_MERCHANT_ID` (server env)         |
 | Access Code                         | Sent in clear beside every encrypted payload (`access_code`) | `CCAVENUE_ACCESS_CODE` (server env)         |
@@ -125,9 +125,9 @@ HDFC PG Helpdesk answered these points in writing. They apply to CCAvenue accoun
 
 ## 2. Endpoints we use
 
-**Status: built and called, never run against CCAvenue.** `CcavenuePaymentGateway` (`packages/adapters-payments`) implements `PaymentGatewayPort` (`packages/core-domain/src/ports/payment-gateway.port.ts`), and the API binds it to the `INR_PAYMENT_GATEWAY` token. The shop checkout's Pay (`POST /storefront/checkout/place`), the return and order status echo routes (`POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify`), the shop's return page, **Check payment status** and the minute-by-minute sweep call it, and the admin's rupee payment requests use its quick invoice (`generateQuickInvoice`, read back with `invoiceList`). None of these calls has been made against CCAvenue's test system; see [Limitations](#limitations). The design around them is in [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
+**Status: implemented; not run against CCAvenue's test system.** `CcavenuePaymentGateway` (`packages/adapters-payments`) implements `PaymentGatewayPort` (`packages/core-domain/src/ports/payment-gateway.port.ts`), and the API binds it to the `INR_PAYMENT_GATEWAY` token. The shop checkout's Pay (`POST /storefront/checkout/place`), the return and order status echo routes (`POST /payments/ccavenue/return`, `POST /payments/ccavenue/notify`), the shop's return page, **Check payment status** and the minute-by-minute sweep call it, and the admin's rupee payment requests use its quick invoice (`generateQuickInvoice`, read back with `invoiceList`). No call has been made against CCAvenue's test system; see [Limitations](#limitations). The design around them is in [Payment and order lifecycle](/business-flows/payment-and-order-lifecycle) and [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#paying-at-the-shop).
 
-Each entry follows the record that [Route inventory § Adding a route](/api/route-inventory#adding-a-route) requires before a route is built: owner and actor, method and path, authentication, request and response contracts, idempotency, side effects, and the tests that will prove it. The callback route will appear in OpenAPI and [Scalar](/api/openapi-and-scalar) like every other route. This page is the vendor-side reference.
+Each entry follows the record that [Route inventory § Adding a route](/api/route-inventory#adding-a-route) requires for a route: actor, method and path, authentication, request and response contracts, idempotency, side effects, and tests. The callback routes appear in OpenAPI and [Scalar](/api/openapi-and-scalar) like every other route. This page is the vendor-side reference.
 
 ### Summary
 
@@ -136,7 +136,7 @@ Each entry follows the record that [Route inventory § Adding a route](/api/rout
 | 1   | Browser → CCAvenue       | `POST` | `/transaction/transaction.do?command=initiateTransaction`       | `createPayment`      | Called by Pay                                                 |
 | 2   | CCAvenue → browser → API | `POST` | Our `redirect_url` / `cancel_url` receives `encResp`, `orderNo` | `verifyCallback`     | Called by the return and echo routes                          |
 | 3   | API → CCAvenue (S2S)     | `POST` | `/apis/servlet/DoWebTrans` `command=orderStatusTracker`         | `fetchPaymentStatus` | Called by the return page, Check payment status and the sweep |
-| 4   | API → CCAvenue (S2S)     | `POST` | `/apis/servlet/DoWebTrans` `command=refundOrder`                | `refundPayment`      | Called by the shop's automatic full refunds                   |
+| 4   | API → CCAvenue (S2S)     | `POST` | `/apis/servlet/DoWebTrans` `command=refundOrder`                | `refundPayment`      | Called by refund vouchers and credit-note refunds             |
 | 5   | API → CCAvenue (S2S)     | `POST` | `/apis/servlet/DoWebTrans` `command=getRefundDetails`           | `fetchRefunds`       | Built; no route calls it                                      |
 
 Calls not planned are listed at the end of this section with the reason.
@@ -260,13 +260,13 @@ status=0&enc_response=<hex>&enc_error_code=
 
 | Field             | Value                                                                                                                                                                                                                                                          |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Actor             | Payment/refund context; an admin with refund permission, through the API. No refund permission or route exists yet.                                                                                                                                            |
+| Actor             | Payment/refund context; the API, when a refund voucher or a credit-note refund of a CCAvenue payment is saved.                                                                                                                                                 |
 | Method / URL      | Same `DoWebTrans` endpoint as call 3, `command=refundOrder`.                                                                                                                                                                                                   |
 | Authentication    | As call 3.                                                                                                                                                                                                                                                     |
 | Request contract  | Encrypted JSON `reference_no`, `refund_amount` (full or partial), `refund_ref_no` (ours, AlphaNumeric (30), unique). More than one partial refund on a transaction needs the account setting described in [Account settings](#account-settings-and-behaviour). |
 | Response contract | Decrypted `refund_status` (0 success, 1 failure), `reason`, `error_code`. Follow-up state through `getRefundDetails` (TS-REFC, TS-REFA, TS-REFF, TS-REFD).                                                                                                     |
 | Idempotency       | `refund_ref_no` is our idempotency handle; 51309 "Ensure that merchant reference number parameter is not repeated", 51311/51328 "Multiple refunds not allowed".                                                                                                |
-| Where it is used  | `refundPayment` returns `outcome`: `accepted`, `duplicate` (51309) or `refused`. A timeout leaves the outcome unknown, so read call 5 before trying again. No refund route or permission exists.                                                               |
+| Where it is used  | `refundPayment` returns `outcome`: `accepted`, `duplicate` (51309) or `refused`. A timeout leaves the outcome unknown, so read call 5 before trying again.                                                                                                     |
 | Tests             | `gateway-merchant-api.test.ts`: success, each refusal code, and a repeated `refund_ref_no` reported as `duplicate`.                                                                                                                                            |
 
 Encrypted JSON (sample from the merchant API guide):
@@ -299,7 +299,7 @@ Decrypted responses:
 
 ### How CCAvenue's values map
 
-Amounts become whole paise, parsed without floating-point arithmetic. Anything not listed below becomes `review`, so a status CCAvenue adds later can never read as paid.
+Amounts become whole paise, parsed without floating-point arithmetic. Anything not listed below becomes `review`, so a status CCAvenue adds can never read as paid.
 
 | `PaymentState` | Callback `order_status`   | Status API `order_status`                       |
 | -------------- | ------------------------- | ----------------------------------------------- |
@@ -329,13 +329,13 @@ A decrypted callback is not URL-encoded, so text a customer types on the billing
 | 6     | Receipt generation  | `PaymentReport` carries the order, amount and reference                                                                                    | Build receipts from the stored attempt, never from the callback |
 | 7     | SSL (seamless only) | Hosts and the return address must be https                                                                                                 | A valid certificate on the return host                          |
 
-### Not planned
+### Not used
 
 | Call                                                                                                               | Why not                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `confirmOrder`, `cancelOrder`, `getPendingOrders`                                                                  | The integration requires an account with auto-confirm enabled, which confirms successful orders without a call. On an account without it, unconfirmed orders auto-cancel and are never settled, and these calls would move into section 2. |
 | [Dynamic Event Notification](/payments/ccavenue/dynamic-event-notification) posts other than the order status echo | They carry payment-option and reconciliation news, not our payments. The order status echo is handled by `POST /payments/ccavenue/notify`, read like the return and checked by the status enquiry.                                         |
-| `orderLookup`, `getSettlementDetails`, `payoutSummary`, `payIdDetails`, consolidate calls                          | Reconciliation and finance reporting. Not part of the first payment integration.                                                                                                                                                           |
+| `orderLookup`, `getSettlementDetails`, `payoutSummary`, `payIdDetails`, consolidate calls                          | Reconciliation and finance reporting. The adapter does not call them.                                                                                                                                                                      |
 | Customer vault calls, `addCustomerPaymentOption`                                                                   | Card storage; `addCustomerPaymentOption` posts a card number from the merchant server.                                                                                                                                                     |
 | Invoice calls other than `generateQuickInvoice` and `invoiceList`, `updateMerchantParams`, `updateBillingDetails`  | Payment requests need only a quick invoice and its status.                                                                                                                                                                                 |
 | Custom checkout form, Direct Connect (`initiatePayloadTransaction`)                                                | Card data would touch our servers.                                                                                                                                                                                                         |
@@ -353,16 +353,16 @@ A deploy swaps old and new copies side by side, so it causes no gap ([Deploys wi
 
 Neither the documents nor HDFC's answers settle this.
 
-1. **STRING format.** The kit revision documents XML and JSON only, but its ASP.NET sample still sends `request_type=STRING`. Only JSON is planned here.
+1. **STRING format.** The kit revision documents XML and JSON only, but its ASP.NET sample still sends `request_type=STRING`. Only JSON is used here.
 
 ## Limitations
 
-- Nothing here has run against CCAvenue. The encryption matches OpenSSL and the transcribed kit scheme, using a generated key, and the reply shapes come from the printed samples. The first test transaction may show differences.
+- No call has run against CCAvenue. The encryption matches OpenSSL and the transcribed kit scheme, using a generated key, and the reply shapes come from the printed samples. A test transaction may show differences.
 - Testing against CCAvenue needs the test Merchant ID, Access Code and Working Key, and the site's URL registered on the test account. On an account with Ignore IP and URL, no IP is registered, and the test can run from a developer machine.
 - A paid callback that meets a "no record" status answer (51419, 51313, 51308) goes to `review`. HDFC states that the Status API can answer "record not found" for a while before the bank shares a transaction's records, so a genuine payment can wait for an operator instead of settling automatically.
 - The status map reads a Status API `Initiated` as `pending`, while HDFC describes `Initiated` as final with a failed outcome. An abandoned attempt therefore stays `pending`, and the sweep keeps asking about it for two days, instead of reading as failed.
 - Without the CCAvenue keys the shop keeps Pay off for rupees (`noGateway`) with the checkout's "Online payment isn't open yet" notice in the Payment box, the worklist's Setup to finish tab says the CCAvenue keys are not set for this environment, and the admin can't request a rupee payment online.
-- Without a bank in Settings › Payment method › CCAvenue › **Pays into** (brief 26 revision 8) the shop does the same, and Setup to finish asks for the bank. CCAvenue's money waits in its own **CCAvenue clearing** ledger (role `gateway_clearing_ccavenue`). **Charges we expect** holds the agreed charge for cards, UPI, net banking and wallets (a percentage, a flat amount or both, with GST on it); a payment whose way of paying isn't recorded is expected at the card rate.
+- Without a bank in Settings › Payment methods › CCAvenue › **Pays into** the shop does the same, and Setup to finish asks for the bank. CCAvenue's money waits in its own **CCAvenue clearing** ledger (role `gateway_clearing_ccavenue`). **Charges we expect** holds the agreed charge for cards, UPI, net banking and wallets (a percentage, a flat amount or both, with GST on it); a payment whose way of paying isn't recorded is expected at the card rate.
 - The sweep asks again about attempts left `pending` (2, 5, 10, 15, 30 and 60 minutes after Pay, then hourly for two days), so a return lost during a reboot or crash settles by itself.
 - The cipher has no authentication tag and uses a fixed IV. The return route must answer every failure identically and be rate limited, or an attacker could learn from the differences.
 - `orderNo` is optional in `verifyCallback`, because one printed sample shows `encResp` alone. When present it must match.

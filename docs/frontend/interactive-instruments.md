@@ -3,7 +3,7 @@ title: Interactive Instruments
 description: Interactive reference components in the portal, and how their data is maintained.
 status: scaffolded
 audience: [frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
@@ -14,6 +14,9 @@ source_of_truth:
     - docs/_data/instruments/schema-nebula.json
     - docs/_data/instruments/command-verbs.json
     - docs/_data/instruments/first-flight.json
+    - docs/_data/instruments/mission-control.json
+    - docs/_data/instruments/request-flight.json
+    - docs/_data/instruments/decision-gates.json
     - apps/developer-portal/plugins/portal-data/compiler.js
     - apps/developer-portal/src/data/portal-data.ts
     - apps/developer-portal/src/data/command-verbs.ts
@@ -22,6 +25,9 @@ source_of_truth:
     - apps/developer-portal/src/components/SchemaNebula
     - apps/developer-portal/src/components/FirstFlight
     - apps/developer-portal/src/components/PortalExperience
+    - apps/developer-portal/src/components/MissionControl
+    - apps/developer-portal/src/components/FlightSimulator
+    - apps/developer-portal/src/components/GateConsole
 ---
 
 # Interactive instruments
@@ -39,7 +45,9 @@ Interactive instruments are reference components built into portal pages. They p
 | [First Flight](/getting-started/first-flight)               | Guides each role through an ordered set of pages                           |
 | [⌘K verbs](/frontend/portal-experience-layer#command-verbs) | Adds read-only `trace`, `gate` and `status` commands to the search palette |
 
-Three further instruments are planned: animated journey storyboards, a hover panel for page sources, and a health dashboard for local services.
+## Planned
+
+The manifest lists four further instruments as locked: Journey Cinematics, Alt-Lens HUD, Systems Board and Transaction Theater. They have no route or component.
 
 ## Shared design
 
@@ -51,7 +59,7 @@ Components contain no project facts. Each instrument reads compiled data:
 
 1. `docs/_data/portal-manifest.json` lists the instruments and their routes.
 2. `docs/_data/instruments/*.json` holds each instrument's authored data.
-3. The Portal truth snapshot in `project-progress.mdx` supplies roadmap and decision status.
+3. The Portal truth snapshot in `docs/engineering-live-context/project-progress.mdx` supplies roadmap and decision status.
 4. The `portal-data` plugin validates all of this and publishes typed data during the build.
 
 A broken route, heading target or source path fails the build. See the [portal experience layer](./portal-experience-layer) for the design these instruments extend.

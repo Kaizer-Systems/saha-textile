@@ -1,12 +1,15 @@
 ---
 title: Troubleshooting Overview
 description: Common local problems and how to fix them.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
-    - docs/engineering-live-context/execution-roadmap.mdx
     - docs/getting-started/local-development.md
+    - scripts/secrets/pull.mjs
+    - scripts/secrets/test-login.mjs
+    - e2e/database.ts
+    - scripts/validate-developer-portal.mjs
 ---
 
 # Troubleshooting overview
@@ -21,19 +24,24 @@ This page lists common local problems and how to fix them. For failures in busin
 
 ## Local environment
 
-| Symptom                                     | Likely cause                                 | Fix                                                                     |
-| ------------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------- |
-| `/health/ready` returns 503                 | MongoDB is not running                       | Run `pnpm mongo:up`, then `pnpm mongo:status`                           |
-| The API refuses to start and lists settings | A strict deployment with unsafe settings     | Fix each listed variable, or set `DEPLOY_ENV=local` for the local stack |
-| Port `27017` is taken                       | A native `mongod` is running                 | Set `MONGO_HOST_PORT` and match `MONGODB_PORT`                          |
-| Transactions fail                           | MongoDB is not a replica set                 | Use the Docker profile                                                  |
-| Search answers 503                          | Meilisearch is unset or down                 | Set `MEILISEARCH_HOST` and run `search:rebuild`                         |
-| Uploads stay queued                         | The worker or Redis is not running           | Run `pnpm redis:up` and `worker:dev`                                    |
-| Uploads are refused with a storage error    | Spaces is not configured                     | Set `SPACES_KEY`, `SPACES_SECRET` and `SPACES_BUCKET`                   |
-| Server rendering fails on TLS               | Node does not trust the local certificate    | Start with `NODE_OPTIONS=--use-system-ca`                               |
-| The browser calls `localhost` in the stack  | `/config.json` did not parse                 | Check that Nginx serves the file                                        |
-| No code arrives locally                     | The console provider logs instead of sending | Set `OTP_LOCAL_FIXED_CODE`                                              |
-| Database tests time out in setup hooks      | Too many index builds on a fresh database    | Connect with `autoIndex: false` and sync only the file's own indexes    |
+| Symptom                                       | Likely cause                                                        | Fix                                                                                                                                                             |
+| --------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/health/ready` returns 503                   | MongoDB is not running                                              | Run `pnpm mongo:up`, then `pnpm mongo:status`                                                                                                                   |
+| The API refuses to start and lists settings   | A strict deployment with unsafe settings                            | Fix each listed variable, or set `DEPLOY_ENV=local` for the local stack                                                                                         |
+| Port `27017` is taken                         | A native `mongod` is running                                        | Set `MONGO_HOST_PORT` and match `MONGODB_PORT`                                                                                                                  |
+| Transactions fail                             | MongoDB is not a replica set                                        | Use the Docker profile                                                                                                                                          |
+| The API cannot log in to MongoDB or Redis     | The local services require logins, and `apps/api/.env` lacks them   | Run `pnpm secrets:setup-local`, set `MONGO_AUTH=on` in `docker/mongo/.env` and `REDIS_AUTH=on` in `docker/redis/.env`, then `pnpm mongo:up` and `pnpm redis:up` |
+| `pnpm secrets:pull` stops and names settings  | The file has settings that the local Infisical project leaves blank | Fill them in Infisical, or run `pnpm secrets:pull --replace` to switch; the old file is kept as `apps/api/.env.before-infisical`                                |
+| `pnpm dev` says Infisical is unreachable      | Offline, or the CLI is signed out                                   | Run `infisical login`; until then the existing `apps/api/.env` is used                                                                                          |
+| A new model, index or role is missing locally | Release steps have not run since the pull                           | Run `pnpm local:refresh`                                                                                                                                        |
+| A test refuses its database                   | The name does not end in `_it`, `_e2e` or `_test`                   | Use `node scripts/secrets/test-login.mjs run <database> -- <command>`; for the browser suite, `E2E_DATABASE` must end in `_e2e`                                 |
+| Search answers 503                            | Meilisearch is unset or down                                        | Set `MEILISEARCH_HOST` and run `search:rebuild`                                                                                                                 |
+| Uploads stay queued                           | The worker or Redis is not running                                  | Run `pnpm redis:up` and `worker:dev`                                                                                                                            |
+| Uploads are refused with a storage error      | Spaces is not configured                                            | Set `SPACES_KEY`, `SPACES_SECRET` and `SPACES_BUCKET`                                                                                                           |
+| Server rendering fails on TLS                 | Node does not trust the local certificate                           | Start with `NODE_OPTIONS=--use-system-ca`                                                                                                                       |
+| The browser calls `localhost` in the stack    | `/config.json` did not parse                                        | Check that Nginx serves the file                                                                                                                                |
+| No code arrives locally                       | The console provider logs instead of sending                        | Set `OTP_LOCAL_FIXED_CODE`                                                                                                                                      |
+| Database tests time out in setup hooks        | Too many index builds on a fresh database                           | Connect with `autoIndex: false` and sync only the file's own indexes                                                                                            |
 
 ## Installable app
 

@@ -1,20 +1,30 @@
 ---
 title: Email Templates for MSG91
-description: The 24 HTML email templates registered with MSG91, the rules each must pass, and how the registrable source is built.
+description: The 25 HTML email templates registered with MSG91, the rules each must pass, and how the registrable source is built.
 status: scaffolded
 audience: [backend, operator]
-last_verified: '2026-11-20'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/email-templates/src/templates.mjs
     - packages/email-templates/src/layout.mjs
     - packages/email-templates/src/check.mjs
     - packages/email-templates/src/build.mjs
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - packages/email-templates/test/templates.test.mjs
+    - apps/api/src/admin-orders/order-notices.service.ts
 ---
 
 # Email templates for MSG91
 
-`packages/email-templates` holds the shop's 25 email templates: 22 from the message-templates document, plus `order_payment_link` and `payment_receipt` for admin orders and `order_extra_delivery` (email 25) for a split's extra delivery charge. Until MSG91 approves `order_extra_delivery`, its request goes out with `order_payment_link`. Each is registered with MSG91 as `<name>_v1`, so a change made in development never reaches customers until a new version is registered.
+`packages/email-templates` holds the shop's 25 email templates, in four groups:
+
+| Group     | Templates                                                                                                                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Account   | `otp_register`, `otp_login`, `otp_step_up`, `otp_change_contact`, `contact_change_requested`, `customer_activation`, `password_reset`, `verify_email`, `admin_invite`                                                                                  |
+| Orders    | `order_confirmed`, `order_payment_link`, `order_extra_delivery`, `payment_not_completed`, `order_on_backorder`, `order_refunded_sold_out`, `order_shipped`, `order_delivered`, `order_cancelled`, `refund_processed`, `tax_invoice`, `payment_receipt` |
+| Shop      | `product_question_answered`, `back_in_stock`                                                                                                                                                                                                           |
+| Marketing | `shop_event_announcement`, `newsletter_issue`                                                                                                                                                                                                          |
+
+`order_payment_link` and `payment_receipt` serve admin orders; `order_extra_delivery` serves a split shipment's extra delivery charge. `order_confirmed` has a `business_line` variable, empty for a personal order, that shows a "Business" row for an order bought as a business. Each template is registered with MSG91 as `<name>_v1`, so a change made in development never reaches customers until a new version is registered. When a template is registered, its MSG91 id goes in the notification templates collection, and which messages go out on each order step is listed in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones#customer-messages).
 
 ## Rules every template passes
 

@@ -1,0 +1,97 @@
+---
+title: Admin › Customers
+wide: true
+description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, and the Customer Ledger — how staff look after shop customers.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-02'
+source_of_truth:
+    - apps/admin/src/app/features/customer
+    - apps/admin/src/app/features/customer-ledger
+    - apps/admin/src/app/core/admin-customers
+    - apps/api/src/admin/admin-customers.controller.ts
+    - apps/api/src/admin/admin-customers.service.ts
+    - apps/api/src/admin/customer-lifecycle.service.ts
+    - packages/contracts/src/admin-customer.ts
+    - packages/contracts/src/customer.ts
+---
+
+# Admin › Customers
+
+Customers are the people who shop on the storefront. **Customers** in the sidebar holds the customer list (**All Customers**), **Add Customer** and the **Customer Ledger**. Back-office staff are a separate population, managed under [Users, roles and the audit trail](./users-roles-and-audit); businesses that buy on account are under [Businesses and zones](./businesses-and-zones). This page is for staff who look after customers and for developers changing the screens or their API.
+
+## Screens and routes
+
+| Screen              | Route                | Permission                    |
+| ------------------- | -------------------- | ----------------------------- |
+| **All Customers**   | `/customer`          | `customer.index`              |
+| **Add Customer**    | `/customer/create`   | `customer.create`             |
+| Customer page       | `/customer/edit/:id` | `customer.update` for changes |
+| **Customer Ledger** | `/customer-ledger`   | `customer.index`              |
+
+## All Customers
+
+The table lists **Name**, **Email**, **Phone**, **Created At** and **Status**. The search box looks for words in the name, email and phone: every word must appear in at least one of them. The page size defaults to 30 rows.
+
+A **Live customers** and **Deleted** filter switches the population. **Deleted** is the recycle bin and shows only to someone with `customer.restore`. Switching starts on the first page and keeps the search words.
+
+Row actions:
+
+- **Edit** (`customer.update`) opens the customer page. A deleted customer has no edit page; restore comes first.
+- **Delete** (`customer.destroy`) moves the customer to **Deleted**. The customer is signed out everywhere, their sign-in links and codes are revoked, and their Google and Facebook links are released. The row is kept with status `deleted`, which frees the email and phone for reuse.
+- **Restore** (`customer.restore`, with a confirmation) returns a deleted customer to the status they had before. The API refuses when the email or phone is now used by another customer; the error toast carries the server's reason.
+
+A customer has one of five statuses: `active`, `pending`, `disabled`, `locked` or `deleted`. The edit form offers the first four.
+
+## Add Customer and the customer page
+
+The form is one page for a new customer. A saved customer's page has tabs: **Details**, **Addresses**, **Orders**, and **Login and security**, which appears only while the status is `pending`, `disabled` or `locked`.
+
+**Details** holds:
+
+| Field          | Rule                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Name**       | Required. Typed text is title-cased.                                                                                           |
+| **Email**      | Required, a valid email.                                                                                                       |
+| **Phone**      | Required. A country code picker (default 91) and digits only.                                                                  |
+| **Status**     | **Pending**, **Active**, **Disabled** or **Locked**. New customers start on **Pending**.                                       |
+| **Activation** | On a new customer only: email, SMS and WhatsApp switches. At least one must be on, and each needs the matching email or phone. |
+
+A customer made here has no password. The API creates the account and sends a one-time activation link on the chosen channels through the notification port (`customer_activation` template). The customer activates the account from that link.
+
+**Addresses** lists each saved address as a card with its name, one-line address, postal code, phone and a **Default** badge. **Add address** and each card's pencil open the address popup: a name for the address, the shop's address form (the country sets the state list, the phone code and what the postal code is called) and **Use as the default delivery address**. Saves go to `POST` and `PUT /admin/customers/:customerId/address-book[/:addressId]`, which check the address against the country data. Deleting an address calls `DELETE /admin/customers/:customerId/addresses/:addressId`. On a customer who is not saved yet, addresses wait on the page and are saved once the customer exists.
+
+**Orders** lists the customer's orders (**Order**, **Date**, **Status**, **Total**), newest first, with search and paging.
+
+**Login and security** lets staff send the activation again, choosing the channels. It calls `POST /admin/customers/:customerId/activation/resend`, which mints a fresh token. The previous channel choice is not remembered, so the form asks again.
+
+Under the customer's page, two cards show the wallet and what the customer still owes after a lost PayPal dispute. Both are read only. Their rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
+
+## Customer Ledger
+
+**Customer Ledger** has a **Select Consumer** picker (the first 100 customers) and, once one is chosen, an **Orders** table for that customer: **Order Number**, **Amount**, **Status** and **Created At**, with a date range and search. It reads `GET /admin/customers/:customerId/orders`.
+
+## API
+
+All routes are under `/admin/customers` and carry `@RequirePermissions`.
+
+| Method and path                                       | Permission         | Purpose                                                                                                                                    |
+| ----------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /admin/customers`                                | `customer.index`   | Live directory (`page`, `pageSize` up to the maximum, `q`, `status`, `sort` by `displayName` or `createdAt`). `status=deleted` is refused. |
+| `GET /admin/customers/deleted`                        | `customer.restore` | The recycle bin.                                                                                                                           |
+| `POST /admin/customers`                               | `customer.create`  | Create without a password and send the activation.                                                                                         |
+| `GET /admin/customers/:customerId`                    | `customer.index`   | One customer.                                                                                                                              |
+| `GET /admin/customers/:customerId/orders`             | `customer.index`   | The customer's orders (`page`, `pageSize`, `q`, `startDate`, `endDate`).                                                                   |
+| `PATCH /admin/customers/:customerId`                  | `customer.update`  | Name, email, phone, status.                                                                                                                |
+| `DELETE /admin/customers/:customerId`                 | `customer.destroy` | Soft delete, audited.                                                                                                                      |
+| `POST /admin/customers/:customerId/restore`           | `customer.restore` | Restore, audited.                                                                                                                          |
+| `POST /admin/customers/:customerId/activation/resend` | `customer.update`  | Send the activation again.                                                                                                                 |
+| `POST`, `PATCH`, `DELETE …/addresses[/:addressId]`    | `customer.update`  | Saved addresses.                                                                                                                           |
+
+Requests and answers are the zod schemas in `packages/contracts/src/admin-customer.ts` and `customer.ts`. Customers are stored in the `customers` collection. A deleted customer keeps status `deleted`; reports and exports leave deleted customers out unless they ask for them.
+
+## Limitations
+
+- **Customer Ledger** is a read-only list of one customer's orders. Its wallet block (**Points Balance**, an amount box, **Add** and **Withdraw**) loads no balance, and the buttons only clear the amount box; they call no endpoint.
+- The customer list has no status filter besides live and deleted.
+- Customer contacts (`contacts` on the customer) are reserved and stay empty.

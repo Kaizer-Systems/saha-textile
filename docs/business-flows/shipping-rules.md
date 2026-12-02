@@ -4,12 +4,15 @@ wide: true
 description: How shipping is priced by rule sets built in the admin rule builder, which rule set applies to each line, and how the invoice address and payment gateway are chosen.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-11-19'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/shipping-rules.ts
     - packages/core-domain/src/shipping
     - packages/core-domain/test/shipping-engine.test.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - apps/api/src/shipping/admin-shipping.controller.ts
+    - apps/api/src/shipping/shipping-admin.service.ts
+    - apps/api/src/shipping/shipping-snapshot.service.ts
+    - packages/adapters-db-mongo/src/migrations/shipping-premade.ts
 ---
 
 # Shipping rule sets
@@ -72,7 +75,7 @@ The shop runs one named path, chosen in settings:
 | Path                                       | Invoice address                                                                                                                                                                                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Export off, invoice to an address in India | Billing address in India, else delivery address in India, else the optional address in India given at checkout or added by staff. Without a complete one (name, street, city, state, 6-digit PIN code), the order is marked for staff and can't be packed. |
-| Standard export                            | Designed for businesses that export; not available to choose.                                                                                                                                                                                              |
+| Standard export                            | Reserved for businesses that export; it cannot be chosen.                                                                                                                                                                                                  |
 | India only                                 | Delivery outside the home country is refused.                                                                                                                                                                                                              |
 
 The checkout step for the address in India asks only for an address; it does not explain how the address is used.

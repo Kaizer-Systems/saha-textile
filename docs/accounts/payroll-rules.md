@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-12-02'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -26,14 +26,14 @@ month's pay, and the PF and ESI due days.
 
 ## The Feature switches
 
-Payroll follows Settings › Features (owner, 2 Dec 2026). A scheme whose switch is off (Provident fund, ESI, Bonus,
+Payroll follows Settings › Features. A scheme whose switch is off (Provident fund, ESI, Bonus,
 Gratuity, Labour welfare fund) is neither deducted, provided nor posted: the run takes no PF or ESI from anyone and
 no admin charges or EDLI, no welfare fund, and provides no bonus or gratuity; the income tax worked both ways counts
 no PF under 80C; a salary revision's breakup and a CTC template's split count no employer PF, ESI or gratuity.
 Payroll → Employees' schemes table reads "Switched off" for such a scheme. When the law applies a switched-off scheme
 that month (its headcount reached, or the welfare fund due for someone on the run), the run names it in a warning
 beside "State rules missing" (`schemesOff` on the run); the run can still be approved. Professional tax has no
-switch. Without saved switches every scheme counts as off.
+switch. Until the switches are saved, every scheme counts as off.
 
 ## Income tax on salary
 
@@ -52,19 +52,19 @@ month's TDS is the year's tax less what was deducted, spread over the months lef
 working (`tax`), and `GET /admin/payroll/employees/:id/income-tax/:month` shows the year both ways without switching
 the regime.
 
-Three parts of a version's income tax are newer, and a version without them uses the built-in figures:
+Three parts of a version's income tax are optional, and a version without them uses the built-in figures:
 
-- **Health insurance, section 126 (was 80D)** (`health126`): the family's limit (self, spouse, children) and the
+- **Health insurance, section 126 (formerly 80D)** (`health126`): the family's limit (self, spouse, children) and the
   parents', each higher when someone in the group is 60 or over, and preventive check-ups within those, held to their
   own cap across both groups. An employee declares the family's premium and check-ups, the parents' premium and
   check-ups, whether the spouse or a parent is 60 or over (the employee's own age comes from the date of birth), and
-  an uninsured senior parent's medical bills; the parents' group has its own proof. A declaration saved before has
-  only the family's figure (`s80dINR`).
+  an uninsured senior parent's medical bills; the parents' group has its own proof. A declaration without these
+  has only the family's figure (`s80dINR`).
 - **Rounding** (`rounding`): taxable income and the tax to the nearest ₹10 (`ten`, section 516, the default) or to
   the rupee.
 - **Rent cities** (`rentCities`): where rent counts at 50% of basic and DA, filled with the eight cities of the
   Income-tax Rules 2026 and edited on the version. An employee's declaration names the city (`rentCity`, blank for
-  another city, 40%); one saved before keeps its yes/no (`metroCity`).
+  another city, 40%); one that has only the older yes/no keeps it (`metroCity`).
 
 ## Statutory bonus
 
@@ -83,9 +83,8 @@ them follows its date: the Code and its wages from 21 Nov 2025, the Act and basi
 
 The Code's wages are the pay heads listed in `wageHeads` (basic, DA, the special allowance and other allowances when
 the version keeps no list; rent allowance and conveyance are left out), and when the heads left out come to more
-than half the pay, the excess counts too. Bonus uses that list. PF uses it only once `pfUsesCodeWages` is switched
-on, after the CA confirms (it can raise PF wages a good deal); until then PF stays on basic and DA, raised to half
-the pay as before.
+than half the pay, the excess counts too. Bonus uses that list. PF uses it only when `pfUsesCodeWages` is switched
+on (it can raise PF wages a good deal); otherwise PF stays on basic and DA, raised to half the pay.
 
 ## Per State
 
@@ -105,9 +104,9 @@ notification, by the admin or the CA.
 | `ptExemptFromAge`, `ptExemptDisability`                          | The age from which the State stops the tax, and whether a disability of 40% or more frees a person                                                          |
 | `lwfEmployeePaise`, `lwfEmployerPaise`, `lwfMonths`, `lwfDueDay` | The welfare fund's shares, the months it is due in, and its day                                                                                             |
 
-A version saved before States existed has none listed: its company-wide professional tax and welfare fund figures
-are read as West Bengal's set (GST State code 19), unchanged. Fields added later read as absent on older versions:
-everyone on `ptSlabs`, no differing month, the projected basis, no exemption.
+A version with no States listed reads its company-wide professional tax and welfare fund figures as West Bengal's
+set (GST State code 19). A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,
+the projected basis, no exemption.
 
 A State's set is refused on saving when one person could pay more than ₹2,500 in a year under it (Article 276 of
 the Constitution); the editor shows the year's most as it is typed. "Add a State" can start from a starting set kept
@@ -166,23 +165,27 @@ for, the run lists it (`statesMissing`), the run page says so, and approval is r
 PF, ESI and TDS are one return each. Professional tax and the welfare fund are one return per State per month, each
 on its State's due day, with its own file (`PT-<state>-<month>.csv`, `LWF-<state>-<month>.csv`, from
 `GET /admin/payroll/statutory/:kind/:period/file?state=<code>`) and its own filed mark (`stateCode` in the body of
-`POST /admin/payroll/statutory/:kind/:period/filed`). Filings made before States count as West Bengal's.
+`POST /admin/payroll/statutory/:kind/:period/filed`). A filing with no State counts as West Bengal's.
 
 ## Form 16 Part B
 
-Revision 6, C6: Payroll › Employees has a Form 16 button on each row (people who may read the books). It lists the years whose Part B can be made, newest first: a year is ready once the person's last month in it, March or the month they left, is posted. Download prints Part B on the active "Form 16, Part B" format (Settings › Document formats, group Payroll): the financial year and regime, the employee's name, code, full PAN and designation, the employer's PAN and TAN, then the working: gross salary (and what an earlier employer paid), each exemption and deduction that applies (house rent allowance, standard deduction, professional tax, 80C with own PF, section 126, home loan interest), the taxable income, the tax with rebate, surcharge and cess, the TDS of each quarter and an earlier employer's, the year's TDS, and what is still payable or was deducted above the tax.
+Payroll › Employees has a Form 16 button on each row (people who may read the books). It lists the years whose Part B can be made, newest first: a year is ready once the person's last month in it, March or the month they left, is posted. Download prints Part B on the active "Form 16, Part B" format (Settings › Document formats, group Payroll): the financial year and regime, the employee's name, code, full PAN and designation, the employer's PAN and TAN, then the working: gross salary (and what an earlier employer paid), each exemption and deduction that applies (house rent allowance, standard deduction, professional tax, 80C with own PF, section 126, home loan interest), the taxable income, the tax with rebate, surcharge and cess, the TDS of each quarter and an earlier employer's, the year's TDS, and what is still payable or was deducted above the tax.
 
-It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it (`taxWorkingFor`). Part A comes from TRACES once the 24Q is filed; give the two to the employee together by 15 June. The certificate's form number under the Income-tax Rules 2026 is confirmed with the CA (round 2, F11) before the first one is issued. Routes: `GET /admin/payroll/employees/:id/form16` (the years) and `GET /admin/payroll/employees/:id/form16/:year` (the PDF), both `accounts.index`.
+It is worked from the payroll as posted: every month's actual pay, and the year's tax as the last month's run works it (`taxWorkingFor`). Part A comes from TRACES once the 24Q is filed; give the two to the employee together by 15 June. Routes: `GET /admin/payroll/employees/:id/form16` (the years) and `GET /admin/payroll/employees/:id/form16/:year` (the PDF), both `accounts.index`.
+
+## Limitations
+
+- The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the CA.
 
 ## Payslips
 
-A payslip is a document of its own in Settings › Document formats (group Payroll), with the standard A4 format and a
+A payslip is a document of its own in Settings › Document formats (group Payroll, beside the salary revision letter and Form 16 Part B), with the standard A4 format and a
 Compact A5 one (without the employer's share and the tax working), both copyable. Besides the shared blocks (brand,
 title, facts, text, signature, footer) it has six of its own: attendance (days, paid days, loss of pay), earnings
 (head, monthly rate, this month, year to date), deductions (this month, year to date), what the employer pays on top
 (and the month's cost to the company), the income-tax working the run used, and leave. Earnings and deductions leave
 out heads with nothing this month unless the format asks for them. The employee's name, the month and the net pay are
-always printed; Aadhaar never is, PAN shows its first two and last two characters, the bank account its last four.
+always printed; Aadhaar never is, PAN shows its first two and last two characters, the bank account its last four, and the ESI number prints only for someone who pays ESI that month. Each income-tax row has its own tick: the slab tax, the 87A rebate, the surcharge, marginal relief and the cess print only when not nil, and "No income tax this year" stands in for a nil tax. The run keeps these figures, so a reprint never changes. The signature block follows the format's signature settings ([Document formats](../admin/document-formats.md)); a payslip with no signatory prints a computer-made line.
 
 Each payslip takes a number from the PS series (Settings › Document numbers) when its run is paid, so a reprint
 carries the same number. `GET /admin/payroll/runs/:month/payslips.pdf` prints the run's payslips, each on its own

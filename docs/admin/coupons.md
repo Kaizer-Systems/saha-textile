@@ -1,0 +1,94 @@
+---
+title: Admin › Coupons
+wide: true
+description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
+status: implemented
+audience: [beginner, frontend, backend, operator]
+last_verified: '2026-12-02'
+source_of_truth:
+    - apps/admin/src/app/features/coupon
+    - apps/admin/src/app/core/coupons/coupons.gateway.ts
+    - apps/api/src/orders-setup/orders-setup.controller.ts
+    - apps/api/src/orders-setup/coupons.service.ts
+    - apps/api/src/admin-orders/admin-orders.controller.ts
+    - packages/contracts/src/coupon.ts
+    - packages/core-domain/src/orders/coupon-engine.ts
+    - packages/adapters-db-mongo/src/collection-names.ts
+---
+
+# Admin › Coupons
+
+**Coupons** (`/coupon`) in the sidebar is where staff make the discount codes shoppers type at checkout and staff apply on admin orders. How the coupon engine prices a cart is described in [Checkout](/business-flows/checkout); how zones treat coupons is in [Admin ordering, zones and payments](/business-flows/admin-ordering-and-zones). This page covers the screens and the API.
+
+## What a coupon does
+
+A coupon has a **code**, a **kind** and rules for what it covers and who may use it.
+
+| Kind           | Label             | Effect                                                                                                                              |
+| -------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `percentOff`   | **% off**         | A percentage (above 0 and up to 100) off each eligible piece and its stitching or add-ons. An optional cap per order (**At most**). |
+| `amountOff`    | **₹ off**         | A whole number of rupees, shared across the eligible pieces.                                                                        |
+| `freeDelivery` | **Free delivery** | Changes only the delivery charge.                                                                                                   |
+
+A discount never touches the delivery charge, and never takes a piece below ₹0. Several rules shape what counts as eligible:
+
+- **Pieces already on sale** are left out unless the coupon includes them (**Include pieces already on sale**).
+- **Sets (bundles)** take the coupon like any product, shared over their pieces, unless **Sets (bundles)** is off.
+- Lines priced by a business zone take the coupon only when **Usable on zone prices** is on. It is off by default.
+- **Minimum order** is counted on the eligible pieces, before delivery.
+- Sale prices from Events never stack with each other (the lowest wins); coupons then follow.
+
+An order carries one coupon, unless every coupon applied to it is set to combine. When coupons combine, they run in a fixed order: percentage coupons, then ₹ off, then free delivery, each on what is left of the line.
+
+## The list
+
+The list needs `coupon.index`. It has filter buttons with counts (**All**, **On**, **Off**, **Ended**) and a search box for a code or title. The columns are **Code** (with the title under it), **Gives**, **Applies to**, **Combines**, **Used / limit**, **Valid** and **Status**. A coupon past its end date reads **Ended** and its switch is locked.
+
+- **Add Coupon** (`coupon.create`) opens the builder.
+- The status switch (`coupon.edit`) turns one coupon on or off.
+- The row actions are **Edit the coupon** (`coupon.edit`) and **Make a copy to edit** (`coupon.create`), which opens the builder with every field copied, the code empty and the coupon off.
+- Ticking rows offers **Turn on** and **Turn off** (`coupon.edit`) and the table's delete (`coupon.destroy`) for every ticked coupon, across pages. A coupon already used on an order is never deleted: it is switched off instead, and a note names the refused codes (**Not changed: … A coupon used on orders is switched off, never deleted.**).
+
+## The builder
+
+`/coupon/create` and `/coupon/edit/:id` hold one form in six tabs.
+
+| Tab                  | Holds                                                                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **General**          | **Code** (letters, digits and hyphens, 3 to 24, saved in capitals; shoppers type it at checkout) and **Title** (staff only).                                                                                      |
+| **Discount**         | **% off**, **₹ off** or **Free delivery**, **Amount**, and **At most** (the cap, percentage coupons only).                                                                                                        |
+| **Items**            | **Which items**: **Whole order**, **Categories** (with **Include sub-categories**) or **Products**; **Leave out** (products never discounted); **Pieces already on sale**; **Sets (bundles)**; **Minimum order**. |
+| **Who can use it**   | **Everyone**, **First order only**, **Chosen customers** or **Chosen businesses**. **Where**: **Shop checkout (the shopper types the code)** and **Admin orders (staff apply it)**; at least one must be on.      |
+| **Dates and limits** | **From** and **Until** (the end must be after the start), **Uses per customer** (default 1; empty is unlimited) and **Uses in all** (empty is unlimited).                                                         |
+| **Combining**        | **Combines with other coupons**, **Usable on zone prices**, and a read-only note on **Order of use**: percentage coupons first, then ₹ off, then free delivery.                                                   |
+
+A new coupon starts as a 10% off, whole-order coupon with sale pieces and zone prices left out, for everyone, on both channels, once per customer, not combining and switched off.
+
+**Check it** reads the coupon back in plain words (what it gives, what is eligible, who and where, how often, and which switched-on coupons it can and can't be used with). It also tries the unsaved coupon on a cart of up to 20 real products with quantities and delivery, and says line by line what it takes off and why: **Gets the discount**, **On sale: sale pieces are left out**, **Not in what the coupon covers**, **Left out on purpose**, **Nothing left to take off**, **Zone price: the coupon isn't usable on zone prices** or **A set: this coupon leaves sets out**. The trial calls `POST /admin/coupons/try`.
+
+Two buttons save: **Save as draft** keeps the coupon off, and **Save and switch on** turns it on. A coupon that has been used on orders keeps its usage count; its code stays unique across all coupons.
+
+### Why a coupon is refused at checkout
+
+The engine returns one of these refusals, shown to the shopper or to staff as the reason a coupon can't be used (`CouponRefusal`): `unknown`, `off`, `notStarted`, `expired`, `wrongChannel`, `notForThisBuyer`, `firstOrderOnly`, `usedUpForCustomer`, `usedUp`, `belowMinimum`, `doesNotCombine`, `alreadyApplied` and `nothingEligible`. The admin order screen lists the coupons an order could use, each with what it would take off or its refusal, from `POST /admin/orders/checkout/coupons`.
+
+## API
+
+| Method and path                   | Permission       | Purpose                                                                                                                                        |
+| --------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /admin/coupons`              | `coupon.index`   | List: `q`, `filter` (`all`, `on`, `off`, `expired`), `page`, `pageSize` (at most 100, default 15). The answer holds the counts of each filter. |
+| `GET /admin/coupons/:id`          | `coupon.index`   | One coupon.                                                                                                                                    |
+| `POST /admin/coupons`             | `coupon.create`  | Create.                                                                                                                                        |
+| `PUT /admin/coupons/:id`          | `coupon.edit`    | Save. The body must name the `revision` it was edited from.                                                                                    |
+| `POST /admin/coupons/:id/switch`  | `coupon.edit`    | Body `{ enabled }`.                                                                                                                            |
+| `POST /admin/coupons/bulk-switch` | `coupon.edit`    | Body `{ action: 'turnOn' \| 'turnOff', ids }`, up to 500 ids.                                                                                  |
+| `POST /admin/coupons/bulk-delete` | `coupon.destroy` | Delete; a used coupon is switched off and listed as refused (`used_on_orders`).                                                                |
+| `POST /admin/coupons/try`         | `coupon.index`   | Try an unsaved coupon on a real cart.                                                                                                          |
+
+A save without a `revision` is refused (`revision_required`), as is one made on an older revision ("Someone else saved this coupon first"). A code already used by another coupon is refused with `coupon_code_taken` (`409`). Creating, saving, switching and bulk actions are audited (`coupon.create`, `coupon.update`, `coupon.turn_on`, `coupon.turn_off`, `coupon.bulk_*`).
+
+Coupons live in `coupons` and each use in `couponUses`. The write contract is `CouponWrite` in `packages/contracts/src/coupon.ts`; it rejects a percentage outside 1 to 100, a non-whole rupee amount, a cap on anything but a percentage coupon, and an end date at or before the start. The engine is `packages/core-domain/src/orders/coupon-engine.ts`.
+
+## Limitations
+
+- The theme's earlier demo coupon screens remain in `apps/admin/src/app/features/coupon` (`coupon.ts`, `create-coupon`, `edit-coupon`, `form-coupon`) and read `coupon.json`. No route reaches them.

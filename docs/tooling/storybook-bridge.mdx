@@ -4,11 +4,12 @@ slug: /tools/storybook
 description: Entry page for the generated Angular Storybook.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
     - apps/developer-portal-storybook
+    - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
     - apps/developer-portal/src/components/ChildToolGateway
     - scripts/serve-developer-portal-persistent.mjs
 ---
@@ -29,4 +30,4 @@ This page opens Storybook, the component reference. One Angular renderer serves 
 
 The catalogue includes the Admin PIN Pad, idle-lock modal, the YouTube video and videos fields, the Videos page cards and players, and the Contact Us sent popup. `shared/ui/social-sign-in` has a specimen covering provider states. Route and page orchestration belongs to integration and Playwright tests. The storefront full-page loader is a deliberately permanent specimen.
 
-See [Generated surfaces](/tooling/generated-surfaces-and-runtime) for coverage rules and commands.
+Every reusable shop and admin component needs a story: the build runs `scripts/check-component-coverage.mjs` first and fails when one has none. See [Generated surfaces](/tooling/generated-surfaces-and-runtime) for the rule and the commands.

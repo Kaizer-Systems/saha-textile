@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -15,7 +15,7 @@ source_of_truth:
 
 # Blog
 
-The shop's blog holds posts, blog categories and blog tags. Every text is stored per language (`{ en, bn }`), and nothing reaches the shop until every active language is complete, the same rule products follow.
+The shop's blog holds posts, blog categories and blog tags. Every text is stored per language (`{ en, bn }`, one key for each active language in Settings › Languages), and nothing reaches the shop until every active language is complete, the same rule products follow.
 
 ## Data
 
@@ -27,7 +27,7 @@ The shop's blog holds posts, blog categories and blog tags. Every text is stored
 
 A post's address is made from its English title and is the same in both languages. Changing it leaves a permanent redirect from the old address in `seoRedirects`, and earlier addresses jump straight to the new one. Deleting a post that was ever published leaves its address answering 410.
 
-The cover and share picture are media library assets uploaded with the Blog purpose (2:1, 2400 × 1200 recommended). Both are registered in the media owner registry through `blogPosts.assetIds`, so garbage collection never removes a picture a post uses. The cover's alt text, title and caption are written to the picture itself, so every place it shows reads the same words.
+The cover and share picture are media library assets picked with the Media picker (2:1 is the blog's shape). `imageVersions` holds, by photo id, which version of each picture the post shows; when empty the shop's own pick is used. Both are registered in the media owner registry through `blogPosts.assetIds`, so garbage collection never removes a picture a post uses. The cover's alt text, title and caption are written to the picture itself, so every place it shows reads the same words.
 
 ## Article markup
 
@@ -39,10 +39,10 @@ The cover and share picture are media library assets uploaded with the Blog purp
 
 - a title and an article in every language;
 - any summary, byline, search title or search description written in English, also written in every other language;
-- a processed cover with alt text in every language;
+- a cover whose blog sizes have finished processing, with alt text in every language;
 - at least one live category, and every chosen category and tag live.
 
-The form's Go Live button and the list's switch both call `POST /admin/blog/posts/:id/go-live` and show the same gap list. Going live sets the publish date when it is empty; the owner may back-date it, or set a later date to schedule the post. An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
+The form's Go Live button calls `POST /admin/blog/posts/:id/go-live`; the list's switch calls `POST /admin/blog/posts/:id/status`, which runs the same check for Go Live and takes the post down otherwise. Both show the same gap list. Going live sets the publish date when it is empty; the publish date can be set earlier, or later to schedule the post (a live post shows only once its date has come). An edit that would empty a language of a live post is refused with the same gaps. A blog category or tag goes live from its status switch, and only with a name in every language.
 
 ## API
 

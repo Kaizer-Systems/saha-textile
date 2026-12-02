@@ -2,9 +2,9 @@
 title: Local Development
 description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-20'
+last_verified: '2026-12-02'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -14,6 +14,13 @@ source_of_truth:
     - scripts/pipeline/local.mjs
     - scripts/pipeline/stages.mjs
     - scripts/secrets/release.mjs
+    - scripts/secrets/cli.mjs
+    - scripts/secrets/pull.mjs
+    - scripts/secrets/local-setup.mjs
+    - apps/api/src/release-steps.ts
+    - e2e/database.ts
+    - e2e/stack/run.mjs
+    - playwright.config.ts
     - apps/api/src/reset-local-customer.ts
     - apps/api/src/set-local-test-credentials.ts
     - apps/api/src/invite-local-admin.ts
@@ -30,6 +37,19 @@ source_of_truth:
 # Local development
 
 This page explains how to set up and run the Saha Textile monorepo on a developer machine. You need Node 24, pnpm and Docker Desktop.
+
+## Ports
+
+| Service                             | Address                  |
+| ----------------------------------- | ------------------------ |
+| API (`pnpm dev`, NestJS watch mode) | `https://localhost:4000` |
+| Storefront (`pnpm dev:storefront`)  | `https://localhost:4200` |
+| Admin (`pnpm dev:admin`)            | `https://localhost:4300` |
+| Persistent developer portal         | `http://127.0.0.1:3457`  |
+| MongoDB replica set                 | `127.0.0.1:27017`        |
+| Meilisearch                         | `127.0.0.1:7700`         |
+
+The storefront and admin serve TLS from the certificates that `pnpm setup:local-https` issues from a machine-local mkcert authority. When the certificates are missing they fall back to HTTP. The production-build servers (`pnpm start:storefront`, `pnpm start:admin`) keep the same ports. `pnpm e2e:stack` serves its own production build of the storefront on port 4210.
 
 ## Repository commands
 
@@ -67,24 +87,38 @@ Each script documents its allow marker for deliberate exceptions. Run the root l
 | `pnpm check:account-naming`, `pnpm check:route-authorization`                                                | Run one repository guard (both also run in `pnpm lint`) |
 | `pnpm e2e`                                                                                                   | Run the Playwright suite against a running shop         |
 | `pnpm e2e:session-rotation`                                                                                  | Run the session rotation end-to-end suite               |
+| `pnpm e2e:stack`                                                                                             | Build, seed a throwaway database, serve and test        |
+| `pnpm local:refresh`                                                                                         | Run the release steps on this machine (below)           |
+| `pnpm secrets:status`, `pnpm secrets:pull`, `pnpm secrets:setup-local`                                       | Read, pull and prepare settings through Infisical       |
 | `pnpm stack:status`, `pnpm stack:logs`, `pnpm stack:down`                                                    | Inspect or stop the full local stack                    |
 | `pnpm redis:down`                                                                                            | Stop local Redis                                        |
 | `pnpm auth:set-local-credentials`                                                                            | Set local test credentials                              |
 | `pnpm mongo:reconcile-indexes`                                                                               | Bring database indexes in line with the models          |
 | `pnpm mongo:split-admin-users`, `pnpm mongo:rename-admin-user-permissions`, `pnpm mongo:extract-credentials` | One-off data migrations                                 |
 
+## Refresh a local database after a pull
+
+`pnpm local:refresh` runs the same release steps a deploy runs before the apps switch, against the database in `apps/api/.env`. In order, it:
+
+1. seeds the system roles;
+2. reconciles the database indexes with the models;
+3. runs the pending data migrations;
+4. refreshes the search index.
+
+A step with nothing to do reports that and is skipped. The command stops at the first step that fails. Run it after you pull changes that add a model, an index, a migration or a role. Add `-- --without-search` when no Meilisearch is running, and `-- --json` for machine-readable output.
+
 ## The local pipeline
 
-`pnpm pipeline:local` walks a change through the same stages it goes through on GitHub, and ends with the result running on the full local stack with the dev project's real values.
+`pnpm pipeline:local` walks a change through the same stages it goes through on GitHub, and ends with the result running on the full local stack with the local Infisical project's real values.
 
-| Stage     | What it does                                                                                                                                                                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `checks`  | The CI jobs' commands, in order (`scripts/pipeline/stages.mjs`). A test in `pnpm test:scripts` fails when this list and the workflows drift apart.                                                                                                                                  |
-| `proof`   | `pnpm production:proof`: deploy, rollback, backup and restore on throwaway values, then its stack is removed.                                                                                                                                                                       |
-| `images`  | The four images, built from the last commit as GitHub builds them, tagged `sha-<commit>` and `tree-<tree>` and pinned by digest in a registry on the machine (port 5056). Uncommitted changes are not in them; the stage says how many there are.                                   |
-| `release` | A full release folder from the dev project's real values (`scripts/secrets/release.mjs`), laid out like a droplet's, then the droplet's own `deploy.sh --check-only` on it. The folder describes the full stack: its hosts and port, its services and the proxy header it forwards. |
-| `deploy`  | `pnpm stack:env`, then the full stack runs exactly those image digests.                                                                                                                                                                                                             |
-| `record`  | Readiness and both `config.json` files checked through the stack's edge, and one line in `.local-release/runs.log`.                                                                                                                                                                 |
+| Stage     | What it does                                                                                                                                                                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `checks`  | The CI jobs' commands, in order (`scripts/pipeline/stages.mjs`). A test in `pnpm test:scripts` fails when this list and the workflows drift apart.                                                                                                                                    |
+| `proof`   | `pnpm production:proof`: deploy, rollback, backup and restore on throwaway values, then its stack is removed.                                                                                                                                                                         |
+| `images`  | The four images, built from the last commit as GitHub builds them, tagged `sha-<commit>` and `tree-<tree>` and pinned by digest in a registry on the machine (port 5056). Uncommitted changes are not in them; the stage says how many there are.                                     |
+| `release` | A full release folder from the local project's real values (`scripts/secrets/release.mjs`), laid out like a droplet's, then the droplet's own `deploy.sh --check-only` on it. The folder describes the full stack: its hosts and port, its services and the proxy header it forwards. |
+| `deploy`  | `pnpm stack:env`, then the full stack runs exactly those image digests.                                                                                                                                                                                                               |
+| `record`  | Readiness and both `config.json` files checked through the stack's edge, and one line in `.local-release/runs.log`.                                                                                                                                                                   |
 
 ```bash
 pnpm pipeline:local
@@ -93,7 +127,7 @@ pnpm pipeline:local -- --only release
 pnpm pipeline:local -- --json
 ```
 
-- The release stage stops on any setting a release needs that the dev project leaves blank, such as `MSG91_AUTH_KEY`, and on any address whose URL and host forms disagree. Anything filled in the dev project's `/deployment` folder must agree with the stack's addresses.
+- The release stage stops on any setting a release needs that the local project leaves blank, such as `MSG91_AUTH_KEY`, and on any address whose URL and host forms disagree. Anything filled in the local project's `/deployment` folder must agree with the stack's addresses.
 - The `checks` stage builds the apps inside the folder it runs in, so run it where no server is using those builds.
 - `.local-release/` (gitignored) keeps the newest three release folders, the image list and the run log. Every message names settings and stages, never a value.
 
@@ -101,7 +135,7 @@ pnpm pipeline:local -- --json
 
 ### API environment file
 
-The real `.env` is gitignored. Its values come from the `saha-textile-dev` Infisical project, folder `/api`. Install the Infisical CLI, sign in once, then write the file:
+The real `.env` is gitignored. Its values come from the `saha-textile-local` Infisical project, folder `/api`. Install the Infisical CLI, sign in once, then write the file:
 
 ```bash
 brew install infisical/get-cli/infisical
@@ -113,8 +147,8 @@ pnpm secrets:pull
 
 - **Personal changes** go in `apps/api/.env.overrides` (gitignored), laid on top after each refresh. A line with an empty value, such as `CSRF_SECRET=`, removes that setting.
 - **The previous file** is kept as `apps/api/.env.previous` after each refresh.
-- **A hand-written file** is never replaced silently. `pnpm secrets:pull --dry-run` lists the setting names that would be added, removed or changed. When the file has settings that the dev project leaves blank, the pull stops and names them; `pnpm secrets:pull --replace` switches anyway and keeps the old file as `apps/api/.env.before-infisical`.
-- **Names only:** every `secrets:*` command prints setting names and counts, never a value. `pnpm secrets:status` shows which names are still blank in each project.
+- **A hand-written file** is never replaced silently. `pnpm secrets:pull --dry-run` lists the setting names that would be added, removed or changed. When the file has settings that the local project leaves blank, the pull stops and names them; `pnpm secrets:pull --replace` switches anyway and keeps the old file as `apps/api/.env.before-infisical`.
+- **Names only:** every `secrets:*` command prints setting names and counts, never a value. `pnpm secrets:status` shows which names are still blank in each project (`local`, `development`, `staging` or `production`; pass one name to see one project).
 
 Without access to the Infisical project, copy the template and fill it by hand instead: `cp apps/api/.env.example apps/api/.env`.
 
@@ -123,19 +157,24 @@ Without access to the Infisical project, copy the template and fill it by hand i
 The machine's own MongoDB, Redis and search server use real logins, in the same shape as a droplet's. `pnpm secrets:setup-local` makes them once:
 
 - It fills every blank service setting in `apps/api/.env` with a strong random value (`MONGODB_USERNAME` and `MONGODB_PASSWORD`, `REDIS_PASSWORD`, `CSRF_SECRET` and similar), plus the local settings `REDIS_HOST`, `REDIS_PORT`, `DEPLOY_ENV=local` and `COOKIE_SECURE=true`. A setting that already has a value is never changed, and the file before is kept as `apps/api/.env.before-local-setup`.
-- It writes the gitignored `docker/dev-secrets/`: the replica-set keyfile, the database administrator's name and password, and the search server's `meilisearch.toml`. These are the dev project's `/infrastructure` entries.
+- It writes the gitignored `docker/dev-secrets/`: the replica-set keyfile, the database administrator's name and password, and the search server's `meilisearch.toml`. These are the local project's `/infrastructure` entries.
 - It creates the administrator (`root`, in `admin`) and the app login (`readWrite` on its own database only) in the running MongoDB, plus a test login for the test runners' own databases, and checks that all three log in.
-- It writes `docker/dev-secrets/for-infisical.env`, the `/api` settings the dev project still lacks, ready to drop onto the project's `/api` folder.
+- It writes `docker/dev-secrets/for-infisical.env`, the `/api` settings the local project still lacks, ready to drop onto the project's `/api` folder.
 
 Logins are required with `MONGO_AUTH=on` in `docker/mongo/.env` and `REDIS_AUTH=on` in `docker/redis/.env`, followed by `pnpm mongo:up` and `pnpm redis:up`. A folder without the switch refuses to restart a container that requires logins. `pnpm local-auth:proof` proves the switch on throwaway copies. Every folder that runs the API needs the logins and the search key in its `apps/api/.env`.
 
-The search server (the full stack's Meilisearch on port 7700, which `pnpm dev` also uses) takes its master key from the dev project's `/infrastructure/meilisearch.toml` through `pnpm stack:env`. Its admin key is the API's `MEILISEARCH_API_KEY`.
+The search server (the full stack's Meilisearch on port 7700, which `pnpm dev` also uses) takes its master key from the local project's `/infrastructure/meilisearch.toml` through `pnpm stack:env`. Its admin key is the API's `MEILISEARCH_API_KEY`.
 
 #### The test login
 
 Test runners work on databases of their own (`saha_textile_e2e`, `saha_textile_it`, `saha_textile_test` and names derived from them), which the app login cannot reach. They log in with the machine's test login, `saha_textile_tests`, whose password `pnpm secrets:setup-local` makes once in `docker/dev-secrets/mongo-test-password`. MongoDB grants rights per database, not per name prefix, so this login can read, write and drop any database on the machine; each runner still refuses a database that is not a test database. The test login exists only on a developer machine, never in Infisical or on a droplet. Worktrees read the main folder's file.
 
 - `pnpm coverage`, `pnpm e2e`, `pnpm e2e:stack` and `pnpm e2e:session-rotation` use it on their own.
+
+#### End-to-end tests
+
+`pnpm e2e` runs the Playwright suite against a running shop (`E2E_BASE_URL`, default `https://localhost:4200`) and the API on port 4000. `pnpm e2e:stack` builds production apps, serves them on their own ports and runs the suite against a throwaway database. Both write to `saha_textile_e2e`, or to the database named in `E2E_DATABASE`, which must end in `_e2e` so a mistyped value can never reach the working database. Set `E2E_DATABASE` for a run on its own ports with a database of its own. The stack also uses its own search index, `products_e2e`. Playwright needs the installed Chrome.
+
 - An opt-in database suite runs through `scripts/secrets/test-login.mjs run`, which gives the command the test address, `MONGODB_DB_NAME` and `RUN_DB_IT=1`, and accepts only a test database name:
 
 ```bash
@@ -221,7 +260,7 @@ pnpm --filter @saha-textile/api seed:local-catalog-photos -- --i-am-local ~/phot
 
 On macOS, convert a phone HEIC first with `sips -s format jpeg photo.heic --out photo.jpg`. The tool uploads each photo as an admin upload would, waits for the worker, then rewrites the demo JSON. Photos do not enter Git; only their CDN URLs do. `--assets=med_…,med_…` reuses uploaded photos, and `--clean` removes them and restores the placeholder. The tool refuses to run without `--i-am-local`, under `NODE_ENV=production`, against a non-loopback MongoDB, or against a database whose name does not end in `_local`.
 
-The home page banners use stand-in images until real art arrives. To fill every empty hero and promo slot through the pipeline:
+The home page banners can use stand-in images. To fill every empty hero and promo slot through the pipeline:
 
 ```bash
 pnpm --filter @saha-textile/api seed:local-home-banners -- --i-am-local

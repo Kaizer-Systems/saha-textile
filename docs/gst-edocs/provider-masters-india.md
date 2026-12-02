@@ -3,16 +3,16 @@ title: Masters India provider
 description: The provider path for e-invoices and e-way bills through Masters India's plain-JSON API.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-11-23'
+last_verified: '2026-12-02'
 search_keywords: Masters India GSP generateEinvoice cancelEinvoice ewayBillsGenerate updateVehicleNumber ewayBillCancel ewayBillValidityExtend access_token
 source_of_truth:
     - packages/adapters-gst-edocs/src/masters-india.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
+    - docs/gst-edocs/overview.md
 ---
 
 # Masters India provider
 
-Source: docs.mastersindia.co (the plain-JSON "vanila" pages), read on 23 November 2026. The provider path suits any volume and is paid; a written quote comes before it is switched on.
+Source: docs.mastersindia.co (the plain-JSON "vanila" pages). The provider path suits any volume and is paid.
 
 ## Sign-in
 

@@ -3,7 +3,7 @@ title: Delivery partners' bills and month-end shipping
 description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-01'
+last_verified: '2026-12-02'
 search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
 source_of_truth:
     - packages/contracts/src/delivery-bills.ts
@@ -17,13 +17,13 @@ source_of_truth:
 
 # Delivery partners' bills and month-end shipping
 
-A delivery partner (Shiprocket, an offline courier, any added later) bills us as an ordinary expense bill to Courier charges. Linking that bill to our parcels is a step after posting, and it posts nothing. The month-end page only reads the books.
+A delivery partner (Shiprocket, an offline courier, or any other) bills us as an ordinary expense bill to Courier charges. Linking that bill to our parcels is a step after posting, and it posts nothing. The month-end page only reads the books.
 
-## A delivery partner (DB3)
+## A delivery partner
 
 A supplier is marked once on its record with **Delivers our parcels** (`Supplier.deliversParcels`). Only such a supplier's posted bills can be linked to parcels, and only they count on the month-end page.
 
-## Parcels on a bill (DB1, DB2)
+## Parcels on a bill
 
 One link per expense bill (`billParcels`), itemised or kept as one sum:
 
@@ -35,16 +35,16 @@ One link per expense bill (`billParcels`), itemised or kept as one sum:
 
 Every change is versioned (`bill_parcels_changed` when someone saved first) and written to the audit log under the bill.
 
-## Month-end shipping (MS1)
+## Month-end shipping
 
 Accounts › Shipping: charged and paid, for the month picked:
 
 - **Charged to customers.** The delivery charge on our issued tax invoices, taken out at each invoice's highest line rate, plus split charges billed on a debit note, with the output GST. Delivery given back on an issued credit note dated in the month (its delivery lines) comes off; a debit note undoing such a credit note puts it back.
 - **Paid to delivery partners.** Their posted bills dated in the month, each as what it put on the courier ledgers before GST (tax that can't be claimed included; a prepaid partner's recharge, booked to Prepaid expenses, not), less the partner's credit notes on it dated by the month's end, with the bill's input GST. A partner's debit note is a bill of its own, so it counts as a bill. Courier charges in the books that no bill in the table carries are added: charges a courier kept back from a cash-on-delivery payout, the petty cash head Courier and postage, a prepaid partner's "used this month", a credit note on an earlier month's bill, and a bill cancelled after its month (its cancel is dated the day it was cancelled, so that month shows it below zero). They are read from every ledger playing Courier charges and from Courier and postage; the year-closing entry of 31 March never counts. The view returns that part as `otherINR`. Paid then equals what the courier ledgers moved in the month, as the profit and loss shows it; the input GST tile counts the bills in the table only.
 - **Shipping we paid for.** Paid less charged, before GST; and the GST difference.
-- **By delivery partner.** Each bill, how many of its rows matched, and how it was matched. When courier charges in the books are on no bill in the table, one more row, "Kept back from payouts and other routes", carries them (`otherINR`, before GST, with a minus when below zero), so the rows add up to Paid (split-charge brief version 6, Q9, owner 1 Dec).
+- **By delivery partner.** Each bill, how many of its rows matched, and how it was matched. When courier charges in the books are on no bill in the table, one more row, "Kept back from payouts and other routes", carries them (`otherINR`, before GST, with a minus when below zero), so the rows add up to Paid.
 - **By parcel.** What the customer was charged (a split's extra charge marked, "due" until the next parcel bills it), what the bill says, and the difference.
-- **Parcels on no bill yet** are counted and listed on a click. Export gives the by-parcel table.
+- **Parcels on no bill** are counted and listed on a click. Export gives the by-parcel table.
 
 ## API
 

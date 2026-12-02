@@ -3,7 +3,7 @@ title: Release Steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - packages/core-domain/src/release/release-steps.ts
@@ -11,6 +11,7 @@ source_of_truth:
     - packages/adapters-db-mongo/src/release/data-migrations.ts
     - apps/api/src/search/search-release.ts
     - docker/production/bin/deploy.sh
+    - package.json
 ---
 
 # Release steps
@@ -26,7 +27,7 @@ One runner does every refresh a release needs, in order, before the new apps tak
 | Data migrations (`data-migrations`)           | once each     | Runs each migration missing from the `releaseMigrations` ledger and records it there.                |
 | Search index (`search-index`)                 | every release | See [Search index](../backend/search-index.md#search-at-release-time).                               |
 
-Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`. Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
+Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.ts`, each with an id such as `0001-media-profiles-and-versions`, which is its key in the ledger. Write each change in two halves across two releases (add, then remove), so the previous release keeps working if a rollback is needed.
 
 ## Running it
 
@@ -34,6 +35,7 @@ Data migrations live in `packages/adapters-db-mongo/src/release/data-migrations.
 | -------------------- | --------------------------------------------------------------------- |
 | Deploy               | `node dist/release-steps.js`, called by `deploy.sh` before the switch |
 | This computer        | `pnpm local:refresh`                                                  |
+| The local stack      | `pnpm stack:up` runs the same steps                                   |
 | From the API package | `pnpm --filter @saha-textile/api release:steps`                       |
 
 Options:

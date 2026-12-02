@@ -2,21 +2,25 @@
 title: Readiness, Observability, and Verification
 wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, operator]
 last_verified: '2026-12-02'
 source_of_truth:
     - apps/api/src/health
+    - apps/api/src/ops
+    - apps/api/src/tracing.ts
+    - apps/api/src/bootstrap.ts
     - apps/api/src/infra/persistence.module.ts
+    - apps/api/src/infra/structured-logger.ts
     - apps/api/package.json
+    - packages/adapters-queue-bullmq/src/bullmq-queue-stats.ts
+    - .github/workflows/ci.yml
     - packages/contracts/test
     - packages/core-domain/test
     - packages/adapters-db-mongo/test
     - packages/adapters-db-mongo/vitest.config.mts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
-    - docs/engineering-live-context/execution-roadmap.mdx
-    - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
 ---
 
 # Readiness, observability, and verification
@@ -51,6 +55,19 @@ Structured logs should answer:
 - Whether an audit or outbox record was written.
 
 Redact tokens, cookies, OTPs, passwords, raw IPs, provider secrets, payment payloads, full address and customer bodies, and sensitive query values.
+
+## Operations counts
+
+The Release Console reads two routes that answer with counts only, with no personal data. They use the `OPS_TOKEN` bearer key instead of a session and answer 404 when the key is not set.
+
+| Route               | Answer                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /ops/jobs`     | Waiting, active, delayed, failed and completed counts for the media queue and the document queue         |
+| `GET /ops/messages` | Message counts per channel (SMS, email, WhatsApp) and status for the last `hours` hours, from the outbox |
+
+## Request tracing
+
+Tracing is off unless `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` names a trace store. When it is set, each entry point (API and worker) starts OpenTelemetry before the application loads, and traces incoming requests (not the health probes), outgoing requests, MongoDB and Redis. Database calls show only their shape, with every value replaced by `?`. Redis calls show only the command, never its arguments. Addresses are masked with the same placeholders as the logs. Nothing is sent when the setting is empty.
 
 ## Recommended metrics
 
@@ -170,4 +187,4 @@ A backend capability is complete when:
 
 - CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds and the browser suite on those builds. It does not deploy.
 - Readiness does not check Spaces.
-- The API exports structured logs only. It has no metrics endpoint.
+- The API exports structured logs, optional traces and the `/ops` counts. It has no metrics endpoint.

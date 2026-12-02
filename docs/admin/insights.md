@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/core-domain/src/insights
@@ -28,7 +28,7 @@ source_of_truth:
 
 # Business Insights
 
-Admin › Insights (`/insights`) is where the owner and the super admin see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a business-school set grouped by the question each chart answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
+Admin › Insights (`/insights`) is where the business owner and the Administrator role see how the business is doing. It has three layers: **Everyday** charts that anyone can read, each with two lines in plain words; the **Deep dive**, a business-school set grouped by the question each chart answers; and the **builders** — a chart builder, boards a person arranges, and a pivot report. This page is for developers changing a chart, a figure or the summaries behind them, and for administrators deciding who sees what.
 
 ## How the numbers are made
 
@@ -80,7 +80,7 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
 - **Chart frame** (`app-ins-chart`): loads ECharts 6.1 on first use, with only the chart types Insights draws (`core/insights/echarts-loader.ts`). It redraws in the other colours when the body's dark class changes, keeps the old picture dimmed while new figures load, and adds the keyboard layer ECharts lacks: ← → move between items, Enter picks one, the menu key or Shift+F10 opens the item menu. A press held on a mark opens the menu on a phone.
 - **Colours** come from the admin's named colours (`--ins-s1…s8` series, `--ins-q1…q7` ramp, `--ins-grid`, `--ins-axis`, `--ins-surface`), read by `ChartTokensStore`. Dark mode needs no second set. The **Colours + patterns** switch adds stripes and dots to every chart for each person on their device.
 - **Widget registry** (`features/insights/widgets.ts`): every Everyday (E1–E14) and Deep dive (D1–D33) chart is one definition — the API answer it reads, its own switches, its picture, its table view, its empty state and what a click on a mark filters. Tabs, the Deep dive and boards all draw from it, so a chart looks the same everywhere.
-- **Filter bar**: ready-made dates, the owner's festival seasons, a custom range through the shared period picker, Compare with, More filters (choices are the values the shop's sales hold for the dates picked), and chips for what is filtered or left out. The page address holds all of it (`InsightsState`), so a copied link opens the same view. "Make this my default" keeps a person's usual dates on their device.
+- **Filter bar**: ready-made dates, the festival seasons set in Settings › Insights, a custom range through the shared period picker, Compare with, More filters (choices are the values the shop's sales hold for the dates picked), and chips for what is filtered or left out. The page address holds all of it (`InsightsState`), so a copied link opens the same view. "Make this my default" keeps a person's usual dates on their device.
 - **Right-click menu** (`app-ins-menu`): the Media page's menu look under the `ins-` prefix. On a mark it offers opening the saree, filtering the whole page to it, leaving it out, splitting a kind into its types, comparing, another chart shape, the table, adding to a board, copying the number, downloading the picture and a plain-words explanation.
 - **Plain-words strip** (`say.ts`): one good thing, one thing to watch and one thing to do today, written from the numbers with fixed sentences in English and বাংলা.
 
@@ -119,3 +119,18 @@ Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `ins
 3. Add its definition to `WIDGETS` and, if it belongs on a tab, to `TAB_CARDS`.
 4. Add its words (`ins_<id>_title` plus either `_tells`/`_do` or `_read`/`_act`/`_how`) to both `en.json` and `bn.json`.
 5. Cover the builder, the definition and the route with tests.
+
+## Limitations
+
+- The chart builder counts from three sources: sales, orders and customers. Stock, purchases, returns and running costs show in its source list, greyed, because the summaries don't hold them for the builder.
+- The chart builder's filters are the page's filter bar. It has no conditions of its own (all, any or none).
+- Fields reach the builder's shelves by a click, not by dragging.
+- The right-click menu has no "Show these orders": the orders list doesn't read filters from its address.
+- D33, **Visitor to buyer**, is drawn in grey: the shop doesn't count visits or product views.
+- The map is a tile map of the States, one square each, not a drawn map.
+
+## Related pages
+
+- [Exports](./exports): the Export menu every chart table uses.
+- [Styles and dark mode](./styles-and-dark-mode): the `--ins-*` chart colours.
+- Storybook › Admin › Insights: the chart frame and the right-click menu, with sample charts.

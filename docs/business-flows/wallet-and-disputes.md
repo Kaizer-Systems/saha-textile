@@ -1,0 +1,142 @@
+---
+title: Customer Wallet, Refund Rules and Payment Disputes
+description: How a customer's wallet is filled and spent, where each refund goes, when the PayPal mark-up goes back, how a refund is set off against a business customer's unpaid invoices, and how PayPal disputes are recorded.
+status: implemented
+audience: [backend, frontend, operator]
+last_verified: '2026-12-02'
+source_of_truth:
+    - apps/api/src/wallet/wallet.controller.ts
+    - apps/api/src/wallet/wallet.service.ts
+    - packages/core-domain/src/wallet/wallet-rules.ts
+    - packages/contracts/src/wallet.ts
+    - packages/adapters-db-mongo/src/models/wallet.model.ts
+    - apps/api/src/returns/refund-vouchers.service.ts
+    - apps/api/src/returns/returns.service.ts
+    - apps/api/src/returns/set-off.service.ts
+    - apps/api/src/returns/paypal-refunds.service.ts
+    - packages/contracts/src/refund-vouchers.ts
+    - packages/contracts/src/order-settings.ts
+    - apps/api/src/shop-checkout/pay-page-wallet.service.ts
+    - apps/api/src/disputes/payment-disputes.controller.ts
+    - apps/api/src/disputes/payment-disputes.service.ts
+    - apps/api/src/disputes/dispute-check.ts
+    - apps/api/src/disputes/paypal-dispute-notice.ts
+    - packages/core-domain/src/disputes/dispute-rules.ts
+    - packages/contracts/src/payment-disputes.ts
+    - packages/adapters-db-mongo/src/models/payment-dispute.model.ts
+---
+
+# Customer wallet, refund rules and payment disputes
+
+Money that comes back to a customer takes one of three routes: the original method, the customer's wallet, or a set-off against what a business customer still owes. This page describes the wallet, the rules that choose the route, the PayPal mark-up rule, and the records kept when a customer disputes a PayPal payment. Returns and credit notes are in [Returns, refunds and notifications](/business-flows/returns-refunds-and-notifications).
+
+## The customer wallet
+
+A wallet belongs to the customer account: a person's account, or a business account for an order made for a business (`walletOwner`). An order with neither, such as a counter sale with no customer, cannot use a wallet. A wallet holds rupees only.
+
+**Collections.** `customerWallets` keeps one balance per account, in paise (`_id` is the customer or business id). `walletEntries` keeps every move, with a unique `key` per document and kind (`<document type>:<document id>:<kind>`), so applying the same document twice returns the first entry and never moves the balance twice. Indexes: `key` (unique), `customerId + at`, `orderId`.
+
+**Entry kinds** (`WalletEntryKind`):
+
+| Kind                 | Direction | When                                                                                                  |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------------- |
+| `refund`             | in        | A refund voucher or credit note sends money to the wallet.                                            |
+| `spent`              | out       | The wallet pays part or all of an order, at the shop checkout, the pay page or Create order.          |
+| `paid_in_paypal`     | out       | Staff record a refund made inside PayPal; the wallet gives up the credit that refund already covered. |
+| `taken_back_dispute` | out       | A lost PayPal dispute takes back what the wallet still held of the disputed payment.                  |
+| `refund_undone`      | out       | Defined by the contract for taking a refund back out.                                                 |
+| `spend_returned`     | in        | Defined by the contract for giving a spend back.                                                      |
+
+Each entry names its document (`refundVoucher`, `creditNote`, `payment`, `paypalRefund` or `paymentDispute`), the order and the balance after it.
+
+**What goes to the wallet.** `refundsToWallet` is true for a payment taken through PayPal and for the wallet's own share of an order. PayPal payments are never refunded back through PayPal automatically. Rupee payments by card, UPI, bank transfer or cash go back the way they came, or by a bank transfer typed in by staff. An order paid more than one way is refunded in proportion: each share goes back to where it came from.
+
+**Routes**
+
+| Route                                       | Who                      | What                                                                      |
+| ------------------------------------------- | ------------------------ | ------------------------------------------------------------------------- |
+| `GET /storefront/wallet`                    | The signed-in customer   | Balance, held amount, holds and entries. The session names the account.   |
+| `GET /admin/customers/:id/wallet`           | `customer.index`         | The same view for a customer, read only.                                  |
+| `GET /admin/businesses/:id/wallet`          | `business.index`         | The same view for a business account.                                     |
+| `GET /admin/orders/:id/wallet-entries`      | `order.index`            | One order's wallet entries, with the PayPal share a cancel kept.          |
+| `GET`, `POST /storefront/pay/:token/wallet` | Anyone with the pay link | The wallet step of a payment link; it can only pay that customer's order. |
+
+The view takes `page`, `pageSize` and an optional `from` and `to` (Indian days, both included) for a statement; with a period it also returns `openingINR`, the balance the period opened on. Each refund entry carries a `reason` read from the voucher or credit note behind it: `cancelled`, `pieces_cancelled`, `returned` or `parcel_lost`. The shop's own view blanks each entry's `note`, which is staff text. In the admin the screens are titled **Customer wallet** and, on a customer or business page, **Owed by the customer**; the shop calls it **Wallet**.
+
+**Spending.** At the shop checkout the wallet step is ticked when the customer has a balance (`useWallet`); it takes the smaller of the balance and what is due (`walletTake`). The pay call carries what the screen showed (`expected`: the total and what the wallet takes), and the server refuses with a rate popup when its own figures differ. An order the wallet pays in full is placed without a gateway. The wallet's share is a payment of its own (method `wallet`, received at once, with a receipt number); it is a way of paying, never a discount, so the order and its invoice keep their full value. A payment link's pay page and Create order offer the wallet the same way, the rest going by card, UPI or PayPal.
+
+**Held money.** A balance can be partly held while a PayPal dispute is open. `available` is the balance less the hold, and only that can be spent; checkout shows a held amount greyed, with the order named.
+
+## The PayPal cancel charge and the mark-up
+
+Two separate percentages touch PayPal money.
+
+- **The mark-up** is added to a price shown in another currency (Admin › Currencies, `paypalMarkupPercent`; only a super admin changes it). Each order keeps the percent it was priced with (`currencyRecord.markupPercent`).
+- **The cancel charge** is `paypalCancelChargePercent` in the order settings (default 6, 0 to 25, only a super admin changes it). When a PayPal-paid order, or some of its pieces, is cancelled before it ships, the shop keeps this share as "PayPal charges" and the rest goes to the wallet; `chargeINR` on the refund voucher records it. Rupee orders cancel free. A problem with a shipment always refunds in full.
+
+**When a refund gives the mark-up back.** A refund of a PayPal payment returns the rupee value of the pieces. On top of that, the wallet gets the mark-up on that amount when the customer did not choose the return. `markupBackOnCreditNote` decides:
+
+| Credit note or return reason                                         | Mark-up    |
+| -------------------------------------------------------------------- | ---------- |
+| Return: damaged on arrival (`damaged_on_arrival`)                    | Given back |
+| Return: wrong item (`wrong_item`)                                    | Given back |
+| Return: not as described (`not_as_described`)                        | Given back |
+| Parcel the courier lost or damaged (`lost_in_transit`)               | Given back |
+| Return: size or fit (`size_or_fit`)                                  | Kept       |
+| Return: changed mind (`changed_mind`)                                | Kept       |
+| Return: other (`other`)                                              | Kept       |
+| Price adjustment (`price_adjustment`)                                | Kept       |
+| Parcel brought back undelivered, refused at the door (`undelivered`) | Kept       |
+
+The mark-up given back is the order's percent applied to the PayPal share of the refund that goes to the wallet (`markupPaise`); the wallet's own share never carried one. A cancel that the customer chose keeps the mark-up by refunding only the rupee value. The credit note's refund split (`GET /admin/accounts/credit-notes/:id/refund-split`) shows the wallet part, the rest, the mark-up and why it goes back or stays; the voucher or credit note records it as `markupINR`. It posts to the ledger named **PayPal mark-up refunded** (role `paypal_markup_refunded`), and the wallet's liability is the ledger **Customer wallet balances** (role `customer_wallet`).
+
+## Refunds recorded from PayPal
+
+When staff refund a customer inside PayPal itself, they record it here: `POST /admin/orders/:id/paypal-refunds` (`accounts.post`) takes the PayPal transaction id, the date, the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`).
+
+## Set-off against a business customer's unpaid invoices
+
+A refund of a business customer's money can be set off against what the business still owes on its unpaid tax invoices, instead of being paid out. It is chosen as `how: set_off` on **Cancel and refund** and on a credit note's refund, with an optional `rest` that says how any amount over what they owe goes back (refused as `set_off_rest_needed` when it is needed and missing).
+
+- `GET /admin/orders/:id/set-off` (`refund.action`) returns the rows: the business account's orders on account that have an issued tax invoice and something left to pay, the oldest invoice first, with `owedINR` and `blocked`. An order not invoiced yet has posted nothing to Sundry debtors, so it is not a row.
+- Saving reads the rows again, then allocates the amount to them oldest first (`allocateReceipt`). Each share is a payment on its order with method `setOff`, with the credit note's or cancelled order's number as its reference and no receipt number. It is refused as `set_off_nothing_owed` when nothing is owed.
+- The refund voucher or credit note refund gets status `kept`: the money stays on the business account and nothing is paid out. `setOffINR` on a credit note's refund holds the part set off.
+- If the money came through PayPal, set-off is open only when the feature switch **Set-off of PayPal refunds** (`paypal_set_off`, Settings › Features) is on. Otherwise `blocked` is `paypal_set_off_off`, and the save is refused as `set_off_paypal_off`.
+
+This is separate from the set-off between a business's customer and supplier accounts in Admin › Businesses, which needs a written agreement (`SetOffSetting`).
+
+## Payment disputes and chargebacks
+
+A buyer can dispute a payment with PayPal, or their bank can reverse it. The gateway takes the money from its balance at once, often before any investigation. The record, `PaymentDispute` in the `paymentDisputes` collection, has one document per gateway and case (unique on `gateway + caseId`; indexes `orderId + createdAt` and `status + createdAt`). The gateway is neutral in the model; PayPal is the one connected.
+
+**How a record starts.** Three sources set `source`:
+
+| Source      | How                                                                                                                                                                      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `staff`     | `POST /admin/orders/:id/disputes` with the case id, PayPal's rupee figure and its fee. The dispute opens at once.                                                        |
+| `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.        |
+| `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again. |
+
+A draft belongs to the order whose payment the case names. Creating it holds the wallet money that payment put in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. A draft appears in the worklist under Accounts for whoever holds `accounts.post`. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
+
+**Statuses.** `draft`, `open`, `won`, `lost`.
+
+**Postings.** Opening moves the rupees PayPal took into the ledger **Held by payment gateways in disputes**, out of the gateway's money (or the bank, with `moneyFrom: bank` and its ledger). The fee is an expense (**Gateway charges**), with input IGST only when the gateway's invoice shows GST charged to the shop. The gateway making up its balance is not booked.
+
+**Closing** (`POST /admin/disputes/:id/close`, `accounts.post`):
+
+- **Won** takes `backINR` and any fee refunded out of the hold; the gap is Exchange gain or loss, and the wallet hold is released.
+- **Lost** turns the hold into the customer's refund, and settles what the customer was owed in this order: wallet money still held (recorded as `taken_back_dispute`), the payment still held as an advance when nothing is invoiced, an issued credit note that is still due (chosen with `creditNoteId`), and the rest as **Chargebacks due from customers** (`lostSplit`). `GET /admin/disputes/:id/lost-preview` shows the split before saving.
+
+**What the customer still owes.** `GET /admin/customers/:id/owed` and `GET /admin/businesses/:id/owed` list each lost dispute's amount owed, paid back and left (the **Owed by the customer** card).
+
+- `POST /admin/disputes/:id/recoveries` records a payment back, picked as Record payment is picked (method and instrument, or a cash or bank ledger), with a reference. It gets a receipt number from the RC series; `GET /admin/disputes/:id/recoveries/:index/receipt` prints it.
+- `POST /admin/disputes/:id/write-off` asks to write off what is left, with a reason of 10 to 500 characters. A super admin who asks approves it at once; otherwise it waits in the worklist and `POST /admin/disputes/:id/write-off/approve` (a super admin) posts it to **Bad debts written off**.
+
+Saves carry the record's `version`, so a change made meanwhile is never overwritten unseen. `GET /admin/disputes/open` (`accounts.index`) lists drafts and open disputes, oldest first; `GET /admin/orders/:id/disputes` (`order.index`) lists an order's own, with `canApproveWriteOff` for the person asking.
+
+## Limitations
+
+- `refund_undone` and `spend_returned` are defined in the contract; no code writes them.
+- PayPal set-off stays off until the feature switch is turned on.
+- Disputes are connected to PayPal only; a card chargeback through the rupee gateway has no feed and is recorded by hand.

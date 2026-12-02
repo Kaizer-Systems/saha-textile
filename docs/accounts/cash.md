@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-24'
+last_verified: '2026-12-02'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit
 source_of_truth:
     - packages/contracts/src/cash.ts
@@ -27,14 +27,14 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 | Kind          | Day sheet (opened and closed every day) or Fixed float, refilled                      |
 | Opening float | The amount counted in each morning, or refilled back to                               |
 | Counted by    | Cashier or location manager                                                           |
-| Reviewed by   | Location manager (`cash.manage`) or the owner (the Administrator role)                |
+| Reviewed by   | Location manager (`cash.manage`) or the Administrator role                            |
 
 **Notes and coins to count**: what is in circulation is on; the ₹2000 note and the rare ₹5, ₹2 and ₹1 notes are off and can be switched on. **Rules**: the amount above which a petty expense needs a bill, how many days an unexplained excess stays in suspense, and the difference a close accepts by itself (0: every difference goes to a manager).
 
 ## The day's sheet
 
 1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled.
-2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund, cash handed in by delivery staff, or a petty expense. Bank deposits, cash from the bank and moves to another box are typed on the sheet and post a contra. A line written while no sheet is open joins the next one.
+2. **Lines arrive by themselves**: every voucher that touches the box's ledger writes its line on the open sheet in the same transaction, whether a counter sale, a cash refund, cash handed in by delivery staff, or a petty expense. Cash from the bank is typed on the sheet and posts a contra at once. A bank deposit or a move to another box is a request that waits for a second person (see below). A line written while no sheet is open joins the next one.
 3. **Blind while open**: a cashier sees what happened, its reference and who did it, never an amount, a total or the expected balance. Managers see amounts and the expected after each line.
 4. **Close**: the cashier counts the till. A count that matches closes the sheet. The first that doesn't asks for a count again, without an amount or a direction. After that the cashier may count again or, with a tick, submit with a difference and close; a manager settles it. A difference within the auto-accept limit is written off to Cash short and over by itself.
 
@@ -55,7 +55,20 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 | Counterfeit note            | Short         | Counterfeit note loss Dr · Box Cr                                                                          | Settlement day  |
 | Excess nobody can explain   | Over          | Box Dr · Cash over (suspense) Cr; once its days are up, Suspense Dr · Other income Cr (checked every hour) | Settlement day  |
 
-A box reviewed by the owner is settled only by the Administrator role.
+A box reviewed by the Administrator role is settled only by the Administrator role.
+
+## Deposits and moves
+
+Deposits and moves are only offered once the location has a bank account linked to it, and a deposit goes only to a bank still linked to the box's location. On the sheet, **What** is Deposit to the bank, Cash from the bank or Move to another box (to any active box, at this location or another).
+
+- **Cash from the bank** posts at once.
+- **A deposit or a move** is saved as a request that waits for a second person. The approver holds `cash.manage`, is never the person who made it and never ranks below them. Rank runs from staff, to a manager (`cash.manage`), to an accountant (`accounts.edit`), to a super admin. The request is on the worklist (✓ or ✕; a reason is needed with ✕) and under "Asked by me" for the maker, and the sheet lists it under **Waiting for a second person**. Every step is in the edit log (`cash.move.request`, `cash.move.approve`, `cash.move.reject`, `cash.move.receive`).
+- **A deposit** posts when approved: Bank Dr · Box Cr, a contra.
+- **A move** is approved first and then waits for the receiving location. Its sheet lists it under **Cash on its way here**; the receiving location counts what arrived and confirms (`POST /admin/cash/moves/:id/receive`, `cash.count`). The move posts then: the receiving box Dr what arrived, Cash short and over Dr for any shortfall, the sending box Cr what was sent. More than was sent is refused (`cash_move_more_than_sent`).
+
+### Cash limit
+
+A location can have a cash limit (Settings › Locations › **Cash limit**; none means no limit). When the cash in its boxes is above it, **Deposit to bank** appears on the worklist, read from the books each time. Who sees it follows the location's setting: its own accountants first (and the whole business's), or only the whole business's.
 
 ## Petty expenses and refills
 
@@ -70,7 +83,7 @@ A fixed float is refilled from a bank back to its float: the refill shows what w
 
 ## Expense claims
 
-A staff member's own-pocket spend with its bill (`EC/26-27/000001`). A manager may claim for another. A manager approves (never their own claim, unless the owner) and chooses how it is paid back:
+A staff member's own-pocket spend with its bill (`EC/26-27/000001`). A manager may claim for another. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |
@@ -96,10 +109,11 @@ Shared chart v3 adds the Petty expenses group with eight heads (refreshments and
 | GET       | `/admin/cash/petty/check`                                                                  | `cash.count`               |
 | GET, POST | `/admin/cash/petty`                                                                        | `cash.index`, `cash.count` |
 | GET, POST | `/admin/cash/boxes/:id/refill`                                                             | `cash.manage`              |
+| POST      | `/admin/cash/moves/:id/receive`                                                            | `cash.count`               |
 | GET       | `/admin/cash/claims`, `/admin/cash/claims/:id`                                             | `cash.index`               |
 | POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`     |
 | POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`              |
 
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique).

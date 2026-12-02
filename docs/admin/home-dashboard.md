@@ -2,9 +2,9 @@
 title: Admin Home Page
 wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
-status: scaffolded
+status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -42,7 +42,7 @@ sequenceDiagram
 ```
 
 1. `DashboardComponent` reads the operator's permissions from `AuthStore` and passes `can(code)` as the `enabled` flag of each TanStack query. A widget the operator cannot see sends no request.
-2. The template wraps each widget in `*hasPermission`. When the operator holds none of the widget codes, the page shows one message instead of an empty grid.
+2. The template wraps each widget in `*hasPermission`. When the operator holds none of the widget codes, the page shows one message instead of an empty grid, except that an operator who holds `attendance.use` is sent to **My attendance** (`/payroll/my-attendance`) instead.
 3. Each route declares `@RequirePermissions` with the widget's code. A request without it receives 403, whether it comes from the page or from anywhere else.
 4. The service turns the period into exact instants with `resolveDashboardPeriod` from `packages/core-domain/src/dashboard`, then calls the `DashboardRepository` port.
 5. Every read is bounded by a period, a fixed row limit, or both. No route reads a whole collection.
@@ -72,12 +72,12 @@ The category filter on Product Stock Report reads categories, so it shows only w
 
 - Revenue is the amount paid: the sum of `totalINR` of purchased orders, including shipping and after discounts.
 - A purchased order has a status in `PURCHASED_ORDER_STATUSES`: `paid`, `processing`, `shipped` or `delivered`. Revenue, order counts and top sellers leave out pending, cancelled and refunded orders.
-- Recent Orders lists orders in any status, newest first, so the operator also sees pending and cancelled orders.
+- Recent Orders lists orders in any status, newest first, so the operator also sees pending and cancelled orders. A row opens `/order/details/:order_number`.
 - Monthly Revenue groups orders by calendar month in India time (`Asia/Kolkata`), so an order placed late at night lands in the right month. A month without sales shows zero.
 
 ### Periods
 
-The Total Revenue and Total Orders tiles each carry their own period picker (`app-period-picker` in `shared/ui/period-picker`). Both default to the last 12 months. The query string is `?period=<value>`, plus `from` and `to` for a custom period.
+The Total Revenue and Total Orders tiles each carry their own period picker (`app-period-picker` in `shared/ui/period-picker`). Both default to the last 12 months. The picker's `choices` input sets the presets it offers: the home page uses the dashboard's six, and the accounts lists pass their own (`today`, `last_7_days`, `this_month`, `this_fy` and `last_fy` as well). The query string is `?period=<value>`, plus `from` and `to` for a custom period.
 
 | `period`          | Range read                                                       |
 | ----------------- | ---------------------------------------------------------------- |
@@ -147,9 +147,9 @@ Until you run it, the administrator's new widgets stay hidden and their routes r
 
 ## Limitations
 
-- The response shapes in `packages/contracts/src/dashboard.ts` serve the home page only. They will change when the order, stock and report screens define these figures, so nothing else should depend on them.
-- The Monthly Revenue chart draws a commission line from JSON demo data beside the real revenue line. It is not real money.
-- The **View** action on Recent Orders opens the order screen, which reads JSON demo data.
+- The response shapes in `packages/contracts/src/dashboard.ts` serve the home page only, so nothing else should depend on them.
+- The Monthly Revenue chart draws a commission line from JSON demo data (`injectRevenueChartQuery`) beside the real revenue line, matched to the twelve months by position. It is not real money.
+- The home page's charts use ApexCharts.
 
 ## Related pages
 

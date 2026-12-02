@@ -4,13 +4,14 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-11-25'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
     - packages/contracts/src/inventory.ts
     - packages/contracts/src/catalog-write.ts
     - packages/contracts/src/cart.ts
+    - packages/contracts/src/document-numbering.ts
     - packages/core-domain/src/purchasing
     - packages/core-domain/src/catalog/cart-line.ts
     - packages/adapters-db-mongo/src/repositories/purchasing.repository.ts
@@ -19,6 +20,7 @@ source_of_truth:
     - apps/api/src/catalog/taxonomy.service.ts
     - apps/api/src/cart/cart-lines.service.ts
     - apps/admin/src/app/features/purchasing
+    - apps/admin/src/app/shared/data/menu.ts
     - apps/admin/src/app/features/stock
     - apps/admin/src/app/features/setting/purchases
     - apps/admin/src/app/features/setting/shop-details
@@ -28,13 +30,14 @@ source_of_truth:
 
 # Purchases and stock
 
-Stock is never typed. It moves only through documents: purchase entries, purchase returns, orders, adjustments, holds, counts and a one-time opening stock. Every movement is a ledger row with a reason, a person and, for stock that came in, a cost layer. The approved screens are in the purchases and stock brief (revisions 1–3) and the fabric-by-the-metre shop brief.
+Stock is never typed. It moves only through documents: purchase entries, purchase returns, orders, adjustments, holds, counts and a one-time opening stock. Every movement is a ledger row with a reason, a person and, for stock that came in, a cost layer.
 
 ## Menus and routes
 
 | Menu                  | Route                                                                  | Permission                                             |
 | --------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------ |
 | Purchases › Suppliers | `/suppliers`                                                           | `supplier.index`                                       |
+| Expense bills         | `/expense-bills`                                                       | `accounts.index`                                       |
 | Purchase orders       | `/purchase-orders`                                                     | `purchase_order.index`                                 |
 | Purchase entries      | `/purchase-entries` (labels at `/purchase-entries/:id/labels`)         | `purchase.index`                                       |
 | Purchase returns      | `/purchase-returns`                                                    | `purchase_return.index`                                |
@@ -44,18 +47,19 @@ Stock is never typed. It moves only through documents: purchase entries, purchas
 | A stock adjustment    | `/stock/adjustments/:id`                                               | `stock.index`; Reverse `stock.approve` and super admin |
 | Stock counts          | `/stock-counts`, `/stock-counts/:id`                                   | `stock_count.count`                                    |
 | Reorder and reports   | `/stock/reorder`, `/stock/reports` (`?tab=unpaid`), `/stock/movements` | `stock_report.index`                                   |
+| Transfers             | `/transfers`, `/transfers/stock` (Stock by location)                   | `transfer.index`                                       |
 | Settings              | `/setting/purchases`                                                   | `setting.index` to read, `setting.edit` to save        |
 
 The Stock menu group and its Approvals item show how many requests wait. The bell lists approvals waiting, decisions on the reader's own requests (opening one marks it seen), late purchase orders the reader made, unpaid bills near the input-credit limit and held stock past its reminder. Both read `GET /admin/stock/alerts`; the API sends each part only to people who may act on it.
 
 ## Numbers
 
-Internal numbers come from `numberCounters`, one counter per series and financial year, allocated inside the posting transaction: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). The financial year follows the India date and resets on 1 April. Debit-note and challan formats (`DN/…`, `DC/…`) are placeholders until the CA approves them. Formats live in `InventorySettings.numberFormats`.
+Internal numbers come from `numberCounters`, one counter per series and financial year, allocated inside the posting transaction: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). The financial year follows the India date and resets on 1 April. Formats live in `InventorySettings.numberFormats`; the defaults for every document series are in `packages/contracts/src/document-numbering.ts`.
 
 ## Quantities and money
 
 - **Units.** A product is sold by the piece or by the metre (`Product.soldBy`). Every stored quantity is a whole number of its unit: pieces, or tenths of a metre. `2.55 m` is refused; `42.5 m` is stored as `425`.
-- **Buckets.** On hand, held (on hand but not for sale), in orders (0 until `DEC-STOCK-RESERVE` is built) and free to sell (on hand − held − in orders). The shop reads only free to sell.
+- **Buckets.** On hand, held (on hand but not for sale), in orders (`reserved`: kept for orders and transfers) and free to sell (on hand − held − in orders). The shop reads only free to sell.
 - **Cost.** Before GST for a regular supplier, the full price for composition or unregistered suppliers; freight on a bill is shared across lines by value. Cost and stock value are sent only to holders of `stock.cost`.
 
 ## Settings › Purchases and stock
@@ -78,7 +82,7 @@ Internal numbers come from `numberCounters`, one counter per series and financia
 
 ## Settings › Shop details
 
-`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans will. Names and addresses print as typed, never translated.
+`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans use the same details. Names and addresses print as typed, never translated.
 
 | Who                                                   | What they get                                                                                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -90,7 +94,7 @@ Internal numbers come from `numberCounters`, one counter per series and financia
 - **Home State.** The GSTIN's State is the home State for purchase tax: suppliers in the same State charge CGST + SGST, the rest IGST. Until a GSTIN is saved it is West Bengal (19). When a save moves the State, every supplier's tax type is worked out again at once, draft entries take it on their next save, and posted entries never change.
 - **Confirmation.** A new GSTIN or legal name asks first, showing old → new, the State, which suppliers move between CGST + SGST and IGST (from the impact call), and that documents already sent keep their details. A first GSTIN in the home State saves without asking. Address, phone and email never ask.
 - **Saving over a newer copy.** Each save carries the `updatedAt` it was read with; a save over a newer copy is refused (409) naming who saved and when.
-- **Documents keep what they printed.** A purchase order stores the shop lines it was sent with (`shopSnapshot`); its PDF always prints that copy, and a re-send keeps the first one. Drafts print today's details. Until shop details are first saved, documents print the Brand Kit's shop name and whatever the purchases settings held.
+- **Documents keep what they printed.** A purchase order stores the shop lines it was sent with (`shopSnapshot`); its PDF always prints that copy, and a re-send keeps the first one. Drafts print the details as they are at the time. Until shop details are first saved, documents print the Brand Kit's shop name and whatever the purchases settings held.
 - **Audit.** Each save writes one sentence with every field's old and new value and whether the State changed; a State change adds a sentence naming how many suppliers moved.
 
 ## Stock adjustments
@@ -100,7 +104,7 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 - **What happens to removed pieces.** "Written off: input tax credit reversed" (the default) or "Kept, held as damaged". Kept pieces become a hold with the reason Damaged, which never waits and posts nothing. Pieces already held are always written off.
 - **The note before saving.** The popup's preview shows the `SA/…` number the adjustment would take and, once the books are set up, its journal voucher number and the input tax it reverses. Nothing is taken until it applies (`DocumentNumbersService.preview`).
 - **When it applies.** In one transaction: the `SA/…` number is taken first (the stock ledger row and an added cost layer carry it), the stock moves, and one journal voucher posts: stock loss against stock in hand at cost for a write-off (the reverse for an addition), plus the input tax taken back for damage, loss, free samples, recounts and other write-offs (s.17(5)(h)). The tax is the cost at the oldest layers times the item's GST rate for its HSN; an HSN with no rate reverses nothing. Before the books are set up the number is still taken and nothing posts. The adjustment keeps its number, outcome, input tax reversed, journal voucher and what it changed (on hand before and after, and the cost layers drawn or made with their source documents).
-- **Its page (E3).** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
+- **Its page.** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
 - **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
 
 | Route                                       | Permission                      | Does                                   |
@@ -111,13 +115,13 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 
 ## Stock counts: totals
 
-A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Approvals and the count's approval request (`countSummary`) keep pieces and fabric apart, since a piece and a tenth of a metre never add up: `missingPieces` and `missingTenths`, `foundPieces` and `foundTenths`, `netPieces` and `netTenths` (in the request, `missing` and `found` are pieces, beside `missingTenths` and `foundTenths`). The screens word them as before when only pieces differ ("4"), in metres when only fabric does ("1.5 m"), and side by side when both do ("4 pieces and 1.5 m"). Money is the one total across both. A count's page works its totals out again from its lines, so a count saved before the split reads correctly; its posting in the books goes line by line as an `SA/…` stock adjustment (see Stock adjustments).
+A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Approvals and the count's approval request (`countSummary`) keep pieces and fabric apart, since a piece and a tenth of a metre never add up: `missingPieces` and `missingTenths`, `foundPieces` and `foundTenths`, `netPieces` and `netTenths` (in the request, `missing` and `found` are pieces, beside `missingTenths` and `foundTenths`). The screens word them by what differs: pieces only ("4"), in metres when only fabric does ("1.5 m"), and side by side when both do ("4 pieces and 1.5 m"). Money is the one total across both. A count's page works its totals out again from its lines, so a count saved before pieces and fabric were totalled apart reads correctly; its posting in the books goes line by line as an `SA/…` stock adjustment (see Stock adjustments).
 
 ## Stock counts by location
 
-A count names where it is taken (`StockCount.locationId`, brief 25 SC1): its expected quantities are that location's
-stock, and only that location's movements while counting change them. "Every location" (`null`) works as counts did
-before, and counts made before read so. Accounts › Reports › CARO 3(ii)(a) filters and exports by location
+A count names where it is taken (`StockCount.locationId`): its expected quantities are that location's
+stock, and only that location's movements while counting change them. "Every location" (`null`) counts every location's
+stock together. Accounts › Reports › CARO 3(ii)(a) filters and exports by location
 (`?locationId=`). The year-end check "stock counted this year" passes when every location that holds stock has a
 posted count this year, or a count of every location was posted.
 
@@ -133,7 +137,7 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 
 ## Product and category forms
 
-- **Inventory tab.** Sold by (fixed once the product has stock, stock history or orders), the stock figures (on hand, held, free to sell) with Stock history, Adjust and Receive stock for the product and for each variant, and a read-only stock status worked out from free to sell. The typed stock box is kept in the code behind `typedStockBox` until its removal is approved; the API ignores a typed quantity.
+- **Inventory tab.** Sold by (fixed once the product has stock, stock history or orders), the stock figures (on hand, held, free to sell) with Stock history, Adjust and Receive stock for the product and for each variant, and a read-only stock status worked out from free to sell. The typed stock box stays in the form's code behind `typedStockBox`, which is `false`; the API ignores a typed quantity.
 - **Metre fields.** Shortest cut (required, 1.0 m for a new metre product), up to four quick lengths with a label in every language (labels count as language to-dos), width in inches, and weight per metre (required; an order line weighs length × this). A metre product's low-stock level is typed in metres and stored in tenths.
 - **HSN and Can be returned** sit beside Categories. The first category is the main one. Choosing a different main category refills both; when that replaces a different HSN the popup offers Put back, Enter manually (a box with a tick for Enter and a cross for Esc) and Keep. An HSN has 4, 6 or 8 digits, checked in the form and by the API. "Can be returned" is the theme's switch, which replaced the Status tab's Return switch. It shows the main category's answer, with "Follows Sarees: can be returned." beside it, until someone flips it; then it is the product's own answer ("Set for this product", with a "Follow Sarees again" link that hands it back). The product stores `returnable` as `null` (follow; nothing copied, read from the main category by id), `true` or `false`; an order line freezes the answer at purchase.
 - **Category form.** HSN and Can be returned. Changing a saved category's HSN asks whether the products that follow it (their HSN is the category's old code or empty) take the new one; products with their own HSN are named and left alone. `GET /admin/catalog/categories/:id/hsn-impact` returns both groups.
@@ -145,4 +149,7 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 - The cart, phone cart, mini cart and sticky bar show and edit lengths (`2.5 m`). At the shortest cut the minus removes the line. A metre line counts once in the bag.
 - The server prices a metre line as price per metre × length, rounded to the paisa, plus add-ons once per line, and refuses a length below the shortest cut. A piece line holds at most 99.
 - Product data for search engines carries a `UnitPriceSpecification` with unit code `MTR`.
-- What happens when a cut would leave a scrap shorter than the shortest cut (decision M3) waits on the business owner; nothing is built for it yet.
+
+## Limitations
+
+- No rule covers a cut that would leave a scrap shorter than the shortest cut.

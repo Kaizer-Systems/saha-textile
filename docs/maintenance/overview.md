@@ -1,12 +1,15 @@
 ---
 title: Maintenance Overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
-status: planned
+status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - package.json
-    - docs/engineering-live-context/execution-roadmap.mdx
+    - apps/api/package.json
+    - packages/adapters-db-mongo/src/release/data-migrations.ts
+    - scripts/check-i18n-parity.mjs
+    - scripts/check-icon-titles.mjs
 ---
 
 # Maintenance overview
@@ -26,16 +29,17 @@ Versions are pinned. Do not upgrade a major version silently.
 
 Follow [Migration discipline](/database/transactions-and-generation#migration-discipline). After changing a model:
 
-1. Update `collection-names.ts` for a new collection.
+1. Update `packages/adapters-db-mongo/src/collection-names.ts` for a new collection.
 2. Update `docs/_data/instruments/schema-nebula.json`.
 3. Regenerate the catalogue.
-4. Run `pnpm mongo:reconcile-indexes` in each environment.
+4. Run `pnpm local:refresh` on your machine. A deploy reconciles indexes and runs pending data migrations itself, in its [release steps](/deployment/release-steps). `pnpm mongo:reconcile-indexes` runs the index step alone.
+5. For a change to existing data, add a migration to `packages/adapters-db-mongo/src/release/data-migrations.ts`, in two halves across two releases (add, then remove).
 
 ## Adding a permission
 
 1. Add the code to `packages/contracts/src/permission.ts`.
 2. Declare it on the route with `@RequirePermissions`.
-3. Run `seed:system-roles` in each environment, or existing administrators will not hold it.
+3. Run `pnpm local:refresh` locally. Every deploy runs the system-roles release step, which gives the Administrator role every permission code the release knows. `pnpm check:permission-registry` fails when a code is outside the registry, and `pnpm check:route-authorization` fails when an admin route declares no permission.
 
 ## API compatibility
 
@@ -43,16 +47,16 @@ Follow the [evolution rules](/backend/contracts-and-validation#evolution-rules).
 
 ## Translations
 
-Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this.
+Add every key to both `en.json` and `bn.json`. `pnpm check:i18n-parity` enforces this; see [Languages](/maintenance/languages).
 
 An icon-only admin action takes its hover name from a translation key. `pnpm check:icon-titles` fails the lint when one is missing.
 
 ## Security
 
 - Run `pnpm audit` regularly.
-- Rotate secrets on the schedule in the operations runbook, and at once after a suspected leak.
+- Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 
-## Planned coverage
+## Planned
 
-Release checklists and payment-provider change procedures are planned.
+Release checklists and payment-provider change procedures.

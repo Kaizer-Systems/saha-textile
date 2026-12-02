@@ -1,43 +1,51 @@
 ---
 title: API Overview
 description: What the API does, its modules, and where to find API documentation.
-status: scaffolded
+status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
-    - apps/api/src
+    - apps/api/src/app.module.ts
+    - apps/api/src/main.ts
+    - apps/api/src/bootstrap.ts
+    - apps/api/src/openapi.ts
+    - apps/api/src/infra/persistence.module.ts
+    - apps/api/src/infra/payment-gateway-factory.ts
+    - apps/api/src/worker
     - packages/contracts/src
-    - packages/adapters-db-mongo/src/repositories/auth.repository.ts
-    - packages/adapters-db-mongo/test/auth-persistence.test.ts
-    - docs/engineering-live-context/owner-decisions-log.mdx
 ---
 
 # API overview
 
-The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers.
+The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1111 routes; the [route inventory](./route-inventory) lists each one with its access rule.
 
 Start with the [Backend platform atlas](../backend/overview) to see how HTTP, application services, domain rules, ports, adapters and persistence connect.
 
 ## API modules
 
-| Module                   | Responsibility                                                                                     |
-| ------------------------ | -------------------------------------------------------------------------------------------------- |
-| `health`                 | Liveness and readiness probes                                                                      |
-| `auth`, `security`       | Storefront and admin sessions, signup, sign-in, recovery, CSRF tokens                              |
-| `storefront`             | Customer self-service: profile, addresses, contact changes                                         |
-| `admin`                  | Roles, operators, customers, notification settings, audit trail, home dashboard                    |
-| `catalog`                | Public catalogue reads, admin product forms, redirects, FAQ, questions, stock alerts, search words |
-| `search`                 | Meilisearch adapter behind `SearchPort`                                                            |
-| `media`                  | Media library, uploads, banners, YouTube, reviews                                                  |
-| `blog`                   | Blog posts, categories and tags, for the admin and the shop                                        |
-| `events`                 | Launch and sale events, their sale prices and their messages                                       |
-| `stores`                 | The shop's stores, shown on Contact Us                                                             |
-| `mailboxes`              | Connected Gmail mailboxes, the admin inbox and Contact Us messages                                 |
-| `wishlist`               | A signed-in shopper's saved products                                                               |
-| `cart`, `orders`         | Cart lifecycle and order creation                                                                  |
-| `currency`, `promotions` | Currency conversion and coupon validation                                                          |
-| `privacy`                | Consent records, export and erasure requests                                                       |
-| `worker`                 | The background worker process, built from the same image                                           |
+Each folder under `apps/api/src` is one module. `apps/api/src/app.module.ts` composes them.
+
+| Module                                                                                                                                                                                       | Responsibility                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `health`, `ops`                                                                                                                                                                              | Liveness and readiness probes; read-only counts for the Release Console behind its own key                                                                                     |
+| `auth`, `security`                                                                                                                                                                           | Storefront and admin sessions, signup, sign-in, recovery, CSRF tokens                                                                                                          |
+| `storefront`, `addresses`, `wishlist`                                                                                                                                                        | Customer self-service: profile, addresses, contact changes, saved products                                                                                                     |
+| `admin`                                                                                                                                                                                      | Roles, operators, customers, notification settings, audit trail, home dashboard                                                                                                |
+| `catalog`, `search`                                                                                                                                                                          | Public catalogue reads, admin product forms, bundles, redirects, FAQ, questions, stock alerts, search words; Meilisearch behind `SearchPort`                                   |
+| `media`, `page-builder`, `legal`, `blog`, `events`, `stores`                                                                                                                                 | Media library and uploads, banners, YouTube, reviews; page layouts; legal pages; blog; launch and sale events; the shop's stores                                               |
+| `languages`, `communications`, `mailboxes`                                                                                                                                                   | Active languages; the approved messages and their switches; Gmail mailboxes, the admin inbox and Contact Us messages                                                           |
+| `cart`, `orders`, `shop-checkout`                                                                                                                                                            | Cart lifecycle, order creation, the shop's checkout and the payment gateway callbacks                                                                                          |
+| `admin-orders`, `orders-setup`, `routing`, `returns`, `disputes`, `wallet`                                                                                                                   | Orders placed in the admin, payments and payment requests, coupons, price zones and business accounts, ships-from routing, returns and credit notes, payment disputes, wallets |
+| `currency`, `fx`, `promotions`, `geo`, `payment-methods`                                                                                                                                     | Currency conversion and exchange rates, coupon validation, countries and PIN codes, the payment methods accepted                                                               |
+| `shipping`                                                                                                                                                                                   | Shipping rule sets, versions and saved test carts                                                                                                                              |
+| `purchasing`                                                                                                                                                                                 | Suppliers, purchase orders, entries and returns, stock, counts and opening stock                                                                                               |
+| `company`, `locations`, `ledger`, `accounts-templates`, `banks`, `cash`, `counter`, `transfers`, `assets`, `expense-bills`, `delivery-bills`, `self-invoices`, `invoicing`, `gst`, `reports` | The accounts: company, locations, books and journals, account templates, banks, cash and the counter, stock transfers, fixed assets, bills, invoices, GST and TDS, reports     |
+| `documents`, `edocs`                                                                                                                                                                         | Document formats and signatures, order documents; e-invoices and e-way bills                                                                                                   |
+| `payroll`                                                                                                                                                                                    | Payroll runs, employees, revisions, attendance and the worklist                                                                                                                |
+| `insights`                                                                                                                                                                                   | Business Insights charts, boards and notes                                                                                                                                     |
+| `exports`                                                                                                                                                                                    | Admin data exports                                                                                                                                                             |
+| `privacy`                                                                                                                                                                                    | Consent records, export and erasure requests                                                                                                                                   |
+| `worker`                                                                                                                                                                                     | The background worker process, built from the same image                                                                                                                       |
 
 ## Platform behaviour
 
@@ -62,6 +70,6 @@ Every request passes through the same controls: correlation ids, redacted logs, 
 
 ## Limitations
 
-- The CCAvenue adapter is bound behind `PaymentGatewayPort`, but no route starts a payment yet. Without CCAvenue settings the API binds an adapter that refuses every call.
-- The API has no shipping or exchange-rate adapter.
+- `PaymentGatewayPort` has a CCAvenue adapter and a PayPal adapter. Without CCAvenue settings the API binds an adapter that refuses every call; PayPal is off unless its keys fit the deployment environment.
+- No shipping carrier adapter is bound. `shipping` holds the rule sets that price delivery; it does not book shipments.
 - The OpenAPI document does not include full schemas or per-operation security. See [OpenAPI and Scalar](./openapi-and-scalar#limitations).

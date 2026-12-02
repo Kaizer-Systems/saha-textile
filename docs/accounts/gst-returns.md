@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-11-30'
+last_verified: '2026-12-02'
 search_keywords: gst returns gstr-1 gstr-3b iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -15,7 +15,7 @@ source_of_truth:
 # GST returns
 
 Every return belongs to one GSTIN and one period. It is worked out from the books, prepared by the accountant,
-marked checked, approved by someone with `accounts.lock` (the CA or the owner), filed on the GST portal, and then
+marked checked, approved by someone with `accounts.lock` (the CA login or the Administrator role; the preparer needs `accounts.post`), filed on the GST portal, and then
 entered here with its ARN. Entering the ARN locks the period's books for that GSTIN in the parts the return covers.
 The software makes the portal's JSON file; filing itself happens on the portal.
 
@@ -49,9 +49,9 @@ but table 13, where it counts as cancelled.
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals
 (in the month after the one day 180 falls in) and reclaims, and credit an ISD distributed. A self-invoice's whole tax is
 claimed in 4(A)(2) (an import of services) or 4(A)(3); the part its expense bill blocks under section 17(5), which the
-books keep in the expense's cost, is taken back in 4(B)(1) (CA question D7.10, option (a)), and the year's reversals for
+books keep in the expense's cost, is taken back in 4(B)(1), and the year's reversals for
 GSTR-9 table 7 count it too. The set-off follows
-section 49 and rule 88A; Post the set-off posts the journal and the challan's payment.
+section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward; Post the set-off posts the journal and the challan's payment.
 
 ## Quarterly filers (QRMP)
 

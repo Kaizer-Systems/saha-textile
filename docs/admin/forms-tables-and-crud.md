@@ -2,9 +2,9 @@
 title: Admin Forms, Tables, and CRUD
 wide: true
 description: Conventions for operator forms, data tables, validation and actions.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/shared/ui/table
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
@@ -53,6 +53,20 @@ Table inputs beyond `tableConfig`: `hasCheckbox`, `hasDuplicate`, `topbar`, `pag
 
 Pass `tableConfig` as a signal and replace it with `tableConfig.set({ ...base, data, total })` from the query effect. The admin app is zoneless, so writing `tableConfig.data` from an effect does not schedule a render, and the table keeps showing the previous rows after a refetch.
 
+## Table configuration
+
+`ITableConfig` carries these fields beside `columns`, `rowActions`, `data` and `total`:
+
+| Field          | Meaning                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bulkActions`  | Buttons shown while rows are ticked (`ITableBulkAction`: `label`, `actionToPerform`, `icon`, `permission`, `more`, `danger`, `direct`). A bulk action asks through the confirmation modal unless it is `direct`, and `more` lists it under **More** |
+| `pickView`     | How a ticked row shows in the chips and the picked list (`title`, `image`, `detail`, `status`, `statusClass`)                                                                                                                                       |
+| `maxPicks`     | The most rows one bulk action takes; past it the bar asks to act in two goes                                                                                                                                                                        |
+| `bulkDelete`   | False hides the table's own bulk Delete, for a page whose bulk actions include it                                                                                                                                                                   |
+| `actionsWidth` | The Actions column's width in pixels                                                                                                                                                                                                                |
+
+Columns accept `align: 'end'` for numbers, a `width` in pixels (the table lays out fixed), and for a `switch` column `labelField`, `labelClassField` and `lockField`. A row may carry `rowTone: 'danger'` to draw it red.
+
 ## Table request lifecycle
 
 ```mermaid
@@ -75,7 +89,7 @@ Large forms such as product editing combine:
 - category, tag, attribute, and tax data;
 - rich-text editing;
 - date ranges;
-- image selection, where the media modal uploads directly to Spaces and shows the preview once the worker finishes;
+- image selection, where the media modal uploads directly to Spaces and shows the preview once the worker finishes (the uploader's `oneOnly` mode hides its add button while a picture is set);
 - a YouTube video field that validates the link through the API before the form can submit;
 - product-type and variation logic; and
 - tab/accordion presentation.
@@ -124,7 +138,7 @@ The blog list's **Go Live** and **Take off shop** buttons follow this pattern, a
 - Do not use table configuration as an authorization mechanism.
 - Keep destructive actions recoverable or explicitly confirmed.
 - Do not show a success message for a method with no backend.
-- Give every icon-only action a translated hover name: `[title]="'edit' | transloco"` on the button, link or click target. Use the same key for `aria-label` when one is set. `pnpm check:icon-titles` fails the lint on a missing one (`DEC-ICON-TITLES`).
+- Give every icon-only action a translated hover name: `[title]="'edit' | transloco"` on the button, link or click target. Use the same key for `aria-label` when one is set. `pnpm check:icon-titles` fails the lint on a missing one .
 - Write table `rowActions` and `bulkActions` labels as translation keys (`edit`, `delete`, `view`, `go_live`). The shared table shows the row-action label as the icon's hover name and screen-reader name.
 
 ## Product form rules
@@ -149,6 +163,10 @@ A slot takes a desktop image, with optional tablet and phone images. Phone appli
 ## Customer screens
 
 Customer list, create and edit (`/customer`, `/customer/create`, `/customer/edit/:id`) and the customer ledger read `/admin/customers/**`. A soft delete hides a customer from the default list. Operators holding `customer.restore` get a Live and Deleted filter in the header. The Deleted view offers only Restore, behind the confirmation modal. If another customer holds the email or phone, the server's message appears in the global error toast.
+
+## Names and addresses
+
+Put `appTitleCase` on a name or address `input` and the field starts each word with a capital when it loses focus. Leave it off PIN code, email and GSTIN fields.
 
 ## Phone dial selects
 

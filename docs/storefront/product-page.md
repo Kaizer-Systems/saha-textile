@@ -86,7 +86,7 @@ modifiers.
 
 - **When it shows**: whenever the buy box's own buttons are out of view, above or below, on phones and laptops alike
   (`showBuyBar`; on phones the bottom menu's 72 px count as out of view). Never while the cookie box waits for an
-  answer: on phones it sits where the bar would and would cover its buttons. Once the shopper answers, the bar follows
+  answer: on phones it sits where the bar would and would cover its buttons. When the shopper answers, the bar follows
   its usual rule at once, without needing a scroll.
 - **Summary line**: the chosen option's photo, the name, then the price with MRP and % off, or the chosen options as
   chips ("Lavender ▾", "34 ▾"). A chip opens a short list above it with each value's stock; a sold-out value is
@@ -135,6 +135,18 @@ Each set follows its own price setting, worked out by one rule in core (`catalog
 Under every setting an optional piece adds its own price. The API sends the set's own price (included picks, no
 optional piece) and, for each piece, `included`, `setPriceINR` and `priceChangeINR`; the shop adds up the shopper's
 picks with the same rule (`setPricing` maps the page's set into it).
+
+## Accessible names and contrast
+
+- **Colour circles** are buttons named by the colour ("Red"), with ", Out of Stock" added when sold out, and
+  `aria-pressed` says whether the colour is chosen (`variant-attributes`).
+- **Buy bar chips** are named by the words they show first, then the option: "Green, Color", and for an add-on chip
+  "Blouse: Boat Neck, Choose a design". Voice control can then reach a chip by what is on screen (WCAG 2.5.3).
+- **Photo arrows** are drawn as icons and hold no words of their own, so the names "Previous Slide" and "Next Slide"
+  are the only text they carry.
+- **Contrast.** Every word on the page reaches 4.5 : 1 in light and dark mode. The named colours behind this
+  (`--st-danger-on-tint`, `--st-warning-text`, `--st-text-unavailable`) are listed in
+  [Styles, dark mode and fonts](./styles-and-fonts.md#named-colours).
 
 ## Swatch pictures
 

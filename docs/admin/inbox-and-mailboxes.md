@@ -3,7 +3,7 @@ title: Inbox and Mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-11-24'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -117,7 +117,7 @@ People with two or more mailboxes see **All mailboxes** under Inbox. It shows th
 ### Selection, labels and the Bin
 
 - **Toolbar and status line.** The list's toolbar is one 40 px row that never wraps: Refresh and the newer and older arrows normally, the selection's actions and a close button once rows are ticked. Under it a 22 px status line is always there and says one thing at a time: new mail waiting, a check that failed, a partly failed bulk action with Retry, the folder opening, what is ticked and "Select all about N", the search and **Clear search**, the Bin's 30-day note with **Empty Bin now**, or "1–20 of about 132 · Checked 10:42". Nothing above the list changes height, so the rows never move.
-- **Selection.** Each row has a checkbox; Select all ticks the current page and shows a mixed state for part of it. "Select all about N" acts on every conversation that matches, read on the server when the action runs (up to 5,000). With rows ticked, the toolbar offers the actions the folder and the person's rights allow. Ticks stay through a search and through pages, as in the products table (decision D7); changing mailbox, folder or label clears them, since one bulk action can't act on two lists. A new search or page drops only "Select all about N". A refresh never ticks new arrivals.
+- **Selection.** Each row has a checkbox; Select all ticks the current page and shows a mixed state for part of it. "Select all about N" acts on every conversation that matches, read on the server when the action runs (up to 5,000). With rows ticked, the toolbar offers the actions the folder and the person's rights allow. Ticks stay through a search and through pages, as in the products table; changing mailbox, folder or label clears them, since one bulk action can't act on two lists. A new search or page drops only "Select all about N". A refresh never ticks new arrivals.
 - **Bulk results.** `POST …/bulk` reports each conversation as done or failed with a reason. Failed ones stay ticked with a **Retry** for just those.
 - **Labels.** People with `labels` create, rename and delete labels. Deleting a label keeps every conversation's mail and other labels. A link to a label Gmail has since deleted lands on the Inbox with a note.
 - **Delete.** Outside the Bin, Delete moves to the Bin. Inside the Bin it asks before deleting for good. **Empty Bin** has its own question with Gmail's counts. The API reads each conversation's labels from Gmail when the action runs and deletes only messages in the Bin; a conversation partly in the Bin keeps its other messages and is reported as partly kept.

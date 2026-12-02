@@ -1,9 +1,9 @@
 ---
 title: Frontend Path
 description: Reading path for storefront and admin developers.
-status: scaffolded
+status: implemented
 audience: [frontend]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app
     - apps/admin/src/app

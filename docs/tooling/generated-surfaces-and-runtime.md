@@ -1,9 +1,9 @@
 ---
 title: Generated Surfaces and Persistent Portal Runtime
 description: How Storybook, TypeDoc, Scalar and the database catalogue are built and served.
-status: scaffolded
+status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-10'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -12,8 +12,9 @@ source_of_truth:
     - apps/api/src/generate-openapi.ts
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
     - scripts/serve-developer-portal-persistent.mjs
-    - docs/engineering-live-context/owner-decisions-log.mdx
-    - docs/engineering-live-context/pending-decisions.mdx
+    - apps/developer-portal-storybook/scripts/check-component-coverage.mjs
+    - apps/developer-portal-typedoc/typedoc.json
+    - apps/developer-portal/src/css/nextgen-theme.css
 ---
 
 # Generated surfaces and persistent portal runtime
@@ -60,13 +61,13 @@ Tool-specific selectors stay in tool adapters. Do not copy token values into the
 
 ## Storybook coverage
 
-Stories render real Angular classes. An automated gate scans every Angular component and runs before Storybook development, type checks, lint and builds:
+Stories render real Angular classes. `scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
 
 ```bash
 corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
 ```
 
-It fails when a new reusable component is neither imported by a story nor classified as integration-only. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component gets a story when it has a meaningful visual state on its own.
+A component is reusable when it sits under `shared/ui/`, under `layout/`, or in a `widgets/` folder of the storefront or admin. The gate follows the imports of every `*.stories.ts` file, and fails with the list of reusable components that no story reaches. The shop and the admin each need a story for every one of theirs. Route shells and pages that only coordinate navigation or server state belong in integration and Playwright tests. A feature component outside those folders gets a story when it has a meaningful visual state on its own.
 
 Deterministic state and query shims supply data without live services. Shared preview providers supply routing, translations, NgRx state, TanStack Query, ng-bootstrap, HTTP data, currency formatting and no-op animations.
 
@@ -152,7 +153,7 @@ Test Request needs the API running at the server named in the document, and it f
 1. Refuses to start without both local credentials, and refuses non-loopback addresses.
 2. Keeps credentials in the server process and creates an in-memory session.
 3. Validates portal sources.
-4. Prepares the shared TypeDoc theme and Storybook styles.
+4. Prepares the shared TypeDoc theme, runs the Storybook coverage gate and prepares the Storybook styles.
 5. Builds Storybook and TypeDoc.
 6. Builds the API and generates OpenAPI without MongoDB.
 7. Builds Scalar.
@@ -172,5 +173,5 @@ A successful sign-in creates a random in-memory session and sets the session-onl
 ## Limitations
 
 - The local server is for one user on one machine. It has no user store and no connection to the Saha Textile API.
-- Scalar and the database catalogue carry the **Scaffolded** status. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
+- The Scalar document is a scaffold: it lacks request and response schemas and per-operation security. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
 - A sandbox that blocks local listening can make Storybook report `expected options to have a port`, even though its configuration is valid.

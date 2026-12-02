@@ -4,7 +4,7 @@ wide: true
 description: Ticks that stay on every admin list, the product list's six bulk actions (Go Live, Take off shop, Put on sale, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-20'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/product-bulk.ts
     - packages/contracts/src/product-draft.ts
@@ -25,7 +25,7 @@ source_of_truth:
 
 # Product list bulk actions and drafts
 
-The product list acts on many products at once, and the product form keeps unfinished work as a draft. The design follows the approved Product Bulk Actions brief; the owner's answers are recorded in the decisions log: Delete only for products that never went live (Q1 = A), "discount" means a timed sale (Q2 = A), the Approve and Store columns removed (Q3 = B), and the stored status `draft` shown as "Not live yet" (Q4 = A).
+The product list acts on many products at once, and the product form keeps unfinished work as a draft. Delete is allowed only for products that never went live, "discount" means a timed sale, the list has no Approve or Store column, and the stored status `draft` shows as "Not live yet".
 
 ## Ticks that stay (every list)
 
@@ -41,7 +41,7 @@ The header box ticks or unticks the rows on the current page only. A table may c
 
 ## The product list
 
-Columns: No., Image, Name, SKU, Price, Stock and Status. The Status column's switch is on only for a live product, with the status in words beside it: Live, Not live yet (never been live), Off shop (taken off after being live) or Discontinued (switch locked). Switching on runs Go Live; switching off takes the product off the shop. Both ask first through the table's confirmation.
+Columns: No., Image, Name, SKU, Price, Stock, Status and **Show on shop**. The Status column's switch is on only for a live product, with the status in words beside it: Live, Not live yet (never been live), Off shop (taken off after being live) or Discontinued (switch locked). Switching on runs Go Live; switching off takes the product off the shop. Both ask first through the table's confirmation. The **Show on shop** column says whether the shop lists a live product: off, it stays live and stocked for sets, extras and free items, but the shop never lists it and its page answers "not found".
 
 Your drafts of changes show as a "Draft of changes" chip under the product's name.
 
@@ -58,18 +58,18 @@ Each action asks first with a **dry run** — the same call with `dryRun: true`,
 | Delete        | `delete`                                      | `product.destroy`                                         | Only a product never live, never stocked (no stock history), on no order and named by no launch or sale. Everything else is refused with "discontinue it instead". The row's bin icon runs the same check.            |
 | Put on sale   | `POST /admin/events/sale-products`            | `event.edit` (existing sale) or `event.create` (new sale) | See below.                                                                                                                                                                                                            |
 
-Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the existing go-live and discontinue lines).
+Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines).
 
 ## Put on sale
 
 The products join a sale from Events as product lines of their own, so they get everything sales already do. The popup lists the sales that have not ended (running first, then scheduled and drafts) and **New sale with these products**:
 
 - **% off** and **₹ off** take one number for every product;
-- **Fixed sale price** gives every product its own price box; a product with colours can take one price or a price per colour (stored as the rule's `skuPrices`). "Same price for all" only fills the empty boxes. A price above today's is red and the button waits.
+- **Fixed sale price** gives every product its own price box; a product with colours can take one price or a price per colour (stored as the rule's `skuPrices`). "Same price for all" only fills the empty boxes. A price above the product's current price is red and the button waits.
 
-Every price in the popup comes from the sale engine through a dry run, so it is what the shop will charge. A product already in another sale over the same time, a rule that cannot apply to a product's price, or a discontinued product is left out and named. Adding to a running sale changes prices straight away. A new sale is a draft named "Sale from the product list · <date>"; the admin lands on it in Events to give it its name, dates and message and press Publish.
+Every price in the popup comes from the sale engine through a dry run, so it is what the shop will charge. A product already in another sale over the same time, a rule that cannot apply to a product's price, or a discontinued product is left out and named. Adding to a running sale changes prices straight away. A new sale is a draft named "Sale from the product list · _date_"; the admin lands on it in Events to give it its name, dates and message and press Publish.
 
-The sale form itself now uses the full page width, and its Discounts table never wraps (it scrolls sideways on a narrow screen); a product priced per colour shows a price box per SKU.
+The sale form uses the full page width, and its Discounts table never wraps (it scrolls sideways on a narrow screen); a product priced per colour shows a price box per SKU.
 
 ## Save as draft
 
@@ -78,8 +78,8 @@ The sale form itself now uses the full page width, and its Discounts table never
 A draft holds the form's own values, the text of every language-bound field in every language, and the lists beside the form (options, photos, FAQ, metre settings, shipping charges, bundle). `product-draft-state.ts` flattens two such snapshots into one value per field path (`raw.sku`, `raw.variations.<id>.price`, `text.name.bn`, `state.images`) to find what changed.
 
 - **New product.** The address becomes `/product/create?draft=<id>`, so refreshing or bookmarking keeps it. Save Product runs every check, creates the product and removes the draft.
-- **Changes to an existing product** (live, off shop or not live yet). The draft keeps the whole form, a link to the product and the changed fields with their values when the draft began. The product is not touched. Changed fields get an amber outline and "Changed · was: …" under them; their tabs get an amber dot. **Update Product** runs every check and writes the product (which now differs only in the changed fields), then removes the draft. **Discard draft** throws the copy away. There is one draft of changes per product per person.
-- **When someone else saved the product after the draft began**, opening the draft lays its changed fields over the product as it is now, and Update Product first asks, per field both changed, which value to keep ("Mine" / "Theirs"). The full checks still run after.
+- **Changes to an existing product** (live, off shop or not live yet). The draft keeps the whole form, a link to the product and the changed fields with their values when the draft began. The product is not touched. Changed fields get an amber outline and "Changed · was: …" under them; their tabs get an amber dot. **Update Product** runs every check and writes the product (which then differs only in the changed fields), then removes the draft. **Discard draft** throws the copy away. There is one draft of changes per product per person.
+- **When someone else saved the product after the draft began**, opening the draft lays its changed fields over the product as it is, and Update Product first asks, per field both changed, which value to keep ("Mine" / "Theirs"). The full checks still run after.
 - **Leaving with unsaved work** asks "Keep your work on this product?" — Leave without saving, Stay, or Save as draft and go. Closing the browser tab shows the browser's own "Leave site?" box.
 - Opening a product that has a draft says so: yours with Continue draft and Discard draft, a colleague's as a note. A draft is never applied without asking.
 

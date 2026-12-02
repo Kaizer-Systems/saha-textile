@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-29'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -14,7 +14,10 @@ source_of_truth:
     - packages/contracts/src/order.ts
     - packages/contracts/src/shipping.ts
     - packages/core-domain/src/orders/coupon-engine.ts
-    - docs/engineering-live-context/codex-catalog-db-architecture-assessment-and-plan.mdx
+    - apps/api/src/shop-checkout/shop-checkout.controller.ts
+    - apps/api/src/shop-checkout/pay-page-wallet.controller.ts
+    - apps/api/src/fx/payment-routing.service.ts
+    - packages/contracts/src/wallet.ts
 ---
 
 # Checkout, pricing, tax, currency, and shipping
@@ -23,7 +26,7 @@ Checkout is the server-owned step between a cart and a payment attempt. The API 
 
 ## Preconditions
 
-- The shopper is signed in. Guest checkout is off at launch: `/checkout` sends a guest to sign in and back.
+- The shopper is signed in. Guest checkout is not offered: `/checkout` sends a guest to sign in and back.
 - The cart is the shopper's own server cart (`POST /storefront/checkout/quote` reads it from the session).
 - The delivery address is complete; billing is the same as delivery unless the shopper unticks it.
 - The chosen currency is one the shop offers.
@@ -35,22 +38,23 @@ The page is built from the theme's checkout markup (`checkout-section-2`, `check
 1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. **Save to my addresses** starts ticked, with **Name this address**.
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
-4. **Summary**: each line with its MRP note or coupon share, the shipping line with its reason, applied coupons with **Remove**, the total, and **Pay** naming the amount.
+4. **Wallet**: shown when the shopper's wallet holds a balance; see [Paying with the wallet](#paying-with-the-wallet).
+5. **Summary**: each line with its MRP note or coupon share, the shipping line with its reason, applied coupons with **Remove**, the total, and **Pay** naming the amount.
 
 ## Buying as a business
 
-The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default, which older clients get without sending it) or `{ kind: 'business', businessName, gstin, taxId }`.
+The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default when `buyer` is omitted) or `{ kind: 'business', businessName, gstin, taxId }`.
 
 | Billing address | What a business may give                                                                                                                                                                        | Refused with                                                 |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | In India        | Business name and, optionally, a GSTIN. The GSTIN's shape, State code and check digit are checked by the contract (`Gstin`); its first two digits must be the billing address's GST State code. | `buyer_gstin_state_mismatch`, `buyer_tax_id_in_home_country` |
 | Abroad          | Business name and, optionally, the business's own tax ID (3–40 characters). It is printed on the invoice; it gives no GST input credit.                                                         | `buyer_gstin_abroad`                                         |
 
-The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1. Live GSTIN name lookup is not built yet.
+The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1.
 
-At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it. The business isn't remembered for the next order yet.
+At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it.
 
-After the order, the shop's order page shows the business as the last row of its Delivery card ("Business: name · GSTIN …", or "· Tax ID …" abroad), and the order confirmation email has a matching "Business" row under Payment and Delivering to (`business_line`, empty for a personal order, so the row stays out). The email row shows once MSG91 has the template's new version (`order_confirmed_v2`).
+After the order, the shop's order page shows the business as the last row of its Delivery card ("Business: name · GSTIN …", or "· Tax ID …" abroad), and the order confirmation email has a matching "Business" row under Payment and Delivering to (`business_line`, empty for a personal order, so the row stays out).
 
 ## Calculation sequence
 
@@ -121,11 +125,17 @@ The shopper types a code into the coupon box; up to five codes go with the quote
 | `deliveryAbroadNotOffered` | We deliver only within India        |                                                                                                                                                                                  |
 | `noGateway`                | Pay and the amount, off             | In the Payment box, in place of the payment help: "Online payment isn't open yet. Your bag is saved: please come back soon, or write to us at the address below and we'll help." |
 
-**Without the gateway keys (revision 6, C5).** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid until the keys are in. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
+**Without the gateway keys.** `noGateway` means the gateway for the order's currency has no keys in this environment: CCAvenue for rupees, PayPal for every other currency. While PayPal's keys are missing, `GET /currency` lists rupees only, so the header's currency chooser leaves out the foreign currencies and a choice saved earlier falls back to rupees; a shopper abroad meets the notice before paying, not a refusal after. There is no cash on delivery, so no order can be paid until the keys are in. For staff, Accounts › Worklist › Setup to finish lists "Online payment: the CCAvenue keys are not set for this environment" and the PayPal row.
 
-**Without a bank to pay into (brief 26 revision 8, E2).** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
+**Without a bank to pay into.** Keys alone don't open a gateway: Settings › Payment method needs **Pays into**, the bank account the gateway settles into (`PaymentRoutingSettings.paysInto`, one list per gateway, each change from its own day). Until one is chosen the gateway shows as not taking new payments, **Takes new payments** can't be switched on (`pay_bank_needed`), the quote says `noGateway` and Pay is refused (`pay_blocked`, reason `noGateway`) exactly as without keys, and Setup to finish lists "Online payment: choose the bank account CCAvenue pays into" (check `gateway_bank_missing`). Its **Open**, like the rows for missing keys, lands on Settings › Payment method at that gateway's tab (`/setting?tab=payment_method&gateway=ccavenue`). The API asks `PaymentRoutingService.gatewayReady(id)`: keys set and a bank chosen.
 
 A line marked for `lineProblem` is one the cart reports as unavailable, out of stock, or below the shortest cut for fabric; "only a few left" lowers the quantity and doesn't stop Pay.
+
+## Paying with the wallet
+
+When the shopper's wallet holds a balance, the quote carries `wallet`: the balance (`balanceINR`), what it takes off this order (`takesINR`, and `takes` in the order's currency), what is left to pay (`toPay`), and any rupees an open PayPal dispute holds (`heldINR`, with the orders named in `holds`). Only the balance less the hold can be used. The **Wallet** step starts ticked and the shopper may untick it (`useWallet`). In another currency the step shows the rupee amount at today's rate.
+
+Pay sends what the screen showed (`expected`: the total and what the wallet takes). When the server's figures differ because the rate moved, nothing is charged and the call answers `checkout_amount_changed` with the new figures, which the shop shows in a popup. An order the wallet covers in full is placed without a gateway and opens on its paid view. The wallet's share is a payment of its own, never a discount. The rules for the wallet are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 
 ## Pay and the return
 
@@ -161,7 +171,9 @@ The popups list ₹, £, US$ and € where the shop offers them; **More currenci
 ## Limitations
 
 - Tax lines are not shown: GST is included in the price, and the amounts wait on the HSN codes and rates.
-- `GET /promotions/active` and `POST /promotions/validate` remain for the older coupon entry; the checkout uses the quote's coupons.
+- The business details typed at checkout are not remembered for the next order.
+- There is no live GSTIN name lookup; the contract checks only the GSTIN's shape, State code and check digit.
+- `GET /promotions/active` and `POST /promotions/validate` exist for an earlier coupon entry; the checkout uses the quote's coupons.
 
 ## Debugging checkpoints
 

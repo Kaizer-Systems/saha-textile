@@ -4,7 +4,7 @@ wide: true
 description: How admin shows each option look while it is chosen, and how a swatch cut turns a square of a product photo into a picture of its own, made by the image worker from the original and listed under its photo in the Media Library.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-11-22'
+last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/media.ts
     - packages/contracts/src/media-library.ts
@@ -53,7 +53,7 @@ Attributes shows a **Cut** button under the default picture. It opens the cut po
   under 480 px (twice the largest swatch file) it says "This will look soft", and still saves;
 - the square in the four picture looks (picture swatch, picture tile, picture row, picture chip), drawn from the
   photo with CSS, no file made in the browser;
-- **Use the whole photo** (the photo's own square, as before), **Cancel**, **Save cut**.
+- **Use the whole photo** (the photo's own square), **Cancel**, **Save cut**.
 
 Save cut calls `POST /admin/media/library/files/:id/cuts` and the value then points at the cut with its
 `swatch_1x1.as_is` version; the form's own Save stores it. Opening Cut again on a value that uses a cut reopens on
@@ -80,15 +80,15 @@ A cut exists for the values that use it, so a cut nothing uses is deleted for go
 its CDN copies (`dropUnusedCut`): when a product or attribute save replaces it (`swatchesLeftBehind` → the worker's
 `drop-cut` job), when Save cut replaces an unsaved one (the request's `replaces`), and in a daily sweep for cuts made
 over a day ago that were never saved (`cut-sweep`, 03:52 IST). A cut still used by another value, product, attribute
-or order stays. Photos and library pictures are never deleted this way. Its details say
+or order stays; a product draft's swatch counts as used. Photos and library pictures are never deleted this way. Its details say
 "Cut from …"; a photo's details list its swatch cuts with where each is used. "Where used" and the delete guard count
 a product's own option swatches (`optionGroups.terms.swatchAssetId`) as well as attribute default pictures.
 
 ## Image V2 size
 
-The Image V2 swatch (`swatch_image_v2`) has 120, 240 and 360 px files, so the tile stays sharp on 3× phones. Built-in
-profiles still on the seeded 120 and 240 px gain 360 px through a release migration, with a new profile version, so
-"Bring older versions up to date" adds the file to photos made before.
+The Image V2 swatch (`swatch_image_v2`) has 120, 240 and 360 px files, so the tile stays sharp on 3× phones. A release migration adds the 360 px file to built-in
+profiles that still hold only 120 and 240 px, under a new profile version, so "Bring older versions up to date" adds
+the file to photos made before it.
 
 ## Limitations
 

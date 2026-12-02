@@ -4,13 +4,17 @@ wide: true
 description: How admin guards, layouts, lazy routes, and feature families compose the operator workspace.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-11-15'
+last_verified: '2026-12-02'
 source_of_truth:
     - apps/admin/src/app/app.routes.ts
     - apps/admin/src/app/routes/content.routes.ts
     - apps/admin/src/app/routes/full.routes.ts
     - apps/admin/src/app/layout
     - apps/admin/src/app/core/guards/auth.guard.ts
+    - apps/admin/src/app/core/guards/permission.guard.ts
+    - apps/admin/src/app/core/unsaved/unsaved-changes.ts
+    - apps/admin/src/app/core/navigation/close-popups-on-history.ts
+    - apps/admin/src/app/layout/quick-add/quick-add.ts
     - apps/admin/src/app/features/auth/accept-invite/accept-invite.ts
     - apps/api/src/auth/admin-invite.service.ts
 ---
@@ -24,17 +28,17 @@ This page explains how an admin URL reaches a feature. The application uses an e
 ```mermaid
 flowchart TD
     Request["Admin URL"] --> Empty{"Empty path?"}
-    Empty -->|Yes| Login["Redirect to /auth/login"]
+    Empty -->|Yes| Dash["Redirect to /dashboard"]
     Empty -->|No| Auth{"/auth route?"}
-    Auth -->|Yes| AuthRoutes["Lazy authentication routes"]
+    Auth -->|Yes| AuthRoutes["Lazy authentication routes, unguarded"]
     Auth -->|No| Content{"Content-shell feature?"}
-    Content -->|Yes| ContentShell["Header + sidebar + content + footer"]
+    Content -->|Yes| ContentShell["Guarded: header + sidebar + content + footer"]
     Content -->|No| Full{"Full-shell route?"}
-    Full -->|Yes| FullShell["Full-page auth/error presentation"]
+    Full -->|Yes| FullShell["Guarded: full-page error presentation"]
     Full -->|No| NotFound["404 component"]
 ```
 
-Route order matters because both shells use an empty parent path. The feature child arrays decide which shell claims a URL.
+The empty address opens `/dashboard`; signed out, `AuthGuard` sends the visitor on to `/auth/login`. Route order matters because both shells use an empty parent path: the feature child arrays decide which shell claims a URL, and anything no array claims reaches the 404 component (`**`). `routes/content.routes.ts` lists every content-shell family (about fifty); `routes/full.routes.ts` holds `error`.
 
 ## Shell responsibilities
 
@@ -50,20 +54,22 @@ Add Product and Add Order are not in the header. A round "+" floats at the botto
 
 ### Full shell
 
-Used for full-page experiences such as authentication and errors where admin navigation should not appear.
+Used for full-page screens, such as the error pages, where admin navigation should not appear. The `/auth` screens are matched before both shells and are not guarded.
 
 ## Guard behaviour
 
-`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. On success the content shell loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`.
+`AuthGuard` checks the sanitized session state resolved from `/auth/admin/me`. The `/auth` family stays unguarded so login, PIN login, recovery and invitation acceptance are reachable; both back-office shells use `canActivate` and `canActivateChild`, redirecting anonymous navigation to `/auth/login`. On success the guard loads the menu badges. Permissions are already in `AuthStore` from `/auth/admin/me`.
 
 Keep these rules in mind:
 
 - The guard is presentation and navigation policy, not API authorization.
 - `canActivateChild()` inherits authentication from the protected shell; it does not check permissions.
-- `PermissionGuard` reads `route.data.permission`, which may be one code or a list that must all be held, and sends a missing grant to `/error/403`.
+- `PermissionGuard` reads `route.data.permission`, which may be one code or a list that must all be held, and sends a missing grant to `/error/403`. No route sets it; menu items and actions follow the permissions, and the API refuses the rest.
 - Permissions held in the store shape UI only. The API rechecks audience, role, declared permission and current versions.
 - After 15 minutes of inactivity the shell opens the idle lock, which accepts the PIN when configured, otherwise the password, through `POST /auth/admin/resume`. The server holds the lock, so a reload or a new tab shows it again (`/me` returns `session.locked`); see [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 - `UnsavedChanges` (started in `app.ts`) makes a reload or tab close with unsaved form work ask the browser's "Leave site?" question, locked or not.
+- `closePopupsOnHistory` (also started in `app.ts`) closes a pop-up left open when the browser's Back or Forward button changes the page.
+- The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, and groups such as Stock carry a count badge loaded by `MenuStore`.
 
 ### Invitation acceptance
 
@@ -83,7 +89,7 @@ Most feature families follow a recognizable shape:
 | `/feature/create`   | Creation form          |
 | `/feature/edit/:id` | Edit form              |
 
-Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Blog adds category and tag routes. Shipping and category have fewer routes.
+Orders add `/order/details/:id`, `/order/create` and `/order/checkout`. Products add `/product/drafts`, `/product/bundles` and `/product/bundle-price-methods`. Blog adds category and tag routes. Settings, Accounts, Cash, Payroll, Stock and Insights (`/insights/:tab`, `/insights/builder`) hold many named screens under their own prefix instead of the list, create and edit shape.
 
 ## Add a route safely
 

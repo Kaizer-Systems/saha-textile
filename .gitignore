@@ -17,7 +17,7 @@
 next-env.d.ts
 
 # ---- Node / monorepo ----
-node_modules/
+node_modules
 .pnpm-store/
 dist/
 build/

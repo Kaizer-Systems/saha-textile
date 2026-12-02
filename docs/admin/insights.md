@@ -7,13 +7,13 @@ audience: [frontend, backend, operator]
 last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
+    - packages/contracts/src/insights-customer-map.ts
     - packages/contracts/src/insights-globe.ts
     - packages/core-domain/src/ports/insights-globe.port.ts
     - packages/adapters-db-mongo/src/repositories/insights-globe.repository.ts
     - packages/adapters-db-mongo/src/models/postal-place.model.ts
     - apps/admin/src/app/shared/ui/order-atlas
     - scripts/geo/build-order-atlas.mjs
-    - packages/contracts/src/insights-customer-map.ts
     - packages/core-domain/src/insights
     - packages/core-domain/src/ports/insights.repository.ts
     - packages/adapters-db-mongo/src/repositories/insights.repository.ts

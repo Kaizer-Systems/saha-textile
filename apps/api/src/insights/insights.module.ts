@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 
 import { InsightsContext } from './insights-context';
-import { InsightsGlobeController } from './insights-globe.controller';
-import { InsightsGlobeService } from './insights-globe.service';
 import { InsightsCustomerMapController } from './insights-customer-map.controller';
 import { InsightsCustomerMapService } from './insights-customer-map.service';
+import { InsightsGlobeController } from './insights-globe.controller';
+import { InsightsGlobeService } from './insights-globe.service';
 import { InsightsReportSources } from './insights-report-sources';
 import { InsightsSalesService } from './insights-sales.service';
 import { InsightsSourceService } from './insights-source.service';
@@ -15,11 +15,11 @@ import { InsightsController } from './insights.controller';
 
 /** Business Insights (admin › Insights). Repositories come from the global persistence module. */
 @Module({
-	controllers: [InsightsController, InsightsStoreController, InsightsCustomerMapController],
+	controllers: [InsightsController, InsightsStoreController, InsightsCustomerMapController, InsightsGlobeController],
 	providers: [
 		InsightsContext,
-		InsightsGlobeService,
 		InsightsCustomerMapService,
+		InsightsGlobeService,
 		InsightsSalesService,
 		InsightsSourceService,
 		InsightsStockService,

@@ -76,8 +76,8 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../models/index';
-import { globeContext } from './insights-globe.repository';
 import { readCustomerMapFacts } from './insights-customer-map';
+import { globeContext } from './insights-globe.repository';
 
 /* ------------------------------------------------------------------ fields ---- */
 

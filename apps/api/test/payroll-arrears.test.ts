@@ -136,6 +136,35 @@ describe('a revision dated back, in the run (SR2, SR4)', () => {
 		expect([plain.grossPaise, plain.arrearsPaise]).toEqual([1_600_000, undefined]);
 	});
 
+	it('owes a month’s whole difference though it paid an extra day and lines added on its payslip (2 Dec 2026)', async () => {
+		const run = await payroll('2026-11', [
+			paidRun('2026-09'),
+			// October paid an extra working day, a bonus and an old claim added on its payslip: none of it is salary.
+			paidRun('2026-10', 'paid', {
+				grossPaise: 1_600_000 + 53_333 + 20_000 + 10_000,
+				pfWagesPaise: 1_000_000 + 10_000,
+				extraDayPaise: 53_333,
+				edits: {
+					heads: {},
+					added: [
+						{ id: 'l1', kind: 'taxable', name: 'Diwali bonus', paise: 20_000, oneOff: true },
+						{ id: 'l2', kind: 'arrears', name: 'Old claim', paise: 10_000, oneOff: true },
+					],
+					deductions: {},
+					reasons: {},
+				},
+			}),
+		]).prepare('2026-11', now);
+		expect(run.rows.find((r) => r.employeeId === 'emp_priya')).toMatchObject({
+			arrearsPaise: 320_000,
+			arrearsFor: [
+				{ month: '2026-09', paise: 160_000 },
+				{ month: '2026-10', paise: 160_000 },
+			],
+			arrearsPfWagesPaise: 200_000,
+		});
+	});
+
 	it('owes nothing more in December once November paid them, and pays August on the salary then', async () => {
 		const run = await payroll('2026-12', [
 			paidRun('2026-09'),

@@ -168,7 +168,8 @@ revision (Employees › Revise pay) changes the CTC by a %, by an amount, to a n
 the structure re-splits the heads, any head can be typed over, and the breakup shows now, new, the change, take-home
 and arrears. Accept keeps the old salary as a dated version and saves the new one from its day; each month is paid
 on the salary in force in it, and a revision dated back pays its arrears once, with the next run, as one payslip
-line. A decrease needs the employee's agreement or notice. Each State's minimum wages by skill level (Payroll rules
+line. A month's arrears are the new salary for its days less what its salary heads paid: its extra-day pay and lines
+added on its payslip (a bonus, an old claim) are not salary already paid, so they never reduce the arrears. A decrease needs the employee's agreement or notice. Each State's minimum wages by skill level (Payroll rules
 › Minimum wages) are checked against each person's skill level. Payroll › Increments runs a cycle for many people
 at once, by rating band, the same % or the same amount, with plans saved by name.
 

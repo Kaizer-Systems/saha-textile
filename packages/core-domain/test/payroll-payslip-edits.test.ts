@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { PAYROLL_RULES_2026 } from '../src/payroll/payroll-rules';
 import {
+	headsPaid,
 	keptLinesOf,
 	NO_EDITS,
 	NO_KEPT_LINES,
 	payslipChecks,
 	payslipFromLines,
+	type AddedLineKind,
 	type PayslipEdits,
 } from '../src/payroll/payslip-edits';
 
@@ -228,5 +230,38 @@ describe('an edited payslip keeps the lines the run worked out beside the heads 
 			}).map((c) => c.code);
 		expect(checks({ ...kept, lwfEmployeePaise: 0 })).toEqual([]);
 		expect(checks(kept)).toEqual(['deductions_over_half']);
+	});
+});
+
+describe('what a month’s salary heads paid (SR4, 2 Dec 2026)', () => {
+	const line = (kind: AddedLineKind, paise: number) => ({ id: kind, kind, name: kind, paise, oneOff: true });
+
+	it('leaves out the run’s arrears, its extra-day pay and the earnings added on the payslip', () => {
+		const paid = headsPaid({
+			// Heads 16,000, arrears 3,200, an extra day 500, a bonus 200, an exempt 50 and an arrears line 100 added.
+			grossPaise: 1_600_000 + 320_000 + 50_000 + 20_000 + 5_000 + 10_000,
+			pfWagesPaise: 1_000_000 + 200_000 + 10_000,
+			arrearsPaise: 320_000,
+			arrearsPfWagesPaise: 200_000,
+			extraDayPaise: 50_000,
+			edits: {
+				added: [
+					line('taxable', 20_000),
+					line('exempt', 5_000),
+					line('arrears', 10_000),
+					// Paid beside the wages, or taken off them: never in the gross.
+					line('reimbursement', 7_000),
+					line('after_tax', 3_000),
+				],
+			},
+		});
+		expect(paid).toEqual({ paise: 1_600_000, pfWagesPaise: 1_000_000 });
+	});
+
+	it('is the gross and PF wages themselves for a month paid on its heads alone', () => {
+		expect(headsPaid({ grossPaise: 1_600_000, pfWagesPaise: 1_000_000 })).toEqual({
+			paise: 1_600_000,
+			pfWagesPaise: 1_000_000,
+		});
 	});
 });

@@ -56,6 +56,30 @@ export interface KeptLines {
 	pfWagesPaise?: number;
 }
 
+const EARNING_KINDS: readonly AddedLineKind[] = ['taxable', 'exempt', 'arrears'];
+
+/**
+ * Brief 26 SR4: what a month's salary heads paid, read off its row: the gross less the run's arrears, its extra-day pay
+ * and the earnings added on its payslip, and the PF wages less the arrears in them (the run's, and arrears lines added
+ * on the payslip). A later revision's arrears are owed against this, never against pay beside the heads (2 Dec 2026:
+ * an extra working day in a month had cut that month's arrears by the day's pay).
+ */
+export function headsPaid(row: {
+	grossPaise: number;
+	pfWagesPaise: number;
+	arrearsPaise?: number;
+	arrearsPfWagesPaise?: number;
+	extraDayPaise?: number;
+	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
+}): { paise: number; pfWagesPaise: number } {
+	const added = (kinds: readonly AddedLineKind[]) =>
+		(row.edits?.added ?? []).filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
+	return {
+		paise: row.grossPaise - (row.arrearsPaise ?? 0) - (row.extraDayPaise ?? 0) - added(EARNING_KINDS),
+		pfWagesPaise: row.pfWagesPaise - (row.arrearsPfWagesPaise ?? 0) - added(['arrears']),
+	};
+}
+
 export const NO_KEPT_LINES: KeptLines = {
 	arrearsPaise: 0,
 	arrearsPfWagesPaise: 0,
@@ -78,7 +102,6 @@ export function keptLinesOf(
 }
 
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const EARNING_KINDS: readonly AddedLineKind[] = ['taxable', 'exempt', 'arrears'];
 const rupee = (paise: number) => Math.round(paise / 100) * 100;
 const rupeeUp = (paise: number) => Math.ceil(paise / 100) * 100;
 

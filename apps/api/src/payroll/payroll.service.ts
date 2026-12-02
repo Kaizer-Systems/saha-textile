@@ -27,6 +27,7 @@ import {
 	ageBand,
 	arrearsDue,
 	extraDayPaise,
+	headsPaid,
 	structureTotal,
 	BASIC_DA_HEADS,
 	bonusDue,
@@ -578,13 +579,17 @@ export class PayrollService {
 		const dated = history.map((v) => ({ from: v.from, structure: paiseOf(v.structure) }));
 		return arrearsDue({
 			since: (history[1] as (typeof history)[number]).from,
-			months: mine.map(({ run, row }) => ({
-				month: run.month,
-				paidDays: row.paidDays,
-				daysInMonth: daysOfMonth(run.month).length,
-				paidPaise: row.grossPaise - (row.arrearsPaise ?? 0),
-				paidPfWagesPaise: row.pfWagesPaise - (row.arrearsPfWagesPaise ?? 0),
-			})),
+			// What the heads paid: never the extra-day pay or lines added on the payslip (2 Dec 2026).
+			months: mine.map(({ run, row }) => {
+				const paid = headsPaid(row);
+				return {
+					month: run.month,
+					paidDays: row.paidDays,
+					daysInMonth: daysOfMonth(run.month).length,
+					paidPaise: paid.paise,
+					paidPfWagesPaise: paid.pfWagesPaise,
+				};
+			}),
 			dueOn: (m) => structureOn(paiseOf(e.structure), dated, monthEnd(m)),
 			pfHeads: rules.pfUsesCodeWages ? (rules.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS,
 			arrearsPaid: (m) =>

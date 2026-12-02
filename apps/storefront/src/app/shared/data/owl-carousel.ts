@@ -323,6 +323,10 @@ export const productMainThumbSlider: OwlOptions = {
 	pullDrag: true,
 	items: 1,
 	nav: true,
+	// The arrows are drawn as icons (scss/pages/_product_page.scss, `.product-main-1 .owl-prev::before`); the library's
+	// own words "prev" and "next" sat hidden inside them at size 0, which accessibility checkers read as words the
+	// button's name ("Previous Slide", "Next Slide") does not contain (owner, 2 Dec 2026: "Yes, remove them").
+	navText: ['', ''],
 	autoplay: true,
 	// Stays on the photo while the pointer is over it (the hover zoom); moves on once it leaves.
 	autoplayHoverPause: true,

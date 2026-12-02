@@ -47,17 +47,15 @@ export interface CashRepository {
 	insertSheet(sheet: CashSheet, context?: TransactionContext): Promise<void>;
 	/** Refused with `cash_sheet_changed` when someone saved it since `expectedVersion`; the version goes up by one. */
 	saveSheet(sheet: CashSheet, expectedVersion: number, context?: TransactionContext): Promise<CashSheet>;
-	listSheets(
-		query: {
-			from: string;
-			to: string;
-			chip: 'all' | 'difference' | 'open';
-			locationIds: readonly string[] | null;
-			match: CashMatch | null;
-			page: number;
-			pageSize: number;
-		},
-	): Promise<CashPage<CashSheet, 'all' | 'difference' | 'open'>>;
+	listSheets(query: {
+		from: string;
+		to: string;
+		chip: 'all' | 'difference' | 'open';
+		locationIds: readonly string[] | null;
+		match: CashMatch | null;
+		page: number;
+		pageSize: number;
+	}): Promise<CashPage<CashSheet, 'all' | 'difference' | 'open'>>;
 	/** Excess held in suspense whose days are up and not yet released. */
 	suspenseDue(today: string): Promise<CashSheet[]>;
 	/** Sheets of a month still open or waiting for a manager (T2's checks before a lock). */

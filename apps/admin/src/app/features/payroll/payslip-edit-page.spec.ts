@@ -223,7 +223,7 @@ describe('Edit payslip (PE1, PE2)', () => {
 		expect(text(find('#pe_net'))).toBe(`${page.money(1_700_000)} → ${page.money(1_700_000)}`);
 		expect(page.deductionsTotal(page.lines() as NonNullable<ReturnType<typeof page.lines>>)).toBe(300_000);
 		expect(page.inWords()).toMatch(/seventeen thousand/i);
-		expect([page.checks(), page.blocking(), text(find('.col-xl-4 p.text-muted'))]).toEqual([
+		expect([page.checks(), page.blocking(), text(find('.col-xxl-4 p.text-muted'))]).toEqual([
 			[],
 			false,
 			'pe_checks_none',

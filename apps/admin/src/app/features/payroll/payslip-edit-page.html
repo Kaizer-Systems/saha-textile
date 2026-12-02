@@ -27,8 +27,10 @@
 			</button>
 		</div>
 	</div>
+	<!-- Editfit: the lines and Worked out live side by side from 1400 px; narrower, the tables take the whole width
+	and the figures follow them, so an added line never pushes a table past its box. -->
 	<div class="row g-4">
-		<div class="col-xl-8">
+		<div class="col-xxl-8">
 			<h6>{{ 'pe_earnings' | transloco }}</h6>
 			<div class="table-responsive datatable-wrapper border-table mb-2">
 				<table class="all-package theme-table no-footer table-fit table">
@@ -88,7 +90,7 @@
 							<td>
 								<input
 									class="form-control form-control-sm w-auto"
-									size="24"
+									size="16"
 									maxlength="80"
 									[id]="'pe_added_name_' + a.id"
 									[class.is-invalid]="!a.name.trim()"
@@ -114,7 +116,7 @@
 									(ngModelChange)="setAmount(a.id, $event)"
 								/>
 							</td>
-							<td class="text-nowrap">
+							<td>
 								<div class="d-flex align-items-center gap-2">
 									<div class="form-check mb-0">
 										<input
@@ -147,7 +149,7 @@
 					</tbody>
 				</table>
 			</div>
-			<div class="d-flex mb-4 gap-2">
+			<div class="d-flex mb-4 flex-wrap gap-2">
 				<select
 					class="form-select form-select-sm w-auto"
 					id="pe_add_earning_kind"
@@ -222,7 +224,7 @@
 							<td>
 								<input
 									class="form-control form-control-sm w-auto"
-									size="24"
+									size="16"
 									maxlength="80"
 									[id]="'pe_added_name_' + a.id"
 									[class.is-invalid]="!a.name.trim()"
@@ -261,7 +263,7 @@
 					</tbody>
 				</table>
 			</div>
-			<div class="d-flex gap-2">
+			<div class="d-flex flex-wrap gap-2">
 				<select
 					class="form-select form-select-sm w-auto"
 					id="pe_add_deduction_kind"
@@ -284,7 +286,7 @@
 				</button>
 			</div>
 		</div>
-		<div class="col-xl-4">
+		<div class="col-xxl-4">
 			<h6>{{ 'pe_live' | transloco }}</h6>
 			@if (l && r) {
 			<div class="table-responsive mb-3">
@@ -293,7 +295,7 @@
 						<tr>
 							<td>{{ 'rev_gross' | transloco }}</td>
 							<td
-								class="text-end"
+								class="text-end text-nowrap"
 								id="pe_gross"
 							>
 								{{ money(r.grossPaise) }} → {{ money(l.grossPaise) }}
@@ -301,12 +303,14 @@
 						</tr>
 						<tr>
 							<td>{{ 'pe_deductions' | transloco }}</td>
-							<td class="text-end">{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}</td>
+							<td class="text-end text-nowrap">
+								{{ money(deductionsTotal(r)) }} → {{ money(deductionsTotal(l)) }}
+							</td>
 						</tr>
 						<tr>
 							<td><b>{{ 'pe_net' | transloco }}</b></td>
 							<td
-								class="text-end"
+								class="text-end text-nowrap"
 								id="pe_net"
 							>
 								<b>{{ money(r.netPaise) }} → {{ money(l.netPaise) }}</b>

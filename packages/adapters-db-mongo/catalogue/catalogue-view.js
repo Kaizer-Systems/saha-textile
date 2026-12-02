@@ -132,6 +132,15 @@ export function typeWords(field) {
 	return parts.join(' · ');
 }
 
+/**
+ * A field path in the pieces a narrow field table may wrap it at: where a capital follows a small letter or a digit,
+ * before the last capital of a run of capitals that starts a word, and after a dot ("shipsFromLocationId" → ships,
+ * From, Location, Id; "lines[].variantId" → lines[]., variant, Id). The pieces always join back to the path.
+ */
+export function pathParts(path) {
+	return path.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=\.)(?=.)/u);
+}
+
 /** Whether a search matches a collection: its name, model, cluster, description, or any field, type or value. */
 export function matches(model, clusterLabel, query) {
 	if (!query) return true;

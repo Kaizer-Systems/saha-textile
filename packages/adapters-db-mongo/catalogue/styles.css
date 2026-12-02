@@ -8,7 +8,8 @@
  * the shared portal palette or exposing database/runtime data.
  * How: compose nextgen-theme.css tokens with catalogue-only grid and panel rules;
  * cluster colours are set on the map's SVG by app.js (catalogue-view.js).
- * Tuning knobs: 840px stack point, map/detail column split, 1500px shell.
+ * Tuning knobs: 840px stack point, map/detail column split, 1500px shell, the
+ * narrow field table (520px card, 560px table, 112px names, 150px "Points at").
  * ========================================================================= */
 
 html,
@@ -528,6 +529,52 @@ pre {
 
 	.source-path {
 		max-width: none;
+	}
+}
+
+/*
+ * A collection's field table in a card too narrow for it (a phone, or a narrow window): the columns keep a readable
+ * width, so the table scrolls sideways inside its card with the field names held on the left, and the whole
+ * "Points at" column fits beside them when scrolled to the end. Names wrap between their word pieces (app.js).
+ * Separate borders, so each row's line moves with its held cell. Cards from 520px wide keep the table as it is.
+ */
+.table-wrap {
+	container-type: inline-size;
+}
+
+@container (max-width: 519px) {
+	.table-wrap table {
+		min-width: 560px;
+		border-collapse: separate;
+		border-spacing: 0;
+	}
+
+	.table-wrap th:first-child,
+	.table-wrap td.field-path {
+		position: sticky;
+		z-index: 1;
+		left: 0;
+		width: 112px;
+		background: var(--portal-surface);
+		box-shadow: inset -1px 0 0 var(--portal-border);
+		overflow-wrap: anywhere;
+	}
+
+	.table-wrap tr[data-temporary='true'] td.field-path {
+		background: color-mix(in srgb, var(--portal-warning) 6%, var(--portal-surface));
+	}
+
+	.table-wrap th:last-child {
+		width: 150px;
+	}
+
+	.table-wrap .field-part {
+		display: inline-block;
+	}
+
+	.table-wrap .field-target .collection-chip {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 }
 

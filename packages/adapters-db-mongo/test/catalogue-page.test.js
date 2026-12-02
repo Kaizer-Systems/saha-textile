@@ -8,6 +8,7 @@ import {
 	countsText,
 	layoutMap,
 	matches,
+	pathParts,
 	relatedCollections,
 	splitLabel,
 	typeWords,
@@ -154,6 +155,19 @@ describe('catalogue view logic', () => {
 		expect(typeWords(field('odd', { type: 'Int64' }))).toBe('int64');
 	});
 
+	it('splits a field path into the word pieces a narrow table wraps at', () => {
+		expect(pathParts('shipsFromLocationId')).toEqual(['ships', 'From', 'Location', 'Id']);
+		expect(pathParts('lines[].variantId')).toEqual(['lines[].', 'variant', 'Id']);
+		expect(pathParts('subtotalINR')).toEqual(['subtotal', 'INR']);
+		expect(pathParts('INRAmount')).toEqual(['INR', 'Amount']);
+		expect(pathParts('step2Done')).toEqual(['step2', 'Done']);
+		expect(pathParts('derivatives.role')).toEqual(['derivatives.', 'role']);
+		expect(pathParts('_id')).toEqual(['_id']);
+		expect(pathParts('trailing.')).toEqual(['trailing.']);
+		for (const path of ['shipsFromLocationId', 'lines[].variantId', 'a.b.cD'])
+			expect(pathParts(path).join('')).toBe(path);
+	});
+
 	it('matches a search on names, cluster, description, fields and values', () => {
 		const [orders] = payload().models;
 		expect(matches(orders, 'Commerce', '')).toBe(true);
@@ -256,6 +270,13 @@ describe('catalogue page', () => {
 		).toEqual(['customers →', 'ghosts →']);
 		expect(document.querySelector('.field-target .panel-note')?.textContent).toBe('Depends on entityType');
 		expect(document.querySelector('tr[data-temporary="true"] .field-path')?.textContent).toBe('lines');
+		const customerId = [...document.querySelectorAll('.field-path')].find(
+			(cell) => cell.textContent === 'customerId',
+		);
+		expect([...(customerId?.querySelectorAll('.field-part') ?? [])].map((part) => part.textContent)).toEqual([
+			'customer',
+			'Id',
+		]);
 		expect(document.querySelector('.index-card')?.getAttribute('title')).toBe('{"orderNumber":1} {"unique":true}');
 		expect(document.querySelector('.index-card')?.textContent).toBe('Uniqueorder number');
 		expect(document.querySelectorAll('.map-links line')).toHaveLength(2);

@@ -13,6 +13,7 @@ import {
 	layoutMap,
 	NARROW_COLUMNS,
 	matches,
+	pathParts,
 	relatedCollections,
 	typeWords,
 	usedByRows,
@@ -188,11 +189,10 @@ export function mountCatalogue(doc, payload, location) {
 			const target = element(doc, 'td', 'field-target');
 			if (field.pointsAt) for (const to of field.pointsAt) target.append(chip(to, `${to} →`));
 			else if (field.pointsAtNote) target.append(element(doc, 'span', 'panel-note', field.pointsAtNote));
-			row.append(
-				element(doc, 'td', 'field-path', field.path),
-				element(doc, 'td', 'field-policy', typeWords(field)),
-				target,
-			);
+			// The name in its word pieces: on a narrow screen it wraps between them (styles.css), never mid-word.
+			const name = element(doc, 'td', 'field-path');
+			for (const part of pathParts(field.path)) name.append(element(doc, 'span', 'field-part', part));
+			row.append(name, element(doc, 'td', 'field-policy', typeWords(field)), target);
 			body.append(row);
 		}
 		table.append(head, body);

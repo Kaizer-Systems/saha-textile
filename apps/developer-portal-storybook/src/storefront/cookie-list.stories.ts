@@ -25,7 +25,7 @@ const meta = {
 		docs: {
 			description: {
 				component:
-					'The Privacy Policy’s cookie table (cookie brief version 2, option 2A). It reads the same list as Cookie settings, so the two never disagree; the page draws it where its text has a “[cookie-list]” line.',
+					'The Privacy Policy’s cookie table. It reads the same list as Cookie settings, so the two never disagree; the page draws it where its text has a “[cookie-list]” line.',
 			},
 		},
 	},

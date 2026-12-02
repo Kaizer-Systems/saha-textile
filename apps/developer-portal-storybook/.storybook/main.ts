@@ -84,6 +84,13 @@ const config: StorybookConfig = {
 	core: {
 		disableTelemetry: true,
 	},
+	// Paint the portal's dark canvas before Storybook's own styles arrive, so opening it from the
+	// portal never flashes white.
+	managerHead: (head) => `${head}<style>html,body,#root{background:#0f0f0f!important;color-scheme:dark}</style>`,
+	// Storybook's own "preparing" cover is white, and the canvas takes the portal theme only when
+	// the first story renders; both start dark instead (the toolbar's theme switch still applies).
+	previewHead: (head) =>
+		`${head}<script>document.documentElement.dataset.portalTheme='dark'</script><style>html,body{background:#0f0f0f;color-scheme:dark}.sb-preparing-story,.sb-preparing-docs{background-color:#0f0f0f!important}.sb-preparing-story>*,.sb-preparing-docs>*{opacity:.14}</style>`,
 	webpackFinal: async (webpackConfig) => {
 		webpackConfig.plugins = webpackConfig.plugins ?? [];
 		webpackConfig.plugins.push(

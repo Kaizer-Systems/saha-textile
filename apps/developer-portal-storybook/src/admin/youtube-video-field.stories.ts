@@ -8,7 +8,7 @@ import { YouTubeGateway } from '../../../admin/src/app/core/media/content-blocks
 import { YouTubeVideoField } from '../../../admin/src/app/shared/ui/youtube-video-field/youtube-video-field';
 
 /**
- * The product form's PDP video field (owner log § Media → Video and YouTube).
+ * The product form's video field for the product page: one YouTube video, checked before it is saved.
  *
  * Real component; the gateway is replaced so Storybook never calls the API. Any input that
  * contains "private" answers the way the API refuses a private or non-embeddable video; anything

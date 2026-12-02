@@ -1,12 +1,15 @@
+import { inject, provideAppInitializer } from '@angular/core';
 import { of } from 'rxjs';
 
-import { moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
+import { TranslocoService } from '@jsverse/transloco';
+import { applicationConfig, moduleMetadata, type Meta, type StoryObj } from '@storybook/angular';
 
 import { GeoGateway } from '../../storefront/src/app/core/geo/geo.gateway';
 import { ShopAddressForm } from '../../storefront/src/app/shared/ui/shop-address-form/shop-address-form';
+import shopWords from '../../storefront/public/assets/i18n/en.json';
 
 /**
- * One postal address with its country's rules (shop15, shop16, shop17; a copy of the admin form without the Area line): the
+ * One postal address with its country's rules (the admin form without the Area line): the
  * country picks the State or county list, the phone code and what the postal code is called; in
  * India a full PIN code fills the city and State. Real component; the country data is a stand-in,
  * so Storybook never calls the API. PIN 700026 is listed, any other six digits are not.
@@ -71,8 +74,18 @@ const meta = {
 	title: 'Storefront/Forms/Shop Address Form',
 	component: ShopAddressForm,
 	tags: ['autodocs'],
-	decorators: [moduleMetadata({ providers: [{ provide: GeoGateway, useValue: geoBoundary }] })],
-	parameters: { application: 'admin' },
+	decorators: [
+		moduleMetadata({ providers: [{ provide: GeoGateway, useValue: geoBoundary }] }),
+		applicationConfig({
+			// The form's labels are the shop's own words.
+			providers: [
+				provideAppInitializer(() => {
+					inject(TranslocoService).setTranslation(shopWords, 'en', { merge: true });
+				}),
+			],
+		}),
+	],
+	parameters: { application: 'storefront' },
 	args: { idPrefix: 'story' },
 } satisfies Meta<ShopAddressForm>;
 

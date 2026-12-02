@@ -4,7 +4,7 @@ import { NotificationService } from '../../../admin/src/app/data-access/services
 import { ExportMenu, type ExportSource } from '../../../admin/src/app/shared/ui/export-menu/export-menu';
 
 /**
- * The Export menu on every admin list and report (brief 25 EX1): CSV, Excel or PDF of what the screen is filtered to,
+ * The Export menu on every admin list and report: CSV, Excel or PDF of what the screen is filtered to,
  * every matching row, with the columns in view. A statement with its own printed layout offers CSV and Excel only.
  */
 const sample: ExportSource = {

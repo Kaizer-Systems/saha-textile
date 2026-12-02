@@ -15,6 +15,7 @@
 		"resolveJsonModule": true,
 		"paths": {
 			"@core/auth/auth-gateway": ["./src/type-shims/core/auth/auth-gateway.ts"],
+			"@core/brand/theme-mode": ["./src/type-shims/core/brand/theme-mode.ts"],
 			"@core/state/account.store": ["./src/type-shims/core/state/account.store.ts"],
 			"@core/state/auth.store": ["./src/type-shims/core/state/auth.store.ts"],
 			"@core/state/loader.store": ["./src/type-shims/core/state/loader.store.ts"],
@@ -53,6 +54,7 @@
 		"../admin/src/app/shared/pipes/**/*.ts",
 		"../admin/src/app/core/brand/theme-mode.ts",
 		"../admin/src/app/core/config/runtime-config.ts",
+		"../admin/src/app/core/interceptors/loader.interceptor.ts",
 		"../admin/src/app/data-access/services/error.service.ts",
 		"../admin/src/app/data-access/services/logging.service.ts"
 	],

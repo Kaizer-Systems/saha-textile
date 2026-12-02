@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-11-10",
+	"lastVerified": "2026-12-02",
 	"sourceOfTruth": [
 		"docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx",
 		"docs/engineering-live-context/project-progress.mdx"
@@ -81,23 +81,23 @@
 			"title": "Cart, checkout, orders & payment/shipping ports",
 			"deps": ["B", "E", "F"],
 			"blockingGates": ["G-NUM-ORDER"],
-			"summary": "Server cart and guest adoption, pricing engine, payment and shipping ports, and order, payment, shipment, return and refund shapes. Customer-facing order numbers wait on the numbering decision.",
-			"dod": "Cart adoption, quote, non-production payment/shipping implementations and ownership tests; order placement remains internal-id-only or gated."
+			"summary": "Server-priced cart, the shop checkout (`/storefront/checkout/*`), orders with stock holds and a wallet share, shipping rules, the INR (CCAvenue) and PayPal gateway adapters, and admin orders. Order numbers use the `ST-YYMM-NNNNNN` format.",
+			"dod": "Pricing is server-side, ownership and idempotency tests pass, and gateway callbacks are authenticated. The admin customer Orders-tab paging fix is open."
 		},
 		{
 			"id": "H",
 			"title": "Inventory, purchase invoices, reporting & insights",
 			"deps": ["E", "G"],
 			"blockingGates": ["G-NUM-PI"],
-			"summary": "Inventory ledger and FIFO layers, analytics aggregates, weekly insights and purchase-invoice drafts. Posting purchase invoices waits on the numbering decision.",
-			"dod": "Ledger + aggregates; purchase-invoice posting waits on the numbering decision."
+			"summary": "Stock ledger and holds, purchase orders, purchase entries and returns, stock counts and adjustments, and the Insights sales and stock reports. Posting purchase invoices with final numbers is gated.",
+			"dod": "Stock and cost changes are atomic; purchase-invoice numbering follows the numbering decision."
 		},
 		{
 			"id": "I",
 			"title": "Privacy, content, FAQ, reviews & media",
 			"deps": ["B", "C"],
 			"blockingGates": [],
-			"summary": "Consent, FAQ, questions, reviews, and the image pipeline: presigned upload, worker, size roles, banners, YouTube and moderation. Email thumbnails, PWA caching and live garbage collection are open.",
+			"summary": "Consent, FAQ, questions, reviews, and the image pipeline: presigned upload, worker, size roles, banners, YouTube and moderation. Live garbage collection on the shared buckets and the newsletter sign-up endpoint are open.",
 			"dod": "Consent gating, moderation model, media presign and derivatives."
 		},
 		{
@@ -105,8 +105,8 @@
 			"title": "Docs, seeds, verification & infra close-out",
 			"deps": ["D", "E", "F", "G", "H", "I"],
 			"blockingGates": [],
-			"summary": "OpenAPI, runbooks, seeds, verification and deployment scripts. Production decisions are recorded in the decision log. The deployment pipeline is not built, and secret delivery is an open decision.",
-			"dod": "Docs aligned, seeds complete, checks green and deployment scripts documented."
+			"summary": "OpenAPI and the Scalar bridge, seeds, the CI, image-publish and deploy workflows, the server and release scripts, and runbooks. Staging end-to-end proof and several provider set-ups are open.",
+			"dod": "Docs aligned, seeds complete, checks green, the deploy path proven on staging, and a human approving production."
 		}
 	]
 }

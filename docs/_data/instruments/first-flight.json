@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-11-10",
+	"lastVerified": "2026-12-02",
 	"route": "/getting-started/first-flight",
 	"title": "First Flight",
 	"summary": "A guided tour of the portal for each role.",
@@ -109,7 +109,7 @@
 					"route": "/getting-started/frontend-path",
 					"anchor": "frontend-stack",
 					"title": "Learn the frontend stack",
-					"instruction": "Review which state tools each application uses, and which data comes from the API or JSON files.",
+					"instruction": "Review which state tools each application uses, and which data the API serves.",
 					"why": "Know which state and data tools each application uses."
 				},
 				{

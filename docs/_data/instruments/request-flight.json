@@ -1,7 +1,11 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-11-10",
+	"lastVerified": "2026-12-02",
 	"sourceOfTruth": [
+		"apps/api/src/shop-checkout/shop-checkout.controller.ts",
+		"apps/api/src/shop-checkout/shop-checkout.service.ts",
+		"apps/api/src/shop-checkout/shop-payments.service.ts",
+		"apps/api/src/admin-orders/order-stock.ts",
 		"apps/api/src/orders/orders.controller.ts",
 		"apps/api/src/orders/orders.service.ts",
 		"apps/api/src/auth/session.guard.ts",
@@ -10,6 +14,7 @@
 		"apps/api/src/common/request-context.ts",
 		"apps/api/src/common/http-exception.filter.ts",
 		"apps/api/src/infra/persistence.module.ts",
+		"packages/contracts/src/checkout.ts",
 		"packages/core-domain/src/pricing",
 		"packages/core-domain/src/ports/transaction-manager.port.ts",
 		"packages/adapters-db-mongo/src/transaction-manager.ts",
@@ -20,46 +25,45 @@
 		"docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx"
 	],
 	"method": "POST",
-	"path": "/orders",
-	"title": "Place an order",
-	"summary": "Trace a place-order request stage by stage. Solid stages exist. Dashed stages are planned.",
+	"path": "/storefront/checkout/place",
+	"title": "Place a shop order",
+	"summary": "Trace the shop checkout request stage by stage. Every stage exists in the code; the target line of each stage names what is still open.",
 	"stages": [
 		{
 			"id": "client",
 			"label": "Client",
 			"sublabel": "Storefront checkout",
 			"kind": "real",
-			"file": "apps/storefront/src/app/features/shop/checkout",
-			"current": "The storefront checkout does not call POST /orders. The operation exists for direct clients.",
-			"target": "The storefront sends an owned cart plus Idempotency-Key through the cookie session and never supplies a user id."
+			"file": "apps/storefront/src/app/core/checkout/checkout.gateway.ts",
+			"current": "The checkout page calls `POST /storefront/checkout/quote` to show the totals, then `POST /storefront/checkout/place` when the shopper presses Pay. It sends a fresh `idempotencyKey` and the totals it showed, and follows the returned gateway handoff.",
+			"target": "Keep the same flow: the page never supplies a user id, price or stock figure."
 		},
 		{
 			"id": "transport",
 			"label": "Transport",
 			"sublabel": "Fastify + NestJS",
 			"kind": "real",
-			"file": "apps/api/src/orders/orders.controller.ts",
-			"current": "The global SessionGuard authenticates from the httpOnly access cookie, and an unsafe request carrying session cookies must send its CSRF token in x-csrf-token, matching the httpOnly CSRF cookie. The zod body never accepts a user id.",
-			"target": "Keep the cookie-only session and double-submit CSRF boundary, then document its storefront audience and security requirements in OpenAPI."
+			"file": "apps/api/src/shop-checkout/shop-checkout.controller.ts",
+			"current": "`@Audience('storefront')` routes the request to the `st_*` cookies. The global `SessionGuard` authenticates the httpOnly access cookie, and `CsrfGuard` requires `x-csrf-token` to match the CSRF cookie. `ZodValidationPipe` parses the body with `CheckoutPlace`, which has no user id.",
+			"target": "Keep the cookie-only session and double-submit CSRF boundary."
 		},
 		{
 			"id": "ownership",
 			"label": "Ownership",
-			"sublabel": "Cart check",
+			"sublabel": "Own cart and customer",
 			"kind": "real",
-			"file": "apps/api/src/cart/cart.service.ts",
-			"current": "OrdersService resolves the cart through getCartForOrder before any write. A user cart must match the authenticated principal; a guest cart requires the httpOnly st_guest cookie whose hash is stored server-side. Cross-owner failures return not-found.",
-			"target": "Resolve the caller's owned cart from session or guest cookie before price, inventory or order work begins."
+			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
+			"current": "`ShopCheckoutService.place` refuses a principal that is not a storefront customer. It loads the customer and reads the cart of that signed-in shopper through `CartLinesService.current`; there is no cart id in the request.",
+			"target": "Keep resolving the cart from the session before any price, stock or order work."
 		},
 		{
 			"id": "idempotency",
 			"label": "Idempotency",
 			"sublabel": "Dedupe by key",
-			"kind": "ghost",
-			"chunk": "Planned",
-			"file": "planned — checkout use case",
-			"current": "A repeated submit can create a second order.",
-			"target": "The idempotency key is checked first; a replay returns the original order instead of creating a new one."
+			"kind": "real",
+			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
+			"current": "The key `shop:<userId>:<idempotencyKey>` is looked up first. A repeat press reuses the existing `awaiting_payment` order and renews its stock hold; a unique index on `idempotencyKey` catches two requests that race.",
+			"target": "Keep the lookup before any write."
 		},
 		{
 			"id": "request-context",
@@ -68,16 +72,16 @@
 			"kind": "real",
 			"file": "apps/api/src/common/request-context.ts",
 			"current": "Every request receives a correlation id that is echoed as x-request-id; trusted proxy configuration controls inbound ids and real-client-IP rate-limit keys.",
-			"target": "The same correlation identity continues through audit, outbox, provider, and idempotency records."
+			"target": "The same correlation identity continues through audit and provider records."
 		},
 		{
 			"id": "application",
 			"label": "Application",
-			"sublabel": "OrdersService.createFromCart",
+			"sublabel": "ShopCheckoutService.place",
 			"kind": "real",
-			"file": "apps/api/src/orders/orders.service.ts",
-			"current": "Loads the cart, reads each product sequentially, computes a subtotal and applies a coupon.",
-			"target": "Re-validates ownership, stock and price, then orchestrates the write inside a unit of work."
+			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
+			"current": "`build` re-prices the cart from the live catalogue: addresses, buyer details, shipping from the rule sets, coupons, currency and the customer wallet. It refuses with a coded 409 when Pay is off (`pay_blocked`) or when the total differs from what the shopper saw (`checkout_amount_changed`).",
+			"target": "Keep the quote and the place step on the same pricing code, so they cannot disagree."
 		},
 		{
 			"id": "domain",
@@ -85,36 +89,35 @@
 			"sublabel": "Pricing invariants",
 			"kind": "real",
 			"file": "packages/core-domain/src/pricing",
-			"current": "Pure helpers round money, convert from the canonical INR and apply the discount.",
-			"target": "Same pure helpers, extended with tax, shipping and a frozen price snapshot."
+			"current": "Pure helpers round money, convert from the canonical INR and apply discounts. Shipping and coupons come from the shipping-rule and promotion services.",
+			"target": "Keep price rules in the core; no stage trusts a figure sent by the browser."
 		},
 		{
 			"id": "transaction",
 			"label": "Transaction",
 			"sublabel": "Unit of work",
 			"kind": "real",
-			"file": "apps/api/src/orders/orders.service.ts",
-			"current": "OrdersService calls TransactionManagerPort.withTransaction and passes one context to the order save and cart removal. Integration tests on rs0 check commit and rollback.",
-			"target": "withTransaction() spans order, payment, inventory, cart and audit; any failure rolls all of them back."
+			"file": "apps/api/src/shop-checkout/shop-checkout.service.ts",
+			"current": "`TransactionManagerPort.withTransaction` wraps four steps: take the order number from the document numbers, keep the pieces in stock (`OrderStock.reserve`, a 15 minute hold), create the order with its idempotency key, and spend the wallet share. A failure rolls all of them back. A duplicate order number retries up to four times.",
+			"target": "Bring the payment attempt record inside the same transaction; today it is saved just after it."
 		},
 		{
 			"id": "adapter",
 			"label": "Port + Adapter",
-			"sublabel": "Order/Cart repositories → Mongo",
+			"sublabel": "Order repository → Mongo",
 			"kind": "real",
 			"file": "packages/adapters-db-mongo/src/repositories/order.repository.ts",
-			"current": "MongoOrderRepository saves the order and MongoCartRepository consumes the cart with the same transaction context supplied by the order service.",
-			"target": "Session-aware repositories accept the transaction context and participate in the atomic write."
+			"current": "`MongoOrderRepository.create` saves the order with the transaction context passed in, and maps it to the domain `Order`. A duplicate key raises `DuplicateOrderKeyError` for the number or the idempotency key.",
+			"target": "Keep repositories accepting the opaque transaction context only through their ports."
 		},
 		{
 			"id": "side-effects",
 			"label": "Side effects",
-			"sublabel": "Payment · inventory · audit",
-			"kind": "ghost",
-			"chunk": "Planned",
-			"file": "planned — order side effects (see apps/api/src/orders/orders.service.ts)",
-			"current": "Inventory ledgers, cost layers, audit logs and the outbox exist, but this service does not call them. Placing an order writes no payment attempt, stock reservation or audit record.",
-			"target": "A payment attempt, inventory reservation/ledger and an immutable audit event commit atomically with the order."
+			"sublabel": "Payment · stock · wallet",
+			"kind": "real",
+			"file": "apps/api/src/shop-checkout/shop-payments.service.ts",
+			"current": "After the transaction, `ShopPaymentsService.start` creates a payment attempt and asks the INR or PayPal gateway port for a handoff (a redirect or a form post). When the wallet already pays the whole order, `placedByWallet` places it at once and no gateway is called.",
+			"target": "Write an immutable audit event for each stage and move the attempt into the order transaction."
 		},
 		{
 			"id": "persistence",
@@ -122,8 +125,8 @@
 			"sublabel": "MongoDB rs0",
 			"kind": "real",
 			"file": "docker/mongo/docker-compose.yml",
-			"current": "The order document lands in the self-hosted single-node replica set.",
-			"target": "The whole set of records commits together, or none do."
+			"current": "The order, its stock movements and the payment attempt land in the self-hosted single-node replica set.",
+			"target": "The order, number, stock hold and wallet share commit together, or none do."
 		},
 		{
 			"id": "error-response",
@@ -131,7 +134,7 @@
 			"sublabel": "Safe envelope + correlation",
 			"kind": "real",
 			"file": "apps/api/src/common/http-exception.filter.ts",
-			"current": "Every failure returns the shared ApiErrorResponse envelope with a safe status message, validation issues when applicable, and the same request id used by server logs.",
+			"current": "Every failure returns the shared `ApiErrorResponse` envelope with the request id. Checkout refusals carry a stable `code` such as `pay_blocked`, `order_not_payable`, `checkout_amount_changed` or `payment_not_started`.",
 			"target": "Operation-specific OpenAPI responses enumerate the stable error codes and recovery semantics without exposing internal causes."
 		}
 	]

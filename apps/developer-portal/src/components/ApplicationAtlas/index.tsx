@@ -150,17 +150,24 @@ const atlases: Record<Application, AtlasItem[]> = {
 		{
 			name: 'Application shell and lazy routing',
 			summary:
-				'The authenticated content shell, full-page shell, navigation, fallbacks and lazy feature routes work.',
+				'The authenticated content shell, full-page shell, permission-filtered sidebar, quick add button, fallbacks and about fifty lazy feature families work.',
 			status: 'implemented',
 			runtime: 'Angular Router and standalone lazy components',
-			data: 'Route configuration and menu state are client-owned. Menu badges read a JSON file.',
-			sources: ['apps/admin/src/app/app.routes.ts', 'apps/admin/src/app/routes', 'apps/admin/src/app/layout'],
+			data: 'Route configuration and menu state are client-owned. Menu badges for product approvals and refunds read a JSON file; the Stock and Inbox badges read the API.',
+			sources: [
+				'apps/admin/src/app/app.routes.ts',
+				'apps/admin/src/app/routes',
+				'apps/admin/src/app/layout',
+				'apps/admin/src/app/shared/data/menu.ts',
+			],
+			caution:
+				'The permission guard exists but no route uses it. The menu hides items, and the API enforces access.',
 		},
 		{
 			name: 'Dashboard and reporting widgets',
 			summary:
 				'Revenue, orders, customers, top products, stock, reviews, stores and blog widgets, each shown by its own permission.',
-			status: 'scaffolded',
+			status: 'implemented',
 			runtime: 'Dashboard feature and ApexCharts',
 			data: "API routes under /admin/dashboard, plus the stores and blog APIs. The chart's commission line reads a JSON file.",
 			sources: [
@@ -169,54 +176,153 @@ const atlases: Record<Application, AtlasItem[]> = {
 			],
 		},
 		{
+			name: 'Business Insights',
+			summary:
+				'Overview, deep-dive, boards and reports tabs, a chart builder, saved boards and notes, with every chart filtered by one bar.',
+			status: 'implemented',
+			runtime: 'Insights feature, Apache ECharts and TanStack Query',
+			data: 'API routes under /admin/insights. The dates, compare choice, filters and exclusions live in InsightsState and in the page address.',
+			sources: [
+				'apps/admin/src/app/features/insights',
+				'apps/admin/src/app/core/insights',
+				'apps/admin/src/app/shared/ui/ins-chart',
+			],
+		},
+		{
+			name: 'Worklist',
+			summary:
+				'One list of everything waiting on the signed-in person: approvals, reviews, documents and releases.',
+			status: 'implemented',
+			runtime: 'Worklist page and its gateway',
+			data: 'API routes under /admin/worklist.',
+			sources: ['apps/admin/src/app/features/worklist', 'apps/admin/src/app/core/worklist'],
+		},
+		{
 			name: 'Catalogue administration',
-			summary: 'Product, category, attribute, tag, tax, shipping and currency screens and forms exist.',
-			status: 'scaffolded',
+			summary:
+				'Product, bundle, category, attribute, tag, add-on template, redirect and question screens, with bulk actions and drafts.',
+			status: 'implemented',
 			runtime: 'Lazy feature routes and reactive forms',
-			data: 'Products (with Go Live, bundles and Save and next), categories, attributes with swatch pictures, redirects and add-on templates use the API. Product tags, tax, shipping and currency read JSON files and have no write path.',
+			data: 'Products (with Go Live, bulk actions, drafts, bundles and Save and next), categories, attributes with swatch pictures, redirects and add-on templates use the API. Product tags read a JSON file.',
 			sources: [
 				'apps/admin/src/app/features/product',
 				'apps/admin/src/app/features/category',
+				'apps/admin/src/app/features/attribute',
 				'apps/admin/src/app/data-access/queries',
 			],
 		},
 		{
 			name: 'Media and banners',
-			summary: 'The media library, home banners, review moderation and the YouTube field are connected.',
-			status: 'scaffolded',
+			summary:
+				'The media library file manager, image profiles, home banners, review moderation and the YouTube field.',
+			status: 'implemented',
 			runtime: 'Media gateway, direct uploads and the media worker',
 			data: 'API routes under /admin/media, plus direct uploads to Spaces.',
 			sources: [
-				'apps/admin/src/app/core/media',
+				'apps/admin/src/app/core/media-library',
 				'apps/admin/src/app/features/media',
 				'apps/admin/src/app/features/home-banners',
 			],
 		},
 		{
-			name: 'Customers',
-			summary: 'List, create, edit, soft delete, recycle bin, restore and addresses are connected.',
-			status: 'scaffolded',
+			name: 'Customers, businesses and zones',
+			summary:
+				'Customer list, create, edit, soft delete, recycle bin and restore, business accounts and price zones.',
+			status: 'implemented',
 			runtime: 'Customer gateway and reactive forms',
-			data: 'API routes under /admin/customers. The customer ledger balance reads a JSON file.',
-			sources: ['apps/admin/src/app/core/admin-customers', 'apps/admin/src/app/features/customer'],
+			data: 'API routes under /admin/customers, businesses and price zones. The customer ledger screen reads a JSON file.',
+			sources: [
+				'apps/admin/src/app/core/admin-customers',
+				'apps/admin/src/app/core/business',
+				'apps/admin/src/app/core/zones',
+				'apps/admin/src/app/features/customer',
+			],
 		},
 		{
 			name: 'Order operations',
-			summary: 'Order list, details, create-order, checkout, status, refund and ledger screens are routed.',
-			status: 'scaffolded',
-			runtime: 'Order feature family',
-			data: 'JSON reads and client-side checkout totals. Placing an order has no backend.',
+			summary:
+				'Order list and page, counter sale, create order, packing, payments and refunds, shipping documents and the order routing settings.',
+			status: 'implemented',
+			runtime: 'Order feature family and orders gateway',
+			data: 'API routes under /admin/orders. Order statuses and the older checkout page read JSON files.',
 			sources: [
 				'apps/admin/src/app/features/order',
+				'apps/admin/src/app/core/orders',
 				'apps/admin/src/app/features/order-status',
 				'apps/admin/src/app/features/refund',
 			],
+			caution: 'The Refunds list reads a JSON file.',
+		},
+		{
+			name: 'Shipping, taxes and coupons',
+			summary:
+				'Shipping rule sets and builder, where rules apply, couriers, orders sent abroad, tax rates, currencies and exchange rates, and coupons.',
+			status: 'implemented',
+			runtime: 'Lazy feature routes and gateways',
+			data: 'Shipping and currencies use the API. The tax list reads a JSON file.',
+			sources: [
+				'apps/admin/src/app/features/shipping',
+				'apps/admin/src/app/core/shipping',
+				'apps/admin/src/app/features/currency',
+				'apps/admin/src/app/features/coupon',
+				'apps/admin/src/app/features/tax',
+			],
+		},
+		{
+			name: 'Purchasing and stock',
+			summary:
+				'Suppliers, purchase orders, purchase entries, purchase returns, expense bills, opening stock, held stock, approvals, counts, reports and transfers between locations.',
+			status: 'implemented',
+			runtime: 'Purchasing and stock feature families and gateways',
+			data: 'API routes under /admin/suppliers, /admin/purchase-orders, /admin/purchases, /admin/purchase-returns, /admin/stock and /admin/transfers. Stock moves only through documents.',
+			sources: [
+				'apps/admin/src/app/features/purchasing',
+				'apps/admin/src/app/features/stock',
+				'apps/admin/src/app/features/transfers',
+				'apps/admin/src/app/core/purchasing',
+				'apps/admin/src/app/core/transfers',
+			],
+		},
+		{
+			name: 'Accounts and e-documents',
+			summary:
+				'Day book, vouchers, ledgers, banks, settlements, GST returns and GSTR-2B, TDS, assets, periods, import and export, e-invoices and e-way bills.',
+			status: 'implemented',
+			runtime: 'Accounts feature family and gateways',
+			data: 'API routes under /admin/accounts and the e-document routes.',
+			sources: [
+				'apps/admin/src/app/features/accounts',
+				'apps/admin/src/app/core/accounts',
+				'apps/admin/src/app/core/edocs',
+			],
+		},
+		{
+			name: 'Cash and counter',
+			summary:
+				'Daily cash sheets, petty expenses, expense claims, differences, counter exchange and counter summary.',
+			status: 'implemented',
+			runtime: 'Cash feature family and gateways',
+			data: 'API routes under /admin/cash and the counter routes.',
+			sources: [
+				'apps/admin/src/app/features/cash',
+				'apps/admin/src/app/core/cash',
+				'apps/admin/src/app/core/counter',
+			],
+		},
+		{
+			name: 'Payroll',
+			summary:
+				'Employees, salary structures, attendance and leave, payroll runs and payslips, increments, advances and statutory returns.',
+			status: 'implemented',
+			runtime: 'Payroll feature family and accounts gateways',
+			data: 'API routes under /admin/payroll and /admin/attendance.',
+			sources: ['apps/admin/src/app/features/payroll', 'apps/admin/src/app/core/accounts'],
 		},
 		{
 			name: 'Operators, roles and sign-in',
 			summary:
-				'Password and PIN sign-in, recovery, invites, roles, operators and Account Security are connected.',
-			status: 'scaffolded',
+				'Password and PIN sign-in, recovery, invites, idle lock, roles, operators and Account Security are connected.',
+			status: 'implemented',
 			runtime: 'Cookie auth gateway, guarded shells and routed forms',
 			data: 'API routes under /auth/admin, /admin/users, /admin/roles and /admin/permissions.',
 			sources: [
@@ -231,28 +337,30 @@ const atlases: Record<Application, AtlasItem[]> = {
 		{
 			name: 'Content and engagement',
 			summary:
-				'Blog, launch and sale events, pages, FAQ, questions, notifications, coupons and theme settings have management screens.',
-			status: 'scaffolded',
+				'Blog, launch and sale events, legal pages, Page Builder, FAQ, questions, reviews, points and notifications.',
+			status: 'implemented',
 			runtime: 'Lazy feature families',
-			data: 'Blog, events, FAQ, questions and notification settings use the API. Pages, coupons and theme options read JSON files.',
+			data: 'Blog, events, legal pages, Page Builder, FAQ, questions and notification settings use the API. Theme options and the points history read JSON files.',
 			sources: [
 				'apps/admin/src/app/features/blog',
 				'apps/admin/src/app/features/event',
 				'apps/admin/src/app/features/page',
+				'apps/admin/src/app/features/page-builder',
 				'apps/admin/src/app/features/faq',
 				'apps/admin/src/app/features/questions-answers',
 				'apps/admin/src/app/features/notification',
 			],
 		},
 		{
-			name: 'Settings, search and mail',
+			name: 'Settings, locations, documents and mail',
 			summary:
-				'Brand Kit, Stores, Mailboxes with the inbox, search words and Storefront settings › Search are connected.',
-			status: 'scaffolded',
-			runtime: 'Settings tabs, search word screens and the mailbox gateway',
-			data: 'API routes under /admin/settings, /admin/store-locations, /admin/mailboxes, /admin/inbox, /admin/search-terms and /admin/storefront-settings. General settings read a JSON file.',
+				'Brand Kit, Stores, Languages, Locations, Company, Payment methods, Document formats, Mailboxes with the inbox, search words and Storefront settings.',
+			status: 'implemented',
+			runtime: 'Settings tabs, gateways and the mailbox gateway',
+			data: 'API routes under /admin/settings, /admin/locations, /admin/languages, /admin/document-formats, /admin/mailboxes, /admin/inbox, /admin/search-terms and /admin/storefront-settings. General settings read a JSON file.',
 			sources: [
 				'apps/admin/src/app/features/setting',
+				'apps/admin/src/app/core/locations',
 				'apps/admin/src/app/core/stores',
 				'apps/admin/src/app/core/mailboxes',
 				'apps/admin/src/app/features/search-term',
@@ -260,12 +368,13 @@ const atlases: Record<Application, AtlasItem[]> = {
 			],
 		},
 		{
-			name: 'Server-backed writes',
-			summary: 'Create, update, delete, approve, refund and bulk actions for the JSON-backed features.',
-			status: 'planned',
-			runtime: 'Planned: typed HTTP clients using shared contracts',
-			data: 'These features have no write path.',
-			sources: ['apps/admin/src/app/data-access/services', 'packages/contracts'],
+			name: 'JSON-backed screens',
+			summary: 'Screens that still read static files from public/assets/data.',
+			status: 'scaffolded',
+			runtime: 'Services under data-access/services',
+			data: 'Refunds, taxes, order statuses, theme options, the points history, product tags, countries and states, the customer ledger and general settings read JSON files.',
+			sources: ['apps/admin/src/app/data-access/services', 'apps/admin/public/assets/data'],
+			caution: 'Actions on these screens that have no endpoint do nothing on the server.',
 		},
 	],
 };

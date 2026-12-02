@@ -7,7 +7,7 @@
  * `AuthSession` becomes `authsessions`, `MessageOutbox` becomes `messageoutboxes`. Every
  * multiword model in this adapter therefore landed on a lowercase, sometimes wrongly
  * pluralized physical name that does NOT match the ratified Schema Nebula graph
- * (`docs/_data/instruments/schema-nebula.json`, 67 nodes) or the auth architecture's
+ * (`docs/_data/instruments/schema-nebula.json`) or the auth architecture's
  * §7 collection list (as amended by `DEC-ACCOUNT-SEPARATION`). The auth delivery matrix
  * records physical-name alignment as **RECONCILE FIRST**.
  *
@@ -339,96 +339,10 @@ const RUNTIME_ONLY_COLLECTIONS = [
 ] as const;
 
 /**
- * Implemented collections the governed graph has not caught up with (its node count is ratified, so new nodes wait for
- * a graph round): the bundle builder's price methods and Settings › Document formats (22 Nov 2026); the accounts
- * brief's company profile, GST registrations and feature switches (23 Nov 2026); expense bills (25 Nov 2026); the shop
- * wallet (29 Nov 2026), and refunds made in PayPal (W11, 29 Nov 2026).
+ * Implemented collections the Schema Nebula map has not caught up with. Empty while every model's collection has a
+ * node; a collection added without a node is listed here until its node is added.
  */
-export const GRAPH_RECONCILIATION_OWED = [
-	'insightSettings',
-	'insightNotes',
-	'insightCharts',
-	'insightBoards',
-	'bundlePriceMethods',
-	'documentFormats',
-	'companyProfile',
-	'gstRegistrations',
-	'featureSwitches',
-	'edocSettings',
-	'eDocuments',
-	'edocCalls',
-	'edocKeys',
-	'locations',
-	'adminUserLocations',
-	'accountGroups',
-	'ledgers',
-	'journalVouchers',
-	'journalLines',
-	'periodLocks',
-	'documentLocks',
-	'locationStock',
-	'voucherDrafts',
-	'gstReturns',
-	'taxInvoices',
-	'orderReturns',
-	'creditNotes',
-	'debitNotes',
-	'refundVouchers',
-	'customerWallets',
-	'walletEntries',
-	'paypalRefunds',
-	'paymentDisputes',
-	'billParcels',
-	'deliveryListColumns',
-	'accountsTemplates',
-	'templateInstalls',
-	'selfInvoices',
-	'paymentVouchers',
-	'ledgerSettings',
-	'cashSettings',
-	'cashBoxes',
-	'cashSheets',
-	'cashMoveRequests',
-	'tdsDeductions',
-	'tdsChallans',
-	'cashSheetLines',
-	'pettyExpenses',
-	'expenseClaims',
-	'stockTransfers',
-	'bankAccounts',
-	'bankLayouts',
-	'bankLines',
-	'bankImports',
-	'bankMatchRules',
-	'settlements',
-	'gstReturnDrafts',
-	'gstr2bImports',
-	'gstAnnualNotes',
-	'reportDefinitions',
-	'fixedAssets',
-	'recurringEntries',
-	'employees',
-	'payrollAttendance',
-	'payrollRuns',
-	'payrollRules',
-	'salaryTemplates',
-	'statutoryFilings',
-	'payrollAdvances',
-	'yearCloses',
-	'booksImports',
-	'expenseBills',
-	'attendanceDays',
-	'incrementPlans',
-	'attendancePenalties',
-	'attendanceCalendar',
-	'issuedDocuments',
-	'paymentMethods',
-	// Brief 26 revision 10 (30 Nov 2026): TDS customers deduct from us (H7), providers' fee invoices (H8).
-	'tdsReceivables',
-	'feeInvoices',
-	// Payroll documents brief PD6 (2 Dec 2026): signatures saved for document formats.
-	'documentSignatures',
-] as const;
+export const GRAPH_RECONCILIATION_OWED: readonly string[] = [];
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */
 export const NON_GRAPH_COLLECTIONS: readonly string[] = [...RUNTIME_ONLY_COLLECTIONS, ...GRAPH_RECONCILIATION_OWED];

@@ -159,6 +159,21 @@ describe('the real admin theme', () => {
 		);
 	});
 
+	it('gives a plain button the text colour around it, and leaves coloured buttons alone (owner, 2 Dec 2026)', () => {
+		const plain: string[] = [];
+		darkRoot.walkDecls('--bs-btn-color', (decl) => {
+			const rule = decl.parent;
+			if (rule?.type === 'rule' && (rule as postcss.Rule).selector.startsWith('body.dark-only .btn:not(')) {
+				plain.push(`${(rule as postcss.Rule).selector} ${decl.value}`);
+			}
+		});
+		expect(plain).toHaveLength(1);
+		expect(plain[0]).toMatch(/ currentColor$/);
+		for (const coloured of ['btn-theme', 'btn-outline', 'btn-primary', 'btn-danger', 'btn-link', 'btn-close']) {
+			expect(plain[0]).toContain(coloured);
+		}
+	});
+
 	it('leaves no dark rule in the main stylesheet', () => {
 		const root = postcss.parse(theme);
 		withoutDarkRules(root);

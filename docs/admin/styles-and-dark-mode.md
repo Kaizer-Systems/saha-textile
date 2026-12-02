@@ -80,6 +80,10 @@ The chart's text uses the named admin colours (`--admin-ink-2`, `--admin-muted`,
 
 A box picked with its radio (a saved address, a payment method at checkout) carries `is-chosen` when it is the choice: `components/_choice-box.scss` draws a 2 px ring in the theme colour as an outline, so nothing moves or resizes when the choice changes. A line needs only 3 : 1, so the same ring serves both modes and has no dark twin. Use the class on any new picked box rather than writing another border.
 
+## Plain buttons
+
+A button with no colour class of its own, such as the × that removes a filter row (`btn btn-sm p-0`), takes the text colour around it in dark mode: `themes/_dark.scss` sets Bootstrap's `--bs-btn-color` to `currentColor` for every `.btn` without a colour class. Before 2 Dec 2026 it kept Bootstrap's near-black on the dark card, 1.05 : 1; it now reads like the labels beside it (6.6 : 1). Light mode is unchanged. Buttons with a colour class (theme, outline, Bootstrap's colours, link, close, and the theme's own such as `btn-animation`) keep their own colours; a new button colour class joins the list in that rule. `scripts/dark-theme.spec.ts` checks the rule reaches the dark file.
+
 ## Where the dark rules come from
 
 The theme writes dark mode by hand as rules under `body.dark-only`, mostly in `themes/_dark.scss`, with small parts in `layout/_rtl.scss` and `pages/_login.scss`. They stay there: the SCSS is edited exactly as before. The build splits them out of the compiled CSS in two places, both using `scripts/dark-theme.mjs`:

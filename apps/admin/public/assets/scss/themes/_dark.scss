@@ -146,6 +146,21 @@ body {
 			color: #fff;
 		}
 
+		// A plain button with no colour class of its own (an icon such as the × that removes a filter row) takes the text
+		// colour around it: it kept Bootstrap's near-black on the dark card, 1.05 : 1 (owner, 2 Dec 2026). Buttons with a
+		// colour class keep their own colours; a new button colour class joins this list.
+		.btn:not([class*='btn-outline']):not([class*='btn-primary']):not([class*='btn-secondary']):not(
+				[class*='btn-success']
+			):not([class*='btn-danger']):not([class*='btn-warning']):not([class*='btn-info']):not(
+				[class*='btn-light']
+			):not([class*='btn-dark']):not(.btn-theme):not(.btn-animation):not(.btn-link):not(.btn-close):not(
+				.btn-sec
+			):not(.btn-option):not(.btn-apply):not(.btn-default):not(.btn-solid):not(.btn-gradient):not(
+				.btn-transparent
+			) {
+			--bs-btn-color: currentColor;
+		}
+
 		.btn-check:checked + .btn,
 		:not(.btn-check) + .btn:active,
 		.btn:first-child:active,

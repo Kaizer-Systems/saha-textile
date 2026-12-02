@@ -3124,3 +3124,13 @@ On Home's Bestsellers row with two products, each card took half the row. Word f
 
 - Every slider of cards keeps the cards per view its screen width sets, however few cards there are (`fitSlides`, `apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts`). Where every card already fits, the row does not loop, scroll or show arrows, and its cards sit at the row's start. Rows with more cards than fit are unchanged.
 - The same day the owner chose to do the product-page accessibility task in this chat; the names fix (no look change) is built, and the colour fixes wait on the brief https://claude.ai/artifact/9qcUEzbQfUWnakPqU6DZ4G (questions 1–5).
+
+## Owner decision (2026-12-02) — product page contrast, 1A–5A
+
+Brief https://claude.ai/artifact/9qcUEzbQfUWnakPqU6DZ4G. Word for word: **"Yes, 1A–5A"**.
+
+- **1A:** red words on a pale red tint (the "% off" label, the "Out of Stock" chip) use the named colour `--st-danger-on-tint`: light #c62828, the red already used for the line across a sold-out option; dark #ff8a80.
+- **2A:** amber words such as "Only 2 left" use `--st-warning-text`: light #b54708; dark unchanged.
+- **3A:** a set's piece count uses `--st-text-muted`.
+- **4A:** a sold-out option's name stays readable in `--st-text-unavailable` (decision D3); its box, the line across it and a picture stay faint.
+- **5A:** in dark mode the chosen option's words stay white on the shop blue (decision D4).

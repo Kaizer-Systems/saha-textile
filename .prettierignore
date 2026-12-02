@@ -9,3 +9,7 @@ e2e/fixtures/geo/
 # Bootstrap's and Remix Icon's own SCSS source, kept exactly as upstream ships it so an update stays a plain
 # comparison. Git ignored it by accident until 7 Nov (e3082752), so the formatter never saw it before.
 apps/admin/public/assets/scss/vendor/
+
+# The order globe story's sample map files, byte for byte as the order globe's map build wrote them (India to its
+# official outline); manifest.json holds each file's sha256.
+apps/developer-portal-storybook/static/order-atlas-maps/*/

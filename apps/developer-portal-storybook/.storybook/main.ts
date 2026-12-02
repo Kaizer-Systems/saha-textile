@@ -75,6 +75,8 @@ const config: StorybookConfig = {
 		{ from: '../.generated', to: '/portal-application-styles' },
 		{ from: '../../storefront/public', to: '/' },
 		{ from: '../../admin/public', to: '/admin-assets' },
+		// Sample map files for the order globe's story: the continents, the countries and India's States.
+		{ from: '../static/order-atlas-maps', to: '/order-atlas-maps' },
 	],
 	addons: ['@storybook/addon-docs'],
 	framework: {

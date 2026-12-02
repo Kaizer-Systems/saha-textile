@@ -186,4 +186,4 @@ Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `ins
 
 - [Exports](./exports): the Export menu every chart table uses.
 - [Styles and dark mode](./styles-and-dark-mode): the `--ins-*` chart colours.
-- Storybook › Admin › Insights: the chart frame and the right-click menu, with sample charts.
+- Storybook › Admin › Insights: the chart frame and the right-click menu, with sample charts, and the order globe on sample map files (the continents, the countries and India's States) with a dozen made-up orders.

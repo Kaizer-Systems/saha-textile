@@ -48,7 +48,7 @@ Schema Nebula is an interactive map of the MongoDB collections in the platform d
 | Amber relationship | Another collection references the selected collection. |
 | Decision badge     | An open decision affects the collection's final shape. |
 
-The map has 196 stars: 179 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll. Business Insights collections (`insightSettings`, `insightNotes`, `insightCharts`, `insightBoards`) sit with `analyticsDailyAggregates`, whose grains are `site`, `product`, `variant`, `category`, `search_query`, `currency`, `gateway`, `sales` and `returns`.
+The map has 197 stars: 180 solid and 17 planned. They fall into 16 clusters, which include the accounts families: company and locations, accounts and books, tax documents, banking and cash, and payroll. Business Insights collections (`insightSettings`, `insightNotes`, `insightCharts`, `insightBoards`, and `postalPlaces`, the order globe's postal codes and cities) sit with `analyticsDailyAggregates`, whose grains are `site`, `product`, `variant`, `category`, `search_query`, `currency`, `gateway`, `sales` and `returns`.
 
 Runtime collections that exist to keep other records safe are not stars: `authRateLimits`, `pendingSignups`, `pendingContactChanges`, `releaseMigrations`, `releaseMarkers`, `searchChecks`, `storageReservations` and `mailboxOutbox`. `searchOutbox` is the exception: it has a model and stays on the map as a planned star.
 

@@ -308,6 +308,8 @@ export const COLLECTION_NAMES = {
 	InsightNote: 'insightNotes',
 	InsightChart: 'insightCharts',
 	InsightBoard: 'insightBoards',
+	/** The order globe's postal-places reference: postal codes and cities with their State and position (owner, 2026-12-02). */
+	PostalPlace: 'postalPlaces',
 	// --- Customer lists ------------------------------------------------------
 	/** A signed-in customer's saved products (owner decision 2026-11-08). */
 	WishlistItem: 'wishlistItems',

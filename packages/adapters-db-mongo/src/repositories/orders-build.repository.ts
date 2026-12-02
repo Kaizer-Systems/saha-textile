@@ -184,6 +184,11 @@ function baseOrderFilter(query: OrderListQuery, kinds: readonly string[] | null)
 			{ 'addresses.delivery.subdivisionCode': query.state },
 			{ 'addresses.delivery.state': query.state },
 		];
+	// Insights › the order globe › Open all in Orders: where the order ships to, as its delivery address holds it.
+	if (query.country) filter['addresses.delivery.countryCode'] = { $in: query.country.split(',') };
+	if (query.city) filter['addresses.delivery.city'] = { $regex: `^${escapeRegex(query.city)}$`, $options: 'i' };
+	if (query.postalCode)
+		filter['addresses.delivery.postalCode'] = { $regex: `^${escapeRegex(query.postalCode)}`, $options: 'i' };
 	if (query.q) {
 		const key = normalizeForSearch(query.q);
 		if (key) filter.searchKeys = { $regex: `^${escapeRegex(key)}` };

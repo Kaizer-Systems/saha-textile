@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 196;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 179;
+const SCHEMA_NEBULA_NODE_COUNT = 197;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 180;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['categoryPlacements', 'catalog-structure.model.ts'],
 	['categoryFacetConfigs', 'catalog-structure.model.ts'],
@@ -120,6 +120,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['insightNotes', 'insights.model.ts'],
 	['insightCharts', 'insights.model.ts'],
 	['insightBoards', 'insights.model.ts'],
+	['postalPlaces', 'postal-place.model.ts'],
 	['bundlePriceMethods', 'merchandising.model.ts'],
 	['documentFormats', 'purchasing.model.ts'],
 	['documentSignatures', 'bank.model.ts'],

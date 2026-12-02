@@ -25,6 +25,8 @@ const dims = (over: Partial<InsightSummaryLine['dims']> = {}): InsightSummaryLin
 	city: 'Kolkata',
 	postalCode: '700001',
 	country: 'IN',
+	continent: 'Asia',
+	place: { state: 'IN-WB', city: 'Kolkata', postal: '700001', at: null, cityAt: null },
 	market: 'india',
 	channel: 'shop',
 	payment: 'upi',

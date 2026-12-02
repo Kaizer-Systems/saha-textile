@@ -76,6 +76,7 @@ import {
 	SupplierModel,
 	WishlistItemModel,
 } from '../models/index';
+import { globeContext } from './insights-globe.repository';
 import { readCustomerMapFacts } from './insights-customer-map';
 
 /* ------------------------------------------------------------------ fields ---- */
@@ -522,6 +523,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 		for (const payment of payments)
 			paymentsOf.set(payment.orderId, [...(paymentsOf.get(payment.orderId) ?? []), payment]);
 
+		// The order globe: where each order ships to, from the postal-places reference.
+		const globe = await globeContext(paid);
 		const rows: InsightSalesRow[] = [];
 		for (const order of paid) {
 			const mine = paymentsOf.get(order.id) ?? [];
@@ -561,6 +564,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 						feesINR: mine.reduce((total, payment) => total + paypalFeeINR(payment.paypal), 0),
 					},
 					defaultGstPercent: 5,
+					...globe,
 				}),
 			);
 		}

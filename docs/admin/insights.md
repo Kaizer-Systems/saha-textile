@@ -7,6 +7,12 @@ audience: [frontend, backend, operator]
 last_verified: '2026-12-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
+    - packages/contracts/src/insights-globe.ts
+    - packages/core-domain/src/ports/insights-globe.port.ts
+    - packages/adapters-db-mongo/src/repositories/insights-globe.repository.ts
+    - packages/adapters-db-mongo/src/models/postal-place.model.ts
+    - apps/admin/src/app/shared/ui/order-atlas
+    - scripts/geo/build-order-atlas.mjs
     - packages/contracts/src/insights-customer-map.ts
     - packages/core-domain/src/insights
     - packages/core-domain/src/ports/insights.repository.ts
@@ -105,6 +111,26 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
     - City: the city most of their orders to that place went to, written as on the latest; capitals and spaces don't make two cities.
     - Average bill: all their sales in the dates ÷ all their orders in the dates.
 - **Reads**: `GET /admin/insights/customers/map` (`insights.index` and the Customers tab) takes the page's dates and filter bar. It reads the sales summaries once (`customerMapFacts`): one entry per order with its delivery place, and the order's language and GSTIN joined from the order itself, then each customer's account, linked providers and password record (its id only). At most 200,000 customers are read.
+
+## Where orders come from: the order globe
+
+The Overview tab carries a large card, "Where orders come from" (`app-ins-globe`, `features/insights/globe/`), with a globe of where orders ship to. It opens on the continents, one number each: its orders in the dates picked. Drag turns the globe; Ctrl or ⌘ with the mouse wheel zooms, and the plain wheel keeps scrolling the page. A click on a number or a shape goes in, and the same globe turns and zooms to the next level:
+
+1. **World**: continents only, shaded by their orders, with no country borders. Pointing at a continent brightens it and draws its outline.
+2. **Continent**: its countries with their borders and their numbers; other continents are dimmed.
+3. **Country**: its States, loaded only now. Neighbouring countries stay as dim outlines.
+4. **State**: numbers at its cities.
+5. **City**: one number per postal code (PIN code in India) at its position. A city whose orders have no postal position (in a country whose postal codes are not published, such as the UAE) opens straight to its orders.
+6. **Postal code**: each order as a dot around the code's position, and the orders in a table under the globe, newest first. Pointing at a dot marks its row and the other way round; a row opens the order.
+
+**‹ Back** and the breadcrumb step out one level at a time. The card has its own dates (Last 30 days, This quarter, This financial year, and Custom range on the shared period picker); new dates change the numbers in place at the level shown. The page's filter bar applies at every level. With reduced motion the globe moves straight to each view.
+
+- **Panel**: pointing at a number, or Tab onto it, opens that place's orders beside it, latest first, in a panel at most 300 px tall that scrolls. Each row opens the order; **Open all N in Orders** opens the orders list on the place and the dates. The arrow keys move between rows, Escape closes it.
+- **Where an order counts**: where it ships to, by its delivery address. The billing address and the GST invoice address never count, so a foreign order billed to an Indian address for GST counts abroad. An order with no delivery address (a counter sale) counts at the store it was sold from, by that location's PIN code and city.
+- **Places**: each sales summary row carries the order's continent and a `place` (the map's State code, the city, the postal code as the reference keys it, the postal code's position and the city's position). They come from the `postalPlaces` reference: the postal code first (UK and Irish codes by their outward part, Canadian by the first three characters, US ZIPs by five digits), else the city's name, else what the address says. A city is the nearest town of 15,000 people or more in the postal code's State.
+- **Reads**: `GET /admin/insights/globe/places` (`insights.index` and the Overview tab) takes `level` and the place above it as `atContinent`, `atCountry`, `atState`, `atCity` (the filter bar keeps `country`, `state` and `city` for its own filters), and answers each place's orders, with positions for cities and postal codes. `GET /admin/insights/globe/orders` also needs `order.index`, as Admin › Orders does, and answers the place's newest orders (40 for the panel, 100 for the table), how many it has, and the countries they ship to. Open all reads `from`, `to`, `country` (one code or several), `city` and `postalCode` into the orders list, which matches them against delivery addresses.
+- **Drawing** (`shared/ui/order-atlas`): `OrderAtlas` draws the map on a canvas with d3-geo from TopoJSON files (topojson-client) and puts the numbers, the panel (`OrderListPanel`) and the table over it as HTML, so they are real buttons with names and keyboard use. It takes its words, number formats and data source from the page; `app-order-atlas` wraps it for Angular. The stage keeps its night-sky colours (`--ins-globe-*` in `pages/_insights-globe.scss`) in light and dark mode; the card, panel and table use the named admin colours.
+- **Map files**: `continents`, `countries` and `admin1/<country>` TopoJSON files, read from the address in the admin's `config.json` (`mapsUrl`, the environment's Spaces CDN address of `maps/order-atlas`), whose `manifest.json` names the current version. They are built by `scripts/geo/build-order-atlas.mjs`: see [Addresses and country data](../business-flows/addresses-and-geo-data#map-files-for-the-order-globe).
 
 ## Builders
 

@@ -144,6 +144,24 @@ describe('orders list page (ol02–ol04, oo01)', () => {
 		expect(render({ kindId: 'cat_banarasi' }).page.scopeNote()).toBe('ord_scope_kind(cat_banarasi)');
 	});
 
+	it('reads the place the order globe opened the list for: countries, city or postal code', () => {
+		const { page } = render({
+			from: '2026-11-01',
+			to: '2026-11-30',
+			country: 'IN',
+			postalCode: '700026',
+			city: 'Kolkata',
+		});
+		const query = (asked[asked.length - 1] as () => Record<string, unknown>)();
+		expect(query).toMatchObject({ country: 'IN', postalCode: '700026', city: 'Kolkata' });
+		expect(page.scopeNote()).toBe('ord_scope_dates(2026-11-01,2026-11-30) · ins_globe_orders_scope(700026, IN)');
+		expect(render({ country: 'GB,IN', city: 'London' }).page.scopeNote()).toBe(
+			'ins_globe_orders_scope(London, GB,IN)',
+		);
+		expect(render({ country: 'AE' }).page.scopeNote()).toBe('ins_globe_orders_scope(AE)');
+		expect(scopeOf(convertToParamMap({ country: 'india', city: ' ', postalCode: '' }))).toEqual({});
+	});
+
 	it('ignores a day that is not YYYY-MM-DD and empty words', () => {
 		expect(
 			scopeOf(convertToParamMap({ from: '01/11/2026', to: '2026-11-30', productId: '  ', state: 'WB' })),

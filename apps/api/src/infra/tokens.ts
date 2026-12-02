@@ -29,6 +29,9 @@ export const CART_REPOSITORY = Symbol('CartRepository');
 export const ORDER_REPOSITORY = Symbol('OrderRepository');
 export const DASHBOARD_REPOSITORY = Symbol('DashboardRepository');
 export const INSIGHTS_REPOSITORY = Symbol('InsightsRepository');
+/** The order globe's reads, and the postal-places reference behind it (Insights › the order globe). */
+export const INSIGHTS_GLOBE_REPOSITORY = Symbol('InsightsGlobeReader');
+export const POSTAL_PLACE_REPOSITORY = Symbol('PostalPlaceRepository');
 export const CUSTOMER_REPOSITORY = Symbol('CustomerRepository');
 export const ADMIN_USER_REPOSITORY = Symbol('AdminUserRepository');
 export const AUTH_PORT = Symbol('AuthPort');

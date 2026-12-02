@@ -21,6 +21,7 @@ import { InsBoards } from './boards/boards';
 import { InsCustomerMap } from './customer-map/customer-map';
 import { InsFilterBar } from './filter-bar/filter-bar';
 import { InsCard, TILES } from './ins-card/ins-card';
+import { InsGlobe } from './globe/ins-globe';
 import { InsReports } from './reports/reports';
 import { type SayLine, sayLines } from './say';
 import { DEEP_GROUPS, TAB_CARDS, type TabCard, WIDGET_BY_ID, widgetAllowed } from './widgets';
@@ -54,6 +55,7 @@ export const SPAN_CLASS: Readonly<Record<TabCard['span'], string>> = {
 		InsBoards,
 		InsCustomerMap,
 		InsReports,
+		InsGlobe,
 	],
 	providers: [InsightsState],
 	templateUrl: './insights-page.html',

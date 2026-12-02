@@ -1,0 +1,513 @@
+/**
+ * Insights › the order globe (`ins-globe-`, shared/ui/order-atlas). The globe itself is drawn as the brief draws
+ * it, a night-sky stage in light and dark mode alike; its map colours are the `--ins-globe-*` names below, which
+ * the script reads to paint the canvas. Everything around it (the card, the panel, the table) takes the named
+ * admin colours, so it follows dark mode with them.
+ */
+.ins-globe-atlas {
+	--ins-globe-canvas: #0b1220;
+	--ins-globe-ocean: #0b1830;
+	--ins-globe-ocean-hi: #15305a;
+	--ins-globe-land: #1f3150;
+	--ins-globe-land-dim: #141f35;
+	--ins-globe-land-lift: #2a4672;
+	--ins-globe-border: #3d5b86;
+	--ins-globe-border-dim: #2a3e5f;
+	--ins-globe-region: #6283b4;
+	--ins-globe-grid: #7fb4ff;
+	--ins-globe-heat-lo: #1f4560;
+	--ins-globe-heat-hi: #2c9a93;
+	--ins-globe-accent: #4fd1c5;
+	--ins-globe-glow: #4fd1c5;
+	--ins-globe-ink: #e6edf7;
+	--ins-globe-muted: #93a3bd;
+	--ins-globe-line: #24324d;
+	--ins-globe-dot: #f5b74f;
+	position: relative;
+	display: block;
+	margin-top: 10px;
+}
+
+.ins-globe-head {
+	justify-content: space-between;
+}
+
+/* The stage: a dark sky with faint stars; the map is painted on the canvas. A sideways drag turns the globe,
+   an up-and-down swipe on a phone still scrolls the page. */
+.ins-globe-stage {
+	position: relative;
+	height: clamp(340px, 50vw, 600px);
+	overflow: hidden;
+	border-radius: 12px;
+	cursor: grab;
+	touch-action: pan-y;
+	user-select: none;
+	color: var(--ins-globe-ink);
+	background:
+		radial-gradient(1px 1px at 24px 36px, rgba(207, 227, 255, 0.5), transparent 60%),
+		radial-gradient(1px 1px at 118px 92px, rgba(207, 227, 255, 0.35), transparent 60%),
+		radial-gradient(1.4px 1.4px at 190px 20px, rgba(207, 227, 255, 0.45), transparent 60%),
+		radial-gradient(1px 1px at 74px 150px, rgba(207, 227, 255, 0.3), transparent 60%),
+		radial-gradient(1.2px 1.2px at 230px 128px, rgba(207, 227, 255, 0.4), transparent 60%),
+		radial-gradient(ellipse at 50% 55%, #10203a 0%, var(--ins-globe-canvas) 70%);
+	background-size:
+		260px 170px,
+		260px 170px,
+		260px 170px,
+		260px 170px,
+		260px 170px,
+		100% 100%;
+}
+.ins-globe-stage.is-pointing {
+	cursor: pointer;
+}
+.ins-globe-stage.is-dragging {
+	cursor: grabbing;
+}
+.ins-globe-canvas,
+.ins-globe-leaders {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+.ins-globe-leaders {
+	pointer-events: none;
+	z-index: 1;
+}
+.ins-globe-leaders line {
+	stroke: var(--ins-globe-muted);
+	stroke-opacity: 0.5;
+	stroke-width: 1;
+}
+.ins-globe-leaders circle {
+	fill: var(--ins-globe-accent);
+}
+.ins-globe-nums,
+.ins-globe-dots {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 2;
+}
+
+/* A number: a bubble sized by its orders, its place's name beside it where there is room */
+.ins-globe-num {
+	position: absolute;
+	left: 0;
+	top: 0;
+	padding: 0;
+	margin: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	pointer-events: auto;
+	cursor: pointer;
+	transition: opacity 0.25s ease;
+}
+.ins-globe-num-b {
+	display: grid;
+	place-items: center;
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--ins-globe-accent) 24%, rgba(11, 18, 32, 0.55));
+	border: 1.5px solid color-mix(in srgb, var(--ins-globe-accent) 85%, transparent);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+	transition:
+		width 0.5s ease,
+		height 0.5s ease,
+		box-shadow 0.2s ease,
+		border-color 0.2s ease;
+}
+.ins-globe-num-b b {
+	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--ins-globe-ink);
+	font-variant-numeric: tabular-nums;
+}
+.ins-globe-num-name {
+	position: absolute;
+	left: 50%;
+	top: 100%;
+	transform: translateX(-50%);
+	margin-top: 1px;
+	font-size: 10.5px;
+	font-weight: 600;
+	color: var(--ins-globe-ink);
+	white-space: nowrap;
+	text-shadow:
+		0 1px 2px rgba(0, 0, 0, 0.9),
+		0 0 6px var(--ins-globe-canvas);
+	pointer-events: none;
+}
+.ins-globe-num.no-name .ins-globe-num-name {
+	visibility: hidden;
+}
+.ins-globe-num.name-above .ins-globe-num-name {
+	top: auto;
+	bottom: 100%;
+	margin: 0 0 1px;
+}
+.ins-globe-num.name-right .ins-globe-num-name {
+	left: 100%;
+	top: 50%;
+	transform: translateY(-50%);
+	margin: 0 0 0 3px;
+}
+.ins-globe-num.name-left .ins-globe-num-name {
+	left: auto;
+	right: 100%;
+	top: 50%;
+	transform: translateY(-50%);
+	margin: 0 3px 0 0;
+}
+.ins-globe-num:hover,
+.ins-globe-num:focus-visible,
+.ins-globe-num[aria-expanded='true'] {
+	z-index: 3;
+	outline: none;
+}
+.ins-globe-num:hover .ins-globe-num-b,
+.ins-globe-num:focus-visible .ins-globe-num-b,
+.ins-globe-num.is-hot .ins-globe-num-b,
+.ins-globe-num[aria-expanded='true'] .ins-globe-num-b {
+	border-color: var(--ins-globe-ink);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--ins-globe-accent) 40%, transparent),
+		0 2px 12px rgba(0, 0, 0, 0.4);
+}
+.ins-globe-num:hover .ins-globe-num-name,
+.ins-globe-num:focus-visible .ins-globe-num-name,
+.ins-globe-num[aria-expanded='true'] .ins-globe-num-name {
+	visibility: visible;
+	z-index: 1;
+}
+.ins-globe-num.is-away,
+.ins-globe-num.is-leaving,
+.ins-globe-num.is-new {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* Each order at the last level */
+.ins-globe-dot {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 13px;
+	height: 13px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1.5px solid var(--ins-globe-canvas);
+	background: var(--ins-globe-dot);
+	pointer-events: auto;
+	cursor: pointer;
+	transition:
+		width 0.15s ease,
+		height 0.15s ease,
+		box-shadow 0.15s ease;
+	animation: insGlobeIn 0.35s ease both;
+}
+.ins-globe-dot:hover,
+.ins-globe-dot.is-hot {
+	width: 18px;
+	height: 18px;
+	box-shadow: 0 0 0 3px rgba(245, 183, 79, 0.35);
+	z-index: 2;
+}
+
+/* Back and the breadcrumb over the globe's top-left corner */
+.ins-globe-nav {
+	position: absolute;
+	top: 10px;
+	left: 12px;
+	max-width: calc(100% - 24px);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 8px;
+	align-items: center;
+	z-index: 4;
+}
+.ins-globe-back {
+	border: 1px solid var(--ins-globe-line);
+	background: color-mix(in srgb, var(--ins-globe-canvas) 86%, transparent);
+	color: var(--ins-globe-ink);
+	font-weight: 600;
+}
+.ins-globe-back:hover,
+.ins-globe-back:focus-visible {
+	border-color: var(--ins-globe-accent);
+	color: var(--ins-globe-ink);
+}
+.ins-globe-back[hidden] {
+	display: none;
+}
+.ins-globe-crumbs {
+	font-size: 12.5px;
+	color: var(--ins-globe-muted);
+	background: color-mix(in srgb, var(--ins-globe-canvas) 86%, transparent);
+	border: 1px solid var(--ins-globe-line);
+	border-radius: 999px;
+	padding: 3px 11px;
+}
+.ins-globe-crumbs ol {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-wrap: wrap;
+}
+.ins-globe-crumbs li + li::before {
+	content: '›';
+	margin: 0 6px;
+}
+.ins-globe-crumbs button {
+	border: 0;
+	padding: 0;
+	background: none;
+	color: var(--ins-globe-accent);
+	font: inherit;
+	cursor: pointer;
+}
+.ins-globe-crumbs [aria-current] {
+	color: var(--ins-globe-ink);
+	font-weight: 600;
+}
+
+.ins-globe-legend {
+	position: absolute;
+	right: 12px;
+	bottom: 9px;
+	max-width: calc(100% - 130px);
+	font-size: 11.5px;
+	color: var(--ins-globe-muted);
+	text-align: right;
+	pointer-events: none;
+	z-index: 2;
+}
+.ins-globe-hint,
+.ins-globe-status {
+	position: absolute;
+	left: 50%;
+	z-index: 5;
+	padding: 6px 12px;
+	border: 1px solid var(--ins-globe-line);
+	border-radius: 8px;
+	background: rgba(6, 12, 24, 0.82);
+	color: var(--ins-globe-ink);
+	font-size: 12.5px;
+	pointer-events: none;
+}
+.ins-globe-hint {
+	bottom: 40px;
+	transform: translateX(-50%);
+	white-space: nowrap;
+}
+.ins-globe-status {
+	top: 50%;
+	max-width: 80%;
+	transform: translate(-50%, -50%);
+	text-align: center;
+}
+.ins-globe-hint[hidden],
+.ins-globe-status[hidden] {
+	display: none;
+}
+
+/* The orders under the globe at the last level */
+.ins-globe-table {
+	display: grid;
+	gap: 8px;
+	padding-top: 12px;
+	animation: insGlobeRise 0.45s ease both;
+}
+.ins-globe-table[hidden] {
+	display: none;
+}
+.ins-globe-table-head {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	align-items: baseline;
+	justify-content: space-between;
+}
+.ins-globe-table-scroll {
+	max-height: 300px;
+	overflow: auto;
+	border: 1px solid var(--ins-axis);
+	border-radius: 10px;
+}
+.ins-globe-table-scroll th {
+	position: sticky;
+	top: 0;
+	background: var(--ins-surface);
+	color: var(--admin-muted);
+	white-space: nowrap;
+}
+.ins-globe-table-scroll td {
+	white-space: nowrap;
+}
+.ins-globe-table-scroll tbody tr {
+	cursor: pointer;
+}
+.ins-globe-table-scroll tr.is-hot td,
+.ins-globe-table-scroll tbody tr:hover td {
+	background: color-mix(in srgb, var(--theme-ink) 10%, transparent);
+}
+.ins-globe-link {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--theme-ink);
+	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+	font-weight: 700;
+	cursor: pointer;
+}
+.ins-globe-table-foot,
+.ins-globe-credit {
+	margin: 0;
+	font-size: 11.5px;
+	color: var(--admin-muted);
+}
+.ins-globe-credit {
+	padding-top: 6px;
+}
+
+/* The panel: a fixed height that scrolls, whatever the count, so it never covers the page */
+.ins-globe-tip {
+	position: absolute;
+	z-index: 6;
+	max-height: 300px;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	overflow: hidden;
+	border: 1px solid var(--theme-ink);
+	border-radius: 12px;
+	background: var(--ins-surface);
+	color: var(--admin-ink-2);
+	box-shadow: 0 14px 40px rgba(0, 0, 0, 0.35);
+	animation: insGlobeRise 0.18s ease both;
+}
+.ins-globe-tip[hidden] {
+	display: none;
+}
+.ins-globe-tip-head {
+	display: grid;
+	gap: 2px;
+	padding: 10px 12px;
+	border-bottom: 1px solid var(--ins-axis);
+}
+.ins-globe-tip-head span,
+.ins-globe-tip-foot,
+.ins-globe-tip-note,
+.ins-globe-tip-row .who,
+.ins-globe-tip-row .st {
+	font-size: 12px;
+	color: var(--admin-muted);
+}
+.ins-globe-tip-list {
+	min-height: 0;
+	margin: 0;
+	padding: 4px;
+	list-style: none;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+.ins-globe-tip-note {
+	padding: 10px 8px;
+}
+.ins-globe-tip-row {
+	width: 100%;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 1px 10px;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+.ins-globe-tip-row:hover,
+.ins-globe-tip-row:focus-visible {
+	background: color-mix(in srgb, var(--theme-ink) 10%, transparent);
+	outline: none;
+	box-shadow: inset 0 0 0 1.5px var(--theme-ink);
+}
+.ins-globe-tip-row .no,
+.ins-globe-tip-row .amt {
+	font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+	font-size: 12.5px;
+	font-weight: 700;
+}
+.ins-globe-tip-row .no {
+	color: var(--theme-ink);
+}
+.ins-globe-tip-row .amt,
+.ins-globe-tip-row .st {
+	text-align: right;
+}
+.ins-globe-tip-row .who,
+.ins-globe-tip-row .st {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.ins-globe-tip-foot {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--ins-axis);
+}
+.ins-globe-tip-all {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--theme-ink);
+	font-weight: 600;
+	font-size: 12.5px;
+	text-align: right;
+	cursor: pointer;
+}
+
+@keyframes insGlobeIn {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+@keyframes insGlobeRise {
+	from {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+@media (max-width: 575.98px) {
+	.ins-globe-num-b b {
+		font-size: 11px;
+	}
+	.ins-globe-legend {
+		max-width: calc(100% - 110px);
+		font-size: 10.5px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.ins-globe-atlas,
+	.ins-globe-atlas * {
+		transition: none !important;
+		animation: none !important;
+	}
+}

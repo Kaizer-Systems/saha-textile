@@ -100,6 +100,7 @@
 		[access]="access.data() ?? null"
 		(openTab)="go($event)"
 	/>
+	<app-ins-globe [params]="state.params()" />
 	<div class="row g-3 ins-grid">
 		@for (card of cards(); track card.id) {
 		<div [class]="span[card.span]">

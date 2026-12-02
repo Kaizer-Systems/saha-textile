@@ -131,7 +131,13 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 			{
 				$set: {
 					lines: [{ productId: `${P}prod` }],
-					'addresses.delivery': { subdivisionCode: 'WB', state: 'West Bengal' },
+					'addresses.delivery': {
+						subdivisionCode: 'WB',
+						state: 'West Bengal',
+						countryCode: 'IN',
+						city: 'Kolkata',
+						postalCode: '700 026',
+					},
 				},
 			},
 			{ strict: false },
@@ -144,6 +150,12 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect(await ids({ state: 'WB', productId: `${P}prod` })).toEqual([placed.id]);
 		expect(await ids({ state: 'West Bengal', productId: `${P}prod` })).toEqual([placed.id]);
 		expect(await ids({ state: 'ZZ', productId: `${P}prod` })).toEqual([]);
+		// The order globe's Open all in Orders: countries, city and the start of the postal code.
+		const place = (extra: Record<string, string>) => ids({ productId: `${P}prod`, ...extra });
+		expect(await place({ country: 'GB,IN', city: 'kolkata', postalCode: '700 0' })).toEqual([placed.id]);
+		expect(await place({ country: 'GB' })).toEqual([]);
+		expect(await place({ city: 'Kolkata North' })).toEqual([]);
+		expect(await place({ postalCode: '7001' })).toEqual([]);
 	});
 
 	it('filters the list and its counts by a kind of saree: a line filed under the kind or a category below it', async () => {

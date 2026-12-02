@@ -31,8 +31,8 @@
 		"stockAlerts": "packages/contracts/src/stock-alert.ts"
 	},
 	"inventory": {
-		"nodeCount": 196,
-		"existingModelCount": 179,
+		"nodeCount": 197,
+		"existingModelCount": 180,
 		"targetOnlyCount": 17,
 		"countPolicy": "One node represents one distinct target MongoDB collection. Visual clusters never collapse several physical collections into one node.",
 		"statusPolicy": "A star is solid when an adapter model exists for that physical collection. authRateLimits, pendingSignups, pendingContactChanges, releaseMigrations, releaseMarkers, searchChecks, storageReservations and mailboxOutbox are runtime collections outside the map. searchOutbox is a runtime collection that also stays on the map as a planned star."
@@ -1682,6 +1682,19 @@
 			"source": "decisions § accounts, orders and wallet",
 			"currentModel": "packages/adapters-db-mongo/src/models/insights.model.ts",
 			"references": ["adminUsers", "insightCharts"]
+		},
+		{
+			"id": "postalPlaces",
+			"label": "postalPlaces",
+			"cluster": "analytics-reporting",
+			"currentState": "existing",
+			"targetAction": "refactor",
+			"owningChunks": ["H"],
+			"blockingDecisions": [],
+			"purpose": "The order globe's reference of postal codes and cities (GeoNames, India Post's PIN directory), each with its State on the map and its position; read when the daily sales summaries are built.",
+			"source": "decisions § Insights order globe",
+			"currentModel": "packages/adapters-db-mongo/src/models/postal-place.model.ts",
+			"references": ["analyticsDailyAggregates"]
 		},
 		{
 			"id": "bundlePriceMethods",

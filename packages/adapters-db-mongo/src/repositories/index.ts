@@ -30,6 +30,7 @@ export * from './addon-template.repository';
 export * from './stock-alert.repository';
 export * from './dashboard.repository';
 export * from './insights.repository';
+export * from './insights-globe.repository';
 export * from './blog.repository';
 export * from './legal-page.repository';
 export * from './product-draft.repository';

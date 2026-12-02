@@ -25,7 +25,7 @@ violations="$(
 		--exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist \
 		--exclude-dir=build --exclude-dir=.docusaurus \
 		--exclude-dir=.turbo --exclude-dir=.angular --exclude-dir=.nx \
-		--exclude-dir=vendor --exclude-dir=nextjs-context \
+		--exclude-dir=vendor --exclude-dir=nextjs-context --exclude-dir=.geo-atlas \
 		--exclude=check-naming.sh \
 		--exclude=country.json --exclude=state.json --exclude=city.json \
 		--exclude=pnpm-lock.yaml \
@@ -50,7 +50,7 @@ bengali_violations="$(
 		--exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist \
 		--exclude-dir=build --exclude-dir=.docusaurus \
 		--exclude-dir=.turbo --exclude-dir=.angular --exclude-dir=.nx \
-		--exclude-dir=vendor --exclude-dir=nextjs-context \
+		--exclude-dir=vendor --exclude-dir=nextjs-context --exclude-dir=.geo-atlas \
 		--exclude=check-naming.sh --exclude=check-i18n-parity.mjs \
 		2>/dev/null |
 		while IFS= read -r file; do

@@ -2,6 +2,7 @@ import type { InsightMarket, Order, OrderLine } from '@saha-textile/contracts';
 
 import { indiaDay } from '../catalog/search-analytics';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
+import { continentOf, type InsightPlaceFacts, type InsightSalesPlace, type InsightShipTo, placeOf } from './places';
 
 /**
  * The daily summaries behind every Insights figure: one row per
@@ -26,6 +27,9 @@ export interface InsightSalesDims {
 	city: string | null;
 	postalCode: string | null;
 	country: string;
+	/** The order globe: the continent and the place (map State, city, postal code, position) it ships to. */
+	continent: string | null;
+	place: InsightSalesPlace;
 	market: InsightMarket;
 	channel: string;
 	payment: string;
@@ -85,6 +89,25 @@ export interface InsightRowContext {
 	payment: { method: string; feesINR: number };
 	/** GST assumed while a line has no tax snapshot (sarees: 5%). */
 	defaultGstPercent: number;
+	/** The order globe: what the postal-places reference knows about where it ships. */
+	place?: (shipTo: InsightShipTo) => InsightPlaceFacts | null;
+	/** The order globe: the store an order without a delivery address was sold from (a counter sale). */
+	storeAddress?: (locationId: string | null) => InsightShipTo | null;
+}
+
+/**
+ * Where an order ships to: its delivery address, never the billing or invoice address (owner, 2 Dec 2026);
+ * without one (a counter sale), the store it was sold from.
+ */
+export function shipToOf(order: Order, ctx: Pick<InsightRowContext, 'storeAddress'>): InsightShipTo | null {
+	const delivery = order.addresses?.delivery;
+	if (!delivery) return ctx.storeAddress?.(order.shipsFromLocationId ?? null) ?? null;
+	return {
+		country: (delivery.countryCode ?? order.shipping?.deliveryCountry ?? 'IN').toUpperCase(),
+		postalCode: delivery.postalCode || null,
+		city: delivery.city || null,
+		subdivisionCode: delivery.subdivisionCode ?? null,
+	};
 }
 
 /**
@@ -125,6 +148,8 @@ export function insightCustomerKey(order: Order): string | null {
 	return order.buyer?.businessId ? `business:${order.buyer.businessId}` : null;
 }
 
+const NO_PLACE: InsightSalesPlace = { state: null, city: null, postal: null, at: null, cityAt: null };
+
 /** Rows for one paid order. A set's own line holds no money (its pieces do), so it gives no row. */
 export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSalesRow[] {
 	const lines = order.lines.filter((line) => line.role !== 'bundle');
@@ -132,8 +157,13 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 	const orderNet = nets.reduce((total, net) => total + net, 0);
 	const day = indiaDay(ctx.placedAt);
 	const delivery = order.addresses?.delivery;
-	const country = (delivery?.countryCode ?? order.shipping?.deliveryCountry ?? 'IN').toUpperCase();
-	const rawState = delivery?.subdivisionCode ?? delivery?.state ?? null;
+	const shipTo = shipToOf(order, ctx);
+	const place = shipTo ? placeOf(shipTo, ctx.place?.(shipTo) ?? null) : NO_PLACE;
+	const country = shipTo?.country ?? (order.shipping?.deliveryCountry ?? 'IN').toUpperCase();
+	// A counter sale has no delivery address: its State, city and PIN are the store's.
+	const rawState = delivery
+		? (delivery.subdivisionCode ?? delivery.state ?? null)
+		: (place.state?.replace(/^[A-Z]{2}-/, '') ?? null);
 	const markupPercent = order.currency !== 'INR' ? (order.currencyRecord?.markupPercent ?? 0) : 0;
 	const shippingINR = order.shipping?.chargeINR ?? 0;
 
@@ -175,9 +205,11 @@ export function buildSalesRows(order: Order, ctx: InsightRowContext): InsightSal
 				occasion: termFor(ctx.attributeRoles.occasion),
 				state: rawState ? rawState.toUpperCase().replace(/^IN-/, '') : null,
 				stateName: delivery?.state ?? null,
-				city: delivery?.city ?? null,
-				postalCode: delivery?.postalCode ?? null,
+				city: delivery?.city ?? place.city,
+				postalCode: delivery?.postalCode ?? shipTo?.postalCode ?? null,
 				country,
+				continent: continentOf(country),
+				place,
 				market: country === 'IN' ? 'india' : 'abroad',
 				channel: order.channel,
 				payment: ctx.payment.method,

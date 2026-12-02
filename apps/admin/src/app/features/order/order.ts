@@ -47,7 +47,9 @@ const OPEN_COLUMNS: ITableColumn[] = [
 ];
 
 /** The narrowing an address can carry: the order date range, one product, one State, one kind of saree. */
-export type OrderScope = Partial<Pick<OrderListQuery, 'from' | 'to' | 'productId' | 'state' | 'kindId'>>;
+export type OrderScope = Partial<
+	Pick<OrderListQuery, 'from' | 'to' | 'productId' | 'state' | 'kindId' | 'country' | 'city' | 'postalCode'>
+>;
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -61,6 +63,12 @@ export function scopeOf(params: ParamMap): OrderScope {
 		productId: word('productId'),
 		state: word('state'),
 		kindId: word('kindId'),
+		// Insights › the order globe › Open all in Orders: where the orders ship to.
+		country: /^[A-Z]{2}(,[A-Z]{2})*$/.test(params.get('country') ?? '')
+			? (params.get('country') as string)
+			: undefined,
+		city: word('city'),
+		postalCode: word('postalCode'),
 	};
 	return Object.fromEntries(Object.entries(scope).filter(([, value]) => value !== undefined));
 }
@@ -192,6 +200,8 @@ export class Order {
 			parts.push(this.transloco.translate('ord_scope_state', { state: this.scopeLabel || scope.state }));
 		if (scope.kindId)
 			parts.push(this.transloco.translate('ord_scope_kind', { name: this.scopeLabel || scope.kindId }));
+		const place = [scope.postalCode ?? scope.city, scope.country].filter(Boolean).join(', ');
+		if (place) parts.push(this.transloco.translate('ins_globe_orders_scope', { place }));
 		return parts.length ? parts.join(' · ') : null;
 	});
 

@@ -16,12 +16,18 @@ export interface RuntimeConfig {
 	adminUrl: string;
 	/** The shop's origin, e.g. https://localhost:4200: the event popup Preview opens it. */
 	siteUrl: string;
+	/**
+	 * Where the order globe's map files are (Insights): the environment's Spaces CDN address of
+	 * `maps/order-atlas`, whose `manifest.json` names the current version (scripts/geo/upload-order-atlas.mjs).
+	 */
+	mapsUrl: string;
 }
 
 const DEFAULTS: RuntimeConfig = {
 	apiUrl: 'https://localhost:4000',
 	adminUrl: 'https://localhost:4300',
 	siteUrl: 'https://localhost:4200',
+	mapsUrl: 'https://saha-textile-media.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas',
 };
 
 /** Mutable singleton — read this (or the legacy `environment`) after app init. */

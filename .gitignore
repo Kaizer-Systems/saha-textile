@@ -73,3 +73,5 @@ docker/release-console/runner.log
 # Geo data working folder and the last published index (scripts/geo/build.mjs, upload.mjs); the data lives in Spaces
 .geo-data/
 .geo-previous-manifest.json
+# The order globe's map build: downloads, working files and output (scripts/geo/build-order-atlas.mjs); kept in Spaces
+.geo-atlas/

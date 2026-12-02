@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 
 import { InsightsContext } from './insights-context';
+import { InsightsGlobeController } from './insights-globe.controller';
+import { InsightsGlobeService } from './insights-globe.service';
 import { InsightsCustomerMapController } from './insights-customer-map.controller';
 import { InsightsCustomerMapService } from './insights-customer-map.service';
 import { InsightsReportSources } from './insights-report-sources';
@@ -16,6 +18,7 @@ import { InsightsController } from './insights.controller';
 	controllers: [InsightsController, InsightsStoreController, InsightsCustomerMapController],
 	providers: [
 		InsightsContext,
+		InsightsGlobeService,
 		InsightsCustomerMapService,
 		InsightsSalesService,
 		InsightsSourceService,

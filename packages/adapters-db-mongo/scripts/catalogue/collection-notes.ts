@@ -136,6 +136,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	periodLocks: 'The date up to which accounts are closed to changes.',
 	pettyExpenses: 'One small expense paid from a cash box.',
 	pinCredentials: 'Admin PIN hashes and lockout counters (select:false secrets).',
+	postalPlaces: 'One postal code or city with its State and its place on the map, for the order globe.',
 	priceZones: 'One price zone, with its code and status.',
 	productBundles: 'Bundle components and nesting evidence.',
 	productDrafts: 'One unfinished product or edit saved as a draft, with the form values and what is left to fix.',

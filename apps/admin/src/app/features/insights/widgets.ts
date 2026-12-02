@@ -51,6 +51,7 @@ import {
 	busyHours,
 	colours,
 	type KindShape,
+	kindRings,
 	kindsShape,
 	newReturning,
 	payments,
@@ -65,7 +66,12 @@ import {
 import type { ChartTokens } from '@core/insights/chart-tokens';
 import type { InsightFilterKey } from '@core/insights/insights-state';
 import type { InsightParams, InsightReadPath, InsightReads } from '@core/insights/insights.gateway';
-import type { InsightAccessResponse, InsightBreakdownResponse, InsightWidget } from '@saha-textile/contracts';
+import type {
+	InsightAccessResponse,
+	InsightBreakdownResponse,
+	InsightBreakdownRow,
+	InsightWidget,
+} from '@saha-textile/contracts';
 import type { InsPick } from '@shared/ui/ins-chart/ins-chart';
 
 /**
@@ -122,6 +128,8 @@ export interface WidgetDef {
 	needs?: 'cost' | 'accounts' | 'both';
 	/** The card's own switches; the first option is the default. */
 	toggles?: ReadonlyArray<{ key: string; options: readonly string[] }>;
+	/** Best sellers' month-by-month race with its Play button (X8). */
+	race?: boolean;
 	/** Shapes the "Change chart type" menu offers (X4, X5). */
 	shapes?: readonly KindShape[];
 	params?: (ctx: DrawContext) => InsightParams;
@@ -179,6 +187,36 @@ function breakdownTable(
 			name(data.dim, row.key, row.label),
 			...(data.split ? [name(data.split, String(row.splitKey), row.splitLabel)] : []),
 			row.value,
+		]),
+	};
+}
+
+/** E5 draws rings only while the answer holds the types with their kinds; until it does, the old pieces stay. */
+function ringsShown(ctx: DrawContext, d: InsightBreakdownResponse): boolean {
+	return ctx.shape === 'sunburst' && !ctx.drill && !!d.split;
+}
+
+/** E5's kinds as pieces: the answer's own rows, or the types of a rings answer added up by kind. */
+function kindRowsOf(ctx: DrawContext, d: InsightBreakdownResponse): InsightBreakdownRow[] {
+	if (ctx.drill || !d.split) return d.rows;
+	const kinds = new Map<string, InsightBreakdownRow>();
+	for (const row of d.rows) {
+		const key = row.splitKey ?? '';
+		const kind = kinds.get(key);
+		if (kind) kind.value += row.value;
+		else kinds.set(key, { ...row, key, label: row.splitLabel ?? key, splitKey: null, splitLabel: null });
+	}
+	return [...kinds.values()].sort((a, b) => b.value - a.value);
+}
+
+/** The ten sarees as shares of the whole slice's sales, for E3's Share % view. */
+function shareTable(ctx: DrawContext, d: InsightBreakdownResponse): InsightTable {
+	const table = breakdownTable(ctx, d, 'ins_dim_product', 'ins_share_of_sales', 'percent');
+	return {
+		columns: table.columns,
+		rows: table.rows.map((row) => [
+			...row.slice(0, -1),
+			d.total > 0 ? ((row[row.length - 1] as number) / d.total) * 100 : 0,
 		]),
 	};
 }
@@ -259,7 +297,8 @@ export const WIDGETS: readonly WidgetDef[] = [
 		height: 300,
 		ready: 'ready',
 		empty: (d) => !d.rows.length,
-		toggles: [{ key: 'unit', options: ['money', 'pieces'] }],
+		toggles: [{ key: 'unit', options: ['money', 'pieces', 'share'] }],
+		race: true,
 		params: ({ local }) => ({
 			dim: 'product',
 			split: 'kind',
@@ -267,15 +306,25 @@ export const WIDGETS: readonly WidgetDef[] = [
 			top: 10,
 		}),
 		option: ({ t, w, lang, narrow, local }, d) =>
-			bestSellers(t, w, d.rows, local['unit'] === 'pieces', lang, narrow),
-		table: (ctx, d) =>
-			breakdownTable(
-				ctx,
-				d,
-				'ins_dim_product',
-				ctx.local['unit'] === 'pieces' ? 'ins_pieces' : 'ins_sales',
-				ctx.local['unit'] === 'pieces' ? 'number' : 'money',
+			bestSellers(
+				t,
+				w,
+				d.rows,
+				local['unit'] === 'pieces',
+				lang,
+				narrow,
+				local['unit'] === 'share' ? d.total : undefined,
 			),
+		table: (ctx, d) =>
+			ctx.local['unit'] === 'share'
+				? shareTable(ctx, d)
+				: breakdownTable(
+						ctx,
+						d,
+						'ins_dim_product',
+						ctx.local['unit'] === 'pieces' ? 'ins_pieces' : 'ins_sales',
+						ctx.local['unit'] === 'pieces' ? 'number' : 'money',
+					),
 		target: ({ lang }, d, pick) => {
 			const row = d.rows.find((item) => item.key === pick.name);
 			return row ? { key: 'product', value: row.key, name: nameIn(row.label, lang) } : null;
@@ -312,16 +361,35 @@ export const WIDGETS: readonly WidgetDef[] = [
 		height: 300,
 		ready: 'ready',
 		empty: (d) => !d.rows.length,
-		shapes: ['donut', 'rose', 'bar', 'treemap'],
-		params: ({ drill }) =>
+		shapes: ['donut', 'rose', 'bar', 'treemap', 'sunburst'],
+		params: ({ drill, shape }) =>
 			drill
 				? { dim: 'category', kind: drill.key, measure: 'sales', top: 12 }
-				: { dim: 'kind', measure: 'sales', top: 12 },
-		option: ({ t, lang, drill, shape }, d) =>
-			kindsShape(t, d.rows, lang, drill ? drill.name : '', drill ? drill.colour : null, shape),
+				: shape === 'sunburst'
+					? { dim: 'category', split: 'kind', measure: 'sales', top: 60 }
+					: { dim: 'kind', measure: 'sales', top: 12 },
+		option: (ctx, d) =>
+			ringsShown(ctx, d)
+				? kindRings(ctx.t, d.rows, ctx.lang)
+				: kindsShape(
+						ctx.t,
+						kindRowsOf(ctx, d),
+						ctx.lang,
+						ctx.drill ? ctx.drill.name : '',
+						ctx.drill ? ctx.drill.colour : null,
+						ctx.shape === 'sunburst' ? 'donut' : ctx.shape,
+					),
 		table: (ctx, d) =>
-			breakdownTable(ctx, d, ctx.drill ? 'ins_dim_category' : 'ins_dim_kind', 'ins_sales', 'money'),
-		target: ({ lang, drill }, d, pick) => rowTarget(drill ? 'category' : 'kind', d.rows, pick.dataIndex, lang),
+			breakdownTable(ctx, d, ctx.drill || d.split ? 'ins_dim_category' : 'ins_dim_kind', 'ins_sales', 'money'),
+		target: (ctx, d, pick) => {
+			if (!ringsShown(ctx, d))
+				return rowTarget(ctx.drill ? 'category' : 'kind', kindRowsOf(ctx, d), pick.dataIndex, ctx.lang);
+			// Rings: a kind's own ring, or one of its types.
+			const kind = d.rows.find((row) => nameIn(row.splitLabel, ctx.lang) === pick.name);
+			if (kind) return { key: 'kind', value: String(kind.splitKey), name: pick.name };
+			const type = d.rows.find((row) => (nameIn(row.label, ctx.lang) || row.key) === pick.name);
+			return type ? { key: 'category', value: type.key, name: pick.name } : null;
+		},
 	}),
 	def({
 		id: 'E6',

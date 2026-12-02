@@ -58,6 +58,10 @@ export const OrderListQuery = z.object({
 	/** Date range on the order date (India days, inclusive). Owner, 2026-11-20. */
 	from: IsoDate.optional(),
 	to: IsoDate.optional(),
+	/** Only orders with a line of this product (Insights › Show these orders). */
+	productId: z.string().trim().min(1).max(64).optional(),
+	/** Only orders delivered to this State, by the code the address holds (Insights › Show these orders). */
+	state: z.string().trim().min(1).max(64).optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(15),
 });
@@ -352,27 +356,29 @@ export const AdminOrderAddressChoice = z.discriminatedUnion('kind', [
 ]);
 export type AdminOrderAddressChoice = z.infer<typeof AdminOrderAddressChoice>;
 
-export const AdminOrderCreate = z.object({
-	cart: AdminCartWrite.extend({ buyer: AdminOrderBuyerRef }),
-	delivery: AdminOrderAddressChoice,
-	/** Null when "Same as delivery address" stays ticked. */
-	billing: AdminOrderAddressChoice.nullable(),
-	/** Export-off path only: the optional Indian invoice address (ck02). */
-	indianInvoiceAddress: PostalAddressInput.nullable().default(null),
-	couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
-	payment: AdminCheckoutPayment,
-	comment: z.string().trim().max(1000).nullable().default(null),
-	/** Sent by the screen so a double click can't create two orders. */
-	idempotencyKey: z.string().min(16).max(80),
-	/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */
-	useWallet: z.boolean().default(false),
-	/** What the screen showed at Place order (wallet brief Q7); a different answer stops it with the new figures. */
-	expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
-}).refine((create) => !create.useWallet || create.expected !== null, {
-	// Paying with the wallet needs the figures the screen showed, so Place order can check them again (review B11).
-	message: 'checkout_expected_needed',
-	path: ['expected'],
-});
+export const AdminOrderCreate = z
+	.object({
+		cart: AdminCartWrite.extend({ buyer: AdminOrderBuyerRef }),
+		delivery: AdminOrderAddressChoice,
+		/** Null when "Same as delivery address" stays ticked. */
+		billing: AdminOrderAddressChoice.nullable(),
+		/** Export-off path only: the optional Indian invoice address (ck02). */
+		indianInvoiceAddress: PostalAddressInput.nullable().default(null),
+		couponCodes: z.array(z.string().trim().min(1).max(24)).max(5).default([]),
+		payment: AdminCheckoutPayment,
+		comment: z.string().trim().max(1000).nullable().default(null),
+		/** Sent by the screen so a double click can't create two orders. */
+		idempotencyKey: z.string().min(16).max(80),
+		/** Owner, 29 Nov: take the customer's wallet balance off this order (ticked; staff may untick). */
+		useWallet: z.boolean().default(false),
+		/** What the screen showed at Place order (wallet brief Q7); a different answer stops it with the new figures. */
+		expected: z.object({ total: z.number(), walletTakes: z.number().nonnegative() }).nullable().default(null),
+	})
+	.refine((create) => !create.useWallet || create.expected !== null, {
+		// Paying with the wallet needs the figures the screen showed, so Place order can check them again (review B11).
+		message: 'checkout_expected_needed',
+		path: ['expected'],
+	});
 export type AdminOrderCreate = z.infer<typeof AdminOrderCreate>;
 
 /** The checkout summary the admin sees before placing (totals in both currencies, shipping with its reason). */

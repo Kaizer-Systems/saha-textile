@@ -128,7 +128,23 @@
 				<option value="admin">{{ 'ord_from_admin' | transloco }}</option>
 			</select>
 		</div>
-		@if (searchLine(); as line) {
+		@if (scopeNote(); as note) {
+		<p
+			tableNote
+			class="small text-muted mb-2"
+		>
+			<i class="ri-filter-3-line"></i>
+			{{ note }}
+			<button
+				type="button"
+				class="btn btn-sm btn-outline ms-2"
+				id="ord_clear_scope"
+				(click)="clearScope()"
+			>
+				{{ 'ord_scope_clear' | transloco }}
+			</button>
+		</p>
+		} @if (searchLine(); as line) {
 		<p
 			tableNote
 			class="small text-muted mb-2"

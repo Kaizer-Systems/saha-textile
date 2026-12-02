@@ -157,6 +157,12 @@ function baseOrderFilter(query: OrderListQuery): FilterQuery<OrderDoc> {
 		if (query.to) range.$lt = new Date(indiaDayStart(query.to).getTime() + 86_400_000);
 		filter.createdAt = range;
 	}
+	if (query.productId) filter['lines.productId'] = query.productId;
+	if (query.state)
+		filter.$or = [
+			{ 'addresses.delivery.subdivisionCode': query.state },
+			{ 'addresses.delivery.state': query.state },
+		];
 	if (query.q) {
 		const key = normalizeForSearch(query.q);
 		if (key) filter.searchKeys = { $regex: `^${escapeRegex(key)}` };

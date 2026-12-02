@@ -1,12 +1,12 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Order } from './order';
+import { Order, scopeOf } from './order';
 
 import type { OrderListResponse } from '@saha-textile/contracts';
 
@@ -48,12 +48,13 @@ const response = (over: Partial<OrderListResponse> = {}): OrderListResponse => (
 	...over,
 });
 
-const render = () => {
+const render = (query: Record<string, string> = {}) => {
 	const router = { navigate: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: Router, useValue: router },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(query) } } },
 			{
 				provide: TranslocoService,
 				useValue: {
@@ -108,6 +109,41 @@ describe('orders list page (ol02–ol04, oo01)', () => {
 			from: '2026-11-01',
 			to: '2026-11-20',
 		});
+	});
+
+	it('reads the dates, product and State from the address, sends them, and words a note with a way to clear them', () => {
+		const { page } = render({
+			from: '2026-11-01',
+			to: '2026-11-30',
+			productId: 'p_1',
+			state: 'WB',
+			label: 'Red Katan Silk',
+		});
+		const query = (asked[asked.length - 1] as () => Record<string, unknown>)();
+		expect(query).toMatchObject({ from: '2026-11-01', to: '2026-11-30', productId: 'p_1', state: 'WB' });
+		expect(page.scopeNote()).toBe(
+			'ord_scope_dates(2026-11-01,2026-11-30) · ord_scope_product(Red Katan Silk) · ord_scope_state(Red Katan Silk)',
+		);
+		page.clearScope();
+		expect(page.scope()).toEqual({});
+		expect(page.scopeNote()).toBeNull();
+	});
+
+	it('words a note for one open end of the dates, and falls back to the id or State code without a label', () => {
+		const { page } = render({ from: '2026-11-01', productId: 'p_1' });
+		expect(page.scopeNote()).toBe('ord_scope_dates(2026-11-01,…) · ord_scope_product(p_1)');
+		const other = render({ to: '2026-11-30', state: 'WB' });
+		expect(other.page.scopeNote()).toBe('ord_scope_dates(…,2026-11-30) · ord_scope_state(WB)');
+	});
+
+	it('ignores a day that is not YYYY-MM-DD and empty words', () => {
+		expect(
+			scopeOf(convertToParamMap({ from: '01/11/2026', to: '2026-11-30', productId: '  ', state: 'WB' })),
+		).toEqual({
+			to: '2026-11-30',
+			state: 'WB',
+		});
+		expect(scopeOf(convertToParamMap({}))).toEqual({});
 	});
 
 	it('words the Needs attention tile from its reasons, or "Waiting on staff" (ol02)', () => {

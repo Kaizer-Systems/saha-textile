@@ -121,6 +121,29 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect((await orders.list({ ...query, filter: 'nope' } as never)).total).toBe(0);
 	});
 
+	it('filters the list by the product on a line and by the State the order is delivered to', async () => {
+		const placed = order('byplace');
+		await orders.create(placed, null);
+		await OrderModel.updateOne(
+			{ _id: placed.id },
+			{
+				$set: {
+					lines: [{ productId: `${P}prod` }],
+					'addresses.delivery': { subdivisionCode: 'WB', state: 'West Bengal' },
+				},
+			},
+			{ strict: false },
+		).exec();
+		const query = { filter: 'all', page: 1, pageSize: 10 } as const;
+		const ids = async (extra: Record<string, string>) =>
+			(await orders.list({ ...query, ...extra } as never)).orders.map((item) => item.id);
+		expect(await ids({ productId: `${P}prod` })).toEqual([placed.id]);
+		expect(await ids({ productId: `${P}other` })).toEqual([]);
+		expect(await ids({ state: 'WB', productId: `${P}prod` })).toEqual([placed.id]);
+		expect(await ids({ state: 'West Bengal', productId: `${P}prod` })).toEqual([placed.id]);
+		expect(await ids({ state: 'ZZ', productId: `${P}prod` })).toEqual([]);
+	});
+
 	it('finds nothing for unknown ids, numbers and keys', async () => {
 		expect(await orders.findById(`${P}none`)).toBeNull();
 		expect(await orders.findByNumber(`${TAG}-none`)).toBeNull();

@@ -188,6 +188,10 @@ export function salesOverTime(
 
 /* ----------------------------------------------------- E3 best sellers ---- */
 
+/**
+ * E3. `shareOf` set (the Share % switch, X9) draws each saree as its share of that whole in per cent instead of its
+ * money or pieces: every bar moves to its new length rather than being redrawn.
+ */
 export function bestSellers(
 	t: ChartTokens,
 	w: Words,
@@ -195,6 +199,7 @@ export function bestSellers(
 	pieces: boolean,
 	lang: string,
 	narrow: boolean,
+	shareOf?: number,
 ): Option {
 	const colours = palette(
 		rows.map((row) => row.splitKey ?? ''),
@@ -204,13 +209,17 @@ export function bestSellers(
 		.sort((a, b) => b.value - a.value)
 		.slice(0, 10)
 		.reverse();
+	const share = shareOf !== undefined;
+	const shown = (value: number) => (share ? (shareOf > 0 ? (value / shareOf) * 100 : 0) : value);
+	const figure = (value: number) =>
+		share ? `${Math.round(shown(value) * 10) / 10}%` : pieces ? count(value) : inr(value);
 	return base(t, {
 		grid: { left: 10, right: 60, top: 4, bottom: 4, containLabel: true },
 		tooltip: tip(t, {
 			trigger: 'item',
 			formatter: (p: { dataIndex: number }) => {
 				const row = items[p.dataIndex] as InsightBreakdownRow;
-				return `<b>${escapeHtml(nameIn(row.label, lang))}</b><br>${escapeHtml(nameIn(row.splitLabel, lang))}${tipRow(colours.get(row.splitKey ?? '') as string, w(pieces ? 'ins_pieces' : 'ins_sales'), pieces ? count(row.value) : inr(row.value))}`;
+				return `<b>${escapeHtml(nameIn(row.label, lang))}</b><br>${escapeHtml(nameIn(row.splitLabel, lang))}${tipRow(colours.get(row.splitKey ?? '') as string, w(share ? 'ins_share_of_sales' : pieces ? 'ins_pieces' : 'ins_sales'), figure(row.value))}`;
 			},
 		}),
 		xAxis: { type: 'value', show: false },
@@ -225,7 +234,7 @@ export function bestSellers(
 				type: 'bar',
 				barWidth: '62%',
 				data: items.map((row) => ({
-					value: row.value,
+					value: shown(row.value),
 					name: row.key,
 					itemStyle: { color: colours.get(row.splitKey ?? ''), borderRadius: [0, 4, 4, 0] },
 				})),
@@ -235,7 +244,11 @@ export function bestSellers(
 					color: t.ink2,
 					fontSize: 11,
 					formatter: (p: { value: number }) =>
-						pieces ? `${count(p.value)} ${w('ins_pcs')}` : inrShort(p.value),
+						share
+							? `${Math.round(p.value * 10) / 10}%`
+							: pieces
+								? `${count(p.value)} ${w('ins_pcs')}`
+								: inrShort(p.value),
 				},
 			},
 		],
@@ -287,7 +300,7 @@ export function rising(t: ChartTokens, w: Words, data: InsightRisingResponse, la
 /* ------------------------------------------- E5 what sells, by kind ---- */
 
 /** The shapes E5 can take (X4, X5); the same pieces travel into the new shape. */
-export type KindShape = 'donut' | 'rose' | 'bar' | 'treemap';
+export type KindShape = 'donut' | 'rose' | 'bar' | 'treemap' | 'sunburst';
 
 export function kindsShape(
 	t: ChartTokens,
@@ -394,6 +407,62 @@ export function kindsShape(
 						style: { text: centre, fill: t.ink2, font: `600 12px ${t.font}`, align: 'center' },
 					},
 				],
+	});
+}
+
+/**
+ * E5 as rings (X5): each kind is an inner ring, split into its types on the ring outside it; a ring's width is its
+ * sales. The rows are the types, each carrying its kind (`splitKey`), and a kind keeps the colour it has in the
+ * other shapes. The pieces share the picture's `kinds` id, so switching shape morphs one into the other.
+ */
+export function kindRings(t: ChartTokens, rows: readonly InsightBreakdownRow[], lang: string): Option {
+	const colours = palette(
+		rows.map((row) => row.splitKey ?? ''),
+		t,
+	);
+	const kinds = new Map<
+		string,
+		{ name: string; key: string; itemStyle: { color: string | undefined }; children: Option[] }
+	>();
+	for (const row of rows) {
+		const key = row.splitKey ?? '';
+		const kind = kinds.get(key) ?? {
+			name: nameIn(row.splitLabel, lang) || key,
+			key,
+			itemStyle: { color: colours.get(key) },
+			children: [],
+		};
+		kind.children.push({ name: nameIn(row.label, lang) || row.key, key: row.key, value: row.value });
+		kinds.set(key, kind);
+	}
+	return base(t, {
+		tooltip: tip(t, {
+			trigger: 'item',
+			formatter: (p: { name: string; value: number; treePathInfo?: Array<{ name: string }> }) =>
+				`<b>${escapeHtml(
+					(p.treePathInfo ?? [])
+						.slice(1)
+						.map((node) => node.name)
+						.join(' › ') || p.name,
+				)}</b><br>${inr(p.value)}`,
+		}),
+		series: [
+			{
+				id: 'kinds',
+				type: 'sunburst',
+				radius: ['16%', '92%'],
+				center: ['50%', '52%'],
+				data: [...kinds.values()],
+				itemStyle: { borderColor: t.surface, borderWidth: 2, borderRadius: 4 },
+				label: { color: '#fff', fontSize: 10, minAngle: 9 },
+				levels: [
+					{},
+					{ label: { rotate: 'tangential', fontSize: 11 } },
+					{ label: { fontSize: 9 }, itemStyle: { opacity: 0.85 } },
+				],
+				universalTransition: { enabled: true, divideShape: 'split' },
+			},
+		],
 	});
 }
 

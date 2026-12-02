@@ -28,6 +28,7 @@ export interface OrderDoc {
 	lastPayAt?: string | null;
 	buyer?: Record<string, unknown>;
 	balance?: Record<string, unknown>;
+	addresses?: Record<string, unknown>;
 	parcelState?: { waiting: number; delivered: number } | null;
 	shipsFromLocationId?: string | null;
 	createdAt?: Date;
@@ -67,6 +68,8 @@ const OrderSchema = new Schema<OrderDoc>(
 		attention: { type: [String], default: [] },
 		/** Who the order is for (kind, customer or business id…); declared so filters on its parts stay. */
 		buyer: { type: Schema.Types.Mixed },
+		/** Delivery, billing and invoice addresses; declared so the list's State filter stays. */
+		addresses: { type: Schema.Types.Mixed },
 		/** Running money in rupees (due, paid ahead…); declared so filters on its parts stay. */
 		balance: { type: Schema.Types.Mixed },
 		/**

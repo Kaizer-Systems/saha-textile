@@ -125,6 +125,7 @@ const registry = vi.hoisted(() => {
 			kind: 'chart',
 			height: 300,
 			ready: 'ready',
+			race: true,
 			option: bars,
 			table: breakdownTable,
 			target: (_ctx: DrawContext, d: Breakdown, pick: { name: string }) => {
@@ -154,7 +155,9 @@ const registry = vi.hoisted(() => {
 			table: breakdownTable,
 			target: ({ drill }: DrawContext, d: Breakdown, pick: { dataIndex: number }) => {
 				const row = d.rows[pick.dataIndex];
-				return row ? { key: drill ? 'category' : 'kind', value: row.key, name: row.label } : null;
+				return row
+					? { key: drill || pick.dataIndex === 1 ? 'category' : 'kind', value: row.key, name: row.label }
+					: null;
 			},
 		},
 		{
@@ -176,6 +179,10 @@ const registry = vi.hoisted(() => {
 			params: () => ({ dim: 'state', top: 60 }),
 			option: bars,
 			table: breakdownTable,
+			target: (_ctx: DrawContext, d: Breakdown, pick: { name: string }) => {
+				const row = d.rows.find((item) => item.key === pick.name);
+				return row ? { key: 'state', value: row.key, name: row.label } : null;
+			},
 			second: {
 				path: 'customers/abroad',
 				params: () => ({ top: 10 }),
@@ -1105,6 +1112,183 @@ describe('InsCard', () => {
 			expect(notifier.showSuccess).toHaveBeenLastCalledWith(`Red Katan Silk: ${inrShort(5000)}`);
 			await chooseFrom(pick({ name: 'Other', value: 'many' }), 'explain');
 			expect(notifier.showSuccess).toHaveBeenLastCalledWith('Other: —');
+		});
+	});
+
+	describe('Show these orders (X2)', () => {
+		it('opens the orders list on the page dates and the product, for someone who may see orders', async () => {
+			const range = { from: '2026-11-01', to: '2026-11-30' };
+			const {
+				card: component,
+				keys,
+				chooseFrom,
+				navigate,
+			} = await card({
+				widget: 'E3',
+				permissions: ['order.index'],
+				answers: { breakdown: { ...PRODUCTS, range } },
+			});
+			component.openMarkMenu(pick({ name: 'p_1' }));
+			expect(keys()).toEqual([
+				'open_product',
+				'show_orders',
+				'compare',
+				'table',
+				'—',
+				'copy',
+				'picture',
+				'explain',
+			]);
+			await chooseFrom(pick({ name: 'p_1' }), 'show_orders');
+			expect(navigate).toHaveBeenLastCalledWith(['/order'], {
+				queryParams: { from: '2026-11-01', to: '2026-11-30', productId: 'p_1', label: 'Red Katan Silk' },
+			});
+		});
+
+		it('opens it on one State, and without dates when the answer carries none', async () => {
+			const {
+				card: component,
+				chooseFrom,
+				navigate,
+			} = await card({
+				widget: 'E9',
+				permissions: ['order.index'],
+			});
+			component.openMarkMenu(pick({ name: 'saree' }));
+			expect(component.menu()?.items).toContainEqual(expect.objectContaining({ key: 'show_orders' }));
+			await chooseFrom(pick({ name: 'saree' }), 'show_orders');
+			expect(navigate).toHaveBeenLastCalledWith(['/order'], { queryParams: { state: 'saree', label: 'Saree' } });
+		});
+
+		it('is not offered without the orders permission', async () => {
+			const { card: component, keys } = await card({ widget: 'E3', answers: { breakdown: PRODUCTS } });
+			component.openMarkMenu(pick({ name: 'p_1' }));
+			expect(keys()).not.toContain('show_orders');
+		});
+
+		it('is not offered on a mark that is neither a product nor a State', async () => {
+			const { card: component, keys } = await card({ widget: 'E5', permissions: ['order.index'] });
+			component.openMarkMenu(pick({ dataIndex: 0 }));
+			expect(keys()).not.toContain('show_orders');
+		});
+	});
+
+	describe('a card whose answer failed to load', () => {
+		it('has no mark to point at, so a click or right-click stands for nothing', async () => {
+			const {
+				card: component,
+				keys,
+				state,
+			} = await card({
+				widget: 'E3',
+				state: true,
+				answers: { breakdown: () => throwError(() => new HttpErrorResponse({ status: 500 })) },
+			});
+			component.picked(pick({ name: 'p_1' }));
+			expect(state?.filters()).toEqual({});
+			component.openMarkMenu(pick({ name: 'p_1' }));
+			expect(keys()).toEqual(['table', '—', 'copy', 'picture', 'explain']);
+		});
+	});
+
+	describe('E3 Share % words and a click on a type', () => {
+		it('takes the plain-words lines of the view on show', async () => {
+			const { card: component } = await card({ widget: 'E3', answers: { breakdown: PRODUCTS } });
+			expect(component.plain('tells')).toBe('ins_e3_tells');
+			component.setLocal('unit', 'share');
+			expect(component.plain('do')).toBe('ins_e3_do_share');
+		});
+
+		it('filters the page, and does not split, on a click that stands for a type', async () => {
+			const { card: component, state } = await card({ widget: 'E5', state: true });
+			component.picked(pick({ dataIndex: 1 }));
+			expect(component.drill()).toBeNull();
+			expect(state?.filters()).toEqual({ category: 'lehenga' });
+		});
+	});
+
+	describe('E3 race (X8)', () => {
+		const MONTHS = ['2026-09', '2026-10', '2026-11'].flatMap((month, index) => [
+			{ key: 'p_1', label: 'Red Katan Silk', splitKey: month, splitLabel: month, value: 100 * (index + 1) },
+			{ key: 'p_2', label: 'Blue Tant', splitKey: month, splitLabel: month, value: 300 - 100 * index },
+		]);
+		const KINDS = [
+			{ key: 'p_1', label: 'Red Katan Silk', splitKey: 'k1', splitLabel: 'Banarasi', value: 600 },
+			{ key: 'p_2', label: 'Blue Tant', splitKey: 'k2', splitLabel: 'Tant', value: 600 },
+		];
+
+		async function race() {
+			vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+			const made = await card({ widget: 'E3', answers: { breakdown: PRODUCTS } });
+			made.gateway.read.mockImplementation((_path: string, params?: InsightParams) =>
+				params?.['split'] === 'month'
+					? of({ rows: MONTHS, total: 0 })
+					: params?.['split'] === 'kind' && params?.['top'] === 40
+						? of({ rows: KINDS, total: 0 })
+						: of(PRODUCTS),
+			);
+			return made;
+		}
+		afterEach(() => vi.useRealTimers());
+
+		it('plays month by month, can pause and resume, stops on the last month and restarts from the first', async () => {
+			const { card: component, click, settle, echart, el, gateway } = await race();
+			component.setLocal('unit', 'pieces');
+			await click('#ins_race_play');
+			expect(component.raceAt()).toBe(0);
+			expect(component.racePlaying()).toBe(true);
+			expect(component.replace()).toBe(true);
+			expect(el.querySelector('#ins_race_pause')).not.toBeNull();
+			expect(gateway.read).toHaveBeenCalledWith(
+				'breakdown',
+				expect.objectContaining({ split: 'month', measure: 'pieces', top: 40 }),
+			);
+			expect((echart().setOption.mock.calls.at(-1)?.[0] as { series: Array<{ id: string }> }).series[0]?.id).toBe(
+				'race',
+			);
+			vi.advanceTimersByTime(1000);
+			await settle();
+			expect(component.raceAt()).toBe(1);
+			expect(component.replace()).toBe(false);
+			await click('#ins_race_pause');
+			expect(component.racePlaying()).toBe(false);
+			vi.advanceTimersByTime(5000);
+			expect(component.raceAt()).toBe(1);
+			await click('#ins_race_play');
+			vi.advanceTimersByTime(1000);
+			await settle();
+			expect(component.raceAt()).toBe(2);
+			expect(component.racePlaying()).toBe(false);
+			await click('#ins_race_play');
+			expect(component.raceAt()).toBe(0);
+			expect(component.racePlaying()).toBe(true);
+		});
+
+		it('waits while the months load, and goes back to the ordinary chart on Back to the chart', async () => {
+			const { card: component, click, settle, el } = await race();
+			component.playRace();
+			vi.advanceTimersByTime(3000);
+			expect(component.raceAt()).toBe(0);
+			expect(component.race()).toBeNull();
+			await settle();
+			await click('#ins_race_stop');
+			expect(component.raceAt()).toBeNull();
+			expect(component.racePlaying()).toBe(false);
+			expect(component.replace()).toBe(true);
+			expect(el.querySelector('#ins_race_stop')).toBeNull();
+		});
+
+		it('stops its clock when the card goes', async () => {
+			const { card: component, click, fixture } = await race();
+			await click('#ins_race_play');
+			fixture.destroy();
+			vi.advanceTimersByTime(5000);
+			expect(component.raceAt()).toBe(0);
+		});
+
+		it('has no Play button on a card that does not ask for a race', async () => {
+			const plain = await card({ widget: 'E5' });
+			expect(plain.el.querySelector('#ins_race_play')).toBeNull();
 		});
 	});
 

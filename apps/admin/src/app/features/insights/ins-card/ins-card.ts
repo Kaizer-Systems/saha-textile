@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DOCUMENT, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, DOCUMENT, inject, input, output, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 
@@ -23,12 +23,14 @@ import { InsChart, type InsMenuOpen, type InsPick } from '@shared/ui/ins-chart/i
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 
 import { count, dayLabel, inr, inrShort, nameIn, type Option, type Words } from '../charts/base';
+import { RACE_STEP_MS, raceFrame, raceOf } from '../charts/race';
 import { InsCountUpDirective } from '../count-up';
 import { type ColumnKind, type DrawContext, type MarkTarget, WIDGET_BY_ID, type WidgetDef } from '../widgets';
 
 import type { KindShape } from '../charts/everyday';
 import type {
 	InsightAccessResponse,
+	InsightBreakdownResponse,
 	InsightOverviewResponse,
 	InsightRestockResponse,
 	InsightWidget,
@@ -95,6 +97,7 @@ export class InsCard {
 	private readonly auth = inject(AuthStore);
 	private readonly client = inject(QueryClient);
 	private readonly page = inject(DOCUMENT);
+	private readonly destroyRef = inject(DestroyRef);
 	/** The page's filter bar; a board's own dates have none. */
 	readonly state = inject(InsightsState, { optional: true });
 
@@ -126,6 +129,11 @@ export class InsCard {
 	readonly noteDay = signal<string | null>(null);
 	readonly zoomed = signal<{ from: string; to: string } | null>(null);
 	readonly replace = signal(false);
+	/** E3's month-by-month race (X8): the month on screen (null when the race is not showing) and whether it plays. */
+	readonly raceAt = signal<number | null>(null);
+	readonly racePlaying = signal(false);
+	private raceTimer: ReturnType<typeof setInterval> | null = null;
+	private readonly stopTimer = this.destroyRef.onDestroy(() => this.clearRace());
 
 	readonly words: Words = (key, params) => this.transloco.translate(key, params);
 
@@ -164,6 +172,41 @@ export class InsCard {
 		};
 	});
 
+	/** The race's two answers: the top sarees split by month, and the same sarees split by kind (their colours). */
+	private raceParams(split: 'month' | 'kind'): InsightParams {
+		return {
+			...this.params(),
+			dim: 'product',
+			split,
+			measure: this.choices()['unit'] === 'pieces' ? 'pieces' : 'sales',
+			top: 40,
+		};
+	}
+
+	readonly raceMonths = injectQuery<InsightBreakdownResponse>(() => {
+		const params = this.raceParams('month');
+		return {
+			queryKey: INSIGHT_KEYS.read('breakdown', params),
+			queryFn: () => firstValueFrom(this.gateway.read('breakdown', params)),
+			enabled: this.raceAt() !== null,
+		};
+	});
+
+	readonly raceKinds = injectQuery<InsightBreakdownResponse>(() => {
+		const params = this.raceParams('kind');
+		return {
+			queryKey: INSIGHT_KEYS.read('breakdown', params),
+			queryFn: () => firstValueFrom(this.gateway.read('breakdown', params)),
+			enabled: this.raceAt() !== null,
+		};
+	});
+
+	readonly race = computed(() => {
+		const months = this.raceMonths.data();
+		const kinds = this.raceKinds.data();
+		return months && kinds ? raceOf(months.rows, kinds.rows) : null;
+	});
+
 	readonly context = computed<DrawContext>(() => {
 		this.lang();
 		const compare = this.query()['compare'];
@@ -200,6 +243,21 @@ export class InsCard {
 	readonly option = computed<Option | null>(() => {
 		const def = this.def();
 		const data = this.data.data();
+		const race = this.race();
+		const frame = this.raceAt();
+		if (race && frame !== null) {
+			const window = this.page.defaultView as Window;
+			return raceFrame(
+				this.colours.tokens(),
+				this.words,
+				race,
+				frame,
+				this.choices()['unit'] === 'pieces',
+				this.lang(),
+				this.size()[0] < 420,
+				window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+			);
+		}
 		if (!def.option || this.blank() || (def.path && !data)) return null;
 		return def.option(this.context(), data as never);
 	});
@@ -299,6 +357,50 @@ export class InsCard {
 		this.local.update((now) => ({ ...now, [key]: value }));
 	}
 
+	/** The plain-words line for the view on show: Share % has its own words. */
+	plain(part: 'tells' | 'do'): string {
+		return `ins_${this.key()}_${part}${this.choices()['unit'] === 'share' ? '_share' : ''}`;
+	}
+
+	/** ▶ Play: one frame per month, the bars re-ranking each time; it stops on the last month. */
+	playRace(): void {
+		const race = this.race();
+		const last = (race?.months.length ?? 1) - 1;
+		if (this.raceAt() === null || (race && this.raceAt() === last)) {
+			this.raceAt.set(0);
+			this.replace.set(true);
+		}
+		this.racePlaying.set(true);
+		this.clearRace();
+		this.raceTimer = setInterval(() => this.stepRace(), RACE_STEP_MS);
+	}
+
+	pauseRace(): void {
+		this.racePlaying.set(false);
+		this.clearRace();
+	}
+
+	/** Back to the ordinary chart. */
+	stopRace(): void {
+		this.pauseRace();
+		this.raceAt.set(null);
+		this.replace.set(true);
+	}
+
+	private stepRace(): void {
+		const race = this.race();
+		if (!race) return;
+		this.replace.set(false);
+		const next = (this.raceAt() as number) + 1;
+		if (next >= race.months.length - 1) this.pauseRace();
+		this.raceAt.set(Math.min(next, race.months.length - 1));
+	}
+
+	private clearRace(): void {
+		if (this.raceTimer) clearInterval(this.raceTimer);
+		this.raceTimer = null;
+	}
+
 	setShape(shape: KindShape): void {
 		this.replace.set(true);
 		this.shape.set(shape);
@@ -309,7 +411,7 @@ export class InsCard {
 	picked(pick: InsPick): void {
 		const target = this.targetOf(pick);
 		if (!target) return;
-		if (this.widget() === 'E5' && !this.drill()) {
+		if (this.widget() === 'E5' && !this.drill() && target.key === 'kind') {
 			this.replace.set(false);
 			this.drill.set({ key: target.value, name: target.name, colour: this.colourOf(pick) });
 			return;
@@ -334,6 +436,8 @@ export class InsCard {
 		const items: InsMenuItem[] = [];
 		if (target?.key === 'product')
 			items.push({ key: 'open_product', icon: 'ri-shirt-line', label: 'ins_menu_open_product' });
+		if ((target?.key === 'product' || target?.key === 'state') && this.auth.permissions().includes('order.index'))
+			items.push({ key: 'show_orders', icon: 'ri-shopping-bag-3-line', label: 'ins_menu_show_orders' });
 		if (target && this.state) {
 			items.push({ key: 'filter', icon: 'ri-filter-3-line', label: 'ins_menu_filter' });
 			items.push({ key: 'leave_out', icon: 'ri-indeterminate-circle-line', label: 'ins_menu_leave_out' });
@@ -416,6 +520,9 @@ export class InsCard {
 			case 'open_product':
 				void this.router.navigate(['/product', 'edit', target.value]);
 				return;
+			case 'show_orders':
+				this.showOrders(target);
+				return;
 			case 'filter':
 				this.state?.filter(target.key, target.value, target.name);
 				return;
@@ -448,6 +555,18 @@ export class InsCard {
 			default:
 				this.explain(menu);
 		}
+	}
+
+	/** The orders list, opened on the page's dates and the one product or State the mark stands for. */
+	private showOrders(target: MarkTarget): void {
+		const range = (this.data.data() as { range?: { from: string; to: string } } | undefined)?.range;
+		void this.router.navigate(['/order'], {
+			queryParams: {
+				...(range ? { from: range.from, to: range.to } : {}),
+				...(target.key === 'product' ? { productId: target.value } : { state: target.value }),
+				label: target.name,
+			},
+		});
 	}
 
 	private markNumber(menu: InsMenuOpen): number | null {

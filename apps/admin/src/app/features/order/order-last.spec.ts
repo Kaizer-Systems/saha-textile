@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { of } from 'rxjs';
@@ -54,6 +54,7 @@ const render = (lang = 'en') => {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: Router, useValue: router },
+			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 			{
 				provide: TranslocoService,
 				useValue: {

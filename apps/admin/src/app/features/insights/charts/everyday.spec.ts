@@ -7,6 +7,7 @@ import {
 	bestSellers,
 	busyHours,
 	colours,
+	kindRings,
 	kindsShape,
 	newReturning,
 	payments,
@@ -391,6 +392,73 @@ describe('kindsShape (E5)', () => {
 		expect(formatter({ color: '#abcdef', name: 'Banarasi', value: 5000 })).toBe(
 			tipRow('#abcdef', 'Banarasi', '₹5,000'),
 		);
+	});
+});
+
+describe('bestSellers as Share % (E3)', () => {
+	const rows = [
+		row('p1', 3000, { label: 'Saree 1', splitKey: 'k1', splitLabel: 'Banarasi' }),
+		row('p2', 1000, { label: 'Saree 2', splitKey: 'k1', splitLabel: 'Banarasi' }),
+	];
+
+	it('draws each bar as its share of the whole, in per cent', () => {
+		const option = bestSellers(t, w, rows, false, 'en', false, 8000);
+		expect(at(option, 'series.0.data.0.value')).toBe(12.5);
+		expect(at(option, 'series.0.data.1.value')).toBe(37.5);
+		expect(fn(option, 'series.0.label.formatter')({ value: 37.5 })).toBe('37.5%');
+		expect(fn(option, 'tooltip.formatter')({ dataIndex: 1 })).toContain('37.5%');
+		expect(fn(option, 'tooltip.formatter')({ dataIndex: 1 })).toContain('ins_share_of_sales');
+	});
+
+	it('shows no share when the whole is nothing', () => {
+		const option = bestSellers(t, w, rows, false, 'en', false, 0);
+		expect(at(option, 'series.0.data.0.value')).toBe(0);
+	});
+});
+
+describe('kindRings (E5)', () => {
+	const types = [
+		row('c1', 6000, {
+			label: { en: 'Katan', bn: 'কাতান' },
+			splitKey: 'k1',
+			splitLabel: { en: 'Banarasi', bn: 'বেনারসি' },
+		}),
+		row('c2', 3000, { label: 'Tanchoi', splitKey: 'k1', splitLabel: { en: 'Banarasi', bn: 'বেনারসি' } }),
+		row('c3', 4000, { label: '', splitKey: 'k2', splitLabel: '' }),
+		row('c4', 100, { label: 'Loose', splitKey: null }),
+	];
+
+	it('makes a ring per kind with its types on the ring outside, in the kind colours of the other shapes', () => {
+		const option = kindRings(t, types, 'bn');
+		const colours = palette(['k1', 'k2', ''], t);
+		expect(at(option, 'series.0.type')).toBe('sunburst');
+		expect(at(option, 'series.0.id')).toBe('kinds');
+		expect(at(option, 'series.0.universalTransition.enabled')).toBe(true);
+		const data = at(option, 'series.0.data') as Array<{
+			name: string;
+			key: string;
+			itemStyle: { color: string };
+			children: Array<{ name: string; key: string; value: number }>;
+		}>;
+		expect(data.map((kind) => kind.name)).toEqual(['বেনারসি', 'k2', '']);
+		expect(data[0]?.itemStyle.color).toBe(colours.get('k1'));
+		expect(data[0]?.children).toEqual([
+			{ name: 'কাতান', key: 'c1', value: 6000 },
+			{ name: 'Tanchoi', key: 'c2', value: 3000 },
+		]);
+		expect(data[1]?.children[0]?.name).toBe('c3');
+	});
+
+	it('names the path and the rupees in the tooltip', () => {
+		const formatter = fn(kindRings(t, types, 'en'), 'tooltip.formatter');
+		expect(
+			formatter({
+				name: 'Katan',
+				value: 6000,
+				treePathInfo: [{ name: '' }, { name: 'Banarasi' }, { name: 'Katan' }],
+			}),
+		).toBe('<b>Banarasi › Katan</b><br>₹6,000');
+		expect(formatter({ name: 'Banarasi', value: 9000 })).toBe('<b>Banarasi</b><br>₹9,000');
 	});
 });
 

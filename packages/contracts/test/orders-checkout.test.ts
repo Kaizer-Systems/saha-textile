@@ -81,6 +81,14 @@ describe('orders (v2 record)', () => {
 		expect(query).toMatchObject({ from: '2026-11-01', to: '2026-11-20', page: 2, filter: 'all' });
 		expect(() => OrderListQuery.parse({ from: '01/11/2026' })).toThrow();
 	});
+
+	it('takes one product and one State on the orders list', () => {
+		expect(OrderListQuery.parse({ productId: ' p_1 ', state: 'WB' })).toMatchObject({
+			productId: 'p_1',
+			state: 'WB',
+		});
+		expect(() => OrderListQuery.parse({ state: '' })).toThrow();
+	});
 });
 
 describe('addresses (DEC-ADDRESS)', () => {
@@ -303,7 +311,8 @@ describe('admin order actions', () => {
 			'checkout_expected_needed',
 		);
 		expect(
-			AdminOrderCreate.safeParse({ ...create, useWallet: true, expected: { total: 100, walletTakes: 50 } }).success,
+			AdminOrderCreate.safeParse({ ...create, useWallet: true, expected: { total: 100, walletTakes: 50 } })
+				.success,
 		).toBe(true);
 	});
 

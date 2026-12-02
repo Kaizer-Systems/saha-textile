@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, type ParamMap, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
@@ -13,7 +13,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Table } from '@shared/ui/table/table';
 
-import type { OrderChannel, OrderListFilter, OrderPaymentStatus } from '@saha-textile/contracts';
+import type { OrderChannel, OrderListFilter, OrderListQuery, OrderPaymentStatus } from '@saha-textile/contracts';
 
 /** Split shipments v5 § 7.2 (approved 29 Nov): widths matched to what each column holds; Buyer takes the rest. */
 const LIST_COLUMNS: ITableColumn[] = [
@@ -46,6 +46,19 @@ const OPEN_COLUMNS: ITableColumn[] = [
 	{ title: 'ord_col_balance', dataField: 'balance', width: 180 },
 ];
 
+/** The narrowing an address can carry: the order date range, one product, one State. */
+export type OrderScope = Partial<Pick<OrderListQuery, 'from' | 'to' | 'productId' | 'state'>>;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The scope an address asks for; a day that is not `YYYY-MM-DD` is ignored. */
+export function scopeOf(params: ParamMap): OrderScope {
+	const day = (key: string) => (DAY.test(params.get(key) ?? '') ? (params.get(key) as string) : undefined);
+	const word = (key: string) => params.get(key)?.trim().slice(0, 64) || undefined;
+	const scope = { from: day('from'), to: day('to'), productId: word('productId'), state: word('state') };
+	return Object.fromEntries(Object.entries(scope).filter(([, value]) => value !== undefined));
+}
+
 /**
  * Admin › Orders (brief ol02–ol04, oo01; owner 2026-11-20: a date range beside the filters): the
  * four tiles, filters with their counts, payment / buyer / channel choices, the server search and the
@@ -59,6 +72,7 @@ const OPEN_COLUMNS: ITableColumn[] = [
 })
 export class Order {
 	private readonly router = inject(Router);
+	private readonly route = inject(ActivatedRoute);
 	private readonly transloco = inject(TranslocoService);
 
 	private readonly table = viewChild(Table);
@@ -67,9 +81,17 @@ export class Order {
 	readonly buyerKind = signal<'person' | 'business' | ''>('');
 	readonly channel = signal<OrderChannel | ''>('');
 	private readonly params = signal<Params>({});
+	/**
+	 * What an address like `/order?from=…&to=…&productId=…` narrows the list to (Insights › Show these orders): a date
+	 * range, one product, one State. The person can clear it; it is read once, when the page opens.
+	 */
+	readonly scope = signal<OrderScope>(scopeOf(this.route.snapshot.queryParamMap));
+	/** The product's or State's name as Insights showed it, for the note only. */
+	private readonly scopeLabel = (this.route.snapshot.queryParamMap.get('label') ?? '').trim().slice(0, 80);
 
 	readonly query = injectAdminOrdersQuery(() => ({
 		filter: this.filter(),
+		...this.scope(),
 		...(this.payment() ? { payment: this.payment() as OrderPaymentStatus } : {}),
 		...(this.buyerKind() ? { buyerKind: this.buyerKind() as 'person' | 'business' } : {}),
 		...(this.channel() ? { channel: this.channel() as OrderChannel } : {}),
@@ -149,6 +171,25 @@ export class Order {
 				total: page ? page.total : 0,
 			}));
 		});
+	}
+
+	/** The words of the note over the table: the dates, and that one product or State is picked. */
+	readonly scopeNote = computed(() => {
+		this.lang();
+		const scope = this.scope();
+		const parts: string[] = [];
+		if (scope.from || scope.to)
+			parts.push(this.transloco.translate('ord_scope_dates', { from: scope.from ?? '…', to: scope.to ?? '…' }));
+		if (scope.productId)
+			parts.push(this.transloco.translate('ord_scope_product', { name: this.scopeLabel || scope.productId }));
+		if (scope.state)
+			parts.push(this.transloco.translate('ord_scope_state', { state: this.scopeLabel || scope.state }));
+		return parts.length ? parts.join(' · ') : null;
+	});
+
+	clearScope(): void {
+		this.firstPage();
+		this.scope.set({});
 	}
 
 	setFilter(filter: OrderListFilter): void {

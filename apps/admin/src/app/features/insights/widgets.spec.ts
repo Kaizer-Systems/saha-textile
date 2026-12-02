@@ -692,6 +692,23 @@ describe('Layer 1 · Everyday', () => {
 		expect(target('E3', pick({ name: 'p404' }))).toBeNull();
 	});
 
+	it('E3 as Share %: the same ten sarees as per cent of the whole, with a table that follows', () => {
+		const share = ctx({ local: { unit: 'share' } });
+		expect(params('E3', share)).toMatchObject({ measure: 'sales', top: 10 });
+		const bars = option('E3', undefined, share) as { series: Array<{ data: Array<{ value: number }> }> };
+		expect(bars.series[0]?.data.map((item) => Math.round(item.value))).toEqual([31, 69]);
+		const shown = table('E3', undefined, share);
+		expect(shown.columns[2]).toEqual({ label: 'ins_share_of_sales', kind: 'percent' });
+		expect(shown.rows.map((line) => Math.round(line[2] as number))).toEqual([69, 31]);
+		// A whole of nothing has no shares.
+		const nothing = { ...(sampleFor('E3') as InsightBreakdownResponse), total: 0 };
+		expect(table('E3', nothing, share).rows.map((line) => line[2])).toEqual([0, 0]);
+		const flat = option('E3', nothing, share) as { series: Array<{ data: Array<{ value: number }> }> };
+		expect(flat.series[0]?.data.map((item) => item.value)).toEqual([0, 0]);
+		expect(widget('E3').toggles?.[0]?.options).toEqual(['money', 'pieces', 'share']);
+		expect(widget('E3').race).toBe(true);
+	});
+
 	it('E4 rising: a click on a line picks its saree', () => {
 		expect(table('E4').rows).toEqual([['Red Banarasi', 4, 9, 125]]);
 		expect(target('E4', pick({ seriesIndex: 0 }))).toEqual({ key: 'product', value: 'p1', name: 'Red Banarasi' });
@@ -726,6 +743,71 @@ describe('Layer 1 · Everyday', () => {
 			name: 'k2',
 		});
 		expect(target('E5', pick({ dataIndex: 7 }))).toBeNull();
+	});
+
+	it('E5 as rings: the types of every kind on one answer, and a click on a ring', () => {
+		const rings = ctx({ shape: 'sunburst' });
+		expect(widget('E5').shapes).toContain('sunburst');
+		expect(params('E5', rings)).toEqual({ dim: 'category', split: 'kind', measure: 'sales', top: 60 });
+		expect(params('E5', ctx({ shape: 'sunburst', drill: { key: 'k1', name: 'B', colour: null } }))).toMatchObject({
+			dim: 'category',
+			kind: 'k1',
+		});
+		const types = breakdown('category', 'kind', [
+			row('c1', { en: 'Katan' }, 60_000, { splitKey: 'k1', splitLabel: { en: 'Banarasi' } }),
+			row('c2', { en: 'Tanchoi' }, 30_000, { splitKey: 'k1', splitLabel: { en: 'Banarasi' } }),
+			row('c3', '', 40_000, { splitKey: 'k2', splitLabel: '' }),
+		]);
+		const tree = (option('E5', types, rings) as { series: Array<{ type: string; data: unknown[] }> }).series[0];
+		expect(tree?.type).toBe('sunburst');
+		expect(tree?.data).toHaveLength(2);
+		expect(table('E5', types, rings).columns.map((column) => column.label)).toEqual([
+			'ins_dim_category',
+			'ins_dim_kind',
+			'ins_sales',
+		]);
+		expect(target('E5', pick({ name: 'Banarasi' }), types, rings)).toEqual({
+			key: 'kind',
+			value: 'k1',
+			name: 'Banarasi',
+		});
+		expect(target('E5', pick({ name: 'Tanchoi' }), types, rings)).toEqual({
+			key: 'category',
+			value: 'c2',
+			name: 'Tanchoi',
+		});
+		expect(target('E5', pick({ name: 'c3' }), types, rings)).toEqual({ key: 'category', value: 'c3', name: 'c3' });
+		expect(target('E5', pick({ name: 'Nothing' }), types, rings)).toBeNull();
+		// While the types load, the kinds stay as they were; when kinds are asked for but the types arrive, they add up.
+		const flat = option('E5', undefined, rings) as { series: Array<{ type: string }> };
+		expect(flat.series[0]?.type).toBe('pie');
+		const sums = option('E5', types, ctx({ shape: 'treemap' })) as {
+			series: Array<{ data: Array<{ name: string; value: number }> }>;
+		};
+		expect(sums.series[0]?.data).toEqual([
+			expect.objectContaining({ name: 'Banarasi', value: 90_000 }),
+			expect.objectContaining({ name: 'k2', value: 40_000 }),
+		]);
+		const loose = breakdown('category', 'kind', [
+			row('c4', { en: 'Loose' }, 100, { splitKey: null, splitLabel: null }),
+		]);
+		expect(
+			(option('E5', loose, ctx({ shape: 'treemap' })) as { series: Array<{ data: Array<{ name: string }> }> })
+				.series[0]?.data[0]?.name,
+		).toBe('');
+		const merged = breakdown('category', 'kind', [
+			row('c4', 'A', 100, { splitKey: null }),
+			row('c5', 'B', 50, { splitKey: null }),
+		]);
+		expect(
+			(option('E5', merged, ctx({ shape: 'treemap' })) as { series: Array<{ data: Array<{ value: number }> }> })
+				.series[0]?.data[0]?.value,
+		).toBe(150);
+		expect(target('E5', pick({ dataIndex: 1 }), types, ctx({ shape: 'donut' }))).toEqual({
+			key: 'kind',
+			value: 'k2',
+			name: 'k2',
+		});
 	});
 
 	it('E6 running out: the supplier, or a blank when there is none', () => {

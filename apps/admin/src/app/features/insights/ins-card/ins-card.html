@@ -116,7 +116,36 @@
 				>
 					📌 {{ (placing() ? 'ins_click_a_day' : 'ins_add_note') | transloco }}
 				</button>
-				} @if (def().kind === 'chart') {
+				} @if (def().race) { @if (racePlaying()) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_pause"
+					(click)="pauseRace()"
+				>
+					<i class="ri-pause-line"></i>
+					{{ 'ins_race_pause' | transloco }}
+				</button>
+				} @else {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_play"
+					(click)="playRace()"
+				>
+					<i class="ri-play-line"></i>
+					{{ 'ins_race_play' | transloco }}
+				</button>
+				} @if (raceAt() !== null) {
+				<button
+					type="button"
+					class="btn btn-sm btn-outline"
+					id="ins_race_stop"
+					(click)="stopRace()"
+				>
+					{{ 'ins_race_stop' | transloco }}
+				</button>
+				} } @if (def().kind === 'chart') {
 				<button
 					type="button"
 					class="ins-tool"
@@ -364,11 +393,11 @@
 		<div class="ins-plain">
 			<div class="ins-plain-row">
 				<span class="ins-plain-k">{{ 'ins_tells_you' | transloco }}</span>
-				<span>{{ 'ins_' + key() + '_tells' | transloco }}</span>
+				<span>{{ plain('tells') | transloco }}</span>
 			</div>
 			<div class="ins-plain-row">
 				<span class="ins-plain-k">{{ 'ins_do' | transloco }}</span>
-				<span>{{ 'ins_' + key() + '_do' | transloco }}</span>
+				<span>{{ plain('do') | transloco }}</span>
 			</div>
 			@if (widget() === 'E13') {
 			<div class="ins-plain-row ins-plain-note">

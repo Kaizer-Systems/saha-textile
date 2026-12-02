@@ -3117,3 +3117,10 @@ Buy bar and test database brief rev 1 (https://claude.ai/artifact/2ZQNmvrrduBwni
 - **3A:** `E2E_DATABASE` names the browser tests' database (`e2e/database.ts`, `e2e/stack/run.mjs`, the Home lock); unset it is `saha_textile_e2e`, and a name not ending in `_e2e` is refused.
 - **8A:** shoppers whose device is set to reduce motion see the Brand Kit's still seal in place of the animated loader, the dark seal in dark mode where there is one.
 - **Every bar version tested:** one product for each bar the local catalogue draws (options on one or two levels in every look, add-ons, sold out, the four sets) and a metre product, 23 in all, at 360, 390 and 412 px in English and বাংলা, each chip's list opened; all pass WCAG 2.5.8 (results in project-progress, 2 Dec).
+
+## Owner decision (2026-12-02) — slider cards keep their width, on every slider
+
+On Home's Bestsellers row with two products, each card took half the row. Word for word, in part: **"if lesser number of cards are there, it cannot just increase its size. That's not how we are wanting this to work. ... based on the screen and resolution, they have their cards and their width ... how do we reduce this everywhere, not just for homepage but for everywhere?"**
+
+- Every slider of cards keeps the cards per view its screen width sets, however few cards there are (`fitSlides`, `apps/storefront/src/app/shared/pipes/fit-slides.pipe.ts`). Where every card already fits, the row does not loop, scroll or show arrows, and its cards sit at the row's start. Rows with more cards than fit are unchanged.
+- The same day the owner chose to do the product-page accessibility task in this chat; the names fix (no look change) is built, and the colour fixes wait on the brief https://claude.ai/artifact/9qcUEzbQfUWnakPqU6DZ4G (questions 1–5).

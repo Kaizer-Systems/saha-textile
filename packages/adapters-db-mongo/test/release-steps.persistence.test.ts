@@ -9,6 +9,7 @@ import { connectMongo, disconnectMongo } from '../src/connection';
 import { ReleaseMarkerModel, ReleaseMigrationModel, RoleModel } from '../src/models/index';
 import { allModels, dataMigrationsStep, databaseIndexesStep, systemRolesStep } from '../src/release/database-steps';
 import { DATA_MIGRATIONS } from '../src/release/data-migrations';
+import { loadedPostalPlacesVersion, recordPostalPlacesLoaded } from '../src/release/postal-places-marker';
 import { lastBuiltSearchVersion, recordSearchVersionBuilt } from '../src/release/search-marker';
 import { SYSTEM_ROLE_IDS, ensureSystemRoles } from '../src/seed/system-roles';
 import { hasMongoEnv } from './mongo-test-env';
@@ -128,6 +129,28 @@ describe.skipIf(!hasMongoEnv())('search version marker (integration)', () => {
 		} finally {
 			await ReleaseMarkerModel.deleteOne({ _id: 'search-index-version' });
 			if (held) await ReleaseMarkerModel.create(held);
+			await disconnectMongo();
+		}
+	});
+});
+
+describe.skipIf(!hasMongoEnv())('postal places marker (integration)', () => {
+	it('remembers the one map version whose postal places are loaded', async () => {
+		await connectMongo();
+		const mine = { _id: { $regex: /^postal-places:/ } };
+		const held = await ReleaseMarkerModel.find(mine).lean();
+		try {
+			await ReleaseMarkerModel.deleteMany(mine);
+			await expect(loadedPostalPlacesVersion()).resolves.toBeNull();
+			await recordPostalPlacesLoaded('aaaaaaaaaaaaaaaa', 10, new Date(1));
+			await recordPostalPlacesLoaded('4c180b02f67262d4', 12, new Date(2));
+			await expect(loadedPostalPlacesVersion()).resolves.toBe('4c180b02f67262d4');
+			// Only the latest version's marker stays, with how many places it stored.
+			const rows = await ReleaseMarkerModel.find(mine).lean();
+			expect(rows.map((row) => [row._id, row.value])).toEqual([['postal-places:4c180b02f67262d4', 12]]);
+		} finally {
+			await ReleaseMarkerModel.deleteMany(mine);
+			if (held.length) await ReleaseMarkerModel.insertMany(held);
 			await disconnectMongo();
 		}
 	});

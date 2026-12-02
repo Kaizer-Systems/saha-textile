@@ -126,21 +126,22 @@ MongoDB's docs prefer X.509 for production, but a keyfile only protects traffic 
 4. Start the data services.
 5. Start the replica set and set the app user's password from the server's copy.
 6. Read the search key.
-7. Run the release steps (`node dist/release-steps.js`) from the new release's image while the old release keeps serving.
+7. Run the release steps (`node dist/release-steps.js --postal-places`) from the new release's image while the old release keeps serving.
 8. Switch the apps.
-9. Check that every dependency is up and that `/config.json` parses on storefront and admin.
+9. Check that every dependency is up, that `/config.json` parses on storefront and admin, and that the admin's `config.json` names this environment's map files (`mapsUrl` = `SPACES_CDN_URL` + `/maps/order-atlas`, written with the public config).
 10. Record the release.
 
 All of it is safe to repeat.
 
-**Release steps.** Each step answers three questions: is it needed, do it, did it work. The first failed check stops the deploy before the switch, so shoppers never see a broken release. The same steps run in `pnpm stack:up` and in `pnpm local:refresh`, so a Mac never drifts from the servers.
+**Release steps.** Each step answers three questions: is it needed, do it, did it work. The first failed check stops the deploy before the switch, so shoppers never see a broken release. The same steps run in `pnpm stack:up` and in `pnpm local:refresh`, so a Mac never drifts from the servers; only the postal places step is left out there (the Mac loads them with `postal-places:load`).
 
-| Step                         | When it has work                                                                                     | What it checks                                                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| System roles and permissions | Every release: first-run setup (administrator role, currencies, notification templates)              | The Administrator role holds every permission code this release knows                                               |
-| Database indexes             | When a model's indexes changed                                                                       | Every collection's indexes match its model, so no index is built under shoppers and no changed index is left behind |
-| Data migrations              | When a new migration is listed in `packages/adapters-db-mongo/src/release/data-migrations.ts`        | Each migration is recorded once in `releaseMigrations`                                                              |
-| Search index                 | Every release applies settings and search words; a full build only when `SEARCH_INDEX_VERSION` rises | This version's index (`products_v<N>`) exists and its build is recorded                                             |
+| Step                         | When it has work                                                                                                                | What it checks                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| System roles and permissions | Every release: first-run setup (administrator role, currencies, notification templates)                                         | The Administrator role holds every permission code this release knows                                               |
+| Database indexes             | When a model's indexes changed                                                                                                  | Every collection's indexes match its model, so no index is built under shoppers and no changed index is left behind |
+| Data migrations              | When a new migration is listed in `packages/adapters-db-mongo/src/release/data-migrations.ts`                                   | Each migration is recorded once in `releaseMigrations`                                                              |
+| Postal places (deploys only) | When the bucket's `maps/order-atlas/manifest.json` names a map version not yet loaded; skipped when the bucket has no map files | The version is recorded in `releaseMarkers` (`postal-places:<version>`) and `postalPlaces` is not empty             |
+| Search index                 | Every release applies settings and search words; a full build only when `SEARCH_INDEX_VERSION` rises                            | This version's index (`products_v<N>`) exists and its build is recorded                                             |
 
 `--json` prints one event per line for the Release Console. First-run setup adds only what a new database cannot work without and skips rows that exist, so it never overwrites staff changes. Products, categories, customers and promotions are entered in admin.
 

@@ -152,16 +152,18 @@ Fetched at app init by `src/app/core/config/runtime-config.ts` (`provideAppIniti
 
 ## Admin (`apps/admin/public/config.json`) — public runtime config
 
-| Key (config.json) | LOCAL                    | TEST-E2E                              | PROD-E2E                      |
-| ----------------- | ------------------------ | ------------------------------------- | ----------------------------- |
-| `apiUrl`          | `https://localhost:4000` | `https://api-staging.sahatextile.com` | `https://api.sahatextile.com` |
-| `adminUrl`        | `https://localhost:4300` | test                                  | prod                          |
-| `siteUrl`         | `https://localhost:4200` | test                                  | prod                          |
-| `mapsUrl`         | `https://saha-textile-media.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas` | the staging bucket's CDN address + `/maps/order-atlas` | the production bucket's |
+| Key (config.json) | LOCAL                                                                         | TEST-E2E                                                                              | PROD-E2E                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `apiUrl`          | `https://localhost:4000`                                                      | `https://api-staging.sahatextile.com`                                                 | `https://api.sahatextile.com`                                                            |
+| `adminUrl`        | `https://localhost:4300`                                                      | test                                                                                  | prod                                                                                     |
+| `siteUrl`         | `https://localhost:4200`                                                      | test                                                                                  | prod                                                                                     |
+| `mapsUrl`         | `https://saha-textile-media.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas` | `https://saha-textile-media-staging.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas` | `https://saha-textile-media-production.sgp1.cdn.digitaloceanspaces.com/maps/order-atlas` |
 
 `siteUrl` is the shop's origin. The event form's Preview buttons open the event popup there. Deploys fill it from the release's `SITE_URL`, as for the storefront.
 
-`mapsUrl` is where the Insights order globe reads its map files (`scripts/geo/upload-order-atlas.mjs` puts them there). The release tooling does not write it yet: until it does, a deployed admin falls back to the development bucket's copy, which that bucket's CORS rules must allow.
+`mapsUrl` is where the Insights order globe reads its map files (`scripts/geo/upload-order-atlas.mjs` puts them there). `deploy.sh` writes it from the environment's own `SPACES_CDN_URL` (in `/api`) followed by `/maps/order-atlas`, and its last check confirms the served `config.json` names it. A release refuses a `SPACES_CDN_URL` that does not start with `https://`, because the admin's CSP lets it fetch only from `https://CDN_HOST`. Each bucket's CORS rules must allow its own admin origin to read the files: the staging and production buckets already allow `admin-staging.sahatextile.com` and `admin.sahatextile.com` (checked 2 Dec 2026). The development bucket allows only the local admin. An admin without a `mapsUrl` (an older release) falls back to the development bucket, which a deployed admin's CORS and CSP both refuse.
+
+Each environment needs the map files once per map version: run `scripts/geo/upload-order-atlas.mjs` with that environment's `/api` Spaces settings, then `--check`. Map version `4c180b02f67262d4` is in the development, staging and production buckets (2 Dec 2026). The next deploy loads the postal places from it (release step `postal-places`, see the developer portal's Release steps page).
 
 ## GitHub Actions secrets (repository)
 

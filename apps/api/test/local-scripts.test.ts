@@ -211,6 +211,9 @@ vi.mock('../src/search/meilisearch-search', () => ({
 	},
 }));
 vi.mock('../src/openapi', () => ({ createOpenApiDocument: (...args: unknown[]) => h.openapi(...args) }));
+vi.mock('../src/insights/postal-places-release', () => ({
+	postalPlacesReleaseStep: () => fakeStep('postal-places', false),
+}));
 vi.mock('../src/infra/argon2-jwt.auth', () => ({
 	Argon2JwtAuth: class {
 		hashPassword = async (value: string) => `hash:${value}`;
@@ -499,6 +502,13 @@ describe('release-steps', () => {
 		expect(result.out).toContain('search version 1 unchanged: settings and search words only');
 		expect(result.out).toContain('Release steps done: 2 ran, 2 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
+	});
+
+	it("adds the order globe's postal places only when the deploy asks for them", async () => {
+		expect((await run('releaseSteps')).out).not.toContain('postal-places');
+		const result = await run('releaseSteps', ['--postal-places']);
+		expect(result.out).toContain('– postal-places: test; fine');
+		expect(result.out).toContain('Release steps done: 2 ran, 3 had nothing to do.');
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {

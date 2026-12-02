@@ -194,7 +194,7 @@ Old-address rows are in `src/seed/legacy-addresses.ts`. The seed writes only app
 
 ### Release migrations
 
-`src/migrations` also holds data migrations that the release-steps runner (`apps/api/src/release-steps.ts`) applies in order on every release, after the system roles and the database indexes. Each migration has an id, a half (`expand` or `contract`) and a result, and the runner records it once in `releaseMigrations`, so running a release twice changes nothing. `releaseMarkers` holds facts a release remembers, such as the last search version built.
+`src/migrations` also holds data migrations that the release-steps runner (`apps/api/src/release-steps.ts`) applies in order on every release, after the system roles and the database indexes. Each migration has an id, a half (`expand` or `contract`) and a result, and the runner records it once in `releaseMigrations`, so running a release twice changes nothing. `releaseMarkers` holds facts a release remembers, such as the last search version built and the map version whose postal places are loaded (`postal-places:<version>`).
 
 ## Integration tests
 

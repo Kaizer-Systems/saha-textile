@@ -281,6 +281,9 @@ check_addresses() {
 	done
 	[[ "$(host_of "$(api_value SPACES_CDN_URL)")" == "$(release_value "$RELEASE" CDN_HOST)" ]] ||
 		die 'CDN_HOST in release.env must be the host of SPACES_CDN_URL in secrets/api.env.'
+	# The admin's map files are read from there (maps_url), and its CSP allows only https://CDN_HOST.
+	[[ "$(api_value SPACES_CDN_URL)" == https://* ]] ||
+		die 'SPACES_CDN_URL in secrets/api.env must start with https://: the admin reads its map files there.'
 	local endpoint admin_app
 	endpoint="$(api_value SPACES_ENDPOINT)"
 	[[ -z "$endpoint" || "$(host_of "$endpoint")" == "$(release_value "$RELEASE" SPACES_HOST)" ]] ||
@@ -312,6 +315,15 @@ check_payment_host() {
 		die 'PAYMENT_RETURN_PATH in release.env must be the path of CCAVENUE_RETURN_URL in secrets/api.env.'
 }
 
+# Where the admin's order globe reads its map files: this environment's own Spaces CDN (SPACES_CDN_URL in
+# secrets/api.env), under maps/order-atlas, where scripts/geo/upload-order-atlas.mjs puts them.
+maps_url() {
+	local cdn
+	cdn="$(api_value SPACES_CDN_URL)"
+	while [[ "$cdn" == */ ]]; do cdn="${cdn%/}"; done
+	printf '%s/maps/order-atlas' "$cdn"
+}
+
 render_public_config() {
 	say 'Writing public config'
 	local storefront
@@ -325,7 +337,8 @@ render_public_config() {
 	printf 'SAHA_TEXTILE_PUBLIC_CONFIG=%s\n' "$storefront" >"$PUBLIC/storefront.env"
 	ops "$RELEASE" jq -n --arg apiUrl "$(release_value "$RELEASE" API_URL)" \
 		--arg adminUrl "$(release_value "$RELEASE" ADMIN_URL)" \
-		--arg siteUrl "$(release_value "$RELEASE" SITE_URL)" '{$apiUrl, $adminUrl, $siteUrl}' \
+		--arg siteUrl "$(release_value "$RELEASE" SITE_URL)" \
+		--arg mapsUrl "$(maps_url)" '{$apiUrl, $adminUrl, $siteUrl, $mapsUrl}' \
 		>"$PUBLIC/admin.config.json"
 }
 
@@ -346,10 +359,11 @@ ensure_search_key() {
 
 check_running() {
 	say 'Checking health and config'
-	local api site admin
+	local api site admin maps
 	api="$(release_value "$RELEASE" API_URL)"
 	site="$(release_value "$RELEASE" SITE_URL)"
 	admin="$(release_value "$RELEASE" ADMIN_URL)"
+	maps="$(maps_url)"
 	# Mongo and Redis must be up. Search may read "degraded": the shop sells without it, changes
 	# wait in the search queue, and a release that needed a new search version already built it.
 	ops "$RELEASE" sh -s <<SCRIPT
@@ -358,7 +372,7 @@ fetch() { curl -fsS $(ca_option) --max-time 20 "\$1"; }
 fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name != "search") | .status] | all(. == "up")' >/dev/null
 fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name == "search") | .status] | all(. == "up" or . == "degraded")' >/dev/null
 fetch "$site/config.json" | jq -e '.apiUrl == "$api"' >/dev/null
-fetch "$admin/config.json" | jq -e '.apiUrl == "$api"' >/dev/null
+fetch "$admin/config.json" | jq -e '.apiUrl == "$api" and .mapsUrl == "$maps"' >/dev/null
 curl -fsSL $(ca_option) --max-time 20 "$site/" | grep -q '</html>'
 fetch "$admin/" | grep -q '</html>'
 SCRIPT
@@ -367,10 +381,11 @@ SCRIPT
 start_apps() {
 	say 'Starting the apps'
 	# Before the switch, from the new release's image, while the old release keeps serving:
-	# system roles (checked), database indexes, data migrations, and the search index (built only
+	# system roles (checked), database indexes, data migrations, the order globe's postal places
+	# (loaded once per map version in this environment's bucket) and the search index (built only
 	# when its version is new). The first failed step stops the release before shoppers see it.
 	say 'Running the release steps'
-	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js
+	compose_for "$RELEASE" run --rm --no-deps -T api node dist/release-steps.js --postal-places
 	swap_apps "$RELEASE"
 	install_fallback_pages
 	check_running

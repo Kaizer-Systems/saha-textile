@@ -75,10 +75,10 @@ function withRelease(change, fn) {
 	}
 }
 
-function check(release, root, args = ['--check-only']) {
+function check(release, root, args = ['--check-only'], env = {}) {
 	const run = spawnSync('bash', [join(release, 'bin/deploy.sh'), ...args, release], {
 		encoding: 'utf8',
-		env: { ...process.env, SAHA_TEXTILE_ROOT: root },
+		env: { ...process.env, SAHA_TEXTILE_ROOT: root, ...env },
 	});
 	const output = `${run.stdout}${run.stderr}`;
 	assert.ok(!output.includes(MARK), 'a value reached the output');
@@ -229,6 +229,57 @@ test('allowed-blank.txt is refused for an untagged name, a mismatch with the API
 			const result = check(release, root);
 			assert.equal(result.status, 1, result.output);
 			assert.match(result.output, message);
+		});
+	}
+});
+
+test('a CDN address that is not https is refused: the admin reads its map files there', () => {
+	withRelease({ api: { SPACES_CDN_URL: 'http://cdn.example.test' } }, (release, root) => {
+		const result = check(release, root);
+		assert.equal(result.status, 1, result.output);
+		assert.match(result.output, /SPACES_CDN_URL in secrets\/api\.env must start with https:\/\//);
+	});
+});
+
+/**
+ * A deploy up to its public config, with a stand-in for Docker: `compose ... run ... -T ops <command>` runs the
+ * command here (jq), anything else fails, so the deploy stops at the data services.
+ */
+function deployToPublicConfig(release, root) {
+	const bin = join(root, '..', 'stand-in-bin');
+	mkdirSync(join(root, 'certs'), { recursive: true });
+	for (const name of ['origin.pem', 'origin.key', 'origin-ca.pem', 'cloudflare-client-ca.pem'])
+		writeFileSync(join(root, 'certs', name), `${MARK}\n`);
+	mkdirSync(bin, { recursive: true });
+	writeFileSync(
+		join(bin, 'docker'),
+		[
+			'#!/usr/bin/env bash',
+			'args=("$@")',
+			'for ((i = 0; i < ${#args[@]} - 1; i++)); do',
+			'	if [[ "${args[i]}" == -T && "${args[i + 1]}" == ops ]]; then exec "${args[@]:i+2}"; fi',
+			'done',
+			'exit 3',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	);
+	const result = check(release, root, [], { PATH: `${bin}:${process.env.PATH}`, PULL_IMAGES: '0' });
+	assert.match(result.output, /Writing public config/);
+	assert.match(result.output, /Starting data services/);
+	assert.notEqual(result.status, 0, 'the stand-in refuses the data services');
+	return JSON.parse(readFileSync(join(release, 'public/admin.config.json'), 'utf8'));
+}
+
+test("the admin's config names this environment's map files on its own CDN, with one slash", () => {
+	for (const cdn of ['https://cdn.example.test', 'https://cdn.example.test//']) {
+		withRelease({ api: { SPACES_CDN_URL: cdn } }, (release, root) => {
+			assert.deepEqual(deployToPublicConfig(release, root), {
+				apiUrl: 'https://api.example.test',
+				adminUrl: 'https://admin.example.test',
+				siteUrl: 'https://shop.example.test',
+				mapsUrl: 'https://cdn.example.test/maps/order-atlas',
+			});
 		});
 	}
 });

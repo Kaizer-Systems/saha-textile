@@ -51,24 +51,25 @@ Each release keeps its own secrets and public config, so a rollback returns to t
 
 The deploy workflow ships the release folder through the Cloudflare tunnel to the `deploy` user, whose key can run only `bin/receive-release.sh`. That script signs in to GHCR with the job's own token, runs `bin/deploy.sh <release-folder>` and signs out. `deploy.sh` runs these steps, and every step is safe to repeat.
 
-1. Check the release: images pinned by digest, every required name present, certificates in place, and the CCAvenue host allowed by the storefront's CSP. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
+1. Check the release: images pinned by digest, every required name present, certificates in place, the CCAvenue host allowed by the storefront's CSP, and an `https://` CDN address. The same checks run alone with `bin/deploy.sh --check-only <release-folder>`, which starts nothing.
 2. Compare the six data-service files with the server's `data-secrets/`. The first deploy copies them. A later release that carries different ones is refused before anything changes, unless it was started with rotation.
 3. In production, take an encrypted backup.
 4. Pull the images by digest.
-5. Render the public `config.json` files.
+5. Render the public `config.json` files. The admin's `mapsUrl` is the environment's `SPACES_CDN_URL` followed by `/maps/order-atlas`, where the order globe's map files are.
 6. Start MongoDB, Redis and Meilisearch, which a deploy never restarts.
 7. When the release rotates secrets, change each running service (see Rotation below).
 8. Start the replica set once, and keep the API's database user in step with its password.
 9. Read Meilisearch's Default Admin API Key with the master key, so it is never stored as a separate secret.
-10. Run the [release steps](./release-steps.md), `node dist/release-steps.js`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
+10. Run the [release steps](./release-steps.md), `node dist/release-steps.js --postal-places`, from the new release's image while the old release keeps serving. The first failed check stops the deploy here, before the switch:
     - **System roles and permissions:** first-run setup adds the administrator role, currencies and notification templates when missing and leaves existing rows alone. Then a check confirms that the Administrator role holds every permission code.
     - **Database indexes:** compared with the models and rebuilt where they differ.
     - **Data migrations:** each listed migration runs once and is recorded in `releaseMigrations`.
+    - **Postal places:** the order globe's postal places are loaded from the environment's bucket once per map version (see [Postal places](./release-steps.md#postal-places)). With no map files in the bucket, this step is skipped and the release goes ahead.
     - **Search index:** settings and search words are applied. The index is built only when the search version rises: `products_v<N>` is built beside the live one, the deploy waits on the engine's own progress, and changes saved during the build are replayed into it. If search is down and the version is unchanged, this step is skipped and the release goes ahead; product changes wait in the search change queue until search returns.
 11. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
 12. Swap the apps side by side.
 13. Install the back-in-a-moment pages, with the shop's name and logo.
-14. Check that MongoDB and Redis are up (search may read `degraded`) and that both `config.json` files parse and name the right API.
+14. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
 15. Mark the release as current.
 
 ### Side-by-side swap

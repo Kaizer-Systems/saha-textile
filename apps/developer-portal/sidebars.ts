@@ -202,7 +202,7 @@ const sidebars: SidebarsConfig = {
 				{
 					type: 'category',
 					label: 'API Reference System',
-					items: ['api/overview', 'api/route-inventory', 'api/openapi-and-scalar'],
+					items: ['api/overview', 'api/route-inventory', 'api/openapi-and-scalar', 'api/sandbox'],
 				},
 				{
 					type: 'category',

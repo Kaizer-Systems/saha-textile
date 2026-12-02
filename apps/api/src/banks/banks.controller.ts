@@ -27,7 +27,7 @@ import { ReconcileService } from './reconcile.service';
 import { StatementsService } from './statements.service';
 
 /** Bank accounts, their statements and reconciling them (accounts brief BA1–BA10). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/banks')
 export class BanksController {

@@ -14,7 +14,7 @@ import { API_TAGS } from '../openapi-tags';
  * its own key instead of a session, and nothing personal. Off unless `OPS_TOKEN` is set.
  */
 // Counts for the operator's console, read like the health probes: no session, no side effects.
-@ApiTags(API_TAGS.health)
+@ApiTags(API_TAGS.operations)
 @Public()
 @UseGuards(OpsTokenGuard)
 @Controller('ops')

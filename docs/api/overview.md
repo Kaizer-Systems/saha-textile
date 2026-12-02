@@ -72,4 +72,4 @@ Every request passes through the same controls: correlation ids, redacted logs, 
 
 - `PaymentGatewayPort` has a CCAvenue adapter and a PayPal adapter. Without CCAvenue settings the API binds an adapter that refuses every call; PayPal is off unless its keys fit the deployment environment.
 - No shipping carrier adapter is bound. `shipping` holds the rule sets that price delivery; it does not book shipments.
-- The OpenAPI document does not include full schemas or per-operation security. See [OpenAPI and Scalar](./openapi-and-scalar#limitations).
+- The OpenAPI document describes every contract-checked request and each operation's access, but most answers are not described yet. See [OpenAPI and Scalar](./openapi-and-scalar#limitations).

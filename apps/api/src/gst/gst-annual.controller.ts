@@ -8,7 +8,7 @@ import { API_TAGS } from '../openapi-tags';
 import { GstAnnualService } from './gst-annual.service';
 
 /** GSTR-9 against the books, and each month's returns against the books (accounts brief G9, G7). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/accounts/gst/annual')
 export class GstAnnualController {

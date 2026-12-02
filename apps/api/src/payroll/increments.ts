@@ -95,7 +95,7 @@ export class IncrementsService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll')
 export class IncrementsController {

@@ -28,28 +28,38 @@ const repositoryRoot = resolve(import.meta.dirname, '..');
 const CONTROLLER_ROOT = 'apps/api/src';
 const CONTRACTS_PACKAGE = '@saha-textile/contracts';
 
-/** Mirrors `apps/api/src/openapi-tags.ts`. */
+/** Mirrors the keys of `API_TAGS` in `apps/api/src/openapi-tags.ts`, in its order. */
 const DECLARED_FAMILIES = [
-	'health',
-	'catalog',
-	'currency',
-	'promotions',
-	'cart',
-	'orders',
 	'auth',
 	'storefrontAccount',
-	'privacy',
-	'media',
+	'cart',
+	'checkout',
+	'wishlist',
 	'reviews',
 	'blog',
 	'events',
 	'stores',
-	'mailboxes',
-	'wishlist',
-	'languages',
-	'purchases',
-	'stock',
+	'privacy',
+	'orders',
+	'payments',
 	'shipping',
+	'customers',
+	'promotions',
+	'currency',
+	'catalog',
+	'media',
+	'stock',
+	'purchases',
+	'accounts',
+	'gst',
+	'payroll',
+	'insights',
+	'settings',
+	'staff',
+	'languages',
+	'mailboxes',
+	'health',
+	'operations',
 ];
 
 const ROUTE_DECORATOR = /@(Get|Post|Put|Patch|Delete)\s*\(/g;

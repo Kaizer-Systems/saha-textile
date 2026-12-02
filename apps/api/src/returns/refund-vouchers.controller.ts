@@ -17,7 +17,7 @@ import { SetOffService } from './set-off.service';
 const actorOf = (principal?: AuthenticatedPrincipal) => ({ id: principal?.userId ?? null, name: null });
 
 /** C1: cancel a paid order and give the money back, each payment with its refund voucher. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payments)
 @Audience('admin')
 @Controller('admin/orders')
 export class CancelAndRefundController {
@@ -67,7 +67,7 @@ export class CancelAndRefundController {
 }
 
 /** C2: a refund voucher, its print and log; a refund the gateway refused is tried again or paid by hand. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/refund-vouchers')
 export class RefundVouchersController {

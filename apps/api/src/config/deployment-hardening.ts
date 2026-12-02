@@ -162,9 +162,11 @@ export function deploymentHardeningProblems(config: AppConfig, env: NodeJS.Proce
 	}
 
 	// --- Delivery and one-time codes -------------------------------------------------------
-	if (config.notifications.provider !== 'msg91') {
+	// The sandbox sends no messages and holds no MSG91 key (`sandbox-mode.ts`): its outbox takes them.
+	const sendsMessages = !config.sandbox.enabled;
+	if (sendsMessages && config.notifications.provider !== 'msg91') {
 		problems.push('NOTIFICATION_PROVIDER must be msg91: the console provider only logs codes and links.');
-	} else if (!config.notifications.msg91AuthKey && !blank.names.has('MSG91_AUTH_KEY')) {
+	} else if (sendsMessages && !config.notifications.msg91AuthKey && !blank.names.has('MSG91_AUTH_KEY')) {
 		// Unless the release left it blank on purpose, a missing key is a mistake: every one-time
 		// code would silently fail. Left blank on purpose, the composition root uses a sender that
 		// refuses every message and records it as failed (`UnavailableNotificationAdapter`).

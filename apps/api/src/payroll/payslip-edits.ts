@@ -340,7 +340,7 @@ export class PayslipEditsService {
 const KeepFigures = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
 const RowParams = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), employeeId: z.string().min(1) });
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll/runs/:month')
 export class PayslipEditsController {

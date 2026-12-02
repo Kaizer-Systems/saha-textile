@@ -357,7 +357,7 @@ const FeeInvoiceQuery = z.object({
 const FeeBookedQuery = z.object({ methodRowId: z.string().min(1), month: z.string().regex(/^\d{4}-\d{2}$/) });
 
 /** H8: Accounts › Settlements › Fee invoices. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/fee-invoices')
 export class FeeInvoicesController {

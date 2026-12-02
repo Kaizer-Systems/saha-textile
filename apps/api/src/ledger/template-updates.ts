@@ -117,7 +117,7 @@ export class TemplateUpdatesService {
 	}
 }
 
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/templates')
 export class TemplateUpdatesController {

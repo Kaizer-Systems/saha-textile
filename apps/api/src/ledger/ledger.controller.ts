@@ -25,7 +25,7 @@ import { LedgerService } from './ledger.service';
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
 /** Accounts › Chart of accounts, vouchers, ledgers, periods (accounts brief Q1–Q3, T1–T2). */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts')
 export class LedgerController {
@@ -226,7 +226,7 @@ export class LedgerController {
 }
 
 /** Who is editing a document (D10): open to every admin user; the page reports in every 20 seconds. */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/document-locks')
 export class DocumentLocksController {

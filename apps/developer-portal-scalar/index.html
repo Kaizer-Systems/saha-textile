@@ -1,10 +1,12 @@
 <!doctype html>
 <!--
 	NEXT-GEN-UI
-	What: Scalar's generated-reference entry shell and persistent status bar.
-	Why: keeps scaffold status and the return path visible outside Docusaurus routing.
-	How: Scalar mounts below a dependency-free, shared-token-themed child header.
-	Tuning knobs: status copy and responsive adapter rules in src/styles.css.
+	What: Scalar's generated-reference entry shell, its plain title row and the sandbox bar.
+	Why: says what the page is (portal brief A1), where Test Request sends and who you are signed in
+	as (A5, sandbox brief S1–S7), and keeps the return path visible outside Docusaurus routing.
+	How: Scalar mounts below a dependency-free, shared-token-themed child header; src/sandbox-bar.ts
+	drives the bar and the "Would have sent" drawer.
+	Tuning knobs: copy here; responsive rules in src/styles.css.
 -->
 <html
 	lang="en"
@@ -23,26 +25,138 @@
 		<title>Saha Textile · Scalar API Reference</title>
 	</head>
 	<body>
-		<div
-			class="portal-scalar-status"
-			role="note"
-		>
-			<span
-				class="portal-scalar-status__signal"
-				aria-hidden="true"
-			></span>
-			<div>
-				<strong>Current-contract scaffold</strong>
-				<span>Test Request uses only servers declared by this generated OpenAPI document.</span>
+		<header class="sbx-head">
+			<div class="sbx-top">
+				<strong>Saha Textile API</strong>
+				<span class="sbx-badge">OpenAPI 3.0</span>
+				<span class="sbx-top__what">Scalar API reference</span>
+				<a
+					class="portal-scalar-gateway"
+					href="/tools/scalar"
+					aria-label="Return to the Scalar gateway"
+				>
+					Return to gateway
+				</a>
 			</div>
-			<a
-				class="portal-scalar-gateway"
-				href="/tools/scalar"
-				aria-label="Return to the Scalar gateway"
+			<div
+				class="sbx-bar"
+				data-sbx-bar
+				role="group"
+				aria-label="Sandbox"
 			>
-				Return to gateway
-			</a>
-		</div>
+				<span class="sbx-label">Send to</span>
+				<span
+					class="sbx-seg"
+					role="group"
+					aria-label="Server"
+				>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-server="sandbox"
+						aria-pressed="true"
+					>
+						Sandbox · demo data
+					</button>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-server="local"
+						aria-pressed="false"
+					>
+						Your computer
+					</button>
+				</span>
+				<span class="sbx-label sbx-sandbox-only">Signed in as</span>
+				<span
+					class="sbx-roles sbx-sandbox-only"
+					role="group"
+					aria-label="Signed in as"
+				>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-role="administrator"
+						aria-pressed="false"
+					>
+						Administrator
+					</button>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-role="store-manager"
+						aria-pressed="false"
+					>
+						Store manager
+					</button>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-role="accountant"
+						aria-pressed="false"
+					>
+						Accountant
+					</button>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-role="customer"
+						aria-pressed="false"
+					>
+						Customer
+					</button>
+					<button
+						type="button"
+						class="sbx-chip"
+						data-sbx-role="signed-out"
+						aria-pressed="true"
+					>
+						Signed out
+					</button>
+				</span>
+				<span
+					class="sbx-badge sbx-badge--warn sbx-sandbox-only"
+					data-sbx-reset
+					role="status"
+				>
+					Demo data resets in …
+				</span>
+				<button
+					type="button"
+					class="sbx-button sbx-sandbox-only"
+					data-sbx-outbox
+				>
+					Would have sent (
+					<span data-sbx-outbox-count>0</span>
+					)
+				</button>
+			</div>
+		</header>
+		<aside
+			class="sbx-drawer"
+			data-sbx-drawer
+			aria-label="Would have sent"
+			hidden
+		>
+			<div class="sbx-drawer__head">
+				<b>Would have sent</b>
+				<button
+					type="button"
+					class="sbx-button"
+					data-sbx-drawer-close
+				>
+					Close
+				</button>
+			</div>
+			<p class="sbx-drawer__note">
+				The sandbox never sends anything. Each message, payment or booking it would have made is listed here
+				instead, newest first, until the next reset.
+			</p>
+			<div
+				class="sbx-outbox"
+				data-sbx-outbox-list
+			></div>
+		</aside>
 		<div id="app"></div>
 		<script
 			type="module"

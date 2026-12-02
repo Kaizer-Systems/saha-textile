@@ -760,7 +760,7 @@ export class ExpenseBillsService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/expense-bills')
 export class ExpenseBillsController {
@@ -891,7 +891,7 @@ export class ExpenseBillsController {
  * Brief 26 revision 10, H3: a supplier's money paid before their bills, on the supplier page: the advances held, "Pay
  * in advance", the prepaid recharges and "Used this month".
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/suppliers')
 export class SupplierPrepaymentsController {

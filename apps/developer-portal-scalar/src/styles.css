@@ -10,6 +10,8 @@
  * ========================================================================= */
 
 :root {
+	/* The sticky title row and sandbox bar: a jump to an operation lands below them. */
+	scroll-padding-top: 112px;
 	color-scheme: dark;
 	font-family: var(--portal-font-sans);
 	background: var(--portal-canvas);
@@ -178,6 +180,236 @@ body::after {
 
 .scalar-app :where(.section, .operation, .model-card, .request-card) {
 	border-color: var(--portal-border);
+}
+
+/* ----------------------------------------------------------------------------
+ * NEXT-GEN-UI · Sandbox bar (portal brief A1 and A5; the approved picture is the spec)
+ * What: the plain title row, the bar (Send to, Signed in as, resets, Would have sent) and its drawer.
+ * Why: Scalar has no place for these; the look copies the portal's .portalBadge and .portalButton
+ * under an sbx- prefix, since the Docusaurus styles don't load in this child.
+ * How: shared nextgen-theme.css tokens only; the bar wraps on a phone.
+ * Tuning knobs: --sbx-drawer-width.
+ * ------------------------------------------------------------------------- */
+.sbx-head {
+	position: sticky;
+	z-index: 40;
+	top: 0;
+	border-bottom: var(--portal-border-width) solid var(--portal-border);
+	background: color-mix(in srgb, var(--portal-canvas) 92%, transparent);
+	box-shadow: 0 14px 40px rgb(0 0 0 / 20%);
+	backdrop-filter: blur(18px);
+}
+
+.sbx-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	padding: 9px 18px;
+	border-bottom: var(--portal-border-width) solid var(--portal-border);
+	color: var(--portal-ink);
+}
+
+.sbx-top strong {
+	font-size: 0.95rem;
+}
+
+.sbx-top__what {
+	margin-left: auto;
+	color: var(--portal-muted);
+	font-size: 0.78rem;
+}
+
+.sbx-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 10px;
+	padding: 9px 18px;
+	background: var(--portal-surface-raised);
+}
+
+.sbx-bar--local .sbx-sandbox-only {
+	display: none;
+}
+
+.sbx-label {
+	color: var(--portal-muted);
+	font-size: 0.68rem;
+	font-weight: 700;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+.sbx-seg {
+	display: inline-flex;
+	overflow: hidden;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: 999px;
+}
+
+.sbx-seg .sbx-chip {
+	border: 0;
+	border-radius: 0;
+}
+
+.sbx-roles {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.sbx-chip {
+	min-height: 26px;
+	padding: 3px 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--portal-ink);
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.74rem;
+	white-space: nowrap;
+}
+
+.sbx-chip[aria-pressed='true'] {
+	border-color: var(--portal-accent);
+	background: var(--portal-accent-soft);
+	color: var(--portal-accent);
+	font-weight: 600;
+}
+
+.sbx-badge {
+	display: inline-flex;
+	min-height: 22px;
+	align-items: center;
+	padding: 2px 8px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: 999px;
+	color: var(--portal-muted);
+	font-size: 0.7rem;
+	font-weight: 550;
+	white-space: nowrap;
+}
+
+.sbx-badge--warn {
+	border-color: color-mix(in srgb, var(--portal-warning) 44%, var(--portal-border));
+	color: var(--portal-warning);
+}
+
+.sbx-button {
+	display: inline-flex;
+	min-height: 28px;
+	align-items: center;
+	padding: 4px 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+	background: var(--portal-surface);
+	color: var(--portal-ink);
+	cursor: pointer;
+	font: inherit;
+	font-size: 0.74rem;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.sbx-button:hover,
+.sbx-chip:hover {
+	border-color: var(--portal-subtle);
+}
+
+.sbx-chip:focus-visible,
+.sbx-button:focus-visible {
+	box-shadow: var(--portal-focus);
+	outline: none;
+}
+
+.sbx-drawer {
+	--sbx-drawer-width: 380px;
+	position: fixed;
+	z-index: 50;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	display: grid;
+	width: min(var(--sbx-drawer-width), 100%);
+	box-sizing: border-box;
+	align-content: start;
+	gap: 10px;
+	overflow-y: auto;
+	padding: 14px;
+	border-left: var(--portal-border-width) solid var(--portal-border);
+	background: var(--portal-surface);
+	box-shadow: -12px 0 30px rgb(0 0 0 / 35%);
+	color: var(--portal-ink);
+	font-size: 0.8rem;
+}
+
+.sbx-drawer[hidden] {
+	display: none;
+}
+
+.sbx-drawer__head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.sbx-drawer__note {
+	margin: 0;
+	color: var(--portal-muted);
+	font-size: 0.74rem;
+}
+
+.sbx-outbox {
+	display: grid;
+	gap: 8px;
+}
+
+.sbx-row {
+	display: grid;
+	gap: 3px;
+	padding: 8px 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+	font-size: 0.74rem;
+	overflow-wrap: anywhere;
+}
+
+.sbx-row__who {
+	color: var(--portal-muted);
+	font-size: 0.7rem;
+}
+
+.sbx-row__said {
+	font-family: var(--portal-font-mono);
+	font-size: 0.7rem;
+}
+
+@media (max-width: 720px) {
+	:root {
+		scroll-padding-top: 0;
+	}
+
+	/* On a phone the bar scrolls away with the page instead of holding a third of the screen. */
+	.sbx-head {
+		position: static;
+	}
+
+	.sbx-top,
+	.sbx-bar {
+		padding: 8px 16px;
+	}
+
+	.sbx-top__what {
+		margin-left: 0;
+	}
+}
+
+@media (forced-colors: active) {
+	.sbx-chip[aria-pressed='true'] {
+		border: 2px solid Highlight;
+	}
 }
 
 @keyframes scalarStarDrift {

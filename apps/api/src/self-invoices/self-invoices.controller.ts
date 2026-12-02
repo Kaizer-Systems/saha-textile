@@ -28,7 +28,7 @@ import { SelfInvoicesService } from './self-invoices.service';
 const pdfName = (number: string) => `inline; filename="${number.replace(/\//g, '-')}.pdf"`;
 
 /** Accounts › Self-invoices (accounts brief D2, D3): reverse-charge supplies, their prints, logs and payments. */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/self-invoices')
 export class SelfInvoicesController {
@@ -188,7 +188,7 @@ export class SelfInvoicesController {
 }
 
 /** Payment vouchers (decision D5): one per payment to a supplier, with its print and log. */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/payment-vouchers')
 export class PaymentVouchersController {

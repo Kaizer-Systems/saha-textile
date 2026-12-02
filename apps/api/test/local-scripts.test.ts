@@ -647,7 +647,7 @@ describe('generate-openapi', () => {
 		const result = await run('openapi');
 		expect(h.openapi).toHaveBeenCalledWith(parts, undefined);
 		expect(String(h.files.write.mock.calls[0]?.[0])).toMatch(/dist\/openapi\.json$/);
-		expect(result.out).toContain('Generated scaffolded OpenAPI document');
+		expect(result.out).toContain('Generated the OpenAPI document');
 		expect(parts.close).toHaveBeenCalledOnce();
 	});
 

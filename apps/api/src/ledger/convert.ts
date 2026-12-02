@@ -329,7 +329,7 @@ export class ConvertService {
 	}
 }
 
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/company/convert')
 export class ConvertController {

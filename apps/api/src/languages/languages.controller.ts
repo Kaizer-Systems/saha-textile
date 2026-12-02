@@ -1,16 +1,16 @@
 import { Body, Controller, Delete, Get, Header, Param, Post, Put, Req, UnauthorizedException } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	type ActiveLocaleConfig,
+	ActiveLocaleConfig,
 	LanguageAddWrite,
 	LanguageEraseWrite,
-	type LanguageListResponse,
-	type LanguageReminderResponse,
-	type LanguageSettingsResponse,
+	LanguageListResponse,
+	LanguageReminderResponse,
+	LanguageSettingsResponse,
 	LanguageSwitchWrite,
-	type LanguageTodoResponse,
+	LanguageTodoResponse,
 	LocaleCode,
-	type LanguageMissingResponse,
+	LanguageMissingResponse,
 	type WrittenLanguageArea,
 	WrittenLanguageAreaParam,
 } from '@saha-textile/contracts';
@@ -19,6 +19,7 @@ import type { FastifyRequest } from 'fastify';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, Public, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LanguagesService } from './languages.service';
 
@@ -35,6 +36,7 @@ export class LanguagesController {
 	@Get('storefront/languages')
 	@Public()
 	@Header('Cache-Control', 'public, max-age=60')
+	@Returns(ActiveLocaleConfig)
 	@ApiOperation({
 		operationId: 'storefrontLanguages',
 		summary: 'The shop’s languages English first, the admin’s own languages, and those whose addresses answer 301',
@@ -57,6 +59,7 @@ export class AdminLanguagesController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
+	@Returns(LanguageListResponse)
 	@ApiOperation({ operationId: 'adminLanguages', summary: 'Every added language with its Admin and Shop state' })
 	list(): LanguageListResponse {
 		return this.languages.workingList();
@@ -65,6 +68,7 @@ export class AdminLanguagesController {
 	@Get('settings')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse)
 	@ApiOperation({
 		operationId: 'languageSettings',
 		summary: 'Settings › Languages: every language with its to-do total, stored text and what this release ships',
@@ -76,6 +80,7 @@ export class AdminLanguagesController {
 	@Get('reminders')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageReminderResponse)
 	@ApiOperation({
 		operationId: 'languageReminders',
 		summary: 'Deleted languages whose stored text the bell reminds about (30 days unused, then every 30 days)',
@@ -87,6 +92,7 @@ export class AdminLanguagesController {
 	@Get(':code/todo')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageTodoResponse)
 	@ApiOperation({ operationId: 'languageTodo', summary: 'What is still empty in one language, by area' })
 	todo(@Param('code', codePipe) code: string): Promise<LanguageTodoResponse> {
 		return this.languages.todo(code);
@@ -95,6 +101,7 @@ export class AdminLanguagesController {
 	@Get(':code/missing/:area')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageMissingResponse)
 	@ApiOperation({
 		operationId: 'languageMissingItems',
 		summary: 'The ids of the items one list shows when filtered to what is missing in a language',
@@ -108,6 +115,7 @@ export class AdminLanguagesController {
 
 	@Post()
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse, 201)
 	@ApiOperation({ operationId: 'addLanguage', summary: 'Add a language this release ships, as a draft (audited)' })
 	add(
 		@Body(new ZodValidationPipe(LanguageAddWrite)) body: LanguageAddWrite,
@@ -119,6 +127,7 @@ export class AdminLanguagesController {
 
 	@Put(':code/admin')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse)
 	@ApiOperation({
 		operationId: 'switchLanguageAdmin',
 		summary: 'Let staff use the admin in this language, or stop (audited)',
@@ -134,6 +143,7 @@ export class AdminLanguagesController {
 
 	@Put(':code/shop')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse)
 	@ApiOperation({
 		operationId: 'switchLanguageShop',
 		summary: 'Show this language on the shop once nothing is left, or take it off (301 to English; audited)',
@@ -149,6 +159,7 @@ export class AdminLanguagesController {
 
 	@Delete(':code')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse)
 	@ApiOperation({
 		operationId: 'deleteLanguage',
 		summary: 'Remove a language the shop no longer shows from every list; its text stays stored (audited)',
@@ -163,6 +174,7 @@ export class AdminLanguagesController {
 
 	@Post(':code/keep')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse, 201)
 	@ApiOperation({
 		operationId: 'keepLanguageText',
 		summary: 'Keep a deleted language’s stored text; the bell reminds again in 30 days (audited)',
@@ -177,6 +189,7 @@ export class AdminLanguagesController {
 
 	@Post(':code/erase')
 	@RequirePermissions('language.manage')
+	@Returns(LanguageSettingsResponse, 201)
 	@ApiOperation({
 		operationId: 'eraseLanguageText',
 		summary: 'Erase a deleted language’s stored text for good, after its name is typed (audited)',

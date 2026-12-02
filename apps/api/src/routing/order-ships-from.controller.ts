@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { OrderShipsFromService } from './order-ships-from.service';
 
 /** The order page's Ships from card and Assign location (accounts brief M1). */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.orders)
 @Audience('admin')
 @Controller('admin/orders/:id/ships-from')
 export class OrderShipsFromController {

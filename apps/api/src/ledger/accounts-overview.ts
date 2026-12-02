@@ -208,7 +208,7 @@ export class AccountsOverviewService {
 	}
 }
 
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts')
 export class AccountsOverviewController {

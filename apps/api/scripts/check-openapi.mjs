@@ -25,34 +25,67 @@
  *    `Authorization: Bearer` was retired in auth pass 4a, and `e2e/session-rotation.mjs`
  *    proves a bearer header authenticates nothing. Documenting one would send integrators
  *    down a path that cannot work.
+ * 7. **Every operation says who may call it** (`security` and `x-saha-textile-access`, portal
+ *    brief A3), so the reference never leaves a reader guessing which session a route needs.
+ * 8. **Every tag sits in exactly one area** (`x-tagGroups`, brief A4), in the declared order.
+ * 9. **Every `$ref` resolves.** A reference to a missing shape renders as an empty box.
+ *
+ * It also REPORTS, without failing, the operations whose answer is not described yet: answers are
+ * added area by area with `@Returns(Contract)`. `--gaps` lists them by tag.
+ *
+ *   node scripts/check-openapi.mjs [document.json] [--gaps]
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const documentPath = resolve(process.argv[2] ?? 'dist/openapi.json');
+const listGaps = process.argv.includes('--gaps');
+const documentPath = resolve(
+	process.argv.slice(2).find((argument) => !argument.startsWith('--')) ?? 'dist/openapi.json',
+);
 
-/** Mirrors `src/openapi-tags.ts`. Kept as a literal so the check needs no build output. */
+/** Mirrors `src/openapi-tags.ts`, in its order. Kept as a literal so the check needs no build output. */
 const DECLARED_TAGS = [
-	'health',
-	'catalog',
-	'currency',
-	'promotions',
-	'cart',
-	'orders',
 	'auth',
 	'storefront-account',
-	'privacy',
-	'media',
+	'cart',
+	'checkout',
+	'wishlist',
 	'reviews',
 	'blog',
 	'events',
 	'stores',
-	'mailboxes',
-	'wishlist',
-	'languages',
-	'purchases',
-	'stock',
+	'privacy',
+	'orders',
+	'payments',
 	'shipping',
+	'customers',
+	'promotions',
+	'currency',
+	'catalog',
+	'media',
+	'stock',
+	'purchases',
+	'accounts',
+	'gst',
+	'payroll',
+	'insights',
+	'settings',
+	'staff',
+	'languages',
+	'mailboxes',
+	'health',
+	'operations',
+];
+
+/** Mirrors `API_TAG_GROUPS`: the areas, in the order the reference shows them (portal brief A4). */
+const TAG_GROUPS = [
+	'Shop',
+	'Orders and payments',
+	'Catalogue',
+	'Accounts',
+	'Insights',
+	'Settings',
+	'Health and operations',
 ];
 
 const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
@@ -135,13 +168,87 @@ for (const server of document.servers ?? []) {
 for (const declared of document.tags ?? []) {
 	if (!DECLARED_TAGS.includes(declared.name)) fail(`document declares undeclared tag "${declared.name}"`);
 	if (!declared.description) fail(`declared tag "${declared.name}" has no description`);
+	if (!declared['x-displayName']) fail(`declared tag "${declared.name}" has no x-displayName`);
+}
+const declaredOrder = (document.tags ?? []).map((tag) => tag.name).filter((name) => DECLARED_TAGS.includes(name));
+if (declaredOrder.join() !== DECLARED_TAGS.filter((name) => declaredOrder.includes(name)).join()) {
+	fail('the document declares its tags out of the order in src/openapi-tags.ts');
+}
+
+// Every tag in exactly one area, the areas in the approved order.
+const groups = document['x-tagGroups'] ?? [];
+if (groups.map((group) => group.name).join() !== TAG_GROUPS.join()) {
+	fail(`x-tagGroups must be ${TAG_GROUPS.join(', ')}, in that order`);
+}
+const grouped = groups.flatMap((group) => group.tags ?? []);
+for (const tag of DECLARED_TAGS) {
+	const count = grouped.filter((name) => name === tag).length;
+	if (count !== 1) fail(`tag "${tag}" is in ${count} areas of x-tagGroups — it belongs in exactly one`);
+}
+for (const tag of grouped) {
+	if (!DECLARED_TAGS.includes(tag)) fail(`x-tagGroups names undeclared tag "${tag}"`);
+}
+
+// Who may call each operation.
+const ACCESS = new Set(['required', 'optional', 'none', 'opsKey']);
+for (const { path, method, operation } of operations) {
+	const where = `${method.toUpperCase()} ${path}`;
+	const access = operation['x-saha-textile-access'];
+	if (!access || !ACCESS.has(access.signIn)) fail(`${where} does not say who may call it (x-saha-textile-access)`);
+	if (!Array.isArray(operation.security)) fail(`${where} has no security requirement`);
+	for (const requirement of operation.security ?? []) {
+		for (const name of Object.keys(requirement)) {
+			if (!schemes[name]) fail(`${where} names security scheme "${name}", which the document does not declare`);
+		}
+	}
+}
+
+// Every reference resolves.
+const components = document.components?.schemas ?? {};
+const refs = new Set();
+const collect = (value) => {
+	if (Array.isArray(value)) value.forEach(collect);
+	else if (value && typeof value === 'object') {
+		for (const [key, inner] of Object.entries(value)) {
+			if (key === '$ref' && typeof inner === 'string') refs.add(inner);
+			else collect(inner);
+		}
+	}
+};
+collect(document.paths);
+collect(components);
+for (const ref of refs) {
+	const name = ref.replace('#/components/schemas/', '');
+	if (!ref.startsWith('#/components/schemas/') || !components[name]) fail(`$ref ${ref} does not resolve`);
 }
 
 if (failures > 0) {
 	console.error(`\ncheck-openapi: ${failures} problem(s) in ${documentPath}.`);
 	process.exit(1);
 }
+
+// The report: answers not described yet, by tag (portal brief A2 — they close area by area).
+const described = (operation) =>
+	Object.entries(operation.responses ?? {}).some(([code, response]) => /^2/.test(code) && response?.content);
+const gaps = operations.filter(({ operation }) => !described(operation));
+const requests = operations.filter(({ operation }) => operation.requestBody || (operation.parameters ?? []).length);
 console.log(
 	`check-openapi: OK (${operations.length} operations across ${Object.keys(document.paths ?? {}).length} paths, ` +
-		`${byId.size} unique explicit ids, ${DECLARED_TAGS.length} declared tags, https servers, no bearer scheme)`,
+		`${byId.size} unique explicit ids, ${DECLARED_TAGS.length} declared tags in ${TAG_GROUPS.length} areas, ` +
+		`access on every operation, ${refs.size} references resolved, https servers, no bearer scheme)`,
 );
+console.log(
+	`check-openapi: ${requests.length} operations describe their request; ` +
+		`${operations.length - gaps.length} describe their answer, ${gaps.length} still don't (--gaps lists them).`,
+);
+if (listGaps) {
+	const byTag = new Map();
+	for (const { path, method, operation } of gaps) {
+		const tag = operation.tags?.[0] ?? '(none)';
+		byTag.set(tag, [...(byTag.get(tag) ?? []), `${method.toUpperCase()} ${path} (${operation.operationId})`]);
+	}
+	for (const tag of DECLARED_TAGS.filter((name) => byTag.has(name))) {
+		console.log(`\n${tag}: ${byTag.get(tag).length} without an answer shape`);
+		for (const line of byTag.get(tag)) console.log(`  ${line}`);
+	}
+}

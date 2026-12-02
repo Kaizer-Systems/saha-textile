@@ -17,7 +17,7 @@ import { BooksReportsService } from './books-reports.service';
 import { StatementsService } from './statements.service';
 
 /** The financial statements (U2, U3), outstanding with ageing (U5) and the audit report (U8). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/reports')
 export class StatementsController {

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { MongoSandboxStore } from '@saha-textile/adapters-db-mongo';
 import { Msg91NotificationAdapter } from '@saha-textile/adapters-notifications-msg91';
 import { COMMUNICATION_USES } from '@saha-textile/contracts';
 import {
@@ -14,6 +15,7 @@ import {
 
 import type { AppConfig } from '../config/app-config';
 import { isStrictDeployment } from '../config/deployment-hardening';
+import { SandboxNotificationOutbox } from '../sandbox/sandbox-outbox.adapters';
 import { ConsoleNotificationAdapter } from './console-notification.adapter';
 import { UnavailableNotificationAdapter } from './unavailable-notification.adapter';
 
@@ -35,6 +37,8 @@ export const emailSenderFor =
 /** One choice of provider, so the API and the worker can never disagree about how mail leaves. */
 export function buildNotificationPort(config: AppConfig, stores: NotificationStores): NotificationPort {
 	const gate = new CommunicationSendGate(COMMUNICATION_USES, stores.switches);
+	// The sandbox sends nothing: every message goes to its "Would have sent" outbox (sandbox brief S4).
+	if (config.sandbox?.enabled) return new SandboxNotificationOutbox(new MongoSandboxStore(), gate);
 	const wantMsg91 = config.notifications.provider === 'msg91';
 	const authKey = config.notifications.msg91AuthKey;
 	if (wantMsg91 && authKey) {

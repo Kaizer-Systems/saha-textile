@@ -1266,7 +1266,7 @@ const CalendarParams = z.object({ locationId: z.string().min(1), day: IsoDate })
 const PenaltyDecision = PenaltyParams.extend({ correctionId: z.string().min(1).max(60) });
 const GridQuery = z.object({ month: YearMonth, locationId: z.string().min(1) });
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/attendance')
 export class AttendanceDaysController {

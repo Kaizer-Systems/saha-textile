@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { OrderRoutingService } from './order-routing.service';
 
 /** Settings › Order routing (accounts brief M2). */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/settings/order-routing')
 export class OrderRoutingController {

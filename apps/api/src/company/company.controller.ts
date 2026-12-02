@@ -23,7 +23,7 @@ const newGstId = () => `gst_${randomUUID()}`;
  * access; saves are gated on Settings access and checked for company.edit in the service, so a
  * refused attempt is answered the same way everywhere.
  */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/company')
 export class CompanyController {

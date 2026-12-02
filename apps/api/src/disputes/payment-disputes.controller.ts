@@ -21,7 +21,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PaymentDisputesService } from './payment-disputes.service';
 
 /** Payment disputes and chargebacks (30 Nov 2026): recorded and closed by whoever may post to the books. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payments)
 @Audience('admin')
 @Controller('admin')
 export class PaymentDisputesController {

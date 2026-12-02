@@ -124,7 +124,7 @@ export class Form16Service {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll/employees/:id/form16')
 export class Form16Controller {

@@ -129,6 +129,8 @@
 		"REDIS_PORT",
 		"REFRESH_COOKIE_NAME",
 		"RESEND_API_KEY",
+		"SANDBOX_MODE",
+		"SANDBOX_SNAPSHOT_FILE",
 		"SESSIONS_RESET_AT",
 		"SES_ACCESS_KEY_ID",
 		"SES_REGION",
@@ -228,6 +230,7 @@
 		"unexpectedNames": 0
 	},
 	"changesSinceVerification": [
+		"2026-12-02: SANDBOX_MODE and SANDBOX_SNAPSHOT_FILE added (the API sandbox, portal brief A5). Both stay blank in every project's /api: only the sandbox's own secrets (a /sandbox folder of the staging project, test keys only) sets them, as docs/api/sandbox.md says.",
 		"2026-11-19: owner decision L3 — mongo-app-password and redis-password are written from /api/MONGODB_PASSWORD and /api/REDIS_PASSWORD; the owner deletes both /infrastructure entries in all three projects.",
 		"2026-11-19: SHOP_ORIGIN added (read by the API since FX-8). Add it to the dev project /api; Compose sets it in staging and production.",
 		"2026-11-20: owner decision D2 — the public sign-in IDs are kept once, in /api: release.env gets GOOGLE_CLIENT_ID and FACEBOOK_APP_ID from /api/GOOGLE_OAUTH_CLIENT_ID and /api/FACEBOOK_OAUTH_APP_ID; the owner deletes both /deployment entries in all three projects.",

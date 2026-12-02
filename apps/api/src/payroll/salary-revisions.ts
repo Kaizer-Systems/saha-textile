@@ -424,7 +424,7 @@ export class SalaryRevisionsService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll/employees/:id/revision')
 export class SalaryRevisionsController {

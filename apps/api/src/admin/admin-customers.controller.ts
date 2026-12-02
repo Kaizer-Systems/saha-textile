@@ -29,7 +29,7 @@ import { CustomerLifecycleService, type LifecycleActor } from './customer-lifecy
  * Operators only reach this surface (`DEC-ACCOUNT-SEPARATION` D3). Storefront customers
  * never share `/admin/users/**`; those codes stay operator-scoped.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/customers')
 export class AdminCustomersController {

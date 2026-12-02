@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { GstSetOffService } from './gst-set-off.service';
 
 /** Q7 Post the set-off: a GSTR-3B's set-off journal and challan payment (accounts brief G6, Q7). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/accounts/gst/returns')
 export class GstSetOffController {

@@ -44,7 +44,7 @@ export class CaroStockService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/reports/caro-stock')
 export class CaroStockController {

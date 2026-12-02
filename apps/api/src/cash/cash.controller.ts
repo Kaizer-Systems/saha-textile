@@ -32,7 +32,7 @@ import { PettyService } from './petty.service';
  * Cash (accounts brief O1–O14): Settings › Cash boxes, today's sheet and its counts, moves, the list of sheets,
  * settling a difference, petty expenses and refills, and staff expense claims.
  */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/cash')
 export class CashController {

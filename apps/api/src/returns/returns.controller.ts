@@ -160,7 +160,7 @@ export class ReturnsController {
 }
 
 /** Accounts › credit notes: drafts, Issue, Cancel and debit notes (B4, B5, B8, B9). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts')
 export class CreditNotesController {

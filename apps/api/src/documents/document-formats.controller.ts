@@ -17,7 +17,7 @@ import { DocumentFormatsService } from './document-formats.service';
 import { DocumentSignaturesService } from './document-signatures.service';
 
 /** Settings › Document formats and the format builder (bundle builder brief F01–F05, approved 2026-11-22). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/document-formats')
 export class DocumentFormatsController {

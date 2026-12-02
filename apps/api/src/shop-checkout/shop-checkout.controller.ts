@@ -13,7 +13,7 @@ import { ShopCheckoutService } from './shop-checkout.service';
 import { ShopPaymentsService } from './shop-payments.service';
 
 /** The shop checkout (shop01–shop17). The signed-in shopper's own cart and payments only. */
-@ApiTags(API_TAGS.storefrontAccount)
+@ApiTags(API_TAGS.checkout)
 @Controller('storefront/checkout')
 @Audience('storefront')
 export class ShopCheckoutController {

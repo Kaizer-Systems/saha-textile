@@ -204,7 +204,7 @@ export class ExportsService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/exports')
 export class ExportsController {

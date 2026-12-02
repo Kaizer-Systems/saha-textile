@@ -12,7 +12,7 @@ import { API_TAGS } from '../openapi-tags';
  * checkouts; owner decision `DEC-ADDRESS`). Public and cacheable: it is reference data from the
  * repository's own file, the same for everyone, and holds nothing personal.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.checkout)
 @Controller('geo')
 export class GeoController {
 	constructor(@Inject(GEO_DATA_PORT) private readonly geo: GeoDataPort) {}

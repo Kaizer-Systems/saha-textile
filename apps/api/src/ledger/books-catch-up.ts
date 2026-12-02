@@ -241,7 +241,7 @@ export class BooksCatchUpService {
 	}
 }
 
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/catch-up')
 export class BooksCatchUpController {

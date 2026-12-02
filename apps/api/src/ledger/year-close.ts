@@ -593,7 +593,7 @@ export class YearCloseService {
 }
 
 /** Accounts › Periods and locks › Close the year (T3). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/year-close')
 export class YearCloseController {

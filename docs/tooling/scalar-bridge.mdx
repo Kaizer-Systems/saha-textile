@@ -17,6 +17,8 @@ source_of_truth:
     - docs/api/openapi-and-scalar.md
     - apps/api/src/openapi.ts
     - apps/api/src/generate-openapi.ts
+    - apps/api/src/sandbox
+    - docs/api/sandbox.md
 ---
 
 import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
@@ -26,13 +28,20 @@ import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
 	target="/api/reference/"
 	eyebrow="Request Wormhole · OpenAPI reference"
 	title="Read the HTTP API and send test requests."
-	description="Browse every API operation and send requests to the local API, under normal security controls."
+	description="Browse every API operation, what it takes, what it answers and who may call it, and send requests to the sandbox on demo data or to your own API."
 	launchLabel="Open Scalar"
 	symbol="request-wormhole"
 />
 
 This page opens Scalar, the HTTP API reference. It renders the generated OpenAPI document and includes **Test Request**.
 
-The portal's build generates the OpenAPI document with `apps/api/src/generate-openapi.ts`, without a database. Test requests receive no privileged token. They target only the server named in the document, `https://localhost:4000`, and normal CORS, authentication, CSRF, authorization, ownership and rate limits apply. To change state from a session, copy the token from `GET /auth/csrf` into the `x-csrf-token` header.
+The portal's build generates the OpenAPI document with `apps/api/src/generate-openapi.ts`, without a database. Each request is described from the contract that checks it, each operation shows who may call it (sign-in, shop or admin, permission codes), and the routes are grouped by area: Shop, Orders and payments, Catalogue, Accounts, Insights, Settings, then health and operations. Answers are described area by area.
 
-The document lists every route but does not include full schemas or per-operation security. See [OpenAPI and Scalar](/api/openapi-and-scalar) for usage and limitations.
+A bar above Scalar chooses where **Send** goes:
+
+- **Sandbox · demo data**: a separate copy of the API on demo data, at `/sandbox/api/` on the portal's own address. Pick a role under **Signed in as** (Administrator, Store manager, Accountant, Customer or Signed out) and the answer shows what that role may do. Messages, e-invoices and e-way bills it would have sent are listed under **Would have sent**. The demo data resets every night at 03:00 India time.
+- **Your computer**: the API running on your machine at `https://localhost:4000`.
+
+Either way the browser's own session cookies go with each request, and a write carries the CSRF token automatically; no token is copied by hand. Normal CORS, authentication, CSRF, authorization, ownership and rate limits apply.
+
+See [OpenAPI and Scalar](/api/openapi-and-scalar) for the document and [API sandbox](/api/sandbox) for how the sandbox works.

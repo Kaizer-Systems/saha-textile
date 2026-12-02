@@ -6,11 +6,16 @@ import {
 	SupplierItemCodeWrite,
 	SupplierListQuery,
 	SupplierWrite,
+	SupplierListResponse,
+	SupplierGstinCheck,
+	Supplier,
+	SupplierSummary,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { actorOf } from './purchasing-support';
 import { SuppliersService } from './suppliers.service';
@@ -25,6 +30,7 @@ export class SuppliersController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('supplier.index')
+	@Returns(SupplierListResponse)
 	@ApiOperation({
 		operationId: 'listSuppliers',
 		summary: 'Suppliers with what is owed, filters All / Owed money / Inactive',
@@ -44,6 +50,7 @@ export class SuppliersController {
 	@Get('gstin-check')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('supplier.index')
+	@Returns(SupplierGstinCheck)
 	@ApiOperation({
 		operationId: 'checkSupplierGstin',
 		summary: 'Check digit, State, PAN, and suppliers already using it',
@@ -55,6 +62,7 @@ export class SuppliersController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('supplier.index')
+	@Returns(Supplier)
 	@ApiOperation({ operationId: 'getSupplier', summary: 'One supplier for the form' })
 	get(@Param('id') id: string) {
 		return this.suppliers.get(id);
@@ -63,6 +71,7 @@ export class SuppliersController {
 	@Get(':id/summary')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('supplier.index')
+	@Returns(SupplierSummary)
 	@ApiOperation({ operationId: 'getSupplierSummary', summary: 'Supplier page tiles and statement' })
 	summary(@Param('id') id: string) {
 		return this.suppliers.summary(id);
@@ -79,6 +88,7 @@ export class SuppliersController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('supplier.create')
+	@Returns(Supplier)
 	@ApiOperation({ operationId: 'createSupplier', summary: 'Add a supplier; the same GSTIN twice is refused' })
 	create(
 		@Body(new ZodValidationPipe(SupplierWrite)) body: SupplierWrite,
@@ -89,6 +99,7 @@ export class SuppliersController {
 
 	@Put(':id')
 	@RequirePermissions('supplier.edit')
+	@Returns(Supplier)
 	@ApiOperation({ operationId: 'updateSupplier', summary: 'Change a supplier; posted bills keep their tax' })
 	update(
 		@Param('id') id: string,

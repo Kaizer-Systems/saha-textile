@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { ReportBuilderService } from './report-builder.service';
 
 /** The custom report builder and saved reports (accounts brief V1, V2). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/reports')
 export class ReportBuilderController {

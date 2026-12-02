@@ -580,7 +580,7 @@ export class WorklistService {
 	}
 }
 
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 // Each row shows by what the person may do, so the guard works out their full permissions (roles included).
 @ResolvePermissions()

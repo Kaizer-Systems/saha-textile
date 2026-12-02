@@ -11,7 +11,7 @@ import { PaymentRequestsService } from './payment-requests.service';
  * the amount, and starts the gateway only when Pay is pressed. The token is long and random and is
  * looked up by its hash; nothing personal beyond the delivery city is shown.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.checkout)
 @Controller('storefront/pay')
 export class PayPageController {
 	constructor(private readonly requests: PaymentRequestsService) {}

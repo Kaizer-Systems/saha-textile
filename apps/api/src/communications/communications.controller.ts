@@ -15,7 +15,7 @@ const requestIdOf = (request: FastifyRequest): string | null => (typeof request.
  * Settings › Communications. Super admin for now, through the Settings codes: reading needs
  * `setting.index`, every change `setting.edit`, the same as Stores and Notification settings.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/communications')
 export class CommunicationsController {

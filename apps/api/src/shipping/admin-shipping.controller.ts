@@ -19,11 +19,18 @@ import {
 	ShippingCartTryRequest,
 	ShippingSettingsWrite,
 	ShippingTryRequest,
+	AdminShippingOverview,
+	AdminShippingRuleSetDetail,
+	ShippingTryResult,
+	ShippingCartTryResult,
+	ShippingRuleSetActivateResult,
+	ShippingException,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { ShippingAdminService } from './shipping-admin.service';
 
@@ -54,6 +61,7 @@ export class AdminShippingController {
 	@Get('overview')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('shipping.index')
+	@Returns(AdminShippingOverview)
 	@ApiOperation({
 		operationId: 'getShippingOverview',
 		summary: 'Zone settings, rule sets, exception count and the checks',
@@ -65,6 +73,7 @@ export class AdminShippingController {
 	@Post('settings')
 	@HttpCode(200)
 	@RequirePermissions('shipping.edit')
+	@Returns(AdminShippingOverview)
 	@ApiOperation({
 		operationId: 'saveShippingSettings',
 		summary: 'Save how each zone is priced and the path for orders sent abroad',
@@ -90,6 +99,7 @@ export class AdminShippingController {
 	@Post('rule-sets')
 	@HttpCode(200)
 	@RequirePermissions('shipping.create')
+	@Returns(AdminShippingRuleSetDetail)
 	@ApiOperation({ operationId: 'createShippingRuleSet', summary: 'Start a rule set: blank, or a copy of another' })
 	create(
 		@Body(new ZodValidationPipe(ShippingRuleSetCreate)) body: ShippingRuleSetCreate,
@@ -101,6 +111,7 @@ export class AdminShippingController {
 	@Post('try')
 	@HttpCode(200)
 	@RequirePermissions('shipping.index')
+	@Returns(ShippingTryResult)
 	@ApiOperation({
 		operationId: 'tryShippingRuleSet',
 		summary: 'Price rule blocks on real products without saving anything',
@@ -112,6 +123,7 @@ export class AdminShippingController {
 	@Post('try-cart')
 	@HttpCode(200)
 	@RequirePermissions('shipping.index')
+	@Returns(ShippingCartTryResult)
 	@ApiOperation({
 		operationId: 'tryShippingCart',
 		summary: 'Price a cart with the live settings, exceptions and active versions (the cart tester)',
@@ -134,6 +146,7 @@ export class AdminShippingController {
 	@Get('rule-sets/:id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('shipping.index')
+	@Returns(AdminShippingRuleSetDetail)
 	@ApiOperation({
 		operationId: 'getShippingRuleSet',
 		summary: 'One rule set with its versions, where it is used and its checks',
@@ -145,6 +158,7 @@ export class AdminShippingController {
 	@Post('rule-sets/:id')
 	@HttpCode(200)
 	@RequirePermissions('shipping.edit')
+	@Returns(AdminShippingRuleSetDetail)
 	@ApiOperation({
 		operationId: 'saveShippingRuleSet',
 		summary: 'Save the working copy; the active version keeps pricing checkout',
@@ -160,6 +174,7 @@ export class AdminShippingController {
 	@Post('rule-sets/:id/activate')
 	@HttpCode(200)
 	@RequirePermissions('shipping.edit')
+	@Returns(ShippingRuleSetActivateResult)
 	@ApiOperation({
 		operationId: 'activateShippingRuleSet',
 		summary: 'Make the saved working copy the new active version',
@@ -196,6 +211,7 @@ export class AdminShippingController {
 	@Post('exceptions')
 	@HttpCode(200)
 	@RequirePermissions('shipping.create')
+	@Returns(ShippingException)
 	@ApiOperation({ operationId: 'createShippingException', summary: 'Add a category or product exception' })
 	createException(
 		@Body(new ZodValidationPipe(ShippingExceptionWrite)) body: ShippingExceptionWrite,
@@ -207,6 +223,7 @@ export class AdminShippingController {
 	@Post('exceptions/:id')
 	@HttpCode(200)
 	@RequirePermissions('shipping.edit')
+	@Returns(ShippingException)
 	@ApiOperation({ operationId: 'updateShippingException', summary: 'Change an exception' })
 	updateException(
 		@Param('id') id: string,

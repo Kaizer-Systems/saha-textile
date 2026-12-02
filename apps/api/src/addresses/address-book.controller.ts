@@ -51,7 +51,7 @@ export class StorefrontAddressBookController {
 }
 
 /** Admin › Customers › a customer's addresses (brief ad04–ad05): the same form and rules for staff. */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Controller('admin/customers/:customerId/address-book')
 @Audience('admin')
 export class AdminCustomerAddressBookController {

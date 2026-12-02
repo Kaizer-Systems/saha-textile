@@ -111,7 +111,7 @@ export class EditLogService {
  * B7 beside the document locks: who holds a document (the holder sees a release asked of them only when it was
  * asked after they took it), and "Ask them to release it".
  */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/document-locks')
 export class DocumentLockAsksController {

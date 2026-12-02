@@ -23,7 +23,7 @@ const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.user
  * payment screen offers are open to any admin who can reach that screen. Revision 11 (L3): a store manager sees and
  * changes only the rows at their own stores.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payments)
 @Audience('admin')
 @Controller('admin/payment-methods')
 export class AdminPaymentMethodsController {

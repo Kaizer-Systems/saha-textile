@@ -14,7 +14,7 @@ import { API_TAGS } from '../openapi-tags';
 import { EWayBillActionsService } from './ewb-actions.service';
 
 /** E-way bill actions brief (approved 30 Nov 2026): Update vehicle, Extend and Cancel on an e-way bill already made. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/edocs')
 export class EWayBillActionsController {

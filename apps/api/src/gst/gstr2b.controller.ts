@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { Gstr2bService } from './gstr2b.service';
 
 /** GSTR-2B against our purchases (accounts brief G5). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/accounts/gst/2b')
 export class Gstr2bController {

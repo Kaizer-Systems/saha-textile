@@ -25,7 +25,7 @@ const range = new ZodValidationPipe(InsightQuery);
  * `insights.index`; the services also check the viewer's tabs and, for cost and books, `stock.cost`
  * and `accounts.index`. Figures change with every order, so nothing is cached.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.insights)
 @Audience('admin')
 @Controller('admin/insights')
 export class InsightsController {

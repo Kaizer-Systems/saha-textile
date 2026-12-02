@@ -17,7 +17,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PayrollService } from './payroll.service';
 
 /** Payroll (accounts brief S): employees, attendance and the monthly run. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll')
 export class PayrollController {

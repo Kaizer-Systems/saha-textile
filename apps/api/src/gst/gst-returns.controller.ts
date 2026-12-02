@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { GstReturnsService } from './gst-returns.service';
 
 /** GST returns from the books (accounts brief G3, G4). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/accounts/gst/returns')
 export class GstReturnsController {

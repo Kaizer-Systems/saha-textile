@@ -15,7 +15,7 @@ import { API_TAGS } from '../openapi-tags';
 import { InsightsStoreService } from './insights-store.service';
 
 /** Settings › Insights, day notes, saved charts and boards (Business Insights brief B1, B2, X10). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.insights)
 @Audience('admin')
 @Controller('admin/insights')
 export class InsightsStoreController {

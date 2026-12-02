@@ -14,7 +14,7 @@ import { API_TAGS } from '../openapi-tags';
 import { InvoicesService } from './invoices.service';
 
 /** An order's tax invoices and their prints (accounts brief D1; copies per Rule 48, AE5). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/orders/:id/invoices')
 export class InvoicesController {
@@ -91,7 +91,7 @@ export class InvoicesController {
 }
 
 /** A tax invoice as a document of the books (Q5): its page under Accounts shows its details, posting and checks. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/invoices')
 export class AccountsInvoicesController {

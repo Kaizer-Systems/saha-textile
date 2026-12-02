@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { SettlementsService } from './settlements.service';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/settlements')
 export class SettlementsController {

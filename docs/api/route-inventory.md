@@ -15,6 +15,7 @@ source_of_truth:
     - apps/api/src/common/public-read.ts
     - apps/api/src/auth/session.guard.ts
     - apps/api/src/common/csrf.guard.ts
+    - apps/api/src/sandbox
     - apps/api/src/accounts-templates
     - apps/api/src/addresses
     - apps/api/src/admin
@@ -103,6 +104,17 @@ The health probes need no session. The `/ops` routes are read-only and use their
 | `GET`  | `/health`       | Public  | Legacy probe; alias of `/health/live`                              |
 | `GET`  | `/ops/jobs`     | Ops key | Queue job counts for the Release Console                           |
 | `GET`  | `/ops/messages` | Ops key | Message counts for the last `hours` hours, for the Release Console |
+
+## Sandbox routes
+
+These exist only on the API sandbox (`SANDBOX_MODE=true`); the shop's API has none of them. See [API sandbox](./sandbox).
+
+| Method | Route                 | Access                                    | Purpose                                                   |
+| ------ | --------------------- | ----------------------------------------- | --------------------------------------------------------- |
+| `GET`  | `/sandbox/status`     | Public                                    | The demo roles, the outbox count and when the data resets |
+| `POST` | `/sandbox/sign-in-as` | Public                                    | Sign in as a demo role with no password, or sign out      |
+| `GET`  | `/sandbox/outbox`     | Public                                    | What the sandbox would have sent, newest first            |
+| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Put the saved demo copy back now                          |
 
 ## CSRF token
 

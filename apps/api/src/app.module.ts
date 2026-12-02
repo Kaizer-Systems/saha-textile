@@ -44,7 +44,7 @@ import { CsrfGuard } from './common/csrf.guard';
 import { RefreshReuseGuard } from './auth/refresh-reuse.guard';
 import { SessionGuard } from './auth/session.guard';
 import { CatalogModule } from './catalog/catalog.module';
-import type { AppConfig } from './config/app-config';
+import { type AppConfig, loadConfig } from './config/app-config';
 import { ConfigModule } from './config/config.module';
 import { CurrencyModule } from './currency/currency.module';
 import { FxModule } from './fx/fx.module';
@@ -62,6 +62,7 @@ import { PromotionsModule } from './promotions/promotions.module';
 import { SecurityModule } from './security/security.module';
 import { StorefrontModule } from './storefront/storefront.module';
 import { OpsModule } from './ops/ops.module';
+import { SandboxModule } from './sandbox/sandbox.module';
 
 /**
  * Composition root.
@@ -72,7 +73,7 @@ import { OpsModule } from './ops/ops.module';
  */
 @Module({})
 export class AppModule {
-	static forRoot(config?: AppConfig): DynamicModule {
+	static forRoot(config: AppConfig = loadConfig()): DynamicModule {
 		return {
 			module: AppModule,
 			imports: [
@@ -132,6 +133,9 @@ export class AppModule {
 				DeliveryBillsModule,
 				LanguagesModule,
 				OpsModule,
+				// The API sandbox's own routes exist only in sandbox mode (portal brief A5).
+				// (`?.`: a caller may compose the app from a partial configuration, as tests do.)
+				...(config.sandbox?.enabled ? [SandboxModule] : []),
 			],
 			providers: [
 				// Ordered deliberately, and the order is itself a security property.

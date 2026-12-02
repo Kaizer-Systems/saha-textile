@@ -6,12 +6,16 @@ import {
 	PurchaseOrderListQuery,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	PurchaseOrderListResponse,
+	PurchaseOrder,
+	PurchaseEntryWrite,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseItemsService } from './purchase-items.service';
 import { PurchaseOrdersService } from './purchase-orders.service';
@@ -30,6 +34,7 @@ export class PurchaseOrdersController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.index')
+	@Returns(PurchaseOrderListResponse)
 	@ApiOperation({ operationId: 'listPurchaseOrders', summary: 'Orders with late badges and filter counts' })
 	list(@Query(new ZodValidationPipe(PurchaseOrderListQuery)) query: PurchaseOrderListQuery) {
 		return this.orders.list(query);
@@ -49,6 +54,7 @@ export class PurchaseOrdersController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_order.index')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'getPurchaseOrder', summary: 'One order: ordered, received and still to come' })
 	get(@Param('id') id: string) {
 		return this.orders.get(id);
@@ -65,6 +71,7 @@ export class PurchaseOrdersController {
 	@Get(':id/receive-draft')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.create')
+	@Returns(PurchaseEntryWrite)
 	@ApiOperation({
 		operationId: 'purchaseOrderReceiveDraft',
 		summary: 'A purchase entry filled with what is still to come',
@@ -88,6 +95,7 @@ export class PurchaseOrdersController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'createPurchaseOrder', summary: 'A new draft order with its number' })
 	create(
 		@Body(new ZodValidationPipe(PurchaseOrderWrite)) body: PurchaseOrderWrite,
@@ -98,6 +106,7 @@ export class PurchaseOrdersController {
 
 	@Put(':id')
 	@RequirePermissions('purchase_order.create')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'updatePurchaseOrder', summary: 'Change a draft order' })
 	update(
 		@Param('id') id: string,
@@ -118,6 +127,7 @@ export class PurchaseOrdersController {
 	@Post(':id/copy')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'copyPurchaseOrder', summary: 'Copy as a new draft' })
 	copy(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.orders.copy(id, actorOf(principal));
@@ -126,6 +136,7 @@ export class PurchaseOrdersController {
 	@Post(':id/send')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.send')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'sendPurchaseOrder', summary: 'Email with the PDF, or mark sent after a download' })
 	send(
 		@Param('id') id: string,
@@ -138,6 +149,7 @@ export class PurchaseOrdersController {
 	@Post(':id/close')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.cancel')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'closePurchaseOrderShort', summary: 'Close with what is short' })
 	close(
 		@Param('id') id: string,
@@ -150,6 +162,7 @@ export class PurchaseOrdersController {
 	@Post(':id/cancel')
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.cancel')
+	@Returns(PurchaseOrder)
 	@ApiOperation({ operationId: 'cancelPurchaseOrder', summary: 'Cancel before anything is received' })
 	cancel(
 		@Param('id') id: string,

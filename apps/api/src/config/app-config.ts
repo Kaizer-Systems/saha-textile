@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { DEPLOY_ENVS, DeploymentConfigError, deploymentHardeningProblems } from './deployment-hardening';
+import { SandboxConfigError, sandboxModeProblems } from './sandbox-mode';
 
 /**
  * Parses 'true'/'false' env strings into a real boolean.
@@ -310,6 +311,22 @@ const ConfigSchema = z.object({
 	 */
 	ops: z.object({ token: z.string().min(1).optional(), msg91ReceiptToken: z.string().min(1).optional() }).default({}),
 	/**
+	 * The API sandbox (portal brief A5, sandbox brief S1–S7): this process is the separate copy of the
+	 * API the portal's reference sends to, on demo data. `enabled` (SANDBOX_MODE=true) adds the
+	 * sign-in-as, outbox and reset routes and swaps every outside service for the outbox; it refuses to
+	 * start unless the database's name ends in `_sandbox` (`sandbox/sandbox-mode.ts`). `snapshotFile`
+	 * (SANDBOX_SNAPSHOT_FILE) is the saved demo copy a reset puts back.
+	 */
+	sandbox: z
+		.object({
+			enabled: z
+				.enum(['true', 'false'])
+				.default('false')
+				.transform((value) => value === 'true'),
+			snapshotFile: z.string().min(1).optional(),
+		})
+		.default({ enabled: false }),
+	/**
 	 * Redis, used solely as the BullMQ broker for media derivative and transcode jobs.
 	 *
 	 * Not a cache and not a session store — sessions live in Mongo and are cookie-bound, so
@@ -509,6 +526,9 @@ export const APP_CONFIG = Symbol('APP_CONFIG');
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 	const config = parseConfig(env);
+	// Before the deployment rules, and on every machine: a sandbox that could reach live data never starts.
+	const sandbox = sandboxModeProblems(config, env);
+	if (sandbox.length > 0) throw new SandboxConfigError(sandbox);
 	const problems = deploymentHardeningProblems(config, env);
 	if (problems.length > 0) throw new DeploymentConfigError(problems);
 	return config;
@@ -611,6 +631,7 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 		fx: { exchangeRateApiKey: env.EXCHANGERATE_API_KEY || undefined },
 		geo: { dataDir: env.GEO_DATA_DIR || undefined },
 		ops: { token: env.OPS_TOKEN || undefined, msg91ReceiptToken: env.MSG91_RECEIPT_TOKEN || undefined },
+		sandbox: { enabled: env.SANDBOX_MODE || undefined, snapshotFile: env.SANDBOX_SNAPSHOT_FILE || undefined },
 		documents: {
 			chromiumChannel: env.PDF_CHROMIUM_CHANNEL || undefined,
 			chromiumExecutable: env.PDF_CHROMIUM_EXECUTABLE || undefined,

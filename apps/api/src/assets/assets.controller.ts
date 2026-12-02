@@ -18,7 +18,7 @@ import { AssetsService } from './assets.service';
 import { RecurringService } from './recurring.service';
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/assets')
 export class AssetsController {

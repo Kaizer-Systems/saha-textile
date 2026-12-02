@@ -21,11 +21,22 @@ import {
 	StockHoldListQuery,
 	StockListQuery,
 	ValuationQuery,
+	StockListResponse,
+	StockVariantDetail,
+	AdjustmentPreview,
+	AdjustmentResult,
+	AdjustmentRequest,
+	StockCount,
+	OpeningStockCheckResult,
+	InventorySettingsView,
+	ShopDetailsView,
+	ShopDetailsImpact,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
@@ -49,6 +60,7 @@ export class StockController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
+	@Returns(StockListResponse)
 	@ApiOperation({ operationId: 'listStock', summary: 'All stock with tiles; value only with stock.cost' })
 	list(
 		@Query(new ZodValidationPipe(StockListQuery)) query: StockListQuery,
@@ -88,6 +100,7 @@ export class StockController {
 	@Get('items/:variantId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
+	@Returns(StockVariantDetail)
 	@ApiOperation({ operationId: 'stockItemDetail', summary: 'Stock history and cost layers of one item' })
 	detail(
 		@Param('variantId') variantId: string,
@@ -108,6 +121,7 @@ export class StockController {
 	@Post('adjustments/preview')
 	@HttpCode(200)
 	@RequirePermissions('stock.index')
+	@Returns(AdjustmentPreview)
 	@ApiOperation({
 		operationId: 'previewStockAdjustment',
 		summary: 'What a change would do, whether it waits for approval, and why not',
@@ -122,6 +136,7 @@ export class StockController {
 	@Post('adjustments')
 	@HttpCode(200)
 	@RequirePermissions('stock.adjust')
+	@Returns(AdjustmentResult)
 	@ApiOperation({ operationId: 'adjustStock', summary: 'Write off or add: applies for approvers, else a request' })
 	adjust(
 		@Body(new ZodValidationPipe(StockAdjustmentWrite)) body: StockAdjustmentWrite,
@@ -136,6 +151,7 @@ export class StockController {
 	@Post('holds')
 	@HttpCode(200)
 	@RequirePermissions('stock.hold')
+	@Returns(AdjustmentResult)
 	@ApiOperation({ operationId: 'holdStock', summary: 'Move to held or release; never needs approval' })
 	hold(
 		@Body(new ZodValidationPipe(StockAdjustmentWrite)) body: StockAdjustmentWrite,
@@ -164,6 +180,7 @@ export class StockController {
 	@Post('approvals/:id/approve')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
+	@Returns(AdjustmentRequest)
 	@ApiOperation({ operationId: 'approveStockRequest', summary: 'Approve; nobody decides their own request' })
 	approve(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.approvals.approve(id, principal);
@@ -172,6 +189,7 @@ export class StockController {
 	@Post('approvals/:id/reject')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
+	@Returns(AdjustmentRequest)
 	@ApiOperation({ operationId: 'rejectStockRequest', summary: 'Reject with a reason the requester sees' })
 	reject(
 		@Param('id') id: string,
@@ -200,6 +218,7 @@ export class StockCountsController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock_count.count')
+	@Returns(StockCount)
 	@ApiOperation({
 		operationId: 'getStockCount',
 		summary: 'One count; a blind count hides expected figures from counters',
@@ -211,6 +230,7 @@ export class StockCountsController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('stock_count.create')
+	@Returns(StockCount)
 	@ApiOperation({ operationId: 'startStockCount', summary: 'Start a count; the shop keeps selling' })
 	start(
 		@Body(new ZodValidationPipe(StockCountStart)) body: StockCountStart,
@@ -222,6 +242,7 @@ export class StockCountsController {
 	@Post(':id/entries')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.count')
+	@Returns(StockCount)
 	@ApiOperation({ operationId: 'enterStockCount', summary: 'Counted figures from one phone or screen' })
 	enter(
 		@Param('id') id: string,
@@ -234,6 +255,7 @@ export class StockCountsController {
 	@Post(':id/finish')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
+	@Returns(StockCount)
 	@ApiOperation({ operationId: 'finishStockCount', summary: 'Counting done; the count goes to review' })
 	finish(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.counts.finish(id, actorOf(principal));
@@ -242,6 +264,7 @@ export class StockCountsController {
 	@Post(':id/recount')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
+	@Returns(StockCount)
 	@ApiOperation({ operationId: 'recountStockCount', summary: 'Send differing lines back to the counters' })
 	recount(
 		@Param('id') id: string,
@@ -254,6 +277,7 @@ export class StockCountsController {
 	@Post(':id/post')
 	@HttpCode(200)
 	@RequirePermissions('stock_count.post')
+	@Returns(StockCount)
 	@ApiOperation({ operationId: 'postStockCount', summary: 'Post the differences, or send them for approval' })
 	post(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.counts.post(id, principal);
@@ -278,6 +302,7 @@ export class OpeningStockController {
 	@Post('check')
 	@HttpCode(200)
 	@RequirePermissions('stock.opening')
+	@Returns(OpeningStockCheckResult)
 	@ApiOperation({ operationId: 'checkOpeningStock', summary: 'Ready, cost missing, unknown SKU, already has stock' })
 	check(@Body(new ZodValidationPipe(OpeningStockCheck)) body: OpeningStockCheck) {
 		return this.opening.check(body.rows);
@@ -375,6 +400,7 @@ export class InventorySettingsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
+	@Returns(InventorySettingsView)
 	@ApiOperation({ operationId: 'getInventorySettings', summary: 'Purchases and stock settings' })
 	get(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.settings.view(principal?.role === 'admin');
@@ -383,6 +409,7 @@ export class InventorySettingsController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
+	@Returns(InventorySettingsView)
 	@ApiOperation({ operationId: 'saveInventorySettings', summary: 'Save; every change is audited' })
 	async save(
 		@Body(new ZodValidationPipe(InventorySettingsWrite)) body: InventorySettingsWrite,
@@ -394,7 +421,7 @@ export class InventorySettingsController {
 }
 
 /** Settings › Shop details (X04–X04D, R3-1): read with Settings access, changed with Edit shop details. */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/settings/shop-details')
 export class ShopDetailsController {
@@ -403,6 +430,7 @@ export class ShopDetailsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
+	@Returns(ShopDetailsView)
 	@ApiOperation({ operationId: 'getShopDetails', summary: "The shop's name, GSTIN and address on documents" })
 	get(@Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.shop.view(canEditShop(principal));
@@ -411,6 +439,7 @@ export class ShopDetailsController {
 	@Get('impact')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('shop_details.edit')
+	@Returns(ShopDetailsImpact)
 	@ApiOperation({ operationId: 'shopDetailsImpact', summary: 'What a new GSTIN changes: State and suppliers' })
 	impact(@Query('gstin') gstin: string | undefined) {
 		return this.shop.impact(gstin ?? '');
@@ -422,6 +451,7 @@ export class ShopDetailsController {
 	 */
 	@Put()
 	@RequirePermissions('setting.index')
+	@Returns(ShopDetailsView)
 	@ApiOperation({ operationId: 'saveShopDetails', summary: 'Save; every change is audited with old and new values' })
 	async save(
 		@Body(new ZodValidationPipe(ShopDetailsWrite)) body: ShopDetailsWrite,

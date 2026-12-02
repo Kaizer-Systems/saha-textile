@@ -230,7 +230,7 @@ export class BooksImportService {
 }
 
 /** Accounts › Import (I1). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/import')
 export class BooksImportController {

@@ -9,7 +9,7 @@ import { API_TAGS } from '../openapi-tags';
 import { PaypalRefundsService } from './paypal-refunds.service';
 
 /** "Refunded in PayPal" (wallet brief W11): staff record a refund made inside PayPal, for the books only. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payments)
 @Audience('admin')
 @Controller('admin/orders')
 export class PaypalRefundsController {

@@ -14,7 +14,7 @@ import {
 	Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdjustmentReverseWrite, type AdjustmentDetail, type AdjustmentRequest } from '@saha-textile/contracts';
+import { AdjustmentReverseWrite, AdjustmentDetail, AdjustmentRequest } from '@saha-textile/contracts';
 import {
 	StockMovementRefusedError,
 	formatQuantity,
@@ -26,6 +26,7 @@ import type { FastifyReply } from 'fastify';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import type { DocumentData } from '../documents/document-data';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { previewDocument } from '../documents/document-previews';
@@ -257,7 +258,7 @@ export class StockAdjustmentPages {
 	}
 }
 
-@ApiTags(API_TAGS.purchases)
+@ApiTags(API_TAGS.stock)
 @Audience('admin')
 @Controller('admin/stock/adjustments')
 export class StockAdjustmentPagesController {
@@ -266,6 +267,7 @@ export class StockAdjustmentPagesController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
+	@Returns(AdjustmentDetail)
 	@ApiOperation({
 		operationId: 'stockAdjustmentDetail',
 		summary: 'A posted stock adjustment and what it changed (E3)',
@@ -277,6 +279,7 @@ export class StockAdjustmentPagesController {
 	@Post(':id/reverse')
 	@HttpCode(200)
 	@RequirePermissions('stock.approve')
+	@Returns(AdjustmentRequest)
 	@ApiOperation({
 		operationId: 'reverseStockAdjustment',
 		summary: 'Super admin: the opposite adjustment and a reversing voucher; the original is marked reversed (E3)',

@@ -6,11 +6,17 @@ import {
 	LocationChipWrite,
 	LocationStockHereQuery,
 	LocationWrite,
+	LocationPage,
+	LocationStockHere,
+	Location,
+	AdminUserLocations,
+	LocationChip,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { LocationsService } from './locations.service';
 
@@ -37,6 +43,7 @@ export class LocationsController {
 	@Get(':id/page')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
+	@Returns(LocationPage)
 	@ApiOperation({
 		operationId: 'locationPage',
 		summary: "A location's page: its figures, people, open orders and transfers (K3)",
@@ -48,6 +55,7 @@ export class LocationsController {
 	@Get(':id/stock')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
+	@Returns(LocationStockHere)
 	@ApiOperation({ operationId: 'locationStockHere', summary: 'The items held at a location, with their cost (K3)' })
 	stock(
 		@Param('id') id: string,
@@ -59,6 +67,7 @@ export class LocationsController {
 
 	@Post()
 	@RequirePermissions('location.edit')
+	@Returns(Location, 201)
 	@ApiOperation({ operationId: 'createLocation', summary: 'Add a warehouse, store or office' })
 	create(
 		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
@@ -69,6 +78,7 @@ export class LocationsController {
 
 	@Put(':id')
 	@RequirePermissions('location.edit')
+	@Returns(Location)
 	@ApiOperation({ operationId: 'saveLocation', summary: 'Save a location over the copy read' })
 	save(
 		@Param('id') id: string,
@@ -81,6 +91,7 @@ export class LocationsController {
 	@Post(':id/active')
 	@HttpCode(200)
 	@RequirePermissions('location.edit')
+	@Returns(Location)
 	@ApiOperation({
 		operationId: 'setLocationActive',
 		summary: 'Switch a location off or on (never deleted once used)',
@@ -96,6 +107,7 @@ export class LocationsController {
 	@Get('users/:userId')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('setting.index')
+	@Returns(AdminUserLocations)
 	@ApiOperation({ operationId: 'userLocations', summary: 'Where an admin user works (L1)' })
 	adminUserLocations(@Param('userId') userId: string) {
 		return this.locations.adminUserLocations(userId);
@@ -103,6 +115,7 @@ export class LocationsController {
 
 	@Put('users/:userId')
 	@RequirePermissions('location.edit')
+	@Returns(AdminUserLocations)
 	@ApiOperation({
 		operationId: 'saveUserLocations',
 		summary: 'Set where an admin user works, their home, may switch, may see all',
@@ -124,6 +137,7 @@ export class MyLocationController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
+	@Returns(LocationChip)
 	@ApiOperation({
 		operationId: 'myLocation',
 		summary: 'The location chip: current location, choices, may switch, may see all',
@@ -133,6 +147,7 @@ export class MyLocationController {
 	}
 
 	@Put()
+	@Returns(LocationChip)
 	@ApiOperation({
 		operationId: 'switchMyLocation',
 		summary: 'Move the chip to one location, or all (null) when allowed',

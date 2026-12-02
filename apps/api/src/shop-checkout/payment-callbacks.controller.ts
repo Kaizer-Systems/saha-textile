@@ -24,7 +24,7 @@ const headerMap = (request: FastifyRequest): Record<string, string | undefined> 
  * - `POST /payments/ccavenue/notify`: CCAvenue's "Order status echo URL" (Dynamic Event Notification).
  * - `POST /payments/paypal/webhook`: PayPal's webhook, checked with `PAYPAL_WEBHOOK_ID`.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payments)
 @Controller('payments')
 export class PaymentCallbacksController {
 	constructor(private readonly payments: ShopPaymentsService) {}

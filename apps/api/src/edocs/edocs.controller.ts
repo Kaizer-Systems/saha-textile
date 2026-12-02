@@ -18,7 +18,7 @@ import { EDocsService } from './edocs.service';
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
 /** Settings › E-invoice and e-way bill, keys and Test, the lists and the activity log (accounts brief addendum 2). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/edocs')
 export class EDocsController {

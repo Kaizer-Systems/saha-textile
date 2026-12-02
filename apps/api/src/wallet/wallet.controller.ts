@@ -30,7 +30,7 @@ export class StorefrontWalletController {
 }
 
 /** A customer's wallet on their admin page: read only; it moves only through refunds and orders. */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/customers')
 export class AdminWalletController {
@@ -55,7 +55,7 @@ export class AdminWalletController {
  * A business account's wallet on its admin page (developer, 30 Nov 2026: the wallet belongs to the customer account, a
  * person or a business): read only, like a person's. Refunds of the business's PayPal-paid orders fill it.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/businesses')
 export class AdminBusinessWalletController {
@@ -80,7 +80,7 @@ export class AdminBusinessWalletController {
  * Wallet brief W12: an order's own wallet entries (refunds into the wallet and its share spent on the order), for the
  * order's Payments card. Read only.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/orders')
 export class AdminOrderWalletController {

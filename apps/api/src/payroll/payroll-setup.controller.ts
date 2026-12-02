@@ -24,7 +24,7 @@ import { PayrollRulesService } from './payroll-rules.service';
 import { SalaryTemplatesService } from './salary-templates.service';
 
 /** Payroll rules (S1), schemes (S2), structure templates (S4), payslips (S6), statutory returns (S7), advances (S9). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll')
 export class PayrollSetupController {

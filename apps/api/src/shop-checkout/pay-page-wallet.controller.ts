@@ -11,7 +11,7 @@ import { PayPageWalletService } from './pay-page-wallet.service';
  * The pay page's wallet step (delivery charges brief Q7): the link is the key, as for the pay page itself
  * (sahatextile.com/pay/<token>); the wallet it shows can only pay that same customer's order.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.checkout)
 @Controller('storefront/pay')
 export class PayPageWalletController {
 	constructor(private readonly wallet: PayPageWalletService) {}

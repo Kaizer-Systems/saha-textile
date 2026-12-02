@@ -8,7 +8,7 @@ import { API_TAGS } from '../openapi-tags';
 import { GstByMonthService } from './gst-by-month.service';
 
 /** Brief 26 B11: input and output tax by month for a GSTIN. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.gst)
 @Audience('admin')
 @Controller('admin/accounts/gst/by-month')
 export class GstByMonthController {

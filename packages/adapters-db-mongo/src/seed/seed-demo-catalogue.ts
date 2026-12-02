@@ -42,7 +42,8 @@ const dataFile = (name: string): { data: unknown[] } =>
 
 /** Refuses any database but a local one, or a throwaway test-run database (`…_e2e`: browser tests, the accounts run). */
 export function assertLocalDatabase(name: string | undefined): string {
-	if (!name || !(name.toLowerCase().includes('local') || /^saha_textile_[a-z0-9_]*e2e$/.test(name))) {
+	// A local database, a throwaway e2e one, or the API sandbox's demo database (portal brief A5).
+	if (!name || !(name.toLowerCase().includes('local') || /^saha_textile_[a-z0-9_]*(e2e|sandbox)$/.test(name))) {
 		throw new Error(`Refusing to seed catalogue into "${name ?? ''}". The database name must contain "local".`);
 	}
 	return name;

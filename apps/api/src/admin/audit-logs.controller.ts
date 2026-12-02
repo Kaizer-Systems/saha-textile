@@ -30,7 +30,7 @@ import { AuditLogsService } from './audit-logs.service';
  * what enforces the 200-row page cap: there is no way to phrase an unbounded export of the
  * security trail through this endpoint.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/audit-logs')
 export class AuditLogsController {

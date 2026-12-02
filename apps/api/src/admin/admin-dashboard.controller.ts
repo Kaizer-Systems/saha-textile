@@ -25,7 +25,7 @@ import { AdminDashboardService } from './admin-dashboard.service';
  * widget gets a `403` here, whatever the screen shows. Hiding the widget is convenience; this
  * is the control. The figures change with every order, so nothing is cached.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.insights)
 @Audience('admin')
 @Controller('admin/dashboard')
 export class AdminDashboardController {

@@ -178,7 +178,7 @@ export class BooksExportService {
 }
 
 /** Accounts › Import › Export the books (W4). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/export')
 export class BooksExportController {

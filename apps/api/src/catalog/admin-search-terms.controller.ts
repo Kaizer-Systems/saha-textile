@@ -84,7 +84,7 @@ export class AdminSearchTermsController {
 }
 
 /** Store front › Storefront settings. One route per group; Search is the first. */
-@ApiTags(API_TAGS.catalog)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/storefront-settings')
 export class AdminStorefrontSettingsController {

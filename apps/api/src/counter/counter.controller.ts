@@ -20,7 +20,7 @@ import { CounterSummaryService } from './counter-summary.service';
 import { CounterSalesService } from './counter-sales.service';
 
 /** Counter mode (accounts brief P): a sale over a store's counter, invoiced and paid at once. */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.orders)
 @Audience('admin')
 @Controller('admin/counter')
 export class CounterController {

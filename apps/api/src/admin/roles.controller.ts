@@ -43,7 +43,7 @@ import { RolesService } from './roles.service';
  * holders. That belongs in the service rather than here: the controller's job is to say who
  * may call, not to know what a change implies.
  */
-@ApiTags(API_TAGS.auth)
+@ApiTags(API_TAGS.staff)
 @Audience('admin')
 @Controller('admin/roles')
 export class RolesController {

@@ -6,11 +6,14 @@ import {
 	PurchaseReturnSettle,
 	PurchaseReturnWrite,
 	ReturnableQuery,
+	PurchaseReturnListResponse,
+	PurchaseReturn,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseReturnsService } from './purchase-returns.service';
 import { actorOf } from './purchasing-support';
@@ -25,6 +28,7 @@ export class PurchaseReturnsController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
+	@Returns(PurchaseReturnListResponse)
 	@ApiOperation({
 		operationId: 'listPurchaseReturns',
 		summary: 'Returns and debit notes, drafts made by the goods check included',
@@ -55,6 +59,7 @@ export class PurchaseReturnsController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase_return.index')
+	@Returns(PurchaseReturn)
 	@ApiOperation({ operationId: 'getPurchaseReturn', summary: 'One return' })
 	get(@Param('id') id: string) {
 		return this.returns.get(id);
@@ -71,6 +76,7 @@ export class PurchaseReturnsController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.create')
+	@Returns(PurchaseReturn)
 	@ApiOperation({
 		operationId: 'createPurchaseReturn',
 		summary: 'A return draft from a posted entry; quantities are capped',
@@ -84,6 +90,7 @@ export class PurchaseReturnsController {
 
 	@Put(':id')
 	@RequirePermissions('purchase_return.create')
+	@Returns(PurchaseReturn)
 	@ApiOperation({ operationId: 'updatePurchaseReturn', summary: 'Change a draft return' })
 	update(
 		@Param('id') id: string,
@@ -104,6 +111,7 @@ export class PurchaseReturnsController {
 	@Post(':id/send')
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.send')
+	@Returns(PurchaseReturn)
 	@ApiOperation({
 		operationId: 'sendPurchaseReturn',
 		summary: 'Number the debit note, take goods out of stock; never twice',
@@ -119,6 +127,7 @@ export class PurchaseReturnsController {
 	@Post(':id/settle')
 	@HttpCode(200)
 	@RequirePermissions('purchase_return.settle')
+	@Returns(PurchaseReturn)
 	@ApiOperation({
 		operationId: 'settlePurchaseReturn',
 		summary: 'Credit note, refund, later bill or written off; part settlements stay open',

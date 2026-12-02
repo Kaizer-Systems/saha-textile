@@ -54,7 +54,7 @@ export class MoneyLandingService {
 	}
 }
 
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/money-landing')
 export class MoneyLandingController {

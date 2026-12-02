@@ -15,11 +15,15 @@ import {
 	SupplierPaymentReverse,
 	SupplierPaymentWrite,
 	VariantGridQuery,
+	PurchaseImportResult,
+	PurchaseEntryListResponse,
+	PurchaseEntry,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { PurchaseEntriesService } from './purchase-entries.service';
 import { PurchaseItemsService } from './purchase-items.service';
@@ -71,6 +75,7 @@ export class PurchaseItemsController {
 	@Post('import')
 	@HttpCode(200)
 	@RequirePermissions('purchase.create')
+	@Returns(PurchaseImportResult)
 	@ApiOperation({
 		operationId: 'matchPurchaseImport',
 		summary: "Match a supplier spreadsheet's rows; only clean rows are ready",
@@ -115,6 +120,7 @@ export class PurchaseEntriesController {
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
+	@Returns(PurchaseEntryListResponse)
 	@ApiOperation({
 		operationId: 'listPurchaseEntries',
 		summary: 'Entries with stock and payment status, and the tiles',
@@ -137,6 +143,7 @@ export class PurchaseEntriesController {
 	@Get(':id')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('purchase.index')
+	@Returns(PurchaseEntry)
 	@ApiOperation({ operationId: 'getPurchaseEntry', summary: 'One entry; cost and margin only with stock.cost' })
 	get(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
 		return this.entries.get(id, principal);
@@ -145,6 +152,7 @@ export class PurchaseEntriesController {
 	@Post()
 	@HttpCode(200)
 	@RequirePermissions('purchase.create')
+	@Returns(PurchaseEntry)
 	@ApiOperation({ operationId: 'createPurchaseEntry', summary: 'Save a new draft; the same bill twice is refused' })
 	create(
 		@Body(new ZodValidationPipe(PurchaseEntryWrite)) body: PurchaseEntryWrite,
@@ -155,6 +163,7 @@ export class PurchaseEntriesController {
 
 	@Put(':id')
 	@RequirePermissions('purchase.create')
+	@Returns(PurchaseEntry)
 	@ApiOperation({
 		operationId: 'updatePurchaseEntry',
 		summary: 'Save a draft; a stale copy is refused with who changed it',
@@ -236,6 +245,7 @@ export class PurchaseEntriesController {
 	@Post(':id/payments')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
+	@Returns(PurchaseEntry)
 	@ApiOperation({ operationId: 'recordPurchasePayment', summary: 'Record a full or part payment' })
 	recordPayment(
 		@Param('id') id: string,
@@ -248,6 +258,7 @@ export class PurchaseEntriesController {
 	@Post(':id/payments/:paymentId/reverse')
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
+	@Returns(PurchaseEntry)
 	@ApiOperation({ operationId: 'reversePurchasePayment', summary: 'Reverse a payment with a reason' })
 	reversePayment(
 		@Param('id') id: string,

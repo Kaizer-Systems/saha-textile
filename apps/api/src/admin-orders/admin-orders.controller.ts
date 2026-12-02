@@ -493,7 +493,7 @@ export class AdminOrdersController {
 }
 
 /** Try it on the coupon builder (cp02): an unsaved coupon on a real cart at shop prices. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.promotions)
 @Audience('admin')
 @Controller('admin/coupons')
 export class AdminCouponTryController {
@@ -515,7 +515,7 @@ export class AdminCouponTryController {
  * A business's receipts on account (brief bz06), here because a receipt settles orders: the open
  * orders it can pay (oldest first) and recording it with its split.
  */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/businesses')
 export class AdminBusinessReceiptsController {
@@ -547,7 +547,7 @@ export class AdminBusinessReceiptsController {
 }
 
 /** A business's delivery addresses (bz02), checked against the country rules like a customer's. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/businesses')
 export class AdminBusinessAddressesController {

@@ -18,7 +18,7 @@ import { AccountsTemplatesService } from './accounts-templates.service';
  * Settings › Accounts templates (accounts templates AT2, AT3): the library, read with accounts.index; New template, Import,
  * Save draft and Publish with accounts_template.edit.
  */
-@ApiTags(API_TAGS.stock)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/templates')
 export class AccountsTemplatesController {

@@ -73,8 +73,9 @@ const mongoHost = (process.env['MONGODB_HOST'] || '127.0.0.1').toLowerCase();
 if (!['127.0.0.1', 'localhost', '::1', '0.0.0.0'].includes(mongoHost))
 	throw new Error(`Refused: MONGODB_HOST=${mongoHost} is not a loopback host.`);
 const config = loadConfig();
-if (!/_local$/.test(process.env['MONGODB_DB_NAME'] ?? ''))
-	throw new Error('Refusing: MONGODB_DB_NAME must end in _local.');
+// A local database, or the API sandbox's demo database being built (portal brief A5).
+if (!/_(local|sandbox)$/.test(process.env['MONGODB_DB_NAME'] ?? ''))
+	throw new Error('Refusing: MONGODB_DB_NAME must end in _local (or _sandbox, for the API sandbox).');
 const { key, secret, bucket, region, endpoint, cdnUrl } = config.spaces;
 if (!key || !secret || !bucket) throw new Error('Spaces credentials are required');
 

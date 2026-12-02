@@ -18,7 +18,7 @@ import { API_TAGS } from '../openapi-tags';
 import { TdsService } from './tds.service';
 
 /** Accounts › TDS payable (brief 26 B3) and the pay pop-ups' TDS block (B2). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.accounts)
 @Audience('admin')
 @Controller('admin/accounts/tds')
 export class TdsController {

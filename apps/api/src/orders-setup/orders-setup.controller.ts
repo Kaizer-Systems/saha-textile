@@ -56,7 +56,7 @@ const has = (principal: AuthenticatedPrincipal | undefined, code: string) =>
 	principal?.permissions?.includes(code) ?? false;
 
 /** Admin › Coupons (brief cp01–cp05; owner 2026-11-20: ticks, bulk Delete / Turn on / Turn off, row switch). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.promotions)
 @Audience('admin')
 @Controller('admin/coupons')
 export class AdminCouponsController {
@@ -140,7 +140,7 @@ export class AdminCouponsController {
 }
 
 /** Customers › Zones (`DEC-B2B-ZONES`). */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.shipping)
 @Audience('admin')
 @Controller('admin/zones')
 export class AdminZonesController {
@@ -229,7 +229,7 @@ export class AdminZonesController {
 }
 
 /** Settings › Orders: named order settings and document number formats. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.settings)
 @Audience('admin')
 @Controller('admin/order-settings')
 export class AdminOrderSettingsController {
@@ -278,7 +278,7 @@ export class AdminOrderSettingsController {
 }
 
 /** Customers › Businesses (brief bz01–bz06, so01–so04): customers and suppliers in one record, two accounts. */
-@ApiTags(API_TAGS.orders)
+@ApiTags(API_TAGS.customers)
 @Audience('admin')
 @Controller('admin/businesses')
 export class AdminBusinessesController {

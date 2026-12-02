@@ -7,6 +7,7 @@ import { seedLegalPages } from '../migrations/legal-pages';
 import { setOwnerOrderNumberFormat } from '../migrations/order-number-format';
 import { prepareOrdersBusinessesAndZones } from '../migrations/orders-businesses-zones';
 import { giveMailboxAccessRights } from '../migrations/mailbox-rights';
+import { upgradeDocumentFormatsForSignatures } from '../migrations/document-formats-signatures';
 import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fields';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
 import {
@@ -169,5 +170,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			"Wallet brief P1, P2 (approved 29 and 30 Nov 2026): the refund page and the shipping page's part for orders abroad say how refunds work now, PayPal-paid orders back to the wallet with the 6% mark-up kept on a cancel by choice; a page staff have edited is left as they wrote it",
 		half: 'expand',
 		up: () => updateWalletRefundPolicy(),
+	},
+	{
+		id: '0020-document-formats-signatures',
+		description:
+			'Payroll documents brief (approved 2 Dec 2026): saved document formats gain the heading’s phone and email ticks, the payslip’s income tax rows, the computer-made line, the letter’s own words and the return note’s signature block',
+		half: 'expand',
+		up: () => upgradeDocumentFormatsForSignatures(),
 	},
 ];

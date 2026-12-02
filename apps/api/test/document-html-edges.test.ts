@@ -145,9 +145,10 @@ describe('document blocks, edges', () => {
 		expect(html).toContain('<span class="dz-label">Note</span><div>Line one<br>Line two</div>');
 	});
 
-	it('prints the footer without the format name when the block leaves it out', () => {
+	it('prints the footer without the format name when the block leaves it out, and no computer-made sentence', () => {
 		const html = page([block('footer', [])]);
-		expect(html).toContain('<footer class="dz-foot"><span>This is a computer-generated document.</span></footer>');
+		// PD-D10 (approved 2 Dec 2026): that line is the signature block's own now.
+		expect(html).toContain('<footer class="dz-foot"></footer>');
 	});
 
 	it('names the format alone in the footer of a document with no number (a revision letter, Form 16)', () => {

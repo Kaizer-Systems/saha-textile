@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
@@ -13,6 +13,7 @@ import { DocumentFormatService } from '@data-access/services/document-format.ser
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { DOCUMENT_FORMATS_QUERY_KEY } from '../document-formats';
+import { SignaturePanel } from './signature-panel';
 
 import type {
 	DocumentBlock,
@@ -45,7 +46,7 @@ function nextTextId(blocks: readonly DocumentBlock[]): string {
 	selector: 'app-format-builder',
 	templateUrl: './format-builder.html',
 	styleUrls: ['./format-builder.scss'],
-	imports: [RouterLink, TranslocoModule, FormsModule, CdkDropList, CdkDrag, CdkDragHandle],
+	imports: [RouterLink, TranslocoModule, FormsModule, CdkDropList, CdkDrag, CdkDragHandle, SignaturePanel],
 })
 export class FormatBuilder {
 	private readonly route = inject(ActivatedRoute);
@@ -80,6 +81,8 @@ export class FormatBuilder {
 	readonly preview = signal<SafeHtml | null>(null);
 	readonly previewError = signal(false);
 	readonly problems = signal<string[]>([]);
+	/** The heading's name on the page, for the picker's "For K.R. Marketing" (PD6). */
+	readonly sellerName = signal('');
 
 	readonly spec = computed<DocumentSpec | null>(() => {
 		const doc = this.format()?.doc;
@@ -91,6 +94,10 @@ export class FormatBuilder {
 	});
 	/** Documents that print sets as a tree get the Sets and Text sizes settings (F05). */
 	readonly treeDoc = computed(() => this.spec()?.tree === true);
+	/** PD6: the computer-made line's words when the format leaves them empty. */
+	readonly computerMadeLine = computed(() => this.spec()?.computerMadeLine ?? '');
+	/** PD5: a payroll document's email starts as accounts@ the shop's domain, for staff. */
+	readonly staffDoc = computed(() => this.spec()?.group === 'payroll');
 	readonly selected = computed(() => this.blocks().find((block) => block.id === this.selectedId()) ?? null);
 	readonly selectedSpec = computed(() => this.specOf(this.selected()));
 	/** The document's blocks this layout doesn't hold yet (a blank start), offered to add back. */
@@ -105,6 +112,11 @@ export class FormatBuilder {
 		effect(() => {
 			const id = this.formatId();
 			if (id) void this.load(id);
+		});
+		// Revision 6: the page outlines the chosen signature block's box, so a new choice redraws it.
+		effect(() => {
+			this.selectedId();
+			untracked(() => this.format() && this.redraw(150));
 		});
 		this.destroyRef.onDestroy(() => this.previewTimer && clearTimeout(this.previewTimer));
 	}
@@ -170,6 +182,54 @@ export class FormatBuilder {
 		else chosen.delete(field);
 		const fields = spec.fields.filter((name) => chosen.has(name));
 		this.patch(block.id, { fields });
+	}
+
+	/** A setting from the signature panel (PD6) or the heading's phone and email (PD5). */
+	patchSelected(part: Partial<DocumentBlock>): void {
+		const block = this.selected();
+		if (block) this.patch(block.id, part);
+	}
+
+	setContact(field: string, value: string): void {
+		this.patchSelected(field === 'phone' ? { contactPhone: value } : { contactEmail: value });
+	}
+
+	/** An email the format can save: empty (the shop's) or a whole address. */
+	emailOk(value: string | undefined): boolean {
+		return !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+	}
+
+	/**
+	 * A signature stamped or taken off (PD6) is saved at once by the server; the page keeps any other unsaved changes
+	 * and takes the new version and the block's signature.
+	 */
+	stamped(saved: DocumentFormat): void {
+		this.format.set(saved);
+		this.version.set(saved.version);
+		const block = this.selected();
+		const fresh = saved.blocks.find((row) => row.id === block?.id);
+		if (block && fresh) {
+			this.blocks.set(
+				this.blocks().map((row) =>
+					row.id === block.id
+						? {
+								...row,
+								signatureId: fresh.signatureId ?? null,
+								signatureHistory: fresh.signatureHistory ?? [],
+							}
+						: row,
+				),
+			);
+		}
+		this.redraw(0);
+	}
+
+	/** Revision 6: clicking the signature area on the page picks its block. */
+	pickFromPage(frame: HTMLIFrameElement): void {
+		frame.contentDocument?.addEventListener('click', (event) => {
+			const id = (event.target as Element | null)?.closest?.('[data-block]')?.getAttribute('data-block');
+			if (id) this.selectedId.set(id);
+		});
 	}
 
 	setSize(kind: 'heading' | 'piece' | 'free', value: string): void {
@@ -271,7 +331,14 @@ export class FormatBuilder {
 		if (!format) return;
 		try {
 			const html = await firstValueFrom(
-				this.service.preview(format.id, { paper: this.paper(), blocks: this.blocks() }),
+				this.service.preview(format.id, {
+					paper: this.paper(),
+					blocks: this.blocks(),
+					...(this.selectedId() ? { selected: this.selectedId() as string } : {}),
+				}),
+			);
+			this.sellerName.set(
+				new DOMParser().parseFromString(html, 'text/html').querySelector('.dz-seller b')?.textContent ?? '',
 			);
 			// Our own HTML, every value escaped by the server; the frame is sandboxed with no scripts.
 			this.preview.set(this.sanitizer.bypassSecurityTrustHtml(html));

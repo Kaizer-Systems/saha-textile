@@ -21,8 +21,18 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 	[
 		{ group: 'parcels', docs: ['packingSlip', 'returnNote'] },
 		{ group: 'stock', docs: ['stockAdjustment', 'stockCount', 'openingStock', 'journal'] },
+		// Payroll documents (payroll documents brief PD1, approved 2 Dec 2026): made in the builder like the rest.
+		{ group: 'payroll', docs: ['payslip', 'revisionLetter', 'form16'] },
 	],
 ];
+
+/** A document's name inside a sentence: only its first letter lowered, so "Form 16, Part B (salary TDS)" keeps its capitals. */
+export function inSentence(name: string): string {
+	const [first = '', second = ''] = name;
+	return second && second === second.toUpperCase() && second !== second.toLowerCase()
+		? name
+		: first.toLowerCase() + name.slice(1);
+}
 
 /**
  * Make new layout: which document? (bundle builder brief F04, approved 2026-11-22). The builder that opens offers
@@ -140,7 +150,7 @@ const COLUMNS: ReadonlyArray<ReadonlyArray<{ group: string; docs: readonly Docum
 				[disabled]="!ready()"
 				(click)="modal.close({ doc: doc(), from: from(), name: name().trim() })"
 			>
-				{{ 'docf_continue' | transloco: { doc: ('docf_doc_' + doc() | transloco).toLowerCase() } }}
+				{{ 'docf_continue' | transloco: { doc: sentenceName('docf_doc_' + doc() | transloco) } }}
 			</button>
 		</div>
 	`,
@@ -154,4 +164,5 @@ export class MakeLayoutPopup {
 	readonly from = signal<'ours' | 'blank'>('ours');
 	readonly name = signal(this.transloco.translate('docf_new_layout'));
 	readonly ready = computed(() => this.name().trim().length > 0);
+	readonly sentenceName = inSentence;
 }

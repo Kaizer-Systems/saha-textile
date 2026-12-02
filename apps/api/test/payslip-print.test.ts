@@ -186,7 +186,9 @@ describe('a payslip’s figures (PS2)', () => {
 			'−₹1,20,000.00',
 			'₹2,64,000.00',
 			'₹7,280.00',
-			'₹3,000.00 · 5',
+			// PD2: deducted before and the months left on two lines.
+			'₹3,000.00',
+			'5',
 		]);
 		expect(data.payTables?.leaveBalance?.rows).toEqual([{ cells: { kind: 'Days not paid', taken: '2' } }]);
 	});
@@ -257,9 +259,9 @@ describe('a payslip printed (PS3)', () => {
 		expect(html).toContain('<tr class="dz-pay-total">');
 		// The leave balance is off in our format.
 		expect(html).not.toContain('Days not paid');
-		// It says it is computer-made once, in its signature block, not again in the foot (browser check, 2 Dec).
-		expect(html).toContain('This payslip is computer-made and needs no signature.');
-		expect(html).not.toContain('This is a computer-generated document.');
+		// PD-D9, PD-D10: our payslip is signed, so no computer-made line prints, in the signature block or the foot.
+		expect(html).toContain('Authorised signatory');
+		expect(html).not.toContain('computer-generated');
 	});
 
 	it('prints empty heads when the format asks, a column it can’t name by its key, and nothing for an empty cell', () => {

@@ -283,7 +283,10 @@ export interface TaxYearWorking {
 	taxablePaise: number;
 	slabTaxPaise: number;
 	rebatePaise: number;
+	/** The surcharge after marginal relief. */
 	surchargePaise: number;
+	/** What marginal relief took off the surcharge (payroll documents brief PD2): nil below the first tier. */
+	marginalReliefPaise: number;
 	cessPaise: number;
 	taxPaise: number;
 }
@@ -338,9 +341,9 @@ export function taxForYear(input: TaxYearInput, rules: IncomeTaxRules): TaxYearW
 		return income <= rules.oldRebateUpToPaise ? Math.max(0, tax - rules.oldRebateMaxPaise) : tax;
 	};
 	const tax = after(taxable, before);
-	const surcharge = surchargeOf(taxable, tax, old ? rules.oldSurcharge : rules.newSurcharge, (income) =>
-		after(income, slabTax(income, slabs)),
-	);
+	const tiers = old ? rules.oldSurcharge : rules.newSurcharge;
+	const surcharge = surchargeOf(taxable, tax, tiers, (income) => after(income, slabTax(income, slabs)));
+	const rate = [...tiers].reverse().find((t) => taxable > t.overPaise)?.ratePct ?? 0;
 	const cess = ((tax + surcharge) * rules.cessPct) / 100;
 	return {
 		regime: input.regime,
@@ -356,6 +359,7 @@ export function taxForYear(input: TaxYearInput, rules: IncomeTaxRules): TaxYearW
 		slabTaxPaise: rupee(before),
 		rebatePaise: rupee(before - tax),
 		surchargePaise: rupee(surcharge),
+		marginalReliefPaise: rupee((tax * rate) / 100) - rupee(surcharge),
 		cessPaise: rupee(cess),
 		taxPaise: round(tax + surcharge + cess),
 	};

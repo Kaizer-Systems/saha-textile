@@ -6,7 +6,7 @@ import type {
 	DocumentPaper,
 } from '@saha-textile/contracts';
 
-import { DOCUMENT_SPECS } from './specs';
+import { DOCUMENT_SPECS, PAYSLIP_TAX_ROWS } from './specs';
 
 /**
  * Document formats' rules (bundle builder brief F01–F05, approved 2026-11-22): our own format for every document,
@@ -41,6 +41,15 @@ const INVOICE_TEXTS: DocumentBlock[] = [
 	}),
 ];
 
+/**
+ * Our revision letter's words (payroll documents brief PD3, approved 2 Dec 2026): the greeting and the sentence
+ * before the table, and the closing above the signature; `{name}` and `{date}` fill in with the person and the date.
+ */
+export const LETTER_WORDS: DocumentBlock = blockOf('letter', [], {
+	text: 'Dear {name},\n\nWe are pleased to revise your salary as below, with effect from {date}. All other terms of your employment stay the same.',
+	heading: 'With best wishes,',
+});
+
 /** Our format's blocks for a document: every block in order with the fields ours shows (F01: "Ours, made for this shop"). */
 export function ourBlocks(doc: DocumentKind): DocumentBlock[] {
 	const spec = DOCUMENT_SPECS[doc];
@@ -50,11 +59,47 @@ export function ourBlocks(doc: DocumentKind): DocumentBlock[] {
 			if (doc === 'taxInvoice') out.push(...INVOICE_TEXTS);
 			continue;
 		}
+		if (item.type === 'letter') {
+			out.push({ ...LETTER_WORDS });
+			continue;
+		}
 		const sizes = item.type === 'table' && spec.tree ? { heading: 11, piece: 10, free: 10 } : {};
 		const made = blockOf(item.type, [...(item.ours ?? item.fields)], { sizes });
 		out.push(item.hiddenInOurs ? { ...made, hidden: true } : made);
 	}
 	return out;
+}
+
+/**
+ * Release step 0020 (payroll documents brief, revisions 4–6, approved 2 Dec 2026): a format saved before gains what
+ * ours now has and keeps everything it chose: the heading's phone and email (it printed both), the payslip's tax rows,
+ * the computer-made line's tick (it printed the footer's sentence), the letter's own words and the return note's
+ * signature block. Null when the format already has them all.
+ */
+export function upgradeFormatBlocks(doc: DocumentKind, blocks: readonly DocumentBlock[]): DocumentBlock[] | null {
+	const taxRows: readonly string[] = PAYSLIP_TAX_ROWS;
+	let changed = false;
+	const out = blocks.map((item) => {
+		let fields = item.fields;
+		if (item.type === 'brand' && !fields.includes('phone') && !fields.includes('email'))
+			fields = [...fields, 'phone', 'email'];
+		if (item.type === 'taxWorking' && doc === 'payslip' && !fields.some((field) => taxRows.includes(field)))
+			fields = [...fields, ...taxRows];
+		if (item.type === 'signature' && !fields.includes('computerMade')) fields = [...fields, 'computerMade'];
+		if (fields === item.fields) return item;
+		changed = true;
+		return { ...item, fields };
+	});
+	if (doc === 'revisionLetter' && !out.some((item) => item.type === 'letter')) {
+		out.splice(out.findIndex((item) => item.type === 'facts') + 1, 0, { ...LETTER_WORDS });
+		changed = true;
+	}
+	if (doc === 'returnNote' && !out.some((item) => item.type === 'signature')) {
+		const footer = out.findIndex((item) => item.type === 'footer');
+		out.splice(footer < 0 ? out.length : footer, 0, blockOf('signature', ['computerMade']));
+		changed = true;
+	}
+	return changed ? out : null;
 }
 
 /** A blank start (F04 "Blank"): only the blocks the document can't do without, with the fields the law needs. */

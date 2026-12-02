@@ -115,7 +115,9 @@ describe('the revision letter data', () => {
 			brand,
 		);
 		expect(html).toContain('Your salary a month');
-		expect(html).toContain('From the date above');
+		// PD3: the new pay's column names its date.
+		expect(html).toContain(`From ${example.values['effectiveFrom']}`);
+		expect(html).not.toContain('From the date above');
 		expect(html).toContain('Priya Test');
 		expect(html).toContain('CTC a year');
 	});

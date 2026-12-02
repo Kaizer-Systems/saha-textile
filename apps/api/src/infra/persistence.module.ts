@@ -58,6 +58,7 @@ import {
 	MongoProductRelationRepository,
 	MongoBundlePriceMethodRepository,
 	MongoDocumentFormatRepository,
+	MongoDocumentSignatureRepository,
 	MongoProductBundleRepository,
 	MongoSiteSettingsRepository,
 	MongoSearchAnalyticsRepository,
@@ -269,6 +270,7 @@ import {
 	PRODUCT_BUNDLE_REPOSITORY,
 	BUNDLE_PRICE_METHOD_REPOSITORY,
 	DOCUMENT_FORMAT_REPOSITORY,
+	DOCUMENT_SIGNATURE_REPOSITORY,
 	BUNDLE_READER,
 	BUNDLE_STOCK,
 	LISTING_PORT,
@@ -381,6 +383,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PRODUCT_BUNDLE_REPOSITORY, useClass: MongoProductBundleRepository },
 		{ provide: BUNDLE_PRICE_METHOD_REPOSITORY, useClass: MongoBundlePriceMethodRepository },
 		{ provide: DOCUMENT_FORMAT_REPOSITORY, useClass: MongoDocumentFormatRepository },
+		{ provide: DOCUMENT_SIGNATURE_REPOSITORY, useClass: MongoDocumentSignatureRepository },
 		{
 			provide: BUNDLE_READER,
 			useFactory: (
@@ -699,6 +702,7 @@ import { LanguageStore } from '../languages/language-store';
 		PRODUCT_BUNDLE_REPOSITORY,
 		BUNDLE_PRICE_METHOD_REPOSITORY,
 		DOCUMENT_FORMAT_REPOSITORY,
+		DOCUMENT_SIGNATURE_REPOSITORY,
 		BUNDLE_READER,
 		BUNDLE_STOCK,
 		LISTING_PORT,

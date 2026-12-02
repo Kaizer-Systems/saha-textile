@@ -68,7 +68,7 @@ describe('the payslip’s spec', () => {
 			'yearToDate',
 		]);
 		expect(byType(ourBlocks('payslip'), 'deductions')?.fields).toEqual(['head', 'thisMonth', 'yearToDate']);
-		expect(byType(ourBlocks('payslip'), 'signature')?.fields).toEqual(['computerMade']);
+		expect(byType(ourBlocks('payslip'), 'signature')?.fields).toEqual(['signatory', 'computerMade']);
 	});
 
 	it('serves no block with our own fields or our hidden mark, for any document', () => {

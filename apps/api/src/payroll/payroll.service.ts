@@ -747,6 +747,11 @@ export class PayrollService {
 					yearTaxPaise: tax.working.taxPaise,
 					deductedBeforePaise: tax.deductedBeforePaise,
 					monthsLeft: tax.monthsLeft,
+					slabTaxPaise: tax.working.slabTaxPaise,
+					rebatePaise: tax.working.rebatePaise,
+					surchargePaise: tax.working.surchargePaise + tax.working.marginalReliefPaise,
+					marginalReliefPaise: tax.working.marginalReliefPaise,
+					cessPaise: tax.working.cessPaise,
 				},
 			};
 			// Brief 26 PE2: a draft worked out again keeps each payslip's edits, applied to the fresh figures.

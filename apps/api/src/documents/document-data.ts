@@ -27,8 +27,13 @@ export interface DocumentData {
 	number: string;
 	/** The date under the number. */
 	date: string;
-	/** The party block of the brand: the seller, the buying shop, the payer or the shop. */
-	seller: { name: string; lines: string[] };
+	/**
+	 * The party block of the brand: the seller, the buying shop, the payer or the shop; the shop's phone and email
+	 * print as the format's brand block ticks them (PD5).
+	 */
+	seller: { name: string; lines: string[]; phone?: string; email?: string };
+	/** PD6: when the document was issued, so a reprint keeps the signature it was issued with; none prints today's. */
+	issuedAt?: string;
 	/** Field → text, for the title (`copyLabel`), facts, e-invoice, e-way bill, payment and note blocks. */
 	values: Record<string, string>;
 	/** Field → a box of lines with its heading, for the parties block. */
@@ -47,10 +52,26 @@ export interface DocumentData {
 	qrSvg?: string;
 	/**
 	 * Brief 25 PS: a payslip's tables by block (earnings, deductions, the employer's share, the tax working, leave):
-	 * each row's cells by field; `zero` rows (nothing this month) show only when the format asks; a `total` row closes.
+	 * each row's cells by field; `zero` rows (nothing this month) show only when the format asks; a `total` row closes;
+	 * a row with a `field` shows only when the format ticks it.
 	 */
 	payTables?: Partial<
-		Record<PayTableBlock, { rows: Array<{ cells: Record<string, string>; zero?: boolean; total?: boolean }> }>
+		Record<
+			PayTableBlock,
+			{
+				rows: Array<{
+					cells: Record<string, string>;
+					zero?: boolean;
+					total?: boolean;
+					/** Payroll documents brief PD2: the format's tick that shows this row (the payslip's tax rows). */
+					field?: string;
+					/** The row gives way when the format ticks this field (a nil tax's rows to "No income tax this year"). */
+					hideWith?: string;
+				}>;
+				/** A column's heading for this document only (the letter's "From 1 Apr 2027"). */
+				columns?: Record<string, string>;
+			}
+		>
 	>;
 }
 

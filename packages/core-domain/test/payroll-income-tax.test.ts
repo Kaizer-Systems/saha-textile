@@ -90,9 +90,17 @@ describe('the rebate, age bands and surcharge', () => {
 	it('adds surcharge with marginal relief just over ₹50 lakh', () => {
 		// ₹51 lakh taxable: ₹11,10,000 by the slabs; surcharge held to ₹70,000 so the tax rises no more than the income.
 		const working = taxForYear(input({ salaryPaise: rupees(51_75_000) }), INCOME_TAX_2026);
-		expect(working).toMatchObject({ surchargePaise: rupees(70_000), taxPaise: rupees(12_27_200) });
+		// The relief is what the hold took off the full 10% (₹1,11,000): ₹41,000 (payroll documents brief PD2).
+		expect(working).toMatchObject({
+			surchargePaise: rupees(70_000),
+			marginalReliefPaise: rupees(41_000),
+			taxPaise: rupees(12_27_200),
+		});
 		const high = taxForYear(input({ salaryPaise: rupees(1_10_75_000) }), INCOME_TAX_2026);
 		expect(high.surchargePaise).toBeGreaterThan(rupees(4_00_000));
+		expect(high.marginalReliefPaise).toBe(0);
+		// Below the first tier there is no surcharge and so no relief.
+		expect(taxForYear(input({ salaryPaise: rupees(20_00_000) }), INCOME_TAX_2026).marginalReliefPaise).toBe(0);
 	});
 
 	it('reads the age band on the year’s last day', () => {

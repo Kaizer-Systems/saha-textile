@@ -178,6 +178,14 @@ const IssuedDocumentSchema = new Schema<AggregateDoc>(
 );
 IssuedDocumentSchema.index({ employeeId: 1, issuedAt: -1 });
 export const IssuedDocumentModel = reuse('IssuedDocument', IssuedDocumentSchema);
+
+/** Payroll documents brief PD6 (2 Dec 2026): a signature saved for document formats; its file is in private storage. */
+const DocumentSignatureSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.DocumentSignature },
+);
+DocumentSignatureSchema.index({ savedAt: -1 });
+export const DocumentSignatureModel = reuse('DocumentSignature', DocumentSignatureSchema);
 /** S5: one run a month; the unique month keeps two people preparing the same month at once from making two runs. */
 const PayrollRunSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, month: String },

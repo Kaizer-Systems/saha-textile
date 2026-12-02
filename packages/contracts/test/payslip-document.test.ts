@@ -34,7 +34,7 @@ describe('the payslip among the documents', () => {
 	});
 
 	it('has six blocks of its own beside the shared ones, and the revision letter one more (brief 26 SR2)', () => {
-		expect(DocumentBlockType.options.slice(-7)).toEqual([
+		expect(DocumentBlockType.options.slice(-8)).toEqual([
 			'attendance',
 			'earnings',
 			'deductions',
@@ -42,6 +42,8 @@ describe('the payslip among the documents', () => {
 			'taxWorking',
 			'leaveBalance',
 			'revision',
+			// Payroll documents brief PD3 (2 Dec 2026): a letter's own words.
+			'letter',
 		]);
 		// Revision 6, C6: Form 16 Part B is the newest document.
 		expect(DocumentKind.options.slice(-2)).toEqual(['revisionLetter', 'form16']);

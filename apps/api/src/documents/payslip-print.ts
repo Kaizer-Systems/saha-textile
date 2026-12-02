@@ -82,6 +82,53 @@ export function pfChargesShare(run: Pick<PayrollRun, 'rows' | 'pfAdminPaise' | '
 const masked = (value: string, keep: number) =>
 	value.length > keep ? `${'X'.repeat(value.length - keep)}${value.slice(-keep)}` : value;
 
+type TaxRow = NonNullable<NonNullable<DocumentData['payTables']>['taxWorking']>['rows'][number];
+
+/**
+ * The income tax for the year (payroll documents brief PD2, approved 2 Dec 2026). Each row carries the tick that shows
+ * it; the slab tax, the 87A rebate, the surcharge, the marginal relief and the cess print only when not nil. When the
+ * year's tax is nil, "No income tax this year" stands in place of the tax, the months left and a nil amount deducted
+ * before, for a format that ticks it.
+ */
+export function taxRows(tax: NonNullable<PayrollRow['tax']>): TaxRow[] {
+	const nil = tax.yearTaxPaise === 0;
+	const rows: TaxRow[] = [
+		{
+			field: 'taxYearSalary',
+			cells: { label: 'Salary for the year (paid and expected)', value: money(tax.yearSalaryPaise) },
+		},
+		{
+			field: 'taxExemptions',
+			cells: { label: 'Exemptions and deductions', value: `−${money(tax.deductionsPaise)}` },
+		},
+		{ field: 'taxTaxable', cells: { label: 'Taxable income', value: money(tax.taxablePaise) } },
+	];
+	const part = (field: string, label: string, paise: number | undefined, less = false) => {
+		if (paise) rows.push({ field, cells: { label, value: less ? `−${money(paise)}` : money(paise) } });
+	};
+	part('taxSlab', 'Tax by the slabs', tax.slabTaxPaise);
+	part('taxRebate', 'Less: rebate under section 87A', tax.rebatePaise, true);
+	part('taxSurcharge', 'Surcharge', tax.surchargePaise);
+	part('taxRelief', 'Less: marginal relief', tax.marginalReliefPaise, true);
+	part('taxCess', 'Health and education cess', tax.cessPaise);
+	const inPlace = nil ? { hideWith: 'taxNilLine' } : {};
+	rows.push(
+		{ field: 'taxForYear', cells: { label: 'Tax for the year', value: money(tax.yearTaxPaise) }, ...inPlace },
+		{
+			field: 'taxDeductedBefore',
+			cells: { label: 'Deducted before this month', value: money(tax.deductedBeforePaise) },
+			...(tax.deductedBeforePaise ? {} : inPlace),
+		},
+		{
+			field: 'taxMonthsLeft',
+			cells: { label: 'Months left, this one included', value: String(tax.monthsLeft) },
+			...inPlace,
+		},
+	);
+	if (nil) rows.push({ field: 'taxNilLine', cells: { label: 'No income tax this year', value: '' }, total: true });
+	return rows;
+}
+
 export function payslipData(input: PayslipInput): DocumentData {
 	const { row, earlier, employee } = input;
 	const ytd = (pick: (r: PayrollRow) => number) => earlier.reduce((sum, r) => sum + pick(r), 0) + pick(row);
@@ -155,6 +202,8 @@ export function payslipData(input: PayslipInput): DocumentData {
 		number: row.payslipNo ?? '',
 		date: input.paidOn ? `Paid ${day(input.paidOn)}` : '',
 		seller: input.seller,
+		// PD6: a reprint keeps the signature the payslip was paid with.
+		...(input.paidOn ? { issuedAt: `${input.paidOn.slice(0, 10)}T23:59:59.999+05:30` } : {}),
 		values: {
 			month: monthName(input.month),
 			employeeName: row.name,
@@ -165,7 +214,8 @@ export function payslipData(input: PayslipInput): DocumentData {
 			joinedOn: day(employee?.joinedOn),
 			pan: employee?.pan ? `${employee.pan.slice(0, 2)}XXXXXX${employee.pan.slice(-2)}` : '',
 			uan: employee?.uan ?? '',
-			esiNumber: employee?.esiNumber ?? '',
+			// Payroll documents brief PD2: an ESI number only for someone who pays ESI this month.
+			esiNumber: (row.esiEmployeePaise > 0 && employee?.esiNumber) || '',
 			paidTo: employee?.bankAccount ? masked(employee.bankAccount.replace(/\D/g, ''), 4) : '',
 			taxRegime: tax ? `${tax.regime === 'new' ? 'New' : 'Old'} (${input.year})` : '',
 			stateRules: input.stateName,
@@ -239,27 +289,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 					},
 				],
 			},
-			taxWorking: {
-				rows: tax
-					? [
-							{
-								cells: {
-									label: 'Salary for the year (paid and expected)',
-									value: money(tax.yearSalaryPaise),
-								},
-							},
-							{ cells: { label: 'Exemptions and deductions', value: `−${money(tax.deductionsPaise)}` } },
-							{ cells: { label: 'Taxable income', value: money(tax.taxablePaise) } },
-							{ cells: { label: 'Tax for the year', value: money(tax.yearTaxPaise) } },
-							{
-								cells: {
-									label: `Deducted before this month · months left with this one`,
-									value: `${money(tax.deductedBeforePaise)} · ${tax.monthsLeft}`,
-								},
-							},
-						]
-					: [],
-			},
+			taxWorking: { rows: tax ? taxRows(tax) : [] },
 			leaveBalance: {
 				rows: [
 					{

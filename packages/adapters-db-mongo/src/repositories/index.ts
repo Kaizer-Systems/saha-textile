@@ -51,6 +51,7 @@ export * from './media-zip.repository';
 export * from './purchasing.repository';
 export * from './orders-build.repository';
 export * from './document-format.repository';
+export * from './document-signature.repository';
 export * from './company.repository';
 export * from './edocs.repository';
 export * from './location.repository';

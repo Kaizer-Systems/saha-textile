@@ -17,18 +17,54 @@ export interface CoreDocumentSpec extends Omit<DocumentSpec, 'blocks' | 'tree'> 
 	blocks: CoreBlockSpec[];
 }
 
+/**
+ * Payroll documents brief, revisions 4–6 (approved 2 Dec 2026): every document's heading can leave out its phone or
+ * email (PD5), and every signature block has the computer-made line, printed when the format isn't signed (PD6).
+ */
+function withNewFields(type: DocumentBlockType, fields: string[]): string[] {
+	if (type === 'brand') return [...fields, 'phone', 'email'];
+	if (type === 'signature' && !fields.includes('computerMade')) return [...fields, 'computerMade'];
+	return fields;
+}
+
+/** PD6: the fields that are an authorised signatory's place, the one a signature image is stamped over (PD-D8). */
+export const SIGNATORY_FIELDS: readonly string[] = ['signature', 'signatory'];
+
+/** PD6, PD-D12: a signature's size on paper in millimetres, 3 : 1, on A4 and A5 (four-fifths on the 80 mm roll). */
+export const SIGNATURE_SIZES_MM = { small: [36, 12], standard: [45, 15], large: [54, 18] } as const;
+
 const block = (
 	type: DocumentBlockType,
 	fields: string[],
 	extra: { locked?: string[]; required?: boolean; ours?: string[]; hiddenInOurs?: boolean } = {},
 ): CoreBlockSpec => ({
 	type,
-	fields,
+	fields: withNewFields(type, fields),
 	lockedFields: extra.locked ?? [],
 	required: extra.required ?? false,
 	...(extra.ours ? { ours: extra.ours } : {}),
 	...(extra.hiddenInOurs ? { hiddenInOurs: true } : {}),
 });
+
+/**
+ * The payslip's income tax rows, each with its own tick (payroll documents brief PD2, approved 2 Dec 2026). They are
+ * rows, not columns: the slab tax, the rebate, the surcharge, the relief and the cess print only when not nil, and the
+ * nil line stands in for a nil year's tax.
+ */
+export const PAYSLIP_TAX_ROWS = [
+	'taxYearSalary',
+	'taxExemptions',
+	'taxTaxable',
+	'taxSlab',
+	'taxRebate',
+	'taxSurcharge',
+	'taxRelief',
+	'taxCess',
+	'taxForYear',
+	'taxDeductedBefore',
+	'taxMonthsLeft',
+	'taxNilLine',
+] as const;
 
 /** Text blocks the shop types itself; any document may have several. */
 const text = block('text', []);
@@ -213,6 +249,8 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			block('note', ['reason']),
 			block('payment', ['refund']),
 			text,
+			// PD-D11 (approved 2 Dec 2026): a signature block, not signed, so it can print the computer-made line.
+			block('signature', []),
 			footer,
 		],
 	},
@@ -390,12 +428,15 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 				locked: ['employeeName'],
 				required: true,
 			}),
+			// Payroll documents brief PD3 (approved 2 Dec 2026): the letter's words, and a signatory or the
+			// computer-made line, never both (ours is signed).
+			block('letter', []),
 			text,
 			block('revision', ['head', 'before', 'after', 'change'], {
 				locked: ['head', 'after'],
 				required: true,
 			}),
-			block('signature', ['computerMade', 'signatory'], { ours: ['computerMade', 'signatory'] }),
+			block('signature', ['computerMade', 'signatory'], { ours: ['signatory', 'computerMade'] }),
 			block('footer', ['pageNumber', 'formatName']),
 		],
 	},
@@ -482,14 +523,31 @@ export const DOCUMENT_SPECS: Record<DocumentKind, CoreDocumentSpec> = {
 			}),
 			block('words', ['netPay'], { locked: ['netPay'], required: true }),
 			block('employerShare', ['head', 'thisMonth']),
-			block('taxWorking', ['label', 'value']),
+			// Payroll documents brief PD2 (approved 2 Dec 2026): each tax row has its own tick.
+			block('taxWorking', ['label', 'value', ...PAYSLIP_TAX_ROWS]),
 			block('leaveBalance', ['kind', 'taken'], { hiddenInOurs: true }),
 			text,
-			block('signature', ['computerMade', 'signatory'], { ours: ['computerMade'] }),
+			// PD-D9 (approved 2 Dec 2026): our payslip is signed.
+			block('signature', ['computerMade', 'signatory'], { ours: ['signatory', 'computerMade'] }),
 			block('footer', ['rulesUsed', 'pageNumber', 'formatName']),
 		],
 	},
 };
+
+/** PD6: the computer-made line's words when a format leaves them empty. */
+export const COMPUTER_MADE_LINE = 'This is a computer-generated document and needs no signature.';
+/** …and on a document with lines a person signs by hand, which still need those signatures. */
+export const COMPUTER_MADE_LINE_HAND = 'This is a computer-generated document.';
+
+/** The computer-made line a document prints by default (PD6, revision 5). */
+export function computerMadeDefault(doc: DocumentKind): string {
+	// Every document has a signature block (PD-D11 gave the return note one).
+	const sign = DOCUMENT_SPECS[doc].blocks.find((item) => item.type === 'signature') as CoreBlockSpec;
+	const hand = sign.fields.some(
+		(field) => field !== 'computerMade' && field !== 'declaration' && !SIGNATORY_FIELDS.includes(field),
+	);
+	return hand ? COMPUTER_MADE_LINE_HAND : COMPUTER_MADE_LINE;
+}
 
 /** The document's spec as the API serves it (the builder's own list of what it may offer). */
 export function documentSpec(doc: DocumentKind): DocumentSpec {
@@ -498,5 +556,6 @@ export function documentSpec(doc: DocumentKind): DocumentSpec {
 		...spec,
 		tree: spec.tree ?? false,
 		blocks: spec.blocks.map(({ ours: _ours, hiddenInOurs: _hidden, ...rest }) => rest),
+		computerMadeLine: computerMadeDefault(doc),
 	};
 }

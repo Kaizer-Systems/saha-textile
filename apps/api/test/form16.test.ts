@@ -55,7 +55,7 @@ describe('the Part B print', () => {
 			'of which, from an earlier employer',
 			'Taxable income',
 			'Tax on taxable income',
-			'Less: rebate',
+			'Less: rebate under section 87A',
 			'Surcharge',
 			'Health and education cess',
 			'Tax for the year, rounded',

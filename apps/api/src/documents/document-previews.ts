@@ -18,8 +18,9 @@ const SELLER = {
 	lines: [
 		'No. 29, KB Basu Road, Champadali, Haritala, Barasat, Kolkata 700124, West Bengal',
 		'GSTIN 19ABCDE1234F1Z5 · State West Bengal (19)',
-		'+91 98366 63137 · wecare@sahatextile.com',
 	],
+	phone: '+91 98366 63137',
+	email: 'wecare@sahatextile.com',
 };
 const BUYER = ['Ananya Iyer', 'B-702 Sea Breeze, Bandra West', 'Mumbai 400050, Maharashtra (27)', '+91 98200 55441'];
 const SUPPLIER = ['Bishnupur Weavers Co-operative', 'Station Road, Bishnupur, Bankura 722122', 'GSTIN 19AAAAB1234C1Z2'];
@@ -660,6 +661,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					slabTaxPaise: 9_902_000,
 					rebatePaise: 0,
 					surchargePaise: 0,
+					marginalReliefPaise: 0,
 					cessPaise: 396_080,
 					taxPaise: 10_298_000,
 				},

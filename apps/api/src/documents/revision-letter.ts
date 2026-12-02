@@ -67,8 +67,16 @@ export function revisionLetterData(input: RevisionLetterInput): DocumentData {
 		number: '',
 		date: day(version.acceptedAt),
 		seller: input.seller,
+		issuedAt: version.acceptedAt,
 		values: {
 			effectiveFrom: day(version.from),
+			// PD3: the letter's words say the date in full, "1 April 2027".
+			effectiveFromLong: new Date(`${version.from.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', {
+				day: 'numeric',
+				month: 'long',
+				year: 'numeric',
+				timeZone: 'UTC',
+			}),
 			letterDate: day(version.acceptedAt),
 			employeeName: input.employee.name,
 			employeeCode: input.employee.code,
@@ -79,6 +87,8 @@ export function revisionLetterData(input: RevisionLetterInput): DocumentData {
 		parties: {},
 		payTables: {
 			revision: {
+				// PD3: the new pay's column names its date, not "From the date above".
+				columns: { after: `From ${day(version.from)}` },
 				rows: [
 					...rows,
 					{

@@ -141,11 +141,14 @@
 					class="docf-page"
 					[attr.data-paper]="paper()"
 				>
+					<!-- No scripts run in the page; same-origin only so a click on its signature area picks the block. -->
 					<iframe
+						#frame
 						class="docf-frame"
-						sandbox=""
+						sandbox="allow-same-origin"
 						[title]="'docf_preview_frame' | transloco"
 						[srcdoc]="html"
+						(load)="pickFromPage(frame)"
 					></iframe>
 				</div>
 				} @else if (!previewError()) {
@@ -187,6 +190,47 @@
 					[ngModel]="block.text"
 					(ngModelChange)="setText('text', $event)"
 				></textarea>
+				} @else if (block.type === 'letter') {
+				<label
+					class="form-label"
+					for="docf_letter_words"
+				>
+					{{ 'docf_letter_words' | transloco }}
+				</label>
+				<textarea
+					class="form-control"
+					id="docf_letter_words"
+					rows="6"
+					maxlength="2000"
+					[ngModel]="block.text"
+					(ngModelChange)="setText('text', $event)"
+				></textarea>
+				<p class="text-muted small mt-1">{{ 'docf_letter_fill' | transloco }}</p>
+				<label
+					class="form-label"
+					for="docf_letter_closing"
+				>
+					{{ 'docf_letter_closing' | transloco }}
+				</label>
+				<input
+					class="form-control"
+					id="docf_letter_closing"
+					maxlength="80"
+					[ngModel]="block.heading"
+					(ngModelChange)="setText('heading', $event)"
+				/>
+				} @else if (block.type === 'signature' && spec && format()) {
+				<app-signature-panel
+					[block]="block"
+					[spec]="spec"
+					[doc]="format()!.doc"
+					[formatId]="format()!.id"
+					[sellerName]="sellerName()"
+					[dirty]="dirty()"
+					[defaultLine]="computerMadeLine()"
+					(changed)="patchSelected($event)"
+					(stamped)="stamped($event)"
+				/>
 				} @else if (spec && spec.fields.length) {
 				<h6 class="mt-2">{{ (block.type === 'table' ? 'docf_columns' : 'docf_shows') | transloco }}</h6>
 				@for (field of spec.fields; track field) {
@@ -206,7 +250,22 @@
 						{{ 'docf_field_' + field | transloco }}
 					</label>
 				</div>
-				} } @else {
+				<!-- PD5: the heading's phone and email, each the format's own; empty prints the shop's. -->
+				@if (block.type === 'brand' && (field === 'phone' || field === 'email') && block.fields.includes(field))
+				{
+				<input
+					class="form-control form-control-sm mb-2"
+					[id]="'docf_contact_' + field"
+					[class.is-invalid]="field === 'email' && !emailOk(block.contactEmail)"
+					[attr.aria-label]="'docf_field_' + field | transloco"
+					[maxlength]="field === 'phone' ? 40 : 120"
+					[placeholder]="(field === 'phone' ? 'docf_contact_shop_phone' : staffDoc() ? 'docf_contact_accounts' : 'docf_contact_shop_email') | transloco"
+					[ngModel]="field === 'phone' ? (block.contactPhone ?? '') : (block.contactEmail ?? '')"
+					(ngModelChange)="setContact(field, $event)"
+				/>
+				@if (field === 'email' && !emailOk(block.contactEmail)) {
+				<div class="invalid-feedback d-block mt-n1 mb-2">{{ 'docf_contact_email_bad' | transloco }}</div>
+				} } } } @else {
 				<p class="text-muted small">{{ 'docf_nothing_to_choose' | transloco }}</p>
 				} @if (block.type === 'table' && treeDoc()) {
 				<h6 class="mt-3">{{ 'docf_sets' | transloco }}</h6>

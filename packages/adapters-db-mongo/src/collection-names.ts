@@ -226,6 +226,8 @@ export const COLLECTION_NAMES = {
 	DocumentFormat: 'documentFormats',
 	/** Brief 26 N12: documents as issued (salary revision letters), with their format and figures. */
 	IssuedDocument: 'issuedDocuments',
+	/** Payroll documents brief PD6 (2 Dec 2026): signatures saved for document formats, the files kept private. */
+	DocumentSignature: 'documentSignatures',
 	Sequence: 'sequences',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
@@ -424,6 +426,8 @@ export const GRAPH_RECONCILIATION_OWED = [
 	// Brief 26 revision 10 (30 Nov 2026): TDS customers deduct from us (H7), providers' fee invoices (H8).
 	'tdsReceivables',
 	'feeInvoices',
+	// Payroll documents brief PD6 (2 Dec 2026): signatures saved for document formats.
+	'documentSignatures',
 ] as const;
 
 /** Every collection the Schema Nebula assertion must skip, whatever the reason. */

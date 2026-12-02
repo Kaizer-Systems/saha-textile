@@ -48,7 +48,7 @@ export function form16Data(input: Form16Input): DocumentData {
 		...less('home loan interest', w.homeLoanPaise),
 		row('Taxable income', w.taxablePaise, true),
 		row('Tax on taxable income', w.slabTaxPaise),
-		...less('rebate', w.rebatePaise),
+		...less('rebate under section 87A', w.rebatePaise),
 		...(w.surchargePaise ? [row('Surcharge', w.surchargePaise)] : []),
 		row('Health and education cess', w.cessPaise),
 		row('Tax for the year, rounded', w.taxPaise, true),

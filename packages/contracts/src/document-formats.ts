@@ -75,6 +75,11 @@ export const DocumentBlockType = z.enum([
 	'leaveBalance',
 	/** Brief 26 SR2: the revision letter's table, each head now and new. */
 	'revision',
+	/**
+	 * Payroll documents brief PD3 (approved 2 Dec 2026): a letter's own words, greeting and body in `text`, the
+	 * closing in `heading`, printed above the signature; `{name}` and `{date}` fill in by themselves.
+	 */
+	'letter',
 ]);
 export type DocumentBlockType = z.infer<typeof DocumentBlockType>;
 
@@ -97,6 +102,27 @@ export const DocumentBlock = z.object({
 	heading: z.string().trim().max(80).default(''),
 	text: z.string().trim().max(2000).default(''),
 	sizes: DocumentTableSizes.default({}),
+	/**
+	 * Payroll documents brief PD5 (approved 2 Dec 2026): the brand block's phone and email for this format; empty
+	 * prints the shop's (Settings › Shop details), and a payroll document's email starts as accounts@ the shop's domain.
+	 */
+	contactPhone: z.string().trim().max(40).optional(),
+	contactEmail: z.union([z.literal(''), z.string().trim().email().max(120)]).optional(),
+	/**
+	 * PD6 (payroll documents brief, revisions 4–6, approved 2 Dec 2026), the signature block: the computer-made line's
+	 * own words (empty prints ours); the signatory, their designation and the signature's size on paper; and the
+	 * saved signature it stamps, with when each one began, so a document keeps the signature it was issued with. Only
+	 * the signature endpoint (a super admin) changes `signatureId` and `signatureHistory`.
+	 */
+	computerMadeText: z.string().trim().max(160).optional(),
+	signatoryName: z.string().trim().max(80).optional(),
+	signatoryTitle: z.string().trim().max(80).optional(),
+	signatureSize: z.enum(['small', 'standard', 'large']).optional(),
+	signatureId: z.string().max(60).nullable().optional(),
+	signatureHistory: z
+		.array(z.object({ id: z.string().max(60).nullable(), from: IsoDateTime }))
+		.max(200)
+		.optional(),
 });
 export type DocumentBlock = z.infer<typeof DocumentBlock>;
 
@@ -136,6 +162,8 @@ export const DocumentSpec = z.object({
 	/** Prints lines as a tree: a set's heading row, its pieces and free items indented (F, "How a set prints"). */
 	tree: z.boolean().default(false),
 	blocks: z.array(DocumentBlockSpec),
+	/** PD6: the computer-made line a format prints when it leaves the words empty. */
+	computerMadeLine: z.string().optional(),
 });
 export type DocumentSpec = z.infer<typeof DocumentSpec>;
 
@@ -180,6 +208,8 @@ export type DocumentFormatWrite = z.infer<typeof DocumentFormatWrite>;
 export const DocumentFormatPreview = z.object({
 	paper: DocumentPaper,
 	blocks: z.array(DocumentBlock).min(1).max(40),
+	/** PD6, revision 6: the block chosen in the builder; a chosen signature block outlines its box at its size. */
+	selected: z.string().max(40).optional(),
 });
 export type DocumentFormatPreview = z.infer<typeof DocumentFormatPreview>;
 
@@ -223,3 +253,46 @@ export const IssuedDocument = z.object({
 	data: z.record(z.string(), z.unknown()),
 });
 export type IssuedDocument = z.infer<typeof IssuedDocument>;
+
+/**
+ * PD6 (payroll documents brief, revisions 5–6, approved 2 Dec 2026): a signature saved for document formats, a
+ * 900 × 300 PNG with clear paper in private storage. Formats point at it; it is never copied, and kept while used.
+ */
+export const DocumentSignature = z.object({
+	id: z.string().regex(/^dsg_[a-zA-Z0-9-]{8,60}$/),
+	name: z.string().trim().max(80).default(''),
+	title: z.string().trim().max(80).default(''),
+	savedAt: IsoDateTime,
+	savedBy: z.string().max(80),
+	savedByName: z.string().max(120).default(''),
+});
+export type DocumentSignature = z.infer<typeof DocumentSignature>;
+
+/** "Use a saved signature" (revision 6): each signature, the formats using it, and a short-lived address to show it. */
+export const DocumentSignatureView = DocumentSignature.extend({
+	usedOn: z.array(z.string()),
+	imageUrl: z.string(),
+});
+export type DocumentSignatureView = z.infer<typeof DocumentSignatureView>;
+
+export const DocumentSignatureList = z.object({
+	signatures: z.array(DocumentSignatureView),
+	/** Only a super admin uploads, uses or removes a signature (PD-D7); the builder shows the buttons to them. */
+	mayChange: z.boolean(),
+});
+export type DocumentSignatureList = z.infer<typeof DocumentSignatureList>;
+
+/** The picker's cut (base64 PNG, 900 × 300), and whose signature it is. */
+export const DocumentSignatureUpload = z.object({
+	png: z.string().min(16).max(900_000),
+	name: z.string().trim().max(80).default(''),
+	title: z.string().trim().max(80).default(''),
+});
+export type DocumentSignatureUpload = z.infer<typeof DocumentSignatureUpload>;
+
+/** Stamp a saved signature on a format's signature block, or take it off (null). */
+export const DocumentSignatureUse = z.object({
+	blockId: z.string().regex(/^[a-z][a-zA-Z0-9-]{0,39}$/),
+	signatureId: z.string().max(60).nullable(),
+});
+export type DocumentSignatureUse = z.infer<typeof DocumentSignatureUse>;

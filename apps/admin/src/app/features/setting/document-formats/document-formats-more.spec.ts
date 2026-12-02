@@ -219,6 +219,18 @@ describe('Settings › Document formats list (F01–F04)', () => {
 		expect(popup.ready()).toBe(true);
 		popup.name.set('  ');
 		expect(popup.ready()).toBe(false);
+		// The payroll documents are offered with the rest (payroll documents brief PD1, 2 Dec 2026).
+		expect(popup.columns.flat().find((part) => part.group === 'payroll')?.docs).toEqual([
+			'payslip',
+			'revisionLetter',
+			'form16',
+		]);
+		// A name inside "Continue to the … builder" keeps its capitals past the first letter, and an initialism whole.
+		expect(popup.sentenceName('Form 16, Part B (salary TDS)')).toBe('form 16, Part B (salary TDS)');
+		expect(popup.sentenceName('Tax invoice')).toBe('tax invoice');
+		expect(popup.sentenceName('TDS certificate')).toBe('TDS certificate');
+		expect(popup.sentenceName('পে-স্লিপ')).toBe('পে-স্লিপ');
+		expect(popup.sentenceName('')).toBe('');
 	});
 });
 
@@ -376,5 +388,87 @@ describe('Settings › a document format’s builder (F05)', () => {
 		page.saving.set(true);
 		await page.save();
 		expect(service.save).toHaveBeenCalledTimes(3);
+	});
+
+	it('sets the heading’s phone and email, checks the email, and patches the chosen block (PD5, PD6)', async () => {
+		const { page } = await builder();
+		page.patchSelected({ signatoryName: 'Nobody' });
+		page.setContact('phone', '033 1234');
+		expect(page.blocks().some((row) => row.signatoryName || row.contactPhone)).toBe(false);
+		page.selectedId.set('brand');
+		page.blocks.set([...page.blocks(), block('brand', ['logo', 'seller', 'phone', 'email'])]);
+		page.setContact('phone', '033 1234');
+		page.setContact('email', 'hr@saha-textile.test');
+		expect(page.selected()).toMatchObject({ contactPhone: '033 1234', contactEmail: 'hr@saha-textile.test' });
+		expect([page.emailOk(undefined), page.emailOk(''), page.emailOk('hr@x.test'), page.emailOk('hr@x')]).toEqual([
+			true,
+			true,
+			true,
+			false,
+		]);
+		// A document that isn't payroll starts its email from the shop's, and has our computer-made line.
+		expect([page.staffDoc(), page.computerMadeLine()]).toEqual([false, '']);
+		(spec as { computerMadeLine?: string }).computerMadeLine = 'This is a computer-generated document.';
+		const payroll = VIEW.groups[1]?.documents[0]?.spec as { group: string };
+		payroll.group = 'payroll';
+		const again = await builder();
+		expect([again.page.staffDoc(), again.page.computerMadeLine()]).toEqual([
+			true,
+			'This is a computer-generated document.',
+		]);
+		payroll.group = 'parcels';
+		delete (spec as { computerMadeLine?: string }).computerMadeLine;
+	});
+
+	it('takes a stamped signature’s new version and keeps the other unsaved changes', async () => {
+		const { page } = await builder();
+		page.stamped(format('mine', { version: 5 }));
+		expect(page.version()).toBe(5);
+		page.selectedId.set('signature');
+		page.setName('Changed');
+		const history = [{ id: 'dsg_a', from: '2026-12-02T06:00:00.000Z' }];
+		page.stamped(
+			format('mine', {
+				version: 6,
+				blocks: [block('signature', [], { signatureId: 'dsg_a', signatureHistory: history })],
+			}),
+		);
+		expect(page.selected()).toMatchObject({ signatureId: 'dsg_a', signatureHistory: history });
+		expect([page.version(), page.name(), page.dirty()]).toEqual([6, 'Changed', true]);
+		page.stamped(format('mine', { version: 7, blocks: [block('signature', [], { signatureHistory: undefined })] }));
+		expect(page.selected()).toMatchObject({ signatureId: null, signatureHistory: [] });
+		// A stamped format without the chosen block leaves the draft's blocks as they are.
+		page.stamped(format('mine', { version: 8, blocks: [] }));
+		expect(page.version()).toBe(8);
+	});
+
+	it('picks a block from a click on its area of the page, and outlines the chosen block when drawing', async () => {
+		const { page, service } = await builder({
+			preview: vi.fn(() => of('<div class="dz-seller"><b>K.R. Marketing</b></div>')),
+		});
+		const doc = document.implementation.createHTMLDocument('page');
+		doc.body.innerHTML =
+			'<section data-block="signature"><span id="inside">x</span></section><p id="outside">y</p>';
+		page.pickFromPage({ contentDocument: doc } as unknown as HTMLIFrameElement);
+		doc.getElementById('outside')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(page.selectedId()).toBeNull();
+		doc.getElementById('inside')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(page.selectedId()).toBe('signature');
+		doc.dispatchEvent(new MouseEvent('click'));
+		page.pickFromPage({ contentDocument: null } as unknown as HTMLIFrameElement);
+		TestBed.tick();
+		await vi.advanceTimersByTimeAsync(400);
+		expect(service.preview).toHaveBeenLastCalledWith('mine', expect.objectContaining({ selected: 'signature' }));
+		expect(page.sellerName()).toBe('K.R. Marketing');
+		page.selectedId.set(null);
+		TestBed.tick();
+		await vi.advanceTimersByTimeAsync(400);
+		expect(service.preview).toHaveBeenLastCalledWith(
+			'mine',
+			expect.not.objectContaining({ selected: expect.anything() }),
+		);
+		const bare = await builder({ preview: vi.fn(() => of('<p>no heading</p>')) });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(bare.page.sellerName()).toBe('');
 	});
 });

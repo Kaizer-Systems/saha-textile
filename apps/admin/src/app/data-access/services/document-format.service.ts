@@ -12,6 +12,10 @@ import type {
 	DocumentFormatsView,
 	DocumentFormatSwitchResult,
 	DocumentFormatWrite,
+	DocumentSignatureList,
+	DocumentSignatureUpload,
+	DocumentSignatureUse,
+	DocumentSignatureView,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
 
@@ -67,6 +71,21 @@ export class DocumentFormatService {
 	/** The saved format's example as a PDF (eye and download buttons). */
 	pdf(formatId: string): Observable<Blob> {
 		return this.http.get(`${base}/${id(formatId)}/pdf`, { responseType: 'blob' });
+	}
+
+	/** PD6: signatures saved for formats, and whether this person may change them (a super admin). */
+	signatures(): Observable<DocumentSignatureList> {
+		return this.http.get<DocumentSignatureList>(`${base}/signatures`);
+	}
+
+	/** PD6: saves the picker's cut, a 900 × 300 PNG, as a signature (a super admin). */
+	saveSignature(body: DocumentSignatureUpload): Observable<DocumentSignatureView> {
+		return this.http.post<DocumentSignatureView>(`${base}/signatures`, body);
+	}
+
+	/** PD6: stamps a saved signature on a format's signature block, or takes it off (null). */
+	useSignature(formatId: string, body: DocumentSignatureUse): Observable<DocumentFormat> {
+		return this.http.put<DocumentFormat>(`${base}/${id(formatId)}/signature`, body);
 	}
 
 	/** Preview PDF in the builder: unsaved blocks. */

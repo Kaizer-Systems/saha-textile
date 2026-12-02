@@ -50,6 +50,21 @@ import { PurchaseOrderDocument } from '../purchasing/purchase-order-document';
 import type { DocumentData } from './document-data';
 import { documentHtml, documentHtmlCopies, eInvoiceBand, type RenderBrand } from './document-html';
 import { previewDocument } from './document-previews';
+import { DocumentSignaturesService } from './document-signatures.service';
+
+/**
+ * PD6 (approved 2 Dec 2026): only the signature endpoint (a super admin) stamps a signature, so saving a format keeps
+ * each signature block's saved signature and its history as stored, whatever the builder sent.
+ */
+export function keepSignatures(stored: readonly DocumentBlock[], sent: readonly DocumentBlock[]): DocumentBlock[] {
+	return sent.map((block) => {
+		const { signatureId: _id, signatureHistory: _history, ...rest } = block;
+		const before = stored.find((item) => item.id === block.id && item.type === block.type);
+		return before?.signatureHistory || before?.signatureId
+			? { ...rest, signatureId: before.signatureId ?? null, signatureHistory: before.signatureHistory ?? [] }
+			: rest;
+	});
+}
 
 /** Fonts the PDF embeds (the preview uses the system's sans). */
 const FONT_FACES = `@font-face{font-family:'Public Sans';src:url('fonts/public-sans-normal-100-900-latin.woff2') format('woff2');font-weight:100 900}
@@ -72,6 +87,9 @@ export class DocumentFormatsService {
 		private readonly paperwork: PurchaseOrderDocument,
 		@Optional() @Inject(DOCUMENT_RENDERER) private readonly renderer: DocumentRendererPort | null = null,
 		@Optional() @Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository | null = null,
+		@Optional()
+		@Inject(DocumentSignaturesService)
+		private readonly signatureFiles: Pick<DocumentSignaturesService, 'imageFor'> | null = null,
 	) {}
 
 	/**
@@ -91,8 +109,10 @@ export class DocumentFormatsService {
 				...(shop.tradeName ? [shop.tradeName] : []),
 				...shop.addressLines,
 				...(shop.gstin ? [`GSTIN ${shop.gstin}`] : []),
-				[shop.phone, shop.email].filter(Boolean).join(' · '),
 			].filter(Boolean),
+			// PD5: the brand block prints these as each format ticks them.
+			phone: shop.phone,
+			email: shop.email,
 		};
 	}
 
@@ -174,9 +194,16 @@ export class DocumentFormatsService {
 
 	async duplicate(id: string, by: string): Promise<DocumentFormat> {
 		const source = await this.one(id);
+		const from = new Date().toISOString();
 		return this.formats.create(
 			DocumentFormat.parse({
 				...source,
+				// The copy keeps the signature; its history starts today, as the copy does.
+				blocks: source.blocks.map((block) =>
+					block.signatureHistory
+						? { ...block, signatureHistory: [{ id: block.signatureId ?? null, from }] }
+						: block,
+				),
 				id: `dfm_${randomUUID()}`,
 				name: `${source.name} (copy)`.slice(0, 60),
 				about: `Copy of ${source.name}`.slice(0, 120),
@@ -194,7 +221,14 @@ export class DocumentFormatsService {
 		const format = await this.one(id);
 		this.check(format.doc, body.blocks);
 		const saved = await this.formats.update(
-			{ ...format, name: body.name, about: body.about, paper: body.paper, blocks: body.blocks, updatedBy: by },
+			{
+				...format,
+				name: body.name,
+				about: body.about,
+				paper: body.paper,
+				blocks: keepSignatures(format.blocks, body.blocks),
+				updatedBy: by,
+			},
 			body.version,
 		);
 		if (!saved) throw new ConflictException({ code: 'document_format_changed' });
@@ -235,9 +269,12 @@ export class DocumentFormatsService {
 				: null,
 			themeColor: logo.themeColor,
 			fontFaces: '',
+			signatureSrc: await this.signatureOf(format.blocks),
 		};
 		const example = previewDocument(format.doc);
-		return documentHtml(format, { ...example, seller: await this.seller(example.seller) }, brand);
+		return documentHtml(format, { ...example, seller: await this.seller(example.seller) }, brand, {
+			outline: draft?.selected,
+		});
 	}
 
 	async previewPdf(id: string, draft: DocumentFormatPreview | null): Promise<{ fileName: string; data: Uint8Array }> {
@@ -284,7 +321,12 @@ export class DocumentFormatsService {
 		const [data] = copies;
 		const [assets, logo] = await Promise.all([this.paperwork.loadStatic(), this.paperwork.logo()]);
 		const band = eInvoiceBand(format, data);
-		const brand = { logoSrc: logo.asset ? 'logo' : null, themeColor: logo.themeColor, fontFaces: FONT_FACES };
+		const brand = {
+			logoSrc: logo.asset ? 'logo' : null,
+			themeColor: logo.themeColor,
+			fontFaces: FONT_FACES,
+			signatureSrc: await this.signatureOf(format.blocks, data.issuedAt),
+		};
 		const request: DocumentRenderRequest = {
 			html:
 				copies.length > 1
@@ -308,6 +350,11 @@ export class DocumentFormatsService {
 		if (!draft) return format;
 		this.check(format.doc, draft.blocks);
 		return { ...format, paper: draft.paper, blocks: draft.blocks };
+	}
+
+	/** PD6: the signature this document prints with, when its format is signed and has one. */
+	private signatureOf(blocks: readonly DocumentBlock[], issuedAt?: string): Promise<string | null> {
+		return this.signatureFiles ? this.signatureFiles.imageFor(blocks, issuedAt) : Promise.resolve(null);
 	}
 
 	private check(doc: DocumentKind, blocks: readonly DocumentBlock[]): void {

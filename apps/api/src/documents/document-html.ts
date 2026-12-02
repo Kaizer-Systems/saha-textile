@@ -1,4 +1,11 @@
 import type { DocumentBlock, DocumentPaper } from '@saha-textile/contracts';
+import {
+	DOCUMENT_SPECS,
+	PAYSLIP_TAX_ROWS,
+	SIGNATORY_FIELDS,
+	SIGNATURE_SIZES_MM,
+	computerMadeDefault,
+} from '@saha-textile/core-domain';
 
 import { escapeHtml } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow, PayTableBlock } from './document-data';
@@ -182,6 +189,8 @@ export interface RenderBrand {
 	themeColor: string | null;
 	/** `@font-face` rules for the PDF (the preview uses the system's sans). */
 	fontFaces: string;
+	/** PD6: the signature this document is stamped with, as a data: address; none prints a blank line to sign. */
+	signatureSrc?: string | null;
 }
 
 const PAGE: Record<DocumentPaper, { size: string; margin: string; base: string }> = {
@@ -225,14 +234,32 @@ const has = (block: DocumentBlock, field: string) => block.fields.includes(field
 /** A field's printed name; a field the labels don't know prints as its own key. */
 const fieldLabel = (field: string): string => FIELD_LABELS[field] ?? field;
 
+/**
+ * PD5 (payroll documents brief, approved 2 Dec 2026): the heading's phone and email as the format ticks them, each the
+ * format's own or the shop's; a payroll document's email starts as accounts@ the shop's domain, for staff, not customers.
+ */
+function contactLine(block: DocumentBlock, data: DocumentData): string {
+	const shopEmail = data.seller.email ?? '';
+	const staff = DOCUMENT_SPECS[data.doc].group === 'payroll' && shopEmail.includes('@');
+	const phone = has(block, 'phone') ? block.contactPhone || data.seller.phone || '' : '';
+	const email = has(block, 'email')
+		? block.contactEmail || (staff ? `accounts@${shopEmail.split('@')[1]}` : shopEmail)
+		: '';
+	const line = [phone, email].filter(Boolean).join(' · ');
+	return line ? `<div>${e(line)}</div>` : '';
+}
+
 function brandBlock(block: DocumentBlock, data: DocumentData, brand: RenderBrand, title: DocumentBlock | null): string {
 	const logo =
 		has(block, 'logo') && brand.logoSrc
 			? `<img class="dz-logo" src="${e(brand.logoSrc)}" alt="${e(data.seller.name)}">`
 			: '';
-	const party = block.fields.some((f) => f !== 'logo')
-		? `<div class="dz-seller"><b>${e(data.seller.name)}</b>${data.seller.lines.map((line) => `<div>${e(line)}</div>`).join('')}</div>`
-		: '';
+	const contact = contactLine(block, data);
+	const party = block.fields.some((f) => f !== 'logo' && f !== 'phone' && f !== 'email')
+		? `<div class="dz-seller"><b>${e(data.seller.name)}</b>${data.seller.lines.map((line) => `<div>${e(line)}</div>`).join('')}${contact}</div>`
+		: contact
+			? `<div class="dz-seller">${contact}</div>`
+			: '';
 	const right = title ? titleBlock(title, data) : '';
 	return `<header class="dz-head"><div class="dz-head-left">${logo}${party}</div>${right}</header>`;
 }
@@ -242,7 +269,13 @@ function titleBlock(block: DocumentBlock, data: DocumentData): string {
 		has(block, 'copyLabel') && data.values['copyLabel']
 			? `<div class="dz-copy">${e(data.values['copyLabel'])}</div>`
 			: '';
-	return `<div class="dz-title"><h1>${e(data.title)}</h1>${copy}<div class="dz-number">${e(data.number)}</div><div class="dz-date">${e(data.date)}</div></div>`;
+	// PD3: a letter prints when its new pay starts, and its own date only when the format ticks it.
+	const effective =
+		has(block, 'effectiveFrom') && data.values['effectiveFrom']
+			? `With effect from ${data.values['effectiveFrom']}`
+			: data.number;
+	const date = data.doc === 'revisionLetter' && !has(block, 'letterDate') ? '' : data.date;
+	return `<div class="dz-title"><h1>${e(data.title)}</h1>${copy}<div class="dz-number">${e(effective)}</div><div class="dz-date">${e(date)}</div></div>`;
 }
 
 function factsGrid(fields: readonly string[], data: DocumentData, cls = 'dz-facts'): string {
@@ -340,37 +373,90 @@ function labelledBox(heading: string, body: string): string {
 	return `<section class="dz-box dz-note"><span class="dz-label">${e(heading)}</span><div>${body}</div></section>`;
 }
 
-function signatureBlock(block: DocumentBlock, data: DocumentData): string {
+/**
+ * The declaration and the signature lines (PD6, payroll documents brief revisions 5–6, approved 2 Dec 2026). A format
+ * signed by an authorised signatory stamps its signature image on that line at its size on paper (or leaves the line
+ * blank to sign by hand) with the signatory's name and designation under it; one that isn't prints the computer-made
+ * line, in the format's words, when ticked. Lines a person signs by hand never take an image (PD-D8).
+ */
+function signatureBlock(
+	block: DocumentBlock,
+	data: DocumentData,
+	brand: RenderBrand,
+	{ paper, closing }: { paper: DocumentPaper; closing: string },
+	outlined = false,
+): string {
+	const signed = block.fields.some((field) => SIGNATORY_FIELDS.includes(field));
 	const declaration =
 		has(block, 'declaration') && data.signatures?.['declaration']
 			? `<p class="dz-declaration">${e(data.signatures['declaration'])}</p>`
-			: '<span></span>';
-	// A payslip: "computer-made, needs no signature" in place of a line to sign.
-	const computerMade = has(block, 'computerMade')
-		? '<p class="dz-declaration">This payslip is computer-made and needs no signature.</p>'
-		: '';
+			: '';
+	const computerMade =
+		!signed && has(block, 'computerMade')
+			? `<p class="dz-declaration">${e(block.computerMadeText || computerMadeDefault(data.doc))}</p>`
+			: '';
+	const [width, height] = SIGNATURE_SIZES_MM[block.signatureSize ?? 'standard'];
+	const scale = paper === 'roll80' ? 0.8 : 1;
 	const lines = block.fields
 		.filter((field) => field !== 'declaration' && field !== 'computerMade')
 		.map((field) => {
-			const who = data.signatures?.[field] ?? '';
-			const top = field === 'signature' ? `<b>For ${e(data.seller.name)}</b>` : `<b>${e(who)}</b>`;
-			return `<div class="dz-sign">${top}<div class="dz-sign-line"></div><span>${e(SIGNATURE_LABELS[field] ?? field)}</span></div>`;
+			if (!SIGNATORY_FIELDS.includes(field)) {
+				const who = data.signatures?.[field] ?? '';
+				return `<div class="dz-sign"><b>${e(who)}</b><div class="dz-sign-line"></div><span>${e(SIGNATURE_LABELS[field] ?? field)}</span></div>`;
+			}
+			const top = field === 'signature' ? `<b>For ${e(data.seller.name)}</b>` : '';
+			const size = `width:${(width * scale).toFixed(1)}mm;height:${(height * scale).toFixed(1)}mm`;
+			const stamp = brand.signatureSrc
+				? `<img class="dz-sig-img" src="${e(brand.signatureSrc)}" alt="Signature" style="${size}">`
+				: `<div class="dz-sig-space" style="${size}">${outlined ? 'Signature goes here' : ''}</div>`;
+			// Revision 6: the builder outlines the chosen block's box at the size it prints, its size beside it.
+			const image = outlined
+				? `<div class="dz-sig-outline" data-size="${width * scale} × ${height * scale} mm">${stamp}</div>`
+				: stamp;
+			const who = [block.signatoryName ?? '', block.signatoryTitle ?? ''].filter(Boolean).join(' · ');
+			return `<div class="dz-sign">${top}${image}<div class="dz-sign-line dz-sign-line-on"></div><span>Authorised signatory</span>${who ? `<span class="dz-sign-who">${e(who)}</span>` : ''}</div>`;
 		})
 		.join('');
-	return `<section class="dz-signature">${computerMade || declaration}<div class="dz-signs">${lines}</div></section>`;
+	const close = closing ? `<p class="dz-closing">${e(closing)}</p>` : '';
+	if (!declaration && !computerMade && !lines && !close) return '';
+	// The builder's page picks this block when its area is clicked.
+	return `${close}<section class="dz-signature" data-block="${e(block.id)}">${declaration || computerMade || '<span></span>'}<div class="dz-signs">${lines}</div></section>`;
+}
+
+/** PD3: a letter's own words, `{name}` and `{date}` filled in, one paragraph per blank line. */
+function letterBlock(block: DocumentBlock, data: DocumentData): string {
+	const filled = block.text
+		.replaceAll('{name}', data.values['employeeName'] ?? '')
+		.replaceAll('{date}', data.values['effectiveFromLong'] ?? data.values['effectiveFrom'] ?? '');
+	const paragraphs = filled
+		.split(/\n\s*\n/)
+		.map((part) => part.trim())
+		.filter(Boolean)
+		.map((part) => `<p>${e(part).replace(/\n/g, '<br>')}</p>`)
+		.join('');
+	return paragraphs ? `<section class="dz-letter">${paragraphs}</section>` : '';
 }
 
 /** Brief 25 PS3: one of a payslip's tables, with the format's columns; heads with nothing this month only on request. */
+/** The payslip's tax rows a format ticks (payroll documents brief PD2); they are rows, not columns. */
+const TAX_ROW_TICKS: ReadonlySet<string> = new Set(PAYSLIP_TAX_ROWS);
+
 function payTableBlock(block: DocumentBlock & { type: PayTableBlock }, data: DocumentData): string {
 	const table = data.payTables?.[block.type];
-	const columns = block.fields.filter((field) => field !== 'zeroHeads');
-	const rows = (table?.rows ?? []).filter((row) => has(block, 'zeroHeads') || !row.zero);
+	const columns = block.fields.filter((field) => field !== 'zeroHeads' && !TAX_ROW_TICKS.has(field));
+	const ticked = new Set(block.fields);
+	const rows = (table?.rows ?? []).filter(
+		(row) =>
+			(has(block, 'zeroHeads') || !row.zero) &&
+			(!row.field || ticked.has(row.field)) &&
+			!(row.hideWith && ticked.has(row.hideWith)),
+	);
 	if (!columns.length || !rows.length) return '';
 	const head = columns
 		.map((column) =>
 			PAY_FIRST.has(column)
 				? `<th>${e(PAY_TITLES[block.type])}</th>`
-				: `<th class="dz-num">${e(PAY_COLUMNS[column] ?? column)}</th>`,
+				: `<th class="dz-num">${e(table?.columns?.[column] ?? PAY_COLUMNS[column] ?? column)}</th>`,
 		)
 		.join('');
 	const body = rows
@@ -388,7 +474,7 @@ function blockHtml(
 	brand: RenderBrand,
 	formatName: string,
 	title: DocumentBlock | null,
-	computerMade = false,
+	page: { paper: DocumentPaper; closing: string; outline?: string | undefined },
 ): string {
 	switch (block.type) {
 		case 'brand':
@@ -448,7 +534,9 @@ function blockHtml(
 		case 'text':
 			return block.text ? labelledBox(block.heading || 'Note', e(block.text).replace(/\n/g, '<br>')) : '';
 		case 'signature':
-			return signatureBlock(block, data);
+			return signatureBlock(block, data, brand, page, page.outline === block.id);
+		case 'letter':
+			return letterBlock(block, data);
 		case 'footer': {
 			const rules =
 				has(block, 'rulesUsed') && data.values['rulesUsed']
@@ -456,19 +544,21 @@ function blockHtml(
 					: '';
 			// A document with no number of its own (a revision letter) names only its format.
 			const named = data.number ? `${e(data.number)} · ${e(formatName)}` : e(formatName);
-			// A payslip whose signature block already says it is computer-made doesn't say so twice (browser check, 2 Dec).
-			const generated = computerMade ? '' : '<span>This is a computer-generated document.</span>';
-			return `<footer class="dz-foot">${generated}${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
+			// PD-D10: the computer-made line is the signature block's own, in the format's words; the footer has none.
+			return `<footer class="dz-foot">${rules}${has(block, 'formatName') ? `<span>${named}</span>` : ''}</footer>`;
 		}
 	}
 }
 
 /** The whole page: the format's paper, the brand colour, then each visible block in order. */
+/** The documents' type, also in the page's margin boxes, which don't inherit the body's (PD3: "Page 1 of 1"). */
+const FONT = "'Public Sans','Noto Sans Bengali',system-ui,sans-serif";
+
 export function documentHtml(
 	format: { name: string; paper: DocumentPaper; blocks: readonly DocumentBlock[] },
 	data: DocumentData,
 	brand: RenderBrand,
-	options: { band?: boolean; pageNumbers?: boolean } = {},
+	options: { band?: boolean; pageNumbers?: boolean; outline?: string } = {},
 ): string {
 	// With the e-invoice band (AE4) the e-invoice and e-way bill blocks print in the page foot instead (EI8), and the foot carries the page numbers.
 	const visible = format.blocks.filter(
@@ -479,7 +569,7 @@ export function documentHtml(
 	const footer = visible.find((block) => block.type === 'footer');
 	const pageNumbers =
 		options.pageNumbers !== false && !options.band && footer && has(footer, 'pageNumber')
-			? '@bottom-right{content:"Page " counter(page) " of " counter(pages);font-size:7pt;color:#777}'
+			? `@bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:${FONT};font-size:7pt;color:#777}`
 			: '';
 	// Pages after the first repeat a slim header (brief F: "the header repeated"): the document, its number, the shop.
 	// Inside <style>: quotes and backslashes escaped for CSS, and "<" as a CSS escape so no text can close the element.
@@ -488,16 +578,23 @@ export function documentHtml(
 			.replace(/[\\"]/g, '\\$&')
 			.replace(/</g, '\\3c ')
 			.replace(/[\r\n]+/g, ' ');
-	const running = `@top-left{content:"${cssText(`${data.title} ${data.number}`)}";font-size:7.5pt;font-weight:700;color:#3e4c59}@top-right{content:"${cssText(data.seller.name)}";font-size:7.5pt;color:#7b8794}`;
+	const running = `@top-left{content:"${cssText(`${data.title} ${data.number}`)}";font-family:${FONT};font-size:7.5pt;font-weight:700;color:#3e4c59}@top-right{content:"${cssText(data.seller.name)}";font-family:${FONT};font-size:7.5pt;color:#7b8794}`;
 	const colour = brand.themeColor ?? '#0e6b5c';
-	const computerMade = visible.some((block) => block.type === 'signature' && has(block, 'computerMade'));
+	// PD3: a letter's closing prints above its signature.
+	const closing = visible.find((block) => block.type === 'letter')?.heading ?? '';
 	const parts: string[] = [];
 	for (let at = 0; at < visible.length; at += 1) {
 		const block = visible[at]!;
 		// A title right after the brand sits on its right, as drawn (F05); on its own it prints full width.
 		const next = visible[at + 1];
 		const title = block.type === 'brand' && next?.type === 'title' ? next : null;
-		parts.push(blockHtml(block, data, brand, format.name, title, computerMade));
+		parts.push(
+			blockHtml(block, data, brand, format.name, title, {
+				paper: format.paper,
+				closing,
+				outline: options.outline,
+			}),
+		);
 		if (title) at += 1;
 	}
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${e(`${data.title} ${data.number}`)}</title>
@@ -507,7 +604,7 @@ export function documentHtml(
 @media screen{body{padding:${page.margin}}}
 :root{--dz:${e(colour)}}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Public Sans','Noto Sans Bengali',system-ui,sans-serif;font-size:${page.base};color:#1f2933;line-height:1.35}
+body{margin:0;font-family:${FONT};font-size:${page.base};color:#1f2933;line-height:1.35}
 .dz-paper-roll80 .dz-facts,.dz-paper-roll80 .dz-parties{grid-template-columns:1fr}
 .dz-head{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:2px solid var(--dz);margin-bottom:8px}
 .dz-head-left{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -555,6 +652,11 @@ body{margin:0;font-family:'Public Sans','Noto Sans Bengali',system-ui,sans-serif
 .dz-declaration{margin:0;max-width:55%;font-size:.85em;color:#52606d}
 .dz-signs{display:flex;gap:18px}.dz-sign{text-align:center;min-width:120px}
 .dz-sign-line{border-top:1px solid #9aa5b1;margin:28px 0 3px}.dz-sign span{font-size:.8em;color:#52606d}
+.dz-sign-line-on{margin-top:0}.dz-sig-outline{position:relative;width:max-content;margin:0 auto;outline:1.5px dashed #a8620c;outline-offset:1px}
+.dz-sig-outline::before{content:attr(data-size);position:absolute;right:calc(100% + 6px);top:50%;transform:translateY(-50%);background:#a8620c;color:#fff;font-size:6.5pt;font-weight:700;padding:0 4px;border-radius:2px;white-space:nowrap}
+.dz-sig-outline .dz-sig-space{display:grid;place-items:center;color:#8a9692;font-size:7pt}.dz-sig-img{position:relative}.dz-sig-img{display:block;margin:2mm auto -2mm;object-fit:contain;position:relative}.dz-sig-space{margin:2mm auto 0}
+.dz-sign-who{display:block;color:#1f2933!important}.dz-closing{margin:6px 0 0}
+.dz-letter{margin:4px 0 10px}.dz-letter p{margin:0 0 6px}
 .dz-foot{display:flex;justify-content:space-between;font-size:.75em;color:#7b8794;border-top:1px solid #e4e7eb;padding-top:4px;margin-top:8px}
 </style></head><body class="dz-paper-${format.paper}">${parts.join('\n')}</body></html>`;
 }

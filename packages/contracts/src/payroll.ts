@@ -529,6 +529,16 @@ export const PayrollRow = z.object({
 			yearTaxPaise: z.number().int(),
 			deductedBeforePaise: z.number().int(),
 			monthsLeft: z.number().int(),
+			/**
+			 * Payroll documents brief PD2 (approved 2 Dec 2026): the parts of the year's tax, so the payslip names them:
+			 * by the slabs, the 87A rebate, the surcharge before and the marginal relief off it, and the cess. Runs made
+			 * before kept none of them.
+			 */
+			slabTaxPaise: z.number().int().optional(),
+			rebatePaise: z.number().int().optional(),
+			surchargePaise: z.number().int().optional(),
+			marginalReliefPaise: z.number().int().optional(),
+			cessPaise: z.number().int().optional(),
 		})
 		.optional(),
 });

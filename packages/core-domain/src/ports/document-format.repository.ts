@@ -1,4 +1,4 @@
-import type { DocumentFormat, DocumentKind, IssuedDocument } from '@saha-textile/contracts';
+import type { DocumentFormat, DocumentKind, DocumentSignature, IssuedDocument } from '@saha-textile/contracts';
 
 /**
  * Settings › Document formats (`documentFormats`; bundle builder brief F, approved 2026-11-22). Exactly one active
@@ -21,4 +21,11 @@ export interface DocumentFormatRepository {
 export interface IssuedDocumentRepository {
 	listFor(employeeId: string): Promise<IssuedDocument[]>;
 	save(document: IssuedDocument): Promise<IssuedDocument>;
+}
+
+/** PD6 (payroll documents brief, approved 2 Dec 2026): signatures saved for document formats, newest first. */
+export interface DocumentSignatureRepository {
+	list(): Promise<DocumentSignature[]>;
+	findById(id: string): Promise<DocumentSignature | null>;
+	create(signature: DocumentSignature): Promise<DocumentSignature>;
 }

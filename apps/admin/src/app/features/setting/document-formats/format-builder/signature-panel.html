@@ -1,0 +1,168 @@
+@if (place()) {
+<div class="form-check form-switch mb-2">
+	<input
+		class="form-check-input"
+		type="checkbox"
+		role="switch"
+		id="docf_sig_signed"
+		[checked]="signed()"
+		[disabled]="lockedSigned()"
+		(change)="setSigned($any($event.target).checked)"
+	/>
+	<label
+		class="form-check-label fw-semibold"
+		for="docf_sig_signed"
+	>
+		{{ 'docf_sig_signed' | transloco }}
+	</label>
+</div>
+@if (lockedSigned()) {
+<p class="text-muted small">{{ 'docf_sig_law' | transloco }}</p>
+} @if (signed()) {
+<label
+	class="form-label"
+	for="docf_sig_name"
+>
+	{{ 'docf_sig_name' | transloco }}
+</label>
+<input
+	class="form-control mb-2"
+	id="docf_sig_name"
+	maxlength="80"
+	[ngModel]="block().signatoryName ?? ''"
+	(ngModelChange)="set('signatoryName', $event)"
+/>
+<label
+	class="form-label"
+	for="docf_sig_title"
+>
+	{{ 'docf_sig_title' | transloco }}
+</label>
+<input
+	class="form-control mb-2"
+	id="docf_sig_title"
+	maxlength="80"
+	[ngModel]="block().signatoryTitle ?? ''"
+	(ngModelChange)="set('signatoryTitle', $event)"
+/>
+<span class="form-label d-block">{{ 'docf_sig_image' | transloco }}</span>
+@if (current(); as signature) {
+<div class="d-flex align-items-center mb-2 gap-2">
+	<img
+		class="docf-sig-thumb"
+		[src]="signature.imageUrl"
+		[alt]="'docf_sig_image' | transloco"
+	/>
+	<span class="text-muted small">900 × 300 px</span>
+</div>
+} @else {
+<p class="text-muted small mb-2">{{ 'docf_sig_no_image' | transloco }}</p>
+} @if (!mayChange()) {
+<p class="text-muted small">{{ 'docf_sig_super_admin_only' | transloco }}</p>
+} @else if (dirty()) {
+<p class="text-muted small">{{ 'docf_sig_save_first' | transloco }}</p>
+} @else {
+<div class="d-flex mb-2 flex-wrap gap-2">
+	<label
+		class="btn btn-sm btn-theme mb-0"
+		for="docf_sig_file"
+	>
+		{{ 'docf_sig_upload' | transloco }}
+	</label>
+	<input
+		class="d-none"
+		type="file"
+		id="docf_sig_file"
+		accept="image/*,.heic,.heif"
+		(change)="upload($event)"
+	/>
+	<button
+		type="button"
+		class="btn btn-sm btn-outline"
+		id="docf_sig_use_saved"
+		(click)="useSaved()"
+	>
+		{{ 'docf_sig_use_saved' | transloco }}
+	</button>
+	@if (block().signatureId) {
+	<button
+		type="button"
+		class="btn btn-sm btn-outline text-danger"
+		id="docf_sig_remove"
+		(click)="remove()"
+	>
+		{{ 'docf_sig_remove' | transloco }}
+	</button>
+	}
+</div>
+}
+<label
+	class="form-label"
+	for="docf_sig_size"
+>
+	{{ 'docf_sig_size' | transloco }}
+</label>
+<select
+	class="form-select mb-2"
+	id="docf_sig_size"
+	[ngModel]="block().signatureSize ?? 'standard'"
+	(ngModelChange)="setSize($event)"
+>
+	@for (size of sizes; track size.key) {
+	<option [value]="size.key">{{ 'docf_sig_size_' + size.key | transloco: { mm: size.mm } }}</option>
+	}
+</select>
+} } @else {
+<p class="text-muted small">{{ 'docf_sig_no_place' | transloco }}</p>
+} @for (field of otherFields(); track field) {
+<div class="form-check">
+	<input
+		class="form-check-input"
+		type="checkbox"
+		[id]="'docf_f_' + field"
+		[checked]="has(field)"
+		[disabled]="locked(field)"
+		(change)="tick(field, $any($event.target).checked)"
+	/>
+	<label
+		class="form-check-label"
+		[for]="'docf_f_' + field"
+	>
+		{{ 'docf_field_' + field | transloco }}
+	</label>
+</div>
+} @if (!signed()) {
+<div class="form-check mt-2">
+	<input
+		class="form-check-input"
+		type="checkbox"
+		id="docf_f_computerMade"
+		[checked]="lineOn()"
+		(change)="tick('computerMade', $any($event.target).checked)"
+	/>
+	<label
+		class="form-check-label fw-semibold"
+		for="docf_f_computerMade"
+	>
+		{{ 'docf_sig_line' | transloco }}
+	</label>
+</div>
+@if (lineOn()) {
+<label
+	class="form-label mt-2"
+	for="docf_sig_line_words"
+>
+	{{ 'docf_sig_line_words' | transloco }}
+</label>
+<input
+	class="form-control"
+	id="docf_sig_line_words"
+	maxlength="160"
+	[placeholder]="defaultLine()"
+	[ngModel]="block().computerMadeText ?? ''"
+	(ngModelChange)="set('computerMadeText', $event)"
+/>
+} @else {
+<p class="text-muted small mt-1">{{ 'docf_sig_line_off' | transloco }}</p>
+} }
+<p class="text-muted small mt-3 mb-0">{{ 'docf_sig_who' | transloco }}</p>

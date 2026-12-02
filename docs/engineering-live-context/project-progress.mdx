@@ -4570,6 +4570,18 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
   locations list says it couldn't load, with Try again. A global "couldn't reach the server" warning was tried and
   taken out: the existing error toast already says so. Browser-checked on own ports (all 20 types listed with a
   format, counters by name, Back closing a pop-up).
+- 2026-12-02 — [DONE] **Payroll documents in the builder, and signatures on every document (payroll documents brief,
+  revisions 4–6, owner: "Approve as recommended").** Make new layout has a Payroll group (payslip, salary revision
+  letter, Form 16 Part B). The payslip names the slab tax, the 87A rebate, the surcharge, marginal relief and the cess
+  (each only when not nil, kept with the run), says "No income tax this year" for a nil tax, puts deducted-before and
+  months-left on two lines and prints an ESI number only for someone paying ESI. The letter prints "With effect from",
+  its own words with the name and date filled in, the dated column and a closing. Every heading has Phone and Email
+  ticks with the format's own values (payroll starts at accounts@ the shop's domain). Every signature block has the
+  switch "Signed by an authorised signatory" (locked on where the law needs it) with name, designation, Upload
+  signature (in-browser picker: wide 3:1 box, drag/click/zoom, only the 900 × 300 cut with clear paper is saved, in
+  private storage), Use a saved signature, Remove and Small/Standard/Large size; off, an editable computer-made line
+  (ticked by default) replaces the footer's fixed sentence. Super admin only, audit-logged, reprints keep the
+  signature they were issued with. Release step 0020 upgrades saved formats. Browser-checked on own ports.
 
 ## Integration (storefront ↔ API ↔ admin ↔ DB ↔ Meili ↔ Spaces)
 

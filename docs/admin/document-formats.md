@@ -23,7 +23,7 @@ A **document format** is the layout one kind of document prints with: its blocks
 
 ## Documents
 
-Seventeen documents, in four groups:
+Twenty documents, in five groups:
 
 | Group              | Documents                                                                                                            |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -31,10 +31,22 @@ Seventeen documents, in four groups:
 | Orders and parcels | Packing slip, Return note                                                                                            |
 | Purchases          | Purchase order, Goods receipt (purchase entry), Purchase return note, Self-invoice (reverse charge), Payment voucher |
 | Stock and accounts | Stock adjustment, Stock count sheet, Opening stock, Journal voucher                                                  |
+| Payroll            | Payslip, Salary revision letter, Form 16 Part B                                                                      |
 
 `DOCUMENT_SPECS` in core lists, for each document, the blocks it may hold and each block's fields. **Locked fields** are the ones the law needs (GSTIN, HSN, the tax split, place of supply, the document number and date); they stay ticked. **Required blocks** (seller, details, lines, totals, signature on GST documents) can't be hidden. A block type appears once per format, except text blocks.
 
-Block types: logo and seller, title and copy label, document details, addresses, e-invoice (IRN, ack, QR), e-way bill, items table, HSN summary, totals and round off, amount in words, payment, notes (a field of the document such as its reason), text (words the shop types), declaration and signature, footer and page numbers.
+Block types: logo and seller, title and copy label, document details, addresses, e-invoice (IRN, ack, QR), e-way bill, items table, HSN summary, totals and round off, amount in words, payment, notes (a field of the document such as its reason), text (words the shop types), letter wording (the salary revision letter's own words), declaration and signature, footer and page numbers, and the payslip's own tables.
+
+## Contact details, letters and signatures
+
+- **Phone and email in the heading.** Every document's logo-and-seller block has a **Phone** and an **Email** tick, each with the format's own value. Left empty, they print the shop's (Settings › Shop details); a payroll document's email starts as `accounts@` at the shop's email domain, since payslips and letters are for staff, not customers. Untick both and the line goes.
+- **The payslip's income tax rows.** Each row has its own tick: salary for the year, exemptions and deductions, taxable income, tax by the slabs, the rebate under section 87A, the surcharge, marginal relief, the cess, the tax for the year, what was deducted before this month and the months left. The slab tax, rebate, surcharge, relief and cess print only when not nil; when the year's tax is nil, "No income tax this year" stands in their place. The run keeps these figures, so a reprint never changes. The ESI number prints only for someone who pays ESI that month.
+- **The salary revision letter.** Its title prints "With effect from 1 Apr 2027" (the letter's own date when ticked), the table's new column is headed with that date, and the **Letter wording** block holds the greeting and the sentence before the table, with `{name}` and `{date}` filled in, and the closing printed above the signature.
+- **Signatures.** A document whose type has an authorised signatory place (the tax invoice, the notes and vouchers, the purchase order and return note, the payslip, the letter and Form 16) has the switch **Signed by an authorised signatory**. On, the block takes the signatory's name and designation, a signature image and its size on paper (Small 36 × 12 mm, Standard 45 × 15 mm, Large 54 × 18 mm; four-fifths of that on the 80 mm roll). The image is stamped over the line; without one, a blank line prints to sign by hand. Where the law needs a signature, the switch stays on. Off, the format prints the **computer-made line**, ticked by default, in its own words or ours ("This is a computer-generated document and needs no signature."; "This is a computer-generated document." where people still sign lines by hand). Lines a person signs by hand (Packed by, Received by, Counted by, Checked by, Prepared by, Approved by) never take an image. The return note has a signature block for its computer-made line. The footer prints no sentence of its own.
+- **Saving a signature.** **Upload signature** opens the picker in the browser: the scan never leaves the device. A wide 3 : 1 box sits over the picture; drag the picture, drag the box, or click to centre the box; zoom with the buttons, the slider, the wheel or two fingers. Confirm cuts out only the box at 900 × 300 px with the near-white paper made clear and saves that PNG in private storage (`document-signatures/<id>.png`, collection `documentSignatures`). **Use a saved signature** lists every saved signature with the formats using it, and points this format at the same file. **Remove** takes it off this format only.
+- **Who and when.** Only a super admin (the Administrator role) saves, uses or removes a signature (`document_signature_super_admin_only`), and each change goes in the audit log (`document_format.signature.save`, `.use`, `.remove`). Saving a format keeps its stored signature whatever the builder sends. Each signature block keeps when each signature began, so a reprint uses the signature its document was issued with; a document with no issue date prints today's.
+- **Endpoints.** `GET /admin/document-formats/signatures` (the list, signed 10-minute image addresses and `mayChange`), `POST /admin/document-formats/signatures` (`{ png, name, title }`, refused unless it is a 900 × 300 PNG of 600 KB or less), `PUT /admin/document-formats/:id/signature` (`{ blockId, signatureId | null }`).
+- **Formats saved before.** The release step `0020-document-formats-signatures` gives them the phone and email ticks, the payslip's tax row ticks, the computer-made line's tick, the letter's wording block and the return note's signature block, keeping everything else they chose.
 
 ## One active format per document
 
@@ -55,14 +67,14 @@ that still has no format to print from is refused as `document_format_missing`.
 
 One table per document under its group, with "numbers like TI/26-27/000001" from Settings › Document numbers and "N formats · exactly one active". Each row: name, paper, about, last changed, the switch with an Active or Off pill, and four actions — preview the example as a PDF, edit (opens the builder), make a copy (switched off) and download the example PDF.
 
-**Make New Layout** asks which document and whether to start from our format or blank, then opens the builder on the new, inactive layout. A blank start holds only the required blocks with their locked fields; the builder offers the rest under **More blocks**.
+**Make New Layout** asks which document (the Payroll group included) and whether to start from our format or blank, then opens the builder on the new, inactive layout. A blank start holds only the required blocks with their locked fields; the builder offers the rest under **More blocks**.
 
 Reading needs `setting.index`; every change needs `setting.edit`.
 
 ## The format builder (`/setting/document-formats/:id`)
 
 - **Left:** the layout's blocks. Drag to reorder (CDK drag and drop), the eye hides or shows a block, a lock marks a block the document needs. **Add a text block** inserts one above the signature; text blocks can be removed.
-- **Middle:** the page as it prints. After each change the builder posts the unsaved blocks to `POST /admin/document-formats/:id/preview`; the server draws the document's worked example and the builder shows that HTML in a sandboxed frame with no scripts.
+- **Middle:** the page as it prints. After each change the builder posts the unsaved blocks, and the block chosen, to `POST /admin/document-formats/:id/preview`; the server draws the document's worked example and the builder shows that HTML in a frame where no scripts run. A chosen signature block shows its box outlined at the size it prints, with the size beside it; clicking the signature area on the page chooses that block.
 - **Right:** the chosen block's settings — its fields in the document's own order (locked ones ticked and disabled), and for the items table of a document that prints sets, the fixed set rows and text sizes for heading rows, piece rows and free items. With no block chosen: the layout's name, about and paper.
 - **Draft / Saved**, **Preview PDF** (the unsaved layout as a PDF) and **Save format** (`PUT /admin/document-formats/:id` with the version it opened; a clash answers `document_format_changed`).
 

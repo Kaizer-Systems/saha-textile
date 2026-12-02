@@ -95,13 +95,10 @@ describe('the seller documents print (Settings › Shop details)', () => {
 		});
 		expect(await setup({ shop: full }).service.seller(fallback)).toEqual({
 			name: 'Legal Name',
-			lines: [
-				'K.R. Marketing',
-				'11/1A K.B. Bose Road',
-				'Barasat, West Bengal 700124',
-				'GSTIN 19DBYPS6736R1ZZ',
-				'+91 98300 12345 · orders@example.test',
-			],
+			lines: ['K.R. Marketing', '11/1A K.B. Bose Road', 'Barasat, West Bengal 700124', 'GSTIN 19DBYPS6736R1ZZ'],
+			// PD5: the phone and email print as each format's brand block ticks them.
+			phone: '+91 98300 12345',
+			email: 'orders@example.test',
 		});
 		const bare = details({ legalName: 'Legal Name', address: 'Street' });
 		expect((await setup({ shop: bare }).service.seller(fallback)).lines).toEqual(['Street']);

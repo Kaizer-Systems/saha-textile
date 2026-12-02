@@ -42,6 +42,9 @@ vi.mock('../src/migrations/shipping-premade', () => ({
 	seedPremadeShippingRuleSets: step('seedPremadeShippingRuleSets'),
 }));
 vi.mock('../src/migrations/todays-home-page', () => ({ seedTodaysHomePage: step('seedTodaysHomePage') }));
+vi.mock('../src/migrations/document-formats-signatures', () => ({
+	upgradeDocumentFormatsForSignatures: step('upgradeDocumentFormatsForSignatures'),
+}));
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
@@ -69,6 +72,7 @@ describe('the release data migrations list', () => {
 			'addPaymentVoucherTdsFields',
 			'givePayrollExpenseRoles',
 			'updateWalletRefundPolicy',
+			'upgradeDocumentFormatsForSignatures',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

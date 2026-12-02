@@ -1,7 +1,7 @@
 import type { InsightDemandWeights, InsightRfmSegment, InsightStockStatus } from '@saha-textile/contracts';
 
 /**
- * The business-school sums behind the Deep dive (Business Insights brief, D1–D33).
+ * The business-school sums behind the Deep dive (widgets D1–D33).
  * Every function is pure: numbers in, numbers out, so each can be checked by hand.
  */
 
@@ -231,7 +231,7 @@ function fifths(values: readonly number[], higherIsBetter: boolean): number[] {
 	return scores;
 }
 
-/** The six groups of the brief, from recency, frequency and money scores. */
+/** The six customer groups, from recency, frequency and money scores. */
 export function rfmSegment(r: number, f: number, m: number, orders: number, recencyDays: number): InsightRfmSegment {
 	if (orders <= 1 && recencyDays <= 90) return 'new';
 	if (r >= 4 && f >= 4 && m >= 4) return 'best';

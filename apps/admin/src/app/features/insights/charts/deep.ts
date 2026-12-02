@@ -1578,7 +1578,7 @@ export function searchMisses(t: ChartTokens, w: Words, d: InsightSearchMissesRes
 	});
 }
 
-/** D33: drawn grey, because the shop does not count visits yet (decision Q3). */
+/** D33: drawn grey, because the shop does not count visits. */
 export function visitorFunnel(t: ChartTokens, w: Words): Option {
 	return base(t, {
 		tooltip: { show: false },

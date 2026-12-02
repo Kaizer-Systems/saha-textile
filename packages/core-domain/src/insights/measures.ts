@@ -1,7 +1,7 @@
 import type { InsightMeasure } from '@saha-textile/contracts';
 
 /**
- * The number dictionary (Business Insights brief, "One meaning per number"). Every figure on the
+ * The number dictionary: one meaning per number. Every figure on the
  * Insights page is worked out here from the same summed parts, so two charts never disagree.
  *
  * - **Sales**: what customers paid for goods after sale prices and coupons, GST included, shipping

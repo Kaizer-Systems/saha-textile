@@ -1,11 +1,11 @@
 /**
- * Business Insights B3 (owner, 2026-11-29): the report builder's counts, averages, lowest, highest and distinct
+ * The report builder's counts, averages, lowest, highest and distinct
  * alongside sums, date groups (day, week, month, quarter, financial year), and the Columns shelf that turns a
  * grouped list into a pivot. Pure helpers used by `runReport`; a spec without them reads exactly as before.
  */
 
 export type ReportAggregate = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'distinct';
-/** B3's new "Report on" sources, read from the Insights summaries, stock, purchases and shipments. */
+/** The "Report on" sources read from the Insights summaries, stock, purchases and shipments. */
 export type InsightReportDataset =
 	'orderLines' | 'orders' | 'customers' | 'returns' | 'stock' | 'purchases' | 'shipments';
 export type ReportBucket = 'day' | 'week' | 'month' | 'quarter' | 'fy';
@@ -25,7 +25,7 @@ export const INSIGHT_REPORT_DATASETS: readonly InsightReportDataset[] = [
 	'shipments',
 ];
 /**
- * The permission each B3 source also needs, beyond Insights: its rows are the area's own records (order numbers,
+ * The permission each Insights source also needs, beyond Insights: its rows are the area's own records (order numbers,
  * customers, stock, suppliers), so a reader sees them only where that area is open to them.
  */
 export const INSIGHT_REPORT_AREAS: Readonly<Record<InsightReportDataset, string>> = {
@@ -37,7 +37,7 @@ export const INSIGHT_REPORT_AREAS: Readonly<Record<InsightReportDataset, string>
 	stock: 'stock.index',
 	purchases: 'purchase.index',
 };
-/** Fields of the B3 sources that show what goods cost; they stay empty for anyone without `stock.cost`. */
+/** Fields of the Insights sources that show what goods cost; they stay empty for anyone without `stock.cost`. */
 export const REPORT_COST_FIELDS: readonly string[] = ['cost', 'margin', 'marginPercent', 'valueAtCost', 'spent'];
 
 /** Aggregates that read numbers; count and distinct read any value. */

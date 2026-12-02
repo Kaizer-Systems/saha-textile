@@ -65,7 +65,7 @@ export interface InsightOrderPath {
 }
 
 export interface InsightDelivery {
-	/** B3: the order, and the days it was shipped and delivered (India). */
+	/** The order, and the days it was shipped and delivered (India), for the report builder. */
 	orderId: string;
 	shippedOn: string;
 	deliveredOn: string;
@@ -105,7 +105,7 @@ export interface InsightEventFacts {
 	discounts: number;
 }
 
-/** B3: one summary row as the report builder reads it: its day, what it is described by and its sums. */
+/** One summary row as the report builder reads it: its day, what it is described by and its sums. */
 export interface InsightSummaryLine {
 	date: string;
 	dims: InsightSalesDims;
@@ -139,9 +139,9 @@ export interface InsightsRepository {
 		range: InsightRange,
 	): Promise<Array<{ variantId: string; productId: string; day: string; pieces: number; sales: number }>>;
 
-	/** B3: the summary rows of one grain in a range, oldest first, at most `limit`. */
+	/** The summary rows of one grain in a range, oldest first, at most `limit`, for the report builder. */
 	summaryLines(grain: 'sales' | 'returns', range: InsightRange, limit: number): Promise<InsightSummaryLine[]>;
-	/** B3: order numbers, and customers' names where the customer has one, for the report builder. */
+	/** Order numbers, and customers' names where the customer has one, for the report builder. */
 	reportNames(
 		orderIds: readonly string[],
 		customerIds: readonly string[],

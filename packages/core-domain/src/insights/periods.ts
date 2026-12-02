@@ -42,7 +42,7 @@ export function eachDay(range: InsightRange): string[] {
 	return out;
 }
 
-/** Monday 0 … Sunday 6 (weeks start on Monday, owner Q12). */
+/** Monday 0 … Sunday 6: weeks start on Monday. */
 export function weekdayOf(day: string): number {
 	return (new Date(msOf(day)).getUTCDay() + 6) % 7;
 }

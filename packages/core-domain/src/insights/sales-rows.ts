@@ -4,7 +4,7 @@ import { indiaDay } from '../catalog/search-analytics';
 import { fyOf, fyQuarterOf, indiaHour, monthKey, weekdayOf, weekStart } from './periods';
 
 /**
- * The daily summaries behind every Insights figure (brief, "How the numbers are made"): one row per
+ * The daily summaries behind every Insights figure: one row per
  * sold order line, carrying the day, everything a chart can group or filter by, and the summed
  * parts the number dictionary works from. Rebuilt from the order whenever it changes.
  */

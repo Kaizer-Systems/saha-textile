@@ -4,8 +4,8 @@ import { I18nString, Id, IsoDateTime } from './common';
 import { OrderChannel } from './order';
 
 /**
- * Business Insights (admin › Insights), approved by the owner on 2026-11-29 ("Approve as is",
- * brief https://claude.ai/artifact/1BsJ7eTFKnVyuyjUovTUgN, Q1–Q12 all A).
+ * Business Insights (Admin › Insights): the shapes of the summaries, charts, boards, notes and settings
+ * the Insights API reads and writes.
  *
  * Every figure is in rupees. Days are calendar days in India. A range is inclusive at both ends.
  */
@@ -796,7 +796,7 @@ export type InsightChartType = z.infer<typeof InsightChartType>;
 /** A chart someone built in the chart builder. */
 export const InsightChartSpec = z.object({
 	measure: InsightMeasure,
-	/** A second number drawn as its own chart beside the first, never on a second scale (Q8). */
+	/** A second number drawn as its own chart beside the first, never on a second scale. */
 	second: InsightMeasure.nullable().optional(),
 	dim: InsightDimension,
 	split: InsightDimension.nullable(),
@@ -840,7 +840,7 @@ export type SaveInsightChartRequest = z.infer<typeof SaveInsightChartRequest>;
 export const InsightChartsResponse = z.object({ items: z.array(InsightSavedChart) });
 export type InsightChartsResponse = z.infer<typeof InsightChartsResponse>;
 
-/** Ready-made charts a board can hold, by brief id. */
+/** Ready-made charts a board can hold, by widget id: E1–E14 Everyday, D1–D33 Deep dive. */
 export const INSIGHT_WIDGETS = [
 	'E1',
 	'E2',

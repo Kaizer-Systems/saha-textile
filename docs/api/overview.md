@@ -3,7 +3,7 @@ title: API Overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/main.ts
@@ -17,7 +17,7 @@ source_of_truth:
 
 # API overview
 
-The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1111 routes; the [route inventory](./route-inventory) lists each one with its access rule.
+The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1121 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
 
 Start with the [Backend platform atlas](../backend/overview) to see how HTTP, application services, domain rules, ports, adapters and persistence connect.
 
@@ -42,9 +42,10 @@ Each folder under `apps/api/src` is one module. `apps/api/src/app.module.ts` com
 | `company`, `locations`, `ledger`, `accounts-templates`, `banks`, `cash`, `counter`, `transfers`, `assets`, `expense-bills`, `delivery-bills`, `self-invoices`, `invoicing`, `gst`, `reports` | The accounts: company, locations, books and journals, account templates, banks, cash and the counter, stock transfers, fixed assets, bills, invoices, GST and TDS, reports     |
 | `documents`, `edocs`                                                                                                                                                                         | Document formats and signatures, order documents; e-invoices and e-way bills                                                                                                   |
 | `payroll`                                                                                                                                                                                    | Payroll runs, employees, revisions, attendance and the worklist                                                                                                                |
-| `insights`                                                                                                                                                                                   | Business Insights charts, boards and notes                                                                                                                                     |
+| `insights`                                                                                                                                                                                   | Business Insights charts, boards and notes, the customer map and the order globe                                                                                               |
 | `exports`                                                                                                                                                                                    | Admin data exports                                                                                                                                                             |
 | `privacy`                                                                                                                                                                                    | Consent records, export and erasure requests                                                                                                                                   |
+| `sandbox`                                                                                                                                                                                    | The API sandbox on demo data: one-click demo sign-in, what it would have sent, and the reset. Mounted only with `SANDBOX_MODE=true`                                            |
 | `worker`                                                                                                                                                                                     | The background worker process, built from the same image                                                                                                                       |
 
 ## Platform behaviour
@@ -53,13 +54,14 @@ Every request passes through the same controls: correlation ids, redacted logs, 
 
 ## API documentation
 
-| Surface                                                                      | Purpose                                                     |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [Route inventory](./route-inventory)                                         | Every route with its access rule                            |
-| [OpenAPI and Scalar](./openapi-and-scalar)                                   | The machine-readable contract and the interactive reference |
-| [Security and identity](../backend/security-and-identity)                    | Sessions, CSRF, audiences, PIN and permissions              |
-| [Contracts and validation](../backend/contracts-and-validation)              | Request, domain, persistence and response shapes            |
-| [Readiness and verification](../backend/readiness-testing-and-observability) | Health probes and tests                                     |
+| Surface                                                                      | Purpose                                                                |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Route inventory](./route-inventory)                                         | Every route with its access rule                                       |
+| [OpenAPI and Scalar](./openapi-and-scalar)                                   | The machine-readable contract and the interactive reference            |
+| [API sandbox](./sandbox)                                                     | A copy of the API on demo data that the interactive reference sends to |
+| [Security and identity](../backend/security-and-identity)                    | Sessions, CSRF, audiences, PIN and permissions                         |
+| [Contracts and validation](../backend/contracts-and-validation)              | Request, domain, persistence and response shapes                       |
+| [Readiness and verification](../backend/readiness-testing-and-observability) | Health probes and tests                                                |
 
 ## Reading the API reference correctly
 

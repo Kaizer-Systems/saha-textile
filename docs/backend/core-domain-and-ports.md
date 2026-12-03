@@ -4,7 +4,7 @@ wide: true
 description: Dependency direction, business logic, ports and swappability.
 status: implemented
 audience: [beginner, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - packages/core-domain/src
     - packages/core-domain/src/ports/index.ts
@@ -38,45 +38,45 @@ Imports point inward. Runtime calls flow outward only through a port that compos
 
 ## Domain modules
 
-| Folder            | Contains                                                                                                                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth/`           | Password, PIN and signup policy, rate-limit policy, effective permissions, client-address scope                                                       |
-| `catalog/`        | Card price, badges, listing filters and facets, product visibility, relations, legacy address resolution, measurements, stock alerts, weekly insights |
-| `bundle/`         | Bundle checks, price methods and the free-with rules                                                                                                  |
-| `media/`          | Ingest policy, derivative plan, asset processing, image resolution, garbage collection, review photos, YouTube feed, storage keys, size roles         |
-| `pricing/`        | Money, discounts and PayPal gross-up                                                                                                                  |
-| `blog/`           | Go Live gaps, address and excerpt rules, reading time, article HTML cleaning                                                                          |
-| `legal/`          | Legal page rules                                                                                                                                      |
-| `events/`         | Launch and sale event rules, start and end times, sale price resolution                                                                               |
-| `communications/` | Settings › Communications change rules and the send gate                                                                                              |
-| `stores/`         | Store location rules for Contact Us                                                                                                                   |
-| `mailbox/`        | Mailbox access rights, folder labels, reply subjects                                                                                                  |
-| `page-builder/`   | Who may draft or go live on a page, block and layout checks, the Go Live decision                                                                     |
-| `shipping/`       | The shipping rule engine: facts, conditions and charges                                                                                               |
-| `fx/`             | Exchange-rate rules                                                                                                                                   |
-| `orders/`         | The order status machine, zone pricing, coupons, numbering, shipments, balances, payment policies, shop payments, open orders, business buyers        |
-| `wallet/`         | Wallet entry rules                                                                                                                                    |
-| `disputes/`       | Payment dispute rules                                                                                                                                 |
-| `payments/`       | Deciding a payment result from the gateway's reply; payment method rules                                                                              |
-| `settlements/`    | Gateway payout and COD remittance matching                                                                                                            |
-| `purchasing/`     | Supplier bills, purchase orders and returns, stock rules, fiscal year, labels                                                                         |
-| `locations/`      | Location rules and order routing                                                                                                                      |
-| `company/`        | Company rules, GST identity, feature use                                                                                                              |
-| `ledger/`         | The chart of accounts, journals and money postings, expense bills, books import, year close, TDS, capital accounts and profit share                   |
-| `invoicing/`      | Tax invoices, credit notes and delivery bills                                                                                                         |
-| `gst/`            | GST returns, schedules, annual and monthly figures, the filing calendar                                                                               |
-| `cash/`, `bank/`  | Cash handling and moves; bank rules, links and reconciliation                                                                                         |
-| `assets/`         | Fixed asset depreciation and recurring entries                                                                                                        |
-| `templates/`      | Account templates and report rules                                                                                                                    |
-| `reports/`        | The report engine, books reports, cash flow, audit templates                                                                                          |
-| `documents/`      | Document formats, specs and signatures                                                                                                                |
-| `edocs/`          | E-invoice and e-way bill rules and actions                                                                                                            |
-| `payroll/`        | Pay rules, statutory deductions, leave, attendance, penalties, bonus, income tax, salary revisions, payslip edits                                     |
-| `insights/`       | Business Insights measures, periods, sales rows and analysis                                                                                          |
-| `dashboard/`      | Admin home periods and stock states                                                                                                                   |
-| `setup/`          | First-run setup checks                                                                                                                                |
-| `release/`        | Release step rules                                                                                                                                    |
-| `ports/`          | Repository and provider interfaces                                                                                                                    |
+| Folder            | Contains                                                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auth/`           | Password, PIN and signup policy, rate-limit policy, effective permissions, client-address scope                                                                        |
+| `catalog/`        | Card price, badges, listing filters and facets, product visibility, relations, legacy address resolution, measurements, stock alerts, weekly insights                  |
+| `bundle/`         | Bundle checks, price methods and the free-with rules                                                                                                                   |
+| `media/`          | Ingest policy, derivative plan, asset processing, image resolution, garbage collection, review photos, YouTube feed, storage keys, size roles                          |
+| `pricing/`        | Money, discounts and PayPal gross-up                                                                                                                                   |
+| `blog/`           | Go Live gaps, address and excerpt rules, reading time, article HTML cleaning                                                                                           |
+| `legal/`          | Legal page rules                                                                                                                                                       |
+| `events/`         | Launch and sale event rules, start and end times, sale price resolution                                                                                                |
+| `communications/` | Settings › Communications change rules and the send gate                                                                                                               |
+| `stores/`         | Store location rules for Contact Us                                                                                                                                    |
+| `mailbox/`        | Mailbox access rights, folder labels, reply subjects                                                                                                                   |
+| `page-builder/`   | Who may draft or go live on a page, block and layout checks, the Go Live decision                                                                                      |
+| `shipping/`       | The shipping rule engine: facts, conditions and charges                                                                                                                |
+| `fx/`             | Exchange-rate rules                                                                                                                                                    |
+| `orders/`         | The order status machine, zone pricing, coupons, numbering, shipments, balances, payment policies, shop payments, open orders, business buyers                         |
+| `wallet/`         | Wallet entry rules                                                                                                                                                     |
+| `disputes/`       | Payment dispute rules                                                                                                                                                  |
+| `payments/`       | Deciding a payment result from the gateway's reply; payment method rules                                                                                               |
+| `settlements/`    | Gateway payout and COD remittance matching                                                                                                                             |
+| `purchasing/`     | Supplier bills, purchase orders and returns, stock rules, fiscal year, labels                                                                                          |
+| `locations/`      | Location rules and order routing                                                                                                                                       |
+| `company/`        | Company rules, GST identity, feature use                                                                                                                               |
+| `ledger/`         | The chart of accounts, journals and money postings, expense bills, books import, year close, TDS, capital accounts and profit share                                    |
+| `invoicing/`      | Tax invoices, credit notes and delivery bills                                                                                                                          |
+| `gst/`            | GST returns, schedules, annual and monthly figures, the filing calendar                                                                                                |
+| `cash/`, `bank/`  | Cash handling and moves; bank rules, links and reconciliation                                                                                                          |
+| `assets/`         | Fixed asset depreciation and recurring entries                                                                                                                         |
+| `templates/`      | Account templates and report rules                                                                                                                                     |
+| `reports/`        | The report engine, books reports, cash flow, audit templates                                                                                                           |
+| `documents/`      | Document formats, specs and signatures                                                                                                                                 |
+| `edocs/`          | E-invoice and e-way bill rules and actions                                                                                                                             |
+| `payroll/`        | Pay rules, statutory deductions, leave, attendance, penalties, bonus, income tax, salary revisions, payslip edits                                                      |
+| `insights/`       | Business Insights measures, periods, sales rows and analysis, the chart builder's facts and conditions, the customer map, and where an order counts on the order globe |
+| `dashboard/`      | Admin home periods and stock states                                                                                                                                    |
+| `setup/`          | First-run setup checks                                                                                                                                                 |
+| `release/`        | Release step rules                                                                                                                                                     |
+| `ports/`          | Repository and provider interfaces                                                                                                                                     |
 
 ## Pricing functions
 
@@ -118,7 +118,9 @@ Each repository has a Mongo implementation in `packages/adapters-db-mongo`. A to
 | Bills and assets    | `SelfInvoiceRepository`, `PaymentVoucherRepository`, `BillParcelsRepository`, `FixedAssetRepository`, `RecurringEntryRepository`                                                                                                                                                                                                                                                                                                                                      |
 | Payroll             | `EmployeeRepository`, `AttendanceRepository`, `AttendanceDayRepository`, `PenaltyMonthRepository`, `CalendarDayRepository`, `PayrollRunRepository`, `PayrollRulesRepository`, `IncrementPlanRepository`, `SalaryTemplateRepository`, `StatutoryFilingRepository`, `PayrollAdvanceRepository`                                                                                                                                                                          |
 | Documents           | `DocumentFormatRepository`, `DocumentSignatureRepository`, `IssuedDocumentRepository`, `EDocRepository`, `EDocKeyStore`                                                                                                                                                                                                                                                                                                                                               |
-| Dashboard, Insights | `DashboardRepository`, `InsightsRepository`                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Dashboard, Insights | `DashboardRepository`, `InsightsRepository`, `InsightsGlobeReader` (the order globe's places and orders), `PostalPlaceRepository` (postal codes and cities with their State and position)                                                                                                                                                                                                                                                                             |
+
+`SandboxStore` is the API sandbox's own storage: what the sandbox would have sent, and taking and putting back its saved copy of the demo data. Its Mongo implementation, `MongoSandboxStore`, refuses any database whose name does not end in `_sandbox`. Its token, `SANDBOX_STORE`, is declared in `apps/api/src/sandbox/sandbox.service.ts` and bound only when the sandbox runs.
 
 ### Capability ports
 

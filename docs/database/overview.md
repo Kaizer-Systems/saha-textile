@@ -3,7 +3,7 @@ title: Database Overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -37,7 +37,7 @@ The adapter defines a model for every collection below. [Mongo adapter map](./cu
 - Inventory and purchasing: the stock ledger, FIFO cost layers, stock by location, transfers, holds, adjustments, counts, suppliers, purchase orders, invoices, returns and document number counters.
 - Merchandising: stock alerts and weekly insight sets.
 - Search: search totals, the admin's search words, the change queue and the nightly check runs.
-- Insights: daily aggregates by grain (including `sales` and `returns`) and the settings, day notes, saved charts and boards of Business Insights.
+- Insights: daily aggregates by grain (including `sales` and `returns`), the settings, day notes, saved charts and boards of Business Insights, and the postal places (postal codes and cities with their State and position) that the order globe reads.
 - Blog, events, stores and mail: posts, categories and tags; launch and sale events; store locations; connected mailboxes, access lists, saved replies and Contact Us messages.
 - Company and locations: the company profile, GST registrations, feature switches, locations, document formats and signatures.
 - Books: the chart of accounts, vouchers and their lines, locks, drafts, templates, year closes, imports, saved reports, fixed assets, recurring entries, expense bills, self-invoices and payment vouchers.

@@ -3,7 +3,7 @@ title: PayPal
 description: The gateway for every currency except rupees, its settings, and the PayPal calls the API makes.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 search_keywords: PayPal non-INR international markup invoicing webhook
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts

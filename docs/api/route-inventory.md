@@ -15,7 +15,6 @@ source_of_truth:
     - apps/api/src/common/public-read.ts
     - apps/api/src/auth/session.guard.ts
     - apps/api/src/common/csrf.guard.ts
-    - apps/api/src/sandbox
     - apps/api/src/accounts-templates
     - apps/api/src/addresses
     - apps/api/src/admin
@@ -62,6 +61,7 @@ source_of_truth:
     - apps/api/src/reports
     - apps/api/src/returns
     - apps/api/src/routing
+    - apps/api/src/sandbox
     - apps/api/src/security
     - apps/api/src/self-invoices
     - apps/api/src/shipping
@@ -76,7 +76,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1111 routes in 50 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1121 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -109,12 +109,12 @@ The health probes need no session. The `/ops` routes are read-only and use their
 
 These exist only on the API sandbox (`SANDBOX_MODE=true`); the shop's API has none of them. See [API sandbox](./sandbox).
 
-| Method | Route                 | Access                                    | Purpose                                                   |
-| ------ | --------------------- | ----------------------------------------- | --------------------------------------------------------- |
-| `GET`  | `/sandbox/status`     | Public                                    | The demo roles, the outbox count and when the data resets |
-| `POST` | `/sandbox/sign-in-as` | Public                                    | Sign in as a demo role with no password, or sign out      |
-| `GET`  | `/sandbox/outbox`     | Public                                    | What the sandbox would have sent, newest first            |
-| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Put the saved demo copy back now (once every 5 minutes)   |
+| Method | Route                 | Access         | Purpose                                                                                    |
+| ------ | --------------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| `GET`  | `/sandbox/status`     | Public         | Sandbox: the demo roles and when the demo data resets                                      |
+| `POST` | `/sandbox/sign-in-as` | Public         | Sandbox: sign in as a demo person with that role, with no password, or sign out            |
+| `GET`  | `/sandbox/outbox`     | Public         | Sandbox: every message, booking or document it would have sent, newest first               |
+| `POST` | `/sandbox/reset`      | `setting.edit` | Sandbox: put the demo data back now (Administrator only, once every five minutes, audited) |
 
 ## CSRF token
 
@@ -225,22 +225,22 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
 
-| Method   | Route                                | Access                   | Purpose                                                                  |
-| -------- | ------------------------------------ | ------------------------ | ------------------------------------------------------------------------ |
-| `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                             |
-| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | Roles held and the resolved permission set                               |
-| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Grant a role; refused above the actor’s own authority (audited)          |
-| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Revoke a role; refused for the last administrator (audited)              |
-| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)  |
-| `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size) |
-| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                            |
-| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name                   |
-| `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                             |
-| `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                               |
-| `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                  |
-| `POST`   | `/admin/roles`                       | `role.create`            | Create a role (audited)                                                  |
-| `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                    |
-| `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                  |
+| Method   | Route                                | Access                   | Purpose                                                                          |
+| -------- | ------------------------------------ | ------------------------ | -------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`                       | `admin_user.index`       | Paginated operator directory                                                     |
+| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`       | Roles held and the resolved permission set                                       |
+| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign` | Grant a role; refused above the actor’s own authority (audited)                  |
+| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke` | Revoke a role; refused for the last administrator (audited)                      |
+| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`      | Enable or disable an account; disabling revokes every session (audited)          |
+| `GET`    | `/admin/audit-logs`                  | `audit.index`            | Read the admin audit trail (newest first, filterable, bounded page size)         |
+| `GET`    | `/admin/audit-logs/people`           | `audit.index`            | Everyone who can appear in the trail, by name                                    |
+| `GET`    | `/admin/audit-logs/records`          | `audit.index`            | The employees and locations records are about, by name, so the trail shows names |
+| `GET`    | `/admin/permissions`                 | `permission.index`       | The full permission registry                                                     |
+| `GET`    | `/admin/roles`                       | `role.index`             | List every role definition                                                       |
+| `GET`    | `/admin/roles/:id`                   | `role.index`             | Get one role definition                                                          |
+| `POST`   | `/admin/roles`                       | `role.create`            | Create a role (audited)                                                          |
+| `PATCH`  | `/admin/roles/:id`                   | `role.update`            | Edit a role; live holders are re-authorized (audited)                            |
+| `DELETE` | `/admin/roles/:id`                   | `role.destroy`           | Delete a role; live holders are re-authorized (audited)                          |
 
 ## Admin dashboard routes
 
@@ -1356,59 +1356,63 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 
 Business Insights: charts, boards, day notes and settings. Each route needs the named `insights.*` permission.
 
-| Method   | Route                                     | Access            | Purpose                                                               |
-| -------- | ----------------------------------------- | ----------------- | --------------------------------------------------------------------- |
-| `GET`    | `/admin/insights/access`                  | `insights.index`  | Tabs, permissions and settings for the person asking                  |
-| `PUT`    | `/admin/insights/settings`                | `insights.manage` | Save Settings › Insights over the revision read                       |
-| `POST`   | `/admin/insights/rebuild`                 | `insights.manage` | Rewrite every daily summary from the orders                           |
-| `GET`    | `/admin/insights/notes`                   | `insights.index`  | Notes pinned to the days of a range                                   |
-| `POST`   | `/admin/insights/notes`                   | `insights.create` | Pin a note to a day                                                   |
-| `DELETE` | `/admin/insights/notes/:id`               | `insights.create` | Take a note off (its writer, or someone who manages Insights)         |
-| `GET`    | `/admin/insights/charts`                  | `insights.index`  | Saved charts this person may see                                      |
-| `POST`   | `/admin/insights/charts`                  | `insights.create` | Save a chart from the chart builder                                   |
-| `PUT`    | `/admin/insights/charts/:id`              | `insights.create` | Change a saved chart over the revision read                           |
-| `DELETE` | `/admin/insights/charts/:id`              | `insights.create` | Delete a saved chart (its maker only)                                 |
-| `GET`    | `/admin/insights/boards`                  | `insights.index`  | Boards this person may see                                            |
-| `POST`   | `/admin/insights/boards`                  | `insights.create` | Make a board                                                          |
-| `PUT`    | `/admin/insights/boards/:id`              | `insights.index`  | Change a board, or make it your home                                  |
-| `DELETE` | `/admin/insights/boards/:id`              | `insights.create` | Delete a board (its maker only)                                       |
-| `GET`    | `/admin/insights/overview`                | `insights.index`  | Tiles and their small trends for the dates and filters chosen         |
-| `GET`    | `/admin/insights/series`                  | `insights.index`  | One figure over time, with the compare range moved onto the same days |
-| `GET`    | `/admin/insights/breakdown`               | `insights.index`  | One figure grouped (and optionally split) by any dimension            |
-| `GET`    | `/admin/insights/stock/restock`           | `insights.index`  | Sarees running out soon, with when and how many to order              |
-| `GET`    | `/admin/insights/stock/stock-outs`        | `insights.index`  | Sarees sold out more than once in 90 days                             |
-| `GET`    | `/admin/insights/stock/ageing`            | `insights.index`  | Stock by kind and time since a piece last sold                        |
-| `GET`    | `/admin/insights/stock/cover`             | `insights.index`  | Weeks of stock by kind                                                |
-| `GET`    | `/admin/insights/stock/sell-through`      | `insights.index`  | Share of stock sold, this season against the last                     |
-| `GET`    | `/admin/insights/stock/fabric-colour`     | `insights.index`  | Sell-through for each fabric and colour                               |
-| `GET`    | `/admin/insights/stock/gmroi`             | `insights.index`  | Margin earned per rupee of stock, by kind                             |
-| `GET`    | `/admin/insights/stock/missed`            | `insights.index`  | Sales missed while sold out, by kind                                  |
-| `GET`    | `/admin/insights/stock/reorder`           | `insights.index`  | One saree's stock over four months with its reorder point             |
-| `GET`    | `/admin/insights/stock/suppliers`         | `insights.index`  | Supplier scorecard                                                    |
-| `GET`    | `/admin/insights/products/abc`            | `insights.index`  | Sarees in A, B, C and X, Y, Z                                         |
-| `GET`    | `/admin/insights/products/rising`         | `insights.index`  | Sarees selling faster in the last two weeks                           |
-| `GET`    | `/admin/insights/products/portfolio`      | `insights.index`  | Kinds by growth and margin                                            |
-| `GET`    | `/admin/insights/products/basket`         | `insights.index`  | Kinds bought together                                                 |
-| `GET`    | `/admin/insights/products/order-values`   | `insights.index`  | Order bills by kind, as dots                                          |
-| `GET`    | `/admin/insights/products/return-reasons` | `insights.index`  | Why things come back                                                  |
-| `GET`    | `/admin/insights/sales/bridge`            | `insights.index`  | Sales change split into volume, price and mix                         |
-| `GET`    | `/admin/insights/sales/calendar`          | `insights.index`  | Sales of every day of the last year                                   |
-| `GET`    | `/admin/insights/sales/season-wheel`      | `insights.index`  | Monthly sales of three financial years                                |
-| `GET`    | `/admin/insights/sales/festival-lift`     | `insights.index`  | How much busier each season is, in India and abroad                   |
-| `GET`    | `/admin/insights/sales/forecast`          | `insights.index`  | The next eight weeks, estimated                                       |
-| `GET`    | `/admin/insights/sales/events`            | `insights.index`  | A sale event against what was expected without it                     |
-| `GET`    | `/admin/insights/customers/rfm`           | `insights.index`  | Customer groups by recency, frequency and money                       |
-| `GET`    | `/admin/insights/customers/cohorts`       | `insights.index`  | Do new customers come back                                            |
-| `GET`    | `/admin/insights/customers/repeat-gap`    | `insights.index`  | Days between first and second orders                                  |
-| `GET`    | `/admin/insights/customers/abroad`        | `insights.index`  | Sales abroad by country with PayPal fees and markup                   |
-| `GET`    | `/admin/insights/money/unit-economics`    | `insights.index`  | What one average order leaves behind                                  |
-| `GET`    | `/admin/insights/money/profit`            | `insights.index`  | From what customers paid down to profit                               |
-| `GET`    | `/admin/insights/money/costs`             | `insights.index`  | Running costs by head                                                 |
-| `GET`    | `/admin/insights/orders/flow`             | `insights.index`  | Orders from placing to doorstep                                       |
-| `GET`    | `/admin/insights/orders/delivery`         | `insights.index`  | Delivery days by zone                                                 |
-| `GET`    | `/admin/insights/orders/returns-by-state` | `insights.index`  | Returns and undelivered parcels by State                              |
-| `GET`    | `/admin/insights/demand/board`            | `insights.index`  | Demand score per saree                                                |
-| `GET`    | `/admin/insights/demand/search-misses`    | `insights.index`  | Searches that found nothing                                           |
+| Method   | Route                                     | Access                          | Purpose                                                                                         |
+| -------- | ----------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/insights/customers/map`           | `insights.index`                | Customers State by State, placed where their orders were delivered, with their splits           |
+| `GET`    | `/admin/insights/globe/places`            | `insights.index`                | Orders per continent, country, State, city or postal code, counted where they ship to           |
+| `GET`    | `/admin/insights/globe/orders`            | `insights.index`, `order.index` | A place's orders, newest first, with how many it has in the dates                               |
+| `GET`    | `/admin/insights/access`                  | `insights.index`                | Tabs, permissions and settings for the person asking                                            |
+| `PUT`    | `/admin/insights/settings`                | `insights.manage`               | Save Settings › Insights over the revision read                                                 |
+| `POST`   | `/admin/insights/rebuild`                 | `insights.manage`               | Rewrite every daily summary from the orders                                                     |
+| `GET`    | `/admin/insights/notes`                   | `insights.index`                | Notes pinned to the days of a range                                                             |
+| `POST`   | `/admin/insights/notes`                   | `insights.create`               | Pin a note to a day                                                                             |
+| `DELETE` | `/admin/insights/notes/:id`               | `insights.create`               | Take a note off (its writer, or someone who manages Insights)                                   |
+| `GET`    | `/admin/insights/charts`                  | `insights.index`                | Saved charts this person may see                                                                |
+| `POST`   | `/admin/insights/charts`                  | `insights.create`               | Save a chart from the chart builder                                                             |
+| `PUT`    | `/admin/insights/charts/:id`              | `insights.create`               | Change a saved chart over the revision read                                                     |
+| `DELETE` | `/admin/insights/charts/:id`              | `insights.create`               | Delete a saved chart (its maker only)                                                           |
+| `GET`    | `/admin/insights/boards`                  | `insights.index`                | Boards this person may see                                                                      |
+| `POST`   | `/admin/insights/boards`                  | `insights.create`               | Make a board                                                                                    |
+| `PUT`    | `/admin/insights/boards/:id`              | `insights.index`                | Change a board, or make it your home                                                            |
+| `DELETE` | `/admin/insights/boards/:id`              | `insights.create`               | Delete a board (its maker only)                                                                 |
+| `GET`    | `/admin/insights/overview`                | `insights.index`                | Tiles and their small trends for the dates and filters chosen                                   |
+| `GET`    | `/admin/insights/series`                  | `insights.index`                | One figure over time, with the compare range moved onto the same days                           |
+| `GET`    | `/admin/insights/breakdown`               | `insights.index`                | One figure grouped (and optionally split) by any dimension                                      |
+| `GET`    | `/admin/insights/source-breakdown`        | `insights.index`                | Returns, stock, purchases or running costs grouped (and optionally split) for the chart builder |
+| `GET`    | `/admin/insights/stock/restock`           | `insights.index`                | Sarees running out soon, with when and how many to order                                        |
+| `GET`    | `/admin/insights/stock/stock-outs`        | `insights.index`                | Sarees sold out more than once in 90 days                                                       |
+| `GET`    | `/admin/insights/stock/ageing`            | `insights.index`                | Stock by kind and time since a piece last sold                                                  |
+| `GET`    | `/admin/insights/stock/cover`             | `insights.index`                | Weeks of stock by kind                                                                          |
+| `GET`    | `/admin/insights/stock/sell-through`      | `insights.index`                | Share of stock sold, this season against the last                                               |
+| `GET`    | `/admin/insights/stock/fabric-colour`     | `insights.index`                | Sell-through for each fabric and colour                                                         |
+| `GET`    | `/admin/insights/stock/gmroi`             | `insights.index`                | Margin earned per rupee of stock, by kind                                                       |
+| `GET`    | `/admin/insights/stock/missed`            | `insights.index`                | Sales missed while sold out, by kind                                                            |
+| `GET`    | `/admin/insights/stock/reorder`           | `insights.index`                | One saree's stock over four months with its reorder point                                       |
+| `GET`    | `/admin/insights/stock/suppliers`         | `insights.index`                | Supplier scorecard                                                                              |
+| `GET`    | `/admin/insights/products/abc`            | `insights.index`                | Sarees in A, B, C and X, Y, Z                                                                   |
+| `GET`    | `/admin/insights/products/rising`         | `insights.index`                | Sarees selling faster in the last two weeks                                                     |
+| `GET`    | `/admin/insights/products/portfolio`      | `insights.index`                | Kinds by growth and margin                                                                      |
+| `GET`    | `/admin/insights/products/basket`         | `insights.index`                | Kinds bought together                                                                           |
+| `GET`    | `/admin/insights/products/order-values`   | `insights.index`                | Order bills by kind, as dots                                                                    |
+| `GET`    | `/admin/insights/products/return-reasons` | `insights.index`                | Why things come back                                                                            |
+| `GET`    | `/admin/insights/sales/bridge`            | `insights.index`                | Sales change split into volume, price and mix                                                   |
+| `GET`    | `/admin/insights/sales/calendar`          | `insights.index`                | Sales of every day of the last year                                                             |
+| `GET`    | `/admin/insights/sales/season-wheel`      | `insights.index`                | Monthly sales of three financial years                                                          |
+| `GET`    | `/admin/insights/sales/festival-lift`     | `insights.index`                | How much busier each season is, in India and abroad                                             |
+| `GET`    | `/admin/insights/sales/forecast`          | `insights.index`                | The next eight weeks, estimated                                                                 |
+| `GET`    | `/admin/insights/sales/events`            | `insights.index`                | A sale event against what was expected without it                                               |
+| `GET`    | `/admin/insights/customers/rfm`           | `insights.index`                | Customer groups by recency, frequency and money                                                 |
+| `GET`    | `/admin/insights/customers/cohorts`       | `insights.index`                | Do new customers come back                                                                      |
+| `GET`    | `/admin/insights/customers/repeat-gap`    | `insights.index`                | Days between first and second orders                                                            |
+| `GET`    | `/admin/insights/customers/abroad`        | `insights.index`                | Sales abroad by country with PayPal fees and markup                                             |
+| `GET`    | `/admin/insights/money/unit-economics`    | `insights.index`                | What one average order leaves behind                                                            |
+| `GET`    | `/admin/insights/money/profit`            | `insights.index`                | From what customers paid down to profit                                                         |
+| `GET`    | `/admin/insights/money/costs`             | `insights.index`                | Running costs by head                                                                           |
+| `GET`    | `/admin/insights/orders/flow`             | `insights.index`                | Orders from placing to doorstep                                                                 |
+| `GET`    | `/admin/insights/orders/delivery`         | `insights.index`                | Delivery days by zone                                                                           |
+| `GET`    | `/admin/insights/orders/returns-by-state` | `insights.index`                | Returns and undelivered parcels by State                                                        |
+| `GET`    | `/admin/insights/demand/board`            | `insights.index`                | Demand score per saree                                                                          |
+| `GET`    | `/admin/insights/demand/search-misses`    | `insights.index`                | Searches that found nothing                                                                     |
 
 ## Admin export routes
 

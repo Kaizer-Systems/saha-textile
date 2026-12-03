@@ -210,6 +210,12 @@ Kept until Insights is live; remove in the end-of-project pass, not before.
 | DC2 | The checked-in copy of a built catalogue (10 Nov, 60 models) | `packages/adapters-db-mongo/catalogue-dist/` (five files)                                                                                                              | The copy each portal build writes into its own folder                             | The default `--output` in `scripts/catalogue/build.ts` and the commands in `docs/tooling/generated-surfaces-and-runtime.md` and `docs/database/transactions-and-generation.md` |
 | DC3 | Each collection's `limitations` sentences                    | `limitations` in `packages/adapters-db-mongo/scripts/catalogue/build.ts`                                                                                               | The page lists the fields marked `temporaryShape` itself                          | Nothing reads it                                                                                                                                                               |
 
+## Form labels as written (2026-12-03)
+
+| #   | Piece                                      | Files                                                                                          | Replaced by                                                        | The removal also touches                                                                    |
+| --- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| TC1 | The `keep-case` placeholder rule on inputs | `&.keep-case::-webkit-input-placeholder, &.keep-case::placeholder` in `components/_forms.scss` | No placeholder is capitalised any more (owner, "Yes, turn TC off") | Nothing: the `select2` `keep-case` modifier in `layout/_select2.scss` stays (chosen values) |
+
 ## Decided, so not on this list (2026-11-16)
 
 The owner chose to remove these with the Legal Pages build instead of keeping them for the end:

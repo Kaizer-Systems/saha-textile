@@ -88,9 +88,12 @@
 				padding: 0 !important;
 				text-transform: capitalize;
 
+				// The chosen value keeps the theme's capitals (names in person pickers); the placeholder reads as
+				// written, like every placeholder (3 Dec 2026).
 				.select2-selection__placeholder {
 					margin-left: 0;
 					font-weight: 200;
+					text-transform: none;
 				}
 			}
 

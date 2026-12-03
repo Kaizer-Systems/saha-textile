@@ -283,7 +283,8 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 			['EL', 'Earned leave'],
 			['', 'without pay'],
 		]);
-		expect(text(inModal('label[for="pnc_days"]'))).toBe('pn_days');
+		// The label's own word, written with its capital ("Days"), not the unit "days" (3 Dec 2026).
+		expect(text(inModal('label[for="pnc_days"]'))).toBe('pnc_days');
 		// A penalty of a full day starts its reduce at half a day; a warning starts at half a day too.
 		page.open({} as TemplateRef<unknown>, lineOf(penaltyLines(view()), 'f1'), 'reduce');
 		expect(page.form()?.days).toBe(0.5);

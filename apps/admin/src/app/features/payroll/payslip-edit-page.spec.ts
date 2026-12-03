@@ -15,9 +15,11 @@ import { NotificationService } from '@data-access/services/notification.service'
 import {
 	DEDUCTION_KINDS,
 	EARNING_KINDS,
+	keptEarnings,
 	PAYSLIP_DEDUCTIONS,
 	PAYSLIP_HEADS,
 	PayslipEditPage,
+	revisedFrom,
 	rulesOf,
 } from './payslip-edit-page';
 
@@ -476,5 +478,117 @@ describe('Edit payslip (PE1, PE2)', () => {
 		expect(noState.page.lines()?.ptPaise).toBe(0);
 		const noStates = await editing({ versions: [version({ states: undefined })] });
 		expect(noStates.page.stateRules()).toBeNull();
+	});
+});
+
+describe('the day the pay was revised from (K1)', () => {
+	const joined = { from: '2017-01-16' };
+	it('takes the earliest revision dated inside the months the arrears are for, never the joining pay', () => {
+		const history = [joined, { from: '2026-11-15' }, { from: '2026-10-01' }];
+		expect(revisedFrom(history, [{ month: '2026-11' }, { month: '2026-10' }])).toBe('2026-10-01');
+		expect(revisedFrom(history, [{ month: '2026-11' }])).toBe('2026-11-15');
+	});
+
+	it('falls back to the latest revision before those months, else to none', () => {
+		const history = [joined, { from: '2026-04-01' }, { from: '2026-08-01' }];
+		expect(revisedFrom(history, [{ month: '2026-10' }])).toBe('2026-08-01');
+		expect(revisedFrom([joined, { from: '2026-12-01' }], [{ month: '2026-10' }])).toBeNull();
+		expect(revisedFrom([joined], [{ month: '2026-10' }])).toBeNull();
+		expect(revisedFrom(undefined, [{ month: '2026-10' }])).toBeNull();
+		expect(revisedFrom(history, [])).toBeNull();
+		expect(revisedFrom(history, undefined)).toBeNull();
+	});
+});
+
+describe('the lines the run kept (K1)', () => {
+	const history = [{ from: '2017-01-16' }, { from: '2026-11-01' }];
+	it('lists arrears with the day the pay was revised from, and each extra working day once, in day order', () => {
+		const kept = keptEarnings(
+			row({
+				arrearsPaise: 98_400,
+				arrearsFor: [{ month: '2026-11', paise: 98_400 }],
+				extraDayPaise: 300_000,
+				extraDays: [
+					{ day: '2026-12-27', reason: 'Christmas week', paise: 100_000 },
+					{ day: '2026-12-20', reason: 'Wedding sale', paise: 150_000 },
+					{ day: '2026-12-20', reason: 'Wedding sale, the evening', paise: 50_000 },
+				],
+			}),
+			history,
+		);
+		// The dates keep to one line (no-break spaces), as the brief's picture wraps the words before them.
+		expect(kept).toEqual([
+			{ id: 'arrears', word: 'pe_kept_arrears', params: { date: '1\u00a0Nov\u00a02026' }, paise: 98_400 },
+			{
+				id: 'extra_2026-12-20',
+				word: 'pe_kept_extra_day',
+				params: { day: 'Sun,\u00a020\u00a0Dec' },
+				paise: 200_000,
+			},
+			{
+				id: 'extra_2026-12-27',
+				word: 'pe_kept_extra_day',
+				params: { day: 'Sun,\u00a027\u00a0Dec' },
+				paise: 100_000,
+			},
+		]);
+	});
+
+	it('names arrears and extra-day pay in their own words when the history or the days are not kept', () => {
+		expect(keptEarnings(row({ arrearsPaise: 98_400, extraDayPaise: 109_677 }), undefined)).toEqual([
+			{ id: 'arrears', word: 'payroll_head_arrears', params: {}, paise: 98_400 },
+			{ id: 'extra_day', word: 'att_cal_kind_extra', params: {}, paise: 109_677 },
+		]);
+		expect(keptEarnings(row(), history)).toEqual([]);
+	});
+
+	it('shows them read-only under the heads, with a lock named on hover and the note, and the welfare fund under the deductions', async () => {
+		const kept = row({
+			grossPaise: 2_208_077,
+			netPaise: 1_754_477,
+			arrearsPaise: 98_400,
+			arrearsFor: [{ month: '2026-11', paise: 98_400 }],
+			extraDayPaise: 109_677,
+			extraDays: [{ day: '2026-12-20', reason: 'Wedding sale', paise: 109_677 }],
+			lwfEmployeePaise: 300,
+		});
+		const { page, find, fixture } = await editing({
+			run: { month: '2026-12', status: 'draft', rows: [kept] },
+			employees: [{ ...ASHA, salaryHistory: history }],
+			params: { month: '2026-12', employeeId: 'e1' },
+		});
+		expect(page.kept().map((k) => k.id)).toEqual(['arrears', 'extra_2026-12-20']);
+		expect(page.keptLwf()).toBe(300);
+		const arrears = find('#pe_kept_arrears');
+		expect(text(arrears?.querySelector('td'))).toBe('pe_kept_arrears');
+		expect(text(arrears?.querySelector('td.text-end'))).toBe(page.money(98_400));
+		const box = arrears?.querySelector('input') as HTMLInputElement;
+		expect([box.disabled, box.value]).toEqual([true, '984']);
+		expect(arrears?.querySelector('i.ri-lock-line')?.getAttribute('title')).toBe('pe_kept_lock');
+		expect((find('#pe_kept_extra_2026-12-20')?.querySelector('input') as HTMLInputElement).value).toBe('1096.77');
+		expect(text(find('#pe_kept_note'))).toBe('pe_kept_note');
+		const lwf = find('#pe_kept_lwf');
+		expect(text(lwf?.querySelector('td'))).toBe('payroll_deduct_lwf');
+		expect((lwf?.querySelector('input') as HTMLInputElement).value).toBe('3');
+		expect(lwf?.querySelector('i.ri-lock-line')?.getAttribute('title')).toBe('pe_kept_lock');
+		// The rows sit between the heads and the lines added, in the earnings table.
+		const ids = [...fixture.nativeElement.querySelectorAll('table')[0].querySelectorAll('tbody tr')].map(
+			(tr: HTMLElement) => tr.id,
+		);
+		expect(ids.slice(-3)).toEqual(['pe_kept_arrears', 'pe_kept_extra_2026-12-20', 'pe_kept_note']);
+	});
+
+	it('shows no kept rows, no note and no welfare fund when the run kept none, or before the row is read', async () => {
+		const { page, find } = await editing();
+		expect([page.kept(), page.keptLwf(), find('#pe_kept_note'), find('#pe_kept_lwf')]).toEqual([[], 0, null, null]);
+		const noRow = await editing({ run: { month: '2026-11', status: 'draft', rows: [] } });
+		expect([noRow.page.kept(), noRow.page.keptLwf()]).toEqual([[], 0]);
+		const stranger = await editing({
+			employees: [],
+			run: { month: '2026-11', status: 'draft', rows: [row({ arrearsPaise: 1_000, arrearsFor: [] })] },
+		});
+		expect(stranger.page.kept()).toEqual([
+			{ id: 'arrears', word: 'payroll_head_arrears', params: {}, paise: 1_000 },
+		]);
 	});
 });

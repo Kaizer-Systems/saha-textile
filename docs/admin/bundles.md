@@ -4,7 +4,7 @@ wide: true
 description: How a set is built in the bundle builder, priced by a price method and its own rules, stocked from its pieces, sold through the shop and staff orders as a tree, and packed with the Pack list.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - packages/contracts/src/product-bundle.ts
     - packages/contracts/src/bundle-admin.ts

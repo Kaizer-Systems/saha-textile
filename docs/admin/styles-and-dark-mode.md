@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -22,6 +22,8 @@ source_of_truth:
     - e2e/dark-mode.admin.spec.ts
     - e2e/colour-checks.ts
     - apps/admin/public/assets/scss/components/_choice-box.scss
+    - apps/admin/public/assets/scss/components/_forms.scss
+    - apps/admin/public/assets/scss/layout/_select2.scss
 ---
 
 # Admin styles and dark mode
@@ -83,6 +85,22 @@ A box picked with its radio (a saved address, a payment method at checkout) carr
 ## Plain buttons
 
 A button with no colour class of its own, such as the × that removes a filter row (`btn btn-sm p-0`), takes the text colour around it in dark mode: `themes/_dark.scss` sets Bootstrap's `--bs-btn-color` to `currentColor` for every `.btn` without a colour class. Before 2 Dec 2026 it kept Bootstrap's near-black on the dark card, 1.05 : 1; it now reads like the labels beside it (6.6 : 1). Light mode is unchanged. Buttons with a colour class (theme, outline, Bootstrap's colours, link, close, and the theme's own such as `btn-animation`) keep their own colours; a new button colour class joins the list in that rule. `scripts/dark-theme.spec.ts` checks the rule reaches the dark file.
+
+## Form labels and placeholders
+
+Form labels and placeholders read exactly as their words are written, in sentence case ("Leave type", "Why (optional)"). The theme used to capitalise every word of them; since 3 Dec 2026 these rules set `text-transform: none`:
+
+| Rule                                                                          | File                     |
+| ----------------------------------------------------------------------------- | ------------------------ |
+| `.form-label-title` (labels of `app-form-fields` and most form pages)         | `components/_forms.scss` |
+| `.theme-form` inputs' and text areas' placeholders                            | `components/_forms.scss` |
+| `.theme-form .select2-selection__placeholder`                                 | `components/_forms.scss` |
+| The Roles page's permission switches (`.roles-form ul li`)                    | `components/_forms.scss` |
+| A `select2`'s placeholder inside `.custom-select` (it inherited the capitals) | `layout/_select2.scss`   |
+
+So a word carries its own capitals in `en.json`: write "PAN", "GSTIN", "ID" and "URL" in capitals and start a label or placeholder with a capital letter. A label that is only a unit elsewhere (`pn_days`, "days") gets a word of its own for the label (`pnc_days`, "Days"). Bengali is unaffected; the Latin words it keeps ("alt", "px", the clause letter "b") are written as they should read.
+
+Everything else keeps the theme's capitals: page titles, card headers, table headers, badges, the sidebar, and a `select2`'s chosen value and option list (names in person pickers stay capitalised). The `keep-case` modifier keeps an email's case in a `select2`; on inputs its placeholder rule has nothing left to undo (listed for the end-of-project clean-up).
 
 ## Where the dark rules come from
 

@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -220,6 +220,18 @@ PF wages stay the run's while no head is typed over; ESI follows the new gross b
 day pay never take anyone out of it; professional tax follows the State's slab for the new gross. Undoing every edit
 gives back the run's figures, its PF wages and pension share included (`PayslipByRules.pfWagesPaise`, `epsPaise`).
 The Publish pop-up lists only what the edit changed, and its net is the published payslip's.
+
+The edit page (Payroll › Payroll runs › a payslip's Edit) lists those kept lines, read-only, so its figures add up
+to what the payslip will say. Under Earnings, after the heads: "Arrears (pay revised from 1 Nov 2026)" and one row
+per extra working day, "Extra working day (Sun, 20 Dec)" (a day paid by two rules is one row); under Deductions,
+"Labour welfare fund" in the months the State takes it. Each shows By the rules and This payslip as the same figure,
+in a greyed box with a lock whose hover name is "Worked out by the run", and the earnings end with the note "Worked
+out by the run. Change the pay revision or the attendance to change it." The revision date is the earliest pay
+revision dated inside the months the arrears are for (else the latest one before them); without one the row reads
+"Arrears", and extra-day pay kept without its days reads "Extra working day". The rows come from the run's row
+(`arrearsPaise`, `arrearsFor`, `extraDays`, `lwfEmployeePaise`) and the person's `salaryHistory`
+(`keptEarnings` and `revisedFrom` in `payslip-edit-page.ts`); Worked out live already counts them. This page is
+the working of the figures; the payslip document itself follows its own format in Settings › Document formats.
 
 Each payslip takes a number from the PS series (Settings › Document numbers) when its run is paid, so a reprint
 carries the same number. `GET /admin/payroll/runs/:month/payslips.pdf` prints the run's payslips, each on its own

@@ -162,7 +162,8 @@
 			font-size: $form-placeholder-font-size !important;
 			letter-spacing: 0.02em !important;
 			font-weight: 300 !important;
-			text-transform: capitalize !important;
+			// Placeholders read as written (owner, 3 Dec 2026, "turn TC off"): never capitalised word by word.
+			text-transform: none !important;
 		}
 
 		// Email addresses and sentences keep their own case (the Inbox's To, Cc and message box),
@@ -183,7 +184,7 @@
 		font-size: $form-placeholder-font-size !important;
 		letter-spacing: 0.02em !important;
 		font-weight: 300 !important;
-		text-transform: capitalize !important;
+		text-transform: none !important;
 	}
 
 	input[type='file'] {
@@ -356,11 +357,13 @@
 	}
 }
 
+// Form labels read as written, in sentence case ("Leave type", "Why (optional)"; owner, 3 Dec 2026): the words
+// carry their own capitals (ID, URL, GSTIN), so the theme no longer capitalises each word.
 .form-label-title {
 	font-size: 16px;
 	font-weight: 600;
 	position: relative;
-	text-transform: capitalize;
+	text-transform: none;
 
 	.required-dot {
 		position: absolute;
@@ -420,7 +423,8 @@
 			white-space: nowrap;
 			display: flex;
 			align-items: center;
-			text-transform: capitalize;
+			// The permission switches' labels read as written, like every form label (3 Dec 2026).
+			text-transform: none;
 
 			@media (max-width: 768px) {
 				width: max-content;

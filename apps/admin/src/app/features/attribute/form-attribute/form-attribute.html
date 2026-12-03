@@ -129,7 +129,7 @@
 				<input
 					class="form-control"
 					[value]="term.slug"
-					placeholder="slug"
+					[placeholder]="'url_slug' | transloco"
 					(change)="setSlug(index, $any($event.target).value)"
 				/>
 			</div>

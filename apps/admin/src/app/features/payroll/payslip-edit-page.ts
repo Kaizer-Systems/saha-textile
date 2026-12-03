@@ -24,10 +24,17 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel } from './payroll-format';
 import { inForce } from './payroll-rules-page';
 
-import type { AddedPayslipLine, PayrollRow, PayslipByRules, PayslipEditsInput } from '@saha-textile/contracts';
+import type {
+	AddedPayslipLine,
+	PayrollRow,
+	PayslipByRules,
+	PayslipEditsInput,
+	SalaryVersion,
+} from '@saha-textile/contracts';
 
 type Head = 'basic' | 'da' | 'hra' | 'conveyance' | 'special' | 'other';
 type Deduction = 'pf' | 'esi' | 'pt' | 'tds' | 'advance';
@@ -58,6 +65,70 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			epsPaise: row.epsPaise,
 		}
 	);
+}
+
+/** K1 (brief 16.1): a line the run worked out that the edit keeps as it is: its words, and its amount. */
+export interface KeptRow {
+	id: string;
+	/** The word's key, and what goes into it (the date of the pay revision, the extra day). */
+	word: string;
+	params: Record<string, string>;
+	paise: number;
+}
+
+/**
+ * K1: the day the pay was revised from, for the arrears' row: the earliest revision dated inside the months the
+ * arrears are for, else the latest one before them; null when the arrears name no month or no revision is kept.
+ * The first version in the history is the pay the person joined on, never a revision.
+ */
+export function revisedFrom(
+	history: readonly Pick<SalaryVersion, 'from'>[] | undefined,
+	arrearsFor: readonly { month: string }[] | undefined,
+): string | null {
+	const months = (arrearsFor ?? []).map((a) => a.month).sort();
+	if (!months.length) return null;
+	const first = months[0] as string;
+	const last = months[months.length - 1] as string;
+	const revisions = (history ?? [])
+		.slice(1)
+		.map((v) => v.from)
+		.sort();
+	const inside = revisions.filter((from) => from.slice(0, 7) >= first && from.slice(0, 7) <= last);
+	return inside[0] ?? revisions.filter((from) => from.slice(0, 7) < first).at(-1) ?? null;
+}
+
+/** A date in words kept on one line ("1 Nov 2026"), so a narrow column wraps before it, never inside it. */
+const oneLine = (words: string) => words.replaceAll(' ', '\u00a0');
+/** "Sun, 20 Dec": an extra working day in the payslip's own month, so without its year. */
+const dayOfMonth = (day: string) => oneLine(weekdayDate(day).slice(0, -5));
+
+/**
+ * K1: the run's arrears and extra working days, one row each (a day paid by two rules is one row), as read-only
+ * earnings. The amounts are the lines the edit keeps (`keptLinesOf`), so the rows always add up to what Worked out
+ * live counts. Arrears name the day the pay was revised from when the history says it; extra-day pay kept without
+ * its days is one row in the head's own word.
+ */
+export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersion, 'from'>[] | undefined): KeptRow[] {
+	const kept = keptLinesOf(row, undefined);
+	const out: KeptRow[] = [];
+	if (kept.arrearsPaise) {
+		const from = revisedFrom(history, row.arrearsFor);
+		out.push({
+			id: 'arrears',
+			word: from ? 'pe_kept_arrears' : 'payroll_head_arrears',
+			params: from ? { date: oneLine(rangeWords(from, from)) } : {},
+			paise: kept.arrearsPaise,
+		});
+	}
+	if (kept.extraDayPaise) {
+		const days = new Map<string, number>();
+		for (const x of row.extraDays ?? []) days.set(x.day, (days.get(x.day) ?? 0) + x.paise);
+		if (!days.size)
+			out.push({ id: 'extra_day', word: 'att_cal_kind_extra', params: {}, paise: kept.extraDayPaise });
+		for (const [day, paise] of [...days].sort(([a], [b]) => a.localeCompare(b)))
+			out.push({ id: `extra_${day}`, word: 'pe_kept_extra_day', params: { day: dayOfMonth(day) }, paise });
+	}
+	return out;
 }
 
 /**
@@ -134,6 +205,17 @@ export class PayslipEditPage {
 	readonly base = computed(() => {
 		const row = this.row();
 		return row ? rulesOf(row) : null;
+	});
+
+	/** K1: the run's arrears and extra working days, read-only under the heads; By the rules = This payslip. */
+	readonly kept = computed(() => {
+		const row = this.row();
+		return row ? keptEarnings(row, this.employee()?.salaryHistory) : [];
+	});
+	/** K1: the run's labour welfare fund, read-only under the deductions (nothing in the State's other months). */
+	readonly keptLwf = computed(() => {
+		const row = this.row();
+		return row ? keptLinesOf(row, undefined).lwfEmployeePaise : 0;
 	});
 
 	private readonly ptFor = (gross: number): number => {

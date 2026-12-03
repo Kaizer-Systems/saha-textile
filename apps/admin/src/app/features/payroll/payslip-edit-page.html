@@ -85,7 +85,43 @@
 								}
 							</td>
 						</tr>
-						} } @for (a of earningLines(); track a.id) {
+						} }
+						<!-- K1 (brief 16.1): what the run kept, read-only: By the rules = This payslip, a lock with its name. -->
+						@for (k of kept(); track k.id) {
+						<tr [id]="'pe_kept_' + k.id">
+							<td>{{ k.word | transloco: k.params }}</td>
+							<td class="text-end">{{ money(k.paise) }}</td>
+							<td class="text-end">
+								<div class="d-flex justify-content-end align-items-center gap-1">
+									<input
+										class="form-control form-control-sm w-auto text-end"
+										type="text"
+										size="10"
+										disabled
+										[value]="k.paise / 100"
+										[attr.aria-label]="k.word | transloco: k.params"
+									/>
+									<i
+										class="ri-lock-line"
+										[title]="'pe_kept_lock' | transloco"
+									></i>
+								</div>
+							</td>
+							<td></td>
+						</tr>
+						} @if (kept().length) {
+						<tr id="pe_kept_note">
+							<td
+								colspan="4"
+								class="text-start"
+							>
+								<small class="text-muted">
+									<i class="ri-lock-line"></i>
+									{{ 'pe_kept_note' | transloco }}
+								</small>
+							</td>
+						</tr>
+						} @for (a of earningLines(); track a.id) {
 						<tr>
 							<td>
 								<input
@@ -218,6 +254,28 @@
 								<small class="text-muted">{{ 'pe_follows' | transloco }}</small>
 								}
 							</td>
+						</tr>
+						} @if (keptLwf()) {
+						<tr id="pe_kept_lwf">
+							<td>{{ 'payroll_deduct_lwf' | transloco }}</td>
+							<td class="text-end">{{ money(keptLwf()) }}</td>
+							<td class="text-end">
+								<div class="d-flex justify-content-end align-items-center gap-1">
+									<input
+										class="form-control form-control-sm w-auto text-end"
+										type="text"
+										size="10"
+										disabled
+										[value]="keptLwf() / 100"
+										[attr.aria-label]="'payroll_deduct_lwf' | transloco"
+									/>
+									<i
+										class="ri-lock-line"
+										[title]="'pe_kept_lock' | transloco"
+									></i>
+								</div>
+							</td>
+							<td></td>
 						</tr>
 						} @for (a of deductionLines(); track a.id) {
 						<tr>

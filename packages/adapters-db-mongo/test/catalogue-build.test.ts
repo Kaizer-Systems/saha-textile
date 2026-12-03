@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as modelExports from '../src/models/index';
 import { buildCatalogue, rankRoutes, readSources, runFromCommandLine } from '../scripts/catalogue/build';
 import { COLLECTION_NOTES } from '../scripts/catalogue/collection-notes';
+import { hideSecretFields, readSampleExport } from '../scripts/catalogue/samples';
 import type { OpenApiDocument } from '../scripts/catalogue/scalar-anchors';
 
 /**
@@ -262,6 +263,44 @@ describe('running the build', () => {
 		write.mockRestore();
 	});
 
+	it('adds the sandbox’s sample documents, from --samples or the file beside the page, and says how many', async () => {
+		const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+		const exported = {
+			database: 'saha_textile_sandbox',
+			takenAt: '2026-12-03T10:00:00.000Z',
+			collections: { orders: [{ _id: 'ord_1', orderNumber: 'ST-2510-000001', tokenHash: 'abc' }], customers: [] },
+		};
+		put('given-samples.json', JSON.stringify(exported));
+		const output = join(root, 'with-samples');
+		const summary = await runFromCommandLine(
+			['node', 'generate', '--output', output, '--samples', join(root, 'given-samples.json')],
+			packageRoot,
+			catalogue,
+		);
+		expect(summary).toContain('1 jobs, sample documents for 1 collections');
+		const written = JSON.parse(readFileSync(join(output, 'catalogue.json'), 'utf8')) as {
+			samples: { database: string; takenAt: string };
+			sourcePolicy: string;
+			models: Array<{ collection: string; samples: unknown[] }>;
+		};
+		expect(written.samples).toEqual({ database: 'saha_textile_sandbox', takenAt: '2026-12-03T10:00:00.000Z' });
+		expect(written.sourcePolicy).toContain('sample documents from the API sandbox’s demo data only');
+		expect(written.models.find((model) => model.collection === 'orders')?.samples).toEqual([
+			{ _id: 'ord_1', orderNumber: 'ST-2510-000001', tokenHash: '[hidden]' },
+		]);
+		expect(written.models.find((model) => model.collection === 'customers')?.samples).toEqual([]);
+
+		put('packages/adapters-db-mongo/catalogue/sandbox-samples.json', JSON.stringify(exported));
+		const beside = await runFromCommandLine(
+			['node', 'generate', '--output', join(root, 'beside')],
+			packageRoot,
+			catalogue,
+		);
+		expect(beside).toContain('sample documents for 1 collections');
+		rmSync(join(packageRoot, 'catalogue/sandbox-samples.json'));
+		write.mockRestore();
+	});
+
 	it('stops when the page shell has lost its identity', async () => {
 		put('packages/adapters-db-mongo/catalogue/index.html', '<title>Something else</title>');
 		await expect(
@@ -296,5 +335,46 @@ describe('the command line entry', () => {
 		process.exitCode = 0;
 		errors.mockRestore();
 		vi.doUnmock('../scripts/catalogue/build');
+	});
+});
+
+describe('the sample documents (C6)', () => {
+	it('come only from a sandbox database, with every secret-looking field hidden again', () => {
+		const set = readSampleExport(
+			{
+				database: 'saha_textile_sandbox',
+				takenAt: '2026-12-03T10:00:00.000Z',
+				collections: {
+					adminUsers: [
+						{ email: 'a@example.test', passwordHash: 'x', pin: '1234', nested: [{ apiKey: 'k' }, 3, null] },
+					],
+					empty: [],
+					odd: 'not a list',
+				},
+			},
+			'samples.json',
+		);
+		expect([...set.byCollection.keys()]).toEqual(['adminUsers']);
+		expect(set.byCollection.get('adminUsers')).toEqual([
+			{
+				email: 'a@example.test',
+				passwordHash: '[hidden]',
+				pin: '[hidden]',
+				nested: [{ apiKey: '[hidden]' }, 3, null],
+			},
+		]);
+		expect(hideSecretFields('plain')).toBe('plain');
+		const long = hideSecretFields({ lines: Array.from({ length: 13 }, (_, index) => index) }) as {
+			lines: unknown[];
+		};
+		expect(long.lines).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, '… and 3 more']);
+		expect(() =>
+			readSampleExport({ database: 'saha_textile_local', takenAt: 'x', collections: {} }, 'samples.json'),
+		).toThrow(
+			'samples.json was exported from saha_textile_local; sample documents come only from a sandbox database',
+		);
+		for (const bad of [null, {}, { database: 'x_sandbox' }, { database: 'x_sandbox', takenAt: 'x' }]) {
+			expect(() => readSampleExport(bad, 'samples.json')).toThrow('samples.json is not a sandbox:samples export');
+		}
 	});
 });

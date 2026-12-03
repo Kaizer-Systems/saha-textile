@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { ForbiddenException, HttpException, ServiceUnavailableException } from '@nestjs/common';
 import type { SandboxStore } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +22,7 @@ import {
 	SandboxNotificationOutbox,
 } from '../src/sandbox/sandbox-outbox.adapters';
 import { nextResetAt, SANDBOX_ROLE_DEFINITIONS } from '../src/sandbox/sandbox-people';
-import { SandboxService, type SandboxClock } from '../src/sandbox/sandbox.service';
+import { RESET_NOW_PAUSE_MS, SandboxService, type SandboxClock } from '../src/sandbox/sandbox.service';
 import { hideSecrets, readSnapshotFile, writeSnapshotFile } from '../src/sandbox/sandbox-snapshot-file';
 
 const base = { JWT_ACCESS_SECRET: 'a'.repeat(32), JWT_REFRESH_SECRET: 'b'.repeat(32) };
@@ -260,8 +260,12 @@ describe('the sandbox service', () => {
 	const setup = (options: { unref?: boolean } = {}) => {
 		const scheduled: Array<{ run: () => void; ms: number }> = [];
 		const handle = options.unref === false ? {} : { unref: vi.fn() };
-		const clock: SandboxClock = {
-			now: () => new Date('2026-12-02T13:00:00Z'),
+		let now = new Date('2026-12-02T13:00:00Z');
+		const clock: SandboxClock & { set: (iso: string) => void } = {
+			now: () => now,
+			set: (iso: string) => {
+				now = new Date(iso);
+			},
 			setTimeout: vi.fn((run: () => void, ms: number) => {
 				scheduled.push({ run, ms });
 				return handle;
@@ -269,7 +273,7 @@ describe('the sandbox service', () => {
 			clearTimeout: vi.fn(),
 		};
 		const store = {
-			databaseName: () => 'x_sandbox',
+			databaseName: vi.fn((): string => 'x_sandbox'),
 			recordOutbox: vi.fn(),
 			listOutbox: vi.fn(async () => ({ entries: [], total: 3 })),
 			exportCollections: vi.fn(),
@@ -310,6 +314,7 @@ describe('the sandbox service', () => {
 			findActive: vi.fn(async (): Promise<object | null> => null),
 			assign: vi.fn(async (a: object) => a),
 		};
+		const audit = { append: vi.fn(async (row: object) => row) };
 		const service = new SandboxService(
 			store,
 			snapshot,
@@ -323,8 +328,11 @@ describe('the sandbox service', () => {
 			customerAuth as never,
 			roles as never,
 			assignments as never,
+			audit as never,
+			{ cookies: { csrfSecret: 'c'.repeat(32) }, jwt: { refreshSecret: 'r'.repeat(32) } } as never,
 		);
 		return {
+			audit,
 			service,
 			scheduled,
 			handle,
@@ -344,13 +352,23 @@ describe('the sandbox service', () => {
 	const request = () => ({ cookieAudience: 'storefront' }) as never;
 
 	it('arms the nightly reset at start, re-arms it after each run, and stops it on shutdown', async () => {
-		const { service, scheduled, handle, clock, store } = setup();
+		const { service, scheduled, handle, clock, store, audit } = setup();
 		service.onApplicationBootstrap();
 		expect(scheduled[0]?.ms).toBe(8.5 * 60 * 60 * 1000);
 		expect((handle as { unref: () => void }).unref).toHaveBeenCalled();
 		scheduled[0]?.run();
 		await vi.waitFor(() => expect(scheduled).toHaveLength(2));
 		expect(store.restore).toHaveBeenCalledTimes(1);
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({
+				action: 'sandbox.reset',
+				actorUserId: null,
+				audience: 'system',
+				ipHash: null,
+				userAgentHash: null,
+				metadata: { trigger: 'nightly', database: 'x_sandbox', collections: 2, documents: 10 },
+			}),
+		);
 		store.restore.mockRejectedValueOnce(new Error('disk full'));
 		scheduled[1]?.run();
 		await vi.waitFor(() => expect(scheduled).toHaveLength(3));
@@ -460,21 +478,85 @@ describe('the sandbox service', () => {
 	});
 
 	it('lets only the Administrator reset now, one reset at a time', async () => {
-		const { service, roles, assignments, store, reindex } = setup();
+		const { service, roles, assignments, store, reindex, clock } = setup();
 		const principal = { userId: 'adm_1' } as never;
-		await expect(service.resetNow(undefined)).rejects.toBeInstanceOf(ForbiddenException);
-		await expect(service.resetNow(principal)).rejects.toBeInstanceOf(ForbiddenException);
+		const req = { ip: '203.0.113.9', headers: { 'user-agent': 'Browser/1' } };
+		await expect(service.resetNow(undefined, req)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.resetNow(principal, req)).rejects.toBeInstanceOf(ForbiddenException);
 		roles.findByKey.mockResolvedValueOnce(null);
-		await expect(service.resetNow(principal)).rejects.toBeInstanceOf(ForbiddenException);
+		await expect(service.resetNow(principal, req)).rejects.toBeInstanceOf(ForbiddenException);
 		assignments.findActive.mockResolvedValue({ id: 'ura_admin' });
-		const [first, second] = [service.resetNow(principal), service.reset()];
+		const [first, second] = [service.resetNow(principal, req), service.reset()];
 		expect(await first).toEqual({ resetAt: '2026-12-02T13:00:00.000Z', collections: 2, documents: 10 });
 		await second;
 		expect(store.restore).toHaveBeenCalledTimes(1);
 		reindex.mockRejectedValueOnce(new Error('search is down'));
+		clock.set('2026-12-02T13:06:00Z');
 		await service.reset();
 		expect(store.restore).toHaveBeenCalledTimes(2);
-		expect((await service.status()).lastResetAt).toBe('2026-12-02T13:00:00.000Z');
+		expect((await service.status()).lastResetAt).toBe('2026-12-02T13:06:00.000Z');
+	});
+
+	it('joins a reset already running instead of starting or recording a second', async () => {
+		const { service, assignments, store, audit } = setup();
+		assignments.findActive.mockResolvedValue({ id: 'ura_admin' });
+		const principal = { userId: 'adm_1' } as never;
+		const running = service.reset();
+		const joined = await service.resetNow(principal, { ip: '', headers: {} });
+		expect(joined).toEqual(await running);
+		expect(store.restore).toHaveBeenCalledTimes(1);
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('records who reset it, hashing the address and browser, and waits five minutes before the next', async () => {
+		const { service, assignments, audit, clock } = setup();
+		assignments.findActive.mockResolvedValue({ id: 'ura_admin' });
+		const principal = { userId: 'adm_1' } as never;
+		const reply = { header: vi.fn() };
+		await service.resetNow(
+			principal,
+			{ ip: '203.0.113.9', headers: { 'user-agent': 'Browser/1' } },
+			reply as never,
+		);
+		const row = audit.append.mock.calls[0]?.[0] as Record<string, unknown>;
+		expect(row).toMatchObject({
+			action: 'sandbox.reset',
+			actorUserId: 'adm_1',
+			audience: 'admin',
+			entityType: 'sandbox',
+			severity: 'warn',
+			metadata: { trigger: 'now', database: 'x_sandbox', collections: 2, documents: 10 },
+			createdAt: '2026-12-02T13:00:00.000Z',
+		});
+		expect(row['ipHash']).toMatch(/^[0-9a-f]{64}$/);
+		expect(row['userAgentHash']).toMatch(/^[0-9a-f]{64}$/);
+		expect(JSON.stringify(row)).not.toContain('203.0.113.9');
+
+		clock.set('2026-12-02T13:04:00Z');
+		const refused = await service.resetNow(principal, { ip: '', headers: {} }, reply as never).catch((e) => e);
+		expect(refused).toBeInstanceOf(HttpException);
+		expect((refused as HttpException).getStatus()).toBe(429);
+		expect(reply.header).toHaveBeenCalledWith('retry-after', '60');
+
+		clock.set(new Date(Date.parse('2026-12-02T13:00:00Z') + RESET_NOW_PAUSE_MS).toISOString());
+		audit.append.mockRejectedValueOnce(new Error('disk full'));
+		await expect(service.resetNow(principal, { ip: '', headers: {} })).resolves.toMatchObject({ documents: 10 });
+		expect(audit.append.mock.calls[1]?.[0]).toMatchObject({ ipHash: null, userAgentHash: null });
+	});
+
+	it('refuses to reset anything but a sandbox database', async () => {
+		const { service, store, assignments } = setup();
+		assignments.findActive.mockResolvedValue({ id: 'ura_admin' });
+		const principal = { userId: 'adm_1' } as never;
+		store.databaseName.mockReturnValueOnce('saha_textile_local');
+		await expect(service.resetNow(principal, { ip: '', headers: {} })).rejects.toThrow(
+			'Reset is refused: this API is not on a sandbox database.',
+		);
+		store.databaseName.mockImplementationOnce(() => {
+			throw new Error('Refused: not a sandbox database');
+		});
+		await expect(service.resetNow(principal, { ip: '', headers: {} })).rejects.toBeInstanceOf(ForbiddenException);
+		expect(store.restore).not.toHaveBeenCalled();
 	});
 });
 
@@ -491,6 +573,7 @@ describe('the sandbox routes', () => {
 		expect(await controller.signInAs({ role: 'customer' }, 'req' as never, 'reply' as never)).toBe('signed');
 		expect(service.signInAs).toHaveBeenCalledWith('customer', 'req', 'reply');
 		expect(await controller.outbox()).toBe('outbox');
-		expect(await controller.reset({ userId: 'adm' } as never)).toBe('reset');
+		expect(await controller.reset({ userId: 'adm' } as never, 'req' as never, 'reply' as never)).toBe('reset');
+		expect(service.resetNow).toHaveBeenCalledWith({ userId: 'adm' }, 'req', 'reply');
 	});
 });

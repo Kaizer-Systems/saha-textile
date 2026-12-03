@@ -4,7 +4,7 @@ wide: true
 description: Health endpoints, logging, metrics, test layers and the backend definition of done.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/api/src/health
     - apps/api/src/ops

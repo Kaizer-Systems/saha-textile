@@ -9,6 +9,7 @@ import {
 	type OnApplicationShutdown,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import { SANDBOX_DATABASE_NAME } from '@saha-textile/adapters-db-mongo';
 import type {
 	SandboxOutboxResponse,
 	SandboxResetResponse,
@@ -21,6 +22,7 @@ import type {
 	AdminUserAuthRepository,
 	AdminUserRepository,
 	AdminUserRoleAssignmentRepository,
+	AuditLogRepository,
 	AuthPort,
 	CustomerAuthRepository,
 	CustomerRepository,
@@ -29,13 +31,17 @@ import type {
 } from '@saha-textile/core-domain';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
+import { tooManyRequests } from '../auth/rate-limit-response';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { SessionService } from '../auth/session.service';
+import { TokenHasher } from '../auth/token-hasher';
 import type { CookieAudience, RequestWithCookieAudience } from '../common/cookies';
+import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
+	AUDIT_LOG_REPOSITORY,
 	AUTH_PORT,
 	CUSTOMER_AUTH_REPOSITORY,
 	CUSTOMER_REPOSITORY,
@@ -71,6 +77,16 @@ export interface SandboxClock {
 const OUTBOX_LIMIT = 50;
 
 /**
+ * Reset now waits this long after any reset (16.3, owner-approved 3 Dec 2026). Kept in memory, not in
+ * `authRateLimits`: a reset empties every collection, so a stored counter would wipe itself. The sandbox
+ * is one process, so one clock is the whole limit.
+ */
+export const RESET_NOW_PAUSE_MS = 5 * 60 * 1000;
+
+/** What started a reset, as the audit trail names it. */
+type ResetTrigger = 'now' | 'nightly';
+
+/**
  * The sandbox's own behaviour (sandbox brief S2–S4): sign in as a demo person with one click, read
  * "Would have sent", and put the demo data back, now (Administrator only) or every night at 03:00
  * India time. Exists only when SANDBOX_MODE is on: `SandboxModule` is not even imported otherwise.
@@ -84,6 +100,7 @@ export class SandboxService implements OnApplicationBootstrap, OnApplicationShut
 	private lastResetAt: string | null = null;
 	private resetting: Promise<SandboxResetResponse> | null = null;
 	private timer: unknown = null;
+	private readonly hasher: TokenHasher;
 
 	constructor(
 		@Inject(SANDBOX_STORE) private readonly store: SandboxStore,
@@ -101,7 +118,11 @@ export class SandboxService implements OnApplicationBootstrap, OnApplicationShut
 		@Inject(ROLE_REPOSITORY) private readonly roles: Pick<RoleRepository, 'findByKey' | 'create'>,
 		@Inject(ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY)
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'assign'>,
-	) {}
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(APP_CONFIG) config: Pick<AppConfig, 'cookies' | 'jwt'>,
+	) {
+		this.hasher = new TokenHasher(config);
+	}
 
 	onApplicationBootstrap(): void {
 		this.logger.warn(
@@ -120,6 +141,7 @@ export class SandboxService implements OnApplicationBootstrap, OnApplicationShut
 		const handle = this.clock.setTimeout(
 			() => {
 				void this.reset()
+					.then((done) => this.record('nightly', done, null, null))
 					.catch((error: unknown) => this.logger.error(`Nightly reset failed: ${(error as Error).message}`))
 					.finally(() => this.schedule());
 			},
@@ -282,13 +304,93 @@ export class SandboxService implements OnApplicationBootstrap, OnApplicationShut
 		return { role, audience: 'admin', name: person.name, email: person.email, csrfToken };
 	}
 
-	/** Reset now is the Administrator's alone (sandbox brief S3), as the live admin's own super-admin actions are. */
-	async resetNow(principal: AuthenticatedPrincipal | undefined): Promise<SandboxResetResponse> {
-		const administrator = await this.roles.findByKey(ADMINISTRATOR_ROLE_KEY);
-		const allowed =
-			!!principal && !!administrator && !!(await this.assignments.findActive(principal.userId, administrator.id));
-		if (allowed) return this.reset();
-		throw new ForbiddenException('Only the Administrator demo role can reset the sandbox.');
+	/**
+	 * Reset now (sandbox brief S3, brief 16.3): the Administrator's alone, as the live admin's own super-admin
+	 * actions are; only on a sandbox database; at most once every five minutes; and written to the audit trail.
+	 * A press while a reset is running joins that reset.
+	 */
+	async resetNow(
+		principal: AuthenticatedPrincipal | undefined,
+		request: Pick<FastifyRequest, 'ip' | 'headers'>,
+		reply?: FastifyReply,
+	): Promise<SandboxResetResponse> {
+		this.mustBeSandbox();
+		const userId = await this.administrator(principal);
+		if (!userId) throw new ForbiddenException('Only the Administrator demo role can reset the sandbox.');
+		if (this.resetting) return this.resetting;
+		const waitMs = this.lastResetAt
+			? Date.parse(this.lastResetAt) + RESET_NOW_PAUSE_MS - this.clock.now().getTime()
+			: 0;
+		if (waitMs > 0) {
+			throw tooManyRequests({ allowed: false, scope: 'ip', retryAfterSeconds: Math.ceil(waitMs / 1000) }, reply);
+		}
+		const done = await this.reset();
+		await this.record('now', done, userId, request);
+		this.logger.warn(`Reset now by ${userId}: ${done.documents} documents put back.`);
+		return done;
+	}
+
+	/** The signed-in person's id when they hold the Administrator role, else null. */
+	private async administrator(principal: AuthenticatedPrincipal | undefined): Promise<string | null> {
+		const role = await this.roles.findByKey(ADMINISTRATOR_ROLE_KEY);
+		if (!principal || !role) return null;
+		return (await this.assignments.findActive(principal.userId, role.id)) ? principal.userId : null;
+	}
+
+	/** The store checks again before it writes; this refuses before anything is read. */
+	private mustBeSandbox(): void {
+		let name = '';
+		try {
+			name = this.store.databaseName();
+		} catch {
+			// The store refuses any database that is not a sandbox one.
+		}
+		if (!SANDBOX_DATABASE_NAME.test(name)) {
+			throw new ForbiddenException('Reset is refused: this API is not on a sandbox database.');
+		}
+	}
+
+	/**
+	 * One audit row per reset, written after the data is back (a reset empties the audit trail too), so it
+	 * stays until the next reset; the log line stays in the container's log. Address and browser as keyed
+	 * hashes, never in the clear, as the sign-in records do.
+	 */
+	private async record(
+		trigger: ResetTrigger,
+		done: SandboxResetResponse,
+		actorUserId: string | null,
+		request: Pick<FastifyRequest, 'ip' | 'headers'> | null,
+	): Promise<void> {
+		const userAgent = request?.headers['user-agent'];
+		const ipHash = request?.ip ? this.hasher.hash(`ip:${request.ip}`) : null;
+		const userAgentHash = userAgent ? this.hasher.hash(`ua:${userAgent}`) : null;
+		try {
+			await this.audit.append({
+				id: `aud_${randomUUID()}`,
+				actorUserId,
+				targetUserId: null,
+				audience: actorUserId ? 'admin' : 'system',
+				action: 'sandbox.reset',
+				entityType: 'sandbox',
+				entityId: null,
+				severity: 'warn',
+				retentionTier: 'financial_security',
+				diffs: [],
+				metadata: {
+					trigger,
+					database: this.store.databaseName(),
+					collections: done.collections,
+					documents: done.documents,
+				},
+				requestId: null,
+				ipHash,
+				userAgentHash,
+				createdAt: done.resetAt,
+			});
+		} catch (error) {
+			// The data is back either way; the log line below still says who reset it.
+			this.logger.error(`The reset's audit row was not written: ${(error as Error).message}`);
+		}
 	}
 
 	/** Puts the saved demo copy back; one reset at a time. */

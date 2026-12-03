@@ -5,7 +5,8 @@
 	Why: says what the page is (portal brief A1), where Test Request sends and who you are signed in
 	as (A5, sandbox brief S1–S7), and keeps the return path visible outside Docusaurus routing.
 	How: Scalar mounts below a dependency-free, shared-token-themed child header; src/sandbox-bar.ts
-	drives the bar and the "Would have sent" drawer.
+	drives the bar, the Administrator's Reset now with its confirm pop-up (brief 16.3) and the
+	"Would have sent" drawer.
 	Tuning knobs: copy here; responsive rules in src/styles.css.
 -->
 <html
@@ -120,6 +121,56 @@
 					role="status"
 				>
 					Demo data resets in …
+				</span>
+				<span
+					class="sbx-reset-now sbx-sandbox-only"
+					data-sbx-reset-now-wrap
+					hidden
+				>
+					<button
+						type="button"
+						class="sbx-button"
+						data-sbx-reset-now
+						aria-haspopup="dialog"
+						aria-expanded="false"
+						aria-controls="sbx-confirm"
+					>
+						Reset now
+					</button>
+					<span
+						id="sbx-confirm"
+						class="sbx-confirm"
+						data-sbx-confirm
+						role="dialog"
+						aria-labelledby="sbx-confirm-title"
+						aria-describedby="sbx-confirm-text"
+						hidden
+					>
+						<b id="sbx-confirm-title">Reset the sandbox?</b>
+						<span
+							id="sbx-confirm-text"
+							class="sbx-confirm__text"
+						>
+							Every change since the last reset goes, and everyone is signed out. Sign in again with a
+							demo button.
+						</span>
+						<span class="sbx-confirm__actions">
+							<button
+								type="button"
+								class="sbx-button"
+								data-sbx-confirm-cancel
+							>
+								Cancel
+							</button>
+							<button
+								type="button"
+								class="sbx-button sbx-button--warn"
+								data-sbx-confirm-reset
+							>
+								Reset now
+							</button>
+						</span>
+					</span>
 				</span>
 				<button
 					type="button"

@@ -30,6 +30,7 @@
     "sandbox:snapshot": "node --import tsx src/sandbox-data.ts snapshot",
     "sandbox:restore": "node --import tsx src/sandbox-data.ts restore",
     "sandbox:samples": "node --import tsx src/sandbox-data.ts samples",
+    "sandbox:demo-orders": "nest build && node dist/sandbox-demo-orders.js",
     "postal-places:load": "node --import tsx scripts/load-postal-places.ts",
     "release:prepare": "node dist/release-steps.js",
     "release:steps": "node --import tsx src/release-steps.ts",

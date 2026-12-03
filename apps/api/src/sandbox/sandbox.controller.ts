@@ -69,8 +69,15 @@ export class SandboxController {
 	@RequirePermissions('setting.edit')
 	@HttpCode(200)
 	@Returns(SandboxResetResponse)
-	@ApiOperation({ operationId: 'sandboxReset', summary: 'Sandbox: put the demo data back now (Administrator only)' })
-	reset(@Principal() principal: AuthenticatedPrincipal | undefined): Promise<SandboxResetResponse> {
-		return this.sandbox.resetNow(principal);
+	@ApiOperation({
+		operationId: 'sandboxReset',
+		summary: 'Sandbox: put the demo data back now (Administrator only, once every five minutes, audited)',
+	})
+	reset(
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+		@Res({ passthrough: true }) reply: FastifyReply,
+	): Promise<SandboxResetResponse> {
+		return this.sandbox.resetNow(principal, request, reply);
 	}
 }

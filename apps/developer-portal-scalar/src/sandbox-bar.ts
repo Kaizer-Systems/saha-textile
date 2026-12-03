@@ -1,11 +1,12 @@
 /**
  * NEXT-GEN-UI · Sandbox bar (portal brief A5, sandbox brief S1–S7; the approved picture is the spec)
- * What: the thin bar above Scalar: Send to, Signed in as, when the demo data resets, and the
- * "Would have sent" drawer.
+ * What: the thin bar above Scalar: Send to, Signed in as, when the demo data resets, the
+ * Administrator's Reset now with its confirm pop-up (brief 16.3), and the "Would have sent" drawer.
  * Why: Scalar has no place for a sandbox's own controls; everything else stays Scalar's.
  * How: plain DOM over the markup in index.html; it talks only to the sandbox's own routes
  * (`/sandbox/*`) and the API's identity routes, with the browser's cookies.
- * Tuning knobs: STATUS_EVERY_MS (how often the countdown and the outbox count refresh).
+ * Tuning knobs: STATUS_EVERY_MS (how often the countdown and the outbox count refresh); JUST_NOW_MS
+ * (how long the badge reads "Reset · just now").
  */
 import type { Audience, CsrfTokens } from './sandbox-fetch';
 
@@ -13,6 +14,7 @@ export type ServerChoice = 'sandbox' | 'local';
 type Role = 'administrator' | 'store-manager' | 'accountant' | 'customer' | 'signed-out';
 
 interface Status {
+	lastResetAt: string | null;
 	nextResetAt: string;
 	outboxTotal: number;
 }
@@ -26,6 +28,7 @@ interface OutboxEntry {
 }
 
 const STATUS_EVERY_MS = 60_000;
+const JUST_NOW_MS = 60_000;
 const SERVER_KEY = 'saha-textile-api-reference-server';
 
 /** The demo people's addresses, so a reload shows who this browser is signed in as. */
@@ -45,6 +48,22 @@ const KIND_LABELS: Record<string, string> = {
 	eWayBill: 'E-way bill',
 	mail: 'Mail',
 };
+
+/** The badge: "Reset · just now" for a minute after a reset, otherwise the time to the next one. */
+export function resetText(status: Pick<Status, 'lastResetAt' | 'nextResetAt'>, now: Date): string {
+	const since = status.lastResetAt ? now.getTime() - new Date(status.lastResetAt).getTime() : Infinity;
+	if (since >= 0 && since < JUST_NOW_MS) return 'Reset · just now';
+	return `Demo data resets in ${untilText(now, new Date(status.nextResetAt))}`;
+}
+
+/** What the badge says when Reset now is refused: the pause left, or the answer's status. */
+export function resetRefusal(status: number | null, retryAfter: string | null): string {
+	if (status === 429) {
+		const minutes = Math.max(1, Math.ceil(Number(retryAfter ?? 60) / 60));
+		return `Reset now again in ${minutes} min`;
+	}
+	return `Could not reset (${status ?? 'no answer'})`;
+}
 
 /** "6 h 12 min", "45 min", "less than a minute". */
 export function untilText(from: Date, to: Date): string {
@@ -81,6 +100,9 @@ export function mountSandboxBar(options: {
 	const { servers, tokens } = options;
 	const bar = one<HTMLElement>('[data-sbx-bar]');
 	const resetBadge = one<HTMLElement>('[data-sbx-reset]');
+	const resetNowWrap = one<HTMLElement>('[data-sbx-reset-now-wrap]');
+	const resetNowButton = one<HTMLButtonElement>('[data-sbx-reset-now]');
+	const confirm = one<HTMLElement>('[data-sbx-confirm]');
 	const outboxButton = one<HTMLButtonElement>('[data-sbx-outbox]');
 	const outboxCount = one<HTMLElement>('[data-sbx-outbox-count]');
 	const drawer = one<HTMLElement>('[data-sbx-drawer]');
@@ -112,8 +134,46 @@ export function mountSandboxBar(options: {
 			resetBadge.textContent = 'The sandbox is not answering';
 			return;
 		}
-		resetBadge.textContent = `Demo data resets in ${untilText(new Date(), new Date(status.nextResetAt))}`;
+		resetBadge.textContent = resetText(status, new Date());
 		outboxCount.textContent = String(status.outboxTotal);
+	};
+
+	/** Reset now is the Administrator demo role's alone; the server checks the role again. */
+	const showRole = (role: Role) => {
+		press('role', role);
+		resetNowWrap.hidden = role !== 'administrator';
+		if (resetNowWrap.hidden) closeConfirm();
+	};
+
+	const closeConfirm = () => {
+		confirm.hidden = true;
+		resetNowButton.setAttribute('aria-expanded', 'false');
+	};
+
+	const openConfirm = () => {
+		confirm.hidden = false;
+		resetNowButton.setAttribute('aria-expanded', 'true');
+		one<HTMLButtonElement>('[data-sbx-confirm-cancel]', confirm).focus();
+	};
+
+	/** Puts the demo data back; every session ends, so the bar shows Signed out afterwards. */
+	const resetNow = async () => {
+		closeConfirm();
+		const token = await tokens.get(servers.sandbox, 'admin', true);
+		const response = await sandbox('/sandbox/reset', {
+			method: 'POST',
+			headers: token ? { 'x-csrf-token': token } : {},
+		}).catch(() => null);
+		if (!response?.ok) {
+			resetBadge.textContent = resetRefusal(
+				response?.status ?? null,
+				response?.headers.get('retry-after') ?? null,
+			);
+			return;
+		}
+		tokens.clear();
+		showRole('signed-out');
+		await loadStatus();
 	};
 
 	const loadStatus = async () => {
@@ -142,7 +202,7 @@ export function mountSandboxBar(options: {
 		} catch {
 			// Not answering: shown by the status line.
 		}
-		press('role', role);
+		showRole(role);
 	};
 
 	const signInAs = async (role: Role) => {
@@ -159,7 +219,7 @@ export function mountSandboxBar(options: {
 		const body = (await response.json()) as { audience: Audience | null; csrfToken: string | null };
 		tokens.clear();
 		if (body.audience) tokens.set(servers.sandbox, body.audience, body.csrfToken);
-		press('role', role);
+		showRole(role);
 		showStatus();
 	};
 
@@ -204,7 +264,20 @@ export function mountSandboxBar(options: {
 		} else if (button === outboxButton) {
 			drawer.hidden = false;
 			void drawOutbox();
+		} else if (button === resetNowButton) {
+			if (confirm.hidden) openConfirm();
+			else closeConfirm();
+		} else if ('sbxConfirmCancel' in button.dataset) {
+			closeConfirm();
+			resetNowButton.focus();
+		} else if ('sbxConfirmReset' in button.dataset) {
+			void resetNow();
 		}
+	});
+	confirm.addEventListener('keydown', (event) => {
+		if (event.key !== 'Escape') return;
+		closeConfirm();
+		resetNowButton.focus();
 	});
 	one<HTMLButtonElement>('[data-sbx-drawer-close]').addEventListener('click', () => {
 		drawer.hidden = true;

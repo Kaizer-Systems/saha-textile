@@ -13,3 +13,7 @@ apps/admin/public/assets/scss/vendor/
 # The order globe story's sample map files, byte for byte as the order globe's map build wrote them (India to its
 # official outline); manifest.json holds each file's sha256.
 apps/developer-portal-storybook/static/order-atlas-maps/*/
+
+# The database catalogue's sample documents, exactly as `sandbox:samples` writes them from the API sandbox, so a
+# fresh export is a plain replacement.
+packages/adapters-db-mongo/catalogue/sandbox-samples.json

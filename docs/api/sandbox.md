@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -13,6 +13,7 @@ source_of_truth:
     - apps/api/src/infra/notification-factory.ts
     - apps/api/src/edocs/edoc-gateways.ts
     - apps/api/src/sandbox-data.ts
+    - apps/api/src/sandbox-demo-orders.ts
     - apps/api/e2e/sandbox.e2e.ts
     - packages/contracts/src/sandbox.ts
     - packages/core-domain/src/ports/sandbox.port.ts
@@ -47,7 +48,8 @@ flowchart LR
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Send to               | **Sandbox · demo data** (the default) or **Your computer** (`https://localhost:4000`). Only these two can be chosen. With Your computer the sandbox controls are hidden. |
 | Signed in as          | Administrator, Store manager, Accountant, Customer or Signed out. One click ends this browser's sessions and opens a session for that demo person, with no password.     |
-| Demo data resets in … | The time to the next nightly reset, from `GET /sandbox/status`. It says when the sandbox is not answering.                                                               |
+| Demo data resets in … | The time to the next nightly reset, from `GET /sandbox/status`; for a minute after a reset it reads **Reset · just now**. It says when the sandbox is not answering.     |
+| Reset now             | Signed in as Administrator only. A pop-up asks first ("Reset the sandbox? …", Cancel or Reset now); then the demo data is put back and everyone is signed out.           |
 | Would have sent (n)   | Opens a drawer listing every message, booking or document the sandbox would have sent, newest first, with who it was for (partly hidden) and what it would have said.    |
 
 After a reload the bar asks the API's own identity routes (`GET /auth/admin/me`, `GET /auth/storefront/me`) who this browser is signed in as. An admin session locks after 15 minutes without activity, as on the live admin; choose the role again to start a new session.
@@ -56,12 +58,12 @@ After a reload the bar asks the API's own identity routes (`GET /auth/admin/me`,
 
 These exist only when `SANDBOX_MODE=true`: `AppModule` imports the sandbox module in sandbox mode alone, so the live and staging APIs have no such routes. They are not in the published OpenAPI document.
 
-| Method | Route                 | Access                                    | Purpose                                                                                     |
-| ------ | --------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET`  | `/sandbox/status`     | Public                                    | The roles, the outbox count, when the data last reset and when it next resets               |
-| `POST` | `/sandbox/sign-in-as` | Public (CSRF when a shop session is live) | Sign in as a demo role, or sign out; answers the person and the CSRF token for their writes |
-| `GET`  | `/sandbox/outbox`     | Public                                    | Would have sent: the newest 50 entries and the total                                        |
-| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Reset now: put the saved demo copy back                                                     |
+| Method | Route                 | Access                                    | Purpose                                                                                      |
+| ------ | --------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `GET`  | `/sandbox/status`     | Public                                    | The roles, the outbox count, when the data last reset and when it next resets                |
+| `POST` | `/sandbox/sign-in-as` | Public (CSRF when a shop session is live) | Sign in as a demo role, or sign out; answers the person and the CSRF token for their writes  |
+| `GET`  | `/sandbox/outbox`     | Public                                    | Would have sent: the newest 50 entries and the total                                         |
+| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Reset now: put the saved demo copy back; once every five minutes, written to the audit trail |
 
 ## Demo people
 
@@ -95,18 +97,55 @@ pnpm --filter @saha-textile/adapters-db-mongo seed
 pnpm --filter @saha-textile/adapters-db-mongo seed:demo-catalogue
 pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local
 pnpm --filter @saha-textile/api search:rebuild
+pnpm --filter @saha-textile/api sandbox:demo-orders -- --postal-places .geo-atlas/out/postal-places.ndjson.gz
 pnpm --filter @saha-textile/api sandbox:snapshot --output demo.json.gz
 ```
 
+`sandbox:demo-orders` can save the copy itself (`--snapshot demo.json.gz`); see [Demo orders](#demo-orders).
+
 The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
 
-`SANDBOX_SNAPSHOT_FILE` names the saved copy. The sandbox puts it back every night at 03:00 India time, and the Administrator demo role can reset at once through `POST /sandbox/reset`. A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
+`SANDBOX_SNAPSHOT_FILE` names the saved copy. The sandbox puts it back every night at 03:00 India time, and the Administrator demo role can reset at once with **Reset now** in the bar (`POST /sandbox/reset`). A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
 
-Reset now is the `POST /sandbox/reset` route; the bar above Scalar has no button for it.
+Reset now is checked on the server, whatever the bar shows:
+
+- **Who.** The signed-in person must hold the Administrator role (`setting.edit` and an active assignment of the seeded Administrator role); anyone else gets `403`.
+- **Where.** Only on a database whose name ends in `_sandbox`; the route exists only with `SANDBOX_MODE=true`, and the store refuses any other database again before it writes.
+- **How often.** Once every five minutes, counted from the last reset of any kind; sooner gets `429` with `Retry-After`, and the bar says when it works again. The limit is kept in the process, not in `authRateLimits`, because a reset empties that collection too. A press while a reset is running joins it.
+- **Audit.** Each reset writes one `sandbox.reset` row to the audit trail after the data is back (the reset empties the trail first): who pressed it, `trigger` `now` or `nightly`, the database and how many documents, with the address and browser as keyed hashes. The API log keeps a line as well.
+
+## Demo orders
+
+The demo data includes about 600 orders from October 2025 to November 2026, so Insights, the order globe and Accounts have figures. They are placed the way real orders are, through the admin's own routes, by `sandbox:demo-orders`:
+
+```bash
+pnpm --filter @saha-textile/api sandbox:demo-orders -- \
+    --postal-places .geo-atlas/out/postal-places.ndjson.gz --snapshot demo.json.gz
+```
+
+It runs on a developer machine with the sandbox's settings, after the seed steps above, and refuses unless `SANDBOX_MODE=true`, the database name ends in `_sandbox`, PayPal's test keys are set (`PAYPAL_ENV=sandbox`) and 30 November 2026 has passed. In one process it:
+
+1. **Sets the demo shop up** where something is missing, through Settings' own routes, dated 1 April 2025: a GSTIN and the Kolkata warehouse, tax invoices on, a bank for UPI, card and PayPal, PayPal for foreign currencies, pounds, dirhams, Singapore and Canadian dollars, the shop's two shipping rule sets with exports invoiced to an Indian address, an HSN code on each category (with its products), and three business buyers with credit.
+2. **Places the orders** from a fixed seed (`--seed 20251001`, `--orders 600`): each step at its planned moment, through the admin's checkout (quote, then Place order), payment requests and their check, the status steps with the packing list, parcels and delivery, returns with their credit notes and refunds, cancellations and receipts on account. A replay clock makes the process read each step's moment, so order numbers, invoices, receipts, the books and stock carry that date.
+3. **Loads the order globe's postal places** for the countries the orders go to (`--postal-places`), then **rebuilds the Insights summaries**, and with `--snapshot` **saves the demo copy** the nightly reset puts back.
+
+What the orders are:
+
+|             |                                                                                                                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| When        | 1 October 2025 to 30 November 2026, three times as busy through Durga Puja to Kali Puja (both years), busier in the wedding months and at Poila Baisakh, and a little on Sundays                |
+| Where       | About 85% to 20 Indian States and Union Territories, to real PIN codes; about 15% abroad (United States, United Kingdom, UAE, Singapore, Canada)                                                |
+| Invoiced to | Abroad, the shop exports nothing: every foreign order is invoiced with GST to an Indian address. A third give it at checkout; for the rest, staff add the buyer's Indian address before packing |
+| Paid by     | UPI, card or bank transfer in rupees; PayPal abroad, in test mode (below); a few business orders on account, settled later by a receipt                                                         |
+| Ending      | About 70% delivered, 10% shipped, 8% open (the newest), 7% cancelled, 5% returned                                                                                                               |
+
+PayPal's test mode here: the tool binds a stand-in for PayPal's payment requests in its own process, so a foreign order's request is paid in full, in its own currency, when staff check it, with references starting `TEST-`. Nothing goes to PayPal. The sandbox itself still uses PayPal's own sandbox for requests made from the reference.
+
+A step the routes refuse is written down and that order goes no further; the run lists them at the end and exits with code 2. On 3 December 2026 the run placed 600 orders over 2,958 steps in about seven minutes.
 
 ## Sample rows for the database catalogue
 
-`pnpm --filter @saha-textile/api sandbox:samples --output samples.json [--per-collection 3]` writes a few documents of every collection of the sandbox database, in readable Extended JSON, with secret-looking fields (passwords, PINs, tokens, hashes, keys) replaced by `[hidden]`. It reads only a database whose name ends in `_sandbox`, never the shop's.
+`pnpm --filter @saha-textile/api sandbox:samples --output samples.json [--per-collection 3]` writes a few documents of every collection of the sandbox database, in readable Extended JSON, with secret-looking fields (passwords, PINs, tokens, hashes, keys) replaced by `[hidden]`. It reads only a database whose name ends in `_sandbox`, never the shop's. Written to `packages/adapters-db-mongo/catalogue/sandbox-samples.json`, they are the **Sample documents** on each collection of the [database catalogue](/tools/database-catalogue).
 
 ## Hosting
 
@@ -124,7 +163,7 @@ db.getSiblingDB('saha_textile_sandbox').createUser({
 
 ## Checks
 
-- Unit tests: `apps/api/test/sandbox*.test.ts`, `packages/adapters-db-mongo/test/sandbox-store.persistence.test.ts`, `packages/contracts/test/sandbox.test.ts`.
+- Unit tests: `apps/api/test/sandbox*.test.ts` (the demo orders' plan, run, tool and replay clock included), `packages/adapters-db-mongo/test/sandbox-store.persistence.test.ts`, `packages/contracts/test/sandbox.test.ts`.
 - End to end against running APIs: `pnpm --filter @saha-textile/api e2e:sandbox` with `SANDBOX_API_URL`, and optionally `PLAIN_API_URL` (an API without sandbox mode) and `API_ENTRY`. It checks sign-in as each role, the live `403` answers, the outbox, that only the Administrator can reset and a reset ends every session, that a plain API has no sandbox routes, and that sandbox mode refuses a database whose name lacks `_sandbox`.
 
 ## Related pages

@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -114,7 +114,7 @@ These exist only on the API sandbox (`SANDBOX_MODE=true`); the shop's API has no
 | `GET`  | `/sandbox/status`     | Public                                    | The demo roles, the outbox count and when the data resets |
 | `POST` | `/sandbox/sign-in-as` | Public                                    | Sign in as a demo role with no password, or sign out      |
 | `GET`  | `/sandbox/outbox`     | Public                                    | What the sandbox would have sent, newest first            |
-| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Put the saved demo copy back now                          |
+| `POST` | `/sandbox/reset`      | Admin, `setting.edit`, Administrator role | Put the saved demo copy back now (once every 5 minutes)   |
 
 ## CSRF token
 

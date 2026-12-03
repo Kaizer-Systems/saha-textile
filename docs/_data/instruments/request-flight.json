@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-02",
+	"lastVerified": "2026-12-03",
 	"sourceOfTruth": [
 		"apps/api/src/shop-checkout/shop-checkout.controller.ts",
 		"apps/api/src/shop-checkout/shop-checkout.service.ts",

@@ -285,6 +285,21 @@ body::before {
 	flex-wrap: wrap;
 }
 
+/* Sample documents (C6, approved picture): the chosen document's button stays lit, and the document scrolls in its box. */
+.collection-chip[aria-pressed='true'] {
+	border-color: var(--portal-accent);
+	background: var(--portal-accent-soft);
+	color: var(--portal-accent);
+}
+
+.sample-choices {
+	margin-top: 12px;
+}
+
+.sample-document {
+	max-height: 360px;
+}
+
 .model-detail {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);

@@ -10,6 +10,8 @@ import {
 	matches,
 	pathParts,
 	relatedCollections,
+	sampleLabel,
+	samplesNote,
 	splitLabel,
 	typeWords,
 	usedByRows,
@@ -206,6 +208,25 @@ describe('catalogue view logic', () => {
 	});
 });
 
+describe('sample documents (C6)', () => {
+	it('names each document by its order number, SKU, name or id, else its place', () => {
+		expect(sampleLabel({ orderNumber: 'ST-2510-000001', sku: 'X' }, 0)).toBe('ST-2510-000001');
+		expect(sampleLabel({ title: { en: 'Katan Banarasi Saree', bn: 'শাড়ি' } }, 0)).toBe('Katan Banarasi Saree');
+		expect(sampleLabel({ name: '   ', _id: 'cus_1' }, 0)).toBe('cus_1');
+		expect(sampleLabel({ _id: 7 }, 0)).toBe('7');
+		expect(sampleLabel({ _id: { $oid: '65a0c0ffee' } }, 0)).toBe('65a0c0ffee');
+		expect(sampleLabel({ _id: { other: 1 } }, 2)).toBe('Document 3');
+		expect(sampleLabel(null, 0)).toBe('Document 1');
+		expect(sampleLabel({ displayName: 'x'.repeat(60) }, 0)).toHaveLength(40);
+	});
+
+	it('says how many, from where and when, in India time', () => {
+		expect(samplesNote({ takenAt: '2026-12-02T20:00:00.000Z' }, 'orders', 3)).toBe(
+			"3 orders from the sandbox's demo data, exported on 3 Dec 2026. Secret-looking fields read [hidden]. Never from the live database.",
+		);
+	});
+});
+
 describe('catalogue page', () => {
 	let app;
 	beforeAll(async () => {
@@ -281,6 +302,46 @@ describe('catalogue page', () => {
 		expect(document.querySelector('.index-card')?.textContent).toBe('Uniqueorder number');
 		expect(document.querySelectorAll('.map-links line')).toHaveLength(2);
 		expect(document.querySelector('.map-star.is-selected')?.getAttribute('r')).toBe('7');
+	});
+
+	it('shows the sandbox’s sample documents between Used by and the example, one at a time', () => {
+		const data = payload();
+		data.samples = { database: 'saha_textile_sandbox', takenAt: '2026-12-03T06:00:00.000Z' };
+		data.models[0].samples = [
+			{ _id: 'ord_1', orderNumber: 'ST-2510-000001', passwordHash: '[hidden]' },
+			{ _id: 'ord_2', orderNumber: 'ST-2511-000002' },
+		];
+		data.models[1].samples = [];
+		app.mountCatalogue(document, data, { hash: '' });
+		const titles = [...document.querySelectorAll('.catalogue-panel h2')].map((title) => title.textContent);
+		expect(titles.slice(-3)).toEqual(['Used by', 'Sample documents', 'Example document']);
+		const panel = document.querySelector('.sample-document')?.closest('.catalogue-panel');
+		expect(panel?.querySelector('.panel-note')?.textContent).toContain('2 orders from the sandbox');
+		const buttons = [...document.querySelectorAll('.sample-choices .collection-chip')];
+		expect(buttons.map((button) => [button.textContent, button.getAttribute('aria-pressed')])).toEqual([
+			['ST-2510-000001', 'true'],
+			['ST-2511-000002', 'false'],
+		]);
+		expect(document.querySelector('.sample-document')?.textContent).toContain('"passwordHash": "[hidden]"');
+		buttons[1]?.click();
+		expect(document.querySelector('.sample-document')?.textContent).toContain('ST-2511-000002');
+		expect(buttons.map((button) => button.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
+
+		document.body.innerHTML = SHELL;
+		app.mountCatalogue(document, data, { hash: '#customers' });
+		expect(document.querySelector('#model-detail')?.textContent).toContain(
+			"The sandbox's demo data has none of these yet.",
+		);
+		document.body.innerHTML = SHELL;
+		app.mountCatalogue(document, data, { hash: '#carts' });
+		expect(document.querySelector('#model-detail')?.textContent).toContain(
+			"The sandbox's demo data has none of these yet.",
+		);
+		document.body.innerHTML = SHELL;
+		mount();
+		expect([...document.querySelectorAll('.catalogue-panel h2')].map((title) => title.textContent)).not.toContain(
+			'Sample documents',
+		);
 	});
 
 	it('links each route to the API reference, and lists jobs after the routes', () => {

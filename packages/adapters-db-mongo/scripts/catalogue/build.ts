@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
@@ -16,6 +17,7 @@ import {
 	modelSourceFiles,
 } from './models';
 import { assertLinksSettled, type FieldLink, type FieldTarget, pointedAtBy, resolveLinks } from './references';
+import { readSampleExport, type SampleSet } from './samples';
 import { assertDefaultAnchors, operationsByRoute, type OpenApiDocument } from './scalar-anchors';
 
 const PACKAGE = 'packages/adapters-db-mongo';
@@ -39,6 +41,8 @@ export type BuildOptions = {
 	exports?: Record<string, unknown>;
 	notes?: Readonly<Record<string, string>>;
 	links?: Readonly<Record<string, FieldLink>>;
+	/** C6: documents from the API sandbox's demo data; without them the page has no Sample documents. */
+	samples?: SampleSet;
 	today?: string;
 };
 
@@ -146,6 +150,7 @@ export function buildCatalogue(options: BuildOptions) {
 			indexes,
 			pointedAtBy: incoming.get(collection) ?? [],
 			usedBy: { routes: routeUses.get(collection) ?? [], jobs: jobUses.get(collection) ?? [] },
+			...(options.samples ? { samples: options.samples.byCollection.get(collection) ?? [] } : {}),
 			example: exampleDocument(model.modelName, fields),
 			limitations: [
 				...new Set(
@@ -162,7 +167,10 @@ export function buildCatalogue(options: BuildOptions) {
 		schemaVersion: 2,
 		generatedAt: options.today ?? new Date().toISOString().slice(0, 10),
 		status: 'generated-from-models',
-		sourcePolicy: 'Mongoose source metadata and the API source only; no database connection or record access.',
+		sourcePolicy: options.samples
+			? 'Mongoose source metadata and the API source; sample documents from the API sandbox’s demo data only, secrets hidden.'
+			: 'Mongoose source metadata and the API source only; no database connection or record access.',
+		samples: options.samples ? { database: options.samples.database, takenAt: options.samples.takenAt } : null,
 		counts: {
 			currentModels: catalogueModels.length,
 			fields: fieldCount,
@@ -240,8 +248,9 @@ function readArgument(argv: readonly string[], name: string): string | undefined
 }
 
 /**
- * `generate-catalogue.ts --output <dir> [--openapi <openapi.json>]`, run from the package folder. Tests pass their own
- * models and notes in `catalogue`.
+ * `generate-catalogue.ts --output <dir> [--openapi <openapi.json>] [--samples <sandbox-samples.json>]`, run from the
+ * package folder. Sample documents come from `--samples`, else `catalogue/sandbox-samples.json` when it is there. Tests
+ * pass their own models and notes in `catalogue`.
  */
 export async function runFromCommandLine(
 	argv: readonly string[],
@@ -252,11 +261,16 @@ export async function runFromCommandLine(
 	const outputDirectory = resolve(readArgument(argv, '--output') ?? resolve(packageRoot, 'catalogue-dist'));
 	const openApiPath = readArgument(argv, '--openapi');
 	const scalarEntryPath = join(repositoryRoot, 'apps/developer-portal-scalar/src/main.ts');
+	const samplesPath = resolve(readArgument(argv, '--samples') ?? join(packageRoot, 'catalogue/sandbox-samples.json'));
+	const samples = existsSync(samplesPath)
+		? readSampleExport(JSON.parse(await readFile(samplesPath, 'utf8')), relative(repositoryRoot, samplesPath))
+		: undefined;
 	const payload = buildCatalogue({
 		...catalogue,
 		repositoryRoot,
 		nebula: JSON.parse(await readFile(join(repositoryRoot, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
 		sources: await readSources(repositoryRoot),
+		...(samples ? { samples } : {}),
 		...(openApiPath
 			? {
 					openApi: JSON.parse(await readFile(resolve(openApiPath), 'utf8')) as OpenApiDocument,
@@ -281,7 +295,8 @@ export async function runFromCommandLine(
 		throw new Error('Generated catalogue shell is missing its Schema Observatory identity.');
 	}
 	const { counts } = payload;
-	const summary = `Generated the MongoDB catalogue: ${counts.currentModels} collections, ${counts.fields} fields, ${counts.indexes} indexes, ${counts.links} links, ${counts.routes} routes (${counts.linkedRoutes} linked to the API reference), ${counts.jobs} jobs`;
+	const sampled = samples ? `, sample documents for ${samples.byCollection.size} collections` : '';
+	const summary = `Generated the MongoDB catalogue: ${counts.currentModels} collections, ${counts.fields} fields, ${counts.indexes} indexes, ${counts.links} links, ${counts.routes} routes (${counts.linkedRoutes} linked to the API reference), ${counts.jobs} jobs${sampled}`;
 	process.stdout.write(`${summary}${openApiPath ? '' : '. No --openapi given, so routes are not linked'}\n`);
 	return summary;
 }

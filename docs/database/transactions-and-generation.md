@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -132,7 +132,7 @@ Regenerate it with:
 pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi <openapi.json>
 ```
 
-Without `--openapi`, routes are listed without links into the API reference.
+Without `--openapi`, routes are listed without links into the API reference. Each collection's sample documents come from `catalogue/sandbox-samples.json`, an export of the API sandbox's demo data; the build refuses one from any database whose name does not end in `_sandbox`.
 
 ### Planned generation pipeline
 

@@ -4,7 +4,7 @@ slug: /tools/database-catalogue
 description: Entry page for the generated MongoDB catalogue.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
@@ -12,6 +12,8 @@ source_of_truth:
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
     - packages/adapters-db-mongo/scripts/catalogue
     - packages/adapters-db-mongo/catalogue
+    - packages/adapters-db-mongo/catalogue/sandbox-samples.json
+    - apps/api/src/sandbox-data.ts
     - docs/_data/instruments/schema-nebula.json
     - apps/developer-portal/src/components/ChildToolGateway
     - scripts/serve-developer-portal-persistent.mjs
@@ -29,7 +31,7 @@ import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
 	symbol="schema-observatory"
 />
 
-This page opens the database catalogue, generated from the Mongoose models in `packages/adapters-db-mongo/src/models`. It describes every collection a model writes to. Generation never connects to a database.
+This page opens the database catalogue, generated from the Mongoose models in `packages/adapters-db-mongo/src/models`. It describes every collection a model writes to. Generation never connects to a database; its sample documents were exported from the API sandbox's demo data beforehand.
 
 ## What the catalogue shows
 
@@ -38,6 +40,7 @@ This page opens the database catalogue, generated from the Mongoose models in `p
 - **Links between collections.** A field that holds another collection's id shows that collection as a button that opens it. Fields that hold an id from outside the database, such as a Gmail message id, say so; fields whose target depends on a kind field next to them name that field. Each collection also lists the collections that point at it.
 - **Indexes in plain words.** For example "Unique · order number", "Expires · 30 days after created", "Finds · status, then created, newest first", or a partial index "…, when idempotency key is set". Hovering an index shows its keys and options exactly as declared.
 - **Used by.** The API routes and background jobs whose code reaches the collection. Each route links to its operation in the [API reference](/tools/scalar). The routes named after the collection come first, then the ones that touch the fewest other collections; the first twelve show, with a button for the rest. Jobs show how often they run, such as "every 2 min" or "02:30 India time".
+- **Sample documents.** A few documents of the collection from the [API sandbox](/api/sandbox)'s demo data, one at a time: the buttons above the document, named by its order number, SKU, name or id, switch between them. Fields whose names look secret (passwords, PINs, tokens, hashes, keys) read `[hidden]`. They never come from the live database. A collection the demo data leaves empty says so.
 - **An example document,** made from the field list alone. Fields that are not returned unless asked for, such as hashes and tokens, are left out.
 
 ## How it is generated
@@ -45,10 +48,10 @@ This page opens the database catalogue, generated from the Mongoose models in `p
 The portal build writes the OpenAPI document first, then runs:
 
 ```bash
-node --import tsx scripts/generate-catalogue.ts --output <folder> --openapi <openapi.json>
+node --import tsx scripts/generate-catalogue.ts --output <folder> --openapi <openapi.json> [--samples <file>]
 ```
 
-from `packages/adapters-db-mongo`. The code lives in `scripts/catalogue/`:
+from `packages/adapters-db-mongo`. The sample documents come from `--samples`, or else from `catalogue/sandbox-samples.json` when it is there. The code lives in `scripts/catalogue/`:
 
 | File                  | What it does                                                                                    |
 | --------------------- | ----------------------------------------------------------------------------------------------- |
@@ -59,9 +62,20 @@ from `packages/adapters-db-mongo`. The code lives in `scripts/catalogue/`:
 | `index-words.ts`      | Turns index keys and options into words.                                                        |
 | `api-usage.ts`        | Reads the API, core and adapter source to find the routes and jobs that reach each collection.  |
 | `scalar-anchors.ts`   | Builds each route's link into the API reference from the OpenAPI document.                      |
+| `samples.ts`          | Reads the sandbox's sample export: refuses one from any other database, hides secrets again.    |
 | `build.ts`            | Puts it all into `catalogue.json` and copies the page beside it.                                |
 
 The page itself is `catalogue/index.html`, `catalogue/app.js`, `catalogue/catalogue-view.js` and `catalogue/styles.css`, which loads the shared portal theme.
+
+### The sample documents
+
+`catalogue/sandbox-samples.json` is the export `sandbox:samples` writes from the sandbox's database once its demo orders are in (see [API sandbox](/api/sandbox)):
+
+```bash
+pnpm --filter @saha-textile/api sandbox:samples --output packages/adapters-db-mongo/catalogue/sandbox-samples.json --per-collection 3
+```
+
+The export reads only a database whose name ends in `_sandbox` and replaces secret-looking fields with `[hidden]`. The build checks both again: a file from any other database stops it, and the same fields are hidden once more before they reach `catalogue.json`. To refresh the samples after the demo data changes, export again and rebuild the portal.
 
 ### The build stops when something is missing
 
@@ -69,6 +83,7 @@ Generation fails, names what is missing and writes nothing when:
 
 - a model's collection has no line in `collection-notes.ts`, or a line is left for a collection no model writes to;
 - a collection has no cluster: add its star to `docs/_data/instruments/schema-nebula.json`, or place it in `RUNTIME_CLUSTERS`;
+- the sample documents file was exported from a database whose name does not end in `_sandbox`;
 - a field named `…Id` or `…Ids` cannot be placed. A field named after a collection (`orderId`, `parentCategoryId`) is placed automatically. Others go in `FIELD_LINKS` in `references.ts`, as a list of collections, as `outside` with what the id belongs to, or as `dependsOn` with the field that says which collection;
 - an entry in `FIELD_LINKS` names a field or collection that does not exist;
 - the API reference is configured with its own link pattern (see below).
@@ -96,6 +111,6 @@ Jobs are the `setInterval` timers in API services (named `Class.method`), and th
 - "Used by" errs towards listing a route. A service handed whole to a helper counts as using everything that service can reach, and the walk does not know which branch of an `if` runs.
 - Guards and interceptors are not followed, so the session check every signed-in route makes is not listed against each route.
 - Fields inside `Mixed` shapes are not described, so links held inside them, such as `buyer.customerId` on orders, do not show as buttons; the indexes on them still show.
-- Sample documents from a database are not shown; the example document is made from the field list.
+- Sample documents show what the sandbox held when they were exported; a collection the demo data never fills shows none.
 
 For relationships and planned collections, use [Schema Nebula](/database/schema-nebula).

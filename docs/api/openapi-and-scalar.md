@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document still leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts
@@ -115,7 +115,7 @@ It also reports, without failing, how many operations describe their request and
 
 `apps/developer-portal-scalar` is a small Vite application. It mounts `@scalar/api-reference` (version 1.76.0) with `createApiReference`, loading the document from `/api/openapi.json`. Its settings are the modern layout, dark mode, no Scalar theme (the portal's own theme tokens style it), the Test Request button on, saved authentication off and Scalar's default fonts off. Scalar's own AI agent, MCP and SDK offers, its developer toolbar (deploy, share and configure) and its telemetry are off: they belong to Scalar's paid services and lead nowhere in a private portal. The page is marked `noindex, nofollow, noarchive`.
 
-Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends; see [API sandbox](./sandbox).
+Above Scalar, a title row says what the page is and links back to the portal's Scalar page at `/tools/scalar`, and the sandbox bar chooses where Test Request sends, signs you in as a demo role and, for the Administrator, offers Reset now; see [API sandbox](./sandbox).
 
 Vite builds it with the base path `/api/reference/`. The portal build (`scripts/serve-developer-portal-persistent.mjs`) copies the result into the site at `/api/reference/`, beside the document at `/api/openapi.json`, and records both in `portal-build.json`.
 

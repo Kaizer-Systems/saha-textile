@@ -1,10 +1,12 @@
 /*
  * NEXT-GEN-UI · Schema Observatory page
  * What: the catalogue page: the cluster map (C2), then the chosen collection with its fields and the collections they
- * point at (C3), its indexes in words (C4), the routes and jobs that use it (C5) and an example document.
+ * point at (C3), its indexes in words (C4), the routes and jobs that use it (C5), a few documents from the API
+ * sandbox's demo data (C6) and an example document.
  * Why: a reader starts from where a collection sits and follows its links, instead of scrolling a list of names.
- * How: catalogue.json is generated at build time; nothing here reads a database. `#orders` in the address opens a
- * collection, so a link to one can be shared.
+ * How: catalogue.json is generated at build time; nothing here reads a database (the sample documents were exported
+ * from the sandbox's demo data when the catalogue was built). `#orders` in the address opens a collection, so a link
+ * to one can be shared.
  * Tuning knobs: USED_BY_SHOWN (routes before "Show all"), star sizes in mountCatalogue.
  */
 import {
@@ -15,6 +17,8 @@ import {
 	matches,
 	pathParts,
 	relatedCollections,
+	sampleLabel,
+	samplesNote,
 	typeWords,
 	usedByRows,
 } from './catalogue-view.js';
@@ -264,6 +268,36 @@ export function mountCatalogue(doc, payload, location) {
 		}
 	}
 
+	/** C6: a few documents from the sandbox's demo data, one shown at a time, chosen by its button. */
+	function renderSamples(model) {
+		if (!payload.samples) return;
+		const section = panel('Sample documents');
+		const documents = model.samples ?? [];
+		if (documents.length === 0) {
+			section.append(element(doc, 'p', 'empty-state', "The sandbox's demo data has none of these yet."));
+			return;
+		}
+		section.append(
+			element(doc, 'p', 'panel-note', samplesNote(payload.samples, model.collection, documents.length)),
+		);
+		const choices = element(doc, 'div', 'chip-row sample-choices');
+		const shown = element(doc, 'pre', 'sample-document');
+		const show = (chosen) => {
+			shown.textContent = JSON.stringify(documents[chosen], null, 2);
+			[...choices.children].forEach((button, index) =>
+				button.setAttribute('aria-pressed', String(index === chosen)),
+			);
+		};
+		documents.forEach((sample, index) => {
+			const button = element(doc, 'button', 'collection-chip', sampleLabel(sample, index));
+			button.type = 'button';
+			button.addEventListener('click', () => show(index));
+			choices.append(button);
+		});
+		section.append(choices, shown);
+		show(0);
+	}
+
 	function open(collection, fromReader) {
 		const model = byCollection.get(collection) ?? byCollection.get('orders') ?? payload.models[0];
 		detail.replaceChildren();
@@ -289,6 +323,7 @@ export function mountCatalogue(doc, payload, location) {
 		renderIndexes(model);
 		renderPointedAt(model);
 		renderUsedBy(model);
+		renderSamples(model);
 		const example = panel('Example document');
 		example.append(
 			element(

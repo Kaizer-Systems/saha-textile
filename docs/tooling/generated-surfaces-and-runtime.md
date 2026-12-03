@@ -3,7 +3,7 @@ title: Generated Surfaces and Persistent Portal Runtime
 description: How Storybook, TypeDoc, Scalar and the database catalogue are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-03'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -129,7 +129,7 @@ Build Scalar directly:
 corepack pnpm --filter @saha-textile/developer-portal-scalar build
 ```
 
-Generate the MongoDB catalogue directly. Pass the OpenAPI document with `--openapi` so its "Used by" routes link into the API reference; the portal build does this itself:
+Generate the MongoDB catalogue directly. Pass the OpenAPI document with `--openapi` so its "Used by" routes link into the API reference; the portal build does this itself. The sample documents are read from `catalogue/sandbox-samples.json` (or `--samples <file>`), exported from the API sandbox:
 
 ```bash
 corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi ./openapi.json

@@ -1,8 +1,8 @@
 /*
  * NEXT-GEN-UI · Schema Observatory view logic
  * What: the catalogue page's arithmetic and wording, kept free of the page so it can be tested on its own: where each
- * cluster and star sits on the map (C2), the words for a field's type, search matching, the counts line, and the
- * "Used by" rows (C5).
+ * cluster and star sits on the map (C2), the words for a field's type, search matching, the counts line, the
+ * "Used by" rows (C5), and the sample documents' buttons and note (C6).
  * Why: the map places 180-odd collections the same way on every load, and the words stay the same wherever they show.
  * How: clusters sit on a grid in the Schema Nebula's order; each cluster's stars spiral out from its centre (Vogel's
  * sunflower spiral), so a cluster of 27 stays as even as a cluster of 2.
@@ -195,4 +195,31 @@ export function relatedCollections(model) {
 	for (const field of model.fields) for (const target of field.pointsAt ?? []) related.add(target);
 	related.delete(model.collection);
 	return related;
+}
+
+/** Fields that name a document for its button in Sample documents, in the order they are tried (C6). */
+const SAMPLE_LABELS = ['orderNumber', 'number', 'sku', 'code', 'displayName', 'name', 'title', 'slug', 'key', 'email'];
+
+/** A sample document's button: its order number, SKU, name or the like, else its id, else its place in the list. */
+export function sampleLabel(sample, index) {
+	for (const key of SAMPLE_LABELS) {
+		const value = sample?.[key];
+		const text = typeof value === 'string' ? value : typeof value?.en === 'string' ? value.en : '';
+		if (text.trim()) return text.trim().slice(0, 40);
+	}
+	const id = sample?._id;
+	if (typeof id === 'string' || typeof id === 'number') return String(id).slice(0, 40);
+	if (typeof id?.$oid === 'string') return id.$oid;
+	return `Document ${index + 1}`;
+}
+
+/** The line above the sample documents: how many, from where, when, and that secrets are hidden (C6). */
+export function samplesNote(samples, collection, count) {
+	const day = new Date(samples.takenAt).toLocaleDateString('en-IN', {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		timeZone: 'Asia/Kolkata',
+	});
+	return `${count} ${collection} from the sandbox's demo data, exported on ${day}. Secret-looking fields read [hidden]. Never from the live database.`;
 }

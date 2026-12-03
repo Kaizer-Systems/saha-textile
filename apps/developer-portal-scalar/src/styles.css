@@ -184,7 +184,7 @@ body::after {
 
 /* ----------------------------------------------------------------------------
  * NEXT-GEN-UI · Sandbox bar (portal brief A1 and A5; the approved picture is the spec)
- * What: the plain title row, the bar (Send to, Signed in as, resets, Would have sent) and its drawer.
+ * What: the plain title row, the bar (Send to, Signed in as, resets, Reset now, Would have sent) and its drawer.
  * Why: Scalar has no place for these; the look copies the portal's .portalBadge and .portalButton
  * under an sbx- prefix, since the Docusaurus styles don't load in this child.
  * How: shared nextgen-theme.css tokens only; the bar wraps on a phone.
@@ -324,6 +324,57 @@ body::after {
 	outline: none;
 }
 
+/* Reset now (brief 16.3, approved picture): the Administrator's button and its confirm pop-up under it. */
+.sbx-reset-now {
+	position: relative;
+	display: inline-flex;
+}
+
+.sbx-reset-now[hidden],
+.sbx-confirm[hidden] {
+	display: none;
+}
+
+.sbx-button--warn {
+	border-color: color-mix(in srgb, var(--portal-warning) 44%, var(--portal-border));
+	color: var(--portal-warning);
+}
+
+.sbx-button--warn:hover {
+	border-color: var(--portal-warning);
+}
+
+.sbx-confirm {
+	position: absolute;
+	z-index: 45;
+	top: calc(100% + 8px);
+	right: 0;
+	display: grid;
+	width: min(330px, calc(100vw - 32px));
+	box-sizing: border-box;
+	gap: 8px;
+	padding: 14px 16px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+	background: var(--portal-surface);
+	box-shadow: 0 14px 40px rgb(0 0 0 / 35%);
+	color: var(--portal-ink);
+	font-size: 0.8rem;
+	white-space: normal;
+}
+
+.sbx-confirm__text {
+	color: var(--portal-muted);
+	font-size: 0.72rem;
+	line-height: 1.35;
+}
+
+.sbx-confirm__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
 .sbx-drawer {
 	--sbx-drawer-width: 380px;
 	position: fixed;
@@ -391,9 +442,10 @@ body::after {
 		scroll-padding-top: 0;
 	}
 
-	/* On a phone the bar scrolls away with the page instead of holding a third of the screen. */
+	/* On a phone the bar scrolls away with the page instead of holding a third of the screen; it stays above
+	 * Scalar, so the Reset now pop-up opens over the page. */
 	.sbx-head {
-		position: static;
+		position: relative;
 	}
 
 	.sbx-top,
@@ -403,6 +455,22 @@ body::after {
 
 	.sbx-top__what {
 		margin-left: 0;
+	}
+
+	/* The bar wraps on a phone, so the pop-up opens across the bar's width, under it. */
+	.sbx-bar {
+		position: relative;
+	}
+
+	.sbx-reset-now {
+		position: static;
+	}
+
+	.sbx-confirm {
+		top: calc(100% + 4px);
+		right: 16px;
+		left: 16px;
+		width: auto;
 	}
 }
 

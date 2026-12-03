@@ -2,13 +2,22 @@ import 'dotenv/config';
 
 import { resolve } from 'node:path';
 
-import { buildMongoConfig, MongoPostalPlaceRepository, MongoSandboxStore } from '@saha-textile/adapters-db-mongo';
+import {
+	buildMongoConfig,
+	InventoryCostLayerModel,
+	InventoryLedgerModel,
+	MongoPostalPlaceRepository,
+	MongoSandboxStore,
+	ProductModel,
+	ProductVariantModel,
+} from '@saha-textile/adapters-db-mongo';
 
 import { createApp } from './bootstrap';
 import { loadConfig } from './config/app-config';
 import { gzipLines, loadPostalPlaces } from './insights/postal-places-load';
 import { DEMO_ORDERS_DEFAULT_COUNT, DEMO_ORDERS_DEFAULT_SEED } from './sandbox/demo-orders-plan';
 import { runDemoOrders } from './sandbox/demo-orders-tool';
+import { typedStockOn, type TypedStockModels } from './sandbox/demo-typed-stock';
 import { installReplayClock } from './sandbox/replay-clock';
 import { SANDBOX_RUNTIME_COLLECTIONS, writeSnapshotFile } from './sandbox/sandbox-snapshot-file';
 
@@ -19,7 +28,8 @@ import { SANDBOX_RUNTIME_COLLECTIONS, writeSnapshotFile } from './sandbox/sandbo
  *   pnpm --filter @saha-textile/api sandbox:demo-orders -- \
  *       [--orders 600] [--seed 20251001] [--postal-places <postal-places.ndjson.gz>] [--snapshot <demo.json.gz>]
  *
- * It sets the demo shop up through Settings' own routes where something is missing, places the orders through the
+ * It sets the demo shop up through Settings' own routes where something is missing (the demo catalogue's stock as
+ * opening stock on 1 April 2025 among them), places the orders through the
  * admin's checkout and order routes at their planned moments, loads the order globe's postal places, rebuilds the
  * Insights summaries and, with --snapshot, saves the demo copy the nightly reset puts back.
  */
@@ -49,6 +59,12 @@ async function main(): Promise<void> {
 			config: loadConfig(),
 			databaseName: buildMongoConfig(process.env).dbName,
 			clock: replayClock,
+			typedStock: typedStockOn({
+				variants: ProductVariantModel,
+				products: ProductModel,
+				ledger: InventoryLedgerModel,
+				layers: InventoryCostLayerModel,
+			} as unknown as TypedStockModels),
 			createApp,
 			loadPostalPlaces: async (file, countries) => {
 				const done = await loadPostalPlaces(gzipLines(file), new MongoPostalPlaceRepository(), {

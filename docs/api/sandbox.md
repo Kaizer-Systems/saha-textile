@@ -95,7 +95,6 @@ The demo data is built once from the seed scripts the local stack uses, then sav
 pnpm --filter @saha-textile/api release:steps -- --without-search
 pnpm --filter @saha-textile/adapters-db-mongo seed
 pnpm --filter @saha-textile/adapters-db-mongo seed:demo-catalogue
-pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local
 pnpm --filter @saha-textile/api search:rebuild
 pnpm --filter @saha-textile/api sandbox:demo-orders -- --postal-places .geo-atlas/out/postal-places.ndjson.gz
 pnpm --filter @saha-textile/api sandbox:snapshot --output demo.json.gz
@@ -103,7 +102,7 @@ pnpm --filter @saha-textile/api sandbox:snapshot --output demo.json.gz
 
 `sandbox:demo-orders` can save the copy itself (`--snapshot demo.json.gz`); see [Demo orders](#demo-orders).
 
-The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
+The sandbox leaves out `seed:local-opening-stock`: `sandbox:demo-orders` loads the demo catalogue's stock as opening stock dated 1 April 2025, before the first demo order, and stops if a load is dated later. The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
 
 `SANDBOX_SNAPSHOT_FILE` names the saved copy. The sandbox puts it back every night at 03:00 India time, and the Administrator demo role can reset at once with **Reset now** in the bar (`POST /sandbox/reset`). A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
 
@@ -125,7 +124,7 @@ pnpm --filter @saha-textile/api sandbox:demo-orders -- \
 
 It runs on a developer machine with the sandbox's settings, after the seed steps above, and refuses unless `SANDBOX_MODE=true`, the database name ends in `_sandbox`, PayPal's test keys are set (`PAYPAL_ENV=sandbox`) and 30 November 2026 has passed. In one process it:
 
-1. **Sets the demo shop up** where something is missing, through Settings' own routes, dated 1 April 2025: a GSTIN and the Kolkata warehouse, tax invoices on, a bank for UPI, card and PayPal, PayPal for foreign currencies, pounds, dirhams, Singapore and Canadian dollars, the shop's two shipping rule sets with exports invoiced to an Indian address, an HSN code on each category (with its products), and three business buyers with credit.
+1. **Sets the demo shop up** where something is missing, through Settings' own routes, dated 1 April 2025, the first day of the 2025–26 books: the demo catalogue's stock as one opening-stock load through the Opening stock check and post (OS/25-26/…, at 55% of the selling price; the typed quantities come off the variants first, the one step no route takes, as in the local opening-stock seed), its value as the books' opening balance through Accounts › Import (Stock in hand against Capital, one opening journal as at 31 March 2025), a GSTIN and the Kolkata warehouse, tax invoices on, a bank for UPI, card and PayPal, PayPal for foreign currencies, pounds, dirhams, Singapore and Canadian dollars, the shop's two shipping rule sets with exports invoiced to an Indian address, an HSN code on each category (with its products), and three business buyers with credit.
 2. **Places the orders** from a fixed seed (`--seed 20251001`, `--orders 600`): each step at its planned moment, through the admin's checkout (quote, then Place order), payment requests and their check, the status steps with the packing list, parcels and delivery, returns with their credit notes and refunds, cancellations and receipts on account. A replay clock makes the process read each step's moment, so order numbers, invoices, receipts, the books and stock carry that date.
 3. **Loads the order globe's postal places** for the countries the orders go to (`--postal-places`), then **rebuilds the Insights summaries**, and with `--snapshot` **saves the demo copy** the nightly reset puts back.
 

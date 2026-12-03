@@ -6,6 +6,7 @@ import {
 	seededRandom,
 	tally,
 } from './demo-orders-plan';
+import type { DemoTypedStock } from './demo-typed-stock';
 
 /**
  * Places the planned demo orders through the admin's own routes (brief 16.5): the checkout's quote and Place order,
@@ -15,9 +16,10 @@ import {
  * ones those routes make. A refused step is written down and that order goes no further; the others carry on.
  *
  * First it sets the demo shop up the way an owner would in Settings, through the same routes, and only what is
- * missing: the GSTIN and a warehouse, tax invoices, a bank for UPI, card and PayPal, PayPal for foreign currencies,
- * the four other currencies, the shop's two shipping rule sets with exports billed to India, an HSN code on each
- * category, and three business buyers with credit.
+ * missing, all dated the first day of the books (1 April 2025): the demo catalogue's stock as an opening-stock load
+ * with its value as the books' opening balance (and the bank's), the GSTIN and a warehouse, tax invoices, a bank for UPI, card and PayPal, PayPal for foreign
+ * currencies, the four other currencies, the shop's two shipping rule sets with exports billed to India, an HSN code
+ * on each category, and three business buyers with credit.
  */
 
 export interface DemoAnswer {
@@ -73,6 +75,10 @@ export class DemoStepRefused extends Error {
 /** The setup's own moment: the first day of the financial year before the orders begin. */
 export const DEMO_SETUP_AT = '2025-04-01T04:30:00.000Z';
 const BOOKS_FROM = '2025-04-01';
+/** Opening stock rows per load, so each posting stays a small transaction. */
+const OPENING_ROWS_PER_LOAD = 400;
+/** The demo cost of opening stock: this share of the selling price, as the local opening-stock seed uses. */
+const OPENING_COST_PERCENT = 55;
 const SEED_GSTIN = '19AAKCS1234D1ZJ';
 
 const BUSINESSES = [
@@ -113,6 +119,10 @@ export function hsnForCategory(name: string): string {
 }
 
 const asJson = (value: unknown): Json => (value && typeof value === 'object' ? (value as Json) : {});
+/** The API's CSRF refusal (`403` with `reason: csrf_rejected`): the session behind the token has gone. */
+const refusedForCsrf = (answer: DemoAnswer): boolean =>
+	answer.status === 403 && asJson(asJson(answer.json)['error'])['reason'] === 'csrf_rejected';
+
 /** A list route's rows, whether it answers a bare list or one under `items` or `rows`. */
 const rows = (value: unknown): Json[] => {
 	if (Array.isArray(value)) return value as Json[];
@@ -125,6 +135,8 @@ export class DemoOrdersRun {
 	private readonly broken = new Set<number>();
 	private readonly failures: DemoRunResult['failures'] = [];
 	private bankLedgerId = '';
+	/** What the opening stock loaded in this run is worth at cost, for the books' opening balance. */
+	private openingValueINR = 0;
 	private businessIds: string[] = [];
 	private customers: Array<{ id: string; name: string; phone: string | null }> = [];
 	private cards: Shelf[] = [];
@@ -135,6 +147,7 @@ export class DemoOrdersRun {
 		private readonly clock: DemoClock,
 		private readonly seed = DEMO_ORDERS_DEFAULT_SEED,
 		private readonly say: (line: string) => void = () => undefined,
+		private readonly typedStock: DemoTypedStock | null = null,
 	) {
 		this.random = seededRandom(seed ^ 0x5eed);
 	}
@@ -142,8 +155,9 @@ export class DemoOrdersRun {
 	/** A call that must succeed. */
 	private async ok<T = Json>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
 		let answer = await this.api.call(method, path, body);
-		if (answer.status === 401) {
-			// A session made at a replayed moment can be swept by the database's expiry check; sign in again once.
+		if (answer.status === 401 || refusedForCsrf(answer)) {
+			// A session made at a replayed moment can be swept by the database's expiry check, taking its CSRF token
+			// with it; sign in again once.
 			await this.api.signIn();
 			answer = await this.api.call(method, path, body);
 		} else if (answer.status >= 500) {
@@ -159,6 +173,7 @@ export class DemoOrdersRun {
 	async setUp(): Promise<void> {
 		this.clock.set(DEMO_SETUP_AT);
 		await this.api.signIn();
+		await this.openStock();
 		const registrations = rows(await this.ok('GET', '/admin/company/registrations'));
 		const registration =
 			registrations[0] ??
@@ -177,8 +192,9 @@ export class DemoOrdersRun {
 			const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || wanted.includes(row.key)]));
 			await this.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
 		}
-		if (!rows(await this.ok('GET', '/admin/locations')).length) {
-			await this.ok('POST', '/admin/locations', {
+		const location =
+			rows(await this.ok('GET', '/admin/locations'))[0] ??
+			(await this.ok<Json>('POST', '/admin/locations', {
 				name: 'Kolkata warehouse',
 				shortCode: 'KOL',
 				warehouse: true,
@@ -194,13 +210,79 @@ export class DemoOrdersRun {
 				cashLimitINR: null,
 				cashLimitTell: 'business',
 				biometricColumns: null,
-			});
-		}
+			}));
+		await this.openingBalances(String(location['id']));
 		await this.setUpMoney();
 		await this.setUpShipping();
 		await this.setUpCatalogue();
 		await this.setUpBusinesses();
 		this.say('The demo shop is set up.');
+	}
+
+	/**
+	 * The demo catalogue's typed stock becomes opening stock on the books' first day, through the Opening stock check
+	 * and post, so every sale comes after the stock it sells. Then no load may be dated after that day: one loaded
+	 * later (by the local opening-stock seed, say) would show stock sold before it existed, so the run stops.
+	 */
+	private async openStock(): Promise<void> {
+		if (this.typedStock) {
+			const typed = await this.typedStock.take();
+			let loaded = 0;
+			for (let at = 0; at < typed.length; at += OPENING_ROWS_PER_LOAD) {
+				const rows = typed.slice(at, at + OPENING_ROWS_PER_LOAD).map((row, index) => ({
+					row: index + 2,
+					sku: row.sku,
+					quantity: row.quantity,
+					unitCostINR: Math.round(row.sellingINR * OPENING_COST_PERCENT) / 100,
+					receivedOn: BOOKS_FROM,
+					note: 'Demo opening stock',
+				}));
+				const checked = await this.ok<{ rows: Array<{ sku: string; result: string }> }>(
+					'POST',
+					'/admin/opening-stock/check',
+					{ rows },
+				);
+				const refused = checked.rows.filter((row) => row.result !== 'ready').map((row) => row.sku);
+				await this.typedStock.giveBack(refused);
+				const ready = rows.filter((row) => !refused.includes(row.sku));
+				if (!ready.length) continue;
+				const load = await this.ok<{ totalValueINR: number }>('POST', '/admin/opening-stock', {
+					rows: ready,
+					requestKey: `sandbox-demo-opening-${BOOKS_FROM}-${at}`,
+				});
+				loaded += ready.length;
+				this.openingValueINR += load.totalValueINR;
+			}
+			if (typed.length)
+				this.say(`Opening stock on ${BOOKS_FROM}: ${loaded} SKUs (${typed.length - loaded} refused).`);
+		}
+		const loads = rows(await this.ok('GET', '/admin/opening-stock')) as Array<{ number: string; postedAt: string }>;
+		const late = loads.find((load) => load.postedAt.slice(0, 10) > BOOKS_FROM);
+		if (late) {
+			throw new Error(
+				`Opening stock ${late.number} was posted on ${late.postedAt.slice(0, 10)}, after the books begin: build the sandbox without seed:local-opening-stock, so the demo orders load it on ${BOOKS_FROM}.`,
+			);
+		}
+	}
+
+	/**
+	 * The opening stock's value enters the books as their opening balance, through the books import (one opening
+	 * journal as at 31 March 2025, the day before the books start): Stock in hand against Capital, the stock the owners
+	 * brought in. Only for stock loaded in this run, so a second run brings nothing in twice.
+	 */
+	private async openingBalances(locationId: string): Promise<void> {
+		if (!this.openingValueINR) return;
+		const value = this.openingValueINR.toFixed(2);
+		await this.ok('POST', '/admin/accounts/import', {
+			source: 'template_csv',
+			start: 'date',
+			startOn: BOOKS_FROM,
+			fileName: 'demo-opening-stock.csv',
+			text: `Ledger,Group,Debit,Credit\nStock in hand,Stock-in-Hand,${value},\nCapital,Capital Account,,${value}\n`,
+			locationId,
+			choices: [],
+		});
+		this.say(`Opening balances as at the day before ${BOOKS_FROM}: stock in hand ₹${value} against capital.`);
 	}
 
 	private async setUpMoney(): Promise<void> {

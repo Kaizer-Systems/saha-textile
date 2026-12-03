@@ -24,6 +24,10 @@ vi.mock('../src/sandbox/sandbox-snapshot-file', () => ({
 }));
 vi.mock('@saha-textile/adapters-db-mongo', () => ({
 	buildMongoConfig: () => ({ dbName: 'saha_textile_sandbox' }),
+	InventoryCostLayerModel: { name: 'layers' },
+	InventoryLedgerModel: { name: 'ledger' },
+	ProductModel: { name: 'products' },
+	ProductVariantModel: { name: 'variants' },
 	MongoPostalPlaceRepository: class {},
 	MongoSandboxStore: class {
 		exportCollections = h.exportCollections;
@@ -64,6 +68,7 @@ describe('the demo orders command (brief 16.5)', () => {
 		expect(String(options['postalPlaces'])).toMatch(/places\.gz$/);
 		expect(String(options['snapshot'])).toMatch(/demo\.json\.gz$/);
 		expect(deps).toMatchObject({ config: { loaded: true }, databaseName: 'saha_textile_sandbox', clock: h.clock });
+		expect(typeof (deps as unknown as { typedStock: { take: unknown } }).typedStock.take).toBe('function');
 		const { loadPostalPlaces, writeSnapshot, say } = deps as unknown as {
 			loadPostalPlaces: (file: string, countries: string[]) => Promise<string>;
 			writeSnapshot: (file: string) => Promise<string>;

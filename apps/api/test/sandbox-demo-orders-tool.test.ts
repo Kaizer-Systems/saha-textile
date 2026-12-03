@@ -48,6 +48,8 @@ const options = (overrides: object = {}) => ({
 	...overrides,
 });
 
+const typedStock = { take: async () => [], giveBack: async () => undefined };
+
 afterEach(() => {
 	vi.useRealTimers();
 	h.made.length = 0;
@@ -125,6 +127,7 @@ describe('the demo orders tool', () => {
 				config: sandboxConfig(),
 				databaseName: 'saha_textile_local',
 				clock: { set: vi.fn(), real: vi.fn(), restore: vi.fn() },
+				typedStock,
 				createApp,
 				loadPostalPlaces: vi.fn(),
 				writeSnapshot: vi.fn(),
@@ -168,6 +171,7 @@ describe('the demo orders tool', () => {
 				config,
 				databaseName: 'saha_textile_sandbox',
 				clock,
+				typedStock,
 				createApp,
 				loadPostalPlaces,
 				writeSnapshot,
@@ -178,6 +182,7 @@ describe('the demo orders tool', () => {
 		expect(quiet.onApplicationShutdown).toHaveBeenCalledTimes(5);
 		expect(ports.get('paypal')).toBeInstanceOf(PayPalTestRequests);
 		expect(h.made[0]?.slice(1, 3)).toEqual([clock, 7]);
+		expect(h.made[0]?.[4]).toBe(typedStock);
 		expect(h.run).toHaveBeenCalledWith(expect.any(Array));
 		expect((h.run.mock.calls[0] as unknown as [unknown[]])[0]).toHaveLength(3);
 		expect(result).toMatchObject({ placed: 2 });
@@ -198,6 +203,7 @@ describe('the demo orders tool', () => {
 			config,
 			databaseName: 'saha_textile_sandbox',
 			clock,
+			typedStock,
 			createApp: async () => app().instance as never,
 			loadPostalPlaces,
 			writeSnapshot,
@@ -217,6 +223,7 @@ describe('the demo orders tool', () => {
 				config: sandboxConfig(),
 				databaseName: 'saha_textile_sandbox',
 				clock,
+				typedStock,
 				createApp: async () => instance as never,
 				loadPostalPlaces: vi.fn(),
 				writeSnapshot: vi.fn(),

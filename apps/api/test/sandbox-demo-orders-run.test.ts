@@ -25,6 +25,15 @@ function scriptedAdmin(overrides: Record<string, Handler> = {}) {
 		requests: [{ id: 'req_1' }],
 	});
 	const routes: Record<string, Handler> = {
+		'GET /admin/opening-stock': () => [],
+		'POST /admin/opening-stock/check': (body) => ({
+			rows: (body as { rows: Array<{ sku: string }> }).rows.map((row) => ({
+				sku: row.sku,
+				result: row.sku.startsWith('REFUSED') ? 'unknown_sku' : 'ready',
+			})),
+		}),
+		'POST /admin/opening-stock': () => ({ number: 'OS/25-26/000001', totalValueINR: 219450.5 }),
+		'POST /admin/accounts/import': () => ({ id: 'imp_1' }),
 		'GET /admin/company/registrations': () => [],
 		'POST /admin/company/registrations': () => ({ id: 'gst_1' }),
 		'GET /admin/company/features': () => ({
@@ -235,6 +244,7 @@ describe('the demo orders run: setting the shop up', () => {
 
 	it('changes nothing when the shop is already set up', async () => {
 		const api = scriptedAdmin({
+			'GET /admin/opening-stock': () => [{ number: 'OS/25-26/000001', postedAt: '2025-04-01T04:30:00.000Z' }],
 			'GET /admin/company/registrations': () => [{ id: 'gst_1' }],
 			'GET /admin/company/features': () => ({
 				rows: ['locations', 'exports', 'business_accounts', 'paypal', 'tax_invoices'].map((key) => ({
@@ -278,6 +288,61 @@ describe('the demo orders run: setting the shop up', () => {
 		await new DemoOrdersRun(api, { set: vi.fn() }).setUp();
 		expect(api.calls.find((call) => call.path === '/admin/shipping/settings')?.body).toMatchObject({ revision: 5 });
 		expect(api.calls.some((call) => call.path === '/admin/payments/routing' && call.method === 'POST')).toBe(true);
+	});
+
+	it('loads the typed stock as opening stock on 1 April 2025, refused rows given back', async () => {
+		const api = scriptedAdmin();
+		const typed = Array.from({ length: 401 }, (_, index) => ({
+			sku: index === 3 ? 'REFUSED-3' : index === 400 ? 'REFUSED-400' : `SKU-${index}`,
+			quantity: 2,
+			sellingINR: 1000,
+		}));
+		const typedStock = { take: vi.fn(async () => typed), giveBack: vi.fn(async () => undefined) };
+		const said: string[] = [];
+		await new DemoOrdersRun(api, { set: vi.fn() }, 7, (line) => said.push(line), typedStock).setUp();
+		const posts = api.calls.filter((call) => call.method === 'POST' && call.path === '/admin/opening-stock');
+		expect(posts).toHaveLength(1);
+		const body = posts[0]?.body as { rows: Array<Record<string, unknown>>; requestKey: string };
+		expect(body.requestKey).toBe('sandbox-demo-opening-2025-04-01-0');
+		expect(body.rows).toHaveLength(399);
+		expect(body.rows[0]).toEqual({
+			row: 2,
+			sku: 'SKU-0',
+			quantity: 2,
+			unitCostINR: 550,
+			receivedOn: '2025-04-01',
+			note: 'Demo opening stock',
+		});
+		expect(typedStock.giveBack.mock.calls).toEqual([[['REFUSED-3']], [['REFUSED-400']]]);
+		expect(said[0]).toBe('Opening stock on 2025-04-01: 399 SKUs (2 refused).');
+		expect(api.calls.find((call) => call.path === '/admin/accounts/import')?.body).toEqual({
+			source: 'template_csv',
+			start: 'date',
+			startOn: '2025-04-01',
+			fileName: 'demo-opening-stock.csv',
+			text: 'Ledger,Group,Debit,Credit\nStock in hand,Stock-in-Hand,219450.50,\nCapital,Capital Account,,219450.50\n',
+			locationId: 'loc_1',
+			choices: [],
+		});
+		expect(said[1]).toBe(
+			'Opening balances as at the day before 2025-04-01: stock in hand ₹219450.50 against capital.',
+		);
+
+		const none = scriptedAdmin();
+		const nothing = { take: vi.fn(async () => []), giveBack: vi.fn() };
+		const quiet: string[] = [];
+		await new DemoOrdersRun(none, { set: vi.fn() }, 7, (line) => quiet.push(line), nothing).setUp();
+		expect(quiet).toEqual(['The demo shop is set up.']);
+		expect(none.calls.some((call) => call.path === '/admin/accounts/import')).toBe(false);
+	});
+
+	it('stops when opening stock was loaded after the books begin, so nothing is sold before its stock', async () => {
+		const api = scriptedAdmin({
+			'GET /admin/opening-stock': () => [{ number: 'OS/26-27/000001', postedAt: '2026-12-03T08:00:00.000Z' }],
+		});
+		await expect(new DemoOrdersRun(api, { set: vi.fn() }).setUp()).rejects.toThrow(
+			'Opening stock OS/26-27/000001 was posted on 2026-12-03, after the books begin',
+		);
 	});
 
 	it('names an HSN code by what a category holds', () => {
@@ -580,6 +645,20 @@ describe('the demo orders run: each order, step by step', () => {
 		expect((created[0]?.body as { idempotencyKey: string }).idempotencyKey).toBe('sandbox-demo-7-1');
 		expect((created[1]?.body as { idempotencyKey: string }).idempotencyKey).toBe('sandbox-demo-7-2');
 		expect(api.calls.at(-1)?.body).toMatchObject({ how: 'by_hand', method: 'bank_transfer' });
+	});
+
+	it('signs in again once when the CSRF token is refused, and gives up on any other 403', async () => {
+		const { api, run } = await ready();
+		api.call.mockImplementationOnce(async () => ({
+			status: 403,
+			json: { error: { code: 'forbidden', reason: 'csrf_rejected' } },
+		}));
+		const signIns = api.signIn.mock.calls.length;
+		expect((await run.run([plan(1, 'upi', ['create'])])).placed).toBe(1);
+		expect(api.signIn.mock.calls.length).toBe(signIns + 2);
+		api.call.mockImplementationOnce(async () => ({ status: 403, json: { error: { code: 'forbidden' } } }));
+		const refused = await run.run([plan(2, 'upi', ['create'])]);
+		expect(refused.failures.at(-1)).toMatchObject({ n: 2, step: 'create', status: 403 });
 	});
 
 	it('asks once more after a server error, and gives up after a second one', async () => {

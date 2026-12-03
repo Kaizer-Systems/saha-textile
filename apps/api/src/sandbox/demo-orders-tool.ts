@@ -11,6 +11,7 @@ import { PAYMENT_REQUEST_PORTS } from '../infra/tokens';
 import { ShopPaymentSweep } from '../shop-checkout/shop-payment-sweep';
 import { DEMO_ORDERS_WINDOW, planDemoOrders } from './demo-orders-plan';
 import { type DemoApi, DemoOrdersRun, type DemoRunResult } from './demo-orders-run';
+import type { DemoTypedStock } from './demo-typed-stock';
 import { PayPalTestRequests } from './paypal-test-requests';
 import type { ReplayClock } from './replay-clock';
 import { SandboxService } from './sandbox.service';
@@ -32,6 +33,8 @@ export interface DemoOrdersDeps {
 	config: AppConfig;
 	databaseName: string;
 	clock: ReplayClock;
+	/** The demo catalogue's typed stock, loaded as opening stock on the books' first day. */
+	typedStock: DemoTypedStock;
 	createApp(config: AppConfig): Promise<NestFastifyApplication>;
 	loadPostalPlaces(file: string, countries: readonly string[]): Promise<string>;
 	writeSnapshot(file: string): Promise<string>;
@@ -133,7 +136,7 @@ export async function runDemoOrders(options: DemoOrdersOptions, deps: DemoOrders
 		// PayPal's test mode for the replay: each foreign order's payment request is paid when it is checked.
 		(app.get(PAYMENT_REQUEST_PORTS) as Map<string, PaymentRequestPort>).set('paypal', new PayPalTestRequests());
 		const api = injectApi(app as unknown as Injector);
-		const run = new DemoOrdersRun(api, deps.clock, options.seed, deps.say);
+		const run = new DemoOrdersRun(api, deps.clock, options.seed, deps.say, deps.typedStock);
 		await run.setUp();
 		await run.load();
 		const plans = planDemoOrders(options.orders, options.seed);

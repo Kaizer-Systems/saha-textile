@@ -6,6 +6,7 @@
  * throughout; heads in whole rupees, the rest taking the rounding.
  */
 
+import { extraDayPaise, type ExtraRule } from './attendance-days';
 import type { SalaryStructure, WageHead } from './payroll-rules';
 
 /** SR1: how a head of a CTC structure is set. `percent` is a % of the month's CTC. */
@@ -231,3 +232,77 @@ export function arrearsDue(input: {
 	}
 	return { paise: byMonth.reduce((sum, m) => sum + m.paise, 0), pfWagesPaise, byMonth };
 }
+
+/** An extra day's pay rule: a multiple of a day's pay, a % of it, or a fixed amount (comp-off pays leave, never money). */
+export type ExtraDayPayRule = Exclude<ExtraRule['pay'], { kind: 'comp_off' }>;
+
+/** XA: one extra working day's top-up: its rules, what it paid, a day of the salary now in force on them, and the rest. */
+export interface ExtraDayTopUp {
+	month: string;
+	day: string;
+	reason: string;
+	pays: ExtraDayPayRule[];
+	paidPaise: number;
+	nextPaise: number;
+	/** What is still owed: the new figure less what was paid and what was topped up since; never below nothing. */
+	paise: number;
+}
+
+/**
+ * Extra-day arrears brief (approved 3 Dec 2026): each extra working day of a month already paid, topped up to a day of
+ * the salary now in force for it (the month's gross over its days, on the day's own rule and share, rounded as the run
+ * rounds extra-day pay), less what it paid and what was topped up since. A day is matched to what the run paid by its
+ * place in the month's locked attendance, the order the run paid them in; one that doesn't match is left as paid. A
+ * fixed amount never follows the salary, so it is listed and tops up nothing. Two rules on one day are one day.
+ */
+export function extraDayTopUps(input: {
+	months: readonly {
+		month: string;
+		daysInMonth: number;
+		worked: readonly { day: string; reason: string; pay: ExtraDayPayRule; share: number }[];
+		paid: readonly { day: string; paise: number }[];
+	}[];
+	dueOn: (month: string) => SalaryStructure;
+	toppedUp: (month: string, day: string) => number;
+}): ExtraDayTopUp[] {
+	const out: ExtraDayTopUp[] = [];
+	// Oldest month first, whatever order the runs were read in (browser check, 5 Dec 2026).
+	for (const m of [...input.months].sort((a, b) => a.month.localeCompare(b.month))) {
+		const dayPay = gross(input.dueOn(m.month)) / m.daysInMonth;
+		const days = new Map<string, Omit<ExtraDayTopUp, 'paise' | 'reason'> & { reasons: Set<string> }>();
+		m.worked.forEach((x, i) => {
+			const paid = m.paid[i];
+			if (paid?.day !== x.day) return;
+			const next = x.pay.kind === 'fixed' ? paid.paise : extraDayPaise(x.pay, dayPay, x.share);
+			const day = days.get(x.day) ?? {
+				month: m.month,
+				day: x.day,
+				reasons: new Set<string>(),
+				pays: [],
+				paidPaise: 0,
+				nextPaise: 0,
+			};
+			day.reasons.add(x.reason);
+			day.pays.push(x.pay);
+			day.paidPaise += paid.paise;
+			day.nextPaise += next;
+			days.set(x.day, day);
+		});
+		for (const { reasons, ...d } of [...days.values()].sort((a, b) => a.day.localeCompare(b.day)))
+			out.push({
+				...d,
+				reason: [...reasons].join(', '),
+				paise: Math.max(0, d.nextPaise - d.paidPaise - input.toppedUp(d.month, d.day)),
+			});
+	}
+	return out;
+}
+
+/** XA: what earlier runs topped up for an extra day, from their rows' extra-day arrears, so a day is topped up once. */
+export const toppedUpBy =
+	(rows: readonly { arrearsExtraDays?: readonly { month: string; day: string; paise: number }[] }[]) =>
+	(month: string, day: string): number =>
+		rows
+			.flatMap((r) => r.arrearsExtraDays ?? [])
+			.filter((x) => x.month === month && x.day === day)
+			.reduce((sum, x) => sum + x.paise, 0);

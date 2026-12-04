@@ -247,7 +247,8 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 			{ code: 'below_minimum_wage', blocking: true, inr: 450 },
 			{ code: 'decrease_needs_agreement', blocking: true, inr: 0 },
 		]);
-		expect(parsed.arrears).toEqual(preview.arrears);
+		// Extra days to top up are none unless said (extra-day arrears brief, 3 Dec 2026).
+		expect(parsed.arrears).toEqual({ ...preview.arrears, extraDays: [], extraINR: 0 });
 		expect(SalaryRevisionPreview.parse({ ...preview, arrears: null, checks: [] })).toMatchObject({
 			arrears: null,
 			checks: [],

@@ -27,6 +27,7 @@ import {
 	ageBand,
 	arrearsDue,
 	extraDayPaise,
+	extraDayTopUps,
 	headsPaid,
 	structureTotal,
 	BASIC_DA_HEADS,
@@ -55,6 +56,7 @@ import {
 	statePt,
 	stateRulesFor,
 	structureOn,
+	toppedUpBy,
 	schemesOffThatApply,
 	type AttendanceRepository,
 	type CompanyRepository,
@@ -569,15 +571,16 @@ export class PayrollService {
 	 * Brief 26 SR4: arrears due to a person in a month: each earlier month paid (approved, posted or paid) since their
 	 * first revision, on the salary in force then for the days paid, less what it paid and arrears paid for it since.
 	 */
-	private arrearsFor(e: Employee, month: string, runs: readonly PayrollRun[], rules: PayrollRules) {
+	private async arrearsFor(e: Employee, month: string, runs: readonly PayrollRun[], rules: PayrollRules) {
 		const history = e.salaryHistory ?? [];
-		if (history.length < 2) return { paise: 0, pfWagesPaise: 0, byMonth: [] };
+		if (history.length < 2) return { paise: 0, pfWagesPaise: 0, byMonth: [], extraPaise: 0, extraDays: [] };
 		const closed = runs.filter((r) => r.status !== 'draft' && r.month < month);
 		const mine = closed.flatMap((r) =>
 			r.rows.filter((x) => x.employeeId === e.id).map((x) => ({ run: r, row: x })),
 		);
 		const dated = history.map((v) => ({ from: v.from, structure: paiseOf(v.structure) }));
-		return arrearsDue({
+		const dueOn = (m: string) => structureOn(paiseOf(e.structure), dated, monthEnd(m));
+		const heads = arrearsDue({
 			since: (history[1] as (typeof history)[number]).from,
 			// What the heads paid: never the extra-day pay or lines added on the payslip (2 Dec 2026).
 			months: mine.map(({ run, row }) => {
@@ -590,7 +593,7 @@ export class PayrollService {
 					paidPfWagesPaise: paid.pfWagesPaise,
 				};
 			}),
-			dueOn: (m) => structureOn(paiseOf(e.structure), dated, monthEnd(m)),
+			dueOn,
 			pfHeads: rules.pfUsesCodeWages ? (rules.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS,
 			arrearsPaid: (m) =>
 				mine.reduce(
@@ -599,6 +602,27 @@ export class PayrollService {
 					0,
 				),
 		});
+		// Extra-day arrears brief (3 Dec 2026): a month whose salary in force was accepted with "heads and extra days"
+		// tops up its extra days to a day of that salary, from the month's locked attendance; a day is topped up once.
+		const extraMonths = [];
+		for (const { run, row } of mine) {
+			const version = [...history].reverse().find((v) => v.from <= monthEnd(run.month));
+			if (version?.arrearsOn !== 'heads_and_extra_days' || !row.extraDayPaise) continue;
+			const sheet = await this.attendance.get(run.month);
+			if (!sheet) continue;
+			const worked = sheet.rows.find((a) => a.employeeId === e.id)?.extraDays ?? [];
+			extraMonths.push({ month: run.month, daysInMonth: sheet.daysInMonth, worked, paid: row.extraDays ?? [] });
+		}
+		const extra = extraDayTopUps({
+			months: extraMonths,
+			dueOn,
+			toppedUp: toppedUpBy(mine.map(({ row }) => row)),
+		}).filter((d) => d.paise > 0);
+		return {
+			...heads,
+			extraPaise: extra.reduce((sum, d) => sum + d.paise, 0),
+			extraDays: extra.map((d) => ({ month: d.month, day: d.day, paise: d.paise })),
+		};
 	}
 
 	/** S5 Prepare: each person's pay from the locked attendance; a draft is worked out again, never one approved. */
@@ -625,6 +649,12 @@ export class PayrollService {
 		let lwfDue = false;
 		// Brief 26 PE2: the payslips edited on the draft being worked out again.
 		const edited = new Map((existing?.rows ?? []).map((r) => [r.employeeId, r.edits] as const));
+		// SR4 and XA: each person's arrears of a revision dated back, worked out first (they read earlier attendance).
+		const owedOf = new Map<string, Awaited<ReturnType<PayrollService['arrearsFor']>>>();
+		for (const a of attendance.rows) {
+			const e = people.get(a.employeeId);
+			if (e) owedOf.set(e.id, await this.arrearsFor(e, month, allRuns, rules));
+		}
 		const rows: PayrollRow[] = attendance.rows.flatMap((a) => {
 			const e = people.get(a.employeeId);
 			if (!e) return [];
@@ -696,7 +726,7 @@ export class PayrollService {
 				regime: null,
 			});
 			// SR4: arrears of a revision dated back, for months already paid on the older salary.
-			const owed = this.arrearsFor(e, month, allRuns, rules);
+			const owed = owedOf.get(e.id) as Awaited<ReturnType<PayrollService['arrearsFor']>>;
 			// Brief 26 N6: extra working days, each paid from a day's pay (the month's salary over its days).
 			const dayPay = structureTotal(structure) / attendance.daysInMonth;
 			const extraDays = (a.extraDays ?? []).map((x) => ({
@@ -709,7 +739,10 @@ export class PayrollService {
 				...base,
 				paidDays: a.paidDays,
 				tdsPaise: tax.monthPaise,
-				...(owed.paise ? { arrears: { grossPaise: owed.paise, pfWagesPaise: owed.pfWagesPaise } } : {}),
+				// XA: extra days topped up ride with the arrears, inside the gross and never in PF wages.
+				...(owed.paise || owed.extraPaise
+					? { arrears: { grossPaise: owed.paise + owed.extraPaise, pfWagesPaise: owed.pfWagesPaise } }
+					: {}),
 				...(extraPaise ? { extraPaise } : {}),
 			});
 			const due = stateRules
@@ -732,12 +765,13 @@ export class PayrollService {
 					structure,
 					attendance.daysInMonth,
 					a.paidDays,
-					pay.grossPaise - owed.paise - extraPaise,
+					pay.grossPaise - owed.paise - owed.extraPaise - extraPaise,
 				),
 				...(extraPaise ? { extraDayPaise: extraPaise, extraDays } : {}),
 				...(owed.paise
 					? { arrearsPaise: owed.paise, arrearsFor: owed.byMonth, arrearsPfWagesPaise: owed.pfWagesPaise }
 					: {}),
+				...(owed.extraPaise ? { arrearsExtraPaise: owed.extraPaise, arrearsExtraDays: owed.extraDays } : {}),
 				bonusWagesPaise: wages,
 				bonusPaise: bonus.provision === 'monthly' ? bonusOn(wages, bonus) : 0,
 				tax: {

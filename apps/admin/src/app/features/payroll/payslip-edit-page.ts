@@ -111,13 +111,25 @@ const dayOfMonth = (day: string) => oneLine(weekdayDate(day).slice(0, -5));
 export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersion, 'from'>[] | undefined): KeptRow[] {
 	const kept = keptLinesOf(row, undefined);
 	const out: KeptRow[] = [];
-	if (kept.arrearsPaise) {
+	// Extra-day arrears brief (XA-D3, 3 Dec 2026): extra days topped up with a rise's arrears are a row of their own,
+	// naming the days; the two rows add up to the arrears the edit keeps.
+	const extra = row.arrearsExtraPaise ?? 0;
+	if (kept.arrearsPaise - extra) {
 		const from = revisedFrom(history, row.arrearsFor);
 		out.push({
 			id: 'arrears',
 			word: from ? 'pe_kept_arrears' : 'payroll_head_arrears',
 			params: from ? { date: oneLine(rangeWords(from, from)) } : {},
-			paise: kept.arrearsPaise,
+			paise: kept.arrearsPaise - extra,
+		});
+	}
+	if (extra) {
+		const days = [...new Set((row.arrearsExtraDays ?? []).map((x) => x.day))].sort().map(dayOfMonth);
+		out.push({
+			id: 'arrears_extra',
+			word: days.length ? 'pe_kept_arrears_extra' : 'payroll_head_arrears_extra',
+			params: days.length ? { days: days.join(', ') } : {},
+			paise: extra,
 		});
 	}
 	if (kept.extraDayPaise) {

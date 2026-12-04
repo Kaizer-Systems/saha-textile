@@ -275,13 +275,19 @@ describe('payslips (S6)', () => {
 
 	it('lists the rest of the gross and every added line, so the payslip adds up (payfix bug 3)', async () => {
 		// Not edited: arrears and extra day pay are in the gross beside the heads.
-		const plain = row('emp_rahul', 'Rahul', { arrearsPaise: 50_000, extraDayPaise: 70_000 });
+		const plain = row('emp_rahul', 'Rahul', {
+			arrearsPaise: 50_000,
+			arrearsExtraPaise: 6_666,
+			extraDayPaise: 70_000,
+		});
 		const before = await build({ runs: [run('2026-10', 'posted', [plain])] }).service.payslip(
 			'2026-10',
 			'emp_rahul',
 		);
+		// Extra days topped up with a rise's arrears are a line of their own (extra-day arrears brief, 3 Dec 2026).
 		expect(before.otherEarnings).toEqual([
 			{ key: 'arrears', name: '', paise: 50_000 },
+			{ key: 'arrears_extra', name: '', paise: 6_666 },
 			{ key: 'extra_day', name: '', paise: 70_000 },
 		]);
 		expect([before.otherDeductions, before.reimbursements]).toEqual([[], []]);

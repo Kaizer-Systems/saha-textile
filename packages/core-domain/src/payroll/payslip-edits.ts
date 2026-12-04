@@ -69,13 +69,19 @@ export function headsPaid(row: {
 	pfWagesPaise: number;
 	arrearsPaise?: number;
 	arrearsPfWagesPaise?: number;
+	arrearsExtraPaise?: number;
 	extraDayPaise?: number;
 	edits?: { added: readonly { kind: AddedLineKind; paise: number }[] };
 }): { paise: number; pfWagesPaise: number } {
 	const added = (kinds: readonly AddedLineKind[]) =>
 		(row.edits?.added ?? []).filter((l) => kinds.includes(l.kind)).reduce((sum, l) => sum + l.paise, 0);
 	return {
-		paise: row.grossPaise - (row.arrearsPaise ?? 0) - (row.extraDayPaise ?? 0) - added(EARNING_KINDS),
+		paise:
+			row.grossPaise -
+			(row.arrearsPaise ?? 0) -
+			(row.arrearsExtraPaise ?? 0) -
+			(row.extraDayPaise ?? 0) -
+			added(EARNING_KINDS),
 		pfWagesPaise: row.pfWagesPaise - (row.arrearsPfWagesPaise ?? 0) - added(['arrears']),
 	};
 }
@@ -87,13 +93,22 @@ export const NO_KEPT_LINES: KeptLines = {
 	lwfEmployeePaise: 0,
 };
 
-/** Payfix: a payroll row's lines beside the heads, with the PF wages of its payslip by the rules when they were kept. */
+/**
+ * Payfix: a payroll row's lines beside the heads, with the PF wages of its payslip by the rules when they were kept.
+ * The arrears are both parts: on the heads, and extra days topped up (XA, 3 Dec 2026), the second never in PF wages.
+ */
 export function keptLinesOf(
-	row: { arrearsPaise?: number; arrearsPfWagesPaise?: number; extraDayPaise?: number; lwfEmployeePaise?: number },
+	row: {
+		arrearsPaise?: number;
+		arrearsPfWagesPaise?: number;
+		arrearsExtraPaise?: number;
+		extraDayPaise?: number;
+		lwfEmployeePaise?: number;
+	},
 	pfWagesPaise: number | undefined,
 ): KeptLines {
 	return {
-		arrearsPaise: row.arrearsPaise ?? 0,
+		arrearsPaise: (row.arrearsPaise ?? 0) + (row.arrearsExtraPaise ?? 0),
 		arrearsPfWagesPaise: row.arrearsPfWagesPaise ?? 0,
 		extraDayPaise: row.extraDayPaise ?? 0,
 		lwfEmployeePaise: row.lwfEmployeePaise ?? 0,

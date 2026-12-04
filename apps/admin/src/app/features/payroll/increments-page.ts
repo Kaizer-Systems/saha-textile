@@ -14,9 +14,10 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
+import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { RevisePayPopup } from './revise-pay-popup';
 
-import type { EmployeeView, IncrementPlan, IncrementRowsInputValue } from '@saha-textile/contracts';
+import type { ArrearsOn, EmployeeView, IncrementPlan, IncrementRowsInputValue } from '@saha-textile/contracts';
 
 type PlanKind = IncrementPlan['kind'];
 
@@ -235,9 +236,36 @@ export class IncrementsPage {
 
 	readonly name = (id: string) => this.employees.data()?.find((e) => e.id === id)?.name ?? id;
 
+	/**
+	 * Extra-day arrears brief (3 Dec 2026, XA-D2): one choice for the cycle, asked when a selected row's rise reaches a
+	 * month that paid an extra day from a day's pay; Back saves nothing.
+	 */
+	private async arrearsChoice(ids: ReadonlySet<string>): Promise<ArrearsOn | null | undefined> {
+		const people = this.chosen().flatMap((e) => {
+			const row = this.rowOf(e.id);
+			return row?.extraINR
+				? [{ name: e.name, headsINR: row.arrearsINR, extraINR: row.extraINR, extraDays: row.extraDays }]
+				: [];
+		});
+		if (!people.length) return null;
+		const popup = this.modals.open(ExtraDayArrearsPopup, { centered: true, size: 'lg' });
+		(popup.componentInstance as ExtraDayArrearsPopup).start({
+			people,
+			total: ids.size,
+			from: this.from(),
+			paidIn: '',
+		});
+		return popup.result.then(
+			(pick: ArrearsOn) => pick,
+			() => undefined,
+		);
+	}
+
 	async accept(): Promise<void> {
 		const ids = new Set(this.chosen().map((e) => e.id));
 		const all = this.input();
+		const arrearsOn = await this.arrearsChoice(ids);
+		if (arrearsOn === undefined) return;
 		this.busy.set(true);
 		try {
 			const results = await firstValueFrom(
@@ -245,6 +273,7 @@ export class IncrementsPage {
 					...all,
 					reason: this.reason().trim(),
 					rows: all.rows.filter((r) => ids.has(r.employeeId)),
+					...(arrearsOn ? { arrearsOn } : {}),
 				}),
 			);
 			const failed = results.filter((r) => !r.ok);

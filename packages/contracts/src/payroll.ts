@@ -29,6 +29,13 @@ export const SkillLevel = z.enum(['unskilled', 'semi_skilled', 'skilled', 'highl
 export type SkillLevel = z.infer<typeof SkillLevel>;
 
 /**
+ * Extra-day arrears brief (approved 3 Dec 2026, XA-D1–D5): how a pay rise dated back pays its arrears: on the salary
+ * heads only, or also topping up extra working days paid from a day of the old salary.
+ */
+export const ArrearsOn = z.enum(['heads', 'heads_and_extra_days']);
+export type ArrearsOn = z.infer<typeof ArrearsOn>;
+
+/**
  * Brief 26 SR2: one dated salary of a person: the structure from a day, the yearly CTC it was built from (null when
  * from the gross), why, who accepted it, and the month its arrears were paid with (null until then, or none due).
  */
@@ -41,6 +48,13 @@ export const SalaryVersion = z.object({
 	acceptedBy: Id.nullable().default(null),
 	acceptedAt: IsoDateTime,
 	arrearsPaidIn: YearMonth.nullable().default(null),
+	/**
+	 * The arrears choice made when it was accepted (XA-D4: fixed then), by the one who accepted it; absent when nobody
+	 * was asked: no extra day since its date was paid from a day's pay, and its arrears are on the salary heads.
+	 */
+	arrearsOn: ArrearsOn.optional(),
+	/** Who made that choice, named as Users named them then (XA-D4); kept with the choice only. */
+	acceptedByName: z.string().max(200).optional(),
 });
 export type SalaryVersion = z.infer<typeof SalaryVersion>;
 
@@ -548,6 +562,12 @@ export const PayrollRow = z.object({
 	arrearsPaise: z.number().int().nonnegative().optional(),
 	arrearsFor: z.array(z.object({ month: YearMonth, paise: z.number().int() })).optional(),
 	arrearsPfWagesPaise: z.number().int().nonnegative().optional(),
+	/**
+	 * Extra-day arrears (XA): extra working days of earlier months topped up to a day of the salary now in force for
+	 * them, paid with this month (inside the gross, not in PF wages), day by day.
+	 */
+	arrearsExtraPaise: z.number().int().nonnegative().optional(),
+	arrearsExtraDays: z.array(z.object({ month: YearMonth, day: IsoDate, paise: z.number().int() })).optional(),
 	/** Brief 26 N6: pay for extra working days (inside the gross, not in PF wages), day by day. */
 	extraDayPaise: z.number().int().nonnegative().optional(),
 	extraDays: z.array(z.object({ day: IsoDate, reason: z.string(), paise: z.number().int() })).optional(),
@@ -1171,7 +1191,13 @@ export const Payslip = z.object({
 	 * names), so the earnings add up to the gross.
 	 */
 	otherEarnings: z
-		.array(z.object({ key: z.enum(['arrears', 'extra_day', 'added']), name: z.string(), paise: z.number().int() }))
+		.array(
+			z.object({
+				key: z.enum(['arrears', 'arrears_extra', 'extra_day', 'added']),
+				name: z.string(),
+				paise: z.number().int(),
+			}),
+		)
 		.default([]),
 	/** Lines added as deductions on the edit page, and reimbursements paid beside the wages. */
 	otherDeductions: z.array(z.object({ name: z.string(), paise: z.number().int() })).default([]),
@@ -1316,6 +1342,8 @@ export const SalaryRevisionInput = z.object({
 	lockCtc: z.boolean().default(true),
 	reason: z.string().trim().min(3).max(300),
 	agreed: z.boolean().default(false),
+	/** XA: asked only when an extra day since `from` was paid from a day's pay; Accept refuses without it then. */
+	arrearsOn: ArrearsOn.optional(),
 });
 export type SalaryRevisionInput = z.infer<typeof SalaryRevisionInput>;
 export type SalaryRevisionInputValue = z.input<typeof SalaryRevisionInput>;
@@ -1328,6 +1356,21 @@ const SideINR = z.object({
 	takeHomeINR: z.number(),
 });
 
+/**
+ * XA: an extra working day since a rise's date, by day: its rules, what it paid, what a day of the new salary pays on
+ * the same rules, and the difference (none for a fixed amount, which never follows the salary).
+ */
+export const ExtraDayArrears = z.object({
+	month: YearMonth,
+	day: IsoDate,
+	reason: z.string(),
+	pays: z.array(ExtraDayPay),
+	paidINR: z.number(),
+	nextINR: z.number(),
+	differenceINR: z.number(),
+});
+export type ExtraDayArrears = z.infer<typeof ExtraDayArrears>;
+
 /** SR2's breakup: now and new, each head's change, the arrears, and the checks (a blocking one stops Accept). */
 export const SalaryRevisionPreview = z.object({
 	now: SideINR,
@@ -1335,7 +1378,16 @@ export const SalaryRevisionPreview = z.object({
 	lines: z.array(z.object({ head: SalaryHead, nowINR: z.number(), nextINR: z.number(), changeINR: z.number() })),
 	changePct: z.number(),
 	decrease: z.boolean(),
-	arrears: z.object({ inr: z.number(), months: z.array(z.string()), paidIn: z.string() }).nullable(),
+	arrears: z
+		.object({
+			inr: z.number(),
+			months: z.array(z.string()),
+			paidIn: z.string(),
+			/** XA: extra days since the rise's date, and what topping them up would add; the choice is asked when > 0. */
+			extraDays: z.array(ExtraDayArrears).default([]),
+			extraINR: z.number().default(0),
+		})
+		.nullable(),
 	checks: z.array(
 		z.object({
 			code: z.enum(['rest_below_zero', 'below_minimum_wage', 'decrease_needs_agreement', 'wages_under_half']),
@@ -1372,6 +1424,8 @@ export type IncrementPlan = z.infer<typeof IncrementPlan>;
 export const IncrementRowsInput = z.object({
 	from: IsoDate,
 	reason: z.string().trim().min(3).max(300),
+	/** XA-D2: one arrears choice for the cycle, kept on each row it was asked for. */
+	arrearsOn: ArrearsOn.optional(),
 	rows: z
 		.array(
 			z.object({ employeeId: Id, way: RevisionWay, rating: z.string().trim().max(10).nullable().default(null) }),
@@ -1390,6 +1444,10 @@ export const IncrementRowPreview = z.object({
 	changeMonthINR: z.number(),
 	changePct: z.number(),
 	checks: SalaryRevisionPreview.shape.checks,
+	/** XA: the row's arrears on the heads, and its extra days with what topping them up would add. */
+	arrearsINR: z.number().default(0),
+	extraDays: z.array(ExtraDayArrears).default([]),
+	extraINR: z.number().default(0),
 });
 export type IncrementRowPreview = z.infer<typeof IncrementRowPreview>;
 

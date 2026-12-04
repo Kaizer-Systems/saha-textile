@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
+import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { RevisePayPopup, nextMonthStart } from './revise-pay-popup';
 
 import type { EmployeeView, SalaryRevisionInputValue, SalaryRevisionPreview } from '@saha-textile/contracts';
@@ -229,7 +230,13 @@ describe('Revise pay (SR2)', () => {
 			revisionPreview: vi.fn(() =>
 				of(
 					preview({
-						arrears: { inr: 3_520, months: ['2026-10', '2026-11'], paidIn: '2026-12' },
+						arrears: {
+							inr: 3_520,
+							months: ['2026-10', '2026-11'],
+							paidIn: '2026-12',
+							extraDays: [],
+							extraINR: 0,
+						},
 						checks: [
 							{ code: 'below_minimum_wage', blocking: true, inr: 450 },
 							{ code: 'wages_under_half', blocking: false, inr: 0 },
@@ -344,5 +351,55 @@ describe('Revise pay (SR2)', () => {
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		fixture.detectChanges();
 		expect([popup.preview.isPlaceholderData(), accept.disabled, breakup()]).toEqual([true, true, true]);
+	});
+});
+
+describe('arrears for extra days on Accept (extra-day arrears brief, 3 Dec 2026)', () => {
+	const extraDay = {
+		month: '2026-11',
+		day: '2026-11-15',
+		reason: 'Festival rush',
+		pays: [{ kind: 'multiple' as const, times: 2 }],
+		paidINR: 1_066.67,
+		nextINR: 1_133.33,
+		differenceINR: 66.66,
+	};
+	const arrears = {
+		inr: 2_000,
+		months: ['2026-10', '2026-11'],
+		paidIn: '2026-12',
+		extraDays: [extraDay],
+		extraINR: 66.66,
+	};
+
+	it('asks how to pay them first, saves nothing on Back, and sends the pick with the rise', async () => {
+		const { fixture, popup, gateway } = mount({ revisionPreview: vi.fn(() => of(preview({ arrears }))) });
+		const start = vi.fn();
+		const open = vi
+			.spyOn(TestBed.inject(NgbModal), 'open')
+			.mockImplementationOnce(
+				() => ({ componentInstance: { start }, result: Promise.reject(new Error('back')) }) as never,
+			)
+			.mockImplementationOnce(
+				() => ({ componentInstance: { start }, result: Promise.resolve('heads_and_extra_days') }) as never,
+			);
+		popup.start(ASHA);
+		popup.reason.set('Annual increment');
+		await settle(fixture);
+		await popup.accept();
+		expect(gateway.reviseSalary).not.toHaveBeenCalled();
+		expect(open).toHaveBeenCalledWith(ExtraDayArrearsPopup, { centered: true, size: 'lg' });
+		expect(start).toHaveBeenCalledWith({
+			people: [{ name: 'Asha Das', headsINR: 2_000, extraINR: 66.66, extraDays: [extraDay] }],
+			total: 1,
+			from: popup.from(),
+			paidIn: '2026-12',
+		});
+		await popup.accept();
+		expect(gateway.reviseSalary).toHaveBeenCalledWith('e1', {
+			...popup.input(),
+			reason: 'Annual increment',
+			arrearsOn: 'heads_and_extra_days',
+		});
 	});
 });

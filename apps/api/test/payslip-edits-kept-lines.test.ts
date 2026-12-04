@@ -229,9 +229,9 @@ describe('an edited payslip keeps the run’s arrears, extra-day pay and welfare
 		const is = printed(after);
 		const earned = (p: typeof is) => p.earnings.filter((l) => !l.total).reduce((s, l) => s + l.paise, 0);
 		expect([earned(was), earned(is)]).toEqual([before.grossPaise, after.grossPaise]);
-		// The six heads, the arrears and the extra day, then the line added, then the gross.
+		// The six heads, the arrears, the extra days' arrears and the extra day, then the line added, then the gross.
 		const heads = was.earnings.map((l) => l.head);
-		expect(is.earnings.map((l) => l.head)).toEqual([...heads.slice(0, 8), 'Puja incentive', ...heads.slice(8)]);
+		expect(is.earnings.map((l) => l.head)).toEqual([...heads.slice(0, 9), 'Puja incentive', ...heads.slice(9)]);
 		const total = (p: typeof is) => p.deductions.find((l) => l.total)?.paise;
 		expect(total(is)).toBe(after.grossPaise - after.netPaise);
 		expect((total(is) ?? 0) - (total(was) ?? 0)).toBe(esiMore);

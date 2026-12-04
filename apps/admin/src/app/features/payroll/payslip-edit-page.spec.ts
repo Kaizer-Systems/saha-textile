@@ -542,6 +542,34 @@ describe('the lines the run kept (K1)', () => {
 		expect(keptEarnings(row(), history)).toEqual([]);
 	});
 
+	it('gives extra days topped up with a rise’s arrears a row of their own, naming the days (XA-D3, 3 Dec 2026)', () => {
+		expect(
+			keptEarnings(
+				row({
+					arrearsPaise: 200_000,
+					arrearsExtraPaise: 6_666,
+					arrearsExtraDays: [
+						{ month: '2026-11', day: '2026-11-15', paise: 6_000 },
+						{ month: '2026-11', day: '2026-11-15', paise: 666 },
+					],
+				}),
+				undefined,
+			),
+		).toEqual([
+			{ id: 'arrears', word: 'payroll_head_arrears', params: {}, paise: 200_000 },
+			{
+				id: 'arrears_extra',
+				word: 'pe_kept_arrears_extra',
+				params: { days: 'Sun,\u00a015\u00a0Nov' },
+				paise: 6_666,
+			},
+		]);
+		// A top-up alone, kept without its days, is one row in the head's own word.
+		expect(keptEarnings(row({ arrearsExtraPaise: 6_666 }), undefined)).toEqual([
+			{ id: 'arrears_extra', word: 'payroll_head_arrears_extra', params: {}, paise: 6_666 },
+		]);
+	});
+
 	it('shows them read-only under the heads, with a lock named on hover and the note, and the welfare fund under the deductions', async () => {
 		const kept = row({
 			grossPaise: 2_208_077,

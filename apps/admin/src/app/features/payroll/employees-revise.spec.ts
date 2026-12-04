@@ -249,8 +249,19 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		it('lists a person’s revision letters newest first, each as kept when issued, and downloads one', async () => {
 			watchDownloads();
 			const pdf = new Blob(['%PDF'], { type: 'application/pdf' });
+			// Extra-day arrears brief (XA-D4): a rise asked how to pay its arrears shows the choice, by whom and when.
+			const asked = (from: string, arrearsOn: string, name?: string) => ({
+				...version(from),
+				arrearsOn,
+				acceptedAt: '2026-12-03T06:00:00.000Z',
+				...(name ? { acceptedByName: name } : {}),
+			});
 			const three = person({
-				salaryHistory: [version('2026-04-01'), version('2026-09-01'), version('2026-12-01')],
+				salaryHistory: [
+					version('2026-04-01'),
+					asked('2026-09-01', 'heads'),
+					asked('2026-12-01', 'heads_and_extra_days', 'Moulik Patra'),
+				],
 			});
 			const kept = [{ ref: '2026-12-01', issuedAt: '2026-12-01', issuedBy: 'adm_1', formatName: 'Letter A' }];
 			const { fixture, page, gateway, notifier, redraw } = await employees(undefined, undefined, false, {
@@ -265,13 +276,24 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 			await redraw();
 			expect(gateway['revisionLetters']).toHaveBeenCalledWith('e1');
+			const day = page.day('2026-12-03');
 			expect(page.letterRows()).toEqual([
-				{ from: '2026-12-01', issued: kept[0] },
-				{ from: '2026-09-01', issued: null },
+				{
+					from: '2026-12-01',
+					issued: kept[0],
+					arrears: { on: 'heads_and_extra_days', who: 'Moulik Patra', day },
+				},
+				{ from: '2026-09-01', issued: null, arrears: { on: 'heads', who: '', day } },
 			]);
+			expect(modal('#emp_letter_arrears_2026-12-01')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+				`emp_letter_arrears_heads_and_extra_days · Moulik Patra, ${day}`,
+			);
+			expect(modal('#emp_letter_arrears_2026-09-01')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+				`emp_letter_arrears_heads · ${day}`,
+			);
 			expect(modal('.modal-title')?.textContent?.trim()).toBe('emp_letters_title');
 			const rows = [...(modal('tbody')?.querySelectorAll('tr') ?? [])].map((tr) =>
-				[...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent?.trim()),
+				[...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.firstChild?.textContent?.trim()),
 			);
 			expect(rows).toEqual([
 				['emp_letter_from', page.day('2026-12-01'), 'Letter A'],
@@ -298,6 +320,9 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect(page.letterRows()).toEqual([]);
 			page.lettersOf.set(person());
 			expect(page.letterRows()).toEqual([]);
+			// A rise nobody was asked about shows no arrears line.
+			page.lettersOf.set(person({ salaryHistory: [version('2026-04-01'), version('2026-09-01')] }));
+			expect(page.letterRows()).toEqual([{ from: '2026-09-01', issued: null, arrears: null }]);
 			page.lettersOf.set(null);
 			await page.issued.refetch();
 			expect(gateway['revisionLetters']).toHaveBeenLastCalledWith('');

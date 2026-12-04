@@ -23,6 +23,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { currentMonth } from './attendance-page';
 import { inForce } from './payroll-rules-page';
@@ -183,7 +184,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
  */
 @Component({
 	selector: 'app-employees-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, TitleCaseDirective],
 	templateUrl: './employees-page.html',
 })
 export class EmployeesPage {
@@ -498,6 +499,8 @@ export class EmployeesPage {
 		return [...later].reverse().map((v) => ({
 			from: v.from,
 			issued: (this.issued.data() ?? []).find((d) => d.ref === v.from) ?? null,
+			// Extra-day arrears brief (XA-D4): the arrears choice made at Accept, by whom and when; none when not asked.
+			arrears: v.arrearsOn ? { on: v.arrearsOn, who: v.acceptedByName ?? '', day: this.day(v.acceptedAt) } : null,
 		}));
 	});
 

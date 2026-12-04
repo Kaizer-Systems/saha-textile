@@ -14,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
+import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { IncrementsPage, STARTING_BANDS, nextCycleStart } from './increments-page';
 import { RevisePayPopup } from './revise-pay-popup';
 
@@ -47,14 +48,17 @@ const STAFF = [
 	person('e3', 'Mitali Sen', { joinedOn: '2023-01-01' }),
 	person('e4', 'Gone Ghosh', { department: 'Accounts', leftOn: '2026-06-30' }),
 ];
+/** No row here is dated back to a month already paid: no arrears and no extra days (extra-day arrears brief). */
+const NONE = { arrearsINR: 0, extraDays: [], extraINR: 0 };
 const ROWS: Record<string, Omit<IncrementRowPreview, 'employeeId'>> = {
-	e1: { ctcYearNowINR: 300_000, ctcYearNewINR: 324_000, changeMonthINR: 2_000, changePct: 8, checks: [] },
+	e1: { ctcYearNowINR: 300_000, ctcYearNewINR: 324_000, changeMonthINR: 2_000, changePct: 8, checks: [], ...NONE },
 	e2: {
 		ctcYearNowINR: 150_000,
 		ctcYearNewINR: 154_500,
 		changeMonthINR: 375,
 		changePct: 3,
 		checks: [{ code: 'below_minimum_wage', blocking: true, inr: 450 }],
+		...NONE,
 	},
 	e3: {
 		ctcYearNowINR: 240_000,
@@ -62,6 +66,7 @@ const ROWS: Record<string, Omit<IncrementRowPreview, 'employeeId'>> = {
 		changeMonthINR: 1_000,
 		changePct: 5,
 		checks: [{ code: 'wages_under_half', blocking: false, inr: 0 }],
+		...NONE,
 	},
 };
 const rowsFor = (input: IncrementRowsInputValue): IncrementRowPreview[] =>
@@ -548,5 +553,49 @@ describe('Payroll › Increments (SR3)', () => {
 			page.setPct('e1', cleared);
 			expect(page.pctOf(asha)).toBe(5);
 		}
+	});
+});
+
+describe('arrears for extra days on Accept (extra-day arrears brief, 3 Dec 2026, XA-D2)', () => {
+	it('asks once for the cycle when a selected row has extra days to top up, and sends the pick; Back saves nothing', async () => {
+		const extraDay = {
+			month: '2026-11',
+			day: '2026-11-15',
+			reason: 'Festival rush',
+			pays: [{ kind: 'multiple' as const, times: 2 }],
+			paidINR: 1_066.67,
+			nextINR: 1_133.33,
+			differenceINR: 66.66,
+		};
+		const { page, gateway, find, enter } = await increments({
+			gateway: {
+				incrementsPreview: vi.fn((input: IncrementRowsInputValue) =>
+					of(
+						rowsFor(input).map((r) =>
+							r.employeeId === 'e1'
+								? { ...r, arrearsINR: 2_000, extraDays: [extraDay], extraINR: 66.66 }
+								: r,
+						),
+					),
+				),
+			},
+		});
+		await enter(find('#inc_why'), 'FY27 cycle');
+		const modal = TestBed.inject(NgbModal) as unknown as { open: ReturnType<typeof vi.fn> };
+		const start = vi.fn();
+		modal.open
+			.mockImplementationOnce(() => ({ componentInstance: { start }, result: Promise.reject(new Error('back')) }))
+			.mockImplementationOnce(() => ({ componentInstance: { start }, result: Promise.resolve('heads') }));
+		await page.accept();
+		expect(gateway.acceptIncrements).not.toHaveBeenCalled();
+		expect(modal.open).toHaveBeenCalledWith(ExtraDayArrearsPopup, { centered: true, size: 'lg' });
+		expect(start).toHaveBeenCalledWith({
+			people: [{ name: 'Asha Das', headsINR: 2_000, extraINR: 66.66, extraDays: [extraDay] }],
+			total: 2,
+			from: '2027-04-01',
+			paidIn: '',
+		});
+		await page.accept();
+		expect(gateway.acceptIncrements).toHaveBeenCalledWith(expect.objectContaining({ arrearsOn: 'heads' }));
 	});
 });

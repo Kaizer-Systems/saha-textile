@@ -258,6 +258,14 @@ describe('what a month’s salary heads paid (SR4, 2 Dec 2026)', () => {
 		expect(paid).toEqual({ paise: 1_600_000, pfWagesPaise: 1_000_000 });
 	});
 
+	it('leaves out extra days topped up with a rise’s arrears too (3 Dec 2026)', () => {
+		expect(headsPaid({ grossPaise: 1_600_000 + 6_666, pfWagesPaise: 1_000_000, arrearsExtraPaise: 6_666 })).toEqual(
+			{ paise: 1_600_000, pfWagesPaise: 1_000_000 },
+		);
+		// An edited payslip keeps both parts of the arrears in its gross.
+		expect(keptLinesOf({ arrearsPaise: 200_000, arrearsExtraPaise: 6_666 }, undefined).arrearsPaise).toBe(206_666);
+	});
+
 	it('is the gross and PF wages themselves for a month paid on its heads alone', () => {
 		expect(headsPaid({ grossPaise: 1_600_000, pfWagesPaise: 1_000_000 })).toEqual({
 			paise: 1_600_000,

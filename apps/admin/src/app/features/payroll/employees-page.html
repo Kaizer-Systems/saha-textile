@@ -172,6 +172,7 @@
 						class="form-control"
 						id="emp_name"
 						maxlength="120"
+						appTitleCase
 						[ngModel]="f.name"
 						(ngModelChange)="patch({ name: $event })"
 					/>
@@ -1171,7 +1172,17 @@
 					<tbody>
 						@for (row of letterRows(); track row.from) {
 						<tr>
-							<td>{{ 'emp_letter_from' | transloco: { day: day(row.from) } }}</td>
+							<td>
+								{{ 'emp_letter_from' | transloco: { day: day(row.from) } }} @if (row.arrears; as a) {
+								<small
+									class="text-muted d-block"
+									[id]="'emp_letter_arrears_' + row.from"
+								>
+									{{ 'emp_letter_arrears_' + a.on | transloco }} · {{ a.who ? a.who + ', ' : '' }}{{
+									a.day }}
+								</small>
+								}
+							</td>
 							<td>{{ row.issued ? day(row.issued.issuedAt) : ('emp_letter_not_kept' | transloco) }}</td>
 							<td>{{ row.issued?.formatName ?? ('emp_letter_current' | transloco) }}</td>
 							<td class="text-end">

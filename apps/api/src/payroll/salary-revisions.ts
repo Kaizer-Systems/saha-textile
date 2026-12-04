@@ -20,12 +20,15 @@ import {
 	IsoDate,
 	SalaryRevisionInput,
 	type Employee,
+	type PayrollRun,
 	type SalaryRevisionPreview,
 	type SalaryVersion,
 } from '@saha-textile/contracts';
 import {
 	arrears,
 	breakup,
+	extraDayTopUps,
+	toppedUpBy,
 	codeWages,
 	gratuityProvision,
 	minimumWageShortfall,
@@ -37,11 +40,14 @@ import {
 	structureFromCtc,
 	structureTotal,
 	typedOver,
+	type AdminUserRepository,
+	type AttendanceRepository,
 	type AuditLogRepository,
 	type CompanyRepository,
 	type CtcComponent,
 	type CtcSplit,
 	type EmployeeRepository,
+	type ExtraDayTopUp,
 	type IssuedDocumentRepository,
 	type EmployerCost,
 	type LocationRepository,
@@ -57,6 +63,8 @@ import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
+	ADMIN_USER_REPOSITORY,
+	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
@@ -149,7 +157,45 @@ export class SalaryRevisionsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		// Extra-day arrears brief (3 Dec 2026): each month's locked attendance keeps its extra days' rules.
+		@Optional()
+		@Inject(ATTENDANCE_REPOSITORY)
+		private readonly attendance: Pick<AttendanceRepository, 'get'> | null = null,
+		// XA-D4: who chose how the arrears are paid, named as Users names them, kept with the choice.
+		@Optional()
+		@Inject(ADMIN_USER_REPOSITORY)
+		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
+
+	/** The one accepting, named as Users names them: their display name, else username, else email; '' if unknown. */
+	private async nameOf(principal: AuthenticatedPrincipal | undefined): Promise<string> {
+		const who = principal ? await this.admins?.findById(principal.userId) : null;
+		return who?.displayName || who?.username || who?.email || '';
+	}
+
+	/**
+	 * XA: the extra days of the months already paid since a rise's date, each as the run paid it (from the month's
+	 * locked attendance and the run's row), against a day of the new salary; what earlier runs topped up is counted.
+	 */
+	private async extraDays(
+		employeeId: string,
+		closed: readonly PayrollRun[],
+		next: SalaryStructure,
+	): Promise<ExtraDayTopUp[]> {
+		if (!this.attendance) return [];
+		const mine = closed.flatMap((r) =>
+			r.rows.filter((x) => x.employeeId === employeeId).map((row) => ({ r, row })),
+		);
+		const months = [];
+		for (const { r, row } of mine) {
+			if (!row.extraDayPaise) continue;
+			const sheet = await this.attendance.get(r.month);
+			if (!sheet) continue;
+			const worked = sheet.rows.find((a) => a.employeeId === employeeId)?.extraDays ?? [];
+			months.push({ month: r.month, daysInMonth: sheet.daysInMonth, worked, paid: row.extraDays ?? [] });
+		}
+		return extraDayTopUps({ months, dueOn: () => next, toppedUp: toppedUpBy(mine.map(({ row }) => row)) });
+	}
 
 	/** N12: a revision's letter as it is now (the person's details, the salary before and after). */
 	private async letterData(e: Employee, before: SalaryVersion, version: SalaryVersion) {
@@ -267,6 +313,8 @@ export class SalaryRevisionsService {
 			.sort()
 			.at(-1);
 		const decrease = nextCtc < nowCtc;
+		// XA: a decrease is never recovered as arrears, so its extra days are never topped up either.
+		const extra = decrease ? [] : await this.extraDays(e.id, closed, next);
 		const shortfall = minimumWageShortfall(next, e.skillLevel, stateRules?.minimumWages, input.from);
 		const underHalf = codeWages(next) - next.basic - next.da;
 		const checks: SalaryRevisionPreview['checks'] = [
@@ -296,7 +344,23 @@ export class SalaryRevisionsService {
 			changePct: nowCtc ? Math.round(((nextCtc - nowCtc) / nowCtc) * 10_000) / 100 : 0,
 			decrease,
 			arrears:
-				due.paise > 0 && latest ? { inr: inr(due.paise), months: due.months, paidIn: nextMonth(latest) } : null,
+				due.paise > 0 && latest
+					? {
+							inr: inr(due.paise),
+							months: due.months,
+							paidIn: nextMonth(latest),
+							extraDays: extra.map((d) => ({
+								month: d.month,
+								day: d.day,
+								reason: d.reason,
+								pays: d.pays,
+								paidINR: inr(d.paidPaise),
+								nextINR: inr(d.nextPaise),
+								differenceINR: inr(d.paise),
+							})),
+							extraINR: inr(extra.reduce((sum, d) => sum + d.paise, 0)),
+						}
+					: null,
 			checks,
 		};
 		return { preview, next, nextCtc, template, decrease };
@@ -318,6 +382,10 @@ export class SalaryRevisionsService {
 		const w = await this.working(e, input);
 		const blocking = w.preview.checks.find((c) => c.blocking);
 		if (blocking) throw new BadRequestException(accountsRefusal(`revision_${blocking.code}`));
+		// XA-D1: when an extra day would be topped up, the choice is asked; Accept never guesses it.
+		const extraINR = w.preview.arrears?.extraINR ?? 0;
+		if (extraINR > 0 && !input.arrearsOn)
+			throw new BadRequestException(accountsRefusal('revision_arrears_choice_needed'));
 		const history: SalaryVersion[] = e.salaryHistory?.length
 			? [...e.salaryHistory]
 			: [
@@ -345,6 +413,8 @@ export class SalaryRevisionsService {
 			acceptedBy: principal?.userId ?? null,
 			acceptedAt: at,
 			arrearsPaidIn: w.preview.arrears?.paidIn ?? null,
+			// XA-D4: kept as chosen, by the one who accepted it (named as Users names them), and fixed from now on.
+			...(extraINR > 0 ? { arrearsOn: input.arrearsOn, acceptedByName: await this.nameOf(principal) } : {}),
 		};
 		let saved: Employee;
 		try {
@@ -382,6 +452,8 @@ export class SalaryRevisionsService {
 				ctcYearBeforeINR: inr(paise(w.preview.now.ctcMonthINR) * 12),
 				ctcYearINR,
 				decrease: w.decrease,
+				arrearsOn: version.arrearsOn ?? null,
+				extraINR,
 			},
 			requestId: null,
 			ipHash: null,

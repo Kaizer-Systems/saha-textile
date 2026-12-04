@@ -175,6 +175,19 @@ and the run agree to the paisa on a part month. A decrease needs the employee's 
 › Minimum wages) are checked against each person's skill level. Payroll › Increments runs a cycle for many people
 at once, by rating band, the same % or the same amount, with plans saved by name.
 
+**Extra days in a rise dated back.** Extra working days are paid from a day of the salary in force, so a rise dated
+back leaves those days at the old day rate. When Accept (Revise pay, or Increments' Accept for a cycle) finds an
+extra day since the rise's date paid from a day's pay (a multiple or a % of it), it asks first: arrears on the salary
+heads only, or on the heads and the extra days. Nothing is picked when it opens; Back saves nothing. A cycle takes one
+choice for all its people. Fixed amounts never follow the salary and comp-off pays leave, so neither is ever topped
+up, and a decrease is never asked. The choice is kept on the new salary with who made it, shown on the person's
+revision letters list and in the audit log, and cannot be changed afterwards. With the extra days chosen, the next run
+tops each day up to a day of the new salary on the day's own rule and share (the month's locked attendance keeps
+them), less what it paid and anything topped up since, so a day is topped up once. The top-up is paid inside the
+gross beside the arrears, posted with the gross to Salaries and wages, counted for ESI, professional tax, TDS and Form
+16, never in PF wages, and printed on a line of its own: Extra-day arrears (15 Nov 2026). Like the Arrears and Extra
+day pay lines, it prints whenever there is an amount and has no tick of its own in the payslip format.
+
 ## Whose State
 
 An employee is taxed by the State of their work location (Settings › Locations), never one typed on the person. The

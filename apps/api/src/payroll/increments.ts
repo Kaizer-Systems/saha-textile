@@ -57,6 +57,8 @@ export class IncrementsService {
 			lockCtc: true,
 			reason: input.reason,
 			agreed: false,
+			// XA-D2: the cycle's one arrears choice; a row it isn't asked for keeps its arrears on the heads.
+			...(input.arrearsOn ? { arrearsOn: input.arrearsOn } : {}),
 		};
 	}
 
@@ -72,6 +74,9 @@ export class IncrementsService {
 				changeMonthINR: p.next.ctcMonthINR - p.now.ctcMonthINR,
 				changePct: p.changePct,
 				checks: p.checks,
+				arrearsINR: p.arrears?.inr ?? 0,
+				extraDays: p.arrears?.extraDays ?? [],
+				extraINR: p.arrears?.extraINR ?? 0,
 			});
 		}
 		return out;

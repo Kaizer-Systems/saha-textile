@@ -196,7 +196,14 @@ describe('revising one person (SR2)', () => {
 			'emp_priya',
 			ask({ way: { kind: 'percent', pct: 8 }, from: '2026-09-01' }),
 		);
-		expect(p.arrears).toEqual({ inr: 2_278 * 2, months: ['2026-09', '2026-10'], paidIn: '2026-11' });
+		// No attendance store here, so no extra days to ask about (extra-day arrears brief, 3 Dec 2026).
+		expect(p.arrears).toEqual({
+			inr: 2_278 * 2,
+			months: ['2026-09', '2026-10'],
+			paidIn: '2026-11',
+			extraDays: [],
+			extraINR: 0,
+		});
 	});
 
 	it('checks: the rest below nothing, a decrease without agreement, under the minimum wage, wages under half', async () => {

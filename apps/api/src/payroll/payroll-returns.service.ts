@@ -223,6 +223,9 @@ export class PayrollReturnsService {
 			added.filter((l) => kinds.includes(l.kind)).map((l) => ({ name: l.name, paise: l.paise }));
 		const otherEarnings: Payslip['otherEarnings'] = [
 			...(row.arrearsPaise ? [{ key: 'arrears' as const, name: '', paise: row.arrearsPaise }] : []),
+			...(row.arrearsExtraPaise
+				? [{ key: 'arrears_extra' as const, name: '', paise: row.arrearsExtraPaise }]
+				: []),
 			...(row.extraDayPaise ? [{ key: 'extra_day' as const, name: '', paise: row.extraDayPaise }] : []),
 			...addedOf(['taxable', 'exempt', 'arrears']).map((l) => ({ key: 'added' as const, ...l })),
 		];

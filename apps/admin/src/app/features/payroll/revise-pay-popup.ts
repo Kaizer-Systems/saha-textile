@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -10,7 +10,9 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import type { EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
+import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+
+import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
 
 type Structure = EmployeeView['structure'];
 export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
@@ -37,6 +39,7 @@ export class RevisePayPopup {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
+	private readonly modals = inject(NgbModal);
 
 	readonly employee = signal<EmployeeView | null>(null);
 	readonly kind = signal<RevisionKind>('percent');
@@ -110,12 +113,40 @@ export class RevisePayPopup {
 		else this.typed.update((t) => ({ ...t, [head]: n }));
 	}
 
+	/**
+	 * Extra-day arrears brief (3 Dec 2026): a rise dated back to a month that paid an extra day from a day's pay asks how
+	 * to pay its arrears first; Back leaves the rise unsaved.
+	 */
+	private async arrearsChoice(e: EmployeeView): Promise<ArrearsOn | null | undefined> {
+		const arrears = this.preview.data()?.arrears;
+		if (!arrears?.extraINR) return null;
+		const popup = this.modals.open(ExtraDayArrearsPopup, { centered: true, size: 'lg' });
+		(popup.componentInstance as ExtraDayArrearsPopup).start({
+			people: [{ name: e.name, headsINR: arrears.inr, extraINR: arrears.extraINR, extraDays: arrears.extraDays }],
+			total: 1,
+			from: this.from(),
+			paidIn: arrears.paidIn,
+		});
+		return popup.result.then(
+			(pick: ArrearsOn) => pick,
+			() => undefined,
+		);
+	}
+
 	async accept(): Promise<void> {
 		const e = this.employee();
 		if (!e) return;
+		const arrearsOn = await this.arrearsChoice(e);
+		if (arrearsOn === undefined) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.reviseSalary(e.id, { ...this.input(), reason: this.reason().trim() }));
+			await firstValueFrom(
+				this.gateway.reviseSalary(e.id, {
+					...this.input(),
+					reason: this.reason().trim(),
+					...(arrearsOn ? { arrearsOn } : {}),
+				}),
+			);
 			this.notifier.showSuccess(this.transloco.translate('rev_accepted'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.active.close(true);

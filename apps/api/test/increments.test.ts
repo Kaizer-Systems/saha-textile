@@ -73,6 +73,10 @@ describe('a cycle (SR3)', () => {
 				changeMonthINR: 2_400,
 				changePct: 8,
 				checks: [],
+				// Not dated back to a month already paid: no arrears, and no extra days to ask about.
+				arrearsINR: 0,
+				extraDays: [],
+				extraINR: 0,
 			},
 			{
 				employeeId: 'emp_amit',
@@ -81,6 +85,9 @@ describe('a cycle (SR3)', () => {
 				changeMonthINR: 750,
 				changePct: 2.5,
 				checks,
+				arrearsINR: 0,
+				extraDays: [],
+				extraINR: 0,
 			},
 		]);
 		expect(revisions.preview).toHaveBeenCalledWith('emp_priya', {

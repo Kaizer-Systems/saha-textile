@@ -5,6 +5,8 @@ import {
 	arrears,
 	arrearsDue,
 	breakup,
+	extraDayTopUps,
+	toppedUpBy,
 	minimumWageShortfall,
 	revisedCtc,
 	structureFromCtc,
@@ -191,5 +193,130 @@ describe('the structure in force, and arrears paid in a later month (SR2, SR4)',
 			arrearsPaid: () => 0,
 		});
 		expect(run.paise).toBe(r(775));
+	});
+});
+
+describe('extra days topped up to the new salary (extra-day arrears brief, 3 Dec 2026)', () => {
+	// ₹17,000 a month from 1 Oct: November's day is ₹566.67, where ₹16,000 paid ₹533.33.
+	const next: SalaryStructure = { basic: r(8_500), da: 0, hra: r(4_250), conveyance: 0, special: r(4_250), other: 0 };
+	const months = [
+		{
+			month: '2026-10',
+			daysInMonth: 31,
+			worked: [
+				{ day: '2026-10-18', reason: 'Stock count', pay: { kind: 'fixed' as const, amountINR: 500 }, share: 1 },
+			],
+			paid: [{ day: '2026-10-18', paise: r(500) }],
+		},
+		{
+			month: '2026-11',
+			daysInMonth: 30,
+			worked: [
+				{ day: '2026-11-15', reason: 'Festival rush', pay: { kind: 'multiple' as const, times: 2 }, share: 1 },
+				{
+					day: '2026-11-15',
+					reason: 'Festival rush',
+					pay: { kind: 'percent' as const, percent: 10 },
+					share: 1,
+				},
+				// Worked but not in what the run paid (attendance changed after it): left as paid.
+				{ day: '2026-11-22', reason: 'Inventory', pay: { kind: 'multiple' as const, times: 1 }, share: 1 },
+				{ day: '2026-11-29', reason: 'Inventory', pay: { kind: 'multiple' as const, times: 1 }, share: 1 },
+			],
+			paid: [
+				{ day: '2026-11-15', paise: 106_667 },
+				{ day: '2026-11-15', paise: 5_333 },
+				{ day: '2026-11-21', paise: 53_333 },
+			],
+		},
+	];
+
+	it('tops up a day of a day’s-pay rule, never a fixed amount, and one day with two rules is one day', () => {
+		const toppedUp = (month: string, day: string) => (month === '2026-11' && day === '2026-11-15' ? 1_000 : 0);
+		expect(extraDayTopUps({ months, dueOn: () => next, toppedUp })).toEqual([
+			{
+				month: '2026-10',
+				day: '2026-10-18',
+				reason: 'Stock count',
+				pays: [{ kind: 'fixed', amountINR: 500 }],
+				paidPaise: r(500),
+				nextPaise: r(500),
+				paise: 0,
+			},
+			{
+				month: '2026-11',
+				day: '2026-11-15',
+				reason: 'Festival rush',
+				pays: [
+					{ kind: 'multiple', times: 2 },
+					{ kind: 'percent', percent: 10 },
+				],
+				// 2 × ₹566.67 = ₹1,133.33 and 10% = ₹56.67, against ₹1,066.67 and ₹53.33 paid, less ₹10 topped up before.
+				paidPaise: 112_000,
+				nextPaise: 119_000,
+				paise: 6_000,
+			},
+		]);
+	});
+
+	it('sorts a month’s days, whatever order the attendance kept them in', () => {
+		const days = extraDayTopUps({
+			months: [
+				{
+					month: '2026-11',
+					daysInMonth: 30,
+					worked: [
+						{
+							day: '2026-11-22',
+							reason: 'Inventory',
+							pay: { kind: 'multiple' as const, times: 1 },
+							share: 1,
+						},
+						{
+							day: '2026-11-15',
+							reason: 'Festival rush',
+							pay: { kind: 'multiple' as const, times: 1 },
+							share: 1,
+						},
+					],
+					paid: [
+						{ day: '2026-11-22', paise: 53_333 },
+						{ day: '2026-11-15', paise: 53_333 },
+					],
+				},
+			],
+			dueOn: () => next,
+			toppedUp: () => 0,
+		});
+		expect(days.map((d) => [d.day, d.paise])).toEqual([
+			['2026-11-15', 3_334],
+			['2026-11-22', 3_334],
+		]);
+	});
+
+	it('owes nothing more once a day was topped up, and lists the oldest month first', () => {
+		const done = extraDayTopUps({ months: [...months].reverse(), dueOn: () => next, toppedUp: () => r(1_000) });
+		// Months read newest first still come back oldest first.
+		expect(done.map((d) => [d.day, d.paise])).toEqual([
+			['2026-10-18', 0],
+			['2026-11-15', 0],
+		]);
+	});
+});
+
+describe('what earlier runs topped up for a day (3 Dec 2026)', () => {
+	it('adds the day’s top-ups from every row, and nothing for a row without any', () => {
+		const toppedUp = toppedUpBy([
+			{ arrearsExtraDays: [{ month: '2026-11', day: '2026-11-15', paise: 6_666 }] },
+			{},
+			{
+				arrearsExtraDays: [
+					{ month: '2026-11', day: '2026-11-15', paise: 1_000 },
+					{ month: '2026-11', day: '2026-11-22', paise: 500 },
+					{ month: '2026-10', day: '2026-11-15', paise: 9 },
+				],
+			},
+		]);
+		expect([toppedUp('2026-11', '2026-11-15'), toppedUp('2026-11', '2026-11-29')]).toEqual([7_666, 0]);
 	});
 });

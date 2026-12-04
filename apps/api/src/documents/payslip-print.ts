@@ -167,6 +167,22 @@ export function payslipData(input: PayslipInput): DocumentData {
 		},
 		zero: !row.arrearsPaise,
 	});
+	// Extra-day arrears (XA-D3, 3 Dec 2026): extra days of earlier months topped up to the new salary, a line of their
+	// own naming the days, printed only when there is one.
+	const toppedUp = [
+		...new Set(
+			(row.arrearsExtraDays ?? []).map((x) => `${Number(x.day.slice(8))} ${monthShort(x.day.slice(0, 7))}`),
+		),
+	].join(', ');
+	earnings.push({
+		cells: {
+			head: toppedUp ? `Extra-day arrears (${toppedUp})` : 'Extra-day arrears',
+			monthlyRate: money(0),
+			thisMonth: money(row.arrearsExtraPaise ?? 0),
+			yearToDate: money(ytd((r) => r.arrearsExtraPaise ?? 0)),
+		},
+		zero: !row.arrearsExtraPaise,
+	});
 	// Brief 26 N6: pay for extra working days, one line naming the days.
 	// A day with two pay rules is named once.
 	const extraDays = [...new Set((row.extraDays ?? []).map((x) => Number(x.day.slice(8))))].join(', ');

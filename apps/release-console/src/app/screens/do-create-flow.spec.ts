@@ -499,6 +499,7 @@ describe('DigitalOcean create: the steps', () => {
 			beforeCreate: () => { k: string; t?: string }[];
 			summaryTone(word: string): string;
 			pairSummary: () => boolean;
+			stacked: () => boolean;
 			isChosen(i: unknown): boolean;
 		};
 		c.imageTab.set('backup');
@@ -522,11 +523,15 @@ describe('DigitalOcean create: the steps', () => {
 		expect(table.rows[0]?.cells[0]?.pill).toBeUndefined();
 		expect(table.rows[1]?.cells.map((x) => x.t).slice(2)).toEqual(['5 GB', '10 GB', '—']);
 		expect(view.pairSummary()).toBe(true);
+		expect(view.stacked()).toBe(false);
 		expect(['cy', 'ok', 'amber', 'muted', ''].map((w) => view.summaryTone(w))).toEqual(['tc', 'tg', 'ta', 'm', '']);
 		expect(view.beforeCreate().at(-1)).toMatchObject({
 			k: 'banner',
 			t: expect.stringMatching(/^Not ready to create: /),
 		});
+		// Storage's frame stacks its cards full width.
+		const storage = make({ step: 'storage' }).c as unknown as { stacked: () => boolean };
+		expect(storage.stacked()).toBe(true);
 		const unread = make({ answer: { state: 'error', message: 'No key.' } });
 		await vi.waitFor(() => expect(unread.api.doCatalog).toHaveBeenCalled());
 		const unreadView = unread.c as unknown as { beforeCreate: () => { k: string }[] };

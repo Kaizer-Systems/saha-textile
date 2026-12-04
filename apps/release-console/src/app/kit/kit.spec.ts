@@ -618,7 +618,7 @@ describe('the phone or desktop signal', () => {
 		expect(vp.phone()).toBe(true);
 		change(false);
 		expect(vp.phone()).toBe(false);
-		expect(PHONE_QUERY).toBe('(max-width: 760px)');
+		expect(PHONE_QUERY).toBe('(max-width: 1023px)');
 	});
 });
 

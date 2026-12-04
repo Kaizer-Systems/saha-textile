@@ -2122,3 +2122,23 @@ body {
 	font: 500 12.5px var(--f-body);
 	color: var(--m);
 }
+/* Between the drawn widths (desktop frames are 1,440 px): the app's column never grows past the window, and the top
+   bar's search box and picks give up width first (their words are cut at the end), so nothing on the right is pushed
+   out of sight. At full width nothing changes. */
+.rc-app .app {
+	grid-template-columns: minmax(0, 1fr);
+}
+.rc-app .top {
+	min-width: 0;
+}
+.rc-app .top .srch {
+	min-width: 0;
+	flex: 0 1 230px;
+	overflow: hidden;
+	white-space: nowrap;
+}
+.rc-app .top .pick {
+	min-width: 0;
+	flex-shrink: 1;
+	overflow: hidden;
+}

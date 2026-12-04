@@ -320,10 +320,13 @@ type Values = Record<string, ProductFieldValue | null>;
 			</div>
 		} @else if (vp.phone()) {
 			<div class="pgh">{{ f.title }}</div>
-			<div class="pcard">
-				<ng-container [ngTemplateOutlet]="fieldsView" />
-				<ng-container [ngTemplateOutlet]="noteLines" />
-			</div>
+			<!-- The phone frames draw a form with nothing to fill in as its heading and its button only. -->
+			@if (f.fields.length || notes().length) {
+				<div class="pcard">
+					<ng-container [ngTemplateOutlet]="fieldsView" />
+					<ng-container [ngTemplateOutlet]="noteLines" />
+				</div>
+			}
 			<button
 				type="button"
 				style="justify-content: center"

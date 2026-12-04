@@ -148,9 +148,10 @@ export class DropletDrafts {
 						until the key may read them.
 					</rc-k-banner>
 				}
+				<!-- Step cards two to a row, as the frames draw them; Storage's frame stacks its cards full width. -->
 				<div
-					[class]="vp.phone() ? '' : 'g2'"
-					[style.display]="vp.phone() ? 'contents' : null"
+					[class]="stacked() ? '' : 'g2'"
+					[style.display]="stacked() ? 'contents' : null"
 				>
 					@switch (stepKey()) {
 						@case ('region') {
@@ -1578,6 +1579,7 @@ export class DoCreateScreen {
 	protected readonly vp = inject(Viewport);
 	/** A step with one card pairs it with the summary, two cards to a row (as the approved size step). */
 	protected readonly pairSummary = computed(() => ['image', 'size', 'v5'].includes(this.stepKey()));
+	protected readonly stacked = computed(() => this.vp.phone() || this.stepKey() === 'storage');
 	/** The picker cards' grid, as on the approved create steps. */
 	protected readonly grid = PICK_GRID;
 	/** A summary value's colour in the kit: chosen (cyan), fine (green), to check (amber), not yet (muted). */

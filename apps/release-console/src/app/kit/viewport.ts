@@ -1,7 +1,11 @@
 import { Injectable, signal } from '@angular/core';
 
-/** Up to this width the console is the phone app; the mobile browser shows the app too (Servers Anywhere brief, D3). */
-export const PHONE_QUERY = '(max-width: 760px)';
+/**
+ * Below this width the console is the phone app; the mobile browser shows the app too (Servers Anywhere
+ * brief, D3). Tablets held upright get it as well until the tablet split view (D3b) is built: the desktop
+ * frames need about 1,024 px.
+ */
+export const PHONE_QUERY = '(max-width: 1023px)';
 
 /**
  * Whether the window is phone-sized. The shell and every kit piece draw the desktop frames or the

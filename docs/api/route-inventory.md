@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -15,6 +15,8 @@ source_of_truth:
     - apps/api/src/common/public-read.ts
     - apps/api/src/auth/session.guard.ts
     - apps/api/src/common/csrf.guard.ts
+    - scripts/portal/route-inventory.mjs
+    - scripts/portal/route-inventory-text.md
     - apps/api/src/accounts-templates
     - apps/api/src/addresses
     - apps/api/src/admin
@@ -80,6 +82,8 @@ This page lists every route the API exposes: 1121 routes in 51 groups, plus `GET
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
+The page is written by `pnpm docs:routes` (`scripts/portal/route-inventory.mjs`). The words around the tables, the rule that puts each route in its group, and the purposes that replace a summary are in `scripts/portal/route-inventory-text.md`: change them there or in the code, never on this page. `pnpm check:route-inventory`, part of `pnpm lint` and `pnpm lint:shop`, fails when this page and the code differ, and names each route added, removed or changed.
+
 The **Access** column shows who may call a route:
 
 - **Public** needs no session.
@@ -89,7 +93,7 @@ The **Access** column shows who may call a route:
 - **Staff or admin session** needs an operator whose role is `staff` or `admin`.
 - **Any session** needs a signed-in customer or operator; the route then checks ownership.
 - **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
-- A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them.
+- A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them; codes joined by “or” mean any one of them is enough.
 
 Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF rule](/backend/security-and-identity#csrf-rule).
 
@@ -856,7 +860,7 @@ Coupons, price zones, order settings and business accounts.
 | `GET`    | `/admin/coupons`                                     | `coupon.index`       | Coupons, searched and filtered                                                     |
 | `GET`    | `/admin/coupons/:id`                                 | `coupon.index`       | One coupon                                                                         |
 | `POST`   | `/admin/coupons`                                     | `coupon.create`      | Save a new coupon from the builder                                                 |
-| `PUT`    | `/admin/coupons/:id`                                 | `coupon.edit`        | Save a coupon                                                                      |
+| `PUT`    | `/admin/coupons/:id`                                 | `coupon.edit`        | Save a coupon (names the revision it was edited from)                              |
 | `POST`   | `/admin/coupons/:id/switch`                          | `coupon.edit`        | The row switch: turn one coupon on or off                                          |
 | `POST`   | `/admin/coupons/bulk-switch`                         | `coupon.edit`        | Turn every ticked coupon on or off                                                 |
 | `POST`   | `/admin/coupons/bulk-delete`                         | `coupon.destroy`     | Delete every ticked coupon (a used one is turned off instead)                      |
@@ -875,7 +879,7 @@ Coupons, price zones, order settings and business accounts.
 | `GET`    | `/admin/businesses/buyers`                           | `order.create`       | Businesses that buy from us, by name, phone or GSTIN                               |
 | `GET`    | `/admin/businesses/:id`                              | `business.index`     | One business                                                                       |
 | `POST`   | `/admin/businesses`                                  | `business.create`    | Add a business (zone and credit need their own permissions)                        |
-| `PUT`    | `/admin/businesses/:id`                              | `business.edit`      | Save a business                                                                    |
+| `PUT`    | `/admin/businesses/:id`                              | `business.edit`      | Save a business (names the revision it was edited from)                            |
 | `POST`   | `/admin/businesses/:id/standing`                     | `business.hold`      | Active, credit on hold or blocked, with a reason                                   |
 | `POST`   | `/admin/businesses/:id/zone`                         | `business.assign`    | Put a business in a zone                                                           |
 | `GET`    | `/admin/businesses/:id/ledger`                       | `business.index`     | One account (receivable or payable) with a running balance                         |
@@ -1242,7 +1246,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | Method   | Route                                      | Access           | Purpose                                        |
 | -------- | ------------------------------------------ | ---------------- | ---------------------------------------------- |
 | `GET`    | `/admin/accounts/export`                   | `accounts.index` | Export the books for the CA or another program |
-| `GET`    | `/admin/accounts/reports/caro-stock`       | `accounts.index` | Stock counts against CARO 3’s 10% line         |
+| `GET`    | `/admin/accounts/reports/caro-stock`       | `accounts.index` | Stock counts against CARO 3(ii)(a)’s 10% line  |
 | `GET`    | `/admin/accounts/reports/catalogue`        | `accounts.index` | The kinds of data and their fields             |
 | `POST`   | `/admin/accounts/reports/run`              | `accounts.index` | A report’s table for a period                  |
 | `GET`    | `/admin/accounts/reports/saved`            | `accounts.index` | Saved reports this person may open             |

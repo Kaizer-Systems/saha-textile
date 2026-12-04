@@ -30,11 +30,12 @@
  * reads controllers rather than the generated OpenAPI document because the property is about
  * which DECORATORS are present, which a generated document does not show.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
+import { blankComments, CONTROLLER_ROOT, controllerFiles } from './api-controllers.mjs';
+
 const repositoryRoot = resolve(import.meta.dirname, '..');
-const CONTROLLER_ROOT = 'apps/api/src';
 
 /**
  * Routes that may authorize by role alone, each with the reason.
@@ -75,31 +76,13 @@ const fail = (message) => {
 	failures += 1;
 };
 
-function controllerFiles(directory) {
-	const found = [];
-	for (const entry of readdirSync(directory)) {
-		const full = join(directory, entry);
-		if (statSync(full).isDirectory()) found.push(...controllerFiles(full));
-		else if (entry.endsWith('.controller.ts')) found.push(full);
-	}
-	return found;
-}
-
-/**
- * Strips comments before matching.
- *
- * Load-bearing rather than tidy: a doc comment explaining why a route is NOT `@RequireRoles`
- * contains the literal text `@RequireRoles`, and `orders.controller.ts` has exactly such a
- * comment. Matching it would make the guard report the defect it documents as still present.
- */
-const stripComments = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
-
 const ROUTE_DECORATOR = /@(Get|Post|Put|Patch|Delete)\s*\(([^)]*)\)/g;
 
 const routes = [];
+// Every controller file, `*.controller.ts` or not (see api-controllers.mjs), comments blanked before matching.
 for (const file of controllerFiles(join(repositoryRoot, CONTROLLER_ROOT))) {
 	const relativePath = relative(join(repositoryRoot, CONTROLLER_ROOT), file).split(sep).join('/');
-	const source = stripComments(readFileSync(file, 'utf8'));
+	const source = blankComments(readFileSync(file, 'utf8'));
 
 	// A class-level audience covers every route the class declares.
 	const classBody = source.slice(0, source.search(/export\s+class\b/));

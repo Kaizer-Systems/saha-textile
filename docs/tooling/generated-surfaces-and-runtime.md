@@ -1,9 +1,9 @@
 ---
 title: Generated Surfaces and Persistent Portal Runtime
-description: How Storybook, TypeDoc, Scalar and the database catalogue are built and served.
+description: How Storybook, TypeDoc, Scalar, the database catalogue and the route inventory are built and served.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/developer-portal
     - apps/developer-portal-storybook
@@ -18,6 +18,8 @@ source_of_truth:
     - apps/developer-portal-typedoc/theme/adapter.css
     - apps/developer-portal-storybook/.storybook/main.ts
     - apps/developer-portal/src/css/nextgen-theme.css
+    - scripts/portal/route-inventory.mjs
+    - scripts/api-controllers.mjs
 ---
 
 # Generated surfaces and persistent portal runtime
@@ -35,6 +37,18 @@ The developer portal combines Docusaurus with four generated references. Docusau
 | None                        | `/api/openapi.json`    | OpenAPI build             |
 
 Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its launch button opens the generated site after a six-second transition (see [Tool gateways](/frontend/portal-experience-layer#tool-gateways)). The server redirects child roots to slash-terminated roots, so relative assets resolve correctly.
+
+## Generated portal pages
+
+[Route inventory](/api/route-inventory) is a Docusaurus page written from the code, not by hand. Rewrite it after changing a controller:
+
+```bash
+corepack pnpm docs:routes
+```
+
+`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization` and `check:route-contracts` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
+
+`pnpm check:route-inventory`, part of `pnpm lint` and `pnpm lint:shop`, fails when the page differs from what `docs:routes` would write. It names each route added, removed or changed, or the first line whose words differ, and asks you to run `docs:routes`. The page's `last_verified` date stays while nothing else on it changes, and becomes the day of the rewrite when something does.
 
 ## One Storybook, three top-level contexts
 
@@ -134,6 +148,8 @@ Generate the MongoDB catalogue directly. Pass the OpenAPI document with `--opena
 ```bash
 corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./catalogue-dist --openapi ./openapi.json
 ```
+
+The catalogue's changes since the last release are read from the code history, so the checkout needs the release tags and the commits they point at (`git fetch --tags`; a shallow clone stops the build). See [Database catalogue](/tools/database-catalogue#what-the-last-release-is).
 
 Run the complete portal:
 

@@ -3,7 +3,7 @@ title: Release Steps
 description: The checks and refreshes every release runs before the apps switch, their JSON events, and how to run them locally.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/release-steps.ts
     - packages/core-domain/src/release/release-steps.ts

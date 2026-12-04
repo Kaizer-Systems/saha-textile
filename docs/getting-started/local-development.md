@@ -4,7 +4,7 @@ description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -70,6 +70,7 @@ pnpm turbo run lint typecheck test
 | `check:i18n-parity`         | Translation keys missing from a locale file                                   |
 | `check:route-contracts`     | Unnamed controller-local request shapes and unstable operation identifiers    |
 | `check:route-authorization` | Admin routes without a declared permission                                    |
+| `check:route-inventory`     | A route inventory page that differs from the controllers                      |
 | `check:permission-registry` | Permission codes outside the registry                                         |
 | `check:e2e-types`           | Type errors in the Playwright specs and their helpers                         |
 
@@ -84,6 +85,7 @@ Each script documents its allow marker for deliberate exceptions. Run the root l
 | `pnpm dev:storefront`, `pnpm dev:admin`                                                                      | Start one app with hot reload                           |
 | `pnpm start:storefront`, `pnpm start:admin`                                                                  | Serve one app's production build                        |
 | `pnpm format:check`                                                                                          | Check formatting without changing files                 |
+| `pnpm docs:routes`                                                                                           | Rewrite the API route inventory page from the code      |
 | `pnpm check:account-naming`, `pnpm check:route-authorization`                                                | Run one repository guard (both also run in `pnpm lint`) |
 | `pnpm e2e`                                                                                                   | Run the Playwright suite against a running shop         |
 | `pnpm e2e:session-rotation`                                                                                  | Run the session rotation end-to-end suite               |

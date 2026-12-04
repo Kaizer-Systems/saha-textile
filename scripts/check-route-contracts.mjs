@@ -21,11 +21,12 @@
  * On success it prints the family table, which is the categorisation deliverable: families,
  * route counts, and how many routes accept a body.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 
+import { CONTROLLER_ROOT, controllerFiles } from './api-controllers.mjs';
+
 const repositoryRoot = resolve(import.meta.dirname, '..');
-const CONTROLLER_ROOT = 'apps/api/src';
 const CONTRACTS_PACKAGE = '@saha-textile/contracts';
 
 /** Mirrors the keys of `API_TAGS` in `apps/api/src/openapi-tags.ts`, in its order. */
@@ -72,16 +73,6 @@ const fail = (message) => {
 	failures += 1;
 };
 
-function controllerFiles(directory) {
-	const found = [];
-	for (const entry of readdirSync(directory)) {
-		const path = join(directory, entry);
-		if (statSync(path).isDirectory()) found.push(...controllerFiles(path));
-		else if (path.endsWith('.controller.ts')) found.push(path);
-	}
-	return found;
-}
-
 /** Identifiers a file imports from the contracts package, including `type` imports. */
 function contractImports(text) {
 	const names = new Set();
@@ -98,7 +89,11 @@ function contractImports(text) {
 	return names;
 }
 
-const files = controllerFiles(join(repositoryRoot, CONTROLLER_ROOT));
+// Only the `*.controller.ts` files for now. The other controller files (api-controllers.mjs) are not checked yet:
+// four of them (expense-bills/expense-bills.ts, expense-bills/fee-invoices.ts, payroll/attendance-days.ts and
+// payroll/payslip-edits.ts) still validate with zod shapes declared beside the controller, 18 in all, which this
+// check refuses. Drop the filter once those shapes live in the contracts package.
+const files = controllerFiles(join(repositoryRoot, CONTROLLER_ROOT)).filter((file) => file.endsWith('.controller.ts'));
 if (files.length < 5) fail(`only ${files.length} controllers found under ${CONTROLLER_ROOT} — wrong path?`);
 
 const families = new Map(DECLARED_FAMILIES.map((name) => [name, { routes: 0, bodies: 0, controllers: 0 }]));

@@ -3,7 +3,7 @@ title: Troubleshooting Overview
 description: Common local problems and how to fix them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - docs/getting-started/local-development.md
     - scripts/secrets/pull.mjs

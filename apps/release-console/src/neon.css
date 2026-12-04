@@ -884,3 +884,68 @@ body:has(.pj-lockbox) .rc,
 		font-size: 30px;
 	}
 }
+/* ---- phone: table rows become cards (title, then a compact meta line), as in the approved phone frames ---- */
+@media (max-width: 760px) {
+	.rc-t thead {
+		display: none;
+	}
+	.rc-t,
+	.rc-t tbody,
+	.rc-t tr {
+		display: block;
+		width: 100%;
+	}
+	.rc-t tr {
+		margin: 0 0 10px;
+		padding: 12px 14px;
+		border: 1px solid var(--hud-line);
+		border-radius: 16px;
+		background: linear-gradient(180deg, rgba(22, 46, 72, 0.5), rgba(7, 16, 27, 0.85));
+	}
+	.rc-t td {
+		display: inline-block;
+		border: 0;
+		padding: 2px 10px 2px 0;
+		font: 500 12px/1.4 var(--font-mono);
+		color: var(--hud-muted);
+		vertical-align: middle;
+	}
+	.rc-t td:first-child {
+		display: block;
+		padding: 0 0 6px;
+		font: 600 14px/1.35 var(--font-body);
+		color: var(--hud-text);
+	}
+	.rc-t tbody tr:hover td {
+		background: transparent;
+	}
+}
+@media (max-width: 760px) {
+	.rc-tw {
+		border: 0;
+		background: none;
+		overflow: visible;
+		padding: 0;
+	}
+	.rc-t td {
+		display: block;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		max-width: 100%;
+		padding: 2px 0;
+	}
+	.rc-t td:empty {
+		display: none;
+	}
+}
+@media (max-width: 760px) {
+	.rc-t {
+		min-width: 0;
+		width: 100%;
+		table-layout: auto;
+	}
+	.rc-t tr {
+		box-sizing: border-box;
+		max-width: 100%;
+	}
+}

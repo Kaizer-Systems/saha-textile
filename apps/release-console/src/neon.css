@@ -551,3 +551,110 @@ body:has(.pj-lockbox) .rc,
 	align-items: center;
 	gap: 8px;
 }
+/* ---- top bar, as in the approved frames: glass pickers, one segmented environment switch ---- */
+.rc-top {
+	padding: 10px 18px;
+	gap: 12px;
+}
+.pj-switch {
+	clip-path: none;
+	border-radius: 11px;
+	border: 1px solid var(--hud-line);
+	background: rgba(255, 255, 255, 0.03);
+	padding: 7px 11px;
+	gap: 9px;
+}
+.pj-switch .rc-label {
+	font: 600 9px/1 var(--font-mono);
+	letter-spacing: 0.14em;
+	color: var(--hud-muted);
+}
+.pj-cur {
+	font: 600 13px/1 var(--font-body);
+	color: var(--hud-text);
+}
+.pj-caret {
+	color: var(--hud-muted);
+	font-size: 10px;
+}
+.rc-envs {
+	gap: 2px;
+	padding: 3px;
+	border-radius: 12px;
+	background: rgba(94, 214, 255, 0.06);
+	border: 1px solid var(--hud-line);
+}
+.rc-env-tab {
+	border: 0;
+	border-radius: 9px;
+	text-transform: none;
+	letter-spacing: 0;
+	font: 600 12px/1 var(--font-body);
+	padding: 7px 13px;
+	color: var(--hud-muted);
+	background: transparent;
+}
+.rc-env-tab[aria-selected='true'] {
+	color: #021019;
+	background: linear-gradient(135deg, var(--hud-cyan), #8de7ff);
+	box-shadow: 0 0 18px -4px var(--hud-cyan);
+}
+.rc-env-tab[aria-selected='true'] .rc-icon {
+	background: #021019 !important;
+	filter: none;
+}
+/* ---- rail cells, as in the frames: sentence-case names, count badge on the icon's corner ---- */
+.rc.rail .rc-gl b,
+.rc.rail .rc-side .rc-nav {
+	text-transform: none;
+	font: 600 10.5px/1.15 var(--font-body);
+	letter-spacing: 0;
+}
+.rc.rail .rc-gl > :not(b) {
+	top: 4px;
+	right: auto;
+	left: calc(50% + 5px);
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
+	border-radius: 8px;
+	font: 700 8.5px/15px var(--font-mono);
+	text-align: center;
+	color: #fff;
+	background: linear-gradient(135deg, #9b7bff, #ff4fd8);
+	box-shadow: 0 0 0 2px #06101b;
+}
+.rc.rail .rc-gl[aria-expanded='true']::before,
+.rc.rail .rc-side .rc-nav[aria-current='true']::before {
+	content: '';
+	position: absolute;
+	left: -6px;
+	top: 12px;
+	bottom: 12px;
+	width: 3px;
+	border-radius: 0 3px 3px 0;
+	background: linear-gradient(var(--hud-cyan), var(--hud-violet));
+	box-shadow: 0 0 10px var(--hud-cyan);
+}
+.rc.rail .rc-side .rc-nav {
+	position: relative;
+}
+.rc.rail .rc-gl b {
+	width: 100%;
+	justify-items: center;
+	justify-content: center;
+	text-align: center;
+}
+.rc.rail .rc-gl b .rc-icon {
+	margin: 0 auto;
+}
+.rc-title,
+.rc-head .rc-title {
+	text-transform: none;
+	font: 600 28px/1.1 var(--font-hud);
+	letter-spacing: 0.01em;
+}
+.rc.rail .rc-gl {
+	justify-content: center;
+	grid-template-columns: minmax(0, 1fr);
+}

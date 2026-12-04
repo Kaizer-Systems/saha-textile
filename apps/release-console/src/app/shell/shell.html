@@ -324,7 +324,7 @@
 						/>
 						} @else {
 						<rc-icon [name]="groupIcon(group)" />
-						}{{ group.label }}
+						}{{ rail() ? railName(group.label) : group.label }}
 					</b>
 					<span>{{ count(group.label) }}</span>
 				</button>

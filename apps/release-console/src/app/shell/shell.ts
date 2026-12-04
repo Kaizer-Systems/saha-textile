@@ -93,6 +93,12 @@ export function readRail(): boolean {
 		return true;
 	}
 }
+/** The rail's short name for a menu group ("Cloud · DigitalOcean" → "Cloud"); the full name stays in the opened menu. */
+export function railName(label: string): string {
+	const cut = label.indexOf(' · ');
+	const first = cut < 0 ? label : label.slice(0, cut);
+	return first === 'Governance' ? 'Govern' : first;
+}
 export function saveRail(collapsed: boolean): void {
 	try {
 		localStorage.setItem(RAIL_KEY, collapsed ? '1' : '0');
@@ -198,6 +204,7 @@ export class Shell {
 
 	/** The compact RC rail (Servers Anywhere brief, R): icons with short names; the toggle opens the full menu. */
 	protected readonly rail = signal(readRail());
+	protected readonly railName = railName;
 	protected toggleRail(): void {
 		const next = !this.rail();
 		this.rail.set(next);

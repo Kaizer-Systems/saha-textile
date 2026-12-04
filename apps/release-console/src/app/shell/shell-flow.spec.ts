@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RAIL_KEY, Shell, readRail, saveRail } from './shell';
+import { RAIL_KEY, Shell, railName, readRail, saveRail } from './shell';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -136,6 +136,13 @@ describe('the compact RC rail', () => {
 		expect(c.rail()).toBe(true);
 		expect(localStorage.getItem(RAIL_KEY)).toBe('1');
 		localStorage.removeItem(RAIL_KEY);
+	});
+
+	it('gives the rail short names and keeps the full name for the opened menu', () => {
+		expect(railName('Cloud · DigitalOcean')).toBe('Cloud');
+		expect(railName('Edge · Cloudflare')).toBe('Edge');
+		expect(railName('Governance')).toBe('Govern');
+		expect(railName('Ship')).toBe('Ship');
 	});
 
 	it('stays collapsed and keeps working when the browser refuses storage', () => {

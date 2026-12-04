@@ -153,6 +153,10 @@ such as Days · Calendar · Penalties folded to "Days". The row measures its par
 width changes (ResizeObserver) or its words change (MutationObserver), before the browser paints, so it never wraps or
 jumps. Use it for any toolbar that must stay one line; a part that never gives way needs no number.
 
+Storybook › Admin › Layout › Tool Row shows the attendance toolbar with the admin's own words, in English and বাংলা: on
+a wide card with every part on the row, then narrower, on a tablet and on a phone with More open. Its width control
+narrows the card to watch the parts fold and come back.
+
 ## Coding rules
 
 - Replace permissive `any` and unchecked casts when you move code onto shared contracts.

@@ -327,6 +327,7 @@
 								class="form-control"
 								id="location_address"
 								[disabled]="!canEdit()"
+								appTitleCase="address"
 								[ngModel]="f.address"
 								(ngModelChange)="set('address', $event)"
 							/>
@@ -359,6 +360,7 @@
 								class="form-control"
 								id="location_city"
 								[disabled]="!canEdit()"
+								appTitleCase="address"
 								[ngModel]="f.city"
 								(ngModelChange)="set('city', $event)"
 							/>

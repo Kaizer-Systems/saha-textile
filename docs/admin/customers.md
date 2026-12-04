@@ -4,7 +4,7 @@ wide: true
 description: The customer list and recycle bin, the customer page with its addresses, orders, wallet and activation, and the Customer Ledger — how staff look after shop customers.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/features/customer
     - apps/admin/src/app/features/customer-ledger

@@ -3,7 +3,7 @@ title: Counter sales
 description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice exchange return credit note counter summary cashier copy rule 46 address 269ST
 source_of_truth:
     - packages/contracts/src/counter.ts

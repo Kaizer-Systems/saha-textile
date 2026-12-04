@@ -3,7 +3,7 @@ title: General ledger
 description: The chart of accounts, vouchers and their lines, how documents post, month locks per part of the books, and document locks.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: general ledger chart of accounts voucher journal receipt payment contra reversal period lock month close document lock idempotency paise where money lands bank account gateway clearing
 source_of_truth:
     - packages/contracts/src/ledger.ts

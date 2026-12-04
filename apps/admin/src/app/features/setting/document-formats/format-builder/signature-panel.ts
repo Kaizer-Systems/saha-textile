@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { SignatureCut, type SignatureCutResult } from '@shared/ui/signature-cut/signature-cut';
 
 import { SavedSignatures } from './saved-signatures';
@@ -41,7 +42,7 @@ export const SIGNATURE_SIZES = [
 @Component({
 	selector: 'app-signature-panel',
 	templateUrl: './signature-panel.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, TranslocoModule, TitleCaseDirective],
 	// The saved signature on clear paper: squares show what is clear, as in the picker.
 	styles: `
 		.docf-sig-thumb {

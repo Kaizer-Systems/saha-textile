@@ -23,6 +23,7 @@ import { STORE_LOCATIONS_KEY, StoreLocationGateway } from '@core/stores/store-lo
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { LanguageListPipe } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -68,6 +69,7 @@ type DayGroup = FormGroup<{
 		ImageUpload,
 		LanguageSwitch,
 		Select2,
+		TitleCaseDirective,
 	],
 })
 export class FormStoreLocation {

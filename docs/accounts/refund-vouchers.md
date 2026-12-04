@@ -3,7 +3,7 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch
 source_of_truth:
     - packages/contracts/src/refund-vouchers.ts

@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff petty expense refill expense claim reimbursement 40A(3) cash limit
 source_of_truth:
     - packages/contracts/src/cash.ts

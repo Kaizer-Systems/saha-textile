@@ -40,6 +40,7 @@
 				id="address"
 				rows="3"
 				placeholder="{{ 'enter_store_address' | transloco }}"
+				appTitleCase="address"
 				formControlName="address"
 				(change)="refreshMissing()"
 			></textarea>
@@ -58,6 +59,7 @@
 				id="landmark"
 				type="text"
 				placeholder="{{ 'enter_landmark' | transloco }}"
+				appTitleCase="address"
 				formControlName="landmark"
 				(change)="refreshMissing()"
 			/>

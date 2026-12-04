@@ -29,6 +29,7 @@
 	class="form-control mb-2"
 	id="docf_sig_name"
 	maxlength="80"
+	appTitleCase
 	[ngModel]="block().signatoryName ?? ''"
 	(ngModelChange)="set('signatoryName', $event)"
 />

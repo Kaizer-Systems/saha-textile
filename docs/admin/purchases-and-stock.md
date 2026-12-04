@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -82,7 +82,7 @@ Internal numbers come from `numberCounters`, one counter per series and financia
 
 ## Settings › Shop details
 
-`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans use the same details. Names and addresses print as typed, never translated.
+`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans use the same details. Names and addresses print as saved, never translated. When a field is left, the names start each word with a capital and the address and city do too, keeping linking words such as near, opposite and the small ([Capitals in names and addresses](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses)); a supplier's names, address and city get the same.
 
 | Who                                                   | What they get                                                                                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |

@@ -14,7 +14,7 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstinProblem, gstStateName } from '@saha-textile/core-domain/company';
-import { titleCaseWords } from '@saha-textile/core-domain/title-case';
+import { addressCaseWords, titleCaseWords } from '@saha-textile/core-domain/title-case';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -435,6 +435,8 @@ export class Checkout {
 
 	/** Brief 26 B10: names and address lines start each word with a capital when left. */
 	readonly titleCase = titleCaseWords;
+	/** NC (owner, 5 Dec 2026): an address line keeps its linking words small ("near City Centre Mall"). */
+	readonly addressCase = addressCaseWords;
 
 	applyCoupon(): void {
 		const code = this.couponInput().trim().toUpperCase();

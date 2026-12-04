@@ -109,6 +109,7 @@
 								class="form-control"
 								id="co_legal"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="f.legalName"
 								(ngModelChange)="set('legalName', $event)"
 							/>
@@ -124,6 +125,7 @@
 								class="form-control"
 								id="co_trade"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="f.tradeName"
 								(ngModelChange)="set('tradeName', $event)"
 							/>
@@ -280,6 +282,7 @@
 								class="form-control"
 								id="co_prop_name"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="f.proprietor?.name ?? ''"
 								(ngModelChange)="setProprietor({ name: $event })"
 							/>
@@ -329,6 +332,7 @@
 								class="form-control"
 								[attr.aria-label]="'co_trade_name' | transloco"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="b.tradeName"
 								(ngModelChange)="patchOtherBusiness($index, { tradeName: $event })"
 							/>
@@ -449,6 +453,7 @@
 											class="form-control"
 											[attr.aria-label]="'co_partner' | transloco"
 											[disabled]="!canEdit()"
+											appTitleCase
 											[ngModel]="p.name"
 											(ngModelChange)="patchPartner(p.id, { name: $event })"
 										/>
@@ -651,6 +656,7 @@
 								class="form-control"
 								[attr.aria-label]="'co_director' | transloco"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="d.name"
 								(ngModelChange)="patchDirector(d.id, { name: $event })"
 							/>
@@ -719,6 +725,7 @@
 								class="form-control"
 								[attr.aria-label]="'co_shareholder' | transloco"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="h.name"
 								(ngModelChange)="patchShareholder(h.id, { name: $event })"
 							/>
@@ -822,6 +829,7 @@
 								class="form-control"
 								id="co_nominee"
 								[disabled]="!canEdit()"
+								appTitleCase
 								[ngModel]="f.nomineeName ?? ''"
 								(ngModelChange)="set('nomineeName', $event.trim() || null)"
 							/>

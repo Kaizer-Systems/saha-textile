@@ -4,7 +4,7 @@ wide: true
 description: How the admin's global stylesheet is built, the named colours that keep every text at WCAG AA, how dark mode is split into a colour-only file that loads only in dark mode, how a dark choice is applied before the app starts, and the checks that keep both modes readable and the same layout.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/scripts/dark-theme.mjs
     - apps/admin/scripts/build-dark-theme.mjs
@@ -101,6 +101,12 @@ Form labels and placeholders read exactly as their words are written, in sentenc
 So a word carries its own capitals in `en.json`: write "PAN", "GSTIN", "ID" and "URL" in capitals and start a label or placeholder with a capital letter. A label that is only a unit elsewhere (`pn_days`, "days") gets a word of its own for the label (`pnc_days`, "Days"). Bengali is unaffected; the Latin words it keeps ("alt", "px", the clause letter "b") are written as they should read.
 
 Everything else keeps the theme's capitals: page titles, card headers, table headers, badges, the sidebar, and a `select2`'s chosen value and option list (names in person pickers stay capitalised). The `keep-case` modifier keeps an email's case in a `select2`; on inputs its placeholder rule has nothing left to undo (listed for the end-of-project clean-up).
+
+What people type is a different matter: names and address lines get their capitals when the field is left, through the `appTitleCase` directive, not through CSS (see [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses)).
+
+## Selects inside an input group
+
+`.theme-form-2` gives every select a 10 px padding on both sides, which leaves no room for Bootstrap's arrow when the select is only as wide as its text. A select inside an `.input-group` (the calling code beside a phone number in the address form) keeps Bootstrap's own arrow room, `$form-select-indicator-padding` (`.theme-form-2 .input-group > select.form-select` in `components/_forms.scss`), so the arrow does not cover "+91". Other selects keep the theme's padding.
 
 ## Where the dark rules come from
 

@@ -17,6 +17,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import type {
 	BusinessKind,
@@ -40,7 +41,7 @@ const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {

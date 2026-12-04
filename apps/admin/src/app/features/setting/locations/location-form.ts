@@ -14,6 +14,7 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { locationProblemText } from './location-problems';
 
@@ -60,7 +61,7 @@ const blank = (): LocationWrite => ({
 
 @Component({
 	selector: 'app-location-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective],
 	templateUrl: './location-form.html',
 })
 export class LocationFormPage {

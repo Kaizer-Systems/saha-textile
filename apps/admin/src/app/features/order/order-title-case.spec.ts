@@ -22,7 +22,8 @@ import type { SavedAddressRow } from '@saha-textile/contracts';
 
 /**
  * Names and addresses start each word with a capital when left (brief 26 B10): the Indian invoice address of an
- * order abroad, at checkout and in the invoice address pop-up. The PIN code is left as typed.
+ * order abroad, at checkout and in the invoice address pop-up. The PIN code is left as typed. NC (owner, 5 Dec
+ * 2026): the street and the city keep their linking words small.
  */
 
 vi.mock('@core/geo/geo.gateway', async (original) => ({
@@ -68,11 +69,15 @@ describe('the invoice address pop-up on leaving a field (B10)', () => {
 		const box = (id: string) => fixture.nativeElement.querySelector(`#${id}`) as HTMLInputElement;
 		expect([
 			typeAndLeave(box('inv_name'), 'asha roy'),
-			typeAndLeave(box('inv_street'), '4 park street'),
+			typeAndLeave(box('inv_street'), '4 park street, behind the lake'),
 			typeAndLeave(box('inv_city'), 'kolkata'),
 			typeAndLeave(box('inv_pin'), '700016'),
-		]).toEqual(['Asha Roy', '4 Park Street', 'Kolkata', '700016']);
-		expect([popup.fullName(), popup.line1(), popup.city()]).toEqual(['Asha Roy', '4 Park Street', 'Kolkata']);
+		]).toEqual(['Asha Roy', '4 Park Street, behind the Lake', 'Kolkata', '700016']);
+		expect([popup.fullName(), popup.line1(), popup.city()]).toEqual([
+			'Asha Roy',
+			'4 Park Street, behind the Lake',
+			'Kolkata',
+		]);
 	});
 });
 
@@ -127,12 +132,12 @@ describe('the checkout’s Indian invoice address on leaving a field (B10)', () 
 		const box = (id: string) => fixture.nativeElement.querySelector(`#${id}`) as HTMLInputElement;
 		expect([
 			typeAndLeave(box('inv_ck_name'), 'kavita iyer'),
-			typeAndLeave(box('inv_ck_street'), '12 rash behari avenue'),
+			typeAndLeave(box('inv_ck_street'), '12 rash behari avenue, near the metro'),
 			typeAndLeave(box('inv_ck_city'), 'kolkata'),
-		]).toEqual(['Kavita Iyer', '12 Rash Behari Avenue', 'Kolkata']);
+		]).toEqual(['Kavita Iyer', '12 Rash Behari Avenue, near the Metro', 'Kolkata']);
 		expect(page.invoice()).toMatchObject({
 			fullName: 'Kavita Iyer',
-			line1: '12 Rash Behari Avenue',
+			line1: '12 Rash Behari Avenue, near the Metro',
 			city: 'Kolkata',
 		});
 		draft.clear();

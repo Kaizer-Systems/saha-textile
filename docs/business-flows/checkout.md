@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -52,7 +52,7 @@ The quote and Pay take a `buyer`: `{ kind: 'personal' }` (the default when `buye
 
 The refusal comes back on the path `buyer` (core `businessBuyer`). The order keeps `buyer.businessName`, `buyer.gstin` and `buyer.taxId`; the order stays a person's order (`kind: 'person'`), so nothing of the admin's business accounts (credit, zones) applies. Its tax invoice bills the business by name (core `invoiceBuyerName`), prints `GSTIN …` or `Tax ID …` under it, and a GSTIN makes the invoice a B2B row in GSTR-1.
 
-At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it.
+At the shop checkout the choice is its own step, **Buying as**, under Billing address, with Personal chosen at first. Business shows a business name (required; each word starts with a capital when the field is left) and one optional number: **GSTIN** when the billing address is in India, **Tax ID** anywhere else. Changing the billing country clears the number. The page checks the GSTIN's shape, State code and check digit as it is typed, and whether its State is the billing address's State. While any of these is wrong, or the name is empty, the message shows under the fields and Pay stays off; the page keeps pricing the order as Personal until the details can go. Going back to Personal keeps what was typed, but sends nothing of it.
 
 After the order, the shop's order page shows the business as the last row of its Delivery card ("Business: name · GSTIN …", or "· Tax ID …" abroad), and the order confirmation email has a matching "Business" row under Payment and Delivering to (`business_line`, empty for a personal order, so the row stays out).
 

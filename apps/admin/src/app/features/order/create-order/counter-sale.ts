@@ -13,6 +13,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { NoData } from '@shared/ui/no-data/no-data';
 
 import { CounterPayment, type CounterPaymentStart } from './counter-payment';
@@ -68,7 +69,7 @@ export function counterWrites(lines: readonly CounterLine[]): CounterLineWrite[]
 @Component({
 	selector: 'app-counter-sale',
 	templateUrl: './counter-sale.html',
-	imports: [TranslocoModule, FormsModule, OrderProductCard, NoData],
+	imports: [TranslocoModule, FormsModule, OrderProductCard, NoData, TitleCaseDirective],
 })
 export class CounterSale {
 	private readonly gateway = inject(CounterGateway);

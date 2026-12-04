@@ -377,7 +377,7 @@
 													id="inv_ck_street"
 													maxlength="200"
 													[placeholder]="'ord_street_placeholder' | transloco"
-													appTitleCase
+													appTitleCase="address"
 													[value]="invoice().line1"
 													(input)="setInvoice('line1', $any($event.target).value)"
 												/>
@@ -393,7 +393,7 @@
 													class="form-control"
 													id="inv_ck_city"
 													maxlength="80"
-													appTitleCase
+													appTitleCase="address"
 													[value]="invoice().city"
 													(input)="setInvoice('city', $any($event.target).value)"
 												/>

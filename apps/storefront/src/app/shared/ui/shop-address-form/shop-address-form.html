@@ -20,6 +20,7 @@
 			[value]="d.fullName"
 			(input)="set('fullName', $any($event.target).value)"
 			(blur)="capitalise('fullName')"
+			autocapitalize="words"
 		/>
 	</div>
 	<div class="col-md-6">
@@ -157,6 +158,7 @@
 			[value]="d.line1"
 			(input)="set('line1', $any($event.target).value)"
 			(blur)="capitalise('line1')"
+			autocapitalize="words"
 		/>
 	</div>
 	@if (!compact()) {
@@ -176,6 +178,7 @@
 			[value]="d.landmark"
 			(input)="set('landmark', $any($event.target).value)"
 			(blur)="capitalise('landmark')"
+			autocapitalize="words"
 		/>
 	</div>
 	}
@@ -194,6 +197,7 @@
 			[value]="d.city"
 			(input)="set('city', $any($event.target).value)"
 			(blur)="capitalise('city')"
+			autocapitalize="words"
 		/>
 	</div>
 	@if (states().length) {

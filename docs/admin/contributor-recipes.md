@@ -3,7 +3,7 @@ title: Admin Contributor Recipes
 description: Step-by-step recipes for routes, lists, forms, API actions and permissions.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/routes
     - apps/admin/src/app/features
@@ -69,7 +69,11 @@ The customer recycle bin shows the pattern. The default list hides deleted custo
 
 ## Recipe: capitalise names and addresses
 
-Put the `appTitleCase` attribute on a name or address `input`. When the field loses focus, `titleCaseWords` from `@saha-textile/core-domain/title-case` starts each word with a capital and leaves the rest as typed, then the directive fires an `input` event so reactive forms, `ngModel` and plain bindings take the new value. Leave it off PIN code, email and GSTIN fields.
+Put the `appTitleCase` attribute on the `input` or `textarea` of a person's or a business's name. When the field loses focus, `titleCaseWords` from `@saha-textile/core-domain/title-case` starts each word with a capital and leaves the rest as typed, then the directive fires an `input` event so reactive forms, `ngModel` and plain bindings take the new value.
+
+On an address line (building and street, area, landmark, city) write `appTitleCase="address"`. It runs `addressCaseWords`, which keeps the linking words (near, opposite, opp, next to, the, of and the rest of `ADDRESS_LINKING_WORDS`) small anywhere in the line: `near city centre mall` becomes `near City Centre Mall`. Every field with the directive also gets `autocapitalize="words"`, so a phone's keyboard starts each word with a capital.
+
+Leave it off PIN code, email, GSTIN and phone fields. The shop has the same directive in `apps/storefront/src/app/shared/directives/title-case.directive.ts` for its reactive forms. The list of fields that carry it is checked by `title-case-fields.spec.ts` in each app's `shared/directives`; add a new field there too.
 
 ## Recipe: add permission-aware UI
 

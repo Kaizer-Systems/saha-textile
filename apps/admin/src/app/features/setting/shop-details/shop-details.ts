@@ -13,6 +13,7 @@ import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
@@ -145,7 +146,15 @@ export function shopChangeNeedsConfirm(saved: ShopDetailsView, form: ShopForm): 
 @Component({
 	selector: 'app-shop-details-settings',
 	templateUrl: './shop-details.html',
-	imports: [FormFields, FormsModule, PageWrapper, RouterModule, ShortDateTimePipe, TranslocoModule],
+	imports: [
+		FormFields,
+		FormsModule,
+		PageWrapper,
+		RouterModule,
+		ShortDateTimePipe,
+		TranslocoModule,
+		TitleCaseDirective,
+	],
 })
 export class ShopDetailsSettings {
 	private readonly gateway = inject(StockGateway);

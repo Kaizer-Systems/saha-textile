@@ -11,6 +11,7 @@ import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 
 import type { BankAccountKind, BankAccountWrite } from '@saha-textile/contracts';
@@ -90,7 +91,7 @@ const blank = (): BankAccountWrite => ({
  */
 @Component({
 	selector: 'app-bank-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, AdvancedDropdown],
+	imports: [PageWrapper, TranslocoModule, FormsModule, AdvancedDropdown, TitleCaseDirective],
 	templateUrl: './bank-form.html',
 })
 export class BankFormPage {

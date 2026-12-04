@@ -49,6 +49,7 @@
 							id="name"
 							type="text"
 							placeholder="{{ 'enter_name' | transloco }}"
+							appTitleCase
 							formControlName="name"
 						/>
 						@if (form.controls['name'].touched && form.controls['name'].errors?.['required']) {

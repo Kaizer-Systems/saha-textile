@@ -82,6 +82,7 @@
 				maxlength="200"
 				[class.is-invalid]="!!problemOf('legalName')"
 				[readonly]="!canEdit()"
+				appTitleCase
 				[ngModel]="current.legalName"
 				(ngModelChange)="set('legalName', $event)"
 				(blur)="touch('legalName')"
@@ -103,6 +104,7 @@
 				id="shop_trade_name"
 				maxlength="200"
 				[readonly]="!canEdit()"
+				appTitleCase
 				[ngModel]="current.tradeName"
 				(ngModelChange)="set('tradeName', $event)"
 			/>
@@ -124,6 +126,7 @@
 				maxlength="400"
 				[class.is-invalid]="!!problemOf('address')"
 				[readonly]="!canEdit()"
+				appTitleCase="address"
 				[ngModel]="current.address"
 				(ngModelChange)="set('address', $event)"
 				(blur)="touch('address')"
@@ -147,6 +150,7 @@
 				maxlength="100"
 				[class.is-invalid]="!!problemOf('city')"
 				[readonly]="!canEdit()"
+				appTitleCase="address"
 				[ngModel]="current.city"
 				(ngModelChange)="set('city', $event)"
 				(blur)="touch('city')"

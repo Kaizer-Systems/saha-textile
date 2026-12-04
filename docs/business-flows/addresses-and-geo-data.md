@@ -3,10 +3,11 @@ title: Addresses and Country Data
 description: How saved addresses are checked with each country's State list, phone code and postal code, where the country data comes from, and how it is refreshed.
 status: scaffolded
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/address-book.ts
     - packages/core-domain/src/orders/address-rules.ts
+    - packages/core-domain/src/catalog/title-case.ts
     - apps/api/src/addresses/address-book.controller.ts
     - apps/api/src/addresses/address-book.service.ts
     - apps/api/src/geo/geo.controller.ts
@@ -19,7 +20,23 @@ source_of_truth:
 
 # Addresses and country data
 
-Every address form (the shop account, the admin customer page and both checkouts) checks an address against its country: the chosen country limits the State list and sets the phone code, which can still be changed for the phone only. A mobile number is required, 10 digits in India and the country's own lengths abroad. In India the PIN code fills the city and State and the State must match it when the PIN directory is loaded. Names and address lines start each word with a capital.
+Every address form (the shop account, the admin customer page and both checkouts) checks an address against its country: the chosen country limits the State list and sets the phone code, which can still be changed for the phone only. A mobile number is required, 10 digits in India and the country's own lengths abroad. In India the PIN code fills the city and State and the State must match it when the PIN directory is loaded. Names and address lines start each word with a capital when the field is left (see [Capitals in names and addresses](#capitals-in-names-and-addresses)).
+
+## Capitals in names and addresses
+
+When a person leaves a field, the form fixes the capitals of what was typed. Nothing else is rewritten: no full stop is added and no word is changed.
+
+| Field                                                      | Rule                                                                                                               | Typed                                              | Kept                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | -------------------------------------------------- |
+| A person's or a business's name                            | Each word starts with a capital; the rest of the word stays as typed (`titleCaseWords`).                           | `moulik patra`, `ronald mcDonald`                  | `Moulik Patra`, `Ronald McDonald`                  |
+| An address line: building and street, area, landmark, city | The same, except the linking words, which are written small anywhere in the line, even first (`addressCaseWords`). | `near city centre mall`, `Next To The post office` | `near City Centre Mall`, `next to the Post Office` |
+| Email, PIN code, GSTIN, phone                              | None.                                                                                                              | `asha.roy@x.test`                                  | `asha.roy@x.test`                                  |
+
+The linking words are near, opposite, opp, beside, behind, next to, in front of, of, the, and, at, by, on, in, to, from, via, after and before (`ADDRESS_LINKING_WORDS`); "next to" and "in front of" count only with spaces between their words. A word typed all in capitals (SBI, ATM, GPO), a number and Bengali or any other script stay as typed. The rule cannot tell a short form typed in small letters from an ordinary word, so `opp sbi atm` becomes `opp Sbi Atm`; typed as `opp SBI ATM`, it stays.
+
+On a phone, name and address-line fields also ask the keyboard to start each word with a capital (`autocapitalize="words"`); the address mode then puts the linking words back in small letters when the field is left.
+
+Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-safe module the shop and the admin import from `@saha-textile/core-domain/title-case`. The admin's `appTitleCase` directive (`appTitleCase="address"` for an address line) and the shop's copy of it run them on leaving a field; the shop's address form and checkout call them from their own blur handlers.
 
 ## Saved addresses
 

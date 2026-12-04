@@ -16,6 +16,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 interface Draft {
 	id: string | null;
@@ -40,7 +41,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
  */
 @Component({
 	selector: 'app-gst-registrations',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective],
 	templateUrl: './gst-registrations.html',
 })
 export class GstRegistrationsSettings {

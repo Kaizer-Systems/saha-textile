@@ -118,6 +118,7 @@
 				class="form-control"
 				id="supplier_legal_name"
 				type="text"
+				appTitleCase
 				formControlName="legalName"
 			/>
 			<p class="help-text">{{ 'supplier_legal_name_help' | transloco }}</p>
@@ -134,6 +135,7 @@
 				class="form-control"
 				id="supplier_short_name"
 				type="text"
+				appTitleCase
 				formControlName="shortName"
 			/>
 			<p class="help-text">{{ 'supplier_short_name_help' | transloco }}</p>
@@ -148,6 +150,7 @@
 				class="form-control"
 				id="supplier_line"
 				rows="2"
+				appTitleCase="address"
 				formControlName="line"
 			></textarea>
 			@if (form.controls.line.touched && form.controls.line.errors?.['required']) {
@@ -163,6 +166,7 @@
 				class="form-control"
 				id="supplier_city"
 				type="text"
+				appTitleCase="address"
 				formControlName="city"
 			/>
 		</app-form-fields>
@@ -235,6 +239,7 @@
 				class="form-control"
 				id="supplier_contact"
 				type="text"
+				appTitleCase
 				formControlName="contactName"
 			/>
 		</app-form-fields>

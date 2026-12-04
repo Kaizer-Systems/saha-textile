@@ -365,21 +365,39 @@ describe('ShopAddressForm', () => {
 	});
 });
 
-describe('names and addresses in capitals (brief 26 B10)', () => {
+describe('names and addresses in capitals (brief 26 B10, NC)', () => {
 	it('starts each word of the name and address lines with a capital when the field is left', () => {
 		const { form } = render();
 		form.draft.set({
 			...EMPTY_ADDRESS,
 			fullName: 'priya das',
 			line1: '12 lake road, salt lake',
-			landmark: "near d'souza park",
+			landmark: "behind d'souza park",
 			city: 'kolkata',
 		});
 		for (const field of ['fullName', 'line1', 'landmark', 'city'] as const) form.capitalise(field);
 		expect(form.draft()).toMatchObject({
 			fullName: 'Priya Das',
 			line1: '12 Lake Road, Salt Lake',
-			landmark: "Near D'souza Park",
+			landmark: "behind D'souza Park",
+			city: 'Kolkata',
+		});
+	});
+
+	it('NC: the address lines keep the linking words small, even first; the name keeps the names rule', () => {
+		const { form } = render();
+		form.draft.set({
+			...EMPTY_ADDRESS,
+			fullName: 'near the lake',
+			line1: 'flat 2b, 14 bose para lane, Next To The post office',
+			landmark: 'opp sbi atm',
+			city: 'kolkata',
+		});
+		for (const field of ['fullName', 'line1', 'landmark', 'city'] as const) form.capitalise(field);
+		expect(form.draft()).toMatchObject({
+			fullName: 'Near The Lake',
+			line1: 'Flat 2b, 14 Bose Para Lane, next to the Post Office',
+			landmark: 'opp Sbi Atm',
 			city: 'Kolkata',
 		});
 	});

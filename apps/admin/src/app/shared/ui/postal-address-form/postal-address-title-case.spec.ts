@@ -11,7 +11,7 @@ import { PostalAddressForm } from './postal-address-form';
 /**
  * Names and addresses start each word with a capital when left (brief 26 B10): the full name, both address lines,
  * the area and the city of the address form used at checkout and in the address books. A PIN code or a mobile
- * number is left as typed.
+ * number is left as typed. NC (owner, 5 Dec 2026): the address lines keep their linking words small, even first.
  */
 
 vi.mock('@core/geo/geo.gateway', async (original) => ({
@@ -70,17 +70,41 @@ describe('the address form’s names and lines on leaving (B10)', () => {
 			typeAndLeave('line2', 'second floor, flat b'),
 			typeAndLeave('landmark', 'near IIT gate'),
 			typeAndLeave('city', 'kolkata'),
-		]).toEqual(['Priya Das', '12 Lake Road, Salt Lake', 'Second Floor, Flat B', 'Near IIT Gate', 'Kolkata']);
+		]).toEqual(['Priya Das', '12 Lake Road, Salt Lake', 'Second Floor, Flat B', 'near IIT Gate', 'Kolkata']);
 		expect(form.draft()).toMatchObject({
 			fullName: 'Priya Das',
 			line1: '12 Lake Road, Salt Lake',
 			line2: 'Second Floor, Flat B',
-			landmark: 'Near IIT Gate',
+			landmark: 'near IIT Gate',
 			city: 'Kolkata',
 		});
 		// The rest of each word stays as typed.
 		expect(typeAndLeave('name', 'ronald mcDonald')).toBe('Ronald McDonald');
 		expect(form.draft().fullName).toBe('Ronald McDonald');
+	});
+
+	it('NC: keeps the linking words of the address lines small, even first, and the name keeps the names rule', () => {
+		const { form, field, typeAndLeave } = addressForm();
+		expect([
+			typeAndLeave('name', 'near the lake'),
+			typeAndLeave('line1', 'flat 2b, 14 bose para lane, next to the post office'),
+			typeAndLeave('line2', 'Behind gariahat market'),
+			typeAndLeave('landmark', 'opp sbi atm'),
+			typeAndLeave('city', 'kolkata'),
+		]).toEqual([
+			'Near The Lake',
+			'Flat 2b, 14 Bose Para Lane, next to the Post Office',
+			'behind Gariahat Market',
+			'opp Sbi Atm',
+			'Kolkata',
+		]);
+		expect(form.draft()).toMatchObject({ line2: 'behind Gariahat Market', landmark: 'opp Sbi Atm' });
+		// A phone's keyboard starts each word with a capital in these fields, and in no other.
+		expect(
+			['name', 'line1', 'line2', 'landmark', 'city', 'postal', 'mobile'].map((suffix) =>
+				field(suffix).getAttribute('autocapitalize'),
+			),
+		).toEqual(['words', 'words', 'words', 'words', 'words', null, null]);
 	});
 
 	it('leaves the PIN code and the mobile number as typed', () => {

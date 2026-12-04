@@ -155,7 +155,7 @@
 			maxlength="200"
 			autocomplete="off"
 			[id]="id + '_line1'"
-			appTitleCase
+			appTitleCase="address"
 			[value]="d.line1"
 			(input)="set('line1', $any($event.target).value)"
 		/>
@@ -174,7 +174,7 @@
 			maxlength="200"
 			autocomplete="off"
 			[id]="id + '_line2'"
-			appTitleCase
+			appTitleCase="address"
 			[value]="d.line2"
 			(input)="set('line2', $any($event.target).value)"
 		/>
@@ -192,7 +192,7 @@
 			maxlength="120"
 			autocomplete="off"
 			[id]="id + '_landmark'"
-			appTitleCase
+			appTitleCase="address"
 			[value]="d.landmark"
 			(input)="set('landmark', $any($event.target).value)"
 		/>
@@ -210,7 +210,7 @@
 			maxlength="80"
 			autocomplete="off"
 			[id]="id + '_city'"
-			appTitleCase
+			appTitleCase="address"
 			[value]="d.city"
 			(input)="set('city', $any($event.target).value)"
 		/>

@@ -19,6 +19,7 @@ import { FormCustomer } from './form-customer';
 /**
  * Names and addresses start each word with a capital when left (brief 26 B10), on the customer form: the
  * customer's name, and the name, lines and city of the theme's add-address pop-up. The email is left as typed.
+ * NC (owner, 5 Dec 2026): the address lines and the city keep their linking words small.
  */
 
 vi.mock('@tanstack/angular-query-experimental', async (original) => ({
@@ -107,14 +108,14 @@ describe('the customer form on leaving a field (B10)', () => {
 		const field = (id: string) => document.querySelector(`.cust-test-modal #${id}`) as HTMLInputElement;
 		expect([
 			typeAndLeave(field('address_fullName'), 'asha roy'),
-			typeAndLeave(field('address_line1'), '4 park street'),
+			typeAndLeave(field('address_line1'), '4 park street, next to the post office'),
 			typeAndLeave(field('address_line2'), 'second floor, flat b'),
 			typeAndLeave(field('address_city'), 'kolkata'),
 			typeAndLeave(field('address_postalCode'), '700016'),
-		]).toEqual(['Asha Roy', '4 Park Street', 'Second Floor, Flat B', 'Kolkata', '700016']);
+		]).toEqual(['Asha Roy', '4 Park Street, next to the Post Office', 'Second Floor, Flat B', 'Kolkata', '700016']);
 		expect(page.addressForm.value).toMatchObject({
 			fullName: 'Asha Roy',
-			line1: '4 Park Street',
+			line1: '4 Park Street, next to the Post Office',
 			line2: 'Second Floor, Flat B',
 			city: 'Kolkata',
 			postalCode: '700016',

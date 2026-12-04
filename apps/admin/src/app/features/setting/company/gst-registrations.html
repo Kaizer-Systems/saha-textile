@@ -105,6 +105,7 @@
 					<input
 						class="form-control"
 						id="gst_legal"
+						appTitleCase
 						[ngModel]="current.legalName"
 						(ngModelChange)="patch({ legalName: $event })"
 					/>
@@ -119,6 +120,7 @@
 					<input
 						class="form-control"
 						id="gst_trade"
+						appTitleCase
 						[ngModel]="current.tradeName"
 						(ngModelChange)="patch({ tradeName: $event })"
 					/>

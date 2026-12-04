@@ -18,7 +18,7 @@ import { BusinessForm } from './business-form';
 /**
  * Names and addresses start each word with a capital when left (brief 26 B10), on the business form: the legal
  * name, the trade name, each contact’s name, the billing address line and its city. The PIN code and a contact’s
- * email are left as typed.
+ * email are left as typed. NC (owner, 5 Dec 2026): the address line and the city keep their linking words small.
  */
 
 function businessForm() {
@@ -65,12 +65,12 @@ describe('the business form on leaving a field (B10)', () => {
 			fixture.nativeElement.querySelector(`input[formControlName="${name}"]`) as HTMLInputElement;
 		expect([
 			typeAndLeave(control('legalName'), 'bose textiles pvt ltd'),
-			typeAndLeave(control('line'), '22 b.b. ganguly street'),
+			typeAndLeave(control('line'), '22 b.b. ganguly street, opposite the bank'),
 			typeAndLeave(control('city'), 'kolkata'),
-		]).toEqual(['Bose Textiles Pvt Ltd', '22 B.B. Ganguly Street', 'Kolkata']);
+		]).toEqual(['Bose Textiles Pvt Ltd', '22 B.B. Ganguly Street, opposite the Bank', 'Kolkata']);
 		expect(page.form.getRawValue()).toMatchObject({
 			legalName: 'Bose Textiles Pvt Ltd',
-			line: '22 B.B. Ganguly Street',
+			line: '22 B.B. Ganguly Street, opposite the Bank',
 			city: 'Kolkata',
 		});
 		expect(typeAndLeave(control('legalName'), 'IIT kharagpur traders')).toBe('IIT Kharagpur Traders');

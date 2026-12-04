@@ -19,6 +19,7 @@ import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } f
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -57,6 +58,7 @@ const PASSWORD_MIN_LENGTH = 12;
 		DatePipe,
 		PinPad,
 		ConfirmationModal,
+		TitleCaseDirective,
 	],
 })
 export class Account {

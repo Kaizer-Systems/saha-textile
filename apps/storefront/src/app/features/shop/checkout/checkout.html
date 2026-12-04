@@ -274,8 +274,9 @@
 														[attr.aria-invalid]="businessProblem() ? true : null"
 														[attr.aria-describedby]="businessProblem() ? 'chk_business_problem' : null"
 														[value]="businessName()"
+														autocapitalize="words"
 														(input)="businessName.set($any($event.target).value)"
-														(blur)="businessNameLeft.set(true)"
+														(blur)="businessName.set(titleCase($any($event.target).value)); businessNameLeft.set(true)"
 													/>
 												</div>
 												<div class="col-md-6">
@@ -355,6 +356,7 @@
 														id="chk_india_name"
 														maxlength="120"
 														[value]="india().fullName"
+														autocapitalize="words"
 														(input)="setIndia('fullName', $any($event.target).value)"
 														(blur)="setIndia('fullName', titleCase($any($event.target).value))"
 													/>
@@ -371,8 +373,9 @@
 														id="chk_india_street"
 														maxlength="200"
 														[value]="india().line1"
+														autocapitalize="words"
 														(input)="setIndia('line1', $any($event.target).value)"
-														(blur)="setIndia('line1', titleCase($any($event.target).value))"
+														(blur)="setIndia('line1', addressCase($any($event.target).value))"
 													/>
 												</div>
 												<div class="col-md-4">
@@ -387,8 +390,9 @@
 														id="chk_india_city"
 														maxlength="80"
 														[value]="india().city"
+														autocapitalize="words"
 														(input)="setIndia('city', $any($event.target).value)"
-														(blur)="setIndia('city', titleCase($any($event.target).value))"
+														(blur)="setIndia('city', addressCase($any($event.target).value))"
 													/>
 												</div>
 												<div class="col-md-4">

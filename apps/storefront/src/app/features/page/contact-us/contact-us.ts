@@ -17,6 +17,7 @@ import { injectBrandQuery } from '@data-access/queries/brand.queries';
 import { injectStoreLocationsQuery } from '@data-access/queries/store-location.queries';
 import { ContactMessageService } from '@data-access/services/contact-message.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { ContactSentModal } from '@shared/ui/modal/contact-sent-modal/contact-sent-modal';
@@ -42,7 +43,7 @@ const DAY_NAMES: Readonly<Record<StoreDayHours['day'], string>> = {
 	selector: 'app-contact-us',
 	templateUrl: './contact-us.html',
 	styleUrls: ['./contact-us.scss'],
-	imports: [Breadcrumb, ReactiveFormsModule, Button, TranslocoModule, NgbCarousel, NgbSlide],
+	imports: [Breadcrumb, ReactiveFormsModule, Button, TranslocoModule, NgbCarousel, NgbSlide, TitleCaseDirective],
 })
 export class ContactUs {
 	private formBuilder = inject(FormBuilder);

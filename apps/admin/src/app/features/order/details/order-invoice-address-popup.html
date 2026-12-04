@@ -42,7 +42,7 @@
 				id="inv_street"
 				maxlength="200"
 				autocomplete="off"
-				appTitleCase
+				appTitleCase="address"
 				[ngModel]="line1()"
 				(ngModelChange)="line1.set($event)"
 			/>
@@ -59,7 +59,7 @@
 				id="inv_city"
 				maxlength="80"
 				autocomplete="off"
-				appTitleCase
+				appTitleCase="address"
 				[ngModel]="city()"
 				(ngModelChange)="city.set($event)"
 			/>

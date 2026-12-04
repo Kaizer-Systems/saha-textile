@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { titleCaseWords } from '@saha-textile/core-domain/title-case';
+import { addressCaseWords, titleCaseWords } from '@saha-textile/core-domain/title-case';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
@@ -193,9 +193,13 @@ export class ShopAddressForm {
 		this.draft.update((d) => ({ ...d, [field]: value }));
 	}
 
-	/** Brief 26 B10: a name or address field starts each word with a capital when it is left. */
+	/**
+	 * Brief 26 B10: a name or address field starts each word with a capital when it is left. NC (owner, 5 Dec 2026): the
+	 * address lines keep their linking words small ("near City Centre Mall"); the name keeps B10.
+	 */
 	capitalise(field: 'fullName' | 'line1' | 'landmark' | 'city'): void {
-		this.draft.update((d) => ({ ...d, [field]: titleCaseWords(String(d[field] ?? '')) }));
+		const rule = field === 'fullName' ? titleCaseWords : addressCaseWords;
+		this.draft.update((d) => ({ ...d, [field]: rule(d[field]) }));
 	}
 
 	/** A new country brings its own phone code and State list; the old State no longer applies. */

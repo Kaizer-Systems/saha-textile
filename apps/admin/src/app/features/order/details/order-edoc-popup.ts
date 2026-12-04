@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { indiaToday } from './order-status-popup';
 
@@ -26,7 +27,7 @@ const indiaDayEnd = (day: string): string => new Date(`${day}T23:59:59+05:30`).t
 @Component({
 	selector: 'app-order-edoc-popup',
 	templateUrl: './order-edoc-popup.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, TranslocoModule, TitleCaseDirective],
 })
 export class OrderEDocPopup {
 	readonly modal = inject(NgbActiveModal);

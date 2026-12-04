@@ -247,6 +247,7 @@
 					class="form-control mb-3"
 					id="counter_name"
 					maxlength="120"
+					appTitleCase
 					[ngModel]="name()"
 					(ngModelChange)="name.set($event)"
 				/>
@@ -261,6 +262,7 @@
 					id="counter_address"
 					maxlength="500"
 					[class.is-invalid]="addressNeeded() && !address().trim()"
+					appTitleCase="address"
 					[ngModel]="address()"
 					(ngModelChange)="address.set($event)"
 				/>

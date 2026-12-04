@@ -9,6 +9,7 @@ import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { AuthStore } from '@core/state/auth.store';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { QuestionsAnswersService } from '@data-access/services/questions-answers.service';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 
 import { Button } from '../../button/button';
@@ -18,7 +19,7 @@ import { Button } from '../../button/button';
 	templateUrl: './question-modal.html',
 	styleUrls: ['./question-modal.scss'],
 	providers: [CurrencySymbolPipe],
-	imports: [Button, ReactiveFormsModule, FormsModule, TranslocoModule, CurrencySymbolPipe],
+	imports: [Button, ReactiveFormsModule, FormsModule, TranslocoModule, CurrencySymbolPipe, TitleCaseDirective],
 })
 export class QuestionModal {
 	private modalService = inject(NgbModal);

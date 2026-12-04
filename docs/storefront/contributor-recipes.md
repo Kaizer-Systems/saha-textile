@@ -3,7 +3,7 @@ title: Storefront Contributor Recipes
 description: Step-by-step recipes for routes, server queries, client state, translations and server-safe UI.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app/pages
     - apps/storefront/src/app/features
@@ -101,6 +101,13 @@ If classic NgRx is justified:
 5. Run `pnpm check:i18n-parity`.
 
 Catalogue option, add-on, attribute, taxonomy and measurement labels are data. Render those values directly, and do not create Transloco keys for them.
+
+## Recipe: capitalise a name or an address line
+
+1. On a reactive form's `input` of a person's or a business's name, put `appTitleCase` (`shared/directives/title-case.directive.ts`); on an address line (street, landmark, city) put `appTitleCase="address"`, which keeps linking words such as near, opposite and the small.
+2. The shop's address form and checkout call `titleCaseWords` and `addressCaseWords` from `@saha-textile/core-domain/title-case` in their own blur handlers instead; their fields carry `autocapitalize="words"` by hand.
+3. Leave it off email, PIN code, GSTIN and phone fields.
+4. Add the field to `shared/directives/title-case-fields.spec.ts`. The rules are described in [Addresses and country data](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses).
 
 ## Recipe: render a repeated collection
 

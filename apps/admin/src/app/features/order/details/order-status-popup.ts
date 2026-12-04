@@ -12,6 +12,7 @@ import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-o
 import { money } from '@core/orders/order-format';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
 import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 import { SetOffChoice } from '../../accounts/set-off-choice';
@@ -60,7 +61,7 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule, SetOffChoice],
+	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);

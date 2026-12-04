@@ -15,6 +15,7 @@ import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { Supplier, SupplierGstinCheck, SupplierKind, SupplierWrite } from '@saha-textile/contracts';
@@ -81,7 +82,7 @@ export function gstinVerdict(value: string, check: SupplierGstinCheck | 'failed'
 @Component({
 	selector: 'app-supplier-form',
 	templateUrl: './supplier-form.html',
-	imports: [FormFields, PageWrapper, ReactiveFormsModule, RouterModule, TranslocoModule],
+	imports: [FormFields, PageWrapper, ReactiveFormsModule, RouterModule, TranslocoModule, TitleCaseDirective],
 })
 export class SupplierForm {
 	private readonly route = inject(ActivatedRoute);

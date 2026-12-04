@@ -13,6 +13,7 @@ import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { refusalCode } from '@core/auth/refusal-code';
 import { ResendCountdown } from '@core/auth/resend-countdown';
 import { AuthStore } from '@core/state/auth.store';
+import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
@@ -97,7 +98,17 @@ function splitPhone(e164: string): { country_code: string; phone: string } {
 	selector: 'app-register',
 	templateUrl: './register.html',
 	styleUrls: ['./register.scss'],
-	imports: [Breadcrumb, ReactiveFormsModule, Select2, Button, RouterLink, TranslocoModule, NgbTooltip, SocialSignIn],
+	imports: [
+		Breadcrumb,
+		ReactiveFormsModule,
+		Select2,
+		Button,
+		RouterLink,
+		TranslocoModule,
+		NgbTooltip,
+		SocialSignIn,
+		TitleCaseDirective,
+	],
 })
 export class Register {
 	private authStore = inject(AuthStore);

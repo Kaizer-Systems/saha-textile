@@ -236,6 +236,28 @@ describe('the side panel', () => {
 		expect(side.splits[3]?.parts.map((part) => part.colour)).toEqual([t.s[0], t.s[1], t.ghost]);
 	});
 
+	it('puts বাংলা first in the language split, whichever has more customers', () => {
+		const side = sideOf(
+			t,
+			w,
+			'en',
+			{
+				...tile('MH'),
+				place: place({
+					languages: [
+						{ code: 'en', customers: 9 },
+						{ code: 'bn', customers: 1 },
+					],
+				}),
+			},
+			[],
+		);
+		expect(side.splits[2]?.parts.map((part) => [part.text, part.colour])).toEqual([
+			['বাংলা 10%', t.s[4]],
+			['English 90%', t.s[0]],
+		]);
+	});
+
 	it('opens the countries on the Abroad tile', () => {
 		const side = sideOf(t, w, 'en', tile('abroad'), answer().countries);
 		expect(side.countries).toEqual([

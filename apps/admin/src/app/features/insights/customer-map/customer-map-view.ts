@@ -275,6 +275,11 @@ export function sideOf(
 	const place = tile.place;
 	const all = place.customers;
 	const slot = (index: number) => t.s[index] as string;
+	// বাংলা first, then the others as the answer orders them: the split reads the same way on every tile.
+	const languages = [
+		...place.languages.filter((language) => language.code === CMAP_LANGUAGE),
+		...place.languages.filter((language) => language.code !== CMAP_LANGUAGE),
+	];
 	return {
 		key: tile.key,
 		name: tile.name,
@@ -300,7 +305,7 @@ export function sideOf(
 				key: 'language',
 				label: w('ins_cmap_split_language'),
 				parts: kept(
-					place.languages.map((language, index) =>
+					languages.map((language, index) =>
 						part(
 							language.code,
 							languageName(language.code),

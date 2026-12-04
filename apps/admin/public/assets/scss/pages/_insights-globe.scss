@@ -6,6 +6,7 @@
  */
 .ins-globe-atlas {
 	--ins-globe-canvas: #0b1220;
+	--ins-globe-surface: #111a2c;
 	--ins-globe-ocean: #0b1830;
 	--ins-globe-ocean-hi: #15305a;
 	--ins-globe-land: #1f3150;
@@ -43,6 +44,7 @@
 	touch-action: pan-y;
 	user-select: none;
 	color: var(--ins-globe-ink);
+	line-height: 1.55;
 	background:
 		radial-gradient(1px 1px at 24px 36px, rgba(207, 227, 255, 0.5), transparent 60%),
 		radial-gradient(1px 1px at 118px 92px, rgba(207, 227, 255, 0.35), transparent 60%),
@@ -231,10 +233,14 @@
 	z-index: 4;
 }
 .ins-globe-back {
+	padding: 4px 10px;
 	border: 1px solid var(--ins-globe-line);
-	background: color-mix(in srgb, var(--ins-globe-canvas) 86%, transparent);
+	border-radius: 7px;
+	background: var(--ins-globe-surface);
 	color: var(--ins-globe-ink);
+	font-size: 0.76rem;
 	font-weight: 600;
+	line-height: 1.55;
 }
 .ins-globe-back:hover,
 .ins-globe-back:focus-visible {
@@ -247,7 +253,7 @@
 .ins-globe-crumbs {
 	font-size: 12.5px;
 	color: var(--ins-globe-muted);
-	background: color-mix(in srgb, var(--ins-globe-canvas) 86%, transparent);
+	background: color-mix(in srgb, var(--ins-globe-surface) 86%, transparent);
 	border: 1px solid var(--ins-globe-line);
 	border-radius: 999px;
 	padding: 3px 11px;
@@ -258,6 +264,7 @@
 	padding: 0;
 	display: flex;
 	flex-wrap: wrap;
+	gap: 2px 0;
 }
 .ins-globe-crumbs li + li::before {
 	content: '›';
@@ -280,6 +287,9 @@
 	position: absolute;
 	right: 12px;
 	bottom: 9px;
+	display: grid;
+	justify-items: end;
+	gap: 1px;
 	max-width: calc(100% - 130px);
 	font-size: 11.5px;
 	color: var(--ins-globe-muted);

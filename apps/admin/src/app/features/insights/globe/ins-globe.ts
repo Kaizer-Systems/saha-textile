@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { asapScheduler, filter, observeOn } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { InsightsGlobeGateway } from '@core/insights/insights-globe.gateway';
@@ -44,14 +45,30 @@ export class InsGlobe {
 	readonly preset = signal<GlobePreset>('last_30_days');
 	readonly custom = signal<{ from: string; to: string } | null>(null);
 	readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
+	/**
+	 * Fires when a language file has loaded: the globe's words are written in code, and a first visit may draw
+	 * the card before the file arrives. After the current render, since a file can load while a template is drawn.
+	 */
+	private readonly loaded = toSignal(
+		this.transloco.events$.pipe(
+			filter((event) => event.type === 'translationLoadSuccess'),
+			observeOn(asapScheduler),
+		),
+	);
+	/** The page's language, anew whenever its words arrive. */
+	private readonly wordsIn = computed(() => ({ lang: this.lang(), loaded: this.loaded() }));
 
 	private readonly words = (key: string, values?: Record<string, unknown>) => this.transloco.translate(key, values);
-	readonly labels = computed(() => {
-		this.lang();
-		return globeLabels(this.words);
-	});
+	/** New words only when they read differently: a file that changes nothing never rebuilds the globe. */
+	readonly labels = computed(
+		() => {
+			this.wordsIn();
+			return globeLabels(this.words);
+		},
+		{ equal: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+	);
 	readonly format = computed(() => {
-		this.lang();
+		this.labels();
 		return globeFormat(this.words);
 	});
 	readonly maps = mapFiles(runtimeConfig.mapsUrl);
@@ -66,6 +83,7 @@ export class InsGlobe {
 	});
 
 	readonly range = computed<AtlasRange>(() => {
+		this.labels();
 		const query = this.query();
 		const custom = this.custom();
 		const label =

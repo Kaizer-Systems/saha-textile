@@ -60,15 +60,15 @@ export function globeLabels(w: Words): AtlasLabels {
 	};
 }
 
-const INDIA_TIME = new Intl.DateTimeFormat('en-GB', {
+/** The day in India, as `2026-12-02`. */
+const INDIA_DAY = new Intl.DateTimeFormat('en-CA', {
 	timeZone: 'Asia/Kolkata',
 	year: 'numeric',
 	month: '2-digit',
 	day: '2-digit',
-	hour: '2-digit',
-	minute: '2-digit',
-	hourCycle: 'h23',
 });
+/** The time in India, as the brief writes it: `10:25 pm`. */
+const INDIA_CLOCK = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
 
 /** Numbers in Indian grouping, rupees whole, days and times in India's time with English digits. */
 export function globeFormat(w: Words): AtlasFormat {
@@ -77,10 +77,8 @@ export function globeFormat(w: Words): AtlasFormat {
 		count,
 		amount: inr,
 		day,
-		when: (iso) => {
-			const part = Object.fromEntries(INDIA_TIME.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
-			return `${day(`${part['year']}-${part['month']}-${part['day']}`)}, ${part['hour']}:${part['minute']}`;
-		},
+		// `2 Dec, 10:25 pm`: the day without its year, and the time in India.
+		when: (iso) => `${dayLabel(INDIA_DAY.format(new Date(iso)), w)}, ${INDIA_CLOCK.format(new Date(iso))}`,
 	};
 }
 

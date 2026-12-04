@@ -343,7 +343,7 @@ export class OrderAtlas {
 		this.leaders.setAttribute('class', 'ins-globe-leaders');
 		this.leaders.setAttribute('aria-hidden', 'true');
 		this.nav = el('div', 'ins-globe-nav');
-		this.backBtn = el('button', 'btn btn-sm ins-globe-back', L.back);
+		this.backBtn = el('button', 'btn ins-globe-back', L.back);
 		this.backBtn.type = 'button';
 		this.backBtn.hidden = true;
 		this.backBtn.addEventListener('click', () => void this.back());

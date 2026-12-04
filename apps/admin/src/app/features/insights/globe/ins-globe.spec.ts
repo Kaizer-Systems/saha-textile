@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { InsightsGlobeGateway } from '@core/insights/insights-globe.gateway';
@@ -17,7 +17,10 @@ const place = (key: string): AtlasPlace => ({ key, count: 1, level: 'country', n
 
 function render() {
 	const gateway = {
-		places: vi.fn(async (_params: Record<string, unknown>) => ({ range: { from: '2026-10-01', to: '2026-12-02' }, places: [] })),
+		places: vi.fn(async (_params: Record<string, unknown>) => ({
+			range: { from: '2026-10-01', to: '2026-12-02' },
+			places: [],
+		})),
 		orders: vi.fn(async () => ({
 			range: { from: '2026-10-01', to: '2026-12-02' },
 			total: 1,
@@ -38,10 +41,14 @@ function render() {
 		key === 'ord_status_unknown' ? key : params ? `${key}(${Object.values(params).join(',')})` : `«${key}»`,
 	);
 	const navigate = vi.fn(async () => true);
+	const events$ = new Subject<{ type: string }>();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: InsightsGlobeGateway, useValue: gateway },
-			{ provide: TranslocoService, useValue: { translate, langChanges$: of('en'), getActiveLang: () => 'en' } },
+			{
+				provide: TranslocoService,
+				useValue: { translate, langChanges$: of('en'), getActiveLang: () => 'en', events$ },
+			},
 			{ provide: Router, useValue: { navigate } },
 		],
 	});
@@ -56,10 +63,36 @@ function render() {
 		channel: 'shop',
 	});
 	fixture.detectChanges();
-	return { card: fixture.componentInstance, gateway, navigate };
+	return { card: fixture.componentInstance, gateway, navigate, translate, events$ };
 }
 
 describe('InsGlobe', () => {
+	it('writes its words again once the language file has loaded (a first visit draws before it arrives)', async () => {
+		const { card, translate, events$ } = render();
+		const before = { labels: card.labels(), format: card.format(), range: card.range() };
+		expect(before.labels.world).toBe('«ins_globe_world»');
+		translate.mockImplementation((key: string) =>
+			key === 'ins_globe_world' ? 'World' : key === 'ins_preset_last_30_days' ? 'Last 30 days' : key,
+		);
+		// Another event, such as a load starting, changes nothing.
+		events$.next({ type: 'translationLoadStart' });
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(card.labels()).toBe(before.labels);
+		events$.next({ type: 'translationLoadSuccess' });
+		await new Promise((resolve) => setTimeout(resolve));
+		const after = card.labels();
+		expect(after).not.toBe(before.labels);
+		expect(after.world).toBe('World');
+		expect(card.format()).not.toBe(before.format);
+		expect(card.range().label).toBe('Last 30 days');
+		// A later file that changes none of its words (another part of the admin loading) keeps the globe as it is.
+		const format = card.format();
+		events$.next({ type: 'translationLoadSuccess' });
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(card.labels()).toBe(after);
+		expect(card.format()).toBe(format);
+	});
+
 	it('reads with its own dates and the page filters, and names the dates for the legend', async () => {
 		const { card, gateway } = render();
 		expect(card.labels().world).toBe('«ins_globe_world»');

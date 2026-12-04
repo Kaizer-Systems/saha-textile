@@ -33,7 +33,8 @@ describe('globeFormat', () => {
 		expect(format.count(123456)).toBe('1,23,456');
 		expect(format.amount(7620.4)).toBe('₹7,620');
 		expect(format.day('2026-12-02')).toBe('2 Dec 2026');
-		expect(format.when('2026-12-01T20:05:00.000Z')).toBe('2 Dec 2026, 01:35');
+		expect(format.when('2026-12-01T20:05:00.000Z')).toBe('2 Dec, 1:35 am');
+		expect(format.when('2026-12-02T16:55:00.000Z')).toBe('2 Dec, 10:25 pm');
 	});
 });
 

@@ -658,3 +658,89 @@ body:has(.pj-lockbox) .rc,
 	justify-content: center;
 	grid-template-columns: minmax(0, 1fr);
 }
+/* ---- step 3: the kit's exact component values (approved carousels, kit CSS in redesign.html) on the console's classes ---- */
+.rc-panel {
+	background: linear-gradient(180deg, rgba(22, 46, 72, 0.62), rgba(7, 16, 27, 0.8));
+	border: 1px solid var(--hud-line);
+	border-radius: 16px;
+	padding: 16px 18px;
+	gap: 12px;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.04),
+		0 18px 40px -30px rgba(94, 214, 255, 0.7);
+}
+.rc-ph {
+	font: 600 11px/1 var(--font-hud);
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: var(--hud-cyan);
+}
+.rc-tabs {
+	display: inline-flex;
+	gap: 3px;
+	padding: 3px;
+	border-radius: 13px;
+	background: rgba(94, 214, 255, 0.055);
+	border: 1px solid var(--hud-line);
+}
+.rc-tabs > * {
+	padding: 8px 14px;
+	border-radius: 10px;
+	font: 600 12.5px/1 var(--font-body);
+	color: var(--hud-muted);
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	text-shadow: none;
+}
+.rc-tabs [aria-selected='true'],
+.rc-tabs .on {
+	background: linear-gradient(135deg, rgba(94, 214, 255, 0.24), rgba(155, 123, 255, 0.18));
+	color: var(--hud-text);
+	box-shadow:
+		inset 0 0 0 1px rgba(94, 214, 255, 0.42),
+		0 8px 20px -12px var(--hud-cyan);
+	text-shadow: none;
+}
+.rc-btn {
+	padding: 10px 15px;
+	border-radius: 11px;
+	font: 600 12.5px/1 var(--font-body);
+	border: 1px solid rgba(94, 214, 255, 0.45);
+	color: var(--hud-cyan);
+	background: rgba(94, 214, 255, 0.07);
+}
+.rc-pill,
+.rc-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 10px;
+	border-radius: 999px;
+	font: 600 11px/1 var(--font-mono);
+	border: 1px solid currentColor;
+}
+.rc-t th {
+	font: 600 9.5px/1 var(--font-mono);
+	letter-spacing: 0.12em;
+	padding: 10px 12px;
+	background: transparent;
+}
+.rc-t td {
+	padding: 14px 12px;
+	font: 500 13px/1.4 var(--font-body);
+	border-bottom: 1px solid rgba(94, 214, 255, 0.07);
+}
+.rc-stat {
+	border-radius: 16px;
+	padding: 16px 18px;
+}
+.rc-stat b {
+	font: 600 34px/1 var(--font-hud);
+}
+.rc-stat small {
+	font: 600 10px/1 var(--font-mono);
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--hud-muted);
+}

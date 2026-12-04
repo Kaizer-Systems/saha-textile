@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Shell } from './shell';
+import { RAIL_KEY, Shell, readRail, saveRail } from './shell';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -68,6 +68,8 @@ interface ShellView {
 	closeMenus(e: MouseEvent): void;
 	toggleProject(e: Event): void;
 	toggleRepo(e: Event): void;
+	rail: () => boolean;
+	toggleRail(): void;
 }
 
 function make() {
@@ -120,6 +122,35 @@ function make() {
 }
 const key = (k: string, over: object = {}) =>
 	({ key: k, preventDefault: vi.fn(), ...over }) as unknown as KeyboardEvent;
+
+describe('the compact RC rail', () => {
+	it('starts collapsed, opens and closes with its toggle, and remembers the choice', () => {
+		localStorage.removeItem(RAIL_KEY);
+		const { c } = make();
+		expect(c.rail()).toBe(true);
+		c.toggleRail();
+		expect(c.rail()).toBe(false);
+		expect(localStorage.getItem(RAIL_KEY)).toBe('0');
+		expect(readRail()).toBe(false);
+		c.toggleRail();
+		expect(c.rail()).toBe(true);
+		expect(localStorage.getItem(RAIL_KEY)).toBe('1');
+		localStorage.removeItem(RAIL_KEY);
+	});
+
+	it('stays collapsed and keeps working when the browser refuses storage', () => {
+		const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+			throw new Error('denied');
+		});
+		const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+			throw new Error('denied');
+		});
+		expect(readRail()).toBe(true);
+		expect(() => saveRail(false)).not.toThrow();
+		get.mockRestore();
+		set.mockRestore();
+	});
+});
 
 describe('the shell at repository level', () => {
 	it('moves the chosen environment to one the repository has', () => {

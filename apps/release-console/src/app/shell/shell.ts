@@ -84,6 +84,23 @@ const PAGE_WORDS: Record<string, string[]> = {
 	environments: ['staging', 'production', 'local'],
 };
 
+/** Where the browser remembers the rail choice; collapsed (the compact RC rail) unless the owner opened it. */
+export const RAIL_KEY = 'rc-rail';
+export function readRail(): boolean {
+	try {
+		return localStorage.getItem(RAIL_KEY) !== '0';
+	} catch {
+		return true;
+	}
+}
+export function saveRail(collapsed: boolean): void {
+	try {
+		localStorage.setItem(RAIL_KEY, collapsed ? '1' : '0');
+	} catch {
+		// Private windows can refuse storage; the rail still works for this visit.
+	}
+}
+
 @Component({
 	selector: 'rc-shell',
 	imports: [RouterOutlet, NgTemplateOutlet, Icon, VendorLogo, ConfirmHost, LoadOverlay, VersionBanner],
@@ -179,6 +196,13 @@ export class Shell {
 	protected readonly screenIcon = screenIcon;
 	private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
 
+	/** The compact RC rail (Servers Anywhere brief, R): icons with short names; the toggle opens the full menu. */
+	protected readonly rail = signal(readRail());
+	protected toggleRail(): void {
+		const next = !this.rail();
+		this.rail.set(next);
+		saveRail(next);
+	}
 	protected readonly projectOpen = signal(false);
 	protected readonly repoOpen = signal(false);
 	protected readonly query = signal('');

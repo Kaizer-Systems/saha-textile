@@ -1,4 +1,7 @@
-<div class="rc">
+<div
+	class="rc"
+	[class.rail]="rail()"
+>
 	<rc-load-overlay
 		#boot
 		loader="boot"
@@ -13,7 +16,7 @@
 				class="rc-logo"
 				aria-hidden="true"
 			></span>
-			<b>Release Console</b>
+			<b>{{ rail() ? 'RC' : 'Release Console' }}</b>
 		</div>
 		<div
 			class="pj-switch"
@@ -361,6 +364,18 @@
 				</button>
 			</div>
 			} } } } }
+			<button
+				type="button"
+				class="rc-nav rc-railtoggle"
+				[attr.aria-pressed]="!rail()"
+				[title]="rail() ? 'Open the full menu' : 'Close to the RC rail'"
+				(click)="toggleRail()"
+			>
+				<rc-icon
+					[name]="rail() ? 'tabler/layout-sidebar-left-expand' : 'tabler/layout-sidebar-left-collapse'"
+				/>
+				{{ rail() ? 'Menu' : 'Close' }}
+			</button>
 		</nav>
 		<main class="rc-main">
 			<rc-version-banner />

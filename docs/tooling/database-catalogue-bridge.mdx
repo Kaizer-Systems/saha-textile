@@ -4,7 +4,7 @@ slug: /tools/database-catalogue
 description: Entry page for the generated MongoDB catalogue.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 wide: true
 hide_table_of_contents: true
 source_of_truth:
@@ -17,6 +17,7 @@ source_of_truth:
     - docs/_data/instruments/schema-nebula.json
     - apps/developer-portal/src/components/ChildToolGateway
     - scripts/serve-developer-portal-persistent.mjs
+    - .github/workflows/deploy.yml
 ---
 
 import { ChildToolGateway } from '@site/src/components/ChildToolGateway';
@@ -41,6 +42,7 @@ This page opens the database catalogue, generated from the Mongoose models in `p
 - **Indexes in plain words.** For example "Unique · order number", "Expires · 30 days after created", "Finds · status, then created, newest first", or a partial index "…, when idempotency key is set". Hovering an index shows its keys and options exactly as declared.
 - **Used by.** The API routes and background jobs whose code reaches the collection. Each route links to its operation in the [API reference](/tools/scalar). The routes named after the collection come first, then the ones that touch the fewest other collections; the first twelve show, with a button for the rest. Jobs show how often they run, such as "every 2 min" or "02:30 India time".
 - **Sample documents.** A few documents of the collection from the [API sandbox](/api/sandbox)'s demo data, one at a time: the buttons above the document, named by its order number, SKU, name or id, switch between them. Fields whose names look secret (passwords, PINs, tokens, hashes, keys) read `[hidden]`. They never come from the live database. A collection the demo data leaves empty says so.
+- **Changes since the last release.** Right under each collection's name: the fields added, removed or changed since the last release, removed ones first. A changed field says what changed, such as "allowed values + store", "now required", "default 0 → 1" or "was string, now list of strings". A collection that did not exist then says it is new, with its field and index counts; one with no changes says so. The first twelve lines show, with a button for the rest, as in Used by. Under the search, **New collections** and **Changed** light only those collections on the map (together with any search); pressing the lit one again shows them all. The row also names the collections that no model writes to any more, or says "None gone".
 - **An example document,** made from the field list alone. Fields that are not returned unless asked for, such as hashes and tokens, are left out.
 
 ## How it is generated
@@ -63,6 +65,8 @@ from `packages/adapters-db-mongo`. The sample documents come from `--samples`, o
 | `api-usage.ts`        | Reads the API, core and adapter source to find the routes and jobs that reach each collection.  |
 | `scalar-anchors.ts`   | Builds each route's link into the API reference from the OpenAPI document.                      |
 | `samples.ts`          | Reads the sandbox's sample export: refuses one from any other database, hides secrets again.    |
+| `changes.ts`          | Finds the last release, reads the fields at that commit and compares them with today's.         |
+| `read-fields-at.ts`   | Reads the models in a copy of an earlier commit, in a process of its own (run by `changes.ts`). |
 | `build.ts`            | Puts it all into `catalogue.json` and copies the page beside it.                                |
 
 The page itself is `catalogue/index.html`, `catalogue/app.js`, `catalogue/catalogue-view.js` and `catalogue/styles.css`, which loads the shared portal theme.
@@ -86,9 +90,24 @@ Generation fails, names what is missing and writes nothing when:
 - the sample documents file was exported from a database whose name does not end in `_sandbox`;
 - a field named `…Id` or `…Ids` cannot be placed. A field named after a collection (`orderId`, `parentCategoryId`) is placed automatically. Others go in `FIELD_LINKS` in `references.ts`, as a list of collections, as `outside` with what the id belongs to, or as `dependsOn` with the field that says which collection;
 - an entry in `FIELD_LINKS` names a field or collection that does not exist;
-- the API reference is configured with its own link pattern (see below).
+- the API reference is configured with its own link pattern (see below);
+- the checkout lacks the commit the changes are counted from, such as a shallow clone: fetch the history and the release tags (`git fetch --tags --unshallow`);
+- the models at that commit cannot be loaded; the message carries the reason.
 
 So adding a model means adding its line, and its star if it has none; adding an id field means checking that its name settles its target.
+
+### What "the last release" is
+
+The changes are counted from the newest release tag `production-<yyyymmdd>-<hhmmss>-<sha8>`, which `deploy.yml` pushes after each healthy production deploy (see [Release Console](/tooling/release-console)). The date and time in the name order the tags, so a newer release is picked up by itself on the next build. Until the first production release, the catalogue compares with dev as it was on 7 Nov 2026: commit `fc5454dc`, the merge of pull request #6. The page says which one it used, with the commit and the date.
+
+The comparison is worked out when the catalogue is built, from the code alone:
+
+1. `git tag --list production-*` finds the newest release tag; without one, the 7 Nov commit is used.
+2. `git archive` copies that commit's `packages` folder into a temporary folder. Each workspace package there is pointed at its own source (`src/`) instead of a build it never had, and the outside libraries it needs, such as Mongoose and zod, are linked to the ones installed today.
+3. `read-fields-at.ts` loads that copy's models in a process of its own, so they never meet today's models in Mongoose's model registry, and reads their fields with the same `compileFields` the catalogue uses.
+4. Each collection is compared with today's, field by field: its type and list element, whether it is required, whether it is hidden unless asked for, its default and its allowed values. The temporary folder is removed.
+
+The same commit and tags always give the same result. The release tags live on GitHub, so fetch them before building to compare with the newest release: `git fetch --tags`.
 
 ### Links into the API reference
 
@@ -112,5 +131,6 @@ Jobs are the `setInterval` timers in API services (named `Class.method`), and th
 - Guards and interceptors are not followed, so the session check every signed-in route makes is not listed against each route.
 - Fields inside `Mixed` shapes are not described, so links held inside them, such as `buyer.customerId` on orders, do not show as buttons; the indexes on them still show.
 - Sample documents show what the sandbox held when they were exported; a collection the demo data never fills shows none.
+- Changes cover the fields Mongoose describes. Fields inside `Mixed` shapes, indexes and links are not compared, and a renamed collection shows as one new collection and one gone.
 
 For relationships and planned collections, use [Schema Nebula](/database/schema-nebula).

@@ -2,7 +2,8 @@
  * NEXT-GEN-UI · Schema Observatory view logic
  * What: the catalogue page's arithmetic and wording, kept free of the page so it can be tested on its own: where each
  * cluster and star sits on the map (C2), the words for a field's type, search matching, the counts line, the
- * "Used by" rows (C5), and the sample documents' buttons and note (C6).
+ * "Used by" rows (C5), the sample documents' buttons and note (C6), and the words for what changed since the last
+ * release (C7).
  * Why: the map places 180-odd collections the same way on every load, and the words stay the same wherever they show.
  * How: clusters sit on a grid in the Schema Nebula's order; each cluster's stars spiral out from its centre (Vogel's
  * sunflower spiral), so a cluster of 27 stays as even as a cluster of 2.
@@ -213,13 +214,100 @@ export function sampleLabel(sample, index) {
 	return `Document ${index + 1}`;
 }
 
-/** The line above the sample documents: how many, from where, when, and that secrets are hidden (C6). */
-export function samplesNote(samples, collection, count) {
-	const day = new Date(samples.takenAt).toLocaleDateString('en-IN', {
+/** "3 Dec 2026": a day in India time. */
+function indiaDay(iso) {
+	return new Date(iso).toLocaleDateString('en-IN', {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric',
 		timeZone: 'Asia/Kolkata',
 	});
-	return `${count} ${collection} from the sandbox's demo data, exported on ${day}. Secret-looking fields read [hidden]. Never from the live database.`;
+}
+
+/** The line above the sample documents: how many, from where, when, and that secrets are hidden (C6). */
+export function samplesNote(samples, collection, count) {
+	return `${count} ${collection} from the sandbox's demo data, exported on ${indiaDay(samples.takenAt)}. Secret-looking fields read [hidden]. Never from the live database.`;
+}
+
+/** The start of the filter row under the search: what the changes are counted from (C7). */
+export function changesLead(since) {
+	return since.kind === 'release'
+		? `Since the last release · ${indiaDay(since.at)}`
+		: `Since ${since.ref} · ${indiaDay(since.at)} · nothing released yet`;
+}
+
+/** The note at the top of a collection's changes: what they are compared with, and how (C7). */
+export function changesNote(since) {
+	const point =
+		since.kind === 'release'
+			? `This compares with the newest production release, ${since.ref}, of ${indiaDay(since.at)} (commit ${since.commit.slice(0, 8)}).`
+			: `Nothing has been released yet, so this compares with ${since.ref} as it was on ${indiaDay(since.at)} (commit ${since.commit.slice(0, 8)}, ${since.note}). After the first live release it compares with the newest production release.`;
+	return `${point} Worked out from the models in the code at both points; no database is read.`;
+}
+
+/** "None gone", or the collections no model writes to any more. */
+export function goneText(gone) {
+	return gone.length === 0 ? 'None gone' : `Gone: ${gone.join(', ')}`;
+}
+
+/** "15 added · 0 removed · 0 changed". */
+export function changesSummary(changes) {
+	return `${changes.added.length} added · ${changes.removed.length} removed · ${changes.changed.length} changed`;
+}
+
+const counted = (count, one, many) => `${count.toLocaleString('en-IN')} ${count === 1 ? one : many}`;
+
+/** The one line for a collection that did not exist at the comparison point. */
+export function newCollectionText(model) {
+	return `The whole collection is new since then: ${counted(model.fields.length, 'field', 'fields')}, ${counted(model.indexes.length, 'index', 'indexes')}.`;
+}
+
+function valueWords(value) {
+	if (value === undefined || value === null) return 'none';
+	return value === '<generated>' ? 'filled in automatically' : JSON.stringify(value);
+}
+
+/** A field's kind alone, without whether it is required, its default or whether it is hidden. */
+function kindWords(field) {
+	return typeWords({ ...field, required: false, default: undefined, sensitive: false });
+}
+
+/** How one field changed, in words: "allowed values + store", "now required", "default 0 → 1", "was string, now …". */
+export function changeWords(change, before, after) {
+	switch (change.what) {
+		case 'values': {
+			const parts = [];
+			if (change.added.length > 0) parts.push(`+ ${change.added.map(String).join(', ')}`);
+			if (change.removed.length > 0) parts.push(`− ${change.removed.map(String).join(', ')}`);
+			return `allowed values ${parts.join('; ')}`;
+		}
+		case 'required':
+			return change.to ? 'now required' : 'no longer required';
+		case 'hidden':
+			return change.to ? 'now not returned unless asked for' : 'now returned';
+		case 'default':
+			return `default ${valueWords(change.from)} → ${valueWords(change.to)}`;
+		default:
+			return `was ${kindWords(before)}, now ${kindWords(after)}`;
+	}
+}
+
+/** A changed collection's rows: fields removed first, then changed, then added, each with its words (C7). */
+export function changeRows(model) {
+	const { changes } = model;
+	const now = new Map(model.fields.map((field) => [field.path, field]));
+	return [
+		...changes.removed.map((field) => ({ kind: 'REMOVED', path: field.path, words: `was ${typeWords(field)}` })),
+		...changes.changed.map((row) => ({
+			kind: 'CHANGED',
+			path: row.path,
+			words: row.changes.map((change) => changeWords(change, row.before, now.get(row.path))).join(' · '),
+		})),
+		...changes.added.map((path) => ({ kind: 'ADDED', path, words: typeWords(now.get(path)) })),
+	];
+}
+
+/** The collections a filter under the search lights: new ones, or ones whose fields changed (C7). */
+export function collectionsWith(models, status) {
+	return new Set(models.filter((model) => model.changes.status === status).map((model) => model.collection));
 }

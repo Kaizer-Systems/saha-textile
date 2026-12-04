@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -133,6 +133,8 @@ pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --output ./c
 ```
 
 Without `--openapi`, routes are listed without links into the API reference. Each collection's sample documents come from `catalogue/sandbox-samples.json`, an export of the API sandbox's demo data; the build refuses one from any database whose name does not end in `_sandbox`.
+
+Each collection also shows its changes since the last release: the fields added, removed or changed since the newest `production-…` release tag, or, before the first release, since dev as it was on 7 Nov 2026. The generator reads the models at that commit from git, in a process of its own, so it needs the history and the release tags (`git fetch --tags`); a checkout without them stops the build. [Database catalogue](/tools/database-catalogue#what-the-last-release-is) explains how.
 
 ### Planned generation pipeline
 

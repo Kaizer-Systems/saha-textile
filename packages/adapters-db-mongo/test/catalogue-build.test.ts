@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import * as modelExports from '../src/models/index';
 import { buildCatalogue, rankRoutes, readSources, runFromCommandLine } from '../scripts/catalogue/build';
+import type { Comparison } from '../scripts/catalogue/changes';
 import { COLLECTION_NOTES } from '../scripts/catalogue/collection-notes';
 import { hideSecretFields, readSampleExport } from '../scripts/catalogue/samples';
 import type { OpenApiDocument } from '../scripts/catalogue/scalar-anchors';
@@ -97,6 +98,59 @@ const catalogue = {
 	},
 	notes: { orders: 'One order.', customers: 'One customer.' },
 	links: { 'orders.userId': { to: ['customers'] }, 'customers.guestId': { outside: 'a guest browser' } },
+	// C7 reads the code history; these runs have none, so they leave Changes out unless a test gives a comparison.
+	comparison: null,
+};
+
+/** C7: orders had a `total` and no `customerId` at the last release; customers did not exist; returns is gone. */
+const comparison: Comparison = {
+	since: {
+		kind: 'release',
+		ref: 'production-20261220-090000-89abcdef',
+		commit: '89abcdef0000000000000000000000000000beef',
+		at: '2026-12-20T09:00:00+05:30',
+	},
+	fields: {
+		orders: {
+			exportName: 'OrderModel',
+			fields: [
+				{
+					path: 'userId',
+					type: 'String',
+					required: false,
+					select: 'included',
+					default: undefined,
+					enum: [],
+					temporaryShape: false,
+					sensitive: false,
+					nested: false,
+				},
+				{
+					path: 'status',
+					type: 'String',
+					required: true,
+					select: 'included',
+					default: undefined,
+					enum: [],
+					temporaryShape: false,
+					sensitive: false,
+					nested: false,
+				},
+				{
+					path: 'total',
+					type: 'Number',
+					required: false,
+					select: 'included',
+					default: undefined,
+					enum: [],
+					temporaryShape: false,
+					sensitive: false,
+					nested: false,
+				},
+			],
+		},
+		returns: { exportName: 'ReturnModel', fields: [] },
+	},
 };
 
 describe('the catalogue build', () => {
@@ -168,6 +222,37 @@ describe('the catalogue build', () => {
 			pointsAtNote: 'Not one of ours: a guest browser',
 		});
 		expect(customers).toMatchObject({ pointedAtBy: ['orders'], usedBy: { routes: [1], jobs: [0] } });
+	});
+
+	it('marks what changed in each collection since the last release (C7)', async () => {
+		const payload = buildCatalogue({
+			...catalogue,
+			comparison,
+			repositoryRoot: root,
+			nebula: JSON.parse(readFileSync(join(root, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
+			sources: await readSources(root),
+		});
+		expect(payload.changes).toEqual({
+			since: comparison.since,
+			totals: { newCollections: 1, changedCollections: 1, sameCollections: 0, added: 3, removed: 1, changed: 1 },
+			gone: ['returns'],
+		});
+		const [customers, orders] = payload.models;
+		expect(customers?.changes).toEqual({ status: 'new' });
+		expect(orders?.changes).toMatchObject({
+			status: 'changed',
+			added: ['customerId', 'createdAt', '_id'],
+			removed: [{ path: 'total', type: 'Number' }],
+			changed: [{ path: 'status', changes: [{ what: 'required', from: true, to: false }] }],
+		});
+		const plain = buildCatalogue({
+			...catalogue,
+			repositoryRoot: root,
+			nebula: JSON.parse(readFileSync(join(root, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
+			sources: await readSources(root),
+		});
+		expect(plain.changes).toBeNull();
+		expect(plain.models[0]).not.toHaveProperty('changes');
 	});
 
 	it('lists routes without links when no OpenAPI document is given, and dates the build today', async () => {
@@ -299,6 +384,31 @@ describe('running the build', () => {
 		expect(beside).toContain('sample documents for 1 collections');
 		rmSync(join(packageRoot, 'catalogue/sandbox-samples.json'));
 		write.mockRestore();
+	});
+
+	it('says what the changes are counted from, and works them out from the code history when none is given', async () => {
+		const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+		const summary = await runFromCommandLine(
+			['node', 'generate', '--output', join(root, 'compared')],
+			packageRoot,
+			{
+				...catalogue,
+				comparison,
+			},
+		);
+		expect(summary).toContain(
+			'1 jobs, changes since production-20261220-090000-89abcdef (89abcdef): 1 new, 1 changed, 1 gone',
+		);
+		write.mockRestore();
+		// This small repository has no git history, so working the changes out stops with git's own words.
+		const { comparison: _left, ...withoutComparison } = catalogue;
+		await expect(
+			runFromCommandLine(
+				['node', 'generate', '--output', join(root, 'uncompared')],
+				packageRoot,
+				withoutComparison,
+			),
+		).rejects.toThrow(/^git tag failed: fatal: not a git repository/);
 	});
 
 	it('stops when the page shell has lost its identity', async () => {

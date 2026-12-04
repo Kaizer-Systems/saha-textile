@@ -151,6 +151,8 @@ corepack pnpm --filter @saha-textile/adapters-db-mongo generate:catalogue -- --o
 
 The catalogue's changes since the last release are read from the code history, so the checkout needs the release tags and the commits they point at (`git fetch --tags`; a shallow clone stops the build). See [Database catalogue](/tools/database-catalogue#what-the-last-release-is).
 
+The catalogue's changes since the last release are read from the code history, so the checkout needs the release tags and the commits they point at (`git fetch --tags`; a shallow clone stops the build). See [Database catalogue](/tools/database-catalogue#what-the-last-release-is).
+
 Run the complete portal:
 
 ```bash

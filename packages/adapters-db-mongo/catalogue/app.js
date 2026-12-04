@@ -2,19 +2,27 @@
  * NEXT-GEN-UI · Schema Observatory page
  * What: the catalogue page: the cluster map (C2), then the chosen collection with its fields and the collections they
  * point at (C3), its indexes in words (C4), the routes and jobs that use it (C5), a few documents from the API
- * sandbox's demo data (C6) and an example document.
+ * sandbox's demo data (C6) and an example document; above them, what changed since the last release (C7), and under
+ * the search, filters that light the new or changed collections on the map.
  * Why: a reader starts from where a collection sits and follows its links, instead of scrolling a list of names.
  * How: catalogue.json is generated at build time; nothing here reads a database (the sample documents were exported
  * from the sandbox's demo data when the catalogue was built). `#orders` in the address opens a collection, so a link
  * to one can be shared.
- * Tuning knobs: USED_BY_SHOWN (routes before "Show all"), star sizes in mountCatalogue.
+ * Tuning knobs: USED_BY_SHOWN (routes, and changes, before "Show all"), star sizes in mountCatalogue.
  */
 import {
 	bestMatch,
+	changeRows,
+	changesLead,
+	changesNote,
+	changesSummary,
+	collectionsWith,
 	countsText,
+	goneText,
 	layoutMap,
 	NARROW_COLUMNS,
 	matches,
+	newCollectionText,
 	pathParts,
 	relatedCollections,
 	sampleLabel,
@@ -27,6 +35,8 @@ const SVG = 'http://www.w3.org/2000/svg';
 export const USED_BY_SHOWN = 12;
 /** Below this width (in CSS pixels) the map uses two columns. */
 export const NARROW_MAP = 560;
+/** The colour each kind of change borrows from Used by's methods: added as POST, removed as DELETE, changed as PATCH. */
+const CHANGE_COLOURS = { NEW: 'post', ADDED: 'post', REMOVED: 'delete', CHANGED: 'patch' };
 
 function element(doc, tag, className, text) {
 	const node = doc.createElement(tag);
@@ -130,13 +140,46 @@ export function mountCatalogue(doc, payload, location) {
 
 	let query = '';
 	let current;
-	const visible = () => payload.models.filter((model) => matches(model, clusterLabels.get(model.cluster), query));
+	/** C7: the collections a pressed filter under the search keeps lit, if one is pressed. */
+	let chosen;
+	const visible = () =>
+		payload.models.filter(
+			(model) =>
+				matches(model, clusterLabels.get(model.cluster), query) && (!chosen || chosen.has(model.collection)),
+		);
 
 	function filter() {
 		const shown = new Set(visible().map((model) => model.collection));
 		for (const [collection, { star }] of stars)
 			star.setAttribute('fill-opacity', shown.has(collection) ? '1' : '0.15');
-		counts.textContent = countsText(payload, query ? shown.size : undefined);
+		counts.textContent = countsText(payload, query || chosen ? shown.size : undefined);
+	}
+
+	/** C7: under the search, what the changes are counted from, and filters for the new and the changed collections. */
+	function renderChangeFilters() {
+		const row = element(doc, 'div', 'chip-row catalogue-changes');
+		const filters = [
+			['New collections', collectionsWith(payload.models, 'new')],
+			['Changed', collectionsWith(payload.models, 'changed')],
+		].map(([label, set]) => {
+			const button = element(doc, 'button', 'collection-chip', `${label} · ${set.size}`);
+			button.type = 'button';
+			button.setAttribute('aria-pressed', 'false');
+			return { button, set };
+		});
+		for (const { button, set } of filters) {
+			button.addEventListener('click', () => {
+				chosen = chosen === set ? undefined : set;
+				for (const other of filters) other.button.setAttribute('aria-pressed', String(chosen === other.set));
+				filter();
+			});
+		}
+		row.append(
+			element(doc, 'span', 'catalogue-counts', changesLead(payload.changes.since)),
+			...filters.map(({ button }) => button),
+			element(doc, 'span', 'catalogue-counts', goneText(payload.changes.gone)),
+		);
+		search.closest('.observatory-controls').append(row);
 	}
 
 	function drawLinks(model) {
@@ -169,6 +212,19 @@ export function mountCatalogue(doc, payload, location) {
 		button.type = 'button';
 		button.addEventListener('click', () => open(collection, true));
 		return button;
+	}
+
+	function changeRow(row) {
+		const item = element(doc, 'div', 'used-row');
+		// The name and its words share one line box, so a long line wraps between words, never inside a field name.
+		const text = element(doc, 'span');
+		text.append(
+			element(doc, 'span', 'used-path', row.path),
+			' \u2002',
+			element(doc, 'span', 'used-job', row.words),
+		);
+		item.append(element(doc, 'span', `used-method used-method--${CHANGE_COLOURS[row.kind]}`, row.kind), text);
+		return item;
 	}
 
 	function panel(title) {
@@ -268,6 +324,48 @@ export function mountCatalogue(doc, payload, location) {
 		}
 	}
 
+	/** C7: right under the heading, what changed in this collection since the last release. */
+	function renderChanges(model) {
+		if (!payload.changes) return;
+		const section = panel('Changes since the last release');
+		section.append(element(doc, 'p', 'panel-note', changesNote(payload.changes.since)));
+		if (model.changes.status === 'new') {
+			const list = element(doc, 'div', 'used-list changes-line');
+			const item = element(doc, 'div', 'used-row');
+			item.append(
+				element(doc, 'span', `used-method used-method--${CHANGE_COLOURS.NEW}`, 'NEW'),
+				element(doc, 'span', 'used-job', newCollectionText(model)),
+			);
+			list.append(item);
+			section.append(list);
+			return;
+		}
+		if (model.changes.status === 'same') {
+			section.append(
+				element(
+					doc,
+					'p',
+					'empty-state changes-line',
+					'No field has been added, removed or changed since then.',
+				),
+			);
+			return;
+		}
+		const rows = changeRows(model);
+		const list = element(doc, 'div', 'used-list');
+		for (const row of rows.slice(0, USED_BY_SHOWN)) list.append(changeRow(row));
+		section.append(element(doc, 'p', 'catalogue-counts changes-summary', changesSummary(model.changes)), list);
+		if (rows.length > USED_BY_SHOWN) {
+			const more = element(doc, 'button', 'collection-chip', `Show all ${rows.length} changes`);
+			more.type = 'button';
+			more.addEventListener('click', () => {
+				for (const row of rows.slice(USED_BY_SHOWN)) list.append(changeRow(row));
+				more.remove();
+			});
+			section.append(more);
+		}
+	}
+
 	/** C6: a few documents from the sandbox's demo data, one shown at a time, chosen by its button. */
 	function renderSamples(model) {
 		if (!payload.samples) return;
@@ -319,6 +417,7 @@ export function mountCatalogue(doc, payload, location) {
 			);
 			detail.append(warning);
 		}
+		renderChanges(model);
 		renderFields(model);
 		renderIndexes(model);
 		renderPointedAt(model);
@@ -358,6 +457,7 @@ export function mountCatalogue(doc, payload, location) {
 		const wanted = decodeURIComponent(location.hash.slice(1));
 		if (wanted !== current) open(wanted, false);
 	});
+	if (payload.changes) renderChangeFilters();
 	filter();
 	open(decodeURIComponent(location.hash.slice(1)), false);
 	return { open };

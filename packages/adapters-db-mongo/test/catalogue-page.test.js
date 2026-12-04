@@ -3,11 +3,19 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	bestMatch,
+	changeRows,
+	changesLead,
+	changesNote,
+	changesSummary,
+	changeWords,
 	CLUSTER_COLOURS,
 	clusterRadius,
+	collectionsWith,
 	countsText,
+	goneText,
 	layoutMap,
 	matches,
+	newCollectionText,
 	pathParts,
 	relatedCollections,
 	sampleLabel,
@@ -19,8 +27,10 @@ import {
 
 /** The catalogue page's own markup, as index.html has it. */
 const SHELL = `
-	<input id="catalogue-search" type="search" />
-	<div id="catalogue-counts"></div>
+	<section class="observatory-controls">
+		<input id="catalogue-search" type="search" />
+		<div id="catalogue-counts"></div>
+	</section>
 	<div id="catalogue-map"></div>
 	<article id="model-detail"></article>
 `;
@@ -224,6 +234,107 @@ describe('sample documents (C6)', () => {
 		expect(samplesNote({ takenAt: '2026-12-02T20:00:00.000Z' }, 'orders', 3)).toBe(
 			"3 orders from the sandbox's demo data, exported on 3 Dec 2026. Secret-looking fields read [hidden]. Never from the live database.",
 		);
+	});
+});
+
+/** C7: what changed since dev on 7 Nov 2026, as the build writes it. */
+const BEFORE = {
+	kind: 'before-first-release',
+	ref: 'dev',
+	commit: 'fc5454dccd04b2a9cd2cb028b89bae660107c7a4',
+	at: '2026-11-07T20:51:51+05:30',
+	note: 'pull request #6',
+};
+const RELEASE = {
+	kind: 'release',
+	ref: 'production-20261220-090000-89abcdef',
+	commit: '89abcdef0000000000000000000000000000beef',
+	at: '2026-12-20T03:30:00.000Z',
+};
+
+/** The three collections with their changes: orders changed in 13 ways, customers new, carts the same. */
+function changedPayload() {
+	const data = payload();
+	const [orders, customers, carts] = data.models;
+	orders.fields.push(...Array.from({ length: 11 }, (_, index) => field(`added${index}`)));
+	orders.changes = {
+		status: 'changed',
+		added: Array.from({ length: 11 }, (_, index) => `added${index}`),
+		removed: [field('total', { type: 'Number', required: true })],
+		changed: [
+			{
+				path: 'status',
+				before: field('status', { enum: ['open'] }),
+				changes: [{ what: 'values', added: ['paid'], removed: [] }],
+			},
+		],
+	};
+	customers.changes = { status: 'new' };
+	carts.changes = { status: 'same' };
+	data.changes = {
+		since: BEFORE,
+		totals: { newCollections: 1, changedCollections: 1, sameCollections: 1, added: 11, removed: 1, changed: 1 },
+		gone: [],
+	};
+	return data;
+}
+
+describe('changes since the last release (C7)', () => {
+	it('says what the changes are counted from, before the first release and after it', () => {
+		expect(changesLead(BEFORE)).toBe('Since dev · 7 Nov 2026 · nothing released yet');
+		expect(changesLead(RELEASE)).toBe('Since the last release · 20 Dec 2026');
+		expect(changesNote(BEFORE)).toBe(
+			'Nothing has been released yet, so this compares with dev as it was on 7 Nov 2026 (commit fc5454dc, pull request #6). After the first live release it compares with the newest production release. Worked out from the models in the code at both points; no database is read.',
+		);
+		expect(changesNote(RELEASE)).toBe(
+			'This compares with the newest production release, production-20261220-090000-89abcdef, of 20 Dec 2026 (commit 89abcdef). Worked out from the models in the code at both points; no database is read.',
+		);
+		expect(goneText([])).toBe('None gone');
+		expect(goneText(['returns', 'wishlists'])).toBe('Gone: returns, wishlists');
+	});
+
+	it('counts a collection’s changes, and words a new one', () => {
+		expect(changesSummary({ added: ['a', 'b'], removed: [], changed: [{}] })).toBe(
+			'2 added · 0 removed · 1 changed',
+		);
+		expect(newCollectionText({ fields: [field('_id'), field('month')], indexes: [{}] })).toBe(
+			'The whole collection is new since then: 2 fields, 1 index.',
+		);
+		expect(newCollectionText({ fields: [field('_id')], indexes: [] })).toBe(
+			'The whole collection is new since then: 1 field, 0 indexes.',
+		);
+	});
+
+	it('words each kind of change to a field', () => {
+		const before = field('kind', { required: true, default: 'a' });
+		const after = field('kind', { type: 'Array', elementType: 'String', sensitive: true });
+		expect(changeWords({ what: 'values', added: ['store'], removed: [] })).toBe('allowed values + store');
+		expect(changeWords({ what: 'values', added: [], removed: ['en', 'fr'] })).toBe('allowed values − en, fr');
+		expect(changeWords({ what: 'values', added: [3], removed: [1, 2] })).toBe('allowed values + 3; − 1, 2');
+		expect(changeWords({ what: 'required', from: false, to: true })).toBe('now required');
+		expect(changeWords({ what: 'required', from: true, to: false })).toBe('no longer required');
+		expect(changeWords({ what: 'hidden', from: false, to: true })).toBe('now not returned unless asked for');
+		expect(changeWords({ what: 'hidden', from: true, to: false })).toBe('now returned');
+		expect(changeWords({ what: 'default', from: undefined, to: 0 })).toBe('default none → 0');
+		expect(changeWords({ what: 'default', from: '<generated>', to: null })).toBe(
+			'default filled in automatically → none',
+		);
+		expect(changeWords({ what: 'type', from: 'String', to: 'Array of String' }, before, after)).toBe(
+			'was string, now list of strings',
+		);
+	});
+
+	it('lists removed fields first, then changed, then added, and finds the collections a filter lights', () => {
+		const data = changedPayload();
+		const rows = changeRows(data.models[0]);
+		expect(rows.slice(0, 3)).toEqual([
+			{ kind: 'REMOVED', path: 'total', words: 'was number · required' },
+			{ kind: 'CHANGED', path: 'status', words: 'allowed values + paid' },
+			{ kind: 'ADDED', path: 'added0', words: 'string' },
+		]);
+		expect(rows).toHaveLength(13);
+		expect([...collectionsWith(data.models, 'new')]).toEqual(['customers']);
+		expect([...collectionsWith(data.models, 'changed')]).toEqual(['orders']);
 	});
 });
 
@@ -433,5 +544,93 @@ describe('catalogue page', () => {
 		search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 		expect(heading()).toBe('carts');
 		expect(document.querySelector('#catalogue-counts')?.textContent).toBe('3 collections · 7 fields · 2 indexes');
+	});
+	it('shows each collection’s changes right under its heading, twelve lines at first (C7)', () => {
+		app.mountCatalogue(document, changedPayload(), { hash: '' });
+		const titles = [...document.querySelectorAll('.catalogue-panel h2')].map((title) => title.textContent);
+		expect(titles.slice(0, 2)).toEqual(['Changes since the last release', 'Fields']);
+		const panel = document.querySelector('.catalogue-panel');
+		expect(panel?.querySelector('.panel-note')?.textContent).toContain('compares with dev as it was on 7 Nov 2026');
+		expect(panel?.querySelector('.changes-summary')?.textContent).toBe('11 added · 1 removed · 1 changed');
+		const rows = () => [...(panel?.querySelectorAll('.used-row') ?? [])];
+		expect(rows()).toHaveLength(12);
+		expect(rows()[0]?.querySelector('.used-method--delete')?.textContent).toBe('REMOVED');
+		expect(rows()[0]?.textContent).toBe('REMOVEDtotal \u2002was number · required');
+		expect(rows()[1]?.querySelector('.used-method--patch')?.textContent).toBe('CHANGED');
+		expect(rows()[2]?.querySelector('.used-method--post')?.textContent).toBe('ADDED');
+		const more = [...(panel?.querySelectorAll('button') ?? [])].find(
+			(button) => button.textContent === 'Show all 13 changes',
+		);
+		more?.click();
+		expect(rows()).toHaveLength(13);
+		expect(panel?.textContent).not.toContain('Show all');
+
+		document.body.innerHTML = SHELL;
+		app.mountCatalogue(document, changedPayload(), { hash: '#customers' });
+		expect(document.querySelector('.catalogue-panel .used-row')?.textContent).toBe(
+			'NEWThe whole collection is new since then: 1 field, 0 indexes.',
+		);
+		expect(document.querySelector('.catalogue-panel .used-method--post')).not.toBeNull();
+
+		document.body.innerHTML = SHELL;
+		app.mountCatalogue(document, changedPayload(), { hash: '#carts' });
+		expect(document.querySelector('.catalogue-panel .changes-line')?.textContent).toBe(
+			'No field has been added, removed or changed since then.',
+		);
+
+		document.body.innerHTML = SHELL;
+		const few = changedPayload();
+		few.models[0].changes = { status: 'changed', added: ['added0'], removed: [], changed: [] };
+		app.mountCatalogue(document, few, { hash: '' });
+		const first = document.querySelector('.catalogue-panel');
+		expect(first?.querySelectorAll('.used-row')).toHaveLength(1);
+		expect(first?.textContent).not.toContain('Show all');
+
+		document.body.innerHTML = SHELL;
+		mount();
+		expect(document.body.textContent).not.toContain('Changes since the last release');
+		expect(document.querySelector('.catalogue-changes')).toBeNull();
+	});
+
+	it('lights only the new or the changed collections from the filters under the search (C7)', () => {
+		const data = changedPayload();
+		data.changes.gone = ['returns'];
+		app.mountCatalogue(document, data, { hash: '' });
+		const row = document.querySelector('.observatory-controls .catalogue-changes');
+		expect([...(row?.children ?? [])].map((child) => child.textContent)).toEqual([
+			'Since dev · 7 Nov 2026 · nothing released yet',
+			'New collections · 1',
+			'Changed · 1',
+			'Gone: returns',
+		]);
+		const [fresh, changed] = [...(row?.querySelectorAll('button') ?? [])];
+		const lit = () =>
+			[...document.querySelectorAll('.map-star')]
+				.filter((star) => star.getAttribute('fill-opacity') === '1')
+				.map((star) => star.getAttribute('data-collection'));
+		const counts = () => document.querySelector('#catalogue-counts')?.textContent;
+		const pressed = () => [fresh, changed].map((button) => button?.getAttribute('aria-pressed'));
+		expect(pressed()).toEqual(['false', 'false']);
+
+		changed?.click();
+		expect(lit()).toEqual(['orders']);
+		expect(counts()).toBe('1 of 3 collections match · 7 fields · 2 indexes');
+		expect(pressed()).toEqual(['false', 'true']);
+		fresh?.click();
+		expect(lit()).toEqual(['customers']);
+		expect(pressed()).toEqual(['true', 'false']);
+
+		const search = document.querySelector('#catalogue-search');
+		search.value = 'cart';
+		search.dispatchEvent(new Event('input'));
+		expect(lit()).toEqual([]);
+		expect(counts()).toBe('0 of 3 collections match · 7 fields · 2 indexes');
+		search.value = '';
+		search.dispatchEvent(new Event('input'));
+
+		fresh?.click();
+		expect(lit()).toEqual(['orders', 'carts', 'customers']);
+		expect(pressed()).toEqual(['false', 'false']);
+		expect(counts()).toBe('3 collections · 7 fields · 2 indexes');
 	});
 });

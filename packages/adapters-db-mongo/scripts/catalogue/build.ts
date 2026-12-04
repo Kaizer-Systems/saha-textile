@@ -5,6 +5,7 @@ import { join, relative, resolve } from 'node:path';
 import { COLLECTION_NAMES } from '../../src/collection-names';
 import * as modelExports from '../../src/models/index';
 import { UsageGraph, type Layer, type SourceInput } from './api-usage';
+import { compareFields, type Comparison, workOutComparison } from './changes';
 import { clusterLookup, readNebula } from './clusters';
 import { COLLECTION_NOTES } from './collection-notes';
 import { describeIndex } from './index-words';
@@ -43,6 +44,8 @@ export type BuildOptions = {
 	links?: Readonly<Record<string, FieldLink>>;
 	/** C6: documents from the API sandbox's demo data; without them the page has no Sample documents. */
 	samples?: SampleSet;
+	/** C7: the last release (or dev on 7 Nov 2026 before the first) and its fields; null leaves Changes out. */
+	comparison?: Comparison | null;
 	today?: string;
 };
 
@@ -129,6 +132,20 @@ export function buildCatalogue(options: BuildOptions) {
 		routeUses.set(collection, rankRoutes(collection, indexes, routes, routeSizes));
 	}
 
+	// C7: each collection against the last release (or dev on 7 Nov 2026 before the first), from the models alone.
+	const comparison = options.comparison;
+	const changes = comparison
+		? {
+				since: comparison.since,
+				...compareFields(
+					comparison.fields,
+					Object.fromEntries(
+						compiled.map(({ exportName, collection, fields }) => [collection, { exportName, fields }]),
+					),
+				),
+			}
+		: undefined;
+
 	const catalogueModels = compiled.map(({ exportName, model, collection, fields }) => {
 		const targets = links.byCollection.get(collection) as ReadonlyMap<string, FieldTarget>;
 		const dates = new Set(fields.filter((field) => field.type === 'Date').map((field) => field.path));
@@ -151,6 +168,7 @@ export function buildCatalogue(options: BuildOptions) {
 			pointedAtBy: incoming.get(collection) ?? [],
 			usedBy: { routes: routeUses.get(collection) ?? [], jobs: jobUses.get(collection) ?? [] },
 			...(options.samples ? { samples: options.samples.byCollection.get(collection) ?? [] } : {}),
+			...(changes ? { changes: changes.byCollection[collection] } : {}),
 			example: exampleDocument(model.modelName, fields),
 			limitations: [
 				...new Set(
@@ -171,6 +189,7 @@ export function buildCatalogue(options: BuildOptions) {
 			? 'Mongoose source metadata and the API source; sample documents from the API sandbox’s demo data only, secrets hidden.'
 			: 'Mongoose source metadata and the API source only; no database connection or record access.',
 		samples: options.samples ? { database: options.samples.database, takenAt: options.samples.takenAt } : null,
+		changes: changes ? { since: changes.since, totals: changes.totals, gone: changes.gone } : null,
 		counts: {
 			currentModels: catalogueModels.length,
 			fields: fieldCount,
@@ -249,13 +268,14 @@ function readArgument(argv: readonly string[], name: string): string | undefined
 
 /**
  * `generate-catalogue.ts --output <dir> [--openapi <openapi.json>] [--samples <sandbox-samples.json>]`, run from the
- * package folder. Sample documents come from `--samples`, else `catalogue/sandbox-samples.json` when it is there. Tests
- * pass their own models and notes in `catalogue`.
+ * package folder. Sample documents come from `--samples`, else `catalogue/sandbox-samples.json` when it is there. The
+ * changes since the last release are worked out from the code history (changes.ts), so the checkout needs the release
+ * tags and history. Tests pass their own models, notes and comparison in `catalogue`.
  */
 export async function runFromCommandLine(
 	argv: readonly string[],
 	packageRoot = process.cwd(),
-	catalogue: Pick<BuildOptions, 'exports' | 'notes' | 'links'> = {},
+	catalogue: Pick<BuildOptions, 'exports' | 'notes' | 'links' | 'comparison'> = {},
 ): Promise<string> {
 	const repositoryRoot = resolve(packageRoot, '../..');
 	const outputDirectory = resolve(readArgument(argv, '--output') ?? resolve(packageRoot, 'catalogue-dist'));
@@ -265,8 +285,11 @@ export async function runFromCommandLine(
 	const samples = existsSync(samplesPath)
 		? readSampleExport(JSON.parse(await readFile(samplesPath, 'utf8')), relative(repositoryRoot, samplesPath))
 		: undefined;
+	const comparison =
+		catalogue.comparison === undefined ? workOutComparison(repositoryRoot, packageRoot) : catalogue.comparison;
 	const payload = buildCatalogue({
 		...catalogue,
+		comparison,
 		repositoryRoot,
 		nebula: JSON.parse(await readFile(join(repositoryRoot, 'docs/_data/instruments/schema-nebula.json'), 'utf8')),
 		sources: await readSources(repositoryRoot),
@@ -296,7 +319,10 @@ export async function runFromCommandLine(
 	}
 	const { counts } = payload;
 	const sampled = samples ? `, sample documents for ${samples.byCollection.size} collections` : '';
-	const summary = `Generated the MongoDB catalogue: ${counts.currentModels} collections, ${counts.fields} fields, ${counts.indexes} indexes, ${counts.links} links, ${counts.routes} routes (${counts.linkedRoutes} linked to the API reference), ${counts.jobs} jobs${sampled}`;
+	const changed = payload.changes
+		? `, changes since ${payload.changes.since.ref} (${payload.changes.since.commit.slice(0, 8)}): ${payload.changes.totals.newCollections} new, ${payload.changes.totals.changedCollections} changed, ${payload.changes.gone.length} gone`
+		: '';
+	const summary = `Generated the MongoDB catalogue: ${counts.currentModels} collections, ${counts.fields} fields, ${counts.indexes} indexes, ${counts.links} links, ${counts.routes} routes (${counts.linkedRoutes} linked to the API reference), ${counts.jobs} jobs${sampled}${changed}`;
 	process.stdout.write(`${summary}${openApiPath ? '' : '. No --openapi given, so routes are not linked'}\n`);
 	return summary;
 }

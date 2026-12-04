@@ -494,6 +494,32 @@ a.used-path:focus-visible {
 	color: var(--portal-muted);
 }
 
+/*
+ * Changes since the last release (C7, approved picture): the filter row under the search spans the controls, and the
+ * panel's lines borrow Used by's rows, with the same gaps as the picture.
+ */
+.catalogue-changes {
+	grid-column: 1 / -1;
+	align-items: center;
+	padding: 8px 8px 2px;
+}
+
+.catalogue-changes .catalogue-counts {
+	margin: 0 14px 6px 0;
+}
+
+.catalogue-changes .catalogue-counts:last-child {
+	margin: 0 0 6px 4px;
+}
+
+.changes-summary {
+	margin: 12px 0 10px;
+}
+
+.changes-line {
+	margin: 12px 0 0;
+}
+
 .index-card span,
 .panel-note,
 .empty-state {

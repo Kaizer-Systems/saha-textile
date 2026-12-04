@@ -655,15 +655,16 @@ function ObservatoryArt({ mode }: { mode: 'live' | 'launch' }) {
 	);
 }
 
-/** The collections that light up across the sky in the launch: real field and index counts. */
+/** The collections that light up across the sky in the launch: real field and index counts, as the catalogue counts
+ * them (5 Dec 2026). They are written here by hand, so a model change means updating them. */
 const OBSERVED_COLLECTIONS = [
-	{ name: 'orders', facts: '30 fields · 16 indexes', x: 600, y: 61 },
+	{ name: 'orders', facts: '31 fields · 16 indexes', x: 600, y: 61 },
 	{ name: 'customers', facts: '21 fields · 6 indexes', x: 618, y: 162 },
 	{ name: 'payments', facts: '7 fields · 3 indexes', x: 930, y: 84 },
-	{ name: 'products', facts: '54 fields · 11 indexes', x: 772, y: 52 },
+	{ name: 'products', facts: '57 fields · 11 indexes', x: 772, y: 52 },
 	{ name: 'shipments', facts: '6 fields · 4 indexes', x: 944, y: 176 },
-	{ name: 'categories', facts: '17 fields · 4 indexes', x: 782, y: 238 },
-	{ name: 'productVariants', facts: '22 fields · 5 indexes', x: 760, y: 150 },
+	{ name: 'categories', facts: '24 fields · 4 indexes', x: 782, y: 238 },
+	{ name: 'productVariants', facts: '24 fields · 5 indexes', x: 760, y: 150 },
 	{ name: 'inventoryLedger', facts: '19 fields · 3 indexes', x: 590, y: 252 },
 	{ name: 'purchaseInvoices', facts: '13 fields · 7 indexes', x: 920, y: 264 },
 	{ name: 'reviews', facts: '13 fields · 6 indexes', x: 612, y: 334 },
@@ -687,13 +688,13 @@ const OBSERVED_STEP_MS = 120;
 
 function SchemaObservatoryScene() {
 	const stars = [
-		{ x: 166, y: 65, name: 'products', facts: '54 fields · 11 indexes' },
-		{ x: 244, y: 38, name: 'categories', facts: '17 fields · 4 indexes' },
-		{ x: 326, y: 76, name: 'orders', facts: '30 fields · 16 indexes' },
+		{ x: 166, y: 65, name: 'products', facts: '57 fields · 11 indexes' },
+		{ x: 244, y: 38, name: 'categories', facts: '24 fields · 4 indexes' },
+		{ x: 326, y: 76, name: 'orders', facts: '31 fields · 16 indexes' },
 		{ x: 350, y: 154, name: 'payments', facts: '7 fields · 3 indexes' },
 		{ x: 280, y: 218, name: 'shipments', facts: '6 fields · 4 indexes' },
 		{ x: 190, y: 208, name: 'customers', facts: '21 fields · 6 indexes' },
-		{ x: 132, y: 138, name: 'productVariants', facts: '22 fields · 5 indexes' },
+		{ x: 132, y: 138, name: 'productVariants', facts: '24 fields · 5 indexes' },
 	];
 
 	return (
@@ -1173,7 +1174,7 @@ function SchemaObservatoryTransition({ persona }: { persona: GatewayPersona }) {
 						)}
 					</div>
 					<div className={styles.catalogueModel}>
-						<small>ORDERS · 30 FIELDS · 16 INDEXES</small>
+						<small>ORDERS · 31 FIELDS · 16 INDEXES</small>
 						<strong>orders</strong>
 						{[
 							['orderNumber', 'String · required'],

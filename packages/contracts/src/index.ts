@@ -106,6 +106,7 @@ export * from './accounts-templates';
 export * from './reports';
 export * from './assets';
 export * from './payroll';
+export * from './attendance-calendars';
 export * from './worklist';
 export * from './tds';
 export * from './wallet';

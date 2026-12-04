@@ -9,6 +9,7 @@ import {
 	NgbDropdownItem,
 	NgbDropdownMenu,
 	NgbInputDatepicker,
+	type PlacementArray,
 } from '@ng-bootstrap/ng-bootstrap';
 
 import type { DashboardPeriodQuery } from '@saha-textile/contracts';
@@ -99,6 +100,10 @@ export class PeriodPicker implements OnInit {
 	readonly monthName = input<(month: string) => string>((month) => month);
 	/** K2 A: the month's short name ("Nov 2026"), shown when a tool row is short of room; none by default. */
 	readonly monthShortName = input<((month: string) => string) | null>(null);
+	/** K A: months the custom range's calendar shows side by side (the calendars' Custom shows two). */
+	readonly displayMonths = input(1);
+	/** K A: where the menu opens (the calendars' Custom opens under its button's right end). */
+	readonly placement = input<PlacementArray>(['bottom-start', 'bottom-end', 'top-start', 'top-end']);
 	readonly month = output<string>();
 	/** The periods offered: none while months are offered instead. */
 	readonly presets = computed(() => (this.months().length ? [] : this.choices()));

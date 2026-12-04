@@ -10,6 +10,7 @@ describe('the payroll routes', () => {
 			if ('loadComponent' in route) pages[route.path] = ((await route.loadComponent()) as { name: string }).name;
 		expect(pages).toEqual({
 			employees: 'EmployeesPage',
+			'employees/:id/calendar': 'EmployeeCalendarPage',
 			attendance: 'AttendancePage',
 			'my-attendance': 'MyAttendancePage',
 			increments: 'IncrementsPage',

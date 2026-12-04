@@ -19,6 +19,7 @@ import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
+import { OrgCalendar } from './calendars/org-calendar';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
 
@@ -227,7 +228,7 @@ async function attendance(options: Options = {}) {
 	TestBed.overrideComponent(AttendancePage, {
 		// The Export menu and the Penalties tab are their own components; this page hands them what they show.
 		// Payfix: the theme's searchable select and the admin's period picker likewise.
-		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown, Select2, PeriodPicker] },
+		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown, Select2, PeriodPicker, OrgCalendar] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.bare) TestBed.overrideComponent(AttendancePage, { set: { template: '' } });
@@ -704,6 +705,69 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		expect(refs.length).toBe(1);
 	});
 
+	it('lands from a person’s calendar (K A): the Calendar view, or leave for them over the days picked', async () => {
+		const calendar = await attendance({
+			route: { snapshot: { queryParamMap: convertToParamMap({ view: 'calendar', month: '2026-11' }) } },
+		});
+		expect(calendar.page.view()).toBe('calendar');
+		const query = {
+			month: '2026-11',
+			locationId: 'loc_b',
+			leaveFor: 'emp_1',
+			from: '2026-11-18',
+			to: '2026-11-19',
+		};
+		const leave = await attendance({ route: { snapshot: { queryParamMap: convertToParamMap(query) } } });
+		expect([
+			leave.page.leave()?.employeeId,
+			leave.page.leave()?.from,
+			leave.page.leave()?.to,
+			leave.refs.length,
+		]).toEqual(['emp_1', '2026-11-18', '2026-11-19', 1]);
+		const one = await attendance({
+			route: { snapshot: { queryParamMap: convertToParamMap({ leaveFor: 'emp_1', from: '2026-11-18' }) } },
+		});
+		expect(one.page.leave()?.to).toBe('2026-11-18');
+		// Someone not in the store's month: nothing opens.
+		const stranger = await attendance({
+			route: { snapshot: { queryParamMap: convertToParamMap({ leaveFor: 'emp_9', from: '2026-11-18' }) } },
+		});
+		expect([stranger.page.leave(), stranger.refs.length]).toEqual([null, 0]);
+	});
+
+	it('does what a calendar’s day asks (K A), at that day’s store and month', async () => {
+		const h = await attendance();
+		h.page.calAct({ kind: 'change', locationId: 'loc_s', day: '2026-10-05', employeeId: 'emp_1' });
+		await h.settle();
+		expect([h.page.locationId(), h.page.month(), h.page.form()?.day]).toEqual(['loc_s', '2026-10', '2026-10-05']);
+		h.page.calAct({ kind: 'mark', locationId: 'loc_b', day: '2026-11-06' });
+		await h.settle();
+		h.page.calAct({ kind: 'leave', locationId: 'loc_b', day: '2026-11-09', employeeId: 'emp_1' });
+		await h.settle();
+		expect([h.page.leave()?.employeeId, h.page.leave()?.from]).toEqual(['emp_1', '2026-11-09']);
+		h.page.calAct({ kind: 'leave', locationId: 'loc_b', day: '2026-11-09' });
+		await h.settle();
+		h.page.calAct({ kind: 'closed', locationId: 'loc_b', day: '2026-11-10' });
+		await h.redraw();
+		expect(h.page.closure()?.day).toBe('2026-11-10');
+		h.page.calAct({ kind: 'extra', locationId: 'loc_b', day: '2026-11-15' });
+		await h.redraw();
+		expect(h.page.extra()?.day).toBe('2026-11-15');
+		h.page.calAct({ kind: 'unmark', locationId: 'loc_b', day: '2026-11-16' });
+		await h.settle();
+		expect(h.gateway.unmarkDay).toHaveBeenCalledWith('loc_b', '2026-11-16');
+		const opened = h.asked.length;
+		h.page.calAct({ kind: 'everyone', locationId: 'loc_b', day: '2026-11-27' });
+		await h.redraw();
+		// Mark everyone present asks for its reason first (its own pop-up).
+		expect(h.asked.length).toBe(opened + 1);
+		// Without the page's pop-ups (no template), a closure or an extra day opens nothing.
+		const bare = await attendance({ bare: true });
+		bare.page.calAct({ kind: 'closed', locationId: 'loc_b', day: '2026-11-10' });
+		bare.page.calAct({ kind: 'extra', locationId: 'loc_b', day: '2026-11-15' });
+		expect([bare.page.closure(), bare.page.extra()]).toEqual([null, null]);
+	});
+
 	it('opens no day for someone not in the month, nor without both a person and a day', async () => {
 		const stranger = await attendance({
 			route: {
@@ -774,10 +838,16 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 
 	describe('the calendar, the lock’s open days, closures and extra days (N5-N8)', () => {
 		const nobodyOn27 = () => grid({ people: [ASHA, { ...RAFIQ, unmarkedDays: ['2026-11-27'] }] });
+		// K A: the organisation calendar replaced the store's month calendar; its day's pop-up of actions stays (listed
+		// for the end-of-project clean-up) and is opened here as the old calendar opened it.
 		const actions = async (h: Awaited<ReturnType<typeof attendance>>, day: string) => {
-			h.find<HTMLButtonElement>('#att_view_calendar')?.click();
-			await h.settle();
-			h.find<HTMLButtonElement>(`#att_cal_${day}`)?.click();
+			const node = h.fixture.debugElement.queryAllNodes((n) => !!n.references['actionsModal'])[0];
+			h.page.pickDay(node?.references['actionsModal'] as TemplateRef<unknown>, {
+				day,
+				number: Number(day.slice(8)),
+				kind: h.page.grid.data()?.closures.some((c) => c.day === day) ? 'closed' : 'open_some',
+				label: '',
+			});
 			await h.redraw();
 		};
 
@@ -798,11 +868,13 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			]).toEqual([false, false]);
 			h.find<HTMLButtonElement>('#att_view_calendar')?.click();
 			await h.settle();
-			expect([h.page.view(), h.find('#att_calendar') === null, h.find('#att_cell_emp_1_2026-11-02')]).toEqual([
-				'calendar',
-				false,
-				null,
-			]);
+			// K A: the Calendar view is the organisation calendar; the month-end notes stay with the days.
+			expect([
+				h.page.view(),
+				h.find('app-org-calendar') === null,
+				h.find('#att_cell_emp_1_2026-11-02'),
+				h.find('#att_blockers'),
+			]).toEqual(['calendar', false, null, null]);
 			const loading = await attendance({ grid: null });
 			expect(loading.page.blockers()).toEqual([]);
 			const locked = await attendance({ grid: grid({ lockedAt: '2026-12-01T05:30:00.000Z' }) });

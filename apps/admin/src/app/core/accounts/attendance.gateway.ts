@@ -8,6 +8,7 @@ import type {
 	Attendance,
 	AttendanceDay,
 	AttendanceMonthGrid,
+	AttendanceOverview,
 	BiometricPreview,
 	BiometricUploadWrite,
 	CalendarDay,
@@ -19,6 +20,7 @@ import type {
 	PenaltyCorrectionWrite,
 	PenaltyMonth,
 	PenaltyMonthView,
+	PersonCalendar,
 	PersonLeave,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
@@ -32,7 +34,19 @@ export const ATTENDANCE_KEYS = {
 	pending: ['attendance', 'pending'] as const,
 	personLeave: (employeeId: string) => ['attendance', 'person-leave', employeeId] as const,
 	penalties: (month: string, locationId: string) => ['attendance', 'penalties', month, locationId] as const,
+	/** K A: the organisation calendar's days, and a person's calendar (theirs, or their own). */
+	overview: (query: OverviewAsk) => ['attendance', 'overview', query] as const,
+	person: (employeeId: string, from: string, to: string) => ['attendance', 'person', employeeId, from, to] as const,
+	myCalendar: (from: string, to: string) => ['attendance', 'me', 'calendar', from, to] as const,
 };
+
+/** K A: what the organisation calendar asks for: the days, the stores picked (all in charge when none), a team. */
+export interface OverviewAsk {
+	from: string;
+	to: string;
+	locationIds: readonly string[];
+	department: string;
+}
 
 /**
  * Attendance day by day (brief 26 AT1-AT3). Payfix (T A, bug 5): every page here explains a refusal in its own words,
@@ -124,6 +138,36 @@ export class AttendanceGateway {
 	/** Brief 26 PN3: a store's penalties for a month. */
 	penalties(month: string, locationId: string): Observable<PenaltyMonthView> {
 		return this.http.get<PenaltyMonthView>(this.api('penalties'), { params: { month, locationId } });
+	}
+
+	/** K A: the organisation calendar's days across the stores picked. */
+	overview(ask: OverviewAsk): Observable<AttendanceOverview> {
+		const params: Record<string, string> = { from: ask.from, to: ask.to };
+		if (ask.locationIds.length) params['locationIds'] = ask.locationIds.join(',');
+		if (ask.department) params['department'] = ask.department;
+		return this.http.get<AttendanceOverview>(this.api('calendars/org'), { params });
+	}
+
+	/** K A: a person's calendar for a range. */
+	personCalendar(employeeId: string, from: string, to: string): Observable<PersonCalendar> {
+		return this.http.get<PersonCalendar>(this.api(`calendars/person/${encodeURIComponent(employeeId)}`), {
+			params: { from, to },
+		});
+	}
+
+	/** K A: My calendar for a range. */
+	myCalendar(from: string, to: string): Observable<PersonCalendar> {
+		return this.http.get<PersonCalendar>(this.api('me/calendar'), { params: { from, to } });
+	}
+
+	/** K A: ask for a change to one of my past days. */
+	askMyChange(day: string, change: DayChange): Observable<AttendanceDay> {
+		return this.http.post<AttendanceDay>(this.api(`me/days/${encodeURIComponent(day)}/ask`), change, QUIET);
+	}
+
+	/** K A: withdraw what I asked for on a day, while it waits. */
+	withdrawMine(day: string): Observable<AttendanceDay> {
+		return this.http.delete<AttendanceDay>(this.api(`me/days/${encodeURIComponent(day)}/ask`), QUIET);
 	}
 
 	/** PN3: correct a month's penalties (applied at once, or asked for). */

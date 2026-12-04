@@ -5,6 +5,7 @@ export * from './income-tax';
 export * from './bonus';
 export * from './leave';
 export * from './attendance-days';
+export * from './attendance-calendars';
 export * from './salary-revision';
 export * from './payslip-edits';
 export * from './penalty-rules';

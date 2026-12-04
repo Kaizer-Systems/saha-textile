@@ -35,6 +35,7 @@ import { LocationsModule } from '../locations/locations.module';
 import { PageBuilderModule } from '../page-builder/page-builder.module';
 import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 
+import { AttendanceCalendarsController, AttendanceCalendarsService } from './attendance-calendars';
 import { AttendanceDaysController, AttendanceDaysService } from './attendance-days';
 import { PayrollAdvancesService } from './payroll-advances.service';
 import { PayrollReturnsService } from './payroll-returns.service';
@@ -73,6 +74,7 @@ export { employeeStoreFor };
 		PayrollController,
 		PayrollSetupController,
 		AttendanceDaysController,
+		AttendanceCalendarsController,
 		SalaryRevisionsController,
 		Form16Controller,
 		IncrementsController,
@@ -86,6 +88,7 @@ export { employeeStoreFor };
 		PayrollReturnsService,
 		PayrollAdvancesService,
 		AttendanceDaysService,
+		AttendanceCalendarsService,
 		SalaryRevisionsService,
 		Form16Service,
 		PenaltiesService,

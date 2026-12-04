@@ -192,7 +192,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 		}
 	</app-tool-row>
 	<!-- Brief 26 N8: the days that need an answer before the month can be locked; each day's actions in one row. -->
-	@if (!locked() && blockers().length) {
+	@if (!locked() && blockers().length && view() !== 'calendar') {
 	<div
 		class="alert alert-danger"
 		id="att_blockers"
@@ -250,7 +250,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 	</div>
 	}
 	<!-- Payfix (T A, bug 6): what holds the company's lock at the other locations, each a step away. -->
-	@if (!locked() && (elsewhere().length || upcoming())) {
+	@if (!locked() && (elsewhere().length || upcoming()) && view() !== 'calendar') {
 	<div
 		class="alert alert-warning"
 		id="att_elsewhere"
@@ -284,10 +284,13 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 		}
 	</div>
 	} @if (view() === 'calendar') {
-	<app-attendance-calendar
-		[grid]="g"
+	<!-- K A (section 14, P10): the organisation calendar, opened at the month of the toolbar. -->
+	<app-org-calendar
 		[month]="month()"
-		(pick)="pickDay(actionsModal, $event)"
+		[mayAsk]="mayAsk()"
+		[mayEdit]="mayEdit()"
+		(monthChange)="month.set($event)"
+		(act)="calAct($event)"
 	/>
 	} @if (view() === 'penalties') {
 	<app-attendance-penalties

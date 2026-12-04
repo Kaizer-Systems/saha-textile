@@ -14,6 +14,7 @@ import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 
+import { PersonCalendar } from './calendars/person-calendar';
 import { MyAttendancePage } from './my-attendance-page';
 
 import type { AttendanceDay, MyAttendance } from '@saha-textile/contracts';
@@ -156,7 +157,8 @@ async function myAttendance(gateway: Record<string, unknown> = server()) {
 	});
 	// The theme's searchable select and the admin's period picker are their own components; the page drives them.
 	TestBed.overrideComponent(MyAttendancePage, {
-		remove: { imports: [Select2, PeriodPicker] },
+		// K A: My calendar is its own component (calendars/person-calendar.spec.ts); the page places it.
+		remove: { imports: [Select2, PeriodPicker, PersonCalendar] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(MyAttendancePage);
@@ -195,16 +197,36 @@ describe('My attendance (AT1)', () => {
 		expect(page.dayName('2026-11-26')).toBe('Thu, 26 Nov 2026');
 		expect(text(find('#att_month_line'))).toBe('2.5 present · 2 CL');
 		// Maternity is given on request: no balance to show; each type a small badge.
+		// K A (P09): in the calendars' order (casual leave first), each type's badge in its colour.
 		expect(page.leaveLeft()).toEqual([
-			{ key: 'EL', left: 0 },
 			{ key: 'CL', left: 5.5 },
+			{ key: 'EL', left: 0 },
 		]);
-		expect([...(find('#att_leave_line')?.querySelectorAll('.badge') ?? [])].map((b) => text(b))).toEqual([
-			'EL 0',
-			'CL 5.5',
+		expect(
+			[...(find('#att_leave_line')?.querySelectorAll('.badge') ?? [])].map((b) => [text(b), b.className]),
+		).toEqual([
+			['CL 5.5', 'badge bg-info text-dark'],
+			['EL 0', 'badge cal-lv-el'],
 		]);
 		expect(text(find('#att_today'))).toBe('att_not_in');
 		expect(text(find('#att_today + small'))).toBe('Shift 10:00 to 19:00');
+	});
+
+	it('asks for leave from a day of My calendar (K A), those days filled in', async () => {
+		const { page, refs } = await myAttendance();
+		page.openAskFor({ from: '2026-11-30', to: '2026-12-01' });
+		expect([page.ask().from, page.ask().to, refs.length]).toEqual(['2026-11-30', '2026-12-01', 1]);
+		expect(page.calendarDay()).toBe('2026-11-26');
+		const odd = { name: 'Odd', waiting: 0, halfDays: false, noticeDays: null };
+		const two = await myAttendance(
+			server({
+				leave: [
+					{ key: 'ZZ', left: 1, ...odd },
+					{ key: 'AA', left: 2, ...odd },
+				],
+			}),
+		);
+		expect(two.page.leaveLeft().map((l) => l.key)).toEqual(['AA', 'ZZ']);
 	});
 
 	it('shows a dash for leave left when no type keeps a balance, and asks for none without a type', async () => {

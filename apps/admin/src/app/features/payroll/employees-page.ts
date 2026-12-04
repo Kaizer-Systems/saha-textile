@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, viewChild, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -184,7 +184,7 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
  */
 @Component({
 	selector: 'app-employees-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, TitleCaseDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, TitleCaseDirective],
 	templateUrl: './employees-page.html',
 })
 export class EmployeesPage {

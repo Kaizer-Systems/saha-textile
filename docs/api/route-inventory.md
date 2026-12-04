@@ -78,7 +78,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1121 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1126 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1287,6 +1287,11 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 
 | Method   | Route                                                                  | Access                                    | Purpose                                                         |
 | -------- | ---------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
+| `GET`    | `/admin/attendance/calendars/org`                                      | `attendance.index` or `attendance.export` | The organisation calendar’s days (K A)                          |
+| `GET`    | `/admin/attendance/calendars/person/:employeeId`                       | `attendance.index` or `attendance.export` | A person’s calendar (K A)                                       |
+| `GET`    | `/admin/attendance/me/calendar`                                        | `attendance.use`                          | My calendar (K A)                                               |
+| `POST`   | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Ask for a change to one of my past days (K A)                   |
+| `DELETE` | `/admin/attendance/me/days/:day/ask`                                   | `attendance.use`                          | Withdraw what I asked for on a day (K A)                        |
 | `GET`    | `/admin/attendance/me`                                                 | `attendance.use`                          | My attendance: today, the month and leave left                  |
 | `POST`   | `/admin/attendance/me/in`                                              | `attendance.use`                          | Mark my day in                                                  |
 | `POST`   | `/admin/attendance/me/out`                                             | `attendance.use`                          | Mark my day out                                                 |

@@ -198,4 +198,38 @@ describe('the attendance gateway’s refusals and someone’s leave (payfix)', (
 		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/leave/emp%20a`).flush({});
 		http.verify();
 	});
+
+	it('reads the calendars (K A): the organisation’s days, a person’s, my own; asks and withdraws my change', () => {
+		const { gateway, http } = setUp();
+		expect(ATTENDANCE_KEYS.overview({ from: 'a', to: 'b', locationIds: [], department: '' })).toEqual([
+			'attendance',
+			'overview',
+			{ from: 'a', to: 'b', locationIds: [], department: '' },
+		]);
+		expect(ATTENDANCE_KEYS.person('emp', 'a', 'b')).toEqual(['attendance', 'person', 'emp', 'a', 'b']);
+		expect(ATTENDANCE_KEYS.myCalendar('a', 'b')).toEqual(['attendance', 'me', 'calendar', 'a', 'b']);
+		gateway.overview({ from: '2026-10-01', to: '2026-10-31', locationIds: [], department: '' }).subscribe();
+		http.expectOne(`${api}/calendars/org?from=2026-10-01&to=2026-10-31`).flush({});
+		gateway
+			.overview({ from: '2026-10-01', to: '2026-10-31', locationIds: ['l1', 'l2'], department: 'Sales' })
+			.subscribe();
+		http.expectOne(`${api}/calendars/org?from=2026-10-01&to=2026-10-31&locationIds=l1,l2&department=Sales`).flush(
+			{},
+		);
+		gateway.personCalendar('emp a', '2026-11-01', '2026-11-30').subscribe();
+		http.expectOne(`${api}/calendars/person/emp%20a?from=2026-11-01&to=2026-11-30`).flush({});
+		gateway.myCalendar('2026-11-01', '2026-11-30').subscribe();
+		http.expectOne(`${api}/me/calendar?from=2026-11-01&to=2026-11-30`).flush({});
+		const change = { status: 'present' as const, leaveKey: null, inAt: null, outAt: null, reason: 'Missed' };
+		gateway.askMyChange('2026-12-01', change).subscribe();
+		const asked = http.expectOne((req) => req.method === 'POST' && req.url === `${api}/me/days/2026-12-01/ask`);
+		expect(asked.request.body).toEqual(change);
+		expect(asked.request.context.get(QUIET_ERRORS)).toBe(true);
+		asked.flush({});
+		gateway.withdrawMine('2026-12-01').subscribe();
+		const gone = http.expectOne((req) => req.method === 'DELETE' && req.url === `${api}/me/days/2026-12-01/ask`);
+		expect(gone.request.context.get(QUIET_ERRORS)).toBe(true);
+		gone.flush({});
+		http.verify();
+	});
 });

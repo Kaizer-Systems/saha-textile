@@ -4,7 +4,7 @@ description: Dated versions of the payroll rules, with professional tax and the 
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-05'
-search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
+search_keywords: attendance calendar organisation calendar my calendar week roster day timeline quarter year season payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll
@@ -146,8 +146,7 @@ its number over its weekday. A day reads as its status letter in a coloured pill
 each): **C** a closure by the company, **WO** a weekly off or an extra working day not worked, **·** a past day nobody
 marked, a blank pill a day still to come, and **—** a day before the person joined or after they left. A month still
 running is counted so far: days after today are upcoming, never unmarked, and today stays open until someone marks it
-(`GET /admin/attendance/grid` returns `today`). The calendar view colours each day the same way, with the days of the
-months either side faded and today ringed; its legend chips are the calendar's own coloured cells.
+(`GET /admin/attendance/grid` returns `today`).
 
 The lock is one for the whole company's month, so the grid also returns `lockBlockers`: for every location, the past
 days nobody answered, the days still to come with no answer, the changes waiting and the incomplete days, exactly what
@@ -177,6 +176,64 @@ never folds. On the title row Lock the month first shows its lock alone (named o
 ("Open"), then both month actions move to the top of More. My attendance has its own toolbar: the month (its days list
 shows the month picked) on the left, Ask for leave and My days on the right, which fold into More on a phone. Menus mark
 the current choice.
+
+## Attendance calendars
+
+Two calendars read the same days the grid reads, each day decided the same way by `calendarDayOf` in core
+(`packages/core-domain/src/payroll/attendance-calendars.ts`): not employed outside the person's days on the roll; their
+own record (late by its minutes, left early once they marked out more than the grace before the shift's end, a half
+day, leave by type, in without a mark out still at work today); else a closure, a holiday, a weekly off (an extra
+working day not worked is the person's day off); else still to come (today, until the shift and its grace have begun),
+or no answer yet. Every kind of day has its own colour or pattern: green present, an amber edge for late or left
+early, amber half day, red absent, hatching for not marked and for leave asked (in its type's colour), casual leave
+cyan, sick purple, earned blue, comp-off pink, leave without pay brown, grey weekly off, pale blue holiday, lavender
+closure, light green extra day, a ring on today, faded days to come, grey "not employed", a small lock on a locked
+month and a "?" badge where a change waits. Each legend chip turns its kind off and on.
+
+**The organisation calendar** is Payroll › Attendance › Calendar. Its header (two tool rows, one line each): Locations
+as chips (All, or any stores in the user's charge), Team, Find a person (the theme's select2; a person opens their own
+calendar), then Day · Week · Month · Quarter · Year · Custom (the admin's period picker, two months), ‹ Today ›, the
+dates, and the festival season (Settings › Insights › Seasons; the season the dates fall in until one is picked, every
+season for a year). It opens at the toolbar's month and moves it.
+
+- **Month:** each day's people in of those expected with a bar, leave pills by type, absences, days with no answer,
+  holidays, closures and extra working days by store, the season as an orange band; for those who may read Insights,
+  the day's sales as a small bar in its corner (`GET /admin/insights/sales/calendar`), with a warning mark on a busy
+  day short of staff. The **This month** panel: the present rate, leave days by type, days not marked, the month's
+  extra days (who worked, what they pay), closures and holidays, and the lock with the run's state.
+- **A day clicked** opens its panel from the right: every store, not marked first, with Mark, Apply leave and Change
+  as icons, and Mark everyone present and Closed by the company when nobody at a store has an answer. A day off offers
+  Open as an extra working day; a closure or extra day offers taking its mark off (today's calendar actions).
+- **Week:** each store's roster, the person column fixed while the days scroll sideways, each day's mark with in and out
+  times, leave, today and the shifts to come, and the store's line ("In 5 / 6", "6 on the roster").
+- **Day:** a timeline 09:00–21:00 (wider for longer shifts): each shift a bar, the mark in a tick, the time worked so
+  far, the minutes late after the grace striped, the red line now; not marked rows first in light red.
+- **Quarter** and **Year** (the financial year): small months, a dot per day by the share who came in, or (Year) by
+  the share on leave; holidays, closures, weekly offs, today and days to come; each month's payroll run under it in the
+  quarter. A dot or a small month opens the month.
+- **Custom:** the month's look over any range picked.
+
+`GET /admin/attendance/calendars/org?from&to&locationIds&department` returns each day counted across the stores picked
+(all in the user's charge when none; one outside them is refused), the teams and people there, the leave types, the
+seasons and each month's lock and run (`attendance.index` or `attendance.export`). A day's buttons ask the attendance
+page, which moves to that store and month and opens its own pop-ups.
+
+**Each person's calendar** is My attendance's month (My calendar) and the Calendar of Employees › a person (the row's
+calendar icon; `/payroll/employees/:id/calendar`, with the person's header, Apply leave, Ask for a change and the tabs
+Details, Calendar, Pay and payslips, Leave). Month: every kind of day with its times, leave type, what waits on it and
+holiday names; the side panel: leave this leave year as Taken · Waiting · Left by type (comp-off days earned on extra
+days are leave given, not taken), the month's summary and its payslip (for the person and those who see the accounts),
+the holidays ahead. Year: twelve small months by status, each month's payslip state, the pay revision marked. On the
+employee's page, days picked go to Apply leave or Ask for a change on the attendance page. On a phone My calendar is
+compact; a day opens a sheet with its status, what waits (and who answers it), and the buttons to ask for a change to a
+past day, withdraw what waits, or ask for leave on that day.
+
+`GET /admin/attendance/calendars/person/:employeeId?from&to` (in the user's charge) and `GET /admin/attendance/me/calendar`
+return the person, their days, their location's calendar, the past days with no answer, the locked months, their leave,
+each month's summary and payslip, their pay revisions, who answers their requests (the store's own approvers, else those
+who see every location) and the holidays ahead. `POST /admin/attendance/me/days/:day/ask` asks for a change to one of the
+person's own past days (it waits like a manager's change; never in a locked month, one at a time per day) and
+`DELETE /admin/attendance/me/days/:day/ask` withdraws what they asked for while it waits.
 
 ## Revising pay
 

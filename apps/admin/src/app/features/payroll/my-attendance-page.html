@@ -97,22 +97,23 @@ other on a phone; the month's days full width below. -->
 		</div>
 		<div class="col-lg-6">
 			<div class="h-100 rounded border p-3">
-				<div class="d-flex justify-content-between mb-2 flex-wrap gap-2">
-					<span class="text-muted">{{ 'att_this_month' | transloco }}</span>
+				<!-- K A (P09): the month and the leave left in two aligned columns; each type's badge in its colour. -->
+				<div class="d-flex justify-content-between align-items-baseline mb-2 flex-wrap gap-2">
+					<span class="text-nowrap">{{ 'att_this_month' | transloco }}</span>
 					<!-- Payfix (T A, bug 5): the days present are worded in the page, so they never show a raw word. -->
-					<span id="att_month_line">
+					<b id="att_month_line">
 						{{ 'att_present_n' | transloco: { n: m.present } }} @for (l of monthLeave(); track l) { · {{ l
 						}} }
-					</span>
+					</b>
 				</div>
-				<div class="d-flex justify-content-between mb-2 flex-wrap gap-2">
-					<span class="text-muted">{{ 'att_leave_left' | transloco }}</span>
+				<div class="d-flex align-items-center mb-2 gap-2">
+					<span class="me-auto text-nowrap">{{ 'att_leave_left' | transloco }}</span>
 					<span
-						class="d-flex flex-wrap gap-1"
+						class="d-flex justify-content-end flex-wrap gap-1"
 						id="att_leave_line"
 					>
 						@for (l of leaveLeft(); track l.key) {
-						<span class="badge bg-light text-dark border">{{ l.key }} {{ l.left }}</span>
+						<span [class]="'badge ' + leaveClass(l.key)">{{ l.key }} {{ l.left }}</span>
 						} @empty { — }
 					</span>
 				</div>
@@ -126,6 +127,12 @@ other on a phone; the month's days full width below. -->
 			</div>
 		</div>
 	</div>
+	<!-- K A (section 14, P09): My calendar: the month with its colour codes; a day opens to ask for a change or leave. -->
+	<app-person-calendar
+		[ownNav]="true"
+		[(anchor)]="calendarDay"
+		(applyLeave)="openAskFor($event)"
+	/>
 	@if (showDays()) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="theme-table no-footer table-fit table">

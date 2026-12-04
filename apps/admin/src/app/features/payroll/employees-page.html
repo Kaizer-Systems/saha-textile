@@ -44,6 +44,18 @@
 					<td class="text-end text-nowrap">₹{{ check(e.structure).total.toLocaleString('en-IN') }}</td>
 					<td>
 						<ul>
+							<!-- K A (section 14, P10b): the person's calendar, one more icon in the row. -->
+							<li>
+								<button
+									type="button"
+									class="btn btn-sm p-0"
+									[id]="'emp_calendar_' + e.id"
+									[title]="'cal_calendar' | transloco"
+									[routerLink]="['/payroll/employees', e.id, 'calendar']"
+								>
+									<i class="ri-calendar-2-line"></i>
+								</button>
+							</li>
 							<li *hasPermission="'accounts.edit'">
 								<button
 									type="button"

@@ -4,6 +4,10 @@ import type { Routes } from '@angular/router';
 export default [
 	{ path: '', pathMatch: 'full', redirectTo: 'runs' },
 	{ path: 'employees', loadComponent: () => import('./employees-page').then((m) => m.EmployeesPage) },
+	{
+		path: 'employees/:id/calendar',
+		loadComponent: () => import('./employee-calendar-page').then((m) => m.EmployeeCalendarPage),
+	},
 	{ path: 'attendance', loadComponent: () => import('./attendance-page').then((m) => m.AttendancePage) },
 	{
 		path: 'my-attendance',

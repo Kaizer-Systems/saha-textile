@@ -17,6 +17,8 @@ import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period
 import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
 import { leaveChoice, monthChoices, rangeWords, weekdayDate, weekdayShort } from './attendance-words';
+import { leaveLook, leaveRank } from './calendars/calendar-model';
+import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
 import { monthLabel } from './payroll-format';
 
 import type { AttendanceDay, DayStatus, LeaveAsk } from '@saha-textile/contracts';
@@ -41,7 +43,16 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
  */
 @Component({
 	selector: 'app-my-attendance-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, Select2, ToolRow, ToolItemDirective],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		Select2,
+		ToolRow,
+		ToolItemDirective,
+		PersonCalendar,
+	],
 	templateUrl: './my-attendance-page.html',
 })
 export class MyAttendancePage {
@@ -126,7 +137,11 @@ export class MyAttendancePage {
 
 	/** Payfix: each type's days left as a small badge, "CL 5"; a type given on request or without pay has none. */
 	readonly leaveLeft = computed(() =>
-		(this.me.data()?.leave ?? []).filter((l) => l.left !== null).map((l) => ({ key: l.key, left: l.left })),
+		(this.me.data()?.leave ?? [])
+			.filter((l) => l.left !== null)
+			// K A (P09): in the calendars' order, casual leave first.
+			.sort((a, b) => leaveRank(a.key) - leaveRank(b.key) || a.key.localeCompare(b.key))
+			.map((l) => ({ key: l.key, left: l.left })),
 	);
 
 	readonly time = (iso: string) => istTime(iso);
@@ -196,6 +211,17 @@ export class MyAttendancePage {
 			if (next.to < next.from || next.half) next.to = next.from;
 			return next;
 		});
+	}
+
+	/** K A: the day My calendar shows (today, until moved). */
+	readonly calendarDay = signal(istToday());
+	/** K A (P09): each leave type's badge in its calendar colour. */
+	readonly leaveClass = (key: string) => leaveLook(key).cls;
+
+	/** K A: Ask for leave from a day of My calendar, those days filled in. */
+	openAskFor(days: PickedDays): void {
+		this.openAsk(this.askModal());
+		this.setAsk({ from: days.from, to: days.to });
 	}
 
 	openAsk(template: TemplateRef<unknown>): void {

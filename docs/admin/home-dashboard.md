@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -77,7 +77,7 @@ The category filter on Product Stock Report reads categories, so it shows only w
 
 ### Periods
 
-The Total Revenue and Total Orders tiles each carry their own period picker (`app-period-picker` in `shared/ui/period-picker`). Both default to the last 12 months. The picker's `choices` input sets the presets it offers: the home page uses the dashboard's six, and the accounts lists pass their own (`today`, `last_7_days`, `this_month`, `this_fy` and `last_fy` as well). The query string is `?period=<value>`, plus `from` and `to` for a custom period.
+The Total Revenue and Total Orders tiles each carry their own period picker (`app-period-picker` in `shared/ui/period-picker`). Both default to the last 12 months. The picker's `choices` input sets the presets it offers: the home page uses the dashboard's six, and the accounts lists pass their own (`today`, `last_7_days`, `this_month`, `this_fy` and `last_fy` as well). Two more inputs suit a picker placed elsewhere: `displayMonths` shows that many months side by side in the custom range calendar (one by default), and `placement` says where its menu opens (below, then above, by default). The attendance calendars' Custom button shows two months and opens its menu below its right edge. The query string is `?period=<value>`, plus `from` and `to` for a custom period.
 
 | `period`          | Range read                                                       |
 | ----------------- | ---------------------------------------------------------------- |

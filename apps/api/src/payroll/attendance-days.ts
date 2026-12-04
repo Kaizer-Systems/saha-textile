@@ -34,6 +34,8 @@ import {
 	type AttendanceRow,
 	type BiometricPreview,
 	type CalendarDay,
+	type CalendarShift,
+	type Location,
 	type Employee,
 	type MyAttendance,
 	type PenaltyCorrection,
@@ -49,6 +51,7 @@ import {
 	daysOfMonth,
 	lateMinutes,
 	leaveLeft,
+	leaveYearOn,
 	markedStatus,
 	monthFromDays,
 	readDay,
@@ -67,6 +70,7 @@ import {
 	type LocationRepository,
 	type PayrollRunRepository,
 	type PunchRow,
+	type Shift,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
@@ -90,19 +94,19 @@ import { readReport } from './biometric-report';
 import { PayrollRulesService } from './payroll-rules.service';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+export const istDay = (now: Date) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 const monthOf = (day: string) => day.slice(0, 7);
 /** The day after the last any leave can be asked for: the end of the range read for leave waiting. */
 const FAR = '2999-12-31';
 const addDays = (day: string, n: number) =>
 	new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 /** A day someone marked or set; a record kept only for a request (or one turned down) is not. */
-const isSet = (d: AttendanceDay) => !!(d.inAt || d.markedBy || d.changedBy);
+export const isSet = (d: AttendanceDay) => !!(d.inAt || d.markedBy || d.changedBy);
 /** On the payroll in a month: joined by its end and not gone before it began. */
-const onRoll = (e: Employee, month: string) =>
+export const onRoll = (e: Employee, month: string) =>
 	e.joinedOn <= (daysOfMonth(month).at(-1) as string) && (!e.leftOn || e.leftOn >= `${month}-01`);
 const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-const blankDay = (e: Pick<Employee, 'id' | 'locationId'>, day: string): AttendanceDay => ({
+export const blankDay = (e: Pick<Employee, 'id' | 'locationId'>, day: string): AttendanceDay => ({
 	id: `${e.id}_${day}`,
 	employeeId: e.id,
 	day,
@@ -118,6 +122,24 @@ const blankDay = (e: Pick<Employee, 'id' | 'locationId'>, day: string): Attendan
 	pending: null,
 	version: 0,
 });
+
+/** K A: the shift a person works as the calendars name it: the location's named shift (none for their own times). */
+export function shiftWords(
+	e: Pick<Employee, 'shift' | 'shiftKey'>,
+	location: Pick<Location, 'shifts'> | undefined,
+	shift: Shift,
+): CalendarShift {
+	const named = e.shift
+		? null
+		: (location?.shifts?.find((x) => x.key === e.shiftKey) ?? location?.shifts?.[0] ?? null);
+	return {
+		key: named?.key ?? null,
+		name: named?.name ?? '',
+		start: shift.start,
+		end: shift.end,
+		graceMinutes: shift.graceMinutes,
+	};
+}
 
 /** PN3: a person's month with no correction yet. */
 const blankPenaltyMonth = (e: Pick<Employee, 'id' | 'locationId'>, month: string): PenaltyMonth => ({
@@ -177,7 +199,8 @@ export class AttendanceDaysService {
 	 * AT3, AU1: each change to attendance in the audit trail: who, the day or month, each field before and after, and
 	 * the reason given; a change made after the month's lock says so.
 	 */
-	private async log(
+	/** Also the calendars' (K A): a person's own change asked and withdrawn. */
+	async log(
 		actor: string | null,
 		action: string,
 		entity: { type: string; id: string },
@@ -206,7 +229,7 @@ export class AttendanceDaysService {
 	}
 
 	/** A month's rules for each store: its shift, its calendar (weekly offs and its State's holidays), leave paid. */
-	private async monthContext(month: string) {
+	async monthContext(month: string) {
 		const [{ states, shifts }, locations, marked] = await Promise.all([
 			this.rules.forMonth(month),
 			this.locations.list(),
@@ -240,7 +263,7 @@ export class AttendanceDaysService {
 	 * AT1: each active leave type of the person's State with the rule that applies to them, and the days left; null
 	 * for a type given on request or without pay, which has no balance to keep.
 	 */
-	private async leaveOf(e: Employee, today: string, types: readonly LeaveType[], exceptMonth: string | null = null) {
+	async leaveOf(e: Employee, today: string, types: readonly LeaveType[], exceptMonth: string | null = null) {
 		const days = await this.days.range(e.id, e.joinedOn, FAR);
 		// PN3: leave taken by penalties in months already locked (the month being counted again left out).
 		const penalised = (await this.penalties?.store.range(e.id, monthOf(e.joinedOn), monthOf(FAR))) ?? [];
@@ -249,6 +272,10 @@ export class AttendanceDaysService {
 				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
 				// N6: compensatory days off earned on extra working days count against the leave taken.
 				.reduce((sum, m) => sum + (m.taken?.leaveByType[key] ?? 0) - (m.credited[key] ?? 0), 0);
+		const credited = (key: string, from: string, to: string) =>
+			penalised
+				.filter((m) => m.month !== exceptMonth && m.month >= monthOf(from) && m.month <= monthOf(to))
+				.reduce((sum, m) => sum + (m.credited[key] ?? 0), 0);
 		const taken = (key: string, waiting: boolean) => (from: string, to: string) =>
 			days
 				.filter((d) => d.day >= from && d.day <= to)
@@ -262,15 +289,20 @@ export class AttendanceDaysService {
 			const rule = ruleFor(type, e);
 			if (!rule) return [];
 			const kept = rule.credit.kind !== 'on_request' && type.paid !== 'unpaid';
+			const opening = e.openingLeave?.find((o) => o.typeKey === type.key) ?? null;
 			const left = kept
-				? leaveLeft(rule, {
-						joinedOn: e.joinedOn,
-						today,
-						opening: e.openingLeave?.find((o) => o.typeKey === type.key) ?? null,
-						taken: taken(type.key, false),
-					})
+				? leaveLeft(rule, { joinedOn: e.joinedOn, today, opening, taken: taken(type.key, false) })
 				: null;
-			return [{ type, rule, left, waiting: taken(type.key, true)(today, FAR) }];
+			// K A: this leave year's leave taken, counted as the balance counts it (from the opening, when it is in it).
+			const year = leaveYearOn(rule.year, today, e.joinedOn);
+			const fromOpening = !!opening && opening.asOf >= year.start && opening.asOf <= year.end;
+			// The days earned on extra working days (N6) are left out of "taken": they are leave given, not used.
+			const from = fromOpening ? nextDay(opening.asOf) : year.start;
+			const used =
+				(fromOpening ? opening.taken : 0) +
+				taken(type.key, false)(from, year.end) +
+				credited(type.key, from, year.end);
+			return [{ type, rule, left, taken: used, waiting: taken(type.key, true)(today, FAR) }];
 		});
 	}
 
@@ -340,7 +372,7 @@ export class AttendanceDaysService {
 	}
 
 	/** AT2: a person's month counted from the days set, the rest settled by the store's calendar. */
-	private count(
+	count(
 		month: string,
 		e: Employee,
 		records: readonly AttendanceDay[],
@@ -443,7 +475,7 @@ export class AttendanceDaysService {
 	}
 
 	/** Nobody marks or asks for leave in a locked month. */
-	private async refuseLocked(month: string): Promise<void> {
+	async refuseLocked(month: string): Promise<void> {
 		if ((await this.months.get(month))?.lockedAt) throw refuse('attendance_locked');
 	}
 
@@ -487,7 +519,7 @@ export class AttendanceDaysService {
 	}
 
 	/** The employee a login belongs to (AT-D1: the employee's user), and the login. */
-	private async me(
+	async me(
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<{ e: Employee; userId: string }> {
@@ -502,7 +534,7 @@ export class AttendanceDaysService {
 	}
 
 	/** The stores a user is in charge of; null for every store. */
-	private async scope(principal: AuthenticatedPrincipal | undefined): Promise<string[] | null> {
+	async scope(principal: AuthenticatedPrincipal | undefined): Promise<string[] | null> {
 		if (!principal) return [];
 		if (this.reach) {
 			const reach = await this.reach.scope(principal);
@@ -514,17 +546,14 @@ export class AttendanceDaysService {
 	}
 
 	/** The signed-in person, when the store is in their charge. */
-	private async inScope(
-		principal: AuthenticatedPrincipal | undefined,
-		locationId: string,
-	): Promise<AuthenticatedPrincipal> {
+	async inScope(principal: AuthenticatedPrincipal | undefined, locationId: string): Promise<AuthenticatedPrincipal> {
 		const stores = await this.scope(principal);
 		if (!principal || (stores && !stores.includes(locationId)))
 			throw new ForbiddenException(accountsRefusal('attendance_not_your_store'));
 		return principal;
 	}
 
-	private async saveOrConflict(day: AttendanceDay, expected: number | null): Promise<AttendanceDay> {
+	async saveOrConflict(day: AttendanceDay, expected: number | null): Promise<AttendanceDay> {
 		try {
 			return await this.days.save(day, expected);
 		} catch (error) {
@@ -705,6 +734,7 @@ export class AttendanceDaysService {
 		const context = await this.monthContext(month);
 		const calendar = context.calendar(locationId);
 		const lockedAt = (await this.months.get(month))?.lockedAt ?? null;
+		const location = (await this.locations.list()).find((l) => l.id === locationId);
 		return {
 			month,
 			locationId,
@@ -725,6 +755,8 @@ export class AttendanceDaysService {
 					code: e.code ?? '',
 					joinedOn: e.joinedOn,
 					leftOn: e.leftOn ?? null,
+					shift: shiftWords(e, location, context.shiftFor(e)),
+					department: e.department,
 					days: mine.filter((d) => isSet(d) || d.pending),
 					paidDays: counted.paidDays,
 					leaveByType: counted.leaveByType,

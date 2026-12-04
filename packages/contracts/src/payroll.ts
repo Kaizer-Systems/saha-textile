@@ -356,6 +356,16 @@ export const LeaveAsk = z
 	.refine((a) => !a.half || a.from === a.to, { message: 'leave_half_one_day' });
 export type LeaveAsk = z.infer<typeof LeaveAsk>;
 
+/** K A (section 14): a person's shift as the calendars name it: "Day shift 10:30–19:30". */
+export const CalendarShift = z.object({
+	key: z.string().nullable(),
+	name: z.string(),
+	start: z.string(),
+	end: z.string(),
+	graceMinutes: z.number().int().nonnegative(),
+});
+export type CalendarShift = z.infer<typeof CalendarShift>;
+
 /** AT2: a store's month: each person's days, and what the lock will count. */
 export const AttendanceMonthGrid = z.object({
 	month: YearMonth,
@@ -377,6 +387,9 @@ export const AttendanceMonthGrid = z.object({
 			/** The person's first and last day on the roll, so days outside it read as not employed. */
 			joinedOn: IsoDate.optional(),
 			leftOn: IsoDate.nullable().optional(),
+			/** K A: the shift the person works and their team, for the week roster and the day's timeline. */
+			shift: CalendarShift.optional(),
+			department: z.string().optional(),
 		}),
 	),
 	/**

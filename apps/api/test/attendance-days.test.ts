@@ -2,6 +2,7 @@ import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contract
 import { WEST_BENGAL_LEAVE, daysOfMonth, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 
 /**
@@ -378,6 +379,21 @@ describe('the attendance routes', () => {
 		expect(service.decide.mock.calls).toEqual([
 			[manager, 'amit', '2026-11-08', true],
 			[manager, 'amit', '2026-11-08', false],
+		]);
+	});
+
+	it('lets the month and the store list be read read-only, and keeps every change with the store’s managers (AC A)', () => {
+		const need = (m: 'grid' | 'stores' | 'change' | 'leaveFor' | 'personLeave' | 'lock') =>
+			Reflect.getMetadata(PERMISSIONS_KEY, AttendanceDaysController.prototype[m]);
+		expect([need('grid'), need('stores')]).toEqual([
+			[['attendance.index', 'attendance.export']],
+			[['attendance.index', 'attendance.export']],
+		]);
+		expect([need('change'), need('leaveFor'), need('personLeave'), need('lock')]).toEqual([
+			['attendance.index'],
+			['attendance.index'],
+			['attendance.index'],
+			['attendance.edit'],
 		]);
 	});
 });

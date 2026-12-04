@@ -20,11 +20,12 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ToolChoice, ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
 import { AttendanceCalendar, type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
 import { leaveChoice, monthChoices, rangeWords, weekdayDate } from './attendance-words';
-import { monthLabel } from './payroll-format';
+import { monthLabel, monthShortLabel } from './payroll-format';
 
 import type {
 	AttendanceDay,
@@ -186,6 +187,9 @@ export function fileBase64(file: Blob): Promise<string> {
 		AdvancedDropdown,
 		PeriodPicker,
 		Select2,
+		ToolRow,
+		ToolItemDirective,
+		ToolChoice,
 	],
 	templateUrl: './attendance-page.html',
 })
@@ -208,18 +212,32 @@ export class AttendancePage {
 	readonly statuses: readonly DayStatus[] = ['present', 'half', 'absent', 'leave', 'weekly_off', 'holiday'];
 	readonly busy = signal(false);
 
+	/**
+	 * AC A (owner, 5 Dec 2026): who may see the page: those in charge of a store (`attendance.index`, who may also ask
+	 * for changes and apply leave) and, read only, those with `attendance.export` (the accountant, for payroll). Anyone
+	 * else gets one clean line, and nothing is asked of the API.
+	 */
+	readonly mayView = computed(() =>
+		this.auth.permissions().some((code) => code === 'attendance.index' || code === 'attendance.export'),
+	);
+	readonly mayAsk = computed(() => this.auth.permissions().includes('attendance.index'));
+
 	readonly stores = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.stores,
 		queryFn: () => firstValueFrom(this.gateway.stores()),
+		enabled: this.mayView(),
 	}));
 	readonly grid = injectQuery(() => ({
 		queryKey: ATTENDANCE_KEYS.grid(this.month(), this.locationId()),
 		queryFn: () => firstValueFrom(this.gateway.grid(this.month(), this.locationId())),
-		enabled: /^\d{4}-\d{2}$/.test(this.month()) && !!this.locationId(),
+		enabled: this.mayView() && /^\d{4}-\d{2}$/.test(this.month()) && !!this.locationId(),
 	}));
 
 	private readonly route = inject(ActivatedRoute);
 	private readonly dayModal = viewChild<TemplateRef<unknown>>('dayModal');
+	private readonly leaveModal = viewChild<TemplateRef<unknown>>('leaveModal');
+	private readonly bioModal = viewChild<TemplateRef<unknown>>('bioModal');
+	private readonly exporter = viewChild(ExportMenu);
 	/** Brief 26 WL1: a worklist row's day, opened once the month is read. */
 	private readonly wanted = signal<{ employeeId: string; day: string } | null>(null);
 
@@ -258,6 +276,81 @@ export class AttendancePage {
 	/** Payfix (REQUEST-24): a month picked from a list, the newest first: a year back and the month ahead. */
 	readonly monthChoices = computed(() => monthChoices(this.today().slice(0, 7), 12, 1));
 	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	/** K2 A: "Nov 2026", when the toolbar is short of room. */
+	readonly monthShort = (month: string) => monthShortLabel(month, this.transloco.getActiveLang());
+	/** K2 A: the report list's choices; its longest reads "Totals and leave" so the row fits (the export keeps it all). */
+	readonly reportWords = (report: AttendanceReport) =>
+		report === 'leave' ? 'att_report_leave_short' : `att_report_${report}`;
+
+	/* ------------------------------------------------- K2 A: what each part of the toolbar lists when it is in More */
+
+	readonly storeEntries = computed<ToolEntry[]>(() =>
+		(this.stores.data() ?? []).map((s) => ({
+			id: `att_more_store_${s.id}`,
+			text: s.name,
+			active: s.id === this.locationId(),
+			run: () => this.locationId.set(s.id),
+		})),
+	);
+	readonly reportEntries = computed<ToolEntry[]>(() =>
+		this.reports.map((r) => ({
+			id: `att_more_report_${r}`,
+			label: this.reportWords(r),
+			active: r === this.report(),
+			run: () => this.report.set(r),
+		})),
+	);
+	readonly viewEntries = computed<ToolEntry[]>(() =>
+		this.views.map((v) => ({
+			id: `att_more_view_${v}`,
+			label: `att_view_${v}`,
+			active: v === this.view(),
+			run: () => this.view.set(v),
+		})),
+	);
+	/** The Export menu's own three, as a group of their own in More. */
+	readonly exportEntries = computed<ToolEntry[]>(() =>
+		(['csv', 'xlsx', 'pdf'] as const).map((format) => ({
+			id: `att_more_export_${format}`,
+			label: `export_as_${format}`,
+			run: () => void this.exporter()?.run(format),
+		})),
+	);
+	readonly leaveEntries = computed<ToolEntry[]>(() => [
+		{
+			id: 'att_more_leave_for',
+			label: 'att_leave_for',
+			icon: 'ri-user-add-line',
+			disabled: !this.grid.data()?.people.length,
+			run: () => this.openFrom(this.leaveModal(), (t) => this.openLeave(t)),
+		},
+	]);
+	readonly bioEntries = computed<ToolEntry[]>(() => [
+		{
+			id: 'att_more_bio',
+			label: 'att_bio_open',
+			icon: 'ri-fingerprint-line',
+			disabled: this.busy() || !this.locationId(),
+			run: () => this.openFrom(this.bioModal(), (t) => this.openBiometric(t)),
+		},
+	]);
+	/** Lock the month in More, greyed until every day is answered, its hover saying why. */
+	readonly lockEntries = computed<ToolEntry[]>(() => [
+		{
+			id: 'att_more_lock',
+			label: 'att_lock',
+			icon: 'ri-lock-line',
+			disabled: this.busy() || !this.lockable(),
+			title: this.lockWhy() || undefined,
+			titleParams: { day: this.lastDay() },
+			run: () => void this.lock(),
+		},
+	]);
+
+	/** A pop-up opened from More, once its template is there. */
+	private openFrom(template: TemplateRef<unknown> | undefined, open: (t: TemplateRef<unknown>) => void): void {
+		if (template) open(template);
+	}
 
 	/**
 	 * AT2: a person's day: their record (a waiting change shown as "?"), else a closure, a holiday or a weekly off;
@@ -675,6 +768,8 @@ export class AttendancePage {
 
 	/** N5: a day clicked on the calendar: what can be done with it. */
 	pickDay(template: TemplateRef<unknown>, cell: CalendarCell): void {
+		// AC A: read only, the calendar's days only show.
+		if (!this.mayAsk()) return;
 		this.picked.set(cell);
 		this.modal = this.modals.open(template, { centered: true });
 	}
@@ -830,7 +925,7 @@ export class AttendancePage {
 
 	/** AT3: open a day; a locked month opens only for someone who may edit. */
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
-		if (this.locked() && !this.mayEdit()) return;
+		if (!this.mayAsk() || (this.locked() && !this.mayEdit())) return;
 		const c = this.cell(person, day);
 		if (!c.open) return;
 		const r = c.record;

@@ -329,6 +329,28 @@ describe('SessionGuard — AuthSession sid binding', () => {
 			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
 		});
 
+		/** AC A: a list is met by any one of its codes; every argument must still be met. */
+		it('meets a list of codes with any one of them, and refuses when none is held', async () => {
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export']] : undefined,
+			);
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.export']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).resolves.toBe(true);
+
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.use']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
+				'Insufficient permissions',
+			);
+
+			(reflector.getAllAndOverride as ReturnType<typeof vi.fn>).mockImplementation((key: string) =>
+				key === PERMISSION_KEY ? [['attendance.index', 'attendance.export'], 'accounts.index'] : undefined,
+			);
+			adminAuth.findAuthStateById.mockResolvedValue(staffUser(['attendance.index']));
+			await expect(guardWith().canActivate(contextFor({ [names.access]: 'jwt' }))).rejects.toThrow(
+				'Insufficient permissions',
+			);
+		});
+
 		it('refuses when neither source grants the permission', async () => {
 			adminAuth.findAuthStateById.mockResolvedValue(staffUser([]));
 			requiring('admin_user.index');

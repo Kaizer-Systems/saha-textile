@@ -3,7 +3,7 @@ title: Exports
 description: The Export menu on admin lists and reports, which downloads what the screen shows as CSV, Excel or PDF, made on the server.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: export menu download csv excel xlsx pdf report list exceljs byte order mark bengali audit log accounts filters
 source_of_truth:
     - packages/contracts/src/exports.ts
@@ -15,7 +15,9 @@ source_of_truth:
 
 Every admin list and report that downloads data has one Export menu (`<app-export-menu>`) with CSV, Excel and PDF.
 A statement with its own printed layout, such as the balance sheet, offers CSV and Excel only, through the `formats`
-input. Import templates are not exports.
+input. Where a toolbar is short of room the menu shows its download icon alone, named Export on hover (`iconOnly`,
+Payroll › Attendance), and a toolbar that folds it into More lists its formats there, run by the menu's own `run()`.
+Import templates are not exports.
 
 ## What a screen gives
 

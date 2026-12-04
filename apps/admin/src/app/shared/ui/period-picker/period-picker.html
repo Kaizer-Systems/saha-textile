@@ -13,7 +13,16 @@
 		(keydown.enter)="dropdown.toggle()"
 		(keydown.space)="dropdown.toggle()"
 	>
-		{{ label() || (labelPrefix() + selected() | transloco) }}
+		<!-- K2 A: a toolbar short of room shows the month's short name (its narrow form); the month never folds. -->
+		@if (monthShortName(); as short) {
+		<span toolWide>{{ label() }}</span>
+		<span
+			toolNarrow
+			class="d-none"
+		>
+			{{ short(monthValue()) }}
+		</span>
+		} @else { {{ label() || (labelPrefix() + selected() | transloco) }} }
 	</a>
 	<div
 		ngbDropdownMenu

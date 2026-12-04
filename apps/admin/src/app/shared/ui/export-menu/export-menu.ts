@@ -92,6 +92,8 @@ export function exportRequest(source: ExportSource, format: ExportFormat): Expor
 @Component({
 	selector: 'app-export-menu',
 	imports: [NgbDropdownModule, TranslocoModule],
+	// K2 A: the icon alone, named on hover, as drawn; no second caret beside it.
+	styles: '[data-icon-only]::after { display: none; }',
 	template: `
 		<div
 			ngbDropdown
@@ -102,10 +104,16 @@ export function exportRequest(source: ExportSource, format: ExportFormat): Expor
 				type="button"
 				class="btn btn-outline"
 				ngbDropdownToggle
+				[class.px-3]="iconOnly()"
+				[attr.data-icon-only]="iconOnly() || null"
+				[attr.title]="iconOnly() ? ('export_menu' | transloco) : null"
+				[attr.aria-label]="iconOnly() ? ('export_menu' | transloco) : null"
 				[disabled]="busy() || disabled()"
 			>
 				<i class="ri-download-2-line"></i>
-				{{ 'export_menu' | transloco }}
+				@if (!iconOnly()) {
+					{{ 'export_menu' | transloco }}
+				}
 			</button>
 			<div ngbDropdownMenu>
 				@for (f of formats(); track f) {
@@ -131,6 +139,8 @@ export class ExportMenu {
 	readonly source = input.required<() => ExportSource | null | Promise<ExportSource | null>>();
 	readonly id = input('export_menu');
 	readonly disabled = input(false);
+	/** K2 A: the download icon alone, with "Export" on hover, where a toolbar is short of room. */
+	readonly iconOnly = input(false);
 	/** The formats offered; a statement with its own printed layout leaves PDF to that. */
 	readonly formats = input<ExportFormat[]>(['csv', 'xlsx', 'pdf']);
 	readonly busy = signal(false);

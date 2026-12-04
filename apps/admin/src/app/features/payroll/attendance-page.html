@@ -1,119 +1,196 @@
-<app-page-wrapper
-	[gridClass]="'col-sm-12'"
-	[title]="'payroll_attendance'"
->
-	@let g = grid.data();
-	<!-- Payfix (REQUEST-24): the month, the store and its state on the left, the view on the right; the actions below,
-	the primary one (Lock the month) last on the right. -->
-	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-		<div class="d-flex align-items-center flex-wrap gap-2">
-			<app-period-picker
-				id="att_month"
-				[months]="monthChoices()"
-				[monthValue]="month()"
-				[monthName]="monthName"
-				[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-				(month)="month.set($event)"
-			/>
-			<select
-				class="form-select w-auto"
-				id="att_store"
-				[attr.aria-label]="'location' | transloco"
-				[ngModel]="locationId()"
-				(ngModelChange)="locationId.set($event)"
-			>
-				@for (s of stores.data() ?? []; track s.id) {
-				<option [value]="s.id">{{ s.name }}</option>
-				}
-			</select>
-			<span
-				id="att_month_state"
-				[class]="'badge ' + (locked() ? 'bg-dark' : 'bg-light text-dark border')"
-			>
-				{{ (locked() ? 'att_month_locked' : 'att_month_open') | transloco }}
-			</span>
-		</div>
-		<!-- Brief 26 PN3: the month's days, its calendar, or its penalties, as one segmented switch. -->
-		<div
-			class="btn-group"
-			role="group"
-			[attr.aria-label]="'att_view' | transloco"
+<!-- K2 A, AC A (owner, 5 Dec 2026): the page checks who may see it; its title row and its toolbar are one line each at
+every width, the toolbar's parts folding into More in the drawn order (K2v2-01 to -10). -->
+<app-page-wrapper [gridClass]="'col-sm-12'">
+	@let g = grid.data(); @if (!mayView()) {
+	<div
+		class="no-data-added"
+		id="att_no_access"
+	>
+		<h4>{{ 'att_no_access' | transloco }}</h4>
+	</div>
+	} @else {
+	<!-- The title row: the month's state beside the title; the owner's month actions on the right. Short of room, Lock
+	the month shows its lock alone (named on hover), the state its first word, then both actions move into More. -->
+	<app-tool-row
+		class="title-header"
+		id="att_title_row"
+		[moreInto]="bar"
+	>
+		<h5
+			toolItem="title"
+			class="text-nowrap"
 		>
-			@for (v of views; track v) {
-			<button
-				type="button"
-				class="btn btn-sm"
-				[id]="'att_view_' + v"
-				[class.btn-theme]="view() === v"
-				[class.btn-outline]="view() !== v"
-				[attr.aria-pressed]="view() === v"
-				(click)="view.set(v)"
+			{{ 'payroll_attendance' | transloco }}
+		</h5>
+		<span
+			toolItem="state"
+			class="ms-2"
+			id="att_month_state"
+			[toolCompact]="2"
+			[class]="'badge ' + (locked() ? 'bg-dark' : 'bg-light text-dark border')"
+			[title]="(locked() ? 'att_month_locked' : 'att_month_open') | transloco"
+		>
+			<span toolWide>{{ (locked() ? 'att_month_locked' : 'att_month_open') | transloco }}</span>
+			<span
+				toolNarrow
+				class="d-none"
 			>
-				{{ 'att_view_' + v | transloco }}
-			</button>
+				{{ (locked() ? 'att_month_locked_short' : 'att_month_open_short') | transloco }}
+			</span>
+		</span>
+		@if (!locked() && mayEdit()) {
+		<!-- Brief 26 B1: mark the month from the store's biometric machine report. -->
+		<button
+			toolEnd
+			toolItem="bio"
+			type="button"
+			class="btn btn-outline px-3"
+			id="att_bio_open"
+			[toolFold]="3"
+			[toolEntries]="bioEntries()"
+			[title]="'att_bio_open' | transloco"
+			[attr.aria-label]="'att_bio_open' | transloco"
+			[disabled]="busy() || !locationId()"
+			(click)="openBiometric(bioModal)"
+		>
+			<i class="ri-fingerprint-line"></i>
+		</button>
+		} @if (!locked() && mayEdit()) {
+		<!-- Payfix (T A, bug 6): offered only when no location holds the company's lock; its hover says why not. -->
+		<button
+			toolEnd
+			toolItem="lock"
+			type="button"
+			class="btn btn-theme text-nowrap"
+			id="att_lock"
+			toolNarrowClass="px-3"
+			[toolCompact]="1"
+			[toolFold]="3"
+			[toolEntries]="lockEntries()"
+			[title]="(lockWhy() || 'att_lock') | transloco: { day: lastDay() }"
+			[attr.aria-label]="'att_lock' | transloco"
+			[disabled]="busy() || !lockable()"
+			(click)="lock()"
+		>
+			<i class="ri-lock-line"></i>
+			<span toolWide>{{ 'att_lock' | transloco }}</span>
+		</button>
+		}
+	</app-tool-row>
+	<!-- The toolbar, as approved at 1440 px; short of room, Apply leave folds first, then Export, the report list, the
+	view (to one button showing the current choice) and the store; the month shows its short name and never folds. -->
+	<app-tool-row
+		#bar
+		class="mb-3"
+		id="att_toolbar"
+	>
+		<app-period-picker
+			toolItem="month"
+			id="att_month"
+			[toolCompact]="6"
+			[months]="monthChoices()"
+			[monthValue]="month()"
+			[monthName]="monthName"
+			[monthShortName]="monthShort"
+			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+			(month)="month.set($event)"
+		/>
+		<select
+			toolItem="store"
+			toolHeading="location"
+			class="form-select w-auto"
+			id="att_store"
+			[toolFold]="5"
+			[toolEntries]="storeEntries()"
+			[attr.aria-label]="'location' | transloco"
+			[ngModel]="locationId()"
+			(ngModelChange)="locationId.set($event)"
+		>
+			@for (s of stores.data() ?? []; track s.id) {
+			<option [value]="s.id">{{ s.name }}</option>
 			}
-		</div>
-	</div>
-	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-		<div class="d-flex align-items-center flex-wrap gap-2">
-			<select
-				class="form-select w-auto"
-				id="att_report"
-				[attr.aria-label]="'att_report' | transloco"
-				[ngModel]="report()"
-				(ngModelChange)="report.set($event)"
+		</select>
+		<select
+			toolItem="report"
+			toolHeading="att_report"
+			class="form-select w-auto"
+			id="att_report"
+			[toolFold]="3"
+			[toolEntries]="reportEntries()"
+			[attr.aria-label]="'att_report' | transloco"
+			[ngModel]="report()"
+			(ngModelChange)="report.set($event)"
+		>
+			@for (r of reports; track r) {
+			<option [value]="r">{{ reportWords(r) | transloco }}</option>
+			}
+		</select>
+		<!-- Brief 26 PN3: the month's days, its calendar, or its penalties, as one segmented switch; short of room, one
+		button showing the current choice. -->
+		<div
+			toolItem="view"
+			toolHeading="att_view"
+			[toolCompact]="4"
+			[toolFold]="7"
+			[toolEntries]="viewEntries()"
+		>
+			<div
+				toolWide
+				class="btn-group"
+				role="group"
+				[attr.aria-label]="'att_view' | transloco"
 			>
-				@for (r of reports; track r) {
-				<option [value]="r">{{ 'att_report_' + r | transloco }}</option>
+				@for (v of views; track v) {
+				<button
+					type="button"
+					class="btn btn-sm"
+					[id]="'att_view_' + v"
+					[class.btn-theme]="view() === v"
+					[class.btn-outline]="view() !== v"
+					[attr.aria-pressed]="view() === v"
+					(click)="view.set(v)"
+				>
+					{{ 'att_view_' + v | transloco }}
+				</button>
 				}
-			</select>
-			<app-export-menu
-				id="att_export"
-				[source]="exportSource"
+			</div>
+			<app-tool-choice
+				toolNarrow
+				class="d-none"
+				id="att_view_menu"
+				label="att_view"
+				[entries]="viewEntries()"
 			/>
 		</div>
-		<div class="d-flex align-items-center flex-wrap gap-2">
-			<!-- Brief 26 N3: leave for someone without a login, applied at once or asked for. -->
-			<button
-				*hasPermission="'attendance.index'"
-				type="button"
-				class="btn btn-outline"
-				id="att_leave_for"
-				[disabled]="!g?.people?.length"
-				(click)="openLeave(leaveModal)"
-			>
-				<i class="ri-calendar-event-line"></i>
-				{{ 'att_leave_for' | transloco }}
-			</button>
-			@if (!locked()) {
-			<!-- Brief 26 B1: mark the month from the store's biometric machine report. -->
-			<button
-				*hasPermission="'attendance.edit'"
-				type="button"
-				class="btn btn-outline"
-				id="att_bio_open"
-				[disabled]="busy() || !locationId()"
-				(click)="openBiometric(bioModal)"
-			>
-				<i class="ri-fingerprint-line"></i>
-				{{ 'att_bio_open' | transloco }}
-			</button>
-			<!-- Payfix (T A, bug 6): offered only when no location holds the company's lock; its hover says why not. -->
-			<button
-				*hasPermission="'attendance.edit'"
-				type="button"
-				class="btn btn-theme"
-				id="att_lock"
-				[title]="lockWhy() ? (lockWhy() | transloco: { day: lastDay() }) : ''"
-				[disabled]="busy() || !lockable()"
-				(click)="lock()"
-			>
-				<i class="ri-lock-line"></i>
-				{{ 'att_lock' | transloco }}
-			</button>
-			}
-		</div>
-	</div>
+		<app-export-menu
+			toolEnd
+			toolItem="export"
+			toolHeading="export_menu"
+			id="att_export"
+			[toolFold]="2"
+			[toolEntries]="exportEntries()"
+			[iconOnly]="true"
+			[source]="exportSource"
+		/>
+		@if (mayAsk()) {
+		<!-- Brief 26 N3: leave for someone without a login, applied at once or asked for. -->
+		<button
+			toolEnd
+			toolItem="leave"
+			type="button"
+			class="btn btn-outline text-nowrap"
+			id="att_leave_for"
+			[toolFold]="1"
+			[toolEntries]="leaveEntries()"
+			[title]="'att_leave_for' | transloco"
+			[disabled]="!g?.people?.length"
+			(click)="openLeave(leaveModal)"
+		>
+			<i class="ri-user-add-line"></i>
+			{{ 'att_leave_apply' | transloco }}
+		</button>
+		}
+	</app-tool-row>
 	<!-- Brief 26 N8: the days that need an answer before the month can be locked; each day's actions in one row. -->
 	@if (!locked() && blockers().length) {
 	<div
@@ -125,14 +202,15 @@
 			<table class="mb-0 table">
 				<tbody>
 					@for (b of blockers(); track b.day) {
+					<!-- K2 A: on a phone each day's cells stack, so its actions keep one whole row (never cut). -->
 					<tr>
-						<td class="text-nowrap">{{ dayWords(b.day) }}</td>
-						<td>
+						<td class="d-block d-sm-table-cell text-nowrap">{{ dayWords(b.day) }}</td>
+						<td class="d-block d-sm-table-cell">
 							{{ (b.nobody ? 'att_blocker_nobody' : 'att_blocker_some') | transloco: { n: b.people.length,
 							names: b.names } }}
 						</td>
-						<td>
-							<div class="d-flex justify-content-end flex-nowrap gap-2">
+						<td class="d-block d-sm-table-cell">
+							<div class="d-flex justify-content-sm-end flex-nowrap gap-2">
 								@if (b.nobody) {
 								<button
 									*hasPermission="'attendance.edit'"
@@ -152,7 +230,7 @@
 								>
 									{{ 'att_everyone_confirm' | transloco }}
 								</button>
-								}
+								} @if (mayAsk()) {
 								<button
 									type="button"
 									class="btn btn-sm btn-outline text-nowrap"
@@ -161,6 +239,7 @@
 								>
 									{{ 'att_open_day' | transloco }}
 								</button>
+								}
 							</div>
 						</td>
 					</tr>
@@ -246,8 +325,11 @@
 						}
 					</td>
 					@for (d of days(); track d) { @let c = cell(p, d);
-					<td class="px-1 py-1 text-center">
-						@if (c.open) {
+					<td
+						class="px-1 py-1 text-center"
+						[attr.title]="c.open && !mayAsk() ? cellTitle(p, c) : null"
+					>
+						@if (c.open && mayAsk()) {
 						<button
 							type="button"
 							class="btn btn-sm border-0 p-0"
@@ -261,6 +343,19 @@
 							<span class="badge text-muted">&nbsp;</span>
 							}
 						</button>
+						} @else if (c.open) {
+						<!-- AC A: read only, the day as it is (the same box as the day's button, which it is not), named on
+						hover by its cell. -->
+						<span
+							class="btn btn-sm pe-none border-0 p-0"
+							[id]="'att_cell_' + p.employeeId + '_' + d"
+						>
+							@if (c.letter) {
+							<span [class]="'badge ' + c.tone">{{ c.letter }}</span>
+							} @else {
+							<span class="badge text-muted">&nbsp;</span>
+							}
+						</span>
 						} @else {
 						<span
 							class="text-muted"
@@ -334,7 +429,7 @@
 		</table>
 	</div>
 	<small class="text-muted d-block mt-2">{{ 'att_scope_note' | transloco }}</small>
-	}
+	} }
 	<ng-template
 		#dayModal
 		let-modal

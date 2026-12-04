@@ -757,7 +757,8 @@ describe('the penalty routes (PN3)', () => {
 		const perm = (m: 'penalties' | 'correctPenalty' | 'approvePenalty' | 'rejectPenalty') =>
 			new Reflector().get(PERMISSIONS_KEY, AttendanceDaysController.prototype[m]);
 		expect([perm('penalties'), perm('correctPenalty'), perm('approvePenalty'), perm('rejectPenalty')]).toEqual([
-			['attendance.index'],
+			// AC A: the penalties are read read-only too; correcting them stays with those in charge of the store.
+			[['attendance.index', 'attendance.export']],
 			['attendance.index'],
 			['attendance.approve'],
 			['attendance.approve'],

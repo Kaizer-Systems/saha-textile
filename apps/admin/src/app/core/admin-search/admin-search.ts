@@ -210,7 +210,8 @@ export function searchEntries(menu: IMenu[]): AdminSearchEntry[] {
 		for (const item of items) {
 			if (!item.title) continue;
 			const key = menuTitleKey(item.title);
-			const permissions = item.permission ?? inherited;
+			// A page opened by any one of several codes (AC A: Attendance) carries them as acl_permission.
+			const permissions = item.permission ?? item.acl_permission ?? inherited;
 			if (item.path) {
 				const id = idFor(item.path);
 				entries.push({

@@ -81,8 +81,17 @@ export const RequireRoles = (...roles: AdminRole[]) => SetMetadata(ROLES_KEY, ro
  * No route uses this yet. `SessionGuard` holds that grants are authoritative and a role
  * implies nothing, so requiring a permission before one can be granted would 403 every
  * administrator out of the back office (auth pass 5a; enforcement lands in 5c).
+ *
+ * Each argument must be held. An argument that is a list is met by any one of its codes: Payroll › Attendance is
+ * read with `attendance.index` (the stores in one's charge, asking for changes) or `attendance.export` (read only,
+ * for payroll; AC A, owner 5 Dec 2026), so its reads take `['attendance.index', 'attendance.export']`.
  */
-export const RequirePermissions = (...permissions: PermissionCode[]) => SetMetadata(PERMISSIONS_KEY, permissions);
+export type PermissionNeed = PermissionCode | readonly PermissionCode[];
+export const RequirePermissions = (...permissions: PermissionNeed[]) => SetMetadata(PERMISSIONS_KEY, permissions);
+
+/** Whether `held` meets one route's need: the code itself, or any one code of a list. */
+export const meets = (need: PermissionNeed, held: readonly string[]): boolean =>
+	typeof need === 'string' ? held.includes(need) : need.some((code) => held.includes(code));
 
 export const RESOLVE_PERMISSIONS_KEY = 'auth:resolve-permissions';
 
@@ -246,7 +255,7 @@ export class SessionGuard implements CanActivate {
 			throw new ForbiddenException('Insufficient role');
 		}
 
-		const requiredPermissions = this.reflector.getAllAndOverride<string[] | undefined>(PERMISSIONS_KEY, [
+		const requiredPermissions = this.reflector.getAllAndOverride<PermissionNeed[] | undefined>(PERMISSIONS_KEY, [
 			context.getHandler(),
 			context.getClass(),
 		]);
@@ -261,7 +270,7 @@ export class SessionGuard implements CanActivate {
 			const effective = await this.effectivePermissionsFor(authState as AdminUserAuthState);
 			principal.permissions = effective;
 
-			const missing = (requiredPermissions ?? []).filter((permission) => !effective.includes(permission));
+			const missing = (requiredPermissions ?? []).filter((need) => !meets(need, effective));
 			// An admin role does not imply every permission — the grant list is authoritative.
 			if (missing.length > 0) throw new ForbiddenException('Insufficient permissions');
 		}

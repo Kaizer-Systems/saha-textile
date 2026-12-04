@@ -2,7 +2,14 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Reflector } from '@nestjs/core';
 import type { AdminRole, SessionAudience } from '@saha-textile/contracts';
 
-import { AUDIENCE_KEY, IDENTITY_PROBE_KEY, PERMISSIONS_KEY, PUBLIC_ROUTE_KEY, ROLES_KEY } from './auth/session.guard';
+import {
+	AUDIENCE_KEY,
+	IDENTITY_PROBE_KEY,
+	PERMISSIONS_KEY,
+	PUBLIC_ROUTE_KEY,
+	ROLES_KEY,
+	type PermissionNeed,
+} from './auth/session.guard';
 import type { RouteHandler } from './openapi-routes';
 import { OpsTokenGuard } from './ops/ops-token.guard';
 
@@ -19,7 +26,8 @@ export const ADMIN_SESSION_SCHEME = 'adminSessionCookie';
  *   answer), `none` (`@Public`) or `opsKey` (the operations address and its own key).
  * - `audience`: whose session (`admin` or `storefront`, the shop). A route without `@Audience`
  *   reads the shop's cookies.
- * - `permissions` and `roles`: what the session must also hold.
+ * - `permissions` and `roles`: what the session must also hold; a need met by any one of several codes reads
+ *   "attendance.index or attendance.export".
  * - `csrf`: the method changes state, so a request carrying a session cookie must echo the
  *   double-submit token in `x-csrf-token`.
  */
@@ -57,7 +65,9 @@ export function routeAccess(route: RouteHandler, method: string): RouteAccess {
 	return {
 		signIn,
 		audience: read<SessionAudience>(AUDIENCE_KEY, route) ?? 'storefront',
-		permissions: read<string[]>(PERMISSIONS_KEY, route) ?? [],
+		permissions: (read<PermissionNeed[]>(PERMISSIONS_KEY, route) ?? []).map((need) =>
+			typeof need === 'string' ? need : need.join(' or '),
+		),
 		roles: read<AdminRole[]>(ROLES_KEY, route) ?? [],
 		csrf: !SAFE_METHODS.has(method.toLowerCase()),
 	};

@@ -208,7 +208,8 @@ describe('Upload from the biometric machine (B1)', () => {
 	it('is offered to someone who may edit attendance, for a store chosen, while the month is open', async () => {
 		const { fixture } = await biometric();
 		const button = fixture.nativeElement.querySelector('#att_bio_open') as HTMLButtonElement;
-		expect([button.disabled, button.textContent?.trim()]).toEqual([false, 'att_bio_open']);
+		// K2 A: the fingerprint alone on the title row, named on hover.
+		expect([button.disabled, button.textContent?.trim(), button.title]).toEqual([false, '', 'att_bio_open']);
 		const noStore = await biometric({ stores: [] });
 		expect((noStore.fixture.nativeElement.querySelector('#att_bio_open') as HTMLButtonElement).disabled).toBe(true);
 		for (const other of [{ permissions: ['attendance.index'] }, { locked: true }]) {

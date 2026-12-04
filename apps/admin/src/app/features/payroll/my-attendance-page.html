@@ -14,6 +14,53 @@ other on a phone; the month's days full width below. -->
 		</h6>
 		<small class="text-muted">{{ dayName(m.today) }}</small>
 	</div>
+	<!-- K2 A (owner, 5 Dec 2026): the page's own toolbar, one line at every width: the month (the attendance page's month
+	picker) on the left; Ask for leave and My days on the right, which fold into More on a phone (K2v2-11, -12). -->
+	<app-tool-row
+		class="mb-3"
+		id="att_me_toolbar"
+	>
+		<app-period-picker
+			toolItem="month"
+			id="att_me_month"
+			[months]="monthChoices()"
+			[monthValue]="shownMonth()"
+			[monthName]="monthName"
+			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
+			(month)="month.set($event)"
+		/>
+		<button
+			toolEnd
+			toolItem="ask"
+			type="button"
+			class="btn btn-outline text-nowrap"
+			id="att_ask"
+			[toolFold]="1"
+			[toolEntries]="askEntries()"
+			[disabled]="!m.leave.length"
+			(click)="openAsk(askModal)"
+		>
+			<i class="ri-calendar-event-line"></i>
+			{{ 'att_ask_leave' | transloco }}
+		</button>
+		<!-- K2 A: pressed, My days is filled like the attendance page's current view, never green on green. -->
+		<button
+			toolEnd
+			toolItem="days"
+			type="button"
+			class="btn text-nowrap"
+			id="att_my_days"
+			[toolFold]="2"
+			[toolEntries]="daysEntries()"
+			[class.btn-theme]="showDays()"
+			[class.btn-outline]="!showDays()"
+			[attr.aria-pressed]="showDays()"
+			(click)="showDays.set(!showDays())"
+		>
+			<i class="ri-list-check"></i>
+			{{ 'att_my_days' | transloco }}
+		</button>
+	</app-tool-row>
 	<div class="row g-3 mb-3">
 		<div class="col-lg-6">
 			<div class="h-100 rounded border p-3">
@@ -76,28 +123,6 @@ other on a phone; the month's days full width below. -->
 					<span id="att_penalty_line">{{ line }}</span>
 				</div>
 				}
-				<div class="d-grid d-sm-flex mt-3 gap-2">
-					<button
-						type="button"
-						class="btn btn-outline"
-						id="att_ask"
-						[disabled]="!m.leave.length"
-						(click)="openAsk(askModal)"
-					>
-						<i class="ri-calendar-event-line"></i>
-						{{ 'att_ask_leave' | transloco }}
-					</button>
-					<button
-						type="button"
-						class="btn btn-outline"
-						id="att_my_days"
-						[class.active]="showDays()"
-						(click)="showDays.set(!showDays())"
-					>
-						<i class="ri-list-check"></i>
-						{{ 'att_my_days' | transloco }}
-					</button>
-				</div>
 			</div>
 		</div>
 	</div>

@@ -533,7 +533,7 @@ export const menu: IMenu[] = [
 		icon: 'ri-team-line',
 		type: 'sub',
 		level: 1,
-		acl_permission: ['accounts.index', 'attendance.use', 'attendance.index'],
+		acl_permission: ['accounts.index', 'attendance.use', 'attendance.index', 'attendance.export'],
 		children: [
 			// Brief 26 AT1: a person's own attendance, on their phone.
 			{
@@ -560,13 +560,14 @@ export const menu: IMenu[] = [
 				level: 2,
 				permission: ['accounts.index'],
 			},
+			// AC A (owner, 5 Dec 2026): a store's month for those in charge of it, or read only for payroll (either one).
 			{
 				parent_id: 27,
 				title: 'payroll_attendance',
 				path: '/payroll/attendance',
 				type: 'link',
 				level: 2,
-				permission: ['attendance.index'],
+				acl_permission: ['attendance.index', 'attendance.export'],
 			},
 			{
 				parent_id: 27,

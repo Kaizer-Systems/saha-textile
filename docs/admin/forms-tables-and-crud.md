@@ -10,6 +10,7 @@ source_of_truth:
     - apps/admin/src/app/data-access/interfaces/table.interface.ts
     - apps/admin/src/app/shared/ui/form-fields
     - apps/admin/src/app/shared/ui/image-upload
+    - apps/admin/src/app/shared/ui/tool-row
     - apps/admin/src/app/features/product/form-product
     - apps/admin/src/app/features
 ---
@@ -130,6 +131,27 @@ The blog list's **Go Live** and **Take off shop** buttons follow this pattern, a
 - progress and completion feedback;
 - cache invalidation; and
 - an audit trail where required.
+
+## Toolbars on one line
+
+`<app-tool-row>` (`shared/ui/tool-row`) is a row of tools that stays one line at every width, as Payroll › Attendance
+and My attendance use it. Each part carries `toolItem` with its key; parts go on the left, or on the right with
+`toolEnd`. When the row is short of room, parts give way one step at a time, lowest number first:
+
+| Input             | What it does                                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| `toolFold`        | When the part moves into the **More** button at the row's end. Parts with the same number move together.       |
+| `toolCompact`     | When the part shows its narrow form: its `[toolNarrow]` children (which start with `d-none`) for `[toolWide]`. |
+| `toolNarrowClass` | Classes the part takes in its narrow form, such as `px-3` for a button shown as its icon alone.                |
+| `toolHeading`     | The translation key of the part's heading in More; none for a single line such as Apply leave.                 |
+| `toolEntries`     | The part's lines in More (`ToolEntry`: id, a translation key or words as they are, icon, current, off, hover). |
+
+More is the theme's outline button with a chevron and an ng-bootstrap dropdown, each folded part under its own heading
+with the current choice marked. A row given `[moreInto]` (a title row) has no More of its own: its folded parts are
+listed first in that row's More. `<app-tool-choice>` is a choice made with one button that shows the current choice,
+such as Days · Calendar · Penalties folded to "Days". The row measures its parts with their margins, again whenever its
+width changes (ResizeObserver) or its words change (MutationObserver), before the browser paints, so it never wraps or
+jumps. Use it for any toolbar that must stay one line; a part that never gives way needs no number.
 
 ## Coding rules
 

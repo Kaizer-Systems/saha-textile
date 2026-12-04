@@ -95,8 +95,29 @@ describe('the period picker as a form field', () => {
 	});
 
 	it('names a month by its code unless told how', () => {
-		const { picker } = setup({ months: ['2026-12'], monthValue: '2026-12' });
+		const { picker, root } = setup({ months: ['2026-12'], monthValue: '2026-12' });
 		expect(picker.label()).toBe('2026-12');
+		expect(root.querySelector('[toolNarrow]')).toBeNull();
+	});
+
+	it('keeps the month’s short name ready for a toolbar short of room (K2 A)', () => {
+		const { root } = setup({
+			months: ['2026-12', '2026-11'],
+			monthValue: '2026-11',
+			monthName: () => 'November 2026',
+			monthShortName: (m: string) => (m === '2026-11' ? 'Nov 2026' : 'Dec 2026'),
+		});
+		const anchor = root.querySelector('a') as HTMLElement;
+		expect(
+			[...anchor.querySelectorAll('span')].map((s) => [
+				s.hasAttribute('toolwide') ? 'wide' : 'narrow',
+				s.textContent?.trim(),
+				s.classList.contains('d-none'),
+			]),
+		).toEqual([
+			['wide', 'November 2026', false],
+			['narrow', 'Nov 2026', true],
+		]);
 	});
 });
 

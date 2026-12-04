@@ -57,7 +57,7 @@ In Sass, `tc-fill($color)` and `tc-ink($color)` (in `utils/_theme-color.scss`, b
 
 Where the fixes live:
 
-- **Theme rules** are changed where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that coloured text with the theme colour.
+- **Theme rules** are changed where they are written: buttons, pagination, badges, the active tab, the status pills, help text, empty states, the sign-in title and subtitle, the bell, and every rule that coloured text with the theme colour. A dropdown menu's current choice (`.dropdown-item.active`, in `themes/_update.scss`) reads at full strength in `--theme-ink`, semibold, so every menu marks it in light mode as dark mode already did.
 - **The side menu's gradient** (`$sidebar-gradient` in `utils/_admin-colours.scss`) keeps its slow movement in three deep shades of the theme colour, so its white text reaches 4.5 : 1 at every moment. Dark mode keeps the theme's dark menu.
 - **`themes/_contrast.scss`** (loaded last) holds what has no theme source: Bootstrap's `.text-muted`, `.text-success`, `.text-danger`, `.text-warning`, `.help-text`, the breadcrumb's last step, select placeholders, yellow badges, and amber links on the warning banner.
 - **`themes/_dark-contrast.scss`** holds dark fixes with no dark rule of their own: light text in tables, popup titles, form labels, menus, select boxes (through ng-select2's `--select2-*-text-color` variables) and page numbers, and the warning banner as dark amber instead of purple.

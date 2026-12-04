@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -39,7 +39,7 @@ Every operator has a coarse role, `staff` or `admin`, and a set of permission co
 
 - The coarse role is a ceiling. A role that sits above the holder's own tier contributes nothing, so demoting a user also removes the authority of any higher-tier role they still hold.
 - Permission codes decide what a user may do. A user's effective permissions are the union of the codes on their account and the codes of every role they hold, capped by the ceiling above (`resolveEffectivePermissions` in `packages/core-domain/src/auth/effective-permissions.ts`).
-- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts`. A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code fails to compile. A role or an account cannot hold a code that is not in the registry.
+- The registry of codes is the closed enum `PermissionCode` in `packages/contracts/src/permission.ts`. A code has the form `resource.action`, for example `customer.index`. `@RequirePermissions` on an API route takes this union, so a mistyped code fails to compile. Each argument must be held; an argument that is a list is met by any one of its codes, as Payroll › Attendance's reads take `['attendance.index', 'attendance.export']` (the OpenAPI document and the API reference word it "attendance.index or attendance.export"). A role or an account cannot hold a code that is not in the registry.
 - Operators are `admin_user.*`; shop customers are `customer.*`. There is no `admin_user.destroy`: an operator is disabled, never deleted, so the audit trail keeps its subject.
 - `SERVER_ONLY_PERMISSION_CODES` in the same file lists codes that guard a route or a control but have no sidebar entry, each with the surface it guards. A check script keeps the sidebar and the registry in agreement.
 

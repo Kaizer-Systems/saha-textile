@@ -700,7 +700,8 @@ describe('the calendar routes (N5-N8)', () => {
 		]);
 		const routes = ['calendar', 'markDay', 'unmarkDay', 'markEveryone'] as const;
 		expect(routes.map((m) => new Reflector().get(PERMISSIONS_KEY, AttendanceDaysController.prototype[m]))).toEqual([
-			['attendance.index'],
+			// AC A: read by those in charge of a store, or read only for payroll.
+			[['attendance.index', 'attendance.export']],
 			['attendance.edit'],
 			['attendance.edit'],
 			['attendance.edit'],

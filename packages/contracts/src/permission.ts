@@ -57,6 +57,7 @@ export const PermissionCode = z.enum([
 	'attachment.index',
 	'attendance.approve',
 	'attendance.edit',
+	'attendance.export',
 	'attendance.index',
 	'attendance.use',
 	'attribute.create',

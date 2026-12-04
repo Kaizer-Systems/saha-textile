@@ -425,3 +425,66 @@ describe('My attendance (AT1)', () => {
 		expect(unread.page.penaltyLine()).toBe('');
 	});
 });
+
+describe('My attendance: its toolbar (K2 A)', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it('puts the month, Ask for leave and My days on one row under the name, out of the This month card', async () => {
+		const { page, find } = await myAttendance();
+		const bar = find('#att_me_toolbar') as HTMLElement;
+		expect(['#att_me_month', '#att_ask', '#att_my_days'].map((s) => !!bar.querySelector(s))).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(find('#att_month_line')?.closest('.border')?.querySelector('button')).toBeNull();
+		expect(text(find('#att_my_days'))).toBe('att_my_days');
+		// The month: this one until another is picked, a year back to now, the newest first.
+		expect([
+			page.shownMonth(),
+			page.monthChoices().length,
+			page.monthChoices()[0],
+			page.monthChoices()[12],
+		]).toEqual(['2026-11', 13, '2026-11', '2025-11']);
+		expect(page.monthName('2026-11')).toBe('November 2026');
+	});
+
+	it('lists the days of the month picked, and fills My days while it is pressed (never green on green)', async () => {
+		const gateway = server();
+		const { page, find, settle } = await myAttendance(gateway);
+		const days = find('#att_my_days') as HTMLButtonElement;
+		expect([days.classList.contains('btn-outline'), days.classList.contains('btn-theme')]).toEqual([true, false]);
+		expect(days.getAttribute('aria-pressed')).toBe('false');
+		days.click();
+		await settle();
+		expect([days.classList.contains('btn-outline'), days.classList.contains('btn-theme')]).toEqual([false, true]);
+		expect([days.getAttribute('aria-pressed'), days.classList.contains('active')]).toEqual(['true', false]);
+		page.month.set('2026-10');
+		await settle();
+		expect(gateway.myMonth).toHaveBeenLastCalledWith('2026-10');
+		expect(page.shownMonth()).toBe('2026-10');
+	});
+
+	it('offers Ask for leave and My days as lines in More, with their icons, doing what the buttons do', async () => {
+		const { page, redraw } = await myAttendance();
+		expect(page.askEntries()[0]).toMatchObject({ label: 'att_ask_leave', icon: 'ri-calendar-event-line' });
+		expect(page.askEntries()[0]?.disabled).toBe(false);
+		page.askEntries()[0]?.run();
+		await redraw();
+		expect(page.ask().leaveKey).not.toBe('');
+		expect(page.daysEntries()[0]).toMatchObject({ label: 'att_my_days', icon: 'ri-list-check', active: false });
+		page.daysEntries()[0]?.run();
+		expect([page.showDays(), page.daysEntries()[0]?.active]).toEqual([true, true]);
+		const none = await myAttendance(server({ leave: [] }));
+		expect(none.page.askEntries()[0]?.disabled).toBe(true);
+	});
+
+	it('offers no months before the person is known', async () => {
+		const { page } = await myAttendance({ ...server(), me: vi.fn(() => NEVER) });
+		expect([page.monthChoices(), page.shownMonth(), page.askEntries()[0]?.disabled]).toEqual([[], '', true]);
+	});
+});

@@ -131,6 +131,16 @@ describe('who sees what', () => {
 		const visible = entries.filter((entry) => canOpen(entry, ['order.index']));
 		expect(searchAdmin(indexFor(en, visible), 'tax').entries).toEqual([]);
 	});
+
+	it('opens Attendance with either of its codes, and not for a person’s own attendance alone (AC A)', () => {
+		const attendance = entries.find((entry) => entry.path === '/payroll/attendance');
+		expect(attendance?.permissions).toEqual(['attendance.index', 'attendance.export']);
+		expect(
+			[['attendance.export'], ['attendance.index'], ['attendance.use']].map(
+				(held) => !!attendance && canOpen(attendance, held),
+			),
+		).toEqual([true, true, false]);
+	});
 });
 
 describe('the entry for an address', () => {

@@ -7,6 +7,16 @@ export function monthLabel(month: string, lang: string): string {
 	return `${monthName(month, lang)} ${month.slice(0, 4)}`;
 }
 
+/** K2 A: "Nov 2026", a month's short name for a toolbar short of room (digits stay English). */
+export function monthShortLabel(month: string, lang: string): string {
+	const [y, m] = month.split('-').map(Number) as [number, number];
+	const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString(lang === 'bn' ? 'bn-IN' : 'en-GB', {
+		month: 'short',
+		timeZone: 'UTC',
+	});
+	return `${name} ${month.slice(0, 4)}`;
+}
+
 /** A return's period: its month, or a TDS quarter as "October 2026 – December 2026". */
 export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lang: string): string {
 	return r.period === r.periodTo

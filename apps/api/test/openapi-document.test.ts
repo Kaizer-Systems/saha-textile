@@ -449,6 +449,24 @@ describe('route reading', () => {
 		expect(accessSecurity({ ...access, signIn: 'none' })).toEqual([]);
 		expect(accessBadges({ ...access, signIn: 'none' })).toEqual([{ name: 'No sign-in', position: 'after' }]);
 	});
+
+	it('words a need met by any one of several codes (AC A)', () => {
+		class Month {
+			read() {
+				return null;
+			}
+		}
+		RequirePermissions(['attendance.index', 'attendance.export'], 'accounts.index')(
+			Month.prototype,
+			'read',
+			Object.getOwnPropertyDescriptor(Month.prototype, 'read') as PropertyDescriptor,
+		);
+		const access = routeAccess({ controller: Month, handler: Month.prototype.read }, 'GET');
+		expect(access.permissions).toEqual(['attendance.index or attendance.export', 'accounts.index']);
+		expect(accessBadges(access).map((badge) => badge.name)).toContain(
+			'Permission attendance.index or attendance.export',
+		);
+	});
 });
 
 describe('SchemaBook', () => {

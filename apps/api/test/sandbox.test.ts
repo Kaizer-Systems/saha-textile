@@ -219,6 +219,10 @@ describe('the demo people and the nightly time', () => {
 		expect(manager?.permissions).not.toContain('role.update');
 		expect(accountant?.permissions).toContain('accounts.index');
 		expect(accountant?.permissions).not.toContain('product.create');
+		// AC A: attendance read only, for payroll.
+		expect(accountant?.permissions).toContain('attendance.export');
+		expect(accountant?.permissions).not.toContain('attendance.index');
+		expect(accountant?.permissions).not.toContain('attendance.edit');
 	});
 });
 

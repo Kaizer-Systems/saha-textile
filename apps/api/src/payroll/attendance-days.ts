@@ -1356,6 +1356,11 @@ const CalendarParams = z.object({ locationId: z.string().min(1), day: IsoDate })
 const PenaltyDecision = PenaltyParams.extend({ correctionId: z.string().min(1).max(60) });
 const GridQuery = z.object({ month: YearMonth, locationId: z.string().min(1) });
 
+/**
+ * AC A (owner, 5 Dec 2026): the month, its calendar, its penalties and the store list are read by those in charge of a
+ * store (`attendance.index`, who may also ask for changes and apply leave) or read only, for payroll
+ * (`attendance.export`, as the accountant has it).
+ */
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/attendance')
@@ -1423,7 +1428,7 @@ export class AttendanceDaysController {
 
 	@Get('grid')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('attendance.index')
+	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendanceGrid', summary: 'A store’s month, day by day (AT2)' })
 	grid(
 		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
@@ -1455,7 +1460,7 @@ export class AttendanceDaysController {
 
 	@Get('stores')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('attendance.index')
+	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendanceStores', summary: 'The stores in my charge (AT2)' })
 	stores(@Principal() principal?: AuthenticatedPrincipal) {
 		return this.attendance.stores(principal);
@@ -1491,7 +1496,7 @@ export class AttendanceDaysController {
 
 	@Get('calendar')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('attendance.index')
+	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendanceCalendar', summary: 'Days marked on a location’s calendar (N5)' })
 	calendar(
 		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
@@ -1547,7 +1552,7 @@ export class AttendanceDaysController {
 
 	@Get('penalties')
 	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('attendance.index')
+	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendancePenalties', summary: 'A store’s penalties for a month (PN3)' })
 	penalties(
 		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,

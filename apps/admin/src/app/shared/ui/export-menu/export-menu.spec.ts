@@ -153,6 +153,24 @@ describe('the Export menu', () => {
 		).toBe(true);
 		expect(statement.fixture.nativeElement.querySelector('[ngbDropdownItem]')?.id).toBe('tb_export_csv');
 		expect(statement.fixture.nativeElement.querySelectorAll('[ngbDropdownItem]')).toHaveLength(2);
+		const plain = toggle;
+		expect([plain.title, plain.getAttribute('aria-label'), plain.hasAttribute('data-icon-only')]).toEqual([
+			'',
+			null,
+			false,
+		]);
+	});
+
+	it('shows the icon alone in a short toolbar, named on hover (K2 A)', () => {
+		const { fixture } = mount(() => SOURCE, { iconOnly: true });
+		const toggle = fixture.nativeElement.querySelector('[ngbDropdownToggle]') as HTMLButtonElement;
+		expect([
+			toggle.textContent?.trim(),
+			toggle.title,
+			toggle.getAttribute('aria-label'),
+			toggle.hasAttribute('data-icon-only'),
+			toggle.classList.contains('px-3'),
+		]).toEqual(['', 'export_menu', 'export_menu', true, true]);
 	});
 
 	it('asks the API for the file in the format picked and saves it under the cleaned name', async () => {

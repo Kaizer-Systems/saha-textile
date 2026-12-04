@@ -220,6 +220,14 @@
 		&:hover {
 			background-color: $white;
 		}
+
+		// K2 A (owner, 5 Dec 2026): the current choice is marked (it read like every other line): full strength, in the
+		// theme's own text colour. Dark mode marks it with its own fill (themes/_dark-contrast.scss).
+		&.active {
+			opacity: 1;
+			color: var(--theme-ink);
+			font-weight: 600;
+		}
 	}
 
 	.dropdown-divider {

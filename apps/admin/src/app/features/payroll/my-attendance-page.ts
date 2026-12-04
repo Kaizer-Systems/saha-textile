@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal, viewChild, type TemplateRef } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
@@ -14,8 +14,10 @@ import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
-import { leaveChoice, rangeWords, weekdayDate, weekdayShort } from './attendance-words';
+import { leaveChoice, monthChoices, rangeWords, weekdayDate, weekdayShort } from './attendance-words';
+import { monthLabel } from './payroll-format';
 
 import type { AttendanceDay, DayStatus, LeaveAsk } from '@saha-textile/contracts';
 
@@ -39,7 +41,7 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
  */
 @Component({
 	selector: 'app-my-attendance-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, Select2],
+	imports: [PageWrapper, TranslocoModule, FormsModule, PeriodPicker, Select2, ToolRow, ToolItemDirective],
 	templateUrl: './my-attendance-page.html',
 })
 export class MyAttendancePage {
@@ -74,11 +76,41 @@ export class MyAttendancePage {
 			})
 			.join(' · ');
 	});
+	/** K2 A: the month picked in the toolbar; this month until one is picked. */
+	readonly month = signal('');
+	readonly shownMonth = computed(() => this.month() || (this.me.data()?.today ?? '').slice(0, 7));
+	/** A year back to this month, the newest first. */
+	readonly monthChoices = computed(() => {
+		const now = (this.me.data()?.today ?? '').slice(0, 7);
+		return now ? monthChoices(now, 12, 0) : [];
+	});
+	readonly monthName = (month: string) => monthLabel(month, this.transloco.getActiveLang());
 	readonly days = injectQuery(() => ({
-		queryKey: ATTENDANCE_KEYS.myMonth(this.me.data()?.today.slice(0, 7) ?? ''),
-		queryFn: () => firstValueFrom(this.gateway.myMonth((this.me.data()?.today ?? '').slice(0, 7))),
+		queryKey: ATTENDANCE_KEYS.myMonth(this.shownMonth()),
+		queryFn: () => firstValueFrom(this.gateway.myMonth(this.shownMonth())),
 		enabled: this.showDays() && !!this.me.data(),
 	}));
+
+	private readonly askModal = viewChild.required<TemplateRef<unknown>>('askModal');
+	/** K2 A: Ask for leave and My days as lines in More, on a phone. */
+	readonly askEntries = computed<ToolEntry[]>(() => [
+		{
+			id: 'att_more_ask',
+			label: 'att_ask_leave',
+			icon: 'ri-calendar-event-line',
+			disabled: !this.me.data()?.leave.length,
+			run: () => this.openAsk(this.askModal()),
+		},
+	]);
+	readonly daysEntries = computed<ToolEntry[]>(() => [
+		{
+			id: 'att_more_days',
+			label: 'att_my_days',
+			icon: 'ri-list-check',
+			active: this.showDays(),
+			run: () => this.showDays.set(!this.showDays()),
+		},
+	]);
 
 	/** Where today stands: not marked in, in, or marked out. */
 	readonly state = computed(() => {

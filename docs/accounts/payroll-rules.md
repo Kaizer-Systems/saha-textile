@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -159,6 +159,24 @@ Apply leave for someone picks the person in the admin's searchable select first;
 person's days left and what already waits (`GET /admin/attendance/leave/:employeeId`), the days come from the admin's
 date-range calendar, and a half day is offered only for a type taken in half days. My attendance asks for leave the
 same way.
+
+**Who sees the page.** Payroll › Attendance opens for those in charge of a store (`attendance.index`, who also ask for
+changes and apply leave) and, read only, for those with `attendance.export`, as an accountant has it for payroll: the
+month, its calendar, its penalties and the Export menu, with no day opening, no Apply leave, no corrections and no
+lock. The month, the store list, the calendar and the penalties take either code (`GET /admin/attendance/grid`,
+`/stores`, `/calendar`, `/penalties`); every change keeps its own. Anyone else gets one line saying they don't have
+access, and the page asks the API nothing.
+
+**One line at every width.** The title row holds the title, the month's state and, for someone who may edit, Upload from
+the biometric machine (its fingerprint alone) and Lock the month. Under it one toolbar: the month, the store, the report
+list, Days · Calendar · Penalties, then Export (its icon alone) and Apply leave. When the window is too narrow, parts give
+way one at a time, never wrapping: Apply leave, then Export, then the report list fold into a **More** button at the
+row's end, each under its own heading (Export keeps CSV, Excel and PDF); Days · Calendar · Penalties becomes one button
+showing the current choice; then the store folds, and on a phone the month shows its short name ("Nov 2026"); the month
+never folds. On the title row Lock the month first shows its lock alone (named on hover), then the state its first word
+("Open"), then both month actions move to the top of More. My attendance has its own toolbar: the month (its days list
+shows the month picked) on the left, Ask for leave and My days on the right, which fold into More on a phone. Menus mark
+the current choice.
 
 ## Revising pay
 

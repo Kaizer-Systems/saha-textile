@@ -9,7 +9,12 @@ const child = (path: string) => payroll?.children?.find((item) => item.path === 
 
 describe('the Payroll menu', () => {
 	it('shows for anyone who keeps the books, marks their own attendance, or sees a store’s', () => {
-		expect(payroll?.acl_permission).toEqual(['accounts.index', 'attendance.use', 'attendance.index']);
+		expect(payroll?.acl_permission).toEqual([
+			'accounts.index',
+			'attendance.use',
+			'attendance.index',
+			'attendance.export',
+		]);
 	});
 
 	it('opens My attendance first, for a person’s own attendance, and Attendance for a store’s month', () => {
@@ -21,7 +26,9 @@ describe('the Payroll menu', () => {
 			level: 2,
 			permission: ['attendance.use'],
 		});
-		expect(child('/payroll/attendance')?.permission).toEqual(['attendance.index']);
+		// AC A: either code opens it (the sidebar takes any one of a level's acl_permission).
+		expect(child('/payroll/attendance')?.permission).toBeUndefined();
+		expect(child('/payroll/attendance')?.acl_permission).toEqual(['attendance.index', 'attendance.export']);
 		expect(child('/payroll/employees')?.permission).toEqual(['accounts.index']);
 	});
 

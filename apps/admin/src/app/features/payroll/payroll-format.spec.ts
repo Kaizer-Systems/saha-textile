@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import { monthLabel, periodLabel, splitReturns } from './payroll-format';
+import { monthLabel, monthShortLabel, periodLabel, splitReturns } from './payroll-format';
 
 describe('payroll’s months and returns in words', () => {
 	it('names a month with its year, in the reader’s language', () => {
 		expect(monthLabel('2026-11', 'en')).toBe('November 2026');
 		expect(monthLabel('2026-11', 'bn')).toMatch(/2026$/);
 		expect(monthLabel('2026-11', 'bn')).not.toContain('November');
+	});
+
+	it('shortens a month for a toolbar short of room (K2 A)', () => {
+		expect(monthShortLabel('2026-11', 'en')).toBe('Nov 2026');
+		expect(monthShortLabel('2026-11', 'bn')).toMatch(/^\S+ 2026$/);
+		expect(monthShortLabel('2026-11', 'bn')).not.toContain('Nov');
 	});
 
 	it('gives a monthly return its month and a quarterly one its three months', () => {

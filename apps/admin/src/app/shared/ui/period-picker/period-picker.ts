@@ -97,6 +97,8 @@ export class PeriodPicker implements OnInit {
 	readonly months = input<readonly string[]>([]);
 	readonly monthValue = input('');
 	readonly monthName = input<(month: string) => string>((month) => month);
+	/** K2 A: the month's short name ("Nov 2026"), shown when a tool row is short of room; none by default. */
+	readonly monthShortName = input<((month: string) => string) | null>(null);
 	readonly month = output<string>();
 	/** The periods offered: none while months are offered instead. */
 	readonly presets = computed(() => (this.months().length ? [] : this.choices()));

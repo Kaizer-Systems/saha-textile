@@ -74,9 +74,13 @@ const NOT_FOR_STORE_MANAGER = [
 	'stock.cost',
 ];
 
-/** The books and the figures behind them, read-only elsewhere. */
+/**
+ * The books and the figures behind them, read-only elsewhere; attendance read only and exported, for payroll (AC A,
+ * owner 5 Dec 2026): never changing days, applying leave or locking the month.
+ */
 const FOR_ACCOUNTANT = [
 	'accounts.',
+	'attendance.export',
 	'accounts_template.',
 	'cash.',
 	'edocs.',

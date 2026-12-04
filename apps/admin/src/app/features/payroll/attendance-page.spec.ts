@@ -408,7 +408,12 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			['Rafiq Ali', '26', '—', '0', '0', '0'],
 		]);
 		expect([page.unmarked(), page.dayNumber('2026-11-09')]).toEqual([3, 9]);
-		expect(text(find('#att_month_state'))).toBe('att_month_open');
+		// K2 A: the state in full, its first word ready for a phone, and in full on hover.
+		expect([
+			text(find('#att_month_state [toolWide]')),
+			text(find('#att_month_state [toolNarrow]')),
+			find('#att_month_state')?.title,
+		]).toEqual(['att_month_open', 'att_month_open_short', 'att_month_open']);
 	});
 
 	it('writes the month grid for the Export menu, or nothing before the month is read', async () => {
@@ -509,7 +514,8 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 	it('offers no Lock on a locked month, nor to someone who may not edit, nor before the month is read', async () => {
 		const locked = await attendance({ grid: grid({ lockedAt: '2026-12-01T06:00:00.000Z' }) });
 		expect([locked.page.locked(), locked.find('#att_lock')]).toEqual([true, null]);
-		expect(text(locked.find('#att_month_state'))).toBe('att_month_locked');
+		expect(text(locked.find('#att_month_state [toolWide]'))).toBe('att_month_locked');
+		expect(text(locked.find('#att_month_state [toolNarrow]'))).toBe('att_month_locked_short');
 		const viewer = await attendance({ permissions: ['attendance.index'] });
 		expect([viewer.page.mayEdit(), viewer.find('#att_lock')]).toEqual([false, null]);
 		const loading = await attendance({ grid: null });
@@ -1237,7 +1243,8 @@ describe('Payroll › Attendance: the roll, closures, days to come and what hold
 	it('offers Lock only when no location holds it, and says why not otherwise', async () => {
 		const clear = await attendance({ grid: month({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
 		expect([clear.page.lockable(), clear.page.lockWhy(), clear.find('#att_elsewhere')]).toEqual([true, '', null]);
-		expect(clear.find('#att_lock')?.title).toBe('');
+		// K2 A: with nothing in the way, its own name on hover (it may show as its lock alone).
+		expect(clear.find('#att_lock')?.title).toBe('att_lock');
 		const waitingHere = await attendance({
 			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { waiting: 1 })] }),
 		});
@@ -1267,5 +1274,150 @@ describe('Payroll › Attendance: the roll, closures, days to come and what hold
 		]).toEqual([false, 'att_lock_why_upcoming', 0, [], [], [], '2026-11-26']);
 		const lockedMonth = await attendance({ grid: month({ lockedAt: '2026-12-01T05:00:00.000Z' }) });
 		expect([lockedMonth.page.lockable(), lockedMonth.find('#att_elsewhere')]).toEqual([false, null]);
+	});
+});
+
+describe('Payroll › Attendance: who may see it, and its toolbar always on one line (K2 A, AC A)', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it('shows one clean line to someone who may not see attendance, and asks the API nothing', async () => {
+		const h = await attendance({ permissions: ['attendance.use', 'accounts.index'] });
+		expect(h.page.mayView()).toBe(false);
+		expect(text(h.find('#att_no_access'))).toBe('att_no_access');
+		expect([h.find('#att_toolbar'), h.find('#att_title_row'), h.find('#att_grid')]).toEqual([null, null, null]);
+		expect([h.gateway.stores.mock.calls.length, h.gateway.grid.mock.calls.length]).toEqual([0, 0]);
+	});
+
+	it('shows the month read only to someone who may only see and export it (the accountant)', async () => {
+		const h = await attendance({ permissions: ['attendance.export'] });
+		expect([h.page.mayView(), h.page.mayAsk(), h.page.mayEdit()]).toEqual([true, false, false]);
+		expect(h.find('#att_no_access')).toBeNull();
+		// No Apply leave, no month actions; the month, the store, the report list, the view and Export stay.
+		expect([h.find('#att_leave_for'), h.find('#att_bio_open'), h.find('#att_lock')]).toEqual([null, null, null]);
+		expect(
+			['#att_month', '#att_store', '#att_report', '#att_view_grid', '#att_export'].map((s) => !!h.find(s)),
+		).toEqual([true, true, true, true, true]);
+		// Each day shows as it is, named on hover, and opens nothing.
+		const day = h.find('#att_cell_emp_1_2026-11-02') as HTMLElement;
+		expect([day.tagName, day.parentElement?.title, text(day)]).toEqual([
+			'SPAN',
+			'Asha Das · Mon, 2 Nov 2026 · att_status_present',
+			'P',
+		]);
+		expect(h.find('#att_cell_emp_1_2026-11-02')?.classList.contains('pe-none')).toBe(true);
+		expect(h.find('#att_cell_emp_1_2026-11-27')?.tagName).toBe('SPAN');
+		const modals = TestBed.inject(NgbModal);
+		h.page.openDay({} as TemplateRef<unknown>, h.page.grid.data()?.people[0] as never, '2026-11-02');
+		h.page.pickDay({} as TemplateRef<unknown>, { day: '2026-11-02' } as never);
+		expect([vi.mocked(modals.open).mock.calls.length, h.page.picked(), h.page.form()]).toEqual([0, null, null]);
+		// The days still to answer are listed, without Open the day.
+		expect(h.find('#att_blockers')).not.toBeNull();
+		expect(h.find('#att_blocker_open_2026-11-06')).toBeNull();
+	});
+
+	it('puts the month’s state beside the title and the owner’s month actions on the title row', async () => {
+		const h = await attendance();
+		const title = h.find('#att_title_row') as HTMLElement;
+		expect(title.classList.contains('title-header')).toBe(true);
+		expect(text(title.querySelector('h5'))).toBe('payroll_attendance');
+		expect(['#att_month_state', '#att_bio_open', '#att_lock'].map((s) => !!title.querySelector(s))).toEqual([
+			true,
+			true,
+			true,
+		]);
+		expect(h.find('#att_lock')?.getAttribute('aria-label')).toBe('att_lock');
+		const bar = h.find('#att_toolbar') as HTMLElement;
+		expect(
+			['#att_month', '#att_store', '#att_report', '#att_view_grid', '#att_export', '#att_leave_for'].map(
+				(s) => !!bar.querySelector(s),
+			),
+		).toEqual([true, true, true, true, true, true]);
+		// The report list's longest choice is short enough for the row; the export keeps its whole name.
+		const options = [...(h.find('#att_report')?.querySelectorAll('option') ?? [])].map((o) => text(o));
+		expect(options).toEqual([
+			'att_report_grid',
+			'att_report_late',
+			'att_report_absences',
+			'att_report_leave_short',
+		]);
+		h.page.report.set('leave');
+		expect(h.page.exportSource()?.title).toBe('payroll_attendance: att_report_leave');
+		expect([h.page.monthShort('2026-11'), h.page.reportWords('late')]).toEqual(['Nov 2026', 'att_report_late']);
+	});
+
+	it('lists each part in More as its own lines, the current choice marked, each doing what the part does', async () => {
+		const h = await attendance();
+		expect(h.page.storeEntries()).toEqual([
+			expect.objectContaining({ id: 'att_more_store_loc_b', text: 'Barasat', active: true }),
+			expect.objectContaining({ id: 'att_more_store_loc_s', text: 'Sodepur', active: false }),
+		]);
+		h.page.storeEntries()[1]?.run();
+		expect(h.page.locationId()).toBe('loc_s');
+		expect(h.page.reportEntries().map((e) => [e.label, e.active])).toEqual([
+			['att_report_grid', true],
+			['att_report_late', false],
+			['att_report_absences', false],
+			['att_report_leave_short', false],
+		]);
+		h.page.reportEntries()[2]?.run();
+		expect(h.page.report()).toBe('absences');
+		expect(h.page.viewEntries().map((e) => [e.id, e.active])).toEqual([
+			['att_more_view_grid', true],
+			['att_more_view_calendar', false],
+			['att_more_view_penalties', false],
+		]);
+		h.page.viewEntries()[2]?.run();
+		expect(h.page.view()).toBe('penalties');
+		// Export's own three, run by the Export menu itself.
+		const run = vi.fn();
+		Object.assign(h.page, { exporter: () => ({ run }) });
+		expect(h.page.exportEntries().map((e) => e.label)).toEqual([
+			'export_as_csv',
+			'export_as_xlsx',
+			'export_as_pdf',
+		]);
+		h.page.exportEntries()[1]?.run();
+		expect(run).toHaveBeenCalledWith('xlsx');
+		Object.assign(h.page, { exporter: () => undefined });
+		h.page.exportEntries()[0]?.run();
+		expect(run).toHaveBeenCalledOnce();
+	});
+
+	it('opens Apply leave and the biometric upload from More, and offers Lock there greyed with why', async () => {
+		const h = await attendance();
+		const modals = TestBed.inject(NgbModal);
+		expect(h.page.leaveEntries()[0]).toMatchObject({ icon: 'ri-user-add-line', disabled: false });
+		h.page.leaveEntries()[0]?.run();
+		await h.redraw();
+		expect(h.page.leave()?.leaveKey).toBe('EL');
+		expect(h.page.bioEntries()[0]).toMatchObject({ icon: 'ri-fingerprint-line', disabled: false });
+		h.page.bioEntries()[0]?.run();
+		expect(h.page.bio()?.fileName).toBe('');
+		expect(vi.mocked(modals.open).mock.calls.length).toBe(2);
+		expect(h.page.lockEntries()[0]).toMatchObject({
+			label: 'att_lock',
+			disabled: true,
+			title: 'att_lock_why_here',
+			titleParams: { day: 'Mon, 30 Nov 2026' },
+		});
+		h.page.lockEntries()[0]?.run();
+		expect(h.gateway.lock).not.toHaveBeenCalled();
+		const clear = await attendance({
+			grid: grid({ people: [RAFIQ], lockBlockers: [] }),
+		});
+		expect(clear.page.lockEntries()[0]).toMatchObject({ disabled: false, title: undefined });
+		const loading = await attendance({ grid: null });
+		expect(loading.page.leaveEntries()[0]?.disabled).toBe(true);
+	});
+
+	it('opens nothing from More while the page has no pop-ups to open', async () => {
+		const h = await attendance({ bare: true });
+		h.page.leaveEntries()[0]?.run();
+		h.page.bioEntries()[0]?.run();
+		expect(vi.mocked(TestBed.inject(NgbModal).open)).not.toHaveBeenCalled();
 	});
 });

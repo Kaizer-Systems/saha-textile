@@ -261,6 +261,17 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 		expect(open.page.mayCorrect()).toBe(true);
 	});
 
+	it('shows the penalties read only to someone who may only see attendance (AC A)', async () => {
+		const reader = await penalties({ permissions: ['attendance.export'] });
+		expect([
+			reader.page.mayCorrect(),
+			reader.find('#pnc_reduce_f4'),
+			reader.find('#pnc_add_e3'),
+			reader.find('.help-text'),
+		]).toEqual([false, null, null, null]);
+		expect(reader.page.lines().length).toBeGreaterThan(0);
+	});
+
 	it('opens a correction: a reduce from half a day less, a cancel, or an add of half a day of the first leave type', async () => {
 		const { page, find, redraw } = await penalties();
 		find('#pnc_reduce_f4')?.click();

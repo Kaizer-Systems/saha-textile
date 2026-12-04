@@ -83,7 +83,9 @@
 		</tbody>
 	</table>
 </div>
+@if (mayAsk()) {
 <p class="help-text">{{ (mayEdit() ? 'pnc_help_edit' : 'pnc_help_ask') | transloco }}</p>
+}
 
 <ng-template
 	#penaltyModal

@@ -11,6 +11,8 @@ import { CodeNav } from './code-nav';
 import { CodeScreen } from './code-screen';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { PageAction } from '../../kit/page-action';
+import { Viewport } from '../../kit/viewport';
 
 import type { RepoInfo } from '@saha-textile/release-console-contracts';
 
@@ -135,6 +137,7 @@ async function render<T>(component: Type<T>, url: string, inputs: Record<string,
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: ConsoleContext, useValue: { projectId: signal('p'), repoId: signal('r'), repo: signal(null) } },
 			CodeNav,
+			PageAction,
 		],
 	});
 	const router = TestBed.inject(Router);
@@ -175,7 +178,16 @@ afterEach(() => vi.unstubAllGlobals());
 describe('the Code page', () => {
 	it('reads the repository, opens each tab, and keeps GitHub’s keys', async () => {
 		const { c, el, router, settle } = await render(CodeScreen, '/?tab=files');
-		expect(el.textContent).toContain('o / r');
+		const page = TestBed.inject(PageAction);
+		// The repository's name by the title; the top folder's title action is a new release.
+		expect(page.note()).toBe('o / r · Public');
+		expect(page.actions().map((a) => a.t)).toEqual(['Create a new release']);
+		page.actions()[0]?.run();
+		await settle();
+		expect(params(router).get('tab')).toBe('releases');
+		await router.navigateByUrl('/?tab=files');
+		await settle();
+		expect(el.textContent).toContain('Files');
 		expect(c['error']?.()).toBe('The repository could not be read.');
 		expect(c['visibility']?.('public')).toBe('Public');
 		expect(c['visibility']?.('odd')).toBe('odd');
@@ -399,5 +411,55 @@ describe('moving around the Code page', () => {
 		await settle();
 		expect(top).toHaveBeenCalledTimes(2);
 		expect(top).toHaveBeenLastCalledWith([0, 0]);
+	});
+});
+
+describe('the Code page on the phone', () => {
+	it('draws the tabs as chips, the right column as the app’s lists and the folder as its rows', async () => {
+		const { el, settle, router } = await render(CodeScreen, '/?tab=files');
+		TestBed.inject(Viewport).phone.set(true);
+		await settle();
+		const chips = [...el.querySelectorAll('[role=tablist][aria-label="Repository"] [role=tab]')];
+		expect(chips.map((t) => t.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'Files',
+			'Commits',
+			'Branches · 10',
+			'Tags',
+			'Releases · 1',
+			'Compare',
+			'Activity',
+		]);
+		expect(el.textContent).toContain('o / r · Public');
+		expect([...el.querySelectorAll('.pgh')].map((h) => h.textContent?.trim())).toContain('Files');
+		(el.querySelector('.plist .li[role=link]') as HTMLElement).click();
+		await settle();
+		expect(params(router).get('path')).toBe('apps');
+		TestBed.inject(Viewport).phone.set(false);
+	});
+
+	it('shows About’s words and figures when it has them, and no licence line without one', async () => {
+		const info = { ...INFO, description: 'The shop.', homepage: null, topics: [], license: null };
+		const { c, el, settle } = await render(CodeHome, '/?tab=files', { info, ref: 'main' });
+		expect(c['aboutEmpty']?.()).toBe(false);
+		expect((c['aboutPairs']?.() as Array<[string, string]>).map((p) => p[0])).toEqual([
+			'Stars',
+			'Watching',
+			'Forks',
+		]);
+		TestBed.inject(Viewport).phone.set(true);
+		await settle();
+		expect(el.textContent).toContain('The shop.');
+		const topicsOnly = await render(CodeHome, '/?tab=files', {
+			info: { ...INFO, description: null, homepage: null, topics: ['x'] },
+			ref: 'main',
+		});
+		expect(topicsOnly.c['aboutEmpty']?.()).toBe(false);
+		const empty = await render(CodeHome, '/?tab=files', {
+			info: { ...INFO, description: null, homepage: null, topics: [], languages: [] },
+			ref: 'main',
+		});
+		expect(empty.c['aboutEmpty']?.()).toBe(true);
+		expect(empty.el.textContent).toContain('No description, website or topics yet.');
+		TestBed.inject(Viewport).phone.set(false);
 	});
 });

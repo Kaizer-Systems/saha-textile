@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
@@ -31,12 +31,18 @@ import { TracesScreen } from './traces-screen';
 import { CfDomainsScreen, DnsScreen, DoAccountScreen, DropletsScreen, PipelinesScreen } from './vendor-screens';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { usesEnvironment } from '../kit/env';
+import { KitIconDirective } from '../kit/ic';
+import { type KitChoice, PageAction } from '../kit/page-action';
+import { Viewport } from '../kit/viewport';
 import { placeOf } from '../menu/menu-search';
-import { Icon, environmentIcon, screenIcon } from '../shared/icons';
+import { screenIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
-import { VendorLogo } from '../shared/vendor-logo';
+import { VENDOR_LOGOS, iconUrl, siteIconUrl } from '../shared/vendor-logo';
 
 import type { PlanLock } from '../menu/menu.types';
+import type { Vendor } from '@saha-textile/release-console-contracts';
 
 const SCREEN_LATER = /^later-/;
 
@@ -90,6 +96,10 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 };
 
 /** One repository screen: its place in that repository's menu, its tabs and its body. */
+/** The verbs whose buttons the approved frames repeat by the title (the generator's rule). */
+const TITLE_VERB =
+	/^(create|new|add|start|deploy|save|run|request|import|take|restore|approve|roll|write|check|connect|open|purge|upload)/i;
+
 @Component({
 	selector: 'rc-screen-page',
 	imports: [
@@ -115,8 +125,8 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 		DoAccountScreen,
 		CfDomainsScreen,
 		DnsScreen,
-		Icon,
-		VendorLogo,
+		KitIconDirective,
+		KitBlocks,
 		DeployScreen,
 		ServerDeployScreen,
 		ServerScreen,
@@ -133,93 +143,266 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 		CoverageScreen,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	providers: [PageAction],
+	host: { style: 'display: contents', '(document:keydown.escape)': 'closeLists()' },
 	template: `
 		@let s = info();
-		<div class="rc-row between rc-head">
-			<div>
-				<span class="rc-crumb">{{ crumb() }}</span>
-				<h2 class="rc-title">
-					@if (s) {
-						@if (titleVendor(); as tv) {
-							<rc-vendor-logo
-								[vendor]="tv"
-								[named]="false"
-								[size]="20"
-							/>
-						} @else {
-							<rc-icon [name]="icon()" />
-						}
+		@if (vp.phone()) {
+			<h1
+				class="plt"
+				[style.font-size.px]="title().length > 18 ? 26 : 30"
+			>
+				{{ title() }}
+			</h1>
+			@if (envDependent()) {
+				<div
+					class="pseg"
+					role="tablist"
+					aria-label="Environment"
+				>
+					@for (e of envs(); track e.name) {
+						<span
+							role="tab"
+							tabindex="0"
+							[class.on]="consoleState.environment() === e.name"
+							[attr.aria-selected]="consoleState.environment() === e.name"
+							(click)="consoleState.setEnvironment(e.name)"
+							(keydown.enter)="consoleState.setEnvironment(e.name)"
+						>
+							{{ e.label }}
+						</span>
 					}
-					{{ s?.label ?? (ctx.projects.isPending() ? '' : 'Not in this repository') }}
-				</h2>
+				</div>
+			}
+			@if (tabs().length > 1 && !envTabs()) {
+				<div
+					class="row"
+					style="gap: 6px; overflow: hidden; white-space: nowrap"
+					role="tablist"
+				>
+					@for (t of phoneTabs(); track t.key) {
+						<span
+							role="tab"
+							tabindex="0"
+							[class]="t.key === tabKey() ? 'chipg c' : 'chipg m'"
+							[style]="
+								t.key === tabKey()
+									? 'background:linear-gradient(135deg,rgba(94,214,255,.25),rgba(155,123,255,.2));color:var(--t)'
+									: ''
+							"
+							[attr.aria-selected]="t.key === tabKey()"
+							(click)="openTab(t.key)"
+							(keydown.enter)="openTab(t.key)"
+						>
+							{{ t.label }}
+						</span>
+					}
+					@if (tabs().length > 3) {
+						<span
+							class="chipg m"
+							role="button"
+							tabindex="0"
+							(click)="tabsOpen.set(true)"
+							(keydown.enter)="tabsOpen.set(true)"
+						>
+							+{{ tabs().length - 3 }}
+						</span>
+					}
+				</div>
+			}
+			@if (pageAction.pick(); as pk) {
+				<button
+					type="button"
+					class="pick"
+					style="justify-self: start"
+					aria-haspopup="dialog"
+					(click)="pickOpen.set(true)"
+				>
+					<small>{{ pk.label }}</small>
+					{{ pickText(pk) }}
+					<span class="car">▾</span>
+				</button>
+			}
+		} @else {
+			<div class="crumb">
+				@for (c of crumbParts(); track $index; let last = $last) {
+					@if (last) {
+						<b>{{ c }}</b>
+					} @else {
+						{{ c }}
+						<span>›</span>
+					}
+				}
 			</div>
-			@if (tabs().length > 1) {
-				<div class="rc-states">
-					@for (t of tabs(); track t.key) {
-						@if (t.off) {
+			<div class="ph">
+				<h1>
+					@if (titleVendor(); as tv) {
+						<img
+							class="logo"
+							alt=""
+							style="width: 22px; height: 22px"
+							[src]="vendorLogo(tv)"
+						/>
+					} @else {
+						<i
+							class="ic l"
+							[rcIc]="icon()"
+						></i>
+					}
+					{{ title() }}
+				</h1>
+				@if (tabs().length > 1 && !envTabs()) {
+					<span
+						class="tabsr"
+						role="tablist"
+					>
+						@for (t of deskTabs(); track t.key) {
 							<span
-								class="rc-chip off"
-								aria-disabled="true"
-								[attr.data-tip]="t.off"
-							>
-								{{ t.label }}
-							</span>
-						} @else {
-							<button
-								type="button"
-								class="rc-chip"
+								role="tab"
+								tabindex="0"
 								[class.on]="t.key === tabKey()"
-								[class.part]="!!t.part"
+								[attr.aria-selected]="t.key === tabKey()"
 								[attr.data-tip]="t.part"
 								(click)="openTab(t.key)"
+								(keydown.enter)="openTab(t.key)"
 							>
-								@if (tabIcon(t.key); as ti) {
-									<rc-icon [name]="ti" />
-								}
 								{{ t.label }}
 								@if (t.plan) {
-									<span
-										class="pv-plan"
-										[class]="'pv-plan ' + t.plan.tier"
-										[attr.data-tip]="
-											'Needs ' + t.plan.needs + ': the badge goes once the account has it.'
-										"
-									>
-										{{ t.plan.needs }}
-									</span>
+									<i class="n">{{ t.plan.needs }}</i>
 								}
-							</button>
+							</span>
 						}
-					}
-				</div>
-			}
-		</div>
-		<div class="rc-content">
-			@if (laterVendor(); as v) {
-				<div class="rc-banner amber small">
-					<span class="rc-dot amber"></span>
-					<div>
-						<b>{{ v }} screens later.</b>
-						This repository's source code is on {{ v }}; its own screens are built the way {{ v }} works
-						when it is first needed.
-					</div>
-				</div>
-			}
-			@if (!s) {
-				@if (ctx.projects.isSuccess()) {
-					<p class="rc-p muted">
-						This screen is not in this repository's menu. Search finds only what this repository has.
-					</p>
+						@if (moreTabs()) {
+							<span
+								role="button"
+								tabindex="0"
+								(click)="tabsOpen.set(true)"
+								(keydown.enter)="tabsOpen.set(true)"
+							>
+								+{{ moreTabs() }} more ▾
+							</span>
+						}
+					</span>
 				}
-			} @else if (screen().startsWith('later-')) {
-				<div class="rc-banner amber small">
-					<span class="rc-dot amber"></span>
-					<div>
-						<b>Screens later.</b>
-						{{ s.captions['list'] }}
+				<span class="grow"></span>
+				@if (pageAction.note(); as n) {
+					<span class="sub">{{ n }}</span>
+				}
+				@if (pageAction.pick(); as pk) {
+					<button
+						type="button"
+						class="pick"
+						aria-haspopup="dialog"
+						(click)="pickOpen.set(true)"
+					>
+						<small>{{ pk.label }}</small>
+						{{ pickText(pk) }}
+						<span class="car">▾</span>
+					</button>
+				}
+				@if (isLater()) {
+					<span class="chipg v">appears when built</span>
+				}
+				@for (a of titleActions(); track a.t) {
+					<button
+						type="button"
+						[class]="a.primary ? 'btn p' : a.tone ? 'btn ' + a.tone : 'btn'"
+						[disabled]="a.disabled"
+						(click)="a.run()"
+					>
+						{{ a.t }}
+					</button>
+				}
+			</div>
+		}
+		@if (tabsOpen()) {
+			<div
+				class="xov"
+				(click)="tabsOpen.set(false)"
+			>
+				<div
+					class="xpal"
+					role="dialog"
+					aria-modal="true"
+					[attr.aria-label]="title() + ' tabs'"
+					(click)="$event.stopPropagation()"
+				>
+					<div class="grp">{{ title() }}</div>
+					@for (t of tabs(); track t.key) {
+						<div
+							class="it"
+							role="option"
+							tabindex="0"
+							[class.on]="t.key === tabKey()"
+							[attr.aria-selected]="t.key === tabKey()"
+							(click)="openTab(t.key)"
+							(keydown.enter)="openTab(t.key)"
+						>
+							<span class="tc">›</span>
+							<span>{{ t.label }}</span>
+							<kbd>{{ t.plan ? t.plan.needs : '↵' }}</kbd>
+						</div>
+					}
+					<div
+						class="grp"
+						style="padding-bottom: 10px; text-transform: none; letter-spacing: 0"
+					>
+						↵ to open · esc to close
 					</div>
 				</div>
-			} @else if (live()) {
+			</div>
+		}
+		@if (pickOpen() && pageAction.pick(); as pk) {
+			<div
+				class="xov"
+				(click)="pickOpen.set(false)"
+			>
+				<div
+					class="xpal"
+					role="dialog"
+					aria-modal="true"
+					[attr.aria-label]="pk.label"
+					(click)="$event.stopPropagation()"
+				>
+					<div class="grp">{{ pk.label }}</div>
+					@for (o of pk.options; track o.value) {
+						<div
+							class="it"
+							role="option"
+							tabindex="0"
+							[class.on]="o.value === pk.value"
+							[attr.aria-selected]="o.value === pk.value"
+							(click)="choosePick(pk, o.value)"
+							(keydown.enter)="choosePick(pk, o.value)"
+						>
+							<span class="tc">›</span>
+							<span>{{ o.label }}</span>
+							<kbd>{{ o.value === pk.value ? 'open' : '↵' }}</kbd>
+						</div>
+					} @empty {
+						<div class="it">
+							<span class="tc">›</span>
+							<span>Nothing to choose yet</span>
+							<kbd></kbd>
+						</div>
+					}
+					<div
+						class="grp"
+						style="padding-bottom: 10px; text-transform: none; letter-spacing: 0"
+					>
+						↵ to open · esc to close
+					</div>
+				</div>
+			</div>
+		}
+		@if (notes().length) {
+			<rc-k-blocks
+				[blocks]="notes()"
+				[icon]="icon()"
+			/>
+		}
+		@if (s && !screen().startsWith('later-')) {
+			@if (live()) {
 				@switch (screen()) {
 					@case ('overview') {
 						<rc-overview-screen />
@@ -367,13 +550,15 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 					[tab]="tabKey()"
 				/>
 			}
-		</div>
+		}
 	`,
 })
 export class ScreenPage {
 	private readonly router = inject(Router);
 	protected readonly ctx = inject(ConsoleContext);
-	private readonly consoleState = inject(ConsoleState);
+	protected readonly consoleState = inject(ConsoleState);
+	protected readonly vp = inject(Viewport);
+	protected readonly pageAction = inject(PageAction);
 	/** Live plan answer: a plan lock's badge shows until the feature is on (null while unknown). */
 	private readonly features = injectPlanFeatures(
 		() => this.ctx.projectId(),
@@ -394,16 +579,64 @@ export class ScreenPage {
 			? this.ctx.repoMenu()?.menu.find((g) => g.subs.some((sub) => sub.items.includes(this.screen())))?.vendor
 			: undefined,
 	);
-	protected readonly crumb = computed(() => {
+	/** Project › repository › group › sub-group; the last part is lit (approved frames). */
+	protected readonly crumbParts = computed(() => {
 		const p = this.place().get(this.screen()) ?? [];
-		const head = [this.ctx.project()?.name, this.ctx.repo()?.name].filter(Boolean).join(' › ');
-		return this.screen() === 'overview' || !p.length ? `${head} ›` : `${head} › ${p.join(' › ')} ›`;
+		const head = [this.ctx.project()?.name, this.ctx.repo()?.name].filter((x): x is string => !!x);
+		return this.screen() === 'overview' ? head : [...head, ...p];
+	});
+	protected readonly title = computed(
+		() => this.info()?.label ?? (this.ctx.projects.isPending() ? '' : 'Not in this repository'),
+	);
+	protected readonly isLater = computed(() => this.ctx.repoMenu()?.later.includes(this.screen()) ?? false);
+	/** Where the screen is about one environment, the phone shows the switch under the title. */
+	protected readonly envDependent = computed(() => usesEnvironment(this.ctx.repoMenu(), this.screen()));
+	protected readonly envs = computed(() => this.ctx.environments());
+	/** The tabs row on a desktop shows seven at most: six, or five and the open one, then "+N more". */
+	protected readonly deskTabs = computed(() => {
+		const tabs = this.tabs();
+		if (tabs.length <= 7) return tabs;
+		const cur = tabs.findIndex((t) => t.key === this.tabKey());
+		return cur >= 6 ? [...tabs.slice(0, 5), tabs[cur] as (typeof tabs)[number]] : tabs.slice(0, 6);
+	});
+	protected readonly moreTabs = computed(() => this.tabs().length - this.deskTabs().length);
+	/** The phone shows three tab chips around the open one, then "+N". */
+	protected readonly phoneTabs = computed(() => {
+		const tabs = this.tabs();
+		const start = Math.max(0, tabs.findIndex((t) => t.key === this.tabKey()) - 1);
+		return tabs.slice(start, start + 3);
+	});
+	protected readonly tabsOpen = signal(false);
+	/** Notes above a screen: a provider whose screens come later, or a screen this repository lacks. */
+	protected readonly notes = computed<KitBlock[]>(() => {
+		const out: KitBlock[] = [];
+		const v = this.laterVendor();
+		if (v)
+			out.push({
+				k: 'banner',
+				tone: 'a',
+				t: `${v} screens later. This repository's source code is on ${v}; its own screens are built the way ${v} works when it is first needed.`,
+			});
+		const s = this.info();
+		if (!s) {
+			if (this.ctx.projects.isSuccess())
+				out.push({
+					k: 'card',
+					title: '',
+					empty: {
+						title: "This screen is not in this repository's menu.",
+						text: 'Search finds only what this repository has.',
+					},
+				});
+		} else if (this.screen().startsWith('later-'))
+			out.push({ k: 'banner', tone: 'a', t: `Screens later. ${s.captions['list'] ?? ''}` });
+		return out;
 	});
 	protected readonly tabs = computed(() => {
 		const s = this.info();
 		if (!s) return [];
 		return Object.entries(s.states)
-			.filter(([, label]) => !!label)
+			.filter(([key, label]) => !!label && !s.offStates?.[key])
 			.map(([key, label]) => ({
 				key,
 				label,
@@ -417,8 +650,17 @@ export class ScreenPage {
 		if (!lock) return null;
 		return this.features()?.[lock.feature] ? null : lock;
 	}
+	/**
+	 * A screen whose tabs are the repository's environments (Live deploy): the environment switch picks
+	 * the tab, so no tab row repeats it (approved frames: one environment switch).
+	 */
+	protected readonly envTabs = computed(() => {
+		const names = this.ctx.environments().map((e) => e.name);
+		const tabs = this.tabs();
+		return tabs.length > 0 && tabs.every((t) => names.includes(t.key));
+	});
 	protected readonly tabKey = computed(() => {
-		const wanted = this.tab();
+		const wanted = this.envTabs() ? this.consoleState.environment() : this.tab();
 		const usable = this.tabs().filter((t) => !t.off);
 		return usable.find((t) => t.key === wanted)?.key ?? usable[0]?.key ?? '';
 	});
@@ -459,14 +701,47 @@ export class ScreenPage {
 		return this.place().get(this.screen())?.[0] === 'Ship' ? VENDOR_NAMES[repo.sourceCode.vendor] : null;
 	});
 
-	/** Live deploy's tabs are environments, each with its icon. */
-	protected tabIcon(key: string): string | null {
-		if (this.screen() !== 'deploy') return null;
-		const env = this.ctx.repo()?.environments.find((e) => e.name === key);
-		return env ? environmentIcon(env.name, env.cloudId === null) : null;
+	constructor() {
+		// An address that names an environment tab (Live deploy ?tab=staging) picks that environment.
+		effect(() => {
+			const t = this.tab() ?? '';
+			if (this.envTabs() && this.tabs().some((x) => x.key === t))
+				untracked(() => this.consoleState.setEnvironment(t));
+		});
+	}
+
+	/** A provider's logo for a "screens later" title. */
+	protected vendorLogo(v: Vendor): string {
+		const l = VENDOR_LOGOS[v];
+		return l.icon ? iconUrl(l.icon, 22, l.color) : siteIconUrl(l.domain);
+	}
+
+	/**
+	 * The one button the title row repeats, as the approved frames were drawn: the screen's first main
+	 * button, or the first that starts something (create, add, start, run, open …).
+	 */
+	protected readonly titleActions = computed(() => {
+		const a = this.pageAction.actions().find((x) => x.primary || TITLE_VERB.test(x.t));
+		return a ? [a] : [];
+	});
+	/** The item choice's palette is open. */
+	protected readonly pickOpen = signal(false);
+	/** The chosen item's name on the pick, or a dash while there is nothing to choose. */
+	protected pickText(pk: KitChoice): string {
+		return pk.options.find((o) => o.value === pk.value)?.label ?? '—';
+	}
+	/** Escape closes the tabs list and the item choice (their footers say so). */
+	protected closeLists(): void {
+		this.tabsOpen.set(false);
+		this.pickOpen.set(false);
+	}
+	protected choosePick(pk: KitChoice, value: string): void {
+		this.pickOpen.set(false);
+		pk.set(value);
 	}
 
 	protected openTab(key: string): void {
+		this.tabsOpen.set(false);
 		void this.router.navigate([], { queryParams: { tab: key }, queryParamsHandling: 'merge' });
 	}
 }

@@ -1,64 +1,76 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
 import { VersionWatch } from '../data/version-watch';
+import { KitBanner } from '../kit/panel';
 
 /** "15:46": the time of day, as the banner says it. */
 export const clock = (iso: string): string =>
 	new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 /**
- * "A newer Release Console is running" (brief 7Hu1SuB3A8qiJzeDwvFZLR, B1 and B2): the console's cyan banner with
- * Reload, or amber with "Reload and lose it" while something typed on the page is not sent yet. Built from the
- * console's own banner, dot and buttons; nothing new is drawn.
+ * "A newer Release Console is running" (brief 7Hu1SuB3A8qiJzeDwvFZLR, B1 and B2): the kit's banner with Reload, or
+ * its amber banner with "Reload and lose it" while something typed on the page is not sent yet. Its host draws no
+ * box, and nothing at all while this tab runs the newest console.
  */
 @Component({
 	selector: 'rc-version-banner',
+	imports: [KitBanner],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (watch.newer(); as started) {
 			@if (!watch.hidden()) {
 				@let typed = watch.typedNotSent();
-				<div
+				<rc-k-banner
 					role="status"
-					[class]="'rc-banner small ' + (typed ? 'amber' : 'cy')"
+					[tone]="typed ? 'a' : 'c'"
+					[hasAct]="true"
 				>
-					<span [class]="'rc-dot ' + (typed ? 'amber' : 'cy')"></span>
 					@if (typed) {
-						<div>
+						<span>
 							<b>A newer Release Console is running.</b>
 							You have typed something on this page that isn’t sent yet. Send or clear it first, or reload
 							and lose it.
-						</div>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="watch.hidden.set(true)"
-						>
-							Not yet
-						</button>
-						<button
-							type="button"
-							class="rc-btn"
-							(click)="watch.reload()"
-						>
-							Reload and lose it
-						</button>
+						</span>
 					} @else {
-						<div>
+						<span>
 							<b>A newer Release Console is running.</b>
 							It started at {{ clock(started) }}; this tab is still the one from
 							{{ clock(watch.loadedAt) }}. Reload to use it. The restart locked the console: unlock it and
 							you are back on this page.
-						</div>
+						</span>
+					}
+					@if (typed) {
+						<span
+							k-act
+							style="display: contents"
+						>
+							<button
+								type="button"
+								class="btn"
+								(click)="watch.hidden.set(true)"
+							>
+								Not yet
+							</button>
+							<button
+								type="button"
+								class="btn w"
+								(click)="watch.reload()"
+							>
+								Reload and lose it
+							</button>
+						</span>
+					} @else {
 						<button
+							k-act
 							type="button"
-							class="rc-btn primary"
+							class="btn p"
 							(click)="watch.reload()"
 						>
 							Reload
 						</button>
 					}
-				</div>
+				</rc-k-banner>
 			}
 		}
 	`,

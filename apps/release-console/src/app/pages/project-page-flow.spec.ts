@@ -4,11 +4,13 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProjectPage } from './project-page';
+import { ProjectPage, attentionTone } from './project-page';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { PageAction } from '../kit/page-action';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
 
+import type { KitBlock, KitButton } from '../kit/blocks';
 import type { Repository } from '@saha-textile/release-console-contracts';
 
 /** The page's members these tests use (protected on the component). */
@@ -18,8 +20,13 @@ interface Page {
 	headIcon: () => string;
 	removeMessage: () => string;
 	attention: { data: () => unknown };
+	audit: { data: () => unknown };
+	actions: () => KitButton[];
+	blocks: () => KitBlock[];
+	repoRows: () => Repository[][];
+	knownPage: () => boolean;
+	repoPairs(r: Repository): [string, string][];
 	envRows: () => Array<{ runsOn: string | null; domains: string; secrets: string | null }>;
-	attentionIcon(kind: string): string;
 	menusOf(r: Repository): string;
 	openRepo(repoId: string): void;
 	remove(e: Event, typed: string): Promise<void>;
@@ -28,7 +35,10 @@ interface Page {
 const REPO = {
 	id: 'shop',
 	name: 'shop',
+	role: 'storefront',
 	menus: [],
+	sourceCode: { vendor: 'github', repository: 'Kaizer-Systems/shop' },
+	edge: [{ id: 'e1', vendor: 'cloudflare', zones: ['shop.test'] }],
 	cloud: [{ id: 'c1', vendor: 'digitalocean' }],
 	secrets: [{ id: 's1', vendor: 'infisical' }],
 	environments: [
@@ -42,6 +52,17 @@ const REPO = {
 		},
 		{ name: 'local', label: 'Local', cloudId: null, secretsId: null, domains: [], secretsPath: '' },
 	],
+};
+const BARE = {
+	id: 'admin',
+	name: 'admin',
+	role: '',
+	menus: [],
+	sourceCode: { vendor: 'github', repository: 'Kaizer-Systems/admin' },
+	edge: [{ id: 'e2', vendor: 'cloudflare', zones: [] }],
+	cloud: [],
+	secrets: [],
+	environments: [{ name: 'local', label: 'Local', cloudId: null, secretsId: null, domains: [], secretsPath: '' }],
 };
 const PROJECT = { id: 'proj_1', name: 'Saha Textile', repositories: [REPO] };
 
@@ -62,7 +83,11 @@ function make(inputs: Record<string, unknown>, options: { project?: unknown; api
 			{ provide: Router, useValue: router },
 			{
 				provide: ConsoleContext,
-				useValue: { projectId: () => (project ? 'proj_1' : null), project: () => project },
+				useValue: {
+					projectId: () => (project ? 'proj_1' : null),
+					project: () => project,
+					projects: { isSuccess: () => true },
+				},
 			},
 		],
 	});
@@ -70,18 +95,19 @@ function make(inputs: Record<string, unknown>, options: { project?: unknown; api
 	const fixture = TestBed.createComponent(ProjectPage);
 	for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
 	fixture.detectChanges();
-	return { c: fixture.componentInstance as unknown as Page, api, router };
+	return { c: fixture.componentInstance as unknown as Page, api, router, fixture };
 }
 const submit = () => ({ preventDefault: vi.fn() }) as unknown as Event;
 
 describe('the project page', () => {
 	it('names each page and settings tab, with its icon, and falls back for a page it does not know', () => {
 		const settings = make({ page: 'settings', tab: 'menus' });
-		expect(settings.c.title()).toBe('Project menus');
+		// The approved frame titles every tab "Project settings"; the tabs say which one is open.
+		expect(settings.c.title()).toBe('Project settings');
 		expect(settings.c.headIcon()).toBe('tabler/list-details');
 		const unknownTab = make({ page: 'settings', tab: 'nope' });
 		expect(unknownTab.c.settingsTab()).toBe('connections');
-		expect(make({ page: 'settings' }).c.title()).toBe('Connections');
+		expect(make({ page: 'settings' }).c.title()).toBe('Project settings');
 		expect(make({}).c.title()).toBe('Project overview');
 		const audit = make({ page: 'audit' });
 		expect(audit.c.title()).toBe('Audit');
@@ -102,14 +128,14 @@ describe('the project page', () => {
 		expect(make({ page: 'attention' }, { project: null }).c.envRows()).toEqual([]);
 	});
 
-	it('picks an icon for each kind of Attention row, and names a repository menus', () => {
+	it('tones each kind of Attention row, and names a repository menus', () => {
 		const { c, router } = make({});
-		expect(['key-old', 'ci-red', 'approval-wait', 'local-alert', 'other'].map((k) => c.attentionIcon(k))).toEqual([
-			'tabler/key',
-			'tabler/route-2',
-			'tabler/circle-check',
-			'tabler/alert-triangle',
-			'tabler/bell-ringing',
+		expect(['key-expired', 'ci-failed', 'key-expiring', 'approval-waiting', 'other'].map(attentionTone)).toEqual([
+			'r',
+			'r',
+			'a',
+			'a',
+			'c',
 		]);
 		const known = Object.keys(CONSOLE_MENU.screens)[0] as string;
 		const label = CONSOLE_MENU.screens[known]?.label;
@@ -117,6 +143,140 @@ describe('the project page', () => {
 		expect(c.menusOf(REPO as unknown as Repository)).toBe('none');
 		c.openRepo('shop');
 		expect(router.navigate).toHaveBeenCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview']);
+	});
+
+	it('draws the overview as cards two to a row, each with its key-values and the way in', () => {
+		const three = { ...PROJECT, repositories: [REPO, BARE, REPO] };
+		const { c, router } = make({}, { project: three });
+		expect(c.repoRows().map((row) => row.map((r) => r.id))).toEqual([['shop', 'admin'], ['shop']]);
+		expect(c.knownPage()).toBe(false);
+		expect(c.blocks()).toEqual([]);
+		expect(c.repoPairs(REPO as unknown as Repository)).toEqual([
+			['Is', 'storefront'],
+			['Source code', 'Kaizer-Systems/shop'],
+			['Runs on', 'DigitalOcean'],
+			['Edge', 'Cloudflare'],
+		]);
+		expect(c.repoPairs(BARE as unknown as Repository)).toEqual([
+			['Is', '—'],
+			['Source code', 'Kaizer-Systems/admin'],
+			['Runs on', 'this computer only'],
+			['Edge', 'Cloudflare'],
+		]);
+		// The title repeats the first repository's way in (the approved frame's "Open repository ›").
+		c.actions()[0]?.run();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview']);
+		expect(
+			make({ page: 'connections' })
+				.c.actions()
+				.map((a) => a.t),
+		).toEqual(['Open repository ›']);
+		expect(make({ page: 'audit' }).c.knownPage()).toBe(true);
+		expect(make({ page: 'audit' }).c.actions()).toEqual([]);
+		expect(make({}, { project: { ...PROJECT, repositories: [] } }).c.actions()).toEqual([]);
+		const none = make({}, { project: null });
+		expect(none.c.blocks()).toEqual([]);
+		expect(none.c.repoRows()).toEqual([]);
+	});
+
+	it('lists repositories, environments and menus, each row opening what it names', () => {
+		const two = { ...PROJECT, repositories: [REPO, BARE] };
+		const repos = make({ page: 'repositories' }, { project: two });
+		const table = (b: KitBlock[]) =>
+			(b[0] as Extract<KitBlock, { k: 'card' }>).items?.[0] as Extract<
+				NonNullable<Extract<KitBlock, { k: 'card' }>['items']>[number],
+				{ k: 'table' }
+			>;
+		const t = table(repos.c.blocks());
+		expect(t.rows.map((r) => r.cells.map((x) => x.t))).toEqual([
+			[
+				'shop · storefront',
+				'GitHub · Kaizer-Systems/shop',
+				'Staging, Local',
+				'DigitalOcean',
+				'Cloudflare shop.test',
+				'Infisical Cloud',
+				'Open ›',
+			],
+			[
+				'admin',
+				'GitHub · Kaizer-Systems/admin',
+				'Local',
+				'this computer only',
+				'Cloudflare',
+				'no manager',
+				'Open ›',
+			],
+		]);
+		t.rows[1]?.cells[6]?.act?.();
+		expect(repos.router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'admin', 'overview']);
+		t.open?.(t.rows[0] as never);
+		expect(repos.router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview']);
+		const noRepos = make({ page: 'repositories' }, { project: { ...PROJECT, repositories: [] } });
+		expect(table(noRepos.c.blocks()).rows).toEqual([]);
+		const envs = table(make({ page: 'environments' }).c.blocks());
+		expect(envs.rows.map((r) => r.cells.map((x) => x.t))).toEqual([
+			['Staging', 'shop', 'DigitalOcean', 'a.test, b.test', 'Infisical Cloud · /'],
+			['Local', 'shop', 'this computer', '—', 'no manager'],
+		]);
+		const noPath = { ...REPO, environments: [{ ...REPO.environments[0], secretsPath: '' }] };
+		const plain = table(
+			make(
+				{ page: 'settings', tab: 'environments' },
+				{ project: { ...PROJECT, repositories: [noPath] } },
+			).c.blocks(),
+		);
+		expect(plain.rows[0]?.cells[4]?.t).toBe('Infisical Cloud');
+		const menus = table(make({ page: 'settings', tab: 'menus' }).c.blocks());
+		expect(menus.rows[0]?.cells.map((x) => x.t)).toEqual(['shop', 'none']);
+		expect(
+			table(make({ page: 'settings', tab: 'menus' }, { project: { ...PROJECT, repositories: [] } }).c.blocks())
+				.rows,
+		).toEqual([]);
+		expect(make({ page: 'settings', tab: 'connections' }).c.actions()).toEqual([]);
+	});
+
+	it('says what needs the owner and who did what, with their tones and links', async () => {
+		const items = [
+			{ kind: 'key-expired', title: 'Key expired', repositoryId: 'shop', detail: 'renew it' },
+			{ kind: 'ci-failed', title: 'CI failed', repositoryId: null, detail: 'https://github.com/run/1' },
+		];
+		const att = make({ page: 'attention' }, { api: { attention: vi.fn(async () => items) } });
+		const card = () => att.c.blocks()[0] as Extract<KitBlock, { k: 'card' }>;
+		expect(card().items).toEqual([{ k: 'note', t: 'Checking keys and pipelines…' }]);
+		await vi.waitFor(() => expect(att.c.attention.data()).toEqual(items));
+		const rows = (card().items?.[0] as { rows: Array<{ cells: unknown[] }> }).rows;
+		expect(rows.map((r) => r.cells)).toEqual([
+			[{ t: 'Key expired', pill: 'r' }, { t: 'shop' }, { t: 'renew it' }],
+			[
+				{ t: 'CI failed', pill: 'r' },
+				{ t: 'project' },
+				{ t: 'open on GitHub ↗', href: 'https://github.com/run/1' },
+			],
+		]);
+		const entries = [{ at: '2026-12-01T10:00:00.000Z', action: 'unlock', detail: 'The console was unlocked' }];
+		const audit = make({ page: 'audit' }, { api: { audit: vi.fn(async () => entries) } });
+		const table = () =>
+			(audit.c.blocks()[0] as Extract<KitBlock, { k: 'card' }>).items?.[0] as {
+				rows: Array<{ cells: Array<{ t: string }> }>;
+				empty: string;
+			};
+		expect(table().empty).toBe('Reading the audit…');
+		await vi.waitFor(() => expect(audit.c.audit.data()).toEqual(entries));
+		expect(
+			table()
+				.rows[0]?.cells.map((x) => x.t)
+				.slice(1),
+		).toEqual(['unlock', 'The console was unlocked']);
+		expect(table().empty).toBe('Nothing has happened yet.');
+	});
+
+	it('takes its title actions from the open settings tab (Connections sets Link and check)', () => {
+		const { c, fixture } = make({ page: 'settings' });
+		expect(c.actions()).toEqual([]);
+		const link = { t: 'Link and check', primary: true, run: vi.fn() };
+		fixture.debugElement.injector.get(PageAction).actions.set([link]);
+		expect(c.actions()).toEqual([link]);
 	});
 
 	it('removes the project only when its name is typed, and says why it could not', async () => {
@@ -133,5 +293,25 @@ describe('the project page', () => {
 		const none = make({ page: 'settings', tab: 'remove' }, { project: null });
 		await none.c.remove(submit(), 'Saha Textile');
 		expect(none.api.removeProject).not.toHaveBeenCalled();
+	});
+
+	it('says a repository without an edge has none, and an Attention it could not read has no rows', async () => {
+		const plain = { ...BARE, edge: [] };
+		const { c } = make({ page: 'repositories' }, { project: { ...PROJECT, repositories: [plain] } });
+		expect(c.repoPairs(plain as unknown as Repository)[3]).toEqual(['Edge', '—']);
+		const rows = (c.blocks()[0] as Extract<KitBlock, { k: 'card' }>).items?.[0] as {
+			rows: Array<{ cells: Array<{ t: string }> }>;
+		};
+		expect(rows.rows[0]?.cells[4]?.t).toBe('—');
+		const att = make(
+			{ page: 'attention' },
+			{ api: { attention: vi.fn(async () => Promise.reject(new Error('down'))) } },
+		);
+		await vi.waitFor(() =>
+			expect((att.c.blocks()[0] as Extract<KitBlock, { k: 'card' }>).items?.[0]).toMatchObject({
+				k: 'table',
+				rows: [],
+			}),
+		);
 	});
 });

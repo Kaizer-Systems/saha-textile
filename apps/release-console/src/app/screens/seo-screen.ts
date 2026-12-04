@@ -6,7 +6,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** "Page not found" answers are read again every 5 minutes while open (brief's refresh table). */
@@ -71,210 +72,17 @@ export function missingAction(
  */
 @Component({
 	selector: 'rc-seo-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-g4">
-			<div class="rc-stat">
-				<span class="rc-label">
-					<rc-icon name="tabler/sitemap" />
-					Sitemap check
-				</span>
-				@if (result(); as r) {
-					<b
-						[class.ok]="r.ok === r.checked && r.checked > 0"
-						[class.amber]="r.ok < r.checked"
-					>
-						{{ r.ok }} / {{ r.checked }}
-					</b>
-					<small>pages answer 200 · {{ when(r.at) }}</small>
-				} @else if (running()) {
-					<b>{{ progress()?.checked ?? 0 }} / {{ progress()?.total ?? '…' }}</b>
-					<small>checking, 4 pages a second</small>
-				} @else {
-					<b>—</b>
-					<small>not checked yet</small>
-				}
-			</div>
-			<div class="rc-stat">
-				<span class="rc-label">
-					<rc-icon name="tabler/file-x" />
-					New “page not found”
-				</span>
-				<b [class.amber]="(missing.data()?.total ?? 0) > 0">{{ missing.data()?.total ?? '—' }}</b>
-				<small>last 24 h · {{ missing.data()?.paths?.length ?? 0 }} paths</small>
-			</div>
-			<div class="rc-stat">
-				<span class="rc-label">
-					<rc-icon name="tabler/arrows-exchange" />
-					Redirects
-				</span>
-				<b>{{ result()?.redirects ?? '—' }}</b>
-				<small>sitemap pages that redirect</small>
-			</div>
-			<div class="rc-stat">
-				<span class="rc-label">
-					<rc-icon name="tabler/world-search" />
-					Google · 28 days
-				</span>
-				<b>—</b>
-				<small>needs the Search Console key</small>
-			</div>
-		</div>
-
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/sitemap" />
-					Sitemap · {{ sitemapLabel() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn primary"
-					[disabled]="running() || starting()"
-					(click)="check()"
-				>
-					{{ running() ? 'Checking…' : 'Check the sitemap' }}
-				</button>
-			</div>
-			@if (message()) {
-				<p class="rc-note">{{ message() }}</p>
-			}
-			@if (result(); as r) {
-				<div class="rc-states">
-					<span class="rc-pill ok">{{ r.ok }} answer 200</span>
-					<span
-						class="rc-pill"
-						[class.amber]="r.redirects > 0"
-					>
-						{{ r.redirects }} redirect
-					</span>
-					<span
-						class="rc-pill"
-						[class.red]="r.notFound > 0"
-					>
-						{{ r.notFound }} not found
-					</span>
-					<span
-						class="rc-pill"
-						[class.red]="r.other > 0"
-					>
-						{{ r.other }} other
-					</span>
-					<span class="rc-pill muted">{{ r.listed }} listed</span>
-				</div>
-				@if (r.note) {
-					<p class="rc-note">{{ r.note }}</p>
-				}
-				@if (r.failures.length) {
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Path in the sitemap</th>
-									<th>Answered</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (f of r.failures; track f.path) {
-									<tr>
-										<td class="rc-mono">{{ f.path }}</td>
-										<td
-											[class.red]="f.status === 0 || f.status >= 400"
-											[class.amber]="f.status >= 300 && f.status < 400"
-										>
-											{{ f.status || 'no answer' }}
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				}
-			} @else {
-				<p class="rc-note">
-					Reads {{ onThisComputer() ? 'this computer’s stack' : 'the environment’s site' }}, then asks for
-					every page the sitemap lists, at most four a second, without following redirects. Run it after a
-					release.
-				</p>
-			}
-		</div>
-
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/file-x" />
-					“Page not found” in the shop · last 24 h · {{ readAt() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					[disabled]="missing.isFetching()"
-					(click)="missing.refetch()"
-				>
-					Check again
-				</button>
-			</div>
-			@if (!onThisComputer()) {
-				<p class="rc-note">
-					These come from this computer’s stack. A server’s own log is read once its server is linked.
-				</p>
-			}
-			@if (missing.data(); as m) {
-				@if (m.source === 'none' && !m.total) {
-					<p class="rc-note">The stack’s edge is not running, so there is no request log to read.</p>
-				}
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Path</th>
-								<th>Times</th>
-								<th>Came from</th>
-								<th>In the sitemap</th>
-								<th>Last</th>
-								<th></th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (p of m.paths; track p.route) {
-								<tr>
-									<td class="rc-mono">{{ p.route }}</td>
-									<td class="rc-mono">{{ p.count }}</td>
-									<td>{{ p.from.length ? p.from.join(', ') : '—' }}</td>
-									<td [class.red]="sitemapOf(p.route) === 'yes'">{{ sitemapOf(p.route) }}</td>
-									<td class="rc-mono">{{ when(p.lastAt) }}</td>
-									<td>
-										@if (actionOf(p.route); as a) {
-											<a
-												class="rc-btn"
-												[class.primary]="a.label === 'Add redirect'"
-												[class.ghost]="a.label !== 'Add redirect'"
-												[href]="a.href"
-												target="_blank"
-												rel="noopener"
-											>
-												{{ a.label }}
-											</a>
-										}
-									</td>
-								</tr>
-							} @empty {
-								<tr>
-									<td colspan="6">No “page not found” answers in the last 24 hours.</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<p class="rc-note">
-					Paths only: query strings and visitor details are never kept, and “came from” is the referring
-					site’s name. A path the sitemap lists but the shop cannot find is shown red.
-				</p>
-			} @else {
-				<rc-loading what="Reading the request log…" />
-			}
-		</div>
+		@if (!missing.data()) {
+			<rc-loading what="Reading the request log…" />
+		}
+		<rc-k-blocks
+			icon="tabler/world-search"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class SeoScreen {
@@ -356,4 +164,147 @@ export class SeoScreen {
 			this.starting.set(false);
 		}
 	}
+	constructor() {
+		usePageActions(() => [
+			{
+				t: this.running() ? 'Checking…' : 'Check the sitemap',
+				primary: true,
+				disabled: this.running() || this.starting(),
+				run: () => void this.check(),
+			},
+		]);
+	}
+	/** The approved frame: four figures, the sitemap card, and the shop's "page not found" answers. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const r = this.result();
+		const m = this.missing.data();
+		const p = this.progress();
+		const checked: KitBlock = r
+			? {
+					k: 'stat',
+					label: 'Sitemap check',
+					value: `${r.ok} / ${r.checked}`,
+					tone: r.ok === r.checked && r.checked > 0 ? 'g' : r.ok < r.checked ? 'a' : 'c',
+				}
+			: {
+					k: 'stat',
+					label: 'Sitemap check',
+					value: this.running() ? `${p?.checked ?? 0} / ${p?.total ?? '…'}` : '—',
+				};
+		return [
+			checked,
+			{
+				k: 'stat',
+				label: 'New “page not found”',
+				value: String(m?.total ?? '—'),
+				tone: (m?.total ?? 0) > 0 ? 'a' : 'c',
+			},
+			{ k: 'stat', label: 'Redirects', value: String(r?.redirects ?? '—') },
+			{ k: 'stat', label: 'Google · 28 days', value: '—' },
+			{
+				k: 'card',
+				title: `Sitemap · ${this.sitemapLabel()}`,
+				icon: 'tabler/sitemap',
+				chips: r
+					? [
+							{ t: `${r.ok} answer 200`, tone: 'g' },
+							{ t: `${r.redirects} redirect`, tone: r.redirects > 0 ? 'a' : 'c' },
+							{ t: `${r.notFound} not found`, tone: r.notFound > 0 ? 'r' : 'c' },
+							{ t: `${r.other} other`, tone: r.other > 0 ? 'r' : 'c' },
+							{ t: `${r.listed} listed`, tone: 'm' },
+						]
+					: [],
+				items: [
+					...(this.message() ? [{ k: 'note' as const, t: this.message() }] : []),
+					...(r
+						? [
+								...(r.note ? [{ k: 'note' as const, t: r.note }] : []),
+								...(r.failures.length
+									? [
+											{
+												k: 'table' as const,
+												head: ['Path in the sitemap', 'Answered'],
+												rows: r.failures.map((f) => ({
+													id: f.path,
+													cells: [
+														{ t: f.path },
+														{
+															t: String(f.status || 'no answer'),
+															pill:
+																f.status === 0 || f.status >= 400
+																	? ('r' as const)
+																	: f.status >= 300 && f.status < 400
+																		? ('a' as const)
+																		: ('c' as const),
+														},
+													],
+												})),
+											},
+										]
+									: []),
+							]
+						: [
+								{
+									k: 'note' as const,
+									t: `Reads ${this.onThisComputer() ? 'this computer’s stack' : 'the environment’s site'}, then asks for every page the sitemap lists, at most four a second, without following redirects. Run it after a release.`,
+								},
+							]),
+				],
+			},
+			{
+				k: 'card',
+				title: `“Page not found” in the shop · last 24 h · ${this.readAt()}`,
+				icon: 'tabler/file-x',
+				items: [
+					...(!this.onThisComputer()
+						? [
+								{
+									k: 'note' as const,
+									t: 'These come from this computer’s stack. A server’s own log is read once its server is linked.',
+								},
+							]
+						: []),
+					...(m && m.source === 'none' && !m.total
+						? [
+								{
+									k: 'note' as const,
+									t: 'The stack’s edge is not running, so there is no request log to read.',
+								},
+							]
+						: []),
+					{
+						k: 'table',
+						head: ['Path', 'Times', 'Came from', 'In the sitemap', 'Last', ''],
+						empty: 'No “page not found” answers in the last 24 hours.',
+						rows: (m?.paths ?? []).map((x) => {
+							const a = this.actionOf(x.route);
+							return {
+								id: x.route,
+								cells: [
+									{ t: x.route },
+									{ t: String(x.count) },
+									{ t: x.from.length ? x.from.join(', ') : '—' },
+									{
+										t: this.sitemapOf(x.route),
+										pill: this.sitemapOf(x.route) === 'yes' ? ('r' as const) : undefined,
+									},
+									{ t: this.when(x.lastAt) },
+									a
+										? { t: a.label, act: () => window.open(a.href, '_blank', 'noopener') }
+										: { t: '' },
+								],
+							};
+						}),
+					},
+					{
+						k: 'note',
+						t: 'Paths only: query strings and visitor details are never kept, and “came from” is the referring site’s name. A path the sitemap lists but the shop cannot find is shown red.',
+					},
+				],
+				buttons: [
+					{ t: 'Check again', disabled: this.missing.isFetching(), run: () => void this.missing.refetch() },
+				],
+			},
+		];
+	});
 }

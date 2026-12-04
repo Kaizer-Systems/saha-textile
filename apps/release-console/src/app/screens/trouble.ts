@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
 
 /** The failures the console knows how to walk the owner through. */
 export type Trouble =
@@ -101,36 +101,11 @@ export function troubleFor(message: string | null | undefined): Trouble | null {
 /** “What to do” for a failure: its steps as a lane, commands as code. */
 @Component({
 	selector: 'rc-trouble-steps',
-	imports: [Icon],
+	imports: [KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@if (steps().length) {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/list-check" />
-						What to do
-					</span>
-				</div>
-				<ul class="rc-lane">
-					@for (s of steps(); track $index) {
-						<li>
-							<span class="rc-dot cy"></span>
-							<span>
-								@for (part of s.split('\`'); track $index) {
-									@if ($odd) {
-										<code>{{ part }}</code>
-									} @else {
-										{{ part }}
-									}
-								}
-							</span>
-							<span></span>
-						</li>
-					}
-				</ul>
-			</div>
-		}
+		<rc-k-blocks [blocks]="blocks()" />
 	`,
 })
 export class TroubleSteps {
@@ -139,4 +114,17 @@ export class TroubleSteps {
 		const t = this.trouble();
 		return t ? TROUBLE_STEPS[t] : [];
 	});
+	/** The approved kit's steps card: what to do, one line each. */
+	protected readonly blocks = computed<KitBlock[]>(() =>
+		this.steps().length
+			? [
+					{
+						k: 'card',
+						title: 'What to do',
+						icon: 'tabler/list-check',
+						items: [{ k: 'list', items: this.steps().map((s) => s.replace(/`/g, '')) }],
+					},
+				]
+			: [],
+	);
 }

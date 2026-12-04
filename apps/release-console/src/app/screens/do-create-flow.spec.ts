@@ -472,6 +472,66 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.problems().length).toBeGreaterThan(0);
 		expect(c.confirmProblem()).toBe(c.problems()[0]);
 	});
+
+	it('draws snapshots and backups as a table, picks one from its row, and warns before an unready create', async () => {
+		const { c, loaded } = make({
+			step: 'image',
+			answer: {
+				state: 'ok',
+				readAt: '2026-11-20T10:00:00Z',
+				data: {
+					...CATALOG,
+					images: [
+						...CATALOG.images,
+						image(22, { slug: null, name: 'old', kind: 'snapshot', sizeGb: 5, regions: [] }),
+					],
+				},
+			},
+		});
+		await loaded();
+		interface Table {
+			head: string[];
+			rows: { id: string; sel?: boolean; cells: { t: string; pill?: string }[] }[];
+			open: (r: { id: string }) => void;
+		}
+		const view = c as unknown as {
+			imageTable: () => { items: Table[] }[];
+			beforeCreate: () => { k: string; t?: string }[];
+			summaryTone(word: string): string;
+			pairSummary: () => boolean;
+			isChosen(i: unknown): boolean;
+		};
+		c.imageTab.set('backup');
+		let table = view.imageTable()[0]?.items[0] as Table;
+		expect(table.head).toEqual(['Name', 'Droplet', 'Made', 'Size', 'Smallest disk', 'Regions']);
+		expect(table.rows[0]?.cells.map((x) => x.t)).toEqual([
+			'nightly',
+			'—',
+			expect.any(String),
+			'—',
+			'10 GB',
+			'blr1',
+		]);
+		table.open({ id: '21' });
+		table.open({ id: 'nope' });
+		table = view.imageTable()[0]?.items[0] as Table;
+		expect(table.rows[0]?.cells[0]?.pill).toBe('c');
+		c.imageTab.set('snapshot');
+		table = view.imageTable()[0]?.items[0] as Table;
+		expect(table.head).toEqual(['Name', 'Made', 'Size', 'Smallest disk', 'Regions']);
+		expect(table.rows[0]?.cells[0]?.pill).toBeUndefined();
+		expect(table.rows[1]?.cells.map((x) => x.t).slice(2)).toEqual(['5 GB', '10 GB', '—']);
+		expect(view.pairSummary()).toBe(true);
+		expect(['cy', 'ok', 'amber', 'muted', ''].map((w) => view.summaryTone(w))).toEqual(['tc', 'tg', 'ta', 'm', '']);
+		expect(view.beforeCreate().at(-1)).toMatchObject({
+			k: 'banner',
+			t: expect.stringMatching(/^Not ready to create: /),
+		});
+		const unread = make({ answer: { state: 'error', message: 'No key.' } });
+		await vi.waitFor(() => expect(unread.api.doCatalog).toHaveBeenCalled());
+		const unreadView = unread.c as unknown as { beforeCreate: () => { k: string }[] };
+		expect(unreadView.beforeCreate().map((b) => b.k)).toEqual(['card']);
+	});
 });
 
 describe('DigitalOcean create: the step without its cloud slot', () => {

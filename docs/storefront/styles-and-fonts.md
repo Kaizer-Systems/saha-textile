@@ -242,7 +242,7 @@ Every text font is served from the app's own address. No page contacts Google Fo
 | --------------- | ---------------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------- |
 | Storefront      | Public Sans (100–900, upright and italic), Noto Sans Bengali (400, 600), Russo One | `public/assets/fonts/text/`    | `src/fonts.css`, first import of `styles.css`  |
 | Admin           | Public Sans, Noto Sans Bengali                                                     | `public/assets/fonts/text/`    | `src/fonts.css`, first import of `styles.scss` |
-| Release Console | Chakra Petch, IBM Plex Sans, IBM Plex Sans Condensed, IBM Plex Mono                | `public/fonts/`                | `src/fonts.css`, first import of `styles.css`  |
+| Release Console | Chakra Petch, IBM Plex Sans, IBM Plex Sans Condensed, IBM Plex Mono                | `public/fonts/`                | `src/fonts.css`, first import of `kit.css`     |
 | Fallback pages  | The fonts the storefront's and admin's built stylesheets ask for                   | copied to `/__fallback/fonts/` | the copied stylesheet                          |
 
 Each `@font-face` rule names one language subset through `unicode-range`. A browser downloads a file only when the page shows a character in that range in that family and style, so the Bengali files load only on pages with Bengali text, and Russo One loads only where something uses it. Public Sans is a variable font: one file per subset and style covers all nine weights.

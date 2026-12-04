@@ -4,6 +4,8 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -14,108 +16,83 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  */
 @Component({
 	selector: 'rc-ssh-list',
-	imports: [PinBoxes],
+	imports: [PinBoxes, KitBlocks, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">Who may sign in over SSH · {{ saved().length }}</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					(click)="open()"
-				>
-					<span
-						class="lock"
-						aria-hidden="true"
-					></span>
-					Change
-				</button>
-			</div>
-			<div class="rc-row">
-				@for (e of saved(); track e) {
-					<span class="rc-pill cy">{{ e }}</span>
-				} @empty {
-					<span class="rc-note">Nobody yet: the first server's Create asks for at least one email.</span>
-				}
-			</div>
-			<p class="rc-note">
-				Each server's SSH goes through its Cloudflare tunnel; Access lets in the deploy job's own token and
-				these people, with a one-time code sent to their email.
-			</p>
-		</div>
+		<rc-k-blocks [blocks]="blocks()" />
 		@if (editing()) {
-			<div
-				class="rc-modal-back"
-				(keydown.escape)="editing.set(false)"
+			<rc-k-dialog
+				title="Who may sign in over SSH"
+				(closed)="editing.set(false)"
 			>
 				<form
-					class="rc-modal"
-					role="dialog"
-					aria-label="Who may sign in over SSH"
+					style="display: contents"
 					(submit)="$event.preventDefault(); save()"
 				>
-					<h3 class="rc-h">Who may sign in over SSH</h3>
-					<div class="rc-form">
-						<label>
-							People
-							<span class="rc-msearch multi">
+					<div class="fld">
+						<label>People</label>
+						@if (draft().length) {
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
 								@for (e of draft(); track e) {
-									<span class="rc-pill cy">
-										{{ e }}
-										<button
-											type="button"
-											class="rc-flag"
-											[attr.aria-label]="'Remove ' + e"
-											(click)="remove(e)"
-										>
-											✕
-										</button>
+									<span
+										class="chipg c"
+										role="button"
+										tabindex="0"
+										[attr.aria-label]="'Remove ' + e"
+										(click)="remove(e)"
+										(keydown.enter)="remove(e)"
+									>
+										{{ e }} ✕
 									</span>
 								}
-								<input
-									type="email"
-									placeholder="an email, Enter"
-									aria-label="Add a person who may sign in over SSH"
-									(keydown.enter)="$event.preventDefault(); add($any($event.target))"
-									(blur)="add($any($event.target))"
-								/>
-							</span>
-						</label>
-						<label>
-							PIN
-							<rc-pin-boxes
-								label="Console PIN to change the SSH list"
-								[autofocus]="false"
-								[disabled]="busy()"
-								(changed)="pin.set($event)"
-							/>
-						</label>
+							</div>
+						}
+						<input
+							class="in"
+							type="email"
+							placeholder="an email, Enter"
+							aria-label="Add a person who may sign in over SSH"
+							(keydown.enter)="$event.preventDefault(); add($any($event.target))"
+							(blur)="add($any($event.target))"
+						/>
 					</div>
-					@if (message(); as m) {
-						<div class="rc-banner small">
-							<span class="rc-dot cy"></span>
-							<div>{{ m }}</div>
-						</div>
-					}
-					<div class="rc-row end">
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							label="Console PIN to change the SSH list"
+							[autofocus]="false"
+							[disabled]="busy()"
+							(changed)="pin.set($event)"
+						/>
+						@if (message(); as m) {
+							<span class="err">{{ m }}</span>
+						}
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
 							type="button"
-							class="rc-btn ghost"
+							class="btn"
 							(click)="editing.set(false)"
 						>
 							Cancel
 						</button>
 						<button
 							type="submit"
-							class="rc-btn primary"
+							class="btn p"
 							[disabled]="!draft().length || pin().length !== pinLength || busy()"
 						>
 							{{ busy() ? 'Saving…' : 'Save' }}
 						</button>
 					</div>
 				</form>
-			</div>
+			</rc-k-dialog>
 		}
 	`,
 })
@@ -130,6 +107,28 @@ export class SshList {
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
+	/** The approved frame: the card, its empty state until someone is added, and the way to change it. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const saved = this.saved();
+		const change = { t: 'Change', run: () => this.open() };
+		return [
+			{
+				k: 'card',
+				title: `Who may sign in over SSH · ${saved.length}`,
+				chips: saved.map((t) => ({ t })),
+				empty: saved.length
+					? undefined
+					: { title: "Nobody yet: the first server's Create asks for at least one email.", act: change },
+				items: [
+					{
+						k: 'note',
+						t: "Each server's SSH goes through its Cloudflare tunnel; Access lets in the deploy job's own token and these people, with a one-time code sent to their email.",
+					},
+				],
+				buttons: [change],
+			},
+		];
+	});
 
 	protected open(): void {
 		this.draft.set([...this.saved()]);

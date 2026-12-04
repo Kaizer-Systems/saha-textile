@@ -2,10 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from '@an
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
-import { SparkLine } from './local-parts';
-import { type Trouble, TroubleSteps } from './trouble';
+import { TROUBLE_STEPS, type Trouble } from './trouble';
 import { ConsoleApi } from '../data/console-api';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
 
 import type { Alert, AlertRule } from '@saha-textile/release-console-contracts';
@@ -44,144 +43,17 @@ const lasted = (a: Alert) => {
  */
 @Component({
 	selector: 'rc-alerts-screen',
-	imports: [Loading, Icon, SparkLine, TroubleSteps],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@if (view.data(); as v) {
-			@if (tab() === 'firing') {
-				@for (a of v.firing; track a.id) {
-					<div
-						class="rc-banner"
-						[class.red]="a.level === 'red'"
-						[class.amber]="a.level === 'amber'"
-					>
-						<span
-							class="rc-dot pulse"
-							[class.red]="a.level === 'red'"
-							[class.amber]="a.level === 'amber'"
-						></span>
-						<div>
-							<b>{{ a.title }}.</b>
-							{{ a.detail }} Fired {{ at(a.firedAt) }} · shown in Attention.
-						</div>
-					</div>
-					<div class="rc-g2">
-						<rc-trouble-steps [trouble]="troubles[a.rule]" />
-						@if (a.rule === 'disk') {
-							<div class="rc-panel">
-								<div class="rc-ph">
-									<span class="rc-label">
-										<rc-icon name="tabler/device-floppy" />
-										Start-up disk used · last 24 hours
-									</span>
-								</div>
-								<rc-spark-line
-									[values]="diskValues()"
-									[max]="100"
-									colour="#ff5d5d"
-								/>
-							</div>
-						}
-					</div>
-				} @empty {
-					<div class="rc-banner ok">
-						<span class="rc-dot ok"></span>
-						<div>
-							<b>Nothing is firing.</b>
-							Last checked {{ at(v.checkedAt) }}.
-						</div>
-					</div>
-				}
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/history" />
-							Ended in the last 7 days
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Alert</th>
-									<th>Fired</th>
-									<th>Ended</th>
-									<th>Lasted</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (a of v.recent; track a.id) {
-									<tr>
-										<td>
-											<rc-icon [name]="icons[a.rule]" />
-											<b>{{ a.title }}</b>
-										</td>
-										<td class="rc-mono">{{ at(a.firedAt) }}</td>
-										<td class="rc-mono">{{ at(a.resolvedAt) }}</td>
-										<td class="rc-mono">{{ lasted(a) }}</td>
-									</tr>
-								} @empty {
-									<tr><td colspan="4">None.</td></tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			} @else {
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Rule</th>
-								<th>Watches</th>
-								<th>Fires when</th>
-								<th>Sends to</th>
-								<th>State</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (r of v.rules; track r.rule) {
-								<tr>
-									<td>
-										<rc-icon [name]="icons[r.rule]" />
-										<b>{{ r.label }}</b>
-										@if (r.note) {
-											<br />
-											<span class="rc-note">{{ r.note }}</span>
-										}
-									</td>
-									<td>{{ r.watches }}</td>
-									<td>{{ r.firesWhen }}</td>
-									<td>{{ r.sendsTo }}</td>
-									<td>
-										<span
-											class="rc-pill"
-											[class.ok]="r.state === 'ok'"
-											[class.red]="r.state === 'firing'"
-											[class.cy]="r.state === 'waiting'"
-										>
-											{{ r.state === 'waiting' ? 'waits' : r.state }}
-										</span>
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<p class="rc-note">
-					The console checks these every 5 seconds while it runs on this Mac; last checked
-					{{ at(v.checkedAt) }}. Email and phone delivery come with the server agent, which keeps checking
-					while this Mac is off.
-				</p>
-			}
-		} @else if (view.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div><b>The console API is not answering.</b></div>
-			</div>
-		} @else {
+		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the alerts…" />
 		}
+		<rc-k-blocks
+			icon="tabler/alert-triangle"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class AlertsScreen {
@@ -209,5 +81,95 @@ export class AlertsScreen {
 			?.find((s) => s.name === 'disk_total')
 			?.points.at(-1)?.[1];
 		return total ? used.map(([, v]) => Math.round((v / total) * 100)) : used.map(([, v]) => v);
+	});
+	/** Firing now: each alert, what to do and (for the disk) its last day; then the week's ended alerts. Rules: the table. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const v = this.view.data();
+		if (!v) return this.view.isError() ? [{ k: 'banner', tone: 'r', t: 'The console API is not answering.' }] : [];
+		if (this.tab() !== 'firing')
+			return [
+				{
+					k: 'card',
+					title: 'Rules',
+					icon: 'tabler/bell-ringing',
+					items: [
+						{
+							k: 'table',
+							head: ['Rule', 'Watches', 'Fires when', 'Sends to', 'State'],
+							rows: v.rules.map((r) => ({
+								id: r.rule,
+								cells: [
+									{ t: r.note ? `${r.label} · ${r.note}` : r.label },
+									{ t: r.watches },
+									{ t: r.firesWhen },
+									{ t: r.sendsTo },
+									{
+										t: r.state === 'waiting' ? 'waits' : r.state,
+										pill:
+											r.state === 'ok'
+												? ('g' as const)
+												: r.state === 'firing'
+													? ('r' as const)
+													: ('c' as const),
+									},
+								],
+							})),
+						},
+						{
+							k: 'note',
+							t: `The console checks these every 5 seconds while it runs on this Mac; last checked ${at(v.checkedAt)}. Email and phone delivery come with the server agent, which keeps checking while this Mac is off.`,
+						},
+					],
+				},
+			];
+		const firing: KitBlock[] = v.firing.length
+			? v.firing.flatMap((a) => {
+					const trouble = RULE_TROUBLE[a.rule];
+					const steps = trouble ? TROUBLE_STEPS[trouble] : [];
+					const out: KitBlock[] = [
+						{
+							k: 'banner',
+							tone: a.level === 'red' ? 'r' : a.level === 'amber' ? 'a' : 'c',
+							t: `${a.title}. ${a.detail} Fired ${at(a.firedAt)} · shown in Attention.`,
+						},
+					];
+					if (steps.length)
+						out.push({
+							k: 'card',
+							title: 'What to do',
+							icon: 'tabler/list-check',
+							items: [{ k: 'list', items: steps.map((s) => s.replace(/`/g, '')) }],
+						});
+					if (a.rule === 'disk')
+						out.push({
+							k: 'card',
+							title: 'Start-up disk used · last 24 hours',
+							icon: 'tabler/device-floppy',
+							items: [
+								{ k: 'chart', series: [{ colour: '#ff4f6d', values: this.diskValues() }], max: 100 },
+							],
+						});
+					return out;
+				})
+			: [{ k: 'banner', tone: 'g', t: `Nothing is firing. Last checked ${at(v.checkedAt)}.` }];
+		return [
+			...firing,
+			{
+				k: 'card',
+				title: 'Ended in the last 7 days',
+				icon: 'tabler/history',
+				items: [
+					{
+						k: 'table',
+						head: ['Alert', 'Fired', 'Ended', 'Lasted'],
+						empty: 'None.',
+						rows: v.recent.map((a) => ({
+							id: String(a.id),
+							cells: [{ t: a.title }, { t: at(a.firedAt) }, { t: at(a.resolvedAt) }, { t: lasted(a) }],
+						})),
+					},
+				],
+			},
+		];
 	});
 }

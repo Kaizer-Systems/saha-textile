@@ -1,0 +1,643 @@
+@if (vp.phone()) {
+<!-- Phone app (approved phone carousel): figures two across, then each block. -->
+@if (stats().length) {
+<div
+	class="g2"
+	style="gap: 10px"
+>
+	@for (s of stats(); track $index) {
+	<div
+		class="pcard"
+		style="gap: 6px"
+	>
+		<span class="lbl">{{ s.label }}</span>
+		<span
+			style="font: 600 24px var(--f-hud)"
+			[class]="'n t' + (s.tone ?? 'c')"
+		>
+			{{ s.value }}
+		</span>
+	</div>
+	}
+</div>
+} @for (b of phoneBlocks(); track $index) { @switch (b.k) { @case ('banner') {
+<div
+	class="pcard"
+	[style]="'grid-template-columns:auto minmax(0,1fr);align-items:start;' + (b.tone === 'a' ? 'border-color:rgba(255,181,71,.5)' : '')"
+>
+	<i
+		[class]="'ic ' + toneIcon(b.tone)[1]"
+		[rcIc]="toneIcon(b.tone)[0]"
+	></i>
+	<span
+		class="t"
+		style="font-size: 13.5px"
+	>
+		{{ b.t }}
+	</span>
+</div>
+@if (b.act; as a) {
+<ng-container
+	[ngTemplateOutlet]="phoneButton"
+	[ngTemplateOutletContext]="{ $implicit: a, primary: false }"
+/>
+} } @case ('denied') {
+<div
+	class="pcard"
+	style="grid-template-columns: auto minmax(0, 1fr); align-items: start; border-color: rgba(255, 181, 71, 0.5)"
+>
+	<i
+		class="ic a"
+		rcIc="tabler/lock-access"
+	></i>
+	<span
+		class="t"
+		style="font-size: 13.5px"
+	>
+		DigitalOcean refused {{ b.endpoint }} for this key: its scopes need read access for this product.
+	</span>
+</div>
+@if (b.act; as a) {
+<ng-container
+	[ngTemplateOutlet]="phoneButton"
+	[ngTemplateOutletContext]="{ $implicit: a, primary: true }"
+/>
+} } @case ('log') {
+<div class="pcard">
+	<div
+		class="xlog"
+		style="max-height: 200px"
+	>
+		@for (line of lines(b.text); track $index) {
+		<div>{{ line }}</div>
+		}
+	</div>
+</div>
+} @case ('card') { @let c = asCard(b); @if (c.title) {
+<div class="pgh">{{ c.title }}</div>
+} @if (c.empty; as em) {
+<div
+	class="empty"
+	style="padding: 22px 14px"
+>
+	<div
+		class="orb"
+		style="width: 56px; height: 56px"
+	>
+		<ng-container
+			[ngTemplateOutlet]="icn"
+			[ngTemplateOutletContext]="{ $implicit: em.icon ?? c.icon ?? icon(), size: 'l' }"
+		/>
+	</div>
+	<h3 style="font-size: 15px">{{ em.title }}</h3>
+	@if (em.act; as a) {
+	<button
+		type="button"
+		class="btn p"
+		style="width: 100%; justify-content: center"
+		[disabled]="a.disabled"
+		(click)="a.run()"
+	>
+		{{ a.t }}
+	</button>
+	}
+</div>
+} @else { @let lis = phoneLis(cardItems(c), isOpened); @if (lis.length) {
+<div class="plist">
+	@for (li of lis; track $index) { @switch (li.kind) { @case ('row') {
+	<div
+		class="li"
+		style="grid-template-columns: minmax(0, 1fr) auto"
+		[attr.role]="li.open ? 'link' : null"
+		[attr.tabindex]="li.open ? 0 : null"
+		(click)="li.open?.(li.row)"
+		(keydown.enter)="li.open?.(li.row)"
+	>
+		<span>
+			<span
+				class="clamp"
+				style="-webkit-line-clamp: 2"
+			>
+				{{ li.row.cells[0]?.t }}
+			</span>
+			<small
+				class="clamp"
+				style="-webkit-line-clamp: 1"
+			>
+				{{ rowMeta(li.row) }}
+			</small>
+		</span>
+		@if (rowPill(li.row); as p) {
+		<span [class]="'chipg ' + p.pill">{{ chipText({ t: p.t, tone: p.pill }) }}</span>
+		} @else {
+		<span class="chev">›</span>
+		}
+	</div>
+	} @case ('kv') {
+	<div
+		class="li"
+		style="grid-template-columns: minmax(0, 1fr) auto"
+	>
+		<span>
+			<small style="margin: 0 0 2px">{{ li.k }}</small>
+			<span
+				class="clamp"
+				style="-webkit-line-clamp: 2"
+			>
+				{{ li.v }}
+			</span>
+		</span>
+		<span></span>
+	</div>
+	} @case ('line') {
+	<div
+		class="li"
+		style="grid-template-columns: minmax(0, 1fr) auto"
+	>
+		<span
+			class="clamp"
+			style="-webkit-line-clamp: 2"
+		>
+			{{ li.t }}
+		</span>
+		<span class="chev">›</span>
+	</div>
+	} } }
+</div>
+} @let more = phoneMore(cardItems(c), isOpened); @if (more) {
+<div
+	class="mono m"
+	style="font-size: 11.5px"
+	role="button"
+	tabindex="0"
+	(click)="openTables(cardItems(c))"
+	(keydown.enter)="openTables(cardItems(c))"
+>
+	+ {{ more }} more
+</div>
+} @let extras = phoneExtras(cardItems(c)); @if (extras.length) {
+<div class="pcard">
+	@for (i of extras; track $index) {
+	<ng-container
+		[ngTemplateOutlet]="piece"
+		[ngTemplateOutletContext]="{ $implicit: i }"
+	/>
+	}
+</div>
+} @for (a of c.buttons ?? []; track $index) {
+<ng-container
+	[ngTemplateOutlet]="phoneButton"
+	[ngTemplateOutletContext]="{ $implicit: a, primary: !!a.primary }"
+/>
+} } } } } } @else {
+<!-- Desktop (approved desktop carousel): figures four across, then rows of blocks. -->
+@if (stats().length) {
+<div class="g4">
+	@for (s of stats(); track $index) {
+	<div class="card">
+		<div class="xk">
+			<span class="l">{{ s.label }}</span>
+			<span [class]="'n t' + (s.tone ?? 'c')">{{ s.value }}</span>
+		</div>
+	</div>
+	}
+</div>
+} @for (r of rows(); track $index) { @if (pairOf(r); as p) {
+<div class="g2">
+	<ng-container
+		[ngTemplateOutlet]="deskCard"
+		[ngTemplateOutletContext]="{ $implicit: p[0] }"
+	/>
+	<ng-container
+		[ngTemplateOutlet]="deskCard"
+		[ngTemplateOutletContext]="{ $implicit: p[1] }"
+	/>
+</div>
+} @else { @let b = oneOf(r); @switch (b.k) { @case ('banner') {
+<div
+	class="card"
+	[style]="'grid-template-columns:auto minmax(0,1fr) auto;align-items:center;padding:12px 16px;' + (edge(b.tone) ? 'border-color:' + edge(b.tone) : '')"
+>
+	<i
+		[class]="'ic ' + toneIcon(b.tone)[1]"
+		[rcIc]="toneIcon(b.tone)[0]"
+	></i>
+	<span class="t">{{ b.t }}</span>
+	@if (b.act; as a) {
+	<button
+		type="button"
+		class="btn"
+		[disabled]="a.disabled"
+		(click)="a.run()"
+	>
+		{{ a.t }}
+	</button>
+	} @else {
+	<span></span>
+	}
+</div>
+} @case ('denied') {
+<div
+	class="card"
+	style="border-color: rgba(255, 181, 71, 0.55)"
+>
+	<div
+		class="empty"
+		style="padding: 26px"
+	>
+		<div
+			class="orb"
+			style="background: linear-gradient(135deg, rgba(255, 181, 71, 0.18), rgba(255, 79, 109, 0.14))"
+		>
+			<i
+				class="ic xl a"
+				rcIc="tabler/lock-access"
+			></i>
+		</div>
+		<h3>DigitalOcean refused {{ b.endpoint }} for this key</h3>
+		<p>
+			The key works for everything else, so it is missing one permission: its scopes need read access for this
+			product (DigitalOcean › API › Tokens › Scopes), or the team role must allow it.
+		</p>
+		@if (b.act; as a) {
+		<button
+			type="button"
+			class="btn p"
+			[disabled]="a.disabled"
+			(click)="a.run()"
+		>
+			{{ a.t }}
+		</button>
+		}
+	</div>
+</div>
+} @case ('log') {
+<div class="card">
+	<div
+		class="xlog"
+		style="max-height: 300px"
+	>
+		@for (line of lines(b.text); track $index) {
+		<div>{{ line }}</div>
+		}
+	</div>
+</div>
+} @case ('card') {
+<ng-container
+	[ngTemplateOutlet]="deskCard"
+	[ngTemplateOutletContext]="{ $implicit: b }"
+/>
+} } } } }
+
+<!-- A desktop card: its heading line (icon, title, chips), then its empty state or its pieces and buttons. -->
+<ng-template
+	#deskCard
+	let-c
+>
+	<div class="card">
+		<div class="ch">
+			@if (c.icon) {
+			<ng-container
+				[ngTemplateOutlet]="icn"
+				[ngTemplateOutletContext]="{ $implicit: c.icon, size: 's' }"
+			/>
+			}{{ c.title }}
+			<span class="sp"></span>
+			@for (ch of c.chips ?? []; track $index) {
+			<span
+				[class]="'chipg ' + (ch.tone ?? 'c')"
+				[attr.role]="ch.run ? 'button' : null"
+				[attr.tabindex]="ch.run ? 0 : null"
+				(click)="ch.run?.()"
+				(keydown.enter)="ch.run?.()"
+			>
+				{{ chipText(ch) }}
+			</span>
+			}
+		</div>
+		@if (c.empty; as em) {
+		<div
+			class="empty"
+			style="padding: 28px 18px"
+		>
+			<div class="orb">
+				<ng-container
+					[ngTemplateOutlet]="icn"
+					[ngTemplateOutletContext]="{ $implicit: em.icon ?? c.icon ?? icon(), size: 'l' }"
+				/>
+			</div>
+			<h3>{{ em.title }}</h3>
+			@if (em.text) {
+			<p>{{ em.text }}</p>
+			} @if (em.act; as a) {
+			<button
+				type="button"
+				class="btn p"
+				[disabled]="a.disabled"
+				(click)="a.run()"
+			>
+				{{ a.t }}
+			</button>
+			}
+		</div>
+		} @else { @let st = itemStats(c); @if (st.length) {
+		<div class="g4">
+			@for (s of st; track $index) {
+			<div class="xk">
+				<span class="l">{{ s.label }}</span>
+				<span
+					style="font-size: 24px"
+					[class]="'n t' + (s.tone ?? 'c')"
+				>
+					{{ s.value }}
+				</span>
+			</div>
+			}
+		</div>
+		} @for (i of cardItems(c); track $index) { @if (i.k !== 'stat') {
+		<ng-container
+			[ngTemplateOutlet]="piece"
+			[ngTemplateOutletContext]="{ $implicit: i }"
+		/>
+		} } @if (c.buttons?.length) {
+		<div
+			class="row"
+			style="flex-wrap: wrap"
+		>
+			@for (a of c.buttons; track $index) {
+			<button
+				type="button"
+				[class]="btnClass(a)"
+				[disabled]="a.disabled"
+				(click)="a.run()"
+			>
+				{{ a.t }}
+			</button>
+			}
+		</div>
+		} }
+	</div>
+</ng-template>
+
+<!-- One piece of a card (desktop), or of a phone card's box (notes, fields, logs). -->
+<ng-template
+	#piece
+	let-i
+>
+	@switch (i.k) { @case ('note') {
+	<div
+		class="t m"
+		style="font-size: 13px"
+	>
+		{{ i.t }}
+	</div>
+	} @case ('kv') {
+	<dl
+		class="xkv"
+		style="font-size: 12.5px; gap: 8px 16px"
+	>
+		@for (p of i.pairs; track $index) {
+		<dt>{{ p[0] }}</dt>
+		<dd>{{ p[1] }}</dd>
+		}
+	</dl>
+	} @case ('table') { @if (toneBar(i.rows); as bar) {
+	<div style="display: grid; gap: 6px">
+		<div style="display: flex; height: 8px; border-radius: 5px; overflow: hidden; gap: 2px">
+			@for (p of bar.parts; track p.t) {
+			<i [style]="'flex:' + p.n + ';background:' + p.colour + ';box-shadow:0 0 10px ' + p.colour"></i>
+			}
+		</div>
+		<div
+			class="row mono m"
+			style="font-size: 11px; gap: 14px; flex-wrap: wrap"
+		>
+			@for (p of bar.parts; track p.t) {
+			<span>{{ p.t }} · {{ p.n }} of {{ bar.total }}</span>
+			}
+		</div>
+	</div>
+	} @if (i.rows.length || i.empty) {
+	<div style="overflow: hidden">
+		<table class="tb">
+			@if (i.head.length) {
+			<thead>
+				<tr>
+					@for (h of i.head; track $index) {
+					<th>{{ h }}</th>
+					}
+				</tr>
+			</thead>
+			}
+			<tbody>
+				@for (row of deskTableRows(i); track $index) {
+				<tr
+					[class.sel]="row.sel"
+					[style.cursor]="i.open ? 'pointer' : null"
+					[attr.tabindex]="i.open ? 0 : null"
+					(click)="i.open?.(row)"
+					(keydown.enter)="i.open?.(row)"
+				>
+					@for (cell of row.cells; track $index; let first = $first) {
+					<td
+						[class]="first ? '' : 'mono'"
+						[style]="first ? '' : 'font-size:12px'"
+					>
+						<div class="clamp">
+							@if (cell.pill) {
+							<span [class]="'chipg ' + cell.pill">{{ chipText({ t: cell.t, tone: cell.pill }) }}</span>
+							} @else if (cell.act) {
+							<button
+								type="button"
+								class="btn"
+								(click)="$event.stopPropagation(); cell.act()"
+							>
+								{{ cell.t }}
+							</button>
+							} @else if (cell.href) {
+							<a
+								target="_blank"
+								rel="noopener"
+								[href]="cell.href"
+								(click)="$event.stopPropagation()"
+							>
+								{{ cell.t }}
+							</a>
+							} @else if (first) {
+							<b>{{ cell.t }}</b>
+							} @else { {{ cell.t }} }
+						</div>
+					</td>
+					}
+				</tr>
+				} @empty {
+				<tr>
+					<td [attr.colspan]="i.head.length || 1">
+						<div class="clamp"><b>{{ i.empty }}</b></div>
+					</td>
+				</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	@if (i.rows.length > deskTableRows(i).length) {
+	<div
+		class="mono m"
+		style="font-size: 11.5px"
+		role="button"
+		tabindex="0"
+		(click)="openTables([i])"
+		(keydown.enter)="openTables([i])"
+	>
+		+ {{ i.rows.length - deskTableRows(i).length }} more
+	</div>
+	} } @else {
+	<div class="t m">Nothing here yet.</div>
+	} } @case ('field') {
+	<div class="fld">
+		<label>{{ i.field.label }}</label>
+		@if (i.field.type === 'select') {
+		<select
+			[class]="i.field.error ? 'in e' : 'in'"
+			[value]="i.field.value"
+			[attr.aria-label]="i.field.label"
+			(change)="onField(i.field, $event)"
+		>
+			@for (o of i.field.options ?? []; track o.value) {
+			<option [value]="o.value">{{ o.label }}</option>
+			}
+		</select>
+		} @else {
+		<input
+			[class]="i.field.error ? 'in e' : 'in'"
+			[type]="i.field.type ?? 'text'"
+			[value]="i.field.value"
+			[attr.placeholder]="i.field.placeholder ?? null"
+			[attr.aria-label]="i.field.label"
+			[readOnly]="!i.field.set"
+			(input)="onField(i.field, $event)"
+		/>
+		} @if (i.field.error) {
+		<span class="err">{{ i.field.error }}</span>
+		}
+	</div>
+	} @case ('list') {
+	<div>
+		@for (t of i.items; track $index) {
+		<div class="step">
+			<span
+				class="n"
+				[style]="i.ordered ? '' : 'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)'"
+			>
+				{{ i.ordered ? $index + 1 : '•' }}
+			</span>
+			<span>{{ t }}</span>
+			<span></span>
+		</div>
+		}
+	</div>
+	} @case ('chips') {
+	<div
+		class="row"
+		style="flex-wrap: wrap"
+	>
+		@for (ch of i.chips; track $index) {
+		<span
+			[class]="'chipg ' + (ch.tone ?? 'c')"
+			[attr.role]="ch.run ? 'button' : null"
+			[attr.tabindex]="ch.run ? 0 : null"
+			(click)="ch.run?.()"
+			(keydown.enter)="ch.run?.()"
+		>
+			{{ chipText(ch) }}
+		</span>
+		}
+	</div>
+	} @case ('hist') {
+	<div style="display: flex; align-items: flex-end; gap: 2px; height: 64px">
+		@for (n of i.values; track $index) {
+		<i
+			[style]="'flex:1;min-width:2px;border-radius:1.5px;background:#5ed6ff;opacity:.55;height:' + barHeight(i.values, n) + '%'"
+			[attr.title]="i.titles?.[$index] ?? null"
+		></i>
+		}
+	</div>
+	@if (i.labels?.length) {
+	<div
+		class="row mono m"
+		style="font-size: 11px; justify-content: space-between"
+	>
+		@for (l of i.labels; track $index) {
+		<span>{{ l }}</span>
+		}
+	</div>
+	} } @case ('hex') {
+	<rc-k-hex [groups]="i.groups" />
+	<div
+		class="legend m mono"
+		style="font-size: 11px"
+	>
+		colour = CPU now · hover a cell for its figures
+	</div>
+	} @case ('chart') {
+	<rc-k-area
+		[series]="i.series"
+		[max]="i.max ?? 100"
+	/>
+	@if (i.from || i.to) {
+	<div
+		class="row mono m"
+		style="font-size: 11px"
+	>
+		<span>{{ i.from }}</span>
+		<span class="grow"></span>
+		<span>{{ i.to }}</span>
+	</div>
+	} } @case ('log') {
+	<div
+		class="xlog"
+		style="max-height: 220px"
+	>
+		@for (line of lines(i.text); track $index) {
+		<div>{{ line }}</div>
+		}
+	</div>
+	} }
+</ng-template>
+
+<!-- A phone button: full width, words centred. -->
+<ng-template
+	#phoneButton
+	let-a
+	let-primary="primary"
+>
+	<button
+		type="button"
+		style="justify-content: center"
+		[class]="primary ? 'btn p' : btnClass(a)"
+		[disabled]="a.disabled"
+		(click)="a.run()"
+	>
+		{{ a.t }}
+	</button>
+</ng-template>
+
+<!-- An icon, or a provider's logo in its own colours. -->
+<ng-template
+	#icn
+	let-name
+	let-size="size"
+>
+	@if (isLogo(name)) {
+	<img
+		class="logo"
+		alt=""
+		[src]="src(name)"
+	/>
+	} @else {
+	<i
+		[class]="'ic ' + size"
+		[rcIc]="name"
+	></i>
+	}
+</ng-template>

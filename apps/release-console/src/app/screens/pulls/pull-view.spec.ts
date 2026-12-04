@@ -7,6 +7,7 @@ import {
 	checkIcon,
 	checksSaid,
 	diffRows,
+	kitTokens,
 	eventIcon,
 	fileRows,
 	filesInOrder,
@@ -227,8 +228,15 @@ describe('changed lines', () => {
 	it('keep section heads plain and colour the code', () => {
 		const rows = diffRows(lines, 'a.ts');
 		expect(rows[0]?.html).toBe('');
-		expect(rows[1]?.html).toContain('hljs-keyword');
+		expect(rows[1]?.html).toContain('<span class="k2">const</span>');
 		expect(diffRows(lines, 'notes.txt')[2]?.html).toBe('const b = 2;');
+	});
+
+	it('take the kit log’s colours for each kind of token, and none for a kind it has no colour for', () => {
+		expect(kitTokens('<span class="hljs-string">"a"</span>')).toBe('<span class="k4">"a"</span>');
+		expect(kitTokens('<span class="hljs-title function_">f</span>')).toBe('<span class="k1">f</span>');
+		expect(kitTokens('<span class="hljs-subst">x</span>')).toBe('<span class="">x</span>');
+		expect(kitTokens('plain')).toBe('plain');
 	});
 
 	it('find where each change starts, for n and p', () => {

@@ -213,13 +213,56 @@ export interface DiffRow extends DiffLine {
 	html: string;
 }
 
-/** Changed lines with syntax colours; section heads (@@) keep their text plain. */
+/**
+ * The kit's log colours for highlight.js's token kinds (the approved live logs' k1–k4, lv-w and lv-i): names and
+ * properties cyan, keywords violet, strings green, variables magenta, numbers amber, comments muted.
+ */
+const KIT_TOKEN: Record<string, string> = {
+	keyword: 'k2',
+	built_in: 'k2',
+	literal: 'k2',
+	type: 'k2',
+	'selector-tag': 'k2',
+	string: 'k4',
+	regexp: 'k4',
+	addition: 'k4',
+	'template-tag': 'k4',
+	number: 'lv-w',
+	symbol: 'lv-w',
+	bullet: 'lv-w',
+	comment: 'lv-i',
+	quote: 'lv-i',
+	meta: 'lv-i',
+	doctag: 'lv-i',
+	title: 'k1',
+	function: 'k1',
+	attr: 'k1',
+	attribute: 'k1',
+	property: 'k1',
+	name: 'k1',
+	'selector-class': 'k1',
+	'selector-id': 'k1',
+	section: 'k1',
+	variable: 'k3',
+	params: 'k3',
+	tag: 'k3',
+	'template-variable': 'k3',
+	deletion: 'lv-e',
+};
+/** highlight.js's classes (`hljs-keyword`) as the kit's log colours; a kind the kit has no colour for stays plain. */
+export const kitTokens = (html: string): string =>
+	html.replace(
+		/<span class="hljs-([a-z_-]+)[^"]*">/g,
+		(_, kind: string) => `<span class="${KIT_TOKEN[kind] ?? ''}">`,
+	);
+
+/** Changed lines with syntax colours (the kit's); section heads (@@) keep their text plain. */
 export function diffRows(lines: readonly DiffLine[], path: string): DiffRow[] {
 	const html = highlightedLines(
 		lines.map((l) => (l.kind === 'hunk' ? '' : l.text)),
 		path,
 	);
-	return lines.map((l, i) => ({ ...l, html: l.kind === 'hunk' ? '' : (html[i] as string) }));
+	return lines.map((l, i) => ({ ...l, html: l.kind === 'hunk' ? '' : kitTokens(html[i] as string) }));
 }
 
 /** Where each change starts (n and p step through them): the first added or removed line after unchanged ones. */

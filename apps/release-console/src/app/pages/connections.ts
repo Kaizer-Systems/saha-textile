@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+	ChangeDetectionStrategy,
+	Component,
+	type ElementRef,
+	computed,
+	inject,
+	input,
+	signal,
+	viewChild,
+} from '@angular/core';
 
 import {
 	KEY_KINDS,
@@ -17,10 +26,12 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { day, when } from './format-time';
 import { ConsoleApi } from '../data/console-api';
+import { type KitBlock, KitBlocks, toneOf } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { usePageActions } from '../kit/page-action';
+import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { ConfirmDialog } from '../shared/confirm-dialog';
-import { Icon } from '../shared/icons';
-import { Loading } from '../shared/loading';
-import { VendorLogo } from '../shared/vendor-logo';
 
 /** Kinds the owner can link here, each by its Infisical name; the GitHub CLI sign-in needs none. */
 const LINK_KINDS: KeyKind[] = [
@@ -65,390 +76,53 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
  */
 @Component({
 	selector: 'rc-connections',
-	imports: [Loading, Icon, VendorLogo],
+	imports: [KitBlocks, KitDialog, KitPanel, KitPickDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@let p = project();
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/brand-git" />
-					Source code · one vendor per repository
-				</span>
-			</div>
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Repository</th>
-							<th>Vendor · repository</th>
-							<th>Key</th>
-							<th>State</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (r of p.repositories; track r.id) {
-							@let ref = keyById(r.sourceCode.keyId);
-							@let pill = pillOf(ref);
-							<tr>
-								<td>
-									<b>{{ r.name }}</b>
-								</td>
-								<td>
-									<rc-vendor-logo
-										[vendor]="r.sourceCode.vendor"
-										[size]="14"
-									/>
-									·
-									<span class="rc-mono">{{ r.sourceCode.repository }}</span>
-									{{ ref?.account ? ' · ' + ref?.account : '' }}
-								</td>
-								<td>{{ ref?.label ?? '—' }}</td>
-								<td>
-									<span
-										class="rc-pill"
-										[class]="pill.cls"
-									>
-										{{ r.sourceCode.vendor === 'github' ? pill.text : 'screens later' }}
-									</span>
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/cloud" />
-					Cloud platforms · per repository
-				</span>
-			</div>
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Repository</th>
-							<th>Platform</th>
-							<th>Keys</th>
-							<th>State</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (row of cloudRows(); track row.id) {
-							<tr>
-								<td>
-									<b>{{ row.repo }}</b>
-								</td>
-								<td>
-									<rc-vendor-logo
-										[vendor]="row.vendor"
-										[size]="14"
-									/>
-								</td>
-								<td>{{ row.keys }}</td>
-								<td>
-									<span
-										class="rc-pill"
-										[class]="row.pill.cls"
-									>
-										{{ row.pill.text }}
-									</span>
-								</td>
-							</tr>
-						} @empty {
-							<tr><td colspan="4">No repository of this project uses a cloud platform.</td></tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/world" />
-					Edge, DNS and security
-				</span>
-			</div>
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Repository</th>
-							<th>Platform</th>
-							<th>Domains</th>
-							<th>Keys</th>
-							<th>State</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (row of edgeRows(); track row.id) {
-							<tr>
-								<td>
-									<b>{{ row.repo }}</b>
-								</td>
-								<td>
-									<rc-vendor-logo
-										[vendor]="row.vendor"
-										[size]="14"
-									/>
-								</td>
-								<td class="rc-mono">{{ row.zones }}</td>
-								<td>{{ row.keys }}</td>
-								<td>
-									<span
-										class="rc-pill"
-										[class]="row.pill.cls"
-									>
-										{{ row.pill.text }}
-									</span>
-								</td>
-							</tr>
-						} @empty {
-							<tr><td colspan="5">No repository of this project uses an edge platform.</td></tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/key" />
-					Secrets managers · per repository
-				</span>
-			</div>
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Repository</th>
-							<th>Manager</th>
-							<th>Runs</th>
-							<th>Environments reading it</th>
-							<th>State</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (row of secretsRows(); track row.id) {
-							<tr>
-								<td>
-									<b>{{ row.repo }}</b>
-								</td>
-								<td>
-									<rc-vendor-logo
-										[vendor]="row.vendor"
-										[size]="14"
-									/>
-								</td>
-								<td class="rc-mono">{{ row.runs }}</td>
-								<td>{{ row.envs }}</td>
-								<td>
-									@if (screens(row.vendor) === 'full') {
-										<!-- Infisical Cloud is read on Run › Secrets with the owner's own Infisical login: no key here. -->
-										<span class="rc-pill cy">Run › Secrets · your login</span>
-									} @else {
-										<span class="rc-pill amber">screens later</span>
-									}
-								</td>
-							</tr>
-						} @empty {
-							<tr>
-								<td colspan="5">
-									No repository of this project names a secrets manager; its environments read no
-									manager.
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/file-certificate" />
-					Key file · from Infisical, written with your login
-				</span>
-			</div>
-			@if (source.data(); as f) {
-				<div class="rc-kv">
-					<div>
-						<span>Infisical folder</span>
-						<em class="rc-mono">{{ f.folder }}</em>
-					</div>
-					<div>
-						<span>Key file</span>
-						<em class="rc-mono">{{ f.present ? f.file : 'not written yet' }}</em>
-					</div>
-					<div>
-						<span>Written</span>
-						<em class="rc-mono">{{ when(f.readAt) }}</em>
-					</div>
-					<div>
-						<span>Names with a value</span>
-						<em class="rc-mono">{{ f.names.join(', ') || 'none' }}</em>
-					</div>
-					<div>
-						<span>Not in Infisical yet</span>
-						<em
-							class="rc-mono"
-							[class.amber]="f.missing.length > 0"
-						>
-							{{ f.missing.join(', ') || 'none' }}
-						</em>
-					</div>
-					<div>
-						<span>Optional, blank</span>
-						<em class="rc-mono">{{ f.optionalBlank.join(', ') || 'none' }}</em>
-					</div>
-				</div>
-				<p class="rc-note">
-					Add or change a key in Infisical, then run
-					<code>pnpm console:env</code>
-					on this Mac; the console reads the new file at once. Names only are shown here, never values.
-				</p>
-			} @else if (source.isPending()) {
-				<rc-loading what="Reading the console's key file…" />
-			} @else if (source.isError()) {
-				<p class="rc-p red">The console API is not answering.</p>
-			}
-		</div>
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/key" />
-					Keys in {{ p.name }} · values only in Infisical
-				</span>
-			</div>
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Key</th>
-							<th>Account</th>
-							<th>Rights</th>
-							<th>Expires</th>
-							<th>Checked</th>
-							<th>State</th>
-							<th></th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (k of p.keys; track k.id) {
-							@let pill = pillOf(k);
-							<tr>
-								<td>
-									<b>
-										@if (kinds[k.kind].vendor; as kv) {
-											<rc-vendor-logo
-												[vendor]="kv"
-												[named]="false"
-												[size]="14"
-											/>
-										} @else {
-											<rc-icon name="tabler/key" />
-										}
-										{{ k.label }}
-									</b>
-									<br />
-									<span class="rc-mono">
-										{{ k.envNames.length ? k.envNames.join(' + ') : 'kept by the GitHub CLI' }}
-									</span>
-								</td>
-								<td>{{ k.account || '—' }}</td>
-								<td class="rc-mono">{{ k.rights.join(', ') || '—' }}</td>
-								<td class="rc-mono">{{ day(k.expiresAt) }}</td>
-								<td class="rc-mono">{{ when(k.checkedAt) }}</td>
-								<td>
-									<span
-										class="rc-pill"
-										[class]="pill.cls"
-									>
-										{{ pill.text }}
-									</span>
-									@if (k.note) {
-										<br />
-										<span class="rc-note">{{ k.note }}</span>
-									}
-								</td>
-								<td>
-									<div class="rc-row">
-										<button
-											type="button"
-											class="rc-btn ghost"
-											[disabled]="busy()"
-											(click)="check(k.id)"
-										>
-											Check
-										</button>
-										<button
-											type="button"
-											class="rc-btn danger"
-											[disabled]="busy()"
-											(click)="remove(k)"
-										>
-											Unlink
-										</button>
-									</div>
-								</td>
-							</tr>
-						} @empty {
-							<tr><td colspan="7">No keys yet.</td></tr>
-						}
-					</tbody>
-				</table>
-			</div>
-			@if (message()) {
-				<p class="rc-note">{{ message() }}</p>
-			}
-		</div>
+		<rc-k-blocks
+			icon="tabler/plug-connected"
+			[blocks]="blocks()"
+		/>
 		<form
-			class="rc-panel"
+			#linkForm
+			style="display: contents"
 			(submit)="save($event)"
 		>
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/link" />
-					Link a key · by its Infisical name, never a pasted value
-				</span>
-			</div>
-			<div class="rc-g2">
-				<div class="pj-vendors">
+			<rc-k-panel
+				icon="tabler/link"
+				title="Link a key · by its Infisical name, never a pasted value"
+			>
+				<div [style]="grid">
 					@for (k of linkKinds; track k) {
-						<div
-							class="do-radio"
+						<button
+							type="button"
 							role="radio"
-							tabindex="0"
-							[class.on]="kind() === k"
+							[rcPick]="kind() === k"
 							[attr.aria-checked]="kind() === k"
 							(click)="choose(k)"
-							(keydown.enter)="choose(k)"
 						>
-							<i aria-hidden="true"></i>
-							<span>
-								<b>
-									@if (kinds[k].vendor; as kv) {
-										<rc-vendor-logo
-											[vendor]="kv"
-											[named]="false"
-											[size]="14"
-										/>
-									} @else {
-										<rc-icon name="tabler/key" />
-									}
-									{{ kinds[k].label }}
-								</b>
-								<small>{{ kinds[k].howTo }}</small>
+							<b style="font: 600 13.5px var(--f-body)">{{ kinds[k].label }}</b>
+							<span
+								class="mono m"
+								style="font-size: 11px"
+							>
+								{{ kinds[k].vendor ? vendors[kinds[k].vendor] : 'any service' }}
 							</span>
-						</div>
+						</button>
 					}
 				</div>
-				<div class="rc-form">
-					@if (kinds[kind()].stored) {
-						@for (n of kinds[kind()].envNames; track n; let i = $index) {
-							<label>
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					{{ kinds[kind()].howTo }}
+				</div>
+				@if (kinds[kind()].stored) {
+					@for (n of kinds[kind()].envNames; track n; let i = $index) {
+						<div class="fld">
+							<label [for]="'rc-link-env' + i">
 								{{
 									kind() === 'spaces-key'
 										? i === 0
@@ -456,118 +130,178 @@ export function keyPill(ref: KeyRef | undefined): { cls: string; text: string } 
 											: 'Secret name'
 										: 'Infisical name'
 								}}
-								<div class="rc-msearch">
-									<input
-										type="text"
-										autocomplete="off"
-										spellcheck="false"
-										[attr.name]="'env' + i"
-										[value]="n"
-										[attr.aria-label]="'Infisical name ' + (i + 1)"
-									/>
-								</div>
 							</label>
-						}
-						@if (!kinds[kind()].envNames.length) {
-							<label>
-								Infisical name
-								<div class="rc-msearch">
-									<input
-										type="text"
-										autocomplete="off"
-										spellcheck="false"
-										name="env0"
-										placeholder="CONSOLE_SERVICE_KEY"
-										aria-label="Infisical name"
-									/>
-								</div>
-							</label>
-						}
-					} @else {
-						<p class="rc-note">
-							Nothing is read from Infisical: the console uses the GitHub CLI's own sign-in, which works
-							only when the console runs outside Docker, and checks that it opens each chosen repository.
-						</p>
+							<input
+								class="in"
+								type="text"
+								autocomplete="off"
+								spellcheck="false"
+								[id]="'rc-link-env' + i"
+								[attr.name]="'env' + i"
+								[value]="n"
+								[attr.aria-label]="'Infisical name ' + (i + 1)"
+							/>
+						</div>
 					}
-					@if (kind() === 'spaces-key') {
-						<label>
-							Bucket
-							<div class="rc-msearch">
-								<input
-									type="text"
-									name="target"
-									autocomplete="off"
-									placeholder="sgp1/saha-textile-media"
-									aria-label="Spaces region and bucket"
-								/>
-							</div>
-						</label>
+					@if (!kinds[kind()].envNames.length) {
+						<div class="fld">
+							<label for="rc-link-env0">Infisical name</label>
+							<input
+								id="rc-link-env0"
+								class="in"
+								type="text"
+								autocomplete="off"
+								spellcheck="false"
+								name="env0"
+								placeholder="CONSOLE_SERVICE_KEY"
+								aria-label="Infisical name"
+							/>
+						</div>
 					}
-					@if (kinds[kind()].stored) {
-						<label>
-							Expires
-							<div class="rc-msearch">
-								<input
-									type="date"
-									name="expires"
-									aria-label="Expiry date"
-								/>
-							</div>
-						</label>
-					}
-					<span class="rc-label">
-						<rc-icon name="tabler/target" />
-						Use it for
-					</span>
+				} @else {
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Nothing is read from Infisical: the console uses the GitHub CLI's own sign-in, which works only
+						when the console runs outside Docker, and checks that it opens each chosen repository.
+					</div>
+				}
+				@if (kind() === 'spaces-key') {
+					<div class="fld">
+						<label for="rc-link-target">Bucket</label>
+						<input
+							id="rc-link-target"
+							class="in"
+							type="text"
+							name="target"
+							autocomplete="off"
+							placeholder="sgp1/saha-textile-media"
+							aria-label="Spaces region and bucket"
+						/>
+					</div>
+				}
+				@if (kinds[kind()].stored) {
+					<div class="fld">
+						<label for="rc-link-expires">Expires</label>
+						<input
+							id="rc-link-expires"
+							class="in"
+							type="date"
+							name="expires"
+							aria-label="Expiry date"
+						/>
+					</div>
+				}
+				<div class="fld"><label>Use it for</label></div>
+				<div [style]="grid">
 					@for (c of slotChoices(); track c.id) {
-						<div
-							class="do-radio"
+						<button
+							type="button"
 							role="checkbox"
-							tabindex="0"
-							[class.on]="picked().has(c.id)"
+							[rcPick]="picked().has(c.id)"
 							[attr.aria-checked]="picked().has(c.id)"
 							(click)="toggle(c.id)"
-							(keydown.enter)="toggle(c.id)"
 						>
-							<i aria-hidden="true"></i>
-							<span>
-								<b>
-									<rc-vendor-logo
-										[vendor]="c.vendor"
-										[named]="false"
-										[size]="14"
-									/>
-									{{ c.label }}
-								</b>
-								<small>this project only</small>
+							<b style="font: 600 13.5px var(--f-body)">{{ c.label }}</b>
+							<span
+								class="mono m"
+								style="font-size: 11px"
+							>
+								this project only
 							</span>
-						</div>
+						</button>
 					} @empty {
-						<p class="rc-note">
+						<div class="t m">
 							No repository of {{ p.name }} uses {{ vendors[kindVendor()] }}; the key is kept for later.
-						</p>
+						</div>
 					}
-					<p class="rc-note">
-						Save the key in Infisical ({{ keysFolder }}) under the name above, run
-						<code>pnpm console:env</code>
-						, then link it here; it is checked at once. The console never sees or shows the value.
-						Cloudflare tokens come from the Cloudflare account that holds the domain.
-					</p>
-					<div>
+				</div>
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					Save the key in Infisical ({{ keysFolder }}) under the name above, run
+					<span class="mono">pnpm console:env</span>
+					, then link it here; it is checked at once. The console never sees or shows the value. Cloudflare
+					tokens come from the Cloudflare account that holds the domain.
+				</div>
+				@if (formMessage(); as m) {
+					<div
+						class="t"
+						style="font-size: 13px"
+						role="status"
+					>
+						{{ m }}
+					</div>
+				}
+				@if (!vp.phone()) {
+					<div
+						class="row"
+						style="flex-wrap: wrap"
+					>
 						<button
 							type="submit"
-							class="rc-btn primary"
+							class="btn p"
 							[disabled]="busy()"
 						>
 							Link and check
 						</button>
 					</div>
-					@if (formMessage()) {
-						<p class="rc-note">{{ formMessage() }}</p>
-					}
-				</div>
-			</div>
+				}
+			</rc-k-panel>
+			@if (vp.phone()) {
+				<button
+					type="submit"
+					class="btn p"
+					style="justify-content: center"
+					[disabled]="busy()"
+				>
+					Link and check
+				</button>
+			}
 		</form>
+		@if (opened(); as k) {
+			<rc-k-dialog
+				[title]="k.label"
+				(closed)="keyOpen.set(null)"
+			>
+				<dl
+					class="xkv"
+					style="font-size: 12.5px; gap: 8px 16px"
+				>
+					<dt>Infisical name</dt>
+					<dd>{{ k.envNames.length ? k.envNames.join(' + ') : 'kept by the GitHub CLI' }}</dd>
+					<dt>Account</dt>
+					<dd>{{ k.account || '—' }}</dd>
+					<dt>Expires</dt>
+					<dd>{{ day(k.expiresAt) }}</dd>
+					<dt>Checked</dt>
+					<dd>{{ when(k.checkedAt) }}</dd>
+				</dl>
+				<div
+					class="row"
+					style="justify-content: flex-end"
+				>
+					<button
+						type="button"
+						class="btn d"
+						[disabled]="busy()"
+						(click)="keyOpen.set(null); remove(k)"
+					>
+						Unlink
+					</button>
+					<button
+						type="button"
+						class="btn p"
+						[disabled]="busy()"
+						(click)="keyOpen.set(null); check(k.id)"
+					>
+						Check
+					</button>
+				</div>
+			</rc-k-dialog>
+		}
 	`,
 })
 export class Connections {
@@ -576,7 +310,6 @@ export class Connections {
 	private readonly queries = inject(QueryClient);
 	readonly project = input.required<Project>();
 	protected readonly keysFolder = CONSOLE_KEYS_FOLDER;
-	protected readonly screens = vendorScreens;
 	protected readonly source = injectQuery(() => ({
 		queryKey: ['key-source'],
 		queryFn: () => this.api.keySource(),
@@ -592,6 +325,12 @@ export class Connections {
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
 	protected readonly formMessage = signal('');
+	protected readonly vp = inject(Viewport);
+	protected readonly grid = PICK_GRID;
+	private readonly linkForm = viewChild<ElementRef<HTMLFormElement>>('linkForm');
+	/** The key a phone row opened: its Check and Unlink. */
+	protected readonly keyOpen = signal<string | null>(null);
+	protected readonly opened = computed(() => this.keyById(this.keyOpen()));
 
 	protected readonly kindVendor = computed(() => KEY_KINDS[this.kind()].vendor ?? 'github');
 	/** A new key id: the kind, or the kind with a number when the project has one already. */
@@ -680,8 +419,191 @@ export class Connections {
 		),
 	);
 
+	/** The approved frame's cards: source code, clouds, edges, secrets managers, the key file and the keys. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const p = this.project();
+		const f = this.source.data();
+		const keyFile: KitBlock = {
+			k: 'card',
+			title: 'Key file · from Infisical, written with your login',
+			icon: 'tabler/file-certificate',
+			items: f
+				? [
+						{
+							k: 'kv',
+							pairs: [
+								['Infisical folder', f.folder],
+								['Key file', f.present ? f.file : 'not written yet'],
+								['Written', when(f.readAt)],
+								['Names with a value', f.names.join(', ') || 'none'],
+								['Not in Infisical yet', f.missing.join(', ') || 'none'],
+								['Optional, blank', f.optionalBlank.join(', ') || 'none'],
+							],
+						},
+						{
+							k: 'note',
+							t: 'Add or change a key in Infisical, then run pnpm console:env on this Mac; the console reads the new file at once. Names only are shown here, never values.',
+						},
+					]
+				: [
+						{
+							k: 'note',
+							t: this.source.isError()
+								? 'The console API is not answering.'
+								: "Reading the console's key file…",
+						},
+					],
+		};
+		return [
+			{
+				k: 'card',
+				title: 'Source code · one vendor per repository',
+				icon: 'tabler/brand-git',
+				items: [
+					{
+						k: 'table',
+						head: ['Repository', 'Vendor · repository', 'Key', 'State'],
+						rows: p.repositories.map((r) => {
+							const ref = this.keyById(r.sourceCode.keyId);
+							const pill = keyPill(ref);
+							return {
+								id: r.id,
+								cells: [
+									{ t: r.name },
+									{
+										t: `${VENDOR_NAMES[r.sourceCode.vendor]} · ${r.sourceCode.repository}${ref?.account ? ` · ${ref.account}` : ''}`,
+									},
+									{ t: ref?.label ?? '—' },
+									{
+										t: r.sourceCode.vendor === 'github' ? pill.text : 'screens later',
+										pill: toneOf(pill.cls),
+									},
+								],
+							};
+						}),
+						empty: 'No repositories yet.',
+					},
+				],
+			},
+			{
+				k: 'card',
+				title: 'Cloud platforms · per repository',
+				icon: 'tabler/cloud',
+				items: [
+					{
+						k: 'table',
+						head: ['Repository', 'Platform', 'Keys', 'State'],
+						rows: this.cloudRows().map((row) => ({
+							id: row.id,
+							cells: [
+								{ t: row.repo },
+								{ t: VENDOR_NAMES[row.vendor] },
+								{ t: row.keys },
+								{ t: row.pill.text, pill: toneOf(row.pill.cls) },
+							],
+						})),
+						empty: 'No repository of this project uses a cloud platform.',
+					},
+				],
+			},
+			{
+				k: 'card',
+				title: 'Edge, DNS and security',
+				icon: 'tabler/world',
+				items: [
+					{
+						k: 'table',
+						head: ['Repository', 'Platform', 'Domains', 'Keys', 'State'],
+						rows: this.edgeRows().map((row) => ({
+							id: row.id,
+							cells: [
+								{ t: row.repo },
+								{ t: VENDOR_NAMES[row.vendor] },
+								{ t: row.zones },
+								{ t: row.keys },
+								{ t: row.pill.text, pill: toneOf(row.pill.cls) },
+							],
+						})),
+						empty: 'No repository of this project uses an edge platform.',
+					},
+				],
+			},
+			{
+				k: 'card',
+				title: 'Secrets managers · per repository',
+				icon: 'tabler/key',
+				items: [
+					{
+						k: 'table',
+						head: ['Repository', 'Manager', 'Runs', 'Environments reading it', 'State'],
+						rows: this.secretsRows().map((row) => {
+							// Infisical Cloud is read on Run › Secrets with the owner's own Infisical login: no key here.
+							const full = vendorScreens(row.vendor) === 'full';
+							return {
+								id: row.id,
+								cells: [
+									{ t: row.repo },
+									{ t: VENDOR_NAMES[row.vendor] },
+									{ t: row.runs },
+									{ t: row.envs },
+									{
+										t: full ? 'Run › Secrets · your login' : 'screens later',
+										pill: full ? 'c' : 'a',
+									},
+								],
+							};
+						}),
+						empty: 'No repository of this project names a secrets manager; its environments read no manager.',
+					},
+				],
+			},
+			keyFile,
+			{
+				k: 'card',
+				title: `Keys in ${p.name} · values only in Infisical`,
+				icon: 'tabler/key',
+				items: [
+					{
+						k: 'table',
+						head: ['Key', 'Account', 'Rights', 'Expires', 'Checked', 'State', '', ''],
+						rows: p.keys.map((k) => {
+							const pill = keyPill(k);
+							return {
+								id: k.id,
+								cells: [
+									{
+										t: `${k.label} ${k.envNames.length ? k.envNames.join(' + ') : 'kept by the GitHub CLI'}`,
+									},
+									{ t: k.account || '—' },
+									{ t: k.rights.join(', ') || '—' },
+									{ t: day(k.expiresAt) },
+									{ t: when(k.checkedAt) },
+									{ t: k.note ? `${pill.text} ${k.note}` : pill.text, pill: toneOf(pill.cls) },
+									{ t: 'Check', act: () => void this.check(k.id) },
+									{ t: 'Unlink', act: () => void this.remove(k) },
+								],
+							};
+						}),
+						// On the phone a key's row opens its Check and Unlink.
+						open: this.vp.phone() ? (row) => this.keyOpen.set(row.id) : undefined,
+						empty: 'No keys yet.',
+					},
+					...(this.message() ? [{ k: 'note' as const, t: this.message() }] : []),
+				],
+			},
+		];
+	});
+
 	constructor() {
 		this.choose('do-read');
+		usePageActions(() => [
+			{
+				t: 'Link and check',
+				primary: true,
+				disabled: this.busy(),
+				run: () => this.linkForm()?.nativeElement.requestSubmit(),
+			},
+		]);
 	}
 
 	protected keyById(id: string | null): KeyRef | undefined {
@@ -762,6 +684,7 @@ export class Connections {
 	}
 
 	protected async check(keyId: string): Promise<void> {
+		if (this.busy()) return;
 		this.busy.set(true);
 		try {
 			const ref = await this.api.checkKey(this.project().id, keyId);
@@ -775,6 +698,7 @@ export class Connections {
 	}
 
 	protected async remove(k: KeyRef): Promise<void> {
+		if (this.busy()) return;
 		const yes = await this.confirmDialog.ask({
 			title: `Unlink ${k.label}?`,
 			body: `It stops being used by ${this.project().name}. The key itself stays in Infisical, and you can link it again.`,

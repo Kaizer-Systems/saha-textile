@@ -13,166 +13,121 @@ import {
 
 import { injectInfiniteQuery, injectQuery } from '@tanstack/angular-query-experimental';
 
+import { CodeDiff } from './code-diff';
 import { CodeNav } from './code-nav';
 import { CodeSwitcher } from './code-switcher';
+import { CodeTree } from './code-tree';
 import { checkMark } from './code-view';
 import { ConsoleApi } from '../../data/console-api';
+import { type KitBlock, KitBlocks, toneOf } from '../../kit/blocks';
+import { KitBanner, KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
-import { Icon } from '../../shared/icons';
 import { Loading } from '../../shared/loading';
 import { byDay, diffRows, fileRows } from '../pulls/pull-view';
 
-import type { CodeHistory, PullFile, VendorAnswer } from '@saha-textile/release-console-contracts';
+import type { CodeChecks, CodeHistory, PullFile, VendorAnswer } from '@saha-textile/release-console-contracts';
+
+/** A commit's checks in words, for its chip. */
+const CHECKS_SAID: Record<CodeChecks, string> = {
+	passed: 'passed',
+	failed: 'failed',
+	running: 'running',
+	none: 'no checks',
+};
 
 /**
- * History (brief 7Hu1SuB3A8qiJzeDwvFZLR, C7): a branch's commits, or one file's, newest first and grouped by day,
- * 100 at a time as the end scrolls into view, with GitHub's author and date filters. A row opens the commit; ⧉ copies
- * its id; ‹› opens the code as it was at that commit.
+ * History (brief 7Hu1SuB3A8qiJzeDwvFZLR, C7): a branch's commits, or one file's, newest first, a kit card per day as
+ * GitHub groups them, 100 at a time as the end scrolls into view, with GitHub's author and date filters as kit fields.
+ * A row opens the commit; Copy copies its id; Browse opens the code as it was at that commit.
  */
 @Component({
 	selector: 'rc-code-history',
-	imports: [Loading, CodeSwitcher],
+	imports: [KitBlocks, Loading, CodeSwitcher],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row between">
-			<span class="rc-row">
-				<rc-code-switcher
-					[current]="ref()"
-					[canCreate]="false"
-					(picked)="nav.go({ ref: $event })"
-					(viewAll)="nav.open($event)"
+		<div
+			class="row"
+			style="flex-wrap: wrap; align-items: end"
+		>
+			<rc-code-switcher
+				[current]="ref()"
+				[canCreate]="false"
+				(picked)="nav.go({ ref: $event })"
+				(viewAll)="nav.open($event)"
+			/>
+			@if (nav.path()) {
+				<span
+					class="mono"
+					style="font-size: 12px"
+				>
+					History of
+					<b>{{ nav.path() }}</b>
+				</span>
+				<button
+					type="button"
+					class="btn"
+					(click)="nav.go({ path: null })"
+				>
+					All files
+				</button>
+			}
+			<span class="grow"></span>
+			<div class="fld">
+				<label>Author</label>
+				<input
+					class="in"
+					placeholder="any GitHub user"
+					aria-label="Commits by this GitHub user"
+					[value]="nav.param('author')"
+					(change)="nav.go({ author: $any($event.target).value.trim() || null })"
 				/>
-				@if (nav.path()) {
-					<span class="rc-mono">
-						History of
-						<b>{{ nav.path() }}</b>
-					</span>
-					<button
-						type="button"
-						class="rc-btn ghost"
-						(click)="nav.go({ path: null })"
-					>
-						All files
-					</button>
-				}
-			</span>
-			<span class="rc-row">
-				<label class="rc-mono">
-					Author
-					<input
-						class="rc-search"
-						placeholder="any GitHub user"
-						aria-label="Commits by this GitHub user"
-						[value]="nav.param('author')"
-						(change)="nav.go({ author: $any($event.target).value.trim() || null })"
-					/>
-				</label>
-				<label class="rc-mono">
-					Since
-					<input
-						type="date"
-						aria-label="Commits since"
-						[value]="nav.param('since')"
-						(change)="nav.go({ since: $any($event.target).value || null })"
-					/>
-				</label>
-				<label class="rc-mono">
-					Until
-					<input
-						type="date"
-						aria-label="Commits until"
-						[value]="nav.param('until')"
-						(change)="nav.go({ until: $any($event.target).value || null })"
-					/>
-				</label>
-			</span>
+			</div>
+			<div class="fld">
+				<label>Since</label>
+				<input
+					class="in"
+					type="date"
+					aria-label="Commits since"
+					[value]="nav.param('since')"
+					(change)="nav.go({ since: $any($event.target).value || null })"
+				/>
+			</div>
+			<div class="fld">
+				<label>Until</label>
+				<input
+					class="in"
+					type="date"
+					aria-label="Commits until"
+					[value]="nav.param('until')"
+					(change)="nav.go({ until: $any($event.target).value || null })"
+				/>
+			</div>
 		</div>
 		@if (q.isPending()) {
 			<rc-loading what="Reading the commits from GitHub…" />
-		} @else if (failure(); as f) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>{{ f }}</div>
-			</div>
 		} @else {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">{{ count(total()) }} {{ total() === 1 ? 'commit' : 'commits' }}</span>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<tbody>
-							@for (d of days(); track d.day) {
-								<tr>
-									<td
-										colspan="3"
-										class="rc-label"
-									>
-										Commits on {{ d.day }}
-									</td>
-								</tr>
-								@for (c of d.commits; track c.sha) {
-									<tr
-										class="row"
-										tabindex="0"
-										[title]="'Open ' + c.sha.slice(0, 7)"
-										(click)="nav.go({ sha: c.sha })"
-										(keydown.enter)="nav.go({ sha: c.sha })"
-									>
-										<td>
-											<b>{{ c.headline }}</b>
-											@if (mark(c.checks); as m) {
-												<span [class]="m.tone">{{ m.text }}</span>
-											}
-										</td>
-										<td class="rc-mono muted">{{ c.author }} · {{ when(c.date) }}</td>
-										<td class="rc-mono cy">
-											{{ c.sha.slice(0, 7) }}
-											<button
-												type="button"
-												class="rc-btn ghost"
-												aria-label="Copy the commit id"
-												[attr.data-tip]="copied() === c.sha ? 'Copied' : 'Copy the commit id'"
-												(click)="$event.stopPropagation(); copy(c.sha)"
-											>
-												⧉
-											</button>
-											<button
-												type="button"
-												class="rc-btn ghost"
-												aria-label="Browse the code at this commit"
-												data-tip="Browse the code at this commit"
-												(click)="$event.stopPropagation(); nav.at(c.sha, '', 'tree')"
-											>
-												‹›
-											</button>
-										</td>
-									</tr>
-								}
-							} @empty {
-								<tr>
-									<td colspan="3">No commits match.</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				@if (q.hasNextPage()) {
-					<div
-						#more
-						class="rc-center"
+			<rc-k-blocks
+				icon="tabler/git-commit"
+				[blocks]="blocks()"
+			/>
+			@if (q.hasNextPage()) {
+				<div
+					#more
+					class="row"
+					style="justify-content: center"
+				>
+					<button
+						type="button"
+						class="btn"
+						[disabled]="q.isFetchingNextPage()"
+						(click)="next()"
 					>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							[disabled]="q.isFetchingNextPage()"
-							(click)="next()"
-						>
-							{{ q.isFetchingNextPage() ? 'Reading…' : 'Show the next 100' }}
-						</button>
-					</div>
-				}
-			</div>
+						{{ q.isFetchingNextPage() ? 'Reading…' : 'Show the next 100' }}
+					</button>
+				</div>
+			}
 		}
 	`,
 })
@@ -216,6 +171,42 @@ export class CodeHistoryTab {
 		const first = this.answers()[0];
 		return first?.state === 'ok' ? first.data.total : 0;
 	});
+	/** A kit card per day, as GitHub groups commits; the first carries the count. */
+	readonly blocks = computed<KitBlock[]>(() => {
+		const bad = this.failure();
+		if (bad) return [{ k: 'banner', tone: 'r', t: bad }];
+		const days = this.days();
+		const total = `${this.count(this.total())} ${this.total() === 1 ? 'commit' : 'commits'}`;
+		if (!days.length) return [{ k: 'card', title: total, wide: true, empty: { title: 'No commits match.' } }];
+		return days.map((d, n) => ({
+			k: 'card',
+			title: `Commits on ${d.day} · ${d.commits.length}`,
+			icon: 'tabler/git-commit',
+			chips: n ? [] : [{ t: total }],
+			items: [
+				{
+					k: 'table',
+					head: ['Commit', 'Checks', 'Who', 'When', 'Id', '', ''],
+					open: (row) => this.nav.go({ sha: row.id }),
+					rows: d.commits.map((c) => {
+						const m = this.mark(c.checks);
+						return {
+							id: c.sha,
+							cells: [
+								{ t: c.headline },
+								m.text ? { t: CHECKS_SAID[c.checks], pill: toneOf(m.tone) } : { t: 'no checks' },
+								{ t: c.author },
+								{ t: when(c.date) },
+								{ t: c.sha.slice(0, 7) },
+								{ t: this.copied() === c.sha ? '✓ Copied' : '⧉ Copy id', act: () => this.copy(c.sha) },
+								{ t: '‹› Browse', act: () => this.nav.at(c.sha, '', 'tree') },
+							],
+						};
+					}),
+				},
+			],
+		}));
+	});
 
 	constructor() {
 		let seen: IntersectionObserver | null = null;
@@ -244,137 +235,119 @@ export class CodeHistoryTab {
 /**
  * One commit (a history row, a file's last commit): its whole message, author, checks and its changed files with their
  * lines, from the pull request routes, which read a commit by its id alone (the number in their address is unused).
- * Drawn with the Files changed tab's tree and code view.
+ * Drawn with the Files changed tab's tree and changed lines, in kit cards.
  */
 @Component({
 	selector: 'rc-code-commit',
-	imports: [Icon, Loading],
+	imports: [KitPanel, KitBanner, Loading, CodeTree, CodeDiff],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (cq.isPending()) {
 			<rc-loading what="Reading the commit from GitHub…" />
 		} @else if (commit(); as c) {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">Commit {{ c.sha.slice(0, 7) }} · {{ c.author }} · {{ when(c.date) }}</span>
-					<span class="rc-row">
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="nav.at(c.sha, '', 'tree')"
-						>
-							Browse files
-						</button>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="nav.go({ sha: null })"
-						>
-							Back to the history
-						</button>
-					</span>
-				</div>
-				<p class="rc-p">
+			<rc-k-panel
+				icon="tabler/git-commit"
+				[title]="'Commit ' + c.sha.slice(0, 7) + ' · ' + c.author + ' · ' + when(c.date)"
+			>
+				<button
+					k-ch
+					type="button"
+					class="btn"
+					(click)="nav.at(c.sha, '', 'tree')"
+				>
+					Browse files
+				</button>
+				<button
+					k-ch
+					type="button"
+					class="btn"
+					(click)="nav.go({ sha: null })"
+				>
+					Back to the history
+				</button>
+				<div class="t">
 					<b>{{ headline() }}</b>
-				</p>
+				</div>
 				@for (para of body(); track $index) {
-					<p class="rc-note">{{ para }}</p>
-				}
-				<p class="rc-note">
-					Checks: {{ c.checks.total }} ·
-					<span class="ok">{{ c.checks.passed }} passed</span>
-					·
-					<span [class]="c.checks.failed ? 'red' : 'muted'">{{ c.checks.failed }} failed</span>
-				</p>
-			</div>
-			@if (c.files.note) {
-				<div class="rc-banner small amber">
-					<span class="rc-dot amber"></span>
-					<div>{{ c.files.note }}</div>
-				</div>
-			}
-			<div class="rc-g-side rc-cov-split open rc-pr-split">
-				<div class="rc-tw rc-cov-tree">
-					<table
-						class="rc-t"
-						role="treegrid"
-						aria-label="Changed files"
+					<div
+						class="t m"
+						style="font-size: 13px"
 					>
-						<tbody>
-							@for (r of rows(); track r.path) {
-								<tr
-									class="row"
-									tabindex="-1"
-									[class.sel]="r.path === chosen()"
-									[attr.aria-expanded]="r.folder ? r.open : null"
-									(click)="pick(r.path, r.folder)"
-								>
-									<td>
-										<span
-											class="rc-cov-name"
-											[style.padding-left.px]="r.depth * 14"
-										>
-											<span
-												class="rc-cov-arrow"
-												[class.open]="r.open"
-											>
-												{{ r.folder ? '▸' : '' }}
-											</span>
-											<rc-icon [name]="r.folder ? 'tabler/folder' : 'tabler/file'" />
-											{{ r.name }}
-										</span>
-									</td>
-									<td class="num ok">+{{ r.additions }}</td>
-									<td class="num red">−{{ r.deletions }}</td>
-								</tr>
-							}
-						</tbody>
-					</table>
+						{{ para }}
+					</div>
+				}
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					Checks: {{ c.checks.total }} ·
+					<span class="tg">{{ c.checks.passed }} passed</span>
+					·
+					<span [class]="c.checks.failed ? 'tr' : 'm'">{{ c.checks.failed }} failed</span>
 				</div>
-				<div class="rc-panel">
+			</rc-k-panel>
+			@if (c.files.note) {
+				<rc-k-banner tone="a">{{ c.files.note }}</rc-k-banner>
+			}
+			<div
+				[class]="vp.phone() ? '' : 'g12'"
+				[style.display]="vp.phone() ? 'contents' : null"
+			>
+				<rc-k-panel
+					icon="tabler/files"
+					[title]="'Changed files · ' + c.files.files.length"
+				>
+					<rc-code-tree
+						label="Changed files"
+						[counts]="true"
+						[rows]="rows()"
+						[selected]="chosen()"
+						(picked)="pick($event.path, $event.folder)"
+					/>
+				</rc-k-panel>
+				<rc-k-panel
+					icon="tabler/file-diff"
+					title="Changes"
+				>
+					@if (chosen()) {
+						<div
+							class="mono tc"
+							style="font-size: 12px"
+						>
+							{{ chosen() }}
+						</div>
+					}
 					@if (!chosen()) {
-						<p class="rc-note">Choose a file.</p>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Choose a file.
+						</div>
 					} @else if (dq.isPending()) {
 						<rc-loading what="Reading the changes…" />
 					} @else if (lines(); as ls) {
-						<div class="rc-cov-body">
-							<div class="rc-log rc-cov-code">
-								@for (l of ls; track $index) {
-									<div [class]="'l ' + l.kind">
-										<span class="n">{{ l.old ?? '' }}</span>
-										<span class="src">{{ l.new ?? '' }}</span>
-										@if (l.kind === 'hunk') {
-											<span class="m">{{ l.text }}</span>
-										} @else {
-											<span
-												class="m"
-												[innerHTML]="l.html"
-											></span>
-										}
-									</div>
-								} @empty {
-									<div class="l">
-										<span class="m">No changed lines (a binary or renamed file).</span>
-									</div>
-								}
-							</div>
-						</div>
+						<rc-code-diff [rows]="ls" />
 					} @else {
-						<p class="rc-note">{{ diffError() }}</p>
+						<div
+							class="t tr"
+							style="font-size: 13px"
+						>
+							{{ diffError() }}
+						</div>
 					}
-				</div>
+				</rc-k-panel>
 			</div>
 		} @else {
-			<div class="rc-banner small red">
-				<span class="rc-dot red"></span>
-				<div>{{ commitError() }}</div>
-			</div>
+			<rc-k-banner tone="r">{{ commitError() }}</rc-k-banner>
 		}
 	`,
 })
 export class CodeCommit {
 	private readonly api = inject(ConsoleApi);
 	protected readonly nav = inject(CodeNav);
+	protected readonly vp = inject(Viewport);
 	readonly sha = input.required<string>();
 	protected readonly when = when;
 	readonly chosenPath = signal('');

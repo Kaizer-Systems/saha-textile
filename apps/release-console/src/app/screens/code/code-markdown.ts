@@ -11,23 +11,29 @@ import {
 
 import { CodeNav } from './code-nav';
 import { codeLinkOf } from './code-view';
+import { KitIconDirective } from '../../kit/ic';
 import { headingsIn } from '../pulls/pull-view';
 
 /**
- * A Markdown file as GitHub draws it (a README, a community file, Preview), in the console's description look
- * (rc-md, approved C1 of the pull request page), with its headings in ☰ Outline. A link into this repository's files
- * opens here; every other link opens in a new tab; a picture GitHub will not show without its own sign-in becomes
- * its name and a link.
+ * A Markdown file as GitHub draws it (a README, a community file, Preview), in the kit's text, with its headings in
+ * ☰ Outline (the kit's palette, as every list of choices). A link into this repository's files opens here; every
+ * other link opens in a new tab; a picture GitHub will not show without its own sign-in becomes its name and a link.
  */
 @Component({
 	selector: 'rc-code-markdown',
+	imports: [KitIconDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (outline().length && withOutline()) {
-			<div class="rc-row end">
+			<div
+				class="row"
+				style="justify-content: flex-end"
+			>
 				<button
 					type="button"
-					class="rc-btn ghost rc-pr-outbtn"
+					class="btn"
+					aria-haspopup="dialog"
 					[attr.aria-expanded]="outlineShown()"
 					(click)="outlineShown.set(!outlineShown())"
 				>
@@ -35,25 +41,41 @@ import { headingsIn } from '../pulls/pull-view';
 				</button>
 			</div>
 			@if (outlineShown()) {
-				<nav
-					class="rc-pr-outline"
-					aria-label="Outline"
+				<div
+					class="xov"
+					(click)="outlineShown.set(false)"
+					(keydown.escape)="outlineShown.set(false)"
 				>
-					@for (h of outline(); track h.id) {
-						<button
-							type="button"
-							[class]="'h' + h.level"
-							(click)="jump(h.id)"
-						>
-							{{ h.text }}
-						</button>
-					}
-				</nav>
+					<nav
+						class="xpal"
+						aria-label="Outline"
+						(click)="$event.stopPropagation()"
+					>
+						<div class="grp">Outline</div>
+						@for (h of outline(); track h.id) {
+							<div
+								class="it"
+								role="link"
+								tabindex="0"
+								(click)="jump(h.id)"
+								(keydown.enter)="jump(h.id)"
+							>
+								<i
+									class="ic s"
+									rcIc="tabler/hash"
+								></i>
+								<span [style.padding-left.px]="(h.level - 1) * 14">{{ h.text }}</span>
+								<kbd>h{{ h.level }}</kbd>
+							</div>
+						}
+					</nav>
+				</div>
 			}
 		}
 		<div
 			#body
-			class="rc-md"
+			class="t"
+			data-md
 			[innerHTML]="html()"
 			(click)="follow($event)"
 		></div>

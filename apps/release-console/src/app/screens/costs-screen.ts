@@ -6,9 +6,9 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { injectEnvTags } from './env-tag-dialog';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, firstCardButtons, type KitButton } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
 import { Loading } from '../shared/loading';
-import { VendorLogo } from '../shared/vendor-logo';
 
 /** Once a day while open (brief 26gq3NbcbBESea6abRtsa3: billing changes about daily), and at once on opening. */
 export const COSTS_REFRESH_MS = 24 * 60 * 60 * 1000;
@@ -20,114 +20,17 @@ export const COSTS_REFRESH_MS = 24 * 60 * 60 * 1000;
  */
 @Component({
 	selector: 'rc-costs-screen',
-	imports: [Loading, Icon, VendorLogo],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/receipt" />
-					This month · {{ readAt() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					[disabled]="bills.isFetching()"
-					(click)="bills.refetch()"
-				>
-					Check again
-				</button>
-			</div>
-			@if (bills.isPending()) {
-				<rc-loading what="Reading DigitalOcean's billing…" />
-			}
-			<div class="rc-tw">
-				<table class="rc-t">
-					<thead>
-						<tr>
-							<th>Service</th>
-							<th>This month so far</th>
-							<th>Balance</th>
-							<th>Read from</th>
-						</tr>
-					</thead>
-					<tbody>
-						@for (b of bills.data() ?? []; track b.slot) {
-							<tr>
-								<td>
-									<rc-vendor-logo
-										vendor="digitalocean"
-										[size]="14"
-									/>
-								</td>
-								@if (b.ok) {
-									<td class="rc-mono">{{ money(b.usage) }}</td>
-									<td class="rc-mono">{{ money(b.balance) }}</td>
-									<td>DigitalOcean billing</td>
-								} @else {
-									<td colspan="3">
-										<span class="rc-note">{{ b.message }}</span>
-									</td>
-								}
-							</tr>
-						}
-						@for (v of others(); track v) {
-							<tr>
-								<td>
-									<rc-vendor-logo
-										[vendor]="v"
-										[size]="14"
-									/>
-								</td>
-								<td colspan="3">
-									<span class="rc-note">The console reads no bill from {{ names[v] }}.</span>
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-		</div>
-		@if (slots().length) {
-			<!-- Owner, 23 Nov: costs per environment, from each server's environment tag. -->
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/server" />
-						Servers by environment · monthly list price
-					</span>
-				</div>
-				@if (servers.isPending()) {
-					<rc-loading what="Reading DigitalOcean's droplets and prices…" />
-				}
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Environment</th>
-								<th>Servers</th>
-								<th>A month</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (g of byEnv(); track g.env) {
-								<tr>
-									<td>{{ g.env }}</td>
-									<td class="rc-mono">{{ g.names.join(', ') }}</td>
-									<td class="rc-mono">{{ g.monthly === null ? '—' : '$' + g.monthly.toFixed(2) }}</td>
-								</tr>
-							} @empty {
-								<tr><td colspan="3">No droplets on this account.</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<p class="rc-note">
-					Each server counts under the environment it is tagged with on DigitalOcean › Droplets; volumes,
-					backups and snapshots are billed on top.
-				</p>
-			</div>
+		@if (bills.isPending()) {
+			<rc-loading what="Reading DigitalOcean's billing…" />
 		}
+		<rc-k-blocks
+			icon="tabler/receipt"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class CostsScreen {
@@ -214,4 +117,74 @@ export class CostsScreen {
 	protected money(value: string | null): string {
 		return value === null || value === '' ? '—' : `$${value}`;
 	}
+	protected readonly againButton = computed<KitButton>(() => ({
+		t: 'Check again',
+		primary: true,
+		disabled: this.bills.isFetching(),
+		run: () => void this.bills.refetch(),
+	}));
+	constructor() {
+		usePageActions(() => [this.againButton()]);
+	}
+	/** This month's bills, then (with a cloud) the servers by environment at list price. */
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() => firstCardButtons(this.cards(), [this.againButton()]));
+	private readonly cards = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: `This month · ${this.readAt()}`,
+			icon: 'tabler/receipt',
+			items: [
+				{
+					k: 'table',
+					head: ['Service', 'This month so far', 'Balance', 'Read from'],
+					rows: [
+						...(this.bills.data() ?? []).map((b) => ({
+							id: b.slot,
+							cells: b.ok
+								? [
+										{ t: 'DigitalOcean' },
+										{ t: this.money(b.usage) },
+										{ t: this.money(b.balance) },
+										{ t: 'DigitalOcean billing' },
+									]
+								: [{ t: 'DigitalOcean' }, { t: b.message }],
+						})),
+						...this.others().map((v) => ({
+							id: v,
+							cells: [{ t: this.names[v] }, { t: `The console reads no bill from ${this.names[v]}.` }],
+						})),
+					],
+				},
+			],
+		},
+		...(this.slots().length
+			? [
+					{
+						k: 'card' as const,
+						title: 'Servers by environment · monthly list price',
+						icon: 'tabler/server',
+						items: [
+							{
+								k: 'table' as const,
+								head: ['Environment', 'Servers', 'A month'],
+								empty: 'No droplets on this account.',
+								rows: this.byEnv().map((g) => ({
+									id: g.env,
+									cells: [
+										{ t: g.env },
+										{ t: g.names.join(', ') },
+										{ t: g.monthly === null ? '—' : `$${g.monthly.toFixed(2)}` },
+									],
+								})),
+							},
+							{
+								k: 'note' as const,
+								t: 'Each server counts under the environment it is tagged with on DigitalOcean › Droplets; volumes, backups and snapshots are billed on top.',
+							},
+						],
+					},
+				]
+			: []),
+	]);
 }

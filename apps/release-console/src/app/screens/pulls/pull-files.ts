@@ -19,9 +19,12 @@ import { map } from 'rxjs';
 import { FOLD_AT, changeStarts, diffRows, fileRows, filesInOrder } from './pull-view';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { KitBanner, KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
-import { Icon } from '../../shared/icons';
 import { Loading } from '../../shared/loading';
+import { CodeDiff } from '../code/code-diff';
+import { CodeTree } from '../code/code-tree';
 
 import type { FileRow } from './pull-view';
 import type { PullFile, PullPage } from '@saha-textile/release-console-contracts';
@@ -30,239 +33,213 @@ import type { PullFile, PullPage } from '@saha-textile/release-console-contracts
 const OPEN_ALL_UP_TO = 80;
 
 /**
- * The Files changed tab: the Coverage screen's tree with each folder's added and removed lines, and the chosen
- * file's changes beside it with old and new line numbers. Opened from a commit (`?commit=`), it shows that
- * commit's message, checks and files instead. Keys: j and k next and previous file, n and p next and previous
- * change, / find a file.
+ * The Files changed tab, in kit cards: the Coverage screen's tree with each folder's added and removed lines, and the
+ * chosen file's changes beside it (the kit's log look, old and new line numbers, kit tones). Opened from a commit
+ * (`?commit=`), it shows that commit's message, checks and files instead. Keys: j and k next and previous file, n and
+ * p next and previous change, / find a file.
  */
 @Component({
 	selector: 'rc-pull-files',
-	imports: [Icon, Loading],
+	imports: [KitPanel, KitBanner, Loading, CodeTree, CodeDiff],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:keydown)': 'key($event)' },
+	host: { style: 'display: contents', '(document:keydown)': 'key($event)' },
 	template: `
 		@if (commitInfo(); as c) {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">Commit {{ c.sha.slice(0, 8) }} · {{ c.author }} · {{ when(c.date) }}</span>
-					<button
-						type="button"
-						class="rc-btn ghost"
-						(click)="allFiles()"
-					>
-						All files of #{{ pull().number }}
-					</button>
-				</div>
-				<p class="rc-p">
+			<rc-k-panel
+				icon="tabler/git-commit"
+				[title]="'Commit ' + c.sha.slice(0, 8) + ' · ' + c.author + ' · ' + when(c.date)"
+			>
+				<button
+					k-ch
+					type="button"
+					class="btn"
+					(click)="allFiles()"
+				>
+					All files of #{{ pull().number }}
+				</button>
+				<div class="t">
 					<b>{{ c.headline }}</b>
-				</p>
+				</div>
 				@for (para of c.body; track $index) {
-					<p class="rc-note">{{ para }}</p>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						{{ para }}
+					</div>
 				}
-				<p class="rc-note">
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
 					Checks: {{ c.checks.total }} ·
-					<span class="ok">{{ c.checks.passed }} passed</span>
+					<span class="tg">{{ c.checks.passed }} passed</span>
 					·
-					<span [class]="c.checks.failed ? 'red' : 'muted'">{{ c.checks.failed }} failed</span>
+					<span [class]="c.checks.failed ? 'tr' : 'm'">{{ c.checks.failed }} failed</span>
 					@if (c.checks.running) {
 						·
-						<span class="amber">{{ c.checks.running }} running</span>
+						<span class="ta">{{ c.checks.running }} running</span>
 					}
-				</p>
-			</div>
+				</div>
+			</rc-k-panel>
 		}
 		@if (filesQ.isPending()) {
 			<rc-loading what="Reading the changed files…" />
 		} @else if (list(); as l) {
 			@if (l.note) {
-				<div
-					class="rc-banner small"
-					[class]="'rc-banner small ' + (l.source === 'copy' ? 'amber' : 'red')"
-				>
-					<span [class]="'rc-dot ' + (l.source === 'copy' ? 'amber' : 'red')"></span>
-					<div>{{ l.note }}</div>
-				</div>
+				<rc-k-banner [tone]="l.source === 'copy' ? 'a' : 'r'">{{ l.note }}</rc-k-banner>
 			}
-			<div class="rc-row between">
+			<div class="row">
 				<button
 					type="button"
-					class="rc-btn ghost rc-pr-treebtn"
+					class="btn"
+					[attr.aria-expanded]="treeShown()"
 					(click)="treeShown.set(!treeShown())"
 				>
 					Files ▾
 				</button>
-				<span class="rc-mono muted">◂ k · j ▸ files · p · n changes · / find</span>
+				<span class="grow"></span>
+				<span
+					class="mono m"
+					style="font-size: 11.5px"
+				>
+					◂ k · j ▸ files · p · n changes · / find
+				</span>
 			</div>
 			<div
-				class="rc-g-side rc-cov-split open rc-pr-split"
-				[class.tree-hidden]="!treeShown()"
+				[class]="treeShown() && !vp.phone() ? 'g12' : ''"
+				[style.display]="vp.phone() || !treeShown() ? 'contents' : null"
 			>
-				<div class="rc-tw rc-cov-tree">
-					<div class="rc-msearch">
-						<input
-							#find
-							class="rc-search"
-							aria-label="Find a file"
-							placeholder="Find a file"
-							[value]="findText()"
-							(input)="findText.set($any($event.target).value)"
-						/>
-						<kbd>/</kbd>
-					</div>
-					<table
-						class="rc-t"
-						role="treegrid"
-						aria-label="Changed files"
+				@if (treeShown()) {
+					<rc-k-panel
+						icon="tabler/files"
+						[title]="'Changed files · ' + count(l.files.length)"
 					>
-						<thead>
-							<tr>
-								<th>Name</th>
-								<th class="num">+</th>
-								<th class="num">−</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (r of rows(); track r.path) {
-								<tr
-									class="row"
-									tabindex="-1"
-									[class.sel]="r.path === chosen()?.path"
-									[attr.aria-expanded]="r.folder ? r.open : null"
-									(click)="pick(r)"
-								>
-									<td>
-										<span
-											class="rc-cov-name"
-											[style.padding-left.px]="r.depth * 14"
-										>
-											@if (r.folder) {
-												<span
-													class="rc-cov-arrow"
-													[class.open]="r.open"
-												>
-													▸
-												</span>
-											} @else {
-												<span
-													class="rc-cov-arrow"
-													[class]="'rc-cov-arrow ' + (viewed().has(r.path) ? 'ok' : 'muted')"
-												>
-													{{ viewed().has(r.path) ? '✓' : '·' }}
-												</span>
-											}
-											<rc-icon [name]="r.folder ? 'tabler/folder' : 'tabler/file'" />
-											{{ r.name }}
-										</span>
-									</td>
-									<td class="num ok">+{{ count(r.additions) }}</td>
-									<td class="num red">−{{ count(r.deletions) }}</td>
-								</tr>
-							} @empty {
-								<tr>
-									<td colspan="3">{{ findText() ? 'No file matches.' : 'No changed files.' }}</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-				<div class="rc-panel">
+						<div class="fld">
+							<input
+								#find
+								class="in"
+								aria-label="Find a file"
+								placeholder="Find a file  /"
+								[value]="findText()"
+								(input)="findText.set($any($event.target).value)"
+							/>
+						</div>
+						<rc-code-tree
+							label="Changed files"
+							[counts]="true"
+							[viewed]="viewed()"
+							[rows]="rows()"
+							[selected]="chosen()?.path ?? ''"
+							[empty]="findText() ? 'No file matches.' : 'No changed files.'"
+							(picked)="pick($event)"
+						/>
+					</rc-k-panel>
+				}
+				<rc-k-panel
+					icon="tabler/file-diff"
+					title="Changes"
+				>
 					@if (chosen(); as f) {
-						<div class="rc-ph">
-							<span class="rc-mono cy">
-								{{ f.previous ? f.previous + ' → ' + f.path : f.path }}
+						<ng-container ngProjectAs="[k-ch]">
+							<span
+								class="mono"
+								style="font-size: 11.5px"
+							>
+								<span class="tg">+{{ count(f.additions) }}</span>
+								&ngsp;
+								<span class="tr">−{{ count(f.deletions) }}</span>
 							</span>
-							<span class="rc-row">
-								<span class="rc-mono">
-									<span class="ok">+{{ count(f.additions) }}</span>
-									<span class="red">&nbsp;−{{ count(f.deletions) }}</span>
-								</span>
-								<label class="rc-mono">
-									<input
-										type="checkbox"
-										[checked]="viewed().has(f.path)"
-										(change)="toggleViewed(f.path)"
-									/>
-									Viewed
-								</label>
-								<button
-									type="button"
-									class="rc-chip"
-									[class.on]="whole()"
-									[attr.aria-pressed]="whole()"
-									(click)="whole.set(!whole())"
-								>
-									Whole file
-								</button>
+							<span
+								role="switch"
+								tabindex="0"
+								[class]="viewed().has(f.path) ? 'chipg g' : 'chipg m'"
+								[attr.aria-checked]="viewed().has(f.path)"
+								(click)="toggleViewed(f.path)"
+								(keydown.enter)="toggleViewed(f.path)"
+							>
+								{{ viewed().has(f.path) ? '✓ Viewed' : 'Viewed' }}
 							</span>
+							<span
+								role="switch"
+								tabindex="0"
+								[class]="whole() ? 'chipg c' : 'chipg m'"
+								[attr.aria-checked]="whole()"
+								(click)="whole.set(!whole())"
+								(keydown.enter)="whole.set(!whole())"
+							>
+								Whole file
+							</span>
+						</ng-container>
+					}
+					@if (chosen(); as f) {
+						<div
+							class="mono tc"
+							style="font-size: 12px"
+							data-file
+						>
+							{{ fileTitle() }}
 						</div>
 						@if (diffQ.isPending()) {
 							<rc-loading what="Reading the changes…" />
 						} @else if (diff(); as d) {
 							@if (d.binary) {
-								<p class="rc-note">
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
 									A binary file:
 									{{ d.sizeBefore === null ? 'new' : size(d.sizeBefore) }} →
 									{{ d.sizeAfter === null ? 'removed' : size(d.sizeAfter) }}.
-								</p>
+								</div>
 							} @else if (!d.lines.length) {
-								<p class="rc-note">
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
 									{{
 										f.status === 'renamed'
 											? 'Renamed with no changes to its lines.'
 											: 'No changed lines.'
 									}}
-								</p>
-							} @else {
-								<div class="rc-cov-body">
-									<div
-										#code
-										class="rc-log rc-cov-code"
-									>
-										@for (l of drawn(); track $index) {
-											<div
-												class="l"
-												[class]="'l ' + l.kind"
-												[attr.data-i]="$index"
-											>
-												<span class="n">{{ l.old ?? '' }}</span>
-												<span class="src">{{ l.new ?? '' }}</span>
-												@if (l.kind === 'hunk') {
-													<span class="m">{{ l.text }}</span>
-												} @else {
-													<span
-														class="m"
-														[innerHTML]="l.html"
-													></span>
-												}
-											</div>
-										}
-										@if (folded()) {
-											<div class="rc-center">
-												<button
-													type="button"
-													class="rc-btn ghost"
-													(click)="showAll.set(true)"
-												>
-													Show all {{ count(rowsAll().length) }} lines
-												</button>
-											</div>
-										}
-									</div>
 								</div>
+							} @else {
+								<rc-code-diff [rows]="drawn()" />
+								@if (folded()) {
+									<div
+										class="row"
+										style="justify-content: center"
+									>
+										<button
+											type="button"
+											class="btn"
+											(click)="showAll.set(true)"
+										>
+											Show all {{ count(rowsAll().length) }} lines
+										</button>
+									</div>
+								}
 							}
 						} @else {
-							<p class="rc-note">{{ diffError() }}</p>
+							<div
+								class="t tr"
+								style="font-size: 13px"
+							>
+								{{ diffError() }}
+							</div>
 						}
 					} @else {
-						<p class="rc-note">Choose a file.</p>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Choose a file.
+						</div>
 					}
-				</div>
+				</rc-k-panel>
 			</div>
 		} @else {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>{{ filesError() }}</div>
-			</div>
+			<rc-k-banner tone="r">{{ filesError() }}</rc-k-banner>
 		}
 	`,
 })
@@ -271,6 +248,7 @@ export class PullFilesTab {
 	private readonly ctx = inject(ConsoleContext);
 	private readonly router = inject(Router);
 	readonly pull = input.required<PullPage>();
+	protected readonly vp = inject(Viewport);
 	protected readonly when = when;
 	protected readonly count = (x: number) => x.toLocaleString('en-IN');
 	protected size(bytes: number): string {
@@ -333,7 +311,8 @@ export class PullFilesTab {
 	/* the tree */
 	readonly findText = signal('');
 	readonly open = signal<ReadonlySet<string>>(new Set());
-	readonly treeShown = signal(true);
+	/** The tree opens beside the changes on a desktop; on the phone it waits behind Files ▾. */
+	readonly treeShown = signal(!this.vp.phone());
 	private readonly files = computed(() => this.list()?.files ?? []);
 	readonly rows = computed(() => fileRows(this.files(), this.open(), this.findText()));
 	private readonly ordered = computed(() => filesInOrder(this.rows().flatMap((r) => (r.file ? [r.file] : []))));
@@ -368,6 +347,12 @@ export class PullFilesTab {
 			});
 		});
 	}
+
+	/** The chosen file's card title: its path, with where it was renamed from. */
+	readonly fileTitle = computed(() => {
+		const f = this.chosen();
+		return f ? (f.previous ? `${f.previous} → ${f.path}` : f.path) : '';
+	});
 
 	pick(r: FileRow): void {
 		if (r.folder) {
@@ -455,11 +440,11 @@ export class PullFilesTab {
 
 	/* keys */
 	private readonly findBox = viewChild<ElementRef<HTMLInputElement>>('find');
-	private readonly code = viewChild<ElementRef<HTMLElement>>('code');
+	private readonly code = viewChild(CodeDiff);
 	private change = -1;
 	key(e: KeyboardEvent): void {
 		const target = e.target as HTMLElement | null;
-		if (e.metaKey || e.ctrlKey || e.altKey || target?.closest('input, textarea, select, .rc-modal')) return;
+		if (e.metaKey || e.ctrlKey || e.altKey || target?.closest('input, textarea, select, [role="dialog"]')) return;
 		if (e.key === '/') {
 			e.preventDefault();
 			this.findBox()?.nativeElement.focus();
@@ -480,7 +465,7 @@ export class PullFilesTab {
 		if (!starts.length) return;
 		this.change = Math.min(starts.length - 1, Math.max(0, this.change + by));
 		this.code()
-			?.nativeElement.querySelector(`[data-i="${starts[this.change]}"]`)
+			?.host.nativeElement.querySelector(`[data-i="${starts[this.change]}"]`)
 			?.scrollIntoView({ block: 'start' });
 	}
 }

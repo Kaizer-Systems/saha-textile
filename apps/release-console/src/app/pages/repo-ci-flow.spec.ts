@@ -19,7 +19,8 @@ function make(runs: () => Promise<unknown>) {
 	fixture.componentRef.setInput('projectId', 'proj_1');
 	fixture.componentRef.setInput('repo', { id: 'shop' });
 	fixture.detectChanges();
-	return (fixture.componentInstance as unknown as { state: () => string }).state;
+	const ci = fixture.componentInstance as unknown as { state: () => string; tone: () => string };
+	return Object.assign(() => ci.state(), { tone: () => ci.tone() });
 }
 const run = (status: string, conclusion: string | null) => ({ state: 'ok', data: [{ status, conclusion }] });
 
@@ -36,10 +37,14 @@ describe('a repository’s latest pipeline run', () => {
 			[run('completed', 'cancelled'), 'cancelled'],
 			[run('completed', null), 'unknown'],
 		];
+		const tones: string[] = [];
 		for (const [answer, words] of cases) {
 			const state = make(async () => answer);
 			await vi.waitFor(() => expect(state()).toBe(words));
+			tones.push(state.tone());
 		}
+		// The kit's text tones: passing green, failed red, running amber, the rest plain.
+		expect(tones).toEqual(['', '', 'ta', 'tg', 'tr', '', '']);
 		const failed = make(async () => Promise.reject(new Error('down')));
 		await vi.waitFor(() => expect(failed()).toBe('unknown'));
 	});

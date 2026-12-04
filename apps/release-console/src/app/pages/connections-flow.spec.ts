@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Connections, keyPill } from './connections';
 import { ConsoleApi } from '../data/console-api';
+import { PageAction } from '../kit/page-action';
+import { Viewport } from '../kit/viewport';
 import { ConfirmDialog } from '../shared/confirm-dialog';
 
+import type { KitBlock } from '../kit/blocks';
 import type { KeyRef, Project } from '@saha-textile/release-console-contracts';
 
 /** The page's members these tests use (protected on the component). */
@@ -30,7 +33,13 @@ interface Page {
 	save(e: Event): Promise<void>;
 	check(keyId: string): Promise<void>;
 	remove(k: KeyRef): Promise<void>;
+	blocks: () => KitBlock[];
+	source: { data: () => unknown; isError: () => boolean };
+	keyOpen: WritableSignal<string | null>;
+	opened: () => KeyRef | undefined;
 }
+type Card = Extract<KitBlock, { k: 'card' }>;
+type Table = Extract<NonNullable<Card['items']>[number], { k: 'table' }>;
 
 const key = (id: string, state: KeyRef['state'], over: Partial<KeyRef> = {}): KeyRef => ({
 	id,
@@ -99,9 +108,19 @@ const PROJECT = {
 	],
 } as unknown as Project;
 
-function make() {
+const FILE = {
+	folder: 'f',
+	present: true,
+	file: 'console.env',
+	readAt: null,
+	names: [],
+	missing: [],
+	optionalBlank: [],
+};
+
+function make(source: unknown = FILE, phone = false) {
 	const api = {
-		keySource: vi.fn(async () => ({ state: 'ok' })),
+		keySource: vi.fn(async () => source),
 		linkKey: vi.fn(async (_projectId: string, _body: unknown) =>
 			key('new', 'verified', { label: 'New key', note: 'all good' }),
 		),
@@ -118,13 +137,22 @@ function make() {
 			provideTanStackQuery(client),
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: ConfirmDialog, useValue: confirm },
+			PageAction,
 		],
 	});
 	TestBed.overrideComponent(Connections, { set: { imports: [], template: '' } });
+	TestBed.inject(Viewport).phone.set(phone);
 	const fixture = TestBed.createComponent(Connections);
 	fixture.componentRef.setInput('project', PROJECT);
 	fixture.detectChanges();
-	return { c: fixture.componentInstance as unknown as Page, api, confirm, invalidate };
+	return {
+		c: fixture.componentInstance as unknown as Page,
+		api,
+		confirm,
+		invalidate,
+		page: TestBed.inject(PageAction),
+		fixture,
+	};
 }
 
 /** A form with the link-a-key boxes, as the submit event hands it over. */
@@ -260,5 +288,156 @@ describe('Project settings › Connections', () => {
 		api.removeKey.mockRejectedValueOnce(new Error('in use'));
 		await c.remove(ref);
 		expect(c.message()).toBe('in use');
+	});
+
+	it('draws the approved frame’s cards: source code, clouds, edges, secrets, the key file and the keys', async () => {
+		const file = {
+			folder: 'saha-textile-local · dev · /release-console',
+			present: true,
+			file: '/env/console.env',
+			readAt: '2026-12-02T00:05:00.000Z',
+			names: ['CONSOLE_GITHUB_TOKEN'],
+			missing: [],
+			optionalBlank: ['CONSOLE_DO_READ_TOKEN'],
+		};
+		const { c } = make(file);
+		const cards = () => c.blocks() as Card[];
+		expect(cards().map((b) => b.title)).toEqual([
+			'Source code · one vendor per repository',
+			'Cloud platforms · per repository',
+			'Edge, DNS and security',
+			'Secrets managers · per repository',
+			'Key file · from Infisical, written with your login',
+			'Keys in Saha Textile · values only in Infisical',
+		]);
+		expect(cards()[4]?.items).toEqual([{ k: 'note', t: "Reading the console's key file…" }]);
+		await vi.waitFor(() => expect(c.source.data()).toEqual(file));
+		expect((cards()[4]?.items?.[0] as { pairs: string[][] }).pairs).toEqual([
+			['Infisical folder', file.folder],
+			['Key file', '/env/console.env'],
+			['Written', expect.any(String)],
+			['Names with a value', 'CONSOLE_GITHUB_TOKEN'],
+			['Not in Infisical yet', 'none'],
+			['Optional, blank', 'CONSOLE_DO_READ_TOKEN'],
+		]);
+		const table = (i: number) => cards()[i]?.items?.[0] as Table;
+		expect(table(0).rows.map((r) => r.cells.map((x) => x.t))).toEqual([
+			['shop', 'GitHub · own/shop', '—', 'not connected'],
+			['docs', 'GitLab · own/docs', '—', 'screens later'],
+		]);
+		expect(table(1).rows.map((r) => r.cells[3])).toEqual([
+			{ t: 'connected', pill: 'g' },
+			{ t: 'screens later', pill: 'a' },
+		]);
+		expect(table(2).rows.map((r) => r.cells[2]?.t)).toEqual(['example.com', '—', '—']);
+		expect(table(3).rows.map((r) => r.cells[4])).toEqual([
+			{ t: 'Run › Secrets · your login', pill: 'c' },
+			{ t: 'screens later', pill: 'a' },
+			{ t: 'screens later', pill: 'a' },
+			{ t: 'screens later', pill: 'a' },
+		]);
+		const keys = table(5);
+		expect(keys.rows[0]?.cells.map((x) => x.t)).toEqual([
+			'Key do-read kept by the GitHub CLI',
+			'—',
+			'—',
+			'2026-12-01',
+			'—',
+			'check failed',
+			'Check',
+			'Unlink',
+		]);
+		// Desktop rows have their own buttons; the phone's row opens them.
+		expect(keys.open).toBeUndefined();
+	});
+
+	it('names a key’s account and Infisical names, its note in its state, and a missing key file', async () => {
+		const linked = {
+			...PROJECT,
+			keys: [
+				key('gh', 'verified', {
+					envNames: ['GH_TOKEN'],
+					account: 'kaizer03',
+					rights: ['repo'],
+					note: 'Opens own/shop',
+				}),
+			],
+			repositories: [
+				{ ...PROJECT.repositories[0], sourceCode: { vendor: 'github', repository: 'own/shop', keyId: 'gh' } },
+			],
+		} as unknown as Project;
+		const { c, fixture } = make({
+			folder: 'f',
+			present: false,
+			file: '',
+			readAt: null,
+			names: [],
+			missing: ['A'],
+			optionalBlank: [],
+		});
+		fixture.componentRef.setInput('project', linked);
+		await vi.waitFor(() => expect(c.source.data()).toBeTruthy());
+		const cards = c.blocks() as Card[];
+		expect((cards[0]?.items?.[0] as Table).rows[0]?.cells.slice(1)).toEqual([
+			{ t: 'GitHub · own/shop · kaizer03' },
+			{ t: 'Key gh' },
+			{ t: 'connected', pill: 'g' },
+		]);
+		expect((cards[4]?.items?.[0] as { pairs: string[][] }).pairs.slice(1, 5)).toEqual([
+			['Key file', 'not written yet'],
+			['Written', '—'],
+			['Names with a value', 'none'],
+			['Not in Infisical yet', 'A'],
+		]);
+		expect((cards[5]?.items?.[0] as Table).rows[0]?.cells.slice(0, 3).map((x) => x.t)).toEqual([
+			'Key gh GH_TOKEN',
+			'kaizer03',
+			'repo',
+		]);
+		expect((cards[5]?.items?.[0] as Table).rows[0]?.cells[5]).toEqual({ t: 'connected Opens own/shop', pill: 'g' });
+		const down = make(Promise.reject(new Error('offline')));
+		await vi.waitFor(() => expect(down.c.source.isError()).toBe(true));
+		expect((down.c.blocks()[4] as Card).items).toEqual([{ k: 'note', t: 'The console API is not answering.' }]);
+	});
+
+	it('checks and unlinks from a key’s row, once at a time, and says the result under the keys', async () => {
+		const { c, api } = make();
+		const keys = () => (c.blocks()[5] as Card).items?.[0] as Table;
+		keys().rows[0]?.cells[6]?.act?.();
+		keys().rows[0]?.cells[7]?.act?.();
+		await vi.waitFor(() => expect(c.busy()).toBe(false));
+		expect(api.checkKey).toHaveBeenCalledTimes(1);
+		expect(api.removeKey).not.toHaveBeenCalled();
+		expect((c.blocks()[5] as Card).items?.[1]).toEqual({ k: 'note', t: 'DO read: expires 2026-12-01' });
+		keys().rows[1]?.cells[7]?.act?.();
+		await vi.waitFor(() => expect(api.removeKey).toHaveBeenCalledWith('proj_1', 'do-read-2'));
+	});
+
+	it('opens a key’s Check and Unlink from its row on the phone', () => {
+		const { c } = make(FILE, true);
+		const keys = (c.blocks()[5] as Card).items?.[0] as Table;
+		expect(c.opened()).toBeUndefined();
+		keys.open?.(keys.rows[2] as never);
+		expect(c.keyOpen()).toBe('cf-read');
+		expect(c.opened()?.label).toBe('Key cf-read');
+	});
+
+	it('puts Link and check by the title, sending the form below when it is drawn', () => {
+		const { page, c } = make();
+		const [link] = page.actions();
+		expect(link).toMatchObject({ t: 'Link and check', primary: true, disabled: false });
+		expect(() => link?.run()).not.toThrow();
+		expect(c.busy()).toBe(false);
+	});
+
+	it('checks or unlinks nothing while a check is still running', async () => {
+		const { c, api, confirm } = make();
+		const checking = c.check('do-read');
+		await c.check('do-read-2');
+		expect(api.checkKey).toHaveBeenCalledTimes(1);
+		await c.remove(PROJECT.keys[1] as KeyRef);
+		expect(confirm.ask).not.toHaveBeenCalled();
+		expect(api.removeKey).not.toHaveBeenCalled();
+		await checking;
 	});
 });

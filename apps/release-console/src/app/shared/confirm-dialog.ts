@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, Injectable, inject, signal } from '@angular/core';
 
+import { KitDialog } from '../kit/dialog';
+
 /** One question for the owner: a title, what happens, and the words on the confirming button. */
 export interface ConfirmRequest {
 	title: string;
@@ -29,43 +31,48 @@ export class ConfirmDialog {
 	}
 }
 
-/** Draws the open question with the console's own dialog (rc-modal), once, in the shell. */
+/** Draws the open question in the kit's dialog (a glass card on a desktop, a bottom sheet on the phone), once, in the shell. */
 @Component({
 	selector: 'rc-confirm-host',
+	imports: [KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (dialog.open(); as q) {
-			<div
-				class="rc-modal-back"
-				(keydown.escape)="dialog.reply(false)"
+			<rc-k-dialog
+				[title]="q.title"
+				(closed)="dialog.reply(false)"
 			>
 				<form
-					class="rc-modal"
-					role="alertdialog"
-					[attr.aria-label]="q.title"
+					style="display: contents"
 					(submit)="$event.preventDefault(); dialog.reply(true)"
 				>
-					<h3 class="rc-h">{{ q.title }}</h3>
-					<p class="rc-p">{{ q.body }}</p>
-					<div class="rc-row end">
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						{{ q.body }}
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
 							type="button"
-							class="rc-btn ghost"
+							class="btn"
 							(click)="dialog.reply(false)"
 						>
 							Cancel
 						</button>
 						<button
 							type="submit"
-							class="rc-btn"
-							[class.danger]="q.danger"
-							[class.primary]="!q.danger"
+							[class]="q.danger ? 'btn d' : 'btn p'"
 						>
 							{{ q.confirm }}
 						</button>
 					</div>
 				</form>
-			</div>
+			</rc-k-dialog>
 		}
 	`,
 })

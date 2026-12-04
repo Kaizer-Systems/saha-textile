@@ -15,20 +15,25 @@ import { CodeNav } from './code-nav';
 import { CodeReleasesTab, CodeTagsTab } from './code-releases';
 import { CODE_TAB_LABELS, SHOWN_TABS } from './code-view';
 import { ConsoleApi } from '../../data/console-api';
-import { Icon } from '../../shared/icons';
+import { type KitBlock, KitBlocks } from '../../kit/blocks';
+import { KitIconDirective } from '../../kit/ic';
+import { usePageNote } from '../../kit/page-action';
+import { Viewport } from '../../kit/viewport';
 import { Loading } from '../../shared/loading';
 
 type Change = 'watch' | 'star' | 'fork';
 
 /**
  * Ship › Code › Code (brief 7Hu1SuB3A8qiJzeDwvFZLR, Part C, approved 24 Nov 2026): GitHub's repository pages in the
- * console. The header names the repository with its visibility, Search, Watch ▾, Fork ▾ and Star; the tabs are
- * GitHub's pages (Q5 B). Keys as GitHub's: t Go to file, w the branch switcher, s or / Search.
+ * console, in the kit. The repository's name and visibility stand by the title; a row holds GitHub's pages as the
+ * kit's tabs (Q5 B; chips on the phone), Search, Watch ▾, Fork ▾ and Star (menus as the kit's palette). Keys as
+ * GitHub's: t Go to file, w the branch switcher, s or / Search.
  */
 @Component({
 	selector: 'rc-code-screen',
 	imports: [
-		Icon,
+		KitIconDirective,
+		KitBlocks,
 		Loading,
 		CodeChange,
 		CodeHome,
@@ -46,133 +51,21 @@ type Change = 'watch' | 'star' | 'fork';
 	],
 	providers: [CodeNav],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:keydown)': 'key($event)', '(document:click)': 'menu.set(null)' },
+	host: { style: 'display: contents', '(document:keydown)': 'key($event)' },
 	template: `
 		@if (q.isPending()) {
 			<rc-loading what="Reading the repository from GitHub…" />
 		} @else if (info(); as i) {
-			<div class="rc-content">
-				<div class="rc-row between">
-					<span class="rc-row">
-						<rc-icon name="tabler/book-2" />
-						<b class="rc-mono">{{ i.owner }} / {{ i.name }}</b>
-						<span class="rc-pill">{{ visibility(i.visibility) }}</span>
-					</span>
-					<span class="rc-row">
-						<form
-							role="search"
-							class="rc-msearch"
-							(submit)="$event.preventDefault(); search()"
-						>
-							<input
-								class="rc-search"
-								type="search"
-								aria-label="Search this repository"
-								placeholder="Search code"
-								aria-keyshortcuts="/"
-								[value]="words()"
-								(input)="words.set($any($event.target).value)"
-							/>
-							<kbd>/</kbd>
-						</form>
-						<span
-							class="rc-msearch"
-							(click)="$event.stopPropagation()"
-						>
-							<button
-								type="button"
-								class="rc-btn"
-								aria-haspopup="menu"
-								[attr.aria-expanded]="menu() === 'watch'"
-								(click)="toggle('watch')"
-							>
-								<rc-icon name="tabler/eye" />
-								{{
-									i.watching === 'none' ? 'Watch' : i.watching === 'ignored' ? 'Ignoring' : 'Unwatch'
-								}}
-								<span class="rc-pill">{{ count(i.watchers) }}</span>
-								▾
-							</button>
-							@if (menu() === 'watch') {
-								<div
-									class="rc-mres"
-									role="menu"
-								>
-									@for (w of watchWays; track w.value) {
-										<button
-											type="button"
-											class="rc-mrow"
-											role="menuitemradio"
-											[attr.aria-checked]="i.watching === w.value"
-											(click)="ask('watch', w.value)"
-										>
-											<b>{{ i.watching === w.value ? '✓ ' : '' }}{{ w.label }}</b>
-											<span>{{ w.sub }}</span>
-										</button>
-									}
-								</div>
-							}
-						</span>
-						<span
-							class="rc-msearch"
-							(click)="$event.stopPropagation()"
-						>
-							<button
-								type="button"
-								class="rc-btn"
-								aria-haspopup="menu"
-								[attr.aria-expanded]="menu() === 'fork'"
-								(click)="toggle('fork')"
-							>
-								<rc-icon name="tabler/git-fork" />
-								Fork
-								<span class="rc-pill">{{ count(i.forks) }}</span>
-								▾
-							</button>
-							@if (menu() === 'fork') {
-								<div
-									class="rc-mres"
-									role="menu"
-								>
-									<button
-										type="button"
-										class="rc-mrow"
-										role="menuitem"
-										(click)="ask('fork', '')"
-									>
-										<b>＋ Create a new fork</b>
-										<span>in the account this key signs in as ({{ i.viewer }})</span>
-									</button>
-									<a
-										class="rc-mrow"
-										role="menuitem"
-										target="_blank"
-										rel="noopener"
-										[href]="i.url + '/forks'"
-									>
-										<b>{{ count(i.forks) }} existing {{ i.forks === 1 ? 'fork' : 'forks' }} ↗</b>
-										<span>GitHub's list of forks</span>
-									</a>
-								</div>
-							}
-						</span>
-						<!-- The same wrapper as Watch and Fork, so the three sit on one line. -->
-						<span class="rc-msearch">
-							<button
-								type="button"
-								class="rc-btn"
-								[attr.aria-pressed]="i.starred"
-								(click)="ask('star', i.starred ? 'off' : 'on')"
-							>
-								<rc-icon [name]="i.starred ? 'tabler/star-filled' : 'tabler/star'" />
-								{{ i.starred ? 'Starred' : 'Star' }}
-								<span class="rc-pill">{{ count(i.stars) }}</span>
-							</button>
-						</span>
-					</span>
+			@if (vp.phone()) {
+				<div
+					class="mono m"
+					style="font-size: 12px"
+				>
+					{{ i.owner }} / {{ i.name }} · {{ visibility(i.visibility) }}
 				</div>
 				<div
-					class="rc-tabs"
+					class="row"
+					style="gap: 6px; flex-wrap: wrap"
 					role="tablist"
 					aria-label="Repository"
 				>
@@ -180,71 +73,240 @@ type Change = 'watch' | 'star' | 'fork';
 						<span
 							role="tab"
 							tabindex="0"
-							[class.on]="t === nav.tab()"
+							[class]="t === nav.tab() ? 'chipg c' : 'chipg m'"
+							[style]="t === nav.tab() ? onChip : ''"
 							[attr.aria-selected]="t === nav.tab()"
 							(click)="nav.open(t)"
 							(keydown.enter)="nav.open(t)"
 						>
 							{{ labels[t] }}
 							@if (tabCount(t); as n) {
-								<span class="rc-pr-n">{{ count(n) }}</span>
+								· {{ count(n) }}
 							}
 						</span>
 					}
 				</div>
-				@switch (nav.tab()) {
-					@case ('commits') {
-						@if (nav.param('sha'); as sha) {
-							<rc-code-commit [sha]="sha" />
-						} @else {
-							<rc-code-history [ref]="ref()" />
+			}
+			<div
+				class="row"
+				style="flex-wrap: wrap"
+			>
+				@if (!vp.phone()) {
+					<span
+						class="tabsr"
+						role="tablist"
+						aria-label="Repository"
+					>
+						@for (t of tabs; track t) {
+							<span
+								role="tab"
+								tabindex="0"
+								[class.on]="t === nav.tab()"
+								[attr.aria-selected]="t === nav.tab()"
+								(click)="nav.open(t)"
+								(keydown.enter)="nav.open(t)"
+							>
+								{{ labels[t] }}
+								@if (tabCount(t); as n) {
+									<i class="n">{{ count(n) }}</i>
+								}
+							</span>
 						}
+					</span>
+					<span class="grow"></span>
+				}
+				<form
+					role="search"
+					class="srch"
+					[style.flex]="vp.phone() ? '1 1 100%' : null"
+					(submit)="$event.preventDefault(); search()"
+				>
+					<i
+						class="ic s mute"
+						rcIc="tabler/search"
+					></i>
+					<input
+						type="search"
+						aria-label="Search this repository"
+						placeholder="Search code"
+						aria-keyshortcuts="/"
+						style="flex: 1; min-width: 0; outline: none"
+						[value]="words()"
+						(input)="words.set($any($event.target).value)"
+					/>
+					<kbd>/</kbd>
+				</form>
+				<button
+					type="button"
+					class="btn"
+					aria-haspopup="menu"
+					[attr.aria-expanded]="menu() === 'watch'"
+					(click)="toggle('watch')"
+				>
+					<i
+						class="ic s"
+						rcIc="tabler/eye"
+					></i>
+					{{ i.watching === 'none' ? 'Watch' : i.watching === 'ignored' ? 'Ignoring' : 'Unwatch' }}
+					<span class="mono m">{{ count(i.watchers) }}</span>
+					▾
+				</button>
+				<button
+					type="button"
+					class="btn"
+					aria-haspopup="menu"
+					[attr.aria-expanded]="menu() === 'fork'"
+					(click)="toggle('fork')"
+				>
+					<i
+						class="ic s"
+						rcIc="tabler/git-fork"
+					></i>
+					Fork
+					<span class="mono m">{{ count(i.forks) }}</span>
+					▾
+				</button>
+				<button
+					type="button"
+					class="btn"
+					[attr.aria-pressed]="i.starred"
+					(click)="ask('star', i.starred ? 'off' : 'on')"
+				>
+					<i
+						class="ic s"
+						[rcIc]="i.starred ? 'tabler/star-filled' : 'tabler/star'"
+					></i>
+					{{ i.starred ? 'Starred' : 'Star' }}
+					<span class="mono m">{{ count(i.stars) }}</span>
+				</button>
+			</div>
+			@switch (nav.tab()) {
+				@case ('commits') {
+					@if (nav.param('sha'); as sha) {
+						<rc-code-commit [sha]="sha" />
+					} @else {
+						<rc-code-history [ref]="ref()" />
 					}
-					@case ('branches') {
-						<rc-code-branches />
-					}
-					@case ('tags') {
-						<rc-code-tags [info]="i" />
-					}
-					@case ('releases') {
-						<rc-code-releases [info]="i" />
-					}
-					@case ('compare') {
-						<rc-code-compare [info]="i" />
-					}
-					@case ('activity') {
-						<rc-code-activity />
-					}
-					@case ('search') {
-						<rc-code-search [ref]="ref()" />
-					}
-					@default {
-						@switch (mode()) {
-							@case ('blob') {
-								<rc-code-file
-									[info]="i"
-									[ref]="ref()"
-									[viewer]="i.viewer"
-								/>
-							}
-							@case ('tree') {
-								<rc-code-home
-									[info]="i"
-									[ref]="ref()"
-								/>
-							}
-							@default {
-								<rc-code-edit
-									[info]="i"
-									[ref]="ref()"
-									[viewer]="i.viewer"
-									[mode]="editMode()"
-								/>
-							}
+				}
+				@case ('branches') {
+					<rc-code-branches />
+				}
+				@case ('tags') {
+					<rc-code-tags [info]="i" />
+				}
+				@case ('releases') {
+					<rc-code-releases [info]="i" />
+				}
+				@case ('compare') {
+					<rc-code-compare [info]="i" />
+				}
+				@case ('activity') {
+					<rc-code-activity />
+				}
+				@case ('search') {
+					<rc-code-search [ref]="ref()" />
+				}
+				@default {
+					@switch (mode()) {
+						@case ('blob') {
+							<rc-code-file
+								[info]="i"
+								[ref]="ref()"
+								[viewer]="i.viewer"
+							/>
+						}
+						@case ('tree') {
+							<rc-code-home
+								[info]="i"
+								[ref]="ref()"
+							/>
+						}
+						@default {
+							<rc-code-edit
+								[info]="i"
+								[ref]="ref()"
+								[viewer]="i.viewer"
+								[mode]="editMode()"
+							/>
 						}
 					}
 				}
-			</div>
+			}
+			@if (menu(); as m) {
+				<div
+					class="xov"
+					(click)="menu.set(null)"
+					(keydown.escape)="menu.set(null)"
+				>
+					<div
+						class="xpal"
+						role="menu"
+						[attr.aria-label]="m === 'watch' ? 'Watch' : 'Fork'"
+						(click)="$event.stopPropagation()"
+					>
+						@if (m === 'watch') {
+							<div class="grp">Notifications</div>
+							@for (w of watchWays; track w.value) {
+								<div
+									class="it"
+									role="menuitemradio"
+									tabindex="0"
+									[class.on]="i.watching === w.value"
+									[attr.aria-checked]="i.watching === w.value"
+									(click)="ask('watch', w.value)"
+									(keydown.enter)="ask('watch', w.value)"
+								>
+									<i
+										class="ic s"
+										[rcIc]="w.icon"
+									></i>
+									<span>
+										{{ w.label }}
+										<span class="tm">&ngsp;· {{ w.sub }}</span>
+									</span>
+									<kbd>{{ i.watching === w.value ? '✓' : '↵' }}</kbd>
+								</div>
+							}
+						} @else {
+							<div class="grp">Fork</div>
+							<div
+								class="it"
+								role="menuitem"
+								tabindex="0"
+								(click)="ask('fork', '')"
+								(keydown.enter)="ask('fork', '')"
+							>
+								<i
+									class="ic s"
+									rcIc="tabler/plus"
+								></i>
+								<span>
+									Create a new fork
+									<span class="tm">&ngsp;· in the account this key signs in as ({{ i.viewer }})</span>
+								</span>
+								<kbd>↵</kbd>
+							</div>
+							<a
+								class="it"
+								role="menuitem"
+								target="_blank"
+								rel="noopener"
+								[href]="i.url + '/forks'"
+							>
+								<i
+									class="ic s"
+									rcIc="tabler/git-fork"
+								></i>
+								<span>
+									{{ count(i.forks) }} existing {{ i.forks === 1 ? 'fork' : 'forks' }}
+									<span class="tm">&ngsp;· GitHub's list of forks</span>
+								</span>
+								<kbd>↗</kbd>
+							</a>
+						}
+					</div>
+				</div>
+			}
 			@if (nav.finding()) {
 				<rc-code-finder [ref]="ref()" />
 			}
@@ -256,31 +318,35 @@ type Change = 'watch' | 'star' | 'fork';
 					(closed)="asking.set(null)"
 					(finished)="changed()"
 				>
-					<p class="rc-p">{{ a.said }}</p>
+					<div class="t">{{ a.said }}</div>
 					@if (a.kind === 'fork') {
-						<label>
-							Name (empty keeps {{ i.name }})
+						<div class="fld">
+							<label>Name (empty keeps {{ i.name }})</label>
 							<input
+								class="in"
+								aria-label="Name of the fork"
 								[value]="forkName()"
 								(input)="forkName.set($any($event.target).value)"
 							/>
-						</label>
-						<label class="rc-row">
-							<input
-								type="checkbox"
-								[checked]="forkDefaultOnly()"
-								(change)="forkDefaultOnly.set($any($event.target).checked)"
-							/>
-							Copy the {{ i.defaultBranch }} branch only
-						</label>
+						</div>
+						<div
+							class="row"
+							role="switch"
+							tabindex="0"
+							[attr.aria-checked]="forkDefaultOnly()"
+							(click)="forkDefaultOnly.set(!forkDefaultOnly())"
+							(keydown.enter)="forkDefaultOnly.set(!forkDefaultOnly())"
+						>
+							<span [class]="forkDefaultOnly() ? 'chipg c' : 'chipg m'">
+								{{ forkDefaultOnly() ? 'on' : 'off' }}
+							</span>
+							<span class="t">Copy the {{ i.defaultBranch }} branch only</span>
+						</div>
 					}
 				</rc-code-change>
 			}
 		} @else {
-			<div class="rc-banner small red">
-				<span class="rc-dot red"></span>
-				<div>{{ error() }}</div>
-			</div>
+			<rc-k-blocks [blocks]="errorBlocks()" />
 		}
 	`,
 })
@@ -289,7 +355,11 @@ export class CodeScreen {
 	private readonly queries = injectQueryClient();
 	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 	protected readonly nav = inject(CodeNav);
+	protected readonly vp = inject(Viewport);
 	protected readonly tabs = SHOWN_TABS;
+	/** The open tab's chip on the phone (the screen tabs' chip, as ScreenPage draws it). */
+	protected readonly onChip =
+		'background:linear-gradient(135deg,rgba(94,214,255,.25),rgba(155,123,255,.2));color:var(--t)';
 	protected readonly labels = CODE_TAB_LABELS;
 	protected readonly count = (n: number) => n.toLocaleString('en-IN');
 	protected readonly watchWays = [
@@ -297,9 +367,15 @@ export class CodeScreen {
 			value: 'none' as const,
 			label: 'Participating and @mentions',
 			sub: 'only when you take part or are mentioned',
+			icon: 'tabler/at',
 		},
-		{ value: 'subscribed' as const, label: 'All activity', sub: 'every pull request, issue and release' },
-		{ value: 'ignored' as const, label: 'Ignore', sub: 'never, not even when mentioned' },
+		{
+			value: 'subscribed' as const,
+			label: 'All activity',
+			sub: 'every pull request, issue and release',
+			icon: 'tabler/eye',
+		},
+		{ value: 'ignored' as const, label: 'Ignore', sub: 'never, not even when mentioned', icon: 'tabler/eye-off' },
 	];
 	readonly menu = signal<'watch' | 'fork' | null>(null);
 	readonly words = signal(this.nav.param('q'));
@@ -325,6 +401,8 @@ export class CodeScreen {
 		const a = this.q.data();
 		return a && a.state !== 'ok' ? a.message : 'The repository could not be read.';
 	});
+	/** Why the repository could not be read, as the kit's red banner. */
+	readonly errorBlocks = computed<KitBlock[]>(() => [{ k: 'banner', tone: 'r', t: this.error() }]);
 	/** The ref shown: the address's, or the default branch. */
 	readonly ref = computed(() => this.nav.ref() || this.info()?.defaultBranch || '');
 	/** Files shows a folder, a file, or the editor (Edit, Create new file, Upload files). */
@@ -333,6 +411,14 @@ export class CodeScreen {
 		return type === 'blob' ? 'blob' : type === 'edit' || type === 'new' || type === 'upload' ? 'edit' : 'tree';
 	});
 	readonly editMode = computed(() => this.nav.param('type') as 'edit' | 'new' | 'upload');
+
+	constructor() {
+		// The repository's name and visibility by the title (the kit's small line there).
+		usePageNote(() => {
+			const i = this.info();
+			return i ? `${i.owner} / ${i.name} · ${this.visibility(i.visibility)}` : '';
+		});
+	}
 
 	visibility(v: string): string {
 		return { public: 'Public', private: 'Private', internal: 'Internal' }[v] ?? v;

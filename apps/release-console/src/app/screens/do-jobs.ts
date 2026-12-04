@@ -10,6 +10,10 @@ import { EnvTagDialog, injectEnvTags } from './env-tag-dialog';
 import { VendorState } from './vendor-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks, type Tone } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { KitBanner, KitPanel } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
@@ -26,11 +30,27 @@ function readDismissed(): string[] {
 	}
 }
 
+/** A step's number box: green when done (the kit's), red failed, cyan running, dim queued or skipped. */
+const STEP_STYLE: Record<DropletJobStep['state'], string> = {
+	done: '',
+	failed: 'background:rgba(255,79,109,.14);color:var(--r);box-shadow:inset 0 0 0 1px rgba(255,79,109,.4)',
+	running: 'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)',
+	queued: 'background:rgba(134,167,187,.08);color:var(--m);box-shadow:inset 0 0 0 1px rgba(134,167,187,.25)',
+	skipped: 'background:rgba(134,167,187,.08);color:var(--m);box-shadow:inset 0 0 0 1px rgba(134,167,187,.25)',
+};
+/** Left for you: a blocking item is amber, the rest the kit's cyan bullet. */
+const LEFT_STYLE = {
+	blocking: 'background:rgba(255,181,71,.12);color:var(--a);box-shadow:inset 0 0 0 1px rgba(255,181,71,.35)',
+	once: 'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)',
+};
+const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', failed: 'r' };
+
 /** DigitalOcean › Droplets › Creating, Ready and Destroy (brief v7), following one job live. */
 @Component({
 	selector: 'rc-do-jobs',
-	imports: [VendorState, Loading, PinBoxes, EnvTagDialog],
+	imports: [VendorState, Loading, PinBoxes, EnvTagDialog, KitBlocks, KitBanner, KitPanel, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (tab() === 'destroy') {
 			<rc-vendor-state
@@ -39,239 +59,107 @@ function readDismissed(): string[] {
 				[pending]="droplets.isPending()"
 				[failed]="droplets.isError()"
 			>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							Servers of {{ projectId() }} you can destroy · staging and development only
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Droplet</th>
-									<th>Region</th>
-									<th>Size</th>
-									<th>IPv4</th>
-									<th>Made</th>
-									<th></th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (d of removable(); track d.id) {
-									<tr [class.sel]="d.id === picked()?.id">
-										<td>
-											<b>{{ d.name }}</b>
-										</td>
-										<td class="rc-mono">{{ d.region }}</td>
-										<td class="rc-mono">{{ d.size }}</td>
-										<td class="rc-mono">{{ d.ipv4 ?? '—' }}</td>
-										<td class="rc-mono">{{ when(d.createdAt) }}</td>
-										<td>
-											<button
-												type="button"
-												class="rc-btn danger"
-												(click)="pick(d)"
-											>
-												<span
-													class="lock"
-													aria-hidden="true"
-												></span>
-												Destroy
-											</button>
-										</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="6">No staging or development droplet tagged {{ projectId() }}.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="rc-note">
-						Production is never destroyed from the console. Destroying removes the DNS records that point at
-						the droplet, its Cloud Firewall, the droplet and its Cloudflare tunnel, in that order.
-					</p>
-				</div>
+				<rc-k-blocks
+					icon="tabler/droplet"
+					[blocks]="destroyBlocks()"
+				/>
 			</rc-vendor-state>
 			@if (picked(); as d) {
-				<div
-					class="rc-modal-back"
-					(keydown.escape)="picked.set(null)"
+				<rc-k-dialog
+					[title]="'Destroy ' + d.name"
+					(closed)="picked.set(null)"
 				>
 					<form
-						class="rc-modal"
-						role="dialog"
-						[attr.aria-label]="'Destroy ' + d.name"
+						style="display: contents"
 						(submit)="$event.preventDefault(); destroy(d)"
 					>
-						<h3 class="rc-h">Destroy {{ d.name }}</h3>
-						<p class="rc-p">
+						<div class="t">
 							The droplet, its disk and its address go away for good, and billing stops. Its DNS records,
 							Cloud Firewall and Cloudflare tunnel are removed in the same job.
-						</p>
-						<div class="rc-form">
-							<label>
-								Type its name
-								<span class="rc-msearch">
-									<input
-										type="text"
-										autocomplete="off"
-										[attr.aria-label]="'Type ' + d.name + ' to confirm'"
-										(input)="typed.set($any($event.target).value)"
-									/>
-								</span>
-							</label>
-							<label>
-								PIN
-								<rc-pin-boxes
-									label="Console PIN to destroy"
-									[autofocus]="false"
-									[disabled]="busy()"
-									(changed)="pin.set($event)"
-								/>
-							</label>
 						</div>
-						@if (message(); as m) {
-							<div class="rc-banner red small">
-								<span class="rc-dot red"></span>
-								<div>{{ m }}</div>
-							</div>
-						}
-						<div class="rc-row end">
+						<div class="fld">
+							<label>Type its name</label>
+							<input
+								class="in"
+								type="text"
+								autocomplete="off"
+								[attr.aria-label]="'Type ' + d.name + ' to confirm'"
+								(input)="typed.set($any($event.target).value)"
+							/>
+						</div>
+						<div class="fld">
+							<label>PIN</label>
+							<rc-pin-boxes
+								label="Console PIN to destroy"
+								[autofocus]="false"
+								[disabled]="busy()"
+								(changed)="pin.set($event)"
+							/>
+							@if (message(); as m) {
+								<span class="err">{{ m }}</span>
+							}
+						</div>
+						<div
+							class="row"
+							style="justify-content: flex-end"
+						>
 							<button
 								type="button"
-								class="rc-btn ghost"
+								class="btn"
 								(click)="picked.set(null)"
 							>
 								Cancel
 							</button>
 							<button
 								type="submit"
-								class="rc-btn danger"
+								class="btn d"
 								[disabled]="typed().trim() !== d.name || pin().length !== pinLength || busy()"
 							>
-								<span
-									class="lock"
-									aria-hidden="true"
-								></span>
 								Destroy for good
 							</button>
 						</div>
 					</form>
-				</div>
+				</rc-k-dialog>
 			}
 		} @else if (!jobId()) {
 			@if (jobs.isPending()) {
 				<rc-loading what="Reading the console's create and destroy jobs…" />
 			} @else {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">Create and destroy jobs since the console started</span>
-					</div>
-					@for (j of jobs.data() ?? []; track j.id) {
-						<div class="rc-act">
-							<span>
-								<b>{{ kindLabel(j) }} {{ j.name }}</b>
-								<small>{{ when(j.startedAt) }} · {{ j.state }}</small>
-							</span>
-							<span></span>
-							<button
-								type="button"
-								class="rc-btn ghost"
-								(click)="open(j.id)"
-							>
-								Open
-							</button>
-						</div>
-					} @empty {
-						<p class="rc-note">No server is being created or destroyed. Start from 1 · Region.</p>
-					}
-				</div>
-				<!-- Release Path brief F6, C6: each server's deploy token, with an alert 30 days before its end. -->
-				@if (tokens.data()?.length) {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">Deploy tokens · the tunnel's Access service token per server</span>
-						</div>
-						@for (t of tokens.data() ?? []; track t.name) {
-							<div class="rc-act">
-								<span>
-									<b>{{ t.name }} deploy</b>
-									<small [class.amber]="soon(t.expiresAt)">
-										{{ t.expiresAt ? 'ends ' + when(t.expiresAt) : 'no end date' }}
-										{{ soon(t.expiresAt) ? '· renew it now' : '' }}
-									</small>
-								</span>
-								<span></span>
-								<button
-									type="button"
-									class="rc-btn"
-									[disabled]="pin().length !== pinLength || busy()"
-									(click)="fix(t.environment, 'renew')"
-								>
-									Renew token
-								</button>
-							</div>
-						}
-						<div class="rc-form">
-							<label>
-								PIN
-								<rc-pin-boxes
-									label="Console PIN to renew a deploy token"
-									[autofocus]="false"
-									[disabled]="busy()"
-									(changed)="pin.set($event)"
-								/>
-							</label>
-						</div>
-						<p class="rc-note">
-							Renew token gives the token a new secret and updates the two GitHub secrets that hold it;
-							nothing on the server changes.
-						</p>
-						@if (message()) {
-							<p class="rc-note">{{ message() }}</p>
-						}
-					</div>
-				}
+				<rc-k-blocks
+					icon="tabler/droplet"
+					[blocks]="listBlocks()"
+				/>
 			}
 		} @else if (job.isPending()) {
 			<rc-loading what="Reading the job…" />
 		} @else if (job.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>{{ job.error().message }}</div>
-			</div>
+			<rc-k-banner tone="r">{{ job.error().message }}</rc-k-banner>
 		} @else if (job.data(); as j) {
 			@if (j.state === 'done' && j.kind === 'create') {
-				<div class="rc-banner ok">
-					<span class="rc-dot ok"></span>
-					<div>
-						<b>{{ j.name }} is ready</b>
-						· {{ took(j) }} · {{ money(j.hourly) }} an hour from now.
-					</div>
+				<rc-k-banner
+					tone="g"
+					[hasAct]="true"
+				>
+					{{ j.name }} is ready · {{ took(j) }} · {{ money(j.hourly) }} an hour from now.
 					@if (j.dropletId) {
 						<button
+							k-act
 							type="button"
-							class="rc-btn ghost"
+							class="btn"
 							(click)="tagging.set(true)"
 						>
-							<span
-								class="lock"
-								aria-hidden="true"
-							></span>
 							Tag environment
 						</button>
 					}
 					<button
+						k-act
 						type="button"
-						class="rc-btn primary"
+						class="btn p"
 						(click)="firstDeploy(j)"
 					>
 						First deploy ›
 					</button>
-				</div>
+				</rc-k-banner>
 				@if (j.dropletId && (tagging() || askTag(j))) {
 					<!-- Owner, 23 Nov: when a create finishes, ask which environment the server is for. -->
 					<rc-env-tag-dialog
@@ -282,185 +170,220 @@ function readDismissed(): string[] {
 					/>
 				}
 			} @else if (j.state === 'failed') {
-				<div class="rc-banner red">
-					<span class="rc-dot red"></span>
-					<div>
-						<b>{{ doing(j) }} {{ j.name }} stopped.</b>
-						{{ j.error }}
-					</div>
-				</div>
+				<rc-k-banner tone="r">{{ doing(j) }} {{ j.name }} stopped. {{ j.error }}</rc-k-banner>
 			} @else if (j.state === 'done' && j.kind !== 'destroy') {
-				<div class="rc-banner ok">
-					<span class="rc-dot ok"></span>
-					<div>
-						<b>{{ j.name }} {{ j.kind === 'renew' ? 'has a new deploy token' : 'is set up' }}</b>
-						· {{ took(j) }}.
-					</div>
-				</div>
+				<rc-k-banner tone="g">
+					{{ j.name }} {{ j.kind === 'renew' ? 'has a new deploy token' : 'is set up' }} · {{ took(j) }}.
+				</rc-k-banner>
 			} @else if (j.state === 'done') {
-				<div class="rc-banner ok">
-					<span class="rc-dot ok"></span>
-					<div>
-						<b>{{ j.name }} is destroyed</b>
-						· billing stopped.
-					</div>
-				</div>
+				<rc-k-banner tone="g">{{ j.name }} is destroyed · billing stopped.</rc-k-banner>
 			} @else {
-				<div class="rc-row between">
-					<div>
-						<span class="rc-label">
-							{{ j.kind === 'create' ? 'Creating' : 'Destroying' }} {{ j.name }}
-							@if (j.kind === 'create') {
-								· {{ money(j.monthly) }} a month
-							}
-						</span>
-						<h3 class="rc-h">{{ percent(j) }}% · {{ current(j) }}</h3>
+				<!-- The job moving: where it is now, on the kit's progress meter. -->
+				<rc-k-panel
+					icon="tabler/droplet"
+					[title]="
+						(j.kind === 'create' ? 'Creating ' : 'Destroying ') +
+						j.name +
+						(j.kind === 'create' ? ' · ' + money(j.monthly) + ' a month' : '')
+					"
+				>
+					<span
+						k-ch
+						class="chipg c"
+					>
+						{{ percent(j) }}%
+					</span>
+					<div
+						class="t"
+						style="font-weight: 600"
+					>
+						{{ current(j) }}
 					</div>
-				</div>
-				<span class="rc-bar do-progress"><i [style.width.%]="percent(j)"></i></span>
+					<div class="xmeter"><i [style.width.%]="percent(j)"></i></div>
+				</rc-k-panel>
 			}
 			<!-- Release Path brief 1.3: the ready card, what is left for you; Finish setup redoes only GitHub and the host key. -->
 			@if (j.left.length) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">Left for you</span>
+				<rc-k-panel title="Left for you">
+					<div>
+						@for (x of j.left; track x.text) {
+							<div class="step">
+								<span
+									class="n"
+									[style]="x.blocking ? leftStyle.blocking : leftStyle.once"
+								>
+									{{ x.blocking ? '!' : '•' }}
+								</span>
+								<span>{{ x.text }}</span>
+								<span class="mono m">{{ x.blocking ? 'before a deploy' : 'once' }}</span>
+							</div>
+						}
 					</div>
-					@for (x of j.left; track x.text) {
-						<div class="rc-check">
-							<span
-								class="rc-dot"
-								[class.amber]="x.blocking"
-							></span>
-							<b>{{ x.text }}</b>
-							<span class="rc-mono">{{ x.blocking ? 'before a deploy' : 'once' }}</span>
-						</div>
-					}
 					@if (j.state === 'failed' && j.kind !== 'destroy' && j.kind !== 'renew') {
-						<div class="rc-row">
-							<rc-pin-boxes
-								label="Console PIN to finish setup"
-								[autofocus]="false"
-								[disabled]="busy()"
-								(changed)="pin.set($event)"
-							/>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Finish setup gives the deploy token a new secret, then redoes only the GitHub environment,
+							the identity and approval check and the host key.
+						</div>
+						<div
+							class="row"
+							style="flex-wrap: wrap"
+						>
 							<button
 								type="button"
-								class="rc-btn primary"
-								[disabled]="pin().length !== pinLength || busy()"
-								(click)="fix(j.environment, 'finish')"
+								class="btn p"
+								[style.justify-content]="vp.phone() ? 'center' : null"
+								[disabled]="busy()"
+								(click)="ask(j.environment, 'finish', j.name)"
 							>
 								Finish setup
 							</button>
 						</div>
-						<p class="rc-note">
-							Finish setup gives the deploy token a new secret, then redoes only the GitHub environment,
-							the identity and approval check and the host key.
-						</p>
-						@if (message()) {
-							<p class="rc-note">{{ message() }}</p>
-						}
 					}
-				</div>
+				</rc-k-panel>
 			}
-			<div class="rc-g2">
-				<div class="rc-panel">
-					<div class="rc-ph"><span class="rc-label">Each step, as it happens</span></div>
-					<div class="rc-checks">
+			<div
+				[class]="vp.phone() ? '' : 'g2'"
+				[style.display]="vp.phone() ? 'contents' : null"
+			>
+				<rc-k-panel title="Each step, as it happens">
+					<div>
 						@for (s of j.steps; track s.key) {
-							<div class="rc-check">
-								@if (s.state === 'running') {
-									<span class="rc-dot cy pulse"></span>
-								} @else {
-									<span
-										class="rc-chk"
-										[class]="'rc-chk ' + chk(s)"
-										aria-hidden="true"
-									></span>
-								}
-								<b [class.muted]="s.state === 'queued'">
+							<div class="step">
+								<span
+									class="n"
+									[style]="stepStyle(s)"
+								>
+									{{ stepMark(s, $index) }}
+								</span>
+								<span [class.m]="s.state === 'queued' || s.state === 'skipped'">
 									{{ s.label }}
 									@if (s.detail) {
 										<br />
-										<span class="rc-mono">{{ s.detail }}</span>
+										<span
+											class="mono m"
+											style="font-size: 11.5px"
+										>
+											{{ s.detail }}
+										</span>
 									}
-								</b>
-								<span class="rc-mono">{{ s.ms === null ? '' : secs(s.ms) }}</span>
+								</span>
+								<span class="mono m">
+									{{ s.ms === null ? (s.state === 'running' ? 'now' : '') : secs(s.ms) }}
+								</span>
 							</div>
 						}
 					</div>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph"><span class="rc-label">The server</span></div>
-					<div class="rc-kv">
-						<div>
-							<span>Name</span>
-							<em>{{ j.name }}</em>
-						</div>
-						<div>
-							<span>Environment</span>
-							<em>{{ j.environment }}</em>
-						</div>
-						<div>
-							<span>Droplet</span>
-							<em class="rc-mono">{{ j.dropletId ?? '—' }}</em>
-						</div>
+				</rc-k-panel>
+				<rc-k-panel title="The server">
+					<dl
+						class="xkv"
+						style="font-size: 12.5px; gap: 8px 16px"
+					>
+						<dt>Name</dt>
+						<dd>{{ j.name }}</dd>
+						<dt>Environment</dt>
+						<dd>{{ j.environment }}</dd>
+						<dt>Droplet</dt>
+						<dd>{{ j.dropletId ?? '—' }}</dd>
 						@if (j.kind === 'create' && j.dropletId) {
-							<div>
-								<span>Environment tag</span>
-								<em>{{ tagOf(j) ?? 'not tagged yet' }}</em>
-							</div>
+							<dt>Environment tag</dt>
+							<dd>{{ tagOf(j) ?? 'not tagged yet' }}</dd>
 						}
-						<div>
-							<span>Addresses</span>
-							<em class="rc-mono">
-								{{ addresses(j) }}
-							</em>
-						</div>
+						<dt>Addresses</dt>
+						<dd>{{ addresses(j) }}</dd>
 						@if (j.kind === 'create' && j.privateIp) {
-							<div>
-								<span>SSH, WARP on (iTerm, Termius)</span>
-								<em class="rc-mono">ssh {{ admin }}@{{ j.privateIp }}</em>
-							</div>
-							<div>
-								<span>SFTP, WARP on (Mountain Duck)</span>
-								<em class="rc-mono">sftp://{{ admin }}@{{ j.privateIp }}:22</em>
-							</div>
+							<dt>SSH, WARP on (iTerm, Termius)</dt>
+							<dd>ssh {{ admin }}&#64;{{ j.privateIp }}</dd>
+							<dt>SFTP, WARP on (Mountain Duck)</dt>
+							<dd>sftp://{{ admin }}&#64;{{ j.privateIp }}:22</dd>
 						}
 						@if (j.kind === 'create' && j.sshHost) {
-							<div>
-								<span>Browser terminal (any phone)</span>
-								<em class="rc-mono">https://{{ j.sshHost }}</em>
-							</div>
-							<div>
-								<span>Laptop without WARP</span>
-								<em class="rc-mono">
-									ssh -o ProxyCommand="cloudflared access ssh --hostname %h" {{ admin }}@{{
-										j.sshHost
-									}}
-								</em>
-							</div>
+							<dt>Browser terminal (any phone)</dt>
+							<dd>https://{{ j.sshHost }}</dd>
+							<dt>Laptop without WARP</dt>
+							<dd>
+								ssh -o ProxyCommand="cloudflared access ssh --hostname %h" {{ admin }}&#64;{{
+									j.sshHost
+								}}
+							</dd>
 						}
 						@if (j.kind === 'create') {
-							<div>
-								<span>Cost</span>
-								<em class="amber">{{ money(j.monthly) }} a month · {{ money(j.hourly) }} an hour</em>
-							</div>
+							<dt>Cost</dt>
+							<dd class="ta">{{ money(j.monthly) }} a month · {{ money(j.hourly) }} an hour</dd>
 						}
-						<div>
-							<span>Started</span>
-							<em class="rc-mono">{{ when(j.startedAt) }}</em>
-						</div>
-						<div>
-							<span>Audit</span>
-							<em class="ok">with your PIN, in the console's audit log</em>
-						</div>
-					</div>
-					<p class="rc-note">
+						<dt>Started</dt>
+						<dd>{{ when(j.startedAt) }}</dd>
+						<dt>Audit</dt>
+						<dd class="tg">with your PIN, in the console's audit log</dd>
+					</dl>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
 						SSH reaches the server only through its Cloudflare tunnel, once the first boot has run. Until
 						the tunnel is up, the console knows only what DigitalOcean reports.
-					</p>
-				</div>
+					</div>
+				</rc-k-panel>
 			</div>
+		}
+		<!-- Finish setup or Renew token: the PIN, then the new job opens. -->
+		@if (fixing(); as f) {
+			<rc-k-dialog
+				[title]="(f.kind === 'renew' ? 'Renew the deploy token of ' : 'Finish setup of ') + f.name"
+				(closed)="fixing.set(null)"
+			>
+				<form
+					style="display: contents"
+					(submit)="$event.preventDefault(); fix(f.environment, f.kind)"
+				>
+					<div class="t">
+						@if (f.kind === 'renew') {
+							Renew token gives the token a new secret and updates the two GitHub secrets that hold it;
+							nothing on the server changes.
+						} @else {
+							Finish setup gives the deploy token a new secret, then redoes only the GitHub environment,
+							the identity and approval check and the host key.
+						}
+					</div>
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							[label]="
+								f.kind === 'renew'
+									? 'Console PIN to renew a deploy token'
+									: 'Console PIN to finish setup'
+							"
+							[disabled]="busy()"
+							(changed)="pin.set($event)"
+						/>
+						@if (message(); as m) {
+							<span class="err">{{ m }}</span>
+						}
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
+						<button
+							type="button"
+							class="btn"
+							(click)="fixing.set(null)"
+						>
+							Cancel
+						</button>
+						<button
+							type="submit"
+							class="btn p"
+							[disabled]="pin().length !== pinLength || busy()"
+						>
+							{{ f.kind === 'renew' ? 'Renew token' : 'Finish setup' }}
+						</button>
+					</div>
+				</form>
+			</rc-k-dialog>
 		}
 	`,
 })
@@ -468,11 +391,13 @@ export class DoJobsScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly router = inject(Router);
+	protected readonly vp = inject(Viewport);
 	readonly tab = input('creating');
 
 	protected readonly when = when;
 	protected readonly money = money;
 	protected readonly pinLength = PIN_LENGTH;
+	protected readonly leftStyle = LEFT_STYLE;
 	/** The admin user the first-boot file makes (scripts/release-console/first-boot.mjs). */
 	protected readonly admin = 'saha-textile-admin';
 	protected readonly jobId = toSignal(inject(ActivatedRoute).queryParamMap.pipe(map((q) => q.get('job') ?? '')), {
@@ -545,6 +470,7 @@ export class DoJobsScreen {
 	protected pick(d: Droplet): void {
 		this.typed.set('');
 		this.message.set('');
+		this.pin.set('');
 		this.picked.set(d);
 	}
 	protected async destroy(d: Droplet): Promise<void> {
@@ -585,12 +511,20 @@ export class DoJobsScreen {
 			renew: 'Renewing the token of',
 		}[j.kind];
 	}
+	/** The PIN question open over the page: Finish setup or Renew token, for one server. */
+	protected readonly fixing = signal<{ environment: string; kind: 'finish' | 'renew'; name: string } | null>(null);
+	protected ask(environment: string, kind: 'finish' | 'renew', name: string): void {
+		this.message.set('');
+		this.pin.set('');
+		this.fixing.set({ environment, kind, name });
+	}
 	/** Finish setup or Renew token, after the PIN; the new job opens. */
 	protected async fix(environment: string, kind: 'finish' | 'renew'): Promise<void> {
 		this.busy.set(true);
 		this.message.set('');
 		try {
 			const job = await this.api.serverFix(...this.args(), { pin: this.pin(), environment, kind });
+			this.fixing.set(null);
 			this.open(job.id);
 		} catch (err) {
 			this.message.set(err instanceof Error ? err.message : 'The console API did not answer.');
@@ -607,8 +541,109 @@ export class DoJobsScreen {
 		});
 	}
 
-	protected chk(s: DropletJobStep): string {
-		return { done: 'ok', failed: 'fail', skipped: 'skip', queued: 'queued', running: 'run' }[s.state];
+	/** The approved Destroy frame: the servers that may go, each with its Destroy, and the rule under them. */
+	protected readonly destroyBlocks = computed<KitBlock[]>(() => {
+		const p = this.projectId();
+		return [
+			{
+				k: 'card',
+				title: `Servers of ${p} you can destroy · staging and development only`,
+				items: [
+					{
+						k: 'table',
+						head: ['Droplet', 'Region', 'Size', 'IPv4', 'Made', ''],
+						empty: `No staging or development droplet tagged ${p}.`,
+						rows: this.removable().map((d) => ({
+							id: String(d.id),
+							sel: d.id === this.picked()?.id,
+							cells: [
+								{ t: d.name },
+								{ t: d.region },
+								{ t: d.size },
+								{ t: d.ipv4 ?? '—' },
+								{ t: when(d.createdAt) },
+								{ t: 'Destroy', act: () => this.pick(d) },
+							],
+						})),
+					},
+					{
+						k: 'note',
+						t: 'Production is never destroyed from the console. Destroying removes the DNS records that point at the droplet, its Cloud Firewall, the droplet and its Cloudflare tunnel, in that order.',
+					},
+				],
+			},
+		];
+	});
+	/** The approved Creating frame: the jobs since the console started (or its empty state), then the deploy tokens. */
+	protected readonly listBlocks = computed<KitBlock[]>(() => {
+		const jobs = this.jobs.data() ?? [];
+		const out: KitBlock[] = [
+			{
+				k: 'card',
+				title: 'Create and destroy jobs since the console started',
+				empty: jobs.length
+					? undefined
+					: { title: 'No server is being created or destroyed.', text: 'Start from 1 · Region.' },
+				items: jobs.length
+					? [
+							{
+								k: 'table',
+								head: ['Job', 'Started', 'State', ''],
+								rows: jobs.map((j) => ({
+									id: j.id,
+									cells: [
+										{ t: `${this.kindLabel(j)} ${j.name}` },
+										{ t: when(j.startedAt) },
+										{ t: j.state, pill: JOB_TONE[j.state] },
+										{ t: 'Open', act: () => this.open(j.id) },
+									],
+								})),
+								open: (row) => this.open(row.id),
+							},
+						]
+					: [],
+			},
+		];
+		// Release Path brief F6, C6: each server's deploy token, with an alert 30 days before its end.
+		const tokens = this.tokens.data() ?? [];
+		if (tokens.length)
+			out.push({
+				k: 'card',
+				title: "Deploy tokens · the tunnel's Access service token per server",
+				items: [
+					{
+						k: 'table',
+						head: ['Token', 'Ends', 'State', ''],
+						rows: tokens.map((t) => {
+							const soon = this.soon(t.expiresAt);
+							return {
+								id: t.name,
+								cells: [
+									{ t: `${t.name} deploy` },
+									{ t: t.expiresAt ? `ends ${when(t.expiresAt)}` : 'no end date' },
+									soon
+										? { t: 'renew it now', pill: 'a' as const }
+										: { t: t.expiresAt ? 'in date' : 'no end date', pill: 'g' as const },
+									{ t: 'Renew token', act: () => this.ask(t.environment, 'renew', t.name) },
+								],
+							};
+						}),
+					},
+					{
+						k: 'note',
+						t: 'Renew token gives the token a new secret and updates the two GitHub secrets that hold it; nothing on the server changes.',
+					},
+				],
+			});
+		return out;
+	});
+
+	/** A step's number box: ✓ done, ! failed, – skipped, else its number. */
+	protected stepMark(s: DropletJobStep, i: number): string {
+		return s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : s.state === 'skipped' ? '–' : String(i + 1);
+	}
+	protected stepStyle(s: DropletJobStep): string {
+		return STEP_STYLE[s.state];
 	}
 	protected addresses(j: DropletJob): string {
 		return [j.ipv4, j.ipv6, j.privateIp ? `private ${j.privateIp}` : null].filter(Boolean).join(' · ') || '—';

@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChildren } from '@angular/core';
 import { Router } from '@angular/router';
 
 import {
@@ -18,23 +19,27 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks, type KitButton, type Tone, chipText } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { usePageActions } from '../kit/page-action';
+import { KitBanner, KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { BranchPicker } from '../shared/branch-picker';
-import { BrandLogo, Icon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
-/** Each lane row's icon. */
-const LANE_ICONS: Record<string, string> = {
-	checks: 'tabler/list-check',
-	proof: 'tabler/test-pipe',
-	images: 'tabler/brand-docker',
-	approval: 'tabler/user-check',
-	release: 'tabler/key',
-	login: 'tabler/plug-connected',
-	deploy: 'tabler/rocket',
-	health: 'tabler/heartbeat',
+/** A row still to come: the kit's cyan bullet box (the approved frames' pipeline before a run). */
+const WAIT_STYLE = 'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)';
+/** A lane row's state, as its step number box shows it: done green (the kit's), failed red, running cyan. */
+const LANE_STYLE: Record<string, string> = {
+	ok: '',
+	red: 'background:rgba(255,79,109,.14);color:var(--r);box-shadow:inset 0 0 0 1px rgba(255,79,109,.4)',
+	run: WAIT_STYLE,
+	skip: 'background:rgba(134,167,187,.08);color:var(--m);box-shadow:inset 0 0 0 1px rgba(134,167,187,.25)',
 };
+/** A lane row's chip on the phone (a row still waiting shows the list's › instead). */
+const LANE_TONE: Record<string, Tone> = { ok: 'g', red: 'r', run: 'c', skip: 'm' };
 
 /** What a GitHub environment still needs before deploy.yml can deploy to it, in words. */
 export function setupGaps(v: ServerDeployView): string[] {
@@ -127,734 +132,721 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
  * writes the release from Infisical, signs in to the server through the Cloudflare tunnel, pulls
  * the images by digest, runs the release steps, switches the apps and checks health. The console
  * starts it with the PIN, follows each job and step, and approves or rejects the wait with the PIN.
- * Laid out as the Safe Releases Brief's Live deploy: lane, release dial, systems and events.
+ * Laid out as the approved Live deploy frames: pipeline and release, systems and the deploy form,
+ * then the recent deploys.
  */
 @Component({
 	selector: 'rc-server-deploy-screen',
-	imports: [Loading, Icon, BrandLogo, PinBoxes, BranchPicker],
+	imports: [
+		NgTemplateOutlet,
+		Loading,
+		PinBoxes,
+		BranchPicker,
+		KitBlocks,
+		KitBanner,
+		KitPanel,
+		KitPickDirective,
+		KitDialog,
+	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (view.data(); as a) {
 			@if (a.state === 'ok') {
 				@let d = a.data;
-				@let gaps = gapsOf(d);
-				@if (gaps.length) {
-					<div class="rc-banner amber small">
-						<span class="rc-dot amber"></span>
-						<div>
-							<b>Before the first deploy to {{ d.target }}, set up its GitHub environment.</b>
-							@for (g of gaps; track g) {
-								<div>{{ g }}</div>
-							}
-							The server itself comes from
-							<code>pnpm server:create</code>
-							and the steps in docker/production/README.md, "A new server".
-						</div>
-					</div>
-				}
+				<rc-k-blocks
+					icon="tabler/rocket"
+					[blocks]="gapBlocks()"
+				/>
 				<!-- Why the newest run is not live (Release Path brief 4.1, paths F8/R2 and F12). -->
 				@if (d.run?.conclusion === 'failure' && d.failure; as f) {
 					@if (f.kind === 'refused-secrets') {
-						<div class="rc-banner amber small">
-							<span class="rc-dot amber"></span>
-							<div>
-								<b>
-									{{ refusedLabel(f.names) }} in Infisical
-									{{ f.names.length === 1 ? 'differs' : 'differ' }} from what the server runs with.
-								</b>
-								The server changed nothing. Rotate {{ f.names.length === 1 ? 'it' : 'them' }} in this
-								deploy, or put the old value back.
-							</div>
+						<rc-k-banner
+							tone="a"
+							[hasAct]="true"
+						>
+							{{ refusedLabel(f.names) }} in Infisical
+							{{ f.names.length === 1 ? 'differs' : 'differ' }} from what the server runs with. The server
+							changed nothing. Rotate {{ f.names.length === 1 ? 'it' : 'them' }} in this deploy, or put
+							the old value back.
 							<button
+								k-act
 								type="button"
-								class="rc-btn primary"
+								class="btn p"
 								(click)="rotateAgain(f.names)"
 							>
 								Deploy again with rotation
 							</button>
 							<button
+								k-act
 								type="button"
-								class="rc-btn ghost"
+								class="btn"
 								(click)="go('secrets', 'rotate')"
 							>
 								Run › Secrets
 							</button>
-						</div>
+						</rc-k-banner>
 					} @else {
-						<div class="rc-banner red small">
-							<span class="rc-dot red"></span>
-							<div>
-								<b>{{ f.step ? f.step + ' failed:' : 'The deploy stopped on the server:' }}</b>
-								{{ f.message }}.
-								{{
-									f.kind === 'release-step'
-										? 'The deploy stopped before the switch; ' +
-											d.target +
-											' still runs the previous release.'
-										: 'The previous release keeps serving.'
-								}}
-							</div>
+						<rc-k-banner
+							tone="r"
+							[hasAct]="true"
+						>
+							{{ f.step ? f.step + ' failed:' : 'The deploy stopped on the server:' }} {{ f.message }}.
+							{{
+								f.kind === 'release-step'
+									? 'The deploy stopped before the switch; ' +
+										d.target +
+										' still runs the previous release.'
+									: 'The previous release keeps serving.'
+							}}
 							<button
+								k-act
 								type="button"
-								class="rc-btn ghost"
+								class="btn"
 								(click)="go('steps', 'blocked')"
 							>
 								Release steps
 							</button>
 							<a
-								class="rc-btn ghost"
-								[href]="d.run.url"
+								k-act
+								class="btn"
 								target="_blank"
 								rel="noopener"
+								[href]="d.run.url"
 							>
 								Logs
 							</a>
-						</div>
+						</rc-k-banner>
 					}
 				}
 				<!-- After a deploy: through Cloudflare, and the release tag it recorded (Release Path brief 2.7, F15). -->
-				@if (d.run?.status === 'completed' && reach.data(); as rc) {
-					@if (allReachable(rc.checks)) {
-						<div class="rc-g2">
-							<div class="rc-banner ok small">
-								<span class="rc-dot ok"></span>
-								<div>
-									<b>Through Cloudflare:</b>
-									reachable · {{ rc.checks.length }} checks passed.
+				<div
+					[class]="reachPair() && !vp.phone() ? 'g2' : ''"
+					[style.display]="reachPair() && !vp.phone() ? null : 'contents'"
+				>
+					<rc-k-blocks
+						icon="tabler/cloud"
+						[blocks]="reachBlocks()"
+					/>
+				</div>
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					@if (vp.phone()) {
+						<div class="pgh">Pipeline</div>
+						<div class="plist">
+							@for (s of lane(); track s.key) {
+								<div
+									class="li"
+									style="grid-template-columns: minmax(0, 1fr) auto"
+								>
+									<span>
+										<span
+											class="clamp"
+											style="-webkit-line-clamp: 2"
+										>
+											{{ s.label }}
+										</span>
+										@if (s.cls === 'ok' || s.cls === 'skip') {
+											<small
+												class="clamp"
+												style="-webkit-line-clamp: 1"
+											>
+												{{ s.time }}
+											</small>
+										}
+									</span>
+									@if (laneTone(s.cls); as t) {
+										<span [class]="'chipg ' + t">{{ chipText({ t: laneWord(s), tone: t }) }}</span>
+									} @else {
+										<span class="chev">›</span>
+									}
 								</div>
-							</div>
-							@if (recordedTag(d); as t) {
-								<div class="rc-banner small">
-									<span class="rc-dot"></span>
-									<div>
-										<b>Recorded:</b>
-										<span class="rc-mono">tag {{ t }}</span>
-										· the version Rollback can return to.
-									</div>
+							}
+						</div>
+						<div class="pgh">Release</div>
+						<div class="plist">
+							@for (line of releaseLines(); track $index) {
+								<div
+									class="li"
+									style="grid-template-columns: minmax(0, 1fr)"
+								>
+									<span
+										class="clamp"
+										style="-webkit-line-clamp: 2"
+									>
+										{{ line }}
+									</span>
 								</div>
 							}
 						</div>
 					} @else {
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/cloud" />
-									Through Cloudflare · not reachable
-								</span>
-								<button
-									type="button"
-									class="rc-btn ghost"
-									[disabled]="reach.isFetching()"
-									(click)="reach.refetch()"
-								>
-									Check again
-								</button>
-							</div>
-							<div class="rc-tw">
-								<table class="rc-t">
-									<thead>
-										<tr>
-											<th>Check</th>
-											<th>Result</th>
-										</tr>
-									</thead>
-									<tbody>
-										@for (c of rc.checks; track c.key) {
-											<tr>
-												<td>{{ c.label }}</td>
-												<td
-													[class.ok]="c.ok === true"
-													[class.red]="c.ok === false"
-													[class.amber]="c.ok === null"
-												>
-													{{ c.detail }}
-												</td>
-											</tr>
-										}
-									</tbody>
-								</table>
-							</div>
-							@if (d.target === 'production') {
-								<div class="rc-form">
-									<label>
-										Type production to roll back
-										<div class="rc-msearch">
-											<input
-												type="text"
-												autocomplete="off"
-												aria-label="Type production to roll back"
-												[value]="cardConfirm()"
-												(input)="cardConfirm.set($any($event.target).value)"
-											/>
-										</div>
-									</label>
-								</div>
-							}
-							<div class="rc-row">
-								<rc-pin-boxes
-									label="Console PIN to fix or roll back"
-									[autofocus]="false"
-									[disabled]="busy()"
-									(changed)="cardPin.set($event)"
-								/>
-								@if (hasFix(rc.checks)) {
-									<button
-										type="button"
-										class="rc-btn primary"
-										[disabled]="cardPin().length !== pinLength || busy()"
-										(click)="fixOriginPulls()"
-									>
-										Turn origin pulls on again
-									</button>
+						<rc-k-panel
+							title="Pipeline"
+							icon="tabler/route-2"
+						>
+							<div>
+								@for (s of lane(); track s.key) {
+									<div class="step">
+										<span
+											class="n"
+											[style]="laneStyle(s.cls)"
+										>
+											{{ laneMark(s.cls, $index) }}
+										</span>
+										<span [class.m]="s.cls === 'skip'">{{ s.label }}</span>
+										<span class="mono m">{{ s.time }}</span>
+									</div>
 								}
-								<button
-									type="button"
-									class="rc-btn danger"
-									[disabled]="
-										cardPin().length !== pinLength ||
-										busy() ||
-										running() ||
-										(d.target === 'production' && cardConfirm().trim() !== 'production')
-									"
-									(click)="rollback()"
-								>
-									Roll back
-								</button>
-								<span class="rc-note">Both ask for the PIN.</span>
 							</div>
-						</div>
-					}
-				}
-				<div class="rc-g3 deploy">
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/route-2" />
-								Pipeline
-							</span>
-						</div>
-						<ul class="rc-lane">
-							@for (s of lane(); track s.key) {
-								<li [class]="s.cls">
-									<span
-										class="rc-dot"
-										[class.ok]="s.cls === 'ok'"
-										[class.red]="s.cls === 'red'"
-										[class.cy]="s.cls === 'run'"
-										[class.pulse]="s.cls === 'run'"
-									></span>
-									<span>
-										<rc-icon [name]="laneIcons[s.key] ?? 'tabler/circle-dashed'" />
-										{{ s.label }}
+						</rc-k-panel>
+						<rc-k-panel
+							title="Release"
+							icon="tabler/rocket"
+						>
+							<div
+								class="row"
+								style="gap: 22px"
+							>
+								<div style="display: grid; justify-items: center; gap: 6px">
+									<span class="xring big-ring">
+										<svg
+											width="48"
+											height="48"
+											viewBox="0 0 48 48"
+											aria-hidden="true"
+										>
+											<circle
+												cx="24"
+												cy="24"
+												r="19"
+												fill="none"
+												stroke="rgba(94,214,255,.12)"
+												stroke-width="5"
+											/>
+											<circle
+												cx="24"
+												cy="24"
+												r="19"
+												fill="none"
+												stroke-width="5"
+												stroke-linecap="round"
+												transform="rotate(-90 24 24)"
+												[attr.stroke]="colour()"
+												[attr.stroke-dasharray]="ringDash()"
+												[style.filter]="'drop-shadow(0 0 4px ' + colour() + ')'"
+											/>
+											<text
+												x="24"
+												y="25"
+												text-anchor="middle"
+												font-family="IBM Plex Mono, monospace"
+												font-size="11"
+												font-weight="600"
+												fill="#e2f6ff"
+											>
+												{{ progress() }}%
+											</text>
+										</svg>
 									</span>
-									<span class="rc-mono">{{ s.time }}</span>
-								</li>
-							}
-						</ul>
-					</div>
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/rocket" />
-								Release
-							</span>
-						</div>
-						<div class="rc-reactor">
-							<svg
-								viewBox="0 0 240 240"
-								aria-hidden="true"
-							>
-								<g [class.rc-spin]="running()">
-									<circle
-										cx="120"
-										cy="120"
-										r="112"
-										fill="none"
-										stroke="rgba(94,214,255,0.35)"
-										stroke-width="1"
-										stroke-dasharray="2 6"
-									/>
-								</g>
-								<g [class.rc-spin-r]="running()">
-									<circle
-										cx="120"
-										cy="120"
-										r="102"
-										fill="none"
-										stroke="rgba(94,214,255,0.25)"
-										stroke-width="6"
-										stroke-dasharray="40 14 8 14"
-									/>
-								</g>
-								<circle
-									cx="120"
-									cy="120"
-									r="86"
-									fill="none"
-									stroke="rgba(94,214,255,0.12)"
-									stroke-width="10"
-								/>
-								<circle
-									cx="120"
-									cy="120"
-									r="86"
-									fill="none"
-									[attr.stroke]="colour()"
-									stroke-width="10"
-									pathLength="100"
-									[attr.stroke-dasharray]="progress() + ' 100'"
-									transform="rotate(-90 120 120)"
-								/>
-								<text
-									x="120"
-									y="122"
-									text-anchor="middle"
-									fill="#d9f4ff"
-									font-family="Chakra Petch, sans-serif"
-									font-size="38"
-									font-weight="600"
-								>
-									{{ progress() }}%
-								</text>
-								<text
-									x="120"
-									y="146"
-									text-anchor="middle"
-									fill="#7fa3b8"
-									font-family="IBM Plex Mono, monospace"
-									font-size="10.5"
-								>
-									{{ d.run ? d.run.branch + ' · ' + d.run.commit : 'no run yet' }}
-								</text>
-							</svg>
-						</div>
-						<div class="rc-center">
-							<b
-								class="rc-big"
-								[class.ok]="title() === 'Live'"
-								[class.red]="title() === 'Failed' || title() === 'Cancelled'"
-								[class.amber]="title() === 'Waiting for you'"
-							>
-								{{ title() }}
-							</b>
-						</div>
-					</div>
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/server" />
-								Systems
-							</span>
-						</div>
-						<div class="rc-kv">
-							<div>
-								<span>
-									<rc-brand-logo
-										name="logos/github-icon"
-										[size]="14"
-										label="GitHub environment"
-									/>
-								</span>
-								<em>{{ d.target }}</em>
-							</div>
-							<div>
-								<span>Branch</span>
-								<em>{{ d.branch }}</em>
-							</div>
-							<div>
-								<span>Commit</span>
-								<em>{{ d.run?.commit ?? '—' }}</em>
-							</div>
-							<div>
-								<span>Started</span>
-								<em>{{ d.run ? when(d.run.createdAt) : '—' }}</em>
-							</div>
-						</div>
-						<div class="rc-label">
-							<rc-icon name="tabler/list" />
-							Events
-						</div>
-						<div class="rc-log">
-							@for (e of events(); track $index) {
-								<div [class]="'l ' + e.level">
-									<span class="n">{{ e.time }}</span>
-									<span class="src">{{ e.job }}</span>
-									<span class="m">{{ e.text }}</span>
+									<span class="lbl">{{ runLine() }}</span>
 								</div>
-							} @empty {
-								<div class="l dim">
-									<span class="n">—</span>
-									<span class="m">Steps of the run appear here.</span>
+								<div style="display: grid; gap: 6px">
+									<span [class]="d.run ? 'chipg c' : 'chipg m'">
+										{{ d.run ? 'started ' + when(d.run.createdAt) : 'no run yet' }}
+									</span>
+									<span [class]="'chipg ' + titleTone()">{{ title().toUpperCase() }}</span>
 								</div>
-							}
-						</div>
-					</div>
+							</div>
+						</rc-k-panel>
+					}
 				</div>
 
-				<div class="rc-g2">
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					@if (vp.phone()) {
+						<div class="pgh">Systems</div>
+						<div class="plist">
+							@for (p of systems(d); track $index) {
+								<div
+									class="li"
+									style="grid-template-columns: minmax(0, 1fr) auto"
+								>
+									<span>
+										<small style="margin: 0 0 2px">{{ p[0] }}</small>
+										<span
+											class="clamp"
+											style="-webkit-line-clamp: 2"
+										>
+											{{ p[1] }}
+										</span>
+									</span>
+									<span></span>
+								</div>
+							}
+						</div>
+						<!-- The phone frame lists only the systems; the run's steps follow once there are any. -->
+						@if (events().length) {
+							<div class="pcard">
+								<ng-container [ngTemplateOutlet]="eventLog" />
+							</div>
+						}
+					} @else {
+						<rc-k-panel
+							title="Systems"
+							icon="tabler/server"
+						>
+							<dl
+								class="xkv"
+								style="font-size: 12.5px; gap: 8px 16px"
+							>
+								@for (p of systems(d); track $index) {
+									<dt>{{ p[0] }}</dt>
+									<dd>{{ p[1] }}</dd>
+								}
+							</dl>
+							<ng-container [ngTemplateOutlet]="eventLog" />
+						</rc-k-panel>
+					}
 					<form
-						class="rc-panel"
+						style="display: contents"
 						(submit)="start($event)"
 					>
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/cloud" />
-								Deploy to {{ d.target }} · from {{ pickedBranch() || d.branch }}
-							</span>
-						</div>
-						<!-- A server environment's branch is fixed here; it changes only in the wizard or Project settings › Repositories (owner, 20 Nov). -->
-						@if (picksBranch(d.target)) {
-							<!-- A development server may try any branch for one run (owner, 21 Nov; brief screen 12). -->
-							<rc-branch-picker
-								label="Branch"
-								context="this deploy"
-								[branches]="branches.data()?.branches ?? []"
-								[defaultBranch]="branches.data()?.defaultBranch ?? null"
-								[current]="branches.data()?.current ?? null"
-								[value]="pickedBranch() || d.branch || ''"
-								[waitingText]="branches.data()?.note || 'loading branches…'"
-								[refreshing]="branches.isFetching()"
-								(picked)="pickedBranch.set($event)"
-								(refresh)="refreshBranches()"
-							/>
-							<p class="rc-note">
-								Editable here: a development server can try any branch. Its saved branch stays
-								{{ d.branch }}.
-							</p>
-						} @else {
-							<div class="rc-states">
-								<rc-icon name="tabler/git-branch" />
-								<span class="rc-mono">{{ d.branch }}</span>
-								<span class="rc-pill muted wraps">
-									locked · change it in Project settings › Repositories
-								</span>
-							</div>
-						}
-						<p class="rc-note">
-							GitHub runs the checks, publishes the images to GHCR when this commit has none, then waits
-							for your approval before anything reaches the server.
-						</p>
-						<!-- Deploy with chosen blanks (owner, 21 Nov; brief 26gq3NbcbBESea6abRtsa3, screen 12, drawn as approved). -->
-						@if (blankCount()) {
-							<div class="rc-banner amber small">
-								<span class="rc-dot amber"></span>
-								<div>
-									<b>{{ blankCount() }} required values are blank in {{ placeName() }}</b>
-									(read when this tab opened, names only). The deploy stops on blanks unless you allow
-									them below.
-								</div>
-								@if (blankSplit().offered.length) {
-									<button
-										type="button"
-										class="rc-btn primary"
-										(click)="allowAll()"
-									>
-										Allow all {{ blankSplit().offered.length }}
-									</button>
-								}
-								<button
-									type="button"
-									class="rc-btn ghost"
-									[disabled]="blanks.isFetching()"
-									(click)="blanks.refetch()"
+						<rc-k-panel
+							icon="tabler/cloud"
+							[title]="'Deploy to ' + d.target + ' · from ' + (pickedBranch() || d.branch)"
+						>
+							<!-- A server environment's branch is fixed here; it changes only in the wizard or Project settings › Repositories (owner, 20 Nov). -->
+							@if (!picksBranch(d.target) && !vp.phone()) {
+								<span
+									k-ch
+									class="chipg c"
 								>
-									Check again
-								</button>
-							</div>
-							<span class="rc-label">Deploy even though these are blank</span>
-							<div class="rc-msearch multi">
-								@for (n of allowed(); track n) {
-									<button
-										type="button"
-										class="rc-chip on"
-										[title]="'Put ' + n + ' back in the list'"
-										(click)="unallow(n)"
-									>
-										{{ n }} ✕
-									</button>
-								}
-								<input
-									type="search"
-									autocomplete="off"
-									aria-label="Search blank values to allow"
-									placeholder="search blank names…"
-									[value]="blankQuery()"
-									(focus)="blankOpen.set(true)"
-									(blur)="blankOpen.set(false)"
-									(input)="blankQuery.set($any($event.target).value)"
+									locked · change it in Project settings ›
+								</span>
+							}
+							@if (picksBranch(d.target)) {
+								<!-- A development server may try any branch for one run (owner, 21 Nov; brief screen 12). -->
+								<rc-branch-picker
+									label="Branch"
+									context="this deploy"
+									[branches]="branches.data()?.branches ?? []"
+									[defaultBranch]="branches.data()?.defaultBranch ?? null"
+									[current]="branches.data()?.current ?? null"
+									[value]="pickedBranch() || d.branch || ''"
+									[waitingText]="branches.data()?.note || 'loading branches…'"
+									[refreshing]="branches.isFetching()"
+									(picked)="pickedBranch.set($event)"
+									(refresh)="refreshBranches()"
 								/>
-								@if (blankOpen()) {
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Editable here: a development server can try any branch. Its saved branch stays
+									{{ d.branch }}.
+								</div>
+							}
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
+								GitHub runs the checks, publishes the images to GHCR when this commit has none, then
+								waits for your approval before anything reaches the server.
+							</div>
+							<!-- Deploy with chosen blanks (owner, 21 Nov; brief 26gq3NbcbBESea6abRtsa3, screen 12). -->
+							@if (blankCount()) {
+								<div
+									class="t"
+									style="font-size: 13px"
+								>
+									{{ blankCount() }} required values are blank in {{ placeName() }} (read when this
+									tab opened, names only). The deploy stops on blanks unless you allow them below.
+								</div>
+								<div class="fld">
+									<label>Deploy even though these are blank</label>
+									@if (allowed().length || offered().length) {
+										<div
+											class="row"
+											style="flex-wrap: wrap"
+										>
+											@for (n of allowed(); track n) {
+												<span
+													class="chipg c"
+													role="button"
+													tabindex="0"
+													[attr.aria-label]="'Put ' + n + ' back in the list'"
+													(click)="unallow(n)"
+													(keydown.enter)="unallow(n)"
+												>
+													{{ n }} ✕
+												</span>
+											}
+											@for (n of offered(); track n) {
+												<span
+													class="chipg m"
+													role="button"
+													tabindex="0"
+													[attr.aria-label]="'Allow ' + n + ' blank'"
+													(click)="allow(n)"
+													(keydown.enter)="allow(n)"
+												>
+													{{ n }}
+												</span>
+											}
+										</div>
+									}
+									<input
+										class="in"
+										type="search"
+										autocomplete="off"
+										aria-label="Search blank values to allow"
+										placeholder="search blank names…"
+										[value]="blankQuery()"
+										(input)="blankQuery.set($any($event.target).value)"
+									/>
+								</div>
+								@for (x of neverShown(); track x.name) {
 									<div
-										class="rc-mres"
-										role="listbox"
+										class="t m"
+										style="font-size: 13px"
 									>
-										@for (n of offered(); track n) {
-											<button
-												type="button"
-												class="rc-mrow"
-												role="option"
-												(mousedown)="$event.preventDefault(); allow(n)"
-											>
-												<span class="t rc-mono">{{ n }}</span>
-												<span class="p">/api · blank</span>
-											</button>
-										}
-										@for (x of neverShown(); track x.name) {
-											<div
-												class="rc-mrow off"
-												aria-disabled="true"
-											>
-												<span class="t rc-mono">{{ x.name }}</span>
-												<span class="p">cannot be blank: {{ x.reason }}</span>
-											</div>
-										}
-										@if (!offered().length && !neverShown().length) {
-											<div class="rc-mnone">Nothing left to allow.</div>
+										<span class="mono">{{ x.name }}</span>
+										cannot be blank: {{ x.reason }}
+									</div>
+								}
+								<div
+									class="row"
+									style="flex-wrap: wrap"
+								>
+									@if (blankSplit().offered.length) {
+										<button
+											type="button"
+											class="btn"
+											(click)="allowAll()"
+										>
+											Allow all {{ blankSplit().offered.length }}
+										</button>
+									}
+									<button
+										type="button"
+										class="btn"
+										[disabled]="blanks.isFetching()"
+										(click)="blanks.refetch()"
+									>
+										Check again
+									</button>
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Opening the tab reads the environment at once and lists every blank value that would
+									stop the deploy; Allow all adds the ones it may go ahead without as chips in one
+									click. ✕ puts a name back in the list. Only values the release allows blank are
+									offered (today the MSG91 key and the three Spaces keys, which go together); every
+									other required value is listed with the reason it has to be filled. Payment keys
+									never stop a deploy: payments simply answer "not configured" until they are set.
+								</div>
+								@if (allowed().length) {
+									<div class="fld"><label>What runs</label></div>
+									<div
+										class="mono m"
+										style="font-size: 12px"
+									>
+										deploy.yml · allow_blank = {{ allowed().join(',') }}
+									</div>
+									<div
+										class="mono m"
+										style="font-size: 12px"
+									>
+										→ release {{ d.target }}{{ allowFlags() }}
+									</div>
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										What stops working until they are filled: {{ effects().stops.join('; ') }}.
+										@if (effects().restWorks) {
+											The shop, admin, catalogue and browsing work.
 										}
 									</div>
 								}
-							</div>
-							<p class="rc-note">
-								Opening the tab reads the environment at once and lists every blank value that would
-								stop the deploy; Allow all adds the ones it may go ahead without as chips in one click.
-								✕ puts a name back in the list. Only values the release allows blank are offered (today
-								the MSG91 key and the three Spaces keys, which go together); every other required value
-								is greyed with the reason it has to be filled. Payment keys never stop a deploy:
-								payments simply answer "not configured" until they are set.
-							</p>
-							@if (allowed().length) {
-								<span class="rc-label">What runs</span>
-								<p class="rc-note rc-mono">deploy.yml · allow_blank = {{ allowed().join(',') }}</p>
-								<p class="rc-note rc-mono">
-									→ release {{ d.target }}
-									@for (n of allowed(); track n) {
-										{{ ' ' }}
-										<span class="rc-flag">--allow-blank {{ n }}</span>
-									}
-								</p>
-								<p class="rc-note">
-									What stops working until they are filled: {{ effects().stops.join('; ') }}.
-									@if (effects().restWorks) {
-										The shop, admin, catalogue and browsing work.
-									}
-								</p>
 							}
-						}
-						<!-- Rotate secrets in this deploy (Release Path brief 2.3 and 3.2). -->
-						<span class="rc-label">Rotate secrets in this deploy</span>
-						@if (rotateIds().length) {
-							<div class="rc-banner amber small">
-								<span class="rc-dot amber"></span>
-								<div>
-									<b>
-										{{ rotateRows().length }}
-										{{ rotateRows().length === 1 ? 'value' : 'values' }} in Infisical
-										{{ rotateRows().length === 1 ? 'differs' : 'differ' }} from what the server
-										runs.
-									</b>
-									This deploy changes them on the server before the switch.
-								</div>
-							</div>
-							@for (row of rotateRows(); track row.key) {
+							<!-- Rotate secrets in this deploy (Release Path brief 2.3 and 3.2). -->
+							@if (rotateIds().length) {
+								<div class="fld"><label>Rotate secrets in this deploy</label></div>
 								<div
-									class="do-tick on"
-									role="checkbox"
-									aria-checked="true"
-									aria-disabled="true"
+									class="t"
+									style="font-size: 13px"
 								>
-									<i aria-hidden="true"></i>
-									<span>{{ row.label }} · {{ row.scheduled }}</span>
+									{{ rotateRows().length }} {{ rotateRows().length === 1 ? 'value' : 'values' }} in
+									Infisical {{ rotateRows().length === 1 ? 'differs' : 'differ' }} from what the
+									server runs. This deploy changes them on the server before the switch.
 								</div>
-							}
-							@if (rotateIds().includes('keyfile')) {
+								<div [style]="grid">
+									@for (row of rotateRows(); track row.key) {
+										<div
+											role="checkbox"
+											aria-checked="true"
+											aria-disabled="true"
+											[rcPick]="true"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ row.label }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ row.scheduled }}
+											</span>
+										</div>
+									}
+									@if (rotateIds().includes('keyfile')) {
+										<button
+											type="button"
+											role="checkbox"
+											[rcPick]="restartDb()"
+											[attr.aria-checked]="restartDb()"
+											(click)="restartDb.set(!restartDb())"
+										>
+											<b style="font: 600 13.5px var(--f-body)">
+												Restart the database now for a new keyfile
+											</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												about 20 s, back-in-a-moment page
+											</span>
+										</button>
+									}
+								</div>
+								<div class="fld"><label>What runs</label></div>
 								<div
-									class="do-tick"
-									role="checkbox"
-									tabindex="0"
-									[attr.aria-checked]="restartDb()"
-									[class.on]="restartDb()"
-									(click)="restartDb.set(!restartDb())"
-									(keydown.enter)="restartDb.set(!restartDb())"
+									class="mono m"
+									style="font-size: 12px"
 								>
-									<i aria-hidden="true"></i>
-									<span>
-										Restart the database now for a new keyfile · about 20 s, back-in-a-moment page
-									</span>
+									deploy.yml · rotate = true{{ restartDb() ? ' · restart_database = true' : '' }}
+								</div>
+								<div
+									class="mono m"
+									style="font-size: 12px"
+								>
+									→ release {{ d.target }} --rotate{{ restartDb() ? ' --restart-database' : '' }}
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									If any change fails, every value goes back to the old one and the old release keeps
+									serving.
 								</div>
 							}
-							<span class="rc-label">What runs</span>
-							<p class="rc-note rc-mono">
-								deploy.yml · rotate = true{{ restartDb() ? ' · restart_database = true' : '' }}
-							</p>
-							<p class="rc-note rc-mono">
-								→ release {{ d.target }} --rotate{{ restartDb() ? ' --restart-database' : '' }}
-							</p>
-							<p class="rc-note">
-								If any change fails, every value goes back to the old one and the old release keeps
-								serving.
-							</p>
-						} @else {
-							<div
-								class="do-tick"
-								aria-disabled="true"
-							>
-								<i aria-hidden="true"></i>
-								<span>
-									Nothing to rotate. Changes made under Run › Secrets › Rotate show here, ticked, with
-									what each one does.
-								</span>
-							</div>
-						}
-						@if (rotateIds().length || (d.target === 'production' && allowed().length)) {
-							<div class="rc-form">
-								<label>
-									Type {{ environment() }}
-									<div class="rc-msearch">
-										<input
-											type="text"
-											autocomplete="off"
-											[attr.aria-label]="'Type ' + environment() + ' to confirm'"
-											[value]="confirmText()"
-											(input)="confirmText.set($any($event.target).value)"
-										/>
-									</div>
-								</label>
-							</div>
-						}
-						<div class="rc-form">
-							<label>
-								PIN
+							@if (rotateIds().length || (d.target === 'production' && allowed().length)) {
+								<div class="fld">
+									<label>Type {{ environment() }}</label>
+									<input
+										class="in"
+										type="text"
+										autocomplete="off"
+										[attr.aria-label]="'Type ' + environment() + ' to confirm'"
+										[value]="confirmText()"
+										(input)="confirmText.set($any($event.target).value)"
+									/>
+								</div>
+							}
+							<div class="fld">
+								<label>PIN</label>
 								<rc-pin-boxes
 									label="Console PIN to deploy"
 									[autofocus]="false"
 									[disabled]="busy()"
 									(changed)="pin.set($event)"
 								/>
-							</label>
-						</div>
-						<div class="rc-row">
-							@if (d.run?.waiting?.length) {
-								<button
-									type="button"
-									class="rc-btn primary"
-									[disabled]="!pinReady() || busy()"
-									(click)="review(true)"
+							</div>
+							@if (!vp.phone()) {
+								<div
+									class="row"
+									style="flex-wrap: wrap"
 								>
-									Approve the deploy
-								</button>
-								<button
-									type="button"
-									class="rc-btn danger"
-									[disabled]="!pinReady() || busy()"
-									(click)="review(false)"
-								>
-									Reject
-								</button>
-							} @else {
-								<button
-									type="submit"
-									class="rc-btn primary"
-									[disabled]="!pinReady() || busy() || running() || needsConfirm()"
-								>
-									{{ rotateIds().length ? 'Deploy and rotate' : 'Start the deploy' }}
-								</button>
+									<ng-container
+										[ngTemplateOutlet]="deployButtons"
+										[ngTemplateOutletContext]="{ $implicit: d }"
+									/>
+								</div>
 							}
-							@if (d.run) {
-								<a
-									class="rc-btn ghost"
-									[href]="d.run.url"
-									target="_blank"
-									rel="noopener"
+							@if (message() && !confirming()) {
+								<div
+									class="t m"
+									style="font-size: 13px"
 								>
-									<rc-icon name="tabler/external-link" />
-									Open in GitHub
-								</a>
+									{{ message() }}
+								</div>
 							}
-						</div>
-						@if (message()) {
-							<p class="rc-note">{{ message() }}</p>
+						</rc-k-panel>
+						@if (vp.phone()) {
+							<ng-container
+								[ngTemplateOutlet]="deployButtons"
+								[ngTemplateOutletContext]="{ $implicit: d }"
+							/>
 						}
 					</form>
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/history" />
-								Recent deploys
-							</span>
-						</div>
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>Commit</th>
-										<th>Started</th>
-										<th>State</th>
-										<th></th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (r of runs(d); track r.id) {
-										<tr>
-											<td class="rc-mono">{{ r.commit }}</td>
-											<td class="rc-mono">{{ when(r.createdAt) }}</td>
-											<td>
-												<span
-													class="rc-pill"
-													[class.ok]="r.conclusion === 'success'"
-													[class.red]="r.conclusion === 'failure'"
-													[class.cy]="r.status !== 'completed'"
-													[class.muted]="
-														r.conclusion === 'cancelled' || r.conclusion === 'skipped'
-													"
-												>
-													{{ r.status === 'completed' ? r.conclusion : r.status }}
-												</span>
-											</td>
-											<td>
-												<a
-													class="rc-btn ghost"
-													[href]="r.url"
-													target="_blank"
-													rel="noopener"
-												>
-													Open
-												</a>
-											</td>
-										</tr>
-									} @empty {
-										<tr>
-											<td colspan="4">No deploy to {{ d.target }} yet.</td>
-										</tr>
-									}
-								</tbody>
-							</table>
-						</div>
-					</div>
 				</div>
-			} @else {
-				<div
-					class="rc-banner small"
-					[class.amber]="a.state === 'not-connected'"
-					[class.red]="a.state === 'error'"
+				<rc-k-blocks
+					icon="tabler/history"
+					[blocks]="recentBlocks()"
+				/>
+
+				<!-- Turn origin pulls on again, or roll back: each asks for the PIN (rollback on production also for its name). -->
+				@if (confirming(); as what) {
+					<rc-k-dialog
+						[title]="what === 'fix' ? 'Turn origin pulls on again' : 'Roll back ' + d.target"
+						(closed)="confirming.set(null)"
+					>
+						<form
+							style="display: contents"
+							(submit)="$event.preventDefault(); what === 'fix' ? fixOriginPulls() : rollback()"
+						>
+							<div class="t">
+								@if (what === 'fix') {
+									Cloudflare's origin pulls go back on for every host of {{ d.target }}, so only
+									Cloudflare reaches the server again.
+								} @else {
+									The server swaps the previous release back in; {{ d.target }} serves it in a few
+									seconds.
+								}
+							</div>
+							@if (what === 'rollback' && d.target === 'production') {
+								<div class="fld">
+									<label>Type production</label>
+									<input
+										class="in"
+										type="text"
+										autocomplete="off"
+										aria-label="Type production to roll back"
+										[value]="cardConfirm()"
+										(input)="cardConfirm.set($any($event.target).value)"
+									/>
+								</div>
+							}
+							<div class="fld">
+								<label>PIN</label>
+								<rc-pin-boxes
+									label="Console PIN to fix or roll back"
+									[disabled]="busy()"
+									(changed)="cardPin.set($event)"
+								/>
+								@if (message(); as m) {
+									<span class="err">{{ m }}</span>
+								}
+							</div>
+							<div
+								class="row"
+								style="justify-content: flex-end"
+							>
+								<button
+									type="button"
+									class="btn"
+									(click)="confirming.set(null)"
+								>
+									Cancel
+								</button>
+								<button
+									type="submit"
+									[class]="what === 'fix' ? 'btn p' : 'btn d'"
+									[disabled]="
+										cardPin().length !== pinLength ||
+										busy() ||
+										(what === 'rollback' &&
+											(running() ||
+												(d.target === 'production' && cardConfirm().trim() !== 'production')))
+									"
+								>
+									{{ what === 'fix' ? 'Turn origin pulls on again' : 'Roll back' }}
+								</button>
+							</div>
+						</form>
+					</rc-k-dialog>
+				}
+
+				<!-- The run's steps, newest first, in the kit's log: failures red, running steps amber. -->
+				<ng-template #eventLog>
+					<div
+						class="xlog"
+						style="max-height: 220px"
+					>
+						@for (e of events(); track $index) {
+							<div [class]="logClass(e.level)">
+								<span class="m">{{ e.time + ' ' }}</span>
+								<span class="k1">{{ e.job + ' ' }}</span>
+								{{ e.text }}
+							</div>
+						} @empty {
+							<div>— Steps of the run appear here.</div>
+						}
+					</div>
+				</ng-template>
+
+				<!-- The deploy form's buttons: in the card on a desktop, full width under it on the phone. -->
+				<ng-template
+					#deployButtons
+					let-v
 				>
-					<span
-						class="rc-dot"
-						[class.amber]="a.state === 'not-connected'"
-						[class.red]="a.state === 'error'"
-					></span>
-					<div>
-						<b>
-							{{ a.state === 'error' ? 'GitHub answered with an error.' : 'No server deploy here yet.' }}
-						</b>
-						{{ a.message }}
-					</div>
-				</div>
+					@if (v.run?.waiting?.length) {
+						<button
+							type="button"
+							class="btn p"
+							[style.justify-content]="vp.phone() ? 'center' : null"
+							[disabled]="!pinReady() || busy()"
+							(click)="review(true)"
+						>
+							Approve the deploy
+						</button>
+						<button
+							type="button"
+							class="btn d"
+							[style.justify-content]="vp.phone() ? 'center' : null"
+							[disabled]="!pinReady() || busy()"
+							(click)="review(false)"
+						>
+							Reject
+						</button>
+					} @else {
+						<button
+							type="submit"
+							class="btn p"
+							[style.justify-content]="vp.phone() ? 'center' : null"
+							[disabled]="!pinReady() || busy() || running() || needsConfirm()"
+						>
+							{{ startLabel() }}
+						</button>
+					}
+					@if (v.run; as r) {
+						<a
+							class="btn"
+							target="_blank"
+							rel="noopener"
+							[style.justify-content]="vp.phone() ? 'center' : null"
+							[href]="r.url"
+						>
+							Open in GitHub
+						</a>
+					}
+				</ng-template>
+			} @else {
+				<rc-k-blocks
+					icon="tabler/rocket"
+					[blocks]="stateBlocks()"
+				/>
 			}
 		} @else if (view.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div><b>The console API is not answering.</b></div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/rocket"
+				[blocks]="stateBlocks()"
+			/>
 		} @else {
 			<rc-loading what="Reading the deploy runs from GitHub…" />
 		}
@@ -863,11 +855,12 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 export class ServerDeployScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
-	private readonly pins = viewChild(PinBoxes);
+	protected readonly vp = inject(Viewport);
+	private readonly pins = viewChildren(PinBoxes);
 	readonly environment = input.required<string>();
 	protected readonly when = when;
-	protected readonly laneIcons = LANE_ICONS;
-	protected readonly gapsOf = setupGaps;
+	protected readonly chipText = chipText;
+	protected readonly grid = PICK_GRID;
 	protected readonly pin = signal('');
 	/**
 	 * Required values blank in this environment (owner, 21 Nov): read names-only when the tab opens.
@@ -892,7 +885,6 @@ export class ServerDeployScreen {
 	});
 	protected readonly allowed = signal<string[]>([]);
 	protected readonly blankQuery = signal('');
-	protected readonly blankOpen = signal(false);
 	protected readonly confirmText = signal('');
 	private readonly matches = (n: string) => n.toLowerCase().includes(this.blankQuery().trim().toLowerCase());
 	protected readonly offered = computed(() =>
@@ -900,6 +892,12 @@ export class ServerDeployScreen {
 	);
 	protected readonly neverShown = computed(() => this.blankSplit().never.filter((x) => this.matches(x.name)));
 	protected readonly effects = computed(() => blankEffects(this.allowed()));
+	/** The release command's flags for the allowed blanks, as deploy.yml passes them. */
+	protected readonly allowFlags = computed(() =>
+		this.allowed()
+			.map((n) => ` --allow-blank ${n}`)
+			.join(''),
+	);
 	/**
 	 * Rotation asks for the environment's name typed (Release Path brief Q6), and production with
 	 * allowed blanks does too (the API checks both).
@@ -933,6 +931,8 @@ export class ServerDeployScreen {
 	});
 	protected readonly cardPin = signal('');
 	protected readonly cardConfirm = signal('');
+	/** The question open over the page: turn origin pulls on again, or roll back. */
+	protected readonly confirming = signal<'fix' | 'rollback' | null>(null);
 	protected readonly pinLength = PIN_LENGTH;
 	protected allReachable(checks: { ok: boolean | null }[]): boolean {
 		return checks.every((c) => c.ok === true);
@@ -945,6 +945,13 @@ export class ServerDeployScreen {
 		if (!d.run || d.run.conclusion !== 'success') return null;
 		const from = Date.parse(d.run.createdAt) - 60_000;
 		return d.tags.find((t) => Date.parse(t.at) >= from)?.name ?? null;
+	}
+	/** Opens the PIN question for turning origin pulls on again or rolling back. */
+	protected ask(what: 'fix' | 'rollback'): void {
+		this.message.set('');
+		this.cardPin.set('');
+		this.cardConfirm.set('');
+		this.confirming.set(what);
 	}
 	protected async fixOriginPulls(): Promise<void> {
 		await this.act(async () => {
@@ -1064,13 +1071,37 @@ export class ServerDeployScreen {
 		const rows = this.lane().filter((r) => r.cls !== 'skip');
 		return rows.length ? Math.round((100 * rows.filter((r) => r.cls === 'ok').length) / rows.length) : 0;
 	});
-	protected readonly colour = computed(() =>
-		this.title() === 'Failed' || this.title() === 'Cancelled'
-			? '#ff5d5d'
-			: this.title() === 'Live'
-				? '#5dffa8'
-				: '#5ed6ff',
-	);
+	/** The release ring's colour, in the kit's own: violet before any run, then by the run's state. */
+	protected readonly colour = computed(() => {
+		const t = this.title();
+		if (!this.run()) return '#9b7bff';
+		if (t === 'Failed' || t === 'Cancelled') return '#ff4f6d';
+		if (t === 'Live') return '#5dffa8';
+		return t === 'Waiting for you' ? '#ffb547' : '#5ed6ff';
+	});
+	/** The release state's chip: muted before any run, green live, red failed, amber waiting, cyan moving. */
+	protected readonly titleTone = computed((): Tone => {
+		const t = this.title();
+		if (!this.run()) return 'm';
+		if (t === 'Failed' || t === 'Cancelled') return 'r';
+		if (t === 'Live') return 'g';
+		return t === 'Waiting for you' ? 'a' : 'c';
+	});
+	/** The ring's arc: its share of the circle (r 19), as the approved frames draw it. */
+	protected readonly ringDash = computed(() => {
+		const c = 2 * Math.PI * 19;
+		return `${((c * this.progress()) / 100).toFixed(1)} ${c.toFixed(1)}`;
+	});
+	protected readonly runLine = computed(() => {
+		const r = this.run();
+		return r ? `${r.branch} · ${r.commit}` : 'no run yet';
+	});
+	/** The release card on the phone: its percent, its run and its state, a line each. */
+	protected readonly releaseLines = computed(() => [
+		`${this.progress()}%`,
+		this.runLine(),
+		this.title().toUpperCase(),
+	]);
 	/** Finished and running steps of the run, newest first. */
 	protected readonly events = computed(() => {
 		const run = this.run();
@@ -1105,6 +1136,192 @@ export class ServerDeployScreen {
 		return out.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 60);
 	});
 	protected readonly pinReady = computed(() => this.pin().length === PIN_LENGTH);
+	protected readonly startLabel = computed(() =>
+		this.rotateIds().length ? 'Deploy and rotate' : 'Start the deploy',
+	);
+
+	/** An event line in the kit's log: a failure on red, a step still running on amber, a job line muted. */
+	protected logClass(level: string): string {
+		return level === 'err' ? 'e' : level === 'note' ? 'w' : level === 'dim' ? 'm' : '';
+	}
+	/** A pipeline row's number box: ✓ done, ! failed, its number while running, – skipped, • still to come. */
+	protected laneMark(cls: string, i: number): string {
+		return cls === 'ok' ? '✓' : cls === 'red' ? '!' : cls === 'run' ? String(i + 1) : cls === 'skip' ? '–' : '•';
+	}
+	protected laneStyle(cls: string): string {
+		return LANE_STYLE[cls] ?? WAIT_STYLE;
+	}
+	protected laneTone(cls: string): Tone | null {
+		return LANE_TONE[cls] ?? null;
+	}
+	/** A pipeline row's chip on the phone: done, running, skipped, or why it failed. */
+	protected laneWord(s: { cls: string; time: string }): string {
+		return s.cls === 'ok' ? 'done' : s.cls === 'run' ? 'running' : s.cls === 'skip' ? 'skipped' : s.time;
+	}
+	/** The systems card, as the approved frame draws it: environment and branch, then commit and start. */
+	protected systems(d: ServerDeployView): [string, string][] {
+		return [
+			[`GitHub environment ${d.target}`, `Branch ${d.branch ?? '—'}`],
+			[`Commit ${d.run?.commit ?? '—'}`, `Started ${d.run ? when(d.run.createdAt) : '—'}`],
+		];
+	}
+
+	/** The setup the GitHub environment still needs, as the frame's amber banner. */
+	protected readonly gapBlocks = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (a?.state !== 'ok') return [];
+		const gaps = setupGaps(a.data);
+		if (!gaps.length) return [];
+		return [
+			{
+				k: 'banner',
+				tone: 'a',
+				t: `Before the first deploy to ${a.data.target}, set up its GitHub environment. ${gaps.join(' ')} The server itself comes from pnpm server:create and the steps in docker/production/README.md, "A new server".`,
+			},
+		];
+	});
+	/** Why there is nothing to show: GitHub not connected or refusing, or the console API down. */
+	protected readonly stateBlocks = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (!a || a.state === 'ok') return [{ k: 'banner', tone: 'r', t: 'The console API is not answering.' }];
+		const message = 'message' in a ? a.message : '';
+		return [
+			{
+				k: 'banner',
+				tone: a.state === 'error' ? 'r' : a.state === 'not-connected' ? 'a' : 'c',
+				t: `${a.state === 'error' ? 'GitHub answered with an error.' : 'No server deploy here yet.'} ${message}`,
+			},
+		];
+	});
+	/** After a finished run: reachable (and the tag it recorded), or each check with the fix and rollback. */
+	protected readonly reachBlocks = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		const rc = this.reach.data();
+		if (a?.state !== 'ok' || a.data.run?.status !== 'completed' || !rc) return [];
+		if (this.allReachable(rc.checks)) {
+			const tag = this.recordedTag(a.data);
+			return [
+				{ k: 'banner', tone: 'g', t: `Through Cloudflare: reachable · ${rc.checks.length} checks passed.` },
+				...(tag
+					? [
+							{
+								k: 'banner' as const,
+								tone: 'c' as const,
+								t: `Recorded: tag ${tag} · the version Rollback can return to.`,
+							},
+						]
+					: []),
+			];
+		}
+		const buttons: KitButton[] = [];
+		if (this.hasFix(rc.checks))
+			buttons.push({ t: 'Turn origin pulls on again', primary: true, run: () => this.ask('fix') });
+		buttons.push(
+			{ t: 'Roll back', tone: 'd', disabled: this.running(), run: () => this.ask('rollback') },
+			{ t: 'Check again', disabled: this.reach.isFetching(), run: () => void this.reach.refetch() },
+		);
+		return [
+			{
+				k: 'card',
+				title: 'Through Cloudflare · not reachable',
+				icon: 'tabler/cloud',
+				items: [
+					{
+						k: 'table',
+						head: ['Check', 'Result', 'Detail'],
+						rows: rc.checks.map((c) => ({
+							id: c.key,
+							cells: [
+								{ t: c.label },
+								c.ok === true
+									? { t: 'passed', pill: 'g' as const }
+									: c.ok === false
+										? { t: 'failed', pill: 'r' as const }
+										: { t: 'not checked', pill: 'a' as const },
+								{ t: c.detail },
+							],
+						})),
+					},
+					{ k: 'note', t: 'Both ask for the PIN.' },
+				],
+				buttons,
+			},
+		];
+	});
+	/** Two banners side by side, as before the redesign; a card or one banner takes the width. */
+	protected readonly reachPair = computed(() => this.reachBlocks().filter((b) => b.k === 'banner').length === 2);
+	/** The recent deploys of this environment, newest first, each opening its run on GitHub. */
+	protected readonly recentBlocks = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (a?.state !== 'ok') return [];
+		const d = a.data;
+		return [
+			{
+				k: 'card',
+				title: 'Recent deploys',
+				icon: 'tabler/history',
+				items: [
+					{
+						k: 'table',
+						head: ['Commit', 'Started', 'State', ''],
+						empty: `No deploy to ${d.target} yet.`,
+						rows: this.runs(d).map((r) => ({
+							id: String(r.id),
+							cells: [
+								{ t: r.commit },
+								{ t: when(r.createdAt) },
+								{
+									t: r.status === 'completed' ? (r.conclusion ?? 'done') : r.status.replace('_', ' '),
+									pill:
+										r.status !== 'completed'
+											? ('c' as const)
+											: r.conclusion === 'success'
+												? ('g' as const)
+												: r.conclusion === 'failure'
+													? ('r' as const)
+													: ('m' as const),
+								},
+								{ t: 'Open', href: r.url },
+							],
+						})),
+						// The phone's list rows have no link of their own: a tap opens the run on GitHub.
+						open: (row) => this.openRun(d, row.id),
+					},
+				],
+			},
+		];
+	});
+
+	constructor() {
+		// The approved frames repeat the deploy form's main button by the title.
+		usePageActions(() => {
+			const a = this.view.data();
+			if (a?.state !== 'ok') return [];
+			if (a.data.run?.waiting.length)
+				return [
+					{
+						t: 'Approve the deploy',
+						primary: true,
+						disabled: !this.pinReady() || this.busy(),
+						run: () => void this.review(true),
+					},
+				];
+			return [
+				{
+					t: this.startLabel(),
+					primary: true,
+					disabled: !this.pinReady() || this.busy() || this.running() || this.needsConfirm(),
+					run: () => void this.start(new Event('submit')),
+				},
+			];
+		});
+	}
+
+	/** Opens a deploy run on GitHub in a new tab. */
+	protected openRun(d: ServerDeployView, id: string): void {
+		const run = this.runs(d).find((r) => String(r.id) === id);
+		if (run) window.open(run.url, '_blank', 'noopener');
+	}
 
 	protected runs(d: ServerDeployView) {
 		return [...(d.run ? [d.run] : []), ...d.recent];
@@ -1152,12 +1369,13 @@ export class ServerDeployScreen {
 		try {
 			await call();
 			this.message.set(done);
+			this.confirming.set(null);
 			setTimeout(() => void this.view.refetch(), 3000);
 		} catch (err) {
 			this.message.set((err as Error).message);
 		} finally {
 			this.busy.set(false);
-			this.pins()?.clear();
+			for (const p of this.pins()) p.clear();
 		}
 	}
 }

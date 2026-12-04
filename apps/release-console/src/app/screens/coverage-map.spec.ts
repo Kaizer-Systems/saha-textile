@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CoverageMap } from './coverage-map';
 
@@ -24,81 +24,103 @@ const ROOT: CoverageNode = {
 	],
 };
 
-/** The browser's resize watcher, as a test can drive it. */
-class Watcher {
-	static last: Watcher | null = null;
-	readonly disconnect = vi.fn();
-	constructor(readonly call: () => void) {
-		Watcher.last = this;
-	}
-	observe(): void {}
-}
-
-function render(focusPath = '') {
-	vi.stubGlobal('ResizeObserver', Watcher);
+function render(at = '', root: CoverageNode = ROOT) {
 	const fixture = TestBed.createComponent(CoverageMap);
-	fixture.componentRef.setInput('root', ROOT);
-	fixture.componentRef.setInput('focusPath', focusPath);
+	fixture.componentRef.setInput('focusPath', at);
+	fixture.componentRef.setInput('root', root);
 	fixture.detectChanges();
+	const host = { focus: vi.fn(), open: vi.fn() };
+	fixture.componentInstance.focus.subscribe(host.focus);
+	fixture.componentInstance.open.subscribe(host.open);
 	const el = fixture.nativeElement as HTMLElement;
-	const area = el.querySelector<HTMLElement>('.rc-cov-map') as HTMLElement;
-	Object.defineProperty(area, 'clientWidth', { value: 600, configurable: true });
-	Object.defineProperty(area, 'clientHeight', { value: 400, configurable: true });
-	Watcher.last?.call();
-	fixture.detectChanges();
-	return { fixture, el, c: fixture.componentInstance };
+	const groups = () =>
+		[...el.querySelectorAll('.xhexg')].map((g) => [
+			g.querySelector('b')?.textContent?.trim(),
+			[...g.querySelectorAll('g')].map((c) => [
+				c.querySelector('text')?.textContent?.trim(),
+				c.querySelector('title')?.textContent,
+			]),
+		]);
+	const gaps = () => [...el.querySelectorAll<HTMLElement>('.xp .xm[role="button"]')];
+	return { fixture, el, host, groups, gaps };
 }
 
 describe('the map', () => {
-	afterEach(() => vi.unstubAllGlobals());
-
-	it('draws a folder’s measured contents as boxes sized by code, coloured by coverage', () => {
-		const { el } = render();
-		const boxes = [...el.querySelectorAll<HTMLButtonElement>('.rc-cov-map > .rc-cov-box')];
-		expect(boxes.map((b) => [b.title, [...b.classList].sort().join(' ')])).toEqual([
-			['apps · 62.5% of 80 statements', 'rc-cov-box red'],
-			['tiny.ts · 100% of 10 statements', 'ok rc-cov-box'],
+	it('draws the R2 honeycomb: each folder’s contents as a group, coloured by the lines not yet covered', () => {
+		const { el, groups } = render();
+		expect(groups()).toEqual([
+			[
+				'apps',
+				[
+					['admin', 'apps/admin · 66.6% of 60 lines covered'],
+					['b', 'apps/b.ts · 50.0% of 20 lines covered'],
+				],
+			],
+			['saha-textile', [['tiny', 'tiny.ts · 100% of 10 lines covered']]],
 		]);
-		expect(boxes[0]?.querySelector('b')?.textContent).toBe('apps');
-		expect(boxes[0]?.querySelectorAll('.rc-cov-box').length).toBe(2);
-		expect(el.querySelector('b')?.textContent).toBe('saha-textile');
+		const xh = el.querySelector('.xp .xh') as HTMLElement;
+		expect([...xh.children].map((c) => c.textContent?.trim()).filter(Boolean)).toEqual([
+			'saha-textile',
+			'colour = lines not yet covered',
+		]);
 	});
 
-	it('goes inside a folder box, opens a file box, and walks back along the trail', () => {
-		const { el, c, fixture } = render('apps');
-		const focus = vi.fn();
-		const open = vi.fn();
-		c.focus.subscribe(focus);
-		c.open.subscribe(open);
-		const boxes = [...el.querySelectorAll<HTMLButtonElement>('.rc-cov-map > .rc-cov-box')];
-		expect(boxes.map((b) => b.title.split(' ·')[0])).toEqual(['apps/admin', 'apps/b.ts']);
-		boxes[0]?.click();
-		boxes[1]?.click();
-		expect(focus).toHaveBeenCalledWith('apps/admin');
-		expect(open).toHaveBeenCalledWith('apps/b.ts');
-		el.querySelector<HTMLButtonElement>('.rc-row .rc-btn')?.click();
-		expect(focus).toHaveBeenLastCalledWith('');
-		fixture.destroy();
-		expect(Watcher.last?.disconnect).toHaveBeenCalled();
+	it('lists the biggest gaps as the picture’s bars, the biggest amber', () => {
+		const { el, gaps } = render();
+		expect(gaps().map((g) => g.textContent?.trim())).toEqual(['apps/b.ts · 50% uncovered', 'apps/admin · 33.4%']);
+		const meters = [...el.querySelectorAll<HTMLElement>('.xmeter')];
+		expect(
+			meters.map((m) => [m.classList.contains('a'), (m.firstElementChild as HTMLElement).style.width]),
+		).toEqual([
+			[true, '50%'],
+			[false, '33.4%'],
+		]);
 	});
 
-	it('shows the whole codebase for a folder that is gone, and says when a folder has nothing measured', () => {
+	it('goes inside a folder cell, opens a file cell, and walks back along the trail', () => {
+		const { el, host, fixture, gaps } = render('apps');
+		const hex = el.querySelector('rc-k-hex') as HTMLElement;
+		const polygons = [...hex.querySelectorAll('polygon')];
+		polygons[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(host.open).toHaveBeenCalledWith('apps/admin/a.ts');
+		polygons[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(host.open).toHaveBeenLastCalledWith('apps/b.ts');
+		// a press between the cells or on a group's name picks nothing
+		hex.querySelector('.xhexg b')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(host.open).toHaveBeenCalledTimes(2);
+		expect(host.focus).not.toHaveBeenCalled();
+		// the gaps open what they name, by press or by Enter
+		expect(gaps().map((g) => g.textContent?.trim())).toEqual([
+			'apps/b.ts · 50% uncovered',
+			'apps/admin/a.ts · 33.4%',
+		]);
+		gaps()[1]?.click();
+		expect(host.open).toHaveBeenLastCalledWith('apps/admin/a.ts');
+		const trail = el.querySelector<HTMLElement>('.xh [role="button"]') as HTMLElement;
+		expect(trail.textContent?.trim()).toBe('saha-textile');
+		trail.click();
+		expect(host.focus).toHaveBeenLastCalledWith('');
+		trail.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		expect(host.focus).toHaveBeenCalledTimes(2);
+		fixture.componentRef.setInput('focusPath', '');
+		fixture.detectChanges();
+		el.querySelector('rc-k-hex polygon')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+		expect(host.focus).toHaveBeenLastCalledWith('apps/admin');
+		gaps()[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		expect(host.focus).toHaveBeenLastCalledWith('apps/admin');
+	});
+
+	it('shows the whole codebase for a folder that is gone, and says when a folder has nothing measured or no gaps', () => {
 		const gone = render('apps/nowhere');
-		expect(gone.el.querySelectorAll('.rc-cov-map > .rc-cov-box').length).toBe(2);
-		TestBed.resetTestingModule();
-		const small = render('apps/admin');
-		expect(small.el.querySelector('.rc-cov-box b')?.textContent).toBe('a.ts');
+		expect(gone.groups().map((g) => g[0])).toEqual(['apps', 'saha-textile']);
 		TestBed.resetTestingModule();
 		// a trail that ends at a file shows nothing inside it
 		const file = render('tiny.ts');
 		expect(file.el.textContent).toContain('Nothing in this folder has code the tests run.');
+		expect(file.el.textContent).toContain('No gaps here: every line the tests can run ran.');
+		expect(file.el.querySelector('rc-k-hex')).toBeNull();
 		TestBed.resetTestingModule();
-		vi.stubGlobal('ResizeObserver', Watcher);
-		const fixture = TestBed.createComponent(CoverageMap);
-		fixture.componentRef.setInput('root', { n: 'r', c: null, k: [{ n: 'README.md', c: null }] });
-		fixture.detectChanges();
-		expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-			'Nothing in this folder has code the tests run.',
-		);
+		const bare = render('', { n: 'r', c: null, k: [{ n: 'README.md', c: null }] });
+		expect(bare.el.textContent).toContain('Nothing in this folder has code the tests run.');
 	});
 });

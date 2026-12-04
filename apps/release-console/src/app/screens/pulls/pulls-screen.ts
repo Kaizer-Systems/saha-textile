@@ -10,8 +10,8 @@ import { PullPage } from './pull-page';
 import { checksSaid, reviewSaid } from './pull-view';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { type KitBlock, KitBlocks, type KitRow, toneOf } from '../../kit/blocks';
 import { when } from '../../pages/format-time';
-import { VendorLogo } from '../../shared/vendor-logo';
 import { injectDefaultBranch } from '../env-tag-dialog';
 import { VendorState } from '../vendor-screens';
 
@@ -21,7 +21,8 @@ import { VendorState } from '../vendor-screens';
  */
 @Component({
 	selector: 'rc-pulls-screen',
-	imports: [VendorState, VendorLogo, PullPage],
+	imports: [VendorState, KitBlocks, PullPage],
+	host: { style: 'display: contents' },
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
 		@if (pr(); as n) {
@@ -33,108 +34,10 @@ import { VendorState } from '../vendor-screens';
 				[pending]="q.isPending()"
 				[failed]="q.isError()"
 			>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-vendor-logo
-								vendor="github"
-								[named]="false"
-								[size]="14"
-							/>
-							{{ state() === 'open' ? 'Open' : 'Closed and merged' }} pull requests ·
-							{{ rows().length }} · read
-							{{ when(readAt()) }}
-						</span>
-						<select
-							class="rc-select"
-							aria-label="Which pull requests"
-							(change)="show($any($event.target).value)"
-						>
-							<option
-								value="open"
-								[selected]="state() === 'open'"
-							>
-								Open
-							</option>
-							<option
-								value="closed"
-								[selected]="state() === 'closed'"
-							>
-								Closed and merged
-							</option>
-						</select>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>#</th>
-									<th>Title</th>
-									<th>Checks</th>
-									<th>Review</th>
-									<th>Branch</th>
-									<th>Updated</th>
-									<th>Environment</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (p of rows(); track p.number) {
-									@let c = checks(p.checks);
-									@let r = review(p.review);
-									<tr
-										tabindex="0"
-										class="row"
-										[title]="'Open #' + p.number"
-										(click)="open(p.number)"
-										(keydown.enter)="open(p.number)"
-									>
-										<td class="rc-mono">{{ p.number }}</td>
-										<td>
-											<b>{{ p.title }}</b>
-											@if (p.draft) {
-												<span class="rc-pill muted">draft</span>
-											}
-											@if (p.state !== 'open') {
-												<span [class]="'rc-pill ' + (p.state === 'merged' ? 'cy' : 'muted')">
-													{{ p.state }}
-												</span>
-											}
-											<br />
-											<span class="rc-mono muted">
-												{{ p.author }} · {{ count(p.commits) }}
-												{{ p.commits === 1 ? 'commit' : 'commits' }} ·
-												<span class="ok">+{{ count(p.additions) }}</span>
-												<span class="red">&nbsp;−{{ count(p.deletions) }}</span>
-											</span>
-										</td>
-										<td>
-											<span [class]="c.tone">
-												<span [class]="'rc-dot ' + c.tone"></span>
-												{{ c.text }}
-											</span>
-										</td>
-										<td>
-											<span [class]="'rc-pill ' + r.tone">{{ r.text }}</span>
-										</td>
-										<td class="rc-mono">{{ p.branch }} → {{ p.base }}</td>
-										<td class="rc-mono">{{ when(p.updatedAt) }}</td>
-										<td>{{ envOfBranch(p.base) }}</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="7">
-											{{
-												state() === 'open'
-													? 'No open pull requests.'
-													: 'No closed or merged pull requests.'
-											}}
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
+				<rc-k-blocks
+					icon="tabler/git-pull-request"
+					[blocks]="blocks()"
+				/>
 			</rc-vendor-state>
 		}
 	`,
@@ -178,6 +81,54 @@ export class PullsScreen {
 	readonly readAt = computed(() => {
 		const a = this.q.data();
 		return a?.state === 'ok' ? a.readAt : null;
+	});
+
+	/** The list in the approved frame: one card, its table, and chips that switch open and closed. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const open = this.state() === 'open';
+		const rows: KitRow[] = this.rows().map((p) => {
+			const c = this.checks(p.checks);
+			const r = this.review(p.review);
+			const flags = [p.draft ? 'draft' : '', p.state === 'open' ? '' : p.state].filter(Boolean).join(' · ');
+			const commits = `${this.count(p.commits)} ${p.commits === 1 ? 'commit' : 'commits'}`;
+			return {
+				id: String(p.number),
+				cells: [
+					{ t: String(p.number) },
+					{
+						t: `${p.title}${flags ? ` (${flags})` : ''} ${p.author} · ${commits} · +${this.count(p.additions)} −${this.count(p.deletions)}`,
+					},
+					{ t: c.text, pill: toneOf(c.tone) },
+					{ t: r.text, pill: toneOf(r.tone) },
+					{ t: `${p.branch} → ${p.base}` },
+					{ t: when(p.updatedAt) },
+					{ t: this.envOfBranch(p.base) },
+				],
+			};
+		});
+		return [
+			{
+				k: 'card',
+				title: `${open ? 'Open' : 'Closed and merged'} pull requests · ${rows.length} · read ${when(this.readAt())}`,
+				chips: [
+					{ t: 'open', tone: open ? 'c' : 'm', run: () => this.show('open') },
+					{ t: 'closed and merged', tone: open ? 'm' : 'c', run: () => this.show('closed') },
+				],
+				items: rows.length
+					? [
+							{
+								k: 'table',
+								head: ['#', 'Title', 'Checks', 'Review', 'Branch', 'Updated', 'Environment'],
+								rows,
+								open: (row) => this.open(Number(row.id)),
+							},
+						]
+					: [],
+				empty: rows.length
+					? undefined
+					: { title: open ? 'No open pull requests.' : 'No closed or merged pull requests.' },
+			},
+		];
 	});
 
 	/** A row opens its pull request's own page (owner, 24 Nov: "it should be clickable"). */

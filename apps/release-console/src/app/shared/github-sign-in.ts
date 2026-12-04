@@ -11,8 +11,9 @@ import {
 	viewChild,
 } from '@angular/core';
 
-import { BrandLogo, Icon } from './icons';
 import { ConsoleApi } from '../data/console-api';
+import { KitDialog } from '../kit/dialog';
+import { KitIconDirective } from '../kit/ic';
 
 import type { Job } from '@saha-textile/release-console-contracts';
 
@@ -60,6 +61,10 @@ export function lineClass(text: string): string {
 	return '';
 }
 
+/** A line's colour in the kit's log: step titles cyan, done green, failed and notices amber, skipped muted. */
+const LINE_TONE: Record<string, string> = { i: 'k1', p: 'k4', w: 'lv-w', d: 'lv-i' };
+export const lineTone = (text: string): string => LINE_TONE[lineClass(text)] ?? '';
+
 /**
  * The GitHub Connect terminal (owner, 20 Nov; brief QhMFJFyn5Gq1sosZ1AaTQG): a popup that opens on
  * every Connect ("let the terminal pop-up always be there") and runs the console's Connect steps by
@@ -72,187 +77,216 @@ export function lineClass(text: string): string {
  */
 @Component({
 	selector: 'rc-github-sign-in',
-	imports: [BrandLogo, Icon],
+	imports: [KitDialog, KitIconDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { '(document:keydown)': 'key($event)' },
 	template: `
-		<div class="rc-modal-back">
+		<rc-k-dialog
+			title="Connect to GitHub"
+			[width]="640"
+			(closed)="close()"
+		>
 			<div
-				class="rc-modal"
-				role="dialog"
-				aria-label="Connect to GitHub"
+				#term
+				class="xlog"
+				aria-live="polite"
+				style="max-height: 320px; overflow-y: auto; -webkit-mask-image: none; mask-image: none"
 			>
-				<div class="rc-row between">
-					<h3 class="rc-h">
-						<rc-brand-logo
-							name="logos/github-icon"
-							[size]="16"
-							label="Connect to GitHub"
-						/>
-					</h3>
+				<div style="white-space: normal">
+					<span class="k1">$</span>
+					release-console connect github {{ repository() }}
+				</div>
+				@for (l of shown(); track l.seq) {
+					<div
+						style="white-space: normal"
+						[class]="tone(l.text)"
+					>
+						{{ l.text }}
+					</div>
+				}
+				@if (starting()) {
+					<div
+						class="lv-i"
+						style="white-space: normal"
+					>
+						Asking the console's helper…
+					</div>
+				}
+				@if (ask(); as q) {
+					<div style="white-space: normal">{{ q.question }}</div>
+				} @else if (job()?.status === 'running' && !pasting()) {
+					<div
+						class="lv-i"
+						style="white-space: normal"
+					>
+						Working…
+					</div>
+				}
+				@if (passed()) {
+					<div
+						class="k1"
+						style="white-space: normal"
+					>
+						{{ outcome() }}
+					</div>
+					@if (asking()) {
+						<div style="white-space: normal">Close the terminal? [Y/n]</div>
+					} @else {
+						<div
+							class="lv-i"
+							style="white-space: normal"
+						>
+							Kept open. Close it with Close or Esc.
+						</div>
+					}
+				}
+			</div>
+			@if (ask()) {
+				<div
+					class="row"
+					style="justify-content: flex-end; flex-wrap: wrap"
+				>
 					<button
 						type="button"
-						class="rc-btn ghost"
-						(click)="close()"
+						class="btn"
+						(click)="answer(false)"
 					>
-						<rc-icon name="tabler/x" />
-						Close
+						N · continue as is
+					</button>
+					<button
+						type="button"
+						class="btn p"
+						(click)="answer(true)"
+					>
+						Y · update
 					</button>
 				</div>
-				<div
-					#term
-					class="rc-term"
-					aria-live="polite"
-				>
-					<div>
-						<span class="p">$</span>
-						release-console connect github {{ repository() }}
-					</div>
-					@for (l of shown(); track l.seq) {
-						<div [class]="lineClass(l.text)">{{ l.text }}</div>
-					}
-					@if (starting()) {
-						<div class="d">Asking the console's helper…</div>
-					}
-					@if (ask(); as q) {
-						<div>
-							{{ q.question }}
-							<span class="cur"></span>
-						</div>
-					} @else if (job()?.status === 'running' && !pasting()) {
-						<div class="d">
-							Working…
-							<span class="cur"></span>
-						</div>
-					}
-					@if (passed()) {
-						<div class="i">{{ outcome() }}</div>
-						@if (asking()) {
-							<div>
-								Close the terminal? [Y/n]
-								<span class="cur"></span>
-							</div>
-						} @else {
-							<div class="d">Kept open. Close it with Close or Esc.</div>
-						}
-					}
-				</div>
-				@if (ask(); as q) {
-					<div class="rc-row end">
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="answer(false)"
-						>
-							N · continue as is
-						</button>
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="answer(true)"
-						>
-							Y · update
-						</button>
-					</div>
-				}
-				@if (code(); as c) {
-					@if (job()?.status === 'running' && !pasting()) {
-						<div class="rc-row">
-							<span class="rc-note">One-time code</span>
-							<button
-								type="button"
-								class="rc-chip"
-								[attr.data-tip]="copied() ? 'Copied' : 'Click to copy'"
-								(click)="copy(c)"
-							>
-								{{ c }}
-							</button>
-							<a
-								class="rc-btn"
-								[href]="devicePage"
-								target="_blank"
-								rel="noopener"
-							>
-								<rc-icon name="tabler/external-link" />
-								Open github.com/login/device
-							</a>
-						</div>
-					}
-				}
-				@if (pasting() && !passed()) {
-					<form
-						class="rc-form"
-						(submit)="useToken($event, tokenBox)"
+			}
+			@if (code(); as c) {
+				@if (job()?.status === 'running' && !pasting()) {
+					<div
+						class="row"
+						style="flex-wrap: wrap"
 					>
-						<label>
-							Token
-							<div class="rc-msearch">
-								<input
-									#tokenBox
-									type="password"
-									autocomplete="off"
-									spellcheck="false"
-									aria-label="GitHub token"
-									placeholder="github_pat_… or ghp_…"
-								/>
-							</div>
-						</label>
-						<p class="rc-note">
-							It goes straight to gh on the console's machine and is kept nowhere else. It needs the repo
-							and read:org scopes.
-						</p>
-						<div class="rc-row end">
-							<button
-								type="submit"
-								class="rc-btn primary"
-								[disabled]="busy()"
-							>
-								{{ busy() ? 'Signing in…' : 'Sign in with this token' }}
-							</button>
-						</div>
-					</form>
+						<span class="lbl">One-time code</span>
+						<button
+							type="button"
+							class="chipg c"
+							[attr.data-tip]="copied() ? 'Copied' : 'Click to copy'"
+							(click)="copy(c)"
+						>
+							{{ c }}
+						</button>
+						<a
+							class="btn"
+							target="_blank"
+							rel="noopener"
+							[href]="devicePage"
+						>
+							<i
+								class="ic s"
+								rcIc="tabler/external-link"
+							></i>
+							Open github.com/login/device
+						</a>
+					</div>
 				}
-				@if (message()) {
-					<p class="rc-note red">{{ message() }}</p>
-				}
-				<div class="rc-row end">
-					@if (passed() && asking()) {
+			}
+			@if (pasting() && !passed()) {
+				<form
+					style="display: contents"
+					(submit)="useToken($event, tokenBox)"
+				>
+					<div class="fld">
+						<label for="rc-github-token">Token</label>
+						<input
+							#tokenBox
+							id="rc-github-token"
+							class="in"
+							type="password"
+							autocomplete="off"
+							spellcheck="false"
+							aria-label="GitHub token"
+							placeholder="github_pat_… or ghp_…"
+						/>
+					</div>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						It goes straight to gh on the console's machine and is kept nowhere else. It needs the repo and
+						read:org scopes.
+					</div>
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="keep()"
+							type="submit"
+							class="btn p"
+							[disabled]="busy()"
 						>
-							N · keep it open
+							{{ busy() ? 'Signing in…' : 'Sign in with this token' }}
 						</button>
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="close()"
-						>
-							Y · close
-						</button>
-					}
-					@if (!passed() && !pasting() && (code() || ended())) {
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="pasteInstead()"
-						>
-							Paste a token instead
-						</button>
-					}
-					@if (!passed() && (ended() || message())) {
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="start()"
-						>
-							Try again
-						</button>
-					}
+					</div>
+				</form>
+			}
+			@if (message(); as m) {
+				<div
+					class="t tr"
+					style="font-size: 13px"
+					role="alert"
+				>
+					{{ m }}
 				</div>
+			}
+			<div
+				class="row"
+				style="justify-content: flex-end; flex-wrap: wrap"
+			>
+				<button
+					type="button"
+					class="btn"
+					(click)="close()"
+				>
+					Close
+				</button>
+				@if (passed() && asking()) {
+					<button
+						type="button"
+						class="btn"
+						(click)="keep()"
+					>
+						N · keep it open
+					</button>
+					<button
+						type="button"
+						class="btn p"
+						(click)="close()"
+					>
+						Y · close
+					</button>
+				}
+				@if (!passed() && !pasting() && (code() || ended())) {
+					<button
+						type="button"
+						class="btn"
+						(click)="pasteInstead()"
+					>
+						Paste a token instead
+					</button>
+				}
+				@if (!passed() && (ended() || message())) {
+					<button
+						type="button"
+						class="btn p"
+						(click)="start()"
+					>
+						Try again
+					</button>
+				}
 			</div>
-		</div>
+		</rc-k-dialog>
 	`,
 })
 export class GithubSignIn {
@@ -265,7 +299,7 @@ export class GithubSignIn {
 	/** The popup closed: `true` when GitHub is connected, `false` when it was closed before that. */
 	readonly closed = output<boolean>();
 	protected readonly devicePage = DEVICE_PAGE;
-	protected readonly lineClass = lineClass;
+	protected readonly tone = lineTone;
 	protected readonly job = signal<Job | null>(null);
 	protected readonly lines = signal<Line[]>([]);
 	protected readonly starting = signal(false);
@@ -296,6 +330,7 @@ export class GithubSignIn {
 		return s === 'failed' || s === 'stopped';
 	});
 	private timer: ReturnType<typeof setTimeout> | null = null;
+	private ending = false;
 
 	constructor() {
 		// Leaving the page also ends a sign-in still waiting on github.com.
@@ -410,6 +445,9 @@ export class GithubSignIn {
 
 	/** Closes the popup; going away stops a sign-in still waiting on github.com (see the constructor). */
 	protected close(): void {
+		// Esc reaches both the dialog and this page's own keys: the page behind hears it once.
+		if (this.ending) return;
+		this.ending = true;
 		this.closed.emit(this.passed());
 	}
 

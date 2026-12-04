@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
 
 /**
@@ -15,125 +16,17 @@ import { Loading } from '../shared/loading';
  */
 @Component({
 	selector: 'rc-db-monitor',
-	imports: [Loading],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@if (view.data(); as d) {
-			@if ('error' in d) {
-				<div class="rc-banner amber small">
-					<span class="rc-dot amber"></span>
-					<div>
-						<b>{{ d.error }}</b>
-						Set /infrastructure/mongo-monitor-password for {{ envLabel() }} (Run › Secrets › Rotate,
-						Database monitor password), then Live deploy's Deploy and rotate.
-					</div>
-				</div>
-			} @else {
-				<div class="rc-g4">
-					<div class="rc-stat">
-						<small>Up</small>
-						<b>{{ days(d.uptimeSeconds) }}</b>
-					</div>
-					<div class="rc-stat">
-						<small>Data · storage</small>
-						<b>{{ size(d.dataBytes) }}</b>
-						<small>{{ size(d.storageBytes) }} on disk</small>
-					</div>
-					<div class="rc-stat">
-						<small>Indexes</small>
-						<b>{{ size(d.indexBytes) }}</b>
-						<small>{{ d.collections }} collections</small>
-					</div>
-					<div class="rc-stat">
-						<small>Operations since start</small>
-						<b>{{ ops(d.opcounters) }}</b>
-					</div>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph"><span class="rc-label">Slow queries · values shown as ?</span></div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>When</th>
-									<th>Collection</th>
-									<th>Shape</th>
-									<th>ms</th>
-									<th>Read · returned</th>
-									<th>Plan</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (q of d.slowQueries; track $index) {
-									<tr>
-										<td class="rc-mono">{{ q.at }}</td>
-										<td class="rc-mono">{{ q.ns }}</td>
-										<td class="rc-mono">{{ q.op }} {{ q.shape }}</td>
-										<td class="rc-mono">{{ q.millis }}</td>
-										<td
-											class="rc-mono"
-											[class.amber]="q.examined > q.returned * 10 && q.examined > 100"
-										>
-											{{ q.examined }} · {{ q.returned }}
-										</td>
-										<td class="rc-mono">{{ q.plan }}</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="6">
-											No slow queries recorded: they appear once the profiler is on for the shop's
-											database.
-										</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph"><span class="rc-label">Index use since the database started</span></div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Collection</th>
-									<th>Index</th>
-									<th>Uses</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (i of d.indexes; track i.collection + i.index) {
-									<tr>
-										<td class="rc-mono">{{ i.collection }}</td>
-										<td class="rc-mono">{{ i.index }}</td>
-										<td
-											class="rc-mono"
-											[class.amber]="i.ops === 0"
-										>
-											{{ i.ops === 0 ? 'never used' : i.ops }}
-										</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="3">No index figures.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			}
-		} @else if (view.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>The database report could not be read.</b>
-					{{ view.error().message }}
-				</div>
-			</div>
-		} @else {
+		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the database report with the read-only monitor login…" />
 		}
+		<rc-k-blocks
+			icon="tabler/database-search"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class DbMonitorScreen {
@@ -168,4 +61,82 @@ export class DbMonitorScreen {
 			.reduce((a, b) => a + b, 0)
 			.toLocaleString('en-IN');
 	}
+	/** The database's figures, its slow queries and how often each index is used. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const d = this.view.data();
+		if (!d)
+			return this.view.isError()
+				? // A failed read always carries its error.
+					[
+						{
+							k: 'banner',
+							tone: 'r',
+							t: `The database report could not be read. ${(this.view.error() as Error).message}`,
+						},
+					]
+				: [];
+		if ('error' in d)
+			return [
+				{
+					k: 'banner',
+					tone: 'a',
+					t: `${d.error} Set /infrastructure/mongo-monitor-password for ${this.envLabel()} (Run › Secrets › Rotate, Database monitor password), then Live deploy's Deploy and rotate.`,
+				},
+			];
+		return [
+			{ k: 'stat', label: 'Up', value: this.days(d.uptimeSeconds) },
+			{ k: 'stat', label: 'Data · storage', value: this.size(d.dataBytes) },
+			{ k: 'stat', label: 'Indexes', value: this.size(d.indexBytes) },
+			{ k: 'stat', label: 'Operations since start', value: this.ops(d.opcounters) },
+			{
+				k: 'card',
+				title: 'Slow queries · values shown as ?',
+				icon: 'tabler/hourglass',
+				items: [
+					{
+						k: 'table',
+						head: ['When', 'Collection', 'Shape', 'ms', 'Read · returned', 'Plan'],
+						empty: "No slow queries recorded: they appear once the profiler is on for the shop's database.",
+						rows: d.slowQueries.map((q, i) => ({
+							id: String(i),
+							cells: [
+								{ t: q.at },
+								{ t: q.ns },
+								{ t: `${q.op} ${q.shape}` },
+								{ t: String(q.millis) },
+								{
+									t: `${q.examined} · ${q.returned}`,
+									pill: q.examined > q.returned * 10 && q.examined > 100 ? ('a' as const) : undefined,
+								},
+								{ t: q.plan },
+							],
+						})),
+					},
+				],
+			},
+			{
+				k: 'card',
+				title: 'Index use since the database started',
+				icon: 'tabler/list-search',
+				items: [
+					{
+						k: 'table',
+						head: ['Collection', 'Index', 'Uses'],
+						empty: 'No index figures.',
+						rows: d.indexes.map((i) => ({
+							id: i.collection + i.index,
+							cells: [
+								{ t: i.collection },
+								{ t: i.index },
+								{
+									t: i.ops === 0 ? 'never used' : String(i.ops),
+									pill: i.ops === 0 ? ('a' as const) : undefined,
+								},
+							],
+						})),
+					},
+				],
+			},
+		];
+	});
 }

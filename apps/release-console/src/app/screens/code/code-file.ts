@@ -18,286 +18,286 @@ import { save } from './code-home';
 import { CodeMarkdown } from './code-markdown';
 import { CodeNav } from './code-nav';
 import { CodeSwitcher } from './code-switcher';
-import { blameLines, checkMark, crumbsOf, fileLines, linesFragment, sizeSaid } from './code-view';
+import { CodeTree } from './code-tree';
+import {
+	CODE_BOX,
+	CODE_LINE,
+	CODE_NUM,
+	blameLines,
+	checkMark,
+	crumbsOf,
+	fileLines,
+	linesFragment,
+	sizeSaid,
+	toneText,
+} from './code-view';
 import { ConsoleApi } from '../../data/console-api';
+import { KitDialog } from '../../kit/dialog';
+import { KitIconDirective } from '../../kit/ic';
+import { KitBanner, KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
-import { Icon } from '../../shared/icons';
 import { Loading } from '../../shared/loading';
 import { fileRows } from '../pulls/pull-view';
 
 import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts';
 
 /**
- * A file on a ref (brief 7Hu1SuB3A8qiJzeDwvFZLR, C5–C6): the branch's tree on the left (the Coverage screen's), the
- * path with ⧉, the file's last commit and its History, then Code, Blame (custom C8) or a Markdown file's Preview, with
- * Raw, copy, Download, ✎ Edit and ⋯ (Delete, Copy permalink, View on GitHub). Line numbers mark lines in the address.
+ * A file on a ref (brief 7Hu1SuB3A8qiJzeDwvFZLR, C5–C6), in the kit: the branch's tree in its own card on the left
+ * (the Coverage screen's rows; on the phone behind Files ▾), the path with ⧉, the file's last commit and its History,
+ * then Code, Blame (custom C8) or a Markdown file's Preview as switch chips, the code in the kit's log look, with Raw,
+ * copy, Download, ✎ Edit and ⋯ (Delete, Copy permalink, View on GitHub). Line numbers mark lines in the address.
  */
 @Component({
 	selector: 'rc-code-file',
-	imports: [Icon, Loading, CodeSwitcher, CodeMarkdown, CodeChange],
+	imports: [
+		KitIconDirective,
+		KitPanel,
+		KitBanner,
+		KitDialog,
+		Loading,
+		CodeSwitcher,
+		CodeMarkdown,
+		CodeChange,
+		CodeTree,
+	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:keydown)': 'key($event)', '(document:click)': 'more.set(false)' },
+	host: { style: 'display: contents', '(document:keydown)': 'key($event)' },
 	template: `
-		<div class="rc-row between">
-			<span class="rc-row">
-				<button
-					type="button"
-					class="rc-btn ghost rc-pr-treebtn"
-					(click)="treeShown.set(!treeShown())"
+		<div
+			class="row"
+			style="flex-wrap: wrap"
+		>
+			<button
+				type="button"
+				class="btn"
+				[attr.aria-expanded]="treeShown()"
+				(click)="treeShown.set(!treeShown())"
+			>
+				Files ▾
+			</button>
+			<rc-code-switcher
+				[current]="ref()"
+				(picked)="nav.at($event, nav.path(), 'blob')"
+				(viewAll)="nav.open($event)"
+			/>
+			<span
+				class="mono"
+				style="font-size: 12px"
+			>
+				<a
+					class="tc"
+					href=""
+					(click)="$event.preventDefault(); nav.at(ref(), '', 'tree')"
 				>
-					Files ▾
-				</button>
-				<rc-code-switcher
-					[current]="ref()"
-					(picked)="nav.at($event, nav.path(), 'blob')"
-					(viewAll)="nav.open($event)"
-				/>
-				<span class="rc-mono">
-					<a
-						href=""
-						(click)="$event.preventDefault(); nav.at(ref(), '', 'tree')"
-					>
-						{{ info().name }}
-					</a>
-					@for (c of crumbs(); track c.path; let last = $last) {
-						/
-						@if (last) {
-							<b>{{ c.name }}</b>
-						} @else {
-							<a
-								href=""
-								(click)="$event.preventDefault(); nav.at(ref(), c.path, 'tree')"
-							>
-								{{ c.name }}
-							</a>
-						}
+					{{ info().name }}
+				</a>
+				@for (c of crumbs(); track c.path; let last = $last) {
+					/
+					@if (last) {
+						<b>{{ c.name }}</b>
+					} @else {
+						<a
+							class="tc"
+							href=""
+							(click)="$event.preventDefault(); nav.at(ref(), c.path, 'tree')"
+						>
+							{{ c.name }}
+						</a>
 					}
-				</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					aria-label="Copy the path"
-					[attr.data-tip]="copied() === 'path' ? 'Copied' : 'Copy the path'"
-					(click)="copy(nav.path(), 'path')"
-				>
-					<rc-icon name="tabler/copy" />
-				</button>
+				}
 			</span>
-			<span class="rc-msearch">
-				<input
-					readonly
-					aria-label="Go to file"
-					aria-haspopup="dialog"
-					aria-keyshortcuts="t"
-					placeholder="Go to file"
-					(click)="nav.finding.set(true)"
-					(keydown.enter)="nav.finding.set(true)"
-				/>
+			<button
+				type="button"
+				class="btn"
+				aria-label="Copy the path"
+				[title]="copied() === 'path' ? 'Copied' : 'Copy the path'"
+				(click)="copy(nav.path(), 'path')"
+			>
+				<i
+					class="ic s"
+					[rcIc]="copied() === 'path' ? 'tabler/check' : 'tabler/copy'"
+				></i>
+			</button>
+			<span class="grow"></span>
+			<span
+				class="srch"
+				role="button"
+				tabindex="0"
+				aria-label="Go to file"
+				aria-haspopup="dialog"
+				aria-keyshortcuts="t"
+				(click)="nav.finding.set(true)"
+				(keydown.enter)="nav.finding.set(true)"
+			>
+				<i
+					class="ic s mute"
+					rcIc="tabler/file-search"
+				></i>
+				Go to file
 				<kbd>t</kbd>
 			</span>
 		</div>
 		<div
-			class="rc-g-side rc-cov-split open rc-pr-split"
-			[class.tree-hidden]="!treeShown()"
+			[class]="treeShown() && !vp.phone() ? 'g12' : ''"
+			[style.display]="vp.phone() || !treeShown() ? 'contents' : null"
 		>
-			<div class="rc-tw rc-cov-tree">
-				<div class="rc-msearch">
-					<input
-						class="rc-search"
-						aria-label="Find a file in the tree"
-						placeholder="Find a file"
-						[value]="findText()"
-						(input)="findText.set($any($event.target).value)"
-					/>
-				</div>
-				<table
-					class="rc-t"
-					role="treegrid"
-					aria-label="Files of this branch"
+			@if (treeShown()) {
+				<rc-k-panel
+					title="Files"
+					icon="tabler/folder-open"
 				>
-					<tbody>
-						@for (r of rows(); track r.path) {
-							<tr
-								class="row"
-								tabindex="-1"
-								[class.sel]="r.path === nav.path()"
-								[attr.aria-expanded]="r.folder ? r.open : null"
-								(click)="pickRow(r.path, r.folder)"
-							>
-								<td>
-									<span
-										class="rc-cov-name"
-										[style.padding-left.px]="r.depth * 14"
-									>
-										<span
-											class="rc-cov-arrow"
-											[class.open]="r.open"
-										>
-											{{ r.folder ? '▸' : '' }}
-										</span>
-										<rc-icon [name]="r.folder ? 'tabler/folder' : 'tabler/file'" />
-										{{ r.name }}
-									</span>
-								</td>
-							</tr>
-						}
-					</tbody>
-				</table>
-			</div>
-			<div class="rc-content">
+					<div class="fld">
+						<input
+							class="in"
+							aria-label="Find a file in the tree"
+							placeholder="Find a file"
+							[value]="findText()"
+							(input)="findText.set($any($event.target).value)"
+						/>
+					</div>
+					<rc-code-tree
+						label="Files of this branch"
+						[rows]="rows()"
+						[selected]="nav.path()"
+						(picked)="pickRow($event.path, $event.folder)"
+					/>
+				</rc-k-panel>
+			}
+			<div [style]="column()">
 				@if (q.isPending()) {
 					<rc-loading what="Reading the file…" />
 				} @else if (file(); as f) {
 					@if (f.last; as l) {
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-row">
+						<rc-k-panel
+							title="Last commit"
+							icon="tabler/git-commit"
+						>
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
+								<span class="t">
 									<b>{{ l.author }}</b>
+									&ngsp;
 									<a
+										class="tc"
 										href=""
 										(click)="$event.preventDefault(); nav.open('commits', { sha: l.sha })"
 									>
 										{{ l.headline }}
 									</a>
 									@if (mark(l.checks); as m) {
-										<span [class]="m.tone">{{ m.text }}</span>
+										&ngsp;
+										<span [class]="tone(m.tone)">{{ m.text }}</span>
 									}
 								</span>
-								<span class="rc-row">
-									<span class="rc-mono muted">{{ l.sha.slice(0, 7) }} · {{ when(l.date) }}</span>
-									<button
-										type="button"
-										class="rc-btn ghost"
-										(click)="nav.open('commits', { ref: ref(), path: nav.path() })"
-									>
-										⟲ History
-									</button>
-								</span>
-							</div>
-						</div>
-					}
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-row">
-								@for (v of views(); track v.key) {
-									<button
-										type="button"
-										class="rc-chip"
-										[class.on]="v.key === shown()"
-										[attr.aria-pressed]="v.key === shown()"
-										(click)="nav.go({ view: v.key === 'code' ? null : v.key })"
-									>
-										{{ v.label }}
-									</button>
-								}
-								<span class="rc-mono muted">
-									{{
-										f.lines !== null
-											? count(f.lines) + (f.lines === 1 ? ' line · ' : ' lines · ')
-											: ''
-									}}{{ size(f.size) }}
-								</span>
-							</span>
-							<span class="rc-row">
-								<button
-									type="button"
-									class="rc-btn ghost"
-									(click)="raw()"
-								>
-									Raw
-								</button>
-								@if (f.text !== null) {
-									<button
-										type="button"
-										class="rc-btn ghost"
-										aria-label="Copy the file"
-										[attr.data-tip]="copied() === 'raw' ? 'Copied' : 'Copy the file'"
-										(click)="copy(f.text, 'raw')"
-									>
-										<rc-icon name="tabler/copy" />
-									</button>
-								}
-								<button
-									type="button"
-									class="rc-btn ghost"
-									aria-label="Download the file"
-									data-tip="Download"
-									(click)="download()"
-								>
-									<rc-icon name="tabler/download" />
-								</button>
-								@if (f.kind === 'text') {
-									<button
-										type="button"
-										class="rc-btn ghost"
-										aria-label="Edit this file"
-										data-tip="Edit"
-										(click)="nav.go({ type: 'edit', view: null })"
-									>
-										✎
-									</button>
-								}
+								<span class="grow"></span>
 								<span
-									class="rc-msearch"
-									(click)="$event.stopPropagation()"
+									class="mono m"
+									style="font-size: 12px"
 								>
-									<button
-										type="button"
-										class="rc-btn ghost"
-										aria-label="More"
-										aria-haspopup="menu"
-										[attr.aria-expanded]="more()"
-										(click)="more.set(!more())"
-									>
-										⋯
-									</button>
-									@if (more()) {
-										<div
-											class="rc-mres"
-											role="menu"
-										>
-											<button
-												type="button"
-												class="rc-mrow"
-												role="menuitem"
-												(click)="permalink()"
-											>
-												<b>Copy permalink</b>
-												<span>
-													{{
-														copied() === 'link'
-															? 'Copied'
-															: 'this file at ' + f.sha.slice(0, 7)
-													}}
-												</span>
-											</button>
-											<a
-												class="rc-mrow"
-												role="menuitem"
-												target="_blank"
-												rel="noopener"
-												[href]="info().url + '/blob/' + ref() + '/' + nav.path()"
-											>
-												<b>View on GitHub ↗</b>
-											</a>
-											<button
-												type="button"
-												class="rc-mrow"
-												role="menuitem"
-												(click)="deleting.set(true); more.set(false)"
-											>
-												<b class="red">Delete file</b>
-												<span>a commit, with your PIN</span>
-											</button>
-										</div>
-									}
+									{{ l.sha.slice(0, 7) }} · {{ when(l.date) }}
 								</span>
+								<button
+									type="button"
+									class="btn"
+									(click)="nav.open('commits', { ref: ref(), path: nav.path() })"
+								>
+									⟲ History
+								</button>
+							</div>
+						</rc-k-panel>
+					}
+					<rc-k-panel
+						title="File"
+						icon="tabler/file-code"
+					>
+						@for (v of views(); track v.key) {
+							<span
+								k-ch
+								role="tab"
+								tabindex="0"
+								[class]="v.key === shown() ? 'chipg c' : 'chipg m'"
+								[attr.aria-selected]="v.key === shown()"
+								(click)="nav.go({ view: v.key === 'code' ? null : v.key })"
+								(keydown.enter)="nav.go({ view: v.key === 'code' ? null : v.key })"
+							>
+								{{ v.label }}
 							</span>
+						}
+						<div
+							class="row"
+							style="flex-wrap: wrap"
+						>
+							<span
+								class="mono m"
+								style="font-size: 12px"
+							>
+								{{ f.lines !== null ? count(f.lines) + (f.lines === 1 ? ' line · ' : ' lines · ') : ''
+								}}{{ size(f.size) }}
+							</span>
+							<span class="grow"></span>
+							<button
+								type="button"
+								class="btn"
+								(click)="raw()"
+							>
+								Raw
+							</button>
+							@if (f.text !== null) {
+								<button
+									type="button"
+									class="btn"
+									aria-label="Copy the file"
+									[title]="copied() === 'raw' ? 'Copied' : 'Copy the file'"
+									(click)="copy(f.text, 'raw')"
+								>
+									<i
+										class="ic s"
+										[rcIc]="copied() === 'raw' ? 'tabler/check' : 'tabler/copy'"
+									></i>
+								</button>
+							}
+							<button
+								type="button"
+								class="btn"
+								aria-label="Download the file"
+								title="Download"
+								(click)="download()"
+							>
+								<i
+									class="ic s"
+									rcIc="tabler/download"
+								></i>
+							</button>
+							@if (f.kind === 'text') {
+								<button
+									type="button"
+									class="btn"
+									aria-label="Edit this file"
+									title="Edit"
+									(click)="nav.go({ type: 'edit', view: null })"
+								>
+									✎
+								</button>
+							}
+							<button
+								type="button"
+								class="btn"
+								aria-label="More"
+								aria-haspopup="menu"
+								title="More"
+								[attr.aria-expanded]="more()"
+								(click)="more.set(!more())"
+							>
+								⋯
+							</button>
 						</div>
 						@if (f.kind === 'image') {
 							@if (picture(); as src) {
 								<img
-									class="rc-center"
+									style="max-width: 100%; justify-self: center"
 									[src]="src"
 									[alt]="nav.path()"
 								/>
@@ -305,14 +305,17 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 								<rc-loading what="Reading the picture…" />
 							}
 						} @else if (f.kind !== 'text') {
-							<p class="rc-note">
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
 								{{
 									f.kind === 'big'
 										? 'This file is too big to show (' + size(f.size) + ').'
 										: 'A binary file (' + size(f.size) + ').'
 								}}
 								Raw and Download have it.
-							</p>
+							</div>
 						} @else if (shown() === 'preview' && f.html) {
 							<rc-code-markdown
 								[html]="f.html"
@@ -323,131 +326,202 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 							@if (bq.isPending()) {
 								<rc-loading what="Reading who wrote each line…" />
 							} @else if (blamed(); as b) {
-								<div class="rc-cov-body">
-									<div class="rc-log rc-cov-code blame">
-										@for (l of b; track $index) {
-											<div
-												class="l"
-												[class.first]="l.first"
-												[class.part]="isMarked($index + 1)"
-												[attr.data-line]="$index + 1"
-											>
-												<span
-													class="who"
-													[attr.title]="l.run ? l.run.headline + ' · ' + l.run.author : ''"
-													(click)="l.run && nav.open('commits', { sha: l.run.sha })"
-												>
-													@if (l.first && l.run) {
-														@if (l.run.previous; as was) {
-															<a
-																href=""
-																aria-label="The file before this change"
-																data-tip="The file before this change"
-																(click)="
-																	$event.preventDefault();
-																	$event.stopPropagation();
-																	before(was)
-																"
-															>
-																⟲
-															</a>
-														}
-														{{ when(l.run.date) }} · {{ l.run.headline }}
-													}
-												</span>
-												<span
-													class="n"
-													(click)="markLine($index + 1, $event)"
-												>
-													{{ $index + 1 }}
-												</span>
-												<span
-													class="m"
-													[innerHTML]="l.html"
-												></span>
-											</div>
-										}
-									</div>
-								</div>
-							} @else {
-								<p class="rc-note">{{ blameError() }}</p>
-							}
-						} @else {
-							<div class="rc-cov-body">
-								<div class="rc-log rc-cov-code">
-									@for (l of lines(); track $index) {
+								<div
+									class="xlog"
+									role="table"
+									aria-label="Blame"
+									[style]="box"
+								>
+									@for (l of b; track $index) {
 										<div
-											class="l"
-											[class.part]="isMarked($index + 1)"
+											role="row"
+											[class]="isMarked($index + 1) ? 'w' : ''"
+											[style]="line"
 											[attr.data-line]="$index + 1"
 										>
 											<span
-												class="n"
-												(click)="markLine($index + 1, $event)"
+												class="lv-i"
+												[style]="who"
+												[attr.title]="l.run ? l.run.headline + ' · ' + l.run.author : ''"
+												(click)="l.run && nav.open('commits', { sha: l.run.sha })"
 											>
-												{{ $index + 1 }}
+												@if (l.first && l.run) {
+													@if (l.run.previous; as was) {
+														<a
+															class="k1"
+															href=""
+															aria-label="The file before this change"
+															title="The file before this change"
+															(click)="
+																$event.preventDefault();
+																$event.stopPropagation();
+																before(was)
+															"
+															[textContent]="'⟲ '"
+														></a>
+													}
+													<span
+														[textContent]="when(l.run.date) + ' · ' + l.run.headline"
+													></span>
+												}
 											</span>
-											<span class="src"></span>
 											<span
-												class="m"
-												[innerHTML]="l.html"
+												class="lv-i"
+												[style]="num"
+												(click)="markLine($index + 1, $event)"
+												[textContent]="$index + 1"
 											></span>
+											<span [innerHTML]="l.html"></span>
 										</div>
 									}
 								</div>
+							} @else {
+								<div
+									class="t tr"
+									style="font-size: 13px"
+								>
+									{{ blameError() }}
+								</div>
+							}
+						} @else {
+							<div
+								class="xlog"
+								role="table"
+								aria-label="Code"
+								[style]="box"
+							>
+								@for (l of lines(); track $index) {
+									<div
+										role="row"
+										[class]="isMarked($index + 1) ? 'w' : ''"
+										[style]="line"
+										[attr.data-line]="$index + 1"
+									>
+										<span
+											class="lv-i"
+											[style]="num"
+											(click)="markLine($index + 1, $event)"
+											[textContent]="$index + 1"
+										></span>
+										<span [innerHTML]="l.html"></span>
+									</div>
+								}
 							</div>
 						}
-					</div>
+					</rc-k-panel>
 				} @else {
-					<div class="rc-banner small red">
-						<span class="rc-dot red"></span>
-						<div>{{ fileError() }}</div>
-					</div>
+					<rc-k-banner tone="r">{{ fileError() }}</rc-k-banner>
 				}
 			</div>
 		</div>
-		@if (jumping()) {
+		@if (more() && file(); as f) {
 			<div
-				class="rc-modal-back"
-				(keydown.escape)="jumping.set(false)"
+				class="xov"
+				(click)="more.set(false)"
+				(keydown.escape)="more.set(false)"
+			>
+				<div
+					class="xpal"
+					role="menu"
+					aria-label="More"
+					(click)="$event.stopPropagation()"
+				>
+					<div class="grp">This file</div>
+					<div
+						class="it"
+						role="menuitem"
+						tabindex="0"
+						(click)="permalink()"
+						(keydown.enter)="permalink()"
+					>
+						<i
+							class="ic s"
+							rcIc="tabler/link"
+						></i>
+						<span>
+							Copy permalink
+							<span class="tm">
+								· {{ copied() === 'link' ? 'Copied' : 'this file at ' + f.sha.slice(0, 7) }}
+							</span>
+						</span>
+						<kbd>y</kbd>
+					</div>
+					<a
+						class="it"
+						role="menuitem"
+						target="_blank"
+						rel="noopener"
+						[href]="info().url + '/blob/' + ref() + '/' + nav.path()"
+					>
+						<i
+							class="ic s"
+							rcIc="tabler/brand-github"
+						></i>
+						<span>View on GitHub</span>
+						<kbd>↗</kbd>
+					</a>
+					<div
+						class="it"
+						role="menuitem"
+						tabindex="0"
+						(click)="deleting.set(true); more.set(false)"
+						(keydown.enter)="deleting.set(true); more.set(false)"
+					>
+						<i
+							class="ic s"
+							rcIc="tabler/trash"
+						></i>
+						<span>
+							<span class="tr">Delete file</span>
+							<span class="tm">&ngsp;· a commit, with your PIN</span>
+						</span>
+						<kbd>↵</kbd>
+					</div>
+				</div>
+			</div>
+		}
+		@if (jumping()) {
+			<rc-k-dialog
+				title="Jump to line"
+				(closed)="jumping.set(false)"
 			>
 				<form
-					class="rc-modal"
-					role="dialog"
-					aria-label="Jump to line"
+					style="display: contents"
 					(submit)="$event.preventDefault(); jump()"
 				>
-					<h3 class="rc-h">Jump to line</h3>
-					<div class="rc-form">
-						<label>
-							Line (1 to {{ file()?.lines }})
-							<input
-								type="number"
-								min="1"
-								autofocus
-								[max]="file()?.lines"
-								[value]="jumpTo()"
-								(input)="jumpTo.set($any($event.target).value)"
-							/>
-						</label>
+					<div class="fld">
+						<label>Line (1 to {{ file()?.lines }})</label>
+						<input
+							class="in"
+							type="number"
+							min="1"
+							autofocus
+							aria-label="Line"
+							[max]="file()?.lines"
+							[value]="jumpTo()"
+							(input)="jumpTo.set($any($event.target).value)"
+						/>
 					</div>
-					<div class="rc-row end">
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
 							type="button"
-							class="rc-btn ghost"
+							class="btn"
 							(click)="jumping.set(false)"
 						>
 							Cancel
 						</button>
 						<button
 							type="submit"
-							class="rc-btn primary"
+							class="btn p"
 						>
 							Go
 						</button>
 					</div>
 				</form>
-			</div>
+			</rc-k-dialog>
 		}
 		@if (deleting()) {
 			<rc-code-change
@@ -459,25 +533,29 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 				(closed)="deleting.set(false)"
 				(finished)="deleted()"
 			>
-				<p class="rc-p">
+				<div class="t">
 					<b>{{ nav.path() }}</b>
 					on
 					<b>{{ ref() }}</b>
-				</p>
-				<label>
-					Commit message
+				</div>
+				<div class="fld">
+					<label>Commit message</label>
 					<input
+						class="in"
+						aria-label="Commit message"
 						[value]="message()"
 						(input)="message.set($any($event.target).value)"
 					/>
-				</label>
-				<label>
-					New branch for this change (empty: straight onto {{ ref() }})
+				</div>
+				<div class="fld">
+					<label>New branch for this change (empty: straight onto {{ ref() }})</label>
 					<input
+						class="in"
+						aria-label="New branch for this change"
 						[value]="branchFor()"
 						(input)="branchFor.set($any($event.target).value)"
 					/>
-				</label>
+				</div>
 			</rc-code-change>
 		}
 	`,
@@ -486,16 +564,29 @@ export class CodeFileView {
 	private readonly api = inject(ConsoleApi);
 	private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 	protected readonly nav = inject(CodeNav);
+	protected readonly vp = inject(Viewport);
 	readonly info = input.required<RepoInfo>();
 	readonly ref = input.required<string>();
 	/** Who is signed in, for a change's branch name. */
 	readonly viewer = input('');
 	protected readonly when = when;
 	protected readonly mark = checkMark;
+	protected readonly tone = toneText;
 	protected readonly size = sizeSaid;
 	protected readonly count = (n: number) => n.toLocaleString('en-IN');
+	protected readonly box = CODE_BOX;
+	protected readonly line = CODE_LINE;
+	protected readonly num = `${CODE_NUM}; cursor: pointer`;
+	/** Blame's commit column: the run's date and headline on its first line, cut to the column. */
+	protected readonly who =
+		'display: inline-block; width: 34ch; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; margin-right: 12px; cursor: pointer';
 	readonly crumbs = computed(() => crumbsOf(this.nav.path()));
-	readonly treeShown = signal(true);
+	/** The tree opens beside the file on a desktop; on the phone it waits behind Files ▾. */
+	readonly treeShown = signal(!this.vp.phone());
+	/** The file's column beside the tree: the page's own gap between its cards. */
+	readonly column = computed(() =>
+		this.vp.phone() ? 'display: contents' : 'display: grid; gap: 16px; align-content: start; min-width: 0',
+	);
 	readonly findText = signal('');
 	readonly opened = signal(new Set<string>());
 	readonly copied = signal('');

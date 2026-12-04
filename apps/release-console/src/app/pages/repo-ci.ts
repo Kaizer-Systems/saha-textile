@@ -6,22 +6,17 @@ import { ConsoleApi } from '../data/console-api';
 
 import type { Repository } from '@saha-textile/release-console-contracts';
 
-/** One kv row: the latest pipeline run of a repository, from its source-code vendor. */
+/**
+ * One key and value of the kit's list (`dl.xkv`): the latest pipeline run of a repository, from its source-code
+ * vendor, in the kit's text tones (passing green, failed red, running amber).
+ */
 @Component({
 	selector: 'rc-repo-ci',
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
-		<div>
-			<span>CI</span>
-			<em
-				[class.ok]="state() === 'passing'"
-				[class.red]="state() === 'failed'"
-				[class.amber]="state() === 'running'"
-			>
-				{{ state() }}
-			</em>
-		</div>
+		<dt>CI</dt>
+		<dd [class]="tone()">{{ state() }}</dd>
 	`,
 })
 export class RepoCi {
@@ -46,4 +41,7 @@ export class RepoCi {
 				? 'failed'
 				: (latest.conclusion ?? 'unknown');
 	});
+	protected readonly tone = computed(
+		() => (({ passing: 'tg', failed: 'tr', running: 'ta' }) as Record<string, string>)[this.state()] ?? '',
+	);
 }

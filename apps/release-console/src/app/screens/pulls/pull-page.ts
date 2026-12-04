@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -12,13 +13,16 @@ import { PullOverview } from './pull-overview';
 import { mergeStatus } from './pull-view';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { KitDialog } from '../../kit/dialog';
+import { KitIconDirective } from '../../kit/ic';
+import { KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
 import { BranchPicker } from '../../shared/branch-picker';
-import { Icon } from '../../shared/icons';
 import { ProductFormPart } from '../product-parts';
 import { VendorState } from '../vendor-screens';
 
-import type { ProductForm } from '@saha-textile/release-console-contracts';
+import type { ProductForm, PullPage as Pull } from '@saha-textile/release-console-contracts';
 
 export type PullTab = 'overview' | 'commits' | 'checks' | 'files';
 export const PULL_TABS: readonly PullTab[] = ['overview', 'commits', 'checks', 'files'];
@@ -31,14 +35,24 @@ const FORM_TITLES: Record<string, string> = {
 	base: 'Change the base branch',
 };
 
+/** The ring colours of the kit (round 1's checks ring). */
+const RING_COLOUR: Record<string, string> = { g: '#5dffa8', a: '#ffb547', r: '#ff4f6d', c: '#5ed6ff' };
+const RING_R = 19;
+const RING_C = 2 * Math.PI * RING_R;
+/** A tone word of the console as a kit chip's tone. */
+const CHIP: Record<string, string> = { ok: 'g', amber: 'a', red: 'r', cy: 'c', muted: 'm' };
+
 /**
- * One pull request's page (brief E5WE6RSF2AJvpxDyDA1EJt): its title, where it stands and its buttons, the merge
- * status at the top of every tab as GitHub's new page has it, then Overview, Commits, Checks and Files changed.
- * The address keeps the number and the tab (`?pr=7&tab=files`), so a link opens the same view.
+ * One pull request's page (brief E5WE6RSF2AJvpxDyDA1EJt), drawn as round 1's pull request (d-pulls, p-pulls): the
+ * figures four across (desktop), a card with its number and where it stands, its title, the checks ring, its size,
+ * its branches and its buttons; the merge status card at the top of every tab as GitHub's new page has it; then the
+ * kit's tabs Overview, Commits, Checks and Files changed. The address keeps the number and the tab
+ * (`?pr=7&tab=files`), so a link opens the same view.
  */
 @Component({
 	selector: 'rc-pull-page',
 	imports: [
+		NgTemplateOutlet,
 		VendorState,
 		ProductFormPart,
 		PullOverview,
@@ -46,10 +60,12 @@ const FORM_TITLES: Record<string, string> = {
 		PullChecksTab,
 		PullFilesTab,
 		BranchPicker,
-		Icon,
+		KitIconDirective,
+		KitPanel,
+		KitDialog,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:keydown)': 'key($event)' },
+	host: { style: 'display: contents', '(document:keydown)': 'key($event)' },
 	template: `
 		<rc-vendor-state
 			vendor="GitHub"
@@ -59,178 +75,302 @@ const FORM_TITLES: Record<string, string> = {
 		>
 			@if (page(); as p) {
 				@let m = merge(p);
-				<!-- The console's content grid keeps its 12 px between the header, the merge status and the tabs (owner, 24 Nov: the branch boxes sat on the merge status box's border). -->
-				<div class="rc-content">
-					<div class="rc-pr-head">
-						<h3 class="rc-h rc-pr-title">
-							<span class="muted">#{{ p.number }}</span>
-							{{ p.title }}
-							<span [class]="'rc-pill ' + m.tone">{{ stateWord() }}</span>
-						</h3>
-						<button
-							type="button"
-							class="rc-btn ghost rc-pr-actbtn"
-							[attr.aria-expanded]="actionsShown()"
-							(click)="actionsShown.set(!actionsShown())"
-						>
-							Actions ▾
-						</button>
-						<div
-							class="rc-row rc-pr-acts"
-							[class.shown]="actionsShown()"
-						>
-							@if (p.state === 'open') {
-								<button
-									type="button"
-									class="rc-btn primary"
-									[disabled]="!m.canMerge"
-									[title]="m.why || 'Merge this pull request'"
-									(click)="act('merge')"
-								>
-									Merge
-								</button>
-								<button
-									type="button"
-									class="rc-btn"
-									(click)="act('review')"
-								>
-									Review
-								</button>
-							}
-							<button
-								type="button"
-								class="rc-btn"
-								(click)="act('prstate')"
-							>
-								Close, reopen or update
-							</button>
-							<a
-								class="rc-btn ghost"
-								[href]="p.url"
-								target="_blank"
-								rel="noopener"
-							>
-								GitHub ↗
-							</a>
+				@let r = ring(p);
+				@if (!vp.phone()) {
+					<div class="g4">
+						<div class="card">
+							<div class="xk">
+								<span class="l">
+									{{ p.state === 'open' ? 'Open' : p.state === 'merged' ? 'Merged' : 'Closed' }}
+								</span>
+								<span class="n tc">#{{ p.number }}</span>
+								<span class="d tm">into {{ p.base }}</span>
+							</div>
 						</div>
-						<div class="rc-pr-meta">
-							<span
-								[class]="
-									'rc-pill ' + (p.state === 'open' ? 'ok' : p.state === 'merged' ? 'cy' : 'muted')
-								"
+						<div class="card">
+							<div class="xk">
+								<span class="l">Checks</span>
+								<span [class]="'n t' + r.tone">
+									{{ count(p.checks.passed) }} / {{ count(p.checks.total) }}
+								</span>
+								<span [class]="'d t' + r.tone">{{ r.said }}</span>
+							</div>
+						</div>
+						<div
+							class="card"
+							[class.hot]="p.review === 'required'"
+							[style.border-color]="p.review === 'changes' ? 'rgba(255,79,109,.55)' : null"
+						>
+							<div class="xk">
+								<span class="l">Review</span>
+								<span [class]="'n t' + reviewTone(p)">{{ count(p.reviewers.length) }}</span>
+								<span [class]="'d t' + reviewTone(p)">{{ reviewSaid(p) }}</span>
+							</div>
+						</div>
+						<div class="card">
+							<div class="xk">
+								<span class="l">Size</span>
+								<span class="n tv">{{ count(p.commits) }}</span>
+								<span class="d tm">commits · {{ count(p.changedFiles) }} files</span>
+							</div>
+						</div>
+					</div>
+				}
+				<div
+					role="region"
+					aria-label="The pull request"
+					data-pr-head
+					[class]="vp.phone() ? 'pcard' : 'card'"
+				>
+					@if (vp.phone()) {
+						<div class="row">
+							<span class="chipg c">#{{ p.number }}</span>
+							<span class="grow"></span>
+							<span [class]="'chipg ' + chip(m.tone)">{{ stateWord() }}</span>
+						</div>
+					} @else {
+						<div class="ch">
+							<i
+								class="ic s"
+								rcIc="tabler/git-pull-request"
+							></i>
+							Pull request #{{ p.number }}
+							<span class="sp"></span>
+							<span [class]="'chipg ' + chip(m.tone)">● {{ stateWord() }}</span>
+						</div>
+					}
+					<div
+						data-pr-title
+						style="font: 600 16px/1.35 var(--f-body)"
+					>
+						{{ p.title }}
+					</div>
+					<div
+						class="mono m"
+						style="font-size: 11.5px"
+					>
+						<span [class]="'chipg ' + (p.state === 'open' ? 'g' : p.state === 'merged' ? 'c' : 'm')">
+							{{
+								p.state === 'open'
+									? p.draft
+										? 'Draft'
+										: 'Open'
+									: p.state === 'merged'
+										? 'Merged'
+										: 'Closed'
+							}}
+						</span>
+						{{ p.author }} {{ p.state === 'merged' ? 'merged' : 'wants to merge' }} {{ count(p.commits) }}
+						{{ p.commits === 1 ? 'commit' : 'commits' }} · opened {{ when(p.createdAt) }} · updated
+						{{ when(p.updatedAt) }}
+					</div>
+					<div
+						class="row"
+						style="gap: 14px"
+					>
+						<ng-container
+							[ngTemplateOutlet]="ringView"
+							[ngTemplateOutletContext]="{ $implicit: r }"
+						/>
+						<div class="grow">
+							<div
+								[class]="'mono t' + r.tone"
+								style="font-size: 12.5px"
 							>
-								{{
-									p.state === 'open'
-										? p.draft
-											? 'Draft'
-											: 'Open'
-										: p.state === 'merged'
-											? 'Merged'
-											: 'Closed'
-								}}
-							</span>
-							<b>{{ p.author }}</b>
-							{{ p.state === 'merged' ? 'merged' : 'wants to merge' }}
-							<b>{{ count(p.commits) }} {{ p.commits === 1 ? 'commit' : 'commits' }}</b>
+								{{ r.long }}
+							</div>
+							<div
+								class="mono m"
+								style="font-size: 11.5px; margin-top: 3px"
+							>
+								{{ p.head }} → {{ p.base }}
+							</div>
+						</div>
+					</div>
+					<div
+						class="row mono"
+						style="font-size: 12px"
+					>
+						<span class="m">{{ count(p.commits) }} {{ p.commits === 1 ? 'commit' : 'commits' }}</span>
+						<span class="grow"></span>
+						<span class="tg">+{{ count(p.additions) }}</span>
+						<span class="tr">−{{ count(p.deletions) }}</span>
+					</div>
+					<div
+						class="row"
+						style="flex-wrap: wrap"
+					>
+						<span
+							class="mono m"
+							style="font-size: 11.5px"
+						>
 							into
-							@if (baseOpen()) {
-								<!-- The base's ▾ opens the console's branch picker in its place (brief 7Hu1SuB3A8qiJzeDwvFZLR, A2). -->
-								<span
-									(focusout)="baseLeft($event)"
-									(keydown.escape)="baseOpen.set(false)"
+						</span>
+						@if (baseOpen()) {
+							<!-- The base's ▾ opens the console's branch picker in its place (brief 7Hu1SuB3A8qiJzeDwvFZLR, A2). -->
+							<span
+								(focusout)="baseLeft($event)"
+								(keydown.escape)="baseOpen.set(false)"
+							>
+								<rc-branch-picker
+									context="the base of this pull request"
+									[branches]="baseChoices()"
+									[value]="p.base"
+									[defaultBranch]="bq.data()?.defaultBranch ?? null"
+									[notes]="baseNotes()"
+									[waitingText]="bq.data()?.note || 'loading branches…'"
+									[refreshing]="bq.isFetching()"
+									(picked)="changeBase($event)"
+									(refresh)="bq.refetch()"
+								/>
+							</span>
+						} @else {
+							<span
+								class="row"
+								style="gap: 4px"
+								data-pair
+							>
+								<button
+									type="button"
+									class="chipg c"
+									[attr.aria-label]="'Open ' + p.base + ' in Code'"
+									(click)="openBranch(p.base)"
 								>
-									<rc-branch-picker
-										context="the base of this pull request"
-										[branches]="baseChoices()"
-										[value]="p.base"
-										[defaultBranch]="bq.data()?.defaultBranch ?? null"
-										[notes]="baseNotes()"
-										[waitingText]="bq.data()?.note || 'loading branches…'"
-										[refreshing]="bq.isFetching()"
-										(picked)="changeBase($event)"
-										(refresh)="bq.refetch()"
-									/>
-								</span>
-							} @else {
-								<span class="rc-pr-pair">
+									{{ p.base }}
+								</button>
+								@if (p.state === 'open') {
 									<button
 										type="button"
-										class="rc-chip on"
-										[attr.aria-label]="'Open ' + p.base + ' in Code'"
-										(click)="openBranch(p.base)"
+										class="chipg c"
+										title="Change the base branch"
+										aria-label="Change the base branch"
+										(click)="openBase()"
 									>
-										{{ p.base }}
-									</button>
-									@if (p.state === 'open') {
-										<button
-											type="button"
-											class="rc-chip on"
-											data-tip="Change the base branch"
-											aria-label="Change the base branch"
-											(click)="openBase()"
-										>
-											▾
-										</button>
-									}
-								</span>
-							}
-							from
-							<span class="rc-pr-pair">
-								@if (gone(p.head)) {
-									<span
-										class="rc-chip"
-										data-head
-									>
-										{{ p.head }} · deleted
-									</span>
-								} @else {
-									<button
-										type="button"
-										class="rc-chip on"
-										data-head
-										[attr.aria-label]="'Open ' + p.head + ' in Code'"
-										(click)="openBranch(p.head)"
-									>
-										{{ p.head }}
+										▾
 									</button>
 								}
+							</span>
+						}
+						<span
+							class="mono m"
+							style="font-size: 11.5px"
+						>
+							from
+						</span>
+						<span
+							class="row"
+							style="gap: 4px"
+							data-pair
+						>
+							@if (gone(p.head)) {
+								<span
+									class="chipg m"
+									data-head
+								>
+									{{ p.head }} · deleted
+								</span>
+							} @else {
 								<button
 									type="button"
-									class="rc-chip on"
-									aria-label="Copy the branch name"
-									[attr.data-tip]="copied() ? 'Copied' : 'Copy the branch name'"
-									(click)="copy(p.head)"
+									class="chipg c"
+									data-head
+									[attr.aria-label]="'Open ' + p.head + ' in Code'"
+									(click)="openBranch(p.head)"
 								>
-									<rc-icon [name]="copied() ? 'tabler/check' : 'tabler/copy'" />
+									{{ p.head }}
 								</button>
-							</span>
-							<span class="rc-mono muted">
-								· opened {{ when(p.createdAt) }} · updated {{ when(p.updatedAt) }}
-							</span>
-						</div>
-					</div>
-					<div
-						class="rc-mergebox"
-						[class]="'rc-mergebox ' + m.tone"
-					>
-						<span class="rc-label">Merge status</span>
-						<div class="rc-pr-sum">
-							@for (i of m.items; track i.text) {
-								<span [class]="i.tone">{{ i.text }}</span>
 							}
-						</div>
-						@if (p.state === 'open' && m.offerAuto) {
 							<button
 								type="button"
-								class="rc-btn"
-								(click)="act('automerge')"
+								class="chipg c"
+								aria-label="Copy the branch name"
+								[title]="copied() ? 'Copied' : 'Copy the branch name'"
+								(click)="copy(p.head)"
 							>
-								Merge when ready
+								{{ copied() ? '✓' : '⧉' }}
 							</button>
-						}
+						</span>
 					</div>
 					<div
-						class="rc-tabs"
+						[class]="vp.phone() ? '' : 'row'"
+						[style]="vp.phone() ? 'display: contents' : 'flex-wrap: wrap'"
+					>
+						@if (p.state === 'open') {
+							<button
+								type="button"
+								class="btn p"
+								style="justify-content: center"
+								[disabled]="!m.canMerge"
+								[title]="m.why || 'Merge this pull request'"
+								(click)="act('merge')"
+							>
+								Merge
+							</button>
+							<button
+								type="button"
+								class="btn"
+								style="justify-content: center"
+								(click)="act('review')"
+							>
+								Review
+							</button>
+						}
+						<button
+							type="button"
+							class="btn"
+							style="justify-content: center"
+							(click)="act('prstate')"
+						>
+							Close, reopen or update
+						</button>
+						<a
+							class="btn"
+							style="justify-content: center"
+							target="_blank"
+							rel="noopener"
+							[href]="p.url"
+						>
+							GitHub ↗
+						</a>
+					</div>
+				</div>
+				<rc-k-panel
+					title="Merge status"
+					icon="tabler/git-merge"
+					[tone]="edge(m.tone)"
+				>
+					@if (p.state === 'open' && m.offerAuto) {
+						<button
+							k-ch
+							type="button"
+							class="btn"
+							(click)="act('automerge')"
+						>
+							Merge when ready
+						</button>
+					}
+					<div
+						class="row"
+						style="flex-wrap: wrap"
+						data-merge
+					>
+						@for (i of m.items; track i.text) {
+							<span [class]="'chipg ' + chip(i.tone)">{{ i.text }}</span>
+						}
+					</div>
+					@if (m.why) {
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							{{ m.why }}
+						</div>
+					}
+				</rc-k-panel>
+				@if (vp.phone()) {
+					<div
+						class="row"
+						style="gap: 6px; flex-wrap: wrap"
 						role="tablist"
 						aria-label="Pull request"
 					>
@@ -238,103 +378,158 @@ const FORM_TITLES: Record<string, string> = {
 							<span
 								role="tab"
 								tabindex="0"
-								[class.on]="t === tab()"
+								[class]="t === tab() ? 'chipg c' : 'chipg m'"
+								[style]="t === tab() ? onChip : ''"
 								[attr.aria-selected]="t === tab()"
 								(click)="go(t)"
 								(keydown.enter)="go(t)"
 							>
 								{{ label(t) }}
 								@if (t !== 'overview') {
-									<span class="rc-pr-n">
-										{{
-											count(
-												t === 'commits'
-													? p.commits
-													: t === 'checks'
-														? p.checks.total
-														: p.changedFiles
-											)
-										}}
-									</span>
+									· {{ count(tabCount(p, t)) }}
 								}
 							</span>
 						}
 					</div>
-					@switch (tab()) {
-						@case ('commits') {
-							<rc-pull-commits [pull]="p" />
-						}
-						@case ('checks') {
-							<rc-pull-checks
-								[pull]="p"
-								(again)="act('prstate')"
-							/>
-						}
-						@case ('files') {
-							<rc-pull-files [pull]="p" />
-						}
-						@default {
-							<rc-pull-overview
-								[pull]="p"
-								[(draft)]="draft"
-								(comment)="comment($event)"
-							/>
-						}
+				} @else {
+					<div class="row">
+						<span
+							class="tabsr"
+							role="tablist"
+							aria-label="Pull request"
+						>
+							@for (t of tabs; track t) {
+								<span
+									role="tab"
+									tabindex="0"
+									[class.on]="t === tab()"
+									[attr.aria-selected]="t === tab()"
+									(click)="go(t)"
+									(keydown.enter)="go(t)"
+								>
+									{{ label(t) }}
+									@if (t !== 'overview') {
+										<i class="n">{{ count(tabCount(p, t)) }}</i>
+									}
+								</span>
+							}
+						</span>
+					</div>
+				}
+				@switch (tab()) {
+					@case ('commits') {
+						<rc-pull-commits [pull]="p" />
 					}
-				</div>
+					@case ('checks') {
+						<rc-pull-checks
+							[pull]="p"
+							(again)="act('prstate')"
+						/>
+					}
+					@case ('files') {
+						<rc-pull-files [pull]="p" />
+					}
+					@default {
+						<rc-pull-overview
+							[pull]="p"
+							[(draft)]="draft"
+							(comment)="comment($event)"
+						/>
+					}
+				}
 			}
 		</rc-vendor-state>
 		@if (modal(); as m) {
-			<div
-				class="rc-modal-back"
-				(keydown.escape)="modal.set(null)"
+			<rc-k-dialog
+				[title]="formTitle(m)"
+				[width]="560"
+				(closed)="modal.set(null)"
 			>
-				<div
-					class="rc-modal"
-					role="dialog"
-					[attr.aria-label]="formTitle(m)"
-				>
-					<div class="rc-row between">
-						<h3 class="rc-h">{{ formTitle(m) }}</h3>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="modal.set(null)"
-						>
-							Close
-						</button>
-					</div>
-					@if (m === 'base') {
-						<!-- Q1 B: what the pull request would hold against the new base, before the PIN. -->
-						<div class="rc-kv">
-							<div>
-								<span>Into {{ page()?.base }}, today</span>
-								<em>{{ held(page()?.commits ?? 0, page()?.changedFiles ?? 0) }}</em>
-							</div>
-							<div>
-								<span>Into {{ baseTo() }}</span>
-								<em class="cy">{{ previewSaid() }}</em>
-							</div>
-						</div>
-					}
-					<rc-vendor-state
-						vendor="GitHub"
-						[answer]="mq.data()"
-						[pending]="mq.isPending()"
-						[failed]="mq.isError()"
+				@if (m === 'base') {
+					<!-- Q1 B: what the pull request would hold against the new base, before the PIN. -->
+					<dl
+						class="xkv"
+						style="font-size: 12.5px; gap: 8px 16px"
 					>
-						@if (modalForm(); as f) {
-							<rc-product-form
-								screen="pulls"
-								[form]="f"
-								[id]="modalId()"
-								(sent)="sent()"
-							/>
-						}
-					</rc-vendor-state>
-				</div>
-			</div>
+						<dt>Into {{ page()?.base }}, today</dt>
+						<dd>{{ held(page()?.commits ?? 0, page()?.changedFiles ?? 0) }}</dd>
+						<dt>Into {{ baseTo() }}</dt>
+						<dd class="tc">{{ previewSaid() }}</dd>
+					</dl>
+				}
+				<rc-vendor-state
+					vendor="GitHub"
+					[answer]="mq.data()"
+					[pending]="mq.isPending()"
+					[failed]="mq.isError()"
+				>
+					@if (modalForm(); as f) {
+						<rc-product-form
+							screen="pulls"
+							[form]="f"
+							[id]="modalId()"
+							(sent)="sent()"
+						/>
+					}
+				</rc-vendor-state>
+			</rc-k-dialog>
 		}
+
+		<!-- Round 1's checks ring: the share passed, its colour where they stand, the count inside. -->
+		<ng-template
+			#ringView
+			let-r
+		>
+			<span class="xring">
+				<svg
+					width="48"
+					height="48"
+					viewBox="0 0 48 48"
+				>
+					<circle
+						cx="24"
+						cy="24"
+						r="19"
+						fill="none"
+						stroke="rgba(94,214,255,.12)"
+						stroke-width="5"
+					/>
+					<circle
+						cx="24"
+						cy="24"
+						r="19"
+						fill="none"
+						stroke-width="5"
+						stroke-linecap="round"
+						transform="rotate(-90 24 24)"
+						[attr.stroke]="r.colour"
+						[attr.stroke-dasharray]="r.dash"
+						[style.filter]="'drop-shadow(0 0 4px ' + r.colour + ')'"
+					/>
+					<text
+						x="24"
+						y="25"
+						text-anchor="middle"
+						font-family="IBM Plex Mono, monospace"
+						font-size="11"
+						font-weight="600"
+						fill="#e2f6ff"
+					>
+						{{ r.value }}
+					</text>
+					<text
+						x="24"
+						y="34"
+						text-anchor="middle"
+						font-family="IBM Plex Mono, monospace"
+						font-size="6.5"
+						fill="#86a7bb"
+					>
+						{{ r.label }}
+					</text>
+				</svg>
+			</span>
+		</ng-template>
 	`,
 })
 export class PullPage {
@@ -343,7 +538,59 @@ export class PullPage {
 	private readonly router = inject(Router);
 	private readonly queries = injectQueryClient();
 	readonly number = input.required<number>();
+	protected readonly vp = inject(Viewport);
 	protected readonly when = when;
+	/** The open tab's chip on the phone (the screen tabs' chip, as ScreenPage draws it). */
+	protected readonly onChip =
+		'background:linear-gradient(135deg,rgba(94,214,255,.25),rgba(155,123,255,.2));color:var(--t)';
+	/** A tone word of the console as a kit chip's tone. */
+	protected chip(tone: string): string {
+		return CHIP[tone] ?? 'm';
+	}
+	/** The merge status card's edge: amber when it waits, green when it can merge, red when something failed. */
+	protected edge(tone: string): 'a' | 'g' | 'r' | '' {
+		return ({ ok: 'g', amber: 'a', red: 'r' } as const)[tone as 'ok'] ?? '';
+	}
+	/** The checks ring: the share passed, red with a failure, amber while running, green when all passed. */
+	protected ring(p: Pull) {
+		const c = p.checks;
+		const tone = !c.total ? 'm' : c.failed ? 'r' : c.running ? 'a' : 'g';
+		const len = c.total ? (RING_C * c.passed) / c.total : 0;
+		const said = !c.total
+			? 'no checks'
+			: c.failed
+				? `${this.count(c.failed)} failed`
+				: c.running
+					? `${this.count(c.running)} running`
+					: 'all passed';
+		return {
+			tone,
+			colour: RING_COLOUR[tone] ?? '#86a7bb',
+			dash: `${len.toFixed(1)} ${RING_C.toFixed(1)}`,
+			value: this.count(c.passed),
+			label: 'PASSED',
+			said,
+			long: c.total
+				? `${this.count(c.passed)} of ${this.count(c.total)} checks passed · ${said}`
+				: 'No checks ran',
+		};
+	}
+	/** The review's tone: approved green, changes asked for red, a review needed amber. */
+	protected reviewTone(p: Pull): string {
+		return { approved: 'g', changes: 'r', required: 'a', none: 'm' }[p.review];
+	}
+	protected reviewSaid(p: Pull): string {
+		return {
+			approved: 'approved',
+			changes: 'changes asked for',
+			required: 'needs review',
+			none: 'no review asked',
+		}[p.review];
+	}
+	/** A tab's count: commits, checks or changed files. */
+	protected tabCount(p: Pull, t: PullTab): number {
+		return t === 'commits' ? p.commits : t === 'checks' ? p.checks.total : p.changedFiles;
+	}
 	protected readonly String = String;
 	protected readonly tabs = PULL_TABS;
 	protected readonly merge = mergeStatus;
@@ -395,8 +642,6 @@ export class PullPage {
 
 	/* the buttons: each opens its form (with the PIN) over the page */
 	readonly modal = signal<string | null>(null);
-	/** On a phone the buttons fold under Actions ▾. */
-	readonly actionsShown = signal(false);
 	/** What was typed in the comment box, carried into the Comment form. */
 	readonly draft = signal('');
 	protected readonly mq = injectQuery(() => ({

@@ -14,6 +14,8 @@ import { CodeNav } from './code-nav';
 import { CodeSwitcher } from './code-switcher';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { PageAction } from '../../kit/page-action';
+import { Viewport } from '../../kit/viewport';
 
 const AT = '2026-11-24T10:00:00.000Z';
 const ok = <T>(data: T) => ({ state: 'ok' as const, readAt: AT, data });
@@ -103,6 +105,7 @@ async function render<T>(
 				useValue: { projectId: signal(ids && 'p'), repoId: signal(ids && 'r'), repo: signal(null) },
 			},
 			CodeNav,
+			PageAction,
 		],
 	});
 	const router = TestBed.inject(Router);
@@ -554,7 +557,7 @@ describe('Markdown as GitHub draws it', () => {
 			ref: 'main',
 		});
 		expect((c['outline']?.() as unknown[]).length).toBe(3);
-		const links = el.querySelectorAll('.rc-md a');
+		const links = el.querySelectorAll('[data-md] a');
 		const inside = links[0] as HTMLAnchorElement;
 		const ev = { target: inside, preventDefault: vi.fn() } as unknown as MouseEvent;
 		c['follow']?.(ev);
@@ -567,8 +570,19 @@ describe('Markdown as GitHub draws it', () => {
 		el.querySelector('img')?.dispatchEvent(new Event('error'));
 		expect(el.textContent).toContain('Picture: logo ↗');
 		c['unshown']?.(Object.assign(document.createElement('img'), { src: 'https://x/a.png' }));
+		// ☰ Outline opens the headings as the kit's palette; picking one jumps to it and closes it.
+		(el.querySelector('[aria-haspopup="dialog"]') as HTMLElement).click();
+		await settle();
+		expect([...el.querySelectorAll('nav.xpal .it')].map((i) => i.textContent?.trim())).toEqual([
+			'Oneh2',
+			'Twoh3',
+			'Threeh3',
+		]);
+		(el.querySelectorAll('nav.xpal .it')[1] as HTMLElement).click();
+		expect(c['outlineShown']?.()).toBe(false);
 		set(c, 'outlineShown', true);
-		c['jump']?.('pr-h-2');
+		await settle();
+		(el.querySelector('.xov') as HTMLElement).click();
 		expect(c['outlineShown']?.()).toBe(false);
 	});
 });
@@ -582,5 +596,35 @@ describe('before a project and repository are chosen', () => {
 		await (c['createRun']?.('x') as (pin: string) => Promise<unknown>)('123456');
 		expect(api.codeChange).toHaveBeenLastCalledWith('', '', 'branch', expect.anything());
 		expect([nav.p(), nav.r(), nav.tab(), nav.view(), nav.lines()]).toEqual(['', '', 'files', '', null]);
+	});
+});
+
+describe('a file on the phone', () => {
+	it('keeps the tree behind Files ▾ and stacks the cards; ⋯ opens the kit’s menu', async () => {
+		TestBed.resetTestingModule();
+		const { c, el, settle } = await render(CodeFileView, '/?tab=files&type=blob&path=src/a.ts', {
+			info: INFO,
+			ref: 'main',
+		});
+		const vp = TestBed.inject(Viewport);
+		vp.phone.set(true);
+		await settle();
+		expect(c['column']?.()).toBe('display: contents');
+		(el.querySelector('[aria-label="More"]') as HTMLElement).click();
+		await settle();
+		const items = [...el.querySelectorAll('.xpal .it')].map((i) => i.textContent?.replace(/\s+/g, ' ').trim());
+		expect(
+			items.map((t) =>
+				t
+					?.split(' ·')[0]
+					?.replace(/[↗↵y]$/, '')
+					.trim(),
+			),
+		).toEqual(['Copy permalink', 'View on GitHub', 'Delete file']);
+		expect(items[0]).toContain('this file at fffffff');
+		(el.querySelectorAll('.xpal .it')[2] as HTMLElement).click();
+		await settle();
+		expect(c['deleting']?.()).toBe(true);
+		vp.phone.set(false);
 	});
 });

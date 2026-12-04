@@ -31,7 +31,10 @@ describe('the newer-version banner', () => {
 
 	it('says when the newer console started and reloads on Reload', () => {
 		const { el, watch, buttons } = bannerOf(new Date(2026, 10, 24, 15, 46).toISOString());
-		expect([...(el.querySelector('.rc-banner')?.classList ?? [])].sort()).toEqual(['cy', 'rc-banner', 'small']);
+		// The kit's banner card: the info icon, no warning edge.
+		expect(el.querySelector('.card .ic')).not.toBeNull();
+		expect((el.querySelector('.card') as HTMLElement).style.borderColor).toBe('');
+		expect(el.querySelector('[role=status]')).not.toBeNull();
 		expect(el.textContent?.replace(/\s+/g, ' ')).toContain(
 			'A newer Release Console is running. It started at 15:46; this tab is still the one from 15:44.',
 		);
@@ -45,7 +48,9 @@ describe('the newer-version banner', () => {
 
 	it('turns amber while something typed is not sent, with Not yet and Reload and lose it', () => {
 		const { el, watch, buttons, fixture } = bannerOf(new Date(2026, 10, 24, 15, 46).toISOString(), true);
-		expect([...(el.querySelector('.rc-banner')?.classList ?? [])].sort()).toEqual(['amber', 'rc-banner', 'small']);
+		// The kit's amber banner: the warning icon and the amber edge.
+		expect(el.querySelector('.card .ic.a')).not.toBeNull();
+		expect((el.querySelector('.card') as HTMLElement).style.borderColor).not.toBe('');
 		expect(el.textContent).toContain('isn’t sent yet');
 		expect(buttons().map((b) => b.textContent?.trim())).toEqual(['Not yet', 'Reload and lose it']);
 		buttons()[1]?.click();
@@ -53,7 +58,7 @@ describe('the newer-version banner', () => {
 		buttons()[0]?.click();
 		fixture.detectChanges();
 		expect(watch.hidden()).toBe(true);
-		expect(el.querySelector('.rc-banner')).toBeNull();
+		expect(el.querySelector('.card')).toBeNull();
 	});
 
 	it('says a time of day as hours and minutes', () => {

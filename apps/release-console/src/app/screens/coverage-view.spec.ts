@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	type RowFilters,
+	biggestGaps,
+	cellLabels,
 	countsByPath,
 	deltaOf,
 	foldersAbove,
 	foldersWithGaps,
+	gapGroups,
+	gapText,
 	highlightedLines,
+	kitColours,
 	languageOf,
+	lineBeats,
 	nodeAt,
 	shareOf,
 	shareText,
@@ -214,7 +220,100 @@ describe('the map', () => {
 	});
 });
 
+describe('the honeycomb', () => {
+	const cells = (at: string) => gapGroups(TREE, at).map((g) => [g.name, g.cells.map((c) => `${c.path} ${c.gap}`)]);
+
+	it('groups each sub-folder’s contents by how many of their lines never ran, files in the folder last', () => {
+		expect(cells('')).toEqual([['apps', ['apps/admin 57.2', 'apps/shop 90']]]);
+		expect(cells('apps')).toEqual([
+			['admin', ['apps/admin/a.ts 0', 'apps/admin/b.ts 80']],
+			['shop', ['apps/shop/c.ts 90']],
+		]);
+		expect(cells('apps/admin')).toEqual([['admin', ['apps/admin/a.ts 0', 'apps/admin/b.ts 80']]]);
+		const [admin] = gapGroups(TREE, 'apps');
+		expect(admin?.cells[1]).toEqual({
+			path: 'apps/admin/b.ts',
+			name: 'b.ts',
+			folder: false,
+			gap: 80,
+			title: 'apps/admin/b.ts · 20.0% of 10 lines covered',
+		});
+		expect(gapGroups(TREE, '')[0]?.cells[0]?.title).toBe('apps/admin · 42.8% of 14 lines covered');
+	});
+
+	it('shows the whole codebase for a folder that is gone, nothing inside a file, and leaves out what has no lines', () => {
+		expect(cells('nowhere')).toEqual(cells(''));
+		expect(gapGroups(TREE, 'apps/admin/a.ts')).toEqual([]);
+		const none: Counts = [0, 0, 0, 0, 0, 0, 0, 0];
+		const odd: CoverageNode = {
+			n: 'r',
+			c: [1, 1, 0, 0, 0, 0, 1, 1],
+			k: [
+				{ n: 'empty', c: [1, 1, 0, 0, 0, 0, 1, 1], k: [{ n: 'blank.ts', c: none }] },
+				{ n: 'blank.ts', c: none },
+				{ n: 'one.ts', c: [1, 1, 0, 0, 0, 0, 1, 1] },
+			],
+		};
+		expect(gapGroups(odd, '').map((g) => [g.name, g.cells.map((c) => c.name)])).toEqual([['r', ['one.ts']]]);
+		expect(gapGroups({ n: 'r', c: null, k: [] }, '')).toEqual([]);
+	});
+
+	it('lists the biggest gaps, biggest first, and writes a gap as the picture does', () => {
+		const groups = gapGroups(TREE, 'apps');
+		expect(biggestGaps(groups).map((c) => c.path)).toEqual(['apps/shop/c.ts', 'apps/admin/b.ts']);
+		expect(biggestGaps(groups, 1).map((c) => c.path)).toEqual(['apps/shop/c.ts']);
+		expect([gapText(38), gapText(0.1), gapText(57.24)]).toEqual(['38', '0.1', '57.2']);
+	});
+
+	it('names each cell shortly, as the picture does, telling apart two that would read the same', () => {
+		expect(
+			cellLabels([
+				{ name: 'developer-portal', folder: true },
+				{ name: 'api', folder: true },
+				{ name: 'release-console-api', folder: true },
+				{ name: 'coverage-view.ts', folder: false },
+				{ name: '.env', folder: false },
+				{ name: 'storefrontapp', folder: true },
+			]),
+		).toEqual(['portal', 'api', 'console-ap', 'view', '.env', 'storefront']);
+	});
+});
+
+describe('a file’s heartbeat bars', () => {
+	it('draws each line, or each run of lines, in the colour of the worst line in it', () => {
+		const line = (c: 'run' | 'part' | 'miss' | 'none') => ({ h: null, c, notes: [] });
+		const lines = [line('none'), line('part'), line('miss'), line('run')];
+		expect(lineBeats(lines)).toEqual([
+			{ line: 1, tone: 'e' },
+			{ line: 2, tone: 'a' },
+			{ line: 3, tone: 'r' },
+			{ line: 4, tone: '' },
+		]);
+		expect(lineBeats(lines, 2)).toEqual([
+			{ line: 1, tone: 'a' },
+			{ line: 3, tone: 'r' },
+		]);
+		expect(lineBeats([])).toEqual([]);
+	});
+});
+
 describe('code colours', () => {
+	it('recolours highlight.js’s spans with the kit log’s colours, leaving the rest plain', () => {
+		expect(
+			kitColours(
+				'<span class="hljs-keyword">const</span> <span class="hljs-title function_">f</span>' +
+					'<span class="hljs-attr">x</span><span class="language-xml">y</span>' +
+					'<span class="hljs-string">s</span><span class="hljs-number">1</span>',
+			),
+		).toBe(
+			'<span class="k2">const</span> <span class="k1">f</span><span>x</span><span>y</span>' +
+				'<span class="k4">s</span><span class="k3">1</span>',
+		);
+		expect(kitColours(highlightedLines(['// note'], 'x.ts')[0] as string)).toBe(
+			'<span class="lv-i">// note</span>',
+		);
+	});
+
 	it('reads a file’s language from its ending', () => {
 		expect(['a.ts', 'b.mjs', 'c.html', 'd.SCSS', 'e.json', 'f.md', 'Makefile'].map(languageOf)).toEqual([
 			'typescript',

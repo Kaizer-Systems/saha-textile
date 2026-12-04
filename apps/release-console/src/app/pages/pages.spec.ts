@@ -93,6 +93,9 @@ describe('connections and wizard helpers', () => {
 		expect(savedPlace(null, 'anything')).toBe('');
 		expect(placeNote('infisical', 'saha-textile-local/dev/api')).toContain('only /api');
 		expect(placeNote('infisical', '')).toContain('saha-textile-local/Development/api');
+		expect(placeNote('vault', 'secret/shop')).toBe(
+			'Its screens come later; the console keeps this place for them.',
+		);
 		expect(andList(['Local', 'Staging', 'Production'])).toBe('Local, Staging and Production');
 	});
 

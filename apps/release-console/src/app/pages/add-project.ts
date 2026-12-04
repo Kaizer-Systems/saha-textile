@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -20,11 +21,12 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { PageHead } from './page-head';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { CONSOLE_MENU } from '../menu/console-menu.data';
 import { BranchPicker } from '../shared/branch-picker';
 import { GithubSignIn } from '../shared/github-sign-in';
-import { Icon } from '../shared/icons';
-import { STEP_ICONS, VendorLogo } from '../shared/vendor-logo';
 
 export const STEPS = [
 	'Name and workspace',
@@ -207,6 +209,11 @@ export function secretsProblem(envs: EnvRule[], managers: { vendor: SecretsVendo
 	}
 	return '';
 }
+export const EDGE_NOTES: Record<EdgeVendor, string> = {
+	cloudflare: 'DNS, SSL, WAF, cache, tunnels, Access',
+	cloudfront: 'CDN and DNS on AWS',
+	fastly: 'CDN and WAF',
+};
 export const SOURCE_NOTES: Record<SourceCodeVendor, string> = {
 	github: 'pull requests, Actions, environments, packages',
 	gitlab: 'merge requests, GitLab CI',
@@ -254,920 +261,795 @@ interface EnvDraft {
 /** Add a project: name, repositories (a vendor each), environments, clouds, edges, own menus. */
 @Component({
 	selector: 'rc-add-project',
-	imports: [PageHead, VendorLogo, Icon, GithubSignIn, BranchPicker],
+	imports: [NgTemplateOutlet, PageHead, GithubSignIn, BranchPicker, KitBlocks, KitPanel, KitPickDirective],
+	host: { style: 'display: contents' },
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
 		<rc-page-head
-			crumb="Add a project ›"
-			[title]="'Add a project · ' + steps[at()]"
+			title="Add a project"
+			icon="tabler/square-rounded-plus"
+			[tabs]="stepTabs"
+			[tab]="'' + at()"
+			[fixed]="true"
 		/>
-		<div class="rc-content">
-			<ol class="do-steps">
-				@for (s of steps; track s) {
-					<li
-						[class.done]="$index < at()"
-						[class.on]="$index === at()"
+		@switch (at()) {
+			@case (0) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Name"
+						icon="tabler/folder"
 					>
-						<span>{{ $index + 1 }}</span>
-						<rc-icon
-							[name]="stepIcons[$index] ?? 'tabler/circle'"
-							flush
-						/>
-						{{ s }}
-					</li>
-				}
-			</ol>
-			@switch (at()) {
-				@case (0) {
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/folder" />
-									Name
-								</span>
-							</div>
-							<div class="rc-form">
-								<label>
-									Project
-									<div class="rc-msearch">
-										<input
-											type="text"
-											autocomplete="off"
-											[value]="name()"
-											(input)="name.set($any($event.target).value)"
-										/>
-									</div>
-								</label>
-								<label>
-									Id
-									<span class="rc-select">{{ id() || '—' }}</span>
-								</label>
-							</div>
-							<p class="rc-note">
-								Keys are linked per project on its Connections tab, so a key never serves another
-								project by accident.
-							</p>
+						<div class="fld">
+							<label for="rc-add-name">Project</label>
+							<input
+								id="rc-add-name"
+								class="in"
+								type="text"
+								autocomplete="off"
+								[value]="name()"
+								(input)="name.set($any($event.target).value)"
+							/>
 						</div>
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/briefcase" />
-									Workspace
-								</span>
-							</div>
-							<div class="pj-vendors">
+						<div class="fld">
+							<label>Id</label>
+							<div class="in mono">{{ id() || '—' }}</div>
+						</div>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Keys are linked per project on its Connections tab, so a key never serves another project by
+							accident.
+						</div>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Workspace"
+						icon="tabler/briefcase"
+					>
+						@if (workspaces().length) {
+							<div [style]="grid">
 								@for (ws of workspaces(); track ws) {
-									<div
-										class="do-radio"
-										role="radio"
-										tabindex="0"
-										[class.on]="workspace() === ws"
-										(click)="workspace.set(ws)"
-										(keydown.enter)="workspace.set(ws)"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>{{ ws }}</b>
-											<small>existing workspace</small>
-										</span>
-									</div>
-								}
-							</div>
-							<div class="rc-form">
-								<label>
-									New
-									<div class="rc-msearch">
-										<input
-											type="text"
-											autocomplete="off"
-											placeholder="Clients, Personal…"
-											(input)="workspace.set($any($event.target).value)"
-										/>
-									</div>
-								</label>
-							</div>
-						</div>
-					</div>
-				}
-				@case (1) {
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/square-rounded-plus" />
-									Add a repository · one source-code vendor per repository
-								</span>
-							</div>
-							<div class="pj-vendors">
-								@for (v of source; track v) {
-									<div
-										class="pj-vendor"
-										role="radio"
-										tabindex="0"
-										[class.on]="repoVendor() === v"
-										(click)="repoVendor.set(v)"
-										(keydown.enter)="repoVendor.set(v)"
-									>
-										<b>
-											<rc-vendor-logo [vendor]="v" />
-										</b>
-										<small>{{ sourceNotes[v] }}</small>
-										@if (repoVendor() === v) {
-											<span class="rc-pill ok">chosen</span>
-										} @else if (screens(v) === 'later') {
-											<span class="rc-pill amber">screens later</span>
-										} @else {
-											<span class="rc-pill muted">choose</span>
-										}
-									</div>
-								}
-							</div>
-							<div class="rc-form">
-								<label>
-									owner/name
-									<div class="rc-msearch">
-										<input
-											#repoName
-											type="text"
-											autocomplete="off"
-											placeholder="Kaizer-Systems/shop-web"
-										/>
-									</div>
-								</label>
-								<label>
-									Role
-									<div class="rc-msearch">
-										<input
-											#repoRole
-											type="text"
-											autocomplete="off"
-											placeholder="storefront, API, admin…"
-										/>
-									</div>
-								</label>
-							</div>
-							<div>
-								<button
-									type="button"
-									class="rc-btn"
-									(click)="addRepo(repoName, repoRole)"
-								>
-									+ Add repository
-								</button>
-							</div>
-							<p class="rc-note">
-								Each repository signs in on its own, on the Connections screen after the project is
-								added.
-							</p>
-						</div>
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/brand-git" />
-									Repositories in this project
-								</span>
-							</div>
-							@if (notice()) {
-								<div class="rc-banner red small">
-									<span class="rc-dot red"></span>
-									<div>
-										<b>{{ notice() }}</b>
-										Press Connect to try again.
-									</div>
 									<button
 										type="button"
-										class="rc-btn ghost"
-										(click)="notice.set('')"
+										role="radio"
+										[rcPick]="workspace() === ws"
+										[attr.aria-checked]="workspace() === ws"
+										(click)="workspace.set(ws)"
 									>
-										Dismiss
+										<b style="font: 600 13.5px var(--f-body)">{{ ws }}</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											existing workspace
+										</span>
 									</button>
-								</div>
-							}
-							<div class="rc-tw">
-								<table class="rc-t">
-									<thead>
-										<tr>
-											<th>Vendor</th>
-											<th>Repository</th>
-											<th>Connection</th>
-											<th></th>
-										</tr>
-									</thead>
-									<tbody>
-										@for (r of repos(); track r.repository) {
-											<tr>
-												<td>
-													<rc-vendor-logo
-														[vendor]="r.vendor"
-														[size]="14"
-													/>
-												</td>
-												<td>
-													<div class="rc-mono">{{ r.repository }}</div>
-													@if (r.role) {
-														<div class="rc-note">{{ r.role }}</div>
-													}
-													<div class="rc-note">Own menus: {{ r.file }}</div>
-												</td>
-												<td>
-													@if (r.vendor === 'github') {
-														<div class="rc-form">
-															@switch (r.link) {
-																@case ('connected') {
-																	<span class="rc-pill ok">
-																		connected as {{ r.linkNote }}
-																	</span>
-																	@if (r.renamedTo) {
-																		<div class="rc-note">
-																			GitHub now calls it {{ r.renamedTo }}.
-																		</div>
-																		<button
-																			type="button"
-																			class="rc-btn ghost"
-																			(click)="
-																				useNewName(r.repository, r.renamedTo)
-																			"
-																		>
-																			Use {{ r.renamedTo }}
-																		</button>
-																	}
-																}
-																@case ('checking') {
-																	<span class="rc-pill cy">connecting…</span>
-																}
-																@case ('failed') {
-																	<div class="rc-note red">{{ r.linkNote }}</div>
-																	<div class="rc-states">
-																		<button
-																			type="button"
-																			class="rc-btn"
-																			(click)="connect(r.repository, 'another')"
-																		>
-																			<rc-icon name="tabler/plug-connected" />
-																			Use another account
-																		</button>
-																		<button
-																			type="button"
-																			class="rc-btn ghost"
-																			(click)="connect(r.repository)"
-																		>
-																			Check again
-																		</button>
-																	</div>
-																}
-																@default {
-																	<div>
-																		<button
-																			type="button"
-																			class="rc-btn"
-																			(click)="connect(r.repository)"
-																		>
-																			<rc-icon name="tabler/plug-connected" />
-																			Connect
-																		</button>
-																	</div>
-																}
-															}
-														</div>
-													} @else {
-														<span class="rc-note">on Connections, once added</span>
-													}
-												</td>
-												<td>
-													<button
-														type="button"
-														class="rc-btn ghost"
-														(click)="dropRepo(r.repository)"
-													>
-														Remove
-													</button>
-												</td>
-											</tr>
-										} @empty {
-											<tr><td colspan="4">None yet.</td></tr>
-										}
-									</tbody>
-								</table>
+								}
 							</div>
+						}
+						<div class="fld">
+							<label for="rc-add-workspace">New</label>
+							<input
+								id="rc-add-workspace"
+								class="in"
+								type="text"
+								autocomplete="off"
+								placeholder="Clients, Personal…"
+								(input)="workspace.set($any($event.target).value)"
+							/>
 						</div>
-					</div>
-				}
-				@case (2) {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/stack-2" />
-								Environments and where each runs · every repository of the project
-							</span>
-						</div>
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>Environment</th>
-										<th>Runs on</th>
-										<th>Branch</th>
-										<th>Domains</th>
-										<th></th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (e of envs(); track e.name; let i = $index) {
-										<tr>
-											<td>
-												<b>{{ e.label }}</b>
-												<br />
-												<span class="rc-mono">{{ e.name }}</span>
-											</td>
-											<td>
-												<div class="rc-states">
-													<button
-														type="button"
-														class="rc-chip"
-														[class.on]="e.runsOn === null"
-														(click)="setRunsOn(i, null)"
-													>
-														this computer
-													</button>
-													@for (c of clouds; track c) {
-														<button
-															type="button"
-															class="rc-chip"
-															[class.on]="e.runsOn === c"
-															(click)="setRunsOn(i, c)"
-														>
-															<rc-vendor-logo
-																[vendor]="c"
-																[size]="14"
-															/>
-														</button>
-													}
-												</div>
-											</td>
-											<td>
-												<!-- Each environment's branch per GitHub repository (owner, 20 Nov). -->
-												@for (r of githubRepos(); track r.repository) {
-													<rc-branch-picker
-														[label]="
-															githubRepos().length > 1 ? shortName(r.repository) : ''
-														"
-														[context]="e.label"
-														[branches]="branchesOf(r.repository)"
-														[defaultBranch]="listOf(r.repository)?.defaultBranch ?? null"
-														[current]="listOf(r.repository)?.current ?? null"
-														[value]="e.branches[r.repository] ?? ''"
-														[waitingText]="waitingFor(r.repository)"
-														[refreshing]="refreshing().has(r.repository)"
-														(picked)="setBranch(i, r.repository, $event)"
-														(refresh)="loadBranches(r.repository, true)"
-													/>
-												} @empty {
-													<span class="rc-note">the repository's default branch</span>
-												}
-											</td>
-											<td>
-												<div class="rc-msearch">
-													<input
-														type="text"
-														autocomplete="off"
-														[value]="e.domains"
-														placeholder="shop.example.com, admin.example.com"
-														(input)="setDomains(i, $any($event.target).value)"
-													/>
-												</div>
-											</td>
-											<td>
-												<button
-													type="button"
-													class="rc-btn ghost"
-													(click)="dropEnv(i)"
-												>
-													Remove
-												</button>
-											</td>
-										</tr>
+					</rc-k-panel>
+				</div>
+			}
+			@case (1) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Add a repository · one source-code vendor per repository"
+						icon="tabler/square-rounded-plus"
+					>
+						<div [style]="grid">
+							@for (v of source; track v) {
+								<button
+									type="button"
+									role="radio"
+									[rcPick]="repoVendor() === v"
+									[attr.aria-checked]="repoVendor() === v"
+									(click)="repoVendor.set(v)"
+								>
+									<b style="font: 600 13.5px var(--f-body)">{{ names[v] }}</b>
+									<span
+										class="mono m"
+										style="font-size: 11px"
+									>
+										{{ sourceNotes[v] }}
+									</span>
+									@if (repoVendor() === v) {
+										<span
+											class="chipg c"
+											style="justify-self: start"
+										>
+											● chosen
+										</span>
+									} @else if (screens(v) === 'later') {
+										<span
+											class="chipg a"
+											style="justify-self: start"
+										>
+											screens later
+										</span>
 									}
-								</tbody>
-							</table>
+								</button>
+							}
 						</div>
-						<div class="rc-form">
-							<label>
-								Add
-								<div class="rc-msearch">
-									<input
-										#envName
-										type="text"
-										autocomplete="off"
-										placeholder="preview, qa, demo…"
-									/>
-								</div>
-							</label>
+						<div class="fld">
+							<label for="rc-add-repo">owner/name</label>
+							<input
+								#repoName
+								id="rc-add-repo"
+								class="in"
+								type="text"
+								autocomplete="off"
+								placeholder="Kaizer-Systems/shop-web"
+							/>
 						</div>
-						<div>
+						<div class="fld">
+							<label for="rc-add-role">Role</label>
+							<input
+								#repoRole
+								id="rc-add-role"
+								class="in"
+								type="text"
+								autocomplete="off"
+								placeholder="storefront, API, admin…"
+							/>
+						</div>
+						<div
+							class="row"
+							style="flex-wrap: wrap"
+						>
 							<button
 								type="button"
-								class="rc-btn"
+								class="btn"
+								(click)="addRepo(repoName, repoRole)"
+							>
+								+ Add repository
+							</button>
+						</div>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Each repository signs in on its own, on the Connections screen after the project is added.
+						</div>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Repositories in this project"
+						icon="tabler/brand-git"
+					>
+						@if (notice(); as n) {
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
+								<span
+									class="t tr grow"
+									role="alert"
+								>
+									<b>{{ n }}</b>
+									Press Connect to try again.
+								</span>
+								<button
+									type="button"
+									class="btn"
+									(click)="notice.set('')"
+								>
+									Dismiss
+								</button>
+							</div>
+						}
+						<div>
+							@for (r of repos(); track r.repository; let i = $index) {
+								<div class="step">
+									<span class="n">{{ i + 1 }}</span>
+									<span style="display: grid; gap: 4px; min-width: 0">
+										<b class="mono">{{ r.repository }}</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											{{ names[r.vendor] }}{{ r.role ? ' · ' + r.role : '' }} · own menus:
+											{{ r.file }}
+										</span>
+										@if (r.vendor === 'github') {
+											@switch (r.link) {
+												@case ('connected') {
+													<span
+														class="chipg g"
+														style="justify-self: start"
+													>
+														● connected as {{ r.linkNote }}
+													</span>
+													@if (r.renamedTo) {
+														<span
+															class="t ta"
+															style="font-size: 13px"
+														>
+															GitHub now calls it {{ r.renamedTo }}.
+														</span>
+													}
+												}
+												@case ('checking') {
+													<span
+														class="chipg c"
+														style="justify-self: start"
+													>
+														connecting…
+													</span>
+												}
+												@case ('failed') {
+													<span
+														class="t tr"
+														style="font-size: 13px"
+													>
+														{{ r.linkNote }}
+													</span>
+												}
+											}
+										} @else {
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												Keys: on Connections, once added
+											</span>
+										}
+									</span>
+									<span
+										class="row"
+										style="flex-wrap: wrap; justify-content: flex-end"
+									>
+										@if (r.vendor === 'github') {
+											@switch (r.link) {
+												@case ('connected') {
+													@if (r.renamedTo) {
+														<button
+															type="button"
+															class="btn"
+															(click)="useNewName(r.repository, r.renamedTo)"
+														>
+															Use {{ r.renamedTo }}
+														</button>
+													}
+												}
+												@case ('checking') {}
+												@case ('failed') {
+													<button
+														type="button"
+														class="btn"
+														(click)="connect(r.repository, 'another')"
+													>
+														Use another account
+													</button>
+													<button
+														type="button"
+														class="btn"
+														(click)="connect(r.repository)"
+													>
+														Check again
+													</button>
+												}
+												@default {
+													<button
+														type="button"
+														class="btn p"
+														(click)="connect(r.repository)"
+													>
+														Connect
+													</button>
+												}
+											}
+										}
+										<button
+											type="button"
+											class="btn d"
+											(click)="dropRepo(r.repository)"
+										>
+											Remove
+										</button>
+									</span>
+								</div>
+							} @empty {
+								<div class="t m">None yet.</div>
+							}
+						</div>
+					</rc-k-panel>
+				</div>
+			}
+			@case (2) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					@for (e of envs(); track e.name; let i = $index) {
+						<rc-k-panel
+							icon="tabler/stack-2"
+							[title]="e.label"
+						>
+							<span
+								k-ch
+								class="chipg m"
+							>
+								{{ e.name }}
+							</span>
+							<div class="fld"><label>Runs on</label></div>
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+								role="radiogroup"
+								[attr.aria-label]="e.label + ' runs on'"
+							>
+								<span
+									role="radio"
+									tabindex="0"
+									[class]="e.runsOn === null ? 'chipg c' : 'chipg m'"
+									[attr.aria-checked]="e.runsOn === null"
+									(click)="setRunsOn(i, null)"
+									(keydown.enter)="setRunsOn(i, null)"
+								>
+									this computer
+								</span>
+								@for (c of clouds; track c) {
+									<span
+										role="radio"
+										tabindex="0"
+										[class]="e.runsOn === c ? 'chipg c' : 'chipg m'"
+										[attr.aria-checked]="e.runsOn === c"
+										(click)="setRunsOn(i, c)"
+										(keydown.enter)="setRunsOn(i, c)"
+									>
+										{{ names[c] }}
+									</span>
+								}
+							</div>
+							<!-- Each environment's branch per GitHub repository (owner, 20 Nov). -->
+							@for (r of githubRepos(); track r.repository) {
+								<rc-branch-picker
+									[label]="
+										githubRepos().length > 1 ? 'Branch · ' + shortName(r.repository) : 'Branch'
+									"
+									[context]="e.label"
+									[branches]="branchesOf(r.repository)"
+									[defaultBranch]="listOf(r.repository)?.defaultBranch ?? null"
+									[current]="listOf(r.repository)?.current ?? null"
+									[value]="e.branches[r.repository] ?? ''"
+									[waitingText]="waitingFor(r.repository)"
+									[refreshing]="refreshing().has(r.repository)"
+									(picked)="setBranch(i, r.repository, $event)"
+									(refresh)="loadBranches(r.repository, true)"
+								/>
+							} @empty {
+								<div class="fld">
+									<label>Branch</label>
+									<div class="in m">the repository's default branch</div>
+								</div>
+							}
+							<div class="fld">
+								<label [for]="'rc-add-domains-' + i">Domains</label>
+								<input
+									class="in"
+									type="text"
+									autocomplete="off"
+									placeholder="shop.example.com, admin.example.com"
+									[id]="'rc-add-domains-' + i"
+									[value]="e.domains"
+									(input)="setDomains(i, $any($event.target).value)"
+								/>
+							</div>
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
+								<button
+									type="button"
+									class="btn d"
+									(click)="dropEnv(i)"
+								>
+									Remove {{ e.label }}
+								</button>
+							</div>
+						</rc-k-panel>
+					}
+					<rc-k-panel
+						title="Add an environment · every repository of the project"
+						icon="tabler/square-rounded-plus"
+					>
+						<div class="fld">
+							<label for="rc-add-env">Add</label>
+							<input
+								#envName
+								id="rc-add-env"
+								class="in"
+								type="text"
+								autocomplete="off"
+								placeholder="preview, qa, demo…"
+							/>
+						</div>
+						<div
+							class="row"
+							style="flex-wrap: wrap"
+						>
+							<button
+								type="button"
+								class="btn"
 								(click)="addEnv(envName)"
 							>
 								+ Add environment
 							</button>
 						</div>
-					</div>
-				}
-				@case (3) {
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/cloud" />
-									Cloud platforms · one or more (multi-cloud)
-								</span>
-							</div>
-							<div class="pj-vendors">
-								@for (c of clouds; track c) {
-									<div
-										class="pj-vendor"
-										role="checkbox"
-										tabindex="0"
-										[class.on]="cloudSet().has(c)"
-										(click)="toggleCloud(c)"
-										(keydown.enter)="toggleCloud(c)"
+					</rc-k-panel>
+				</div>
+			}
+			@case (3) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Cloud platforms · one or more (multi-cloud)"
+						icon="tabler/cloud"
+					>
+						<div [style]="grid">
+							@for (c of clouds; track c) {
+								<button
+									type="button"
+									role="checkbox"
+									[rcPick]="cloudSet().has(c)"
+									[attr.aria-checked]="cloudSet().has(c)"
+									(click)="toggleCloud(c)"
+								>
+									<b style="font: 600 13.5px var(--f-body)">{{ names[c] }}</b>
+									<span
+										class="mono m"
+										style="font-size: 11px"
 									>
-										<b>
-											<rc-vendor-logo [vendor]="c" />
-										</b>
-										<small>
-											@if (usedBy(c); as who) {
-												{{ who }} {{ who.includes(' and ') ? 'run' : 'runs' }} here
-											} @else {
-												{{
-													screens(c) === 'full'
-														? 'full console screens today'
-														: 'connect now; screens come later'
-												}}
-											}
-										</small>
-										<span
-											class="rc-pill"
-											[class.ok]="cloudSet().has(c)"
-											[class.amber]="!cloudSet().has(c) && screens(c) === 'later'"
-											[class.muted]="!cloudSet().has(c) && screens(c) === 'full'"
-										>
+										@if (usedBy(c); as who) {
+											{{ who }} {{ who.includes(' and ') ? 'run' : 'runs' }} here
+										} @else {
 											{{
-												cloudSet().has(c)
-													? 'active'
-													: screens(c) === 'later'
-														? 'screens later'
-														: 'choose'
+												screens(c) === 'full'
+													? 'full console screens today'
+													: 'connect now; screens come later'
 											}}
-										</span>
-									</div>
-								}
-							</div>
-						</div>
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/key" />
-									Keys
-								</span>
-							</div>
-							<p class="rc-p">
-								Keys are added on the project's Connections screen after this wizard: a token paste, a
-								browser sign-in, or a cloud role, never a password. A cloud an environment runs on is
-								ticked by itself and stays ticked until that environment moves (on Environments). Tick
-								another only if the project uses it without an environment, for storage say.
-							</p>
-						</div>
-					</div>
-				}
-				@case (4) {
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/world" />
-									Edge, DNS and security · one or more
-								</span>
-							</div>
-							<div class="pj-vendors">
-								@for (v of edges; track v) {
-									<div
-										class="pj-vendor"
-										role="checkbox"
-										tabindex="0"
-										[class.on]="edgeOn(v)"
-										(click)="toggleEdge(v)"
-										(keydown.enter)="toggleEdge(v)"
-									>
-										<b>
-											<rc-vendor-logo [vendor]="v" />
-										</b>
-										<small>
-											{{
-												v === 'cloudflare'
-													? 'DNS, SSL, WAF, cache, tunnels, Access'
-													: v === 'fastly'
-														? 'CDN and WAF'
-														: 'CDN and DNS on AWS'
-											}}
-										</small>
-										<span
-											class="rc-pill"
-											[class.ok]="edgeOn(v)"
-											[class.amber]="!edgeOn(v) && screens(v) === 'later'"
-											[class.muted]="!edgeOn(v) && screens(v) === 'full'"
-										>
-											{{
-												edgeOn(v)
-													? 'active'
-													: screens(v) === 'later'
-														? 'screens later'
-														: 'choose'
-											}}
-										</span>
-									</div>
-								}
-							</div>
-						</div>
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/world-www" />
-									Each domain belongs to one edge platform
-								</span>
-							</div>
-							<div class="rc-form">
-								@for (e of edgeList(); track e.vendor; let i = $index) {
-									<label>
-										<rc-vendor-logo
-											[vendor]="e.vendor"
-											[size]="16"
-										/>
-										<div class="rc-msearch">
-											<input
-												type="text"
-												autocomplete="off"
-												[value]="e.zones"
-												placeholder="example.com"
-												(input)="setZones(i, $any($event.target).value)"
-											/>
-										</div>
-									</label>
-								} @empty {
-									<p class="rc-note">No edge platform chosen.</p>
-								}
-							</div>
-						</div>
-					</div>
-				}
-				@case (5) {
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/key" />
-									Secrets managers · one or more
-								</span>
-							</div>
-							<div class="pj-vendors">
-								@for (v of secretsVendors; track v) {
-									<div
-										class="pj-vendor"
-										role="checkbox"
-										tabindex="0"
-										[class.on]="secretsOn(v)"
-										[attr.aria-checked]="secretsOn(v)"
-										(click)="toggleSecrets(v)"
-										(keydown.enter)="toggleSecrets(v)"
-									>
-										<b>
-											<rc-vendor-logo [vendor]="v" />
-										</b>
-										<small>{{ secretsNotes[v] }}</small>
-										<span
-											class="rc-pill"
-											[class.ok]="secretsOn(v)"
-											[class.amber]="!secretsOn(v) && screens(v) === 'later'"
-											[class.muted]="!secretsOn(v) && screens(v) === 'full'"
-										>
-											{{
-												secretsOn(v)
-													? 'active'
-													: screens(v) === 'later'
-														? 'screens later'
-														: 'choose'
-											}}
-										</span>
-									</div>
-								}
-							</div>
-							<div class="rc-form">
-								@for (x of secretsList(); track x.vendor; let i = $index) {
-									@if (addressNeeded(x.vendor)) {
-										<label>
-											<rc-vendor-logo
-												[vendor]="x.vendor"
-												[size]="16"
-											/>
-											<div class="rc-msearch">
-												<input
-													type="url"
-													autocomplete="off"
-													placeholder="https://secrets.example.com"
-													[value]="x.address"
-													(input)="setSecretsAddress(i, $any($event.target).value)"
-												/>
-											</div>
-										</label>
-									}
-								}
-							</div>
-							<p class="rc-note">
-								A project can use several: for example one manager for the apps and GitHub's own secrets
-								for its workflows. Keys to read them are added on the Connections tab.
-							</p>
-						</div>
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/route" />
-									Where each environment reads its secrets
-								</span>
-							</div>
-							<div class="rc-tw">
-								<table class="rc-t">
-									<thead>
-										<tr>
-											<th>Environment</th>
-											<th>Reads from, and where inside it</th>
-										</tr>
-									</thead>
-									<tbody>
-										@for (e of envs(); track e.name; let i = $index) {
-											<tr>
-												<td>
-													<b>{{ e.label }}</b>
-												</td>
-												<td>
-													<div class="rc-form">
-														<div class="rc-states">
-															@for (x of secretsList(); track x.vendor) {
-																<button
-																	type="button"
-																	class="rc-chip"
-																	[class.on]="e.secretsFrom === x.vendor"
-																	(click)="setSecretsFrom(i, x.vendor)"
-																>
-																	<rc-vendor-logo
-																		[vendor]="x.vendor"
-																		[size]="14"
-																	/>
-																</button>
-															}
-															<button
-																type="button"
-																class="rc-chip"
-																[class.on]="e.secretsFrom === 'none'"
-																(click)="setSecretsFrom(i, 'none')"
-															>
-																no manager
-															</button>
-														</div>
-														@if (managerOf(e); as v) {
-															<div class="rc-msearch">
-																<input
-																	type="text"
-																	autocomplete="off"
-																	spellcheck="false"
-																	[attr.aria-label]="e.label + ' reads from'"
-																	[placeholder]="placeHints[v]"
-																	[value]="e.secretsPath"
-																	(input)="
-																		setSecretsPath(i, $any($event.target).value)
-																	"
-																/>
-															</div>
-															<p class="rc-note">{{ placeNote(v, e.secretsPath) }}</p>
-														} @else if (e.secretsFrom === 'none') {
-															<p class="rc-note">
-																The console reads no secrets for {{ e.label }}: its apps
-																read env files written by hand, outside the console.
-															</p>
-														} @else {
-															<p class="rc-note">
-																{{
-																	secretsList().length
-																		? 'Choose a manager ticked on the left, or no manager.'
-																		: 'Tick a manager on the left first, or choose no manager.'
-																}}
-															</p>
-														}
-													</div>
-												</td>
-											</tr>
 										}
-									</tbody>
-								</table>
-							</div>
+									</span>
+									<ng-container
+										[ngTemplateOutlet]="slotChip"
+										[ngTemplateOutletContext]="{
+											on: cloudSet().has(c),
+											later: screens(c) === 'later',
+										}"
+									/>
+								</button>
+							}
 						</div>
-					</div>
-				}
-				@case (6) {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/list-details" />
-								Project menus · each repository's own screens
-							</span>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Keys"
+						icon="tabler/key"
+					>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							Keys are added on the project's Connections screen after this wizard: a token paste, a
+							browser sign-in, or a cloud role, never a password. A cloud an environment runs on is ticked
+							by itself and stays ticked until that environment moves (on Environments). Tick another only
+							if the project uses it without an environment, for storage say.
 						</div>
-						@for (r of repos(); track r.repository) {
-							<span class="rc-subl">{{ r.repository }}</span>
-							<div class="pj-grid">
-								@for (m of ownMenus; track m) {
-									<div
-										class="do-radio"
-										role="checkbox"
-										tabindex="0"
-										[class.on]="r.menus.includes(m)"
-										(click)="toggleMenu(r.repository, m)"
-										(keydown.enter)="toggleMenu(r.repository, m)"
+					</rc-k-panel>
+				</div>
+			}
+			@case (4) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Edge, DNS and security · one or more"
+						icon="tabler/world"
+					>
+						<div [style]="grid">
+							@for (v of edges; track v) {
+								<button
+									type="button"
+									role="checkbox"
+									[rcPick]="edgeOn(v)"
+									[attr.aria-checked]="edgeOn(v)"
+									(click)="toggleEdge(v)"
+								>
+									<b style="font: 600 13.5px var(--f-body)">{{ names[v] }}</b>
+									<span
+										class="mono m"
+										style="font-size: 11px"
 									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>{{ menuLabel(m) }}</b>
-											<small>{{ menuCaption(m) }}</small>
+										{{ edgeNotes[v] }}
+									</span>
+									<ng-container
+										[ngTemplateOutlet]="slotChip"
+										[ngTemplateOutletContext]="{ on: edgeOn(v), later: screens(v) === 'later' }"
+									/>
+								</button>
+							}
+						</div>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Each domain belongs to one edge platform"
+						icon="tabler/world-www"
+					>
+						@for (e of edgeList(); track e.vendor; let i = $index) {
+							<div class="fld">
+								<label [for]="'rc-add-zones-' + i">{{ names[e.vendor] }}</label>
+								<input
+									class="in"
+									type="text"
+									autocomplete="off"
+									placeholder="example.com"
+									[id]="'rc-add-zones-' + i"
+									[value]="e.zones"
+									(input)="setZones(i, $any($event.target).value)"
+								/>
+							</div>
+						} @empty {
+							<div class="t m">No edge platform chosen.</div>
+						}
+					</rc-k-panel>
+				</div>
+			}
+			@case (5) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Secrets managers · one or more"
+						icon="tabler/key"
+					>
+						<div [style]="grid">
+							@for (v of secretsVendors; track v) {
+								<button
+									type="button"
+									role="checkbox"
+									[rcPick]="secretsOn(v)"
+									[attr.aria-checked]="secretsOn(v)"
+									(click)="toggleSecrets(v)"
+								>
+									<b style="font: 600 13.5px var(--f-body)">{{ names[v] }}</b>
+									<span
+										class="mono m"
+										style="font-size: 11px"
+									>
+										{{ secretsNotes[v] }}
+									</span>
+									<ng-container
+										[ngTemplateOutlet]="slotChip"
+										[ngTemplateOutletContext]="{ on: secretsOn(v), later: screens(v) === 'later' }"
+									/>
+								</button>
+							}
+						</div>
+						@for (x of secretsList(); track x.vendor; let i = $index) {
+							@if (addressNeeded(x.vendor)) {
+								<div class="fld">
+									<label [for]="'rc-add-address-' + i">{{ names[x.vendor] }} address</label>
+									<input
+										class="in"
+										type="url"
+										autocomplete="off"
+										placeholder="https://secrets.example.com"
+										[id]="'rc-add-address-' + i"
+										[value]="x.address"
+										(input)="setSecretsAddress(i, $any($event.target).value)"
+									/>
+								</div>
+							}
+						}
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							A project can use several: for example one manager for the apps and GitHub's own secrets for
+							its workflows. Keys to read them are added on the Connections tab.
+						</div>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Where each environment reads its secrets"
+						icon="tabler/route"
+					>
+						@for (e of envs(); track e.name; let i = $index) {
+							<div class="fld">
+								<label>{{ e.label }}</label>
+								<div
+									class="row"
+									style="flex-wrap: wrap"
+									role="radiogroup"
+									[attr.aria-label]="e.label + ' reads its secrets from'"
+								>
+									@for (x of secretsList(); track x.vendor) {
+										<span
+											role="radio"
+											tabindex="0"
+											[class]="e.secretsFrom === x.vendor ? 'chipg c' : 'chipg m'"
+											[attr.aria-checked]="e.secretsFrom === x.vendor"
+											(click)="setSecretsFrom(i, x.vendor)"
+											(keydown.enter)="setSecretsFrom(i, x.vendor)"
+										>
+											{{ names[x.vendor] }}
 										</span>
+									}
+									<span
+										role="radio"
+										tabindex="0"
+										[class]="e.secretsFrom === 'none' ? 'chipg c' : 'chipg m'"
+										[attr.aria-checked]="e.secretsFrom === 'none'"
+										(click)="setSecretsFrom(i, 'none')"
+										(keydown.enter)="setSecretsFrom(i, 'none')"
+									>
+										no manager
+									</span>
+								</div>
+								@if (managerOf(e); as v) {
+									<input
+										class="in"
+										type="text"
+										autocomplete="off"
+										spellcheck="false"
+										[attr.aria-label]="e.label + ' reads from'"
+										[placeholder]="placeHints[v]"
+										[value]="e.secretsPath"
+										(input)="setSecretsPath(i, $any($event.target).value)"
+									/>
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										{{ placeNote(v, e.secretsPath) }}
+									</div>
+								} @else if (e.secretsFrom === 'none') {
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										The console reads no secrets for {{ e.label }}: its apps read env files written
+										by hand, outside the console.
+									</div>
+								} @else {
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										{{
+											secretsList().length
+												? 'Choose a manager ticked on the left, or no manager.'
+												: 'Tick a manager on the left first, or choose no manager.'
+										}}
 									</div>
 								}
 							</div>
 						}
-						<p class="rc-note">
-							A repository can also list these in its own
-							<code>.release-console.json</code>
-							.
-						</p>
-					</div>
-				}
-				@default {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/circle-check" />
-								Ready to add
-							</span>
-						</div>
-						<div class="rc-tw">
-							<table class="rc-t">
-								<tbody>
-									<tr>
-										<td>Project</td>
-										<td>{{ name() }} · {{ workspace() }}</td>
-									</tr>
-									<tr>
-										<td>Repositories</td>
-										<td>
-											<div class="rc-form">
-												@for (r of repos(); track r.repository) {
-													<div class="rc-states">
-														<rc-vendor-logo
-															[vendor]="r.vendor"
-															[size]="14"
-														/>
-														<span class="rc-mono">{{ r.repository }}</span>
-													</div>
-												}
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td>Environments</td>
-										<td>
-											<div class="rc-form">
-												@for (e of envs(); track e.name) {
-													<div class="rc-states">
-														<b>{{ e.label }}</b>
-														@if (e.runsOn) {
-															<rc-vendor-logo
-																[vendor]="e.runsOn"
-																[size]="14"
-															/>
-														} @else {
-															<span>this computer</span>
-														}
-														@for (r of githubRepos(); track r.repository) {
-															<rc-icon name="tabler/git-branch" />
-															<span class="rc-mono">
-																{{ e.branches[r.repository] || 'default branch' }}
-															</span>
-														}
-													</div>
-												}
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td>Clouds</td>
-										<td>
-											<div class="rc-states">
-												@for (c of cloudSet(); track c) {
-													<rc-vendor-logo
-														[vendor]="c"
-														[size]="14"
-													/>
-												} @empty {
-													<span>—</span>
-												}
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td>Edges</td>
-										<td>
-											<div class="rc-form">
-												@for (e of edgeList(); track e.vendor) {
-													<div class="rc-states">
-														<rc-vendor-logo
-															[vendor]="e.vendor"
-															[size]="14"
-														/>
-														<span class="rc-mono">{{ e.zones }}</span>
-													</div>
-												} @empty {
-													<span>—</span>
-												}
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td>Secrets</td>
-										<td>
-											<div class="rc-states">
-												@for (x of secretsList(); track x.vendor) {
-													<rc-vendor-logo
-														[vendor]="x.vendor"
-														[size]="14"
-													/>
-												} @empty {
-													<span>no manager</span>
-												}
-											</div>
-										</td>
-									</tr>
-									<tr>
-										<td>Each environment reads</td>
-										<td>
-											<div class="rc-form">
-												@for (e of envs(); track e.name) {
-													<div class="rc-states">
-														<b>{{ e.label }}</b>
-														@if (managerOf(e); as v) {
-															<rc-vendor-logo
-																[vendor]="v"
-																[size]="14"
-															/>
-															<span class="rc-mono">{{ e.secretsPath }}</span>
-														} @else {
-															<span>no manager</span>
-														}
-													</div>
-												}
-											</div>
-										</td>
-									</tr>
-								</tbody>
-							</table>
-						</div>
-						<p class="rc-note">Next: connect each vendor on the project's Connections screen.</p>
-					</div>
-				}
+					</rc-k-panel>
+				</div>
 			}
-			@if (message()) {
-				<p class="rc-note red">{{ message() }}</p>
+			@case (6) {
+				<rc-k-panel
+					title="Project menus · each repository's own screens"
+					icon="tabler/list-details"
+				>
+					@for (r of repos(); track r.repository) {
+						<div class="fld">
+							<label>{{ r.repository }}</label>
+						</div>
+						<div [style]="grid">
+							@for (m of ownMenus; track m) {
+								<button
+									type="button"
+									role="checkbox"
+									[rcPick]="r.menus.includes(m)"
+									[attr.aria-checked]="r.menus.includes(m)"
+									(click)="toggleMenu(r.repository, m)"
+								>
+									<b style="font: 600 13.5px var(--f-body)">{{ menuLabel(m) }}</b>
+									<span
+										class="mono m"
+										style="font-size: 11px"
+									>
+										{{ menuCaption(m) }}
+									</span>
+								</button>
+							}
+						</div>
+					}
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						A repository can also list these in its own
+						<span class="mono">.release-console.json</span>
+						.
+					</div>
+				</rc-k-panel>
 			}
-			<div class="rc-row between do-nav">
-				<button
-					type="button"
-					class="rc-btn ghost"
-					(click)="back()"
-				>
-					{{ at() ? '‹ Back' : 'Cancel' }}
-				</button>
-				<!-- Why Next waits sits between the buttons, so they never move when it clears. -->
-				@if (problem(); as why) {
-					<span class="rc-note">{{ why }}</span>
-				}
-				<button
-					type="button"
-					class="rc-btn primary"
-					[disabled]="busy() || !!problem()"
-					(click)="next()"
-				>
-					{{ nextLabel() }}
-				</button>
+			@default {
+				<rc-k-blocks
+					icon="tabler/circle-check"
+					[blocks]="summary()"
+				/>
+			}
+		}
+		@if (message(); as m) {
+			<div
+				class="t tr"
+				style="font-size: 13px"
+				role="alert"
+			>
+				{{ m }}
 			</div>
+		}
+		<div
+			class="row"
+			style="justify-content: space-between; flex-wrap: wrap"
+		>
+			<button
+				type="button"
+				class="btn"
+				(click)="back()"
+			>
+				{{ at() ? '‹ Back' : 'Cancel' }}
+			</button>
+			<!-- Why Next waits sits between the buttons, so they never move when it clears. -->
+			@if (problem(); as why) {
+				<span
+					class="t m grow"
+					style="font-size: 13px; text-align: center"
+				>
+					{{ why }}
+				</span>
+			}
+			<button
+				type="button"
+				class="btn p"
+				[disabled]="busy() || !!problem()"
+				(click)="next()"
+			>
+				{{ nextLabel() }}
+			</button>
 		</div>
+		<ng-template
+			#slotChip
+			let-on="on"
+			let-later="later"
+		>
+			@if (on) {
+				<span
+					class="chipg c"
+					style="justify-self: start"
+				>
+					● active
+				</span>
+			} @else if (later) {
+				<span
+					class="chipg a"
+					style="justify-self: start"
+				>
+					screens later
+				</span>
+			}
+		</ng-template>
 		@if (showSignIn()) {
 			<rc-github-sign-in
 				[repository]="pending() ?? ''"
@@ -1183,8 +1065,11 @@ export class AddProject {
 	private readonly router = inject(Router);
 	private readonly queries = inject(QueryClient);
 	private readonly ctx = inject(ConsoleContext);
-	protected readonly steps = STEPS;
-	protected readonly stepIcons = STEP_ICONS;
+	protected readonly vp = inject(Viewport);
+	protected readonly grid = PICK_GRID;
+	/** The steps as the title's tabs: where the wizard is (they open nothing; Next and Back move). */
+	protected readonly stepTabs = STEPS.map((s, i): [string, string] => [String(i), s]);
+	protected readonly edgeNotes = EDGE_NOTES;
 	protected readonly names = VENDOR_NAMES;
 	protected readonly source = SOURCE;
 	protected readonly sourceNotes = SOURCE_NOTES;
@@ -1382,9 +1267,10 @@ export class AddProject {
 	}
 	protected readonly workspaces = computed(() => this.ctx.projects.data()?.workspaces ?? []);
 
-	protected readonly nextLabel = computed(() =>
-		this.at() === STEPS.length - 1 ? 'Add project' : `Next: ${(STEPS[this.at() + 1] ?? '').toLowerCase()} ›`,
-	);
+	protected readonly nextLabel = computed(() => {
+		const next = STEPS[this.at() + 1];
+		return next ? `Next: ${next.toLowerCase()} ›` : 'Add project';
+	});
 
 	protected menuLabel(key: string): string {
 		return CONSOLE_MENU.screens[key]?.label ?? key;
@@ -1597,6 +1483,68 @@ export class AddProject {
 			}),
 		};
 	}
+
+	/** The last step: everything the wizard will add, in words. */
+	protected readonly summary = computed<KitBlock[]>(() => {
+		const name = (v: keyof typeof VENDOR_NAMES) => VENDOR_NAMES[v];
+		const github = this.githubRepos();
+		return [
+			{
+				k: 'card',
+				title: 'Ready to add',
+				icon: 'tabler/circle-check',
+				items: [
+					{
+						k: 'kv',
+						pairs: [
+							['Project', `${this.name()} · ${this.workspace()}`],
+							[
+								'Repositories',
+								this.repos()
+									.map((r) => `${name(r.vendor)} ${r.repository}`)
+									.join(', '),
+							],
+							[
+								'Environments',
+								this.envs()
+									.map((e) =>
+										[
+											e.label,
+											e.runsOn ? name(e.runsOn) : 'this computer',
+											...github.map((r) => e.branches[r.repository] || 'default branch'),
+										].join(' · '),
+									)
+									.join('; '),
+							],
+							['Clouds', [...this.cloudSet()].map(name).join(', ') || '—'],
+							[
+								'Edges',
+								this.edgeList()
+									.map((e) => `${name(e.vendor)} ${e.zones}`.trim())
+									.join(', ') || '—',
+							],
+							[
+								'Secrets',
+								this.secretsList()
+									.map((x) => name(x.vendor))
+									.join(', ') || 'no manager',
+							],
+							[
+								'Each environment reads',
+								this.envs()
+									.map((e) => {
+										const v = this.managerOf(e);
+										return `${e.label} · ${v ? `${name(v)} ${e.secretsPath}` : 'no manager'}`;
+									})
+									.join('; '),
+							],
+						],
+					},
+					{ k: 'note', t: "Next: connect each vendor on the project's Connections screen." },
+				],
+			},
+		];
+	});
 
 	/** Why Next waits on this step, live (owner, 20 Nov: Next stays off until the step is complete). */
 	protected readonly problem = computed(() => this.stepError());

@@ -13,6 +13,7 @@ import { PullPage } from './pull-page';
 import { PullsScreen } from './pulls-screen';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { Viewport } from '../../kit/viewport';
 
 import type { PullCheck, PullFile, PullPage as Page, PullRow } from '@saha-textile/release-console-contracts';
 
@@ -371,12 +372,16 @@ describe('the page', () => {
 	it('shows the title, merge status and tabs, and opens a tab from the address or by key', async () => {
 		const { c, el, fixture } = await render(PullPage, '/?pr=7&tab=files&file=README.md', { number: 7 });
 		expect(c['tab']?.()).toBe('files');
-		expect(el.querySelector('.rc-pr-title')?.textContent).toContain('merge blocked');
-		expect(el.querySelector('.rc-mergebox')?.textContent).toContain('Merge when ready');
-		expect(
-			[...el.querySelectorAll('.rc-tabs [role=tab]')].map((t) => t.textContent?.replace(/\s+/g, ' ').trim()),
-		).toEqual(['Overview', 'Commits 1,339', 'Checks 2', 'Files changed 3']);
-		(el.querySelectorAll('.rc-tabs [role=tab]')[1] as HTMLElement).click();
+		expect(el.querySelector('[data-pr-head]')?.textContent).toContain('merge blocked');
+		expect([...el.querySelectorAll('button')].map((b) => b.textContent?.trim())).toContain('Merge when ready');
+		const tabs = el.querySelectorAll('[role=tablist][aria-label="Pull request"] [role=tab]');
+		expect([...tabs].map((t) => t.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'Overview',
+			'Commits 1,339',
+			'Checks 2',
+			'Files changed 3',
+		]);
+		(tabs[1] as HTMLElement).click();
 		const key = (k: string, more: Partial<KeyboardEvent> = {}, target: EventTarget = document.body) =>
 			c['key']?.({
 				key: k,
@@ -432,11 +437,11 @@ describe('the page', () => {
 		const invalidate = vi.spyOn(queries, 'invalidateQueries');
 		c['act']?.('merge');
 		await settle();
-		expect(el.querySelector('.rc-modal')?.getAttribute('aria-label')).toBe('Merge');
+		expect(el.querySelector('[role=dialog]')?.getAttribute('aria-label')).toBe('Merge');
 		expect((c['modalForm']?.() as { fields: Array<{ value: unknown }> }).fields[0]?.value).toBe('');
 		c['comment']?.('Looks good');
 		await settle();
-		expect(el.querySelector('.rc-modal')?.getAttribute('aria-label')).toBe('Comment');
+		expect(el.querySelector('[role=dialog]')?.getAttribute('aria-label')).toBe('Comment');
 		expect((c['modalForm']?.() as { fields: Array<{ value: unknown }> }).fields.map((f) => f.value)).toEqual([
 			'Looks good',
 			'x',
@@ -467,13 +472,15 @@ describe('the branches in the header (brief 7Hu1SuB3A8qiJzeDwvFZLR, A1–A4)', (
 
 	it('keeps the header, merge status and tabs apart, joins each branch with its button, and offers ▾ only while open', async () => {
 		const { el, fixture } = await render(PullPage, '/?pr=7', { number: 7 });
-		const content = el.querySelector('.rc-content');
-		expect(content?.querySelector(':scope > .rc-pr-head')).not.toBeNull();
-		expect(content?.querySelector(':scope > .rc-mergebox')).not.toBeNull();
-		const pairs = [...el.querySelectorAll('.rc-pr-pair')];
+		// The page's own cards: the pull request, the merge status, then the tabs.
+		const head = el.querySelector('[data-pr-head]');
+		expect(head?.classList.contains('card')).toBe(true);
+		expect(el.querySelector('[data-merge]')?.textContent).toContain('1 failed');
+		expect(head?.contains(el.querySelector('[data-merge]'))).toBe(false);
+		const pairs = [...el.querySelectorAll('[data-pair]')];
 		expect(pairs.map((x) => x.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
 			'dev ▾',
-			'feat/combined-after-pr6',
+			'feat/combined-after-pr6 ⧉',
 		]);
 		expect([...(pairs[0]?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('aria-label'))).toEqual([
 			'Open dev in Code',
@@ -483,7 +490,7 @@ describe('the branches in the header (brief 7Hu1SuB3A8qiJzeDwvFZLR, A1–A4)', (
 		const api = apiOf();
 		api.pull.mockResolvedValue(ok({ ...PAGE, state: 'merged' }) as never);
 		const merged = await render(PullPage, '/?pr=7', { number: 7 }, api);
-		expect(merged.el.querySelector('.rc-pr-pair')?.querySelectorAll('button')).toHaveLength(1);
+		expect(merged.el.querySelector('[data-pair]')?.querySelectorAll('button')).toHaveLength(1);
 	});
 
 	it('opens the branch picker in the base’s place with GitHub’s branches, and puts the box back when focus leaves', async () => {
@@ -527,12 +534,11 @@ describe('the branches in the header (brief 7Hu1SuB3A8qiJzeDwvFZLR, A1–A4)', (
 		c['changeBase']?.('staging');
 		await settle();
 		expect([c['baseOpen']?.(), c['modal']?.(), c['modalId']?.()]).toEqual([false, 'base', '7:staging']);
-		expect(el.querySelector('.rc-modal')?.getAttribute('aria-label')).toBe('Change the base branch');
+		expect(el.querySelector('[role=dialog]')?.getAttribute('aria-label')).toBe('Change the base branch');
 		expect(api.productForm).toHaveBeenLastCalledWith('p', 'r', 'pulls', 'base', '7:staging');
 		expect(api.pullBasePreview).toHaveBeenCalledWith('p', 'r', 7, 'staging');
-		const rows = [...el.querySelectorAll('.rc-modal .rc-kv > div')].map((r) =>
-			[...r.children].map((x) => x.textContent?.trim()),
-		);
+		const cells = [...el.querySelectorAll('[role=dialog] dl.xkv > *')].map((x) => x.textContent?.trim());
+		const rows = [cells.slice(0, 2), cells.slice(2, 4)];
 		expect(rows).toEqual([
 			['Into dev, today', '1,339 commits · 3 files'],
 			['Into staging', '12 commits · 40 files'],
@@ -618,11 +624,11 @@ describe('the Overview tab', () => {
 			{ id: 'pr-h-2', level: 3, text: 'Shop' },
 			{ id: 'pr-h-3', level: 3, text: 'Admin' },
 		]);
-		const links = [...el.querySelectorAll('.rc-md a')] as HTMLAnchorElement[];
+		const links = [...el.querySelectorAll('[data-md] a')] as HTMLAnchorElement[];
 		expect(links[0]?.target).toBe('_blank');
 		// A picture GitHub will not show becomes a link with its name.
-		el.querySelector('.rc-md img')?.dispatchEvent(new Event('error'));
-		expect(el.querySelector('.rc-md')?.textContent).toContain('Picture: shot ↗');
+		el.querySelector('[data-md] img')?.dispatchEvent(new Event('error'));
+		expect(el.querySelector('[data-md]')?.textContent).toContain('Picture: shot ↗');
 		const click = (target: Element) => {
 			const e = new MouseEvent('click', { bubbles: true, cancelable: true });
 			target.dispatchEvent(e);
@@ -630,12 +636,12 @@ describe('the Overview tab', () => {
 		};
 		expect(click(links[0] as Element)).toBe(true);
 		expect(click(links[1] as Element)).toBe(false);
-		expect(click(el.querySelector('.rc-md p') as Element)).toBe(false);
+		expect(click(el.querySelector('[data-md] p') as Element)).toBe(false);
 		c['track']?.();
 		expect(c['reading']?.()).toBe('pr-h-3');
 		c['jump']?.('pr-h-2');
 		expect(c['reading']?.()).toBe('pr-h-2');
-		(el.querySelector('.rc-pr-tl .rc-btn') as HTMLElement).click();
+		(el.querySelector('[role=list] .btn') as HTMLElement).click();
 		expect(navigatedWith()).toEqual([
 			{ pr: 6, tab: 'overview' },
 			{ tab: 'checks', check: 31 },
@@ -710,9 +716,9 @@ describe('the Checks tab', () => {
 	it('lists every check, and a failed one’s log opens below', async () => {
 		const { c, el } = await render(PullChecksTab, '/?pr=7&tab=checks&check=31', { pull: PAGE });
 		expect(c['openCheck']?.()).toMatchObject({ id: 31 });
-		expect(el.querySelector('.rc-log .l.err')?.textContent).toContain('##[error] boom');
+		expect(el.querySelector('[role=log] .e')?.textContent).toContain('##[error] boom');
 		expect(el.textContent).toContain('open on SonarCloud ↗');
-		(el.querySelector('.rc-check .rc-btn') as HTMLElement).click();
+		(el.querySelector('td .btn') as HTMLElement).click();
 		expect(navigatedWith()).toEqual([{ check: 31 }]);
 	});
 
@@ -737,8 +743,8 @@ describe('the Files changed tab', () => {
 		const { c, el, settle } = await render(PullFilesTab, '/?pr=7&tab=files', { pull: PAGE });
 		// Three files: every folder opens, and the first file in tree order is chosen.
 		expect((c['chosen']?.() as PullFile).path).toBe('apps/api/a.ts');
-		expect(el.querySelector('.rc-ph .cy')?.textContent).toContain('apps/api/old.ts → apps/api/a.ts');
-		expect(el.querySelectorAll('.rc-cov-code .l.add').length).toBe(2);
+		expect(el.querySelector('[data-file]')?.textContent).toContain('apps/api/old.ts → apps/api/a.ts');
+		expect(el.querySelectorAll('[aria-label="Changed lines"] [data-kind=add]').length).toBe(2);
 		c['pick']?.({ path: 'apps', folder: true });
 		await settle();
 		expect((c['rows']?.() as unknown[]).length).toBe(2);
@@ -767,7 +773,7 @@ describe('the Files changed tab', () => {
 		const { c, el, settle } = await render(PullFilesTab, '/', { pull: PAGE }, api);
 		expect(c['folded']?.()).toBe(true);
 		expect((c['drawn']?.() as unknown[]).length).toBe(400);
-		(el.querySelector('.rc-center .rc-btn') as HTMLElement).click();
+		([...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Show all')) as HTMLElement).click();
 		await settle();
 		expect((c['drawn']?.() as unknown[]).length).toBe(451);
 		const sizes = apiOf();
@@ -845,12 +851,13 @@ describe('the Files changed tab', () => {
 		);
 		const { c, el } = await render(PullFilesTab, '/', { pull: PAGE }, api);
 		expect(c['diffError']?.()).toBe('GitHub answered 404.');
-		expect(el.querySelector('.rc-banner.amber')?.textContent).toContain('4,105 files');
+		// The amber banner (the kit's warning icon) says where the list came from.
+		expect(el.querySelector('.card > i.ic.a')?.parentElement?.textContent).toContain('4,105 files');
 		api.pullFiles.mockResolvedValue(
 			ok({ total: 4105, source: 'github', note: 'the copy could not be brought up to date', files: [] }) as never,
 		);
 		const partial = await render(PullFilesTab, '/', { pull: PAGE }, api);
-		expect(partial.el.querySelector('.rc-banner.red')).not.toBeNull();
+		expect(partial.el.querySelector('.card > i.ic.r')).not.toBeNull();
 		expect(partial.el.textContent).toContain('Choose a file.');
 		expect(partial.c['diffError']?.()).toBe('The console API is not answering.');
 		api.pullFiles.mockResolvedValue(refused('GitHub answered 502.') as never);
@@ -939,7 +946,7 @@ describe('the Files changed tab', () => {
 			return e;
 		};
 		expect(key('/').preventDefault).toHaveBeenCalled();
-		expect(document.activeElement).toBe(el.querySelector('.rc-msearch input'));
+		expect(document.activeElement).toBe(el.querySelector('input[aria-label="Find a file"]'));
 		key('j');
 		key('k');
 		key('n');
@@ -969,6 +976,7 @@ describe('the Files changed tab', () => {
 		const none = apiOf();
 		none.pullFiles.mockResolvedValue(ok({ total: 0, source: 'github', note: '', files: [] }) as never);
 		const nothing = await render(PullFilesTab, '/', { pull: PAGE }, none);
+		expect(nothing.c['fileTitle']?.()).toBe('');
 		nothing.c['step']?.(1);
 		expect(navigatedWith()).toEqual([]);
 		await settle();
@@ -1009,9 +1017,9 @@ describe('the rarer cases', () => {
 	it('names a picture by its file when it has no words, and lights the first heading before any is passed', async () => {
 		const pull = { ...PAGE, bodyHtml: '<h2>A</h2><h2>B</h2><h2>C</h2><img src="https://example.com/dir/p.png">' };
 		const { c, el } = await render(PullOverview, '/', { pull });
-		el.querySelector('.rc-md img')?.dispatchEvent(new Event('error'));
-		expect(el.querySelector('.rc-md')?.textContent).toContain('Picture: p.png ↗');
-		vi.spyOn(el.querySelector('.rc-md') as HTMLElement, 'getBoundingClientRect').mockReturnValue({
+		el.querySelector('[data-md] img')?.dispatchEvent(new Event('error'));
+		expect(el.querySelector('[data-md]')?.textContent).toContain('Picture: p.png ↗');
+		vi.spyOn(el.querySelector('[data-md]') as HTMLElement, 'getBoundingClientRect').mockReturnValue({
 			top: -100,
 		} as DOMRect);
 		c['track']?.();
@@ -1030,5 +1038,135 @@ describe('the rarer cases', () => {
 		files.pullDiff.mockResolvedValue(refused('GitHub answered 404.') as never);
 		const shown = await render(PullFilesTab, '/', { pull: PAGE }, files);
 		expect([shown.c['rowsAll']?.(), shown.c['filesError']?.()]).toEqual([[], 'The console API is not answering.']);
+	});
+});
+
+describe('the kit’s pieces of a pull request', () => {
+	it('rings its checks, words its review and edges the merge status by where it stands', async () => {
+		const { c } = await render(PullPage, '/?pr=7', { number: 7 });
+		const ring = (checks: Page['checks']) =>
+			c['ring']?.({ ...PAGE, checks }) as { tone: string; said: string; long: string; colour: string };
+		expect(ring({ total: 0, running: 0, passed: 0, failed: 0 })).toMatchObject({
+			tone: 'm',
+			said: 'no checks',
+			long: 'No checks ran',
+			colour: '#86a7bb',
+		});
+		expect(ring({ total: 3, running: 0, passed: 2, failed: 1 })).toMatchObject({ tone: 'r', said: '1 failed' });
+		expect(ring({ total: 3, running: 1, passed: 2, failed: 0 })).toMatchObject({ tone: 'a', said: '1 running' });
+		expect(ring({ total: 3, running: 0, passed: 3, failed: 0 })).toMatchObject({
+			tone: 'g',
+			long: '3 of 3 checks passed · all passed',
+		});
+		const reviews = ['approved', 'changes', 'required', 'none'] as const;
+		expect(reviews.map((r) => c['reviewTone']?.({ ...PAGE, review: r }))).toEqual(['g', 'r', 'a', 'm']);
+		expect(reviews.map((r) => c['reviewSaid']?.({ ...PAGE, review: r }))).toEqual([
+			'approved',
+			'changes asked for',
+			'needs review',
+			'no review asked',
+		]);
+		expect(['ok', 'amber', 'red', 'cy', 'muted'].map((t) => c['edge']?.(t))).toEqual(['g', 'a', 'r', '', '']);
+		expect(['ok', 'cy', 'odd'].map((t) => c['chip']?.(t))).toEqual(['g', 'c', 'm']);
+	});
+
+	it('stacks the page on the phone, its tabs as chips with their counts', async () => {
+		const { el, settle } = await render(PullPage, '/?pr=7&tab=checks', { number: 7 });
+		TestBed.inject(Viewport).phone.set(true);
+		await settle();
+		expect(el.querySelector('[data-pr-head]')?.classList.contains('pcard')).toBe(true);
+		const chips = [...el.querySelectorAll('[role=tablist][aria-label="Pull request"] [role=tab]')];
+		expect(chips.map((t) => t.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+			'Overview',
+			'Commits · 1,339',
+			'Checks · 2',
+			'Files changed · 3',
+		]);
+		(chips[3] as HTMLElement).click();
+		expect(navigatedWith().at(-1)).toEqual({ tab: 'files', commit: null, check: null, file: null });
+	});
+
+	it('opens a failed check’s log from its row, leaves others’ rows alone, and runs failed checks again', async () => {
+		const { c, fixture } = await render(PullChecksTab, '/?pr=7&tab=checks', { pull: PAGE });
+		const card = (
+			c['blocks']?.() as Array<{
+				buttons: Array<{ run: () => void }>;
+				items: Array<{ open: (r: { id: string }) => void }>;
+			}>
+		)[0];
+		card?.items[0]?.open({ id: '32' });
+		card?.items[0]?.open({ id: '31' });
+		expect(navigatedWith()).toEqual([{ check: 31 }]);
+		const sent: number[] = [];
+		fixture.componentInstance.again.subscribe(() => sent.push(1));
+		card?.buttons[0]?.run();
+		expect(sent).toEqual([1]);
+		const plain = await render(PullChecksTab, '/', {
+			pull: {
+				...PAGE,
+				state: 'closed',
+				checks: { total: 2, running: 0, passed: 2, failed: 0 },
+				checkList: [
+					check({ id: 40, status: 'passed', actionsJob: true }),
+					check({ id: 41, status: 'passed', actionsJob: false, url: '' }),
+				],
+			},
+		});
+		expect(plain.el.textContent).not.toContain('Run failed checks again');
+		const quiet = (
+			plain.c['blocks']?.() as Array<{
+				buttons: unknown[];
+				items: Array<{ rows: Array<{ cells: Array<{ t: string }> }> }>;
+			}>
+		)[0];
+		expect(quiet?.buttons).toEqual([]);
+		expect(quiet?.items[0]?.rows.map((r) => r.cells[4]?.t)).toEqual(['', '']);
+	});
+
+	it('names a file that was not renamed by its path alone', async () => {
+		const { c } = await render(PullFilesTab, '/?file=README.md', { pull: PAGE });
+		expect(c['fileTitle']?.()).toBe('README.md');
+	});
+
+	it('lays the overview out as one column on the phone, its outline behind Outline ▾', async () => {
+		const { c, el, settle } = await render(PullOverview, '/?pr=7', { pull: PAGE });
+		TestBed.inject(Viewport).phone.set(true);
+		await settle();
+		expect(c['column']?.()).toBe('display: contents');
+		expect(el.textContent).not.toContain('Outline3');
+		([...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Outline ▾')) as HTMLElement).click();
+		await settle();
+		expect(el.querySelector('nav[aria-label="Outline of the description"]')).not.toBeNull();
+		expect(['ok', 'red', 'amber', 'cy', null, 'odd'].map((t) => c['tone']?.(t))).toEqual([
+			'tg',
+			'tr',
+			'ta',
+			'tc',
+			'',
+			'',
+		]);
+	});
+
+	it('switches the list between open and closed with its chips, and marks drafts and merged ones', async () => {
+		const flagged = apiOf();
+		flagged.pulls.mockResolvedValue(
+			ok([
+				{ ...ROW, number: 8, state: 'open', draft: true, commits: 1 },
+				{ ...ROW, number: 9, state: 'merged', draft: false },
+				{ ...ROW, number: 10, state: 'open', draft: false, commits: 2 },
+			]) as never,
+		);
+		const list = await render(PullsScreen, '/?state=closed', {}, flagged);
+		const titles = (
+			list.c['blocks']?.() as Array<{ items: Array<{ rows: Array<{ cells: Array<{ t: string }> }> }> }>
+		)[0]?.items[0]?.rows.map((r) => r.cells[1]?.t.split(' kaizer03')[0]?.replace(ROW.title, ''));
+		expect(titles).toEqual([' (draft)', ' (merged)', '']);
+		expect(list.el.textContent).toContain('1 commit ·');
+		expect(list.el.textContent).toContain('2 commits ·');
+		const { c } = await render(PullsScreen, '/');
+		const chips = (c['blocks']?.() as Array<{ chips: Array<{ run: () => void }> }>)[0]?.chips;
+		chips?.[1]?.run();
+		chips?.[0]?.run();
+		expect(navigatedWith()).toEqual([{ state: 'closed' }, { state: null }]);
 	});
 });

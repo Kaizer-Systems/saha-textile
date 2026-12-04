@@ -18,103 +18,133 @@ import { envOfBranch, type PullEvent, type PullPage } from '@saha-textile/releas
 
 import { eventIcon, headingsIn, pullNumberOf } from './pull-view';
 import { ConsoleContext } from '../../data/console-context';
+import { KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
 import { injectDefaultBranch } from '../env-tag-dialog';
 
 /**
- * The Overview tab: the whole description as GitHub draws it, with an outline of its headings beside it, the
- * conversation (comments, reviews, pushes and the newest commit's checks) and a comment box, and who and what.
+ * The Overview tab, in kit cards (desktop the kit's two-to-one grid): the whole description as GitHub draws it, with
+ * an outline of its headings beside it, the conversation (comments, reviews, pushes and the newest commit's checks,
+ * as the kit's step rows) and a comment box, and who and what.
  */
 @Component({
 	selector: 'rc-pull-overview',
+	imports: [KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@let p = pull();
-		<div class="rc-pr-cols">
-			<div class="rc-pr-main">
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							Description · {{ count(p.bodyLength) }} characters · as GitHub draws it
-						</span>
-						<span class="rc-row">
-							@if (outline().length) {
-								<button
-									type="button"
-									class="rc-btn ghost rc-pr-outbtn"
-									[attr.aria-expanded]="outlineShown()"
-									(click)="outlineShown.set(!outlineShown())"
-								>
-									Outline ▾
-								</button>
-							}
-							<a
-								class="rc-mono"
-								[href]="p.url"
-								target="_blank"
-								rel="noopener"
-							>
-								Edit on GitHub ↗
-							</a>
-						</span>
-					</div>
+		<div
+			[class]="vp.phone() ? '' : 'g21'"
+			[style.display]="vp.phone() ? 'contents' : null"
+		>
+			<div [style]="column()">
+				<rc-k-panel
+					icon="tabler/file-description"
+					[title]="'Description · ' + count(p.bodyLength) + ' characters · as GitHub draws it'"
+				>
+					@if (outline().length && vp.phone()) {
+						<button
+							k-ch
+							type="button"
+							class="btn"
+							[attr.aria-expanded]="outlineShown()"
+							(click)="outlineShown.set(!outlineShown())"
+						>
+							Outline ▾
+						</button>
+					}
+					<a
+						k-ch
+						class="btn"
+						target="_blank"
+						rel="noopener"
+						[href]="p.url"
+					>
+						Edit on GitHub ↗
+					</a>
 					@if (p.bodyHtml) {
 						<div
 							#description
-							class="rc-md"
+							class="t"
+							data-md
 							tabindex="0"
+							style="max-height: 70vh; overflow: auto"
 							[innerHTML]="p.bodyHtml"
 							(click)="follow($event)"
 							(scroll)="track()"
 						></div>
 					} @else {
-						<p class="rc-note">No description.</p>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							No description.
+						</div>
 					}
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">Conversation</span>
-						<span class="rc-mono muted">newest last</span>
-					</div>
-					<div class="rc-pr-tl">
+				</rc-k-panel>
+				<rc-k-panel
+					title="Conversation"
+					icon="tabler/messages"
+				>
+					<small
+						k-ch
+						class="mono m"
+					>
+						newest last
+					</small>
+					<div role="list">
 						@for (e of p.events; track $index) {
-							<div class="rc-pr-ev">
+							<div
+								class="step"
+								role="listitem"
+							>
 								<span
-									class="rc-pr-ic"
-									[class]="'rc-pr-ic ' + (e.tone ?? '')"
+									class="n"
 									aria-hidden="true"
+									[style]="e.tone === 'ok' ? '' : bullet"
 								>
-									{{ icon(e.kind) }}
+									<span [class]="tone(e.tone)">{{ icon(e.kind) }}</span>
 								</span>
 								<span>
 									@if (e.who) {
 										<b>{{ e.who }}</b>
+										&ngsp;
 									}
 									{{ e.text }}
 									@if (e.kind === 'check-failed' && e.checkId) {
 										·
 										<button
 											type="button"
-											class="rc-btn ghost"
+											class="btn"
 											(click)="openLog(e)"
 										>
-											open its log
+											Open its log
 										</button>
 									} @else if (e.kind === 'other' && e.url) {
 										·
 										<a
-											[href]="e.url"
+											class="tc"
 											target="_blank"
 											rel="noopener"
+											[href]="e.url"
 										>
 											GitHub ↗
 										</a>
 									}
 								</span>
-								<span class="rc-mono muted">{{ e.at ? when(e.at) : '' }}</span>
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									{{ e.at ? when(e.at) : '' }}
+								</span>
 								@if (e.html) {
 									<div
-										class="rc-md rc-pr-comment"
+										class="t"
+										data-md
+										style="grid-column: 2 / -1"
 										[innerHTML]="e.html"
 										(click)="follow($event)"
 									></div>
@@ -122,83 +152,86 @@ import { injectDefaultBranch } from '../env-tag-dialog';
 							</div>
 						}
 					</div>
-					<div class="rc-pr-compose">
+					<div class="fld">
+						<label>Leave a comment</label>
 						<textarea
-							class="rc-search"
+							class="in"
 							rows="3"
 							aria-label="Leave a comment"
-							placeholder="Leave a comment (written like GitHub: Markdown, @names, #numbers)"
+							placeholder="Written like GitHub: Markdown, @names, #numbers"
 							[value]="draft()"
 							(input)="draft.set($any($event.target).value)"
 						></textarea>
-						<div class="rc-row end">
-							<button
-								type="button"
-								class="rc-btn"
-								[disabled]="!draft().trim()"
-								(click)="send()"
-							>
-								Comment
-							</button>
-						</div>
 					</div>
-				</div>
-			</div>
-			<div class="rc-pr-side">
-				@if (outline().length) {
 					<div
-						class="rc-panel rc-pr-outpanel"
-						[class.shown]="outlineShown()"
+						class="row"
+						style="justify-content: flex-end"
 					>
-						<div class="rc-ph">
-							<span class="rc-label">Outline</span>
-							<span class="rc-mono muted">{{ outline().length }}</span>
-						</div>
+						<button
+							type="button"
+							class="btn p"
+							[disabled]="!draft().trim()"
+							(click)="send()"
+						>
+							Comment
+						</button>
+					</div>
+				</rc-k-panel>
+			</div>
+			<div [style]="column()">
+				@if (outline().length && (!vp.phone() || outlineShown())) {
+					<rc-k-panel
+						title="Outline"
+						icon="tabler/list-tree"
+					>
+						<small
+							k-ch
+							class="mono m"
+						>
+							{{ outline().length }}
+						</small>
 						<nav
-							class="rc-pr-outline"
 							aria-label="Outline of the description"
+							style="display: grid; gap: 2px"
 						>
 							@for (h of outline(); track h.id) {
 								<button
 									type="button"
-									[class]="'h' + h.level"
-									[class.on]="h.id === reading()"
+									[class]="h.id === reading() ? 't tc' : 't m'"
+									[attr.aria-current]="h.id === reading() ? 'true' : null"
+									[style.padding-left.px]="(h.level - 1) * 14"
 									(click)="jump(h.id)"
 								>
 									{{ h.text }}
 								</button>
 							}
 						</nav>
-					</div>
+					</rc-k-panel>
 				}
-				<div class="rc-panel">
-					<div class="rc-ph"><span class="rc-label">About</span></div>
-					<div class="rc-kv">
-						<div>
-							<span>Reviewers</span>
-							<em [class]="p.reviewers.length ? '' : 'amber'">{{ reviewers() }}</em>
-						</div>
-						<div>
-							<span>Labels</span>
-							<em>{{ p.labels.join(', ') || '—' }}</em>
-						</div>
-						<div>
-							<span>Goes to</span>
-							<em>{{ goesTo() }}</em>
-						</div>
-						<div>
-							<span>Changes</span>
-							<em>
-								<span class="ok">+{{ count(p.additions) }}</span>
-								<span class="red">&nbsp;−{{ count(p.deletions) }}</span>
-							</em>
-						</div>
-						<div>
-							<span>Files</span>
-							<em>{{ count(p.changedFiles) }}</em>
-						</div>
-					</div>
-				</div>
+				<rc-k-panel
+					title="About"
+					icon="tabler/info-circle"
+				>
+					<dl
+						class="xkv"
+						style="font-size: 12.5px; gap: 8px 16px"
+					>
+						<dt>Reviewers</dt>
+						<dd [class]="p.reviewers.length ? '' : 'ta'">{{ reviewers() }}</dd>
+						<dt>Labels</dt>
+						<dd>{{ p.labels.join(', ') || '—' }}</dd>
+						<dt>Goes to</dt>
+						<dd>{{ goesTo() }}</dd>
+						<dt>Changes</dt>
+						<dd>
+							<span class="tg">+{{ count(p.additions) }}</span>
+							&ngsp;
+							<span class="tr">−{{ count(p.deletions) }}</span>
+						</dd>
+						<dt>Files</dt>
+						<dd>{{ count(p.changedFiles) }}</dd>
+					</dl>
+				</rc-k-panel>
 			</div>
 		</div>
 	`,
@@ -211,6 +244,18 @@ export class PullOverview {
 	readonly comment = output<string>();
 	protected readonly when = when;
 	protected readonly icon = eventIcon;
+	protected readonly vp = inject(Viewport);
+	/** A step's dot for an event that is not a success (the generator's unordered list dot). */
+	protected readonly bullet =
+		'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)';
+	/** An event's icon colour: the kit's text tones. */
+	protected tone(t: string | null | undefined): string {
+		return ({ ok: 'tg', red: 'tr', amber: 'ta', cy: 'tc' } as Record<string, string>)[t ?? ''] ?? '';
+	}
+	/** A column of the desktop grid: the page's own gap between its cards. */
+	protected readonly column = computed(() =>
+		this.vp.phone() ? 'display: contents' : 'display: grid; gap: 16px; align-content: start; min-width: 0',
+	);
 	protected readonly count = (x: number) => x.toLocaleString('en-IN');
 
 	private readonly description = viewChild<ElementRef<HTMLElement>>('description');

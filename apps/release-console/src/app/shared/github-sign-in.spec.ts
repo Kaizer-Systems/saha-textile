@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { connectResult, lineClass, oneTimeCode, pendingAsk } from './github-sign-in';
+import { connectResult, lineClass, lineTone, oneTimeCode, pendingAsk } from './github-sign-in';
 
 const line = (seq: number, text: string, event: Record<string, unknown> | null = null) => ({
 	seq,
@@ -42,5 +42,15 @@ describe('GitHub Connect terminal', () => {
 		expect(lineClass('✗ Stopped.')).toBe('w');
 		expect(lineClass('- Continuing with gh 2.105.0.')).toBe('d');
 		expect(lineClass('Checking for gh updates…')).toBe('');
+	});
+
+	it('draws each kind of line in the kit log’s colours', () => {
+		expect(['2 · Sign in', '✓ git 2.56.1', '✗ Stopped.', '- Skipped.', 'Checking…'].map(lineTone)).toEqual([
+			'k1',
+			'k4',
+			'lv-w',
+			'lv-i',
+			'',
+		]);
 	});
 });

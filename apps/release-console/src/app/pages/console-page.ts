@@ -1,6 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import {
+	ChangeDetectionStrategy,
+	Component,
+	type ElementRef,
+	computed,
+	inject,
+	input,
+	signal,
+	viewChild,
+} from '@angular/core';
 import { Router } from '@angular/router';
 
+import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { AddProject } from './add-project';
@@ -8,408 +19,286 @@ import { when } from './format-time';
 import { PageHead } from './page-head';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { Icon, environmentIcon } from '../shared/icons';
-import { VendorLogo } from '../shared/vendor-logo';
+import { type KitBlock, KitBlocks, type KitButton } from '../kit/blocks';
+import { KitPanel } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
+import { CONSOLE_PAGE_ICONS } from '../shared/icons';
 
 import type { Project, Vendor } from '@saha-textile/release-console-contracts';
 
 /** The console level: all projects by workspace, Add a project, Attention, Audit and Console settings. */
 @Component({
 	selector: 'rc-console-page',
-	imports: [PageHead, AddProject, Icon, VendorLogo],
+	imports: [NgTemplateOutlet, PageHead, AddProject, KitBlocks, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@switch (page()) {
 			@case ('add') {
 				<rc-add-project />
 			}
-			@case ('attention') {
-				<rc-page-head
-					title="Attention"
-					icon="tabler/bell-ringing"
-				/>
-				<div class="rc-content">
-					<div class="rc-panel">
-						<div class="rc-ph"><span class="rc-label">What needs you · names and counts only</span></div>
-						@if (counts.isPending()) {
-							<p class="rc-p muted">Asking each project…</p>
-						} @else {
-							<div class="rc-tw">
-								<table class="rc-t">
-									<thead>
-										<tr>
-											<th>Project</th>
-											<th>Needs you</th>
-											<th></th>
-										</tr>
-									</thead>
-									<tbody>
-										@for (c of counts.data() ?? []; track c.projectId) {
-											<tr>
-												<td>
-													<b>
-														<rc-icon name="tabler/folder" />
-														{{ c.name }}
-													</b>
-												</td>
-												<td>
-													<span
-														class="rc-pill"
-														[class.ok]="!c.count"
-														[class.amber]="c.count > 0"
-													>
-														{{ c.count ? c.count + ' items' : 'nothing' }}
-													</span>
-												</td>
-												<td>
-													<button
-														type="button"
-														class="rc-btn ghost"
-														(click)="open(c.projectId, 'attention')"
-													>
-														Open ›
-													</button>
-												</td>
-											</tr>
-										}
-									</tbody>
-								</table>
-							</div>
-						}
-						<p class="rc-note">
-							The console level never shows a project's data; open the project to see what each item is.
-						</p>
-					</div>
-				</div>
-			}
-			@case ('audit') {
-				<rc-page-head
-					title="Audit (every project)"
-					icon="tabler/history"
-				/>
-				<div class="rc-content">
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">Who did what, newest first · this computer</span>
-						</div>
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>When</th>
-										<th>Project</th>
-										<th>Action</th>
-										<th>Detail</th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (e of audit.data() ?? []; track $index) {
-										<tr>
-											<td class="rc-mono">{{ when(e.at) }}</td>
-											<td>{{ projectName(e.projectId) }}</td>
-											<td class="rc-mono">{{ e.action }}</td>
-											<td>{{ e.detail }}</td>
-										</tr>
-									}
-								</tbody>
-							</table>
-						</div>
-					</div>
-				</div>
-			}
 			@case ('settings') {
 				<rc-page-head
 					title="Console settings"
-					icon="tabler/settings"
+					[icon]="icons['settings'] ?? ''"
+					[actions]="settingsActions"
 				/>
-				<div class="rc-content">
-					<div class="rc-g2">
-						<div class="rc-panel">
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/lock" />
-									Lock
-								</span>
-							</div>
-							<p class="rc-p">
-								The console locks when this tab closes, after 30 idle minutes, and when its local API
-								restarts.
-							</p>
-							<div>
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						title="Lock"
+						icon="tabler/lock"
+					>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							The console locks when this tab closes, after 30 idle minutes, and when its local API
+							restarts.
+						</div>
+						@if (!vp.phone()) {
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
 								<button
 									type="button"
-									class="rc-btn"
+									class="btn"
 									(click)="lockNow()"
 								>
-									<span
-										class="lock"
-										aria-hidden="true"
-									></span>
 									Lock now
 								</button>
 							</div>
-						</div>
-						<form
-							class="rc-panel"
-							(submit)="changePin($event, cur.value, next.value)"
+						}
+					</rc-k-panel>
+					@if (vp.phone()) {
+						<button
+							type="button"
+							class="btn"
+							style="justify-content: center"
+							(click)="lockNow()"
 						>
-							<div class="rc-ph">
-								<span class="rc-label">
-									<rc-icon name="tabler/dialpad" />
-									Change PIN
-								</span>
-							</div>
-							<div class="rc-form">
-								<label>
-									Current PIN
-									<div class="rc-msearch">
-										<input
-											#cur
-											type="password"
-											inputmode="numeric"
-											maxlength="6"
-											autocomplete="off"
-										/>
-									</div>
-								</label>
-								<label>
-									New PIN
-									<div class="rc-msearch">
-										<input
-											#next
-											type="password"
-											inputmode="numeric"
-											maxlength="6"
-											autocomplete="off"
-										/>
-									</div>
-								</label>
-							</div>
-							@if (pinMessage()) {
-								<p class="rc-note">{{ pinMessage() }}</p>
-							}
-							<div>
-								<button
-									type="submit"
-									class="rc-btn primary"
-								>
-									Change PIN
-								</button>
-							</div>
-						</form>
-					</div>
+							Lock now
+						</button>
+					}
 					<form
-						class="rc-panel"
-						(submit)="savePassword($event)"
+						#pinForm
+						style="display: contents"
+						(submit)="changePin($event, cur.value, next.value)"
 					>
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/password" />
-								Sign in with a PIN or a password
-							</span>
-						</div>
-						@if (lock.data(); as l) {
-							<div class="rc-kv">
-								<div>
-									<span>PIN</span>
-									<em class="ok">set</em>
-								</div>
-								<div>
-									<span>Password</span>
-									<em [class.ok]="l.passwordSet">{{ l.passwordSet ? 'set' : 'not set' }}</em>
-								</div>
-								<div>
-									<span>The lock screen opens with</span>
-									<em>
-										{{ l.passwordSet && l.preferred === 'password' ? 'the password' : 'the PIN' }}
-									</em>
-								</div>
+						<rc-k-panel
+							title="Change PIN"
+							icon="tabler/dialpad"
+						>
+							<div class="fld">
+								<label for="rc-pin-current">Current PIN</label>
+								<input
+									#cur
+									id="rc-pin-current"
+									class="in"
+									type="password"
+									inputmode="numeric"
+									maxlength="6"
+									autocomplete="off"
+								/>
 							</div>
-							<div class="rc-form">
-								<label>
-									PIN
-									<div class="rc-msearch">
-										<input
-											#pwPin
-											name="pin"
-											type="password"
-											inputmode="numeric"
-											maxlength="6"
-											autocomplete="off"
-											aria-label="Your PIN, to confirm"
-										/>
-									</div>
-								</label>
-								<label>
-									{{ l.passwordSet ? 'New password' : 'Password' }}
-									<div class="rc-msearch">
-										<input
-											name="password"
-											type="password"
-											autocomplete="new-password"
-											placeholder="12 or more characters"
-										/>
-									</div>
-								</label>
-								<label>
-									Again
-									<div class="rc-msearch">
-										<input
-											name="again"
-											type="password"
-											autocomplete="new-password"
-										/>
-									</div>
-								</label>
+							<div class="fld">
+								<label for="rc-pin-new">New PIN</label>
+								<input
+									#next
+									id="rc-pin-new"
+									class="in"
+									type="password"
+									inputmode="numeric"
+									maxlength="6"
+									autocomplete="off"
+								/>
 							</div>
-							<div class="rc-row">
-								<button
-									type="submit"
-									class="rc-btn primary"
+							@if (pinMessage(); as m) {
+								<div
+									class="t"
+									style="font-size: 13px"
+									role="status"
 								>
-									{{ l.passwordSet ? 'Change password' : 'Set password' }}
-								</button>
-								@if (l.passwordSet) {
-									<button
-										type="button"
-										class="rc-btn"
-										[class.on]="l.preferred === 'pin'"
-										(click)="choose('pin', pwPin.value)"
-									>
-										Open with the PIN
-									</button>
-									<button
-										type="button"
-										class="rc-btn"
-										[class.on]="l.preferred === 'password'"
-										(click)="choose('password', pwPin.value)"
-									>
-										Open with the password
-									</button>
-									<button
-										type="button"
-										class="rc-btn danger"
-										(click)="removePassword(pwPin.value)"
-									>
-										Remove password
-									</button>
-								}
-							</div>
-							@if (signInMessage()) {
-								<p class="rc-note">{{ signInMessage() }}</p>
+									{{ m }}
+								</div>
 							}
-							<p class="rc-note">
-								Both are kept only as one-way hashes in the console's own database. Every change here
-								needs your PIN. Wrong tries of either count toward the same 15-minute lock.
-							</p>
+							@if (!vp.phone()) {
+								<div
+									class="row"
+									style="flex-wrap: wrap"
+								>
+									<button
+										type="submit"
+										class="btn p"
+									>
+										Change PIN
+									</button>
+								</div>
+							}
+						</rc-k-panel>
+						@if (vp.phone()) {
+							<button
+								type="submit"
+								class="btn"
+								style="justify-content: center"
+							>
+								Change PIN
+							</button>
 						}
 					</form>
 				</div>
+				@let l = lock.data();
+				<form
+					style="display: contents"
+					(submit)="savePassword($event)"
+				>
+					<rc-k-panel
+						title="Sign in with a PIN or a password"
+						icon="tabler/password"
+					>
+						@if (l) {
+							<dl
+								class="xkv"
+								style="font-size: 12.5px; gap: 8px 16px"
+							>
+								<dt>PIN</dt>
+								<dd>set</dd>
+								<dt>Password</dt>
+								<dd>{{ l.passwordSet ? 'set' : 'not set' }}</dd>
+								<dt>The lock screen opens with</dt>
+								<dd>{{ l.passwordSet && l.preferred === 'password' ? 'the password' : 'the PIN' }}</dd>
+							</dl>
+							<div class="fld">
+								<label for="rc-signin-pin">PIN</label>
+								<input
+									id="rc-signin-pin"
+									name="pin"
+									class="in"
+									type="password"
+									inputmode="numeric"
+									maxlength="6"
+									autocomplete="off"
+									aria-label="Your PIN, to confirm"
+									(input)="signInPin.set($any($event.target).value)"
+								/>
+							</div>
+							<div class="fld">
+								<label for="rc-signin-password">
+									{{ l.passwordSet ? 'New password' : 'Password' }}
+								</label>
+								<input
+									id="rc-signin-password"
+									name="password"
+									class="in"
+									type="password"
+									autocomplete="new-password"
+									placeholder="12 or more characters"
+								/>
+							</div>
+							<div class="fld">
+								<label for="rc-signin-again">Again</label>
+								<input
+									id="rc-signin-again"
+									name="again"
+									class="in"
+									type="password"
+									autocomplete="new-password"
+								/>
+							</div>
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
+								Both are kept only as one-way hashes in the console's own database. Every change here
+								needs your PIN. Wrong tries of either count toward the same 15-minute lock.
+							</div>
+							@if (signInMessage(); as m) {
+								<div
+									class="t"
+									style="font-size: 13px"
+									role="status"
+								>
+									{{ m }}
+								</div>
+							}
+							@if (!vp.phone()) {
+								<div
+									class="row"
+									style="flex-wrap: wrap"
+								>
+									<ng-container [ngTemplateOutlet]="signInButtons" />
+								</div>
+							}
+						} @else {
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
+								{{
+									lock.isError()
+										? 'The console API is not answering.'
+										: 'Reading how the console opens…'
+								}}
+							</div>
+						}
+					</rc-k-panel>
+					@if (l && vp.phone()) {
+						<ng-container [ngTemplateOutlet]="signInButtons" />
+					}
+					<ng-template #signInButtons>
+						@if (l) {
+							<button
+								type="submit"
+								[class]="vp.phone() ? 'btn' : 'btn p'"
+								[style.justify-content]="vp.phone() ? 'center' : null"
+							>
+								{{ l.passwordSet ? 'Change password' : 'Set password' }}
+							</button>
+							@if (l.passwordSet) {
+								<button
+									type="button"
+									class="btn"
+									[style.justify-content]="vp.phone() ? 'center' : null"
+									[attr.aria-pressed]="l.preferred === 'pin'"
+									(click)="choose('pin', signInPin())"
+								>
+									Open with the PIN
+								</button>
+								<button
+									type="button"
+									class="btn"
+									[style.justify-content]="vp.phone() ? 'center' : null"
+									[attr.aria-pressed]="l.preferred === 'password'"
+									(click)="choose('password', signInPin())"
+								>
+									Open with the password
+								</button>
+								<button
+									type="button"
+									class="btn d"
+									[style.justify-content]="vp.phone() ? 'center' : null"
+									(click)="removePassword(signInPin())"
+								>
+									Remove password
+								</button>
+							}
+						}
+					</ng-template>
+				</form>
 			}
 			@default {
 				<rc-page-head
-					title="All projects"
-					icon="tabler/layout-grid"
+					[title]="heading()"
+					[icon]="icons[page()] ?? icons['projects'] ?? ''"
+					[actions]="headActions()"
 				/>
-				<div class="rc-content">
-					<div class="rc-row between">
-						<span class="rc-label">
-							Choose a project. Environments and every other menu belong to a project.
-						</span>
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="router.navigate(['/console', 'add'])"
-						>
-							<rc-icon name="tabler/square-rounded-plus" />
-							Add a project
-						</button>
-					</div>
-					@for (ws of workspaces(); track ws) {
-						<div class="pj-ws">
-							<span class="rc-subl">
-								<rc-icon name="tabler/briefcase" />
-								{{ ws }}
-							</span>
-							<div class="pj-grid">
-								@for (p of inWorkspace(ws); track p.id) {
-									<div class="rc-panel pj-card">
-										<h3 class="rc-h">
-											<rc-icon name="tabler/folder" />
-											{{ p.name }}
-										</h3>
-										<div class="rc-kv">
-											<div>
-												<span>Source code</span>
-												<em>
-													@for (v of sourcesOf(p); track v) {
-														<rc-vendor-logo
-															[vendor]="v"
-															[size]="14"
-														/>
-													}
-													· {{ p.repositories.length }} repo{{
-														p.repositories.length === 1 ? '' : 's'
-													}}
-												</em>
-											</div>
-											<div>
-												<span>Environments</span>
-												<em>
-													@for (e of envsOf(p); track e.name) {
-														<rc-icon [name]="envIcon(e.name, e.local)" />
-														{{ e.label }}
-													}
-												</em>
-											</div>
-											<div>
-												<span>Cloud</span>
-												<em>
-													@for (c of cloudsOf(p); track c) {
-														<rc-vendor-logo
-															[vendor]="c"
-															[size]="14"
-														/>
-													} @empty {
-														<rc-icon name="tabler/device-laptop" />
-														this computer
-													}
-												</em>
-											</div>
-											<div>
-												<span>Edge and DNS</span>
-												<em>
-													@for (e of edgesOf(p); track e) {
-														<rc-vendor-logo
-															[vendor]="e"
-															[size]="14"
-														/>
-													} @empty {
-														—
-													}
-												</em>
-											</div>
-										</div>
-										<div>
-											<button
-												type="button"
-												class="rc-btn ghost"
-												(click)="open(p.id, 'overview')"
-											>
-												Open ›
-											</button>
-										</div>
-									</div>
-								}
-							</div>
-						</div>
-					} @empty {
-						<p class="rc-p muted">
-							No projects yet. Add a project to choose its repositories, environments, cloud and edge
-							platforms; then connect each one on its Connections tab.
-						</p>
-					}
-				</div>
+				<rc-k-blocks
+					[blocks]="blocks()"
+					[icon]="icons[page()] ?? icons['projects'] ?? ''"
+				/>
 			}
 		}
 	`,
@@ -418,10 +307,15 @@ export class ConsolePage {
 	protected readonly router = inject(Router);
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
+	protected readonly vp = inject(Viewport);
+	private readonly pinForm = viewChild<ElementRef<HTMLFormElement>>('pinForm');
 	readonly page = input('projects');
 	protected readonly when = when;
+	protected readonly icons = CONSOLE_PAGE_ICONS;
 	protected readonly pinMessage = signal('');
 	protected readonly signInMessage = signal('');
+	/** The PIN typed on the sign-in card, for its buttons that are not the form's own submit. */
+	protected readonly signInPin = signal('');
 	protected readonly lock = injectQuery(() => ({
 		queryKey: ['lock-status'],
 		queryFn: () => this.api.lockStatus(),
@@ -439,6 +333,20 @@ export class ConsolePage {
 		enabled: this.page() === 'audit',
 	}));
 
+	/** The title of each page as the approved frames name it. */
+	protected readonly heading = computed(
+		() => ({ attention: 'Attention', audit: 'Audit' })[this.page()] ?? 'All projects',
+	);
+	/** The main action by the title: Add a project on All projects; Change PIN on Console settings. */
+	protected readonly headActions = computed<KitButton[]>(() =>
+		this.page() === 'attention' || this.page() === 'audit'
+			? []
+			: [{ t: 'Add a project', primary: true, run: () => void this.router.navigate(['/console', 'add']) }],
+	);
+	protected readonly settingsActions: KitButton[] = [
+		{ t: 'Change PIN', primary: true, run: () => this.pinForm()?.nativeElement.requestSubmit() },
+	];
+
 	private readonly all = computed(() => this.ctx.projects.data()?.projects ?? []);
 	protected readonly workspaces = computed(() => [...new Set(this.all().map((p) => p.workspace))]);
 	protected inWorkspace(ws: string): Project[] {
@@ -447,7 +355,6 @@ export class ConsolePage {
 	protected projectName(id: string | null): string {
 		return id ? (this.all().find((p) => p.id === id)?.name ?? id) : 'Console';
 	}
-	protected readonly envIcon = environmentIcon;
 	protected sourcesOf(p: Project): Vendor[] {
 		return [...new Set(p.repositories.map((r) => r.sourceCode.vendor))];
 	}
@@ -463,6 +370,125 @@ export class ConsolePage {
 	protected edgesOf(p: Project): Vendor[] {
 		return [...new Set(p.repositories.flatMap((r) => r.edge.map((e) => e.vendor)))];
 	}
+
+	/** Each page's body in the kit, as the approved frames draw it. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		if (this.page() === 'attention') return this.attentionBlocks();
+		if (this.page() === 'audit') return this.auditBlocks();
+		return this.projectBlocks();
+	});
+
+	/** All projects: a card per project, workspace by workspace. */
+	private projectBlocks(): KitBlock[] {
+		const names = (vs: Vendor[]) => vs.map((v) => VENDOR_NAMES[v]).join(', ');
+		const cards = this.workspaces().flatMap((ws) =>
+			this.inWorkspace(ws).map((p): KitBlock => ({
+				k: 'card',
+				title: p.name,
+				icon: 'tabler/folder',
+				items: [
+					{
+						k: 'kv',
+						pairs: [
+							['Workspace', ws],
+							[
+								'Source code',
+								`${names(this.sourcesOf(p))} · ${p.repositories.length} repo${p.repositories.length === 1 ? '' : 's'}`,
+							],
+							[
+								'Environments',
+								this.envsOf(p)
+									.map((e) => e.label)
+									.join(' '),
+							],
+							['Cloud', names(this.cloudsOf(p)) || 'this computer'],
+							['Edge and DNS', names(this.edgesOf(p)) || '—'],
+						],
+					},
+				],
+				buttons: [{ t: 'Open ›', primary: true, run: () => this.open(p.id, 'overview') }],
+			})),
+		);
+		if (cards.length || !this.ctx.projects.data()) return cards;
+		return [
+			{
+				k: 'card',
+				title: '',
+				empty: {
+					title: 'No projects yet.',
+					text: 'Add a project to choose its repositories, environments, cloud and edge platforms; then connect each one on its Connections tab.',
+					act: {
+						t: 'Add a project',
+						primary: true,
+						run: () => void this.router.navigate(['/console', 'add']),
+					},
+				},
+			},
+		];
+	}
+
+	/** Attention: what needs the owner, per project, by count only. */
+	private attentionBlocks(): KitBlock[] {
+		const note = "The console level never shows a project's data; open the project to see what each item is.";
+		if (this.counts.isPending())
+			return [
+				{
+					k: 'card',
+					title: 'What needs you · names and counts only',
+					items: [{ k: 'note', t: 'Asking each project…' }],
+				},
+			];
+		return [
+			{
+				k: 'card',
+				title: 'What needs you · names and counts only',
+				items: [
+					{
+						k: 'table',
+						head: ['Project', 'Needs you', ''],
+						rows: (this.counts.data() ?? []).map((c) => ({
+							id: c.projectId,
+							cells: [
+								{ t: c.name },
+								{ t: c.count ? `${c.count} items` : 'nothing', pill: c.count ? 'a' : 'g' },
+								{ t: 'Open ›', act: () => this.open(c.projectId, 'attention') },
+							],
+						})),
+						open: (row) => this.open(row.id, 'attention'),
+						empty: 'No projects yet.',
+					},
+					{ k: 'note', t: note },
+				],
+			},
+		];
+	}
+
+	/** Audit: who did what across the console, newest first. */
+	private auditBlocks(): KitBlock[] {
+		return [
+			{
+				k: 'card',
+				title: 'Who did what, newest first · this computer',
+				items: [
+					{
+						k: 'table',
+						head: ['When', 'Project', 'Action', 'Detail'],
+						rows: (this.audit.data() ?? []).map((e, i) => ({
+							id: String(i),
+							cells: [
+								{ t: when(e.at) },
+								{ t: this.projectName(e.projectId) },
+								{ t: e.action },
+								{ t: e.detail },
+							],
+						})),
+						empty: this.audit.isPending() ? 'Reading the audit…' : 'Nothing has happened yet.',
+					},
+				],
+			},
+		];
+	}
+
 	protected open(projectId: string, page: string): void {
 		void this.router.navigate(['/p', projectId, page]);
 	}
@@ -492,6 +518,7 @@ export class ConsolePage {
 			await work();
 			this.signInMessage.set(done);
 			form?.reset();
+			if (form) this.signInPin.set('');
 			await this.lock.refetch();
 		} catch (err) {
 			this.signInMessage.set((err as Error).message);

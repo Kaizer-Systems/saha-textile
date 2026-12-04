@@ -12,7 +12,7 @@ import {
 	viewChild,
 } from '@angular/core';
 
-import { Icon } from './icons';
+import { KitIconDirective } from '../kit/ic';
 
 import type { Branch } from '@saha-textile/release-console-contracts';
 
@@ -45,8 +45,8 @@ export function branchWhere(b: Branch, defaultBranch: string | null, current: st
 /**
  * A branch picker (owner, 20 Nov: "a search select drop down … with branch icon"; and "a small
  * refresh icon" beside it): type to search the repository's branches, pick one with a click or
- * the arrow keys and Enter. Built from the console's menu-search box and results list
- * (`rc-msearch`, `rc-mres`, `rc-mrow`), so it looks like the search it already has.
+ * the arrow keys and Enter. Built from the kit's field and the command palette's list (`.xpal`,
+ * `.it`), so it looks like the search the console already has.
  */
 export interface FloatingPlace {
 	top: number | null;
@@ -75,23 +75,28 @@ export function floatingPlace(
 
 @Component({
 	selector: 'rc-branch-picker',
-	imports: [Icon],
+	imports: [KitIconDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
-		<!-- rc-step's grid (icon · box · button) keeps the refresh button beside the box at any width. -->
-		<div class="rc-step">
-			<span>
-				<rc-icon name="tabler/git-branch" />
-				@if (label()) {
-					<span class="rc-note">{{ label() }}</span>
-				}
-			</span>
-			<div class="rc-msearch">
+		<div class="fld">
+			@if (label()) {
+				<label>{{ label() }}</label>
+			}
+			<div
+				class="row"
+				style="gap: 8px"
+			>
+				<i
+					class="ic s"
+					rcIc="tabler/git-branch"
+				></i>
 				<input
 					#box
+					class="in"
 					type="search"
 					autocomplete="off"
 					spellcheck="false"
+					style="flex: 1; min-width: 0"
 					[attr.aria-label]="'Branch for ' + context()"
 					[placeholder]="branches().length ? 'search branches' : waitingText()"
 					[value]="open() ? query() : value()"
@@ -101,50 +106,63 @@ export function floatingPlace(
 					(input)="query.set($any($event.target).value); active.set(0)"
 					(keydown)="key($event)"
 				/>
-				@if (open()) {
-					<!-- Shown in the browser's top layer (popover), so no table scroll or panel shape around the picker clips it (owner, 21 Nov). -->
-					<div
-						#list
-						popover="manual"
-						class="rc-mres floating"
-						role="listbox"
-						[style.top.px]="place().top"
-						[style.bottom.px]="place().bottom"
-						[style.left.px]="place().left"
-						[style.width.px]="place().width"
-						[style.max-height.px]="place().maxHeight"
-					>
-						@for (b of hits(); track b.name) {
-							<button
-								type="button"
-								class="rc-mrow"
-								role="option"
-								[class.on]="$index === active()"
-								[attr.aria-selected]="b.name === value()"
-								(mousedown)="pick(b.name)"
-							>
-								<b>
-									<rc-icon name="tabler/git-branch" />
-									{{ b.name }}
-								</b>
-								<span>{{ where(b) }}</span>
-							</button>
-						} @empty {
-							<div class="rc-mnone">No branch matches “{{ query() }}”.</div>
-						}
-					</div>
-				}
+				<button
+					type="button"
+					class="btn"
+					data-tip="Fetch the branches again"
+					aria-label="Fetch the branches again"
+					[disabled]="refreshing()"
+					(click)="refresh.emit()"
+				>
+					<i
+						class="ic s"
+						rcIc="tabler/refresh"
+					></i>
+				</button>
 			</div>
-			<button
-				type="button"
-				class="rc-btn ghost"
-				title="Fetch the branches again"
-				aria-label="Fetch the branches again"
-				[disabled]="refreshing()"
-				(click)="refresh.emit()"
-			>
-				<rc-icon name="tabler/refresh" />
-			</button>
+			@if (open()) {
+				<!-- The palette's list, in the browser's top layer (popover), so no table scroll or card around the picker clips it (owner, 21 Nov). -->
+				<div
+					#list
+					popover="manual"
+					class="xpal"
+					role="listbox"
+					style="position: fixed; inset: auto; margin: 0; padding: 0; color: inherit; overflow-y: auto"
+					[style.top.px]="place().top"
+					[style.bottom.px]="place().bottom"
+					[style.left.px]="place().left"
+					[style.width.px]="place().width"
+					[style.max-height.px]="place().maxHeight"
+				>
+					@for (b of hits(); track b.name) {
+						<div
+							class="it"
+							role="option"
+							[class.on]="$index === active()"
+							[attr.aria-selected]="b.name === value()"
+							(mousedown)="pick(b.name)"
+						>
+							<i
+								class="ic s"
+								rcIc="tabler/git-branch"
+							></i>
+							<span>
+								{{ b.name }}
+								@if (where(b); as w) {
+									<span class="tm">· {{ w }}</span>
+								}
+							</span>
+							<kbd>{{ b.name === value() ? 'chosen' : '↵' }}</kbd>
+						</div>
+					} @empty {
+						<div class="it">
+							<span></span>
+							<span class="tm">No branch matches “{{ query() }}”.</span>
+							<span></span>
+						</div>
+					}
+				</div>
+			}
 		</div>
 	`,
 })

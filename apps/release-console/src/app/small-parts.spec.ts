@@ -10,7 +10,7 @@ import { ConsoleContext } from './data/console-context';
 import { ConsoleSession } from './data/session';
 import { searchList, searchMenu } from './menu/menu-search';
 import { DbMonitorScreen } from './screens/db-monitor';
-import { levelColour, sparkPoints } from './screens/local-parts';
+import { Ring } from './screens/local-parts';
 import { PlannedScreen } from './screens/planned-screen';
 import { ServerStateScreen } from './screens/server-state';
 import { TroubleSteps, troubleFor } from './screens/trouble';
@@ -90,12 +90,14 @@ describe('trouble steps and charts', () => {
 		expect((make(TroubleSteps, { trouble: 'disk' })['steps']?.() as unknown[]).length).toBeGreaterThan(0);
 	});
 
-	it('colours loads, and draws a sparkline against a given top or a flat line of zeros', () => {
-		expect(levelColour(95)).toBe('#ff5d5d');
-		expect(levelColour(75)).toBe('#ffb547');
-		expect(levelColour(10)).toBe('#5ed6ff');
-		expect(sparkPoints([1, 2], 100, 50, 10)).toBe('0.0,42.6 100.0,38.2');
-		expect(sparkPoints([0, 0], 100, 50)).toBe('0.0,47.0 100.0,47.0');
+	it('rings a load in its level’s colour, or in the tone it is given, and keeps the arc within the ring', () => {
+		const low = make(Ring, { value: 26 });
+		expect(low['colour']?.()).toBe('#5ed6ff');
+		expect(low['dash']?.()).toBe('31.0 119.4');
+		expect(make(Ring, { value: 90 })['colour']?.()).toBe('#ffb547');
+		expect(make(Ring, { value: 99 })['colour']?.()).toBe('#ff4f6d');
+		expect(make(Ring, { value: 10, tone: 'v' })['colour']?.()).toBe('#9b7bff');
+		expect(make(Ring, { value: 140 })['dash']?.()).toBe('119.4 119.4');
 	});
 });
 

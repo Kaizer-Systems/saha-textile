@@ -1,5 +1,5 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { Router } from '@angular/router';
 
 import {
 	type Branches,
@@ -10,18 +10,21 @@ import {
 	type LocalAction,
 	PIPELINE_STAGES,
 	type PipelineStage,
+	type Series,
 } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { formatBytes } from './format';
-import { Gauge, LocalGate, SparkLine, formatRate, levelColour, percent } from './local-parts';
-import { type Trouble, TroubleSteps, troubleFor } from './trouble';
+import { KIT_COLOUR, LocalGate, Ring, formatRate, levelTone, percent } from './local-parts';
+import { TROUBLE_STEPS, type Trouble, TroubleSteps, troubleFor } from './trouble';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, type KitButton, type KitItem, type KitRow, KitBlocks, type Tone } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
+import { KitPanel } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { BranchPicker } from '../shared/branch-picker';
-import { BrandLogo, Icon, STAGE_ICONS, serviceLogo } from '../shared/icons';
-import { Loading } from '../shared/loading';
 
 const WINDOWS: [number, string][] = [
 	[15, '15 min'],
@@ -55,175 +58,86 @@ export function containerRates(
 	);
 }
 
+/** A history series' first and last times, as the kit's chart writes them under the line. */
+export function seriesSpan(points: Series['points']): { from: string; to: string } {
+	const at = (p: Series['points'][number] | undefined) => (p ? when(new Date(p[0]).toISOString()) : '');
+	return { from: at(points[0]), to: at(points[points.length - 1]) };
+}
+
+/** A container's short name, as the honeycomb and the switch chips show it. */
+const short = (name: string) => name.replace(/^saha-textile-/, '');
+
 /* ======================================================================= Server */
 
-/** Run › Server, Metrics tab, for an environment on this computer: the Mac itself. */
+/** One history chart of the Server screen: its name, line, top and the figure now. */
+interface Chart {
+	label: string;
+	values: number[];
+	colour: string;
+	max: number;
+	now: string;
+	tone: Tone;
+	from: string;
+	to: string;
+}
+
+/**
+ * Run › Server, Metrics tab, for an environment on this computer: the Mac itself, as the approved
+ * frame draws it: rings and load side by side, Docker and the history's window chips, then a chart
+ * per figure.
+ */
 @Component({
 	selector: 'rc-server-screen',
-	imports: [Loading, LocalGate, Gauge, SparkLine, Icon, BrandLogo],
+	imports: [NgTemplateOutlet, LocalGate, KitBlocks, KitPanel, Ring],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
 			@if (mac.data(); as m) {
-				<div class="rc-g3">
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-brand-logo
-									name="simple-icons/apple"
-									color="#d9f4ff"
-									[size]="13"
-								/>
-								This Mac · now
-							</span>
-						</div>
-						<div class="rc-row">
-							<rc-gauge
-								[value]="m.cpu?.used ?? 0"
-								label="CPU"
-								icon="tabler/cpu"
-							/>
-							<rc-gauge
-								[value]="memPct()"
-								label="Memory"
-								icon="tabler/device-sd-card"
-							/>
-							<rc-gauge
-								[value]="diskPct()"
-								label="Start-up disk"
-								icon="tabler/device-floppy"
-							/>
-						</div>
+				@if (vp.phone()) {
+					<rc-k-panel title="This Mac · now">
+						<ng-container *ngTemplateOutlet="rings" />
+					</rc-k-panel>
+					<rc-k-blocks [blocks]="loadBlocks()" />
+				} @else {
+					<div class="g2">
+						<rc-k-panel title="This Mac · now">
+							<ng-container *ngTemplateOutlet="rings" />
+						</rc-k-panel>
+						<rc-k-blocks [blocks]="loadBlocks()" />
 					</div>
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/gauge" />
-								Load and memory
-							</span>
-						</div>
-						<div class="rc-kv">
-							<div>
-								<span>Load (1, 5, 15 min)</span>
-								<em>{{ m.load ? m.load.one + ' · ' + m.load.five + ' · ' + m.load.fifteen : '—' }}</em>
-							</div>
-							<div>
-								<span>CPU cores</span>
-								<em>{{ m.cpus ?? '—' }}</em>
-							</div>
-							<div>
-								<span>Memory in use</span>
-								<em>{{ bytes(m.memory.used) }} of {{ bytes(m.memory.total) }}</em>
-							</div>
-							<div>
-								<span>Compressed · wired</span>
-								<em>{{ bytes(m.memory.compressed) }} · {{ bytes(m.memory.wired) }}</em>
-							</div>
-							<div>
-								<span>Swap in use</span>
-								<em [class.amber]="m.swapUsed > 2 * 1024 ** 3">{{ bytes(m.swapUsed) }}</em>
-							</div>
-							<div>
-								<span>Disk free</span>
-								<em [class.red]="diskPct() >= 90">
-									{{ bytes(m.disk?.free ?? null) }} of {{ bytes(m.disk?.total ?? null) }}
-								</em>
-							</div>
-						</div>
+				}
+				<ng-template #rings>
+					<div
+						class="row"
+						style="gap: 30px; flex-wrap: wrap; justify-content: space-around"
+					>
+						<rc-ring
+							label="CPU"
+							[value]="m.cpu?.used ?? 0"
+						/>
+						<rc-ring
+							label="Memory"
+							[value]="memPct()"
+						/>
+						<rc-ring
+							label="Start-up disk"
+							[value]="diskPct()"
+						/>
 					</div>
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-brand-logo
-									name="logos/docker-icon"
-									[size]="14"
-								/>
-								Docker on this Mac
-							</span>
-						</div>
-						@if (docker.data(); as d) {
-							<div class="rc-kv">
-								<div>
-									<span>Docker</span>
-									<em
-										[class.ok]="d.reachable"
-										[class.red]="!d.reachable"
-									>
-										{{ d.reachable ? 'running · ' + d.version : 'not running' }}
-									</em>
-								</div>
-								<div>
-									<span>Its virtual machine</span>
-									<em>{{ d.cpus ?? '—' }} CPUs · {{ bytes(d.memoryTotal) }}</em>
-								</div>
-								<div>
-									<span>Saha Textile containers</span>
-									<em>{{ running(d) }} running of {{ d.containers.length }}</em>
-								</div>
-								<div>
-									<span>Their memory</span>
-									<em>{{ bytes(sum(d.stats, 'memoryBytes')) }}</em>
-								</div>
-								<div>
-									<span>Their CPU</span>
-									<em>{{ sum(d.stats, 'cpuPercent').toFixed(1) }}%</em>
-								</div>
-							</div>
-						} @else {
-							<rc-loading what="Reading Docker…" />
-						}
-					</div>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/chart-line" />
-							History · every 5 seconds, minute averages beyond 2 hours
-						</span>
-						<div class="rc-states">
-							@for (w of windows; track w[0]) {
-								<button
-									type="button"
-									class="rc-chip"
-									[class.on]="minutes() === w[0]"
-									(click)="minutes.set(w[0])"
-								>
-									{{ w[1] }}
-								</button>
-							}
-						</div>
-					</div>
-					<div class="rc-g2">
-						@for (s of charts(); track s.label) {
-							<div>
-								<span class="rc-label">
-									<rc-icon [name]="chartIcon(s.label)" />
-									{{ s.label }} · now {{ s.now }}
-								</span>
-								<rc-spark-line
-									[values]="s.values"
-									[colour]="s.colour"
-									[max]="s.max"
-								/>
-							</div>
-						}
-					</div>
-					@if (!charts().length || !charts()[0]?.values?.length) {
-						<p class="rc-note">
-							The history fills as the console runs; the first points appear within seconds.
-						</p>
-					}
-				</div>
+				</ng-template>
+				<rc-k-blocks
+					icon="tabler/device-desktop"
+					[blocks]="blocks()"
+				/>
 			} @else if (mac.isError()) {
-				<p class="rc-p red">{{ mac.error().message }}</p>
-			} @else {
-				<rc-loading what="Reading this Mac…" />
+				<rc-k-blocks [blocks]="failed()" />
 			}
 		</rc-local-gate>
 	`,
 })
 export class ServerScreen {
-	protected readonly logo = serviceLogo;
+	protected readonly vp = inject(Viewport);
 	/** A history chart's icon. */
 	protected chartIcon(label: string): string {
 		if (label === 'CPU') return 'tabler/cpu';
@@ -251,39 +165,53 @@ export class ServerScreen {
 	}));
 	protected readonly memPct = computed(() => percent(this.mac.data()?.memory.used, this.mac.data()?.memory.total));
 	protected readonly diskPct = computed(() => percent(this.mac.data()?.disk?.used, this.mac.data()?.disk?.total));
-	protected readonly charts = computed(() => {
+	protected readonly charts = computed<Chart[]>(() => {
 		const series = this.hist.data() ?? [];
-		const pick = (name: string) => series.find((s) => s.name === name)?.points.map(([, v]) => v) ?? [];
+		const points = (name: string) => series.find((s) => s.name === name)?.points ?? [];
+		const pick = (name: string) => points(name).map(([, v]) => v);
 		const last = (v: number[]) => v[v.length - 1];
-		const total = this.mac.data()?.memory.total ?? undefined;
+		const top = (v: number[]) => Math.max(1, ...v) * 1.15;
+		const cpu = pick('cpu');
+		const mem = pick('mem_used');
+		const rx = pick('net_rx_rate');
+		const tx = pick('net_tx_rate');
+		const cpuTone = levelTone(last(cpu) ?? 0);
 		return [
 			{
 				label: 'CPU',
-				values: pick('cpu'),
-				colour: levelColour(last(pick('cpu')) ?? 0),
+				values: cpu,
+				colour: KIT_COLOUR[cpuTone],
 				max: 100,
-				now: `${(last(pick('cpu')) ?? 0).toFixed(1)}%`,
+				now: `${(last(cpu) ?? 0).toFixed(1)}%`,
+				tone: cpuTone,
+				...seriesSpan(points('cpu')),
 			},
 			{
 				label: 'Memory',
-				values: pick('mem_used'),
-				colour: '#ffb547',
-				max: total,
-				now: formatBytes(last(pick('mem_used')) ?? null),
+				values: mem,
+				colour: KIT_COLOUR.a,
+				max: this.mac.data()?.memory.total ?? top(mem),
+				now: formatBytes(last(mem) ?? null),
+				tone: 'c',
+				...seriesSpan(points('mem_used')),
 			},
 			{
 				label: 'Network in',
-				values: pick('net_rx_rate'),
-				colour: '#5dffa8',
-				max: undefined,
-				now: formatRate(last(pick('net_rx_rate'))),
+				values: rx,
+				colour: KIT_COLOUR.g,
+				max: top(rx),
+				now: formatRate(last(rx)),
+				tone: 'c',
+				...seriesSpan(points('net_rx_rate')),
 			},
 			{
 				label: 'Network out',
-				values: pick('net_tx_rate'),
-				colour: '#c4b5fd',
-				max: undefined,
-				now: formatRate(last(pick('net_tx_rate'))),
+				values: tx,
+				colour: KIT_COLOUR.v,
+				max: top(tx),
+				now: formatRate(last(tx)),
+				tone: 'c',
+				...seriesSpan(points('net_tx_rate')),
 			},
 		];
 	});
@@ -293,6 +221,107 @@ export class ServerScreen {
 	protected sum(stats: ContainerStat[], key: 'memoryBytes' | 'cpuPercent'): number {
 		return stats.reduce((n, s) => n + (s[key] ?? 0), 0);
 	}
+	/** Shown in the template only when this Mac could not be read. */
+	protected readonly failed = computed<KitBlock[]>(() => [
+		{ k: 'banner', tone: 'r', t: (this.mac.error() as Error).message },
+	]);
+	/** Load and memory: the frame's key-value card beside the rings. */
+	protected readonly loadBlocks = computed<KitBlock[]>(() => {
+		const m = this.mac.data();
+		if (!m) return [];
+		return [
+			{
+				k: 'card',
+				title: 'Load and memory',
+				icon: 'tabler/gauge',
+				items: [
+					{
+						k: 'kv',
+						pairs: [
+							[
+								'Load (1, 5, 15 min)',
+								m.load ? `${m.load.one} · ${m.load.five} · ${m.load.fifteen}` : '—',
+							],
+							['CPU cores', String(m.cpus ?? '—')],
+							['Memory in use', `${formatBytes(m.memory.used)} of ${formatBytes(m.memory.total)}`],
+							[
+								'Compressed · wired',
+								`${formatBytes(m.memory.compressed)} · ${formatBytes(m.memory.wired)}`,
+							],
+							['Swap in use', formatBytes(m.swapUsed)],
+							[
+								'Disk free',
+								`${formatBytes(m.disk?.free ?? null)} of ${formatBytes(m.disk?.total ?? null)}`,
+							],
+						],
+					},
+				],
+			},
+		];
+	});
+	/** Docker and the history beside it, then a chart per figure (the approved monitor cards). */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const d = this.docker.data();
+		const charts = this.charts();
+		const filled = charts.some((c) => c.values.length);
+		const chips = this.windows.map(([n, t]) => ({
+			t,
+			tone: n === this.minutes() ? ('c' as const) : ('m' as const),
+			run: () => this.minutes.set(n),
+		}));
+		const history: KitItem[] = filled
+			? charts.map((c) => ({ k: 'stat', label: c.label, value: c.now, tone: c.tone }))
+			: [
+					{
+						k: 'note',
+						t: 'The history fills as the console runs; the first points appear within seconds.',
+					},
+				];
+		return [
+			{
+				k: 'card',
+				title: 'Docker on this Mac',
+				items: d
+					? [
+							{
+								k: 'kv',
+								pairs: [
+									['Docker', d.reachable ? `running · ${d.version}` : 'not running'],
+									['Its virtual machine', `${d.cpus ?? '—'} CPUs · ${formatBytes(d.memoryTotal)}`],
+									['Saha Textile containers', `${this.running(d)} running of ${d.containers.length}`],
+									['Their memory', formatBytes(this.sum(d.stats, 'memoryBytes'))],
+									['Their CPU', `${this.sum(d.stats, 'cpuPercent').toFixed(1)}%`],
+								],
+							},
+						]
+					: [{ k: 'note', t: 'Reading Docker…' }],
+			},
+			{
+				k: 'card',
+				title: 'History · every 5 seconds, minute averages beyond 2 hours',
+				icon: 'tabler/chart-line',
+				// The phone draws no chips in a card's heading, so there they are a row of their own.
+				chips: this.vp.phone() ? [] : chips,
+				items: this.vp.phone() ? [{ k: 'chips', chips }, ...history] : history,
+			},
+			...charts
+				.filter((c) => c.values.length)
+				.map<KitBlock>((c) => ({
+					k: 'card',
+					title: c.label,
+					icon: this.chartIcon(c.label),
+					items: [
+						{
+							k: 'chart',
+							series: [{ colour: c.colour, values: c.values }],
+							max: c.max,
+							from: c.from,
+							to: c.to,
+						},
+					],
+				})),
+		];
+	});
 }
 
 /* ======================================================================= Infrastructure */
@@ -300,155 +329,19 @@ export class ServerScreen {
 /** Run › Infrastructure: every Saha Textile container on this Mac with its live figures and history. */
 @Component({
 	selector: 'rc-infra-screen',
-	imports: [Loading, LocalGate, SparkLine, Icon, BrandLogo],
+	imports: [LocalGate, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
-			@if (docker.data(); as d) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-brand-logo
-								name="logos/docker-icon"
-								[size]="14"
-							/>
-							Containers on this Mac · read {{ when(d.at) }} · every 5 s
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Container</th>
-									<th>State</th>
-									<th>CPU</th>
-									<th>Memory</th>
-									<th>Network in · out</th>
-									<th>Disk read · write</th>
-									<th>Processes</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (c of d.containers; track c.name) {
-									@let s = stat(c.name);
-									@let r = rates().get(c.name);
-									<tr
-										[class.on]="open() === c.name"
-										(click)="open.set(open() === c.name ? null : c.name)"
-									>
-										<td>
-											<span
-												class="rc-dot"
-												[class.ok]="c.state === 'running' && !c.status.includes('unhealthy')"
-												[class.red]="c.state !== 'running' || c.status.includes('unhealthy')"
-											></span>
-											<b>
-												<rc-brand-logo
-													[name]="logo(c.name)"
-													[size]="14"
-													[label]="c.name"
-												/>
-											</b>
-											<br />
-											<span class="rc-mono">{{ c.image }}</span>
-										</td>
-										<td class="rc-mono">{{ c.status }}</td>
-										<td>
-											<span class="rc-bar">
-												<i
-													[class.amber]="(s?.cpuPercent ?? 0) >= 70"
-													[class.red]="(s?.cpuPercent ?? 0) >= 90"
-													[style.width.%]="bar(s?.cpuPercent ?? 0)"
-												></i>
-											</span>
-											<span class="rc-mono">
-												{{
-													s?.cpuPercent === null || s?.cpuPercent === undefined
-														? '—'
-														: s.cpuPercent + '%'
-												}}
-											</span>
-										</td>
-										<td>
-											<span class="rc-bar">
-												<i [style.width.%]="bar(pct(s?.memoryBytes, s?.memoryLimitBytes))"></i>
-											</span>
-											<span class="rc-mono">{{ bytes(s?.memoryBytes ?? null) }}</span>
-										</td>
-										<td class="rc-mono">{{ rate(r?.rx) }} · {{ rate(r?.tx) }}</td>
-										<td class="rc-mono">{{ rate(r?.read) }} · {{ rate(r?.write) }}</td>
-										<td class="rc-mono">{{ s?.pids ?? '—' }}</td>
-									</tr>
-								} @empty {
-									<tr><td colspan="7">No Saha Textile containers on this Mac.</td></tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="rc-note">Click a container for its last hour.</p>
-				</div>
-				@if (open(); as name) {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-brand-logo
-									[name]="logo(name)"
-									[size]="14"
-								/>
-								{{ name }} · last hour
-							</span>
-						</div>
-						<div class="rc-g2">
-							<div>
-								<span class="rc-label">
-									<rc-icon name="tabler/cpu" />
-									CPU %
-								</span>
-								<rc-spark-line [values]="series('cpu')" />
-							</div>
-							<div>
-								<span class="rc-label">
-									<rc-icon name="tabler/device-sd-card" />
-									Memory
-								</span>
-								<rc-spark-line
-									[values]="series('mem')"
-									colour="#ffb547"
-								/>
-							</div>
-							<div>
-								<span class="rc-label">
-									<rc-icon name="tabler/download" />
-									Network in
-								</span>
-								<rc-spark-line
-									[values]="series('net_rx_rate')"
-									colour="#5dffa8"
-								/>
-							</div>
-							<div>
-								<span class="rc-label">
-									<rc-icon name="tabler/device-floppy" />
-									Disk write
-								</span>
-								<rc-spark-line
-									[values]="series('block_write_rate')"
-									colour="#c4b5fd"
-								/>
-							</div>
-						</div>
-					</div>
-				}
-			} @else if (docker.isError()) {
-				<p class="rc-p red">{{ docker.error().message }}</p>
-			} @else {
-				<rc-loading what="Reading Docker…" />
-			}
+			<rc-k-blocks
+				icon="tabler/topology-star-3"
+				[blocks]="blocks()"
+			/>
 		</rc-local-gate>
 	`,
 })
 export class InfraScreen {
-	protected readonly logo = serviceLogo;
 	private readonly api = inject(ConsoleApi);
 	protected readonly when = when;
 	protected readonly bytes = formatBytes;
@@ -487,9 +380,6 @@ export class InfraScreen {
 	protected stat(name: string): ContainerStat | undefined {
 		return this.docker.data()?.stats.find((s) => s.name === name);
 	}
-	protected bar(pct: number): number {
-		return Math.max(2, Math.min(100, pct));
-	}
 	protected series(name: string): number[] {
 		return (
 			this.hist
@@ -498,6 +388,116 @@ export class InfraScreen {
 				?.points.map(([, v]) => v) ?? []
 		);
 	}
+	/** Click a container for its last hour; click it again to close it. */
+	protected toggle(name: string): void {
+		this.open.set(this.open() === name ? null : name);
+	}
+
+	/** The approved frame: one card with the honeycomb, the table and its note; then the open container's last hour. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const d = this.docker.data();
+		if (!d)
+			return this.docker.isError() ? [{ k: 'banner', tone: 'r', t: (this.docker.error() as Error).message }] : [];
+		const rows: KitRow[] = d.containers.map((c) => {
+			const s = this.stat(c.name);
+			const r = this.rates().get(c.name);
+			const ok = c.state === 'running' && !c.status.includes('unhealthy');
+			return {
+				id: c.name,
+				sel: this.open() === c.name,
+				cells: [
+					{ t: `${c.name} ${c.image}`, pill: ok ? 'g' : 'r' },
+					{ t: c.status },
+					{ t: s?.cpuPercent === null || s?.cpuPercent === undefined ? '—' : `${s.cpuPercent}%` },
+					{ t: formatBytes(s?.memoryBytes ?? null) },
+					{ t: `${formatRate(r?.rx)} · ${formatRate(r?.tx)}` },
+					{ t: `${formatRate(r?.read)} · ${formatRate(r?.write)}` },
+					{ t: String(s?.pids ?? '—') },
+				],
+			};
+		});
+		const out: KitBlock[] = [
+			{
+				k: 'card',
+				title: `Containers on this Mac · read ${when(d.at)} · every 5 s`,
+				items: [
+					{
+						k: 'hex',
+						groups: [
+							{
+								name: 'this computer',
+								cells: d.containers.map((c) => {
+									const s = this.stat(c.name);
+									return {
+										label: short(c.name).slice(0, 14),
+										value: Math.round(s?.cpuPercent ?? 0),
+										title: `${c.name} · CPU ${s?.cpuPercent ?? 0}% · memory ${formatBytes(s?.memoryBytes ?? null)}`,
+									};
+								}),
+							},
+						],
+					},
+					{
+						k: 'table',
+						head: [
+							'Container',
+							'State',
+							'CPU',
+							'Memory',
+							'Network in · out',
+							'Disk read · write',
+							'Processes',
+						],
+						rows,
+						empty: 'No Saha Textile containers on this Mac.',
+						open: (row) => this.toggle(row.id),
+					},
+					{ k: 'note', t: 'Click a container for its last hour.' },
+				],
+			},
+		];
+		const name = this.open();
+		if (name) {
+			const charts: [string, string, string, (v: number | undefined) => string][] = [
+				['CPU %', 'cpu', KIT_COLOUR.c, (v) => (v === undefined ? '—' : `${v}%`)],
+				['Memory', 'mem', KIT_COLOUR.a, (v) => formatBytes(v ?? null)],
+				['Network in', 'net_rx_rate', KIT_COLOUR.g, formatRate],
+				['Disk write', 'block_write_rate', KIT_COLOUR.v, formatRate],
+			];
+			const icons: Record<string, string> = {
+				cpu: 'tabler/cpu',
+				mem: 'tabler/device-sd-card',
+				net_rx_rate: 'tabler/download',
+				block_write_rate: 'tabler/device-floppy',
+			};
+			for (const [label, key, colour, fmt] of charts) {
+				const values = this.series(key);
+				const points = this.hist.data()?.find((s) => s.name === key)?.points ?? [];
+				out.push({
+					k: 'card',
+					title: `${short(name)} · ${label} · last hour`,
+					icon: icons[key],
+					chips: [{ t: `now ${fmt(values[values.length - 1])}` }],
+					items: values.length
+						? [
+								{
+									k: 'chart',
+									series: [{ colour, values }],
+									max: key === 'cpu' ? 100 : Math.max(1, ...values) * 1.15,
+									...seriesSpan(points),
+								},
+							]
+						: [
+								{
+									k: 'note',
+									t: 'The history fills as the console runs; the first points appear within seconds.',
+								},
+							],
+				});
+			}
+		}
+		return out;
+	});
 }
 
 /* ======================================================================= Live logs */
@@ -552,121 +552,154 @@ export function readLogLine(raw: string): LogLine {
 	return { time, level, source, message, requestId };
 }
 
+/** A log line's level as the approved live logs (D2.5) write it: its row tint, its word and the word's colour. */
+export function lineLevel(level: LogLine['level']): { row: string; cls: string; word: string } {
+	if (level === 'err') return { row: 'e', cls: 'lv-e', word: 'ERR' };
+	if (level === 'warn') return { row: 'w', cls: 'lv-w', word: 'WARN' };
+	return { row: '', cls: 'lv-i', word: level === 'dim' ? 'DEBUG' : 'INFO' };
+}
+
 /** Run › Live logs: one container's log, followed live, filtered by words, errors or one request. */
 @Component({
 	selector: 'rc-tail-screen',
-	imports: [Loading, LocalGate, Icon, BrandLogo],
+	imports: [LocalGate, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/logs" />
-						Live logs · this Mac's containers
-					</span>
-					<div class="rc-states">
-						@for (n of [100, 300, 1000]; track n) {
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="tail() === n"
-								(click)="tail.set(n)"
-							>
-								{{ n }} lines
-							</button>
-						}
-					</div>
-				</div>
-				<div class="rc-states">
-					@for (c of containers(); track c) {
-						<button
-							type="button"
-							class="rc-chip"
-							[class.on]="container() === c"
-							(click)="container.set(c)"
+			<rc-k-panel
+				title="Live logs · this Mac's containers"
+				icon="tabler/logs"
+			>
+				<span
+					k-ch
+					style="display: contents"
+				>
+					@for (n of tails; track n) {
+						<span
+							role="button"
+							tabindex="0"
+							[class]="tail() === n ? 'chipg c' : 'chipg m'"
+							[attr.aria-pressed]="tail() === n"
+							(click)="tail.set(n)"
+							(keydown.enter)="tail.set(n)"
 						>
-							<rc-brand-logo
-								[name]="logo(c)"
-								[size]="13"
-								[label]="c.replace('saha-textile-', '')"
-							/>
-						</button>
+							{{ n }} lines
+						</span>
+					}
+				</span>
+				<div
+					class="row"
+					style="flex-wrap: wrap"
+				>
+					@for (c of containers(); track c) {
+						<span
+							role="button"
+							tabindex="0"
+							[class]="container() === c ? 'chipg c' : 'chipg m'"
+							[attr.aria-pressed]="container() === c"
+							(click)="container.set(c)"
+							(keydown.enter)="container.set(c)"
+						>
+							{{ short(c) }}
+						</span>
 					}
 				</div>
-				<div class="rc-form">
-					<label>
-						Find
-						<div class="rc-msearch">
-							<input
-								type="search"
-								autocomplete="off"
-								placeholder="words in the line"
-								[value]="find()"
-								(input)="find.set($any($event.target).value)"
-							/>
-						</div>
-					</label>
-					<label>
-						Request
-						<div class="rc-msearch">
-							<input
-								type="search"
-								autocomplete="off"
-								placeholder="request id"
-								[value]="request()"
-								(input)="request.set($any($event.target).value.trim())"
-							/>
-						</div>
-					</label>
+				<div class="fld">
+					<label for="rc-tail-find">Find</label>
+					<input
+						id="rc-tail-find"
+						class="in"
+						type="search"
+						autocomplete="off"
+						placeholder="words in the line"
+						[value]="find()"
+						(input)="find.set($any($event.target).value)"
+					/>
+				</div>
+				<div class="fld">
+					<label for="rc-tail-request">Request</label>
+					<input
+						id="rc-tail-request"
+						class="in"
+						type="search"
+						autocomplete="off"
+						placeholder="request id"
+						[value]="request()"
+						(input)="request.set($any($event.target).value.trim())"
+					/>
 				</div>
 				@if (logs.isError()) {
-					<p class="rc-p red">{{ logs.error().message }}</p>
+					<div
+						class="t tr"
+						style="font-size: 13px"
+					>
+						{{ logs.error().message }}
+					</div>
 				} @else if (logs.isPending() && container()) {
-					<rc-loading [what]="'Reading the log of ' + container() + '…'" />
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Reading the log of {{ container() }}…
+					</div>
 				} @else if (container()) {
-					<p class="rc-note">
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
 						{{ shown().length }} of {{ lines().length }} lines{{
 							mode() === 'follow' ? ' · following, every 3 s' : ''
 						}}. Personal data is masked by the apps before it is logged.
-					</p>
-					<div class="rc-log">
+					</div>
+					<div
+						class="xlog"
+						style="max-height: 330px; overflow-y: auto; grid-auto-rows: max-content"
+					>
 						@for (l of shown(); track $index) {
+							@let lv = level(l.level);
 							<div
-								class="l"
-								[class]="'l ' + l.level"
+								style="white-space: normal"
+								[class]="lv.row"
 							>
-								<span class="n">{{ l.time || $index + 1 }}</span>
 								@if (l.source) {
-									<span class="src">{{ l.source }}</span>
+									<b class="k1">{{ l.source }}</b>
 								}
-								<span class="m">
-									@if (l.requestId) {
-										<button
-											type="button"
-											class="tag t-request"
-											[attr.title]="'Show request ' + l.requestId"
-											(click)="request.set(l.requestId)"
-										>
-											request
-										</button>
-									}
-									{{ l.message }}
-								</span>
+								<span [class]="lv.cls">{{ lv.word }}</span>
+								{{ l.time }} {{ l.message }}
+								@if (l.requestId) {
+									<span
+										class="k2"
+										role="button"
+										tabindex="0"
+										[attr.title]="'Show request ' + l.requestId"
+										(click)="request.set(l.requestId)"
+										(keydown.enter)="request.set(l.requestId)"
+									>
+										req {{ l.requestId.slice(0, 4) }}…
+									</span>
+								}
 							</div>
 						}
 					</div>
 				} @else {
-					<p class="rc-p muted">Choose a container.</p>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Choose a container.
+					</div>
 				}
-			</div>
+			</rc-k-panel>
 		</rc-local-gate>
 	`,
 })
 export class TailScreen {
-	protected readonly logo = serviceLogo;
 	private readonly api = inject(ConsoleApi);
 	readonly mode = input('follow');
+	protected readonly tails = [100, 300, 1000];
+	protected readonly short = short;
+	protected readonly level = lineLevel;
 	protected readonly container = signal<string>('');
 	protected readonly tail = signal(300);
 	protected readonly find = signal('');
@@ -710,46 +743,20 @@ export class TailScreen {
 /** Watch › Health for this Mac: one tile per part, green, amber or red. */
 @Component({
 	selector: 'rc-health-screen',
-	imports: [Loading, LocalGate, Icon, BrandLogo, TroubleSteps],
+	imports: [LocalGate, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/heartbeat" />
-						Everything on this Mac · every 10 s
-					</span>
-				</div>
-				@if (dockerPending()) {
-					<rc-loading what="Reading Docker and the shop's health…" />
-				}
-				<div class="rc-tiles">
-					@for (t of tiles(); track t.name) {
-						<div
-							class="rc-tile"
-							[class]="'rc-tile ' + t.cls"
-						>
-							<b>
-								<rc-brand-logo
-									[name]="logo(t.name)"
-									[size]="14"
-									[label]="t.name"
-								/>
-							</b>
-							<span>{{ t.state }}</span>
-						</div>
-					}
-				</div>
-				<p class="rc-note">
-					Green: answering. Amber: running but not fully ready. Red: down or failing its check.
-				</p>
-				<rc-trouble-steps [trouble]="trouble()" />
-			</div>
+			<rc-k-blocks
+				icon="tabler/heartbeat"
+				[blocks]="blocks()"
+			/>
 		</rc-local-gate>
 	`,
 })
 export class HealthScreen {
+	private readonly vp = inject(Viewport);
 	/** Nothing read yet: the tiles would be empty, so the screen says it is reading. */
 	protected readonly dockerPending = computed(() => this.docker.isPending() || this.shop.isPending());
 	/** Docker down, or the stack not answering: the steps to bring it back. */
@@ -762,10 +769,6 @@ export class HealthScreen {
 		if (stack.length && this.shop.data() && (!api || (api.status ?? 500) >= 400)) return 'stack-down';
 		return null;
 	});
-	/** Docker's own logo, or the product a container runs. */
-	protected logo(name: string): string {
-		return name === 'Docker' ? 'logos/docker-icon' : serviceLogo(name);
-	}
 	private readonly api = inject(ConsoleApi);
 	private readonly docker = injectQuery(() => ({
 		queryKey: ['docker'],
@@ -787,7 +790,7 @@ export class HealthScreen {
 		});
 		for (const c of d?.containers ?? [])
 			tiles.push({
-				name: c.name.replace('saha-textile-', ''),
+				name: short(c.name),
 				state: c.status,
 				cls:
 					c.state !== 'running' || c.status.includes('unhealthy')
@@ -811,6 +814,42 @@ export class HealthScreen {
 			ready(`Shop API · stack (:${s.stackPort})`, s.stack);
 		}
 		return tiles;
+	});
+	/**
+	 * The approved frame: one card, a figure per part (its name lit in its tone, what it says above
+	 * it), the legend, then what to do when something is down. The phone lists the parts as rows.
+	 */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		if (this.dockerPending()) return [];
+		const t = this.trouble();
+		const tiles = this.tiles();
+		const parts: KitItem[] = this.vp.phone()
+			? [
+					{
+						k: 'table',
+						head: [],
+						rows: tiles.map((x) => ({
+							id: x.name,
+							cells: [{ t: x.name }, { t: x.state, pill: x.cls }],
+						})),
+					},
+				]
+			: tiles.map((x) => ({ k: 'stat', label: x.state, value: x.name, tone: x.cls }));
+		return [
+			{
+				k: 'card',
+				title: 'Everything on this Mac · every 10 s',
+				icon: 'tabler/heartbeat',
+				items: [
+					...parts,
+					{
+						k: 'note',
+						t: 'Green: answering. Amber: running but not fully ready. Red: down or failing its check.',
+					},
+					...(t ? [{ k: 'list' as const, items: TROUBLE_STEPS[t].map((s) => s.replace(/`/g, '')) }] : []),
+				],
+			},
+		];
 	});
 }
 
@@ -867,183 +906,131 @@ const STAGE_NAMES: Record<PipelineStage, string> = {
 	record: 'Record the run',
 };
 
+/**
+ * A lane stage's number box: the kit's green tick when passed, red when failed, and otherwise the cyan
+ * dot every approved frame draws for a step (one left out of the run included).
+ */
+export function stageMark(cls: StageView['cls']): { style: string; mark: string } {
+	if (cls === 'ok') return { style: '', mark: '✓' };
+	if (cls === 'red')
+		return {
+			style: 'background:rgba(255,79,109,.14);color:var(--r);box-shadow:inset 0 0 0 1px rgba(255,79,109,.4)',
+			mark: '!',
+		};
+	return {
+		style: 'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)',
+		mark: '•',
+	};
+}
+
+/** A local job's state as a kit tone: passed green, failed red, running cyan, stopped muted. */
+const jobTone = (status: Job['status']): Tone =>
+	status === 'passed' ? 'g' : status === 'failed' ? 'r' : status === 'stopped' ? 'm' : 'c';
+
 /** Ship › Live deploy, Local tab: run the local pipeline and the stack from here, and watch it. */
 @Component({
 	selector: 'rc-deploy-screen',
-	imports: [Loading, LocalGate, Icon, BrandLogo, TroubleSteps, BranchPicker],
+	imports: [NgTemplateOutlet, LocalGate, TroubleSteps, BranchPicker, KitBlocks, KitPanel, Ring],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-local-gate>
-			@let lane = laneView();
-			<div class="rc-g3 deploy">
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/route-2" />
-							Pipeline
-						</span>
-					</div>
-					<ul class="rc-lane">
-						@for (s of lane; track s.stage) {
-							<li [class]="s.cls">
-								<span
-									class="rc-dot"
-									[class.ok]="s.cls === 'ok'"
-									[class.red]="s.cls === 'red'"
-									[class.cy]="s.cls === 'run'"
-									[class.pulse]="s.cls === 'run'"
-								></span>
-								<span>
-									<rc-icon [name]="stageIcons[s.stage]" />
-									{{ stageNames[s.stage] }}
-								</span>
-								<span class="rc-mono">{{ s.time }}</span>
-							</li>
-						}
-					</ul>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/rocket" />
-							Release
-						</span>
-					</div>
-					<div class="rc-reactor">
-						<svg
-							viewBox="0 0 240 240"
-							aria-hidden="true"
+			@if (vp.phone()) {
+				<rc-k-blocks [blocks]="phonePipeline()" />
+				<div class="pgh">Release</div>
+				<div class="plist">
+					@for (t of releaseLines(); track $index) {
+						<div
+							class="li"
+							style="grid-template-columns: minmax(0, 1fr)"
 						>
-							<g [class.rc-spin]="running()">
-								<circle
-									cx="120"
-									cy="120"
-									r="112"
-									fill="none"
-									stroke="rgba(94,214,255,0.35)"
-									stroke-width="1"
-									stroke-dasharray="2 6"
-								/>
-							</g>
-							<g [class.rc-spin-r]="running()">
-								<circle
-									cx="120"
-									cy="120"
-									r="102"
-									fill="none"
-									stroke="rgba(94,214,255,0.25)"
-									stroke-width="6"
-									stroke-dasharray="40 14 8 14"
-								/>
-							</g>
-							<circle
-								cx="120"
-								cy="120"
-								r="86"
-								fill="none"
-								stroke="rgba(94,214,255,0.12)"
-								stroke-width="10"
-							/>
-							<circle
-								cx="120"
-								cy="120"
-								r="86"
-								fill="none"
-								[attr.stroke]="reactorColour()"
-								stroke-width="10"
-								pathLength="100"
-								[attr.stroke-dasharray]="progress() + ' 100'"
-								transform="rotate(-90 120 120)"
-							/>
-							<text
-								x="120"
-								y="122"
-								text-anchor="middle"
-								fill="#d9f4ff"
-								font-family="Chakra Petch, sans-serif"
-								font-size="38"
-								font-weight="600"
+							<span
+								class="clamp"
+								style="-webkit-line-clamp: 2"
 							>
-								{{ progress() }}%
-							</text>
-							<text
-								x="120"
-								y="146"
-								text-anchor="middle"
-								fill="#7fa3b8"
-								font-family="IBM Plex Mono, monospace"
-								font-size="10.5"
-							>
-								{{ current()?.label ?? 'no run yet' }}
-							</text>
-						</svg>
-					</div>
-					<div class="rc-center">
-						<b
-							class="rc-big"
-							[class.ok]="current()?.status === 'passed'"
-							[class.red]="current()?.status === 'failed'"
+								{{ t }}
+							</span>
+						</div>
+					}
+				</div>
+			} @else {
+				<div class="g2">
+					<rc-k-panel
+						title="Pipeline"
+						icon="tabler/route-2"
+					>
+						<div>
+							@for (s of laneView(); track s.stage) {
+								@let mk = mark(s.cls);
+								<div class="step">
+									<span
+										class="n"
+										[style]="mk.style"
+									>
+										{{ mk.mark }}
+									</span>
+									<!-- The approved frames write a step's state after its name, the last column empty. -->
+									<span>{{ s.time ? stageNames[s.stage] + ' ' + s.time : stageNames[s.stage] }}</span>
+									<span></span>
+								</div>
+							}
+						</div>
+					</rc-k-panel>
+					<rc-k-panel
+						title="Release"
+						icon="tabler/rocket"
+					>
+						<div
+							class="row"
+							style="gap: 22px"
 						>
-							{{ title() }}
-						</b>
-					</div>
+							<rc-ring
+								[value]="progress()"
+								[label]="runLabel()"
+								[tone]="releaseTone()"
+							/>
+							<div style="display: grid; gap: 6px">
+								<span class="chipg m">{{ runLabel() }}</span>
+								<span [class]="'chipg ' + titleTone()">{{ releaseLines()[2] }}</span>
+							</div>
+						</div>
+					</rc-k-panel>
 				</div>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/server" />
-							Systems
-						</span>
-					</div>
-					<div class="rc-kv">
-						@for (k of systems(); track k[0]) {
-							<div>
-								<span>
-									<rc-brand-logo
-										[name]="systemLogo(k[0])"
-										[size]="14"
-										[label]="k[0]"
-									/>
-								</span>
-								<em [class]="k[2]">{{ k[1] }}</em>
-							</div>
-						}
-					</div>
-					<div class="rc-label">
-						<rc-icon name="tabler/list" />
-						Events
-					</div>
-					<div class="rc-log">
-						@for (e of events(); track $index) {
-							<div
-								class="l"
-								[class]="'l ' + e.level"
-							>
-								<span class="n">{{ e.time }}</span>
-								<span class="src">{{ e.stage }}</span>
-								<span class="m">{{ e.text }}</span>
-							</div>
-						} @empty {
-							<div class="l dim">
-								<span class="n">—</span>
-								<span class="m">Events of the run appear here.</span>
-							</div>
-						}
-					</div>
-				</div>
-			</div>
-
-			<div class="rc-g2">
-				<form
-					class="rc-panel"
-					(submit)="start($event)"
+			}
+			<rc-k-blocks [blocks]="systemsBlocks()" />
+			<form
+				style="display: contents"
+				(submit)="start($event)"
+			>
+				<rc-k-panel
+					title="Deploy to local · the same stages as GitHub"
+					icon="tabler/device-laptop"
 				>
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/device-laptop" />
-							Deploy to local · the same stages as GitHub
+					<span
+						k-ch
+						style="display: contents"
+					>
+						<span
+							role="button"
+							tabindex="0"
+							[class]="!plan().from && !plan().only ? 'chipg c' : 'chipg m'"
+							(click)="plan.set({})"
+							(keydown.enter)="plan.set({})"
+						>
+							All stages
 						</span>
-					</div>
+						@for (s of stages; track s) {
+							<span
+								role="button"
+								tabindex="0"
+								[class]="plan().from === s ? 'chipg c' : 'chipg m'"
+								(click)="plan.set({ from: s })"
+								(keydown.enter)="plan.set({ from: s })"
+							>
+								From {{ s }}
+							</span>
+						}
+					</span>
 					<!-- On this computer the branch can change for one run (owner, 20 Nov); the run starts with git pull. -->
 					@if (repository(); as repo) {
 						<rc-branch-picker
@@ -1058,232 +1045,149 @@ const STAGE_NAMES: Record<PipelineStage, string> = {
 							(picked)="chosenBranch.set($event)"
 							(refresh)="readBranches(repo, true)"
 						/>
-						<p class="rc-note">
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
 							The run starts with a git pull of {{ branch() || 'this folder’s branch' }}: it fetches
 							GitHub and fast-forwards when GitHub's copy is ahead. It never switches this folder's
 							branch.
-						</p>
+						</div>
 					}
-					<div class="rc-states">
-						<button
-							type="button"
-							class="rc-chip"
-							[class.on]="!plan().from && !plan().only"
-							(click)="plan.set({})"
-						>
-							All stages
-						</button>
+					<div
+						class="row"
+						style="flex-wrap: wrap"
+					>
 						@for (s of stages; track s) {
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="plan().from === s"
-								(click)="plan.set({ from: s })"
-							>
-								From {{ s }}
-							</button>
-						}
-					</div>
-					<div class="rc-states">
-						@for (s of stages; track s) {
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="plan().only === s"
+							<span
+								role="button"
+								tabindex="0"
+								[class]="plan().only === s ? 'chipg c' : 'chipg m'"
 								(click)="plan.set({ only: s })"
+								(keydown.enter)="plan.set({ only: s })"
 							>
 								Only {{ s }}
-							</button>
+							</span>
 						}
 					</div>
 					@if (checksBlocked()) {
-						<div class="rc-banner amber small">
-							<span class="rc-dot amber"></span>
-							<div>
-								<b>Checks would rebuild under your running dev servers ({{ busyServers() }}).</b>
-								Stop them, or start from the proof stage.
-							</div>
+						<div
+							class="t ta"
+							style="font-size: 13px"
+						>
+							Checks would rebuild under your running dev servers ({{ busyServers() }}). Stop them, or
+							start from the proof stage.
 						</div>
 					}
-					<div class="rc-form">
-						<label>
-							PIN
-							<div class="rc-msearch">
-								<input
-									#pin
-									type="password"
-									inputmode="numeric"
-									maxlength="6"
-									autocomplete="off"
-									aria-label="Console PIN"
-								/>
-							</div>
-						</label>
+					<div class="fld">
+						<label for="rc-deploy-pin">PIN</label>
+						<input
+							id="rc-deploy-pin"
+							class="in"
+							type="password"
+							inputmode="numeric"
+							maxlength="6"
+							autocomplete="off"
+							aria-label="Console PIN"
+							placeholder="—"
+							[value]="pin()"
+							(input)="pin.set($any($event.target).value)"
+						/>
 					</div>
-					<div class="rc-row">
-						<button
-							type="submit"
-							class="rc-btn primary"
-							[disabled]="busy() || running()"
-						>
-							Start the run
-						</button>
-						@if (running()) {
-							<button
-								type="button"
-								class="rc-btn danger"
-								[disabled]="busy()"
-								(click)="stop(pin.value)"
-							>
-								Stop the run
-							</button>
-						}
-					</div>
-					@if (message()) {
-						<p class="rc-note">{{ message() }}</p>
-						<rc-trouble-steps [trouble]="troubleFor(message())" />
-					}
-					<p class="rc-note">
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
 						One run at a time. Proof uses made-up keys on purpose; the release and deploy stages use the
 						real dev values from Infisical.
-					</p>
-				</form>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-brand-logo
-								name="logos/docker-icon"
-								[size]="14"
-							/>
-							The local stack
-						</span>
 					</div>
-					<div class="rc-row">
-						@for (a of stackActions; track a[0]) {
-							<button
-								type="button"
-								class="rc-btn"
-								[class.danger]="a[0] === 'stack-stop-apps'"
-								[disabled]="busy() || running()"
-								(click)="stackAction(a[0], stackPin.value)"
-							>
-								{{ a[1] }}
-							</button>
-						}
-					</div>
-					<div class="rc-form">
-						<label>
-							PIN
-							<div class="rc-msearch">
-								<input
-									#stackPin
-									type="password"
-									inputmode="numeric"
-									maxlength="6"
-									autocomplete="off"
-									aria-label="Console PIN for the stack"
-								/>
-							</div>
-						</label>
-					</div>
-					<p class="rc-note">
-						Stopping touches only the stack's own services; the search server that pnpm dev also uses keeps
-						running.
-					</p>
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/history" />
-							Recent runs
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Run</th>
-									<th>Started</th>
-									<th>State</th>
-									<th></th>
-								</tr>
-							</thead>
-							<tbody>
-								@if (jobs.isPending()) {
-									<tr>
-										<td colspan="4"><rc-loading what="Reading the runs on this Mac…" /></td>
-									</tr>
-								}
-								@for (j of jobs.data() ?? []; track j.id) {
-									<tr>
-										<td>{{ j.label }}</td>
-										<td class="rc-mono">{{ when(j.startedAt) }}</td>
-										<td>
-											<span
-												class="rc-pill"
-												[class.ok]="j.status === 'passed'"
-												[class.red]="j.status === 'failed'"
-												[class.cy]="j.status === 'running'"
-												[class.muted]="j.status === 'stopped'"
-											>
-												{{ j.status }}
-											</span>
-										</td>
-										<td>
-											<button
-												type="button"
-												class="rc-btn ghost"
-												(click)="watch(j.id)"
-											>
-												Show
-											</button>
-										</td>
-									</tr>
-								} @empty {
-									<tr><td colspan="4">No runs since the helper started.</td></tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			</div>
-
-			@if (current(); as j) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/terminal-2" />
-							Output · {{ j.label }}
-						</span>
-						<div class="rc-states">
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="!raw()"
-								(click)="raw.set(false)"
-							>
-								Events only
-							</button>
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="raw()"
-								(click)="raw.set(true)"
-							>
-								Every line
-							</button>
+					@if (!vp.phone()) {
+						<div
+							class="row"
+							style="flex-wrap: wrap"
+						>
+							<ng-container *ngTemplateOutlet="runButtons" />
 						</div>
-					</div>
-					<div class="rc-log">
+					}
+					@if (message()) {
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							{{ message() }}
+						</div>
+					}
+				</rc-k-panel>
+				@if (vp.phone()) {
+					<ng-container *ngTemplateOutlet="runButtons" />
+				}
+				<ng-template #runButtons>
+					<button
+						type="submit"
+						class="btn"
+						[style.justify-content]="vp.phone() ? 'center' : null"
+						[disabled]="busy() || running()"
+					>
+						Start the run
+					</button>
+					@if (running()) {
+						<button
+							type="button"
+							class="btn d"
+							[style.justify-content]="vp.phone() ? 'center' : null"
+							[disabled]="busy()"
+							(click)="stop()"
+						>
+							Stop the run
+						</button>
+					}
+				</ng-template>
+			</form>
+			<rc-trouble-steps [trouble]="troubleFor(message())" />
+			<rc-k-blocks [blocks]="stackBlocks()" />
+			@if (current(); as j) {
+				<rc-k-panel
+					icon="tabler/terminal-2"
+					[title]="'Output · ' + j.label"
+				>
+					<span
+						k-ch
+						style="display: contents"
+					>
+						<span
+							role="button"
+							tabindex="0"
+							[class]="raw() ? 'chipg m' : 'chipg c'"
+							(click)="raw.set(false)"
+							(keydown.enter)="raw.set(false)"
+						>
+							Events only
+						</span>
+						<span
+							role="button"
+							tabindex="0"
+							[class]="raw() ? 'chipg c' : 'chipg m'"
+							(click)="raw.set(true)"
+							(keydown.enter)="raw.set(true)"
+						>
+							Every line
+						</span>
+					</span>
+					<div
+						class="xlog"
+						style="max-height: 330px; overflow-y: auto; grid-auto-rows: max-content"
+					>
 						@for (l of output(); track l.seq) {
 							<div
-								class="l"
-								[class]="'l ' + (l.stream === 'err' ? 'dim' : '')"
+								style="white-space: normal"
+								[class.m]="l.stream === 'err'"
 							>
-								<span class="n">{{ l.seq }}</span>
-								<span class="m">{{ l.text }}</span>
+								<span class="lv-i">{{ l.seq }}</span>
+								{{ l.text }}
 							</div>
 						}
 					</div>
-				</div>
+				</rc-k-panel>
 				@if (j.status === 'failed') {
 					<rc-trouble-steps [trouble]="failedTrouble(j)" />
 				}
@@ -1292,7 +1196,9 @@ const STAGE_NAMES: Record<PipelineStage, string> = {
 	`,
 })
 export class DeployScreen {
+	protected readonly vp = inject(Viewport);
 	protected readonly troubleFor = troubleFor;
+	protected readonly mark = stageMark;
 	/** A failed run's steps: from what its last lines say, or the general ones. */
 	protected failedTrouble(j: Job): Trouble {
 		return (
@@ -1306,18 +1212,9 @@ export class DeployScreen {
 	}
 	private readonly api = inject(ConsoleApi);
 	private readonly queries = inject(QueryClient);
-	private readonly router = inject(Router);
 	protected readonly when = when;
 	protected readonly stages = PIPELINE_STAGES;
 	protected readonly stageNames = STAGE_NAMES;
-	protected readonly stageIcons = STAGE_ICONS;
-	/** The logo beside a system on the Systems list. */
-	protected systemLogo(name: string): string {
-		if (name === 'Mac helper') return 'simple-icons/apple';
-		if (name.startsWith('Shop API')) return serviceLogo('api');
-		if (name === 'Dev servers') return 'logos/nodejs-icon';
-		return 'logos/docker-icon';
-	}
 	protected readonly stackActions: [LocalAction, string][] = [
 		['stack-env', 'Write stack files'],
 		['stack-up', 'Start the stack'],
@@ -1361,6 +1258,9 @@ export class DeployScreen {
 	protected readonly message = signal('');
 	protected readonly raw = signal(false);
 	protected readonly watching = signal<string | null>(null);
+	/** The PIN typed for a run (and to stop it), and the one typed for the stack's actions. */
+	protected readonly pin = signal('');
+	protected readonly stackPin = signal('');
 	private readonly lines = signal<JobLine[]>([]);
 	private readonly lineJob = signal<string | null>(null);
 
@@ -1404,7 +1304,16 @@ export class DeployScreen {
 		() => this.current()?.status === 'running' || this.current()?.status === 'stopping',
 	);
 
+	/** The approved frame repeats the run's main button by the title. */
+	protected readonly startAction = computed<KitButton>(() => ({
+		t: 'Start the run',
+		primary: true,
+		disabled: this.busy() || this.running(),
+		run: () => void this.start(),
+	}));
+
 	constructor() {
+		usePageActions(() => [this.startAction()]);
 		effect(() => {
 			const d = this.detail.data();
 			if (!d) return;
@@ -1439,9 +1348,22 @@ export class DeployScreen {
 			j.status
 		];
 	});
-	protected readonly reactorColour = computed(() =>
-		this.current()?.status === 'failed' ? '#ff5d5d' : this.current()?.status === 'passed' ? '#5dffa8' : '#5ed6ff',
+	/** What the ring names under it (and the first chip beside it): the open run, or none yet. */
+	protected readonly runLabel = computed(() => this.current()?.label ?? 'no run yet');
+	/** The ring as the frame draws a run's progress: violet, green once passed, red once failed. */
+	protected readonly releaseTone = computed<Tone>(() =>
+		this.current()?.status === 'failed' ? 'r' : this.current()?.status === 'passed' ? 'g' : 'v',
 	);
+	/** The phone's Release list (the frame's three lines): the progress, the run, its state in capitals. */
+	protected readonly releaseLines = computed(() => [
+		`${this.progress()}%`,
+		this.runLabel(),
+		this.title().toUpperCase(),
+	]);
+	protected readonly titleTone = computed<Tone>(() => {
+		const j = this.current();
+		return j && j.status !== 'stopped' ? jobTone(j.status) : 'm';
+	});
 	protected readonly events = computed(() =>
 		this.lines()
 			.filter((l) => l.event && (l.event['note'] || l.event['step'] || l.event['status']))
@@ -1506,37 +1428,126 @@ export class DeployScreen {
 		];
 	});
 
+	/** The phone's Pipeline: the frame's list, a line per stage with its time. */
+	protected readonly phonePipeline = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: 'Pipeline',
+			items: [
+				{
+					k: 'list',
+					items: this.laneView().map((s) =>
+						s.time ? `${STAGE_NAMES[s.stage]} ${s.time}` : STAGE_NAMES[s.stage],
+					),
+				},
+			],
+		},
+	]);
+	/** Systems: the frame's key-value card, then the run's events as a log. */
+	protected readonly systemsBlocks = computed<KitBlock[]>(() => {
+		const events = this.events();
+		return [
+			{
+				k: 'card',
+				title: 'Systems',
+				icon: 'tabler/server',
+				items: [
+					{ k: 'kv', pairs: this.systems().map(([k, v]) => [k, v] as [string, string]) },
+					{
+						k: 'log',
+						text: events.length
+							? events.map((e) => [e.time, e.stage, e.text].filter(Boolean).join(' ')).join('\n')
+							: '— Events of the run appear here.',
+					},
+				],
+			},
+		];
+	});
+	/** The local stack: its PIN, its note, the recent runs and its four actions. */
+	protected readonly stackBlocks = computed<KitBlock[]>(() => {
+		const phone = this.vp.phone();
+		const off = this.busy() || this.running();
+		return [
+			{
+				k: 'card',
+				title: 'The local stack',
+				items: [
+					{
+						k: 'field',
+						field: {
+							label: 'PIN',
+							type: 'password',
+							placeholder: '—',
+							value: this.stackPin(),
+							set: (v) => this.stackPin.set(v),
+						},
+					},
+					{
+						k: 'note',
+						t: "Stopping touches only the stack's own services; the search server that pnpm dev also uses keeps running.",
+					},
+					{
+						k: 'table',
+						head: ['Run', 'Started', 'State', ''],
+						empty: this.jobs.isPending()
+							? 'Reading the runs on this Mac…'
+							: 'No runs since the helper started.',
+						open: (row) => this.watch(row.id),
+						rows: (this.jobs.data() ?? []).map((j) => ({
+							id: j.id,
+							sel: j.id === this.currentId(),
+							cells: [
+								{ t: j.label },
+								{ t: when(j.startedAt) },
+								{ t: j.status, pill: jobTone(j.status) },
+								...(phone ? [] : [{ t: 'Show', act: () => this.watch(j.id) }]),
+							],
+						})),
+					},
+				],
+				buttons: this.stackActions.map(([action, t], i) => ({
+					t,
+					primary: i === 0,
+					disabled: off,
+					run: () => void this.stackAction(action),
+				})),
+			},
+		];
+	});
+
 	protected watch(id: string): void {
 		this.watching.set(id);
 	}
 
-	protected async start(e: Event): Promise<void> {
-		e.preventDefault();
-		const pin = (e.target as HTMLFormElement).querySelector<HTMLInputElement>('input[type=password]');
+	protected async start(e?: Event): Promise<void> {
+		e?.preventDefault();
 		const branch = this.branch();
+		const pin = this.pin();
 		await this.act(
-			() => this.api.runLocal('pipeline', pin?.value ?? '', { ...this.plan(), ...(branch ? { branch } : {}) }),
-			pin,
+			() => this.api.runLocal('pipeline', pin, { ...this.plan(), ...(branch ? { branch } : {}) }),
+			this.pin,
 		);
 	}
 
-	protected async stackAction(action: LocalAction, pin: string): Promise<void> {
-		await this.act(() => this.api.runLocal(action, pin));
+	protected async stackAction(action: LocalAction): Promise<void> {
+		const pin = this.stackPin();
+		await this.act(() => this.api.runLocal(action, pin), this.stackPin);
 	}
 
-	protected async stop(pin: string): Promise<void> {
+	protected async stop(): Promise<void> {
 		const id = this.currentId();
+		const pin = this.pin();
 		if (id) await this.act(() => this.api.stopJob(id, pin));
 	}
 
-	private async act(work: () => Promise<Job>, pinBox?: HTMLInputElement | null): Promise<void> {
+	private async act(work: () => Promise<Job>, pin?: { set(value: string): void }): Promise<void> {
 		this.busy.set(true);
 		this.message.set('');
 		try {
 			const job = await work();
 			this.watching.set(job.id);
 			this.message.set(`${job.label}: ${job.status}.`);
-			if (pinBox) pinBox.value = '';
+			pin?.set('');
 			await this.queries.invalidateQueries({ queryKey: ['jobs'] });
 		} catch (err) {
 			this.message.set((err as Error).message);

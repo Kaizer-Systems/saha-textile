@@ -55,7 +55,7 @@ const APPS = {
 	'release-console': {
 		families: [
 			'Chakra+Petch:wght@500;600;700',
-			'IBM+Plex+Mono:wght@400;500',
+			'IBM+Plex+Mono:wght@400;500;600',
 			'IBM+Plex+Sans:wght@400;500;600',
 			'IBM+Plex+Sans+Condensed:wght@500;600;700',
 		],

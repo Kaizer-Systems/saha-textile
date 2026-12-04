@@ -3,9 +3,17 @@ import { TestBed } from '@angular/core/testing';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ProductFormPart, ProductJobPart, ProductJobsPart, ProductMonitorPart, ProductViewPart } from './product-parts';
+import {
+	ProductFormPart,
+	ProductJobPart,
+	ProductJobsPart,
+	ProductMonitorPart,
+	ProductViewPart,
+	productTone,
+} from './product-parts';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { PageAction } from '../kit/page-action';
 
 import type {
 	ProductField,
@@ -18,10 +26,18 @@ import type {
 } from '@saha-textile/release-console-contracts';
 
 /** The parts' members these tests use (protected on the components). */
-interface View {
-	pill(t: Tone): string;
-	dotOf(t: Tone): string;
-	openRow(t: ProductTable, r: ProductRow): void;
+interface Blocks {
+	blocks: () => Array<{
+		k: string;
+		title?: string;
+		chips?: Array<{ t: string; tone?: string; run?: () => void }>;
+		items?: Array<{
+			k: string;
+			rows?: Array<{ id: string; sel?: boolean; cells: Array<{ pill?: string }> }>;
+			open?: (r: { id: string }) => void;
+		}>;
+		buttons?: unknown[];
+	}>;
 }
 interface Chart {
 	name: string;
@@ -104,10 +120,61 @@ function setUp(api: Record<string, unknown>, ids = true) {
 }
 
 describe('the product view', () => {
-	it('names every tone as a pill and a dot, and opens only rows that open something', () => {
+	it('maps every tone to the kit’s, and draws figures, notes, the facts card and tables that open rows', () => {
+		const tones: Tone[] = ['ok', 'red', 'amber', 'muted', 'cy', null];
+		expect(tones.map(productTone)).toEqual(['g', 'r', 'a', 'c', 'c', 'c']);
 		TestBed.resetTestingModule();
 		TestBed.overrideComponent(ProductViewPart, { set: { imports: [], template: '' } });
 		const fixture = TestBed.createComponent(ProductViewPart);
+		const row = (id: string, tone: Tone): ProductRow => ({ id, name: id, cells: { a: `cell ${id}` }, tone });
+		const table = (opens: boolean, rows: ProductRow[]): ProductTable => ({
+			title: 'Things',
+			columns: [
+				{ key: 'a', label: 'A', mono: false },
+				{ key: 'b', label: 'B', mono: true },
+			],
+			rows,
+			empty: 'None yet.',
+			opens,
+		});
+		fixture.componentRef.setInput('noun', 'Droplet');
+		fixture.componentRef.setInput('selected', 'd1');
+		fixture.componentRef.setInput('view', {
+			head: { name: 'web-1', status: 'active', tone: 'ok' },
+			stats: [{ label: 'Up', value: '4', sub: '' }],
+			notes: [{ tone: 'amber', text: 'Careful' }],
+			facts: [['Region', 'blr1', null]],
+			tables: [table(true, [row('d1', 'ok'), row('', null)]), table(false, [])],
+			links: [],
+			actions: [],
+		});
+		fixture.detectChanges();
+		const opened = vi.fn();
+		fixture.componentInstance.open.subscribe(opened);
+		const blocks = (fixture.componentInstance as unknown as Blocks).blocks();
+		expect(blocks.map((b) => b.k)).toEqual(['stat', 'banner', 'card', 'card', 'card']);
+		expect(blocks[2]).toMatchObject({ title: 'Droplet · web-1', chips: [{ t: 'active', tone: 'g' }] });
+		const first = blocks[3]?.items?.[0];
+		expect(first?.rows?.map((r) => [r.id, r.sel, r.cells[0]?.pill])).toEqual([
+			['d1', true, 'g'],
+			['row-1', false, undefined],
+		]);
+		first?.open?.({ id: 'd1' });
+		first?.open?.({ id: 'row-1' });
+		expect(opened).toHaveBeenCalledTimes(1);
+		expect(blocks[4]?.items?.[0]?.open).toBeUndefined();
+		fixture.componentRef.setInput('noun', '');
+		fixture.componentRef.setInput('view', {
+			head: { name: 'web-2', status: '', tone: null },
+			stats: [],
+			notes: [],
+			facts: [],
+			tables: [],
+			links: [],
+			actions: [],
+		});
+		const plain = (fixture.componentInstance as unknown as Blocks).blocks();
+		expect(plain[0]).toMatchObject({ title: 'web-2', chips: [], items: [] });
 		fixture.componentRef.setInput('view', {
 			head: null,
 			stats: [],
@@ -117,25 +184,56 @@ describe('the product view', () => {
 			links: [],
 			actions: [],
 		});
-		fixture.detectChanges();
-		const c = fixture.componentInstance as unknown as View;
-		const tones: Tone[] = ['ok', 'red', 'amber', 'muted', 'cy', null];
-		expect(tones.map((t) => c.pill(t))).toEqual(['ok', 'red', 'amber', 'muted', 'cy', '']);
-		expect(tones.map((t) => c.dotOf(t))).toEqual(['ok', 'red', 'amber', '', 'cy', 'cy']);
-		const opened = vi.fn();
-		fixture.componentInstance.open.subscribe(opened);
-		const row: ProductRow = { id: 'd1', name: 'web-1', cells: {}, tone: null };
-		const table = (opens: boolean): ProductTable => ({ title: '', columns: [], rows: [], empty: '', opens });
-		c.openRow(table(false), row);
-		c.openRow(table(true), { ...row, id: '' });
-		c.openRow(table(true), row);
-		expect(opened).toHaveBeenCalledTimes(1);
+		expect((fixture.componentInstance as unknown as Blocks).blocks()).toEqual([]);
+		fixture.componentRef.setInput('view', {
+			head: null,
+			stats: [],
+			notes: [],
+			facts: [['k', 'v', null]],
+			tables: [],
+			links: [],
+			actions: [],
+		});
+		expect((fixture.componentInstance as unknown as Blocks).blocks()[0]?.title).toBe('');
+		// A heading without facts puts its status on the first table's card, as the frames draw it.
+		fixture.componentRef.setInput('view', {
+			head: { name: 'Due', status: '21 due', tone: 'amber' },
+			stats: [],
+			notes: [],
+			facts: [],
+			tables: [table(false, [])],
+			links: [],
+			actions: [],
+		});
+		expect((fixture.componentInstance as unknown as Blocks).blocks()).toMatchObject([
+			{ k: 'card', title: 'Things · 0', chips: [{ t: '21 due', tone: 'a' }] },
+		]);
+		// The screen's buttons go at the end of the first card, or on a card of their own.
+		const go = { t: 'Go', run: () => undefined };
+		fixture.componentRef.setInput('buttons', [go]);
+		expect((fixture.componentInstance as unknown as Blocks).blocks()[0]?.buttons).toEqual([go]);
+		fixture.componentRef.setInput('noun', 'Droplet');
+		fixture.componentRef.setInput('view', {
+			head: null,
+			stats: [],
+			notes: [{ tone: 'amber', text: 'Careful' }],
+			facts: [],
+			tables: [],
+			links: [],
+			actions: [],
+		});
+		expect((fixture.componentInstance as unknown as Blocks).blocks()[1]).toMatchObject({
+			k: 'card',
+			title: 'Droplet',
+			buttons: [go],
+		});
 	});
 });
 
 describe('the product monitor', () => {
 	it('draws each measure with its colour, now, low and high, and a measure with no points', () => {
 		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [PageAction] });
 		TestBed.overrideComponent(ProductMonitorPart, { set: { imports: [], template: '' } });
 		const fixture = TestBed.createComponent(ProductMonitorPart);
 		const series = Array.from({ length: 7 }, (_, i) => ({
@@ -154,6 +252,21 @@ describe('the product monitor', () => {
 		expect(charts[6]?.colour).toBe(charts[0]?.colour);
 		expect(charts[0]?.from).not.toBe('');
 		expect(charts[7]).toMatchObject({ last: '—', min: '—', max: '—', from: '', to: '' });
+		const picked = vi.fn();
+		fixture.componentInstance.pickRange.subscribe(picked);
+		const blocks = (fixture.componentInstance as unknown as Blocks).blocks();
+		// The range rides on the first chart's heading; the span is the title's small line.
+		TestBed.tick();
+		expect(TestBed.inject(PageAction).note()).toBe('Last 24h · read from the vendor now');
+		expect(blocks[0]?.title).toBe('m0');
+		expect(blocks[0]?.chips?.map((c) => c.tone)).toEqual(['m', 'c', 'm', 'm', undefined]);
+		blocks[0]?.chips?.[2]?.run?.();
+		expect(picked).toHaveBeenCalledWith('7d');
+		fixture.componentRef.setInput('monitor', { series: [], notes: [{ text: 'Late' }] });
+		const bare = (fixture.componentInstance as unknown as Blocks).blocks();
+		expect(bare.map((b) => b.k)).toEqual(['card', 'banner']);
+		expect(bare[0]?.title).toBe('Last 24h · read from the vendor now');
+		expect(bare[0]?.chips?.length).toBe(4);
 	});
 });
 
@@ -174,6 +287,13 @@ describe('a followed change', () => {
 			]),
 		);
 		expect(pct()).toBe(50);
+		expect((fixture.componentInstance as unknown as { started: () => string }).started()).not.toBe('');
+		const style = (st: string) =>
+			(fixture.componentInstance as unknown as { stepStyle(s: string): string }).stepStyle(st);
+		expect(style('done')).toBe('');
+		expect(style('failed')).toContain('var(--r)');
+		expect(style('running')).toContain('var(--c)');
+		expect(style('queued')).toContain('var(--m)');
 	});
 });
 
@@ -192,8 +312,9 @@ describe('the changes sent from a screen', () => {
 });
 
 describe('a product form', () => {
-	function make(api: Record<string, unknown>, ids = true) {
+	function make(api: Record<string, unknown>, ids = true, page = false) {
 		setUp(api, ids);
+		if (page) TestBed.configureTestingModule({ providers: [PageAction] });
 		TestBed.overrideComponent(ProductFormPart, { set: { imports: [], template: '' } });
 		const fixture = TestBed.createComponent(ProductFormPart);
 		fixture.componentRef.setInput('screen', 'droplets');
@@ -203,6 +324,41 @@ describe('a product form', () => {
 		fixture.componentInstance.sent.subscribe(sent);
 		return { c: fixture.componentInstance as unknown as Form, fixture, sent };
 	}
+
+	it('puts its button by the title on the screen, never in a dialog, and says what blocks it, costs and notes', () => {
+		const { fixture } = make({}, true, true);
+		const page = TestBed.inject(PageAction);
+		TestBed.tick();
+		expect((fixture.componentInstance as unknown as { notes: () => unknown[] }).notes()).toEqual([]);
+		expect(page.actions().map((a) => [a.t, a.primary, a.tone])).toEqual([['Create', true, undefined]]);
+		page.actions()[0]?.run();
+		expect((fixture.componentInstance as unknown as Form).confirming()).toBe(true);
+		fixture.componentRef.setInput('form', {
+			...FORM,
+			danger: true,
+			blocked: 'Not yet',
+			cost: '$4',
+			notes: [{ tone: 'red', text: 'Gone for good' }, { text: 'Plain' }],
+		});
+		TestBed.tick();
+		expect(page.actions()[0]).toMatchObject({ primary: false, tone: 'd', disabled: true });
+		const notes = (
+			fixture.componentInstance as unknown as { notes: () => Array<{ cls: string; t: string }> }
+		).notes();
+		expect(notes.map((n) => [n.cls, n.t])).toEqual([
+			['t ta', 'Not yet'],
+			['t ta', 'Costs money: $4'],
+			['t tr', 'Gone for good'],
+			['t m', 'Plain'],
+		]);
+		fixture.componentRef.setInput('inPage', false);
+		TestBed.tick();
+		expect(page.actions()).toEqual([]);
+		const pick = (on: boolean) =>
+			(fixture.componentInstance as unknown as { pickStyle(o: boolean): string }).pickStyle(on);
+		expect(pick(true)).toContain('var(--c)');
+		expect(pick(false)).toContain('var(--ln)');
+	});
 
 	it('ticks and unticks choices, and starts a list on a field that has none', () => {
 		const { c } = make({});

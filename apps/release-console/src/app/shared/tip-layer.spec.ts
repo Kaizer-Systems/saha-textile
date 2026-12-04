@@ -57,6 +57,9 @@ describe('the hover-name box', () => {
 		const { layer, box, el } = make();
 		expect(box.className).toBe('rc-tipbox');
 		expect(box.getAttribute('role')).toBe('tooltip');
+		// The kit's glass panel and text, written out (the box sits outside the kit's colour variables).
+		expect(box.style.position).toBe('fixed');
+		expect(box.style.borderRadius).toBe('14px');
 		expect(box.hidden).toBe(true);
 		layer.enter({ target: el('inside') } as unknown as Event);
 		expect(box.hidden).toBe(false);
@@ -71,6 +74,11 @@ describe('the hover-name box', () => {
 		layer.enter({ target: el('nav') } as unknown as Event);
 		expect(box.textContent).toBe('Appears once its feature is built');
 		expect(box.classList.contains('red')).toBe(true);
+		expect(box.style.color).toBe('rgb(255, 79, 109)');
+		// Back on a plain name, the text is the kit's again.
+		layer.enter({ target: el('copy') } as unknown as Event);
+		expect(box.style.color).toBe('rgb(226, 246, 255)');
+		layer.enter({ target: el('nav') } as unknown as Event);
 		// Leaving for the page, or for nowhere, hides it.
 		layer.leave({ relatedTarget: el('plain') } as unknown as Event);
 		expect(box.hidden).toBe(true);

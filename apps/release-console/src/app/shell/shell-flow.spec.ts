@@ -5,13 +5,22 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RAIL_KEY, Shell, railName, readRail, saveRail } from './shell';
+import {
+	MORE_GROUPS,
+	RAIL,
+	type PaletteKind,
+	type PaletteRow,
+	type RailItem,
+	Shell,
+	groupName,
+	railKeyOf,
+} from './shell';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { repositoryMenu } from '../menu/repo-menu';
 
-import type { MenuGroup, ConsoleMenu } from '../menu/menu.types';
+import type { ConsoleMenu, MenuGroup } from '../menu/menu.types';
 import type { Environment, Project, Repository } from '@saha-textile/release-console-contracts';
 
 const ENVS = [
@@ -34,45 +43,65 @@ const REPO: Repository = {
 	environments: ENVS,
 	cloud: [{ id: 'digitalocean', vendor: 'digitalocean', account: '', keyIds: [] }],
 	edge: [{ id: 'cloudflare', vendor: 'cloudflare', account: '', zones: ['example.com'], keyIds: [] }],
-	secrets: [],
+	secrets: [{ id: 'infisical', vendor: 'infisical', account: '', keyIds: [] }],
 	menus: ['payments'],
-} as Repository;
-const PROJECT = { id: 'proj_1', name: 'Saha Textile', repositories: [REPO], keys: [] } as unknown as Project;
+} as unknown as Repository;
+const BARE: Repository = { ...REPO, id: 'bare', name: 'bare', role: '', cloud: [], edge: [], secrets: [], menus: [] };
+const PROJECT = {
+	id: 'proj_1',
+	name: 'Saha Textile',
+	workspace: 'saha-textile',
+	repositories: [REPO],
+	keys: [],
+} as unknown as Project;
+const OTHER = { ...PROJECT, id: 'proj_2', name: 'Other', repositories: [REPO, BARE] } as unknown as Project;
 
 /** The shell's members these tests use (protected on the component). */
 interface ShellView {
 	envSwitch: () => boolean;
+	envs: () => { name: string; label: string }[];
+	attention: () => number;
 	load: () => { loader: string; source: string; what: string };
-	openGroup: () => string;
-	scope: () => string;
-	firstReads: () => number;
-	hits: () => Array<{ label: string; link: string[]; query: Record<string, string>; icon: string }>;
+	menu: () => ConsoleMenu | null;
+	railRepo: () => { project: Project; repo: Repository } | null;
+	pickProject: () => Project | null;
+	openGroup: () => MenuGroup | null;
+	railOn: () => string;
+	railItems: () => (RailItem | null)[];
+	phoneList: { set(v: string | null): void; (): string | null };
+	phoneTab: () => string;
+	back: () => string;
+	listTitle: () => string;
+	listGroups: () => { label: string; rows: PaletteRow[] }[];
+	moreRows: () => { key: string; label: string; small: string; logo: boolean }[];
+	palette: { set(v: PaletteKind | null): void; (): PaletteKind | null };
 	query: { set(v: string): void; (): string };
 	active: { set(v: number): void; (): number };
-	projectOpen: () => boolean;
-	repoOpen: () => boolean;
-	menu: () => ConsoleMenu | null;
+	scope: () => string;
+	paletteGroups: () => { label: string; rows: PaletteRow[] }[];
+	paletteRows: () => PaletteRow[];
+	hits: () => PaletteRow[];
 	planLock(key: string): unknown;
-	groupIcon(g: MenuGroup): string;
-	envIcon(e: Environment): string;
-	count(label: string): number;
-	isLater(key: string): boolean;
-	currentEnvLabel(): string;
+	screen(key: string): unknown;
+	groupOf(key: string): MenuGroup | null;
+	badge(item: RailItem): number;
 	go(link: string[], query?: Record<string, string>): void;
 	goScreen(key: string): void;
-	openGroupFirst(label: string): void;
-	pick(hit: unknown): void;
-	lockNow(): void;
-	onSearchKey(e: KeyboardEvent): void;
+	openRail(item: RailItem): void;
+	openEnv(name: string): void;
+	openBell(): void;
+	openPhoneTab(key: string): void;
+	openBack(): void;
+	openMore(key: string): void;
+	openPalette(kind: PaletteKind): void;
+	closePalette(): void;
+	run(row: PaletteRow | undefined): void;
+	rowIndex(row: PaletteRow): number;
+	onPaletteKey(e: KeyboardEvent): void;
 	onKey(e: KeyboardEvent): void;
-	closeMenus(e: MouseEvent): void;
-	toggleProject(e: Event): void;
-	toggleRepo(e: Event): void;
-	rail: () => boolean;
-	toggleRail(): void;
 }
 
-function make() {
+function make(attention: { projectId: string; name: string; count: number }[] = []) {
 	const level = signal<'console' | 'project' | 'repository'>('repository');
 	const page = signal('overview');
 	const tab = signal<string | null>(null);
@@ -82,6 +111,7 @@ function make() {
 	const repoId = signal<string | null>('shop');
 	const environments = signal<Environment[]>(ENVS);
 	const menuOverride = signal<ConsoleMenu | null | undefined>(undefined);
+	const projects = signal<{ projects: Project[] } | undefined>({ projects: [PROJECT, OTHER] });
 	const ctx = {
 		level,
 		page,
@@ -98,10 +128,10 @@ function make() {
 			const r = repo();
 			return r ? repositoryMenu(r) : null;
 		}),
-		projects: { data: () => ({ projects: [PROJECT] }) },
+		projects: { data: projects },
 	};
 	const api = new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, {
-		get: (target, key: string) => (target[key] ??= vi.fn(async () => ({}))),
+		get: (target, key: string) => (target[key] ??= vi.fn(async () => (key === 'attentionCounts' ? attention : {}))),
 	});
 	const router = { navigate: vi.fn(async () => true) };
 	TestBed.resetTestingModule();
@@ -118,176 +148,294 @@ function make() {
 	state.setEnvironment('production');
 	const fixture = TestBed.createComponent(Shell);
 	fixture.detectChanges();
-	return { c: fixture.componentInstance as unknown as ShellView, ctx, router, api, state, fixture };
+	return { c: fixture.componentInstance as unknown as ShellView, ctx, router, api, state, fixture, projects };
 }
 const key = (k: string, over: object = {}) =>
 	({ key: k, preventDefault: vi.fn(), ...over }) as unknown as KeyboardEvent;
+const item = (k: string) => RAIL.find((r) => r?.key === k) as RailItem;
+const firstOf = (c: ShellView, rail: string) => c.groupOf(rail)?.subs[0]?.items[0] as string;
 
-describe('the compact RC rail', () => {
-	it('starts collapsed, opens and closes with its toggle, and remembers the choice', () => {
-		localStorage.removeItem(RAIL_KEY);
-		const { c } = make();
-		expect(c.rail()).toBe(true);
-		c.toggleRail();
-		expect(c.rail()).toBe(false);
-		expect(localStorage.getItem(RAIL_KEY)).toBe('0');
-		expect(readRail()).toBe(false);
-		c.toggleRail();
-		expect(c.rail()).toBe(true);
-		expect(localStorage.getItem(RAIL_KEY)).toBe('1');
-		localStorage.removeItem(RAIL_KEY);
+describe('the rail of the approved frames', () => {
+	it('names the cell of every kind of menu group, and a group by its provider on the phone', () => {
+		const g = (label: string, own = false) => ({ label, own, subs: [] }) as unknown as MenuGroup;
+		expect(railKeyOf(g('shop', true))).toBe('shop');
+		expect(railKeyOf(g('Cloud · DigitalOcean'))).toBe('cloud');
+		expect(railKeyOf(g('Edge · Cloudflare'))).toBe('edge');
+		expect(['Ship', 'Watch', 'Run', 'Governance'].map((l) => railKeyOf(g(l)))).toEqual([
+			'ship',
+			'watch',
+			'run',
+			'govern',
+		]);
+		expect(railKeyOf(g('Secrets · Infisical Cloud'))).toBe('');
+		expect(groupName(g('shop', true))).toBe('Shop');
+		expect(groupName(g('Cloud · DigitalOcean'))).toBe('DigitalOcean');
+		expect(groupName(g('Run'))).toBe('Run');
+		expect(MORE_GROUPS).toEqual(['cloud', 'edge', 'govern', 'shop']);
 	});
 
-	it('gives the rail short names and keeps the full name for the opened menu', () => {
-		expect(railName('Cloud · DigitalOcean')).toBe('Cloud');
-		expect(railName('Edge · Cloudflare')).toBe('Edge');
-		expect(railName('Governance')).toBe('Govern');
-		expect(railName('Ship')).toBe('Ship');
-	});
-
-	it('stays collapsed and keeps working when the browser refuses storage', () => {
-		const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-			throw new Error('denied');
-		});
-		const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-			throw new Error('denied');
-		});
-		expect(readRail()).toBe(true);
-		expect(() => saveRail(false)).not.toThrow();
-		get.mockRestore();
-		set.mockRestore();
-	});
-});
-
-describe('the shell at repository level', () => {
-	it('moves the chosen environment to one the repository has', () => {
-		const { state } = make();
-		expect(state.environment()).toBe('local');
-	});
-
-	it('shows the environment switch, the loader and the open group for every screen in the menu', () => {
+	it('lights the cell of the open screen: none at the console, Overview at the project, the group in a repository', () => {
 		const { c, ctx } = make();
-		const menu = c.menu() as ConsoleMenu;
-		const seen = new Set<string>();
-		for (const g of menu.menu)
-			for (const sub of g.subs)
-				for (const item of sub.items) {
-					ctx.page.set(item);
-					ctx.tab.set(null);
-					const plain = c.load();
-					const states = Object.keys(menu.screens[item]?.states ?? {});
-					ctx.tab.set(states[1] ?? 'nope');
-					const tabbed = c.load();
-					seen.add(`${String(c.envSwitch())}|${plain.source}|${tabbed.what !== ''}`);
-					expect(c.openGroup()).not.toBe('');
-				}
-		expect(seen.size).toBeGreaterThan(3);
-		for (const page of ['overview', 'settings', 'not-a-screen']) {
-			ctx.page.set(page);
-			expect(c.load().source).toBeTruthy();
-		}
-		expect(c.envSwitch()).toBe(false);
-		expect(c.scope()).toBe('shop');
+		expect(c.railOn()).toBe('overview');
+		ctx.page.set('settings');
+		expect(c.railOn()).toBe('settings');
+		ctx.page.set('pulls');
+		expect(c.railOn()).toBe('ship');
+		expect(c.openGroup()?.label).toBe('Ship');
+		// Secrets sits in Run and in its own group; the rail lights Run, as the frames do.
+		ctx.page.set('secrets');
+		expect(c.railOn()).toBe('run');
+		// Images sits in Ship › Packages and in the cloud's group; it belongs to the cloud, as its crumb does.
+		ctx.page.set('images');
+		expect(c.railOn()).toBe('cloud');
+		expect(c.back()).toBe('DigitalOcean');
+		ctx.page.set('not-a-screen');
+		expect(c.railOn()).toBe('overview');
+		ctx.level.set('project');
+		expect(c.railOn()).toBe('overview');
+		ctx.level.set('console');
+		expect(c.railOn()).toBe('');
 	});
 
-	it('falls back to words for the repository and GitHub while the repository is not read yet', () => {
-		const { c, ctx } = make();
-		const menu = c.menu() as ConsoleMenu;
-		const shipPage = menu.menu.find((g) => g.label.startsWith('Ship'))?.subs[0]?.items[0] as string;
-		const ownPage = menu.menu.find((g) => g.own)?.subs[0]?.items[0];
+	it('shows a cell only for groups the repository has, and every cell before any menu is read', () => {
+		const { c, ctx, projects } = make();
+		expect(c.railItems().filter(Boolean).length).toBe(9);
+		ctx.repo.set(BARE);
+		ctx.project.set(OTHER);
+		expect(c.railItems().filter((r) => r?.key === 'cloud' || r?.key === 'edge' || r?.key === 'shop')).toEqual([]);
 		ctx.repo.set(null);
-		expect(c.menu()).toBeNull();
-		expect(c.envSwitch()).toBe(false);
-		ctx.page.set(shipPage);
-		expect(c.load().source).toBeTruthy();
-		expect(c.scope()).toBe('this repository');
-		ctx.repo.set(REPO);
-		if (ownPage) {
-			ctx.page.set(ownPage);
-			expect(c.load().source).toBe('shop');
-		}
+		ctx.project.set(null);
+		projects.set(undefined);
+		expect(c.railRepo()).toBeNull();
+		expect(c.railItems().length).toBe(RAIL.length);
+		ctx.page.set('pulls');
+		expect(c.openGroup()).toBeNull();
 	});
 
-	it('searches the repository’s own menu, and moves through the results with the keys', () => {
-		const { c, router } = make();
-		c.query.set('secret');
-		const hits = c.hits();
-		expect(hits.length).toBeGreaterThan(0);
-		expect(hits[0]?.link.slice(0, 4)).toEqual(['/p', 'proj_1', 'r', 'shop']);
-		c.onSearchKey(key('ArrowDown'));
-		c.onSearchKey(key('ArrowUp'));
-		c.onSearchKey(key('ArrowUp'));
-		expect(c.active()).toBe(hits.length - 1);
-		c.onSearchKey(key('Enter'));
-		expect(router.navigate).toHaveBeenCalled();
-		c.query.set('zzzz-no-such-thing');
-		expect(c.hits()).toEqual([]);
-		c.onSearchKey(key('ArrowDown'));
-		c.onSearchKey(key('ArrowUp'));
-		expect(c.active()).toBe(0);
-		c.onSearchKey(key('Escape'));
-		expect(c.query()).toBe('');
-		c.onSearchKey(key('Tab'));
-	});
-
-	it('reads screens, groups, counts and plan locks from the menu, and goes to screens', () => {
-		const { c, router, ctx, api } = make();
-		const menu = c.menu() as ConsoleMenu;
-		const first = menu.menu[0] as MenuGroup;
-		expect(c.count(first.label)).toBeGreaterThan(0);
-		expect(c.count('No such group')).toBe(0);
-		expect(c.groupIcon(first)).toBeTruthy();
-		expect(c.groupIcon({ label: 'Unknown', subs: [] } as unknown as MenuGroup)).toBe('tabler/folder');
-		expect(c.groupIcon({ label: 'Mine', own: true, subs: [] } as unknown as MenuGroup)).toBeTruthy();
-		expect(c.envIcon(ENVS[0] as Environment)).toBeTruthy();
-		expect(c.isLater('not-a-screen')).toBe(false);
-		expect(c.currentEnvLabel()).toBe('Local');
-		const planned = Object.entries(menu.screens).find(([, s]) => s.plan)?.[0];
-		if (planned) expect(c.planLock(planned)).toBeTruthy();
-		expect(c.planLock('not-a-screen')).toBeNull();
-		c.openGroupFirst(first.label);
-		expect(router.navigate).toHaveBeenCalled();
-		c.openGroupFirst('No such group');
+	it('badges Ship and Run with their screen counts and Watch with what needs the owner', async () => {
+		const { c, ctx } = make([
+			{ projectId: 'proj_1', name: 'Saha Textile', count: 2 },
+			{ projectId: 'proj_2', name: 'Other', count: 3 },
+		]);
+		await vi.waitFor(() => expect(c.attention()).toBe(2));
+		expect(c.badge(item('ship'))).toBe(16);
+		expect(c.badge(item('run'))).toBe(16);
+		expect(c.badge(item('watch'))).toBe(2);
+		expect(c.badge(item('cloud'))).toBe(0);
 		ctx.projectId.set(null);
-		const calls = router.navigate.mock.calls.length;
-		c.goScreen('overview');
-		expect(router.navigate.mock.calls.length).toBe(calls);
-		c.pick(undefined);
-		c.lockNow();
-		expect(api['lockNow']).toHaveBeenCalled();
+		expect(c.attention()).toBe(5);
+		ctx.repo.set(BARE);
+		ctx.project.set(OTHER);
+		expect(c.badge(item('ship'))).toBe(16);
+		c.openPalette('repo');
+		expect(c.paletteRows()[2]?.path).toBe('own/shop');
 		ctx.repo.set(null);
-		expect(c.count(first.label)).toBe(0);
-		expect(c.isLater('x')).toBe(false);
+		ctx.project.set(null);
+		ctx.menuOverride.set(null);
+		expect(c.badge(item('ship'))).toBe(16);
+		ctx.menuOverride.set({ menu: [], screens: {}, aliases: {}, later: [] });
+		expect(c.badge(item('ship'))).toBe(0);
 	});
 
-	it('opens search with ⌘K or Ctrl+K, closes menus with Escape or a click elsewhere, and toggles the switchers', () => {
-		const { c } = make();
-		c.onKey(key('k', { metaKey: true }));
-		c.onKey(key('K', { ctrlKey: true }));
-		c.onKey(key('x'));
-		const stop = { stopPropagation: vi.fn() } as unknown as Event;
-		c.toggleProject(stop);
-		expect(c.projectOpen()).toBe(true);
-		c.toggleRepo(stop);
-		expect(c.repoOpen()).toBe(true);
-		expect(c.projectOpen()).toBe(false);
-		c.onKey(key('Escape'));
-		expect(c.repoOpen()).toBe(false);
-		const inside = document.createElement('div');
-		inside.className = 'pj-switch';
-		const child = document.createElement('span');
-		inside.append(child);
-		c.toggleProject(stop);
-		c.closeMenus({ target: child } as unknown as MouseEvent);
-		expect(c.projectOpen()).toBe(true);
-		c.closeMenus({ target: document.createElement('p') } as unknown as MouseEvent);
-		expect(c.projectOpen()).toBe(false);
-		c.closeMenus({ target: null } as unknown as MouseEvent);
+	it('opens a group as the palette, and Overview and Settings as the page of the level', () => {
+		const { c, ctx, router } = make();
+		c.openRail(item('ship'));
+		expect(c.palette()).toBe('group:ship');
+		const rows = c.paletteRows();
+		expect(rows.length).toBe(16);
+		expect(c.paletteGroups().map((g) => g.label)).toEqual(['Code', 'Release', 'Plan', 'Packages']);
+		c.query.set('pull');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Pull requests']);
+		c.openRail(item('overview'));
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview'], {
+			queryParams: {},
+		});
+		expect(c.palette()).toBeNull();
+		ctx.level.set('project');
+		c.openRail(item('settings'));
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'settings'], { queryParams: {} });
+		ctx.level.set('console');
+		c.openRail(item('settings'));
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'settings'], { queryParams: {} });
+		c.openRail(item('overview'));
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'projects'], { queryParams: {} });
+		ctx.level.set('project');
+		ctx.projectId.set(null);
+		c.openRail(item('overview'));
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview'], {
+			queryParams: {},
+		});
+	});
+
+	it('opens the open project’s first repository from any page, and names an unnamed sub-group by its group', () => {
+		const { c, ctx, fixture } = make();
+		ctx.repo.set(null);
+		c.openPalette('group:watch');
+		fixture.detectChanges();
+		expect(c.paletteGroups().at(-1)?.label).toBe('Watch');
+		expect(c.paletteRows()[0]?.link.slice(0, 4)).toEqual(['/p', 'proj_1', 'r', 'shop']);
+		expect(c.paletteRows()[0]?.path).toBe('Watch › Problems');
+		c.closePalette();
+		expect(c.paletteRows()).toEqual([]);
+		expect(c.listGroups()).toEqual([]);
+		const menu = repositoryMenu(REPO);
+		const first = firstOf(c, 'ship');
+		ctx.repo.set(REPO);
+		ctx.menuOverride.set({
+			...menu,
+			screens: {
+				...menu.screens,
+				[first]: {
+					...(menu.screens[first] as object),
+					plan: { feature: 'x', needs: 'Pro plan', tier: 'pro' },
+				} as never,
+			},
+		});
+		c.openPalette('group:ship');
+		expect(c.paletteRows()[0]?.kbd).toBe('Pro plan');
+	});
+
+	it('marks a plan lock or a later screen in the opened menu, and leaves out screens that are off', () => {
+		const { c, ctx } = make();
+		const menu = c.menu() as ConsoleMenu;
+		const later = menu.later[0] as string;
+		const locked = Object.entries(menu.screens).find(([, s]) => s.plan)?.[0];
+		const forced: ConsoleMenu = {
+			...menu,
+			later: [firstOf(c, 'ship')],
+			screens: {
+				...menu.screens,
+				[firstOf(c, 'run')]: { ...(menu.screens[firstOf(c, 'run')] as object), off: true } as never,
+			},
+		};
+		ctx.menuOverride.set(forced);
+		c.openPalette('group:ship');
+		expect(c.paletteRows()[0]?.kbd).toBe('later');
+		c.openPalette('group:run');
+		expect(c.paletteRows().some((r) => r.link.at(-1) === firstOf(c, 'run'))).toBe(false);
+		if (locked) {
+			ctx.menuOverride.set(undefined);
+			expect(c.planLock(locked)).toBeTruthy();
+		}
+		expect(later).toBeDefined();
+		expect(c.planLock('not-a-screen')).toBeNull();
+		c.openPalette('group:nothing');
+		expect(c.paletteGroups()).toEqual([]);
+		ctx.menuOverride.set({ ...menu, menu: [{ label: 'Governance', subs: [{ label: null, items: ['zzz'] }] }] });
+		expect(c.moreRows()[0]?.small).toBe('zzz');
 	});
 });
 
-describe('the shell at project and console level', () => {
-	it('names the project, finds its pages, settings tabs and repositories, and their icons', () => {
+describe('the top bar', () => {
+	it('keeps one environment switch: live where the screen is about one environment, dimmed elsewhere', () => {
+		const { c, ctx, state } = make();
+		expect(state.environment()).toBe('local');
+		expect(c.envs().map((e) => e.label)).toEqual(['Local', 'Staging']);
+		expect(c.envSwitch()).toBe(false);
+		c.openEnv('staging');
+		expect(state.environment()).toBe('local');
+		ctx.page.set('services');
+		expect(c.envSwitch()).toBe(true);
+		c.openEnv('staging');
+		expect(state.environment()).toBe('staging');
+		ctx.level.set('project');
+		expect(c.envSwitch()).toBe(false);
+		ctx.environments.set([]);
+		expect(c.envs().map((e) => e.name)).toEqual(['local', 'staging', 'production']);
+	});
+
+	it('opens the project and repository pickers and the owner menu, each filtered by typing', () => {
+		const { c, ctx, router, api } = make();
+		c.openPalette('project');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Saha Textile', 'Other', 'Add a project', 'All projects']);
+		expect(c.paletteRows()[0]?.kbd).toBe('open');
+		expect(c.paletteRows()[1]?.path).toBe('saha-textile · 2 repos');
+		c.query.set('add');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Add a project']);
+		c.openPalette('repo');
+		expect(c.paletteRows().map((r) => [r.label, r.kbd])).toEqual([
+			['Project overview', '↵'],
+			['shop', 'open'],
+		]);
+		ctx.repo.set(null);
+		ctx.repoId.set(null);
+		expect(c.paletteRows()[0]?.kbd).toBe('open');
+		ctx.project.set(null);
+		// On the console's own pages the picks name the project and repository the rail opens.
+		expect(c.pickProject()?.name).toBe('Saha Textile');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Project overview', 'shop']);
+		c.openPalette('who');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Lock now', 'Console settings']);
+		c.run(c.paletteRows()[0]);
+		expect(api['lockNow']).toHaveBeenCalled();
+		expect(c.palette()).toBeNull();
+		c.openPalette('who');
+		c.run(c.paletteRows()[1]);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'settings'], { queryParams: {} });
+		c.run(undefined);
+		projectsGone(ctx);
+		c.openPalette('project');
+		expect(c.paletteRows().map((r) => r.label)).toEqual(['Add a project', 'All projects']);
+		expect(c.pickProject()).toBeNull();
+		c.openPalette('repo');
+		expect(c.paletteRows()).toEqual([]);
+	});
+
+	it('rings the bell to the open project’s Attention, or the console’s', () => {
+		const { c, ctx, router } = make();
+		c.openBell();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'attention'], { queryParams: {} });
+		ctx.projectId.set(null);
+		c.openBell();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'attention'], { queryParams: {} });
+	});
+});
+
+function projectsGone(ctx: ReturnType<typeof make>['ctx']): void {
+	(ctx.projects.data as unknown as { set(v: undefined): void }).set(undefined);
+}
+
+describe('the command palette (⌘K)', () => {
+	it('searches only what the level can open and moves through the results with the keys', () => {
+		const { c, router } = make();
+		c.onKey(key('k', { metaKey: true }));
+		expect(c.palette()).toBe('search');
+		expect(c.paletteGroups()[0]?.label).toBe('Go to');
+		c.query.set('secret');
+		expect(c.paletteGroups()[0]?.label).toBe('In shop');
+		const n = c.paletteRows().length;
+		expect(n).toBeGreaterThan(0);
+		expect(c.paletteRows()[0]?.link.slice(0, 4)).toEqual(['/p', 'proj_1', 'r', 'shop']);
+		c.onPaletteKey(key('ArrowDown'));
+		expect(c.active()).toBe(1 % n);
+		c.onPaletteKey(key('ArrowUp'));
+		c.onPaletteKey(key('ArrowUp'));
+		expect(c.active()).toBe(n - 1);
+		expect(c.rowIndex(c.paletteRows()[n - 1] as PaletteRow)).toBe(n - 1);
+		c.onPaletteKey(key('Enter'));
+		expect(router.navigate).toHaveBeenCalled();
+		c.openPalette('search');
+		c.query.set('zzzz-no-such-thing');
+		c.onPaletteKey(key('ArrowDown'));
+		c.onPaletteKey(key('ArrowUp'));
+		expect(c.active()).toBe(0);
+		c.onPaletteKey(key('Tab'));
+		c.onKey(key('Escape'));
+		expect(c.palette()).toBeNull();
+		c.onKey(key('K', { ctrlKey: true }));
+		expect(c.palette()).toBe('search');
+		c.onKey(key('x'));
+		expect(c.palette()).toBe('search');
+	});
+
+	it('names a hit by the alias it matched', () => {
+		const { c } = make();
+		c.openPalette('search');
+		c.query.set('who did what');
+		expect(c.paletteRows().some((r) => r.path.includes('“'))).toBe(true);
+	});
+
+	it('searches the project’s pages, settings tabs and repositories, then the console’s, with their icons', () => {
 		const { c, ctx } = make();
 		ctx.level.set('project');
 		ctx.page.set('settings');
@@ -297,52 +445,139 @@ describe('the shell at project and console level', () => {
 		expect(c.hits().some((h) => h.query['tab'] === 'connections')).toBe(true);
 		c.query.set('shop');
 		expect(c.hits().some((h) => h.link.length > 3 && h.icon === 'tabler/brand-git')).toBe(true);
-		c.query.set('');
+		c.query.set('environments');
 		expect(c.hits().every((h) => h.icon)).toBe(true);
+		c.query.set('repositories');
+		expect(c.hits().some((h) => h.link[2] === 'settings' && h.query['tab'] === 'repositories')).toBe(true);
 		ctx.project.set(null);
 		expect(c.scope()).toBe('this project');
-		expect(c.hits().every((h) => h.link[0] === '/console')).toBe(true);
-	});
-
-	it('names the console, finds its pages, and draws a known or a plain loader', () => {
-		const { c, ctx } = make();
-		ctx.level.set('console');
-		ctx.page.set('projects');
-		expect(c.load().source).toBe('the console');
-		ctx.page.set('some-new-page');
-		expect(c.load()).toMatchObject({ loader: 'boot', what: 'some new page' });
-		expect(c.scope()).toBe('the console');
 		c.query.set('audit');
-		expect(c.hits()[0]?.link).toEqual(['/console', 'audit']);
-	});
-
-	it('leaves the environment alone when the project has none or already has it', () => {
-		const { ctx, state, fixture } = make();
-		ctx.environments.set([]);
-		state.setEnvironment('production');
-		fixture.detectChanges();
-		expect(state.environment()).toBe('production');
+		expect(c.hits().every((h) => h.link[0] === '/console')).toBe(true);
+		ctx.level.set('console');
+		expect(c.scope()).toBe('the console');
+		ctx.repo.set(null);
+		ctx.level.set('repository');
+		expect(c.scope()).toBe('this repository');
 	});
 });
 
-describe('the shell with menus of every shape', () => {
-	const menu = (groups: object[]): ConsoleMenu =>
-		({
-			menu: groups,
-			screens: { a: { label: 'A', states: {} }, b: { label: 'B', states: { x: 'X' } } },
-			later: [],
-		}) as unknown as ConsoleMenu;
-
-	it('words the source of own, Ship and Shop groups, and an unlabelled Ship part, without a repository', async () => {
-		const { c, ctx } = make();
-		// A first read still on its way shows in the top bar.
-		void TestBed.inject(QueryClient).fetchQuery({
-			queryKey: ['first-read'],
-			queryFn: () => new Promise(() => undefined),
+describe('the phone app', () => {
+	it('shows the tab of the open screen and opens Ship, Watch and Run as lists of their screens', () => {
+		const { c, ctx, router } = make();
+		expect(c.phoneTab()).toBe('overview');
+		ctx.page.set('pulls');
+		expect(c.phoneTab()).toBe('ship');
+		ctx.page.set('droplets');
+		expect(c.phoneTab()).toBe('more');
+		c.openPhoneTab('watch');
+		expect(c.phoneList()).toBe('watch');
+		expect(c.phoneTab()).toBe('watch');
+		expect(c.listTitle()).toBe('Watch');
+		expect(
+			c
+				.listGroups()
+				.map((g) => g.label)
+				.slice(0, 3),
+		).toEqual(['Problems', 'Performance', 'Availability']);
+		const row = c.listGroups()[0]?.rows[0] as PaletteRow;
+		c.run(row);
+		expect(router.navigate).toHaveBeenLastCalledWith(row.link, { queryParams: {} });
+		expect(c.phoneList()).toBeNull();
+		c.openPhoneTab('more');
+		expect(c.listTitle()).toBe('More');
+		expect(c.listGroups()).toEqual([]);
+		expect(c.phoneTab()).toBe('more');
+		c.openPhoneTab('overview');
+		expect(c.phoneList()).toBeNull();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'overview'], {
+			queryParams: {},
 		});
-		await vi.waitFor(() => expect(c.firstReads()).toBeGreaterThan(0));
+		ctx.level.set('console');
+		c.openPhoneTab('overview');
+		expect(router.navigate).toHaveBeenLastCalledWith(['/console', 'projects'], { queryParams: {} });
+	});
+
+	it('lists More as the approved frame: the other groups, Settings and Lock now', () => {
+		const { c, ctx, router, api } = make();
+		const more = c.moreRows();
+		expect(more.map((r) => r.label)).toEqual([
+			'Cloud · DigitalOcean',
+			'Edge · Cloudflare',
+			'Governance',
+			'Shop',
+			'Settings',
+			'Lock now',
+		]);
+		expect(more[0]?.small).toMatch(/^\d+ screens$/);
+		expect(more[2]?.small).toBe('who has access, audit, privacy requests, costs and quotas');
+		c.openMore('cloud');
+		expect(c.listTitle()).toBe('DigitalOcean');
+		c.openMore('settings');
+		expect(router.navigate).toHaveBeenLastCalledWith(['/p', 'proj_1', 'r', 'shop', 'settings'], {
+			queryParams: {},
+		});
+		c.openMore('lock');
+		expect(api['lockNow']).toHaveBeenCalled();
+		c.phoneList.set('nothing');
+		expect(c.listTitle()).toBe('More');
+		ctx.repo.set(BARE);
+		ctx.project.set(OTHER);
+		expect(c.moreRows().map((r) => r.key)).toEqual(['govern', 'settings', 'lock']);
+	});
+
+	it('names the group above a screen and goes back to its list', () => {
+		const { c, ctx } = make();
+		expect(c.back()).toBe('');
+		ctx.page.set('settings');
+		expect(c.back()).toBe('Settings');
+		c.openBack();
+		expect(c.phoneList()).toBe('more');
+		ctx.page.set('droplets');
+		expect(c.back()).toBe('DigitalOcean');
+		c.openBack();
+		expect(c.phoneList()).toBe('cloud');
+		ctx.page.set('not-a-screen');
+		expect(c.back()).toBe('');
+		ctx.level.set('project');
+		expect(c.back()).toBe('');
+		ctx.level.set('console');
+		expect(c.back()).toBe('Console');
+	});
+});
+
+describe('the loader of each screen', () => {
+	it('names the source of every screen in the menu, and a known or a plain loader elsewhere', () => {
+		const { c, ctx } = make();
+		const menu = c.menu() as ConsoleMenu;
+		const seen = new Set<string>();
+		for (const g of menu.menu)
+			for (const sub of g.subs)
+				for (const key of sub.items) {
+					ctx.page.set(key);
+					ctx.tab.set(null);
+					const plain = c.load();
+					ctx.tab.set(Object.keys(menu.screens[key]?.states ?? {})[1] ?? 'nope');
+					seen.add(`${plain.source}|${c.load().what !== ''}`);
+				}
+		expect(seen.size).toBeGreaterThan(3);
+		for (const page of ['overview', 'settings', 'not-a-screen']) {
+			ctx.page.set(page);
+			expect(c.load().source).toBeTruthy();
+		}
+		ctx.level.set('console');
+		ctx.page.set('some-new-page');
+		expect(c.load()).toMatchObject({ loader: 'boot', source: 'the console', what: 'some new page' });
+	});
+
+	it('words own, Ship and Shop groups without a repository, and keeps the environment it has', () => {
+		const { c, ctx, state, fixture } = make();
+		const menu = (groups: object[]): ConsoleMenu =>
+			({
+				menu: groups,
+				screens: { a: { label: 'A', states: {} }, b: { label: 'B', states: { x: 'X' } } },
+				later: [],
+			}) as unknown as ConsoleMenu;
 		ctx.repo.set(null);
-		expect(c.openGroup()).toBe('');
 		ctx.menuOverride.set(
 			menu([
 				{ label: 'Mine', own: true, subs: [{ items: ['a'] }] },
@@ -354,14 +589,26 @@ describe('the shell with menus of every shape', () => {
 		expect(c.load().source).toBe('the repository');
 		ctx.page.set('b');
 		expect(c.load().source).toBe('GitHub');
-		expect(c.envSwitch()).toBe(false);
 		ctx.page.set('c');
 		expect(c.load().source).toBe('the shop');
+		expect(c.screen('a')).toBeTruthy();
+		ctx.environments.set([]);
+		state.setEnvironment('production');
+		fixture.detectChanges();
+		expect(state.environment()).toBe('production');
+		ctx.menuOverride.set(null);
+		expect(c.screen('a')).toBeUndefined();
 	});
 
-	it('says no environment while the chosen one is not among them', () => {
-		const { c, ctx } = make();
-		ctx.environments.set([]);
-		expect(c.currentEnvLabel()).toBe('');
+	it('goes nowhere without a repository to open', () => {
+		const { c, ctx, router, projects } = make();
+		ctx.repo.set(null);
+		ctx.project.set(null);
+		projects.set({ projects: [] });
+		const calls = router.navigate.mock.calls.length;
+		c.goScreen('overview');
+		c.openRail(item('ship'));
+		expect(c.paletteRows()).toEqual([]);
+		expect(router.navigate.mock.calls.length).toBe(calls);
 	});
 });

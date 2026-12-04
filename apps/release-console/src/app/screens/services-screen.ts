@@ -6,163 +6,24 @@ import { formatBytes } from './format';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { BrandLogo, Icon, serviceLogo } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Every container in the chosen environment, refreshed every 5 seconds. Local stack is live today. */
 @Component({
 	selector: 'rc-services-screen',
-	imports: [Loading, Icon, BrandLogo],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@if (!onThisComputer()) {
-			<div class="rc-banner amber small">
-				<span class="rc-dot amber"></span>
-				<div>
-					<b>No server is linked for this environment.</b>
-					Its containers appear here once the console's agent is linked on its server.
-				</div>
-			</div>
-		} @else if (services.isPending()) {
+		@if (onThisComputer() && services.isPending()) {
 			<rc-loading what="Reading Docker on this computer…" />
-		} @else if (services.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>The console API is not answering.</b>
-					Start it with
-					<code>pnpm console</code>
-					. {{ services.error().message }}
-				</div>
-			</div>
-		} @else {
-			<!-- Parts map (brief 26gq3NbcbBESea6abRtsa3, screen 1): the repository's parts from its .release-console.json,
-			     each joined to its container by its compose service name. -->
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/sitemap" />
-						Parts · from .release-console.json{{ branch() ? ' on ' + branch() : '' }} · read {{ readAt() }}
-					</span>
-					<button
-						type="button"
-						class="rc-btn ghost"
-						[disabled]="manifest.isFetching() || services.isFetching()"
-						(click)="checkAgain()"
-					>
-						Check again
-					</button>
-				</div>
-				@if (parts().length) {
-					<div class="rc-flow">
-						@for (p of parts(); track p.id) {
-							<div class="rc-job">
-								<span
-									class="rc-dot"
-									[class.ok]="p.tone === 'ok'"
-									[class.amber]="p.tone === 'amber'"
-									[class.red]="p.tone === 'red'"
-								></span>
-								<b>{{ p.id }}</b>
-								<span class="rc-mono">{{ p.kind }} · {{ p.tech }}</span>
-								<small>{{ p.state }}</small>
-							</div>
-						}
-					</div>
-				} @else {
-					<p class="rc-note">{{ partsNote() }}</p>
-				}
-			</div>
-			<div class="rc-g4">
-				<div class="rc-stat">
-					<span class="rc-label">
-						<rc-icon name="tabler/brand-docker" />
-						Containers
-					</span>
-					<b>{{ rows().length }}</b>
-					<small>{{ repoId() }} stack</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">
-						<rc-icon name="tabler/player-play" />
-						Running
-					</span>
-					<b class="ok">{{ running() }}</b>
-					<small>of {{ rows().length }}</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">
-						<rc-icon name="tabler/heart-broken" />
-						Unhealthy
-					</span>
-					<b [class.red]="unhealthy() > 0">{{ unhealthy() }}</b>
-					<small>health checks failing</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">
-						<rc-icon name="tabler/clock" />
-						Read at
-					</span>
-					<b>{{ readAt() }}</b>
-					<small>every 5 s</small>
-				</div>
-			</div>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/brand-docker" />
-						Local stack · Docker on this computer
-					</span>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Service</th>
-								<th>State</th>
-								<th>Up</th>
-								<th>CPU</th>
-								<th>Memory</th>
-								<th>Image</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (s of rows(); track s.name) {
-								<tr>
-									<td>
-										<span
-											class="rc-dot"
-											[class.ok]="s.state === 'running' && s.health !== 'unhealthy'"
-											[class.red]="s.state !== 'running' || s.health === 'unhealthy'"
-										></span>
-										<b>
-											<rc-brand-logo
-												[name]="logo(s.name)"
-												[size]="14"
-												[label]="s.name"
-											/>
-										</b>
-									</td>
-									<td>
-										<span
-											class="rc-pill"
-											[class.ok]="s.state === 'running'"
-											[class.muted]="s.state !== 'running'"
-										>
-											{{ s.state }}{{ s.health !== 'none' ? ' · ' + s.health : '' }}
-										</span>
-									</td>
-									<td class="rc-mono">{{ s.uptime }}</td>
-									<td class="rc-mono">{{ s.cpuPercent === null ? '—' : s.cpuPercent + '%' }}</td>
-									<td class="rc-mono">{{ fmt(s.memoryBytes) }}</td>
-									<td class="rc-mono">{{ s.image }}</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
 		}
+		<rc-k-blocks
+			icon="tabler/apps"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class ServicesScreen {
@@ -238,5 +99,106 @@ export class ServicesScreen {
 			: 'No .release-console.json on this branch: add one (version 2) to describe this repository’s parts.';
 	});
 	protected readonly fmt = formatBytes;
-	protected readonly logo = serviceLogo;
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => this.checkAgain() };
+
+	constructor() {
+		// The approved frame shows Check again by the title.
+		usePageActions(() => (this.onThisComputer() ? [this.again] : []));
+	}
+
+	/** The approved frame: four figures, the parts card, then the honeycomb, status bar and table of containers. */
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() => firstCardButtons(this.cards(), [this.again]));
+	private readonly cards = computed<KitBlock[]>(() => {
+		if (!this.onThisComputer())
+			return [
+				{
+					k: 'banner',
+					tone: 'a',
+					t: 'No server is linked for this environment. Its containers appear here once the console’s agent is linked on its server.',
+				},
+			];
+		if (this.services.isError())
+			return [
+				{
+					k: 'banner',
+					tone: 'r',
+					// A failed read always carries its error.
+					t: `The console API is not answering. Start it with pnpm console. ${(this.services.error() as Error).message}`,
+				},
+			];
+		if (!this.services.data()) return [];
+		const rows = this.rows();
+		const parts = this.parts();
+		const tone = (t: string) => (t === 'ok' ? ('g' as const) : t === 'amber' ? ('a' as const) : ('r' as const));
+		return [
+			{ k: 'stat', label: 'Containers', value: String(rows.length) },
+			{ k: 'stat', label: 'Running', value: String(this.running()) },
+			{ k: 'stat', label: 'Unhealthy', value: String(this.unhealthy()) },
+			{ k: 'stat', label: 'Read at', value: this.readAt() },
+			{
+				k: 'card',
+				title: `Parts · from .release-console.json${this.branch() ? ` on ${this.branch()}` : ''} · read ${this.readAt()}`,
+				icon: 'tabler/sitemap',
+				empty: parts.length ? undefined : { title: this.partsNote(), act: this.again },
+				items: parts.length
+					? [
+							{
+								k: 'table',
+								head: ['Part', 'Kind', 'State'],
+								rows: parts.map((p) => ({
+									id: p.id,
+									cells: [
+										{ t: p.id, pill: tone(p.tone) },
+										{ t: `${p.kind} · ${p.tech}` },
+										{ t: p.state },
+									],
+								})),
+							},
+						]
+					: [],
+			},
+			{
+				k: 'card',
+				title: 'Local stack · Docker on this computer',
+				icon: 'tabler/brand-docker',
+				items: [
+					{
+						k: 'hex',
+						groups: [
+							{
+								name: 'this computer',
+								cells: rows.map((s) => ({
+									label: s.name.replace(/^saha-textile-/, '').slice(0, 14),
+									value: Math.round(s.cpuPercent ?? 0),
+									title: `${s.name} · CPU ${s.cpuPercent ?? 0}% · memory ${formatBytes(s.memoryBytes)}`,
+								})),
+							},
+						],
+					},
+					{
+						k: 'table',
+						head: ['Service', 'State', 'Up', 'CPU', 'Memory', 'Image'],
+						rows: rows.map((s) => {
+							const ok = s.state === 'running' && s.health !== 'unhealthy';
+							return {
+								id: s.name,
+								cells: [
+									{ t: s.name, pill: ok ? ('g' as const) : ('r' as const) },
+									{
+										t: `${s.state}${s.health !== 'none' ? ` · ${s.health}` : ''}`,
+										pill: s.state === 'running' ? ('g' as const) : ('c' as const),
+									},
+									{ t: s.uptime },
+									{ t: s.cpuPercent === null ? '—' : `${s.cpuPercent}%` },
+									{ t: formatBytes(s.memoryBytes) },
+									{ t: s.image },
+								],
+							};
+						}),
+					},
+				],
+			},
+		];
+	});
 }

@@ -7,7 +7,7 @@ import { TroubleSteps } from './trouble';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type Tone } from '../kit/blocks';
 import { Loading } from '../shared/loading';
 
 /** “1.2 MB/s” for a byte rate; “—” when unknown. */
@@ -22,121 +22,98 @@ export function percent(part: number | null | undefined, whole: number | null | 
 	return Math.max(0, Math.min(100, Math.round((part / whole) * 100)));
 }
 
-/** The brief's colour for a load level: green, amber over 70 %, red over 90 %. */
-export const levelColour = (pct: number): string => (pct >= 90 ? '#ff5d5d' : pct >= 70 ? '#ffb547' : '#5ed6ff');
+/** The kit's colours by tone, as the approved pictures draw lines and rings (redesign.html `COL`). */
+export const KIT_COLOUR: Record<Tone, string> = {
+	c: '#5ed6ff',
+	g: '#5dffa8',
+	a: '#ffb547',
+	r: '#ff4f6d',
+	v: '#9b7bff',
+	m: '#86a7bb',
+};
 
-/** Points of a sparkline (`rc-spark`) for values, as the brief draws them. */
-export function sparkPoints(values: number[], w = 300, h = 70, max?: number): string {
-	if (values.length < 2) return '';
-	const top = max ?? (Math.max(...values) * 1.15 || 1);
-	const step = w / (values.length - 1);
-	return values.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / top) * (h - 6) - 3).toFixed(1)}`).join(' ');
-}
+/** A load level's tone as the approved frames ring it: cyan, amber from 85 %, red from 95 %. */
+export const levelTone = (pct: number): Tone => (pct >= 95 ? 'r' : pct >= 85 ? 'a' : 'c');
 
-/** The brief's sparkline: a filled line over 70 px, its newest point marked. */
+/**
+ * The approved frames' ring (D2 `ring()`, drawn big as the generator's `RING`): a glowing arc over
+ * a faint track, the figure inside, its name under it.
+ */
 @Component({
-	selector: 'rc-spark-line',
+	selector: 'rc-ring',
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-sw">
-			<svg
-				class="rc-spark"
-				viewBox="0 0 300 70"
-				preserveAspectRatio="none"
-				aria-hidden="true"
-			>
-				@for (f of [0.25, 0.5, 0.75]; track f) {
-					<line
-						x1="0"
-						x2="300"
-						[attr.y1]="70 * f"
-						[attr.y2]="70 * f"
-						stroke="rgba(94,214,255,0.08)"
-					/>
-				}
-				@if (line()) {
-					<polygon
-						[attr.points]="'0,70 ' + line() + ' 300,70'"
-						[attr.fill]="colour()"
-						fill-opacity="0.12"
-					/>
-					<polyline
-						[attr.points]="line()"
-						fill="none"
-						[attr.stroke]="colour()"
-						stroke-width="1.6"
-						vector-effect="non-scaling-stroke"
-					/>
-				}
-			</svg>
-		</div>
-	`,
-})
-export class SparkLine {
-	readonly values = input<number[]>([]);
-	readonly colour = input('#5ed6ff');
-	readonly max = input<number | undefined>(undefined);
-	protected readonly line = computed(() => sparkPoints(this.values(), 300, 70, this.max()));
-}
-
-/** The brief's ring gauge (`rc-ring`). */
-@Component({
-	selector: 'rc-gauge',
-	imports: [Icon],
-	changeDetection: ChangeDetectionStrategy.OnPush,
-	template: `
-		<div class="rc-ring">
-			<svg
-				viewBox="0 0 100 100"
-				width="92"
-				height="92"
-				aria-hidden="true"
-			>
-				<circle
-					cx="50"
-					cy="50"
-					r="40"
-					fill="none"
-					stroke="rgba(94,214,255,0.12)"
-					stroke-width="8"
-				/>
-				<circle
-					cx="50"
-					cy="50"
-					r="40"
-					fill="none"
-					[attr.stroke]="colour()"
-					stroke-width="8"
-					pathLength="100"
-					[attr.stroke-dasharray]="value() + ' 100'"
-					transform="rotate(-90 50 50)"
-				/>
-				<text
-					x="50"
-					y="55"
-					text-anchor="middle"
-					fill="#d9f4ff"
-					font-size="19"
-					font-family="Chakra Petch, sans-serif"
-					font-weight="600"
+		<div style="display: grid; justify-items: center; gap: 6px">
+			<span class="xring big-ring">
+				<svg
+					width="48"
+					height="48"
+					viewBox="0 0 48 48"
+					aria-hidden="true"
 				>
-					{{ value() }}%
-				</text>
-			</svg>
-			<span>
-				@if (icon()) {
-					<rc-icon [name]="icon()" />
-				}
-				{{ label() }}
+					<circle
+						cx="24"
+						cy="24"
+						r="19"
+						fill="none"
+						stroke="rgba(94,214,255,.12)"
+						stroke-width="5"
+					/>
+					<circle
+						cx="24"
+						cy="24"
+						r="19"
+						fill="none"
+						stroke-width="5"
+						stroke-linecap="round"
+						transform="rotate(-90 24 24)"
+						[attr.stroke]="colour()"
+						[attr.stroke-dasharray]="dash()"
+						[style.filter]="'drop-shadow(0 0 4px ' + colour() + ')'"
+					/>
+					<text
+						x="24"
+						y="25"
+						text-anchor="middle"
+						font-family="IBM Plex Mono, monospace"
+						font-size="11"
+						font-weight="600"
+						fill="#e2f6ff"
+					>
+						{{ text() || value() + '%' }}
+					</text>
+					<text
+						x="24"
+						y="34"
+						text-anchor="middle"
+						font-family="IBM Plex Mono, monospace"
+						font-size="6.5"
+						fill="#86a7bb"
+					>
+						{{ inner() }}
+					</text>
+				</svg>
 			</span>
+			<span class="lbl">{{ label() }}</span>
 		</div>
 	`,
 })
-export class Gauge {
-	readonly value = input(0, { transform: (v: number) => Math.round(v) });
+export class Ring {
+	/** How full, 0 to 100. */
+	readonly value = input(0, { transform: (v: number) => Math.max(0, Math.min(100, Math.round(v))) });
 	readonly label = input('');
-	readonly icon = input('');
-	protected readonly colour = computed(() => levelColour(this.value()));
+	/** The arc's tone; by default the load level's. */
+	readonly tone = input<Tone | ''>('');
+	/** The words inside instead of the percent. */
+	readonly text = input('');
+	/** The small word under the figure inside the ring. */
+	readonly inner = input('');
+	protected readonly colour = computed(() => KIT_COLOUR[this.tone() || levelTone(this.value())]);
+	protected readonly dash = computed(() => {
+		const c = 2 * Math.PI * 19;
+		return `${((c * this.value()) / 100).toFixed(1)} ${c.toFixed(1)}`;
+	});
 }
 
 /**
@@ -145,36 +122,21 @@ export class Gauge {
  */
 @Component({
 	selector: 'rc-local-gate',
-	imports: [Loading, TroubleSteps],
+	imports: [Loading, TroubleSteps, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (!onThisComputer()) {
-			<div class="rc-banner amber small">
-				<span class="rc-dot amber"></span>
-				<div>
-					<b>No server is linked for this environment.</b>
-					Its figures appear here once the console's agent runs on its server. Choose an environment that runs
-					on this computer to see this Mac.
-				</div>
-			</div>
+			<rc-k-blocks [blocks]="elsewhere" />
 		} @else if (helper.data(); as h) {
 			@if (h.reachable) {
 				<ng-content />
 			} @else {
-				<div class="rc-banner amber small">
-					<span class="rc-dot amber"></span>
-					<div>
-						<b>The Mac helper is not answering.</b>
-						{{ h.message }} It runs beside the console and reads this Mac and Docker for it.
-					</div>
-				</div>
+				<rc-k-blocks [blocks]="helperDown()" />
 				<rc-trouble-steps trouble="helper" />
 			}
 		} @else if (helper.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div><b>The console API is not answering.</b></div>
-			</div>
+			<rc-k-blocks [blocks]="apiDown" />
 		} @else {
 			<rc-loading what="Asking the Mac helper…" />
 		}
@@ -193,4 +155,19 @@ export class LocalGate {
 		queryFn: () => this.api.helper(),
 		refetchInterval: 10_000,
 	}));
+	protected readonly elsewhere: KitBlock[] = [
+		{
+			k: 'banner',
+			tone: 'a',
+			t: "No server is linked for this environment. Its figures appear here once the console's agent runs on its server. Choose an environment that runs on this computer to see this Mac.",
+		},
+	];
+	protected readonly apiDown: KitBlock[] = [{ k: 'banner', tone: 'r', t: 'The console API is not answering.' }];
+	protected readonly helperDown = computed<KitBlock[]>(() => [
+		{
+			k: 'banner',
+			tone: 'a',
+			t: `The Mac helper is not answering. ${this.helper.data()?.message ?? ''} It runs beside the console and reads this Mac and Docker for it.`,
+		},
+	]);
 }

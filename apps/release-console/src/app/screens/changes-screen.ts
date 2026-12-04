@@ -4,7 +4,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Every 5 minutes while open, and at once on opening (GitHub allows 5,000 calls an hour). */
@@ -17,85 +18,17 @@ export const CHANGES_REFRESH_MS = 5 * 60 * 1000;
  */
 @Component({
 	selector: 'rc-changes-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row between">
-			<span class="rc-note">{{ readAt() }}</span>
-			<button
-				type="button"
-				class="rc-btn ghost"
-				[disabled]="view.isFetching()"
-				(click)="view.refetch()"
-			>
-				Check again
-			</button>
-		</div>
-		@if (view.data(); as a) {
-			@if (a.state === 'ok') {
-				@for (c of a.data.comparisons; track c.from + c.to) {
-					<div class="rc-panel">
-						<div class="rc-ph">
-							<span class="rc-label">
-								<rc-icon name="tabler/git-compare" />
-								{{ c.from }} ({{ c.fromBranch }}) → {{ c.to }} ({{ c.toBranch }})
-							</span>
-							@if (c.url) {
-								<a
-									class="rc-btn ghost"
-									[href]="c.url"
-									target="_blank"
-									rel="noopener"
-								>
-									Open on GitHub
-								</a>
-							}
-						</div>
-						@if (c.note) {
-							<p class="rc-note">{{ c.note }}</p>
-						} @else {
-							<div class="rc-states">
-								<span class="rc-pill cy">{{ c.aheadBy }} commits · {{ c.files }} files</span>
-								@if (c.migrations) {
-									<span class="rc-pill amber">database migrations</span>
-								}
-								@if (c.secretNames) {
-									<span class="rc-pill amber">secret names changed</span>
-								}
-							</div>
-							@if (c.commits.length) {
-								<div class="rc-tw">
-									<table class="rc-t">
-										<thead>
-											<tr>
-												<th>Commit</th>
-												<th>Message</th>
-												<th>Who</th>
-											</tr>
-										</thead>
-										<tbody>
-											@for (m of c.commits; track m.sha) {
-												<tr>
-													<td class="rc-mono">{{ m.sha }}</td>
-													<td>{{ m.message }}</td>
-													<td>{{ m.author }}</td>
-												</tr>
-											}
-										</tbody>
-									</table>
-								</div>
-							}
-						}
-					</div>
-				} @empty {
-					<p class="rc-note">This repository has one environment: nothing to compare.</p>
-				}
-			} @else {
-				<p class="rc-note">{{ a.message }}</p>
-			}
-		} @else {
-			<rc-loading what="Asking GitHub what each environment would receive…" />
+		@if (!view.data()) {
+			<rc-loading [what]="reading" />
 		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class ChangesScreen {
@@ -113,4 +46,53 @@ export class ChangesScreen {
 			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 			: 'reading…',
 	);
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => this.readAt());
+	}
+	protected readonly icon = 'tabler/git-compare';
+	protected readonly reading = 'Asking GitHub what each environment would receive…';
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (!a) return [];
+		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		if (!a.data.comparisons.length)
+			return [
+				{ k: 'card', title: '', empty: { title: 'This repository has one environment: nothing to compare.' } },
+			];
+		return a.data.comparisons.map((c) => ({
+			k: 'card' as const,
+			title: `${c.from} (${c.fromBranch}) → ${c.to} (${c.toBranch})`,
+			icon: 'tabler/git-compare',
+			chips: c.note
+				? []
+				: [
+						{ t: `${c.aheadBy} commits · ${c.files} files` },
+						...(c.migrations ? [{ t: 'database migrations', tone: 'a' as const }] : []),
+						...(c.secretNames ? [{ t: 'secret names changed', tone: 'a' as const }] : []),
+					],
+			items: c.note
+				? [{ k: 'note' as const, t: c.note }]
+				: c.commits.length
+					? [
+							{
+								k: 'table' as const,
+								head: ['Commit', 'Message', 'Who'],
+								rows: c.commits.map((m) => ({
+									id: m.sha,
+									cells: [{ t: m.sha }, { t: m.message }, { t: m.author }],
+								})),
+							},
+						]
+					: [],
+			buttons: c.url
+				? [{ t: 'Open on GitHub ↗', run: () => window.open(c.url as string, '_blank', 'noopener') }]
+				: [],
+		}));
+	});
 }

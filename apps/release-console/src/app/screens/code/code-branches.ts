@@ -7,24 +7,35 @@ import { CodeChange } from './code-change';
 import { CodeNav } from './code-nav';
 import { BRANCH_VIEWS, type BranchView, branchSections, checkMark, ruleWords } from './code-view';
 import { ConsoleApi } from '../../data/console-api';
+import { type KitBlock, KitBlocks, type KitCell, toneOf } from '../../kit/blocks';
+import { KitDialog } from '../../kit/dialog';
+import { KitIconDirective } from '../../kit/ic';
+import { usePageActions } from '../../kit/page-action';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
 import { Loading } from '../../shared/loading';
 
 import type { BranchRow } from '@saha-textile/release-console-contracts';
 
 /**
- * Branches (brief 7Hu1SuB3A8qiJzeDwvFZLR, C8), as GitHub's page: Overview, Yours, Active, Stale and All, a search and
- * New branch; each branch with its newest commit's date, how far behind and ahead of the default branch it is, its
- * pull request and checks; ✎ rename and 🗑 delete with the PIN, or ⚙ for a branch a rule guards, listing the rule.
+ * Branches (brief 7Hu1SuB3A8qiJzeDwvFZLR, C8), as GitHub's page: Overview, Yours, Active, Stale and All as switch
+ * chips, a search and New branch; each section a kit card with its table: a branch's checks, its newest commit's
+ * date, how far behind and ahead of the default branch it is, its pull request, ✎ Rename and Delete with the PIN, or
+ * ⚙ Rules for a branch a rule guards. A row opens the branch's files; on the phone it opens the branch's actions.
  */
 @Component({
 	selector: 'rc-code-branches',
-	imports: [Loading, CodeChange],
+	imports: [KitIconDirective, KitBlocks, KitDialog, Loading, CodeChange],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row between">
-			<div
-				class="rc-tabs"
+		<div
+			class="row"
+			style="flex-wrap: wrap"
+		>
+			<span
+				class="row"
+				style="gap: 6px; flex-wrap: wrap"
 				role="tablist"
 				aria-label="Branches"
 			>
@@ -32,7 +43,7 @@ import type { BranchRow } from '@saha-textile/release-console-contracts';
 					<span
 						role="tab"
 						tabindex="0"
-						[class.on]="v.key === view()"
+						[class]="v.key === view() ? 'chipg c' : 'chipg m'"
 						[attr.aria-selected]="v.key === view()"
 						(click)="nav.go({ view: v.key === 'overview' ? null : v.key })"
 						(keydown.enter)="nav.go({ view: v.key === 'overview' ? null : v.key })"
@@ -40,185 +51,165 @@ import type { BranchRow } from '@saha-textile/release-console-contracts';
 						{{ v.label }}
 					</span>
 				}
-			</div>
-			<span class="rc-row">
+			</span>
+			<span class="grow"></span>
+			<span class="srch">
+				<i
+					class="ic s mute"
+					rcIc="tabler/search"
+				></i>
 				<input
-					class="rc-search"
 					type="search"
 					aria-label="Search branches"
 					placeholder="Search branches"
+					style="flex: 1; min-width: 0; outline: none"
 					[value]="find()"
 					(input)="find.set($any($event.target).value)"
 				/>
-				<button
-					type="button"
-					class="rc-btn primary"
-					(click)="startNew()"
-				>
-					＋ New branch
-				</button>
 			</span>
+			<button
+				type="button"
+				class="btn p"
+				(click)="startNew()"
+			>
+				＋ New branch
+			</button>
 		</div>
 		@if (q.isPending()) {
 			<rc-loading what="Reading the branches from GitHub…" />
-		} @else if (data(); as d) {
-			@for (s of sections(); track s.title) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">{{ s.title }} · {{ s.rows.length }}</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Branch</th>
-									<th>Updated</th>
-									<th>Behind | ahead of {{ d.defaultBranch }}</th>
-									<th>Pull request</th>
-									<th></th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (b of s.rows; track b.name) {
-									<tr>
-										<td>
-											<a
-												href=""
-												(click)="$event.preventDefault(); nav.at(b.name, '', 'tree')"
-											>
-												{{ b.name }}
-											</a>
-											@if (b.isDefault) {
-												<span class="rc-pill">default</span>
-											}
-											@if (b.rule) {
-												<span class="rc-pill">rule</span>
-											}
-											@if (mark(b.checks); as m) {
-												<span [class]="m.tone">{{ m.text }}</span>
-											}
-										</td>
-										<td class="rc-mono muted">{{ when(b.date) }} · {{ b.author }}</td>
-										<td class="rc-mono">
-											@if (b.isDefault) {
-												<span class="muted">—</span>
-											} @else {
-												<span class="red">{{ count(b.behind) }}</span>
-												|
-												<span class="ok">{{ count(b.ahead) }}</span>
-											}
-										</td>
-										<td>
-											@if (b.pull; as pr) {
-												<button
-													type="button"
-													[class]="'rc-pill ' + pullTone(pr.state)"
-													(click)="openPull(pr.number)"
-												>
-													#{{ pr.number }} {{ pr.state }}
-												</button>
-											} @else if (!b.isDefault) {
-												<button
-													type="button"
-													class="rc-btn ghost"
-													(click)="
-														nav.open('compare', { base: d.defaultBranch, head: b.name })
-													"
-												>
-													New pull request
-												</button>
-											}
-										</td>
-										<td class="rc-row end">
-											@if (b.rule || b.isDefault) {
-												<button
-													type="button"
-													class="rc-btn ghost"
-													aria-label="Rules for this branch"
-													data-tip="Rules"
-													(click)="rulesFor.set(b.name)"
-												>
-													⚙
-												</button>
-											} @else {
-												<button
-													type="button"
-													class="rc-btn ghost"
-													aria-label="Rename this branch"
-													data-tip="Rename"
-													(click)="startRename(b)"
-												>
-													✎
-												</button>
-												<button
-													type="button"
-													class="rc-btn ghost"
-													aria-label="Delete this branch"
-													data-tip="Delete"
-													(click)="deleting.set(b.name)"
-												>
-													🗑
-												</button>
-											}
-										</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="5">No branches here.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-				</div>
-			}
 		} @else {
-			<div class="rc-banner small red">
-				<span class="rc-dot red"></span>
-				<div>{{ error() }}</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/git-branch"
+				[blocks]="blocks()"
+			/>
 		}
-		@if (rulesFor(); as branch) {
-			<div
-				class="rc-modal-back"
-				(keydown.escape)="rulesFor.set('')"
+		@if (acting(); as b) {
+			<!-- The phone's way to a branch's actions: the desktop table's buttons in the kit's sheet. -->
+			<rc-k-dialog
+				[title]="b.name"
+				(closed)="acting.set(null)"
 			>
 				<div
-					class="rc-modal"
-					role="dialog"
-					[attr.aria-label]="'Rules for ' + branch"
+					class="row"
+					style="flex-wrap: wrap"
 				>
-					<div class="rc-row between">
-						<h3 class="rc-h">Rules for {{ branch }}</h3>
+					<button
+						type="button"
+						class="btn p"
+						(click)="acting.set(null); nav.at(b.name, '', 'tree')"
+					>
+						Browse files
+					</button>
+					@if (b.pull; as pr) {
 						<button
 							type="button"
-							class="rc-btn ghost"
-							(click)="rulesFor.set('')"
+							class="btn"
+							(click)="acting.set(null); openPull(pr.number)"
 						>
-							Close
+							<span [class]="'chipg ' + toneOf(pullTone(pr.state))">#{{ pr.number }} {{ pr.state }}</span>
+							›
 						</button>
-					</div>
-					@if (rq.isPending()) {
-						<rc-loading what="Reading the rules…" />
-					} @else if (rules(); as list) {
-						<ul class="rc-checklist">
-							@for (rule of list; track $index) {
-								<li>
-									{{ words(rule.type) }}
-									<span class="rc-mono muted">{{ rule.ruleset }}</span>
-								</li>
-							} @empty {
-								<li>No rule applies to this branch.</li>
-							}
-						</ul>
-						<p class="rc-note">
-							Rules are set in the repository's settings; GitHub refuses any change one forbids.
-						</p>
+					} @else if (!b.isDefault) {
+						<button
+							type="button"
+							class="btn"
+							(click)="acting.set(null); newPull(b.name, b.base)"
+						>
+							New pull request
+						</button>
+					}
+					@if (b.rule || b.isDefault) {
+						<button
+							type="button"
+							class="btn"
+							(click)="acting.set(null); rulesFor.set(b.name)"
+						>
+							⚙ Rules
+						</button>
 					} @else {
-						<p class="rc-note">{{ rulesError() }}</p>
+						<button
+							type="button"
+							class="btn"
+							(click)="acting.set(null); startRename(b)"
+						>
+							✎ Rename
+						</button>
+						<button
+							type="button"
+							class="btn d"
+							(click)="acting.set(null); deleting.set(b.name)"
+						>
+							Delete
+						</button>
 					}
 				</div>
-			</div>
+			</rc-k-dialog>
+		}
+		@if (rulesFor(); as branch) {
+			<rc-k-dialog
+				[title]="'Rules for ' + branch"
+				(closed)="rulesFor.set('')"
+			>
+				@if (rq.isPending()) {
+					<rc-loading what="Reading the rules…" />
+				} @else if (rules(); as list) {
+					<div>
+						@for (rule of list; track $index) {
+							<div class="step">
+								<span
+									class="n"
+									[style]="bullet"
+								>
+									•
+								</span>
+								<span>{{ words(rule.type) }}</span>
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									{{ rule.ruleset }}
+								</span>
+							</div>
+						} @empty {
+							<div class="step">
+								<span
+									class="n"
+									[style]="bullet"
+								>
+									•
+								</span>
+								<span>No rule applies to this branch.</span>
+								<span></span>
+							</div>
+						}
+					</div>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Rules are set in the repository's settings; GitHub refuses any change one forbids.
+					</div>
+				} @else {
+					<div
+						class="t tr"
+						style="font-size: 13px"
+					>
+						{{ rulesError() }}
+					</div>
+				}
+				<div
+					class="row"
+					style="justify-content: flex-end"
+				>
+					<button
+						type="button"
+						class="btn"
+						(click)="rulesFor.set('')"
+					>
+						Close
+					</button>
+				</div>
+			</rc-k-dialog>
 		}
 		@if (making()) {
 			<rc-code-change
@@ -229,20 +220,24 @@ import type { BranchRow } from '@saha-textile/release-console-contracts';
 				(closed)="making.set(false)"
 				(finished)="changed()"
 			>
-				<label>
-					Branch name
+				<div class="fld">
+					<label>Branch name</label>
 					<input
+						class="in"
+						aria-label="Branch name"
 						[value]="newName()"
 						(input)="newName.set($any($event.target).value)"
 					/>
-				</label>
-				<label>
-					From (a branch, tag or commit)
+				</div>
+				<div class="fld">
+					<label>From (a branch, tag or commit)</label>
 					<input
+						class="in"
+						aria-label="From"
 						[value]="newFrom()"
 						(input)="newFrom.set($any($event.target).value)"
 					/>
-				</label>
+				</div>
 			</rc-code-change>
 		}
 		@if (renaming(); as from) {
@@ -254,18 +249,25 @@ import type { BranchRow } from '@saha-textile/release-console-contracts';
 				(closed)="renaming.set(null)"
 				(finished)="changed()"
 			>
-				<p class="rc-p">
+				<div class="t">
 					<b>{{ from }}</b>
 					becomes
-				</p>
-				<label>
-					New name
+				</div>
+				<div class="fld">
+					<label>New name</label>
 					<input
+						class="in"
+						aria-label="New name"
 						[value]="renameTo()"
 						(input)="renameTo.set($any($event.target).value)"
 					/>
-				</label>
-				<p class="rc-note">GitHub moves its open pull requests and rules to the new name.</p>
+				</div>
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					GitHub moves its open pull requests and rules to the new name.
+				</div>
 			</rc-code-change>
 		}
 		@if (deleting(); as name) {
@@ -277,10 +279,10 @@ import type { BranchRow } from '@saha-textile/release-console-contracts';
 				(closed)="deleting.set(null)"
 				(finished)="changed()"
 			>
-				<p class="rc-p">
+				<div class="t">
 					<b>{{ name }}</b>
 					is deleted on GitHub. Its commits stay reachable from any pull request.
-				</p>
+				</div>
 			</rc-code-change>
 		}
 	`,
@@ -290,7 +292,12 @@ export class CodeBranches {
 	private readonly queries = injectQueryClient();
 	private readonly router = inject(Router);
 	protected readonly nav = inject(CodeNav);
+	private readonly vp = inject(Viewport);
 	protected readonly views = BRANCH_VIEWS;
+	protected readonly toneOf = toneOf;
+	/** A list line's dot (the generator's unordered list). */
+	protected readonly bullet =
+		'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)';
 	protected readonly when = when;
 	protected readonly mark = checkMark;
 	protected readonly words = ruleWords;
@@ -303,6 +310,8 @@ export class CodeBranches {
 	readonly renaming = signal<string | null>(null);
 	readonly renameTo = signal('');
 	readonly deleting = signal<string | null>(null);
+	/** The branch whose actions are open (the phone's row). */
+	readonly acting = signal<(BranchRow & { base: string }) | null>(null);
 
 	readonly view = computed<BranchView>(
 		() => BRANCH_VIEWS.find((v) => v.key === this.nav.param('view'))?.key ?? 'overview',
@@ -323,6 +332,67 @@ export class CodeBranches {
 		const d = this.data();
 		return d ? branchSections(d.rows, this.view(), d.viewer, this.find()) : [];
 	});
+	/** Each section as a kit card with its table, as GitHub's page lists them. */
+	readonly blocks = computed<KitBlock[]>(() => {
+		const d = this.data();
+		if (!d) return [{ k: 'banner', tone: 'r', t: this.error() }];
+		return this.sections().map((s) => ({
+			k: 'card',
+			title: `${s.title} · ${s.rows.length}`,
+			icon: 'tabler/git-branch',
+			wide: true,
+			items: [
+				{
+					k: 'table',
+					head: [
+						'Branch',
+						'Checks',
+						'Updated',
+						`Behind | ahead of ${d.defaultBranch}`,
+						'Pull request',
+						'',
+						'',
+					],
+					empty: 'No branches here.',
+					open: (row) => this.openRow(s.rows.find((b) => b.name === row.id) as BranchRow, d.defaultBranch),
+					rows: s.rows.map((b) => ({ id: b.name, cells: this.cells(b, d.defaultBranch) })),
+				},
+			],
+		}));
+	});
+	/** One branch's row: its name and marks, checks, date, distance, pull request and actions. */
+	private cells(b: BranchRow, base: string): KitCell[] {
+		const m = this.mark(b.checks);
+		const marks = [b.isDefault ? 'default' : '', b.rule ? 'rule' : ''].filter(Boolean).join(' · ');
+		const guarded = b.rule || b.isDefault;
+		return [
+			{ t: `${b.name}${marks ? ` (${marks})` : ''}` },
+			m.text ? { t: b.checks, pill: toneOf(m.tone) } : { t: '' },
+			{ t: `${when(b.date)} · ${b.author}` },
+			{ t: b.isDefault ? '—' : `${this.count(b.behind)} | ${this.count(b.ahead)}` },
+			b.pull
+				? {
+						t: `#${b.pull.number} ${b.pull.state} ›`,
+						act: () => this.openPull((b.pull as { number: number }).number),
+					}
+				: b.isDefault
+					? { t: '' }
+					: { t: 'New pull request', act: () => this.newPull(b.name, base) },
+			guarded
+				? { t: '⚙ Rules', act: () => this.rulesFor.set(b.name) }
+				: { t: '✎ Rename', act: () => this.startRename(b) },
+			guarded ? { t: '' } : { t: 'Delete', act: () => this.deleting.set(b.name) },
+		];
+	}
+	/** A row opens the branch's files; on the phone, where the table's buttons are not drawn, its actions. */
+	openRow(b: BranchRow, base: string): void {
+		if (this.vp.phone()) this.acting.set({ ...b, base });
+		else this.nav.at(b.name, '', 'tree');
+	}
+	/** A new pull request: Compare with the default branch as its base. */
+	newPull(head: string, base: string): void {
+		this.nav.open('compare', { base, head });
+	}
 	protected readonly rq = injectQuery(() => ({
 		queryKey: ['code-rules', this.nav.p(), this.nav.r(), this.rulesFor()],
 		queryFn: () => this.api.codeRules(this.nav.p(), this.nav.r(), this.rulesFor()),
@@ -345,6 +415,10 @@ export class CodeBranches {
 		void this.router.navigate(['/p', this.nav.p(), 'r', this.nav.r(), 'pulls'], {
 			queryParams: { tab: 'overview', pr: n },
 		});
+	}
+	constructor() {
+		// The page's main action by its title, as the approved frames repeat it.
+		usePageActions(() => [{ t: '＋ New branch', primary: true, run: () => this.startNew() }]);
 	}
 	startNew(): void {
 		this.newName.set('');

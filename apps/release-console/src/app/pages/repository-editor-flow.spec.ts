@@ -44,6 +44,12 @@ interface Editor {
 	save(): Promise<void>;
 	remove(): Promise<void>;
 	add(box: HTMLInputElement, role: HTMLInputElement): Promise<void>;
+	blocks: () => Array<{
+		items?: Array<{
+			rows: Array<{ id: string; sel?: boolean; cells: Array<{ t: string; act?: () => void }> }>;
+			open?: (row: unknown) => void;
+		}>;
+	}>;
 }
 
 const env = (name: string, over: object = {}) => ({
@@ -272,5 +278,33 @@ describe('repository editor: one repository at a time', () => {
 		await c.add(box('own/lab'), box(''));
 		expect(api.repositoryFile.mock.calls.length).toBe(calls);
 		expect(api.addRepository).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ menus: [] }));
+	});
+});
+
+describe('repository editor: the list of repositories', () => {
+	it('lists every repository, lights the one being edited, and opens one from its row or its Edit', async () => {
+		const { c, router } = make('shop');
+		const table = () => c.blocks()[0]?.items?.[0];
+		expect(table()?.rows.map((r) => r.cells.map((x) => x.t))).toEqual([
+			[
+				'shop · monorepo',
+				'GitHub · own/shop',
+				'Local · Staging',
+				'DigitalOcean',
+				'Cloudflare (example.com)',
+				'Infisical Cloud',
+				'Edit',
+			],
+			['docs · monorepo', 'GitLab · own/docs', 'Local', 'this computer only', 'Cloudflare', 'no manager', 'Edit'],
+		]);
+		expect(table()?.rows.map((r) => r.sel)).toEqual([true, false]);
+		table()?.rows[1]?.cells[6]?.act?.();
+		expect(c.draft()?.id).toBe('docs');
+		expect(router.navigate).toHaveBeenLastCalledWith([], { queryParams: { tab: 'repositories', repo: 'docs' } });
+		table()?.open?.(table()?.rows[0]);
+		expect(c.draft()?.id).toBe('shop');
+		const bare = make();
+		bare.fixture.componentRef.setInput('project', { ...PROJECT, repositories: [{ ...DOCS, role: '' }] });
+		expect(bare.c.blocks()[0]?.items?.[0]?.rows[0]?.cells[0]?.t).toBe('docs');
 	});
 });

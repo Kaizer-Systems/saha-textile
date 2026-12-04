@@ -17,13 +17,15 @@ interface Page {
 	method: () => string;
 	password: { set(v: string): void; (): string };
 	status: { data: () => unknown };
+	confirming: () => boolean;
+	lockedUntil: () => string | null;
 	useMethod(m: 'pin' | 'password'): void;
 	submit(e?: Event): Promise<void>;
 }
 
 const STATUS = { unlocked: false, pinSet: true, passwordSet: true, preferred: 'password', lockedUntil: null };
 
-function make(status: Record<string, unknown>, api: Record<string, unknown> = {}) {
+function make(status: Record<string, unknown>, api: Record<string, unknown> = {}, drawn = true) {
 	const lockStatus = vi.fn(async () => ({ ...STATUS, ...status }));
 	const calls = {
 		lockStatus,
@@ -48,7 +50,7 @@ function make(status: Record<string, unknown>, api: Record<string, unknown> = {}
 	const box = document.createElement('input');
 	const focus = vi.spyOn(box, 'focus');
 	Object.defineProperty(c, 'pins', { value: () => ({ clear }) });
-	Object.defineProperty(c, 'passwordBox', { value: () => ({ nativeElement: box }) });
+	Object.defineProperty(c, 'passwordBox', { value: () => (drawn ? { nativeElement: box } : undefined) });
 	fixture.detectChanges();
 	return { c, api: calls, router, clear, focus, fixture, session: TestBed.inject(ConsoleSession) };
 }
@@ -143,5 +145,36 @@ describe('the lock page', () => {
 		c.pin.set('123456');
 		await c.submit();
 		expect(api.unlock).not.toHaveBeenCalled();
+	});
+
+	it('says when a locked-out console opens again, and when the first PIN waits for its second typing', async () => {
+		const until = new Date(2026, 11, 5, 15, 30).toISOString();
+		const locked = make({ lockedUntil: until });
+		await vi.waitFor(() => expect(locked.c.status.data()).toBeTruthy());
+		expect(locked.c.lockedUntil()).toMatch(/0?3:30\s?pm|15:30/i);
+		const fresh = make({ pinSet: false, passwordSet: false });
+		await vi.waitFor(() => expect(fresh.c.status.data()).toBeTruthy());
+		expect(fresh.c.lockedUntil()).toBeNull();
+		expect(fresh.c.confirming()).toBe(false);
+		fresh.c.pin.set('111111');
+		await fresh.c.submit();
+		expect(fresh.c.confirming()).toBe(true);
+	});
+
+	it('stays on the lock screen when the console API does not answer', async () => {
+		const { router, c } = make({}, { lockStatus: vi.fn(async () => Promise.reject(new Error('down'))) });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
+		expect(c.status.data()).toBeUndefined();
+	});
+
+	it('puts the keyboard nowhere while the password box is not drawn', async () => {
+		const { c, focus, fixture } = make({}, {}, false);
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(c.method()).toBe('password');
+		});
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(focus).not.toHaveBeenCalled();
 	});
 });

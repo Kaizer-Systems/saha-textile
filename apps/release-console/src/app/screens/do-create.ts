@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, Injectable, computed, effect, inject, input, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -30,6 +31,10 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { VendorState } from './vendor-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { KitBanner, KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -107,8 +112,9 @@ export class DropletDrafts {
 /** DigitalOcean › Droplets › the seven create steps, read live from DigitalOcean. */
 @Component({
 	selector: 'rc-do-create',
-	imports: [VendorState, PinBoxes],
+	imports: [NgTemplateOutlet, VendorState, PinBoxes, KitBlocks, KitBanner, KitPanel, KitPickDirective, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="DigitalOcean"
@@ -118,1015 +124,930 @@ export class DropletDrafts {
 		>
 			@if (catalog(); as c) {
 				@let d = draft();
-				<div class="rc-banner cy small">
-					<span class="rc-dot cy"></span>
-					<div>
-						<b>New droplet for {{ d.environment }}</b>
-						· every choice on DigitalOcean's own create page, in the same order, read live
-						{{ when(readAt()) }}. The console starts from the agreed {{ d.environment }} server; change
-						anything before you confirm.
-					</div>
-					@if (envs().length > 1) {
-						<div class="rc-row">
-							@for (e of envs(); track e) {
-								<button
-									type="button"
-									class="rc-chip"
-									[class.on]="e === d.environment"
-									(click)="useEnvironment(e)"
-								>
-									{{ e }}
-								</button>
-							}
-						</div>
-					}
-				</div>
-				@if (c.missing.length) {
-					<div class="rc-banner amber small">
-						<span class="rc-dot amber"></span>
-						<div>
-							<b>DigitalOcean did not let this key read: {{ c.missing.join(', ') }}.</b>
-							Those choices stay empty until the key may read them.
-						</div>
-					</div>
-				}
-				<ol class="do-steps">
-					@for (s of steps; track s[0]; let n = $index) {
-						<li
-							[class.done]="n < stepIndex()"
-							[class.on]="n === stepIndex()"
-							role="link"
+				<rc-k-banner [hasAct]="envs().length > 1">
+					New droplet for {{ d.environment }} · every choice on DigitalOcean's own create page, in the same
+					order, read live {{ when(readAt()) }}. The console starts from the agreed {{ d.environment }}
+					server; change anything before you confirm.
+					@for (e of envs(); track e) {
+						<span
+							k-act
+							role="radio"
 							tabindex="0"
-							(click)="go(s[0])"
-							(keydown.enter)="go(s[0])"
+							[class]="e === d.environment ? 'chipg c' : 'chipg m'"
+							[attr.aria-checked]="e === d.environment"
+							(click)="useEnvironment(e)"
+							(keydown.enter)="useEnvironment(e)"
 						>
-							<span>{{ n + 1 }}</span>
-							{{ s[1] }}
-						</li>
+							{{ e }}
+						</span>
 					}
-				</ol>
-				<div class="do-wiz">
-					<div class="do-main">
-						@switch (stepKey()) {
-							@case ('region') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Choose a region</span>
-										<span class="do-api">GET /v2/regions</span>
-									</div>
-									<div class="do-grid">
-										@for (r of c.regions; track r.slug) {
-											<div
-												class="do-card"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="r.slug === d.region"
-												[class.on]="r.slug === d.region"
-												[class.dim]="!r.available"
-												(click)="pickRegion(r)"
-												(keydown.enter)="pickRegion(r)"
-											>
-												<b>{{ r.name }}</b>
-												<small>
-													{{ countryOf(r.slug) }}
-													@if (countryOf(r.slug)) {
-														·
-													}
-													<span class="rc-mono">{{ r.slug }}</span>
-													@if (!r.available) {
-														<br />
-														takes no new droplets now
-													} @else if (r.slug === planRegion) {
-														<br />
-														the agreed server region
-													}
-												</small>
-											</div>
-										}
-									</div>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Private network (VPC)</span>
-										<span class="do-api">GET /v2/vpcs</span>
-									</div>
-									<div class="rc-row">
-										<div
-											class="do-radio"
+				</rc-k-banner>
+				@if (c.missing.length) {
+					<rc-k-banner tone="a">
+						DigitalOcean did not let this key read: {{ c.missing.join(', ') }}. Those choices stay empty
+						until the key may read them.
+					</rc-k-banner>
+				}
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					@switch (stepKey()) {
+						@case ('region') {
+							<rc-k-panel title="Choose a region GET /v2/regions">
+								<div [style]="grid">
+									@for (r of c.regions; track r.slug) {
+										<button
+											type="button"
 											role="radio"
-											tabindex="0"
-											[attr.aria-checked]="d.vpcId === null"
-											[class.on]="d.vpcId === null"
-											(click)="patch({ vpcId: null })"
-											(keydown.enter)="patch({ vpcId: null })"
+											[rcPick]="r.slug === d.region"
+											[off]="!r.available"
+											[attr.aria-checked]="r.slug === d.region"
+											(click)="pickRegion(r)"
 										>
-											<i aria-hidden="true"></i>
-											<span>
-												<b>The region's default</b>
-												<small>
-													{{ defaultVpc()?.name ?? 'made by DigitalOcean on first use' }}
-													@if (defaultVpc(); as v) {
-														·
-														<span class="rc-mono">{{ v.ipRange }}</span>
-													}
-												</small>
-											</span>
-										</div>
-										@for (v of regionVpcs(); track v.id) {
-											@if (!v.isDefault) {
-												<div
-													class="do-radio"
-													role="radio"
-													tabindex="0"
-													[attr.aria-checked]="d.vpcId === v.id"
-													[class.on]="d.vpcId === v.id"
-													(click)="patch({ vpcId: v.id })"
-													(keydown.enter)="patch({ vpcId: v.id })"
-												>
-													<i aria-hidden="true"></i>
-													<span>
-														<b>{{ v.name }}</b>
-														<small class="rc-mono">{{ v.ipRange }}</small>
-													</span>
-												</div>
-											}
-										}
-									</div>
-									<p class="rc-note">
-										Droplets in the same VPC talk over private addresses. Give staging and
-										production separate VPCs so neither can reach the other.
-									</p>
-								</div>
-							}
-							@case ('image') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Choose an image</span>
-										<span class="do-api">GET /v2/images · /v2/droplets/:id/backups</span>
-									</div>
-									<div class="rc-tabs">
-										@for (k of imageKinds; track k) {
+											<b style="font: 600 13.5px var(--f-body)">{{ r.name }}</b>
 											<span
-												role="tab"
-												tabindex="0"
-												[class.on]="k === imageTab()"
-												[attr.aria-selected]="k === imageTab()"
-												(click)="imageTab.set(k)"
-												(keydown.enter)="imageTab.set(k)"
+												class="mono m"
+												style="font-size: 11px"
 											>
-												{{ imageKindNames[k] }}
-												@if (k !== 'os' && k !== 'app') {
-													· {{ imagesOf(k).length }}
-												}
+												{{ countryOf(r.slug) }}{{ countryOf(r.slug) ? ' · ' : '' }}{{ r.slug }}
 											</span>
-										}
-									</div>
-									@switch (imageTab()) {
-										@case ('os') {
-											<div class="do-grid six">
-												@for (g of osGroups(); track g.name) {
-													<div
-														class="do-card"
-														role="radio"
-														tabindex="0"
-														[attr.aria-checked]="g.name === chosenOs()?.name"
-														[class.on]="g.name === chosenOs()?.name"
-														(click)="pickImage(g.versions[0])"
-														(keydown.enter)="pickImage(g.versions[0])"
-													>
-														<b>{{ g.name }}</b>
-														<small>
-															{{
-																g.name === chosenOs()?.name
-																	? chosenImage()?.name
-																	: g.versions[0]?.name
-															}}
-															· {{ g.versions.length }}
-															{{ g.versions.length === 1 ? 'version' : 'versions' }}
-														</small>
-													</div>
-												}
-											</div>
-											@if (chosenOs(); as g) {
-												<div class="do-drop">
-													@for (v of g.versions; track v.id) {
-														<span
-															role="radio"
-															tabindex="0"
-															[attr.aria-checked]="isChosen(v)"
-															[class.on]="isChosen(v)"
-															(click)="pickImage(v)"
-															(keydown.enter)="pickImage(v)"
-														>
-															{{ v.name }}
-															@if (v.slug === planImage) {
-																· our servers use this
-															}
-															@if (v.regions.length && !v.regions.includes(d.region)) {
-																· not in {{ d.region }}
-															}
-														</span>
-													}
-												</div>
+											@if (!r.available) {
+												<span
+													class="chipg m"
+													style="justify-self: start"
+												>
+													not taking new servers
+												</span>
+											} @else if (r.slug === d.region) {
+												<span
+													class="chipg c"
+													style="justify-self: start"
+												>
+													● selected
+												</span>
+											} @else if (r.slug === planRegion) {
+												<span
+													class="chipg v"
+													style="justify-self: start"
+												>
+													the agreed region
+												</span>
 											}
-										}
-										@case ('app') {
-											<div class="rc-msearch">
-												<input
-													type="search"
-													placeholder="Search the Marketplace: Docker, WordPress, Node.js…"
-													aria-label="Search the Marketplace"
-													[value]="appSearch()"
-													(input)="appSearch.set($any($event.target).value)"
-												/>
-											</div>
-											<div class="do-grid">
-												@for (i of apps(); track i.id) {
-													<div
-														class="do-card"
-														role="radio"
-														tabindex="0"
-														[attr.aria-checked]="isChosen(i)"
-														[class.on]="isChosen(i)"
-														(click)="pickImage(i)"
-														(keydown.enter)="pickImage(i)"
-													>
-														<b>{{ i.name }}</b>
-														<small>
-															{{ i.distribution }} · at least {{ i.minDiskGb }} GB disk
-														</small>
-													</div>
-												} @empty {
-													<p class="rc-note">No Marketplace image matches.</p>
-												}
-											</div>
-											<p class="rc-note">
-												{{ apps().length }} of {{ imagesOf('app').length }} shown; search
-												narrows the list.
-											</p>
-										}
-										@default {
-											<div class="rc-tw">
-												<table class="rc-t">
-													<thead>
-														<tr>
-															<th></th>
-															<th>Name</th>
-															@if (imageTab() === 'backup') {
-																<th>Droplet</th>
-															}
-															<th>Made</th>
-															<th>Size</th>
-															<th>Smallest disk</th>
-															<th>Regions</th>
-														</tr>
-													</thead>
-													<tbody>
-														@for (i of imagesOf(imageTab()); track i.id) {
-															<tr
-																[class.sel]="isChosen(i)"
-																role="radio"
-																tabindex="0"
-																[attr.aria-checked]="isChosen(i)"
-																(click)="pickImage(i)"
-																(keydown.enter)="pickImage(i)"
-															>
-																<td>
-																	<span
-																		class="rc-dot"
-																		[class.cy]="isChosen(i)"
-																	></span>
-																</td>
-																<td>
-																	<b>{{ i.name }}</b>
-																</td>
-																@if (imageTab() === 'backup') {
-																	<td class="rc-mono">{{ i.of }}</td>
-																}
-																<td class="rc-mono">{{ when(i.createdAt) }}</td>
-																<td class="rc-mono">
-																	{{ i.sizeGb === null ? '—' : i.sizeGb + ' GB' }}
-																</td>
-																<td class="rc-mono">{{ i.minDiskGb }} GB</td>
-																<td class="rc-mono">
-																	{{ i.regions.join(', ') || '—' }}
-																</td>
-															</tr>
-														} @empty {
-															<tr>
-																<td colspan="7">None on this account.</td>
-															</tr>
-														}
-													</tbody>
-												</table>
-											</div>
+										</button>
+									}
+								</div>
+							</rc-k-panel>
+							<rc-k-panel title="Private network (VPC) GET /v2/vpcs">
+								<div [style]="grid">
+									<button
+										type="button"
+										role="radio"
+										[rcPick]="d.vpcId === null"
+										[attr.aria-checked]="d.vpcId === null"
+										(click)="patch({ vpcId: null })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">The region's default</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											{{ defaultVpc()?.name ?? 'made by DigitalOcean on first use'
+											}}{{ defaultVpc() ? ' · ' + defaultVpc()?.ipRange : '' }}
+										</span>
+									</button>
+									@for (v of regionVpcs(); track v.id) {
+										@if (!v.isDefault) {
+											<button
+												type="button"
+												role="radio"
+												[rcPick]="d.vpcId === v.id"
+												[attr.aria-checked]="d.vpcId === v.id"
+												(click)="patch({ vpcId: v.id })"
+											>
+												<b style="font: 600 13.5px var(--f-body)">{{ v.name }}</b>
+												<span
+													class="mono m"
+													style="font-size: 11px"
+												>
+													{{ v.ipRange }}
+												</span>
+											</button>
 										}
 									}
-									<p class="rc-note">
-										Versions and the Marketplace are listed live, so a new Ubuntu appears by itself.
-									</p>
 								</div>
-							}
-							@case ('size') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Choose a size</span>
-										<span class="do-api">GET /v2/sizes</span>
-									</div>
-									<div class="rc-tabs">
-										<span
-											class="on"
-											aria-selected="true"
-											role="tab"
-										>
-											Bundled plans
-										</span>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Droplets in the same VPC talk over private addresses. Give staging and production
+									separate VPCs so neither can reach the other.
+								</div>
+							</rc-k-panel>
+						}
+						@case ('image') {
+							<rc-k-panel title="Choose an image GET /v2/images · /v2/droplets/:id/backups">
+								<span
+									class="tabsr"
+									role="tablist"
+									style="justify-self: start; max-width: 100%; overflow-x: auto"
+								>
+									@for (k of imageKinds; track k) {
 										<span
 											role="tab"
 											tabindex="0"
-											(click)="go('v5')"
-											(keydown.enter)="go('v5')"
+											[class.on]="k === imageTab()"
+											[attr.aria-selected]="k === imageTab()"
+											(click)="imageTab.set(k)"
+											(keydown.enter)="imageTab.set(k)"
 										>
-											Build your own (sliders)
-										</span>
-									</div>
-									<div class="rc-row">
-										@for (g of cpuGroups; track g.key) {
-											<div
-												class="do-radio"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="g.key === cpuGroup()"
-												[class.on]="g.key === cpuGroup()"
-												(click)="pickGroup(g.key)"
-												(keydown.enter)="pickGroup(g.key)"
-											>
-												<i aria-hidden="true"></i>
-												<span>
-													<b>{{ g.label }}</b>
-													<small>{{ g.note }}</small>
-												</span>
-											</div>
-										}
-									</div>
-									@if (cpuGroup() !== 'gpu') {
-										<span class="rc-label">
-											{{ cpuGroup() === 'shared' ? 'CPU option' : 'Kind' }}
-										</span>
-										<div class="rc-row">
-											@for (f of groupFamilies(); track f) {
-												<div
-													class="do-radio"
-													role="radio"
-													tabindex="0"
-													[attr.aria-checked]="f === d.sizeFamily"
-													[class.on]="f === d.sizeFamily"
-													(click)="pickFamily(f)"
-													(keydown.enter)="pickFamily(f)"
-												>
-													<i aria-hidden="true"></i>
-													<span>
-														<b>{{ familyNames[f] }}</b>
-														<small>{{ familyCount(f) }} sizes in {{ d.region }}</small>
-													</span>
-												</div>
+											{{ imageKindNames[k] }}
+											@if (k !== 'os' && k !== 'app') {
+												<i class="n">{{ imagesOf(k).length }}</i>
 											}
-										</div>
-									}
-									<div class="do-grid sizes">
-										@for (s of familySizes(); track s.slug) {
-											<div
-												class="do-card"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="s.slug === d.size"
-												[class.on]="s.slug === d.size"
-												[class.dim]="!offered(s)"
-												(click)="pickSize(s)"
-												(keydown.enter)="pickSize(s)"
-											>
-												<b>
-													{{ money(s.priceMonthly) }}
-													<small>/mo</small>
-												</b>
-												<small>
-													{{ gb(s.memoryMb) }} · {{ s.vcpus }} vCPU
-													<br />
-													{{ s.diskGb }} GB {{ disk(s) }} · {{ s.transferTb }} TB transfer
-													@if (!offered(s)) {
-														<br />
-														not in {{ d.region }}
-													}
-												</small>
-												@if (s.slug === planSize()) {
-													<em class="do-tag">{{ d.environment }} plan</em>
-												}
-											</div>
-										} @empty {
-											<p class="rc-note">DigitalOcean lists no sizes of this kind.</p>
-										}
-									</div>
-									<p class="rc-note">
-										Prices, memory, disk and transfer per size, read live with the regions each is
-										offered in.
-									</p>
-								</div>
-							}
-							@case ('v5') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Choose a size</span>
-										<span class="do-api">GET /v2/sizes</span>
-									</div>
-									<div class="rc-tabs">
-										<span
-											role="tab"
-											tabindex="0"
-											(click)="go('size')"
-											(keydown.enter)="go('size')"
-										>
-											Bundled plans
 										</span>
-										<span
-											class="on"
-											aria-selected="true"
-											role="tab"
-										>
-											Build your own (sliders)
-										</span>
-									</div>
-									<div class="rc-row">
-										@for (g of sliderGroups; track g.key) {
-											<div
-												class="do-radio"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="g.key === sliderGroup()"
-												[class.on]="g.key === sliderGroup()"
-												(click)="sliderGroup.set(g.key)"
-												(keydown.enter)="sliderGroup.set(g.key)"
-											>
-												<i aria-hidden="true"></i>
-												<span>
-													<b>{{ g.label }}</b>
-													<small>{{ g.note }}</small>
-												</span>
-											</div>
-										}
-									</div>
-									@for (sl of sliders(); track sl.key) {
-										<div class="do-slider">
-											<span class="rc-label">{{ sl.label }}</span>
-											<span
-												class="do-track"
-												role="slider"
-												tabindex="0"
-												[attr.aria-label]="sl.label"
-												[attr.aria-valuemin]="0"
-												[attr.aria-valuemax]="sl.values.length - 1"
-												[attr.aria-valuenow]="sl.index"
-												[attr.aria-valuetext]="sl.text"
-												(pointerdown)="slide(sl.key, $event)"
-												(pointermove)="slideMove(sl.key, $event)"
-												(keydown)="slideKey(sl.key, $event)"
-											>
-												<i [style.width.%]="sl.pct"></i>
-												<b [style.left.%]="sl.pct"></b>
-											</span>
-											<span class="rc-mono">{{ sl.text }}</span>
-											<small>up to {{ sl.max }}</small>
-										</div>
 									}
-									@if (sliderPick(); as s) {
-										<div class="do-grid sizes">
-											<div
-												class="do-card"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="s.slug === d.size"
-												[class.on]="s.slug === d.size"
-												(click)="pickSize(s)"
-												(keydown.enter)="pickSize(s)"
-											>
-												<b>
-													{{ money(s.priceMonthly) }}
-													<small>/mo</small>
-												</b>
-												<small>
-													<span class="rc-mono">{{ s.slug }}</span>
-													<br />
-													{{ gb(s.memoryMb) }} · {{ s.vcpus }} vCPU · {{ s.diskGb }} GB
-													{{ disk(s) }}
-												</small>
-											</div>
-										</div>
-									} @else {
-										<div class="rc-banner amber small">
-											<span class="rc-dot amber"></span>
-											<div>
-												No size in {{ d.region }} has that much of everything. Move a slider
-												down.
-											</div>
-										</div>
-									}
-									<div class="rc-banner amber small">
-										<span class="rc-dot amber"></span>
-										<div>
-											Only in datacenters that offer it ({{ sliderSizes().length }} combinations
-											in {{ d.region }}), and a droplet cannot move between this and a bundled
-											plan later. The console names it by its size code, the same way the API
-											does.
-										</div>
-									</div>
-								</div>
-							}
-							@case ('storage') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">Extra storage</span>
-										<span class="do-api">POST /v2/volumes · then volumes: [id]</span>
-									</div>
-									<div
-										class="do-tick"
-										role="checkbox"
-										tabindex="0"
-										[attr.aria-checked]="d.volumeGb > 0"
-										[class.on]="d.volumeGb > 0"
-										(click)="patch({ volumeGb: d.volumeGb > 0 ? 0 : 100 })"
-										(keydown.enter)="patch({ volumeGb: d.volumeGb > 0 ? 0 : 100 })"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Add a block storage volume</b>
-											<small>{{ money(volumePrice) }} per GB a month</small>
-										</span>
-										@if (d.volumeGb === 0) {
-											<em>not needed: the shop's data fits the droplet's disk</em>
-										}
-									</div>
-									<div
-										[class.do-faded]="d.volumeGb === 0"
-										class="rc-form"
-									>
-										<label>
-											Size, GB
-											<span class="rc-msearch">
-												<input
-													type="number"
-													min="1"
-													max="16384"
-													aria-label="Volume size in GB"
-													[disabled]="d.volumeGb === 0"
-													[value]="d.volumeGb || 100"
-													(change)="setVolume($any($event.target).value)"
-												/>
-											</span>
-										</label>
-										<label>
-											Name
-											<span class="rc-mono">
-												{{ d.names[0] }}-data · {{ money(d.volumeGb * volumePrice) }}/mo
-											</span>
-										</label>
-										<div class="rc-row">
-											@for (f of volumeFormats; track f.key) {
-												<div
-													class="do-radio"
-													role="radio"
-													tabindex="0"
-													[attr.aria-checked]="f.key === d.volumeFormat"
-													[class.on]="f.key === d.volumeFormat"
-													(click)="patch({ volumeFormat: f.key })"
-													(keydown.enter)="patch({ volumeFormat: f.key })"
-												>
-													<i aria-hidden="true"></i>
-													<span>
-														<b>{{ f.label }}</b>
-														<small>{{ f.note }}</small>
-													</span>
-												</div>
-											}
-										</div>
-									</div>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">DigitalOcean backups</span>
-										<span class="do-api">backups + backup_policy</span>
-									</div>
-									<div class="rc-row">
-										@for (b of backupPlans(); track b.key) {
-											<div
-												class="do-radio"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="b.key === d.backups"
-												[class.on]="b.key === d.backups"
-												(click)="patch({ backups: b.key })"
-												(keydown.enter)="patch({ backups: b.key })"
-											>
-												<i aria-hidden="true"></i>
-												<span>
-													<b>{{ b.label }}</b>
-													<small>{{ b.note }}</small>
-												</span>
-											</div>
-										}
-									</div>
-									<div [class.do-faded]="d.backups === 'off'">
-										@if (d.backups === 'weekly') {
-											<span class="rc-label">Day</span>
-											<div class="rc-row">
-												@for (w of weekdays; track w) {
-													<button
-														type="button"
-														class="rc-chip"
-														[class.on]="w === d.backupWeekday"
-														(click)="patch({ backupWeekday: w })"
-													>
-														{{ w }}
-													</button>
-												}
-											</div>
-										}
-										<span class="rc-label">Window starts (4 hours, UTC · IST)</span>
-										<div class="rc-row">
-											@for (h of hours; track h) {
+								</span>
+								@switch (imageTab()) {
+									@case ('os') {
+										<div [style]="grid">
+											@for (g of osGroups(); track g.name) {
 												<button
 													type="button"
-													class="rc-chip"
-													[class.on]="h === d.backupHour"
-													[disabled]="d.backups === 'off'"
-													(click)="patch({ backupHour: h })"
+													role="radio"
+													[rcPick]="g.name === chosenOs()?.name"
+													[attr.aria-checked]="g.name === chosenOs()?.name"
+													(click)="pickImage(g.versions[0])"
 												>
-													{{ h.toString().padStart(2, '0') }}:00 · {{ ist(h) }}
+													<b style="font: 600 13.5px var(--f-body)">{{ g.name }}</b>
+													<span
+														class="mono m"
+														style="font-size: 11px"
+													>
+														{{
+															g.name === chosenOs()?.name
+																? chosenImage()?.name
+																: g.versions[0]?.name
+														}}
+														·
+														{{ g.versions.length }}
+														{{ g.versions.length === 1 ? 'version' : 'versions' }}
+													</span>
 												</button>
 											}
 										</div>
-									</div>
-									<p class="rc-note">
-										The shop's own nightly database backup to Spaces runs whatever is chosen here;
-										these are whole-disk copies on top.
-									</p>
-								</div>
-							}
-							@case ('auth') {
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">SSH keys on this DigitalOcean account</span>
-										<span class="do-api">GET /v2/account/keys</span>
-									</div>
-									@for (k of c.sshKeys; track k.id) {
-										<div
-											class="do-tick"
-											role="checkbox"
-											tabindex="0"
-											[attr.aria-checked]="d.sshKeyIds.includes(k.id)"
-											[class.on]="d.sshKeyIds.includes(k.id)"
-											(click)="toggleKey(k.id)"
-											(keydown.enter)="toggleKey(k.id)"
-										>
-											<i aria-hidden="true"></i>
-											<span>
-												<b>{{ k.name }}</b>
-												<small class="rc-mono">{{ k.fingerprint }}</small>
-											</span>
-										</div>
-									} @empty {
-										<p class="rc-note">No SSH keys on this DigitalOcean account yet.</p>
-									}
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">What happens to each choice</span></div>
-									<div class="rc-kv">
-										<div>
-											<span>Keys picked here</span>
-											<em>go on root, which the first-boot file locks: no root sign-in</em>
-										</div>
-										<div>
-											<span>No key at all</span>
-											<em class="amber">DigitalOcean would email a root password, so pick one</em>
-										</div>
-										<div>
-											<span>Your own sign-in</span>
-											<em class="ok">the admin user, SSH only through the Cloudflare tunnel</em>
-										</div>
-										<div>
-											<span>Password sign-in over SSH</span>
-											<em class="ok">always off in the first-boot file</em>
-										</div>
-										<div>
-											<span>Recovery Console password</span>
-											<em>the admin's, set from its hash; the password stays in NordPass</em>
-										</div>
-									</div>
-								</div>
-							}
-							@case ('network') {
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">Network</span></div>
-									<div class="do-tick on">
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Public IPv4 address</b>
-											<small>always: Cloudflare reaches the shop through it</small>
-										</span>
-									</div>
-									<div
-										class="do-tick"
-										role="checkbox"
-										tabindex="0"
-										[attr.aria-checked]="d.ipv6"
-										[class.on]="d.ipv6"
-										(click)="patch({ ipv6: !d.ipv6 })"
-										(keydown.enter)="patch({ ipv6: !d.ipv6 })"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Public IPv6 address</b>
-											<small>free · can also be turned on later</small>
-										</span>
-									</div>
-									<div class="do-tick on">
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Private address in the VPC</b>
-											<small>always on</small>
-										</span>
-									</div>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">Monitoring and agents</span></div>
-									<div
-										class="do-tick"
-										role="checkbox"
-										tabindex="0"
-										[attr.aria-checked]="d.monitoring"
-										[class.on]="d.monitoring"
-										(click)="patch({ monitoring: !d.monitoring })"
-										(keydown.enter)="patch({ monitoring: !d.monitoring })"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Metrics agent (improved monitoring)</b>
-											<small>free · memory, disk and load graphs and alerts</small>
-										</span>
-									</div>
-									<div
-										class="do-tick"
-										role="checkbox"
-										tabindex="0"
-										[attr.aria-checked]="d.agent"
-										[class.on]="d.agent"
-										(click)="patch({ agent: !d.agent })"
-										(keydown.enter)="patch({ agent: !d.agent })"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>Droplet console agent</b>
-											<small>lets DigitalOcean's web console open a shell</small>
-										</span>
-									</div>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph">
-										<span class="rc-label">First-boot file (startup script)</span>
-										<span class="do-api">user_data</span>
-									</div>
-									<div
-										class="do-tick"
-										role="checkbox"
-										tabindex="0"
-										[attr.aria-checked]="d.firstBoot"
-										[class.on]="d.firstBoot"
-										(click)="patch({ firstBoot: !d.firstBoot })"
-										(keydown.enter)="patch({ firstBoot: !d.firstBoot })"
-									>
-										<i aria-hidden="true"></i>
-										<span>
-											<b>docker/production/first-boot.yaml</b>
-											<small>
-												admin and deploy users, SSH on 127.0.0.1 only, Docker, cloudflared, UFW,
-												swap, patches
-											</small>
-										</span>
-										@if (!d.firstBoot) {
-											<em>a bare server: no deploy can reach it</em>
-										}
-									</div>
-									<p class="rc-note">
-										Its values (your keys, the admin's password hash, the tunnel's token) are filled
-										in on this Mac when you create; they never reach the browser.
-									</p>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">Applied right after creation</span></div>
-									<div class="rc-kv">
-										<div>
-											<span>Cloud Firewall</span>
-											<em class="ok">{{ d.names[0] }} · 443 from Cloudflare's ranges only</em>
-										</div>
-										<div>
-											<span>Project</span>
-											<em>{{ projectName() }}</em>
-										</div>
-										<div>
-											<span>DNS records at Cloudflare</span>
-											<em>{{ domains().join(', ') || 'none for this environment' }}</em>
-										</div>
-									</div>
-								</div>
-							}
-							@case ('finalize') {
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">Name and place</span></div>
-									<div class="rc-form">
-										<label>
-											How many
-											<span class="rc-msearch">
-												<input
-													type="number"
-													min="1"
-													max="10"
-													aria-label="How many droplets"
-													[value]="d.quantity"
-													(change)="setQuantity($any($event.target).value)"
-												/>
-											</span>
-										</label>
-										<label>
-											Name
-											<span class="rc-msearch">
-												<input
-													type="text"
-													aria-label="Droplet name"
-													[value]="d.names[0]"
-													(change)="setName($any($event.target).value)"
-												/>
-											</span>
-										</label>
-										@if (d.quantity > 1) {
-											<label>
-												All names
-												<span class="rc-mono">{{ d.names.join(', ') }}</span>
-											</label>
-										}
-										<label>
-											Tags
-											<span class="rc-msearch multi">
-												@for (t of d.tags; track t) {
-													<span class="rc-pill cy">
-														{{ t }}
-														<button
-															type="button"
-															class="rc-flag"
-															[attr.aria-label]="'Remove tag ' + t"
-															(click)="removeTag(t)"
-														>
-															✕
-														</button>
+										@if (chosenOs(); as g) {
+											<div
+												class="row"
+												style="flex-wrap: wrap"
+											>
+												@for (v of g.versions; track v.id) {
+													<span
+														role="radio"
+														tabindex="0"
+														[class]="isChosen(v) ? 'chipg c' : 'chipg m'"
+														[attr.aria-checked]="isChosen(v)"
+														(click)="pickImage(v)"
+														(keydown.enter)="pickImage(v)"
+													>
+														{{ v.name
+														}}{{ v.slug === planImage ? ' · our servers use this' : ''
+														}}{{
+															v.regions.length && !v.regions.includes(d.region)
+																? ' · not in ' + d.region
+																: ''
+														}}
 													</span>
 												}
-												<input
-													type="text"
-													placeholder="add a tag, Enter"
-													aria-label="Add a tag"
-													(keydown.enter)="addTag($any($event.target))"
-												/>
-											</span>
-										</label>
-									</div>
-									<span class="rc-label">Project</span>
-									<div class="rc-row">
-										@for (p of c.projects; track p.id) {
-											<div
-												class="do-radio"
-												role="radio"
-												tabindex="0"
-												[attr.aria-checked]="p.id === d.projectId"
-												[class.on]="p.id === d.projectId"
-												(click)="patch({ projectId: p.id })"
-												(keydown.enter)="patch({ projectId: p.id })"
-											>
-												<i aria-hidden="true"></i>
-												<span>
-													<b>{{ p.name }}</b>
-													<small>{{ p.isDefault ? 'the account default' : 'project' }}</small>
-												</span>
 											</div>
 										}
-									</div>
-									<p class="rc-note">
-										Tags are how the console and the metrics screens find a server, so a new droplet
-										appears everywhere by itself. Up to 10 droplets in one request.
-									</p>
-								</div>
-								<div class="rc-panel">
-									<div class="rc-ph"><span class="rc-label">Before you create</span></div>
-									<div class="rc-kv">
-										<div>
-											<span>Monthly cost</span>
-											<em class="amber">
-												{{ money(cost().total) }} (about {{ money(cost().hourly) }} an hour)
-											</em>
+									}
+									@case ('app') {
+										<div class="fld">
+											<label>Marketplace</label>
+											<input
+												class="in"
+												type="search"
+												placeholder="Search the Marketplace: Docker, WordPress, Node.js…"
+												aria-label="Search the Marketplace"
+												[value]="appSearch()"
+												(input)="appSearch.set($any($event.target).value)"
+											/>
 										</div>
-										<div>
-											<span>DNS records to add</span>
-											<em>{{ domains().join(', ') || 'none' }}</em>
-										</div>
-										<div>
-											<span>Written to the audit log</span>
-											<em class="ok">yes, with the full request</em>
-										</div>
-									</div>
-								</div>
-								@if (problems().length) {
-									<div class="rc-banner amber small">
-										<span class="rc-dot amber"></span>
-										<div>
-											<b>Not ready to create:</b>
-											@for (p of problems(); track p) {
-												<br />
-												{{ p }}
+										<div [style]="grid">
+											@for (i of apps(); track i.id) {
+												<button
+													type="button"
+													role="radio"
+													[rcPick]="isChosen(i)"
+													[attr.aria-checked]="isChosen(i)"
+													(click)="pickImage(i)"
+												>
+													<b style="font: 600 13.5px var(--f-body)">{{ i.name }}</b>
+													<span
+														class="mono m"
+														style="font-size: 11px"
+													>
+														{{ i.distribution }} · at least {{ i.minDiskGb }} GB disk
+													</span>
+												</button>
+											} @empty {
+												<div class="t m">No Marketplace image matches.</div>
 											}
+										</div>
+										<div
+											class="t m"
+											style="font-size: 13px"
+										>
+											{{ apps().length }} of {{ imagesOf('app').length }} shown; search narrows
+											the list.
+										</div>
+									}
+									@default {
+										<rc-k-blocks [blocks]="imageTable()" />
+									}
+								}
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Versions and the Marketplace are listed live, so a new Ubuntu appears by itself.
+								</div>
+							</rc-k-panel>
+						}
+						@case ('size') {
+							<rc-k-panel title="Choose a size GET /v2/sizes">
+								<span
+									class="tabsr"
+									role="tablist"
+									style="justify-self: start"
+								>
+									<span
+										class="on"
+										role="tab"
+										aria-selected="true"
+									>
+										Bundled plans
+									</span>
+									<span
+										role="tab"
+										tabindex="0"
+										(click)="go('v5')"
+										(keydown.enter)="go('v5')"
+									>
+										Build your own (sliders)
+									</span>
+								</span>
+								<div [style]="grid">
+									@for (g of cpuGroups; track g.key) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="g.key === cpuGroup()"
+											[attr.aria-checked]="g.key === cpuGroup()"
+											(click)="pickGroup(g.key)"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ g.label }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ g.note }}
+											</span>
+										</button>
+									}
+								</div>
+								@if (cpuGroup() !== 'gpu') {
+									<div class="fld">
+										<label>{{ cpuGroup() === 'shared' ? 'CPU option' : 'Kind' }}</label>
+									</div>
+									<div [style]="grid">
+										@for (f of groupFamilies(); track f) {
+											<button
+												type="button"
+												role="radio"
+												[rcPick]="f === d.sizeFamily"
+												[attr.aria-checked]="f === d.sizeFamily"
+												(click)="pickFamily(f)"
+											>
+												<b style="font: 600 13.5px var(--f-body)">{{ familyNames[f] }}</b>
+												<span
+													class="mono m"
+													style="font-size: 11px"
+												>
+													{{ familyCount(f) }} sizes in {{ d.region }}
+												</span>
+											</button>
+										}
+									</div>
+								}
+								<div [style]="grid">
+									@for (s of familySizes(); track s.slug) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="s.slug === d.size"
+											[off]="!offered(s)"
+											[attr.aria-checked]="s.slug === d.size"
+											(click)="pickSize(s)"
+										>
+											<b style="font: 600 13.5px var(--f-body)">
+												{{ money(s.priceMonthly) }}
+												<span class="m">/mo</span>
+											</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ gb(s.memoryMb) }} · {{ s.vcpus }} vCPU · {{ s.diskGb }} GB
+												{{ disk(s) }} · {{ s.transferTb }} TB transfer{{
+													offered(s) ? '' : ' · not in ' + d.region
+												}}
+											</span>
+											@if (s.slug === planSize()) {
+												<span
+													class="chipg v"
+													style="justify-self: start"
+												>
+													{{ d.environment }} plan
+												</span>
+											}
+										</button>
+									} @empty {
+										<div class="t m">DigitalOcean lists no sizes of this kind.</div>
+									}
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Prices, memory, disk and transfer per size, read live with the regions each is
+									offered in.
+								</div>
+							</rc-k-panel>
+						}
+						@case ('v5') {
+							<rc-k-panel title="Choose a size GET /v2/sizes">
+								<span
+									class="tabsr"
+									role="tablist"
+									style="justify-self: start"
+								>
+									<span
+										role="tab"
+										tabindex="0"
+										(click)="go('size')"
+										(keydown.enter)="go('size')"
+									>
+										Bundled plans
+									</span>
+									<span
+										class="on"
+										role="tab"
+										aria-selected="true"
+									>
+										Build your own (sliders)
+									</span>
+								</span>
+								<div [style]="grid">
+									@for (g of sliderGroups; track g.key) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="g.key === sliderGroup()"
+											[attr.aria-checked]="g.key === sliderGroup()"
+											(click)="sliderGroup.set(g.key)"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ g.label }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ g.note }}
+											</span>
+										</button>
+									}
+								</div>
+								@for (sl of sliders(); track sl.key) {
+									<div class="fld">
+										<label>{{ sl.label }} · {{ sl.text }} · up to {{ sl.max }}</label>
+										<div
+											role="slider"
+											tabindex="0"
+											style="padding: 8px 0; cursor: pointer; touch-action: none"
+											[attr.aria-label]="sl.label"
+											[attr.aria-valuemin]="0"
+											[attr.aria-valuemax]="sl.values.length - 1"
+											[attr.aria-valuenow]="sl.index"
+											[attr.aria-valuetext]="sl.text"
+											(pointerdown)="slide(sl.key, $event)"
+											(pointermove)="slideMove(sl.key, $event)"
+											(keydown)="slideKey(sl.key, $event)"
+										>
+											<div class="xmeter"><i [style.width.%]="sl.pct"></i></div>
 										</div>
 									</div>
 								}
-							}
-						}
-						<div class="rc-row between do-nav">
-							<button
-								type="button"
-								class="rc-btn ghost"
-								(click)="back()"
-							>
-								{{ stepIndex() === 0 ? 'Cancel' : '‹ Back' }}
-							</button>
-							@if (stepIndex() < steps.length - 1) {
-								<button
-									type="button"
-									class="rc-btn primary"
-									(click)="next()"
-								>
-									Next: {{ nextLabel() }} ›
-								</button>
-							} @else {
-								<button
-									type="button"
-									class="rc-btn"
-									[class.primary]="d.environment !== 'production'"
-									[class.danger]="d.environment === 'production'"
-									[disabled]="problems().length > 0"
-									(click)="go('confirm')"
-								>
-									<span
-										class="lock"
-										aria-hidden="true"
-									></span>
-									Create {{ d.environment }} droplet
-								</button>
-							}
-						</div>
-					</div>
-					<div class="rc-panel do-sum">
-						<div class="rc-ph"><span class="rc-label">Your droplet</span></div>
-						<div class="rc-kv">
-							@for (row of summary(); track row[0]) {
-								<div>
-									<span>{{ row[0] }}</span>
-									<em [class]="row[2]">{{ row[1] }}</em>
+								@if (sliderPick(); as s) {
+									<div [style]="grid">
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="s.slug === d.size"
+											[attr.aria-checked]="s.slug === d.size"
+											(click)="pickSize(s)"
+										>
+											<b style="font: 600 13.5px var(--f-body)">
+												{{ money(s.priceMonthly) }}
+												<span class="m">/mo</span>
+											</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ s.slug }} · {{ gb(s.memoryMb) }} · {{ s.vcpus }} vCPU ·
+												{{ s.diskGb }} GB {{ disk(s) }}
+											</span>
+										</button>
+									</div>
+								} @else {
+									<div class="t ta">
+										No size in {{ d.region }} has that much of everything. Move a slider down.
+									</div>
+								}
+								<div class="t ta">
+									Only in datacenters that offer it ({{ sliderSizes().length }} combinations in
+									{{ d.region }}), and a droplet cannot move between this and a bundled plan later.
+									The console names it by its size code, the same way the API does.
 								</div>
+							</rc-k-panel>
+						}
+						@case ('storage') {
+							<rc-k-panel title="Extra storage POST /v2/volumes · then volumes: [id]">
+								<div [style]="grid">
+									<button
+										type="button"
+										role="checkbox"
+										[rcPick]="d.volumeGb > 0"
+										[attr.aria-checked]="d.volumeGb > 0"
+										(click)="patch({ volumeGb: d.volumeGb > 0 ? 0 : 100 })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">Add a block storage volume</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											{{ money(volumePrice) }} per GB a month
+										</span>
+										<span
+											style="justify-self: start"
+											[class]="d.volumeGb > 0 ? 'chipg c' : 'chipg m'"
+										>
+											{{
+												d.volumeGb > 0
+													? '● on'
+													: 'not needed: the shop’s data fits the droplet’s disk'
+											}}
+										</span>
+									</button>
+								</div>
+								<div class="fld">
+									<label>Size, GB</label>
+									<input
+										class="in"
+										type="number"
+										min="1"
+										max="16384"
+										aria-label="Volume size in GB"
+										[disabled]="d.volumeGb === 0"
+										[value]="d.volumeGb || 100"
+										(change)="setVolume($any($event.target).value)"
+									/>
+								</div>
+								<div class="fld">
+									<label>Name</label>
+									<div class="in">
+										{{ d.names[0] }}-data · {{ money(d.volumeGb * volumePrice) }}/mo
+									</div>
+								</div>
+								<div [style]="grid">
+									@for (f of volumeFormats; track f.key) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="f.key === d.volumeFormat"
+											[off]="d.volumeGb === 0"
+											[attr.aria-checked]="f.key === d.volumeFormat"
+											(click)="patch({ volumeFormat: f.key })"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ f.label }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ f.note }}
+											</span>
+										</button>
+									}
+								</div>
+							</rc-k-panel>
+							<rc-k-panel title="DigitalOcean backups backups + backup_policy">
+								<div [style]="grid">
+									@for (b of backupPlans(); track b.key) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="b.key === d.backups"
+											[attr.aria-checked]="b.key === d.backups"
+											(click)="patch({ backups: b.key })"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ b.label }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ b.note }}
+											</span>
+										</button>
+									}
+								</div>
+								@if (d.backups === 'weekly') {
+									<div class="fld"><label>Day</label></div>
+									<div
+										class="row"
+										style="flex-wrap: wrap"
+									>
+										@for (w of weekdays; track w) {
+											<span
+												role="radio"
+												tabindex="0"
+												[class]="w === d.backupWeekday ? 'chipg c' : 'chipg m'"
+												[attr.aria-checked]="w === d.backupWeekday"
+												(click)="patch({ backupWeekday: w })"
+												(keydown.enter)="patch({ backupWeekday: w })"
+											>
+												{{ w }}
+											</span>
+										}
+									</div>
+								}
+								@if (d.backups !== 'off') {
+									<div class="fld"><label>Window starts (4 hours, UTC · IST)</label></div>
+									<div
+										class="row"
+										style="flex-wrap: wrap"
+									>
+										@for (h of hours; track h) {
+											<span
+												role="radio"
+												tabindex="0"
+												[class]="h === d.backupHour ? 'chipg c' : 'chipg m'"
+												[attr.aria-checked]="h === d.backupHour"
+												(click)="patch({ backupHour: h })"
+												(keydown.enter)="patch({ backupHour: h })"
+											>
+												{{ h.toString().padStart(2, '0') }}:00 · {{ ist(h) }}
+											</span>
+										}
+									</div>
+								}
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									The shop's own nightly database backup to Spaces runs whatever is chosen here; these
+									are whole-disk copies on top.
+								</div>
+							</rc-k-panel>
+						}
+						@case ('auth') {
+							<rc-k-panel title="SSH keys on this DigitalOcean account GET /v2/account/keys">
+								<div [style]="grid">
+									@for (k of c.sshKeys; track k.id) {
+										<button
+											type="button"
+											role="checkbox"
+											[rcPick]="d.sshKeyIds.includes(k.id)"
+											[attr.aria-checked]="d.sshKeyIds.includes(k.id)"
+											(click)="toggleKey(k.id)"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ k.name }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ k.fingerprint }}
+											</span>
+										</button>
+									} @empty {
+										<div class="t m">No SSH keys on this DigitalOcean account yet.</div>
+									}
+								</div>
+							</rc-k-panel>
+							<rc-k-blocks [blocks]="authFacts" />
+						}
+						@case ('network') {
+							<rc-k-panel title="Network">
+								<div [style]="grid">
+									<button
+										type="button"
+										role="checkbox"
+										aria-checked="true"
+										aria-disabled="true"
+										[rcPick]="true"
+									>
+										<b style="font: 600 13.5px var(--f-body)">Public IPv4 address</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											always: Cloudflare reaches the shop through it
+										</span>
+									</button>
+									<button
+										type="button"
+										role="checkbox"
+										[rcPick]="d.ipv6"
+										[attr.aria-checked]="d.ipv6"
+										(click)="patch({ ipv6: !d.ipv6 })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">Public IPv6 address</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											free · can also be turned on later
+										</span>
+									</button>
+									<button
+										type="button"
+										role="checkbox"
+										aria-checked="true"
+										aria-disabled="true"
+										[rcPick]="true"
+									>
+										<b style="font: 600 13.5px var(--f-body)">Private address in the VPC</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											always on
+										</span>
+									</button>
+								</div>
+							</rc-k-panel>
+							<rc-k-panel title="Monitoring and agents">
+								<div [style]="grid">
+									<button
+										type="button"
+										role="checkbox"
+										[rcPick]="d.monitoring"
+										[attr.aria-checked]="d.monitoring"
+										(click)="patch({ monitoring: !d.monitoring })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">
+											Metrics agent (improved monitoring)
+										</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											free · memory, disk and load graphs and alerts
+										</span>
+									</button>
+									<button
+										type="button"
+										role="checkbox"
+										[rcPick]="d.agent"
+										[attr.aria-checked]="d.agent"
+										(click)="patch({ agent: !d.agent })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">Droplet console agent</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											lets DigitalOcean's web console open a shell
+										</span>
+									</button>
+								</div>
+							</rc-k-panel>
+							<rc-k-panel title="First-boot file (startup script) user_data">
+								<div [style]="grid">
+									<button
+										type="button"
+										role="checkbox"
+										[rcPick]="d.firstBoot"
+										[attr.aria-checked]="d.firstBoot"
+										(click)="patch({ firstBoot: !d.firstBoot })"
+									>
+										<b style="font: 600 13.5px var(--f-body)">docker/production/first-boot.yaml</b>
+										<span
+											class="mono m"
+											style="font-size: 11px"
+										>
+											admin and deploy users, SSH on 127.0.0.1 only, Docker, cloudflared, UFW,
+											swap, patches
+										</span>
+										@if (!d.firstBoot) {
+											<span
+												class="chipg a"
+												style="justify-self: start"
+											>
+												● a bare server: no deploy can reach it
+											</span>
+										}
+									</button>
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Its values (your keys, the admin's password hash, the tunnel's token) are filled in
+									on this Mac when you create; they never reach the browser.
+								</div>
+							</rc-k-panel>
+							<rc-k-blocks [blocks]="afterCreate()" />
+						}
+						@case ('finalize') {
+							<rc-k-panel title="Name and place">
+								<div class="fld">
+									<label>How many</label>
+									<input
+										class="in"
+										type="number"
+										min="1"
+										max="10"
+										aria-label="How many droplets"
+										[value]="d.quantity"
+										(change)="setQuantity($any($event.target).value)"
+									/>
+								</div>
+								<div class="fld">
+									<label>Name</label>
+									<input
+										class="in"
+										type="text"
+										aria-label="Droplet name"
+										[value]="d.names[0]"
+										(change)="setName($any($event.target).value)"
+									/>
+								</div>
+								@if (d.quantity > 1) {
+									<div class="fld">
+										<label>All names</label>
+										<div class="in">{{ d.names.join(', ') }}</div>
+									</div>
+								}
+								<div class="fld">
+									<label>Tags</label>
+									@if (d.tags.length) {
+										<div
+											class="row"
+											style="flex-wrap: wrap"
+										>
+											@for (t of d.tags; track t) {
+												<span
+													class="chipg c"
+													role="button"
+													tabindex="0"
+													[attr.aria-label]="'Remove tag ' + t"
+													(click)="removeTag(t)"
+													(keydown.enter)="removeTag(t)"
+												>
+													{{ t }} ✕
+												</span>
+											}
+										</div>
+									}
+									<input
+										class="in"
+										type="text"
+										placeholder="add a tag, Enter"
+										aria-label="Add a tag"
+										(keydown.enter)="addTag($any($event.target))"
+									/>
+								</div>
+								<div class="fld"><label>Project</label></div>
+								<div [style]="grid">
+									@for (p of c.projects; track p.id) {
+										<button
+											type="button"
+											role="radio"
+											[rcPick]="p.id === d.projectId"
+											[attr.aria-checked]="p.id === d.projectId"
+											(click)="patch({ projectId: p.id })"
+										>
+											<b style="font: 600 13.5px var(--f-body)">{{ p.name }}</b>
+											<span
+												class="mono m"
+												style="font-size: 11px"
+											>
+												{{ p.isDefault ? 'the account default' : 'project' }}
+											</span>
+										</button>
+									}
+								</div>
+								<div
+									class="t m"
+									style="font-size: 13px"
+								>
+									Tags are how the console and the metrics screens find a server, so a new droplet
+									appears everywhere by itself. Up to 10 droplets in one request.
+								</div>
+							</rc-k-panel>
+							<rc-k-blocks [blocks]="beforeCreate()" />
+						}
+					}
+					@if (pairSummary()) {
+						<ng-container [ngTemplateOutlet]="yourDroplet" />
+					}
+				</div>
+				@if (!pairSummary()) {
+					<ng-container [ngTemplateOutlet]="yourDroplet" />
+				}
+				<div
+					class="row"
+					style="justify-content: space-between; flex-wrap: wrap"
+				>
+					<button
+						type="button"
+						class="btn"
+						(click)="back()"
+					>
+						{{ stepIndex() === 0 ? 'Cancel' : '‹ Back' }}
+					</button>
+					@if (stepIndex() < steps.length - 1) {
+						<button
+							type="button"
+							class="btn p"
+							(click)="next()"
+						>
+							Next: {{ nextLabel() }} ›
+						</button>
+					} @else {
+						<button
+							type="button"
+							[class]="d.environment === 'production' ? 'btn d' : 'btn p'"
+							[disabled]="problems().length > 0"
+							(click)="go('confirm')"
+						>
+							Create {{ d.environment }} droplet
+						</button>
+					}
+				</div>
+				<ng-template #yourDroplet>
+					<rc-k-panel title="Your droplet">
+						<span
+							k-ch
+							class="chipg v"
+						>
+							{{ money(cost().total) }}/mo
+						</span>
+						<dl
+							class="xkv"
+							style="font-size: 12.5px; gap: 8px 16px"
+						>
+							@for (row of summary(); track row[0]) {
+								<dt>{{ row[0] }}</dt>
+								<dd [class]="summaryTone(row[2])">{{ row[1] }}</dd>
 							}
-						</div>
-						<div class="do-cost">
-							<b>{{ money(cost().total) }}</b>
-							<span>a month · about {{ money(cost().hourly) }} an hour</span>
-						</div>
-						<details class="do-curl">
-							<summary>The request the console will send</summary>
-							<pre class="rc-mono">
-POST https://api.digitalocean.com/v2/droplets
-{{ requestText() }}</pre>
-						</details>
-						<p class="rc-note">
+						</dl>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
 							Prices and lists are read live from DigitalOcean each time you open this, so new sizes,
 							regions and OS versions appear by themselves.
-						</p>
-					</div>
-				</div>
+						</div>
+						<details>
+							<summary
+								class="t m"
+								style="font-size: 13px; cursor: pointer"
+							>
+								The request the console will send · about {{ money(cost().hourly) }} an hour
+							</summary>
+							<div
+								class="xlog"
+								style="max-height: 320px; white-space: pre; overflow: auto; -webkit-mask-image: none; mask-image: none"
+							>
+								<div style="white-space: pre">
+									POST https://api.digitalocean.com/v2/droplets {{ requestText() }}
+								</div>
+							</div>
+						</details>
+					</rc-k-panel>
+				</ng-template>
 				@if (step() === 'confirm') {
-					<div
-						class="rc-modal-back"
-						(keydown.escape)="go('finalize')"
+					<rc-k-dialog
+						[title]="'Create ' + d.names[0]"
+						(closed)="go('finalize')"
 					>
 						<form
-							class="rc-modal"
-							role="dialog"
-							[attr.aria-label]="'Create ' + d.names[0]"
+							style="display: contents"
 							(submit)="$event.preventDefault(); create()"
 						>
-							<h3 class="rc-h">Create {{ d.names[0] }}</h3>
-							<p class="rc-p">
+							<div class="t">
 								A new {{ d.environment }} server, billed at
 								<b>{{ money(cost().total) }} a month</b>
 								from now.
@@ -1136,117 +1057,111 @@ POST https://api.digitalocean.com/v2/droplets
 								} @else {
 									It is billed by the hour and stops costing when you destroy it.
 								}
-							</p>
-							<div class="rc-form">
-								<label>
-									Type {{ d.environment }}
-									<span class="rc-msearch">
-										<input
-											type="text"
-											autocomplete="off"
-											[attr.aria-label]="'Type ' + d.environment + ' to confirm'"
-											[value]="typed()"
-											(input)="typed.set($any($event.target).value)"
-										/>
-									</span>
-								</label>
-								<label>
-									Admin password
-									<span class="rc-msearch">
-										<input
-											type="password"
-											autocomplete="new-password"
-											aria-label="Admin password for the Recovery Console"
-											(input)="password.set($any($event.target).value)"
-										/>
-									</span>
-								</label>
-								<label>
-									Once more
-									<span class="rc-msearch">
-										<input
-											type="password"
-											autocomplete="new-password"
-											aria-label="Admin password again"
-											(input)="password2.set($any($event.target).value)"
-										/>
-									</span>
-								</label>
-								<label>
-									May sign in over SSH
-									<span class="rc-msearch multi">
+							</div>
+							<div class="fld">
+								<label>Type {{ d.environment }}</label>
+								<input
+									class="in"
+									type="text"
+									autocomplete="off"
+									[attr.aria-label]="'Type ' + d.environment + ' to confirm'"
+									[value]="typed()"
+									(input)="typed.set($any($event.target).value)"
+								/>
+							</div>
+							<div class="fld">
+								<label>Admin password</label>
+								<input
+									class="in"
+									type="password"
+									autocomplete="new-password"
+									aria-label="Admin password for the Recovery Console"
+									(input)="password.set($any($event.target).value)"
+								/>
+							</div>
+							<div class="fld">
+								<label>Once more</label>
+								<input
+									class="in"
+									type="password"
+									autocomplete="new-password"
+									aria-label="Admin password again"
+									(input)="password2.set($any($event.target).value)"
+								/>
+							</div>
+							<div class="fld">
+								<label>May sign in over SSH</label>
+								@if (emails().length) {
+									<div
+										class="row"
+										style="flex-wrap: wrap"
+									>
 										@for (e of emails(); track e) {
-											<span class="rc-pill cy">
-												{{ e }}
-												<button
-													type="button"
-													class="rc-flag"
-													[attr.aria-label]="'Remove ' + e"
-													(click)="removeEmail(e)"
-												>
-													✕
-												</button>
+											<span
+												class="chipg c"
+												role="button"
+												tabindex="0"
+												[attr.aria-label]="'Remove ' + e"
+												(click)="removeEmail(e)"
+												(keydown.enter)="removeEmail(e)"
+											>
+												{{ e }} ✕
 											</span>
 										}
-										<input
-											type="email"
-											placeholder="an email, Enter"
-											aria-label="Add a person who may sign in over SSH"
-											(keydown.enter)="$event.preventDefault(); addEmail($any($event.target))"
-											(blur)="addEmail($any($event.target))"
-										/>
-									</span>
-								</label>
-								<label>
-									PIN
-									<rc-pin-boxes
-										label="Console PIN to create"
-										[autofocus]="false"
-										[disabled]="busy()"
-										(changed)="pin.set($event)"
-									/>
-								</label>
+									</div>
+								}
+								<input
+									class="in"
+									type="email"
+									placeholder="an email, Enter"
+									aria-label="Add a person who may sign in over SSH"
+									(keydown.enter)="$event.preventDefault(); addEmail($any($event.target))"
+									(blur)="addEmail($any($event.target))"
+								/>
 							</div>
-							<p class="rc-note">
+							<div class="fld">
+								<label>PIN</label>
+								<rc-pin-boxes
+									label="Console PIN to create"
+									[autofocus]="false"
+									[disabled]="busy()"
+									(changed)="pin.set($event)"
+								/>
+								@if (confirmProblem(); as why) {
+									<span class="err">{{ why }}</span>
+								}
+								@if (message(); as m) {
+									<span class="err">{{ m }}</span>
+								}
+							</div>
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
 								The admin password opens the Recovery Console when the network is down. It is hashed on
 								this Mac into the first-boot file and never kept: save it in NordPass first.
-							</p>
-							@if (confirmProblem(); as why) {
-								<div class="rc-banner amber small">
-									<span class="rc-dot amber"></span>
-									<div>{{ why }}</div>
-								</div>
-							}
-							@if (message(); as m) {
-								<div class="rc-banner red small">
-									<span class="rc-dot red"></span>
-									<div>{{ m }}</div>
-								</div>
-							}
-							<div class="rc-row end">
+							</div>
+							<div
+								class="row"
+								style="justify-content: flex-end"
+							>
 								<button
 									type="button"
-									class="rc-btn ghost"
+									class="btn"
 									(click)="go('finalize')"
 								>
 									Cancel
 								</button>
 								<button
 									type="submit"
-									class="rc-btn"
-									[class.primary]="!isProduction()"
-									[class.danger]="isProduction()"
+									[class]="isProduction() ? 'btn d' : 'btn p'"
 									[disabled]="!!confirmProblem() || busy()"
 								>
-									<span
-										class="lock"
-										aria-hidden="true"
-									></span>
 									{{ busy() ? 'Starting…' : 'Create and pay' }}
 								</button>
 							</div>
 						</form>
-					</div>
+					</rc-k-dialog>
 				}
 			}
 		</rc-vendor-state>
@@ -1660,6 +1575,102 @@ export class DoCreateScreen {
 		}
 	}
 
+	protected readonly vp = inject(Viewport);
+	/** A step with one card pairs it with the summary, two cards to a row (as the approved size step). */
+	protected readonly pairSummary = computed(() => ['image', 'size', 'v5'].includes(this.stepKey()));
+	/** The picker cards' grid, as on the approved create steps. */
+	protected readonly grid = PICK_GRID;
+	/** A summary value's colour in the kit: chosen (cyan), fine (green), to check (amber), not yet (muted). */
+	protected summaryTone(word: string): string {
+		return ({ cy: 'tc', ok: 'tg', amber: 'ta', muted: 'm' } as Record<string, string>)[word] ?? '';
+	}
+	/** Snapshots, backups and your own images: a table of them, the chosen one lit. */
+	protected readonly imageTable = computed<KitBlock[]>(() => {
+		const kind = this.imageTab();
+		const backup = kind === 'backup';
+		return [
+			{
+				k: 'card',
+				title: `${this.imageKindNames[kind]} · ${this.imagesOf(kind).length}`,
+				items: [
+					{
+						k: 'table',
+						head: ['Name', ...(backup ? ['Droplet'] : []), 'Made', 'Size', 'Smallest disk', 'Regions'],
+						empty: 'None on this account.',
+						rows: this.imagesOf(kind).map((i) => ({
+							id: String(i.id),
+							sel: this.isChosen(i),
+							cells: [
+								{ t: i.name, pill: this.isChosen(i) ? ('c' as const) : undefined },
+								...(backup ? [{ t: i.of ?? '—' }] : []),
+								{ t: when(i.createdAt) },
+								{ t: i.sizeGb === null ? '—' : `${i.sizeGb} GB` },
+								{ t: `${i.minDiskGb} GB` },
+								{ t: i.regions.join(', ') || '—' },
+							],
+						})),
+						open: (row) => {
+							const i = this.imagesOf(kind).find((x) => String(x.id) === row.id);
+							if (i) this.pickImage(i);
+						},
+					},
+				],
+			},
+		];
+	});
+	protected readonly authFacts: KitBlock[] = [
+		{
+			k: 'card',
+			title: 'What happens to each choice',
+			items: [
+				{
+					k: 'kv',
+					pairs: [
+						['Keys picked here', 'go on root, which the first-boot file locks: no root sign-in'],
+						['No key at all', 'DigitalOcean would email a root password, so pick one'],
+						['Your own sign-in', 'the admin user, SSH only through the Cloudflare tunnel'],
+						['Password sign-in over SSH', 'always off in the first-boot file'],
+						['Recovery Console password', "the admin's, set from its hash; the password stays in NordPass"],
+					],
+				},
+			],
+		},
+	];
+	protected readonly afterCreate = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: 'Applied right after creation',
+			items: [
+				{
+					k: 'kv',
+					pairs: [
+						['Cloud Firewall', `${this.draft().names[0]} · 443 from Cloudflare's ranges only`],
+						['Project', this.projectName()],
+						['DNS records at Cloudflare', this.domains().join(', ') || 'none for this environment'],
+					],
+				},
+			],
+		},
+	]);
+	protected readonly beforeCreate = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: 'Before you create',
+			items: [
+				{
+					k: 'kv',
+					pairs: [
+						['Monthly cost', `${money(this.cost().total)} (about ${money(this.cost().hourly)} an hour)`],
+						['DNS records to add', this.domains().join(', ') || 'none'],
+						['Written to the audit log', 'yes, with the full request'],
+					],
+				},
+			],
+		},
+		...(this.problems().length
+			? [{ k: 'banner' as const, tone: 'a' as const, t: `Not ready to create: ${this.problems().join(' ')}` }]
+			: []),
+	]);
 	protected readonly problems = computed(() => {
 		const c = this.catalog();
 		return c ? draftProblems(this.draft(), c) : [];

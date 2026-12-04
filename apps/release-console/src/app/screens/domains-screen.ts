@@ -5,7 +5,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Once a week while open, and at once on opening (owner, 21 Nov). */
@@ -26,91 +27,17 @@ export function daysLeft(iso: string | null, now = Date.now()): number | null {
  */
 @Component({
 	selector: 'rc-domains-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@for (slot of slots(); track slot) {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-icon name="tabler/certificate" />
-						Certificates · {{ readAt() }}
-					</span>
-					<button
-						type="button"
-						class="rc-btn ghost"
-						[disabled]="view.isFetching()"
-						(click)="view.refetch()"
-					>
-						Check again
-					</button>
-				</div>
-				@if (answer(); as a) {
-					@if (a.state === 'ok') {
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>Hosts</th>
-										<th>Edge certificate</th>
-										<th>Expires</th>
-										<th>Environment</th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (c of a.data.certificates; track $index) {
-										<tr>
-											<td class="rc-mono">{{ c.hosts.join(', ') }}</td>
-											<td>{{ c.issuer || '—' }} · {{ c.status }}</td>
-											<td [class.amber]="soon(c.expiresOn)">{{ when(c.expiresOn) }}</td>
-											<td>{{ envOf(c.hosts) }}</td>
-										</tr>
-									} @empty {
-										<tr><td colspan="4">No edge certificate in this zone.</td></tr>
-									}
-								</tbody>
-							</table>
-						</div>
-						<span class="rc-label">Each server domain, checked directly</span>
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>Domain</th>
-										<th>Environment</th>
-										<th>Answers</th>
-										<th>Expires</th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (h of a.data.hosts; track h.host) {
-										<tr>
-											<td class="rc-mono">{{ h.host }}</td>
-											<td>{{ h.environment }}</td>
-											<td
-												[class.ok]="h.ok"
-												[class.red]="!h.ok"
-											>
-												{{ h.ok ? h.issuer : h.error }}
-											</td>
-											<td [class.amber]="soon(h.expiresOn)">{{ when(h.expiresOn) }}</td>
-										</tr>
-									} @empty {
-										<tr><td colspan="4">No environment runs on a server yet.</td></tr>
-									}
-								</tbody>
-							</table>
-						</div>
-					} @else {
-						<p class="rc-note">{{ a.message }}</p>
-					}
-				} @else {
-					<rc-loading what="Reading Cloudflare and the domains…" />
-				}
-			</div>
-		} @empty {
-			<p class="rc-note">This repository has no Cloudflare edge platform.</p>
+		@if (slots().length && !answer()) {
+			<rc-loading what="Reading Cloudflare and the domains…" />
 		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class DomainsScreen {
@@ -147,4 +74,65 @@ export class DomainsScreen {
 			? '—'
 			: `${new Date(iso as string).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} · ${d} days`;
 	}
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => '');
+	}
+	protected readonly icon = 'tabler/certificate';
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		if (!this.slots().length)
+			return [{ k: 'card', title: '', empty: { title: 'This repository has no Cloudflare edge platform.' } }];
+		const a = this.answer();
+		if (!a) return [];
+		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		return [
+			{
+				k: 'card',
+				title: `Certificates · ${this.readAt()}`,
+				icon: 'tabler/certificate',
+				items: [
+					{
+						k: 'table',
+						head: ['Hosts', 'Edge certificate', 'Expires', 'Environment'],
+						empty: 'No edge certificate in this zone.',
+						rows: a.data.certificates.map((c, i) => ({
+							id: String(i),
+							cells: [
+								{ t: c.hosts.join(', ') },
+								{ t: `${c.issuer || '—'} · ${c.status}` },
+								{
+									t: this.when(c.expiresOn),
+									pill: this.soon(c.expiresOn) ? ('a' as const) : undefined,
+								},
+								{ t: this.envOf(c.hosts) },
+							],
+						})),
+					},
+					{ k: 'note', t: 'Each server domain, checked directly' },
+					{
+						k: 'table',
+						head: ['Domain', 'Environment', 'Answers', 'Expires'],
+						empty: 'No environment runs on a server yet.',
+						rows: a.data.hosts.map((h) => ({
+							id: h.host,
+							cells: [
+								{ t: h.host },
+								{ t: h.environment },
+								{ t: h.ok ? h.issuer : h.error, pill: h.ok ? ('g' as const) : ('r' as const) },
+								{
+									t: this.when(h.expiresOn),
+									pill: this.soon(h.expiresOn) ? ('a' as const) : undefined,
+								},
+							],
+						})),
+					},
+				],
+			},
+		];
+	});
 }

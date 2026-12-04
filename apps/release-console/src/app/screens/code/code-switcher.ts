@@ -5,51 +5,49 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { CodeChange } from './code-change';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
-import { Icon } from '../../shared/icons';
+import { KitIconDirective } from '../../kit/ic';
 
 import type { CodeDone } from '@saha-textile/release-console-contracts';
 
 /**
  * The branch and tag switcher (brief 7Hu1SuB3A8qiJzeDwvFZLR, C2), as GitHub's: a search, Branches and Tags, the
- * default branch and rules marked, "View all", and "Create branch" for a name no branch has. Drawn with the
- * console's search list (rc-msearch, rc-mres, rc-mrow) and its tab strip.
+ * default branch and rules marked, "View all", and "Create branch" for a name no branch has. The button is the kit's;
+ * the list is the kit's palette (D2.7) with its segmented switch for Branches and Tags.
  */
 @Component({
 	selector: 'rc-code-switcher',
-	imports: [Icon, CodeChange],
+	imports: [KitIconDirective, CodeChange],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:click)': 'outside($event)' },
+	host: { style: 'display: contents', '(document:click)': 'outside($event)' },
 	template: `
-		<span class="rc-msearch">
-			<button
-				type="button"
-				class="rc-chip on"
-				aria-haspopup="listbox"
-				[attr.aria-expanded]="open()"
-				[attr.aria-label]="'Switch branches or tags: ' + current()"
-				(click)="toggle()"
+		<button
+			type="button"
+			class="btn"
+			aria-haspopup="listbox"
+			[attr.aria-expanded]="open()"
+			[attr.aria-label]="'Switch branches or tags: ' + current()"
+			(click)="toggle()"
+		>
+			<i
+				class="ic s"
+				[rcIc]="isTag() ? 'tabler/tag' : 'tabler/git-branch'"
+			></i>
+			{{ current() }} ▾
+		</button>
+		@if (open()) {
+			<div
+				class="xov"
+				(click)="open.set(false)"
 			>
-				<rc-icon [name]="isTag() ? 'tabler/tag' : 'tabler/git-branch'" />
-				{{ current() }} ▾
-			</button>
-			@if (open()) {
 				<div
-					class="rc-mres"
+					class="xpal"
 					role="dialog"
+					aria-modal="true"
 					aria-label="Switch branches or tags"
+					(click)="$event.stopPropagation()"
 				>
-					<div class="rc-row between rc-ph">
-						<span class="rc-label">Switch branches or tags</span>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							aria-label="Close"
-							(click)="open.set(false)"
-						>
-							✕
-						</button>
-					</div>
-					<div class="rc-msearch">
+					<div class="in">
+						<span class="tc">›</span>
 						<input
 							#box
 							type="search"
@@ -61,82 +59,113 @@ import type { CodeDone } from '@saha-textile/release-console-contracts';
 							(input)="query.set($any($event.target).value)"
 							(keydown)="key($event)"
 						/>
+						<kbd>esc</kbd>
 					</div>
-					<div
-						class="rc-tabs"
-						role="tablist"
-					>
-						@for (t of kinds; track t.key) {
-							<span
-								role="tab"
-								tabindex="0"
-								[class.on]="tab() === t.key"
-								[attr.aria-selected]="tab() === t.key"
-								(click)="tab.set(t.key)"
-								(keydown.enter)="tab.set(t.key)"
-							>
-								{{ t.label }}
-							</span>
-						}
+					<div style="padding: 8px 16px 4px">
+						<span
+							class="xseg js"
+							role="tablist"
+						>
+							@for (t of kinds; track t.key) {
+								<span
+									role="tab"
+									tabindex="0"
+									[class.on]="tab() === t.key"
+									[attr.aria-selected]="tab() === t.key"
+									(click)="tab.set(t.key)"
+									(keydown.enter)="tab.set(t.key)"
+								>
+									{{ t.label }}
+								</span>
+							}
+						</span>
 					</div>
 					@if (q.isPending()) {
-						<div class="rc-mnone">Reading branches and tags…</div>
+						<div class="grp">Reading branches and tags…</div>
 					} @else if (refs(); as r) {
 						@for (name of hits(); track name; let i = $index) {
-							<button
-								type="button"
-								class="rc-mrow"
+							<div
+								class="it"
 								role="option"
 								[class.on]="i === active()"
 								[attr.aria-selected]="name === current()"
 								(click)="pick(name)"
+								(mouseenter)="active.set(i)"
 							>
-								<b>
-									{{ name === current() ? '✓' : '' }}
-									<rc-icon [name]="tab() === 'tags' ? 'tabler/tag' : 'tabler/git-branch'" />
+								<i
+									class="ic s"
+									[rcIc]="tab() === 'tags' ? 'tabler/tag' : 'tabler/git-branch'"
+								></i>
+								<span>
 									{{ name }}
-								</b>
-								<span>{{ where(name) }}</span>
-							</button>
+									@if (where(name); as w) {
+										<span class="tm">&ngsp;· {{ w }}</span>
+									}
+								</span>
+								<kbd>{{ name === current() ? '✓' : '↵' }}</kbd>
+							</div>
 						} @empty {
 							@if (tab() === 'branches' && query().trim() && canCreate()) {
-								<div class="rc-mnone">No branch is called {{ query().trim() }}.</div>
-								<button
-									type="button"
-									class="rc-mrow on"
+								<div class="grp">No branch is called {{ query().trim() }}.</div>
+								<div
+									class="it on"
+									role="option"
+									tabindex="0"
 									(click)="creating.set(query().trim())"
+									(keydown.enter)="creating.set(query().trim())"
 								>
-									<b>
-										<rc-icon name="tabler/git-branch" />
+									<i
+										class="ic s"
+										rcIc="tabler/git-branch"
+									></i>
+									<span>
 										Create branch {{ query().trim() }}
-									</b>
-									<span>from {{ current() }} · asks for your PIN</span>
-								</button>
+										<span class="tm">&ngsp;· from {{ current() }} · asks for your PIN</span>
+									</span>
+									<kbd>↵</kbd>
+								</div>
 							} @else {
-								<div class="rc-mnone">
-									{{
-										tab() === 'tags'
-											? r.tags.length
-												? 'No tag matches.'
-												: 'No tags yet. Tags appear here once a release or a deploy makes one.'
-											: 'No branch matches.'
-									}}
+								<div class="it">
+									<span></span>
+									<span class="m">
+										{{
+											tab() === 'tags'
+												? r.tags.length
+													? 'No tag matches.'
+													: 'No tags yet. Tags appear here once a release or a deploy makes one.'
+												: 'No branch matches.'
+										}}
+									</span>
+									<span></span>
 								</div>
 							}
 						}
-						<button
-							type="button"
-							class="rc-mrow"
+						<div
+							class="it"
+							role="link"
+							tabindex="0"
 							(click)="viewAll.emit(tab()); open.set(false)"
+							(keydown.enter)="viewAll.emit(tab()); open.set(false)"
 						>
-							<b>View all {{ tab() === 'tags' ? 'tags' : r.branches.length + ' branches' }}</b>
-						</button>
+							<i
+								class="ic s"
+								rcIc="tabler/list"
+							></i>
+							<span>View all {{ tab() === 'tags' ? 'tags' : r.branches.length + ' branches' }}</span>
+							<kbd>›</kbd>
+						</div>
 					} @else {
-						<div class="rc-mnone">{{ refsError() }}</div>
+						<div class="grp">{{ refsError() }}</div>
 					}
+					<div
+						class="grp"
+						style="padding-bottom: 10px; text-transform: none; letter-spacing: 0"
+					>
+						↑ ↓ to move · ↵ to switch · esc to close
+					</div>
 				</div>
-			}
-		</span>
+			</div>
+		}
 		@if (creating(); as name) {
 			<rc-code-change
 				title="Create a branch"
@@ -145,11 +174,11 @@ import type { CodeDone } from '@saha-textile/release-console-contracts';
 				(closed)="creating.set(null)"
 				(finished)="created(name, $event)"
 			>
-				<p class="rc-p">
+				<div class="t">
 					<b>{{ name }}</b>
 					from
 					<b>{{ current() }}</b>
-				</p>
+				</div>
 			</rc-code-change>
 		}
 	`,
@@ -216,7 +245,7 @@ export class CodeSwitcher {
 		this.query.set('');
 		this.active.set(0);
 		if (this.open())
-			setTimeout(() => this.host.nativeElement.querySelector<HTMLInputElement>('.rc-mres input')?.focus());
+			setTimeout(() => this.host.nativeElement.querySelector<HTMLInputElement>('.xpal input')?.focus());
 	}
 	/** Clicking outside closes the list. */
 	outside(e: MouseEvent): void {

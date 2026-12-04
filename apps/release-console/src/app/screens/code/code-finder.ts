@@ -5,26 +5,34 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { CodeNav } from './code-nav';
 import { findFiles, marked } from './code-view';
 import { ConsoleApi } from '../../data/console-api';
+import { KitIconDirective } from '../../kit/ic';
 
 /**
  * Go to file (t), as GitHub's finder (brief 7Hu1SuB3A8qiJzeDwvFZLR, C4): the letters typed, in order, anywhere in the
- * path, best first, over every file of the branch from the console's copy. Arrows and Enter open one; Esc closes.
- * Drawn with the console's search list (rc-msearch, rc-mres, rc-mrow, mark).
+ * path, best first, over every file of the branch from the console's copy. Arrows and Enter open one; Esc or a click
+ * outside closes. Drawn as the kit's palette (D2.7: `.xov`, `.xpal`, its typing line and rows), the matched letters
+ * lit.
  */
 @Component({
 	selector: 'rc-code-finder',
+	imports: [KitIconDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<div
-			class="rc-modal-back"
+			class="xov"
+			(click)="nav.finding.set(false)"
 			(keydown.escape)="nav.finding.set(false)"
 		>
 			<div
-				class="rc-modal"
+				class="xpal"
 				role="dialog"
+				aria-modal="true"
 				aria-label="Go to file"
+				(click)="$event.stopPropagation()"
 			>
-				<div class="rc-msearch">
+				<div class="in">
+					<span class="tc">›</span>
 					<input
 						type="search"
 						autofocus
@@ -36,37 +44,50 @@ import { ConsoleApi } from '../../data/console-api';
 						(input)="query.set($any($event.target).value); active.set(0)"
 						(keydown)="key($event)"
 					/>
+					<kbd>esc</kbd>
 				</div>
 				@if (q.isPending()) {
-					<div class="rc-mnone">Reading the branch's files…</div>
+					<div class="grp">Reading the branch's files…</div>
 				} @else if (paths(); as all) {
 					@for (hit of hits(); track hit.path; let i = $index) {
-						<button
-							type="button"
-							class="rc-mrow"
+						<div
+							class="it"
 							role="option"
 							[class.on]="i === active()"
 							[attr.aria-selected]="i === active()"
 							(click)="open(hit.path)"
+							(mouseenter)="active.set(i)"
 						>
-							<b class="rc-mono">
+							<i
+								class="ic s"
+								rcIc="tabler/file"
+							></i>
+							<span class="mono">
 								@for (part of runs(hit.path, hit.at); track $index) {
 									@if (part.on) {
-										<mark>{{ part.text }}</mark>
+										<b class="tc">{{ part.text }}</b>
 									} @else {
-										{{ part.text }}
+										<span>{{ part.text }}</span>
 									}
 								}
-							</b>
-						</button>
+							</span>
+							<kbd>↵</kbd>
+						</div>
 					} @empty {
-						<div class="rc-mnone">No file matches “{{ query() }}”.</div>
+						<div class="it">
+							<span></span>
+							<span class="m">No file matches “{{ query() }}”.</span>
+							<span></span>
+						</div>
 					}
-					<div class="rc-mnone">
-						{{ count(all.length) }} files on {{ ref() }} · ↑ ↓ to move · Enter to open · Esc to close
+					<div
+						class="grp"
+						style="padding-bottom: 10px; text-transform: none; letter-spacing: 0"
+					>
+						{{ count(all.length) }} files on {{ ref() }} · ↑ ↓ to move · ↵ to open · esc to close
 					</div>
 				} @else {
-					<div class="rc-mnone">{{ error() }}</div>
+					<div class="grp">{{ error() }}</div>
 				}
 			</div>
 		</div>

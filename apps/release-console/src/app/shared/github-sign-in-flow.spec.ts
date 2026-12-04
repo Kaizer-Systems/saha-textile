@@ -27,6 +27,9 @@ interface Panel {
 	close(): void;
 	key(e: KeyboardEvent): void;
 	copy(text: string): void;
+	code: () => string | null;
+	shown: () => unknown[];
+	ended: () => boolean;
 }
 
 const line = (seq: number, event: Record<string, unknown> | null = null, text = '') => ({
@@ -181,8 +184,9 @@ describe('GitHub Connect: the panel', () => {
 		c.keep();
 		c.close();
 		expect(closed).toHaveBeenCalledWith(true);
+		// Esc after Close (the dialog and the page both hear it) tells the page nothing more.
 		c.key(key('Escape'));
-		expect(closed).toHaveBeenCalledTimes(2);
+		expect(closed).toHaveBeenCalledTimes(1);
 	});
 
 	it('closes on y or Enter once connected, and keeps open on N', async () => {
@@ -221,5 +225,52 @@ describe('GitHub Connect: the panel', () => {
 		c.copy('AB12-CD34');
 		await vi.advanceTimersByTimeAsync(0);
 		expect(c.copied()).toBe(false);
+	});
+
+	it('prints only the lines meant to be read, finds the code, and words how the run ended', async () => {
+		const lines = [
+			line(1, null, '! First copy your one-time code: AB12-CD34'),
+			line(2, { ask: 'update-gh', question: 'Update? [y/N]' }),
+		];
+		const api = {
+			githubLogin: vi.fn(async () => job('running')),
+			job: vi.fn().mockResolvedValueOnce(job('running', lines)).mockResolvedValue(job('running')),
+			stopGithubLogin: vi.fn(async () => undefined),
+		};
+		const { c } = make(api);
+		await flush();
+		await vi.waitFor(() => expect(c.lines()).toHaveLength(2));
+		expect(c.shown()).toHaveLength(1);
+		expect(c.code()).toBe('AB12-CD34');
+		expect(c.ended()).toBe(false);
+		c.job.set(job('failed'));
+		expect(c.ended()).toBe(true);
+		c.job.set(job('stopped'));
+		expect(c.ended()).toBe(true);
+	});
+
+	it('says when the account signed in cannot open the repository', async () => {
+		const ended = job('passed', [line(1, { result: 'no-access', account: 'kaizer03' })]);
+		const api = { githubLogin: vi.fn(async () => job('running')), job: vi.fn(async () => ended) };
+		const { c } = make(api);
+		await flush();
+		await vi.waitFor(() => expect(c.passed()).toBe(true));
+		expect(c.outcome()).toBe('Signed in as kaizer03, but it cannot open own/shop. The page says what to do.');
+	});
+
+	it('says only that it signed in when the run names no result', async () => {
+		const api = { githubLogin: vi.fn(async () => job('passed')), job: vi.fn(async () => job('passed')) };
+		const { c } = make(api);
+		await flush();
+		await vi.waitFor(() => expect(c.passed()).toBe(true));
+		expect(c.outcome()).toBe('Signed in. The page shows the result.');
+	});
+
+	it('tells the page nothing when the run fails', async () => {
+		const api = { githubLogin: vi.fn(async () => job('running')), job: vi.fn(async () => job('failed')) };
+		const { c, signedIn } = make(api);
+		await flush();
+		await vi.waitFor(() => expect(c.ended()).toBe(true));
+		expect(signedIn).not.toHaveBeenCalled();
 	});
 });

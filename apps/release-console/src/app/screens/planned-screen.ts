@@ -1,40 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+
 import type { ScreenInfo } from '../menu/menu.types';
 
 /** A screen whose design is approved but whose live data arrives later in the build order. */
 @Component({
 	selector: 'rc-planned-screen',
+	imports: [KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	template: `
-		<div class="rc-banner cy small">
-			<span class="rc-dot cy"></span>
-			<div>
-				<b>Designed and approved; live data arrives in the build order.</b>
-				The look of this tab is in the Safe Releases Brief.
-			</div>
-		</div>
-		@if (caption()) {
-			<div class="rc-panel">
-				<div class="rc-ph"><span class="rc-label">What this tab will show</span></div>
-				<p class="rc-p">{{ caption() }}</p>
-			</div>
-		}
-		@if (part()) {
-			<div class="rc-portal part">
-				<div class="rc-portal-h">
-					<span
-						class="rc-portal-i"
-						aria-hidden="true"
-					>
-						◐
-					</span>
-					<b>Partly in the console</b>
-				</div>
-				<p class="rc-p">{{ part() }}</p>
-			</div>
-		}
-	`,
+	host: { style: 'display: contents' },
+	template: '<rc-k-blocks [blocks]="blocks()" />',
 })
 export class PlannedScreen {
 	readonly info = input<ScreenInfo | undefined>(undefined);
@@ -46,5 +22,24 @@ export class PlannedScreen {
 	protected readonly part = computed(() => {
 		const s = this.info();
 		return s?.partStates?.[this.tab()] ?? s?.part ?? '';
+	});
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const notes = [this.caption(), this.part() && `Partly in the console: ${this.part()}`].filter(Boolean);
+		return [
+			{
+				k: 'banner',
+				tone: 'c',
+				t: 'Designed and approved; live data arrives in the build order. The look of this tab is in the Safe Releases Brief.',
+			},
+			...(notes.length
+				? [
+						{
+							k: 'card' as const,
+							title: 'What this tab will show',
+							items: notes.map((t) => ({ k: 'note' as const, t })),
+						},
+					]
+				: []),
+		];
 	});
 }

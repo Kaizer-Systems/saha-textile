@@ -155,7 +155,7 @@ const firstRead = (q: Query) =>
 					<div class="rc-load-act">
 						<button
 							type="button"
-							class="rc-btn"
+							class="btn"
 							(click)="keepWaiting()"
 						>
 							Keep waiting
@@ -168,7 +168,7 @@ const firstRead = (q: Query) =>
 			class="rc-load-line"
 			aria-hidden="true"
 		></span>
-		<span class="rc-pill cy rc-load-chip">Refreshing…</span>
+		<span class="chipg c rc-load-chip">Refreshing…</span>
 	`,
 })
 export class LoadOverlay {

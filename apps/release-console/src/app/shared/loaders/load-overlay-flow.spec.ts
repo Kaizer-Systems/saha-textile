@@ -11,6 +11,7 @@ interface Overlay {
 	phase: () => string;
 	refreshing: () => boolean;
 	elapsed: () => number;
+	whole: () => number;
 	slow: () => boolean;
 	offer: () => boolean;
 	covering: () => boolean;
@@ -90,6 +91,8 @@ describe('the loader over the content area', () => {
 		await pass(fixture, OFFER_AFTER_S * 1000 + 200);
 		expect(c.slow()).toBe(true);
 		expect(c.offer()).toBe(true);
+		// "Still waiting on … · 10 s": the whole seconds.
+		expect(c.whole()).toBe(Math.floor(c.elapsed()));
 		c.keepWaiting();
 		expect(c.offer()).toBe(false);
 		for (const stop of stops.splice(0)) stop();
@@ -100,6 +103,19 @@ describe('the loader over the content area', () => {
 		expect(['out', 'hidden']).toContain(c.phase());
 		await pass(fixture, 400);
 		expect(c.phase()).toBe('hidden');
+		fixture.destroy();
+	});
+
+	it('stays up when it is wanted again within its second', async () => {
+		const { c, fixture, ref } = overlay();
+		set(ref, 'active', true);
+		await pass(fixture, 0);
+		expect(c.phase()).toBe('shown');
+		set(ref, 'active', false);
+		await pass(fixture, 0);
+		set(ref, 'active', true);
+		await pass(fixture, 0);
+		expect(c.phase()).toBe('shown');
 		fixture.destroy();
 	});
 

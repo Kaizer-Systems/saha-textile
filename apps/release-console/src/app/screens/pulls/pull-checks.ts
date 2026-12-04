@@ -8,100 +8,76 @@ import { map } from 'rxjs';
 import { checkIcon, tookSaid } from './pull-view';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { type KitBlock, KitBlocks, type KitCell, toneOf } from '../../kit/blocks';
+import { KitPanel } from '../../kit/panel';
 import { Loading } from '../../shared/loading';
+import { CODE_BOX, CODE_LINE, CODE_NUM } from '../code/code-view';
 
 import type { PullCheck, PullPage } from '@saha-textile/release-console-contracts';
 
 /**
- * The Checks tab: every check on the newest commit, and a failed GitHub Actions check's log right here (its last
- * 200 lines, errors red). A check from another tool links to that tool.
+ * The Checks tab: every check on the newest commit as a kit card with its table (a status chip each, its tone bar
+ * above), and a failed GitHub Actions check's log right here in the kit's log look (its last 200 lines, errors in the
+ * log's red rows). A check from another tool links to that tool.
  */
 @Component({
 	selector: 'rc-pull-checks',
-	imports: [Loading],
+	imports: [KitBlocks, KitPanel, Loading],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@let p = pull();
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">Checks on {{ p.headSha.slice(0, 8) }} · {{ p.checkList.length }}</span>
-				@if (p.checks.failed && p.state === 'open') {
-					<button
-						type="button"
-						class="rc-btn ghost"
-						(click)="again.emit()"
-					>
-						Run failed checks again
-					</button>
-				}
-			</div>
-			<div class="rc-checks">
-				@for (c of p.checkList; track c.id) {
-					@let i = icon(c.status);
-					<div class="rc-check">
-						<span [class]="i.tone">{{ i.text }}</span>
-						@if (c.status === 'failed' && c.actionsJob) {
-							<button
-								type="button"
-								class="rc-btn ghost"
-								(click)="show(c)"
-							>
-								{{ c.name }} · open its log
-							</button>
-						} @else {
-							<b>{{ c.name }}</b>
-						}
-						<span class="rc-mono muted">
-							{{ c.app }} ·
-							<span [class]="c.completedAt ? '' : 'amber'">{{ took(c) }}</span>
-							@if (!c.actionsJob && c.url) {
-								·
-								<a
-									[href]="c.url"
-									target="_blank"
-									rel="noopener"
-								>
-									open on {{ c.app }} ↗
-								</a>
-							}
-						</span>
-					</div>
-				} @empty {
-					<p class="rc-note">No checks ran on this commit.</p>
-				}
-			</div>
-		</div>
+		<rc-k-blocks
+			icon="tabler/checks"
+			[blocks]="blocks()"
+		/>
 		@if (openCheck(); as c) {
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">Log of {{ c.name }} · last 200 lines, errors red</span>
-					<a
-						class="rc-mono"
-						[href]="c.url"
-						target="_blank"
-						rel="noopener"
-					>
-						GitHub ↗
-					</a>
-				</div>
+			<rc-k-panel
+				icon="tabler/file-text"
+				[title]="'Log of ' + c.name + ' · last 200 lines, errors red'"
+			>
+				<a
+					k-ch
+					class="btn"
+					target="_blank"
+					rel="noopener"
+					[href]="c.url"
+				>
+					GitHub ↗
+				</a>
 				@if (log.isPending()) {
 					<rc-loading what="Reading the log from GitHub…" />
 				} @else if (lines(); as ls) {
-					<div class="rc-log">
+					<div
+						class="xlog"
+						role="log"
+						[style]="box"
+					>
 						@for (l of ls; track l.n) {
 							<div
-								class="l"
-								[class.err]="l.bad"
+								[class]="l.bad ? 'e' : ''"
+								[style]="line"
 							>
-								<span class="n">{{ l.n || '' }}</span>
-								<span class="m">{{ l.text }}</span>
+								<span
+									class="lv-i"
+									[style]="num"
+									[textContent]="l.n || ''"
+								></span>
+								<span
+									[class]="l.bad ? 'lv-e' : ''"
+									[textContent]="l.text"
+								></span>
 							</div>
 						}
 					</div>
 				} @else {
-					<p class="rc-note">{{ logError() }}</p>
+					<div
+						class="t tr"
+						style="font-size: 13px"
+					>
+						{{ logError() }}
+					</div>
 				}
-			</div>
+			</rc-k-panel>
 		}
 	`,
 })
@@ -113,6 +89,56 @@ export class PullChecksTab {
 	readonly again = output<void>();
 	protected readonly icon = checkIcon;
 	protected readonly took = (c: PullCheck) => tookSaid(c);
+	protected readonly box = CODE_BOX;
+	protected readonly line = CODE_LINE;
+	protected readonly num = CODE_NUM;
+
+	/** The checks as a kit card with its table; none ran: the kit's empty state. */
+	readonly blocks = computed<KitBlock[]>(() => {
+		const p = this.pull();
+		const title = `Checks on ${p.headSha.slice(0, 8)} · ${p.checkList.length}`;
+		const buttons =
+			p.checks.failed && p.state === 'open'
+				? [{ t: 'Run failed checks again', run: () => this.again.emit() }]
+				: [];
+		if (!p.checkList.length)
+			return [{ k: 'card', title, icon: 'tabler/checks', empty: { title: 'No checks ran on this commit.' } }];
+		return [
+			{
+				k: 'card',
+				title,
+				icon: 'tabler/checks',
+				buttons,
+				items: [
+					{
+						k: 'table',
+						head: ['Check', 'Status', 'App', 'Took', ''],
+						open: (row) => {
+							const c = p.checkList.find((x) => String(x.id) === row.id);
+							if (c?.status === 'failed' && c.actionsJob) this.show(c);
+						},
+						rows: p.checkList.map((c) => ({
+							id: String(c.id),
+							sel: c.id === this.openCheck()?.id,
+							cells: [
+								{ t: c.name },
+								{ t: c.status, pill: toneOf(this.icon(c.status).tone) },
+								{ t: c.app },
+								{ t: this.took(c) },
+								this.link(c),
+							],
+						})),
+					},
+				],
+			},
+		];
+	});
+	/** A failed Actions check opens its log here; another tool's check links to that tool. */
+	private link(c: PullCheck): KitCell {
+		if (c.status === 'failed' && c.actionsJob) return { t: 'Open its log ›', act: () => this.show(c) };
+		if (!c.actionsJob && c.url) return { t: `open on ${c.app} ↗`, href: c.url };
+		return { t: '' };
+	}
 
 	readonly open = toSignal(
 		inject(ActivatedRoute).queryParamMap.pipe(map((q) => (q.get('check') ? Number(q.get('check')) : null))),

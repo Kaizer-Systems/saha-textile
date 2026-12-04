@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
 	ChangeDetectionStrategy,
 	Component,
@@ -21,7 +22,7 @@ import {
 } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
-import { CoverageFile, type CoverageJump, type CoverageTab } from './coverage-file';
+import { CoverageFile, type CoverageJump, type CoverageTab, bandTone } from './coverage-file';
 import { CoverageMap } from './coverage-map';
 import {
 	type CoverageRow,
@@ -36,13 +37,25 @@ import { injectDefaultBranch } from './env-tag-dialog';
 import { VendorState } from './vendor-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { KitIconDirective } from '../kit/ic';
+import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
-import { Icon } from '../shared/icons';
 
 type Flag = 'below' | 'measured' | 'low';
 interface Chosen {
 	source: CoverageSource;
 	run: string;
+}
+/** One choice of where the coverage comes from: a picker card on a desktop, a list row on the phone. */
+export interface SourceChoice {
+	key: string;
+	title: string;
+	meta: string;
+	on: boolean;
+	off: boolean;
+	pick: () => void;
 }
 
 /** The run a screen opens first: the newest CI run that kept reports, else this Mac's. */
@@ -59,72 +72,126 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
  */
 @Component({
 	selector: 'rc-coverage-screen',
-	imports: [VendorState, CoverageFile, CoverageMap, Icon],
+	imports: [
+		NgTemplateOutlet,
+		VendorState,
+		CoverageFile,
+		CoverageMap,
+		KitBlocks,
+		KitPanel,
+		KitPickDirective,
+		KitIconDirective,
+	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	// The keys work wherever focus is on the page while this screen is open (a pressed button may be gone).
-	host: { '(document:keydown)': 'keys($event)' },
+	host: { style: 'display: contents', '(document:keydown)': 'keys($event)' },
 	template: `
 		@let runs = runsQ.data();
-		<div class="rc-panel">
-			<span class="rc-label">Coverage from</span>
-			<div class="rc-content">
-				<div class="rc-row">
-					<button
-						type="button"
-						class="rc-chip"
-						[class.on]="chosen()?.source === 'ci'"
-						[disabled]="!ciRuns().length"
-						[title]="runs?.ciMessage ?? 'A CI run of any commit'"
-						(click)="pickSource('ci')"
+		<!-- The approved frames (Ship › Code › Coverage · Tree and · Map): the four figures, then where the coverage comes from. -->
+		<rc-k-blocks
+			icon="tabler/chart-treemap"
+			[blocks]="statBlocks()"
+		/>
+		@if (vp.phone()) {
+			<div class="pgh">Coverage from</div>
+			<div
+				class="plist"
+				role="radiogroup"
+				aria-label="Coverage from"
+			>
+				@for (o of choices(); track o.key) {
+					<div
+						class="li"
+						role="radio"
+						[style]="'grid-template-columns:minmax(0,1fr) auto;' + (o.off ? 'opacity:.45' : '')"
+						[attr.data-run]="o.key"
+						[attr.aria-checked]="o.on"
+						[attr.aria-disabled]="o.off"
+						[attr.tabindex]="o.off ? -1 : 0"
+						(click)="choose(o)"
+						(keydown.enter)="choose(o)"
 					>
-						CI run
-					</button>
-					<button
-						type="button"
-						class="rc-chip"
-						[class.on]="chosen()?.source === 'mac'"
-						[disabled]="!runs?.mac"
-						[title]="runs?.macMessage ?? 'Your latest pnpm coverage on this Mac'"
-						(click)="pickSource('mac')"
-					>
-						This Mac
-					</button>
-					@if (chosen()?.source === 'ci') {
-						<select
-							class="rc-select"
-							style="min-width: 0"
-							aria-label="CI run"
-							(change)="pickRun($any($event.target).value)"
-						>
-							@for (r of runs?.ci ?? []; track r.id) {
-								<option
-									[value]="r.id"
-									[disabled]="r.state === 'running' || r.state === 'no-reports'"
-									[selected]="r.id === chosen()?.run"
+						<span>
+							<span
+								class="clamp"
+								style="-webkit-line-clamp: 2"
+							>
+								{{ o.title }}
+							</span>
+							@if (o.meta) {
+								<small
+									class="clamp"
+									style="-webkit-line-clamp: 1"
 								>
-									{{ r.ref }} · {{ r.sha.slice(0, 8) }} · {{ r.title }} · {{ runWords[r.state]
-									}}{{ r.finishedAt ? ' · ' + when(r.finishedAt) : '' }}
-								</option>
+									{{ o.meta }}
+								</small>
 							}
-						</select>
-					} @else if (runs?.mac; as mac) {
-						<span class="rc-mono">
-							{{ mac.ref || 'this copy' }}{{ mac.sha ? ' · ' + mac.sha.slice(0, 8) : '' }} · measured
-							{{ when(mac.finishedAt) }}{{ mac.uncommitted ? ' · with uncommitted changes' : '' }}
 						</span>
+						@if (o.on) {
+							<span class="chipg c">● selected</span>
+						} @else {
+							<span></span>
+						}
+					</div>
+				}
+			</div>
+			<ng-container [ngTemplateOutlet]="moreRuns" />
+		} @else {
+			<rc-k-panel title="Coverage from">
+				<button
+					k-ch
+					type="button"
+					[class]="chosen()?.source === 'ci' ? 'chipg c' : 'chipg m'"
+					[attr.aria-pressed]="chosen()?.source === 'ci'"
+					[disabled]="!ciRuns().length"
+					[title]="runs?.ciMessage ?? 'A CI run of any commit'"
+					(click)="pickSource('ci')"
+				>
+					CI run
+				</button>
+				<button
+					k-ch
+					type="button"
+					[class]="chosen()?.source === 'mac' ? 'chipg c' : 'chipg m'"
+					[attr.aria-pressed]="chosen()?.source === 'mac'"
+					[disabled]="!runs?.mac"
+					[title]="runs?.macMessage ?? 'Your latest pnpm coverage on this Mac'"
+					(click)="pickSource('mac')"
+				>
+					This Mac
+				</button>
+				<div
+					role="radiogroup"
+					aria-label="Coverage from"
+					[style]="pickGrid"
+				>
+					@for (o of choices(); track o.key) {
+						<button
+							type="button"
+							role="radio"
+							[rcPick]="o.on"
+							[off]="o.off"
+							[disabled]="o.off"
+							[attr.aria-checked]="o.on"
+							[attr.data-run]="o.key"
+							(click)="choose(o)"
+						>
+							<b style="font: 600 13.5px var(--f-body)">{{ o.title }}</b>
+							@if (o.meta) {
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									{{ o.meta }}
+								</span>
+							}
+						</button>
 					}
 				</div>
-			</div>
-			@if (runsQ.isSuccess() && !chosen()) {
-				<div class="rc-banner amber small">
-					<span class="rc-dot amber"></span>
-					<div>
-						<b>No coverage to show yet.</b>
-						{{ runs?.ciMessage }} {{ runs?.macMessage }}
-					</div>
-				</div>
-			}
-		</div>
+				<ng-container [ngTemplateOutlet]="moreRuns" />
+			</rc-k-panel>
+		}
+		<rc-k-blocks [blocks]="noneBlocks()" />
 		@if (chosen()) {
 			<rc-vendor-state
 				vendor="The coverage reports"
@@ -133,156 +200,117 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 				[failed]="treeQ.isError()"
 			>
 				@if (tree(); as t) {
-					<!-- The console's content grid: 12 px between the tiles, the toolbar rows and the table (owner, 25 Nov: Compare with ran into the table). -->
-					<div class="rc-content">
-						<div class="rc-tiles">
-							@for (m of tiles(); track m.label) {
-								<div class="rc-stat">
-									<span class="rc-label">{{ m.label }}</span>
-									<b [class]="m.band">{{ m.text }}</b>
-									<small>{{ m.detail }}</small>
-								</div>
-							}
-						</div>
-						<div class="rc-row between">
-							<div class="rc-row">
-								@for (f of flags; track f.key) {
-									<button
-										type="button"
-										class="rc-chip"
-										[class.on]="flagOn(f.key)"
-										(click)="setFlag(f.key)"
-									>
-										{{ f.label }}
-									</button>
-								}
-								<button
-									type="button"
-									class="rc-chip"
-									[class.on]="base() === 'commit'"
-									(click)="pickBase('commit')"
-								>
-									Changed in this commit
-								</button>
-								@if (mainBranch(); as main) {
-									<button
-										type="button"
-										class="rc-chip"
-										[class.on]="base() === main"
-										(click)="pickBase(main)"
-									>
-										Changed since {{ main }}
-									</button>
-								}
-							</div>
-							<div class="rc-row">
-								<div class="rc-msearch">
-									<input
-										#find
-										aria-label="Find a file"
-										placeholder="Find a file"
-										[value]="query()"
-										(input)="query.set($any($event.target).value)"
-									/>
-									<kbd>/</kbd>
-								</div>
-								<button
-									type="button"
-									class="rc-btn"
-									title="Open every folder that is below 100%"
-									(click)="openEveryGap()"
-								>
-									Open every gap
-								</button>
-							</div>
-						</div>
-						<div class="rc-row">
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="showSlow()"
-								(click)="showSlow.set(!showSlow())"
+					<rc-k-blocks [blocks]="changedBlocks()" />
+					<!-- A file opens at the side (two columns); on the phone it takes the tree's place. -->
+					<div
+						[class]="split() ? 'g2' : ''"
+						[style.display]="split() ? null : 'contents'"
+					>
+						@if (tab() === 'map') {
+							<div
+								[style]="
+									split()
+										? 'display:grid;gap:16px;align-content:start;min-width:0'
+										: 'display:contents'
+								"
 							>
-								Slowest tests
-							</button>
-							<!-- The console's labelled dropdown, as Products' pickers draw it (product-screen.ts). -->
-							<label class="rc-row">
-								<span class="rc-label">Compare with</span>
-								<select
-									class="rc-select"
-									aria-label="Compare with"
-									(change)="pickCompare($any($event.target).value)"
-								>
-									<option
-										value=""
-										[selected]="!compareWith()"
-									>
-										nothing
-									</option>
-									@for (o of compareChoices(); track o.value) {
-										<option
-											[value]="o.value"
-											[selected]="o.value === compareWith()"
-										>
-											{{ o.label }}
-										</option>
-									}
-								</select>
-							</label>
-							@if (compareWith() && compareQ.isPending()) {
-								<span class="rc-note">Reading the run to compare with…</span>
-							}
-						</div>
-						@if (showSlow()) {
-							<div class="rc-panel">
-								<span class="rc-label">Slowest test files · this run</span>
-								<div class="rc-kv">
-									@for (s of t.tests.slowest; track s.file) {
-										<div>
-											<span>{{ s.file }}</span>
-											<em>{{ seconds(s.ms) }}</em>
-										</div>
-									} @empty {
-										<p class="rc-note">This run kept no test times.</p>
-									}
-								</div>
-							</div>
-						}
-						@if (t.changed; as ch) {
-							<div class="rc-banner small">
-								<span [class]="'rc-dot ' + (patch().missed ? 'red' : 'ok')"></span>
-								<div>
-									<b>{{ patch().run }} of {{ patch().run + patch().missed }} changed lines ran</b>
-									({{ ch.label }}, {{ ch.files.length }} measured files).
-									@if (patch().missed) {
-										{{ patch().missed }} changed lines no test ran: the project's rule is that every
-										change keeps its own code at 100%.
-									}
-								</div>
-							</div>
-						}
-						<div
-							class="rc-g-side rc-cov-split"
-							[class.open]="!!open()"
-						>
-							@if (tab() === 'map') {
 								<rc-coverage-map
 									[root]="t.tree"
 									[focusPath]="mapFocus()"
 									(focus)="mapFocus.set($event)"
 									(open)="openFile($event)"
+								>
+									<span [class]="t.tests.failed ? 'xpill tr' : 'xpill tg'">
+										{{ t.tests.failed }} FAILED · {{ t.tests.passed }} PASSED
+									</span>
+								</rc-coverage-map>
+							</div>
+						} @else if (vp.phone()) {
+							@if (!open()) {
+								<div
+									class="pgh row"
+									style="flex-wrap: wrap"
+								>
+									Code tree
+									<span class="grow"></span>
+									<ng-container
+										[ngTemplateOutlet]="testChips"
+										[ngTemplateOutletContext]="{ $implicit: t.tests }"
+									/>
+								</div>
+								<div class="pcard">
+									<ng-container
+										[ngTemplateOutlet]="controls"
+										[ngTemplateOutletContext]="{ $implicit: t }"
+									/>
+								</div>
+								<div
+									class="plist"
+									role="treegrid"
+									aria-label="Code tree with coverage"
+								>
+									@for (row of rows(); track row.path) {
+										<div
+											class="li"
+											role="row"
+											tabindex="-1"
+											style="grid-template-columns: minmax(0, 1fr) auto"
+											[style.padding-left.px]="14 + row.depth * 14"
+											[attr.data-path]="row.path"
+											[attr.data-fresh]="fresh().has(row.path) || null"
+											[attr.aria-expanded]="row.folder ? row.open : null"
+											[attr.aria-level]="row.depth + 1"
+											(click)="rowClick(row, $any($event).altKey || $any($event).shiftKey)"
+										>
+											<span>
+												<span
+													class="clamp"
+													style="-webkit-line-clamp: 1"
+												>
+													{{ row.name }}
+												</span>
+												<small
+													class="clamp"
+													style="-webkit-line-clamp: 1"
+												>
+													{{ phoneMeta(row) }}
+												</small>
+											</span>
+											@if (failedIn(row.path); as n) {
+												<span class="chipg r">● {{ n }} failed</span>
+											} @else {
+												<span class="chev">{{ row.folder && row.open ? '⌄' : '›' }}</span>
+											}
+										</div>
+									}
+								</div>
+							}
+						} @else {
+							<rc-k-panel
+								title="Code tree"
+								icon="tabler/folders"
+							>
+								<ng-container
+									k-ch
+									[ngTemplateOutlet]="testChips"
+									[ngTemplateOutletContext]="{ $implicit: t.tests }"
 								/>
-							} @else {
-								<div class="rc-tw rc-cov-tree">
+								<ng-container
+									[ngTemplateOutlet]="controls"
+									[ngTemplateOutletContext]="{ $implicit: t }"
+								/>
+								<div style="overflow: hidden">
 									<table
-										class="rc-t"
+										class="tb"
 										role="treegrid"
 										aria-label="Code tree with coverage"
 									>
 										<thead>
 											<tr>
 												<th>Name</th>
-												<th class="rc-cov-bar">Statements</th>
+												@if (!split()) {
+													<th style="width: 140px">Statements</th>
+												}
 												<th>Stmts</th>
 												<th>Branch</th>
 												<th>Funcs</th>
@@ -299,68 +327,72 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 										<tbody>
 											@for (row of rows(); track row.path) {
 												<tr
-													class="row"
 													tabindex="-1"
+													style="cursor: pointer"
 													[class.sel]="row.path === open()"
-													[class.unmeasured]="!row.counts"
-													[class.in]="fresh().has(row.path)"
 													[attr.data-path]="row.path"
+													[attr.data-fresh]="fresh().has(row.path) || null"
 													[attr.aria-expanded]="row.folder ? row.open : null"
 													[attr.aria-level]="row.depth + 1"
 													(click)="
 														rowClick(row, $any($event).altKey || $any($event).shiftKey)
 													"
 												>
-													<td>
-														<span
-															class="rc-cov-name"
-															[style.padding-left.px]="row.depth * 14"
+													<td [style.padding-left.px]="12 + row.depth * 14">
+														<div
+															class="row"
+															style="gap: 8px; flex-wrap: wrap"
 														>
-															<span
-																class="rc-cov-arrow"
-																[class.open]="row.open"
-															>
-																{{ row.folder ? '▸' : '' }}
-															</span>
-															<rc-icon
-																[name]="row.folder ? 'tabler/folder' : 'tabler/file'"
-															/>
+															<i
+																[class]="row.counts ? 'ic s' : 'ic s mute'"
+																[rcIc]="
+																	row.folder
+																		? row.open
+																			? 'tabler/folder-open'
+																			: 'tabler/folder'
+																		: 'tabler/file'
+																"
+															></i>
+															<b [class.m]="!row.counts">{{ row.name }}</b>
 															@if (row.path === '') {
-																<b>{{ row.name }}</b>
-																<span class="muted">whole codebase</span>
-															} @else {
-																{{ row.name }}
+																<span class="m">whole codebase</span>
 															}
 															@if (failedIn(row.path); as n) {
-																<span class="rc-pill red">
-																	{{ n }} {{ n === 1 ? 'test' : 'tests' }} failed
+																<span class="chipg r">
+																	● {{ n }} {{ n === 1 ? 'test' : 'tests' }} failed
 																</span>
 															}
-														</span>
+														</div>
 													</td>
-													<td class="rc-cov-bar">
-														@if (cells(row)[0]; as s) {
-															<span class="rc-bar">
-																<i
-																	[class]="s.band"
-																	[style.width.%]="s.share"
-																></i>
-															</span>
-														}
-													</td>
+													@if (!split()) {
+														<td>
+															@if (cells(row)[0]; as s) {
+																<div [class]="s.tone === 'g' ? 'xmeter' : 'xmeter a'">
+																	<i [style.width.%]="s.share"></i>
+																</div>
+															}
+														</td>
+													}
 													@for (c of cells(row); track $index) {
 														<td
-															class="num"
-															[class]="c ? 'num ' + c.band : 'num muted'"
+															class="mono"
+															style="font-size: 12px"
 															[title]="c?.title ?? 'not measured'"
 														>
-															{{ c ? c.text : '—' }}
+															<span [class]="c ? 't' + c.tone : 'm'">
+																{{ c ? c.text : '—' }}
+															</span>
 														</td>
 													}
 													@if (compared(); as before) {
 														@let d = delta(row, before);
-														<td [class]="'num ' + (d?.band ?? 'muted')">
-															{{ d?.text ?? '' }}
+														<td
+															class="mono"
+															style="font-size: 12px"
+														>
+															<span [class]="deltaTone(d?.band)">
+																{{ d?.text ?? '' }}
+															</span>
 														</td>
 													}
 												</tr>
@@ -368,30 +400,186 @@ export function firstRun(runs: CoverageRuns | undefined): { source: CoverageSour
 										</tbody>
 									</table>
 								</div>
-							}
-							@if (open(); as path) {
-								<rc-coverage-file
-									[answer]="fileQ.data()"
-									[pending]="fileQ.isPending()"
-									[failed]="fileQ.isError()"
-									[tab]="paneTab()"
-									[line]="line()"
-									[repository]="
-										chosen()?.source === 'ci' ? (ctx.repo()?.sourceCode?.repository ?? null) : null
-									"
-									(closed)="close()"
-									(tabChange)="paneTab.set($event)"
-									(goTo)="jump($event)"
-									[job]="runJob()"
-									[runMessage]="runMessage()"
-									(runSpec)="runSpec($event)"
-								/>
-							}
-						</div>
+							</rc-k-panel>
+						}
+						@if (open()) {
+							<rc-coverage-file
+								[answer]="fileQ.data()"
+								[pending]="fileQ.isPending()"
+								[failed]="fileQ.isError()"
+								[tab]="paneTab()"
+								[line]="line()"
+								[repository]="
+									chosen()?.source === 'ci' ? (ctx.repo()?.sourceCode?.repository ?? null) : null
+								"
+								[job]="runJob()"
+								[runMessage]="runMessage()"
+								(closed)="close()"
+								(tabChange)="paneTab.set($event)"
+								(goTo)="jump($event)"
+								(runSpec)="runSpec($event)"
+							/>
+						}
 					</div>
 				}
 			</rc-vendor-state>
 		}
+
+		<!-- The CI runs past the frames' count, one press away. -->
+		<ng-template #moreRuns>
+			@if (hiddenRuns() || allRuns()) {
+				<button
+					type="button"
+					class="btn"
+					[style.justify-content]="vp.phone() ? 'center' : null"
+					[style.justify-self]="vp.phone() ? null : 'start'"
+					(click)="allRuns.set(!allRuns())"
+				>
+					{{ allRuns() ? 'Show fewer runs' : 'Show ' + hiddenRuns() + ' more runs' }}
+				</button>
+			}
+		</ng-template>
+
+		<!-- The run's tests, at the right of the tree's heading. -->
+		<ng-template
+			#testChips
+			let-tests
+		>
+			<span [class]="tests.failed ? 'chipg r' : 'chipg g'">● {{ tests.failed }} failed</span>
+			<span class="chipg m">{{ tests.passed }} passed · {{ tests.skipped }} skipped</span>
+		</ng-template>
+
+		<!-- What the tree shows: the switches, finding a file, comparing with another run, the slowest tests. -->
+		<ng-template
+			#controls
+			let-t
+		>
+			<div
+				class="row"
+				style="flex-wrap: wrap"
+			>
+				@for (f of flags; track f.key) {
+					<button
+						type="button"
+						[class]="flagOn(f.key) ? 'chipg c' : 'chipg m'"
+						[attr.aria-pressed]="flagOn(f.key)"
+						(click)="setFlag(f.key)"
+					>
+						{{ f.label }}
+					</button>
+				}
+				<button
+					type="button"
+					[class]="base() === 'commit' ? 'chipg c' : 'chipg m'"
+					[attr.aria-pressed]="base() === 'commit'"
+					(click)="pickBase('commit')"
+				>
+					Changed in this commit
+				</button>
+				@if (mainBranch(); as main) {
+					<button
+						type="button"
+						[class]="base() === main ? 'chipg c' : 'chipg m'"
+						[attr.aria-pressed]="base() === main"
+						(click)="pickBase(main)"
+					>
+						Changed since {{ main }}
+					</button>
+				}
+				<button
+					type="button"
+					[class]="showSlow() ? 'chipg c' : 'chipg m'"
+					[attr.aria-pressed]="showSlow()"
+					(click)="showSlow.set(!showSlow())"
+				>
+					Slowest tests
+				</button>
+			</div>
+			<div
+				class="row"
+				style="flex-wrap: wrap; align-items: end"
+			>
+				<div
+					class="fld"
+					style="flex: 1 1 200px; min-width: 0"
+				>
+					<label for="rc-coverage-find">Find a file · press /</label>
+					<input
+						#find
+						id="rc-coverage-find"
+						class="in"
+						aria-label="Find a file"
+						placeholder="Find a file"
+						[value]="query()"
+						(input)="query.set($any($event.target).value)"
+					/>
+				</div>
+				<div
+					class="fld"
+					style="flex: 1 1 200px; min-width: 0"
+				>
+					<label for="rc-coverage-compare">Compare with</label>
+					<select
+						id="rc-coverage-compare"
+						class="in"
+						aria-label="Compare with"
+						(change)="pickCompare($any($event.target).value)"
+					>
+						<option
+							value=""
+							[selected]="!compareWith()"
+						>
+							nothing
+						</option>
+						@for (o of compareChoices(); track o.value) {
+							<option
+								[value]="o.value"
+								[selected]="o.value === compareWith()"
+							>
+								{{ o.label }}
+							</option>
+						}
+					</select>
+				</div>
+				<button
+					type="button"
+					class="btn"
+					title="Open every folder that is below 100%"
+					(click)="openEveryGap()"
+				>
+					Open every gap
+				</button>
+			</div>
+			@if (compareWith() && compareQ.isPending()) {
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
+					Reading the run to compare with…
+				</div>
+			}
+			@if (showSlow()) {
+				<span class="lbl">Slowest test files · this run</span>
+				@if (t.tests.slowest.length) {
+					<dl
+						class="xkv"
+						style="font-size: 12.5px; gap: 8px 16px"
+					>
+						@for (s of t.tests.slowest; track s.file) {
+							<dt>{{ s.file }}</dt>
+							<dd>{{ seconds(s.ms) }}</dd>
+						}
+					</dl>
+				} @else {
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						This run kept no test times.
+					</div>
+				}
+			}
+		</ng-template>
 	`,
 })
 export class CoverageScreen {
@@ -400,6 +588,8 @@ export class CoverageScreen {
 
 	protected readonly api = inject(ConsoleApi);
 	protected readonly ctx = inject(ConsoleContext);
+	protected readonly vp = inject(Viewport);
+	protected readonly pickGrid = PICK_GRID;
 	private readonly router = inject(Router);
 	private readonly route = inject(ActivatedRoute);
 	protected readonly when = when;
@@ -443,6 +633,63 @@ export class CoverageScreen {
 	);
 	protected readonly chosen = computed(() => this.picked() ?? firstRun(this.runsQ.data()));
 	protected readonly mainBranch = computed(() => this.branches.data()?.defaultBranch ?? null);
+	/** The approved frame's choices: a CI run (the newest), this Mac, then each CI run of the list. */
+	protected readonly choices = computed<SourceChoice[]>(() => {
+		const runs = this.runsQ.data();
+		const c = this.chosen();
+		const mac = runs?.mac;
+		return [
+			{
+				key: 'ci',
+				title: 'CI run',
+				meta: '',
+				on: c?.source === 'ci',
+				off: !this.ciRuns().length,
+				pick: () => this.pickSource('ci'),
+			},
+			{
+				key: 'mac',
+				title: 'This Mac',
+				meta: mac
+					? `${mac.ref || 'this copy'}${mac.sha ? ` · ${mac.sha.slice(0, 8)}` : ''} · measured ${when(mac.finishedAt)}${mac.uncommitted ? ' · with uncommitted changes' : ''}`
+					: (runs?.macMessage ?? ''),
+				on: c?.source === 'mac',
+				off: !mac,
+				pick: () => this.pickSource('mac'),
+			},
+			...this.shownRuns().map((r) => ({
+				key: r.id,
+				title: `${r.ref} · ${r.sha.slice(0, 8)} · ${r.title}`,
+				meta: `${this.runWords[r.state]}${r.finishedAt ? ` · ${when(r.finishedAt)}` : ''}`,
+				on: c?.source === 'ci' && c.run === r.id,
+				off: r.state === 'running' || r.state === 'no-reports',
+				pick: () => this.pickRun(r.id),
+			})),
+		];
+	});
+	/** All CI runs, or as many as the approved frames show (six on a desktop, four on the phone) and the chosen one. */
+	protected readonly allRuns = signal(false);
+	protected readonly shownRuns = computed(() => {
+		const all = this.runsQ.data()?.ci ?? [];
+		if (this.allRuns()) return all;
+		const c = this.chosen();
+		const count = this.vp.phone() ? 4 : 6;
+		return all.filter((r, i) => i < count || (c?.source === 'ci' && c.run === r.id));
+	});
+	protected readonly hiddenRuns = computed(() => (this.runsQ.data()?.ci.length ?? 0) - this.shownRuns().length);
+	/** A choice that can be made. */
+	protected choose(o: SourceChoice): void {
+		if (!o.off) o.pick();
+	}
+	/** Nothing to show yet: the amber banner with what each source said. */
+	protected readonly noneBlocks = computed<KitBlock[]>(() => {
+		const runs = this.runsQ.data();
+		if (!this.runsQ.isSuccess() || this.chosen()) return [];
+		const why = [runs?.ciMessage, runs?.macMessage].filter(Boolean).join(' ');
+		return [{ k: 'banner', tone: 'a', t: `No coverage to show yet. ${why}`.trim() }];
+	});
+	/** A file is open beside the tree or the map (on the phone it takes the tree's place instead). */
+	protected readonly split = computed(() => !!this.open() && !this.vp.phone());
 
 	/* ----- slowest tests and comparing two runs ----- */
 	protected readonly showSlow = signal(false);
@@ -559,27 +806,37 @@ export class CoverageScreen {
 			},
 		),
 	);
+	/** The whole codebase's four figures (the approved frames' row of four). */
 	protected readonly tiles = computed(() => {
 		const t = this.tree();
 		if (!t) return [];
 		const c = t.tree.c ?? [0, 0, 0, 0, 0, 0, 0, 0];
-		const metrics = COVERAGE_METRICS.map((metric, i) => {
+		return COVERAGE_METRICS.map((metric, i) => {
 			const share = metricShare(c, metric);
 			return {
-				label: metric,
+				label: metric.charAt(0).toUpperCase() + metric.slice(1),
 				text: `${shareText(share)}%`,
-				band: coverageBand(share),
 				detail: `${c[i * 2]} of ${c[i * 2 + 1]} · whole codebase`,
 			};
 		});
-		const tests = t.tests;
+	});
+	/** The frames draw the four figures in cyan whatever their band (the tree colours each row's numbers). */
+	protected readonly statBlocks = computed<KitBlock[]>(() =>
+		this.tiles().map((m) => ({ k: 'stat', label: m.label, value: m.text })),
+	);
+	/** The changed lines that ran, as a banner: green when every one ran, red when some never did. */
+	protected readonly changedBlocks = computed<KitBlock[]>(() => {
+		const ch = this.tree()?.changed;
+		if (!ch) return [];
+		const p = this.patch();
+		const missed = p.missed
+			? ` ${p.missed} changed lines no test ran: the project's rule is that every change keeps its own code at 100%.`
+			: '';
 		return [
-			...metrics,
 			{
-				label: 'tests',
-				text: `${tests.failed} failed`,
-				band: tests.failed ? 'red' : 'ok',
-				detail: `${tests.passed} passed · ${tests.skipped} skipped`,
+				k: 'banner',
+				tone: p.missed ? 'r' : 'g',
+				t: `${p.run} of ${p.run + p.missed} changed lines ran (${ch.label}, ${ch.files.length} measured files).${missed}`,
 			},
 		];
 	});
@@ -596,10 +853,23 @@ export class CoverageScreen {
 			return {
 				share,
 				text: shareText(share),
-				band: coverageBand(share),
+				tone: bandTone(coverageBand(share)),
 				title: `${c[i * 2]} of ${c[i * 2 + 1]} ${metric}`,
 			};
 		});
+	}
+	/** A row's figures on the phone, one line under its name. */
+	protected phoneMeta(row: CoverageRow): string {
+		const c = row.counts;
+		if (!c) return 'not measured';
+		const before = this.compared();
+		const d = before ? this.delta(row, before) : null;
+		const figures = COVERAGE_METRICS.map((m) => `${m.charAt(0).toUpperCase()} ${shareText(metricShare(c, m))}`);
+		return `${figures.join(' · ')}${d ? ` · Δ ${d.text}` : ''}`;
+	}
+	/** A change since the run compared with: up green, down red, the same muted. */
+	protected deltaTone(band: 'ok' | 'red' | 'muted' | undefined): string {
+		return band === 'ok' ? 'tg' : band === 'red' ? 'tr' : 'm';
 	}
 	protected failedIn(path: string): number {
 		return this.failedByDir().get(path) ?? 0;
@@ -701,12 +971,12 @@ export class CoverageScreen {
 		else if (event.key === 'p' && this.open()) this.fileView()?.step(-1);
 		else if (event.key === 't' && this.open()) this.paneTab.set('tests');
 		else {
-			const row = target.closest<HTMLElement>('tr.row');
+			const row = target.closest<HTMLElement>('[data-path]');
 			if (row) this.treeKey(event, row);
 		}
 	}
 	private treeKey(event: KeyboardEvent, row: HTMLElement): void {
-		const path = row.dataset['path'] ?? '';
+		const path = row.dataset['path'] as string;
 		const r = this.rows().find((x) => x.path === path);
 		if (!r) return;
 		const move = (el: Element | null) => (el as HTMLElement | null)?.focus();

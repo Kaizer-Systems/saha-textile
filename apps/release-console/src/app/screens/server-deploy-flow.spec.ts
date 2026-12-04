@@ -8,7 +8,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ServerDeployScreen, runTitle, setupGaps } from './server-deploy-screen';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { PageAction } from '../kit/page-action';
+import { when } from '../pages/format-time';
+import { PinBoxes } from '../shared/pin-boxes';
 
+import type { KitBlock, KitItem, KitRow } from '../kit/blocks';
 import type { DeployRun, ServerDeployView } from '@saha-textile/release-console-contracts';
 
 /** The screen's members these tests use (protected on the component). */
@@ -58,6 +62,26 @@ interface Screen {
 	runs(d: ServerDeployView): unknown[];
 	start(e: Event): Promise<void>;
 	review(approve: boolean): Promise<void>;
+	confirming: WritableSignal<'fix' | 'rollback' | null>;
+	ask(what: 'fix' | 'rollback'): void;
+	allowFlags: () => string;
+	startLabel: () => string;
+	titleTone: () => string;
+	ringDash: () => string;
+	runLine: () => string;
+	releaseLines: () => string[];
+	gapBlocks: () => KitBlock[];
+	stateBlocks: () => KitBlock[];
+	reachBlocks: () => KitBlock[];
+	reachPair: () => boolean;
+	recentBlocks: () => KitBlock[];
+	logClass(level: string): string;
+	laneMark(cls: string, i: number): string;
+	laneStyle(cls: string): string;
+	laneTone(cls: string): string | null;
+	laneWord(s: { cls: string; time: string }): string;
+	systems(d: ServerDeployView): [string, string][];
+	openRun(d: ServerDeployView, id: string): void;
 }
 
 const step = (name: string, status: string, conclusion: string | null, at: string | null) => ({
@@ -133,12 +157,26 @@ const BLANKS = {
 	],
 };
 
-function make(environment = 'staging', options: { answer?: unknown; ids?: boolean; pending?: string[] } = {}) {
+function make(
+	environment = 'staging',
+	options: {
+		answer?: unknown;
+		ids?: boolean;
+		pending?: string[];
+		checks?: unknown[];
+		down?: boolean;
+		repository?: string;
+		pins?: boolean;
+	} = {},
+) {
 	const api = {
-		serverDeploy: vi.fn(async () => options.answer ?? { state: 'ok', data: view() }),
+		serverDeploy: vi.fn(async () => {
+			if (options.down) throw new Error('down');
+			return options.answer ?? { state: 'ok', data: view() };
+		}),
 		secrets: vi.fn(async () => BLANKS as unknown),
 		rotation: vi.fn(async () => ({ state: { pending: options.pending ?? [] } }) as unknown),
-		reachable: vi.fn(async () => ({ checks: [] }) as unknown),
+		reachable: vi.fn(async () => ({ checks: options.checks ?? [] }) as unknown),
 		repositoryBranches: vi.fn(async () => ({ defaultBranch: 'main', current: null, branches: [], note: '' })),
 		startServerDeploy: vi.fn(async (..._args: unknown[]) => undefined),
 		reviewServerDeploy: vi.fn(async () => undefined),
@@ -148,6 +186,7 @@ function make(environment = 'staging', options: { answer?: unknown; ids?: boolea
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			PageAction,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: Router, useValue: router },
@@ -157,7 +196,7 @@ function make(environment = 'staging', options: { answer?: unknown; ids?: boolea
 					projectId: () => (options.ids === false ? null : 'proj_1'),
 					repoId: () => (options.ids === false ? null : 'shop'),
 					repo: () => ({
-						sourceCode: { repository: 'own/shop' },
+						sourceCode: { repository: 'repository' in options ? options.repository : 'own/shop' },
 						environments: [
 							{ name: 'staging', cloudId: 'do1' },
 							{ name: 'development', cloudId: 'do1' },
@@ -167,14 +206,26 @@ function make(environment = 'staging', options: { answer?: unknown; ids?: boolea
 			},
 		],
 	});
-	TestBed.overrideComponent(ServerDeployScreen, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(ServerDeployScreen, {
+		set: options.pins ? { imports: [PinBoxes], template: '<rc-pin-boxes />' } : { imports: [], template: '' },
+	});
 	const fixture = TestBed.createComponent(ServerDeployScreen);
 	fixture.componentRef.setInput('environment', environment);
 	fixture.detectChanges();
 	const c = fixture.componentInstance as unknown as Screen;
-	return { c, api, router, fixture };
+	return { c, api, router, fixture, page: TestBed.inject(PageAction) };
 }
 const submit = () => ({ preventDefault: vi.fn() }) as unknown as Event;
+type Card = Extract<KitBlock, { k: 'card' }>;
+type Table = Extract<KitItem, { k: 'table' }>;
+const answer = (over: Partial<ServerDeployView>) => ({ state: 'ok', data: view(over) });
+const check = (key: string, ok: boolean | null, fix: string | null = null) => ({
+	key,
+	label: key,
+	ok,
+	detail: `${key} detail`,
+	fix,
+});
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -249,7 +300,7 @@ describe('server deploy: the screen', () => {
 		const failed = make('staging', {
 			answer: { state: 'ok', data: view({ run: run({ status: 'completed', conclusion: 'failure' }) }) },
 		});
-		await vi.waitFor(() => expect(failed.c.colour()).toBe('#ff5d5d'));
+		await vi.waitFor(() => expect(failed.c.colour()).toBe('#ff4f6d'));
 		const none = make('staging', { answer: { state: 'ok', data: view({ run: null }) } });
 		await vi.waitFor(() => expect(none.c.view.data()).toBeTruthy());
 		expect(none.c.events()).toEqual([]);
@@ -263,6 +314,7 @@ describe('server deploy: the screen', () => {
 	it('lists required blanks, lets /api names stay blank together, and says what stops working', async () => {
 		const { c } = make();
 		expect(c.placeName()).toBe('staging');
+		expect(c.blankCount()).toBe(0);
 		await vi.waitFor(() => expect(c.blanks.data()).toBeTruthy());
 		expect(c.placeName()).toBe('saha-textile-staging · staging');
 		expect(c.blankCount()).toBeGreaterThan(0);
@@ -455,5 +507,227 @@ describe('server deploy: the screen', () => {
 		});
 		await vi.waitFor(() => expect(c.view.data()).toBeTruthy());
 		expect(c.progress()).toBe(0);
+	});
+});
+
+describe('server deploy: drawn as the approved frames', () => {
+	it('marks each pipeline row, words it on the phone, and names the systems as the frame does', () => {
+		const { c } = make();
+		expect(['ok', 'red', 'run', 'skip', 'wait'].map((cls, i) => c.laneMark(cls, i))).toEqual([
+			'✓',
+			'!',
+			'3',
+			'–',
+			'•',
+		]);
+		expect(c.laneStyle('ok')).toBe('');
+		expect(c.laneStyle('red')).toContain('var(--r)');
+		expect(c.laneStyle('other')).toBe(c.laneStyle('wait'));
+		expect(c.laneTone('wait')).toBeNull();
+		expect(c.laneTone('ok')).toBe('g');
+		expect(['ok', 'run', 'skip', 'red'].map((cls) => c.laneWord({ cls, time: 'cancelled' }))).toEqual([
+			'done',
+			'running',
+			'skipped',
+			'cancelled',
+		]);
+		expect(['err', 'note', 'dim', ''].map((l) => c.logClass(l))).toEqual(['e', 'w', 'm', '']);
+		expect(c.systems(view())).toEqual([
+			['GitHub environment staging', 'Branch staging'],
+			['Commit abc1234', `Started ${when('2026-11-20T10:00:00Z')}`],
+		]);
+		expect(c.systems(view({ run: null, branch: null }))).toEqual([
+			['GitHub environment staging', 'Branch —'],
+			['Commit —', 'Started —'],
+		]);
+		c.allowed.set(['A', 'B']);
+		expect(c.allowFlags()).toBe(' --allow-blank A --allow-blank B');
+	});
+
+	it('draws the release ring and its chips before any run, while moving, waiting, live and failed', async () => {
+		const none = make('staging', { answer: answer({ run: null }) });
+		await vi.waitFor(() => expect(none.c.view.data()).toBeTruthy());
+		expect(none.c.colour()).toBe('#9b7bff');
+		expect(none.c.titleTone()).toBe('m');
+		expect(none.c.ringDash()).toBe('0.0 119.4');
+		expect(none.c.releaseLines()).toEqual(['0%', 'no run yet', 'NO DEPLOY YET']);
+		const moving = make();
+		await vi.waitFor(() => expect(moving.c.running()).toBe(true));
+		expect(moving.c.titleTone()).toBe('c');
+		expect(moving.c.runLine()).toBe('staging · abc1234');
+		const waiting = make('staging', { answer: answer({ run: run({ waiting: [1] }) }) });
+		await vi.waitFor(() => expect(waiting.c.title()).toBe('Waiting for you'));
+		expect(waiting.c.colour()).toBe('#ffb547');
+		expect(waiting.c.titleTone()).toBe('a');
+		const live = make('staging', { answer: answer({ run: run({ status: 'completed', conclusion: 'success' }) }) });
+		await vi.waitFor(() => expect(live.c.titleTone()).toBe('g'));
+		const failed = make('staging', {
+			answer: answer({ run: run({ status: 'completed', conclusion: 'failure' }) }),
+		});
+		await vi.waitFor(() => expect(failed.c.titleTone()).toBe('r'));
+	});
+
+	it('says what GitHub still needs, and why there is nothing to show', async () => {
+		const ready = make();
+		await vi.waitFor(() => expect(ready.c.view.data()).toBeTruthy());
+		expect(ready.c.gapBlocks()).toEqual([]);
+		const gaps = make('staging', {
+			answer: answer({
+				setup: { environmentExists: false, missingVariables: [], missingSecrets: [], workflowOnBranch: true },
+			}),
+		});
+		await vi.waitFor(() => expect(gaps.c.gapBlocks()).toHaveLength(1));
+		expect(gaps.c.gapBlocks()[0]).toMatchObject({
+			k: 'banner',
+			tone: 'a',
+			t: expect.stringContaining('set up its GitHub environment. GitHub has no environment named staging.'),
+		});
+		const notConnected = make('staging', { answer: { state: 'not-connected', message: 'Connect GitHub.' } });
+		await vi.waitFor(() =>
+			expect(notConnected.c.stateBlocks()[0]).toMatchObject({
+				tone: 'a',
+				t: 'No server deploy here yet. Connect GitHub.',
+			}),
+		);
+		expect(notConnected.c.gapBlocks()).toEqual([]);
+		const error = make('staging', { answer: { state: 'error', message: '403' } });
+		await vi.waitFor(() =>
+			expect(error.c.stateBlocks()[0]).toMatchObject({ tone: 'r', t: 'GitHub answered with an error. 403' }),
+		);
+		const other = make('staging', { answer: { state: 'failed' } });
+		await vi.waitFor(() =>
+			expect(other.c.stateBlocks()[0]).toMatchObject({ tone: 'c', t: 'No server deploy here yet. ' }),
+		);
+		const down = make('staging', { down: true });
+		await vi.waitFor(() => expect(down.c.view.isError()).toBe(true));
+		expect(down.c.stateBlocks()[0]).toMatchObject({ tone: 'r', t: 'The console API is not answering.' });
+	});
+
+	it('after a finished run shows it reachable, or each check with the fix, the rollback and Check again', async () => {
+		const done = run({ status: 'completed', conclusion: 'success' });
+		const ok = make('staging', { answer: answer({ run: done }), checks: [check('dns', true)] });
+		await vi.waitFor(() => expect(ok.c.reachBlocks()).toHaveLength(2));
+		expect(ok.c.reachPair()).toBe(true);
+		expect(ok.c.reachBlocks()[0]).toMatchObject({
+			tone: 'g',
+			t: 'Through Cloudflare: reachable · 1 checks passed.',
+		});
+		expect(ok.c.reachBlocks()[1]).toMatchObject({ tone: 'c', t: expect.stringContaining('staging-20261120') });
+		const untagged = make('staging', { answer: answer({ run: done, tags: [] }), checks: [check('dns', true)] });
+		await vi.waitFor(() => expect(untagged.c.reachBlocks()).toHaveLength(1));
+		expect(untagged.c.reachPair()).toBe(false);
+		const broken = make('staging', {
+			answer: answer({ run: done }),
+			checks: [check('dns', true), check('pulls', false, 'origin-pulls'), check('tls', null)],
+		});
+		await vi.waitFor(() => expect(broken.c.reachBlocks()[0]?.k).toBe('card'));
+		const card = broken.c.reachBlocks()[0] as Card;
+		expect((card.items?.[0] as Table).rows.map((r) => [r.cells[1]?.t, r.cells[1]?.pill])).toEqual([
+			['passed', 'g'],
+			['failed', 'r'],
+			['not checked', 'a'],
+		]);
+		expect(card.buttons?.map((b) => b.t)).toEqual(['Turn origin pulls on again', 'Roll back', 'Check again']);
+		broken.c.message.set('old');
+		card.buttons?.[0]?.run();
+		expect(broken.c.confirming()).toBe('fix');
+		expect(broken.c.message()).toBe('');
+		card.buttons?.[1]?.run();
+		expect(broken.c.confirming()).toBe('rollback');
+		const asked = broken.api.reachable.mock.calls.length;
+		card.buttons?.[2]?.run();
+		await vi.waitFor(() => expect(broken.api.reachable.mock.calls.length).toBeGreaterThan(asked));
+		// Done: the question closes and the outcome shows under the deploy form.
+		await broken.c.rollback();
+		expect(broken.c.confirming()).toBeNull();
+		const noFix = make('staging', { answer: answer({ run: done }), checks: [check('tls', false)] });
+		await vi.waitFor(() => expect(noFix.c.reachBlocks()[0]?.k).toBe('card'));
+		expect((noFix.c.reachBlocks()[0] as Card).buttons?.map((b) => b.t)).toEqual(['Roll back', 'Check again']);
+		const moving = make();
+		await vi.waitFor(() => expect(moving.c.view.data()).toBeTruthy());
+		expect(moving.c.reachBlocks()).toEqual([]);
+	});
+
+	it('lists the recent deploys with their states, and opens one on GitHub from the phone list', async () => {
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const recent = [
+			run({ id: 5, url: 'https://github.test/run/5', status: 'completed', conclusion: 'success' }),
+			run({ id: 6, status: 'completed', conclusion: 'failure' }),
+			run({ id: 7, status: 'completed', conclusion: 'cancelled' }),
+			run({ id: 8, status: 'completed', conclusion: null }),
+		];
+		const { c } = make('staging', { answer: answer({ recent }) });
+		await vi.waitFor(() => expect(c.recentBlocks()).toHaveLength(1));
+		const table = (c.recentBlocks()[0] as Card).items?.[0] as Table;
+		expect(table.rows.map((r) => [r.cells[2]?.t, r.cells[2]?.pill])).toEqual([
+			['in progress', 'c'],
+			['success', 'g'],
+			['failure', 'r'],
+			['cancelled', 'm'],
+			['done', 'm'],
+		]);
+		table.open?.(table.rows[1] as KitRow);
+		expect(open).toHaveBeenCalledWith('https://github.test/run/5', '_blank', 'noopener');
+		open.mockClear();
+		c.openRun(view(), 'nope');
+		expect(open).not.toHaveBeenCalled();
+		open.mockRestore();
+		const refused = make('staging', { answer: { state: 'failed' } });
+		await vi.waitFor(() => expect(refused.c.view.data()).toBeTruthy());
+		expect(refused.c.recentBlocks()).toEqual([]);
+	});
+
+	it('repeats the deploy form’s main button by the title: start, deploy and rotate, or approve', async () => {
+		const plain = make();
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(plain.page.actions()[0]).toMatchObject({ t: 'Start the deploy', primary: true, disabled: true });
+		});
+		plain.page.actions()[0]?.run();
+		await vi.waitFor(() => expect(plain.api.startServerDeploy).toHaveBeenCalled());
+		const rotating = make('staging', { pending: ['keyfile'] });
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(rotating.page.actions()[0]?.t).toBe('Deploy and rotate');
+		});
+		const quiet = make('staging', { answer: answer({ run: null }) });
+		await vi.waitFor(() => expect(quiet.c.view.data()).toBeTruthy());
+		quiet.c.pin.set('123456');
+		TestBed.tick();
+		expect(quiet.page.actions()[0]?.disabled).toBe(false);
+		const waiting = make('staging', { answer: answer({ run: run({ waiting: [1] }) }) });
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(waiting.page.actions()[0]?.t).toBe('Approve the deploy');
+		});
+		expect(waiting.page.actions()[0]?.disabled).toBe(true);
+		waiting.c.pin.set('123456');
+		TestBed.tick();
+		expect(waiting.page.actions()[0]?.disabled).toBe(false);
+		waiting.page.actions()[0]?.run();
+		await vi.waitFor(() => expect(waiting.api.reviewServerDeploy).toHaveBeenCalled());
+		const refused = make('staging', { answer: { state: 'failed' } });
+		await vi.waitFor(() => expect(refused.c.view.data()).toBeTruthy());
+		TestBed.tick();
+		expect(refused.page.actions()).toEqual([]);
+	});
+
+	it('reads no address for an environment without a server slot, and no branches without a repository', async () => {
+		const production = make('production', {
+			answer: answer({ target: 'production', run: run({ status: 'completed', conclusion: 'success' }) }),
+		});
+		await vi.waitFor(() => expect(production.c.view.data()).toBeTruthy());
+		expect(production.c.reachBlocks()).toEqual([]);
+		expect(production.api.reachable).not.toHaveBeenCalled();
+		const bare = make('development', { answer: answer({ target: 'development' }), repository: undefined });
+		await vi.waitFor(() => expect(bare.c.view.data()).toBeTruthy());
+		expect(bare.api.repositoryBranches).not.toHaveBeenCalled();
+	});
+
+	it('empties the PIN boxes after every answer', async () => {
+		const { c } = make('staging', { pins: true });
+		c.pin.set('123456');
+		await c.start(submit());
+		expect(c.message()).toContain('Started.');
 	});
 });

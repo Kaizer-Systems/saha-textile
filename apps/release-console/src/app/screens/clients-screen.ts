@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Every minute while open, and at once on opening (brief's refresh table). */
@@ -21,88 +22,17 @@ export function share(part: number, whole: number): string {
  */
 @Component({
 	selector: 'rc-clients-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-banner small">
-			<span class="rc-dot cy"></span>
-			<div>
-				<b>Why this matters:</b>
-				a shopper who had the shop open, or installed it as an app, keeps running the old build until it
-				reloads. If a release changes the API, old builds can break. This shows how many are still out there.
-			</div>
-		</div>
-		<div class="rc-row between">
-			<span class="rc-note">Last 24 hours · {{ readAt() }}</span>
-			<button
-				type="button"
-				class="rc-btn ghost"
-				[disabled]="view.isFetching()"
-				(click)="view.refetch()"
-			>
-				Check again
-			</button>
-		</div>
-		@if (view.data(); as v) {
-			@for (a of v.apps; track a.service) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/versions" />
-							{{ a.service === 'storefront' ? 'Shop' : a.service === 'admin' ? 'Admin' : a.service }}
-							builds
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Build</th>
-									<th>Calls · 24 h</th>
-									<th>Last hour</th>
-									<th>Installed app</th>
-									<th>First seen</th>
-									<th>Last seen</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (b of a.builds; track b.build; let first = $first) {
-									<tr>
-										<td
-											class="rc-mono"
-											[class.ok]="first"
-											[class.amber]="!first && b.lastHour > 0"
-										>
-											{{ b.build }}{{ first ? ' (newest)' : '' }}
-										</td>
-										<td class="rc-mono">{{ b.requests }}</td>
-										<td class="rc-mono">{{ b.lastHour }}</td>
-										<td class="rc-mono">{{ share(b.installed, b.requests) }}</td>
-										<td class="rc-mono">{{ when(b.firstAt) }}</td>
-										<td class="rc-mono">{{ when(b.lastAt) }}</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="rc-note">
-						An old build quiet for a day can be forgotten; the API may then drop what only it used.
-					</p>
-				</div>
-			} @empty {
-				<p class="rc-note">
-					No build has called in the last 24 hours. Builds made by the pipeline send their build number; a
-					local
-					<code>pnpm dev</code>
-					run does not.
-					@if (v.source === 'none') {
-						The stack’s edge is not running, so there is no request log to read.
-					}
-				</p>
-			}
-		} @else {
-			<rc-loading what="Reading the request log…" />
+		@if (!view.data()) {
+			<rc-loading [what]="reading" />
 		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class ClientsScreen {
@@ -127,4 +57,65 @@ export class ClientsScreen {
 			minute: '2-digit',
 		});
 	}
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => `Last 24 hours · ${this.readAt()}`);
+	}
+	protected readonly icon = 'tabler/versions';
+	protected readonly reading = 'Reading the request log…';
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		const v = this.view.data();
+		const why: KitBlock = {
+			k: 'banner',
+			tone: 'c',
+			t: 'Why this matters: a shopper who had the shop open, or installed it as an app, keeps running the old build until it reloads. If a release changes the API, old builds can break. This shows how many are still out there.',
+		};
+		if (!v) return [why];
+		if (!v.apps.length)
+			return [
+				why,
+				{
+					k: 'card',
+					title: '',
+					empty: {
+						title: 'No build has called in the last 24 hours.',
+						text: `Builds made by the pipeline send their build number; a local pnpm dev run does not.${v.source === 'none' ? ' The stack’s edge is not running, so there is no request log to read.' : ''}`,
+					},
+				},
+			];
+		return [
+			why,
+			...v.apps.map((a) => ({
+				k: 'card' as const,
+				title: `${a.service === 'storefront' ? 'Shop' : a.service === 'admin' ? 'Admin' : a.service} builds`,
+				icon: 'tabler/versions',
+				items: [
+					{
+						k: 'table' as const,
+						head: ['Build', 'Calls · 24 h', 'Last hour', 'Installed app', 'First seen', 'Last seen'],
+						rows: a.builds.map((b, i) => ({
+							id: b.build,
+							cells: [
+								{ t: `${b.build}${i === 0 ? ' (newest)' : ''}` },
+								{ t: String(b.requests) },
+								{ t: String(b.lastHour) },
+								{ t: this.share(b.installed, b.requests) },
+								{ t: this.when(b.firstAt) },
+								{ t: this.when(b.lastAt) },
+							],
+						})),
+					},
+					{
+						k: 'note' as const,
+						t: 'An old build quiet for a day can be forgotten; the API may then drop what only it used.',
+					},
+				],
+			})),
+		];
+	});
 }

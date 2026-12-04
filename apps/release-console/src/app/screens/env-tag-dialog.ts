@@ -4,6 +4,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { KitDialog } from '../kit/dialog';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
 /** The tags the console keeps for this repository (resource key → environment name), shared by every list. */
@@ -37,84 +38,82 @@ export function injectDefaultBranch() {
  */
 @Component({
 	selector: 'rc-env-tag-dialog',
-	imports: [PinBoxes],
+	imports: [PinBoxes, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
-		<div
-			class="rc-modal-back"
-			(keydown.escape)="closed.emit()"
+		<rc-k-dialog
+			[title]="'Which environment is ' + name() + ' for?'"
+			(closed)="closed.emit()"
 		>
 			<form
-				class="rc-modal"
-				role="dialog"
-				[attr.aria-label]="'Which environment is ' + name() + ' for?'"
+				style="display: contents"
 				(submit)="$event.preventDefault(); save()"
 			>
-				<h3 class="rc-h">Which environment is {{ name() }} for?</h3>
-				<p class="rc-p">
+				<div
+					class="t m"
+					style="font-size: 13px"
+				>
 					The console keeps this tag and shows it beside the server on every page without the environment
 					switch. It goes when the server is destroyed. Cancel leaves it untagged; tag it later from
 					DigitalOcean › Droplets.
-				</p>
-				<div class="rc-form">
-					<label>
-						Environment
-						<select
-							class="rc-select"
-							aria-label="Environment"
-							[disabled]="busy()"
-							(change)="picked.set($any($event.target).value)"
-						>
-							<option
-								value=""
-								[selected]="env() === ''"
-							>
-								No environment
-							</option>
-							@for (e of environments(); track e.name) {
-								<option
-									[value]="e.name"
-									[selected]="env() === e.name"
-								>
-									{{ e.label || e.name }}
-								</option>
-							}
-						</select>
-					</label>
-					<label>
-						PIN
-						<rc-pin-boxes
-							label="Console PIN to tag the environment"
-							[autofocus]="false"
-							[disabled]="busy()"
-							(changed)="pin.set($event)"
-						/>
-					</label>
 				</div>
-				@if (message(); as m) {
-					<div class="rc-banner red small">
-						<span class="rc-dot red"></span>
-						<div>{{ m }}</div>
-					</div>
-				}
-				<div class="rc-row end">
+				<div class="fld">
+					<label>Environment</label>
+					<select
+						class="in"
+						aria-label="Environment"
+						[disabled]="busy()"
+						(change)="picked.set($any($event.target).value)"
+					>
+						<option
+							value=""
+							[selected]="env() === ''"
+						>
+							No environment
+						</option>
+						@for (e of environments(); track e.name) {
+							<option
+								[value]="e.name"
+								[selected]="env() === e.name"
+							>
+								{{ e.label || e.name }}
+							</option>
+						}
+					</select>
+				</div>
+				<div class="fld">
+					<label>PIN</label>
+					<rc-pin-boxes
+						label="Console PIN to tag the environment"
+						[autofocus]="false"
+						[disabled]="busy()"
+						(changed)="pin.set($event)"
+					/>
+					@if (message(); as m) {
+						<span class="err">{{ m }}</span>
+					}
+				</div>
+				<div
+					class="row"
+					style="justify-content: flex-end"
+				>
 					<button
 						type="button"
-						class="rc-btn ghost"
+						class="btn"
 						(click)="closed.emit()"
 					>
 						Cancel
 					</button>
 					<button
 						type="submit"
-						class="rc-btn primary"
+						class="btn p"
 						[disabled]="pin().length !== pinLength || busy()"
 					>
 						{{ busy() ? 'Saving…' : 'Save' }}
 					</button>
 				</div>
 			</form>
-		</div>
+		</rc-k-dialog>
 	`,
 })
 export class EnvTagDialog {

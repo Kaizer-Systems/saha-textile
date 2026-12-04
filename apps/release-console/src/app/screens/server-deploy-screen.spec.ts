@@ -37,6 +37,13 @@ describe('server deploy: deploy with these blank (screen 12)', () => {
 		]);
 	});
 
+	it('offers nothing when the environment has no /api folder', () => {
+		expect(requiredBlanks([{ folder: 'infrastructure', rows: [row('mongo-keyfile', 'empty')] }])).toEqual({
+			offered: [],
+			never: [],
+		});
+	});
+
 	it('keeps the Spaces keys together: offered only when all three are blank, picked as one', () => {
 		const partial = requiredBlanks([{ folder: 'api', rows: spaces('set') }]);
 		expect(partial.offered).toEqual([]);

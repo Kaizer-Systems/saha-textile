@@ -114,7 +114,8 @@ const encode = (t: string) => t.replace(/[&<>"']/g, (c) => ENCODED[c] as string)
 
 /**
  * Search's words marked in a coloured line (C11), any case, in the line's text only: each piece of text between the
- * colouring's tags gets its own `<mark>`, so a match that runs across two colours stays one mark to the eye.
+ * colouring's tags gets its own mark (the kit log's bold amber), so a match that runs across two colours stays one
+ * mark to the eye.
  */
 export function markWords(html: string, words: string): string {
 	const w = words.toLowerCase();
@@ -133,7 +134,7 @@ export function markWords(html: string, words: string): string {
 			const hits = Array.from({ length: t.length }, (_, k) => k).filter((k) => on[start + k]);
 			start += t.length;
 			return marked(t, hits)
-				.map((s) => (s.on ? `<mark>${encode(s.text)}</mark>` : encode(s.text)))
+				.map((s) => (s.on ? `<b class="lv-w">${encode(s.text)}</b>` : encode(s.text)))
 				.join('');
 		})
 		.join('');
@@ -220,6 +221,20 @@ export function cloneWays(owner: string, name: string): Array<{ label: string; t
 		{ label: 'GitHub CLI', text: `gh repo clone ${owner}/${name}` },
 	];
 }
+
+/** The kit's text colour for one of the console's tone words (ok, amber, red, cy, muted). */
+export const toneText = (tone: string): string => ({ ok: 'tg', amber: 'ta', red: 'tr', cy: 'tc' })[tone] ?? 'm';
+
+/**
+ * A code box in the kit's log look (`.xlog`, as the approved request box on the create steps): every line shown,
+ * scrolling inside, no fade at the top.
+ */
+export const CODE_BOX = 'max-height: 75vh; overflow: auto; -webkit-mask-image: none; mask-image: none';
+/** One line of code: kept as written, as wide as it is (the box scrolls sideways). */
+export const CODE_LINE = 'white-space: pre; overflow: visible; text-overflow: clip';
+/** A line number before the code: the log's muted words, right-aligned. */
+export const CODE_NUM =
+	'display: inline-block; min-width: 4ch; text-align: right; margin-right: 12px; user-select: none';
 
 /** A commit's checks as a mark and its colour; nothing when none ran. */
 export const checkMark = (c: CodeChecks): { text: string; tone: string } =>

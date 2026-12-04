@@ -2,176 +2,84 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { levelTone } from './local-parts';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { type KitBlock, type KitItem, KitBlocks, type Tone } from '../kit/blocks';
+import { KitPanel } from '../kit/panel';
 import { when } from '../pages/format-time';
-import { Icon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 
 /**
  * Run › Server, Infrastructure, Live logs and Watch › Health on an environment that runs on a server
  * (Release Path brief Part 7, Q8 approved 23 Nov): the server from DigitalOcean's monitoring, the
  * shop from the API's /ops address, containers and logs through the observer login once the server
- * has it. The same panels as the brief's Infrastructure drawing; this Mac's screens stay as they are.
+ * has it. Drawn in the approved kit as the Services frame draws a stack: the server's figures four
+ * across, then a card for the server, the shop and its queues, the containers and an open log.
  */
 @Component({
 	selector: 'rc-server-state',
-	imports: [Icon, Loading],
+	imports: [Loading, KitBlocks, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@if (view.data(); as s) {
-			<div class="rc-g3">
-				<div class="rc-panel">
-					<span class="rc-label">
-						<rc-icon name="tabler/server" />
-						Server · DigitalOcean monitoring
-					</span>
-					@if (s.machine.state === 'ok') {
-						<span class="rc-mono">
-							CPU {{ pct(s.machine.cpuPercent) }} · memory {{ pct(s.machine.memoryPercent) }} · disk
-							{{ pct(s.machine.diskPercent) }}
-						</span>
-					}
-					<span class="rc-note">{{ s.machine.message }}</span>
-				</div>
-				<div class="rc-panel">
-					<span class="rc-label">
-						<rc-icon name="tabler/building-store" />
-						Shop · /ops
-					</span>
-					<span
-						[class.ok]="s.shop.state === 'ok' && s.shop.message === 'queues empty'"
-						[class.amber]="s.shop.state !== 'ok' || s.shop.message !== 'queues empty'"
-					>
-						{{ s.shop.state === 'ok' ? 'ready · ' + s.shop.message : s.shop.message }}
-					</span>
-				</div>
-				<div class="rc-panel">
-					<span class="rc-label">
-						<rc-icon name="tabler/brand-docker" />
-						Containers · observer
-					</span>
-					<span
-						[class.rc-mono]="s.containers.state === 'ok'"
-						[class.rc-note]="s.containers.state !== 'ok'"
-					>
-						{{ s.containers.message }}
-					</span>
-				</div>
-			</div>
-			@if (s.containers.items.length) {
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Container</th>
-								<th>State</th>
-								<th>CPU</th>
-								<th>Memory / limit</th>
-								<th></th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (c of s.containers.items; track c.name) {
-								<tr>
-									<td>{{ c.service }}</td>
-									<td
-										[class.ok]="c.state === 'running' && c.health !== 'unhealthy'"
-										[class.red]="c.state !== 'running' || c.health === 'unhealthy'"
-									>
-										{{ c.health || c.state
-										}}{{ c.restarts ? ' · ' + c.restarts + ' restarts' : '' }}
-									</td>
-									<td class="rc-mono">{{ pct(c.cpuPercent) }}</td>
-									<td class="rc-mono">{{ mb(c.memBytes) }} / {{ mb(c.memLimitBytes) }}</td>
-									<td>
-										<button
-											type="button"
-											class="rc-btn ghost"
-											(click)="logService.set(c.service)"
-										>
-											Log
-										</button>
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			}
-			@if (logService()) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">{{ logService() }} · last 15 minutes, masked on the server</span>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="logService.set('')"
-						>
-							Close
-						</button>
-					</div>
-					@if (logs.data(); as l) {
-						<div class="rc-log">
-							@for (line of l.lines; track $index) {
-								<div class="l">
-									<span class="n">{{ $index + 1 }}</span>
-									<span class="src">{{ l.service }}</span>
-									<span class="m">{{ line }}</span>
-								</div>
-							} @empty {
-								<div class="l dim"><span class="m">No lines in the last 15 minutes.</span></div>
-							}
-						</div>
-					} @else if (logs.isError()) {
-						<p class="rc-note">{{ logs.error().message }}</p>
-					} @else {
-						<rc-loading what="Reading the log through the observer login…" />
-					}
-				</div>
-			}
-			@if (s.shop.queues.length) {
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Queue</th>
-								<th>Waiting</th>
-								<th>Active</th>
-								<th>Delayed</th>
-								<th>Failed</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (q of s.shop.queues; track q.queue) {
-								<tr>
-									<td class="rc-mono">{{ q.queue }}</td>
-									<td>{{ q.waiting }}</td>
-									<td>{{ q.active }}</td>
-									<td>{{ q.delayed }}</td>
-									<td [class.red]="q.failed > 0">{{ q.failed }}</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			}
-			<p class="rc-note">
-				Read {{ when(s.readAt) }} for {{ envLabel() }}: no new open port and no agent on the server. This Mac's
-				own containers are on the Local tab.
-			</p>
-		} @else if (view.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>The server could not be read.</b>
-					{{ view.error().message }}
-				</div>
-			</div>
-		} @else {
+		@if (!view.data() && !view.isError()) {
 			<rc-loading what="Reading the server from DigitalOcean and the shop's /ops…" />
 		}
+		<rc-k-blocks
+			icon="tabler/server"
+			[blocks]="blocks()"
+		/>
+		@if (logService(); as service) {
+			<rc-k-panel
+				icon="tabler/logs"
+				[title]="service + ' · last 15 minutes, masked on the server'"
+			>
+				@if (logs.data(); as l) {
+					<div
+						class="xlog"
+						style="max-height: 330px; overflow-y: auto; grid-auto-rows: max-content"
+					>
+						@for (line of l.lines; track $index) {
+							<div style="white-space: normal">
+								<b class="k1">{{ l.service }}</b>
+								{{ line }}
+							</div>
+						} @empty {
+							<div>No lines in the last 15 minutes.</div>
+						}
+					</div>
+				} @else if (logs.isError()) {
+					<div
+						class="t tr"
+						style="font-size: 13px"
+					>
+						{{ logs.error().message }}
+					</div>
+				} @else {
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Reading the log through the observer login…
+					</div>
+				}
+				<div
+					class="row"
+					style="flex-wrap: wrap"
+				>
+					<button
+						type="button"
+						class="btn"
+						(click)="logService.set('')"
+					>
+						Close
+					</button>
+				</div>
+			</rc-k-panel>
+		}
+		<rc-k-blocks [blocks]="readNote()" />
 	`,
 })
 export class ServerStateScreen {
@@ -207,4 +115,119 @@ export class ServerStateScreen {
 			this.api.serverLogs(this.ctx.projectId() ?? '', this.ctx.repoId() ?? '', this.envName(), this.logService()),
 		enabled: !!this.logService(),
 	}));
+
+	/** A part's state chip: green when it answered well, red when it failed, amber while it has nothing yet. */
+	protected chip(state: string, ok: boolean, t = state): { t: string; tone: Tone } {
+		return { t, tone: state === 'error' ? 'r' : ok ? 'g' : 'a' };
+	}
+
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const s = this.view.data();
+		if (!s)
+			return this.view.isError()
+				? [
+						{
+							k: 'banner',
+							tone: 'r',
+							t: `The server could not be read. ${(this.view.error() as Error).message}`,
+						},
+					]
+				: [];
+		const m = s.machine;
+		const out: KitBlock[] = [];
+		if (m.state === 'ok')
+			out.push(
+				{ k: 'stat', label: 'CPU', value: this.pct(m.cpuPercent), tone: levelTone(m.cpuPercent ?? 0) },
+				{ k: 'stat', label: 'Memory', value: this.pct(m.memoryPercent), tone: levelTone(m.memoryPercent ?? 0) },
+				{ k: 'stat', label: 'Disk', value: this.pct(m.diskPercent), tone: levelTone(m.diskPercent ?? 0) },
+				{ k: 'stat', label: 'Read', value: when(s.readAt) },
+			);
+		const shopReady = s.shop.state === 'ok' && s.shop.message === 'queues empty';
+		const queues: KitItem[] = s.shop.queues.length
+			? [
+					{
+						k: 'table',
+						head: ['Queue', 'Waiting', 'Active', 'Delayed', 'Failed'],
+						rows: s.shop.queues.map((q) => ({
+							id: q.queue,
+							cells: [
+								{ t: q.queue },
+								{ t: String(q.waiting) },
+								{ t: String(q.active) },
+								{ t: String(q.delayed) },
+								q.failed > 0 ? { t: String(q.failed), pill: 'r' as const } : { t: String(q.failed) },
+							],
+						})),
+					},
+				]
+			: [];
+		out.push(
+			{
+				k: 'card',
+				title: 'Server · DigitalOcean monitoring',
+				icon: 'tabler/server',
+				chips: [this.chip(m.state, m.state === 'ok')],
+				items: [{ k: 'note', t: m.message }],
+			},
+			{
+				k: 'card',
+				title: 'Shop · /ops',
+				icon: 'tabler/building-store',
+				chips: [this.chip(s.shop.state, shopReady, s.shop.state === 'ok' ? 'ready' : s.shop.state)],
+				items: [
+					{ k: 'note', t: s.shop.state === 'ok' ? `ready · ${s.shop.message}` : s.shop.message },
+					...queues,
+				],
+			},
+			{
+				k: 'card',
+				title: 'Containers · observer',
+				icon: 'tabler/brand-docker',
+				chips: [this.chip(s.containers.state, s.containers.state === 'ok')],
+				items: [
+					{ k: 'note', t: s.containers.message },
+					...(s.containers.items.length
+						? [
+								{
+									k: 'table' as const,
+									head: ['Container', 'State', 'CPU', 'Memory / limit', ''],
+									open: (row: { id: string }) => this.logService.set(row.id),
+									rows: s.containers.items.map((c) => {
+										const ok = c.state === 'running' && c.health !== 'unhealthy';
+										return {
+											id: c.service,
+											sel: this.logService() === c.service,
+											cells: [
+												{ t: c.service },
+												{
+													t: `${c.health || c.state}${c.restarts ? ` · ${c.restarts} restarts` : ''}`,
+													pill: ok ? ('g' as const) : ('r' as const),
+												},
+												{ t: this.pct(c.cpuPercent) },
+												{ t: `${this.mb(c.memBytes)} / ${this.mb(c.memLimitBytes)}` },
+												{ t: 'Log', act: () => this.logService.set(c.service) },
+											],
+										};
+									}),
+								},
+							]
+						: []),
+				],
+			},
+		);
+		return out;
+	});
+	/** Under everything: when it was read and how (no new open port, no agent). */
+	protected readonly readNote = computed<KitBlock[]>(() => {
+		const s = this.view.data();
+		return s
+			? [
+					{
+						k: 'banner',
+						tone: 'c',
+						t: `Read ${when(s.readAt)} for ${this.envLabel()}: no new open port and no agent on the server. This Mac's own containers are on the Local tab.`,
+					},
+				]
+			: [];
+	});
 }

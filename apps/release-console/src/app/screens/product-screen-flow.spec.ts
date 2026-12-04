@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ProductScreen, injectPlanFeatures } from './product-screen';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { PageAction } from '../kit/page-action';
 
 import type { ProductAction, ProductRow } from '@saha-textile/release-console-contracts';
 
@@ -22,9 +23,14 @@ interface Screen {
 	open(r: ProductRow): void;
 	act(a: ProductAction): void;
 	followUp(): void;
+	vendorName: () => string;
+	viewButtons: () => Array<{ t: string; primary?: boolean; tone?: string; run: () => void }>;
 }
 
-const view = (name: string) => ({ state: 'ok', data: { type: 'view', view: { head: { name } } } });
+const view = (name: string) => ({
+	state: 'ok',
+	data: { type: 'view', view: { head: { name }, actions: [], links: [] } },
+});
 const action = (form: string): ProductAction => ({ label: form, form, tone: 'ghost' });
 const row: ProductRow = { id: 'd1', name: 'web-1', cells: {}, tone: null };
 
@@ -33,6 +39,7 @@ function make(options: {
 	tab: string;
 	tabAnswer?: () => Promise<unknown>;
 	states?: Record<string, string>;
+	vendor?: string;
 }) {
 	const params = new BehaviorSubject(convertToParamMap({}));
 	const api = {
@@ -48,7 +55,7 @@ function make(options: {
 		productForm: vi.fn(async (_p: string, _r: string, _s: string, form: string) =>
 			form === 'resize'
 				? { state: 'ok', data: { type: 'form', form: { key: 'resize' } } }
-				: { state: 'ok', data: { type: 'view', view: {} } },
+				: { state: 'ok', data: { type: 'view', view: { actions: [], links: [] } } },
 		),
 	};
 	const router = { navigate: vi.fn(async () => true) };
@@ -59,6 +66,7 @@ function make(options: {
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { queryParamMap: params } },
+			PageAction,
 			{
 				provide: ConsoleContext,
 				useValue: {
@@ -73,6 +81,7 @@ function make(options: {
 	const fixture = TestBed.createComponent(ProductScreen);
 	fixture.componentRef.setInput('screen', options.screen ?? 'droplets');
 	fixture.componentRef.setInput('tab', options.tab);
+	if (options.vendor) fixture.componentRef.setInput('vendor', options.vendor);
 	fixture.detectChanges();
 	return { c: fixture.componentInstance as unknown as Screen, api, router, params, fixture };
 }
@@ -156,6 +165,85 @@ describe('a product screen', () => {
 			queryParams: { tab: 'restoring' },
 			queryParamsHandling: 'merge',
 		});
+	});
+});
+
+describe('a product screen in the kit', () => {
+	it('names its provider, asks which item a tab is about, and moves the choice and the range in the address', async () => {
+		const names = ['cloudflare', 'github', 'digitalocean', 'local'].map((vendor) =>
+			make({ tab: 'list', vendor }).c.vendorName(),
+		);
+		expect(names).toEqual(['Cloudflare', 'GitHub', 'DigitalOcean', 'this Mac’s stack']);
+		const { c, router } = make({
+			tab: 'detail',
+			tabAnswer: async () => ({
+				state: 'ok',
+				data: {
+					type: 'view',
+					view: { head: null, actions: [], links: [] },
+					picker: { label: 'Droplet', value: null, options: [{ value: 'd1', label: 'web-1' }] },
+				},
+			}),
+		});
+		const page = TestBed.inject(PageAction);
+		await vi.waitFor(() => expect(page.pick()?.label).toBe('Droplet'));
+		expect(page.pick()?.options).toEqual([{ value: 'd1', label: 'web-1' }]);
+		page.pick()?.set('d1');
+		expect(router.navigate).toHaveBeenLastCalledWith([], {
+			queryParams: { id: 'd1' },
+			queryParamsHandling: 'merge',
+			replaceUrl: true,
+		});
+		(c as unknown as { setRange(r: string): void }).setRange('7d');
+		expect(router.navigate).toHaveBeenLastCalledWith([], {
+			queryParams: { range: '7d' },
+			queryParamsHandling: 'merge',
+			replaceUrl: true,
+		});
+		const none = make({ tab: 'list' });
+		await vi.waitFor(() => expect(none.c.data()).toBeTruthy());
+		expect(TestBed.inject(PageAction).pick()).toBeNull();
+	});
+
+	it('puts the actions that are not tabs, and the links, in the first card, and the main one by the title', async () => {
+		const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const { c, router } = make({
+			tab: 'list',
+			tabAnswer: async () => ({
+				state: 'ok',
+				data: {
+					type: 'view',
+					view: {
+						head: null,
+						actions: [
+							{ label: 'Create', form: 'create', tone: 'primary' },
+							{ label: 'Resize', form: 'resize', tone: 'ghost' },
+							{ label: 'Destroy', form: 'destroy', tone: 'danger' },
+							{ label: 'Reboot', form: 'reboot', tone: 'primary' },
+						],
+						links: [{ label: 'Open', url: 'https://cloud.digitalocean.com' }],
+					},
+				},
+			}),
+		});
+		const page = TestBed.inject(PageAction);
+		await vi.waitFor(() => expect(c.screens.data()).toBeTruthy());
+		await vi.waitFor(() => expect(page.actions().map((a) => a.t)).toEqual(['Reboot']));
+		expect(c.viewButtons().map((a) => [a.t, a.primary, a.tone])).toEqual([
+			['Resize', false, undefined],
+			['Destroy', false, 'd'],
+			['Reboot', true, undefined],
+			['Open ↗', undefined, undefined],
+		]);
+		c.viewButtons()[0]?.run();
+		expect(c.modal()?.form).toBe('resize');
+		c.viewButtons()[3]?.run();
+		expect(open).toHaveBeenCalledWith('https://cloud.digitalocean.com', '_blank', 'noopener');
+		expect(router.navigate).not.toHaveBeenCalled();
+		open.mockRestore();
+		const form = make({ tab: 'list', tabAnswer: async () => ({ state: 'ok', data: { type: 'form', form: {} } }) });
+		await vi.waitFor(() => expect(form.c.data()).toBeTruthy());
+		expect(TestBed.inject(PageAction).actions()).toEqual([]);
 	});
 });
 

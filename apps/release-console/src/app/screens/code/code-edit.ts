@@ -13,20 +13,30 @@ import { CodeMarkdown } from './code-markdown';
 import { CodeNav } from './code-nav';
 import { base64Of, crumbsOf, patchBranch, sizeSaid, textBase64 } from './code-view';
 import { ConsoleApi } from '../../data/console-api';
+import { KitIconDirective } from '../../kit/ic';
+import { KitPanel, KitPickDirective, PICK_GRID } from '../../kit/panel';
 import { Loading } from '../../shared/loading';
 
 /**
- * Changing files from the console (brief 7Hu1SuB3A8qiJzeDwvFZLR, C9, Q6 A): ✎ Edit with Preview for Markdown, Create
- * new file and Upload files, each ending in the commit box. By default the change goes on a new branch with a pull
- * request (GitHub's "Propose changes"); straight onto the branch only when no rule guards it. GitHub signs the commit.
+ * Changing files from the console (brief 7Hu1SuB3A8qiJzeDwvFZLR, C9, Q6 A), in the kit: ✎ Edit with Preview for
+ * Markdown, Create new file and Upload files (the kit's empty-state box is the drop place), each ending in the commit
+ * box, where the two ways are the kit's picker cards. By default the change goes on a new branch with a pull request
+ * (GitHub's "Propose changes"); straight onto the branch only when no rule guards it. GitHub signs the commit.
  */
 @Component({
 	selector: 'rc-code-edit',
-	imports: [Loading, CodeChange, CodeMarkdown],
+	imports: [KitIconDirective, KitPanel, KitPickDirective, Loading, CodeChange, CodeMarkdown],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row between">
-			<span class="rc-mono">
+		<div
+			class="row"
+			style="flex-wrap: wrap"
+		>
+			<span
+				class="mono"
+				style="font-size: 12px"
+			>
 				{{ info().name }} /
 				@for (c of folders(); track c.path) {
 					{{ c.name }} /
@@ -34,101 +44,131 @@ import { Loading } from '../../shared/loading';
 				@if (mode() === 'edit') {
 					<b>{{ name() }}</b>
 				} @else if (mode() === 'new') {
-					<input
-						class="rc-search"
-						aria-label="Name your file"
-						placeholder="Name your file…"
-						[value]="newName()"
-						(input)="newName.set($any($event.target).value)"
-					/>
+					<b>{{ newName().trim() || '…' }}</b>
 				}
 				in
 				<b>{{ ref() }}</b>
 			</span>
-			<span class="rc-row">
-				<button
-					type="button"
-					class="rc-btn ghost"
-					(click)="cancel()"
-				>
-					Cancel changes
-				</button>
-				<button
-					type="button"
-					class="rc-btn primary"
-					[disabled]="!changes().length"
-					(click)="committing.set(true)"
-				>
-					Commit changes…
-				</button>
-			</span>
+			<span class="grow"></span>
+			<button
+				type="button"
+				class="btn"
+				(click)="cancel()"
+			>
+				Cancel changes
+			</button>
+			<button
+				type="button"
+				class="btn p"
+				[disabled]="!changes().length"
+				(click)="committing.set(true)"
+			>
+				Commit changes…
+			</button>
 		</div>
 		@if (mode() === 'upload') {
-			<div
-				class="rc-panel rc-center"
-				role="region"
-				aria-label="Drop files here"
-				(dragover)="$event.preventDefault()"
-				(drop)="$event.preventDefault(); take($any($event).dataTransfer?.files)"
+			<rc-k-panel
+				title="Upload files"
+				icon="tabler/upload"
 			>
-				<p class="rc-p">Drag files here, or</p>
-				<label class="rc-btn">
-					choose your files
-					<input
-						type="file"
-						multiple
-						hidden
-						(change)="take($any($event.target).files)"
-					/>
-				</label>
-				<p class="rc-note">Up to {{ maxFiles }} files, {{ size(maxSize) }} each, as on GitHub.</p>
+				<div
+					class="empty"
+					role="region"
+					aria-label="Drop files here"
+					(dragover)="$event.preventDefault()"
+					(drop)="$event.preventDefault(); take($any($event).dataTransfer?.files)"
+				>
+					<div class="orb">
+						<i
+							class="ic l"
+							rcIc="tabler/upload"
+						></i>
+					</div>
+					<h3>Drag files here</h3>
+					<p>Up to {{ maxFiles }} files, {{ size(maxSize) }} each, as on GitHub.</p>
+					<label class="btn p">
+						Choose your files
+						<input
+							type="file"
+							multiple
+							hidden
+							(change)="take($any($event.target).files)"
+						/>
+					</label>
+				</div>
 				@for (u of uploads(); track u.path; let i = $index) {
-					<p class="rc-row between">
-						<span class="rc-mono">{{ u.path }} · {{ size(u.size) }}</span>
+					<div class="row">
+						<span
+							class="mono"
+							style="font-size: 12px"
+						>
+							{{ u.path }} · {{ size(u.size) }}
+						</span>
+						<span class="grow"></span>
 						<button
 							type="button"
-							class="rc-btn ghost"
+							class="btn d"
 							[attr.aria-label]="'Remove ' + u.path"
+							[title]="'Remove ' + u.path"
 							(click)="drop(i)"
 						>
 							✕
 						</button>
-					</p>
-				}
-				@if (refused()) {
-					<div class="rc-banner small amber">
-						<span class="rc-dot amber"></span>
-						<div>{{ refused() }}</div>
 					</div>
 				}
-			</div>
+				@if (refused()) {
+					<div
+						class="t ta"
+						style="font-size: 13px"
+					>
+						{{ refused() }}
+					</div>
+				}
+			</rc-k-panel>
 		} @else {
 			@if (mode() === 'edit' && q.isPending()) {
 				<rc-loading what="Reading the file…" />
 			} @else {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-row">
-							<button
-								type="button"
-								class="rc-chip"
-								[class.on]="!previewing()"
-								(click)="previewing.set(false)"
-							>
-								Edit
-							</button>
-							@if (markdownFile()) {
-								<button
-									type="button"
-									class="rc-chip"
-									[class.on]="previewing()"
-									(click)="preview()"
-								>
-									Preview
-								</button>
-							}
+				<rc-k-panel
+					icon="tabler/edit"
+					[title]="mode() === 'edit' ? name() : 'New file'"
+				>
+					<span
+						k-ch
+						role="tab"
+						tabindex="0"
+						[class]="previewing() ? 'chipg m' : 'chipg c'"
+						[attr.aria-selected]="!previewing()"
+						(click)="previewing.set(false)"
+						(keydown.enter)="previewing.set(false)"
+					>
+						Edit
+					</span>
+					@if (markdownFile()) {
+						<span
+							k-ch
+							role="tab"
+							tabindex="0"
+							[class]="previewing() ? 'chipg c' : 'chipg m'"
+							[attr.aria-selected]="previewing()"
+							(click)="preview()"
+							(keydown.enter)="preview()"
+						>
+							Preview
 						</span>
-					</div>
+					}
+					@if (mode() === 'new') {
+						<div class="fld">
+							<label>Name your file</label>
+							<input
+								class="in"
+								aria-label="Name your file"
+								placeholder="Name your file…"
+								[value]="newName()"
+								(input)="newName.set($any($event.target).value)"
+							/>
+						</div>
+					}
 					@if (previewing()) {
 						@if (previewHtml(); as html) {
 							<rc-code-markdown
@@ -140,72 +180,100 @@ import { Loading } from '../../shared/loading';
 							<rc-loading what="GitHub is drawing the preview…" />
 						}
 					} @else {
-						<textarea
-							class="rc-mono"
-							rows="28"
-							spellcheck="false"
-							aria-label="The file's text"
-							[value]="text()"
-							(input)="text.set($any($event.target).value)"
-						></textarea>
+						<div class="fld">
+							<textarea
+								class="in mono"
+								rows="28"
+								spellcheck="false"
+								aria-label="The file's text"
+								style="font-size: 12px; resize: vertical"
+								[value]="text()"
+								(input)="text.set($any($event.target).value)"
+							></textarea>
+						</div>
 					}
-				</div>
+				</rc-k-panel>
 			}
 		}
 		@if (committing()) {
 			<rc-code-change
 				title="Commit changes"
 				submit="Commit changes"
+				[width]="560"
 				[ready]="!!message().trim() && (!toNewBranch() || !!branchName().trim())"
 				[run]="commitRun"
 				(closed)="committing.set(false)"
 				(finished)="done($event)"
 			>
-				<label>
-					Commit message
+				<div class="fld">
+					<label>Commit message</label>
 					<input
+						class="in"
+						aria-label="Commit message"
 						[value]="message()"
 						(input)="message.set($any($event.target).value)"
 					/>
-				</label>
-				<label>
-					Extended description
+				</div>
+				<div class="fld">
+					<label>Extended description</label>
 					<textarea
+						class="in"
 						rows="3"
+						aria-label="Extended description"
 						[value]="description()"
 						(input)="description.set($any($event.target).value)"
 					></textarea>
-				</label>
-				<label class="rc-row">
-					<input
-						type="radio"
-						name="where"
-						[checked]="!toNewBranch()"
+				</div>
+				<div
+					role="radiogroup"
+					aria-label="Where the commit goes"
+					[style]="grid"
+				>
+					<button
+						type="button"
+						role="radio"
+						[rcPick]="!toNewBranch()"
+						[off]="ruled()"
 						[disabled]="ruled()"
-						(change)="toNewBranch.set(false)"
-					/>
-					Commit directly to the {{ ref() }} branch
-					@if (ruled()) {
-						<span class="rc-note">(a rule guards it, so GitHub refuses direct changes)</span>
-					}
-				</label>
-				<label class="rc-row">
-					<input
-						type="radio"
-						name="where"
-						[checked]="toNewBranch()"
-						(change)="toNewBranch.set(true)"
-					/>
-					Create a new branch for this commit and start a pull request
-				</label>
+						[attr.aria-checked]="!toNewBranch()"
+						(click)="toNewBranch.set(false)"
+					>
+						<b style="font: 600 13.5px var(--f-body)">Commit directly to the {{ ref() }} branch</b>
+						@if (ruled()) {
+							<span
+								class="mono m"
+								style="font-size: 11px"
+							>
+								a rule guards it, so GitHub refuses direct changes
+							</span>
+						}
+					</button>
+					<button
+						type="button"
+						role="radio"
+						[rcPick]="toNewBranch()"
+						[attr.aria-checked]="toNewBranch()"
+						(click)="toNewBranch.set(true)"
+					>
+						<b style="font: 600 13.5px var(--f-body)">Create a new branch for this commit</b>
+						<span
+							class="mono m"
+							style="font-size: 11px"
+						>
+							and start a pull request
+						</span>
+					</button>
+				</div>
 				@if (toNewBranch()) {
-					<label>
-						New branch
+					<div class="fld">
+						<label>New branch</label>
 						<input
+							class="in"
+							aria-label="New branch"
 							[value]="branchName()"
 							(input)="branchName.set($any($event.target).value)"
 						/>
-					</label>
+					</div>
 				}
 			</rc-code-change>
 		}
@@ -221,6 +289,7 @@ export class CodeEdit {
 	/** ✎ Edit a file, Create new file or Upload files. */
 	readonly mode = input.required<'edit' | 'new' | 'upload'>();
 	protected readonly size = sizeSaid;
+	protected readonly grid = PICK_GRID;
 	protected readonly maxFiles = COMMIT_FILES_LIMIT;
 	protected readonly maxSize = FILE_LIMIT_BYTES;
 	readonly text = signal('');

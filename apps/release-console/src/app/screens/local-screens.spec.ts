@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatRate, percent, sparkPoints } from './local-parts';
-import { containerRates, readLogLine, stageLane } from './local-screens';
+import { formatRate, levelTone, percent } from './local-parts';
+import { containerRates, lineLevel, readLogLine, seriesSpan, stageLane, stageMark } from './local-screens';
 
 import type { DockerSnapshot, Job, JobLine } from '@saha-textile/release-console-contracts';
 
@@ -95,12 +95,38 @@ describe('local screens', () => {
 		expect(containerRates(null, at('2026-11-20T07:00:05Z', 6000)).get('a')?.rx).toBeNull();
 	});
 
-	it('formats rates and percents, and draws a sparkline only from two points', () => {
+	it('formats rates and percents, and tones a load as the approved rings do', () => {
 		expect(formatRate(1536)).toBe('1.5 KB/s');
 		expect(formatRate(null)).toBe('—');
 		expect(percent(50, 200)).toBe(25);
 		expect(percent(null, 200)).toBe(0);
-		expect(sparkPoints([1])).toBe('');
-		expect(sparkPoints([0, 10], 300, 70, 10).split(' ')).toEqual(['0.0,67.0', '300.0,3.0']);
+		expect([levelTone(10), levelTone(85), levelTone(95)]).toEqual(['c', 'a', 'r']);
+	});
+
+	it('writes a history’s first and last times, and nothing for no points', () => {
+		const span = seriesSpan([
+			[Date.UTC(2026, 11, 5, 4, 0), 1],
+			[Date.UTC(2026, 11, 5, 5, 0), 2],
+		]);
+		expect(span.from).toMatch(/5 Dec/);
+		expect(span.to).not.toBe(span.from);
+		expect(seriesSpan([])).toEqual({ from: '', to: '' });
+	});
+
+	it('words each log level as the approved live logs do', () => {
+		expect(lineLevel('err')).toEqual({ row: 'e', cls: 'lv-e', word: 'ERR' });
+		expect(lineLevel('warn')).toEqual({ row: 'w', cls: 'lv-w', word: 'WARN' });
+		expect(lineLevel('dim').word).toBe('DEBUG');
+		expect(lineLevel('').word).toBe('INFO');
+		expect(lineLevel('ok').cls).toBe('lv-i');
+	});
+
+	it('marks each lane stage: a tick when passed, ! when failed, dim when left out, cyan to come', () => {
+		expect(stageMark('ok')).toMatchObject({ style: '', mark: '✓' });
+		expect(stageMark('red')).toMatchObject({ mark: '!' });
+		expect(stageMark('red').style).toContain('var(--r)');
+		expect(stageMark('skip')).toEqual(stageMark('wait'));
+		expect(stageMark('run')).toMatchObject({ mark: '•' });
+		expect(stageMark('wait').style).toContain('var(--c)');
 	});
 });

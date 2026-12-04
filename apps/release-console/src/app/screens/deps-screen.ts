@@ -4,7 +4,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Hourly while open (GitHub updates alerts on its own schedule), and at once on opening. */
@@ -27,84 +28,17 @@ export function bySeverity(alerts: { severity: string }[]): { severity: string; 
  */
 @Component({
 	selector: 'rc-deps-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/shield-check" />
-					Open alerts · {{ readAt() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					[disabled]="view.isFetching()"
-					(click)="view.refetch()"
-				>
-					Check again
-				</button>
-			</div>
-			@if (view.data(); as a) {
-				@if (a.state === 'ok') {
-					<div class="rc-states">
-						@for (s of severities(); track s.severity) {
-							<span
-								class="rc-pill"
-								[class.red]="s.severity === 'critical' || s.severity === 'high'"
-								[class.amber]="s.severity === 'medium' || s.severity === 'moderate'"
-							>
-								{{ s.count }} {{ s.severity }}
-							</span>
-						} @empty {
-							<span class="rc-pill ok">no open alerts</span>
-						}
-					</div>
-					@for (n of a.data.notes; track n) {
-						<p class="rc-note">{{ n }}</p>
-					}
-					@if (a.data.alerts.length) {
-						<div class="rc-tw">
-							<table class="rc-t">
-								<thead>
-									<tr>
-										<th>Package or rule</th>
-										<th>Where</th>
-										<th>Severity</th>
-										<th>Fixed in</th>
-										<th></th>
-									</tr>
-								</thead>
-								<tbody>
-									@for (x of a.data.alerts; track x.url) {
-										<tr>
-											<td class="rc-mono">{{ x.name }}</td>
-											<td class="rc-mono">{{ x.where }}</td>
-											<td>{{ x.severity }}</td>
-											<td class="rc-mono">{{ x.fixedIn || '—' }}</td>
-											<td>
-												<a
-													class="rc-btn ghost"
-													[href]="x.url"
-													target="_blank"
-													rel="noopener"
-												>
-													Open on GitHub
-												</a>
-											</td>
-										</tr>
-									}
-								</tbody>
-							</table>
-						</div>
-					}
-				} @else {
-					<p class="rc-note">{{ a.message }}</p>
-				}
-			} @else {
-				<rc-loading what="Reading GitHub's alerts…" />
-			}
-		</div>
+		@if (!view.data()) {
+			<rc-loading [what]="reading" />
+		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class DepsScreen {
@@ -126,4 +60,60 @@ export class DepsScreen {
 			? `read ${new Date(this.view.dataUpdatedAt()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
 			: 'reading…',
 	);
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => '');
+	}
+	protected readonly icon = 'tabler/shield-check';
+	protected readonly reading = "Reading GitHub's alerts…";
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (!a) return [];
+		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		const sev = this.severities();
+		return [
+			{
+				k: 'card',
+				title: `Open alerts · ${this.readAt()}`,
+				icon: 'tabler/shield-check',
+				chips: sev.length
+					? sev.map((s) => ({
+							t: `${s.count} ${s.severity}`,
+							tone:
+								s.severity === 'critical' || s.severity === 'high'
+									? ('r' as const)
+									: s.severity === 'medium' || s.severity === 'moderate'
+										? ('a' as const)
+										: ('c' as const),
+						}))
+					: [{ t: 'no open alerts', tone: 'g' }],
+				items: [
+					...a.data.notes.map((t) => ({ k: 'note' as const, t })),
+					...(a.data.alerts.length
+						? [
+								{
+									k: 'table' as const,
+									head: ['Package or rule', 'Where', 'Severity', 'Fixed in', ''],
+									rows: a.data.alerts.map((x) => ({
+										id: x.url,
+										cells: [
+											{ t: x.name },
+											{ t: x.where },
+											{ t: x.severity },
+											{ t: x.fixedIn || '—' },
+											{ t: 'Open on GitHub ↗', href: x.url },
+										],
+									})),
+								},
+							]
+						: []),
+				],
+			},
+		];
+	});
 }

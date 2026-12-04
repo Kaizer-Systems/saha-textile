@@ -4,35 +4,54 @@ import { Router } from '@angular/router';
 import { injectQuery, injectQueryClient } from '@tanstack/angular-query-experimental';
 
 import { CodeChange } from './code-change';
+import { CodeDiff } from './code-diff';
 import { CodeNav } from './code-nav';
 import { CodeSwitcher } from './code-switcher';
+import { CodeTree } from './code-tree';
 import { ConsoleApi } from '../../data/console-api';
+import { type KitBlock, KitBlocks } from '../../kit/blocks';
+import { KitBanner, KitPanel } from '../../kit/panel';
+import { Viewport } from '../../kit/viewport';
 import { when } from '../../pages/format-time';
-import { Icon } from '../../shared/icons';
 import { Loading } from '../../shared/loading';
 import { byDay, diffRows, fileRows } from '../pulls/pull-view';
 
 import type { RepoInfo } from '@saha-textile/release-console-contracts';
 
 /**
- * Compare (brief 7Hu1SuB3A8qiJzeDwvFZLR, C12): two refs, where they stand, the open pull request for them or the
- * Create pull request form (with the PIN), and their commits and changed files in the pull request page's views.
+ * Compare (brief 7Hu1SuB3A8qiJzeDwvFZLR, C12), in the kit: two refs, where they stand, the open pull request for them
+ * or the Create pull request form (with the PIN) as a banner, and their commits (a kit card per day) and changed files
+ * (the tree and changed lines of a pull request's Files changed), switched with chips.
  */
 @Component({
 	selector: 'rc-code-compare',
-	imports: [Icon, Loading, CodeChange, CodeSwitcher],
+	imports: [KitBlocks, KitBanner, KitPanel, Loading, CodeChange, CodeSwitcher, CodeTree, CodeDiff],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row">
-			<span class="rc-mono muted">base</span>
+		<div
+			class="row"
+			style="flex-wrap: wrap"
+		>
+			<span
+				class="mono m"
+				style="font-size: 12px"
+			>
+				base
+			</span>
 			<rc-code-switcher
 				[current]="base()"
 				[canCreate]="false"
 				(picked)="nav.go({ base: $event })"
 				(viewAll)="nav.open($event)"
 			/>
-			<span class="muted">←</span>
-			<span class="rc-mono muted">compare</span>
+			<span class="m">←</span>
+			<span
+				class="mono m"
+				style="font-size: 12px"
+			>
+				compare
+			</span>
 			<rc-code-switcher
 				[current]="head()"
 				[canCreate]="false"
@@ -41,256 +60,210 @@ import type { RepoInfo } from '@saha-textile/release-console-contracts';
 			/>
 			<button
 				type="button"
-				class="rc-btn ghost"
+				class="btn"
 				aria-label="Swap the two"
-				data-tip="Swap"
+				title="Swap"
 				(click)="nav.go({ base: head(), head: base() })"
 			>
 				⇄
 			</button>
 		</div>
 		@if (base() === head()) {
-			<p class="rc-note">Choose two different branches, tags or commits to compare.</p>
+			<rc-k-banner>Choose two different branches, tags or commits to compare.</rc-k-banner>
 		} @else if (q.isPending()) {
 			<rc-loading what="Comparing on GitHub…" />
 		} @else if (c(); as cmp) {
-			<p class="rc-mono">
+			<div
+				class="mono"
+				style="font-size: 12px"
+			>
 				@switch (cmp.status) {
 					@case ('identical') {
-						<span class="muted">These are identical.</span>
+						<span class="m">These are identical.</span>
 					}
 					@case ('behind') {
-						<span class="amber">
+						<span class="ta">
 							{{ head() }} is {{ count(cmp.behind) }} commits behind {{ base() }}, with nothing new.
 						</span>
 					}
 					@default {
-						<span class="ok">{{ count(cmp.ahead) }} commits ahead</span>
+						<span class="tg">{{ count(cmp.ahead) }} commits ahead</span>
 						@if (cmp.behind) {
-							<span class="amber">· {{ count(cmp.behind) }} behind</span>
+							<span class="ta">· {{ count(cmp.behind) }} behind</span>
 						}
 						· {{ count(cmp.files.total) }} files changed
 					}
 				}
-			</p>
+			</div>
 			@if (cmp.pull; as pr) {
-				<div class="rc-banner cy small">
-					<span class="rc-dot cy"></span>
-					<div>
-						These branches already have a pull request:
-						<b>#{{ pr.number }}</b>
-						{{ pr.title }}
-					</div>
+				<rc-k-banner [hasAct]="true">
+					These branches already have a pull request:
+					<b>#{{ pr.number }}</b>
+					{{ pr.title }}
 					<button
+						k-act
 						type="button"
-						class="rc-btn"
+						class="btn"
 						(click)="openPull(pr.number)"
 					>
 						Open #{{ pr.number }}
 					</button>
-				</div>
+				</rc-k-banner>
 			} @else if (cmp.ahead) {
-				<div class="rc-banner cy small">
-					<span class="rc-dot cy"></span>
-					<div>Discuss and review the changes in this comparison with others.</div>
+				<rc-k-banner [hasAct]="true">
+					Discuss and review the changes in this comparison with others.
 					<button
+						k-act
 						type="button"
-						class="rc-btn primary"
+						class="btn p"
 						(click)="startPull(cmp.commits[0]?.headline ?? head())"
 					>
 						Create pull request
 					</button>
-				</div>
+				</rc-k-banner>
 			}
 			<div
-				class="rc-tabs"
+				class="row"
+				style="gap: 6px; flex-wrap: wrap"
 				role="tablist"
 			>
 				<span
 					role="tab"
 					tabindex="0"
-					[class.on]="part() === 'commits'"
+					[class]="part() === 'commits' ? 'chipg c' : 'chipg m'"
 					[attr.aria-selected]="part() === 'commits'"
 					(click)="nav.go({ part: null })"
 					(keydown.enter)="nav.go({ part: null })"
 				>
-					Commits {{ count(cmp.ahead) }}
+					Commits · {{ count(cmp.ahead) }}
 				</span>
 				<span
 					role="tab"
 					tabindex="0"
-					[class.on]="part() === 'files'"
+					[class]="part() === 'files' ? 'chipg c' : 'chipg m'"
 					[attr.aria-selected]="part() === 'files'"
 					(click)="nav.go({ part: 'files' })"
 					(keydown.enter)="nav.go({ part: 'files' })"
 				>
-					Files changed {{ count(cmp.files.total) }}
+					Files changed · {{ count(cmp.files.total) }}
 				</span>
 			</div>
 			@if (part() === 'commits') {
 				@if (cmp.ahead > cmp.commits.length) {
-					<p class="rc-note">
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
 						The newest {{ cmp.commits.length }} of {{ count(cmp.ahead) }} commits, as GitHub's compare shows
 						them.
-					</p>
-				}
-				<div class="rc-panel">
-					<div class="rc-tw">
-						<table class="rc-t">
-							<tbody>
-								@for (d of days(); track d.day) {
-									<tr>
-										<td
-											colspan="2"
-											class="rc-label"
-										>
-											Commits on {{ d.day }}
-										</td>
-									</tr>
-									@for (x of d.commits; track x.sha) {
-										<tr
-											class="row"
-											tabindex="0"
-											(click)="nav.open('commits', { sha: x.sha })"
-											(keydown.enter)="nav.open('commits', { sha: x.sha })"
-										>
-											<td>
-												<b>{{ x.headline }}</b>
-											</td>
-											<td class="rc-mono muted">{{ x.author }} · {{ x.sha.slice(0, 7) }}</td>
-										</tr>
-									}
-								} @empty {
-									<tr>
-										<td colspan="2">No commits.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
 					</div>
-				</div>
+				}
+				<rc-k-blocks
+					icon="tabler/git-commit"
+					[blocks]="commitBlocks()"
+				/>
 			} @else {
 				@if (cmp.files.note) {
-					<div class="rc-banner small amber">
-						<span class="rc-dot amber"></span>
-						<div>{{ cmp.files.note }}</div>
-					</div>
+					<rc-k-banner tone="a">{{ cmp.files.note }}</rc-k-banner>
 				}
-				<div class="rc-g-side rc-cov-split open rc-pr-split">
-					<div class="rc-tw rc-cov-tree">
-						<table
-							class="rc-t"
-							role="treegrid"
-							aria-label="Changed files"
-						>
-							<tbody>
-								@for (r of rows(); track r.path) {
-									<tr
-										class="row"
-										tabindex="-1"
-										[class.sel]="r.path === chosen()"
-										[attr.aria-expanded]="r.folder ? r.open : null"
-										(click)="pick(r.path, r.folder)"
-									>
-										<td>
-											<span
-												class="rc-cov-name"
-												[style.padding-left.px]="r.depth * 14"
-											>
-												<span
-													class="rc-cov-arrow"
-													[class.open]="r.open"
-												>
-													{{ r.folder ? '▸' : '' }}
-												</span>
-												<rc-icon [name]="r.folder ? 'tabler/folder' : 'tabler/file'" />
-												{{ r.name }}
-											</span>
-										</td>
-										<td class="num ok">+{{ r.additions }}</td>
-										<td class="num red">−{{ r.deletions }}</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<div class="rc-panel">
+				<div
+					[class]="vp.phone() ? '' : 'g12'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel
+						icon="tabler/files"
+						[title]="'Changed files · ' + count(cmp.files.total)"
+					>
+						<rc-code-tree
+							label="Changed files"
+							[counts]="true"
+							[rows]="rows()"
+							[selected]="chosen()"
+							(picked)="pick($event.path, $event.folder)"
+						/>
+					</rc-k-panel>
+					<rc-k-panel
+						icon="tabler/file-diff"
+						title="Changes"
+					>
+						@if (chosen()) {
+							<div
+								class="mono tc"
+								style="font-size: 12px"
+							>
+								{{ chosen() }}
+							</div>
+						}
 						@if (!chosen()) {
-							<p class="rc-note">Choose a file.</p>
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
+								Choose a file.
+							</div>
 						} @else if (dq.isPending()) {
 							<rc-loading what="Reading the changes…" />
 						} @else if (lines(); as ls) {
-							<div class="rc-cov-body">
-								<div class="rc-log rc-cov-code">
-									@for (l of ls; track $index) {
-										<div [class]="'l ' + l.kind">
-											<span class="n">{{ l.old ?? '' }}</span>
-											<span class="src">{{ l.new ?? '' }}</span>
-											@if (l.kind === 'hunk') {
-												<span class="m">{{ l.text }}</span>
-											} @else {
-												<span
-													class="m"
-													[innerHTML]="l.html"
-												></span>
-											}
-										</div>
-									} @empty {
-										<div class="l">
-											<span class="m">No changed lines (a binary or renamed file).</span>
-										</div>
-									}
-								</div>
-							</div>
+							<rc-code-diff [rows]="ls" />
 						} @else {
-							<p class="rc-note">{{ diffError() }}</p>
+							<div
+								class="t tr"
+								style="font-size: 13px"
+							>
+								{{ diffError() }}
+							</div>
 						}
-					</div>
+					</rc-k-panel>
 				</div>
 			}
 		} @else {
-			<div class="rc-banner small red">
-				<span class="rc-dot red"></span>
-				<div>{{ error() }}</div>
-			</div>
+			<rc-k-banner tone="r">{{ error() }}</rc-k-banner>
 		}
 		@if (pulling()) {
 			<rc-code-change
 				title="Open a pull request"
 				submit="Create pull request"
+				[width]="560"
 				[ready]="!!pullTitle().trim()"
 				[run]="pullRun"
 				(closed)="pulling.set(false)"
 				(finished)="pulled()"
 			>
-				<p class="rc-p">
+				<div class="t">
 					<b>{{ head() }}</b>
 					into
 					<b>{{ base() }}</b>
-				</p>
-				<label>
-					Title
+				</div>
+				<div class="fld">
+					<label>Title</label>
 					<input
+						class="in"
+						aria-label="Title"
 						[value]="pullTitle()"
 						(input)="pullTitle.set($any($event.target).value)"
 					/>
-				</label>
-				<label>
-					Description (Markdown, @names, #numbers)
+				</div>
+				<div class="fld">
+					<label>Description (Markdown, @names, #numbers)</label>
 					<textarea
+						class="in"
 						rows="6"
+						aria-label="Description"
 						[value]="pullBody()"
 						(input)="pullBody.set($any($event.target).value)"
 					></textarea>
-				</label>
-				<label class="rc-row">
-					<input
-						type="checkbox"
-						[checked]="pullDraft()"
-						(change)="pullDraft.set($any($event.target).checked)"
-					/>
-					Open as a draft
-				</label>
+				</div>
+				<div
+					class="row"
+					role="switch"
+					tabindex="0"
+					[attr.aria-checked]="pullDraft()"
+					(click)="pullDraft.set(!pullDraft())"
+					(keydown.enter)="pullDraft.set(!pullDraft())"
+				>
+					<span [class]="pullDraft() ? 'chipg c' : 'chipg m'">{{ pullDraft() ? 'on' : 'off' }}</span>
+					<span class="t">Open as a draft</span>
+				</div>
 			</rc-code-change>
 		}
 	`,
@@ -300,6 +273,7 @@ export class CodeCompare {
 	private readonly router = inject(Router);
 	private readonly queries = injectQueryClient();
 	protected readonly nav = inject(CodeNav);
+	protected readonly vp = inject(Viewport);
 	readonly info = input.required<RepoInfo>();
 	protected readonly when = when;
 	protected readonly count = (n: number) => n.toLocaleString('en-IN');
@@ -327,6 +301,27 @@ export class CodeCompare {
 		return a && a.state !== 'ok' ? a.message : 'GitHub could not compare them.';
 	});
 	readonly days = computed(() => byDay(this.c()?.commits ?? []));
+	/** The commits as a kit card per day, as GitHub groups them; a row opens the commit. */
+	readonly commitBlocks = computed<KitBlock[]>(() => {
+		const days = this.days();
+		if (!days.length) return [{ k: 'card', title: 'Commits · 0', wide: true, empty: { title: 'No commits.' } }];
+		return days.map((d) => ({
+			k: 'card',
+			title: `Commits on ${d.day} · ${d.commits.length}`,
+			icon: 'tabler/git-commit',
+			items: [
+				{
+					k: 'table',
+					head: ['Commit', 'Who', 'Id'],
+					open: (row) => this.nav.open('commits', { sha: row.id }),
+					rows: d.commits.map((x) => ({
+						id: x.sha,
+						cells: [{ t: x.headline }, { t: x.author }, { t: x.sha.slice(0, 7) }],
+					})),
+				},
+			],
+		}));
+	});
 	private readonly files = computed(() => this.c()?.files.files ?? []);
 	readonly chosen = computed(() => this.chosenPath() || this.files()[0]?.path || '');
 	readonly rows = computed(() => {

@@ -216,6 +216,28 @@ Kept until Insights is live; remove in the end-of-project pass, not before.
 | --- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
 | TC1 | The `keep-case` placeholder rule on inputs | `&.keep-case::-webkit-input-placeholder, &.keep-case::placeholder` in `components/_forms.scss` | No placeholder is capitalised any more (owner, "Yes, turn TC off") | Nothing: the `select2` `keep-case` modifier in `layout/_select2.scss` stays (chosen values) |
 
+## Attendance calendars (2026-12-05)
+
+The organisation calendar (Portal Animation Brief section 14, K A) replaced the store's month calendar in Payroll ›
+Attendance › Calendar; the day's actions moved into the calendar's day panel.
+
+| #   | Piece                                                       | Files                                                                                                                           | Replaced by                                          |
+| --- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| AC1 | The store's month calendar (`app-attendance-calendar`)      | `apps/admin/src/app/features/payroll/attendance-calendar.{ts,html,spec.ts}`; its `att_cal_kind_*` and `att_cal_today` words     | `calendars/org-calendar` (the organisation calendar) |
+| AC2 | The calendar day's pop-up of actions on the attendance page | `#actionsModal`, `picked`, `pickDay` in `attendance-page.{html,ts}` (Open the day stays: the month-end table uses `openInGrid`) | The calendar's day panel (`calAct` on the page)      |
+
+## Release Console redesign (2026-12-05)
+
+The console now draws everything from `apps/release-console/src/kit.css` (the approved Servers Anywhere carousels'
+own CSS) and the kit pieces in `src/app/kit/`. These are no longer used and stay until the end-of-project pass:
+
+- `apps/release-console/src/styles.css`, the old console look (no page loads it; `kit.css` imports `fonts.css` and
+  `loaders.css` itself).
+- The `Icon` (`rc-icon`), `VendorLogo` (`rc-vendor-logo`) and `BrandLogo` (`rc-brand-logo`) components and the
+  `serviceLogo` helper in `src/app/shared/` (`icons.ts`, `vendor-logo.ts`): screens use the kit's `i.ic` icons and
+  `img.logo`, and the frames draw container names as chips without logos.
+- `iconUrl` and `siteIconUrl` stay in use (screen titles of providers whose screens come later).
+
 ## Decided, so not on this list (2026-11-16)
 
 The owner chose to remove these with the Legal Pages build instead of keeping them for the end:

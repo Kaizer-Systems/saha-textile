@@ -65,6 +65,8 @@ interface Wizard {
 	draft(): { repositories: Array<{ environments: Array<{ branch: string; secretsId: unknown }> }> };
 	back(): void;
 	next(): Promise<void>;
+	summary: () => Array<{ items?: Array<{ k: string; pairs?: string[][]; t?: string }> }>;
+	stepTabs: [string, string][];
 }
 type Private = Record<string, (...args: unknown[]) => Promise<void>>;
 
@@ -477,5 +479,80 @@ describe('add project: the step checks and the draft', () => {
 		await c.next();
 		expect(api.addProject).not.toHaveBeenCalled();
 		expect(c.message()).toContain(':');
+	});
+});
+
+describe('add project: the last step', () => {
+	it('shows every step as a tab of the title, and says in words everything it will add', async () => {
+		const { c } = make();
+		expect(c.stepTabs.map(([k]) => k)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7']);
+		expect(c.stepTabs[7]).toEqual(['7', 'Done']);
+		c.name.set('Acme');
+		c.workspace.set('Clients');
+		c.addRepo(box('own/shop'), box(''));
+		c.repoVendor.set('gitlab');
+		c.addRepo(box('own/docs'), box(''));
+		c.setBranch(1, 'own/shop', 'staging');
+		c.setZones(0, 'acme.com');
+		c.toggleSecrets('infisical');
+		c.setSecretsFrom(0, 'infisical');
+		c.setSecretsPath(0, 'acme-local/dev');
+		c.setSecretsFrom(1, 'none');
+		const pairs = () => c.summary()[0]?.items?.[0]?.pairs ?? [];
+		expect(pairs()).toEqual([
+			['Project', 'Acme · Clients'],
+			['Repositories', 'GitHub own/shop, GitLab own/docs'],
+			[
+				'Environments',
+				'Local · this computer · default branch; Staging · DigitalOcean · staging; Production · DigitalOcean · default branch',
+			],
+			['Clouds', 'DigitalOcean'],
+			['Edges', 'Cloudflare acme.com'],
+			['Secrets', 'Infisical Cloud'],
+			[
+				'Each environment reads',
+				'Local · Infisical Cloud acme-local/dev; Staging · no manager; Production · no manager',
+			],
+		]);
+		expect(c.summary()[0]?.items?.[1]).toEqual({
+			k: 'note',
+			t: "Next: connect each vendor on the project's Connections screen.",
+		});
+		// Nothing chosen: the dashes and "no manager".
+		for (const e of [...c.envs()].reverse()) if (e.runsOn) c.setRunsOn(c.envs().indexOf(e), null);
+		c.toggleEdge('cloudflare');
+		c.toggleSecrets('infisical');
+		expect(pairs().slice(3, 6)).toEqual([
+			['Clouds', '—'],
+			['Edges', '—'],
+			['Secrets', 'no manager'],
+		]);
+	});
+
+	it('renames only the repository GitHub renamed, and sets only the edge domain it is given', () => {
+		const { c } = make();
+		c.addRepo(box('own/shop'), box(''));
+		c.addRepo(box('own/docs'), box(''));
+		c.useNewName('own/shop', 'own/store');
+		expect(c.repos().map((r) => r.repository)).toEqual(['own/store', 'own/docs']);
+		c.toggleEdge('fastly');
+		c.setZones(1, 'cdn.example.com');
+		expect(c.edgeList().map((e) => e.zones)).toEqual(['', 'cdn.example.com']);
+	});
+
+	it('reads the menus file from the first environment’s branch when none runs on this computer', async () => {
+		const { c, api } = make();
+		c.addRepo(box('own/shop'), box(''));
+		c.setRunsOn(0, 'digitalocean');
+		api.repositoryFile.mockClear();
+		c.setBranch(0, 'own/shop', 'main');
+		await vi.waitFor(() =>
+			expect(api.repositoryFile).toHaveBeenCalledWith({ vendor: 'github', repository: 'own/shop', ref: 'main' }),
+		);
+		// With no environment left there is no branch to read from.
+		for (let n = c.envs().length; n > 0; n--) c.dropEnv(0);
+		api.repositoryFile.mockClear();
+		c.setBranch(0, 'own/shop', 'dev');
+		expect(api.repositoryFile).not.toHaveBeenCalled();
 	});
 });

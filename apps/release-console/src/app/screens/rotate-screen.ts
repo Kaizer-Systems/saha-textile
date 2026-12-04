@@ -7,8 +7,11 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
+import { KitPanel, KitPickDirective, PICK_GRID } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
 import { when } from '../pages/format-time';
-import { Icon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 
@@ -21,205 +24,154 @@ import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
  */
 @Component({
 	selector: 'rc-rotate-screen',
-	imports: [Icon, Loading, PinBoxes],
+	imports: [Loading, PinBoxes, KitBlocks, KitPanel, KitPickDirective],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		@if (view.data(); as v) {
-			@if (!v.tier) {
-				<div class="rc-banner small">
-					<span class="rc-dot"></span>
-					<div>
-						<b>{{ envLabel() }} has no server tier in Infisical to rotate.</b>
-						Rotation is for an environment that runs on a server and reads its secrets from one of the name
-						list's tiers (development, staging or production). This computer's values come from the local
-						setup.
-					</div>
+			<rc-k-blocks
+				icon="tabler/key"
+				[blocks]="notes()"
+			/>
+			@if (v.tier) {
+				<div
+					[class]="vp.phone() ? '' : 'g2'"
+					[style.display]="vp.phone() ? 'contents' : null"
+				>
+					<rc-k-panel title="Why">
+						<div [style]="grid">
+							<button
+								type="button"
+								role="radio"
+								[rcPick]="grace()"
+								[attr.aria-checked]="grace()"
+								(click)="grace.set(true)"
+							>
+								<b style="font: 600 13.5px var(--f-body)">On a schedule</b>
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									keep old keys for {{ graceDays }} days, nobody signed out
+								</span>
+							</button>
+							<button
+								type="button"
+								role="radio"
+								[rcPick]="!grace()"
+								[attr.aria-checked]="!grace()"
+								(click)="grace.set(false)"
+							>
+								<b style="font: 600 13.5px var(--f-body)">After a leak</b>
+								<span
+									class="mono m"
+									style="font-size: 11px"
+								>
+									drop old keys now
+								</span>
+							</button>
+						</div>
+					</rc-k-panel>
+					<rc-k-blocks [blocks]="lastChanged()" />
 				</div>
-			} @else {
-				@if (v.state.pending.length) {
-					<div class="rc-banner amber small">
-						<span class="rc-dot amber"></span>
-						<div>
-							<b>Waiting for a deploy with rotation:</b>
-							{{ labels(v.state.pending) }}. Changed in Infisical {{ when(v.state.pendingAt ?? '') }}; the
-							server still runs the old values until Live deploy's Deploy and rotate.
-						</div>
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="openDeploy()"
-						>
-							Live deploy
-						</button>
-					</div>
-				}
-				@if (v.graceDaysLeft !== null) {
-					<div
-						class="rc-banner small"
-						[class.amber]="v.graceDaysLeft <= 0"
-					>
-						<span
-							class="rc-dot"
-							[class.amber]="v.graceDaysLeft <= 0"
-						></span>
-						<div>
-							<b>
-								{{
-									v.graceDaysLeft <= 0
-										? 'The old keys have been kept ' + graceDays + ' days: remove them now.'
-										: 'Old keys are kept ' + v.graceDaysLeft + ' more days.'
-								}}
-							</b>
-							{{ v.state.graceNames.join(', ') }}, since {{ when(v.state.graceAt ?? '') }}. Removing them
-							blanks these names; the next deploy then carries it.
-						</div>
-						<button
-							type="button"
-							class="rc-btn"
-							[disabled]="!pinReady() || busy()"
-							(click)="clearPrevious()"
-						>
-							Remove the old keys
-						</button>
-					</div>
-				}
-				<div class="rc-g2">
-					<div class="rc-panel">
-						<span class="rc-label">Why</span>
-						<div
-							class="do-tick"
-							role="radio"
-							tabindex="0"
-							[attr.aria-checked]="grace()"
-							[class.on]="grace()"
-							(click)="grace.set(true)"
-							(keydown.enter)="grace.set(true)"
-						>
-							<i aria-hidden="true"></i>
-							<span>On a schedule: keep old keys for {{ graceDays }} days, nobody signed out</span>
-						</div>
-						<div
-							class="do-tick"
-							role="radio"
-							tabindex="0"
-							[attr.aria-checked]="!grace()"
-							[class.on]="!grace()"
-							(click)="grace.set(false)"
-							(keydown.enter)="grace.set(false)"
-						>
-							<i aria-hidden="true"></i>
-							<span>After a leak: drop old keys now</span>
-						</div>
-					</div>
-					<div class="rc-panel">
-						<span class="rc-label">Last changed</span>
-						@if (v.state.lastAt) {
-							<span class="rc-mono">
-								{{ v.state.lastChanged.length }}
-								{{ v.state.lastChanged.length === 1 ? 'name' : 'names' }} · {{ when(v.state.lastAt) }}
-							</span>
-							<span class="rc-note">{{ v.state.lastChanged.join(', ') }}</span>
-						} @else {
-							<span class="rc-mono">not recorded</span>
-							<span class="rc-note">
-								Changes made from this console are listed here, names only; values changed elsewhere
-								show as not recorded.
-							</span>
+				<rc-k-panel title="Values to change">
+					<div [style]="grid">
+						@for (r of rows; track r.key) {
+							<button
+								type="button"
+								role="checkbox"
+								[rcPick]="picked().includes(r.key)"
+								[attr.aria-label]="r.label"
+								[attr.aria-checked]="picked().includes(r.key)"
+								(click)="toggle(r.key)"
+							>
+								<b style="font: 600 13.5px var(--f-body)">{{ r.label }}</b>
+								<span
+									style="font-size: 11px"
+									[class]="'mono ' + toneOf(r)"
+								>
+									{{ grace() ? r.scheduled : r.leak }}
+								</span>
+							</button>
 						}
 					</div>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th></th>
-								<th>Value</th>
-								<th>What happens</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (r of rows; track r.key) {
-								<tr>
-									<td>
-										<div
-											class="do-tick"
-											role="checkbox"
-											tabindex="0"
-											[attr.aria-label]="r.label"
-											[attr.aria-checked]="picked().includes(r.key)"
-											[class.on]="picked().includes(r.key)"
-											(click)="toggle(r.key)"
-											(keydown.enter)="toggle(r.key)"
-										>
-											<i aria-hidden="true"></i>
-										</div>
-									</td>
-									<td>{{ r.label }}</td>
-									<td
-										[class.ok]="r.tone === 'ok' && grace()"
-										[class.amber]="r.tone === 'amber' || (!grace() && r.scheduled !== r.leak)"
-									>
-										{{ grace() ? r.scheduled : r.leak }}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
+				</rc-k-panel>
 				<form
-					class="rc-banner cy"
+					style="display: contents"
 					(submit)="$event.preventDefault(); make()"
 				>
-					<span class="rc-dot cy"></span>
-					<div>
-						New values are made on your Mac and written into Infisical. Copy them into NordPass afterwards:
-						Infisical's free plan keeps no history. The old values stay on the server until the deploy
-						succeeds.
-						<div class="rc-form">
-							<label>
-								Type {{ envName() }}
-								<div class="rc-msearch">
-									<input
-										type="text"
-										autocomplete="off"
-										[attr.aria-label]="'Type ' + envName() + ' to confirm'"
-										[value]="confirmText()"
-										(input)="confirmText.set($any($event.target).value)"
-									/>
-								</div>
-							</label>
-							<label>
-								PIN
-								<rc-pin-boxes
-									label="Console PIN to rotate secrets"
-									[autofocus]="false"
-									[disabled]="busy()"
-									(changed)="pin.set($event)"
-								/>
-							</label>
-						</div>
-					</div>
-					<button
-						type="submit"
-						class="rc-btn primary"
-						[disabled]="!ids().length || !pinReady() || confirmText().trim() !== envName() || busy()"
+					<rc-k-panel
+						title="Make new values"
+						icon="tabler/key"
 					>
-						<rc-icon name="tabler/key" />
-						{{ busy() ? 'Making new values…' : 'Make new values' }}
-					</button>
+						<div
+							class="t m"
+							style="font-size: 13px"
+						>
+							New values are made on your Mac and written into Infisical. Copy them into NordPass
+							afterwards: Infisical's free plan keeps no history. The old values stay on the server until
+							the deploy succeeds.
+						</div>
+						<div class="fld">
+							<label>Type {{ envName() }}</label>
+							<input
+								class="in"
+								type="text"
+								autocomplete="off"
+								[attr.aria-label]="'Type ' + envName() + ' to confirm'"
+								[value]="confirmText()"
+								(input)="confirmText.set($any($event.target).value)"
+							/>
+						</div>
+						<div class="fld">
+							<label>PIN</label>
+							<rc-pin-boxes
+								label="Console PIN to rotate secrets"
+								[autofocus]="false"
+								[disabled]="busy()"
+								(changed)="pin.set($event)"
+							/>
+						</div>
+						@if (!vp.phone()) {
+							<div
+								class="row"
+								style="flex-wrap: wrap"
+							>
+								<button
+									type="submit"
+									class="btn p"
+									[disabled]="!ready()"
+								>
+									{{ makeLabel() }}
+								</button>
+							</div>
+						}
+						@if (message()) {
+							<div
+								class="t m"
+								style="font-size: 13px"
+							>
+								{{ message() }}
+							</div>
+						}
+					</rc-k-panel>
+					@if (vp.phone()) {
+						<button
+							type="submit"
+							class="btn p"
+							style="justify-content: center"
+							[disabled]="!ready()"
+						>
+							{{ makeLabel() }}
+						</button>
+					}
 				</form>
-				@if (message()) {
-					<p class="rc-note">{{ message() }}</p>
-				}
 			}
 		} @else if (view.isError()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>The rotation record could not be read.</b>
-					{{ view.error().message }}
-				</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/key"
+				[blocks]="notes()"
+			/>
 		} @else {
 			<rc-loading what="Reading this environment's rotations…" />
 		}
@@ -232,9 +184,11 @@ export class RotateScreen {
 	private readonly router = inject(Router);
 	private readonly queries = inject(QueryClient);
 	private readonly pins = viewChild(PinBoxes);
+	protected readonly vp = inject(Viewport);
 	protected readonly when = when;
 	protected readonly rows = ROTATE_ROWS;
 	protected readonly graceDays = GRACE_DAYS;
+	protected readonly grid = PICK_GRID;
 	protected readonly envName = computed(() => this.state.environment());
 	protected readonly envLabel = computed(
 		() => this.ctx.repo()?.environments.find((e) => e.name === this.envName())?.label ?? this.envName(),
@@ -252,6 +206,11 @@ export class RotateScreen {
 	protected readonly pinReady = computed(() => this.pin().length === PIN_LENGTH);
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
+	/** Make new values may be sent: something picked, the PIN, and the environment's name typed. */
+	protected readonly ready = computed(
+		() => !!this.ids().length && this.pinReady() && this.confirmText().trim() === this.envName() && !this.busy(),
+	);
+	protected readonly makeLabel = computed(() => (this.busy() ? 'Making new values…' : 'Make new values'));
 
 	protected readonly view = injectQuery(() => ({
 		queryKey: ['rotation', this.ctx.projectId(), this.ctx.repoId(), this.envName()],
@@ -259,6 +218,90 @@ export class RotateScreen {
 		enabled: !!this.ctx.projectId() && !!this.ctx.repoId() && !!this.envName(),
 	}));
 
+	constructor() {
+		// The approved frames repeat the body's main button by the title.
+		usePageActions(() =>
+			this.view.data()?.tier
+				? [{ t: this.makeLabel(), primary: true, disabled: !this.ready(), run: () => void this.make() }]
+				: [],
+		);
+	}
+
+	/**
+	 * The banners over the screen, as the approved frame draws them: no tier here (the frame), the
+	 * values waiting for a deploy with rotation, and the old keys kept on a schedule.
+	 */
+	protected readonly notes = computed<KitBlock[]>(() => {
+		const v = this.view.data();
+		if (!v) {
+			const err = this.view.error();
+			return err ? [{ k: 'banner', tone: 'r', t: `The rotation record could not be read. ${err.message}` }] : [];
+		}
+		if (!v.tier)
+			return [
+				{
+					k: 'banner',
+					t: `${this.envLabel()} has no server tier in Infisical to rotate. Rotation is for an environment that runs on a server and reads its secrets from one of the name list's tiers (development, staging or production). This computer's values come from the local setup.`,
+				},
+			];
+		const out: KitBlock[] = [];
+		if (v.state.pending.length)
+			out.push({
+				k: 'banner',
+				tone: 'a',
+				t: `Waiting for a deploy with rotation: ${this.labels(v.state.pending)}. Changed in Infisical ${when(v.state.pendingAt ?? '')}; the server still runs the old values until Live deploy's Deploy and rotate.`,
+				act: { t: 'Live deploy', run: () => this.openDeploy() },
+			});
+		if (v.graceDaysLeft !== null)
+			out.push({
+				k: 'banner',
+				tone: v.graceDaysLeft <= 0 ? 'a' : 'c',
+				t: `${
+					v.graceDaysLeft <= 0
+						? `The old keys have been kept ${this.graceDays} days: remove them now.`
+						: `Old keys are kept ${v.graceDaysLeft} more days.`
+				} ${v.state.graceNames.join(', ')}, since ${when(v.state.graceAt ?? '')}. Removing them blanks these names; the next deploy then carries it.`,
+				act: {
+					t: 'Remove the old keys',
+					disabled: !this.pinReady() || this.busy(),
+					run: () => void this.clearPrevious(),
+				},
+			});
+		return out;
+	});
+	/** The last change made from this console: how many names and when, then the names (never values). */
+	protected readonly lastChanged = computed<KitBlock[]>(() => {
+		const s = this.view.data()?.state;
+		const at = s?.lastAt ?? null;
+		const names = s?.lastChanged ?? [];
+		return [
+			{
+				k: 'card',
+				title: 'Last changed',
+				items: at
+					? [
+							{
+								k: 'kv',
+								pairs: [[`${names.length} ${names.length === 1 ? 'name' : 'names'}`, when(at)]],
+							},
+							{ k: 'note', t: names.join(', ') },
+						]
+					: [
+							{ k: 'kv', pairs: [['Changed', 'not recorded']] },
+							{
+								k: 'note',
+								t: 'Changes made from this console are listed here, names only; values changed elsewhere show as not recorded.',
+							},
+						],
+			},
+		];
+	});
+
+	/** What happens for a row, coloured: amber when it pauses something or signs people out. */
+	protected toneOf(r: (typeof ROTATE_ROWS)[number]): string {
+		if (r.tone === 'amber' || (!this.grace() && r.scheduled !== r.leak)) return 'ta';
+		return r.tone === 'ok' && this.grace() ? 'tg' : 'm';
+	}
 	protected labels(ids: string[]): string {
 		return rotateRowsOf(ids)
 			.map((r) => r.label)

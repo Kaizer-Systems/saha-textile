@@ -13,6 +13,8 @@ import { CodeNav } from './code-nav';
 import { CodeReleasesTab, CodeTagsTab } from './code-releases';
 import { ConsoleApi } from '../../data/console-api';
 import { ConsoleContext } from '../../data/console-context';
+import { PageAction } from '../../kit/page-action';
+import { Viewport } from '../../kit/viewport';
 
 const AT = '2026-11-24T10:00:00.000Z';
 const ok = <T>(data: T) => ({ state: 'ok' as const, readAt: AT, data });
@@ -185,6 +187,7 @@ async function render<T>(component: Type<T>, url: string, inputs: Record<string,
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: ConsoleContext, useValue: { projectId: signal('p'), repoId: signal('r'), repo: signal(null) } },
 			CodeNav,
+			PageAction,
 		],
 	});
 	const router = TestBed.inject(Router);
@@ -532,8 +535,8 @@ describe('search and activity', () => {
 		expect((c['found']?.() as { total: number }).total).toBe(2);
 		const lines = c['lines']?.('a.ts', [{ n: 3, text: 'const port = 1;' }]) as Array<{ n: number; html: string }>;
 		expect(lines[0]?.n).toBe(3);
-		expect(lines[0]?.html).toContain('hljs-keyword');
-		expect(lines[0]?.html).toContain('<mark>port</mark>');
+		expect(lines[0]?.html).toContain('<span class="k2">const</span>');
+		expect(lines[0]?.html).toContain('<b class="lv-w">port</b>');
 		const blank = c['lines']?.('a.ts', [
 			{ n: 1, text: 'x' },
 			{ n: 2, text: '' },
@@ -567,5 +570,217 @@ describe('search and activity', () => {
 		waiting.codeActivity.mockReturnValue(new Promise(() => undefined) as never);
 		const w = await render(CodeActivityTab, '/', {}, waiting);
 		expect([w.c['error']?.(), w.c['rows']?.()]).toEqual(['', []]);
+	});
+});
+
+/** The kit's buttons in table cells, by their words. */
+const cellButton = (el: HTMLElement, words: string) =>
+	[...el.querySelectorAll('td .btn')].find((b) => b.textContent?.trim() === words) as HTMLElement;
+/** A table row, by the words of its first cell. */
+const rowOf = (el: HTMLElement, words: string) =>
+	[...el.querySelectorAll('tbody tr')].find(
+		(r) => r.querySelector('td')?.textContent?.trim() === words,
+	) as HTMLElement;
+
+describe('the kit’s tables, buttons and title actions on the Code tabs', () => {
+	it('branches: each row’s buttons, the row itself, the title’s New branch and the phone’s actions', async () => {
+		const checked = apiOf();
+		checked.codeBranches.mockResolvedValue(
+			ok({
+				defaultBranch: 'main',
+				viewer: 'kaizer03',
+				rows: [branch('run', { checks: 'running' }), branch('bad', { checks: 'failed' })],
+			}) as never,
+		);
+		const words = await render(CodeBranches, '/?tab=branches&view=all', {}, checked);
+		expect([...words.el.querySelectorAll('td .chipg')].map((x) => x.textContent?.trim()).sort()).toEqual([
+			'● failed',
+			'● running',
+		]);
+		const { c, el, router, settle } = await render(CodeBranches, '/?tab=branches&view=all');
+		const page = TestBed.inject(PageAction);
+		expect(page.actions().map((a) => a.t)).toEqual(['＋ New branch']);
+		page.actions()[0]?.run();
+		expect(c['making']?.()).toBe(true);
+		set(c, 'making', false);
+		cellButton(el, '#7 open ›').click();
+		await settle();
+		expect(router.url).toBe('/p/p/r/r/pulls?tab=overview&pr=7');
+		const again = await render(CodeBranches, '/?tab=branches&view=all');
+		cellButton(again.el, 'New pull request').click();
+		await again.settle();
+		expect([params(again.router).get('tab'), params(again.router).get('head')]).toEqual(['compare', 'feat/b']);
+		await again.router.navigateByUrl('/?tab=branches&view=all');
+		await again.settle();
+		cellButton(again.el, '⚙ Rules').click();
+		expect(again.c['rulesFor']?.()).toBe('main');
+		set(again.c, 'rulesFor', '');
+		cellButton(rowOf(again.el, 'feat/a'), '✎ Rename').click();
+		expect(again.c['renaming']?.()).toBe('feat/a');
+		set(again.c, 'renaming', null);
+		cellButton(rowOf(again.el, 'feat/a'), 'Delete').click();
+		expect(again.c['deleting']?.()).toBe('feat/a');
+		set(again.c, 'deleting', null);
+		rowOf(again.el, 'feat/b').click();
+		await again.settle();
+		expect([params(again.router).get('ref'), params(again.router).get('tab')]).toEqual(['feat/b', 'files']);
+		// On the phone a row opens the branch's actions in the kit's sheet.
+		const phone = await render(CodeBranches, '/?tab=branches&view=all');
+		TestBed.inject(Viewport).phone.set(true);
+		await phone.settle();
+		const blocks = phone.c['blocks']?.() as Array<{
+			items: Array<{ rows: Array<{ id: string }>; open: (r: { id: string }) => void }>;
+		}>;
+		const table = blocks[0]?.items[0];
+		for (const name of ['main', 'feat/a', 'feat/b']) {
+			table?.open({ id: name });
+			await phone.settle();
+			expect((phone.c['acting']?.() as { name: string }).name).toBe(name);
+			const sheet = phone.el.querySelector('[role=dialog]') as HTMLElement;
+			expect(sheet.getAttribute('aria-label')).toBe(name);
+			const buttons = [...sheet.querySelectorAll('button')].map((b) =>
+				b.textContent?.replace(/\s+/g, ' ').trim(),
+			);
+			expect(buttons[0]).toBe('Browse files');
+			(sheet.querySelectorAll('button')[buttons.length - 1] as HTMLElement).click();
+			await phone.settle();
+		}
+		expect([phone.c['acting']?.(), phone.c['deleting']?.()]).toEqual([null, 'feat/b']);
+		set(phone.c, 'deleting', null);
+		table?.open({ id: 'feat/a' });
+		await phone.settle();
+		for (const words of ['Browse files', '#7 open ›', '✎ Rename']) {
+			table?.open({ id: 'feat/a' });
+			await phone.settle();
+			const b = [...phone.el.querySelectorAll('[role=dialog] button')].find(
+				(x) => x.textContent?.replace(/\s+/g, ' ').trim() === words,
+			) as HTMLElement;
+			b.click();
+			await phone.settle();
+		}
+		table?.open({ id: 'feat/b' });
+		await phone.settle();
+		([...phone.el.querySelectorAll('[role=dialog] button')][1] as HTMLElement).click();
+		await phone.settle();
+		expect(params(phone.router).get('tab')).toBe('compare');
+		await phone.router.navigateByUrl('/?tab=branches&view=all');
+		await phone.settle();
+		table?.open({ id: 'main' });
+		await phone.settle();
+		([...phone.el.querySelectorAll('[role=dialog] button')][1] as HTMLElement).click();
+		expect(phone.c['rulesFor']?.()).toBe('main');
+		TestBed.inject(Viewport).phone.set(false);
+	});
+
+	it('history: copy and browse from a row, the row opens its commit, and a commit without checks says so', async () => {
+		const api = apiOf();
+		api.codeHistory.mockResolvedValue(
+			ok({ total: 1, next: null, commits: [{ ...commit('a1'), checks: 'none' as never }] }) as never,
+		);
+		const { el, router, settle } = await render(CodeHistoryTab, '/?tab=commits', { ref: 'main' }, api);
+		expect(el.textContent).toContain('no checks');
+		Object.defineProperty(navigator, 'clipboard', {
+			value: { writeText: vi.fn(async () => undefined) },
+			configurable: true,
+		});
+		cellButton(el, '⧉ Copy id').click();
+		await settle();
+		expect(cellButton(el, '✓ Copied')).toBeTruthy();
+		cellButton(el, '‹› Browse').click();
+		await settle();
+		expect(params(router).get('ref')).toBe('a1');
+		const again = await render(CodeHistoryTab, '/?tab=commits', { ref: 'main' }, api);
+		rowOf(again.el, 'c a1').click();
+		await again.settle();
+		expect(params(again.router).get('sha')).toBe('a1');
+		// Two days: a card each, the count on the first.
+		const days = apiOf();
+		days.codeHistory.mockResolvedValue(
+			ok({ total: 2, next: null, commits: [commit('d2'), commit('d1', '2026-11-20T10:00:00.000Z')] }) as never,
+		);
+		const two = await render(CodeHistoryTab, '/?tab=commits', { ref: 'main' }, days);
+		const cards = two.c['blocks']?.() as Array<{ chips: Array<{ t: string }> }>;
+		expect(cards.map((b) => b.chips.map((x) => x.t))).toEqual([['2 commits'], []]);
+		const none = apiOf();
+		none.codeHistory.mockResolvedValue(ok({ total: 0, next: null, commits: [] }) as never);
+		expect((await render(CodeHistoryTab, '/?tab=commits', { ref: 'main' }, none)).el.textContent).toContain(
+			'No commits match.',
+		);
+		Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+	});
+
+	it('compare: a commit row opens the commit, and no commits is the kit’s empty state', async () => {
+		const { el, router, settle } = await render(CodeCompare, '/?tab=compare&base=main&head=dev', { info: INFO });
+		rowOf(el, 'c x1').click();
+		await settle();
+		expect([params(router).get('tab'), params(router).get('sha')]).toEqual(['commits', 'x1']);
+		const empty = await render(CodeCompare, '/?tab=compare&base=main&head=empty', { info: INFO });
+		expect(empty.el.textContent).toContain('No commits.');
+		const phone = await render(CodeCompare, '/?tab=compare&base=main&head=dev&part=files', { info: INFO });
+		TestBed.inject(Viewport).phone.set(true);
+		await phone.settle();
+		expect(phone.el.querySelector('.plist')).not.toBeNull();
+		TestBed.inject(Viewport).phone.set(false);
+	});
+
+	it('tags, releases and search: rows, empty states, switches and title actions', async () => {
+		const tags = await render(CodeTagsTab, '/?tab=tags', { info: INFO });
+		const page = TestBed.inject(PageAction);
+		expect(page.actions().map((a) => a.t)).toEqual(['Create a release']);
+		page.actions()[0]?.run();
+		await tags.settle();
+		expect(params(tags.router).get('new')).toBe('1');
+		rowOf(tags.el, 'v1').click();
+		await tags.settle();
+		expect([params(tags.router).get('ref'), params(tags.router).get('tab')]).toEqual(['v1', 'files']);
+		const noTags = apiOf();
+		noTags.codeTags.mockResolvedValue(ok({ tags: [], next: null }) as never);
+		const bare = await render(CodeTagsTab, '/?tab=tags', { info: INFO }, noTags);
+		expect(bare.el.textContent).toContain('No tags yet.');
+		const releases = await render(CodeReleasesTab, '/?tab=releases', { info: INFO });
+		TestBed.inject(PageAction).actions()[0]?.run();
+		await releases.settle();
+		expect(releases.c['editing']?.()).toBe(true);
+		const toggles = () => releases.c['toggles']?.() as Array<{ on: boolean; off: boolean; flip: () => void }>;
+		for (const t of toggles()) t.flip();
+		expect(toggles().map((t) => [t.on, t.off])).toEqual([
+			[true, false],
+			[false, true],
+			[true, false],
+		]);
+		const none = apiOf();
+		none.codeReleases.mockResolvedValue(ok({ releases: [], more: false }) as never);
+		const empty = await render(CodeReleasesTab, '/?tab=releases', { info: INFO }, none);
+		expect(empty.el.textContent).toContain('No releases yet.');
+		([...empty.el.querySelectorAll('.empty .btn')][0] as HTMLElement).click();
+		expect(empty.c['editing']?.()).toBe(true);
+		const search = await render(CodeSearchTab, '/?tab=search&q=port', { ref: 'main' });
+		expect(search.c['said']?.({ total: 1, files: [1], cut: true })).toBe('1 match in 1 file · the first 500 shown');
+		expect(search.c['said']?.({ total: 3, files: [1, 2], cut: false })).toBe('3 matches in 2 files');
+		expect(search.el.textContent).toContain('2 matches in 1 file');
+		const nothing = apiOf();
+		nothing.codeSearch.mockResolvedValue(ok({ total: 0, cut: false, files: [] }) as never);
+		expect((await render(CodeSearchTab, '/?q=zz', { ref: 'main' }, nothing)).el.textContent).toContain(
+			'Nothing on main matches “zz”.',
+		);
+		const pushes = apiOf();
+		pushes.codeActivity.mockResolvedValue(
+			ok({
+				rows: [
+					{
+						kind: 'force_push',
+						ref: 'dev',
+						actor: 'a',
+						at: AT,
+						before: 'a'.repeat(40),
+						after: 'b'.repeat(40),
+					},
+				],
+				next: null,
+			}) as never,
+		);
+		expect(
+			(await render(CodeActivityTab, '/?tab=activity', {}, pushes)).el.querySelector('.chipg.a')?.textContent,
+		).toContain('Force pushed');
 	});
 });

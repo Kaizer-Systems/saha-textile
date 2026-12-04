@@ -1,17 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { formatSecretsPlace, secretsSourceOf } from '@saha-textile/release-console-contracts';
+import { VENDOR_NAMES, formatSecretsPlace, secretsSourceOf } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { SecretDrafts } from '../data/secret-drafts';
-import { Icon, environmentIcon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, type KitCell, type KitRow, type Tone } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { usePageActions } from '../kit/page-action';
+import { KitBanner, KitPanel } from '../kit/panel';
+import { Viewport } from '../kit/viewport';
+import { environmentIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
-import { VendorLogo } from '../shared/vendor-logo';
 
 import type {
 	Repository,
@@ -47,7 +51,7 @@ export function tierOf(name: string, onThisComputer: boolean): SecretTier | null
 	return null;
 }
 
-/** A row's dot colour and word. */
+/** A row's colour and word. */
 function stateOf(state: SecretState, row: Row): { cls: string; word: string } {
 	switch (state) {
 		case 'set':
@@ -60,9 +64,12 @@ function stateOf(state: SecretState, row: Row): { cls: string; word: string } {
 			return { cls: '', word: 'not read' };
 	}
 }
+/** The kit chip tone of a row's colour: green set, amber empty, red missing, muted the rest. */
+const TONE: Record<string, Tone> = { ok: 'g', amber: 'a', red: 'r' };
 
 /** A row that needs the owner: a name without a value that is not allowed to stay empty. */
 const needsOwner = (row: Row) => !row.optional && row.state !== 'set';
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
  * Run › Secrets: the names in the open environment's own place, per folder, set, empty or missing,
@@ -70,290 +77,127 @@ const needsOwner = (row: Row) => !row.optional && row.state !== 'set';
  * that environment's "reads secrets from" setting in its repository (owner, 20 Nov); a place outside
  * the name list is read only, another manager's screen comes later. Write mode (owner, 20 Nov, brief MFanevSoVvWE25WMCJsPLn): a new value typed in a
  * row waits as a draft; the counter shows how many; one Save sends them all after one PIN, and
- * staging and production also need the environment's name typed.
+ * staging and production also need the environment's name typed. Drawn in the approved kit
+ * (Run › Controls › Secrets frames): banners, a card per folder with its table, the new values in
+ * kit fields under their folder, and the Save question in the kit's dialog.
  */
 @Component({
 	selector: 'rc-secrets-screen',
-	imports: [Loading, Icon, PinBoxes, VendorLogo],
+	imports: [Loading, PinBoxes, KitBlocks, KitBanner, KitPanel, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(window:beforeunload)': 'unsaved($event)' },
+	host: { style: 'display: contents', '(window:beforeunload)': 'unsaved($event)' },
 	template: `
-		@if (place(); as p) {
-			<div class="rc-row between">
-				<span class="rc-label">
-					<rc-icon [name]="tierIcon()" />
-					Infisical · {{ placeLabel() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn"
-					[disabled]="view.isFetching()"
-					(click)="fresh()"
-				>
-					<rc-icon name="tabler/history" />
-					{{ view.isFetching() ? 'Reading Infisical…' : 'Read again' }}
-				</button>
-			</div>
-			<p class="rc-note">
-				Names only: values are dropped inside the Infisical reader and never reach the console. Infisical’s
-				command line gives no change dates, so none are shown.
-			</p>
-			@for (r of results(); track r.folder) {
-				<div
-					class="rc-banner small"
-					[class.ok]="r.saved"
-					[class.red]="!r.saved"
-				>
-					<span
-						class="rc-dot"
-						[class.ok]="r.saved"
-						[class.red]="!r.saved"
-					></span>
-					<div>
-						@if (r.saved) {
-							<b>/{{ r.folder }}: {{ r.names.length }} saved</b>
-							({{ r.names.join(', ') }}). The list has been read again.
-						} @else {
-							<b>/{{ r.folder }}: not saved.</b>
-							{{ r.error }} Its drafts are still here; if the login has expired, run
-							<code>infisical login</code>
-							, then Save again.
-						}
-					</div>
-				</div>
-			}
+		@if (place()) {
+			<rc-k-blocks
+				icon="tabler/key"
+				[blocks]="head()"
+			/>
 			@if (waiting().length) {
-				<div class="rc-banner cy">
-					<span class="rc-dot cy"></span>
-					<div>
-						<b>{{ waiting().length }} change{{ waiting().length === 1 ? '' : 's' }} waiting</b>
-						in {{ placeLabel() }}. Nothing is saved yet.
-					</div>
+				<rc-k-banner [hasAct]="true">
+					{{ waitingWords() }} in {{ placeLabel() }}. Nothing is saved yet.
 					<button
+						k-act
 						type="button"
-						class="rc-btn ghost"
+						class="btn"
 						(click)="discardAll()"
 					>
 						Discard all
 					</button>
 					<button
+						k-act
 						type="button"
-						class="rc-btn primary"
+						class="btn p"
 						(click)="openSave()"
 					>
-						Save {{ waiting().length }} change{{ waiting().length === 1 ? '' : 's' }}
+						Save {{ waitingWords() }}
 					</button>
-				</div>
+				</rc-k-banner>
 			}
-			@if (view.data(); as v) {
-				@for (e of v.errors; track e.folder) {
-					<div class="rc-banner red small">
-						<span class="rc-dot red"></span>
-						<div>
-							<b>/{{ e.folder }} could not be read.</b>
-							{{ e.message }} If the login has expired, run
-							<code>infisical login</code>
-							in a terminal, then Read again.
-						</div>
-					</div>
-				}
-				@if (tab() === 'problem') {
-					<div
-						class="rc-banner small"
-						[class.red]="problems() > 0"
-						[class.ok]="problems() === 0"
+			<rc-k-blocks
+				icon="tabler/key"
+				[blocks]="notes()"
+			/>
+			@for (s of sections(); track s.folder) {
+				<rc-k-blocks
+					icon="tabler/key"
+					[blocks]="s.blocks"
+				/>
+				@if (s.open.length) {
+					<rc-k-panel
+						icon="tabler/pencil"
+						[title]="'New values · /' + s.folder"
 					>
-						<span
-							class="rc-dot"
-							[class.red]="problems() > 0"
-							[class.ok]="problems() === 0"
-						></span>
-						<div>
-							@if (problems() && v.tier) {
-								<b>
-									{{ problems() }} name{{ problems() === 1 ? '' : 's' }} need a value in
-									{{ v.project }}.
-								</b>
-								Type each new value in its row and Save; a missing value stops this environment’s
-								release.
-							} @else if (problems()) {
-								<b>
-									{{ problems() }} name{{ problems() === 1 ? ' is' : 's are' }} empty in
-									{{ v.project }}.
-								</b>
-								This place is read only here, so add their values in Infisical.
-							} @else {
-								<b>Every expected name has a value in {{ v.project }}.</b>
+						@for (name of s.open; track name) {
+							<div class="fld">
+								<label>{{ name }}</label>
+								<input
+									class="in"
+									type="password"
+									autocomplete="new-password"
+									spellcheck="false"
+									[attr.aria-label]="'New value for ' + name"
+									[value]="draftOf(s.folder, name)"
+									(input)="type(s.folder, name, $any($event.target).value)"
+								/>
+							</div>
+							@if (vp.phone()) {
+								<button
+									type="button"
+									class="btn"
+									style="justify-content: center"
+									(click)="undo(s.folder, name)"
+								>
+									Undo {{ name }}
+								</button>
 							}
-						</div>
-					</div>
+						}
+					</rc-k-panel>
 				}
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Name (values never shown)</th>
-								<th>In {{ v.project }} · {{ v.environment }}</th>
-								<th></th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (f of shown(); track f.folder) {
-								<tr>
-									<td colspan="3">
-										<span class="rc-subl">
-											<rc-icon [name]="folderIcon(f.folder)" />
-											/{{ f.folder }} · {{ f.rows.length }} names
-										</span>
-									</td>
-								</tr>
-								@for (r of f.rows; track r.name) {
-									@let c = stateOfRow(r);
-									@let draft = draftOf(f.folder, r.name);
-									@let open = isOpen(f.folder, r.name);
-									<tr [class.sel]="!!draft">
-										<td>
-											<span class="rc-mono">{{ r.name }}</span>
-											@if (!r.expected && v.tier) {
-												<span class="rc-pill muted">not in the name list</span>
-											}
-											@if (r.devOnly) {
-												<span class="rc-pill cy">dev only</span>
-											}
-										</td>
-										<td>
-											@if (open) {
-												<div class="rc-row">
-													<div class="rc-msearch">
-														<input
-															type="password"
-															autocomplete="new-password"
-															spellcheck="false"
-															[attr.aria-label]="'New value for ' + r.name"
-															[value]="draft"
-															(input)="type(f.folder, r.name, $any($event.target).value)"
-														/>
-													</div>
-													@if (draft) {
-														<span class="rc-pill amber">draft</span>
-													}
-												</div>
-											} @else {
-												<span
-													class="rc-dot"
-													[class.ok]="c.cls === 'ok'"
-													[class.amber]="c.cls === 'amber'"
-													[class.red]="c.cls === 'red'"
-												></span>
-												<span
-													[class.red]="c.cls === 'red'"
-													[class.amber]="c.cls === 'amber'"
-													[class.muted]="!c.cls"
-												>
-													{{ c.word }}
-												</span>
-											}
-										</td>
-										<td>
-											@if (open) {
-												<button
-													type="button"
-													class="rc-btn ghost"
-													(click)="undo(f.folder, r.name)"
-												>
-													<rc-icon name="tabler/arrow-back-up" />
-													Undo
-												</button>
-											} @else if (r.writable && v.tier) {
-												<button
-													type="button"
-													class="rc-btn ghost"
-													(click)="edit(f.folder, r.name)"
-												>
-													<rc-icon name="tabler/pencil" />
-													New value
-												</button>
-											} @else {
-												<span class="rc-note">{{ v.tier ? 'not editable' : 'read only' }}</span>
-											}
-										</td>
-									</tr>
-								}
-							}
-						</tbody>
-					</table>
-				</div>
-				@if (v.tier) {
-					<p class="rc-note">
-						Read {{ readAt(v.at) }} with your login, kept for a minute. Switch the environment at the top to
-						see another environment’s place. The expected names come from
-						<code>docker/infisical/variable-names.json</code>
-						.
-					</p>
-				} @else {
-					<p class="rc-note">
-						Read {{ readAt(v.at) }} with your login, kept for a minute. Read only: {{ v.project }} ·
-						{{ v.environment }} is not in this repository’s name list, so no name is expected or marked
-						missing, and new values are added in Infisical itself.
-					</p>
-				}
-			} @else if (view.isError()) {
-				<div class="rc-banner red small">
-					<span class="rc-dot red"></span>
-					<div>
-						<b>Infisical could not be read.</b>
-						{{ view.error().message }} Check that the Mac helper answers (Watch › Health) and that
-						<code>infisical login</code>
-						is current.
-					</div>
-				</div>
-			} @else {
+			}
+			@if (!view.data() && !view.isError()) {
 				<rc-loading [what]="'Reading ' + placeLabel() + ' with your login; this takes a few seconds…'" />
 			}
 
 			@if (saving()) {
-				<div class="rc-modal-back">
+				<rc-k-dialog
+					[title]="'Save ' + waitingWords() + ' in ' + placeLabel()"
+					[width]="520"
+					(closed)="closeSave()"
+				>
 					<form
-						class="rc-modal"
+						style="display: contents"
 						(submit)="save($event)"
 					>
-						<h3 class="rc-h">
-							Save {{ waiting().length }} change{{ waiting().length === 1 ? '' : 's' }} in
-							{{ placeLabel() }}
-						</h3>
-						<div class="rc-kv">
+						<dl
+							class="xkv"
+							style="font-size: 12.5px; gap: 8px 16px"
+						>
 							@for (g of groups(); track g.folder) {
-								<div>
-									<span>
-										<rc-icon [name]="folderIcon(g.folder)" />
-										/{{ g.folder }}
-									</span>
-									<em>{{ g.names.join(', ') }}</em>
-								</div>
+								<dt>/{{ g.folder }}</dt>
+								<dd>{{ g.names.join(', ') }}</dd>
 							}
-						</div>
-						<div class="rc-banner red small">
-							<span class="rc-dot red"></span>
-							<div>
-								<b>This replaces the old values for good.</b>
-								Infisical’s free plan keeps no history, so save each new value in NordPass first.
-							</div>
+						</dl>
+						<div class="t">
+							<b class="tr">This replaces the old values for good.</b>
+							Infisical’s free plan keeps no history, so save each new value in NordPass first.
 						</div>
 						@if (onServer()) {
-							<p class="rc-p">
-								Type
-								<button
-									type="button"
-									class="rc-chip"
-									[attr.data-tip]="copied() ? 'Copied' : 'Click to copy'"
-									(click)="copy(envName())"
-								>
-									{{ envName() }}
-								</button>
-								to confirm.
-							</p>
-							<div class="rc-msearch">
+							<div class="fld">
+								<div class="row">
+									<label>Type {{ envName() }} to confirm</label>
+									<span class="grow"></span>
+									<span
+										role="button"
+										tabindex="0"
+										class="chipg c"
+										(click)="copy(envName())"
+										(keydown.enter)="copy(envName())"
+									>
+										{{ copied() ? 'Copied' : 'Copy ' + envName() }}
+									</span>
+								</div>
 								<input
+									class="in"
 									type="text"
 									autocomplete="off"
 									spellcheck="false"
@@ -363,23 +207,24 @@ const needsOwner = (row: Row) => !row.optional && row.state !== 'set';
 								/>
 							</div>
 						}
-						<div class="rc-form">
-							<label>
-								PIN
-								<rc-pin-boxes
-									label="Console PIN to save"
-									[disabled]="busy()"
-									(changed)="pin.set($event)"
-								/>
-							</label>
+						<div class="fld">
+							<label>PIN</label>
+							<rc-pin-boxes
+								label="Console PIN to save"
+								[disabled]="busy()"
+								(changed)="pin.set($event)"
+							/>
+							@if (message()) {
+								<span class="err">{{ message() }}</span>
+							}
 						</div>
-						@if (message()) {
-							<p class="rc-note red">{{ message() }}</p>
-						}
-						<div class="rc-row end">
+						<div
+							class="row"
+							style="justify-content: flex-end"
+						>
 							<button
 								type="button"
-								class="rc-btn ghost"
+								class="btn"
 								[disabled]="busy()"
 								(click)="closeSave()"
 							>
@@ -387,99 +232,20 @@ const needsOwner = (row: Row) => !row.optional && row.state !== 'set';
 							</button>
 							<button
 								type="submit"
-								class="rc-btn primary"
+								class="btn p"
 								[disabled]="!ready()"
 							>
-								{{
-									busy()
-										? 'Saving…'
-										: 'Save ' + waiting().length + ' change' + (waiting().length === 1 ? '' : 's')
-								}}
+								{{ busy() ? 'Saving…' : 'Save ' + waitingWords() }}
 							</button>
 						</div>
 					</form>
-				</div>
+				</rc-k-dialog>
 			}
-		} @else if (later(); as l) {
-			<div class="rc-banner cy small">
-				<span class="rc-dot cy"></span>
-				<div>
-					<b>
-						{{ envLabel() }} reads
-						<rc-vendor-logo [vendor]="l.vendor" />
-					</b>
-					Its Secrets screen comes later; today this screen reads Infisical Cloud.
-					@if (l.place) {
-						Its place there:
-						<code>{{ l.place }}</code>
-					}
-				</div>
-				<button
-					type="button"
-					class="rc-btn"
-					(click)="openSettings()"
-				>
-					Repository settings ›
-				</button>
-			</div>
 		} @else {
-			<div class="rc-banner amber small">
-				<span class="rc-dot amber"></span>
-				<div>
-					@if (unplaced(); as u) {
-						<b>
-							{{ envLabel() }} reads
-							<rc-vendor-logo vendor="infisical" />
-							but does not say where.
-						</b>
-						@if (u.text) {
-							“{{ u.text }}” is not a place.
-						}
-						Type the place as project/environment for the whole environment, or project/environment/folder
-						for one folder. For example:
-						<code>client-shop-dev/dev</code>
-					} @else {
-						<b>{{ envLabel() }} reads no secrets manager.</b>
-						Its apps read env files written by hand, outside the console, so there is nothing to read here.
-						Choose where it reads its secrets to see its names.
-					}
-				</div>
-				<button
-					type="button"
-					class="rc-btn"
-					(click)="openSettings()"
-				>
-					Repository settings ›
-				</button>
-			</div>
-			@if (fillsThis()) {
-				<div class="rc-banner cy">
-					<span class="rc-dot cy"></span>
-					<div>
-						<b>
-							This repository’s name list knows where its environments read their secrets in
-							<rc-vendor-logo vendor="infisical" />
-						</b>
-						@for (f of fill(); track f.name) {
-							<div>
-								{{ f.label }} →
-								<code>{{ f.place }}</code>
-							</div>
-						}
-						@if (fillError()) {
-							<div class="red">{{ fillError() }}</div>
-						}
-					</div>
-					<button
-						type="button"
-						class="rc-btn primary"
-						[disabled]="filling()"
-						(click)="useFill()"
-					>
-						{{ filling() ? 'Saving…' : 'Use these' }}
-					</button>
-				</div>
-			}
+			<rc-k-blocks
+				icon="tabler/key"
+				[blocks]="elsewhere()"
+			/>
 		}
 	`,
 })
@@ -488,6 +254,7 @@ export class SecretsScreen {
 	private readonly ctx = inject(ConsoleContext);
 	private readonly state = inject(ConsoleState);
 	private readonly router = inject(Router);
+	protected readonly vp = inject(Viewport);
 	protected readonly drafts = inject(SecretDrafts);
 	private readonly pins = viewChild(PinBoxes);
 	readonly tab = input('matrix');
@@ -502,7 +269,7 @@ export class SecretsScreen {
 	protected readonly fillError = signal('');
 	protected readonly results = signal<SaveSecretsResult['results']>([]);
 
-	/** The open environment, from the environment tabs at the top. */
+	/** The open environment, from the environment switch at the top. */
 	protected readonly envName = computed(() => this.state.environment());
 	private readonly env = computed(() => this.ctx.repo()?.environments.find((e) => e.name === this.envName()) ?? null);
 	protected readonly envLabel = computed(() => this.env()?.label ?? this.envName());
@@ -571,6 +338,7 @@ export class SecretsScreen {
 		const t = this.tier();
 		return t ? this.drafts.of(t) : [];
 	});
+	protected readonly waitingWords = computed(() => plural(this.waiting().length, 'change'));
 	/** The drafts by folder, names only, for the Save dialog. */
 	protected readonly groups = computed(() => {
 		const out = new Map<string, string[]>();
@@ -603,6 +371,187 @@ export class SecretsScreen {
 		});
 	});
 	protected readonly fillsThis = computed(() => this.fill().some((f) => f.name === this.envName()));
+
+	constructor() {
+		// The approved frames repeat the body's main button by the title: Save, once drafts wait.
+		usePageActions(() =>
+			this.place() && this.waiting().length
+				? [{ t: `Save ${this.waitingWords()}`, primary: true, run: () => this.openSave() }]
+				: [],
+		);
+	}
+
+	private readonly settings: KitButton = { t: 'Repository settings ›', run: () => this.openSettings() };
+
+	/** The place read, what the screen shows of it, and the saves just made. */
+	protected readonly head = computed<KitBlock[]>(() => {
+		const v = this.view.data();
+		const fetching = this.view.isFetching();
+		const read = v
+			? v.tier
+				? `Read ${this.readAt(v.at)} with your login, kept for a minute. Switch the environment at the top to see another environment’s place. The expected names come from docker/infisical/variable-names.json.`
+				: `Read ${this.readAt(v.at)} with your login, kept for a minute. Read only: ${v.project} · ${v.environment} is not in this repository’s name list, so no name is expected or marked missing, and new values are added in Infisical itself.`
+			: '';
+		return [
+			{
+				k: 'card',
+				title: `Infisical · ${this.placeLabel()}`,
+				icon: this.tierIcon(),
+				items: [
+					{
+						k: 'note',
+						t: 'Names only: values are dropped inside the Infisical reader and never reach the console. Infisical’s command line gives no change dates, so none are shown.',
+					},
+					...(read ? [{ k: 'note' as const, t: read }] : []),
+				],
+				buttons: [
+					{ t: fetching ? 'Reading Infisical…' : 'Read again', disabled: fetching, run: () => this.fresh() },
+				],
+			},
+			...this.results().map((r): KitBlock =>
+				r.saved
+					? {
+							k: 'banner',
+							tone: 'g',
+							t: `/${r.folder}: ${r.names.length} saved (${r.names.join(', ')}). The list has been read again.`,
+						}
+					: {
+							k: 'banner',
+							tone: 'r',
+							t: `/${r.folder}: not saved. ${r.error ?? ''} Its drafts are still here; if the login has expired, run infisical login, then Save again.`,
+						},
+			),
+		];
+	});
+
+	/** Folders that could not be read, Infisical not answering, and the problem tab's count. */
+	protected readonly notes = computed<KitBlock[]>(() => {
+		const failed = this.view.error();
+		if (failed)
+			return [
+				{
+					k: 'banner',
+					tone: 'r',
+					t: `Infisical could not be read. ${failed.message} Check that the Mac helper answers (Watch › Health) and that infisical login is current.`,
+				},
+			];
+		const v = this.view.data();
+		if (!v) return [];
+		const out: KitBlock[] = v.errors.map((e) => ({
+			k: 'banner',
+			tone: 'r',
+			t: `/${e.folder} could not be read. ${e.message} If the login has expired, run infisical login in a terminal, then Read again.`,
+		}));
+		if (this.tab() === 'problem') {
+			const n = this.problems();
+			out.push({
+				k: 'banner',
+				tone: n ? 'r' : 'g',
+				t: !n
+					? `Every expected name has a value in ${v.project}.`
+					: v.tier
+						? `${plural(n, 'name')} need a value in ${v.project}. Type each new value in its row and Save; a missing value stops this environment’s release.`
+						: `${n} name${n === 1 ? ' is' : 's are'} empty in ${v.project}. This place is read only here, so add their values in Infisical.`,
+			});
+		}
+		return out;
+	});
+
+	/** A card per folder with its names, then the folder's open rows (their new values). */
+	protected readonly sections = computed(() => {
+		const v = this.view.data();
+		if (!v) return [];
+		const phone = this.vp.phone();
+		return this.shown().map((f) => {
+			const open = f.rows.filter((r) => this.isOpen(f.folder, r.name)).map((r) => r.name);
+			const rows: KitRow[] = f.rows.map((r) => {
+				const c = this.stateOfRow(r);
+				const draft = this.draftOf(f.folder, r.name);
+				const isOpen = open.includes(r.name);
+				const fixed = r.writable && v.tier ? '' : v.tier ? 'not editable' : 'read only';
+				const tags = [!r.expected && v.tier ? 'not in the name list' : '', r.devOnly ? 'dev only' : ''];
+				const cells: KitCell[] = [
+					{ t: r.name },
+					draft ? { t: 'draft', pill: 'a' } : { t: c.word, pill: TONE[c.cls] ?? 'm' },
+				];
+				// The phone list shows no buttons (a tap opens the box), so its line says only what cannot change.
+				if (phone) cells.push({ t: [...tags, fixed].filter(Boolean).join(' · ') });
+				else
+					cells.push(
+						{ t: tags.filter(Boolean).join(' · ') },
+						isOpen
+							? { t: 'Undo', act: () => this.undo(f.folder, r.name) }
+							: fixed
+								? { t: fixed }
+								: { t: 'New value', act: () => this.edit(f.folder, r.name) },
+					);
+				return { id: `${f.folder}/${r.name}`, sel: isOpen || !!draft, cells };
+			});
+			const writable = new Set(v.tier ? f.rows.filter((r) => r.writable).map((r) => r.name) : []);
+			const blocks: KitBlock[] = [
+				{
+					k: 'card',
+					title: `/${f.folder} · ${plural(f.rows.length, 'name')}`,
+					icon: this.folderIcon(f.folder),
+					items: [
+						{
+							k: 'table',
+							head: ['Name (values never shown)', `In ${v.project} · ${v.environment}`, 'Note', ''],
+							rows,
+							// The phone list has no buttons in its rows: a tap on a writable name opens its box.
+							open: phone
+								? (row) => {
+										const name = row.id.slice(f.folder.length + 1);
+										if (writable.has(name)) this.edit(f.folder, name);
+									}
+								: undefined,
+						},
+					],
+				},
+			];
+			return { folder: f.folder, blocks, open };
+		});
+	});
+
+	/** No Infisical place for the open environment: what it reads instead, and the places to fill in. */
+	protected readonly elsewhere = computed<KitBlock[]>(() => {
+		const l = this.later();
+		if (l)
+			return [
+				{
+					k: 'banner',
+					tone: 'c',
+					t: `${this.envLabel()} reads ${VENDOR_NAMES[l.vendor]}. Its Secrets screen comes later; today this screen reads Infisical Cloud.${l.place ? ` Its place there: ${l.place}` : ''}`,
+					act: this.settings,
+				},
+			];
+		const u = this.unplaced();
+		const out: KitBlock[] = [
+			{
+				k: 'banner',
+				tone: 'a',
+				t: u
+					? `${this.envLabel()} reads Infisical Cloud but does not say where. ${u.text ? `“${u.text}” is not a place. ` : ''}Type the place as project/environment for the whole environment, or project/environment/folder for one folder. For example: client-shop-dev/dev`
+					: `${this.envLabel()} reads no secrets manager. Its apps read env files written by hand, outside the console, so there is nothing to read here. Choose where it reads its secrets to see its names.`,
+				act: this.settings,
+			},
+		];
+		if (this.fillsThis())
+			out.push({
+				k: 'banner',
+				tone: 'c',
+				t: `This repository’s name list knows where its environments read their secrets in Infisical Cloud ${this.fill()
+					.map((f) => `${f.label} → ${f.place}`)
+					.join(' ')}`,
+				act: {
+					t: this.filling() ? 'Saving…' : 'Use these',
+					disabled: this.filling(),
+					run: () => void this.useFill(),
+				},
+			});
+		if (this.fillError()) out.push({ k: 'banner', tone: 'r', t: this.fillError() });
+		return out;
+	});
 
 	protected stateOfRow(row: Row) {
 		return stateOf(row.state, row);
@@ -690,7 +639,7 @@ export class SecretsScreen {
 		}
 	}
 
-	/** Copies the environment's name, so typing it is a paste; the hint says Copied for a moment. */
+	/** Copies the environment's name, so typing it is a paste; the chip says Copied for a moment. */
 	protected copy(text: string): void {
 		const done = () => {
 			this.copied.set(true);

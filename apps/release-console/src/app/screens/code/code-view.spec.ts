@@ -56,7 +56,7 @@ describe('the Code page’s words and places', () => {
 	it('colours a whole file’s lines with their numbers', () => {
 		const rows = fileLines('const a = 1;\nlet b = 2;\n', 'a.ts');
 		expect(rows.map((r) => r.new)).toEqual([1, 2]);
-		expect(rows[0]?.html).toContain('hljs-keyword');
+		expect(rows[0]?.html).toContain('<span class="k2">const</span>');
 	});
 
 	it('reads and writes the marked lines of the address', () => {
@@ -95,13 +95,13 @@ describe('Go to file', () => {
 describe('Search', () => {
 	it('marks the words in a coloured line’s text, any case, across its colours, never inside a tag', () => {
 		expect(markWords('<span class="hljs-keyword">const</span> port = 1;', 'PORT')).toBe(
-			'<span class="hljs-keyword">const</span> <mark>port</mark> = 1;',
+			'<span class="hljs-keyword">const</span> <b class="lv-w">port</b> = 1;',
 		);
 		expect(markWords('<b>po</b>rt and port', 'port')).toBe(
-			'<b><mark>po</mark></b><mark>rt</mark> and <mark>port</mark>',
+			'<b><b class="lv-w">po</b></b><b class="lv-w">rt</b> and <b class="lv-w">port</b>',
 		);
 		expect(markWords('a &lt; b &amp;&amp; c &#39;d&#39;', '< b')).toBe(
-			'a <mark>&lt; b</mark> &amp;&amp; c &#x27;d&#x27;',
+			'a <b class="lv-w">&lt; b</b> &amp;&amp; c &#x27;d&#x27;',
 		);
 		expect(markWords('<i class="x">span</i>', 'class')).toBe('<i class="x">span</i>');
 		expect(markWords('no match', 'zz')).toBe('no match');

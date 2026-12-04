@@ -1,96 +1,85 @@
 import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 
+import { KitDialog } from '../../kit/dialog';
 import { PIN_LENGTH, PinBoxes } from '../../shared/pin-boxes';
 
 import type { CodeDone, VendorAnswer } from '@saha-textile/release-console-contracts';
 
 /**
- * A change on the Code pages (brief 7Hu1SuB3A8qiJzeDwvFZLR, Part C): the console's own form box (rc-modal) with what
- * the change needs (projected), the console PIN and the button. GitHub's answer is said in the box: what changed
- * with its link, or GitHub's own reason it refused, and nothing changes.
+ * A change on the Code pages (brief 7Hu1SuB3A8qiJzeDwvFZLR, Part C): the kit's question over the page (rc-k-dialog)
+ * with what the change needs (projected kit fields), the console PIN in the kit's boxes and the button. GitHub's
+ * answer is said in the box: what changed with its link, or GitHub's own reason it refused, and nothing changes.
  */
 @Component({
 	selector: 'rc-code-change',
-	imports: [PinBoxes],
+	imports: [PinBoxes, KitDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div
-			class="rc-modal-back"
-			(keydown.escape)="closed.emit()"
+		<rc-k-dialog
+			[title]="title()"
+			[width]="width()"
+			(closed)="closed.emit()"
 		>
 			<form
-				class="rc-modal"
-				role="dialog"
-				[attr.aria-label]="title()"
+				style="display: contents"
 				(submit)="$event.preventDefault(); send()"
 			>
-				<div class="rc-row between">
-					<h3 class="rc-h">{{ title() }}</h3>
-					<button
-						type="button"
-						class="rc-btn ghost"
-						(click)="closed.emit()"
-					>
-						Close
-					</button>
-				</div>
 				@if (done(); as d) {
-					<div class="rc-banner small ok">
-						<span class="rc-dot ok"></span>
-						<div>
-							{{ d.message }}
-							@if (d.url) {
-								·
-								<a
-									[href]="d.url"
-									target="_blank"
-									rel="noopener"
-								>
-									Open on GitHub ↗
-								</a>
-							}
-						</div>
+					<div class="t">
+						<span class="tg">✓</span>
+						{{ d.message }}
+						@if (d.url) {
+							·
+							<a
+								class="tc"
+								target="_blank"
+								rel="noopener"
+								[href]="d.url"
+							>
+								Open on GitHub ↗
+							</a>
+						}
 					</div>
-					<div class="rc-row end">
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
 							type="button"
-							class="rc-btn primary"
+							class="btn p"
 							(click)="finished.emit(d)"
 						>
 							Done
 						</button>
 					</div>
 				} @else {
-					<div class="rc-form">
-						<ng-content />
-						<label>
-							PIN
-							<rc-pin-boxes
-								[label]="'Console PIN to ' + submit().toLowerCase()"
-								[disabled]="busy()"
-								(changed)="pin.set($event)"
-							/>
-						</label>
+					<ng-content />
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							[label]="'Console PIN to ' + submit().toLowerCase()"
+							[disabled]="busy()"
+							(changed)="pin.set($event)"
+						/>
+						@if (error()) {
+							<span class="err">{{ error() }}</span>
+						}
 					</div>
-					@if (error()) {
-						<div class="rc-banner small red">
-							<span class="rc-dot red"></span>
-							<div>{{ error() }}</div>
-						</div>
-					}
-					<div class="rc-row end">
+					<div
+						class="row"
+						style="justify-content: flex-end"
+					>
 						<button
 							type="button"
-							class="rc-btn ghost"
+							class="btn"
 							(click)="closed.emit()"
 						>
 							Cancel
 						</button>
 						<button
 							type="submit"
-							class="rc-btn"
-							[class.primary]="!danger()"
-							[class.danger]="danger()"
+							[class]="danger() ? 'btn d' : 'btn p'"
 							[disabled]="pin().length !== pinLength || busy() || !ready()"
 						>
 							{{ busy() ? 'Sending…' : submit() }}
@@ -98,13 +87,15 @@ import type { CodeDone, VendorAnswer } from '@saha-textile/release-console-contr
 					</div>
 				}
 			</form>
-		</div>
+		</rc-k-dialog>
 	`,
 })
 export class CodeChange {
 	readonly title = input.required<string>();
 	readonly submit = input.required<string>();
 	readonly danger = input(false);
+	/** The box's width on a desktop (a release's form is wider). */
+	readonly width = input(460);
 	/** False while the projected fields are not filled in. */
 	readonly ready = input(true);
 	/** Sends the change with the PIN typed; the answer is GitHub's, through the console API. */

@@ -5,91 +5,30 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
-import { BrandLogo, Icon, environmentIcon, serviceLogo } from '../shared/icons';
+import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { environmentIcon } from '../shared/icons';
 import { Loading } from '../shared/loading';
-import { VendorLogo } from '../shared/vendor-logo';
 
 /** The repository's environments at a glance. Those on this computer are live; servers appear once linked. */
 @Component({
 	selector: 'rc-overview-screen',
-	imports: [Loading, Icon, VendorLogo, BrandLogo],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-g3">
-			@for (env of envs(); track env.name) {
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon [name]="env.icon" />
-							{{ env.label }}
-						</span>
-						@if (env.vendor) {
-							<rc-vendor-logo
-								[vendor]="env.vendor"
-								[size]="14"
-							/>
-						} @else {
-							<span class="rc-mono">
-								<rc-icon name="tabler/device-laptop" />
-								this computer
-							</span>
-						}
-					</div>
-					@if (env.local) {
-						@if (readiness.isPending() || services.isPending()) {
-							<rc-loading what="Checking this computer's stack…" />
-						}
-						@if (readiness.data(); as r) {
-							@if (r.status !== 'unknown') {
-								<p class="rc-p">
-									<span
-										class="rc-dot"
-										[class.ok]="r.status === 'ok'"
-										[class.amber]="r.status === 'degraded'"
-										[class.red]="r.status === 'down'"
-									></span>
-									<rc-brand-logo
-										[name]="apiLogo"
-										[size]="14"
-									/>
-									Shop API:
-									<b>{{ r.reachable ? r.status : 'not running' }}</b>
-								</p>
-							}
-						} @else if (readiness.isError()) {
-							<p class="rc-p red">
-								The console API is not answering. Start it with
-								<code>pnpm console</code>
-								.
-							</p>
-						}
-						@if (services.data(); as s) {
-							<p class="rc-p">
-								<rc-brand-logo
-									name="logos/docker-icon"
-									[size]="14"
-								/>
-								Containers:
-								<b>{{ running() }}</b>
-								running of {{ s.services.length }}
-							</p>
-						}
-					} @else {
-						<p class="rc-p muted">
-							Its servers on {{ env.runsOnName }} show here once the console's agent is linked on them.
-							{{ env.domains }}
-						</p>
-					}
-				</div>
-			}
-		</div>
+		@if (readiness.isPending() || services.isPending()) {
+			<rc-loading what="Checking this computer's stack…" />
+		}
+		<rc-k-blocks
+			icon="tabler/layout-dashboard"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class OverviewScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly repoId = computed(() => this.ctx.repoId() ?? '');
-	protected readonly apiLogo = serviceLogo('api');
 	protected readonly envs = computed(() => {
 		const repo = this.ctx.repo();
 		return (repo?.environments ?? []).map((e) => {
@@ -120,4 +59,31 @@ export class OverviewScreen {
 	protected readonly running = computed(
 		() => this.services.data()?.services.filter((s) => s.state === 'running').length ?? 0,
 	);
+	/** The approved frame: a card per environment, this computer's live, the servers' waiting for their agent. */
+	protected readonly blocks = computed<KitBlock[]>(() =>
+		this.envs().map((env) => ({
+			k: 'card' as const,
+			title: env.local ? `${env.label} this computer` : env.label,
+			icon: env.icon,
+			items: env.local
+				? this.localNotes()
+				: [
+						{
+							k: 'note' as const,
+							t: `Its servers on ${env.runsOnName} show here once the console's agent is linked on them.${env.domains ? ` ${env.domains}` : ''}`,
+						},
+					],
+		})),
+	);
+	private localNotes() {
+		const r = this.readiness.data();
+		const s = this.services.data();
+		const notes: { k: 'note'; t: string }[] = [];
+		if (r && r.status !== 'unknown')
+			notes.push({ k: 'note', t: `Shop API: ${r.reachable ? r.status : 'not running'}` });
+		else if (this.readiness.isError())
+			notes.push({ k: 'note', t: 'The console API is not answering. Start it with pnpm console.' });
+		if (s) notes.push({ k: 'note', t: `Containers: ${this.running()} running of ${s.services.length}` });
+		return notes;
+	}
 }

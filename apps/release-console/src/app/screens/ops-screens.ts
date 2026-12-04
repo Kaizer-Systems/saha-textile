@@ -5,7 +5,8 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { Icon } from '../shared/icons';
+import { type KitBlock, KitBlocks, type KitButton, firstCardButtons } from '../kit/blocks';
+import { usePageActions, usePageNote } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
 /** Both screens read every minute while open, and at once on opening (brief's refresh table). */
@@ -28,77 +29,17 @@ const readAt = (at: number) =>
  */
 @Component({
 	selector: 'rc-jobs-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-panel">
-			<div class="rc-ph">
-				<span class="rc-label">
-					<rc-icon name="tabler/stack-2" />
-					Queues · {{ read() }}
-				</span>
-				<button
-					type="button"
-					class="rc-btn ghost"
-					[disabled]="view.isFetching()"
-					(click)="view.refetch()"
-				>
-					Check again
-				</button>
-			</div>
-			@if (view.data(); as a) {
-				@if (a.state === 'ok') {
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>Queue</th>
-									<th>Waiting</th>
-									<th>Running</th>
-									<th>Delayed</th>
-									<th>Failed</th>
-									<th>Done (kept)</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (q of a.data.queues; track q.queue) {
-									<tr>
-										<td class="rc-mono">{{ q.queue }}</td>
-										<td
-											class="rc-mono"
-											[class.amber]="q.waiting > 10"
-										>
-											{{ q.waiting }}
-										</td>
-										<td class="rc-mono">{{ q.active }}</td>
-										<td class="rc-mono">{{ q.delayed }}</td>
-										<td
-											class="rc-mono"
-											[class.red]="q.failed > 0"
-										>
-											{{ q.failed }}
-										</td>
-										<td class="rc-mono">{{ q.completed }}</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="6">Redis answered for no queue.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="rc-note">
-						Counts only, never a job's data. Scheduled jobs (search changes, exchange rates, mail sync) keep
-						their runs elsewhere and come later.
-					</p>
-				} @else {
-					<p class="rc-note">{{ a.message }}</p>
-				}
-			} @else {
-				<rc-loading what="Reading the shop API's operations address…" />
-			}
-		</div>
+		@if (!view.data()) {
+			<rc-loading what="Reading the shop API's operations address…" />
+		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class JobsScreen {
@@ -113,6 +54,50 @@ export class JobsScreen {
 		refetchInterval: OPS_REFRESH_MS,
 	}));
 	protected readonly read = computed(() => readAt(this.view.dataUpdatedAt()));
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => '');
+	}
+	protected readonly icon = 'tabler/stack-2';
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (!a) return [];
+		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		return [
+			{
+				k: 'card',
+				title: `Queues · ${this.read()}`,
+				icon: 'tabler/stack-2',
+				items: [
+					{
+						k: 'table',
+						head: ['Queue', 'Waiting', 'Running', 'Delayed', 'Failed', 'Done (kept)'],
+						empty: 'Redis answered for no queue.',
+						rows: a.data.queues.map((q) => ({
+							id: q.queue,
+							cells: [
+								{ t: q.queue },
+								{ t: String(q.waiting), pill: q.waiting > 10 ? ('a' as const) : undefined },
+								{ t: String(q.active) },
+								{ t: String(q.delayed) },
+								{ t: String(q.failed), pill: q.failed > 0 ? ('r' as const) : undefined },
+								{ t: String(q.completed) },
+							],
+						})),
+					},
+					{
+						k: 'note',
+						t: "Counts only, never a job's data. Scheduled jobs (search changes, exchange rates, mail sync) keep their runs elsewhere and come later.",
+					},
+				],
+			},
+		];
+	});
 }
 
 /**
@@ -122,110 +107,17 @@ export class JobsScreen {
  */
 @Component({
 	selector: 'rc-messages-screen',
-	imports: [Loading, Icon],
+	imports: [Loading, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		<div class="rc-row between">
-			<span class="rc-note">Last 24 hours · {{ read() }}</span>
-			<button
-				type="button"
-				class="rc-btn ghost"
-				[disabled]="view.isFetching()"
-				(click)="view.refetch()"
-			>
-				Check again
-			</button>
-		</div>
-		@if (view.data(); as a) {
-			@if (a.state === 'ok') {
-				<div class="rc-g4">
-					@for (c of a.data.channels; track c.channel) {
-						<div class="rc-stat">
-							<span class="rc-label">
-								<rc-icon name="tabler/send" />
-								{{ name(c.channel) }}
-							</span>
-							<b [class.ok]="c.failed === 0">{{ c.total }}</b>
-							<small>
-								{{ reached(c) }} sent or delivered · {{ c.failed }} failed · {{ c.suppressed }} held
-								back
-							</small>
-						</div>
-					} @empty {
-						<div class="rc-stat">
-							<span class="rc-label">
-								<rc-icon name="tabler/send" />
-								Messages
-							</span>
-							<b>0</b>
-							<small>nothing sent in 24 hours</small>
-						</div>
-					}
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/key" />
-							Sign-in codes
-						</span>
-						<b>—</b>
-						<small>success needs a counter the API does not keep yet</small>
-					</div>
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/coin" />
-							MSG91 balance
-						</span>
-						<b>—</b>
-						<small>after MSG91 onboarding (MSG91_AUTH_KEY)</small>
-					</div>
-				</div>
-				<div class="rc-panel">
-					<div class="rc-ph">
-						<span class="rc-label">
-							<rc-icon name="tabler/list" />
-							Newest messages
-						</span>
-					</div>
-					<div class="rc-tw">
-						<table class="rc-t">
-							<thead>
-								<tr>
-									<th>When</th>
-									<th>Kind</th>
-									<th>Template</th>
-									<th>Result</th>
-								</tr>
-							</thead>
-							<tbody>
-								@for (m of a.data.recent; track $index) {
-									<tr>
-										<td class="rc-mono">{{ when(m.at) }}</td>
-										<td>{{ name(m.channel) }}</td>
-										<td class="rc-mono">{{ m.template }}</td>
-										<td
-											[class.ok]="m.status === 'sent' || m.status === 'delivered'"
-											[class.red]="m.status === 'failed'"
-										>
-											{{ m.status }}
-										</td>
-									</tr>
-								} @empty {
-									<tr>
-										<td colspan="4">No messages in the last 24 hours.</td>
-									</tr>
-								}
-							</tbody>
-						</table>
-					</div>
-					<p class="rc-note">
-						The console never shows a phone number, an email address, a message's text or a code.
-					</p>
-				</div>
-			} @else {
-				<p class="rc-note">{{ a.message }}</p>
-			}
-		} @else {
+		@if (!view.data()) {
 			<rc-loading what="Reading the shop API's operations address…" />
 		}
+		<rc-k-blocks
+			[icon]="icon"
+			[blocks]="blocks()"
+		/>
 	`,
 })
 export class MessagesScreen {
@@ -246,4 +138,65 @@ export class MessagesScreen {
 	protected when(iso: string): string {
 		return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 	}
+	private readonly again: KitButton = { t: 'Check again', primary: true, run: () => void this.view.refetch() };
+	constructor() {
+		usePageActions(() => [{ ...this.again, disabled: this.view.isFetching() }]);
+		usePageNote(() => `Last 24 hours · ${this.read()}`);
+	}
+	protected readonly icon = 'tabler/send';
+	/** The frames' card button row holds the refresh too; the phone reaches it there. */
+	protected readonly blocks = computed(() =>
+		firstCardButtons(this.cards(), [{ ...this.again, disabled: this.view.isFetching() }]),
+	);
+	private readonly cards = computed<KitBlock[]>(() => {
+		const a = this.view.data();
+		if (!a) return [];
+		if (a.state !== 'ok') return [{ k: 'banner', tone: 'a', t: a.message }];
+		const channels = a.data.channels.length
+			? a.data.channels.map((c) => ({
+					k: 'stat' as const,
+					label: this.name(c.channel),
+					value: String(c.total),
+					tone: c.failed === 0 ? ('g' as const) : ('c' as const),
+				}))
+			: [{ k: 'stat' as const, label: 'Messages', value: '0' }];
+		return [
+			...channels,
+			{ k: 'stat', label: 'Sign-in codes', value: '—' },
+			{ k: 'stat', label: 'MSG91 balance', value: '—' },
+			{
+				k: 'card',
+				title: 'Newest messages',
+				icon: 'tabler/list',
+				items: [
+					{
+						k: 'table',
+						head: ['When', 'Kind', 'Template', 'Result'],
+						empty: 'No messages in the last 24 hours.',
+						rows: a.data.recent.map((m, i) => ({
+							id: String(i),
+							cells: [
+								{ t: this.when(m.at) },
+								{ t: this.name(m.channel) },
+								{ t: m.template },
+								{
+									t: m.status,
+									pill:
+										m.status === 'sent' || m.status === 'delivered'
+											? ('g' as const)
+											: m.status === 'failed'
+												? ('r' as const)
+												: ('c' as const),
+								},
+							],
+						})),
+					},
+					{
+						k: 'note',
+						t: "The console never shows a phone number, an email address, a message's text or a code.",
+					},
+				],
+			},
+		];
+	});
 }

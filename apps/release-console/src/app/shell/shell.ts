@@ -12,31 +12,25 @@ import {
 import { Router, RouterOutlet } from '@angular/router';
 
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
-import { injectIsFetching } from '@tanstack/angular-query-experimental';
+import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { type ListItem, placeOf, searchList, searchMenu } from '../menu/menu-search';
+import { usesEnvironment } from '../kit/env';
+import { KitIconDirective, iconifySrc } from '../kit/ic';
+import { Viewport } from '../kit/viewport';
+import { type ListItem, searchList, searchMenu } from '../menu/menu-search';
+import { repositoryMenu } from '../menu/repo-menu';
 import { injectPlanFeatures } from '../screens/product-screen';
 import { ConfirmHost } from '../shared/confirm-dialog';
-import {
-	CONSOLE_PAGE_ICONS,
-	GROUP_ICONS,
-	Icon,
-	OWN_GROUP_ICON,
-	PROJECT_PAGE_ICONS,
-	SETTINGS_TAB_ICONS,
-	environmentIcon,
-	screenIcon,
-} from '../shared/icons';
+import { CONSOLE_PAGE_ICONS, PROJECT_PAGE_ICONS, SETTINGS_TAB_ICONS, screenIcon } from '../shared/icons';
 import { LoadOverlay } from '../shared/loaders/load-overlay';
 import { LOADER_OF_PAGE, LOADER_OF_SCREEN } from '../shared/loaders/loader-art';
-import { VendorLogo } from '../shared/vendor-logo';
 import { VersionBanner } from '../shared/version-banner';
 
-import type { MenuGroup } from '../menu/menu.types';
-import type { Environment, Project } from '@saha-textile/release-console-contracts';
+import type { ConsoleMenu, MenuGroup, MenuSub } from '../menu/menu.types';
+import type { Project, Repository } from '@saha-textile/release-console-contracts';
 
 /** The five console-level menus. */
 export const CONSOLE_PAGES: [string, string][] = [
@@ -64,14 +58,93 @@ export const SETTINGS_TABS: [string, string][] = [
 	['remove', 'Remove project'],
 ];
 
-interface Hit {
+/** One cell of the RC rail, as in the approved frames: the short name, and the menu group it opens. */
+export interface RailItem {
+	key: string;
+	label: string;
+	/** The full name, shown on hover and in the opened menu. */
+	full: string;
+	icon: string;
+	/** A provider keeps its own logo in its colours. */
+	logo?: boolean;
+	/** The cell opens a menu group (the opened menu), rather than a page. */
+	menu?: boolean;
+	badge?: 'count' | 'attention';
+}
+/** The rail of every approved desktop frame, top to bottom; `null` is a divider. */
+export const RAIL: (RailItem | null)[] = [
+	{ key: 'overview', label: 'Overview', full: 'Overview', icon: 'tabler/layout-dashboard' },
+	{ key: 'ship', label: 'Ship', full: 'Ship', icon: 'tabler/rocket', menu: true, badge: 'count' },
+	{ key: 'watch', label: 'Watch', full: 'Watch', icon: 'tabler/eye', menu: true, badge: 'attention' },
+	{ key: 'run', label: 'Run', full: 'Run', icon: 'tabler/player-play', menu: true, badge: 'count' },
+	null,
+	{
+		key: 'cloud',
+		label: 'Cloud',
+		full: 'Cloud · DigitalOcean',
+		icon: 'logos/digital-ocean-icon',
+		logo: true,
+		menu: true,
+	},
+	{
+		key: 'edge',
+		label: 'Edge',
+		full: 'Edge · Cloudflare',
+		icon: 'logos/cloudflare-icon',
+		logo: true,
+		menu: true,
+	},
+	{ key: 'shop', label: 'Shop', full: 'Shop', icon: 'tabler/building-store', menu: true },
+	{ key: 'govern', label: 'Govern', full: 'Governance', icon: 'tabler/shield-check', menu: true },
+	null,
+	{ key: 'settings', label: 'Settings', full: 'Settings', icon: 'tabler/settings' },
+];
+/**
+ * The rail cell of a repository menu group: the repository's own menus are Shop, a cloud is Cloud,
+ * an edge is Edge; a secrets group has no cell of its own (its screen sits under Run).
+ */
+export function railKeyOf(g: MenuGroup): string {
+	if (g.own) return 'shop';
+	if (g.label.startsWith('Cloud · ')) return 'cloud';
+	if (g.label.startsWith('Edge · ')) return 'edge';
+	return (
+		({ Ship: 'ship', Watch: 'watch', Run: 'run', Governance: 'govern' } as Record<string, string>)[g.label] ?? ''
+	);
+}
+/** The name a group goes by on the phone (its list's title and the back link): the provider, not "Cloud". */
+export function groupName(g: MenuGroup): string {
+	if (g.own) return 'Shop';
+	const cut = g.label.indexOf(' · ');
+	return cut < 0 ? g.label : g.label.slice(cut + 3);
+}
+/** The phone app's tab bar (approved phone carousel): Home, Ship, Watch, Run and More. */
+export const PHONE_TABS = [
+	{ key: 'overview', label: 'Home', icon: 'tabler/layout-dashboard' },
+	{ key: 'ship', label: 'Ship', icon: 'tabler/rocket' },
+	{ key: 'watch', label: 'Watch', icon: 'tabler/eye' },
+	{ key: 'run', label: 'Run', icon: 'tabler/player-play' },
+	{ key: 'more', label: 'More', icon: 'tabler/apps' },
+] as const;
+/** The rail cells that live under More on the phone, in the approved More frame's order. */
+export const MORE_GROUPS = ['cloud', 'edge', 'govern', 'shop'];
+
+/** One row of the command palette (D2.7): an icon, the words, and what ↵ does on the right. */
+export interface PaletteRow {
 	label: string;
 	path: string;
+	icon: string;
+	kbd: string;
 	link: string[];
 	query: Record<string, string>;
-	via: string;
-	icon: string;
+	/** Runs instead of opening a link (Lock now). */
+	act?: 'lock';
 }
+export interface PaletteGroup {
+	label: string;
+	rows: PaletteRow[];
+}
+/** What the palette was opened for: ⌘K search, a rail group (the opened menu), the pickers or the owner menu. */
+export type PaletteKind = 'search' | 'project' | 'repo' | 'who' | `group:${string}`;
 
 const tabQuery = (tab: string | null): Record<string, string> => (tab ? { tab } : {});
 
@@ -84,34 +157,16 @@ const PAGE_WORDS: Record<string, string[]> = {
 	environments: ['staging', 'production', 'local'],
 };
 
-/** Where the browser remembers the rail choice; collapsed (the compact RC rail) unless the owner opened it. */
-export const RAIL_KEY = 'rc-rail';
-export function readRail(): boolean {
-	try {
-		return localStorage.getItem(RAIL_KEY) !== '0';
-	} catch {
-		return true;
-	}
-}
-/** The rail's short name for a menu group ("Cloud · DigitalOcean" → "Cloud"); the full name stays in the opened menu. */
-export function railName(label: string): string {
-	const cut = label.indexOf(' · ');
-	const first = cut < 0 ? label : label.slice(0, cut);
-	return first === 'Governance' ? 'Govern' : first;
-}
-export function saveRail(collapsed: boolean): void {
-	try {
-		localStorage.setItem(RAIL_KEY, collapsed ? '1' : '0');
-	} catch {
-		// Private windows can refuse storage; the rail still works for this visit.
-	}
-}
-
+/**
+ * The console frame: on a desktop the top bar and the RC rail around the page, on a phone the app
+ * with its navigation bar, scrolling body and tab bar (Servers Anywhere brief R, carousels
+ * VggUnHzBDzyrpTByJdwRqS and 9UNiHaRsoEvgnP2JUXDhm8).
+ */
 @Component({
 	selector: 'rc-shell',
-	imports: [RouterOutlet, NgTemplateOutlet, Icon, VendorLogo, ConfirmHost, LoadOverlay, VersionBanner],
+	imports: [RouterOutlet, NgTemplateOutlet, KitIconDirective, ConfirmHost, LoadOverlay, VersionBanner],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { '(document:keydown)': 'onKey($event)', '(document:click)': 'closeMenus($event)' },
+	host: { '(document:keydown)': 'onKey($event)' },
 	templateUrl: './shell.html',
 })
 export class Shell {
@@ -119,45 +174,51 @@ export class Shell {
 	private readonly api = inject(ConsoleApi);
 	protected readonly state = inject(ConsoleState);
 	protected readonly ctx = inject(ConsoleContext);
+	protected readonly vp = inject(Viewport);
+	protected readonly rail = RAIL;
+	protected readonly phoneTabs = PHONE_TABS;
+	protected readonly src = iconifySrc;
+	private readonly paletteInput = viewChild<ElementRef<HTMLInputElement>>('paletteInput');
+
 	/**
-	 * The Local / Staging / Production switch shows only where a page is about one environment (owner,
-	 * 23 Nov, "Yes, as planned"): Ship › Release, Run, Watch, the repository's own menus (Shop) and
-	 * Secrets. Elsewhere a page covers every environment and labels each thing with its own.
+	 * The Local / Staging / Production switch applies only where a page is about one environment
+	 * (owner, 23 Nov): Ship › Release, Run, Watch, the repository's own menus (Shop) and Secrets.
+	 * Elsewhere the switch stays in the top bar, dimmed, as in the approved frames.
 	 */
-	protected readonly envSwitch = computed(() => {
-		if (this.ctx.level() !== 'repository') return false;
-		const page = this.ctx.page();
-		const m = this.menu();
-		if (!m) return false;
-		for (const g of m.menu)
-			for (const sub of g.subs) {
-				if (!sub.items.includes(page)) continue;
-				const group = g.label.toLowerCase();
-				return (
-					!!g.own ||
-					group === 'run' ||
-					group === 'watch' ||
-					group.startsWith('secrets') ||
-					(group === 'ship' && (sub.label ?? '').toLowerCase() === 'release')
-				);
-			}
-		return false;
+	protected readonly envSwitch = computed(
+		() => this.ctx.level() === 'repository' && usesEnvironment(this.menu(), this.ctx.page()),
+	);
+	/** The switch's three places; before a project is open it shows the usual three, dimmed. */
+	protected readonly envs = computed(() => {
+		const envs = this.ctx.environments();
+		return envs.length
+			? envs.map((e) => ({ name: e.name, label: e.label }))
+			: [
+					{ name: 'local', label: 'Local' },
+					{ name: 'staging', label: 'Staging' },
+					{ name: 'production', label: 'Production' },
+				];
 	});
-	/** Live plan answer for the open repository: a whole screen's plan badge shows until it is on. */
+	/** Live plan answer for the open repository: a plan-locked screen says what it needs in the menu. */
 	private readonly planFeatures = injectPlanFeatures(
 		() => this.ctx.projectId(),
 		() => this.ctx.repoId(),
 	);
-	/** A screen-level plan lock while the account lacks the feature (null once Cloudflare says on). */
 	protected planLock(key: string) {
 		const lock = this.screen(key)?.plan ?? null;
 		return lock && !this.planFeatures()?.[lock.feature] ? lock : null;
 	}
-	/**
-	 * Reads that have no answer yet (first loads only, not the screens' own refreshes, which would
-	 * make it flicker): the top bar says so, so a screen is never silently blank (owner, 21 Nov).
-	 */
-	protected readonly firstReads = injectIsFetching({ predicate: (q) => q.state.data === undefined });
+	/** Things that need the owner, across the console or in the open project: the bell and the Watch badge. */
+	private readonly attentionCounts = injectQuery(() => ({
+		queryKey: ['attention-counts'],
+		queryFn: () => this.api.attentionCounts(),
+		refetchInterval: 60_000,
+	}));
+	protected readonly attention = computed(() => {
+		const counts = this.attentionCounts.data() ?? [];
+		const id = this.ctx.projectId();
+		return counts.filter((c) => !id || c.projectId === id).reduce((n, c) => n + c.count, 0);
+	});
 	/**
 	 * Which loader the content area shows on its first read, who it says it is reading and what
 	 * (brief N5kmX6DLJv1ECitVUPFHJ8): each screen's own drawing, picked by its place in the menu.
@@ -195,47 +256,140 @@ export class Shell {
 			what: [info?.label, tabLabel].filter(Boolean).join(' · '),
 		};
 	});
-	protected readonly consolePages = CONSOLE_PAGES;
-	protected readonly projectPages = PROJECT_PAGES;
-	protected readonly consoleIcons = CONSOLE_PAGE_ICONS;
-	protected readonly projectIcons = PROJECT_PAGE_ICONS;
-	protected readonly screenIcon = screenIcon;
-	private readonly searchBox = viewChild<ElementRef<HTMLInputElement>>('searchBox');
-
-	/** The compact RC rail (Servers Anywhere brief, R): icons with short names; the toggle opens the full menu. */
-	protected readonly rail = signal(readRail());
-	protected readonly railName = railName;
-	/** The phone app's middle tabs (Servers Anywhere brief, D3): each opens its group's first screen. */
-	protected readonly phoneTabs = [
-		['Ship', 'tabler/rocket'],
-		['Watch', 'tabler/eye'],
-		['Run', 'tabler/player-play'],
-	] as const;
-	protected toggleRail(): void {
-		const next = !this.rail();
-		this.rail.set(next);
-		saveRail(next);
-	}
-	protected readonly projectOpen = signal(false);
-	protected readonly repoOpen = signal(false);
-	protected readonly query = signal('');
-	protected readonly active = signal(0);
 
 	protected readonly menu = this.ctx.repoMenu;
-	private readonly place = computed(() => {
-		const m = this.menu();
-		return m ? placeOf(m) : new Map<string, string[]>();
+	/**
+	 * The repository the rail and the tab bar open: the one on screen, else the open project's first,
+	 * else the first project's first (the rail is the same on every page).
+	 */
+	protected readonly railRepo = computed<{ project: Project; repo: Repository } | null>(() => {
+		const project = this.ctx.project() ?? this.ctx.projects.data()?.projects[0] ?? null;
+		const repo = this.ctx.repo() ?? project?.repositories[0] ?? null;
+		return project && repo ? { project, repo } : null;
 	});
-	protected readonly openGroup = computed(() => this.place().get(this.ctx.page())?.[0] ?? '');
+	/**
+	 * The project the top bar's Project pick names: the open one, else the one the rail opens (the
+	 * approved frames name it on every page, the console's own pages included).
+	 */
+	protected readonly pickProject = computed(() => this.ctx.project() ?? this.railRepo()?.project ?? null);
+	private readonly railMenu = computed<ConsoleMenu | null>(() => {
+		const at = this.railRepo();
+		return this.menu() ?? (at ? repositoryMenu(at.repo) : null);
+	});
+	/** The menu group of the open screen that has a rail cell (null for the overview and settings). */
+	protected readonly openGroup = computed<MenuGroup | null>(() => {
+		const page = this.ctx.page();
+		// A screen listed in two groups (Images: Ship › Packages and the cloud) belongs to the last, as its crumb does.
+		const groups = [...(this.menu()?.menu ?? [])].reverse();
+		return groups.find((g) => railKeyOf(g) && g.subs.some((s) => s.items.includes(page))) ?? null;
+	});
+	/** The rail cell lit for this page: none at the console level, Overview at the project level. */
+	protected readonly railOn = computed(() => {
+		const level = this.ctx.level();
+		if (level === 'console') return '';
+		if (level === 'project') return 'overview';
+		const page = this.ctx.page();
+		if (page === 'overview' || page === 'settings') return page;
+		const g = this.openGroup();
+		return g ? railKeyOf(g) : 'overview';
+	});
+	/** Rail cells for groups this repository has (a repository without a cloud has no Cloud cell). */
+	protected readonly railItems = computed(() => {
+		const m = this.railMenu();
+		return RAIL.filter((r) => !r?.menu || !m || !!this.groupOf(r.key));
+	});
 
+	/** The phone app: a list screen of one group's screens (Ship, Watch, Run, a More group) or of More itself. */
+	protected readonly phoneList = signal<string | null>(null);
+	protected readonly phoneTab = computed(() => {
+		const list = this.phoneList();
+		if (list) return ['ship', 'watch', 'run'].includes(list) ? list : 'more';
+		const on = this.railOn();
+		return ['overview', 'ship', 'watch', 'run'].includes(on) ? on : 'more';
+	});
+	/** "‹ Ship" over a screen opens its group's list; the Home screen has the project picker instead. */
+	protected readonly back = computed(() => {
+		const level = this.ctx.level();
+		if (level === 'console') return 'Console';
+		if (level === 'project') return '';
+		const page = this.ctx.page();
+		if (page === 'overview') return '';
+		if (page === 'settings') return 'Settings';
+		const g = this.openGroup();
+		return g ? groupName(g) : '';
+	});
+	/** The title of the open phone list. */
+	protected readonly listTitle = computed(() => {
+		const list = this.phoneList();
+		if (!list || list === 'more') return 'More';
+		const g = this.groupOf(list);
+		return g ? groupName(g) : 'More';
+	});
+	/** Rows of a phone list: each sub-group under its own heading, a row per screen. */
+	protected readonly listGroups = computed<PaletteGroup[]>(() => {
+		const list = this.phoneList();
+		const g = list ? this.groupOf(list) : null;
+		return g
+			? g.subs.map((s) => ({ label: s.label ?? '', rows: s.items.flatMap((k) => this.screenRow(k, g, s)) }))
+			: [];
+	});
+	/** More (approved round 1 frame): every other group, settings and Lock now. */
+	protected readonly moreRows = computed(() => {
+		const groups = MORE_GROUPS.flatMap((key) => {
+			const g = this.groupOf(key);
+			if (!g) return [];
+			const item = RAIL.find((r) => r?.key === key) as RailItem;
+			const keys = g.subs.flatMap((s) => s.items);
+			const small = item.logo
+				? `${keys.length} screens`
+				: keys
+						.slice(0, 4)
+						.map((k) => this.railMenu()?.screens[k]?.label.toLowerCase() ?? k)
+						.join(', ');
+			return [{ key, label: item.full, small, icon: item.icon, logo: !!item.logo }];
+		});
+		return [
+			...groups,
+			{
+				key: 'settings',
+				label: 'Settings',
+				small: 'repository and console',
+				icon: 'tabler/settings',
+				logo: false,
+			},
+			{ key: 'lock', label: 'Lock now', small: '', icon: 'tabler/lock', logo: false },
+		];
+	});
+
+	/** The command palette (D2.7): ⌘K search, a rail group's opened menu, the pickers and the owner menu. */
+	protected readonly palette = signal<PaletteKind | null>(null);
+	protected readonly query = signal('');
+	protected readonly active = signal(0);
 	protected readonly scope = computed(() => {
 		if (this.ctx.level() === 'repository') return this.ctx.repo()?.name ?? 'this repository';
 		if (this.ctx.level() === 'project') return this.ctx.project()?.name ?? 'this project';
 		return 'the console';
 	});
+	protected readonly paletteGroups = computed<PaletteGroup[]>(() => {
+		const kind = this.palette();
+		const q = this.query().trim().toLowerCase();
+		const keep = (rows: PaletteRow[]) =>
+			q ? rows.filter((r) => `${r.label} ${r.path}`.toLowerCase().includes(q)) : rows;
+		if (!kind) return [];
+		if (kind === 'search') return [{ label: q ? `In ${this.scope()}` : 'Go to', rows: this.hits() }];
+		if (kind === 'project') return [{ label: 'Projects', rows: keep(this.projectRows()) }];
+		if (kind === 'repo') return [{ label: 'Repositories', rows: keep(this.repoRows()) }];
+		if (kind === 'who') return [{ label: 'Owner', rows: keep(this.whoRows()) }];
+		const g = this.groupOf(kind.slice(6));
+		if (!g) return [];
+		return g.subs
+			.map((s) => ({ label: s.label ?? g.label, rows: keep(s.items.flatMap((k) => this.screenRow(k, g, s))) }))
+			.filter((x) => x.rows.length);
+	});
+	protected readonly paletteRows = computed(() => this.paletteGroups().flatMap((g) => g.rows));
 
 	/** Search finds only what the current level can open; never across projects or repositories. */
-	protected readonly hits = computed<Hit[]>(() => {
+	protected readonly hits = computed<PaletteRow[]>(() => {
 		const q = this.query();
 		const project = this.ctx.project();
 		const repo = this.ctx.repo();
@@ -243,21 +397,21 @@ export class Shell {
 		if (this.ctx.level() === 'repository' && project && repo && menu)
 			return searchMenu(menu, q).map((h) => ({
 				label: h.label,
-				path: `${repo.name} › ${h.path}`,
+				path: `${repo.name} › ${h.path}${h.via ? ` · “${h.via}”` : ''}`,
+				icon: screenIcon(h.screen),
+				kbd: '↵',
 				link: ['/p', project.id, 'r', repo.id, h.screen],
 				query: tabQuery(h.state),
-				via: h.via,
-				icon: screenIcon(h.screen),
 			}));
 		const items: ListItem[] =
 			this.ctx.level() === 'project' && project ? this.projectItems(project) : this.consoleItems();
 		return searchList(items, q).map((h) => ({
 			label: h.label,
-			path: h.path,
+			path: `${h.path}${h.via ? ` · “${h.via}”` : ''}`,
+			icon: this.linkIcon(h.link, h.query ?? {}),
+			kbd: '↵',
 			link: h.link,
 			query: h.query ?? {},
-			via: h.via,
-			icon: this.linkIcon(h.link, h.query ?? {}),
 		}));
 	});
 
@@ -266,8 +420,101 @@ export class Shell {
 		effect(() => {
 			const envs = this.ctx.environments();
 			if (envs.length && !envs.some((e) => e.name === this.state.environment()))
-				this.state.setEnvironment((envs[0] as Environment).name);
+				this.state.setEnvironment((envs[0] as { name: string }).name);
 		});
+		// Opening the palette puts the cursor in its box.
+		effect(() => {
+			if (this.palette()) queueMicrotask(() => this.paletteInput()?.nativeElement.focus());
+		});
+	}
+
+	private screenRow(key: string, g: MenuGroup, sub: MenuSub): PaletteRow[] {
+		const at = this.railRepo();
+		const s = this.railMenu()?.screens[key];
+		if (!at || !s || s.off) return [];
+		const lock = this.planLock(key);
+		const later = this.railMenu()?.later.includes(key);
+		return [
+			{
+				label: s.label,
+				path: [g.label, sub.label].filter(Boolean).join(' › '),
+				icon: screenIcon(key),
+				kbd: lock ? lock.needs : later ? 'later' : '↵',
+				link: ['/p', at.project.id, 'r', at.repo.id, key],
+				query: {},
+			},
+		];
+	}
+	private projectRows(): PaletteRow[] {
+		return [
+			...(this.ctx.projects.data()?.projects ?? []).map((p) => ({
+				label: p.name,
+				path: `${p.workspace} · ${p.repositories.length} repo${p.repositories.length === 1 ? '' : 's'}`,
+				icon: 'tabler/folder',
+				kbd: p.id === this.ctx.projectId() ? 'open' : '↵',
+				link: ['/p', p.id, 'overview'],
+				query: {},
+			})),
+			{
+				label: 'Add a project',
+				path: 'source code, environments, cloud, edge',
+				icon: 'tabler/square-rounded-plus',
+				kbd: '↵',
+				link: ['/console', 'add'],
+				query: {},
+			},
+			{
+				label: 'All projects',
+				path: 'the console level',
+				icon: 'tabler/layout-grid',
+				kbd: '↵',
+				link: ['/console', 'projects'],
+				query: {},
+			},
+		];
+	}
+	private repoRows(): PaletteRow[] {
+		const p = this.pickProject();
+		if (!p) return [];
+		return [
+			{
+				label: 'Project overview',
+				path: 'the project level: repositories, environments, keys',
+				icon: 'tabler/layout-dashboard',
+				kbd: this.ctx.repo() ? '↵' : 'open',
+				link: ['/p', p.id, 'overview'],
+				query: {},
+			},
+			...p.repositories.map((r) => ({
+				label: r.name,
+				path: r.role || r.sourceCode.repository,
+				icon: 'tabler/brand-git',
+				kbd: r.id === this.ctx.repoId() ? 'open' : '↵',
+				link: ['/p', p.id, 'r', r.id, 'overview'],
+				query: {},
+			})),
+		];
+	}
+	private whoRows(): PaletteRow[] {
+		return [
+			{
+				label: 'Lock now',
+				path: 'the PIN opens it again',
+				icon: 'tabler/lock',
+				kbd: '↵',
+				link: [],
+				query: {},
+				act: 'lock',
+			},
+			{
+				label: 'Console settings',
+				path: 'PIN, keys, the Mac helper',
+				icon: 'tabler/settings',
+				kbd: '↵',
+				link: ['/console', 'settings'],
+				query: {},
+			},
+		];
 	}
 
 	private consoleItems(): ListItem[] {
@@ -278,7 +525,6 @@ export class Shell {
 			aliases: PAGE_WORDS[key],
 		}));
 	}
-
 	private projectItems(p: Project): ListItem[] {
 		const at = `${p.name} › project level`;
 		return [
@@ -306,65 +552,98 @@ export class Shell {
 			})),
 		];
 	}
-
 	/** The icon of a console or project search result, from where it leads. */
 	private linkIcon(link: string[], query: Record<string, string>): string {
-		// Every console page and every settings tab has its own icon (shared/icons.ts).
 		if (link[0] === '/console') return CONSOLE_PAGE_ICONS[link[1] as string] as string;
 		if (link.length > 3) return 'tabler/brand-git';
 		if (link[2] === 'settings' && query['tab']) return SETTINGS_TAB_ICONS[query['tab']] as string;
-		return PROJECT_PAGE_ICONS[link[2] ?? ''] ?? 'tabler/circle';
-	}
-	protected groupIcon(g: MenuGroup): string {
-		return g.own ? OWN_GROUP_ICON : (GROUP_ICONS[g.label] ?? 'tabler/folder');
-	}
-	protected envIcon(e: Environment): string {
-		return environmentIcon(e.name, e.cloudId === null);
+		// Every project page has its own icon (shared/icons.ts).
+		return PROJECT_PAGE_ICONS[link[2] as string] as string;
 	}
 
 	protected screen(key: string) {
 		return this.menu()?.screens[key];
 	}
-	protected count(groupLabel: string): number {
-		return (
-			this.menu()
-				?.menu.find((g) => g.label === groupLabel)
-				?.subs.reduce((n, s) => n + s.items.length, 0) ?? 0
-		);
+	/** The menu group behind a rail cell, in the repository the rail opens. */
+	protected groupOf(railKey: string): MenuGroup | null {
+		return this.railMenu()?.menu.find((g) => railKeyOf(g) === railKey) ?? null;
 	}
-	protected isLater(key: string): boolean {
-		return this.menu()?.later.includes(key) ?? false;
-	}
-	protected currentEnvLabel(): string {
-		return this.ctx.environments().find((e) => e.name === this.state.environment())?.label ?? '';
+	/** A rail cell's corner badge: Ship and Run count their screens; Watch counts what needs the owner. */
+	protected badge(item: RailItem): number {
+		if (item.badge === 'attention') return this.attention();
+		if (item.badge !== 'count') return 0;
+		return this.groupOf(item.key)?.subs.reduce((n, s) => n + s.items.length, 0) ?? 0;
 	}
 
 	protected go(link: string[], query: Record<string, string> = {}): void {
-		this.query.set('');
-		this.projectOpen.set(false);
-		this.repoOpen.set(false);
+		this.closePalette();
+		this.phoneList.set(null);
 		void this.router.navigate(link, { queryParams: query });
 	}
 	protected goScreen(key: string): void {
+		const at = this.railRepo();
+		if (at) this.go(['/p', at.project.id, 'r', at.repo.id, key]);
+	}
+	/** Overview and Settings open the page of the level the owner is on; a group cell opens its menu. */
+	protected openRail(item: RailItem): void {
+		if (item.menu) return this.openPalette(`group:${item.key}`);
+		const level = this.ctx.level();
 		const p = this.ctx.projectId();
-		const r = this.ctx.repoId();
-		if (p && r) this.go(['/p', p, 'r', r, key]);
+		if (level === 'console') return this.go(['/console', item.key === 'settings' ? 'settings' : 'projects']);
+		if (level === 'project' && p) return this.go(['/p', p, item.key]);
+		this.goScreen(item.key);
 	}
-	protected openGroupFirst(groupLabel: string): void {
-		const first = this.menu()
-			?.menu.find((g) => g.label === groupLabel)
-			?.subs[0]?.items.find((k) => !this.menu()?.screens[k]?.off);
-		if (first) this.goScreen(first);
+	protected openEnv(name: string): void {
+		if (this.envSwitch()) this.state.setEnvironment(name);
 	}
-	protected pick(hit: Hit | undefined): void {
-		if (hit) this.go(hit.link, hit.query);
+	protected openBell(): void {
+		const p = this.ctx.projectId();
+		this.go(p ? ['/p', p, 'attention'] : ['/console', 'attention']);
+	}
+	protected openPhoneTab(key: string): void {
+		if (key === 'overview') {
+			this.phoneList.set(null);
+			if (this.ctx.level() === 'repository') this.goScreen('overview');
+			else this.openRail(RAIL[0] as RailItem);
+			return;
+		}
+		this.phoneList.set(key);
+	}
+	protected openBack(): void {
+		const g = this.openGroup();
+		this.phoneList.set(g ? railKeyOf(g) : 'more');
+	}
+	protected openMore(key: string): void {
+		if (key === 'lock') return this.lockNow();
+		if (key === 'settings') return this.openRail(RAIL[RAIL.length - 1] as RailItem);
+		this.phoneList.set(key);
+	}
+	protected openPalette(kind: PaletteKind): void {
+		this.query.set('');
+		this.active.set(0);
+		this.palette.set(kind);
+	}
+	protected closePalette(): void {
+		this.palette.set(null);
+		this.query.set('');
+	}
+	protected run(row: PaletteRow | undefined): void {
+		if (!row) return;
+		if (row.act === 'lock') {
+			this.closePalette();
+			return this.lockNow();
+		}
+		this.go(row.link, row.query);
+	}
+	protected rowIndex(row: PaletteRow): number {
+		return this.paletteRows().indexOf(row);
 	}
 	protected lockNow(): void {
 		void this.api.lockNow();
 	}
 
-	protected onSearchKey(e: KeyboardEvent): void {
-		const n = this.hits().length;
+	protected onPaletteKey(e: KeyboardEvent): void {
+		const n = this.paletteRows().length;
 		if (e.key === 'ArrowDown') {
 			e.preventDefault();
 			this.active.set(n ? (this.active() + 1) % n : 0);
@@ -372,36 +651,15 @@ export class Shell {
 			e.preventDefault();
 			this.active.set(n ? (this.active() - 1 + n) % n : 0);
 		} else if (e.key === 'Enter') {
-			this.pick(this.hits()[this.active()]);
-		} else if (e.key === 'Escape') {
-			this.query.set('');
+			this.run(this.paletteRows()[this.active()]);
 		}
 	}
 	protected onKey(e: KeyboardEvent): void {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
-			this.searchBox()?.nativeElement.focus();
+			this.openPalette('search');
+		} else if (e.key === 'Escape') {
+			this.closePalette();
 		}
-		if (e.key === 'Escape') {
-			this.projectOpen.set(false);
-			this.repoOpen.set(false);
-		}
-	}
-	protected closeMenus(e: MouseEvent): void {
-		const t = e.target as HTMLElement | null;
-		if (!t?.closest('.pj-switch')) {
-			this.projectOpen.set(false);
-			this.repoOpen.set(false);
-		}
-	}
-	protected toggleProject(e: Event): void {
-		e.stopPropagation();
-		this.repoOpen.set(false);
-		this.projectOpen.update((v) => !v);
-	}
-	protected toggleRepo(e: Event): void {
-		e.stopPropagation();
-		this.projectOpen.set(false);
-		this.repoOpen.update((v) => !v);
 	}
 }

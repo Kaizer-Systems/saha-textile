@@ -22,7 +22,7 @@ interface Picker {
 const branch = (name: string, onGitHub = true, onThisComputer = false): Branch => ({ name, onGitHub, onThisComputer });
 const BRANCHES = [branch('feature/main-menu'), branch('main'), branch('maintenance'), branch('dev', false, true)];
 
-function make(options: { popoverOpen?: boolean; withBox?: boolean } = {}) {
+function make(options: { popoverOpen?: boolean; withBox?: boolean; withList?: boolean } = {}) {
 	TestBed.resetTestingModule();
 	TestBed.overrideComponent(BranchPicker, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(BranchPicker);
@@ -37,7 +37,9 @@ function make(options: { popoverOpen?: boolean; withBox?: boolean } = {}) {
 		showPopover: vi.fn(),
 	});
 	Object.defineProperty(c, 'box', { value: () => (options.withBox === false ? undefined : { nativeElement: box }) });
-	Object.defineProperty(c, 'list', { value: () => ({ nativeElement: list }) });
+	Object.defineProperty(c, 'list', {
+		value: () => (options.withList === false ? undefined : { nativeElement: list }),
+	});
 	const picked = vi.fn();
 	fixture.componentInstance.picked.subscribe(picked);
 	fixture.detectChanges();
@@ -121,5 +123,11 @@ describe('the branch picker', () => {
 		c.key(key('ArrowUp'));
 		c.key(key('Enter'));
 		expect(picked).toHaveBeenCalledTimes(1);
+	});
+
+	it('waits for its list to be drawn before keeping it beside the box', () => {
+		const { list, c } = make({ withList: false });
+		c.openList();
+		expect(list.showPopover).not.toHaveBeenCalled();
 	});
 });

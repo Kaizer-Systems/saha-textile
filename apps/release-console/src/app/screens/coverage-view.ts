@@ -6,6 +6,7 @@
 import {
 	COVERAGE_METRICS,
 	type CoverageBand,
+	type CoverageLine,
 	type CoverageMetric,
 	type CoverageNode,
 	type Counts,
@@ -223,7 +224,132 @@ export function squarify<T>(
 	return out;
 }
 
+/* ===== The honeycomb (R2 picture “Ship › Coverage”, approved 3 Dec 2026) ===== */
+
+/** One cell: a folder or file under the folder the map is on, coloured by the share of its lines not yet run. */
+export interface GapCell {
+	path: string;
+	name: string;
+	folder: boolean;
+	/** Lines not yet covered, 0 to 100. */
+	gap: number;
+	title: string;
+}
+/** A group of cells: a folder's contents, named by the folder. */
+export interface GapGroup {
+	name: string;
+	cells: GapCell[];
+}
+const linesShare = (c: Counts) => metricShare(c, 'lines');
+/** Something with lines the tests can run. */
+const hasLines = (n: CoverageNode): n is CoverageNode & { c: Counts } => !!n.c && n.c[7] > 0;
+/** A gap as the picture writes it: whole numbers stay whole, one decimal otherwise. */
+export const gapText = (gap: number): string => String(Math.round(gap * 10) / 10);
+
+/**
+ * The map at a folder (the R2 honeycomb): each sub-folder with lines to run is a group of its own contents,
+ * and the files directly in the folder are one more group under the folder's own name. A folder that is
+ * gone shows the whole codebase.
+ */
+export function gapGroups(root: CoverageNode, at: string): GapGroup[] {
+	const here = nodeAt(root, at);
+	const node = here?.k ? here : here ? null : root;
+	const base = here?.k ? at : '';
+	if (!node?.k) return [];
+	const cell = (k: CoverageNode & { c: Counts }, path: string): GapCell => {
+		const share = linesShare(k.c);
+		return {
+			path,
+			name: k.n,
+			folder: !!k.k,
+			gap: Math.round((100 - share) * 10) / 10,
+			title: `${path} · ${shareText(share)}% of ${k.c[7]} lines covered`,
+		};
+	};
+	const join = (a: string, b: string) => (a ? `${a}/${b}` : b);
+	const groups: GapGroup[] = [];
+	const files: GapCell[] = [];
+	for (const k of node.k.filter(hasLines)) {
+		const path = join(base, k.n);
+		if (!k.k) files.push(cell(k, path));
+		else {
+			const cells = k.k.filter(hasLines).map((x) => cell(x, join(path, x.n)));
+			if (cells.length) groups.push({ name: k.n, cells });
+		}
+	}
+	if (files.length) groups.push({ name: node.n, cells: files });
+	return groups;
+}
+/** The cells with the most lines not yet covered, biggest first (the picture's “Biggest gaps”). */
+export function biggestGaps(groups: readonly GapGroup[], count = 5): GapCell[] {
+	return groups
+		.flatMap((g) => g.cells)
+		.filter((c) => c.gap > 0)
+		.sort((a, b) => b.gap - a.gap)
+		.slice(0, count);
+}
+/**
+ * The cells' short names inside their hexagons, as the picture names them (portal, console, mongo): a file
+ * without its ending, the last part of a hyphenated name, or its last two parts where two cells of the
+ * group would read the same.
+ */
+export function cellLabels(cells: readonly { name: string; folder: boolean }[]): string[] {
+	const parts = cells.map((c) =>
+		(c.folder ? c.name : c.name.replace(/(.)\.[^.]+$/, '$1')).split('-').filter(Boolean),
+	);
+	const last = parts.map((p) => p.slice(-1).join('-'));
+	return parts.map((p, i) =>
+		(last.indexOf(last[i] as string) !== last.lastIndexOf(last[i] as string) ? p.slice(-2) : p.slice(-1))
+			.join('-')
+			.slice(0, 10),
+	);
+}
+
+/* ===== A file's lines as heartbeat bars ===== */
+
+/** One bar of a file's strip: the line it starts at and the kit's beat colour (r never ran, a partly, e nothing to run). */
+export interface LineBeat {
+	line: number;
+	tone: '' | 'a' | 'r' | 'e';
+}
+/** The file in at most `max` bars, each coloured by the worst line it holds. */
+export function lineBeats(lines: readonly CoverageLine[], max = 100): LineBeat[] {
+	const n = lines.length;
+	const bars = Math.min(n, max);
+	const out: LineBeat[] = [];
+	for (let b = 0; b < bars; b++) {
+		const from = Math.floor((b * n) / bars);
+		const part = lines.slice(from, Math.floor(((b + 1) * n) / bars)).map((l) => l.c);
+		const tone = part.includes('miss') ? 'r' : part.includes('part') ? 'a' : part.includes('run') ? '' : 'e';
+		out.push({ line: from + 1, tone });
+	}
+	return out;
+}
+
 /* ===== Code colours ===== */
+
+/** highlight.js token kinds in the kit log's colours (cyan, violet, magenta, green and muted). */
+const KIT_TOKEN = new Map([
+	['keyword', 'k2'],
+	['meta', 'k2'],
+	['built_in', 'k1'],
+	['type', 'k1'],
+	['title', 'k1'],
+	['tag', 'k1'],
+	['name', 'k1'],
+	['string', 'k4'],
+	['regexp', 'k4'],
+	['number', 'k3'],
+	['literal', 'k3'],
+	['comment', 'lv-i'],
+]);
+/** A highlighted line's spans recoloured with the kit log's classes; a token kind it has no colour for stays plain. */
+export function kitColours(html: string): string {
+	return html.replace(/<span class="([^"]*)">/g, (_, all: string) => {
+		const cls = KIT_TOKEN.get(/^hljs-(\w+)/.exec(all)?.[1] ?? '');
+		return cls ? `<span class="${cls}">` : '<span>';
+	});
+}
 
 /** The language highlight.js reads a file in, by its ending; null for text it has no colours for. */
 export function languageOf(path: string): string | null {

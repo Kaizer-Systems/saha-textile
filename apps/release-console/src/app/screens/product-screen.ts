@@ -9,6 +9,9 @@ import { ProductFormPart, ProductJobsPart, ProductMonitorPart, ProductViewPart }
 import { VendorState } from './vendor-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitButton } from '../kit/blocks';
+import { KitDialog } from '../kit/dialog';
+import { usePageActions, usePagePick } from '../kit/page-action';
 
 import type { ProductAction, ProductRow } from '@saha-textile/release-console-contracts';
 
@@ -50,7 +53,8 @@ export function injectPlanFeatures(project: () => string | null, repo: () => str
  */
 @Component({
 	selector: 'rc-product',
-	imports: [VendorState, ProductViewPart, ProductMonitorPart, ProductFormPart, ProductJobsPart],
+	imports: [VendorState, ProductViewPart, ProductMonitorPart, ProductFormPart, ProductJobsPart, KitDialog],
+	host: { style: 'display: contents' },
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
 		@if (kind() === 'jobs') {
@@ -63,33 +67,13 @@ export function injectPlanFeatures(project: () => string | null, repo: () => str
 				[failed]="q.isError()"
 			>
 				@if (data(); as t) {
-					@if (t.type !== 'jobs' && t.picker; as p) {
-						<div class="rc-row between">
-							<label class="rc-row">
-								<span class="rc-label">{{ p.label }}</span>
-								<select
-									class="rc-select"
-									[attr.aria-label]="p.label"
-									(change)="choose($any($event.target).value)"
-								>
-									@for (o of p.options; track o.value) {
-										<option
-											[value]="o.value"
-											[selected]="o.value === p.value"
-										>
-											{{ o.label }}
-										</option>
-									}
-								</select>
-							</label>
-						</div>
-					}
 					@switch (t.type) {
 						@case ('view') {
 							<rc-product-view
 								[view]="t.view"
 								[noun]="noun()"
 								[selected]="id()"
+								[buttons]="viewButtons()"
 								(act)="act($event)"
 								(open)="open($event)"
 							/>
@@ -114,41 +98,27 @@ export function injectPlanFeatures(project: () => string | null, repo: () => str
 			</rc-vendor-state>
 		}
 		@if (modal(); as m) {
-			<div
-				class="rc-modal-back"
-				(keydown.escape)="modal.set(null)"
+			<rc-k-dialog
+				[title]="m.label"
+				[width]="620"
+				(closed)="modal.set(null)"
 			>
-				<div
-					class="rc-modal"
-					role="dialog"
-					[attr.aria-label]="m.label"
+				<rc-vendor-state
+					[vendor]="vendorName()"
+					[answer]="mq.data()"
+					[pending]="mq.isPending()"
+					[failed]="mq.isError()"
 				>
-					<div class="rc-row between">
-						<h3 class="rc-h">{{ m.label }}</h3>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="modal.set(null)"
-						>
-							Close
-						</button>
-					</div>
-					<rc-vendor-state
-						[vendor]="vendorName()"
-						[answer]="mq.data()"
-						[pending]="mq.isPending()"
-						[failed]="mq.isError()"
-					>
-						@if (modalForm(); as f) {
-							<rc-product-form
-								[screen]="screen()"
-								[form]="f"
-								[id]="id()"
-							/>
-						}
-					</rc-vendor-state>
-				</div>
-			</div>
+					@if (modalForm(); as f) {
+						<rc-product-form
+							[screen]="screen()"
+							[form]="f"
+							[id]="id()"
+							[inPage]="false"
+						/>
+					}
+				</rc-vendor-state>
+			</rc-k-dialog>
 		}
 	`,
 })
@@ -242,6 +212,42 @@ export class ProductScreen {
 	});
 
 	private readonly tabs = computed(() => this.screens.data()?.[this.screen()]?.tabs ?? []);
+
+	constructor() {
+		// The tab's actions that are not already tabs, and its links, sit at the right of the title.
+		// A tab about one item names it by the title (the top bar's pick); the palette lists the others.
+		usePagePick(() => {
+			const t = this.data();
+			const p = t && t.type !== 'jobs' ? t.picker : null;
+			return p ? { label: p.label, value: p.value, options: p.options, set: (v) => this.choose(v) } : null;
+		});
+		// As in the approved frames, the title row repeats the card's main button.
+		usePageActions(() =>
+			this.viewButtons()
+				.filter((b) => b.primary)
+				.slice(0, 1),
+		);
+	}
+
+	/** A view's actions that are not tabs, and its links: buttons at the end of its first card. */
+	protected readonly viewButtons = computed<KitButton[]>(() => {
+		const t = this.data();
+		if (!t || t.type !== 'view') return [];
+		return [
+			...t.view.actions
+				.filter((a) => !this.tabs().includes(a.form))
+				.map((a) => ({
+					t: a.label,
+					primary: a.tone === 'primary',
+					tone: a.tone === 'danger' ? ('d' as const) : undefined,
+					run: () => this.act(a),
+				})),
+			...t.view.links.map((l) => ({
+				t: `${l.label} ↗`,
+				run: () => window.open(l.url, '_blank', 'noopener'),
+			})),
+		];
+	});
 
 	protected choose(id: string): void {
 		void this.router.navigate([], { queryParams: { id }, queryParamsHandling: 'merge', replaceUrl: true });

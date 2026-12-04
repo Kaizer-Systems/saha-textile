@@ -39,12 +39,12 @@ export function fillDigits(digits: string[], start: number, typed: string): { di
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	template: `
 		<div
-			class="rc-pin"
+			class="pinbox"
 			role="group"
 			[attr.aria-label]="label()"
 		>
 			@for (i of slots; track i) {
-				<span [class.on]="!!digits()[i]">
+				<i [class.f]="!!digits()[i]">
 					<input
 						#box
 						type="password"
@@ -58,7 +58,7 @@ export function fillDigits(digits: string[], start: number, typed: string): { di
 						(keydown)="key(i, $event)"
 						(focus)="box.select()"
 					/>
-				</span>
+				</i>
 			}
 		</div>
 	`,

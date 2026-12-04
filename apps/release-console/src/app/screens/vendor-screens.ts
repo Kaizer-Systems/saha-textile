@@ -8,54 +8,23 @@ import { EnvTagDialog, injectDefaultBranch, injectEnvTags } from './env-tag-dial
 import { SshList } from './ssh-list';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { type KitBlock, KitBlocks, type KitButton, type KitRow, toneOf } from '../kit/blocks';
+import { usePageActions } from '../kit/page-action';
 import { when } from '../pages/format-time';
-import { Icon } from '../shared/icons';
 import { Loading } from '../shared/loading';
-import { VendorLogo } from '../shared/vendor-logo';
 
 /** Why a vendor screen has no data: not connected (amber, with the way to connect) or an error (red). */
 @Component({
-	imports: [Loading],
+	imports: [Loading, KitBlocks],
 	selector: 'rc-vendor-state',
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
-		@let a = answer();
 		@if (pending()) {
 			<rc-loading [what]="'Reading ' + vendor() + '…'" />
-		} @else if (failed()) {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>The console API is not answering.</b>
-					Start it with
-					<code>pnpm console</code>
-					.
-				</div>
-			</div>
-		} @else if (a && a.state === 'not-connected') {
-			<div class="rc-banner amber small">
-				<span class="rc-dot amber"></span>
-				<div>
-					<b>Not connected.</b>
-					{{ a.message }}
-				</div>
-				<button
-					type="button"
-					class="rc-btn"
-					(click)="connect()"
-				>
-					Open Connections ›
-				</button>
-			</div>
-		} @else if (a && a.state === 'error') {
-			<div class="rc-banner red small">
-				<span class="rc-dot red"></span>
-				<div>
-					<b>{{ vendor() }} answered with an error.</b>
-					{{ a.message }}
-				</div>
-			</div>
-		} @else if (a && a.state === 'ok') {
+		} @else if (note(); as n) {
+			<rc-k-blocks [blocks]="[n]" />
+		} @else if (answer()?.state === 'ok') {
 			<ng-content />
 		}
 	`,
@@ -67,6 +36,38 @@ export class VendorState {
 	readonly answer = input<VendorAnswer<unknown> | undefined>(undefined);
 	readonly pending = input(false);
 	readonly failed = input(false);
+	/** The banner that takes the screen's place when there is nothing to show. */
+	protected readonly note = computed<KitBlock | null>(() => {
+		const a = this.answer();
+		if (this.failed())
+			return { k: 'banner', tone: 'r', t: 'The console API is not answering. Start it with pnpm console.' };
+		if (a?.state === 'not-connected')
+			return {
+				k: 'banner',
+				tone: 'a',
+				t: `Not connected. ${a.message}`,
+				act: { t: 'Open Connections ›', run: () => this.connect() },
+			};
+		if (a?.state === 'error') {
+			// A key without one product's scope (HTTP 403): the approved permission card, with the way to fix it.
+			const endpoint = /refused .* \(403\)|not allowed to perform/i.test(a.message)
+				? a.message.match(/\/v2\/[a-z_/]+/)?.[0]
+				: undefined;
+			if (endpoint)
+				return {
+					k: 'denied',
+					endpoint,
+					act: {
+						t: "Open the key's scopes",
+						primary: true,
+						run: () =>
+							window.open('https://cloud.digitalocean.com/account/api/tokens', '_blank', 'noopener'),
+					},
+				};
+			return { k: 'banner', tone: 'r', t: `${this.vendor()} answered with an error. ${a.message}` };
+		}
+		return null;
+	});
 	protected connect(): void {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'settings'], { queryParams: { tab: 'connections' } });
 	}
@@ -77,8 +78,9 @@ const ok = <T>(a: VendorAnswer<T> | undefined): T | null => (a?.state === 'ok' ?
 /** Ship › Code › Pipelines: the latest workflow runs, read live from GitHub Actions. */
 @Component({
 	selector: 'rc-pipelines-screen',
-	imports: [VendorState, VendorLogo],
+	imports: [VendorState, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="GitHub"
@@ -86,67 +88,10 @@ const ok = <T>(a: VendorAnswer<T> | undefined): T | null => (a?.state === 'ok' ?
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-vendor-logo
-							vendor="github-secrets"
-							[named]="false"
-							[size]="14"
-						/>
-						Workflow runs · latest {{ rows().length }} · read {{ when(readAt()) }}
-					</span>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Workflow</th>
-								<th>Branch</th>
-								<th>Event</th>
-								<th>State</th>
-								<th>Started</th>
-								<th>Environment</th>
-								<th></th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (r of rows(); track r.id) {
-								@let s = stateOf(r.status, r.conclusion);
-								<tr>
-									<td>
-										<b>{{ r.name }}</b>
-									</td>
-									<td class="rc-mono">{{ r.branch }}</td>
-									<td class="rc-mono">{{ r.event }}</td>
-									<td>
-										<span
-											class="rc-pill"
-											[class]="s[0]"
-										>
-											{{ s[1] }}
-										</span>
-									</td>
-									<td class="rc-mono">{{ when(r.createdAt) }}</td>
-									<td>{{ envOfBranch(r.branch) }}</td>
-									<td>
-										<a
-											class="rc-mono"
-											[href]="r.url"
-											target="_blank"
-											rel="noopener"
-										>
-											GitHub ↗
-										</a>
-									</td>
-								</tr>
-							} @empty {
-								<tr><td colspan="7">No runs yet.</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/route-2"
+				[blocks]="blocks()"
+			/>
 		</rc-vendor-state>
 	`,
 })
@@ -170,6 +115,38 @@ export class PipelinesScreen {
 		const a = this.q.data();
 		return a?.state === 'ok' ? a.readAt : null;
 	});
+	/** The runs table, its status bar drawn above it (approved frame). */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const rows: KitRow[] = this.rows().map((r) => {
+			const st = this.stateOf(r.status, r.conclusion);
+			return {
+				id: String(r.id),
+				cells: [
+					{ t: r.name },
+					{ t: r.branch },
+					{ t: r.event },
+					{ t: st[1], pill: toneOf(st[0]) },
+					{ t: when(r.createdAt) },
+					{ t: this.envOfBranch(r.branch) },
+					{ t: 'GitHub ↗', href: r.url },
+				],
+			};
+		});
+		return [
+			{
+				k: 'card',
+				title: `Workflow runs · latest ${rows.length} · read ${when(this.readAt())}`,
+				items: [
+					{
+						k: 'table',
+						head: ['Workflow', 'Branch', 'Event', 'State', 'Started', 'Environment', ''],
+						rows,
+						empty: 'No runs yet.',
+					},
+				],
+			},
+		];
+	});
 	protected stateOf(status: string, conclusion: string | null): [string, string] {
 		if (status === 'waiting') return ['amber', 'waiting for approval'];
 		if (status !== 'completed') return ['cy', status.replace('_', ' ')];
@@ -190,8 +167,9 @@ function cfSlot(ctx: ConsoleContext) {
 /** DigitalOcean › Compute › Droplets: every droplet the read key sees. */
 @Component({
 	selector: 'rc-droplets-screen',
-	imports: [VendorState, VendorLogo, SshList, EnvTagDialog],
+	imports: [VendorState, KitBlocks, SshList, EnvTagDialog],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="DigitalOcean"
@@ -199,123 +177,10 @@ function cfSlot(ctx: ConsoleContext) {
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<div class="rc-g4">
-				<div class="rc-stat">
-					<span class="rc-label">Droplets</span>
-					<b>{{ rows().length }}</b>
-					<small>{{ running() }} running · {{ rows().length - running() }} not running</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">This month</span>
-					<b>{{ month() ? '$' + month() : '—' }}</b>
-					<small>whole account · DigitalOcean billing</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">Droplet limit</span>
-					<b>{{ limit() ?? '—' }}</b>
-					<small>on this account</small>
-				</div>
-				<div class="rc-stat">
-					<span class="rc-label">Read</span>
-					<b>{{ when(readAt()) }}</b>
-					<small>with the read key, every minute</small>
-				</div>
-			</div>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-vendor-logo
-							vendor="digitalocean"
-							[named]="false"
-							[size]="14"
-						/>
-						Droplets · {{ rows().length }}
-					</span>
-					<div class="rc-row">
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="open('creating')"
-						>
-							Create and destroy jobs
-						</button>
-						<button
-							type="button"
-							class="rc-btn ghost"
-							(click)="open('destroy')"
-						>
-							Destroy a server
-						</button>
-						<button
-							type="button"
-							class="rc-btn primary"
-							(click)="open('region')"
-						>
-							<span
-								class="lock"
-								aria-hidden="true"
-							></span>
-							Create droplet
-						</button>
-					</div>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Name</th>
-								<th>Status</th>
-								<th>Region</th>
-								<th>Size</th>
-								<th>CPU · memory · disk</th>
-								<th>IPv4</th>
-								<th>Tags</th>
-								<th>Environment</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (d of rows(); track d.id) {
-								<tr>
-									<td>
-										<span
-											class="rc-dot"
-											[class.ok]="d.status === 'active'"
-											[class.red]="d.status === 'off'"
-											[class.amber]="d.status === 'new'"
-										></span>
-										<b>{{ d.name }}</b>
-									</td>
-									<td>{{ d.status }}</td>
-									<td class="rc-mono">{{ d.region }}</td>
-									<td class="rc-mono">{{ d.size }}</td>
-									<td class="rc-mono">
-										{{ d.vcpus }} vCPU · {{ d.memoryMb / 1024 }} GB · {{ d.diskGb }} GB
-									</td>
-									<td class="rc-mono">{{ d.ipv4 ?? '—' }}</td>
-									<td class="rc-mono">{{ d.tags.join(', ') || '—' }}</td>
-									<td>
-										<!-- Owner, 23 Nov: tag a server with an environment here, any time. -->
-										<button
-											type="button"
-											class="rc-btn ghost"
-											[attr.aria-label]="'Tag the environment of ' + d.name"
-											(click)="tagging.set(d)"
-										>
-											<span
-												class="lock"
-												aria-hidden="true"
-											></span>
-											{{ envOf(d.id) ?? 'Tag environment' }}
-										</button>
-									</td>
-								</tr>
-							} @empty {
-								<tr><td colspan="8">No droplets on this account.</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/droplet"
+				[blocks]="blocks()"
+			/>
 		</rc-vendor-state>
 		@if (tagging(); as d) {
 			<rc-env-tag-dialog
@@ -359,13 +224,77 @@ export class DropletsScreen {
 	protected open(tab: string): void {
 		void this.router.navigate([], { queryParams: { tab }, queryParamsHandling: 'merge' });
 	}
+	constructor() {
+		// The approved frame repeats the first button by the title.
+		usePageActions(() => [this.buttons[0] as KitButton]);
+	}
+	private readonly buttons: KitButton[] = [
+		{ t: 'Create and destroy jobs', primary: true, run: () => this.open('creating') },
+		{ t: 'Destroy a server', run: () => this.open('destroy') },
+		{ t: 'Create droplet', run: () => this.open('region') },
+	];
+	/** The approved Droplets frame: four figures, the droplet table and its three buttons. */
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const rows = this.rows();
+		return [
+			{ k: 'stat', label: 'Droplets', value: String(rows.length) },
+			{ k: 'stat', label: 'This month', value: this.month() ? `$${this.month()}` : '—' },
+			{ k: 'stat', label: 'Droplet limit', value: String(this.limit() ?? '—') },
+			{ k: 'stat', label: 'Read', value: when(this.readAt()) },
+			{
+				k: 'card',
+				title: `Droplets · ${rows.length}`,
+				buttons: this.buttons,
+				items: [
+					{
+						k: 'table',
+						head: [
+							'Name',
+							'Status',
+							'Region',
+							'Size',
+							'CPU · memory · disk',
+							'IPv4',
+							'Tags',
+							'Environment',
+						],
+						empty: 'No droplets on this account.',
+						rows: rows.map((d) => ({
+							id: String(d.id),
+							cells: [
+								{
+									t: d.name,
+									pill:
+										d.status === 'active'
+											? 'g'
+											: d.status === 'off'
+												? 'r'
+												: d.status === 'new'
+													? 'a'
+													: 'c',
+								},
+								{ t: d.status },
+								{ t: d.region },
+								{ t: d.size },
+								{ t: `${d.vcpus} vCPU · ${d.memoryMb / 1024} GB · ${d.diskGb} GB` },
+								{ t: d.ipv4 ?? '—' },
+								{ t: d.tags.join(', ') || '—' },
+								{ t: this.envOf(d.id) ?? 'Tag environment', act: () => this.tagging.set(d) },
+							],
+						})),
+					},
+				],
+			},
+		];
+	});
 }
 
 /** DigitalOcean › Manage › Cloud account: the account, droplet limit and this cycle's usage. */
 @Component({
 	selector: 'rc-do-account-screen',
-	imports: [VendorState, Icon],
+	imports: [VendorState, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="DigitalOcean"
@@ -373,42 +302,10 @@ export class DropletsScreen {
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			@if (account(); as a) {
-				<div class="rc-g4">
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/users" />
-							Team
-						</span>
-						<b>{{ a.team || '—' }}</b>
-						<small>{{ a.status }}</small>
-					</div>
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/droplet" />
-							Droplet limit
-						</span>
-						<b>{{ a.dropletLimit }}</b>
-						<small>on this account</small>
-					</div>
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/receipt" />
-							This cycle so far
-						</span>
-						<b>{{ a.monthToDateUsage ? '$' + a.monthToDateUsage : '—' }}</b>
-						<small>month to date</small>
-					</div>
-					<div class="rc-stat">
-						<span class="rc-label">
-							<rc-icon name="tabler/coin" />
-							Balance
-						</span>
-						<b>{{ a.accountBalance ? '$' + a.accountBalance : '—' }}</b>
-						<small>{{ a.accountBalance ? 'account balance' : 'needs the billing read scope' }}</small>
-					</div>
-				</div>
-			}
+			<rc-k-blocks
+				icon="tabler/user-circle"
+				[blocks]="blocks()"
+			/>
 		</rc-vendor-state>
 	`,
 })
@@ -420,13 +317,24 @@ export class DoAccountScreen {
 		queryFn: () => this.api.cloudAccount(this.ctx.projectId() ?? '', this.ctx.repoId() ?? '', doSlot(this.ctx)),
 	}));
 	protected readonly account = computed(() => ok(this.q.data()));
+	protected readonly blocks = computed<KitBlock[]>(() => {
+		const a = this.account();
+		if (!a) return [];
+		return [
+			{ k: 'stat', label: 'Team', value: a.team || '—' },
+			{ k: 'stat', label: 'Droplet limit', value: String(a.dropletLimit) },
+			{ k: 'stat', label: 'This cycle so far', value: a.monthToDateUsage ? `$${a.monthToDateUsage}` : '—' },
+			{ k: 'stat', label: 'Balance', value: a.accountBalance ? `$${a.accountBalance}` : '—' },
+		];
+	});
 }
 
 /** Cloudflare › Account › Domains: every site (zone) the read token sees. */
 @Component({
 	selector: 'rc-cf-domains-screen',
-	imports: [VendorState, VendorLogo],
+	imports: [VendorState, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="Cloudflare"
@@ -434,49 +342,10 @@ export class DoAccountScreen {
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-vendor-logo
-							vendor="cloudflare"
-							[named]="false"
-							[size]="14"
-						/>
-						Sites on the account · read {{ when(readAt()) }}
-					</span>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Domain</th>
-								<th>Status</th>
-								<th>Plan</th>
-								<th>Account</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (z of rows(); track z.id) {
-								<tr>
-									<td>
-										<span
-											class="rc-dot"
-											[class.ok]="z.status === 'active'"
-											[class.amber]="z.status !== 'active'"
-										></span>
-										<b>{{ z.name }}</b>
-									</td>
-									<td>{{ z.status }}</td>
-									<td>{{ z.plan }}</td>
-									<td>{{ z.account }}</td>
-								</tr>
-							} @empty {
-								<tr><td colspan="4">The token sees no site.</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/world"
+				[blocks]="blocks()"
+			/>
 		</rc-vendor-state>
 	`,
 })
@@ -484,6 +353,28 @@ export class CfDomainsScreen {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	protected readonly when = when;
+	protected readonly blocks = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: `Sites on the account · read ${when(this.readAt())}`,
+			items: [
+				{
+					k: 'table',
+					head: ['Domain', 'Status', 'Plan', 'Account'],
+					empty: 'The token sees no site.',
+					rows: this.rows().map((z) => ({
+						id: z.id,
+						cells: [
+							{ t: z.name, pill: z.status === 'active' ? 'g' : 'a' },
+							{ t: z.status },
+							{ t: z.plan },
+							{ t: z.account },
+						],
+					})),
+				},
+			],
+		},
+	]);
 	protected readonly q = injectQuery(() => ({
 		queryKey: ['vendor', 'zones', this.ctx.projectId(), this.ctx.repoId()],
 		queryFn: () => this.api.zones(this.ctx.projectId() ?? '', this.ctx.repoId() ?? '', cfSlot(this.ctx)?.id ?? ''),
@@ -498,8 +389,9 @@ export class CfDomainsScreen {
 /** Cloudflare › Domain › DNS: every record in the slot's first zone. */
 @Component({
 	selector: 'rc-dns-screen',
-	imports: [VendorState, VendorLogo],
+	imports: [VendorState, KitBlocks],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
 	template: `
 		<rc-vendor-state
 			vendor="Cloudflare"
@@ -507,60 +399,10 @@ export class CfDomainsScreen {
 			[pending]="q.isPending()"
 			[failed]="q.isError()"
 		>
-			<div class="rc-panel">
-				<div class="rc-ph">
-					<span class="rc-label">
-						<rc-vendor-logo
-							vendor="cloudflare"
-							[named]="false"
-							[size]="14"
-						/>
-						{{ zone() }} · {{ rows().length }} records · read {{ when(readAt()) }}
-					</span>
-				</div>
-				<div class="rc-tw">
-					<table class="rc-t">
-						<thead>
-							<tr>
-								<th>Type</th>
-								<th>Name</th>
-								<th>Content</th>
-								<th>Proxy</th>
-								<th>TTL</th>
-								<th>Environment</th>
-							</tr>
-						</thead>
-						<tbody>
-							@for (r of rows(); track r.id) {
-								<tr>
-									<td class="rc-mono">
-										<b>{{ r.type }}</b>
-									</td>
-									<td class="rc-mono">{{ r.name }}</td>
-									<td class="rc-mono">{{ r.content }}</td>
-									<td>
-										@if (r.proxied === null) {
-											—
-										} @else {
-											<span
-												class="rc-pill"
-												[class.amber]="r.proxied"
-												[class.muted]="!r.proxied"
-											>
-												{{ r.proxied ? 'proxied' : 'DNS only' }}
-											</span>
-										}
-									</td>
-									<td class="rc-mono">{{ r.ttl === 1 ? 'auto' : r.ttl }}</td>
-									<td>{{ envOfRecord(r.type, r.name) }}</td>
-								</tr>
-							} @empty {
-								<tr><td colspan="6">No records.</td></tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</div>
+			<rc-k-blocks
+				icon="tabler/world-www"
+				[blocks]="blocks()"
+			/>
 		</rc-vendor-state>
 	`,
 })
@@ -585,4 +427,33 @@ export class DnsScreen {
 		const a = this.q.data();
 		return a?.state === 'ok' ? a.readAt : null;
 	});
+	protected readonly blocks = computed<KitBlock[]>(() => [
+		{
+			k: 'card',
+			title: `${this.zone()} · ${this.rows().length} records · read ${when(this.readAt())}`,
+			items: [
+				{
+					k: 'table',
+					head: ['Type', 'Name', 'Content', 'Proxy', 'TTL', 'Environment'],
+					empty: 'No records.',
+					rows: this.rows().map((r) => ({
+						id: r.id,
+						cells: [
+							{ t: r.type },
+							{ t: r.name },
+							{ t: r.content },
+							r.proxied === null
+								? { t: '—' }
+								: {
+										t: r.proxied ? 'proxied' : 'DNS only',
+										pill: r.proxied ? ('a' as const) : ('c' as const),
+									},
+							{ t: r.ttl === 1 ? 'auto' : String(r.ttl) },
+							{ t: this.envOfRecord(r.type, r.name) },
+						],
+					})),
+				},
+			],
+		},
+	]);
 }

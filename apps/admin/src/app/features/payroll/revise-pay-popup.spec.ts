@@ -10,7 +10,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
-import { RevisePayPopup, nextMonthStart } from './revise-pay-popup';
+import { RevisePayPopup, monthWords, nextMonthStart } from './revise-pay-popup';
 
 import type { EmployeeView, SalaryRevisionInputValue, SalaryRevisionPreview } from '@saha-textile/contracts';
 
@@ -97,6 +97,12 @@ function mount(gateway: Record<string, unknown> = {}) {
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 const lastInput = (gateway: { revisionPreview: ReturnType<typeof vi.fn> }) =>
 	(gateway.revisionPreview.mock.lastCall as unknown as [string, SalaryRevisionInputValue])[1];
+
+describe('a month in words (owner, 5 Dec 2026)', () => {
+	it('names the arrears’ months as the payslip does', () => {
+		expect([monthWords('2026-10'), monthWords('2027-01')]).toEqual(['Oct 2026', 'Jan 2027']);
+	});
+});
 
 describe('the first day of next month in India', () => {
 	it('is next month’s 1st, across the year’s end and already in India’s new day', () => {

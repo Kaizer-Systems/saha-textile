@@ -17,6 +17,13 @@ import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } fr
 type Structure = EmployeeView['structure'];
 export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
 
+/** A month in words, "Oct 2026", as the payslip names the months of its arrears. */
+export function monthWords(yearMonth: string): string {
+	return new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+		new Date(`${yearMonth}-01T00:00:00Z`),
+	);
+}
+
 /** The first day of next month in India: where a revision usually starts. */
 export function nextMonthStart(now = new Date()): string {
 	const ist = new Date(now.getTime() + 5.5 * 3_600_000);
@@ -41,6 +48,7 @@ export class RevisePayPopup {
 	private readonly queries = inject(QueryClient);
 	private readonly modals = inject(NgbModal);
 
+	readonly monthWords = monthWords;
 	readonly employee = signal<EmployeeView | null>(null);
 	readonly kind = signal<RevisionKind>('percent');
 	readonly pct = signal(8);

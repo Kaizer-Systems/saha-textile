@@ -137,7 +137,10 @@ export function arrears(
 	next: SalaryStructure,
 	paid: readonly { month: string; paidDays: number; daysInMonth: number }[],
 ): { paise: number; months: string[] } {
-	const months = paid.filter((m) => m.paidDays > 0 && m.daysInMonth > 0);
+	// Oldest month first, whatever order the runs were read in (owner, 5 Dec 2026: "Arrears for 2026-11, 2026-10").
+	const months = paid
+		.filter((m) => m.paidDays > 0 && m.daysInMonth > 0)
+		.sort((a, b) => a.month.localeCompare(b.month));
 	return {
 		paise: months.reduce((sum, m) => {
 			const share = Math.min(m.paidDays, m.daysInMonth) / m.daysInMonth;
@@ -217,7 +220,8 @@ export function arrearsDue(input: {
 }): { paise: number; pfWagesPaise: number; byMonth: { month: string; paise: number }[] } {
 	const byMonth: { month: string; paise: number }[] = [];
 	let pfWagesPaise = 0;
-	for (const m of input.months) {
+	// Oldest month first, so the payslip names the months in order (5 Dec 2026).
+	for (const m of [...input.months].sort((a, b) => a.month.localeCompare(b.month))) {
 		if (m.month < input.since.slice(0, 7) || m.daysInMonth <= 0) continue;
 		const share = Math.min(m.paidDays, m.daysInMonth) / m.daysInMonth;
 		const due = input.dueOn(m.month);

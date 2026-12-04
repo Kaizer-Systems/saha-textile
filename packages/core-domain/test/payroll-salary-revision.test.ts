@@ -117,6 +117,13 @@ describe('arrears and the minimum wage (SR4)', () => {
 			{ month: '2026-12', paidDays: 0, daysInMonth: 31 },
 		]);
 		expect(due).toEqual({ paise: r(2_348) * 2 + r(1_174), months: ['2026-09', '2026-10', '2026-11'] });
+		// Runs read newest first still name the months oldest first (owner, 5 Dec 2026).
+		expect(
+			arrears(old, next, [
+				{ month: '2026-10', paidDays: 31, daysInMonth: 31 },
+				{ month: '2026-09', paidDays: 30, daysInMonth: 30 },
+			]).months,
+		).toEqual(['2026-09', '2026-10']);
 	});
 
 	it('finds basic and DA under the State’s minimum for the skill level in force, and checks nothing without one', () => {
@@ -172,6 +179,16 @@ describe('the structure in force, and arrears paid in a later month (SR2, SR4)',
 			{ month: '2026-10', paise: r(10_452) - 967_742 - r(500) },
 		]);
 		expect(due.paise).toBe(r(1_600) + r(10_452) - 967_742 - r(500));
+		// Months read newest first come out oldest first, so the payslip names them in order.
+		expect(
+			arrearsDue({
+				since: '2026-09-01',
+				months: [...months].reverse(),
+				dueOn: (m) => (m >= '2026-09' ? v2 : v1),
+				pfHeads: ['basic', 'da'],
+				arrearsPaid: (m) => (m === '2026-10' ? r(500) : 0),
+			}).byMonth.map((m) => m.month),
+		).toEqual(['2026-09', '2026-10']);
 		// PF wages owed, never more than the arrears themselves (October's are under its PF wages owed).
 		expect(due.pfWagesPaise).toBe(r(1_000) + (r(10_452) - 967_742 - r(500)));
 		expect(

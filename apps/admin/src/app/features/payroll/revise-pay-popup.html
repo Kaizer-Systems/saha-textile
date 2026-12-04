@@ -235,7 +235,8 @@
 						@if (p.arrears; as a) {
 						<tr>
 							<td colspan="3">
-								{{ 'rev_arrears' | transloco: { months: a.months.join(', '), month: a.paidIn } }}
+								{{ 'rev_arrears' | transloco: { months: a.months.map(monthWords).join(', '), month:
+								monthWords(a.paidIn) } }}
 							</td>
 							<td
 								class="text-end"

@@ -168,7 +168,7 @@ revision (Employees › Revise pay) changes the CTC by a %, by an amount, to a n
 the structure re-splits the heads, any head can be typed over, and the breakup shows now, new, the change, take-home
 and arrears. Accept keeps the old salary as a dated version and saves the new one from its day; each month is paid
 on the salary in force in it, and a revision dated back pays its arrears once, with the next run, as one payslip
-line. A month's arrears are the new salary for its days less what its salary heads paid: its extra-day pay and lines
+line naming the months, oldest first (Revise pay names them the same way). A month's arrears are the new salary for its days less what its salary heads paid: its extra-day pay and lines
 added on its payslip (a bonus, an old claim) are not salary already paid, so they never reduce the arrears. What the
 new salary would have paid is worked out in whole rupees, as the run pays a month's heads, so the revision's preview
 and the run agree to the paisa on a part month. A decrease needs the employee's agreement or notice. Each State's minimum wages by skill level (Payroll rules

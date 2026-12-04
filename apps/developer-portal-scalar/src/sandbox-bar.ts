@@ -6,7 +6,8 @@
  * How: plain DOM over the markup in index.html; it talks only to the sandbox's own routes
  * (`/sandbox/*`) and the API's identity routes, with the browser's cookies.
  * Tuning knobs: STATUS_EVERY_MS (how often the countdown and the outbox count refresh); JUST_NOW_MS
- * (how long the badge reads "Reset · just now").
+ * (how long the badge reads "Reset · just now"); EDGE_PX (how near the confirm pop-up may come to the
+ * screen's left edge).
  */
 import type { Audience, CsrfTokens } from './sandbox-fetch';
 
@@ -29,6 +30,7 @@ interface OutboxEntry {
 
 const STATUS_EVERY_MS = 60_000;
 const JUST_NOW_MS = 60_000;
+const EDGE_PX = 12;
 const SERVER_KEY = 'saha-textile-api-reference-server';
 
 /** The demo people's addresses, so a reload shows who this browser is signed in as. */
@@ -150,8 +152,15 @@ export function mountSandboxBar(options: {
 		resetNowButton.setAttribute('aria-expanded', 'false');
 	};
 
+	/**
+	 * Right-aligned under the button, as drawn. Where the bar has wrapped the button towards the left, the pop-up
+	 * moves right so it stays on the screen, no nearer than EDGE_PX to its left edge (the approved picture's rule).
+	 */
 	const openConfirm = () => {
 		confirm.hidden = false;
+		confirm.style.right = '';
+		const left = confirm.getBoundingClientRect().left;
+		if (left < EDGE_PX) confirm.style.right = `${left - EDGE_PX}px`;
 		resetNowButton.setAttribute('aria-expanded', 'true');
 		one<HTMLButtonElement>('[data-sbx-confirm-cancel]', confirm).focus();
 	};

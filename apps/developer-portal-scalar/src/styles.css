@@ -344,20 +344,22 @@ body::after {
 	border-color: var(--portal-warning);
 }
 
+/* Sizes as the approved picture draws the pop-up: 340 px wide, 10 px under the button, 14 px padding, 10 px gaps,
+   and the note in the drawer note's type (0.74rem, normal line height). */
 .sbx-confirm {
 	position: absolute;
 	z-index: 45;
-	top: calc(100% + 8px);
+	top: calc(100% + 10px);
 	right: 0;
 	display: grid;
-	width: min(330px, calc(100vw - 32px));
+	width: min(340px, calc(100vw - 32px));
 	box-sizing: border-box;
-	gap: 8px;
-	padding: 14px 16px;
+	gap: 10px;
+	padding: 14px;
 	border: var(--portal-border-width) solid var(--portal-border);
 	border-radius: var(--portal-radius);
 	background: var(--portal-surface);
-	box-shadow: 0 14px 40px rgb(0 0 0 / 35%);
+	box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
 	color: var(--portal-ink);
 	font-size: 0.8rem;
 	white-space: normal;
@@ -365,8 +367,7 @@ body::after {
 
 .sbx-confirm__text {
 	color: var(--portal-muted);
-	font-size: 0.72rem;
-	line-height: 1.35;
+	font-size: 0.74rem;
 }
 
 .sbx-confirm__actions {

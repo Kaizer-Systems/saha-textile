@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document still leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts
@@ -57,7 +57,7 @@ The document also sets:
 Each operation carries:
 
 - `security`: the session cookie it needs (`adminSessionCookie` for an admin route, `sessionCookie` otherwise), optional for an identity probe such as `GET /auth/storefront/me`, and none for a public route.
-- `x-badges`, which Scalar shows beside the title: `Signed in · admin`, `Signed in · shop`, `Sign-in optional · shop`, `No sign-in` or `Operations key`, then one `Permission <code>` badge per permission, or `Role staff or admin` for a route gated by role alone.
+- `x-badges`, which Scalar shows beside the title: `Signed in · staff` (an admin route), `Signed in · shop`, `Sign-in optional · shop`, `No sign-in` or `Operations key`, then one `Permission <code>` badge per permission, or `Role staff or admin` for a route gated by role alone.
 - `x-saha-textile-access`: `signIn` (`required`, `optional`, `none` or `opsKey`), `audience` (`admin` or `storefront`), `permissions`, `roles`, and `csrf` (the method changes state, so a request carrying a session cookie must echo the CSRF token).
 
 ## Tags and areas

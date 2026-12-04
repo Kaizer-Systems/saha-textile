@@ -315,7 +315,7 @@ describe('the OpenAPI document', () => {
 		expect(op('/things/{id}', 'get')).toMatchObject({
 			security: [{ adminSessionCookie: [] }],
 			'x-badges': [
-				{ name: 'Signed in · admin', position: 'after' },
+				{ name: 'Signed in · staff', position: 'after' },
 				{ name: 'Permission stock.index', position: 'after' },
 			],
 			'x-saha-textile-access': {
@@ -326,7 +326,7 @@ describe('the OpenAPI document', () => {
 			},
 		});
 		expect(op('/things/{id}', 'patch')['x-badges']).toEqual([
-			{ name: 'Signed in · admin', position: 'after' },
+			{ name: 'Signed in · staff', position: 'after' },
 			{ name: 'Role admin', position: 'after' },
 		]);
 		expect(op('/open/me', 'get')).toMatchObject({

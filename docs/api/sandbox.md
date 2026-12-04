@@ -44,13 +44,13 @@ flowchart LR
 
 ## The bar above Scalar
 
-| Control               | What it does                                                                                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Send to               | **Sandbox · demo data** (the default) or **Your computer** (`https://localhost:4000`). Only these two can be chosen. With Your computer the sandbox controls are hidden. |
-| Signed in as          | Administrator, Store manager, Accountant, Customer or Signed out. One click ends this browser's sessions and opens a session for that demo person, with no password.     |
-| Demo data resets in … | The time to the next nightly reset, from `GET /sandbox/status`; for a minute after a reset it reads **Reset · just now**. It says when the sandbox is not answering.     |
-| Reset now             | Signed in as Administrator only. A pop-up asks first ("Reset the sandbox? …", Cancel or Reset now); then the demo data is put back and everyone is signed out.           |
-| Would have sent (n)   | Opens a drawer listing every message, booking or document the sandbox would have sent, newest first, with who it was for (partly hidden) and what it would have said.    |
+| Control               | What it does                                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Send to               | **Sandbox · demo data** (the default) or **Your computer** (`https://localhost:4000`). Only these two can be chosen. With Your computer the sandbox controls are hidden.                                                                                                  |
+| Signed in as          | Administrator, Store manager, Accountant, Customer or Signed out. One click ends this browser's sessions and opens a session for that demo person, with no password.                                                                                                      |
+| Demo data resets in … | The time to the next nightly reset, from `GET /sandbox/status`; for a minute after a reset it reads **Reset · just now**. It says when the sandbox is not answering.                                                                                                      |
+| Reset now             | Signed in as Administrator only. A pop-up under the button asks first ("Reset the sandbox? …", Cancel or Reset now); where the bar wraps the button to the left, the pop-up moves right to stay on the screen. Then the demo data is put back and everyone is signed out. |
+| Would have sent (n)   | Opens a drawer listing every message, booking or document the sandbox would have sent, newest first, with who it was for (partly hidden) and what it would have said.                                                                                                     |
 
 After a reload the bar asks the API's own identity routes (`GET /auth/admin/me`, `GET /auth/storefront/me`) who this browser is signed in as. An admin session locks after 15 minutes without activity, as on the live admin; choose the role again to start a new session.
 

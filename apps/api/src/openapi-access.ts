@@ -81,9 +81,12 @@ export function accessSecurity(access: RouteAccess): Array<Record<string, string
 	return [];
 }
 
-/** The badges Scalar shows beside an operation's title: sign-in and audience, then permissions or roles. */
+/**
+ * The badges Scalar shows beside an operation's title: sign-in and audience, then permissions or roles. An admin
+ * route reads "Signed in · staff", as the approved picture of the reference draws it.
+ */
 export function accessBadges(access: RouteAccess): Array<{ name: string; position: 'after' }> {
-	const who = access.audience === 'admin' ? 'admin' : 'shop';
+	const who = access.audience === 'admin' ? 'staff' : 'shop';
 	const names = [
 		{
 			required: `Signed in · ${who}`,

@@ -500,7 +500,7 @@ body > .rc {
 	font-size: 8.5px;
 }
 /* UX review fixes (U2 overlap, U5, U6 scroll row, U7, U12) */
-@media (max-width: 900px) {
+@media (max-width: 760px) {
 	.rc.rail .rc-body {
 		grid-template-columns: 1fr;
 	}
@@ -788,4 +788,99 @@ body:has(.pj-lockbox) .rc,
 	-webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
 	mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
 	padding-right: 30px;
+}
+
+/* ---- the phone app (Servers Anywhere brief, D3 and the approved phone frames): bottom tab bar, compact top bar ---- */
+.rc-ptab {
+	display: none;
+}
+@media (max-width: 760px) {
+	.rc-ptab {
+		display: grid;
+		grid-template-columns: repeat(5, 1fr);
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 40;
+		padding: 10px 8px calc(14px + env(safe-area-inset-bottom, 0px));
+		background: linear-gradient(180deg, rgba(5, 12, 21, 0.55), rgba(5, 12, 21, 0.97));
+		border-top: 1px solid var(--hud-line);
+		-webkit-backdrop-filter: blur(14px);
+		backdrop-filter: blur(14px);
+	}
+	.rc-ptab button {
+		display: grid;
+		justify-items: center;
+		gap: 5px;
+		font: 600 10.5px/1 var(--font-body);
+		color: var(--hud-muted);
+		background: none;
+		border: 0;
+		position: relative;
+		padding: 0;
+	}
+	.rc-ptab button .rc-icon {
+		width: 24px !important;
+		height: 24px !important;
+	}
+	.rc-ptab button:not(.on) .rc-icon {
+		background: linear-gradient(135deg, #8fb0c4, #c8d9e4) !important;
+		filter: none;
+	}
+	.rc-ptab button.on {
+		color: var(--hud-text);
+	}
+	.rc-ptab button.on::after {
+		content: '';
+		position: absolute;
+		top: -11px;
+		width: 26px;
+		height: 3px;
+		border-radius: 0 0 3px 3px;
+		background: linear-gradient(90deg, var(--hud-cyan), var(--hud-violet));
+		box-shadow: 0 0 10px var(--hud-cyan);
+	}
+	.rc-main {
+		padding-bottom: 96px;
+	}
+	.rc-top {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 10px 14px;
+	}
+	.rc-top .rc-who {
+		display: none;
+	}
+	.rc-top .pj-switch + .pj-switch {
+		display: none;
+	}
+	.rc-envs {
+		order: 9;
+		flex-basis: 100%;
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
+	}
+	.rc-env-tab {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		white-space: nowrap;
+		padding: 9px 8px;
+	}
+	.rc:not(.rail) .rc-side {
+		display: block;
+		position: fixed;
+		inset: 0 0 76px 0;
+		z-index: 35;
+		overflow: auto;
+		background: rgba(3, 7, 13, 0.97);
+		padding: 16px;
+	}
+	.rc-title,
+	.rc-head .rc-title {
+		font-size: 30px;
+	}
 }

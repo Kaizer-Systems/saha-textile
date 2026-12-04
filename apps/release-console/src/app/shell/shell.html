@@ -389,6 +389,40 @@
 			/>
 			<router-outlet />
 		</main>
+		@if (ctx.level() === 'repository') {
+		<nav
+			class="rc-ptab"
+			aria-label="App sections"
+		>
+			<button
+				type="button"
+				[class.on]="ctx.page() === 'overview' && rail()"
+				(click)="goScreen('overview')"
+			>
+				<rc-icon name="tabler/layout-dashboard" />
+				Home
+			</button>
+			@for (g of phoneTabs; track g[0]) {
+			<button
+				type="button"
+				[class.on]="openGroup() === g[0] && rail()"
+				(click)="openGroupFirst(g[0])"
+			>
+				<rc-icon [name]="g[1]" />
+				{{ g[0] }}
+			</button>
+			}
+			<button
+				type="button"
+				[class.on]="!rail()"
+				[attr.aria-pressed]="!rail()"
+				(click)="toggleRail()"
+			>
+				<rc-icon name="tabler/apps" />
+				More
+			</button>
+		</nav>
+		}
 		<rc-confirm-host />
 	</div>
 </div>

@@ -267,6 +267,7 @@ export function serviceLogo(name: string): string {
 /** Icons named in templates rather than in the maps above (kept whole by a test). */
 export const INLINE_ICONS = [
 	'tabler/check',
+	'tabler/apps',
 	'tabler/layout-sidebar-left-collapse',
 	'tabler/layout-sidebar-left-expand',
 	'tabler/copy',

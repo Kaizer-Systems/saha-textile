@@ -205,6 +205,12 @@ export class Shell {
 	/** The compact RC rail (Servers Anywhere brief, R): icons with short names; the toggle opens the full menu. */
 	protected readonly rail = signal(readRail());
 	protected readonly railName = railName;
+	/** The phone app's middle tabs (Servers Anywhere brief, D3): each opens its group's first screen. */
+	protected readonly phoneTabs = [
+		['Ship', 'tabler/rocket'],
+		['Watch', 'tabler/eye'],
+		['Run', 'tabler/player-play'],
+	] as const;
 	protected toggleRail(): void {
 		const next = !this.rail();
 		this.rail.set(next);

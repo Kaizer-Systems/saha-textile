@@ -3,7 +3,7 @@ title: Interactive Instruments
 description: Interactive reference components in the portal, and how their data is maintained.
 status: scaffolded
 audience: [frontend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - docs/engineering-live-context/api-db-development-roadmap-with-pending-decision-gates.mdx
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
@@ -39,7 +39,7 @@ Interactive instruments are reference components built into portal pages. They p
 | Instrument                                                  | What it does                                                               |
 | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
 | [Mission Control](/mission-control)                         | Shows roadmap stages with their status and blocking decisions              |
-| [Request Flight Simulator](/backend/request-lifecycle)      | Steps through a `POST /orders` request, showing what each stage does       |
+| [Request Flight Simulator](/backend/request-lifecycle)      | Traces the shop's `POST /storefront/checkout/place` stage by stage         |
 | [Decision Gate Console](/decisions/gate-console)            | Shows open decisions and the stages and collections they affect            |
 | [Schema Nebula](/database/schema-nebula)                    | Maps existing and planned MongoDB collections and their relationships      |
 | [First Flight](/getting-started/first-flight)               | Guides each role through an ordered set of pages                           |

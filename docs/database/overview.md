@@ -3,7 +3,7 @@ title: Database Overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -60,7 +60,7 @@ The adapter defines a model for every collection below. [Mongo adapter map](./cu
 
 ## Generated catalogue
 
-The catalogue generator imports model metadata without opening a database connection. It describes every collection a model writes to: its fields, defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, and the API routes and jobs that use it. Fields that are excluded by default, such as hashes and tokens, are named but left out of the example document. The build stops and names any collection without a description or a place on the map, and any id field it cannot place. Do not copy field tables by hand; see [Database catalogue](/tools/database-catalogue).
+The catalogue generator imports model metadata without opening a database connection. It describes every collection a model writes to: its fields, defaults, enums and select rules, the collections its id fields point at, its indexes in plain words, the API routes and jobs that use it, and, read from the code history, the fields added, removed or changed since the last release. Fields that are excluded by default, such as hashes and tokens, are named but left out of the example document. The build stops and names any collection without a description or a place on the map, and any id field it cannot place. Do not copy field tables by hand; see [Database catalogue](/tools/database-catalogue).
 
 ## Storage enums
 

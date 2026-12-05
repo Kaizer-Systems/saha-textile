@@ -4,7 +4,7 @@ wide: true
 description: What the admin application is, how it is organized, and what to check before changing it.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app
     - apps/admin/src/app/shared/data/menu.ts

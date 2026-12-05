@@ -4,7 +4,7 @@ wide: true
 description: How the header search finds admin pages, tabs and Brand Kit sections, how results are matched and ranked, and how to add a new page to it.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/core/admin-search/admin-search.ts
     - apps/admin/src/app/layout/header/widgets/search
@@ -54,7 +54,7 @@ When nothing matches, each word of four letters or more is compared with the tit
 
 ## Who sees what
 
-An entry is listed only when the signed-in operator holds one of its permission codes, the same rule the sidebar applies. A child menu row without its own codes uses its parent's. This shapes the list only; the API still checks every request.
+An entry is listed only when the signed-in operator holds one of its permission codes, the same rule the sidebar applies. A menu row's codes are its `permission` list or, for a page that any one of several codes opens (Payroll › Attendance), its `acl_permission` list; a child menu row without its own codes uses its parent's. This shapes the list only; the API still checks every request.
 
 ## The dropdown
 

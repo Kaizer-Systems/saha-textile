@@ -4,7 +4,7 @@ wide: true
 description: Zod contract ownership, request parsing, persistence mapping, response safety, and evolution rules.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src
     - packages/contracts/src/index.ts
@@ -64,7 +64,7 @@ A signup-finalisation request must not accept `role`, verified identifiers, prov
 | `company.ts`, `ledger.ts`, `tax-invoice.ts`, `self-invoices.ts`, `expense-bills.ts`, `delivery-bills.ts`, `books-import.ts`, `accounts-templates.ts`, `accounts-lists.ts`, `assets.ts` | Company, journals, invoices, bills, books import, templates, fixed assets                                            | —                                                                                  |
 | `bank.ts`, `bank-statement.ts`, `bank-reconcile.ts`, `cash.ts`, `counter.ts`, `transfers.ts`                                                                                           | Banks, statements, reconciliation, cash, the counter, stock transfers                                                | —                                                                                  |
 | `gst.ts`, `gst-returns.ts`, `tds.ts`, `reports.ts`, `edocs.ts`, `document-formats.ts`                                                                                                  | GST, TDS, reports, e-documents, document formats                                                                     | E-document keys never appear in a response                                         |
-| `payroll.ts`, `worklist.ts`                                                                                                                                                            | Payroll, attendance, revisions, the worklist                                                                         | Personal numbers are sealed in storage                                             |
+| `payroll.ts`, `attendance-calendars.ts`, `leave-requests.ts`, `worklist.ts`                                                                                                            | Payroll, attendance, its calendars and leave requests, revisions, the worklist                                       | Personal numbers are sealed in storage                                             |
 | `insights.ts`, `insights-customer-map.ts`, `insights-globe.ts`                                                                                                                         | Insights charts, boards, notes, settings and queries; the customer map and the order globe                           | Access follows the `insights.*` permissions; places come from the delivery address |
 | `sandbox.ts`                                                                                                                                                                           | The API sandbox: demo sign-in, what it would have sent, its status and reset, the saved demo copy                    | Only a server started with `SANDBOX_MODE` has these routes                         |
 | `exports.ts`, `communication-use.ts`, `ops.ts`, `address-book.ts`                                                                                                                      | Exports, the approved messages, ops counts, saved addresses                                                          | The ops routes carry counts only                                                   |
@@ -178,6 +178,7 @@ For every important schema, test:
 ## Limitations
 
 - Some path and query values are parsed manually.
+- `pnpm check:route-contracts` reads only the `*.controller.ts` files. Four other controller files (`expense-bills/expense-bills.ts`, `expense-bills/fee-invoices.ts`, `payroll/attendance-days.ts` and `payroll/payslip-edits.ts`) still validate some bodies with zod shapes declared beside the controller.
 - Many responses are returned without being parsed through a response schema.
 - Mongoose `Mixed` arrays are cast without runtime validation.
 - A contract does not mean a route uses it. Some contract files describe records that no route returns directly.

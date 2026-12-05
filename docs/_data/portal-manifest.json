@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"lastVerified": "2026-12-03",
+	"lastVerified": "2026-12-05",
 	"datasets": {
 		"missionControl": {
 			"file": "docs/_data/instruments/mission-control.json",

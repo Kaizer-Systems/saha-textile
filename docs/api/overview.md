@@ -3,7 +3,7 @@ title: API Overview
 description: What the API does, its modules, and where to find API documentation.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/main.ts
@@ -17,7 +17,7 @@ source_of_truth:
 
 # API overview
 
-The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1121 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
+The Saha Textile API is a NestJS application on Fastify. It serves the storefront and the admin application, owns authentication and validation, and is the only component that talks to the database and external providers. It exposes 1132 routes, four of them only on the [API sandbox](./sandbox); the [route inventory](./route-inventory) lists each one with its access rule.
 
 Start with the [Backend platform atlas](../backend/overview) to see how HTTP, application services, domain rules, ports, adapters and persistence connect.
 
@@ -41,7 +41,7 @@ Each folder under `apps/api/src` is one module. `apps/api/src/app.module.ts` com
 | `purchasing`                                                                                                                                                                                 | Suppliers, purchase orders, entries and returns, stock, counts and opening stock                                                                                               |
 | `company`, `locations`, `ledger`, `accounts-templates`, `banks`, `cash`, `counter`, `transfers`, `assets`, `expense-bills`, `delivery-bills`, `self-invoices`, `invoicing`, `gst`, `reports` | The accounts: company, locations, books and journals, account templates, banks, cash and the counter, stock transfers, fixed assets, bills, invoices, GST and TDS, reports     |
 | `documents`, `edocs`                                                                                                                                                                         | Document formats and signatures, order documents; e-invoices and e-way bills                                                                                                   |
-| `payroll`                                                                                                                                                                                    | Payroll runs, employees, revisions, attendance and the worklist                                                                                                                |
+| `payroll`                                                                                                                                                                                    | Payroll runs, employees, revisions, attendance, its calendars and leave requests, and the worklist                                                                             |
 | `insights`                                                                                                                                                                                   | Business Insights charts, boards and notes, the customer map and the order globe                                                                                               |
 | `exports`                                                                                                                                                                                    | Admin data exports                                                                                                                                                             |
 | `privacy`                                                                                                                                                                                    | Consent records, export and erasure requests                                                                                                                                   |

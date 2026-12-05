@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -178,7 +178,7 @@ Operators hold one coarse role, `staff` or `admin`, plus permissions. Permission
 - Hiding UI is a convenience, not a control.
 - Every privileged write produces an audit record.
 
-Effective permissions are the union of the account's embedded grants and its active role assignments. `resolveEffectivePermissions` ignores revoked assignments and caps each role at the holder's tier. The guard resolves them only for routes that declare a permission. If assignments cannot be read, the account keeps only its embedded grants.
+Effective permissions are the union of the account's embedded grants and its active role assignments. `resolveEffectivePermissions` ignores revoked assignments and caps each role at the holder's tier. The guard resolves them only for routes that declare a permission. Each code a route names in `@RequirePermissions` must be held; a list among them is met by any one of its codes, so the reads of Payroll › Attendance take `['attendance.index', 'attendance.export']`. If assignments cannot be read, the account keeps only its embedded grants.
 
 ### Admin authority controls
 
@@ -349,7 +349,7 @@ A strict deployment refuses to start with unsafe secrets or settings. See [Deplo
 
 ## Audit records
 
-Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, `catalog_admin` for five, and `books` for eight (every change to the books: vouchers, ledgers and month locks). Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes, and `GET /admin/audit-logs/people`, which lists everyone who can appear in the trail by name. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
+Security audit records identify the request, session, actor, action, target, decision, time and safe context. They never contain passwords, PINs, OTP values, tokens, provider secrets, raw IPs or full personal data. Each record has a retention tier: `financial_security` keeps it for seven years, `catalog_admin` for five, and `books` for eight (every change to the books: vouchers, ledgers and month locks). Authority and credential events use the seven-year tier. The trail is read-only over HTTP, through `GET /admin/audit-logs`, which caps a page at 200 rows and omits the IP and user-agent hashes, `GET /admin/audit-logs/people`, which lists everyone who can appear in the trail by name, and `GET /admin/audit-logs/records`, which names the employees and locations its records are about. Offboarding an operator sets `disabled`, so the record keeps its subject and the email stays claimed.
 
 ## Limitations
 

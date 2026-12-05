@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -73,7 +73,7 @@ The sandbox makes each demo person on first use, with a password nobody knows:
 | ------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Administrator | `administrator@sandbox.saha-textile.test` | Everything: the seeded Administrator role holds every permission                                        |
 | Store manager | `store-manager@sandbox.saha-textile.test` | The shop day to day; no books, staff access, company settings or cost prices, so Accounts answers `403` |
-| Accountant    | `accountant@sandbox.saha-textile.test`    | The books, GST, cash and money; orders, stock and purchases read-only                                   |
+| Accountant    | `accountant@sandbox.saha-textile.test`    | The books, GST, cash and money; orders, stock and purchases read-only; attendance to read and export    |
 | Customer      | `customer@sandbox.saha-textile.test`      | A shop session                                                                                          |
 
 The Store manager and Accountant roles are made from `SANDBOX_ROLE_DEFINITIONS` in `apps/api/src/sandbox/sandbox-people.ts` when the demo data has no role with those keys.
@@ -140,7 +140,7 @@ What the orders are:
 
 PayPal's test mode here: the tool binds a stand-in for PayPal's payment requests in its own process, so a foreign order's request is paid in full, in its own currency, when staff check it, with references starting `TEST-`. Nothing goes to PayPal. The sandbox itself still uses PayPal's own sandbox for requests made from the reference.
 
-A step the routes refuse is written down and that order goes no further; the run lists them at the end and exits with code 2. On 3 December 2026 the run placed 600 orders over 2,958 steps in about seven minutes.
+A step the routes refuse is written down and that order goes no further; the run lists them at the end and exits with code 2. A full run places 600 orders in about 2,960 steps and seven minutes.
 
 ## Sample rows for the database catalogue
 

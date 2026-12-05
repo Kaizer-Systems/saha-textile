@@ -3,7 +3,7 @@ title: Operator Path
 description: Reading path for deployment and runtime operations.
 status: implemented
 audience: [operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - docker/production/README.md
     - .github/workflows

@@ -3,7 +3,7 @@ title: Frontend Path
 description: Reading path for storefront and admin developers.
 status: implemented
 audience: [frontend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app
     - apps/admin/src/app

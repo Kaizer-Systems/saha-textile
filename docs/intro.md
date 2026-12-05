@@ -4,7 +4,7 @@ slug: /
 description: Private developer portal for Saha Textile.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/developer-portal/src
     - apps/developer-portal/plugins

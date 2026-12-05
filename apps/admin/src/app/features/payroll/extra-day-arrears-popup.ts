@@ -4,6 +4,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
 import { weekdayDate } from './attendance-words';
+import { monthLabel } from './payroll-format';
 
 import type { ArrearsOn, ExtraDayArrears } from '@saha-textile/contracts';
 
@@ -42,13 +43,12 @@ export class ExtraDayArrearsPopup {
 	readonly one = computed(() => (this.total() === 1 ? (this.people()[0] ?? null) : null));
 	readonly headsINR = computed(() => this.people().reduce((sum, p) => sum + p.headsINR, 0));
 	readonly extraINR = computed(() => this.people().reduce((sum, p) => sum + p.extraINR, 0));
+	/** The people in the cycle with no such extra days, whose arrears stay on the heads. */
+	readonly others = computed(() => this.total() - this.people().length);
 	readonly money = money;
 	readonly day = (iso: string) => weekdayDate(iso).slice(0, -5);
-	/** The run the arrears go with, in words: "December 2026". */
-	readonly month = (yearMonth: string) =>
-		new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
-			new Date(`${yearMonth}-01T00:00:00Z`),
-		);
+	/** The run the arrears go with, in the reader's language (BN-3: English digits): "December 2026", "ডিসেম্বর 2026". */
+	readonly month = (yearMonth: string) => monthLabel(yearMonth, this.transloco.getActiveLang());
 
 	start(input: { people: readonly ExtraArrearsPerson[]; total: number; from: string; paidIn: string }): void {
 		this.people.set(input.people);

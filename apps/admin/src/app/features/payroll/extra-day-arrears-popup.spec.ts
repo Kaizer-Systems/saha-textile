@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -71,6 +71,9 @@ describe('the extra days arrears choice (XA)', () => {
 		expect(cells('#xa_day_2026-11-15')).toBe('Sun, 15 Nov xa_rule_times 1,066.67 1,133.33 66.66');
 		expect(text('#xa_note')).toBe('xa_note_one');
 		expect(popup.month('2026-12')).toBe('December 2026');
+		// BN-3: the month's name in Bengali, its digits English.
+		vi.spyOn(TestBed.inject(TranslocoService), 'getActiveLang').mockReturnValueOnce('bn');
+		expect(popup.month('2026-12')).toBe('ডিসেম্বর 2026');
 		const save = find<HTMLButtonElement>('#xa_save') as HTMLButtonElement;
 		expect(save.disabled).toBe(true);
 		popup.save();
@@ -89,7 +92,7 @@ describe('the extra days arrears choice (XA)', () => {
 	});
 
 	it('lists a cycle’s people with their days and both totals, and names how many others it leaves as they are', () => {
-		const { fixture, popup, text, cells } = mount();
+		const { fixture, popup, find, text, cells } = mount();
 		const bablu: ExtraArrearsPerson = {
 			name: 'Bablu Sk',
 			headsINR: 1_300,
@@ -114,5 +117,12 @@ describe('the extra days arrears choice (XA)', () => {
 		expect(cells('tbody tr.fw-semibold')).toBe('xa_these 3,300.00 3,409.99');
 		expect(text('#xa_note')).toBe('xa_note_many');
 		expect(text('#xa_save')).toBe('inc_accept');
+		// One person left on the heads is named alone; when the cycle leaves no one, there is no note at all.
+		popup.total.set(3);
+		fixture.detectChanges();
+		expect(text('#xa_note')).toBe('xa_note_many_one');
+		popup.total.set(2);
+		fixture.detectChanges();
+		expect(find('#xa_note')).toBeNull();
 	});
 });

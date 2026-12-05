@@ -11802,6 +11802,7 @@
 	"xa_both_help": "Adds ₹{{amount}} at the new day rate. Fixed amounts stay as they were paid.",
 	"xa_note_one": "Paid with {{month}}'s payroll. Pick one to save; it can't be changed once that payroll is approved.",
 	"xa_note_many": "The other {{n}} people have no such extra days: their arrears are on the salary heads only.",
+	"xa_note_many_one": "The other person has no such extra days: their arrears are on the salary heads only.",
 	"xa_back": "Back",
 	"xa_save": "Save",
 	"xa_rule_times": "{{times}}× a day's pay",

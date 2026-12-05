@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
@@ -10,7 +10,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
-import { RevisePayPopup, monthWords, nextMonthStart } from './revise-pay-popup';
+import { RevisePayPopup, nextMonthStart } from './revise-pay-popup';
 
 import type { EmployeeView, SalaryRevisionInputValue, SalaryRevisionPreview } from '@saha-textile/contracts';
 
@@ -99,8 +99,11 @@ const lastInput = (gateway: { revisionPreview: ReturnType<typeof vi.fn> }) =>
 	(gateway.revisionPreview.mock.lastCall as unknown as [string, SalaryRevisionInputValue])[1];
 
 describe('a month in words (owner, 5 Dec 2026)', () => {
-	it('names the arrears’ months as the payslip does', () => {
-		expect([monthWords('2026-10'), monthWords('2027-01')]).toEqual(['Oct 2026', 'Jan 2027']);
+	it('names the arrears’ months as the payslip does, in the reader’s language with English digits (BN-3)', () => {
+		const { popup } = mount();
+		expect([popup.monthWords('2026-10'), popup.monthWords('2027-01')]).toEqual(['Oct 2026', 'Jan 2027']);
+		vi.spyOn(TestBed.inject(TranslocoService), 'getActiveLang').mockReturnValue('bn');
+		expect(popup.monthWords('2026-10')).toBe('অক্টোঃ 2026');
 	});
 });
 

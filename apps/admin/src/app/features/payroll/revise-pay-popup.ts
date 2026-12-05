@@ -11,18 +11,12 @@ import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
+import { monthShortLabel } from './payroll-format';
 
 import type { ArrearsOn, EmployeeView, SalaryHead, SalaryRevisionInputValue } from '@saha-textile/contracts';
 
 type Structure = EmployeeView['structure'];
 export type RevisionKind = 'percent' | 'amount' | 'ctc' | 'heads';
-
-/** A month in words, "Oct 2026", as the payslip names the months of its arrears. */
-export function monthWords(yearMonth: string): string {
-	return new Intl.DateTimeFormat('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
-		new Date(`${yearMonth}-01T00:00:00Z`),
-	);
-}
 
 /** The first day of next month in India: where a revision usually starts. */
 export function nextMonthStart(now = new Date()): string {
@@ -48,7 +42,8 @@ export class RevisePayPopup {
 	private readonly queries = inject(QueryClient);
 	private readonly modals = inject(NgbModal);
 
-	readonly monthWords = monthWords;
+	/** A month in words in the reader's language (BN-3: English digits), "Oct 2026" or "অক্টোঃ 2026". */
+	readonly monthWords = (yearMonth: string) => monthShortLabel(yearMonth, this.transloco.getActiveLang());
 	readonly employee = signal<EmployeeView | null>(null);
 	readonly kind = signal<RevisionKind>('percent');
 	readonly pct = signal(8);

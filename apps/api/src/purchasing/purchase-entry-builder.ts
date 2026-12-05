@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-	InventorySettings,
-	PurchaseEntry,
-	PurchaseEntryLine,
-	PurchaseEntryWrite,
-	PurchaseOrder,
-	PurchaseWarning,
-	Supplier,
+import {
+	type InventorySettings,
+	type PurchaseEntry,
+	type PurchaseEntryLine,
+	type PurchaseEntryWrite,
+	type PurchaseOrder,
+	type PurchaseWarning,
+	type Supplier,
+	purchaseWarningKey,
 } from '@saha-textile/contracts';
 import {
 	type EntryMathLine,
@@ -46,9 +47,8 @@ export interface BuiltEntry {
 	settings: InventorySettings;
 }
 
-/** A warning's identity: posting compares the ones shown with the ones accepted. */
-export const warningKey = (warning: Pick<PurchaseWarning, 'code' | 'lineId'>): string =>
-	`${warning.code}:${warning.lineId ?? ''}`;
+/** A warning's identity: posting compares the ones shown with the ones accepted (one rule with the admin, F-09). */
+export const warningKey = purchaseWarningKey;
 
 /**
  * Turns what the form sends into a whole purchase entry: the supplier's tax, every line's GST,

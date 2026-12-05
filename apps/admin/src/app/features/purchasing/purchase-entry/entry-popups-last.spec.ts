@@ -93,7 +93,7 @@ describe('Post this entry: the confirmation (p09)', () => {
 		popup.busy.set(false);
 		await popup.post();
 		expect(post).toHaveBeenCalledWith('pe_1', {
-			acceptWarningCodes: ['margin_floor', 'lookalike_bill'],
+			acceptWarningCodes: ['margin_floor:l1', 'lookalike_bill:', 'margin_floor:l9'],
 			requestKey: expect.stringMatching(/^post-/),
 			version: 4,
 		});

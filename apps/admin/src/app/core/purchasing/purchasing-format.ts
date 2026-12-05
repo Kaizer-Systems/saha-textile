@@ -200,6 +200,14 @@ export function apiStatus(error: unknown): number | null {
 	return typeof status === 'number' ? status : null;
 }
 
+/**
+ * A purchase warning's key as the API builds it (`purchaseWarningKey` in the contracts, which the browser imports
+ * as types only): the code and its line, blank for the whole bill. Posting sends these (F-09).
+ */
+export function purchaseWarningKey(warning: { code: string; lineId?: string | null }): string {
+	return `${warning.code}:${warning.lineId ?? ''}`;
+}
+
 /** A fresh key for a button that must never act twice (post, send, adjust). */
 export function requestKey(prefix: string): string {
 	return `${prefix}-${crypto.randomUUID()}`;

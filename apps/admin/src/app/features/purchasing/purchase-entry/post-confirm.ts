@@ -4,7 +4,13 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
-import { RupeesPipe, ShortDatePipe, apiProblem, requestKey } from '@core/purchasing/purchasing-format';
+import {
+	RupeesPipe,
+	ShortDatePipe,
+	apiProblem,
+	purchaseWarningKey,
+	requestKey,
+} from '@core/purchasing/purchasing-format';
 import { PurchasingGateway, type PostPreview } from '@core/purchasing/purchasing.gateway';
 import { PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 
@@ -71,7 +77,8 @@ export class PostConfirm {
 		try {
 			const posted = await firstValueFrom(
 				this.gateway.post(entry.id, {
-					acceptWarningCodes: [...new Set(preview.warnings.map((warning) => warning.code))],
+					// F-09: the API accepts each warning by code and line, so send the same keys it builds.
+					acceptWarningCodes: [...new Set(preview.warnings.map(purchaseWarningKey))],
 					requestKey: this.key,
 					version: entry.version,
 				}),

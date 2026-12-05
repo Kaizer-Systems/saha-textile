@@ -485,6 +485,13 @@ export const PurchaseWarning = z.object({
 });
 export type PurchaseWarning = z.infer<typeof PurchaseWarning>;
 
+/**
+ * A warning's identity: its code and its line (blank for the whole bill). Posting sends the keys of the warnings the
+ * poster saw, and the API compares them with the current ones, so the admin and the API must build them the same way.
+ */
+export const purchaseWarningKey = (warning: Pick<PurchaseWarning, 'code' | 'lineId'>): string =>
+	`${warning.code}:${warning.lineId ?? ''}`;
+
 export const PurchaseEntryLine = z.object({
 	lineId: Id,
 	productId: Id,
@@ -679,7 +686,7 @@ export const PurchaseGoodsCheck = z.object({
 export type PurchaseGoodsCheck = z.infer<typeof PurchaseGoodsCheck>;
 
 export const PurchasePost = z.object({
-	/** The warnings the poster saw and accepted; the server checks they are the current ones. */
+	/** The keys (`purchaseWarningKey`) of the warnings the poster saw and accepted; the server checks they are the current ones. */
 	acceptWarningCodes: z.array(z.string()).default([]),
 	requestKey: z.string().min(8).max(80),
 	version: z.number().int().optional(),

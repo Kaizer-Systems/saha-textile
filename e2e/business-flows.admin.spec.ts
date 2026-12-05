@@ -301,12 +301,13 @@ test.describe('The whole business, end to end', () => {
 				},
 			],
 		});
-		const preview = await api.ok<{ warnings?: Array<{ code: string }> }>(
+		const preview = await api.ok<{ warnings?: Array<{ code: string; lineId?: string | null }> }>(
 			'GET',
 			`/admin/purchases/entries/${entry.id}/post-preview`,
 		);
 		await api.ok('POST', `/admin/purchases/entries/${entry.id}/post`, {
-			acceptWarningCodes: (preview.warnings ?? []).map((warning) => warning.code),
+			// The API accepts each warning by code and line (purchaseWarningKey), as the admin's Post button sends them.
+			acceptWarningCodes: (preview.warnings ?? []).map((warning) => `${warning.code}:${warning.lineId ?? ''}`),
 			requestKey: key('post'),
 		});
 		// The 29 good pieces join stock with their cost; the damaged one is held, not sold.

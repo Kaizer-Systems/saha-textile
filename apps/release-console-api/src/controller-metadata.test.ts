@@ -32,7 +32,8 @@ describe('controller and service metadata without what they are given', () => {
 		expect(types(state.ServerStateController)).toEqual([Object, Object]);
 		expect(types(products.ProductsController)).toEqual([Object, Object]);
 		expect(types(stack.LocalStackController)).toEqual([Object]);
-	});
+		// Four controllers loaded cold with all they import: under 1 s alone, past 5 s on a busy machine (6 Dec).
+	}, 20_000);
 
 	it('does the same for the services and the guard', async () => {
 		const types = (target: object) => Reflect.getMetadata('design:paramtypes', target) as unknown[];
@@ -52,5 +53,5 @@ describe('controller and service metadata without what they are given', () => {
 			).LocalStackService,
 		];
 		for (const target of classes) expect(types(target as object).every((t) => t === Object)).toBe(true);
-	});
+	}, 20_000);
 });

@@ -99,6 +99,7 @@ function build(
 		{ collect: vi.fn() },
 		schemes as never,
 		{ branchInvoicesFrom: async () => [] } as never,
+		{ forMonth: async () => undefined } as never,
 	);
 	return { service, drafts, invoices, schemes };
 }

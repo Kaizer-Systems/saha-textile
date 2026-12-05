@@ -85,6 +85,7 @@ function build(creditNotes: unknown[], debitNotes: unknown[]) {
 		// The schemes service (QRMP, composition, ISD): a monthly GSTIN's GSTR-1 never reaches it.
 		{} as never,
 		{ branchInvoicesFrom: async () => [] } as never,
+		{ forMonth: async () => undefined } as never,
 	);
 	return { service, invoices };
 }

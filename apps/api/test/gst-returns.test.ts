@@ -15,6 +15,7 @@ import { GstModule } from '../src/gst/gst.module';
 import { Gstr2bController } from '../src/gst/gstr2b.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
+import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 
 /** GST returns from the books (accounts brief G3, G4): prepare GSTR-1, check, approve, and the returns calendar. */
 
@@ -219,6 +220,7 @@ function build(
 		inputs,
 		schemes,
 		branches as never,
+		{ forMonth: async () => undefined } as never,
 	);
 	return { service, drafts, store, invoices, credit, debit, templates, inputs, schemes, branches };
 }
@@ -755,6 +757,7 @@ describe('the GST return routes', () => {
 			Gstr2bService,
 			Gstr3bInputs,
 			GstByMonthService,
+			OpeningGstCredit,
 		]);
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,

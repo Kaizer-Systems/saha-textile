@@ -143,6 +143,7 @@ function build(earlier: GstReturnDraft[]) {
 		{ collect: async () => NO_BOOKS } as never,
 		{} as never,
 		{ branchInvoicesFrom: async () => [] } as never,
+		{ forMonth: async () => undefined } as never,
 	);
 	return { service, drafts };
 }

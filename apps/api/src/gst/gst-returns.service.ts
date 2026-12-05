@@ -45,6 +45,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { GstSchemesService, type SchemeWork } from './gst-schemes.service';
 import { branchTaxInvoice } from '../transfers/branch-tax-invoice';
 import { Gstr3bInputs } from './gstr3b-inputs';
+import { OpeningGstCredit } from './opening-gst-credit';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -86,6 +87,8 @@ export class GstReturnsService {
 		private readonly schemes: Pick<GstSchemesService, 'work' | 'quarterGstr1' | 'quarterGstr3b'>,
 		/** REQUEST-37: branch invoices of stock sent to another GSTIN of the company, B2B supplies in GSTR-1. */
 		@Inject(TRANSFER_REPOSITORY) private readonly transfers: Pick<TransferRepository, 'branchInvoicesFrom'>,
+		/** Audit V-01: the credit brought into the books, for the first 3B worked out here. */
+		@Inject(OpeningGstCredit) private readonly opening: Pick<OpeningGstCredit, 'forMonth'>,
 	) {}
 
 	/** Who took a step, by name; the user id when the account has no name, '' with no one signed in. */
@@ -199,7 +202,8 @@ export class GstReturnsService {
 
 	/**
 	 * Brief 26 B13: the credit the last approved or filed 3B before this month carried forward, which this month's
-	 * set-off uses before cash. None when no earlier 3B was worked out here.
+	 * set-off uses before cash. With no earlier 3B here: the credit the books brought in, for their first month only
+	 * (audit V-01); none otherwise.
 	 */
 	private async carriedInto(gstRegistrationId: string, month: string) {
 		const earlier = (await this.drafts.listForRegistration(gstRegistrationId))
@@ -211,7 +215,7 @@ export class GstReturnsService {
 					(d.status === 'approved' || d.status === 'filed'),
 			)
 			.sort((a, b) => b.month.localeCompare(a.month))[0];
-		if (!earlier) return undefined;
+		if (!earlier) return this.opening.forMonth(gstRegistrationId, month);
 		const { igst, cgst, sgst } = earlier.setOff.carried;
 		return { igst, cgst, sgst };
 	}

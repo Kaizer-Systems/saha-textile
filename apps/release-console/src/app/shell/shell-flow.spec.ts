@@ -613,3 +613,55 @@ describe('the loader of each screen', () => {
 		expect(router.navigate.mock.calls.length).toBe(calls);
 	});
 });
+
+describe('⌘K actions (brief D2.7)', () => {
+	interface Acts {
+		actionRows: () => PaletteRow[];
+		restarting: { (): string | null; set(v: string | null): void };
+		labelParts(row: PaletteRow): [string, string, string];
+	}
+	it('offers restart, errors and the page of each container on this Mac; a restart asks the device check', async () => {
+		const { c, api, state, ctx } = make();
+		const a = c as unknown as ShellView & Acts;
+		api['docker'] = vi.fn(async () => ({
+			containers: [
+				{ name: 'saha-textile-api', state: 'running' },
+				{ name: 'saha-textile-old', state: 'exited' },
+			],
+		}));
+		state.setEnvironment('local');
+		c.openPalette('search');
+		c.query.set('rest');
+		await vi.waitFor(() => expect(a.actionRows().map((r) => r.label)).toEqual(['Restart api on this Mac']));
+		expect(c.paletteGroups().map((g) => g.label)).toEqual(['Actions', 'Go to']);
+		const restart = a.actionRows()[0] as PaletteRow;
+		expect([restart.kbd, restart.path]).toEqual(['device check', 'Local']);
+		expect(a.labelParts(restart)).toEqual(['Restart ', 'api', ' on this Mac']);
+		expect(a.labelParts({ ...restart, bold: undefined })).toEqual(['Restart api on this Mac', '', '']);
+		expect(a.labelParts({ ...restart, bold: 'nope' })).toEqual(['Restart api on this Mac', '', '']);
+		c.run(restart);
+		expect(a.restarting()).toBe('saha-textile-api');
+		expect(c.palette()).toBeNull();
+		c.openPalette('search');
+		c.query.set('logs');
+		expect(a.actionRows()[0]).toMatchObject({
+			label: 'Logs · api · errors only',
+			link: ['/p', 'proj_1', 'r', 'shop', 'tail'],
+			query: { tab: 'errors', container: 'saha-textile-api' },
+		});
+		c.query.set('open');
+		expect(a.actionRows()[0]?.query).toEqual({ server: 'mac', container: 'saha-textile-api' });
+		// One letter, a server's environment, or a project page: no actions.
+		c.query.set('r');
+		expect(a.actionRows()).toEqual([]);
+		c.query.set('rest');
+		state.setEnvironment('staging');
+		expect(a.actionRows()).toEqual([]);
+		// An environment the repository does not name counts as this Mac's, with no label.
+		state.setEnvironment('elsewhere');
+		expect(a.actionRows()[0]?.path).toBe('');
+		state.setEnvironment('local');
+		ctx.project.set(null);
+		expect(a.actionRows()).toEqual([]);
+	});
+});

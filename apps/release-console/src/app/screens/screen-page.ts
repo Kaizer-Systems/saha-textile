@@ -3,7 +3,6 @@ import { Router } from '@angular/router';
 
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 
-import { AlertsScreen } from './alerts-screen';
 import { ApmScreen } from './apm-screen';
 import { ChangesScreen } from './changes-screen';
 import { ClientsScreen } from './clients-screen';
@@ -15,9 +14,11 @@ import { DepsScreen } from './deps-screen';
 import { DoCreateScreen } from './do-create';
 import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
+import { FleetAlerts } from './fleet-alerts';
+import { FleetLogs } from './fleet-logs';
 import { FleetMap } from './fleet-map';
 import { FleetScreen } from './fleet-screen';
-import { DeployScreen, HealthScreen, InfraScreen, ServerScreen, TailScreen } from './local-screens';
+import { DeployScreen, HealthScreen, InfraScreen, ServerScreen } from './local-screens';
 import { JobsScreen, MessagesScreen } from './ops-screens';
 import { OverviewScreen } from './overview-screen';
 import { PlannedScreen } from './planned-screen';
@@ -109,6 +110,8 @@ const TITLE_VERB =
 	imports: [
 		FleetScreen,
 		FleetMap,
+		FleetLogs,
+		FleetAlerts,
 		ClientsScreen,
 		CostsScreen,
 		JobsScreen,
@@ -137,9 +140,7 @@ const TITLE_VERB =
 		ServerDeployScreen,
 		ServerScreen,
 		InfraScreen,
-		TailScreen,
 		HealthScreen,
-		AlertsScreen,
 		ApmScreen,
 		SecretsScreen,
 		RotateScreen,
@@ -521,11 +522,8 @@ const TITLE_VERB =
 						}
 					}
 					@case ('tail') {
-						@if (envOnServer()) {
-							<rc-server-state />
-						} @else {
-							<rc-tail-screen [mode]="tabKey()" />
-						}
+						<!-- Live logs (D2.5): this Mac through the Mac helper, a server through its observer. -->
+						<rc-fleet-logs [mode]="tabKey()" />
 					}
 					@case ('health') {
 						@if (envOnServer()) {
@@ -545,7 +543,8 @@ const TITLE_VERB =
 						<rc-apm-screen [tab]="tabKey()" />
 					}
 					@case ('alerts') {
-						<rc-alerts-screen [tab]="tabKey()" />
+						<!-- Alerts and incident (D2.6): the list, the chosen alert's page and the rules. -->
+						<rc-fleet-alerts [tab]="tabKey()" />
 					}
 					@case ('dns') {
 						<rc-dns-screen />

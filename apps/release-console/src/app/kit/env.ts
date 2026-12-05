@@ -22,16 +22,20 @@ export function usesEnvironment(menu: ConsoleMenu | null, page: string): boolean
 	return false;
 }
 
-/** The Fleet pages, which draw their own title row as the approved D2 and D3 pictures do. */
-const OWN_TOP = new Set(['fleet', 'livemap']);
+/** Fleet pages that draw their own title row on every environment (they read a server too). */
+const OWN_TOP = new Set(['tail', 'alerts']);
+/** Fleet pages that draw their own title row on this computer's environment only, for now. */
+const OWN_TOP_HERE = new Set(['fleet', 'livemap']);
 /**
- * Whether the open screen draws its own title row (Servers Anywhere brief D2/D3): the Fleet pages on
- * an environment on this computer. On a server's environment they show the server page, titled as usual.
+ * Whether the open screen draws its own title row (Servers Anywhere brief D2/D3): Live logs and Alerts
+ * everywhere; Fleet and Live map on an environment on this computer (on a server's they show the
+ * server page, titled as usual).
  */
 export function drawsOwnTop(
 	page: string,
 	environments: readonly { name: string; cloudId: string | null }[] | undefined,
 	env: string,
 ): boolean {
-	return OWN_TOP.has(page) && (environments?.find((e) => e.name === env)?.cloudId ?? null) === null;
+	if (OWN_TOP.has(page)) return true;
+	return OWN_TOP_HERE.has(page) && (environments?.find((e) => e.name === env)?.cloudId ?? null) === null;
 }

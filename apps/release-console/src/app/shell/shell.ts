@@ -22,6 +22,8 @@ import { KitIconDirective, iconifySrc } from '../kit/ic';
 import { Viewport } from '../kit/viewport';
 import { type ListItem, searchList, searchMenu } from '../menu/menu-search';
 import { repositoryMenu } from '../menu/repo-menu';
+import { serviceName } from '../screens/fleet-pages';
+import { FleetRestart } from '../screens/fleet-restart';
 import { injectPlanFeatures } from '../screens/product-screen';
 import { ConfirmHost } from '../shared/confirm-dialog';
 import { CONSOLE_PAGE_ICONS, PROJECT_PAGE_ICONS, SETTINGS_TAB_ICONS, screenIcon } from '../shared/icons';
@@ -136,8 +138,12 @@ export interface PaletteRow {
 	kbd: string;
 	link: string[];
 	query: Record<string, string>;
-	/** Runs instead of opening a link (Lock now). */
-	act?: 'lock';
+	/** Runs instead of opening a link: Lock now, or restart a container (D2.7, behind the device check). */
+	act?: 'lock' | 'restart';
+	/** The container a restart row names. */
+	target?: string;
+	/** Words drawn in bold inside the label (D2.7: "Restart <b>worker</b> on app-1"). */
+	bold?: string;
 }
 export interface PaletteGroup {
 	label: string;
@@ -164,7 +170,7 @@ const PAGE_WORDS: Record<string, string[]> = {
  */
 @Component({
 	selector: 'rc-shell',
-	imports: [RouterOutlet, NgTemplateOutlet, KitIconDirective, ConfirmHost, LoadOverlay, VersionBanner],
+	imports: [RouterOutlet, NgTemplateOutlet, KitIconDirective, ConfirmHost, LoadOverlay, VersionBanner, FleetRestart],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { '(document:keydown)': 'onKey($event)' },
 	templateUrl: './shell.html',
@@ -369,6 +375,8 @@ export class Shell {
 
 	/** The command palette (D2.7): ⌘K search, a rail group's opened menu, the pickers and the owner menu. */
 	protected readonly palette = signal<PaletteKind | null>(null);
+	/** The container a ⌘K restart is asking the device check for. */
+	protected readonly restarting = signal<string | null>(null);
 	protected readonly query = signal('');
 	protected readonly active = signal(0);
 	protected readonly scope = computed(() => {
@@ -376,12 +384,82 @@ export class Shell {
 		if (this.ctx.level() === 'project') return this.ctx.project()?.name ?? 'this project';
 		return 'the console';
 	});
+	/** ⌘K searches a repository on this computer's environment: its containers can be acted on (D2.7). */
+	private readonly actsHere = computed(
+		() =>
+			this.palette() === 'search' &&
+			this.ctx.level() === 'repository' &&
+			(this.ctx.environments().find((e) => e.name === this.state.environment())?.cloudId ?? null) === null,
+	);
+	private readonly paletteDocker = injectQuery(() => ({
+		queryKey: ['local-docker'],
+		queryFn: () => this.api.docker(),
+		enabled: this.actsHere(),
+	}));
+	/**
+	 * D2.7's actions for the words typed: restart a container (it always asks for the device check),
+	 * its log's errors, or its page, for every container running on this Mac.
+	 */
+	protected readonly actionRows = computed<PaletteRow[]>(() => {
+		const q = this.query().trim().toLowerCase();
+		const project = this.ctx.project();
+		const repo = this.ctx.repo();
+		if (!this.actsHere() || q.length < 2 || !project || !repo) return [];
+		const env = this.ctx.environments().find((e) => e.name === this.state.environment())?.label ?? '';
+		const at = ['/p', project.id, 'r', repo.id];
+		const rows = (this.paletteDocker.data()?.containers ?? [])
+			.filter((c) => c.state === 'running')
+			.flatMap((c): (PaletteRow & { words: string })[] => {
+				const short = serviceName(c.name);
+				return [
+					{
+						label: `Restart ${short} on this Mac`,
+						path: env,
+						icon: 'tabler/refresh',
+						kbd: 'device check',
+						link: [],
+						query: {},
+						act: 'restart',
+						target: c.name,
+						bold: short,
+						words: `restart ${short}`,
+					},
+					{
+						label: `Logs · ${short} · errors only`,
+						path: '',
+						icon: 'tabler/logs',
+						kbd: '↵',
+						link: [...at, 'tail'],
+						query: { tab: 'errors', container: c.name },
+						bold: short,
+						words: `logs ${short} errors`,
+					},
+					{
+						label: `Open ${short}`,
+						path: 'Fleet',
+						icon: 'tabler/hexagons',
+						kbd: '↵',
+						link: [...at, 'fleet'],
+						query: { server: 'mac', container: c.name },
+						bold: short,
+						words: `open ${short} container`,
+					},
+				];
+			})
+			.filter((r) => r.words.includes(q) || r.words.split(' ').some((w) => w.startsWith(q)));
+		return rows.slice(0, 6).map(({ words: _words, ...r }) => r);
+	});
 	protected readonly paletteGroups = computed<PaletteGroup[]>(() => {
 		const kind = this.palette();
 		const q = this.query().trim().toLowerCase();
 		const keep = (rows: PaletteRow[]) =>
 			q ? rows.filter((r) => `${r.label} ${r.path}`.toLowerCase().includes(q)) : rows;
 		if (!kind) return [];
+		if (kind === 'search' && this.actionRows().length)
+			return [
+				{ label: 'Actions', rows: this.actionRows() },
+				{ label: 'Go to', rows: this.hits() },
+			];
 		if (kind === 'search') return [{ label: q ? `In ${this.scope()}` : 'Go to', rows: this.hits() }];
 		if (kind === 'project') return [{ label: 'Projects', rows: keep(this.projectRows()) }];
 		if (kind === 'repo') return [{ label: 'Repositories', rows: keep(this.repoRows()) }];
@@ -639,7 +717,19 @@ export class Shell {
 			this.closePalette();
 			return this.lockNow();
 		}
+		if (row.act === 'restart') {
+			this.closePalette();
+			// Every restart row names its container.
+			this.restarting.set(row.target as string);
+			return;
+		}
 		this.go(row.link, row.query);
+	}
+	/** A row's label around its bold words: before, the bold words, after. */
+	protected labelParts(row: PaletteRow): [string, string, string] {
+		const at = row.bold ? row.label.indexOf(row.bold) : -1;
+		if (!row.bold || at < 0) return [row.label, '', ''];
+		return [row.label.slice(0, at), row.bold, row.label.slice(at + row.bold.length)];
 	}
 	protected rowIndex(row: PaletteRow): number {
 		return this.paletteRows().indexOf(row);

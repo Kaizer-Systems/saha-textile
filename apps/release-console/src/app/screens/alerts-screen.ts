@@ -7,7 +7,7 @@ import { ConsoleApi } from '../data/console-api';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
 import { Loading } from '../shared/loading';
 
-import type { Alert, AlertRule } from '@saha-textile/release-console-contracts';
+import type { Alert, AlertRule, AlertsView } from '@saha-textile/release-console-contracts';
 
 /** Each rule's icon on the Rules table. */
 const RULE_ICONS: Record<AlertRule, string> = {
@@ -20,7 +20,7 @@ const RULE_ICONS: Record<AlertRule, string> = {
 };
 
 /** Each rule's steps on Firing now, from the shared troubleshooting list. */
-const RULE_TROUBLE: Record<AlertRule, Trouble> = {
+export const RULE_TROUBLE: Record<AlertRule, Trouble> = {
 	disk: 'disk',
 	'container-down': 'stack-down',
 	'helper-down': 'helper',
@@ -36,6 +36,43 @@ const lasted = (a: Alert) => {
 	const min = Math.round(ms / 60_000);
 	return min < 60 ? `${min} min` : `${Math.round(min / 6) / 10} h`;
 };
+
+/** The Rules card of Watch › Alerts (approved frame): each rule, what it watches, when it fires, its state. */
+export function rulesBlock(v: AlertsView): KitBlock {
+	return {
+		k: 'card',
+		title: 'Rules',
+		icon: 'tabler/bell-ringing',
+		items: [
+			{
+				k: 'table',
+				head: ['Rule', 'Watches', 'Fires when', 'Sends to', 'State'],
+				rows: v.rules.map((r) => ({
+					id: r.rule,
+					cells: [
+						{ t: r.note ? `${r.label} · ${r.note}` : r.label },
+						{ t: r.watches },
+						{ t: r.firesWhen },
+						{ t: r.sendsTo },
+						{
+							t: r.state === 'waiting' ? 'waits' : r.state,
+							pill:
+								r.state === 'ok'
+									? ('g' as const)
+									: r.state === 'firing'
+										? ('r' as const)
+										: ('c' as const),
+						},
+					],
+				})),
+			},
+			{
+				k: 'note',
+				t: `The console checks these every 5 seconds while it runs on this Mac; last checked ${at(v.checkedAt)}. Email and phone delivery come with the server agent, which keeps checking while this Mac is off.`,
+			},
+		],
+	};
+}
 
 /**
  * Watch › Alerts: the local rules and what fires now, checked by the console every 5 seconds for
@@ -86,42 +123,7 @@ export class AlertsScreen {
 	protected readonly blocks = computed<KitBlock[]>(() => {
 		const v = this.view.data();
 		if (!v) return this.view.isError() ? [{ k: 'banner', tone: 'r', t: 'The console API is not answering.' }] : [];
-		if (this.tab() !== 'firing')
-			return [
-				{
-					k: 'card',
-					title: 'Rules',
-					icon: 'tabler/bell-ringing',
-					items: [
-						{
-							k: 'table',
-							head: ['Rule', 'Watches', 'Fires when', 'Sends to', 'State'],
-							rows: v.rules.map((r) => ({
-								id: r.rule,
-								cells: [
-									{ t: r.note ? `${r.label} · ${r.note}` : r.label },
-									{ t: r.watches },
-									{ t: r.firesWhen },
-									{ t: r.sendsTo },
-									{
-										t: r.state === 'waiting' ? 'waits' : r.state,
-										pill:
-											r.state === 'ok'
-												? ('g' as const)
-												: r.state === 'firing'
-													? ('r' as const)
-													: ('c' as const),
-									},
-								],
-							})),
-						},
-						{
-							k: 'note',
-							t: `The console checks these every 5 seconds while it runs on this Mac; last checked ${at(v.checkedAt)}. Email and phone delivery come with the server agent, which keeps checking while this Mac is off.`,
-						},
-					],
-				},
-			];
+		if (this.tab() !== 'firing') return [rulesBlock(v)];
 		const firing: KitBlock[] = v.firing.length
 			? v.firing.flatMap((a) => {
 					const trouble = RULE_TROUBLE[a.rule];

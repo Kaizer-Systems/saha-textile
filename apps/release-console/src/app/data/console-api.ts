@@ -4,6 +4,8 @@ import { Router } from '@angular/router';
 import {
 	type AlertsView,
 	alertsViewSchema,
+	type Alert,
+	alertSchema,
 	type RequestsView,
 	requestsViewSchema,
 	type SaveSecrets,
@@ -969,6 +971,14 @@ export class ConsoleApi {
 	}
 	alerts(): Promise<AlertsView> {
 		return this.call('GET', '/api/local/alerts', alertsViewSchema);
+	}
+	/** D2.6 Acknowledge: someone has seen this alert. */
+	acknowledgeAlert(id: number): Promise<Alert> {
+		return this.call('POST', `/api/local/alerts/${id}/acknowledge`, alertSchema, {});
+	}
+	/** D2.6 Snooze: the alert stays out of Attention and the badges for these minutes. */
+	snoozeAlert(id: number, minutes = 60): Promise<Alert> {
+		return this.call('POST', `/api/local/alerts/${id}/snooze`, alertSchema, { minutes });
 	}
 	/** The tracing switch on this Mac: its state and which apps are sending. */
 	localTracing(): Promise<TracingView> {

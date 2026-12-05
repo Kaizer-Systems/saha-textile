@@ -213,3 +213,27 @@ describe('Fleet’s routes on this Mac (brief D2.2–D2.4)', () => {
 		await expect(c.restartContainer(req, { container: 'postgres', pin: '135790' })).rejects.toThrow();
 	});
 });
+
+describe('acknowledging and snoozing an alert (brief D2.6)', () => {
+	it('acknowledges and snoozes by number, records both, and refuses a bad number', () => {
+		const { c, store } = make();
+		const alerts = (c as unknown as { alerts: Record<string, ReturnType<typeof vi.fn>> }).alerts;
+		alerts['acknowledge'] = vi.fn(() => ({ id: 4, title: 'Disk' }));
+		alerts['snooze'] = vi.fn(() => ({ id: 4, title: 'Disk' }));
+		expect(c.acknowledge('4')).toEqual({ id: 4, title: 'Disk' });
+		c.snooze('4', { minutes: 120 });
+		c.snooze('4', undefined);
+		expect(alerts['snooze']?.mock.calls).toEqual([
+			[4, 120],
+			[4, 60],
+		]);
+		expect(store.audit.mock.calls.map((x) => x[1])).toEqual([
+			'alert-acknowledged',
+			'alert-snoozed',
+			'alert-snoozed',
+		]);
+		expect(() => c.acknowledge('x')).toThrow('No such alert.');
+		expect(() => c.snooze('0', {})).toThrow('No such alert.');
+		expect(() => c.snooze('4', { minutes: 5 })).toThrow();
+	});
+});

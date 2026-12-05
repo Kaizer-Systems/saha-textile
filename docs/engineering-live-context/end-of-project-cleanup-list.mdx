@@ -248,6 +248,10 @@ own CSS) and the kit pieces in `src/app/kit/`. These are no longer used and stay
   `serviceLogo` helper in `src/app/shared/` (`icons.ts`, `vendor-logo.ts`): screens use the kit's `i.ic` icons and
   `img.logo`, and the frames draw container names as chips without logos.
 - `iconUrl` and `siteIconUrl` stay in use (screen titles of providers whose screens come later).
+- `TailScreen` (`rc-tail-screen`, in `src/app/screens/local-screens.ts`): Run › Live logs is now
+  `FleetLogs` (`screens/fleet-logs.ts`, D2.5); `readLogLine` and `lineLevel` beside it stay in use.
+- `AlertsScreen` (`rc-alerts-screen`, `screens/alerts-screen.ts`): Watch › Alerts is now `FleetAlerts`
+  (`screens/fleet-alerts.ts`, D2.6); `rulesBlock` and `RULE_TROUBLE` in that file stay in use.
 
 ## Decided, so not on this list (2026-11-16)
 

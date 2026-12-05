@@ -370,7 +370,9 @@
 					[rcIc]="r.icon"
 				></i>
 				<span>
-					{{ r.label }}@if (r.path) {
+					@let lp = labelParts(r); {{ lp[0] }}@if (lp[1]) {
+					<b>{{ lp[1] }}</b>
+					}{{ lp[2] }}@if (r.path) {
 					<span class="tm">· {{ r.path }}</span>
 					}
 				</span>
@@ -390,9 +392,15 @@
 				class="grp"
 				style="padding-bottom: 10px; text-transform: none; letter-spacing: 0"
 			>
-				↑↓ to move · ↵ to open · esc to close
+				{{ actionRows().length ? '↑↓ to move · ↵ to run · esc to close · actions that change something always
+				ask for your device check' : '↑↓ to move · ↵ to open · esc to close' }}
 			</div>
 		</div>
 	</div>
+	} @if (restarting(); as name) {
+	<rc-fleet-restart
+		[name]="name"
+		(closed)="restarting.set(null)"
+	/>
 	}
 </ng-template>

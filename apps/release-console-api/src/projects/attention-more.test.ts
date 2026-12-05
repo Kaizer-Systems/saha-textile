@@ -127,6 +127,21 @@ describe('what needs the owner', () => {
 			firing: () => [
 				{ rule: 'disk', title: 'Disk nearly full', detail: '92% used.', firedAt: '2026-11-24T04:05:00.000Z' },
 				{ rule: 'key-expiring', title: 'Key', detail: '', firedAt: '2026-11-24T04:05:00.000Z' },
+				// Snoozed until far ahead: quiet; snoozed until long ago: back.
+				{
+					rule: 'disk',
+					title: 'Snoozed',
+					detail: '',
+					firedAt: '2026-11-24T04:05:00.000Z',
+					snoozedUntil: '2999-01-01T00:00:00Z',
+				},
+				{
+					rule: 'disk',
+					title: 'Woke',
+					detail: 'Again.',
+					firedAt: '2026-11-24T04:05:00.000Z',
+					snoozedUntil: '2000-01-01T00:00:00Z',
+				},
 			],
 		} as unknown as LocalAlerts;
 		const service = new AttentionService(projects, { runs } as unknown as VendorReadsService, alerts, jobs);
@@ -141,6 +156,7 @@ describe('what needs the owner', () => {
 			]),
 		);
 		expect(items.find((i) => i.kind === 'local-alert')?.detail).toBe('92% used. This Mac · since 04:05.');
+		expect(items.filter((i) => i.kind === 'local-alert').map((i) => i.title)).toEqual(['Disk nearly full', 'Woke']);
 		expect(await service.counts()).toEqual([{ projectId: 'acme', name: 'Acme', count: items.length }]);
 		service.forget('acme');
 		expect((await service.forProject('acme')).some((i) => i.kind === 'deploy-token-expiring')).toBe(false);

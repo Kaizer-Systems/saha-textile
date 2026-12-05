@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
 	ALERT_RULES,
 	type Alert,
@@ -192,6 +192,8 @@ interface AlertRow {
 	detail: string;
 	fired_at: string;
 	resolved_at: string | null;
+	acknowledged_at?: string | null;
+	snoozed_until?: string | null;
 }
 
 const toAlert = (r: AlertRow): Alert => ({
@@ -203,6 +205,8 @@ const toAlert = (r: AlertRow): Alert => ({
 	detail: r.detail,
 	firedAt: r.fired_at,
 	resolvedAt: r.resolved_at,
+	acknowledgedAt: r.acknowledged_at ?? null,
+	snoozedUntil: r.snoozed_until ?? null,
 });
 
 /**
@@ -253,6 +257,33 @@ export class LocalAlerts {
 			new Date(now - KEEP_MS).toISOString(),
 		);
 		this.checkedAt = at;
+	}
+
+	/** Someone has seen an open alert (D2.6 Acknowledge): it is listed as seen from now on. */
+	acknowledge(id: number, now = Date.now()): Alert {
+		this.store
+			.db()
+			.prepare(
+				'UPDATE alerts SET acknowledged_at = ? WHERE id = ? AND resolved_at IS NULL AND acknowledged_at IS NULL',
+			)
+			.run(new Date(now).toISOString(), id);
+		return this.one(id);
+	}
+
+	/** Keeps an open alert out of Attention and the badges for a while (D2.6 Snooze 1 h). */
+	snooze(id: number, minutes: number, now = Date.now()): Alert {
+		this.store
+			.db()
+			.prepare('UPDATE alerts SET snoozed_until = ? WHERE id = ? AND resolved_at IS NULL')
+			.run(new Date(now + minutes * 60_000).toISOString(), id);
+		return this.one(id);
+	}
+
+	private one(id: number): Alert {
+		const row = this.store.db().prepare('SELECT * FROM alerts WHERE id = ?').get(id) as unknown as
+			AlertRow | undefined;
+		if (!row) throw new NotFoundException('No such alert.');
+		return toAlert(row);
 	}
 
 	firing(): Alert[] {

@@ -2205,3 +2205,61 @@ test('Fleet: this Mac, its containers and one container open in turn; Restart as
 	}
 	await page.screenshot({ path: info.outputPath('fleet-map.png'), fullPage: true });
 });
+
+test('Live logs merges the streams; an alert is acknowledged; ⌘K restarts a container behind the PIN', async ({
+	page,
+}, info) => {
+	const restarts = await sampleFleet(page);
+	const at = new Date().toISOString();
+	const disk = {
+		id: 1,
+		rule: 'disk',
+		subject: 'start-up disk',
+		level: 'amber',
+		title: 'Start-up disk 88% full',
+		detail: '100 GB free.',
+		firedAt: at,
+		resolvedAt: null,
+		acknowledgedAt: null,
+		snoozedUntil: null,
+	};
+	const acknowledged: string[] = [];
+	await page.route('**/api/local/alerts', (route) =>
+		route.fulfill({ json: { checkedAt: at, rules: [], firing: [disk], recent: [] } }),
+	);
+	await page.route('**/api/local/alerts/1/acknowledge', async (route) => {
+		acknowledged.push(route.request().method());
+		await route.fulfill({ json: { ...disk, acknowledgedAt: at } });
+	});
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+
+	// D2.5 / P6: the merged stream with its level counters.
+	await page.goto(`${repo}/tail`);
+	await expect(page.getByRole('heading', { name: isPhone(page) ? 'Logs' : /^Live logs/ })).toBeVisible();
+	await expect(page.getByText('slow query').first()).toBeVisible();
+	if (!isPhone(page)) await expect(page.getByRole('button', { name: /^WARN \d/ })).toBeVisible();
+
+	// D2.6 / P8: the alert's page and Acknowledge.
+	await page.goto(`${repo}/alerts?tab=firing`);
+	if (isPhone(page)) await page.getByRole('button', { name: /Start-up disk 88% full/ }).click();
+	await expect(page.getByText(/raised · 100 GB free\./)).toBeVisible();
+	await page.getByRole('button', { name: 'Acknowledge' }).click();
+	await expect.poll(() => acknowledged).toEqual(['POST']);
+	await page.screenshot({ path: info.outputPath('fleet-alert.png'), fullPage: true });
+
+	// D2.7: ⌘K's actions (a desktop's keyboard).
+	if (!isPhone(page)) {
+		await page.goto(`${repo}/fleet`);
+		await expect(page.getByRole('heading', { name: /^Fleet/ })).toBeVisible();
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByRole('searchbox', { name: 'Search' }).fill('rest');
+		await expect(page.getByRole('option', { name: /Restart api on this Mac/ })).toBeVisible();
+		await page.getByRole('option', { name: /Restart api on this Mac/ }).click();
+		const dialog = page.getByRole('dialog');
+		await expect(dialog.getByText(/Requests to it fail for a few seconds/)).toBeVisible();
+		await page.keyboard.type(PIN);
+		await dialog.getByRole('button', { name: 'Restart' }).click();
+		await expect.poll(() => restarts).toEqual(['saha-textile-api']);
+	}
+});

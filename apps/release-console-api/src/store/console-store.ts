@@ -29,6 +29,9 @@ const MIGRATIONS = [
 	 CREATE INDEX not_found_minute ON not_found (minute);`,
 	`CREATE TABLE client_builds (minute INTEGER NOT NULL, service TEXT NOT NULL, build TEXT NOT NULL, installed INTEGER NOT NULL, count INTEGER NOT NULL);
 	 CREATE INDEX client_builds_minute ON client_builds (minute);`,
+	// Alerts can be acknowledged and snoozed (Servers Anywhere brief D2.6).
+	`ALTER TABLE alerts ADD COLUMN acknowledged_at TEXT;
+	 ALTER TABLE alerts ADD COLUMN snoozed_until TEXT;`,
 ];
 
 /**

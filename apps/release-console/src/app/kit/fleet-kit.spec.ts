@@ -143,5 +143,8 @@ describe('which screens draw their own title row', () => {
 		expect(drawsOwnTop('fleet', envs, 'production')).toBe(false);
 		expect(drawsOwnTop('services', envs, 'local')).toBe(false);
 		expect(drawsOwnTop('fleet', undefined, 'local')).toBe(true);
+		// Live logs and Alerts read a server too: their own title row everywhere.
+		expect(drawsOwnTop('tail', envs, 'production')).toBe(true);
+		expect(drawsOwnTop('alerts', envs, 'production')).toBe(true);
 	});
 });

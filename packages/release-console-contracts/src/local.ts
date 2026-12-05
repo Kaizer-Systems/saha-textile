@@ -232,8 +232,13 @@ export const alertSchema = z.object({
 	detail: z.string(),
 	firedAt: z.string(),
 	resolvedAt: z.string().nullable(),
+	/** When someone said they have seen it (D2.6 Acknowledge), and until when it stays quiet (Snooze). */
+	acknowledgedAt: z.string().nullable().default(null),
+	snoozedUntil: z.string().nullable().default(null),
 });
 export type Alert = z.infer<typeof alertSchema>;
+/** Snoozing an alert: how long it stays out of Attention and the badges (D2.6 "Snooze 1 h"). */
+export const snoozeAlertSchema = z.object({ minutes: z.number().int().min(15).max(1440).default(60) });
 
 export const alertRuleStateSchema = z.object({
 	rule: alertRuleSchema,

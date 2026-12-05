@@ -131,6 +131,20 @@ describe('local alerts over time', () => {
 		expect(view.rules.find((r) => r.rule === 'container-down')?.state).toBe('ok');
 	});
 
+	it('is acknowledged once and snoozed while open; an ended or unknown alert cannot be', () => {
+		const alerts = new LocalAlerts(store);
+		alerts.evaluate(read({ mac: mac(90) }), 1_000);
+		const id = alerts.firing()[0]?.id as number;
+		expect(alerts.acknowledge(id, 2_000).acknowledgedAt).toBe(new Date(2_000).toISOString());
+		// A second press keeps the first moment.
+		expect(alerts.acknowledge(id, 9_000).acknowledgedAt).toBe(new Date(2_000).toISOString());
+		expect(alerts.snooze(id, 60, 3_000).snoozedUntil).toBe(new Date(3_000 + 3_600_000).toISOString());
+		expect(alerts.view().firing[0]).toMatchObject({ acknowledgedAt: new Date(2_000).toISOString() });
+		alerts.evaluate(read({ mac: mac(50) }), 4_000);
+		expect(alerts.snooze(id, 60, 5_000).snoozedUntil).toBe(new Date(3_000 + 3_600_000).toISOString());
+		expect(() => alerts.acknowledge(999)).toThrow('No such alert.');
+	});
+
 	it('fires the disk alert at once and updates it as the disk fills', () => {
 		const alerts = new LocalAlerts(store);
 		alerts.evaluate(read({ mac: mac(90) }), 1_000);

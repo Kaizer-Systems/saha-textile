@@ -39,16 +39,21 @@ export class AttentionService {
 		const project = this.projects.project(projectId);
 		const local = project.repositories.some((r) => r.environments.some((e) => e.cloudId === null));
 		if (!local) return [];
-		return this.alerts
-			.firing()
-			.filter((a) => a.rule !== 'key-expiring')
-			.map((a) => ({
-				projectId,
-				repositoryId: null,
-				kind: 'local-alert' as const,
-				title: a.title,
-				detail: `${a.detail} This Mac · since ${a.firedAt.slice(11, 16)}.`,
-			}));
+		return (
+			this.alerts
+				.firing()
+				// A snoozed alert stays quiet until its time (D2.6 Snooze 1 h).
+				.filter(
+					(a) => a.rule !== 'key-expiring' && !(a.snoozedUntil && Date.parse(a.snoozedUntil) > Date.now()),
+				)
+				.map((a) => ({
+					projectId,
+					repositoryId: null,
+					kind: 'local-alert' as const,
+					title: a.title,
+					detail: `${a.detail} This Mac · since ${a.firedAt.slice(11, 16)}.`,
+				}))
+		);
 	}
 
 	private async cached(projectId: string): Promise<AttentionItem[]> {

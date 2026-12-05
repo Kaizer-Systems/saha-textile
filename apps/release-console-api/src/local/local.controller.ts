@@ -37,6 +37,8 @@ import {
 	type DockerDisk,
 	containerViewSchema,
 	restartContainerSchema,
+	type Alert,
+	snoozeAlertSchema,
 	stackContainerSchema,
 } from '@saha-textile/release-console-contracts';
 import { z } from 'zod';
@@ -59,6 +61,12 @@ const historyQuery = z.object({
 	minutes: z.coerce.number().int().min(1).max(10080).default(60),
 });
 const containerQuery = z.object({ name: stackContainerSchema });
+/** An alert's number from the address; anything else is no alert. */
+function alertId(raw: string): number {
+	const n = Number(raw);
+	if (!Number.isInteger(n) || n < 1) throw new HelperError('No such alert.', 404);
+	return n;
+}
 const containersHistoryQuery = z.object({
 	names: z.string().regex(/^[a-z0-9_]+(,[a-z0-9_]+){0,5}$/),
 	minutes: z.coerce.number().int().min(1).max(10080).default(60),
@@ -246,6 +254,25 @@ export class LocalController {
 	@Get('alerts')
 	alertsView(): AlertsView {
 		return this.alerts.view();
+	}
+
+	/** D2.6 Acknowledge: quick, no PIN (it changes only the console's own list), and recorded. */
+	@Post('alerts/:id/acknowledge')
+	@HttpCode(200)
+	acknowledge(@Param('id') id: string): Alert {
+		const a = this.alerts.acknowledge(alertId(id));
+		this.store.audit(null, 'alert-acknowledged', `${a.id} · ${a.title}`);
+		return a;
+	}
+
+	/** D2.6 Snooze 1 h: the alert stays out of Attention and the badges until then; recorded. */
+	@Post('alerts/:id/snooze')
+	@HttpCode(200)
+	snooze(@Param('id') id: string, @Body() body: unknown): Alert {
+		const { minutes } = parseBody(snoozeAlertSchema, body ?? {});
+		const a = this.alerts.snooze(alertId(id), minutes);
+		this.store.audit(null, 'alert-snoozed', `${a.id} · ${a.title} · ${minutes} min`);
+		return a;
 	}
 
 	@Get('helper')

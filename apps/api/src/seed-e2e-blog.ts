@@ -22,8 +22,9 @@ import { loadConfig } from './config/app-config';
 import { LanguageStore } from './languages/language-store';
 
 /**
- * BROWSER-TEST DATABASE ONLY: gives `saha_textile_e2e` three live blog posts, so Home's blog section
- * and the blog pages have posts to show.
+ * BROWSER-TEST DATABASE ONLY: gives `saha_textile_e2e` (or the database `E2E_DATABASE` names, which
+ * must end in `_e2e`, as the stack's own rule) three live blog posts, so Home's blog section and the
+ * blog pages have posts to show.
  *
  *   pnpm --filter @saha-textile/api seed:e2e-blog
  *
@@ -34,7 +35,8 @@ import { LanguageStore } from './languages/language-store';
  * Run by `pnpm e2e:stack` after the demo catalogue. Excluded from `nest build`.
  */
 
-const DATABASE = 'saha_textile_e2e';
+const DATABASE = process.env['E2E_DATABASE'] ?? 'saha_textile_e2e';
+if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
 const THEMES = resolve(__dirname, '../../storefront/public/assets/images/data/themes');
 /** The blog role's widths (core seeded-roles), no wider than the picture. */
 const BLOG_WIDTHS = [480, 800, 1200, 1600, 2400];

@@ -257,7 +257,7 @@ export class LeaveRequestsService {
 			offDays.push(
 				...calendar.offDays,
 				...calendar.holidays.map((h) => h.day),
-				...(calendar.closures ?? []).map((c) => c.day),
+				...calendar.closures.map((c) => c.day),
 			);
 			if ((await this.months.get(month))?.lockedAt) lockedMonths.push(month);
 		}

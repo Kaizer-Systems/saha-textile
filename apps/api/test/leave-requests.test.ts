@@ -414,13 +414,7 @@ describe('a leave request (L A)', () => {
 	});
 
 	it('asks for leave on request, and leave without pay, with no balance to stop them', async () => {
-		const { service, attendance } = build();
-		// A month whose calendar lists no closures (an older composition) still skips its holidays.
-		const read = attendance.monthContext.bind(attendance);
-		vi.spyOn(attendance, 'monthContext').mockImplementation(async (month: string) => {
-			const context = await read(month);
-			return { ...context, calendarFor: (e) => ({ ...context.calendarFor(e), closures: undefined }) };
-		});
+		const { service } = build();
 		// Maternity leave counts the holiday and the closure between its days.
 		const ml = await service.askMine(
 			rina,

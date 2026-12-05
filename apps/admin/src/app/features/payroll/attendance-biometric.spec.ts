@@ -163,7 +163,14 @@ async function biometric(options: Options = {}) {
 		[...document.querySelectorAll('.bio-test-modal')].at(-1)?.querySelector(selector) as T | null;
 	const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 	const open = async () => {
-		(fixture.nativeElement.querySelector('#att_bio_open') as HTMLButtonElement).click();
+		const button = fixture.nativeElement.querySelector('#att_bio_open') as HTMLButtonElement;
+		// The button waits for the store and its month to load; on a busy machine that takes more than a few ticks,
+		// and a click on a disabled button opens nothing.
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(button.disabled).toBe(false);
+		});
+		button.click();
 		await settle();
 	};
 	const choose = async (files: File[]) => {

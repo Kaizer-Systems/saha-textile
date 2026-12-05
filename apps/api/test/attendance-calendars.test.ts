@@ -269,7 +269,7 @@ describe('the ranges the calendars read (K A)', () => {
 });
 
 describe('a person’s shift as the calendars name it (K A)', () => {
-	const shift = { start: '10:30', end: '19:30', fullDayHours: 8, graceMinutes: 10 };
+	const shift = { start: '10:30', end: '19:30', fullDayHours: 8, graceMinutes: 10, weeklyOff: [0] };
 	it('names the location’s shift they picked, else its first; their own times have no name', () => {
 		expect(shiftWords({ shiftKey: 'EVE' }, { shifts: SHIFTS }, shift)).toMatchObject({
 			key: 'EVE',

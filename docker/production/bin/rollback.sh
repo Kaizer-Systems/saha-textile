@@ -2,7 +2,8 @@
 # Puts the previous release back by hand: bin/rollback.sh
 #
 # This restores code, not data. Its images are still on disk, so it needs no registry login. A rotation
-# made since then is undone with it (the previous release's passwords come back).
+# made since then is undone with it (the previous release's passwords come back). The server agent follows
+# the release it returns to, as after a deploy (lib.sh, sync_agent): that release's agent, or none.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 CURRENT="$SAHA_TEXTILE_ROOT/current"
@@ -41,3 +42,4 @@ rm -rf "$before"
 ln -sfn "$target" "$CURRENT"
 ln -sfn "$leaving" "$PREVIOUS"
 say 'Rollback finished'
+sync_agent "$target" || warn 'The server agent step stopped early. The rollback is done all the same.'

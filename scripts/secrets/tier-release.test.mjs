@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { githubLogin } from './github-login.mjs';
@@ -111,15 +112,22 @@ test('the images file: four pinned names, comments and blank lines allowed, anyt
  * above it, a stand-in Infisical CLI on PATH answering `export --path /<folder>` from `folders`, and
  * `umask 077`. Returns both runs and the release folder.
  */
-function runBareRelease(dir, folders, extraArgs = []) {
+function runBareRelease(dir, folders, extraArgs = [], extraImages = new Map()) {
 	const repo = join(dir, 'repo');
-	for (const part of ['scripts/secrets', 'docker/infisical', 'docker/production']) {
+	for (const part of [
+		'scripts/secrets',
+		'scripts/server',
+		'docker/infisical',
+		'docker/production',
+		'docker/release-console-agent',
+	]) {
 		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
 	}
 	const exports = join(dir, 'exports');
 	mkdirSync(exports);
 	for (const [folder, values] of Object.entries(folders)) {
 		const entries = [...values].map(([key, value]) => ({ key, value }));
+		mkdirSync(dirname(join(exports, `${folder}.json`)), { recursive: true });
 		writeFileSync(join(exports, `${folder}.json`), JSON.stringify(entries));
 	}
 	const bin = join(dir, 'bin');
@@ -137,7 +145,7 @@ function runBareRelease(dir, folders, extraArgs = []) {
 		{ mode: 0o755 },
 	);
 	const imagesFile = join(dir, 'images.env');
-	writeFileSync(imagesFile, [...images].map(([name, image]) => `${name}=${image}\n`).join(''));
+	writeFileSync(imagesFile, [...images, ...extraImages].map(([name, image]) => `${name}=${image}\n`).join(''));
 	const out = join(dir, 'release');
 	const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STAND_IN_EXPORTS: exports };
 	delete env.NODE_PATH;
@@ -208,6 +216,100 @@ test('a deploy job with --allow-blank ships a server whose provider keys are sti
 			/JWT_ACCESS_SECRET can never be deployed blank\. Only these can: MSG91_AUTH_KEY, SPACES_BUCKET/,
 		);
 	});
+});
+
+const AGENT_KEY = generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+const AGENT_IMAGE = `ghcr.io/x/saha-textile-release-console-agent@sha256:${'e'.repeat(64)}`;
+const agentSettings = () => new Map([['AGENT_CONSOLE_URL', `https://console.${MARK}.test`]]);
+/** /servers/saha-textile-staging: the key and that server's own Access token. */
+const agentKeys = () =>
+	new Map([
+		['AGENT_KEY', AGENT_KEY],
+		['AGENT_ACCESS_CLIENT_ID', `${MARK}id.access`],
+		['AGENT_ACCESS_CLIENT_SECRET', `${MARK}secret`],
+	]);
+
+test('the images file may name the server agent too; its image is optional', () => {
+	const parsed = parseImagesFile(
+		[...images, ['AGENT_IMAGE', AGENT_IMAGE]].map(([name, image]) => `${name}=${image}`).join('\n'),
+	);
+	assert.equal(parsed.get('AGENT_IMAGE'), AGENT_IMAGE);
+	assert.throws(() => parseImagesFile('AGENT_IMAGE=a\nAGENT_IMAGE=b'), /AGENT_IMAGE is given twice/);
+});
+
+test("a deploy job finds the server's AGENT_KEY: the release carries agent/ (0600 settings) and the check passes", () => {
+	withDir((dir) => {
+		const folders = {
+			...project('staging'),
+			'servers/saha-textile-staging': agentKeys(),
+			'release-console-agent': agentSettings(),
+		};
+		const { write, check, out } = runBareRelease(dir, folders, [], new Map([['AGENT_IMAGE', AGENT_IMAGE]]));
+		assert.equal(write.status, 0, `${write.stdout}${write.stderr}`);
+		assert.equal(write.stderr, '');
+		assert.match(write.stdout, /Server agent: in this release for saha-textile-staging/);
+		assert.equal(statSync(join(out, 'agent/env/agent.env')).mode & 0o777, 0o600);
+		assert.equal(statSync(join(out, 'agent/env')).mode & 0o777, 0o700);
+		assert.equal(statSync(join(out, 'agent')).mode & 0o777, 0o700);
+		assert.equal(
+			readFileSync(join(out, 'agent/compose.yaml'), 'utf8'),
+			readFileSync(join(ROOT, 'docker/release-console-agent/compose.yaml'), 'utf8'),
+		);
+		const agentEnv = parseEnvText(readFileSync(join(out, 'agent/env/agent.env'), 'utf8'));
+		assert.equal(agentEnv.get('AGENT_KEY'), AGENT_KEY);
+		assert.equal(agentEnv.get('CF_ACCESS_CLIENT_ID'), `${MARK}id.access`);
+		assert.equal(agentEnv.get('CONSOLE_URL'), `https://console.${MARK}.test`);
+		assert.equal(agentEnv.get('AGENT_SERVER'), 'saha-textile-staging');
+		assert.equal(agentEnv.get('AGENT_ENVIRONMENT'), 'staging');
+		assert.equal(parseEnvText(readFileSync(join(out, 'release.env'), 'utf8')).get('AGENT_IMAGE'), AGENT_IMAGE);
+		assert.equal(check?.status, 0, `${check?.stdout}${check?.stderr}`);
+		assert.match(check?.stdout ?? '', /Server agent: in this release/);
+		assert.equal(check?.stderr, '');
+		for (const run of [write, check]) assert.ok(!`${run?.stdout}${run?.stderr}`.includes(AGENT_KEY));
+	});
+});
+
+test('without AGENT_KEY the release is what it was: no agent/, no AGENT_IMAGE, nothing on standard error', () => {
+	for (const keys of [undefined, new Map([['AGENT_KEY', '']])]) {
+		withDir((dir) => {
+			const folders = {
+				...project('staging'),
+				...(keys ? { 'servers/saha-textile-staging': keys } : {}),
+				'release-console-agent': agentSettings(),
+			};
+			const { write, check, out } = runBareRelease(dir, folders, [], new Map([['AGENT_IMAGE', AGENT_IMAGE]]));
+			assert.equal(write.status, 0, `${write.stdout}${write.stderr}`);
+			assert.equal(write.stderr, '');
+			assert.match(write.stdout, /Server agent: no AGENT_KEY in \/servers\/saha-textile-staging/);
+			assert.ok(!existsSync(join(out, 'agent')));
+			assert.ok(!readFileSync(join(out, 'release.env'), 'utf8').includes('AGENT_IMAGE'));
+			assert.equal(check?.status, 0, `${check?.stdout}${check?.stderr}`);
+			assert.doesNotMatch(`${check?.stdout}${check?.stderr}`, /agent/i);
+		});
+	}
+});
+
+test('a key whose image or console address is missing leaves the agent out, warns on standard error, and still writes the release', () => {
+	const cases = [
+		[new Map(), agentSettings(), /no AGENT_IMAGE/],
+		[new Map([['AGENT_IMAGE', AGENT_IMAGE]]), new Map(), /\/release-console-agent\/AGENT_CONSOLE_URL is blank/],
+	];
+	for (const [extraImages, settings, message] of cases) {
+		withDir((dir) => {
+			const folders = {
+				...project('staging'),
+				'servers/saha-textile-staging': agentKeys(),
+				'release-console-agent': settings,
+			};
+			const { write, check, out } = runBareRelease(dir, folders, [], extraImages);
+			assert.equal(write.status, 0, `${write.stdout}${write.stderr}`);
+			assert.match(write.stderr, /^WARNING: The server agent is left out of this release: /);
+			assert.match(write.stderr, message);
+			assert.ok(!`${write.stdout}${write.stderr}`.includes(AGENT_KEY));
+			assert.ok(!existsSync(join(out, 'agent')));
+			assert.equal(check?.status, 0, `${check?.stdout}${check?.stderr}`);
+		});
+	}
 });
 
 test('--allow-blank names: only required names tagged may-deploy-blank, each once, never echoing a bad one', () => {

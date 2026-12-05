@@ -44,3 +44,13 @@ test('finds the four images by tree and pins them by digest', () => {
 test('one missing image means not found', () => {
 	assert.match(find(['api', 'storefront', 'admin']), /^found=false$/m);
 });
+
+test("the server agent's image is written when it is there, and never decides found", () => {
+	const all = find(['api', 'storefront', 'admin', 'ops', 'release-console-agent']);
+	assert.match(all, /^agent=ghcr\.io\/kaizer-systems\/saha-textile-release-console-agent@sha256:a{64}$/m);
+	assert.match(all, /^found=true$/m);
+	const without = find(['api', 'storefront', 'admin', 'ops']);
+	assert.doesNotMatch(without, /^agent=/m);
+	assert.match(without, /^found=true$/m);
+	assert.match(find(['release-console-agent']), /^found=false$/m);
+});

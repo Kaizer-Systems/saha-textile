@@ -47,9 +47,60 @@ console reads the file again whenever it changes; no restart is needed.
 | `CONSOLE_RUNNER_PORT` | `4419`                               | Mac helper port                         |
 | `CONSOLE_IMAGE`       | `saha-textile-release-console:local` | Image to run, for example a GHCR digest |
 
-## On a server
+## On its own server
 
-The same image runs on a server, alone or beside the shop. There it sits behind Cloudflare Access
-and the console's PIN or password, never on a public address, and the server agent takes the Mac
-helper's place. Its key file is written at deploy time by the deploy job's own read-only Infisical
-identity, so no extra identity is needed.
+Servers Anywhere brief C1. The files are ready and nothing uses them yet: the server, its volume, the
+tunnel and the Access application are made by the owner first. `server.compose.yaml` runs the same
+image in server mode, with no published port. A Cloudflare tunnel is the only way in, and Cloudflare Access
+sits in front of it. The console's PIN or password still guards every change. Each server's agent takes
+the Mac helper's place (`docker/release-console-agent`).
+
+| Part                                                       | What it is                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Console container `saha-textile-release-console`           | `CONSOLE_MODE=server`, listening on the container's own addresses (`CONSOLE_HOST=0.0.0.0`) with no port published; read-only file system, no capabilities, no new privileges                                                                  |
+| Tunnel container `saha-textile-release-console-tunnel`     | `cloudflare/cloudflared:2026.11.1` (pinned), `tunnel run --token-file`: dials out to Cloudflare; its public hostname sends to `http://console:4400`. It joins only the console's network                                                      |
+| Database volume `saha_textile_release_console_server_data` | Bound to `CONSOLE_DATA_PATH` (default `/mnt/saha_textile_release_console_data/console`) on a DigitalOcean volume of its own, with a daily snapshot, so the droplet can be rebuilt and the console's database, audit trail and history survive |
+
+### Size
+
+| Droplet    | Settings                                                   | Notes                                                                                                                                 |
+| ---------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| $6 (1 GB)  | the defaults: `CONSOLE_MEMORY=512m`, `CONSOLE_HEAP_MB=384` | Enough for the screens and the agents' frames. Coverage reads up to three CI runs of about 130 MB each and can run out of memory here |
+| $12 (2 GB) | `CONSOLE_MEMORY=1g`, `CONSOLE_HEAP_MB=768`                 | As on this Mac; Coverage works in full                                                                                                |
+
+### Files in `env/` on that server (never in git)
+
+| File           | Holds                                                                                                                                                                                                                  | Mode                                                                          |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `server.env`   | `CONSOLE_ORIGIN` (the console's https address), `CONSOLE_INFISICAL_CLIENT_ID`, `CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV`, `CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD` | root, `0600`. Compose reads it and hands the names to the console as settings |
+| `tunnel-token` | The tunnel's token, one line                                                                                                                                                                                           | owned by `65532` (cloudflared's own user), `0400`                             |
+
+- **Keys.** There is no `console.env` on that server. The console signs in to Infisical as its own
+  machine identity (the client ID and secret above) and reads its keys from the project and environment
+  that `CONSOLE_INFISICAL_PROJECT_ID` and `CONSOLE_INFISICAL_ENV` name. Give that identity read access
+  to the console's keys and nothing else.
+- **Access.** `CONSOLE_ACCESS_TEAM` (the Zero Trust team name) and `CONSOLE_ACCESS_AUD` (the Access
+  application's audience tag) let the console check every request's Access token itself, so a request that
+  did not come through Access is refused even inside the server.
+- **Agents.** Each server's agent sends to the console's https address through Access, with that
+  server's own service token. A deploy writes both into the agent's settings once the server has an
+  `AGENT_KEY`: the address from the project's `/release-console-agent/AGENT_CONSOLE_URL`, the key and
+  token from `/servers/<server>` (docker/infisical/README.md).
+- **What `docker inspect` shows.** `server.env` becomes the container's environment, so anyone with root
+  or Docker on that server can read the identity's secret with `docker inspect`. Keep both to the owner.
+  The tunnel's token stays in its file.
+
+### Start it
+
+```
+# once: the volume mounted at /mnt/saha_textile_release_console_data, then
+install -d -o 1000 -g 1000 -m 0700 /mnt/saha_textile_release_console_data/console
+install -d -m 0700 /opt/saha-textile-release-console/env
+# server.compose.yaml in /opt/saha-textile-release-console, env/server.env and env/tunnel-token as above, then
+CONSOLE_IMAGE=ghcr.io/<owner>/saha-textile-release-console@sha256:… \
+  docker compose -f server.compose.yaml up --detach --wait
+```
+
+The console runs as `node` (uid 1000), so its data folder belongs to that user. Nothing publishes the
+console image yet: `publish-images.yml` builds the shop's four images and the server agent. The
+console's image, a deploy job for it and its server's first boot come with C1's go-ahead.

@@ -22,6 +22,7 @@ Each deploy unpacks into `/opt/saha-textile/releases/<id>/`:
 | `required-secrets.txt` | This folder                                                 |
 | `release.env`          | The deploy job: image digests, hostnames, public client IDs |
 | `secrets/`             | The deploy job, from the GitHub Environment                 |
+| `agent/`               | Only with a server agent key: see "The server agent" below  |
 
 A release keeps its own secrets and public config, so a rollback returns to the settings it ran
 with. The newest three releases and their images stay on disk.
@@ -135,6 +136,31 @@ over SSH, never from a workflow:
 docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | head -n 1)" \
 	node dist/create-first-admin.js --email <address>
 ```
+
+## The server agent
+
+The Release Console's server agent (Servers Anywhere brief D1, owner decision E2 A) rides along with a
+deploy once the console has linked the server: the environment's Infisical project then holds
+`/servers/saha-textile-<environment>/AGENT_KEY`. The release step (`scripts/secrets/agent.mjs`) adds:
+
+| Path                  | Holds                                                                                                                                                                                                                                                                                                      |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent/compose.yaml`  | The agent's Compose part, `docker/release-console-agent/compose.yaml`, copied as it is                                                                                                                                                                                                                     |
+| `agent/env/agent.env` | `CONSOLE_URL`, `AGENT_SERVER`, `AGENT_ENVIRONMENT`, `AGENT_KEY`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`: the key and that server's own Access service token from `/servers/<server>`, the console's address from `/release-console-agent`. Written `0600`, where the Compose part mounts it from |
+| `AGENT_IMAGE`         | In `release.env`: the agent's image from GHCR, pinned by digest (`publish-images.yml` builds it with the others)                                                                                                                                                                                           |
+
+- **After the release is live**, `deploy.sh` starts or updates the agent from `agent/` as the Compose
+  project `saha-textile-release-console-agent`: the image from disk when it is there, else pulled by
+  digest; `DOCKER_GID` read from `/var/run/docker.sock`; `agent.env` handed to that group (`0640`), the
+  only group the agent's `node` user joins. `rollback.sh` does the same for the release it returns to.
+- **A release without `agent/`** (no key, or the key was revoked) stops and removes an agent still
+  running. A rollback to a release older than a new key brings back that release's agent with its old
+  key: the console refuses its frames until the next deploy.
+- **It never fails a deploy or a rollback.** Anything wrong with the agent is one `WARNING:` line that
+  names settings only, and the release stays live. `--check-only` checks `agent/` the same way: one
+  `WARNING:` line, never a refusal. A key whose image or console address is missing leaves `agent/` out
+  of the release, with a `WARNING:` line in the deploy job.
+- Never on this computer: a release with `DEPLOY_ENV=local` leaves the agent alone.
 
 ## A new server
 

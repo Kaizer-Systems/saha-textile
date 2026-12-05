@@ -28,6 +28,7 @@ import { stackAddresses, stackApiSettings, writeStackEnv } from './stack.mjs';
 import { checkAllowBlankNames, parseImagesFile, parseReleaseArgs, writeTierRelease } from './tier-release.mjs';
 import { formatRotation, parseRotateArgs, planRotation } from './rotate.mjs';
 import { readIfPresent } from './files.mjs';
+import { AGENT_SETTINGS_FOLDER, agentKeyFolder, agentServerName } from './agent.mjs';
 
 /** Notes from the Infisical CLI, said once at the end (for one, that it answered from its own copy). */
 const notes = new Set();
@@ -129,9 +130,38 @@ function setupLocalCommand(args = []) {
 }
 
 /**
+ * One folder that may not exist, or null when it cannot be read: a missing folder is the usual case
+ * for the server agent's (no agent enrolled yet), and the agent never stops a release.
+ * @param {import('./inventory.mjs').Project} project
+ * @param {string} folder
+ */
+function readOptionalFolder(project, folder) {
+	try {
+		return exportFolder({ projectId: project.projectId, environment: project.environment, folder, notes });
+	} catch (error) {
+		if (error instanceof SecretsError) return null;
+		throw error;
+	}
+}
+
+/**
+ * The server agent's two folders for one server project: its key, and (only when there is a key) the
+ * settings every agent of the project shares.
+ * @param {import('./inventory.mjs').Project} project
+ * @param {string} tier
+ */
+function agentFolders(project, tier) {
+	const server = agentServerName(tier);
+	const keys = readOptionalFolder(project, agentKeyFolder(server));
+	const hasKey = (keys?.get('AGENT_KEY') ?? '').trim() !== '';
+	return { server, keys, settings: hasKey ? readOptionalFolder(project, AGENT_SETTINGS_FOLDER) : null };
+}
+
+/**
  * `pnpm secrets:release -- <staging|production> --images <file> --out <empty folder>` (plan step 8):
  * the deploy job's release folder, read with the job's deploy identity (INFISICAL_TOKEN).
  * `--allow-blank NAME` (repeatable) lets the deploy go ahead with that required name blank.
+ * The server agent rides along when the project holds /servers/<server>/AGENT_KEY (agent.mjs).
  * @param {string[]} args
  */
 function release(args) {
@@ -153,10 +183,14 @@ function release(args) {
 		source: `${project.name} (${project.environment})`,
 		allowBlank,
 		rotation: { rotate, restartDatabase },
+		agent: agentFolders(project, /** @type {string} */ (tier)),
 	});
+	// The deploy job keeps standard output to itself; a key whose agent was left out is said on standard error.
+	if (result.agent?.warning) console.error(`WARNING: ${result.agent.warning}`);
 	console.log(
 		[
 			`Release folder written for ${tier}. Next: bin/deploy.sh --check-only <folder>.`,
+			...(result.agent ? [`  ${result.agent.line}`] : []),
 			...(rotate
 				? [
 						`  Rotation allowed${restartDatabase ? ', with a database restart' : ''} (recorded in rotation.txt).`,

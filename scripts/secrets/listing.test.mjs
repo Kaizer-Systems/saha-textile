@@ -38,9 +38,13 @@ test('the screen lists every tier with its four shop folders, plus the other fol
 	assert.equal(dev.project, 'saha-textile-local');
 	assert.deepEqual(dev.folders.slice(0, 4), ['api', 'backup', 'infrastructure', 'deployment']);
 	assert.ok(dev.folders.includes('release-console') && dev.folders.includes('github-actions'));
-	// A development server's project holds only the shop's four folders, like staging and production.
+	// A server's project holds the shop's four folders and the address its server agents send to, like
+	// staging and production (each agent's own key folder, /servers/<server>, is per server and not listed).
+	const server = ['api', 'backup', 'infrastructure', 'deployment', 'release-console-agent'];
 	assert.equal(plan[1].project, 'saha-textile-development');
-	assert.deepEqual(plan[1].folders, ['api', 'backup', 'infrastructure', 'deployment']);
-	assert.deepEqual(plan[3].folders, ['api', 'backup', 'infrastructure', 'deployment']);
+	assert.deepEqual(plan[1].folders, server);
+	assert.deepEqual(plan[2].folders, server);
+	assert.deepEqual(plan[3].folders, server);
+	assert.ok(!dev.folders.includes('release-console-agent'), 'this computer runs no server agent');
 	assert.equal(plan[3].environment, 'prod');
 });

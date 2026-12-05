@@ -7,10 +7,14 @@
 #   check inputs → the data services' own secrets (same as before, the first copy, or a rotation
 #   asked for) → back up (production) → pull by digest → data services → rotation → database and search
 #   keys → release steps (roles, indexes, migrations, search; all before the switch) → the
-#   release's certificates → apps → health and config checks
+#   release's certificates → apps → health and config checks → live → the server agent
 #
 # Any failure after the apps change puts the previous release back, with the server's own
 # certificates if the release replaced them, and exits 1.
+#
+# The Release Console's server agent comes last, once the release is live (lib.sh, sync_agent): started or
+# updated when the release carries agent/, stopped when it does not. It never fails a deploy: a problem is
+# a WARNING line, and --check-only checks the agent folder the same way.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 CHECK_ONLY=0
@@ -234,6 +238,7 @@ check_release() {
 	check_payment_host
 	check_addresses
 	check_release_certs
+	check_agent "$RELEASE"
 }
 
 # Required names this server deploy was told to leave blank: allowed-blank.txt, written by the
@@ -447,7 +452,7 @@ prune_releases() {
 	local kept=0 release image value in_use=' ' live
 	for live in "$CURRENT" "$PREVIOUS"; do
 		[[ -L "$live" ]] || continue
-		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE; do
+		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE; do
 			in_use+="$(release_value "$(readlink "$live")" "$image") "
 		done
 	done
@@ -455,7 +460,7 @@ prune_releases() {
 		kept=$((kept + 1))
 		[[ "$kept" -le "$KEEP_RELEASES" ]] && continue
 		[[ "$release" -ef "$CURRENT" || "$release" -ef "$PREVIOUS" ]] && continue
-		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE; do
+		for image in API_IMAGE STOREFRONT_IMAGE ADMIN_IMAGE OPS_IMAGE AGENT_IMAGE; do
 			value="$(release_value "$release" "$image")"
 			[[ -z "$value" || "$in_use" == *" $value "* ]] && continue
 			docker image rm "$value" >/dev/null 2>&1 || true
@@ -529,3 +534,5 @@ if [[ -L "$CURRENT" ]]; then ln -sfn "$(readlink "$CURRENT")" "$PREVIOUS"; fi
 ln -sfn "$RELEASE" "$CURRENT"
 prune_releases
 say 'Release is live'
+# After the switch, so the agent never holds a deploy back; sync_agent answers 0 whatever happens.
+sync_agent "$RELEASE" || warn 'The server agent step stopped early. The release is live all the same.'

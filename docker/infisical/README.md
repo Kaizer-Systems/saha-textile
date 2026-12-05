@@ -182,6 +182,31 @@ for local env and which are not needed at all for dev server kind of deployment.
   subject `repo:Kaizer-Systems/saha-textile:environment:development`, Viewer on
   `saha-textile-development` only; it takes the Infisical Free plan's last identity (5 of 5).
 
+### Changes on 2026-12-06: the Release Console's server agent (owner to apply when linking a server)
+
+Servers Anywhere brief D1, owner decision E2 A: every deploy brings the server agent and starts it
+whenever the server's `AGENT_KEY` is in Infisical. Nothing changes for a project without one.
+
+| Where (in that server's project: development, staging or production) | Names                                                  | Filled by                                                                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `/servers/saha-textile-<environment>` (one folder per server)        | `AGENT_KEY`                                            | The console, when it links the server: the Ed25519 key (PKCS#8, base64)                                                            |
+|                                                                      | `AGENT_ACCESS_CLIENT_ID`, `AGENT_ACCESS_CLIENT_SECRET` | That server's own Cloudflare Access service token, revocable alone. Both, or neither when no Access stands in front of the console |
+| `/release-console-agent` (one per project, every server shares it)   | `AGENT_CONSOLE_URL`                                    | The owner: the console's https address, as the agents reach it through Access                                                      |
+
+- The server's name follows `pnpm server:create` and the console's droplet jobs: one server per
+  environment, `saha-textile-<environment>` (`agentServerName` in `scripts/secrets/agent.mjs`, the one
+  place a deploy names it).
+- `pnpm secrets:release` reads `/servers/<server>` after the four shop folders, and
+  `/release-console-agent` only when `AGENT_KEY` is filled. A missing folder means no agent. The deploy
+  identity is Viewer on its project, so it already reads both.
+- With a filled key, the release gets `agent/compose.yaml`, `agent/env/agent.env` (`0600`) and
+  `AGENT_IMAGE` in `release.env` (docker/production/README.md, "The server agent"). A key whose image,
+  console address or Access pair is missing or wrong leaves the agent out with one `WARNING:` line on
+  standard error that names the setting; the deploy goes ahead.
+- `/release-console-agent` is in `variable-names.json` (`otherFolders`, read by `scripts/secrets`), so
+  `pnpm secrets:status` and the console's Secrets screen show it for the three server projects. The
+  per-server folders are not listed there: each server has its own.
+
 ## Filling values
 
 - `/api`: supported API settings. Optional providers, fallbacks and features can remain unset.

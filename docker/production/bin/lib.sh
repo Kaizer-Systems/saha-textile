@@ -288,3 +288,143 @@ mongosh --quiet --username "$root" --password "$(cat /run/secrets/mongo-root-pas
 rm -f /tmp/prepare.js
 SCRIPT
 }
+
+# ---- The Release Console's server agent ------------------------------------------------------
+# Servers Anywhere brief D1, owner decision E2 A: a release carries agent/ (compose.yaml, the agent's Compose
+# part as it is, and env/agent.env, which it mounts) and AGENT_IMAGE only when Infisical holds the server's
+# /servers/<server>/AGENT_KEY (scripts/secrets/agent.mjs).
+# Once a release is live (deploy.sh) or back (rollback.sh) the agent follows it: started or updated from its
+# agent/, or, when it has none, an agent still running is stopped and removed (its key may have been
+# revoked). Nothing here ever fails a deploy or a rollback: a problem is one WARNING line on standard error
+# that names settings only, and the shop stays live. Never on this computer (DEPLOY_ENV=local).
+
+# Beside the stack's own project: saha-textile → saha-textile-release-console-agent.
+AGENT_PROJECT="${COMPOSE_PROJECT}-release-console-agent"
+AGENT_SOCKET="${AGENT_SOCKET:-/var/run/docker.sock}"
+# The six settings of agent/env/agent.env, each exactly once; the last two may be empty (no Access in front).
+AGENT_SETTINGS='CONSOLE_URL AGENT_SERVER AGENT_ENVIRONMENT AGENT_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET'
+
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+
+# Runs a command for at most AGENT_TIMEOUT seconds (300) where `timeout` exists, so a stuck pull never
+# holds a finished deploy.
+bounded() {
+	if command -v timeout >/dev/null 2>&1; then timeout "${AGENT_TIMEOUT:-300}" "$@"; else "$@"; fi
+}
+
+agent_value() { sed -n "s/^$2=//p" "$1" | tail -n 1; }
+
+# What is wrong with <release>/agent, in words that name settings only; nothing when it is usable.
+agent_problem() {
+	local release="$1" file="$1/agent/env/agent.env" deploy_env name
+	deploy_env="$(release_value "$release" DEPLOY_ENV)"
+	if [[ "$deploy_env" == local ]]; then
+		printf 'an agent is for a server, not a release on this computer'
+		return 0
+	fi
+	if [[ ! -f "$file" || ! -s "$file" ]]; then
+		printf 'agent/env/agent.env is missing or empty'
+		return 0
+	fi
+	if [[ -n "$(find "$file" -prune -perm -004)" ]]; then
+		printf 'agent/env/agent.env may be read by everyone'
+		return 0
+	fi
+	if [[ ! -s "$release/agent/compose.yaml" ]]; then
+		printf 'agent/compose.yaml is missing or empty'
+		return 0
+	fi
+	if [[ ! "$(release_value "$release" AGENT_IMAGE)" =~ @sha256:[0-9a-f]{64}$ ]]; then
+		printf 'AGENT_IMAGE in release.env is not pinned by digest'
+		return 0
+	fi
+	if grep -vqE "^(#.*|(${AGENT_SETTINGS// /|})=.*)?$" "$file"; then
+		printf 'agent/env/agent.env holds a line that is not one of its six settings'
+		return 0
+	fi
+	for name in $AGENT_SETTINGS; do
+		if [[ "$(grep -c "^$name=" "$file")" != 1 ]]; then
+			printf 'agent/env/agent.env must hold %s once' "$name"
+			return 0
+		fi
+	done
+	for name in CONSOLE_URL AGENT_SERVER AGENT_ENVIRONMENT AGENT_KEY; do
+		if [[ -z "$(agent_value "$file" "$name")" ]]; then
+			printf '%s has no value in agent/env/agent.env' "$name"
+			return 0
+		fi
+	done
+	if [[ "$(agent_value "$file" CONSOLE_URL)" != https://* ]]; then
+		printf 'CONSOLE_URL in agent/env/agent.env must start with https://'
+	elif [[ "$(agent_value "$file" AGENT_ENVIRONMENT)" != "$deploy_env" ]]; then
+		printf 'AGENT_ENVIRONMENT in agent/env/agent.env must be DEPLOY_ENV from release.env'
+	elif [[ ! "$(agent_value "$file" AGENT_SERVER)" =~ ^[a-z0-9][a-z0-9._-]{0,62}$ ]]; then
+		printf 'AGENT_SERVER in agent/env/agent.env is not a server name the console takes'
+	elif [[ -n "$(agent_value "$file" CF_ACCESS_CLIENT_ID)" && -z "$(agent_value "$file" CF_ACCESS_CLIENT_SECRET)" ]] ||
+		[[ -z "$(agent_value "$file" CF_ACCESS_CLIENT_ID)" && -n "$(agent_value "$file" CF_ACCESS_CLIENT_SECRET)" ]]; then
+		printf 'CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in agent/env/agent.env go together'
+	fi
+}
+
+# The release checks (deploy.sh, --check-only too): a release's agent folder, when it has one. A problem is
+# a warning, never a refusal: the release goes ahead and the agent is left out.
+check_agent() {
+	local release="$1" problem
+	[[ -e "$release/agent" ]] || return 0
+	problem="$(agent_problem "$release")"
+	if [[ -n "$problem" ]]; then
+		warn "The server agent in this release cannot be started: $problem. The release goes ahead without it."
+	else
+		say 'Server agent: in this release'
+	fi
+}
+
+# Stops and removes the agent's container, if one runs. Its empty disk-probe volume stays.
+stop_agent() {
+	local containers
+	containers="$(docker ps --all --quiet --filter "label=com.docker.compose.project=$AGENT_PROJECT")" || return 1
+	[[ -n "$containers" ]] || return 0
+	# shellcheck disable=SC2086 # one container id per word
+	docker rm --force $containers >/dev/null 2>&1 || return 1
+	docker network rm "${AGENT_PROJECT}_default" >/dev/null 2>&1 || true
+	say 'Server agent: none in this release, so the one running was stopped and removed'
+}
+
+# Starts or updates the agent from <release>/agent, its Compose part run from that folder (so it mounts
+# env/agent.env there): its image by digest (from disk when it is there, so a rollback needs no registry
+# sign-in), DOCKER_GID read from the socket. The agent runs as `node` in that group only, so its settings file
+# becomes that group's to read (0640); the release folders (0700) keep everyone else out. Compose's own
+# output stays off the log.
+start_agent() {
+	local release="$1" folder="$1/agent" gid image
+	gid="$(stat -c %g "$AGENT_SOCKET" 2>/dev/null || stat -f %g "$AGENT_SOCKET" 2>/dev/null)" || return 1
+	[[ "$gid" =~ ^[0-9]+$ ]] || return 1
+	image="$(release_value "$release" AGENT_IMAGE)"
+	chgrp "$gid" "$folder/env/agent.env" || return 1
+	chmod 0640 "$folder/env/agent.env" || return 1
+	if ! docker image inspect "$image" >/dev/null 2>&1; then
+		bounded docker pull --quiet "$image" >/dev/null 2>&1 || return 1
+	fi
+	bounded env AGENT_IMAGE="$image" DOCKER_GID="$gid" docker compose \
+		--project-name "$AGENT_PROJECT" --project-directory "$folder" --file "$folder/compose.yaml" \
+		up --detach --no-build --pull never --remove-orphans --wait --wait-timeout 60 >/dev/null 2>&1
+}
+
+# The agent follows <release>, once it is live. Always answers 0.
+sync_agent() {
+	local release="$1" problem
+	[[ "$(release_value "$release" DEPLOY_ENV)" != local ]] || return 0
+	if [[ ! -e "$release/agent" ]]; then
+		stop_agent || warn 'The server agent still running could not be stopped: stop it over SSH. The release is live all the same.'
+		return 0
+	fi
+	problem="$(agent_problem "$release")"
+	if [[ -n "$problem" ]]; then
+		warn "The server agent was not started: $problem. The release is live all the same."
+	elif start_agent "$release"; then
+		say 'Server agent started or updated'
+	else
+		warn 'The server agent did not start: read its log over SSH. The release is live all the same.'
+	fi
+	return 0
+}

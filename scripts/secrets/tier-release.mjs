@@ -19,21 +19,30 @@
  * 2026-11-23, Release Path brief); `--restart-database` (only with it) also restarts MongoDB for a new
  * keyfile. Both are written to rotation.txt, which deploy.sh reads; without them a release whose
  * data-service secrets differ from the server's is refused before anything changes.
+ *
+ * The Release Console's server agent (agent.mjs) rides along only when the project holds AGENT_KEY in
+ * /servers/<server>: the release then gets `agent/` and AGENT_IMAGE (optional in the images file). Without
+ * the key nothing here changes.
  */
-import { cpSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
+import { AGENT_ENV_FILE, AGENT_IMAGE, buildAgentPart } from './agent.mjs';
 import { ROOT, SERVER_TIERS, SecretsError } from './inventory.mjs';
 import { IMAGE_NAMES } from './release.mjs';
 import { buildRelease, writeFiles } from './render.mjs';
+
+/** The agent's Compose part, copied into a release that carries the agent. */
+export const AGENT_COMPOSE_SOURCE = 'docker/release-console-agent/compose.yaml';
 
 /** Where a droplet keeps its releases (docker/production/README.md). */
 export const DROPLET_ROOT = '/opt/saha-textile';
 
 /**
  * Reads the deploy job's images file: one `NAME=<image>@sha256:<digest>` line per image, blank lines
- * and `#` comments allowed. Needs no installed package, because the deploy job runs this in a bare
- * checkout. Image references are not secrets, but messages still name the line, not its value.
+ * and `#` comments allowed; AGENT_IMAGE (the server agent's) may be there or not. Needs no installed
+ * package, because the deploy job runs this in a bare checkout. Image references are not secrets, but
+ * messages still name the line, not its value.
  * @param {string} text
  * @returns {Map<string, string>}
  */
@@ -45,8 +54,10 @@ export function parseImagesFile(text) {
 		const match = /^([A-Z_]+)=(\S+)$/.exec(line);
 		if (!match) throw new SecretsError(`Images file line ${index + 1} is not NAME=<image>@sha256:<digest>.`);
 		const [, name, image] = match;
-		if (!IMAGE_NAMES.includes(name)) {
-			throw new SecretsError(`Images file line ${index + 1}: ${name} is not one of ${IMAGE_NAMES.join(', ')}.`);
+		if (!IMAGE_NAMES.includes(name) && name !== AGENT_IMAGE) {
+			throw new SecretsError(
+				`Images file line ${index + 1}: ${name} is not one of ${[...IMAGE_NAMES, AGENT_IMAGE].join(', ')}.`,
+			);
 		}
 		if (images.has(name)) throw new SecretsError(`Images file: ${name} is given twice.`);
 		images.set(name, image);
@@ -127,7 +138,10 @@ export function tierReleaseSettings(tier, images) {
  * @param {string} options.source
  * @param {Set<string>} [options.allowBlank]   required names this deploy may leave blank (`--allow-blank`)
  * @param {{ rotate: boolean, restartDatabase: boolean }} [options.rotation]   `--rotate`, `--restart-database`
- * @returns {{ dir: string, notes: string[], deployedBlank: string[] }}
+ * @param {{ server: string, keys: Map<string, string> | null, settings: Map<string, string> | null }} [options.agent]
+ *   the server agent's Infisical folders (/servers/<server> and /release-console-agent; null when unreadable).
+ *   Left out, the release carries no agent and says nothing of it.
+ * @returns {{ dir: string, notes: string[], deployedBlank: string[], agent: { included: boolean, line: string, warning: string | null } | null }}
  */
 export function writeTierRelease({
 	out,
@@ -138,13 +152,27 @@ export function writeTierRelease({
 	source,
 	allowBlank = new Set(),
 	rotation = { rotate: false, restartDatabase: false },
+	agent,
 }) {
 	if (existsSync(out) && readdirSync(out).length > 0) {
 		throw new SecretsError('The output folder must be empty: a release folder is written once.');
 	}
 	const release = tierReleaseSettings(tier, images);
+	const agentPart = agent
+		? buildAgentPart({
+				tier,
+				server: agent.server,
+				keys: agent.keys,
+				settings: agent.settings,
+				image: images.get(AGENT_IMAGE),
+				compose: () => readFileSync(join(ROOT, AGENT_COMPOSE_SOURCE), 'utf8'),
+				source,
+			})
+		: null;
+	if (agentPart?.image) release.set(AGENT_IMAGE, agentPart.image);
 	const { files, notes, deployedBlank } = buildRelease(folders, { tier, inventory, source, release, allowBlank });
 	writeFiles(out, files);
+	if (agentPart && agentPart.files.size > 0) writeAgentFiles(out, agentPart.files);
 	const production = join(ROOT, 'docker/production');
 	for (const part of ['compose.yaml', 'nginx', 'required-secrets.txt', 'bin']) {
 		cpSync(join(production, part), join(out, part), { recursive: true });
@@ -154,7 +182,28 @@ export function writeTierRelease({
 	if (rotation.rotate) {
 		writeFileSync(join(out, 'rotation.txt'), `rotate\n${rotation.restartDatabase ? 'restart-database\n' : ''}`);
 	}
-	return { dir: out, notes, deployedBlank };
+	return {
+		dir: out,
+		notes,
+		deployedBlank,
+		agent: agentPart && { included: agentPart.files.size > 0, line: agentPart.line, warning: agentPart.warning },
+	};
+}
+
+/**
+ * The agent's files: its Compose part as every other release file, its settings file private (0600, whatever
+ * the umask) in `agent/env/`, where the Compose part mounts it from. On the server deploy.sh hands the settings file to the docker group (0640) just before it
+ * starts the agent, which runs as `node` in that group only; the release folders (0700) keep everyone else out.
+ * @param {string} out
+ * @param {Map<string, string>} files
+ */
+function writeAgentFiles(out, files) {
+	const { [AGENT_ENV_FILE]: settings, ...rest } = Object.fromEntries(files);
+	writeFiles(out, new Map(Object.entries(rest)));
+	const target = join(out, AGENT_ENV_FILE);
+	mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+	writeFileSync(target, settings, { mode: 0o600, flag: 'wx' });
+	chmodSync(target, 0o600);
 }
 
 /**

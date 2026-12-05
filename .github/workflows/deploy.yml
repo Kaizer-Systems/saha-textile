@@ -9,11 +9,16 @@ name: Deploy
 #   images   are this commit's images in GHCR? (found by the code fingerprint, the tree tag)
 #   publish  if not: CI, the production proof and the GHCR images (publish-images.yml). Never for
 #            production, which runs only images staging published first.
-#   resolve  the four image digests
+#   resolve  the four image digests, and the server agent's when it was published
 #   deploy   Infisical sign-in as this environment's deploy identity → release folder →
 #            deploy.sh --check-only → over the Cloudflare tunnel to the server's deploy user, which
 #            signs in to GHCR, pulls by digest, runs the release steps, switches the apps and checks
 #            health (docker/production/bin/receive-release.sh, deploy.sh) → health through Cloudflare
+#
+# The Release Console's server agent (Servers Anywhere brief D1, E2) rides along only when this
+# environment's Infisical project holds AGENT_KEY in /servers/saha-textile-<environment>: the release
+# then carries agent/ and deploy.sh starts or updates the agent once the stack is live. Without that key
+# the release has no agent/ and deploy.sh stops any agent still running. The agent never fails a deploy.
 #
 # The repository is public, so anyone signed in can read these logs. Every step prints its name and
 # pass or fail only: never a host, an address, a value or container logs.
@@ -120,6 +125,8 @@ jobs:
       storefront: ${{ steps.find.outputs.storefront }}
       admin: ${{ steps.find.outputs.admin }}
       ops: ${{ steps.find.outputs.ops }}
+      # Empty when this commit has no agent image: the release then carries no agent.
+      agent: ${{ steps.find.outputs.agent }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -220,10 +227,12 @@ jobs:
           STOREFRONT_IMAGE: ${{ needs.resolve.outputs.storefront }}
           ADMIN_IMAGE: ${{ needs.resolve.outputs.admin }}
           OPS_IMAGE: ${{ needs.resolve.outputs.ops }}
+          AGENT_IMAGE: ${{ needs.resolve.outputs.agent }}
         run: |
           umask 077
           printf 'API_IMAGE=%s\nSTOREFRONT_IMAGE=%s\nADMIN_IMAGE=%s\nOPS_IMAGE=%s\n' \
             "$API_IMAGE" "$STOREFRONT_IMAGE" "$ADMIN_IMAGE" "$OPS_IMAGE" > "$RUNNER_TEMP/images.env"
+          if [ -n "$AGENT_IMAGE" ]; then printf 'AGENT_IMAGE=%s\n' "$AGENT_IMAGE" >> "$RUNNER_TEMP/images.env"; fi
           mkdir "$RELEASE_DIR"
           # One --allow-blank NAME per allowed value (checked in the first step); the release records them.
           flags=()
@@ -231,6 +240,8 @@ jobs:
           for name in "${requested[@]}"; do [ -z "$name" ] || flags+=(--allow-blank "$name"); done
           if [ "$ROTATE" = true ]; then flags+=(--rotate); fi
           if [ "$RESTART_DATABASE" = true ]; then flags+=(--restart-database); fi
+          # Standard output (notes) is dropped; a server agent left out of the release says why on standard error,
+          # names only.
           node scripts/secrets/cli.mjs release "$TIER" --images "$RUNNER_TEMP/images.env" --out "$RELEASE_DIR" "${flags[@]}" >/dev/null
 
       - name: Check the release folder

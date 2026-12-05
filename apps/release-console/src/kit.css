@@ -2142,3 +2142,13 @@ body {
 	flex-shrink: 1;
 	overflow: hidden;
 }
+/* A row that opens something answers the pointer and the keyboard with the kit's selected-row wash (the frames draw
+   rows at rest only). */
+.rc-app .tb tbody tr[tabindex]:hover td,
+.rc-app .tb tbody tr[tabindex]:focus-visible td {
+	background: rgba(94, 214, 255, 0.06);
+}
+.rc-app .plist .li[tabindex]:hover,
+.rc-app .plist .li[tabindex]:focus-visible {
+	background: rgba(94, 214, 255, 0.06);
+}

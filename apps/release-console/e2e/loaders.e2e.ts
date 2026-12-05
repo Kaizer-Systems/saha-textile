@@ -149,11 +149,10 @@ const invalidate = (page: Page) =>
 
 /**
  * Runs in the page: the console's parts that sit on the next part's border, as "parent > part + part" (owner, 26 Nov:
- * the one spacing rule in styles.css keeps 12 px between them on every page).
+ * parts keep their space on every page; the kit's grids and cards keep it with their gaps).
  */
 function touchingParts(): string[] {
-	const parts =
-		'.rc-panel,.rc-row,.rc-g2,.rc-g3,.rc-g4,.rc-tiles,.rc-banner,.rc-tw,.rc-kv,.rc-content,.rc-tabs,.rc-mergebox,.rc-cov-split,.rc-cov-body,.rc-log';
+	const parts = '.card,.pcard,.plist,.g2,.g3,.g4,.g21,.g12,.xkv,.xlog,.empty,.tabsr,.xp';
 	const shown = (el: Element) => {
 		const r = el.getBoundingClientRect();
 		const c = getComputedStyle(el);

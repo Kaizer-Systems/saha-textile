@@ -12,13 +12,13 @@ import { Viewport } from './viewport';
 	selector: 'rc-k-dialog',
 	imports: [NgTemplateOutlet],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	host: { style: 'display: contents' },
+	// Escape closes it wherever the focus is, as its words promise.
+	host: { style: 'display: contents', '(document:keydown.escape)': 'closed.emit()' },
 	template: `
 		<ng-template #body><ng-content /></ng-template>
 		<div
 			class="xov"
 			(click)="closed.emit()"
-			(keydown.escape)="closed.emit()"
 		>
 			@if (vp.phone()) {
 				<div

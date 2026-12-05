@@ -23,10 +23,12 @@ import {
 	phoneHasBody,
 	phoneLis,
 	phoneMore,
+	rowActs,
 	rowMeta,
 	rowPill,
 	shownRows,
 	splitSentence,
+	switchChips,
 	toneBar,
 	toneOf,
 } from './blocks';
@@ -138,9 +140,14 @@ describe('the layout rules of the approved generator', () => {
 			{ t: '12 passed', pill: 'g' },
 			{ t: 'needs review', pill: 'c' },
 			{ t: '' },
+			{ t: 'Staging' },
+			{ t: 'Open ↗', href: 'https://x' },
+			{ t: 'Tag', act: () => undefined },
 		);
 		expect(rowPill(r)?.t).toBe('12 passed');
-		expect(rowMeta(r)).toBe('title · needs review');
+		// Every other cell's words, not the link or the button (the phone draws the button at the right).
+		expect(rowMeta(r)).toBe('title · needs review · Staging');
+		expect(rowActs(r).map((c) => c.t)).toEqual(['Tag']);
 		expect(rowPill(row('2', { t: 'a', pill: 'g' }))).toBeUndefined();
 	});
 
@@ -235,7 +242,7 @@ describe('the layout rules of the approved generator', () => {
 function everyBlock(run: () => void, set: (v: string) => void): KitBlock[] {
 	const act = { t: 'Act', run };
 	return [
-		{ k: 'stat', label: 'Up', value: '4', tone: 'g' },
+		{ k: 'stat', label: 'Up', value: '4', tone: 'g', sub: 'of 4' },
 		{ k: 'stat', label: 'Plain', value: '1' },
 		{ k: 'banner', t: 'Careful', tone: 'a', act },
 		{ k: 'banner', t: 'Broken', tone: 'r' },
@@ -255,7 +262,7 @@ function everyBlock(run: () => void, set: (v: string) => void): KitBlock[] {
 			title: 'Big',
 			icon: 'tabler/apps',
 			items: [
-				{ k: 'stat', label: 'In', value: '2', tone: 'r' },
+				{ k: 'stat', label: 'In', value: '2', tone: 'r', sub: 'two in' },
 				{ k: 'stat', label: 'Bare', value: '3' },
 				{ k: 'note', t: 'a note' },
 				{ k: 'kv', pairs: [['k', 'v']] },
@@ -271,7 +278,7 @@ function everyBlock(run: () => void, set: (v: string) => void): KitBlock[] {
 								{ t: 'a', pill: 'g' },
 								{ t: 'ok', pill: 'g' },
 								{ t: 'GitHub', href: 'https://x' },
-								{ t: 'Tag', act: run },
+								{ t: 'Tag', act: run, label: 'Tag the environment of a' },
 							],
 						},
 						{ id: 'b', cells: [{ t: 'b' }, { t: 'failed', pill: 'r' }, { t: 'x' }, { t: 'y' }] },
@@ -430,6 +437,21 @@ describe('the renderer (rc-k-blocks)', () => {
 		(el.querySelector('button.btn') as HTMLElement).click();
 		expect(run).toHaveBeenCalled();
 		expect(el.textContent).toContain('DigitalOcean refused /v2/databases for this key');
+		// A figure keeps its caption; a card keeps the chips that choose something; a row keeps its button.
+		expect(el.querySelector('.g2 > .pcard .d.tm')?.textContent?.trim()).toBe('of 4');
+		const chooser = [...el.querySelectorAll('.row > .chipg[role=button]')].map((c) => c.textContent?.trim());
+		expect(chooser).toContain('switch');
+		expect(chooser).not.toContain('live');
+		const tag = el.querySelector('.li button[aria-label="Tag the environment of a"]') as HTMLElement;
+		const before = run.mock.calls.length;
+		tag.click();
+		expect(run.mock.calls.length).toBe(before + 1);
+		(el.querySelector('.row > .chipg[role=button]') as HTMLElement).dispatchEvent(
+			new KeyboardEvent('keydown', { key: 'Enter' }),
+		);
+		expect(run.mock.calls.length).toBe(before + 2);
+		expect(switchChips(card({ chips: [{ t: 'a' }] }))).toEqual([]);
+		expect(phoneHasBody(card({ chips: [{ t: 'pick', run }] }))).toBe(true);
 	});
 });
 
@@ -563,7 +585,10 @@ describe('panels, banners, picker cards, icons and the dialog', () => {
 		(a.dlg.querySelector('[role=dialog]') as HTMLElement).click();
 		expect(a.closed).not.toHaveBeenCalled();
 		(a.dlg.querySelector('.xov') as HTMLElement).click();
-		expect(a.closed).toHaveBeenCalled();
+		expect(a.closed).toHaveBeenCalledTimes(1);
+		// Escape closes it wherever the focus is.
+		document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		expect(a.closed).toHaveBeenCalledTimes(2);
 		const g = drawAll(false, 'g', 'r');
 		expect(g.panel.querySelector('.card.ok')).not.toBeNull();
 		expect(g.banner.querySelector('.card')?.getAttribute('style')).toContain('rgba(255, 79, 109');

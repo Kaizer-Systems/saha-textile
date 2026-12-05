@@ -822,7 +822,7 @@ export class CoverageScreen {
 	});
 	/** The frames draw the four figures in cyan whatever their band (the tree colours each row's numbers). */
 	protected readonly statBlocks = computed<KitBlock[]>(() =>
-		this.tiles().map((m) => ({ k: 'stat', label: m.label, value: m.text })),
+		this.tiles().map((m) => ({ k: 'stat', label: m.label, value: m.text, sub: m.detail })),
 	);
 	/** The changed lines that ran, as a banner: green when every one ran, red when some never did. */
 	protected readonly changedBlocks = computed<KitBlock[]>(() => {

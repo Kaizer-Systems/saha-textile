@@ -32,6 +32,8 @@ export interface KitCell {
 	href?: string;
 	/** A button in the cell (round 1's "Open ›"). */
 	act?: () => void;
+	/** The button's full name for screen readers when its words are short ("staging" → "Tag the environment of web-1"). */
+	label?: string;
 }
 export interface KitRow {
 	id: string;
@@ -69,7 +71,8 @@ export type KitItem =
 	| { k: 'list'; items: string[]; ordered?: boolean }
 	| { k: 'log'; text: string }
 	| { k: 'field'; field: KitField }
-	| { k: 'stat'; label: string; value: string; tone?: Tone }
+	/** A figure: its label, number and, as in the D2 tiles, an optional line under the number (`.d`). */
+	| { k: 'stat'; label: string; value: string; tone?: Tone; sub?: string }
 	/** A row of chips that choose something (a route, a window); the chosen one is cyan. */
 	| { k: 'chips'; chips: KitChip[] }
 	/** The D2 pictures' histogram: a cyan bar per bucket, its height the share of the tallest; labels under it. */
@@ -80,7 +83,8 @@ export type KitItem =
 	| { k: 'chart'; series: AreaSeries[]; max?: number; from?: string; to?: string };
 /** One block of a screen's body. */
 export type KitBlock =
-	| { k: 'stat'; label: string; value: string; tone?: Tone }
+	/** A figure: its label, number and, as in the D2 tiles, an optional line under the number (`.d`). */
+	| { k: 'stat'; label: string; value: string; tone?: Tone; sub?: string }
 	| { k: 'banner'; t: string; tone?: Tone; act?: KitButton }
 	/** A provider refused one product for this key (HTTP 403): the permission card. */
 	| { k: 'denied'; endpoint: string; act?: KitButton }
@@ -174,18 +178,23 @@ export const rowPill = (row: KitRow): KitCell | undefined => row.cells.slice(1).
 /** The phone's one-line summary of a table row: the next two cells that are not its status. */
 export function rowMeta(row: KitRow): string {
 	const pill = rowPill(row);
+	// The frames' line under the name: the other cells' words, cut at the end of the line when they overflow.
 	return row.cells
 		.slice(1)
-		.filter((c) => c !== pill && c.t)
-		.slice(0, 2)
+		.filter((c) => c !== pill && c.t && !c.act && !c.href)
 		.map((c) => c.t)
 		.join(' · ');
 }
-/** A card has something to show on the phone (cards of only chips or figures are left out there). */
+/** A row's cells that are buttons: the phone draws them at the row's right. */
+export const rowActs = (row: KitRow): KitCell[] => row.cells.filter((c) => !!c.act);
+/** A card's chips that choose something (open / closed and merged): the phone keeps these under the heading. */
+export const switchChips = (card: KitCard): KitChip[] => (card.chips ?? []).filter((ch) => !!ch.run);
+/** A card has something to show on the phone (cards of only status chips or figures are left out there). */
 export function phoneHasBody(card: KitCard): boolean {
 	return (
 		!!card.empty ||
 		!!card.buttons?.length ||
+		switchChips(card).length > 0 ||
 		(card.items ?? []).some(
 			(i) => i.k !== 'stat' && i.k !== 'hex' && !(i.k === 'table' && !i.rows.length && !i.empty),
 		)
@@ -275,6 +284,13 @@ export class KitBlocks {
 	protected readonly rowPill = rowPill;
 	protected readonly toneBar = toneBar;
 	protected readonly phoneLis = phoneLis;
+	protected readonly switchChips = switchChips;
+	protected readonly rowActs = rowActs;
+	/** A phone row's columns: its words, then its status chip and buttons (or the chevron). */
+	protected liColumns(row: KitRow): string {
+		const right = (rowPill(row) ? 1 : 0) + rowActs(row).length;
+		return `minmax(0, 1fr)${' auto'.repeat(Math.max(1, right))}`;
+	}
 	protected readonly phoneMore = phoneMore;
 	/** Tables opened past their first rows, by their heading (kept while the data refreshes). */
 	private readonly opened = signal<ReadonlySet<string>>(new Set());

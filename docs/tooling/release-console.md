@@ -188,7 +188,7 @@ The console never makes a token or signs in for you. A browser sign-in for other
 - **Live deploy** has no tab row: its tabs are the environments, so the environment switch picks one.
 - **Scrolling.** A box that scrolls inside the page (a file tree, code, a description) hands the scroll to the page at its end. Floating dropdown lists keep theirs, so the page does not move under an open list.
 - **Hover names.** Every `data-tip` name is drawn in one box above the page (`shared/tip-layer.ts`): under its element, above it when there is no room below, beside a menu item, never past the window's edges, and never cut by a button's shape or a scrolling box. It shows for the keyboard as well as the pointer, follows a change of name ("Copy" → "Copied") and goes with Escape.
-- **Clickable rows.** A table row that opens something shows the pointer; the open one is lit.
+- **Clickable rows.** A table or list row that opens something shows the pointer and the selected row's faint cyan wash on hover and keyboard focus; the open one stays lit.
 - **File trees.** Every file tree shows a folder or file icon before each name, as GitHub does; folders keep their ▸.
 
 ### Loading

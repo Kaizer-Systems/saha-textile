@@ -188,7 +188,7 @@ export class CodeTagsTab {
 						type="button"
 						class="btn"
 						aria-label="Edit this release"
-						title="Edit"
+						data-tip="Edit"
 						(click)="draft(r)"
 					>
 						✎
@@ -198,7 +198,7 @@ export class CodeTagsTab {
 						type="button"
 						class="btn d"
 						aria-label="Delete this release"
-						title="Delete"
+						data-tip="Delete"
 						(click)="deleting.set(r)"
 					>
 						Delete

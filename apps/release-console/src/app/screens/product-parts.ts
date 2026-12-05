@@ -49,7 +49,7 @@ export class ProductViewPart {
 	protected readonly blocks = computed<KitBlock[]>(() => {
 		const v = this.view();
 		const buttons = this.buttons();
-		const out: KitBlock[] = v.stats.map((st) => ({ k: 'stat', label: st.label, value: st.value }));
+		const out: KitBlock[] = v.stats.map((st) => ({ k: 'stat', label: st.label, value: st.value, sub: st.sub }));
 		for (const n of v.notes) out.push({ k: 'banner', tone: productTone(n.tone), t: n.text });
 		const chips = v.head?.status ? [{ t: v.head.status, tone: productTone(v.head.tone) }] : [];
 		const tables = v.tables.map((t) => this.tableCard(t));

@@ -158,12 +158,13 @@ export class MessagesScreen {
 					label: this.name(c.channel),
 					value: String(c.total),
 					tone: c.failed === 0 ? ('g' as const) : ('c' as const),
+					sub: `${this.reached(c)} sent or delivered · ${c.failed} failed · ${c.suppressed} held back`,
 				}))
-			: [{ k: 'stat' as const, label: 'Messages', value: '0' }];
+			: [{ k: 'stat' as const, label: 'Messages', value: '0', sub: 'nothing sent in 24 hours' }];
 		return [
 			...channels,
-			{ k: 'stat', label: 'Sign-in codes', value: '—' },
-			{ k: 'stat', label: 'MSG91 balance', value: '—' },
+			{ k: 'stat', label: 'Sign-in codes', value: '—', sub: 'success needs a counter the API does not keep yet' },
+			{ k: 'stat', label: 'MSG91 balance', value: '—', sub: 'after MSG91 onboarding (MSG91_AUTH_KEY)' },
 			{
 				k: 'card',
 				title: 'Newest messages',

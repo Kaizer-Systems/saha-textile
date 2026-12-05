@@ -17,6 +17,9 @@
 		>
 			{{ s.value }}
 		</span>
+		@if (s.sub) {
+		<span class="d tm">{{ s.sub }}</span>
+		}
 	</div>
 	}
 </div>
@@ -75,6 +78,24 @@
 </div>
 } @case ('card') { @let c = asCard(b); @if (c.title) {
 <div class="pgh">{{ c.title }}</div>
+} @let sw = switchChips(c); @if (sw.length) {
+<!-- Chips that choose something stay on the phone, as the kit's chips row. -->
+<div
+	class="row"
+	style="flex-wrap: wrap"
+>
+	@for (ch of sw; track $index) {
+	<span
+		[class]="'chipg ' + (ch.tone ?? 'c')"
+		role="button"
+		tabindex="0"
+		(click)="ch.run?.()"
+		(keydown.enter)="ch.run?.()"
+	>
+		{{ chipText(ch) }}
+	</span>
+	}
+</div>
 } @if (c.empty; as em) {
 <div
 	class="empty"
@@ -104,10 +125,10 @@
 </div>
 } @else { @let lis = phoneLis(cardItems(c), isOpened); @if (lis.length) {
 <div class="plist">
-	@for (li of lis; track $index) { @switch (li.kind) { @case ('row') {
+	@for (li of lis; track $index) { @switch (li.kind) { @case ('row') { @let acts = rowActs(li.row);
 	<div
 		class="li"
-		style="grid-template-columns: minmax(0, 1fr) auto"
+		[style.grid-template-columns]="liColumns(li.row)"
 		[attr.role]="li.open ? 'link' : null"
 		[attr.tabindex]="li.open ? 0 : null"
 		(click)="li.open?.(li.row)"
@@ -129,8 +150,17 @@
 		</span>
 		@if (rowPill(li.row); as p) {
 		<span [class]="'chipg ' + p.pill">{{ chipText({ t: p.t, tone: p.pill }) }}</span>
-		} @else {
+		} @else if (!acts.length) {
 		<span class="chev">›</span>
+		} @for (a of acts; track $index) {
+		<button
+			type="button"
+			class="btn"
+			[attr.aria-label]="a.label ?? null"
+			(click)="$event.stopPropagation(); a.act?.()"
+		>
+			{{ a.t }}
+		</button>
 		}
 	</div>
 	} @case ('kv') {
@@ -198,6 +228,9 @@
 		<div class="xk">
 			<span class="l">{{ s.label }}</span>
 			<span [class]="'n t' + (s.tone ?? 'c')">{{ s.value }}</span>
+			@if (s.sub) {
+			<span class="d tm">{{ s.sub }}</span>
+			}
 		</div>
 	</div>
 	}
@@ -351,6 +384,9 @@
 				>
 					{{ s.value }}
 				</span>
+				@if (s.sub) {
+				<span class="d tm">{{ s.sub }}</span>
+				}
 			</div>
 			}
 		</div>
@@ -450,6 +486,7 @@
 							<button
 								type="button"
 								class="btn"
+								[attr.aria-label]="cell.label ?? null"
 								(click)="$event.stopPropagation(); cell.act()"
 							>
 								{{ cell.t }}

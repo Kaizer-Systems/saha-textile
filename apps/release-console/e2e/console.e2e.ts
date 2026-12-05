@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { type Page, expect, test } from '@playwright/test';
+import { type Locator, type Page, expect, test } from '@playwright/test';
 
 /**
  * The console in a browser, against its own API with an empty data folder and no Mac helper
@@ -21,6 +21,81 @@ async function unlock(page: Page): Promise<void> {
 	}
 	await page.keyboard.type(PIN);
 	await expect(page.getByRole('heading', { name: 'All projects' })).toBeVisible();
+}
+
+/**
+ * The phone app (narrower than 1,024 px: phones and tablets held upright, here Pixel 7) draws its own
+ * navigation instead of the top bar and rail.
+ */
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;
+
+/** Lock now: the owner menu in the top bar on a desktop, More in the bottom tab bar on a phone. */
+async function lockNow(page: Page): Promise<void> {
+	if (isPhone(page)) {
+		await page.getByRole('tablist', { name: 'App sections' }).getByRole('tab', { name: 'More' }).click();
+		await page.getByRole('link', { name: /Lock now/ }).click();
+	} else {
+		await page.getByRole('button', { name: /owner/ }).click();
+		await page.getByRole('option', { name: /Lock now/ }).click();
+	}
+}
+
+/**
+ * The one environment switch: the top bar's on a desktop, the one under the title on a phone (shown
+ * only on pages about one environment).
+ */
+async function pickEnvironment(page: Page, label: string): Promise<void> {
+	const tab = page.getByRole('tablist', { name: 'Environment' }).getByRole('tab', { name: label, exact: true });
+	await tab.click();
+	await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
+/** Whether the environment switch applies here: on a desktop it is always drawn, dimmed and inert where it does not. */
+async function expectEnvironmentSwitch(page: Page, on: boolean): Promise<void> {
+	const envs = page.getByRole('tablist', { name: 'Environment' });
+	if (on) {
+		await expect(envs).toBeVisible();
+		await expect(envs.getByRole('tab').first()).not.toHaveAttribute('aria-disabled', 'true');
+	} else if (isPhone(page)) await expect(envs).toHaveCount(0);
+	else await expect(envs.getByRole('tab').first()).toHaveAttribute('aria-disabled', 'true');
+}
+
+/** The kit card (a desktop's `.card`, a phone's `.pcard`) nearest around a part of a screen. */
+const cardOf = (part: Locator) =>
+	part.locator(
+		'xpath=ancestor::div[contains(concat(" ", @class, " "), " card ") or contains(concat(" ", @class, " "), " pcard ")][1]',
+	);
+
+/** A figure at the top of a screen (the kit's stat tile, two across on a phone), by its label. */
+const figure = (page: Page, label: string) =>
+	page.locator('.xk, .pcard').filter({ has: page.getByText(label, { exact: true }) });
+
+/** The value beside a key in a key/value list (a `dl`, or on a phone a kit card's list row with the key above it). */
+const valueOf = (page: Page, key: string) => {
+	const named = new RegExp(`^\\s*${key}\\s*$`);
+	return page
+		.locator('dt', { hasText: named })
+		.locator('xpath=following-sibling::dd[1]')
+		.or(page.locator('.li', { has: page.locator('small', { hasText: named }) }));
+};
+
+/**
+ * A table row with these words. On a phone the kit draws a table as a list: a row per table row with its
+ * first cell, the next two cells on the line under it and its status chip.
+ */
+const rowWith = (page: Page, words: string | RegExp) =>
+	isPhone(page)
+		? page.locator('.plist .li').filter({ hasText: words }).first()
+		: page.getByRole('row', { name: words }).first();
+
+/** A table cell on a desktop; on a phone, the list row that shows its words. */
+const cellWith = (page: Page, words: string) =>
+	isPhone(page) ? rowWith(page, words) : page.getByRole('cell', { name: words }).first();
+
+/** On a phone a long table shows its first rows and "+ N more"; this shows all of them. */
+async function showAllRows(page: Page): Promise<void> {
+	if (!isPhone(page)) return;
+	for (const more of await page.getByRole('button', { name: /^\+ \d+ more$/ }).all()) await more.click();
 }
 
 /**
@@ -88,14 +163,14 @@ test('the PIN is typed straight into the six boxes; a wrong one is refused; Lock
 	// Locked on a page inside the console, unlocking opens that page again.
 	await page.goto('/console/audit');
 	await expect(page).toHaveURL(/\/console\/audit$/);
-	await page.getByRole('button', { name: /Lock/ }).first().click();
+	await lockNow(page);
 	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
 	await page.keyboard.type('000000');
 	await expect(page.getByText(/Wrong PIN/i)).toBeVisible();
 	await page.keyboard.type(PIN);
 	await expect(page).toHaveURL(/\/console\/audit$/);
 	// A locked tab that asks for a page goes back to that page after the PIN too.
-	await page.getByRole('button', { name: /Lock/ }).first().click();
+	await lockNow(page);
 	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
 	await page.goto('/console/projects');
 	await expect(page.getByText(/Enter your 6-digit console PIN/)).toBeVisible();
@@ -107,10 +182,16 @@ test('the wizard adds a project with a GitHub repository and lands on its Connec
 	const name = `Browser test ${info.project.name}`;
 	await sampleGithub(page);
 	await unlock(page);
-	await page
-		.getByRole('button', { name: /Add a project/ })
-		.first()
-		.click();
+	if (isPhone(page)) {
+		// The phone's title row has no buttons: Search every screen finds Add a project.
+		await page.getByRole('button', { name: 'Search every screen' }).click();
+		await page.getByRole('searchbox', { name: 'Search' }).fill('Add a project');
+		await page.getByRole('option', { name: /^Add a project/ }).click();
+	} else
+		await page
+			.getByRole('button', { name: /Add a project/ })
+			.first()
+			.click();
 	await page.getByLabel('Project').fill(name);
 	await page.getByPlaceholder('Clients, Personal…').fill('Tests');
 	await page.getByRole('button', { name: /^Next/ }).click();
@@ -118,7 +199,7 @@ test('the wizard adds a project with a GitHub repository and lands on its Connec
 	await page.getByPlaceholder('Kaizer-Systems/shop-web').fill('Kaizer-Systems/saha-textile');
 	await page.getByPlaceholder('storefront, API, admin…').fill('monorepo');
 	await page.getByRole('button', { name: /Add repository/ }).click();
-	await expect(page.getByRole('cell', { name: /Kaizer-Systems\/saha-textile/ })).toBeVisible();
+	await expect(page.getByText('Kaizer-Systems/saha-textile', { exact: true })).toBeVisible();
 	const next = page.getByRole('button', { name: /^Next/ });
 	// Connect always opens its terminal; with the sample answers it signs in at once.
 	await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -147,7 +228,7 @@ test('the wizard adds a project with a GitHub repository and lands on its Connec
 	await next.click();
 	// Secrets: each environment chooses, here no manager.
 	await expect(next).toBeDisabled();
-	for (const chip of await page.getByRole('button', { name: 'no manager' }).all()) await chip.click();
+	for (const chip of await page.getByRole('radio', { name: 'no manager' }).all()) await chip.click();
 	await next.click();
 	// Project menus: optional; Search engines is ticked so its screen can be tested below.
 	await page.getByRole('checkbox', { name: /Search engines/ }).click();
@@ -155,13 +236,17 @@ test('the wizard adds a project with a GitHub repository and lands on its Connec
 	await page.getByRole('checkbox', { name: /Messages/ }).click();
 	await page.getByRole('checkbox', { name: /Payments/ }).click();
 	await next.click();
-	await expect(page.getByRole('heading', { name: /Add a project · Done/i })).toBeVisible();
+	// The title's tabs say where the wizard is: Done.
+	await expect(page.getByRole('heading', { name: 'Add a project' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Done' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByText('Ready to add')).toBeVisible();
 	await page.getByRole('button', { name: 'Add project', exact: true }).click();
-	await expect(page.getByRole('heading', { name: 'Connections' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true');
 	await expect(page.getByText('not connected').first()).toBeVisible();
 	await expect(page.getByText('not written yet')).toBeVisible();
 	await page.goto('/console/projects');
-	await expect(page.getByRole('heading', { name })).toBeVisible();
+	await expect(page.getByText(name, { exact: true })).toBeVisible();
 });
 
 test('Live deploy without the Mac helper says so and shows what to do', async ({ page }, info) => {
@@ -176,6 +261,8 @@ test('Live deploy without the Mac helper says so and shows what to do', async ({
 test('Watch › Alerts lists the local rules', async ({ page }, info) => {
 	await unlock(page);
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/alerts?tab=rules`);
+	await expect(page.getByText('Start-up disk filling')).toBeVisible();
+	await showAllRows(page);
 	for (const rule of ['Start-up disk filling', 'A container stopped', 'Mac helper silent', 'Errors rising'])
 		await expect(page.getByText(rule)).toBeVisible();
 });
@@ -248,26 +335,32 @@ async function sampleServerDeploy(page: Page, environment: string): Promise<void
 test('a server deploy reads blank values on opening and can allow them (screen 12)', async ({ page }, info) => {
 	await sampleServerDeploy(page, 'staging');
 	await unlock(page);
-	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/deploy?tab=staging`);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/deploy`);
+	await pickEnvironment(page, 'Staging');
+	// A server environment's branch is fixed here, and the screen says where it changes.
 	await expect(page.getByText('locked · change it in Project settings › Repositories')).toBeVisible();
 	// Payment keys never stop a deploy, so they are not counted.
 	await expect(page.getByText('5 required values are blank in saha-textile-staging · staging')).toBeVisible();
 	await page.getByRole('button', { name: 'Allow all 4' }).click();
+	const runs = page.getByText(/→ release staging/);
 	for (const n of ['MSG91_AUTH_KEY', 'SPACES_BUCKET', 'SPACES_KEY', 'SPACES_SECRET'])
-		await expect(page.getByText(`--allow-blank ${n}`, { exact: true })).toBeVisible();
+		await expect(runs).toContainText(`--allow-blank ${n}`);
 	await expect(
 		page.getByText(/sign-in codes and texts are not sent \(MSG91\); photo uploads are off \(Spaces\)/),
 	).toBeVisible();
 	// The Spaces keys go together: ✕ on one puts all three back; picking one brings all three.
-	await page.getByRole('button', { name: 'SPACES_KEY ✕' }).click();
-	await expect(page.getByRole('button', { name: 'SPACES_SECRET ✕' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'MSG91_AUTH_KEY ✕' })).toBeVisible();
-	await page.getByLabel('Search blank values to allow').click();
+	const chip = (n: string) => page.getByRole('button', { name: `Put ${n} back in the list` });
+	await chip('SPACES_KEY').click();
+	await expect(chip('SPACES_SECRET')).toHaveCount(0);
+	await expect(chip('MSG91_AUTH_KEY')).toBeVisible();
+	// A required value that may not be blank says why; payment keys are never offered.
 	await expect(page.getByText('cannot be blank: the database will not start')).toBeVisible();
-	await expect(page.getByRole('option', { name: /CCAVENUE/ })).toHaveCount(0);
-	await page.getByRole('option', { name: /SPACES_BUCKET/ }).click();
-	for (const n of ['SPACES_BUCKET', 'SPACES_KEY', 'SPACES_SECRET'])
-		await expect(page.getByRole('button', { name: `${n} ✕` })).toBeVisible();
+	await expect(page.getByRole('button', { name: /CCAVENUE/ })).toHaveCount(0);
+	// The search narrows the names offered.
+	await page.getByLabel('Search blank values to allow').fill('bucket');
+	await expect(page.getByRole('button', { name: 'Allow SPACES_KEY blank' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Allow SPACES_BUCKET blank' }).click();
+	for (const n of ['SPACES_BUCKET', 'SPACES_KEY', 'SPACES_SECRET']) await expect(chip(n)).toBeVisible();
 });
 
 test('Search engines shows the sitemap check and the shop’s missing pages (screen 5)', async ({ page }, info) => {
@@ -330,10 +423,12 @@ test('Search engines shows the sitemap check and the shop’s missing pages (scr
 	await unlock(page);
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/seo`);
 	await expect(page.getByText('2 / 4')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Check the sitemap' })).toBeEnabled();
-	await expect(page.getByRole('cell', { name: '/collections/silk-old' }).first()).toBeVisible();
-	await expect(page.getByRole('cell', { name: 'google.com' })).toBeVisible();
-	await expect(page.getByRole('cell', { name: 'instagram.com, this site' })).toBeVisible();
+	// The title row repeats the Sitemap card's button (a phone has no title row).
+	await expect(page.getByRole('button', { name: 'Check the sitemap' })).toHaveCount(isPhone(page) ? 1 : 2);
+	await expect(page.getByRole('button', { name: 'Check the sitemap' }).first()).toBeEnabled();
+	await expect(cellWith(page, '/collections/silk-old')).toBeVisible();
+	await expect(cellWith(page, 'google.com')).toBeVisible();
+	await expect(cellWith(page, 'instagram.com, this site')).toBeVisible();
 	await expect(page.getByText('needs the Search Console key')).toBeVisible();
 });
 
@@ -377,8 +472,8 @@ test('Client versions lists the builds still calling, newest first (screen 4)', 
 	await unlock(page);
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/clients`);
 	await expect(page.getByText('ea27a021 (newest)')).toBeVisible();
-	await expect(page.getByRole('cell', { name: '31%' })).toBeVisible();
-	await expect(page.getByRole('cell', { name: '64%' })).toBeVisible();
+	await expect(cellWith(page, '31%')).toBeVisible();
+	await expect(cellWith(page, '64%')).toBeVisible();
 });
 
 test('Job queues and Messages read the shop API’s operations address (screens 8 and 3)', async ({ page }, info) => {
@@ -412,10 +507,10 @@ test('Job queues and Messages read the shop API’s operations address (screens 
 	});
 	await unlock(page);
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/queues`);
-	await expect(page.getByRole('cell', { name: 'saha-textile-media' })).toBeVisible();
+	await expect(cellWith(page, 'saha-textile-media')).toBeVisible();
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/messages`);
 	await expect(page.getByText('75% sent or delivered · 1 failed · 1 held back')).toBeVisible();
-	await expect(page.getByRole('cell', { name: 'sign-in-code' })).toBeVisible();
+	await expect(cellWith(page, 'sign-in-code')).toBeVisible();
 });
 
 /** A made-up DigitalOcean account for the create steps: no real key or account is used. */
@@ -492,19 +587,22 @@ test('DigitalOcean’s create steps read live lists, price the droplet and show 
 	await expect(page.getByText('New droplet for staging')).toBeVisible();
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await expect(page.getByRole('radio', { name: /Bangalore 1/ })).toHaveAttribute('aria-checked', 'true');
-	const cost = page.locator('.do-cost b');
-	await expect(cost).toHaveText('$24');
+	// Your droplet: its monthly cost by the title, what is chosen, and the request the console will send.
+	const cost = page.locator('.ch, .pgh').filter({ hasText: 'Your droplet' }).locator('.chipg');
+	const chosen = page.locator('dl, .plist').filter({ hasText: 'Volume and backups' });
+	const request = page.getByText(/POST https:\/\/api\.digitalocean\.com\/v2\/droplets/);
+	await expect(cost).toHaveText('$24/mo');
 
 	await page.getByRole('button', { name: 'Next: Image ›' }).click();
 	await page.getByRole('radio', { name: /^Debian/ }).click();
-	await expect(page.locator('.do-sum')).toContainText('Debian 13 x64');
+	await expect(chosen).toContainText('Debian 13 x64');
 	await page.getByRole('radio', { name: /^Ubuntu/ }).click();
 	await page.getByRole('radio', { name: /26\.04 \(LTS\) x64 · our servers use this/ }).click();
-	await expect(page.locator('.do-sum')).toContainText('Ubuntu 26.04 (LTS) x64');
+	await expect(chosen).toContainText('Ubuntu 26.04 (LTS) x64');
 
 	await page.getByRole('button', { name: 'Next: Size ›' }).click();
 	await page.getByRole('radio', { name: /\$48/ }).click();
-	await expect(cost).toHaveText('$48');
+	await expect(cost).toHaveText('$48/mo');
 	// The sliders choose among DigitalOcean's v5 sizes, the cheapest with at least what is set.
 	await page.getByRole('tab', { name: 'Build your own (sliders)' }).click();
 	await expect(page.getByText(/2 combinations in\s+blr1/)).toBeVisible();
@@ -512,25 +610,25 @@ test('DigitalOcean’s create steps read live lists, price the droplet and show 
 	await page.keyboard.press('ArrowLeft');
 	await page.getByRole('slider', { name: 'Memory' }).focus();
 	await page.keyboard.press('ArrowLeft');
-	await expect(page.locator('.do-sum pre')).toContainText('"size": "s5-2vcpu-4gb-50gb"');
-	await expect(cost).toHaveText('$26');
+	await expect(request).toContainText('"size": "s5-2vcpu-4gb-50gb"');
+	await expect(cost).toHaveText('$26/mo');
 
 	await page.getByRole('button', { name: 'Next: Storage and backups ›' }).click();
 	await page.getByRole('radio', { name: /^Weekly/ }).click();
-	await expect(cost).toHaveText('$31.20');
-	await expect(page.locator('.do-sum pre')).toContainText('"plan": "weekly"');
+	await expect(cost).toHaveText('$31.20/mo');
+	await expect(request).toContainText('"plan": "weekly"');
 
 	await page.getByRole('button', { name: 'Next: Sign-in ›' }).click();
 	await page.getByRole('checkbox', { name: /example key/ }).click();
-	await expect(page.locator('.do-sum')).toContainText('SSH key example key');
+	await expect(chosen).toContainText('SSH key example key');
 
 	await page.getByRole('button', { name: 'Next: Network and extras ›' }).click();
 	await expect(page.getByText("443 from Cloudflare's ranges only")).toBeVisible();
 	await page.getByRole('button', { name: 'Next: Name and confirm ›' }).click();
 	await expect(page.getByText('Not ready to create:')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: /Create staging droplet/ })).toBeEnabled();
-	await expect(page.locator('.do-sum pre')).toContainText(`"name": "browser-test-${info.project.name}-staging"`);
-	await expect(page.locator('.do-sum pre')).toContainText('"user_data": "(docker/production/first-boot.yaml');
+	await expect(request).toContainText(`"name": "browser-test-${info.project.name}-staging"`);
+	await expect(request).toContainText('"user_data": "(docker/production/first-boot.yaml');
 });
 
 test('Create asks for the typed name, the admin password and the PIN, then follows each step', async ({
@@ -603,7 +701,8 @@ test('Create asks for the typed name, the admin password and the PIN, then follo
 	await unlock(page);
 	await page.goto(`/p/${base}/r/saha-textile/droplets?tab=auth`);
 	await page.getByRole('checkbox', { name: /example key/ }).click();
-	await page.getByRole('link', { name: /7\s*Name and confirm/ }).click();
+	await page.getByRole('button', { name: 'Next: Network and extras ›' }).click();
+	await page.getByRole('button', { name: 'Next: Name and confirm ›' }).click();
 	await page.getByRole('button', { name: /Create staging droplet/ }).click();
 	const box = page.getByRole('dialog', { name: `Create ${base}-staging` });
 	await expect(box).toBeVisible();
@@ -641,7 +740,7 @@ test('Create asks for the typed name, the admin password and the PIN, then follo
 	await page.keyboard.type(PIN);
 	await tag.getByRole('button', { name: 'Save' }).click();
 	await expect(tag).toBeHidden();
-	await expect(page.locator('.rc-kv > div', { hasText: 'Environment tag' })).toContainText('staging');
+	await expect(valueOf(page, 'Environment tag')).toContainText('staging');
 
 	// Later, from DigitalOcean › Droplets: the list shows the tag, and the same box changes or clears it.
 	await page.route('**/cloud/*/droplets', (route) =>
@@ -671,7 +770,8 @@ test('Create asks for the typed name, the admin password and the PIN, then follo
 		}),
 	);
 	await page.goto(`/p/${base}/r/saha-textile/droplets?tab=list`);
-	const env = page.getByRole('button', { name: `Tag the environment of ${name}` });
+	// The Environment cell's button names the tag, or says Tag environment.
+	const env = rowWith(page, new RegExp(name)).getByRole('button');
 	await expect(env).toHaveText(/staging/);
 	await env.click();
 	await tag.getByLabel('Environment', { exact: true }).selectOption('');
@@ -741,12 +841,12 @@ test('pages without the environment switch label each row with its environment',
 	await unlock(page);
 	// The switch is gone on Ship › Code; a pull request's target branch names its environments.
 	await page.goto(`/p/${base}/r/saha-textile/pulls?tab=list`);
-	await expect(page.getByRole('row', { name: /Sale banner/ })).toContainText('Staging');
-	await expect(page.getByRole('row', { name: /Release/ })).toContainText('Production');
-	await expect(page.locator('.rc-envs')).toHaveCount(0);
+	await expect(rowWith(page, /Sale banner/)).toContainText('Staging');
+	await expect(rowWith(page, /Release/)).toContainText('Production');
+	await expectEnvironmentSwitch(page, false);
 	// Run pages are about one environment and keep the switch.
 	await page.goto(`/p/${base}/r/saha-textile/services`);
-	await expect(page.locator('.rc-envs')).toBeVisible();
+	await expectEnvironmentSwitch(page, true);
 });
 
 test('a DigitalOcean product screen lists, opens its create form with the price, and sends it with the PIN', async ({
@@ -846,11 +946,13 @@ test('a DigitalOcean product screen lists, opens its create form with the price,
 	});
 	await unlock(page);
 	await page.goto(`/p/${base}/r/saha-textile/volumes`);
-	await expect(page.getByRole('cell', { name: 'example-data' })).toBeVisible();
-	await page.getByRole('button', { name: /Create volume/ }).click();
+	await expect(page.getByText('example-data', { exact: true })).toBeVisible();
+	// The create form is the screen's New volume tab.
+	await page.getByRole('tab', { name: 'New volume' }).click();
 	await expect(page.getByText('$5.00 a month for 50 GiB, billed by the hour.')).toBeVisible();
 	await page.getByLabel('Size (GiB)').fill('60');
-	await page.getByRole('button', { name: /Create volume/ }).click();
+	// The title row repeats the form's main button; the form's own sends it.
+	await page.getByRole('button', { name: 'Create volume', exact: true }).last().click();
 	const box = page.getByRole('dialog', { name: 'Create a volume' });
 	await expect(box).toBeVisible();
 	const go = box.getByRole('button', { name: 'Create volume' });
@@ -858,7 +960,8 @@ test('a DigitalOcean product screen lists, opens its create form with the price,
 	await box.getByLabel('PIN digit 1 of 6').click();
 	await page.keyboard.type(PIN);
 	await go.click();
-	await expect(page.getByRole('heading', { name: 'Creating volume example-new' })).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Creating' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByText('Creating volume example-new').first()).toBeVisible();
 	expect(sent).toMatchObject({ pin: PIN, values: { name: 'example-new', size: 60 } });
 });
 
@@ -941,19 +1044,21 @@ test('Release Path: a refused deploy, the rotation section and the reachable car
 		],
 	});
 	await unlock(page);
-	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/deploy?tab=staging`);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/deploy`);
+	await pickEnvironment(page, 'Staging');
 	await expect(page.getByText('Redis password in Infisical differs from what the server runs with.')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Deploy again with rotation' })).toBeVisible();
 	await expect(page.getByText('Through Cloudflare · not reachable')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Turn origin pulls on again' })).toBeVisible();
 	await expect(page.getByText('1 value in Infisical differs from what the server runs.')).toBeVisible();
 	await expect(page.getByText('→ release staging --rotate')).toBeVisible();
+	// The title row repeats the card's main button; both wait for the typed name and the PIN.
 	const go = page.getByRole('button', { name: 'Deploy and rotate' });
-	await expect(go).toBeDisabled();
+	for (const b of [go.first(), go.last()]) await expect(b).toBeDisabled();
 	await page.getByLabel('Type staging to confirm').fill('staging');
 	await page.getByLabel('Console PIN to deploy').getByLabel('PIN digit 1 of 6').click();
 	await page.keyboard.type(PIN);
-	await expect(go).toBeEnabled();
+	for (const b of [go.first(), go.last()]) await expect(b).toBeEnabled();
 });
 
 test('Release Path: Rotate, the ready card, the server panels, the database monitor and traces', async ({
@@ -1077,26 +1182,39 @@ test('Release Path: Rotate, the ready card, the server panels, the database moni
 	await unlock(page);
 	// Run › Secrets › Rotate on Staging: what waits for a deploy with rotation, and the values to pick.
 	await page.goto(`${base}/secrets?tab=rotate`);
-	await page.locator('.rc-env-tab', { hasText: 'Staging' }).click();
+	await pickEnvironment(page, 'Staging');
 	await expect(page.getByText('Waiting for a deploy with rotation:')).toBeVisible();
 	await expect(page.getByText('Database monitor password', { exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: /Make new values/ })).toBeDisabled();
+	const make = page.getByRole('button', { name: /Make new values/ });
+	for (const b of [make.first(), make.last()]) await expect(b).toBeDisabled();
 	// The create job's ready card: what is left, and Finish setup.
 	await page.goto(`${base}/droplets?tab=creating&job=job-ready`);
 	await expect(page.getByText('Left for you', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Finish setup' })).toBeVisible();
 	// Run › Infrastructure on Staging: DigitalOcean monitoring, /ops and the observer's containers.
 	await page.goto(`${base}/infra`);
-	await page.locator('.rc-env-tab', { hasText: 'Staging' }).click();
-	await expect(page.getByText('CPU 14% · memory 72% · disk 31%')).toBeVisible();
-	await expect(page.getByRole('cell', { name: 'api', exact: true })).toBeVisible();
+	await pickEnvironment(page, 'Staging');
+	for (const [label, value] of [
+		['CPU', '14%'],
+		['Memory', '72%'],
+		['Disk', '31%'],
+	])
+		await expect(figure(page, label)).toContainText(value);
+	await expect(
+		isPhone(page) ? rowWith(page, /^\s*api\b/) : page.getByRole('cell', { name: 'api', exact: true }),
+	).toBeVisible();
 	await page.goto(`${base}/queries`);
-	await page.locator('.rc-env-tab', { hasText: 'Staging' }).click();
+	await pickEnvironment(page, 'Staging');
 	await expect(page.getByText('The monitor login is not set up.')).toBeVisible();
 	// Watch › Traces on Local: the slowest request, its waterfall and Diagnose.
 	await page.goto(`${base}/traces?tab=list`);
-	await page.locator('.rc-env-tab', { hasText: 'Local' }).click();
-	await page.locator('.rc-main table').getByRole('button', { name: 'Waterfall' }).click();
+	await pickEnvironment(page, 'Local');
+	// A desktop's row has its Waterfall button; a phone's row opens it.
+	await (
+		isPhone(page)
+			? page.getByRole('link', { name: /GET \/catalog\/products/ })
+			: page.getByRole('button', { name: 'Waterfall' }).first()
+	).click();
 	await expect(page.getByText('variants.find on MongoDB took 181 ms')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Open in Database monitor' })).toBeVisible();
 });
@@ -1153,15 +1271,19 @@ test('Tracing switch: off, Turn tracing on with the PIN and its output, then the
 	await answerWith(page, '**/api/local/jobs/job-trace*', job);
 	await unlock(page);
 	await page.goto(`${base}/traces?tab=list`);
-	await page.locator('.rc-env-tab', { hasText: 'Local' }).click();
+	await pickEnvironment(page, 'Local');
 	await expect(page.getByText('Tracing is off on this Mac.')).toBeVisible();
 	await expect(page.getByText('http://127.0.0.1:10428/insert/opentelemetry/v1/traces')).toBeVisible();
 	// Pressed again if the first press did not reach the page while this Mac was busy (seen once, 23 Nov).
+	// Turn tracing on asks for the PIN over the page.
 	const output = page.getByText('Output · Turn tracing on for this Mac');
+	const ask = page.getByRole('dialog', { name: 'Turn tracing on' });
 	await expect(async () => {
 		if (!(await output.isVisible())) {
-			await page.getByLabel('Console PIN to turn tracing on').fill('123456');
-			await page.getByRole('button', { name: 'Turn tracing on' }).click();
+			if (!(await ask.isVisible())) await page.getByRole('button', { name: 'Turn tracing on' }).first().click();
+			await ask.getByLabel('Console PIN to turn tracing on').getByLabel('PIN digit 1 of 6').click();
+			await page.keyboard.type('123456');
+			await ask.getByRole('button', { name: 'Turn tracing on' }).click();
 		}
 		await expect(output).toBeVisible({ timeout: 5000 });
 	}).toPass({ timeout: 30_000 });
@@ -1186,16 +1308,16 @@ test('Tracing switch: off, Turn tracing on with the PIN and its output, then the
 		edges: [],
 	});
 	await page.reload();
-	await page.locator('.rc-env-tab', { hasText: 'Local' }).click();
+	await pickEnvironment(page, 'Local');
 	await expect(page.getByText('Sending · the last hour')).toBeVisible();
 	await expect(page.getByText(/started outside the console before tracing was turned on/)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Turn tracing off' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Turn tracing off' }).first()).toBeVisible();
 	// The store stopped by itself: the amber banner and Start it again.
 	await answerWith(page, '**/api/local/tracing', { state: 'stopped', store: false, address: true, apps: [] });
 	await page.reload();
-	await page.locator('.rc-env-tab', { hasText: 'Local' }).click();
+	await pickEnvironment(page, 'Local');
 	await expect(page.getByText('The trace store has stopped,')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Start it again' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Start it again' }).first()).toBeVisible();
 });
 
 /**
@@ -1245,19 +1367,26 @@ test('Coverage shows the tree with every folder’s numbers, a file at the side,
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/coverage?tab=tree`);
 	await expect(page.getByRole('heading', { name: 'Coverage' })).toBeVisible();
 	// The newest run with reports opens; a run still going cannot be chosen.
-	const run = page.getByLabel('CI run');
-	await expect(run).toHaveValue('901');
-	await expect(run.locator('option[value="902"]')).toBeDisabled();
-	await expect(page.getByText('whole codebase', { exact: true })).toBeVisible();
-	await expect(page.locator('.rc-stat').filter({ hasText: 'tests' })).toContainText('1 failed');
-	// Both dropdowns are the console's own, and Compare with sits in its row, clear of the table below it.
+	const from = page.getByRole('radiogroup', { name: 'Coverage from' });
+	await expect(from.locator('[data-run="901"]')).toHaveAttribute('aria-checked', 'true');
+	await expect(from.locator('[data-run="902"]')).toBeDisabled();
+	// The root row: a desktop names it the whole codebase; a phone's row shows its four figures under it.
+	if (isPhone(page)) await expect(page.locator('[data-path=""]')).toContainText(/S [\d.]+ · B [\d.]+ · F/);
+	else await expect(page.getByText('whole codebase', { exact: true })).toBeVisible();
+	// The run's tests, by the tree's title.
+	await expect(page.getByText('● 1 failed', { exact: true }).first()).toBeVisible();
+	// Compare with is the console's own field, and sits in its row, clear of the tree below it.
 	const compare = page.getByRole('combobox', { name: 'Compare with' });
-	await expect(run).toHaveClass(/rc-select/);
-	await expect(compare).toHaveClass(/rc-select/);
-	// One arrow: the console's ▾, with Chrome's own picker icon hidden.
-	expect(await compare.evaluate((el) => getComputedStyle(el, '::picker-icon').display)).toBe('none');
+	await expect(compare).toHaveClass(/\bin\b/);
+	// One arrow: Chrome's own on the kit's field, or, on a customisable select, its picker icon hidden.
+	const [look, icon] = await compare.evaluate((el) => [
+		getComputedStyle(el).appearance,
+		getComputedStyle(el, '::picker-icon').display,
+	]);
+	expect(look !== 'base-select' || icon === 'none').toBe(true);
 	await compare.scrollIntoViewIfNeeded();
-	const [box, table] = await Promise.all([compare.boundingBox(), page.locator('table.rc-t').first().boundingBox()]);
+	const tree = page.getByRole('treegrid', { name: 'Code tree with coverage' });
+	const [box, table] = await Promise.all([compare.boundingBox(), tree.boundingBox()]);
 	// The console's 12 px between parts, so the row never sits on the table's border.
 	expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((table?.y ?? 0) - 8);
 	// The console's loader shows for a second on every page; the picture waits for it to lift.
@@ -1269,26 +1398,28 @@ test('Coverage shows the tree with every folder’s numbers, a file at the side,
 		clip: { x: 0, y: top, width: screen.width, height: Math.min(screen.height, (table?.y ?? 0) + 80) - top },
 	});
 	// A folder opens one level; a workspace whose tests failed says so.
-	await page.locator('tr.row[data-path="apps"]').click();
-	await expect(page.locator('tr.row[data-path="apps/release-console-api"]')).toContainText('1 test failed');
-	// Find a file, open it at the side.
+	await tree.locator('[data-path="apps"]').click();
+	await expect(tree.locator('[data-path="apps/release-console-api"]')).toContainText(/1 (test )?failed/);
+	// Find a file, open it at the side (on a phone, in the tree's place).
 	await page.keyboard.press('/');
 	await page.getByLabel('Find a file').fill('github-deploys');
-	await page.locator('tr.row[data-path="apps/release-console-api/src/vendors/github-deploys.ts"]').click();
-	await expect(page.locator('.rc-cov-code .l').first()).toBeVisible();
-	await expect(page.locator('.rc-cov-code .l.err').first()).toBeVisible();
-	await expect(page.locator('.rc-cov-code .rc-pill.amber').first()).toContainText(/never/);
+	await tree.locator('[data-path="apps/release-console-api/src/vendors/github-deploys.ts"]').click();
+	// Its lines: red where a line never ran, and the words of each gap under its line.
+	const lines = page.getByLabel("The file's lines");
+	await expect(lines.locator('[data-ln]').first()).toBeVisible();
+	await expect(lines.locator('[data-ln].e').first()).toBeVisible();
+	await expect(lines.locator('[data-notes]').first()).toContainText(/never/);
 	await expect(page).toHaveURL(/file=apps%2Frelease-console-api%2Fsrc%2Fvendors%2Fgithub-deploys\.ts/);
-	// n steps to the first gap and puts its line in the address.
-	await page.locator('.rc-cov-code').click();
+	// n steps to the first gap, puts its line in the address and lights its number.
+	await lines.click();
 	await page.keyboard.press('n');
 	await expect(page).toHaveURL(/line=\d+/);
-	await expect(page.locator('.rc-cov-code .l.flash')).toHaveCount(1);
+	await expect(lines.locator('[data-ln]:has(> b)')).toHaveCount(1);
 	// The gap list, then the failure with expected against received.
 	await page.getByRole('tab', { name: /^Gaps/ }).click();
-	await expect(page.locator('.rc-kv [role="button"]').first()).toContainText(
-		/never (true|false|called|ran|reached|needed)/,
-	);
+	await expect(
+		page.getByRole('button', { name: /never (true|false|called|ran|reached|needed)/ }).first(),
+	).toBeVisible();
 	await page.getByRole('tab', { name: /^Tests/ }).click();
 	await expect(page.getByText("expected 'waiting' to be 'approved'")).toBeVisible();
 	// Run on This Mac takes the PIN; this browser test has no Mac helper, so it says so.
@@ -1299,29 +1430,32 @@ test('Coverage shows the tree with every folder’s numbers, a file at the side,
 	await expect(page.getByText("'waiting'", { exact: true })).toBeVisible();
 	// A step of the failure opens that line in the same pane.
 	await page.getByRole('button', { name: 'apps/release-console-api/src/vendors/github-deploys.ts:40' }).click();
-	await expect(page.locator('.rc-cov-code .l[data-ln="40"]')).toHaveClass(/flash/);
+	await expect(lines.locator('[data-ln="40"] > b')).toBeVisible();
 	await page.getByRole('tab', { name: /^Tests/ }).click();
 	await page.getByRole('button', { name: /github-deploys\.test\.ts:12/ }).click();
-	await expect(page.getByText(/^Not measured/)).toBeVisible();
+	await expect(page.getByText(/Not measured: /)).toBeVisible();
 	// Esc closes the file and takes it out of the address.
 	await page.keyboard.press('Escape');
-	await expect(page.locator('.rc-cov-code')).toHaveCount(0);
+	await expect(lines).toHaveCount(0);
 	await expect(page).not.toHaveURL(/file=/);
 	// The run's slowest test files.
 	await page.getByRole('button', { name: 'Slowest tests', exact: true }).click();
 	await expect(page.getByText('Slowest test files · this run')).toBeVisible();
 	await expect(
 		page
-			.locator('.rc-kv')
+			.locator('dl')
 			.filter({ hasText: /\.test\.ts/ })
 			.first(),
 	).toContainText(/\d+\.\d s/);
-	// The map: boxes sized by code; a folder box goes inside.
-	await page.getByRole('button', { name: 'Map', exact: true }).click();
-	const apps = page.locator('.rc-cov-box[title^="apps ·"]');
-	await expect(apps).toBeVisible();
-	await apps.click();
-	await expect(page.locator('.rc-cov-box[title^="apps/release-console-api ·"]')).toBeVisible();
+	// The map: each folder's contents as cells; a folder cell goes inside, its trail above.
+	await page.getByRole('tab', { name: 'Map', exact: true }).click();
+	const api = page.getByRole('button', { name: /^apps\/release-console-api · [\d.]+% of/ });
+	await expect(api).toBeVisible();
+	await api.click();
+	await expect(
+		page.getByRole('button', { name: /^apps\/release-console-api\/src\/\S+ · [\d.]+% of/ }).first(),
+	).toBeVisible();
+	await expect(page.getByRole('button', { name: 'apps', exact: true })).toBeVisible();
 });
 
 test('Pull requests: a row opens its page with the whole description, the conversation, commits, checks and changed lines', async ({
@@ -1544,20 +1678,22 @@ test('Pull requests: a row opens its page with the whole description, the conver
 	await unlock(page);
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/pulls`);
 	await expect(page.getByText('10 running')).toBeVisible();
-	// The dropdown is drawn in the console's look, list included.
-	const which = page.getByRole('combobox', { name: 'Which pull requests' });
-	expect(await which.evaluate((el) => getComputedStyle(el).appearance)).toBe('base-select');
+	// The list switches between open and closed pull requests with the card's own chips.
+	await expect(page.getByRole('button', { name: 'open', exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'closed and merged', exact: true })).toBeVisible();
 	// The console's loader shows for a second on every page; the picture waits for it to lift.
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await page.screenshot({ path: info.outputPath('pull-requests-list.png'), fullPage: true });
 	// The whole row opens the pull request's page, as GitHub's list does.
-	await page.getByRole('cell', { name: new RegExp(title.slice(0, 30)) }).click();
+	const phone = info.project.name === 'phone';
+	const opens = new RegExp(title.slice(0, 30));
+	await (phone ? page.getByRole('link', { name: opens }) : page.getByRole('cell', { name: opens })).click();
 	await expect(page).toHaveURL(/pr=7/);
 	await expect(page).toHaveURL(/tab=overview/);
-	const heading = page.locator('h3.rc-pr-title');
-	await expect(heading).toContainText('the long tail of fixes');
+	const head = page.getByRole('region', { name: 'The pull request' });
+	await expect(head).toContainText('the long tail of fixes');
 	// Two boxes overlap when neither lies wholly beside or below the other.
-	const apart = async (a: import('@playwright/test').Locator, b: import('@playwright/test').Locator) => {
+	const apart = async (a: Locator, b: Locator) => {
 		const [x, y] = [await a.boundingBox(), await b.boundingBox()];
 		if (!x || !y) throw new Error('not drawn');
 		return (
@@ -1567,47 +1703,49 @@ test('Pull requests: a row opens its page with the whole description, the conver
 			y.y + y.height <= x.y + 0.5
 		);
 	};
-	const badge = heading.locator('.rc-pill');
-	await expect(badge).toHaveText('merge blocked');
-	// On a phone the buttons fold under Actions ▾.
-	const phone = info.project.name === 'phone';
-	if (phone) await page.getByRole('button', { name: 'Actions ▾' }).click();
+	const badge = head.getByText(/merge blocked$/);
+	await expect(badge).toBeVisible();
 	for (const name of ['Merge', 'Review', 'Close, reopen or update'])
 		expect(await apart(badge, page.getByRole('button', { name, exact: true }))).toBe(true);
-	await expect(page.locator('.rc-mergebox')).toContainText('1 of 3 checks running');
+	const merge = page.locator('[data-merge]');
+	await expect(merge).toContainText('1 of 3 checks running');
 	await expect(page.getByRole('button', { name: 'Merge', exact: true })).toBeDisabled();
 	// The branch boxes keep the console's 12 px clear of the merge status box (owner, 24 Nov: they sat on its border),
 	// the base has its ▾ and the head its copy button (brief 7Hu1SuB3A8qiJzeDwvFZLR, A1–A4).
-	const branchBox = await page.locator('.rc-pr-meta .rc-pr-pair').last().boundingBox();
-	const mergeBox = await page.locator('.rc-mergebox').boundingBox();
+	const branchBox = await head.locator('[data-pair]').last().boundingBox();
+	const mergeBox = await cardOf(merge).boundingBox();
 	if (!branchBox || !mergeBox) throw new Error('not drawn');
 	expect(mergeBox.y - (branchBox.y + branchBox.height)).toBeGreaterThanOrEqual(11.5);
 	await expect(page.getByRole('button', { name: 'Change the base branch' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Copy the branch name' })).toBeVisible();
-	await page.locator('.rc-pr-head').screenshot({ path: info.outputPath('pull-request-header.png') });
+	await head.screenshot({ path: info.outputPath('pull-request-header.png') });
 	// The whole description, with its outline; the last section is there too.
 	await expect(page.getByText('Description · 37,071 characters · as GitHub draws it')).toBeVisible();
-	await expect(page.locator('.rc-md h2', { hasText: 'Section 22' })).toHaveCount(1);
+	const description = page.locator('[data-md]').first();
+	await expect(description.getByRole('heading', { name: 'Section 22', level: 2 })).toHaveCount(1);
 	const outline = page.getByRole('navigation', { name: 'Outline of the description' });
-	// On a phone the outline is a menu over the page, opened by Outline ▾; picking a heading closes it.
+	// On a phone the outline opens under the description with Outline ▾; picking a heading closes it.
 	if (phone) await page.getByRole('button', { name: 'Outline ▾' }).click();
 	await expect(outline.getByRole('button')).toHaveCount(44);
 	if (phone) await page.getByRole('button', { name: 'Outline ▾' }).click();
-	const description = page.locator('.rc-md').first();
 	const box = await description.boundingBox();
-	const panel = await page.locator('.rc-pr-main .rc-panel').first().boundingBox();
+	const panel = await cardOf(description).boundingBox();
 	expect(box && panel && box.x + box.width <= panel.x + panel.width + 0.5).toBe(true);
 	// The console's loader shows for a second on every page; the picture waits for it to lift.
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await page.screenshot({ path: info.outputPath('pull-request-overview.png'), fullPage: true });
 	if (phone) await page.getByRole('button', { name: 'Outline ▾' }).click();
 	await outline.getByRole('button', { name: 'Section 20' }).click();
-	if (phone) await expect(outline).toBeHidden();
-	await expect(page.locator('.rc-pr-outline button', { hasText: 'Section 20' })).toHaveClass(/on/);
+	if (phone) {
+		await expect(outline).toBeHidden();
+		await page.getByRole('button', { name: 'Outline ▾' }).click();
+	}
+	await expect(outline.getByRole('button', { name: 'Section 20' })).toHaveAttribute('aria-current', 'true');
+	if (phone) await page.getByRole('button', { name: 'Outline ▾' }).click();
 	// A failed check in the conversation opens its log on the Checks tab.
 	await page.getByRole('button', { name: 'open its log' }).click();
 	await expect(page).toHaveURL(/tab=checks/);
-	await expect(page.locator('.rc-log .l.err')).toContainText('toBeVisible() failed');
+	await expect(page.getByText('Error: expect(locator).toBeVisible() failed')).toBeVisible();
 	// The console's loader shows for a second on every page; the picture waits for it to lift.
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await page.screenshot({ path: info.outputPath('pull-request-checks.png'), fullPage: true });
@@ -1616,8 +1754,9 @@ test('Pull requests: a row opens its page with the whole description, the conver
 	await expect(page.getByText('1,339 commits, all from GitHub')).toBeVisible();
 	await page.keyboard.press('4');
 	await expect(page.getByText('4,105 files. GitHub lists a pull request’s first 3,000')).toBeVisible();
-	await expect(page.locator('.rc-cov-code .l.add')).toHaveCount(3);
-	await expect(page.locator('.rc-cov-code .l.del')).toHaveCount(1);
+	const changed = page.getByLabel('Changed lines');
+	await expect(changed.locator('[data-kind="add"]')).toHaveCount(3);
+	await expect(changed.locator('[data-kind="del"]')).toHaveCount(1);
 	// The console's loader shows for a second on every page; the picture waits for it to lift.
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await page.screenshot({ path: info.outputPath('pull-request-files.png'), fullPage: true });
@@ -1777,13 +1916,16 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 	const noSideScroll = async () =>
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 	await unlock(page);
+	const phone = isPhone(page);
 	// A branch name on a pull request opens this page on that branch (brief 7Hu1SuB3A8qiJzeDwvFZLR, Q2 C).
 	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/code?tab=files&ref=feat%2Fcombined-after-pr6`);
 	await expect(page.getByText('Kaizer-Systems / saha-textile')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Switch branches or tags: feat/combined-after-pr6' })).toBeVisible();
-	const files = page.getByRole('table', { name: 'Files' });
-	await expect(files.getByRole('row')).toHaveCount(4);
-	await expect(page.locator('.rc-md h1', { hasText: 'Saha Textile' })).toBeVisible();
+	// The folder's entries: a desktop's table rows, a phone's list rows.
+	const files = page.getByLabel('Files', { exact: true });
+	const entries = files.locator('tbody tr, [role="link"]');
+	await expect(entries).toHaveCount(4);
+	await expect(page.getByRole('heading', { name: 'Saha Textile', level: 1 })).toBeVisible();
 	await expect(page.getByText('TypeScript 69.5%')).toBeVisible();
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await noSideScroll();
@@ -1791,56 +1933,52 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 	// The switcher lists the branches, the one shown ticked.
 	await page.getByRole('button', { name: 'Switch branches or tags: feat/combined-after-pr6' }).click();
 	const switcher = page.getByRole('dialog', { name: 'Switch branches or tags' });
-	await expect(switcher.getByText('main')).toBeVisible();
+	await expect(switcher.getByRole('option', { name: /^main\b/ })).toBeVisible();
 	await page.screenshot({ path: info.outputPath('code-switcher.png') });
-	await switcher.getByRole('button', { name: 'Close' }).click();
+	await page.keyboard.press('Escape');
+	await expect(switcher).toBeHidden();
 	// A folder, then a file in it; a line number marks the line in the address.
 	// The name opens the entry; the middle column is its last commit's link, as on GitHub.
-	await files
-		.getByRole('row', { name: /scripts/ })
-		.getByRole('cell')
-		.first()
-		.click();
+	const open = (name: RegExp) => {
+		const row = entries.filter({ hasText: name });
+		return (phone ? row : row.getByRole('cell').first()).click();
+	};
+	await open(/scripts/);
 	await expect(page).toHaveURL(/path=scripts(&|$)/);
 	// Up a level is GitHub's folder named "..", saying where it leads; every row lights up under the pointer.
-	const up = page.getByRole('table', { name: 'Files' }).getByRole('row', { name: /^\.\.$/ });
+	const up = files.locator('[title^="Up to"]');
 	await expect(up).toHaveAttribute('title', 'Up to saha-textile');
-	await expect(up.locator('rc-icon')).toHaveCount(1);
-	const wash = (row: typeof up) =>
-		row
-			.locator('td')
-			.first()
-			.evaluate((td) => getComputedStyle(td).backgroundColor);
-	const resting = await wash(up);
+	await expect(up.locator('i.ic')).toHaveCount(1);
+	const lit = phone ? up : up.locator('td').first();
+	const wash = () => lit.evaluate((el) => getComputedStyle(el).backgroundColor);
+	const resting = await wash();
 	await up.hover();
-	await expect.poll(() => wash(up)).not.toBe(resting);
-	expect(await up.evaluate((tr) => getComputedStyle(tr).cursor)).toBe('pointer');
-	await page
-		.getByRole('table', { name: 'Files' })
-		.getByRole('row', { name: /coverage\.mjs/ })
-		.getByRole('cell')
-		.first()
-		.click();
+	await expect.poll(wash).not.toBe(resting);
+	expect(await up.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer');
+	await open(/coverage\.mjs/);
 	await expect(page).toHaveURL(/path=scripts%2Fcoverage\.mjs/);
 	await expect(page.getByText(/40 lines/)).toBeVisible();
-	await page.locator('.rc-cov-code .n').nth(34).click();
+	const code = page.getByRole('table', { name: 'Code' });
+	await code.locator('[data-line="35"] > span').first().click();
 	await expect(page).toHaveURL(/#L35$/);
-	await expect(page.locator('.rc-cov-code .l.part')).toHaveCount(1);
+	await expect(code.locator('[data-line].w')).toHaveCount(1);
+	// On a phone the file tree folds away behind Files ▾.
+	if (phone) await page.getByRole('button', { name: 'Files ▾' }).click();
+	const tree = page.getByLabel('Files of this branch');
 	// The file tree and the code hand the scroll over to the page at their end (owner, 26 Nov).
-	for (const box of [page.locator('.rc-cov-tree').first(), page.locator('.rc-cov-code').first()])
+	for (const box of [phone ? tree : tree.locator('xpath=..'), code])
 		expect(await box.evaluate((el) => getComputedStyle(el).overscrollBehaviorY)).toBe('auto');
 	// The file tree tells folders from files by their icons, as the file list does.
-	const treeIcons = page.locator('.rc-cov-tree tr.row rc-icon');
-	// On a phone the tree folds away behind Files ▾; its rows still carry the icons.
-	await expect(treeIcons.first()).toBeAttached();
+	const treeIcons = tree.locator('i.ic');
+	await expect(treeIcons.first()).toBeVisible();
 	const drawn = await treeIcons.evaluateAll(
-		(icons) => new Set(icons.map((icon) => (icon as HTMLElement).style.getPropertyValue('--rc-icon'))).size,
+		(icons) => new Set(icons.map((icon) => (icon as HTMLElement).style.getPropertyValue('--i'))).size,
 	);
 	expect(drawn).toBe(2);
 	// A hover name sits above the page, whole, under its button and inside the window (owner, 26 Nov).
 	const copyPath = page.getByRole('button', { name: 'Copy the path' });
 	await copyPath.hover();
-	const tip = page.locator('.rc-tipbox');
+	const tip = page.getByRole('tooltip');
 	await expect(tip).toHaveText('Copy the path');
 	const [named, under] = await Promise.all([tip.boundingBox(), copyPath.boundingBox()]);
 	expect(named?.x ?? -1).toBeGreaterThanOrEqual(0);
@@ -1862,8 +2000,21 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 	// Branches: the default, its rules and the pull request of a branch.
 	await page.getByRole('tab', { name: /Branches/ }).click();
 	await expect(page).toHaveURL(/tab=branches/);
-	// The overview lists a branch under both Your branches and Active branches, as GitHub's does.
-	await expect(page.getByRole('button', { name: '#7 open' })).toHaveCount(2);
+	// The overview lists a branch under both Your branches and Active branches, as GitHub's does; a phone's
+	// row opens the branch's actions, its pull request among them.
+	if (phone) {
+		const rows = page.getByRole('link', { name: /^feat\/combined-after-pr6 / });
+		await expect(rows).toHaveCount(2);
+		// The name opens the branch's actions; the row's own button at its right opens the pull request.
+		await rows.first().click({ position: { x: 12, y: 12 } });
+		// The row shows the pull request's button too; this is the one in the branch's sheet.
+		const pull = page.getByRole('dialog').getByRole('button', { name: '#7 open' });
+		await expect(pull).toBeVisible();
+		// Escape inside the sheet closes it.
+		await pull.focus();
+		await page.keyboard.press('Escape');
+		await expect(pull).toBeHidden();
+	} else await expect(page.getByRole('button', { name: '#7 open' })).toHaveCount(2);
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
 	await noSideScroll();
 	await page.screenshot({ path: info.outputPath('code-branches.png'), fullPage: true });
@@ -1871,6 +2022,9 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 	await page.getByRole('searchbox', { name: 'Search this repository' }).fill('COVERAGE_FLOOR');
 	await page.getByRole('searchbox', { name: 'Search this repository' }).press('Enter');
 	await expect(page).toHaveURL(/tab=search/);
-	await expect(page.locator('mark', { hasText: 'COVERAGE_FLOOR' }).first()).toBeVisible();
+	// The word is marked on its own in the matching line.
+	await expect(
+		page.getByRole('table', { name: 'Matches' }).getByText('COVERAGE_FLOOR', { exact: true }).first(),
+	).toBeVisible();
 	await page.screenshot({ path: info.outputPath('code-search.png'), fullPage: true });
 });

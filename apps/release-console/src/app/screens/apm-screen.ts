@@ -102,14 +102,21 @@ export class ApmScreen {
 			const r = this.picked();
 			const route: KitBlock[] = r
 				? [
-						{ k: 'stat', label: 'Calls', value: String(r.count) },
-						{ k: 'stat', label: 'p50', value: duration(r.p50) },
-						{ k: 'stat', label: 'p95', value: duration(r.p95), tone: (r.p95 ?? 0) > 1000 ? 'a' : 'c' },
+						{ k: 'stat', label: 'Calls', value: String(r.count), sub: `${r.perMinute} a minute` },
+						{ k: 'stat', label: 'p50', value: duration(r.p50), sub: 'half of the calls were faster' },
+						{
+							k: 'stat',
+							label: 'p95',
+							value: duration(r.p95),
+							tone: (r.p95 ?? 0) > 1000 ? 'a' : 'c',
+							sub: `p99 ${duration(r.p99)}`,
+						},
 						{
 							k: 'stat',
 							label: 'Errors',
 							value: share(r.errorRate),
 							tone: r.errorRate > 0.01 ? 'r' : r.errorRate === 0 ? 'g' : 'c',
+							sub: `4xx ${share(r.clientErrorRate)}`,
 						},
 						{
 							k: 'card',

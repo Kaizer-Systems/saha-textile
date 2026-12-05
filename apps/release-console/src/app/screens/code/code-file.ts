@@ -111,7 +111,7 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 				type="button"
 				class="btn"
 				aria-label="Copy the path"
-				[title]="copied() === 'path' ? 'Copied' : 'Copy the path'"
+				[attr.data-tip]="copied() === 'path' ? 'Copied' : 'Copy the path'"
 				(click)="copy(nav.path(), 'path')"
 			>
 				<i
@@ -250,7 +250,7 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 									type="button"
 									class="btn"
 									aria-label="Copy the file"
-									[title]="copied() === 'raw' ? 'Copied' : 'Copy the file'"
+									[attr.data-tip]="copied() === 'raw' ? 'Copied' : 'Copy the file'"
 									(click)="copy(f.text, 'raw')"
 								>
 									<i
@@ -263,7 +263,7 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 								type="button"
 								class="btn"
 								aria-label="Download the file"
-								title="Download"
+								data-tip="Download"
 								(click)="download()"
 							>
 								<i
@@ -276,7 +276,7 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 									type="button"
 									class="btn"
 									aria-label="Edit this file"
-									title="Edit"
+									data-tip="Edit"
 									(click)="nav.go({ type: 'edit', view: null })"
 								>
 									✎
@@ -351,7 +351,7 @@ import type { PullFile, RepoInfo } from '@saha-textile/release-console-contracts
 															class="k1"
 															href=""
 															aria-label="The file before this change"
-															title="The file before this change"
+															data-tip="The file before this change"
 															(click)="
 																$event.preventDefault();
 																$event.stopPropagation();

@@ -132,10 +132,10 @@ export class ServicesScreen {
 		const parts = this.parts();
 		const tone = (t: string) => (t === 'ok' ? ('g' as const) : t === 'amber' ? ('a' as const) : ('r' as const));
 		return [
-			{ k: 'stat', label: 'Containers', value: String(rows.length) },
-			{ k: 'stat', label: 'Running', value: String(this.running()) },
-			{ k: 'stat', label: 'Unhealthy', value: String(this.unhealthy()) },
-			{ k: 'stat', label: 'Read at', value: this.readAt() },
+			{ k: 'stat', label: 'Containers', value: String(rows.length), sub: `${this.repoId()} stack` },
+			{ k: 'stat', label: 'Running', value: String(this.running()), sub: `of ${rows.length}` },
+			{ k: 'stat', label: 'Unhealthy', value: String(this.unhealthy()), sub: 'health checks failing' },
+			{ k: 'stat', label: 'Read at', value: this.readAt(), sub: 'every 5 s' },
 			{
 				k: 'card',
 				title: `Parts · from .release-console.json${this.branch() ? ` on ${this.branch()}` : ''} · read ${this.readAt()}`,

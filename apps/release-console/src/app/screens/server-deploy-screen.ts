@@ -420,13 +420,23 @@ export function blankEffects(names: string[]): { stops: string[]; restWorks: boo
 							[title]="'Deploy to ' + d.target + ' · from ' + (pickedBranch() || d.branch)"
 						>
 							<!-- A server environment's branch is fixed here; it changes only in the wizard or Project settings › Repositories (owner, 20 Nov). -->
-							@if (!picksBranch(d.target) && !vp.phone()) {
-								<span
-									k-ch
-									class="chipg c"
-								>
-									locked · change it in Project settings ›
-								</span>
+							@if (!picksBranch(d.target)) {
+								@if (vp.phone()) {
+									<!-- The phone draws no heading chips: the same words as a note line. -->
+									<div
+										class="t m"
+										style="font-size: 13px"
+									>
+										Branch {{ d.branch }}: locked · change it in Project settings › Repositories
+									</div>
+								} @else {
+									<span
+										k-ch
+										class="chipg c"
+									>
+										locked · change it in Project settings › Repositories
+									</span>
+								}
 							}
 							@if (picksBranch(d.target)) {
 								<!-- A development server may try any branch for one run (owner, 21 Nov; brief screen 12). -->

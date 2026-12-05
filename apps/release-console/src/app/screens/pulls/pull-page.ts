@@ -242,7 +242,7 @@ const CHIP: Record<string, string> = { ok: 'g', amber: 'a', red: 'r', cy: 'c', m
 									<button
 										type="button"
 										class="chipg c"
-										title="Change the base branch"
+										data-tip="Change the base branch"
 										aria-label="Change the base branch"
 										(click)="openBase()"
 									>
@@ -284,7 +284,7 @@ const CHIP: Record<string, string> = { ok: 'g', amber: 'a', red: 'r', cy: 'c', m
 								type="button"
 								class="chipg c"
 								aria-label="Copy the branch name"
-								[title]="copied() ? 'Copied' : 'Copy the branch name'"
+								[attr.data-tip]="copied() ? 'Copied' : 'Copy the branch name'"
 								(click)="copy(p.head)"
 							>
 								{{ copied() ? '✓' : '⧉' }}

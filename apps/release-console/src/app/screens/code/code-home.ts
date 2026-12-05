@@ -54,7 +54,7 @@ const RING_C = 2 * Math.PI * RING_R;
 					<button
 						type="button"
 						aria-label="Edit About"
-						title="Edit"
+						data-tip="Edit"
 						(click)="editAbout()"
 					>
 						✎
@@ -154,7 +154,7 @@ const RING_C = 2 * Math.PI * RING_R;
 						<div
 							class="li"
 							style="grid-template-columns: minmax(0, 1fr)"
-							[title]="count(c.contributions) + ' commits'"
+							[attr.data-tip]="count(c.contributions) + ' commits'"
 						>
 							<span
 								class="clamp"
@@ -182,7 +182,7 @@ const RING_C = 2 * Math.PI * RING_R;
 							<button
 								type="button"
 								aria-label="Edit About"
-								title="Edit"
+								data-tip="Edit"
 								(click)="editAbout()"
 							>
 								✎
@@ -298,7 +298,7 @@ const RING_C = 2 * Math.PI * RING_R;
 							@for (c of i.contributors.people; track c.login) {
 								<dd
 									[style]="contributorBox"
-									[title]="count(c.contributions) + ' commits'"
+									[attr.data-tip]="count(c.contributions) + ' commits'"
 								>
 									{{ c.login }}
 								</dd>
@@ -536,7 +536,7 @@ const RING_C = 2 * Math.PI * RING_R;
 							type="button"
 							class="btn"
 							aria-label="Edit this file"
-							title="Edit"
+							data-tip="Edit"
 							(click)="nav.go({ tab: 'files', type: 'edit', path })"
 						>
 							✎

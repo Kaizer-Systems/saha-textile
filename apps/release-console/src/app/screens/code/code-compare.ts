@@ -62,7 +62,7 @@ import type { RepoInfo } from '@saha-textile/release-console-contracts';
 				type="button"
 				class="btn"
 				aria-label="Swap the two"
-				title="Swap"
+				data-tip="Swap"
 				(click)="nav.go({ base: head(), head: base() })"
 			>
 				⇄

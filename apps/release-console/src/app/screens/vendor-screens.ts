@@ -237,10 +237,20 @@ export class DropletsScreen {
 	protected readonly blocks = computed<KitBlock[]>(() => {
 		const rows = this.rows();
 		return [
-			{ k: 'stat', label: 'Droplets', value: String(rows.length) },
-			{ k: 'stat', label: 'This month', value: this.month() ? `$${this.month()}` : '—' },
-			{ k: 'stat', label: 'Droplet limit', value: String(this.limit() ?? '—') },
-			{ k: 'stat', label: 'Read', value: when(this.readAt()) },
+			{
+				k: 'stat',
+				label: 'Droplets',
+				value: String(rows.length),
+				sub: `${this.running()} running · ${rows.length - this.running()} not running`,
+			},
+			{
+				k: 'stat',
+				label: 'This month',
+				value: this.month() ? `$${this.month()}` : '—',
+				sub: 'whole account · DigitalOcean billing',
+			},
+			{ k: 'stat', label: 'Droplet limit', value: String(this.limit() ?? '—'), sub: 'on this account' },
+			{ k: 'stat', label: 'Read', value: when(this.readAt()), sub: 'with the read key, every minute' },
 			{
 				k: 'card',
 				title: `Droplets · ${rows.length}`,
@@ -279,7 +289,11 @@ export class DropletsScreen {
 								{ t: `${d.vcpus} vCPU · ${d.memoryMb / 1024} GB · ${d.diskGb} GB` },
 								{ t: d.ipv4 ?? '—' },
 								{ t: d.tags.join(', ') || '—' },
-								{ t: this.envOf(d.id) ?? 'Tag environment', act: () => this.tagging.set(d) },
+								{
+									t: this.envOf(d.id) ?? 'Tag environment',
+									act: () => this.tagging.set(d),
+									label: `Tag the environment of ${d.name}`,
+								},
 							],
 						})),
 					},
@@ -321,10 +335,20 @@ export class DoAccountScreen {
 		const a = this.account();
 		if (!a) return [];
 		return [
-			{ k: 'stat', label: 'Team', value: a.team || '—' },
-			{ k: 'stat', label: 'Droplet limit', value: String(a.dropletLimit) },
-			{ k: 'stat', label: 'This cycle so far', value: a.monthToDateUsage ? `$${a.monthToDateUsage}` : '—' },
-			{ k: 'stat', label: 'Balance', value: a.accountBalance ? `$${a.accountBalance}` : '—' },
+			{ k: 'stat', label: 'Team', value: a.team || '—', sub: a.status },
+			{ k: 'stat', label: 'Droplet limit', value: String(a.dropletLimit), sub: 'on this account' },
+			{
+				k: 'stat',
+				label: 'This cycle so far',
+				value: a.monthToDateUsage ? `$${a.monthToDateUsage}` : '—',
+				sub: 'month to date',
+			},
+			{
+				k: 'stat',
+				label: 'Balance',
+				value: a.accountBalance ? `$${a.accountBalance}` : '—',
+				sub: a.accountBalance ? 'account balance' : 'needs the billing read scope',
+			},
 		];
 	});
 }

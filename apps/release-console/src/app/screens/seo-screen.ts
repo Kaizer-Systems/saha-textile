@@ -6,7 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { type KitBlock, KitBlocks, type KitButton } from '../kit/blocks';
 import { usePageActions } from '../kit/page-action';
 import { Loading } from '../shared/loading';
 
@@ -164,15 +164,15 @@ export class SeoScreen {
 			this.starting.set(false);
 		}
 	}
+	/** The sitemap check: in the Sitemap card's button row, and repeated by the title (approved frame). */
+	protected readonly checkButton = computed<KitButton>(() => ({
+		t: this.running() ? 'Checking…' : 'Check the sitemap',
+		primary: true,
+		disabled: this.running() || this.starting(),
+		run: () => void this.check(),
+	}));
 	constructor() {
-		usePageActions(() => [
-			{
-				t: this.running() ? 'Checking…' : 'Check the sitemap',
-				primary: true,
-				disabled: this.running() || this.starting(),
-				run: () => void this.check(),
-			},
-		]);
+		usePageActions(() => [this.checkButton()]);
 	}
 	/** The approved frame: four figures, the sitemap card, and the shop's "page not found" answers. */
 	protected readonly blocks = computed<KitBlock[]>(() => {
@@ -185,11 +185,13 @@ export class SeoScreen {
 					label: 'Sitemap check',
 					value: `${r.ok} / ${r.checked}`,
 					tone: r.ok === r.checked && r.checked > 0 ? 'g' : r.ok < r.checked ? 'a' : 'c',
+					sub: `pages answer 200 · ${this.when(r.at)}`,
 				}
 			: {
 					k: 'stat',
 					label: 'Sitemap check',
 					value: this.running() ? `${p?.checked ?? 0} / ${p?.total ?? '…'}` : '—',
+					sub: this.running() ? 'checking, 4 pages a second' : 'not checked yet',
 				};
 		return [
 			checked,
@@ -198,13 +200,20 @@ export class SeoScreen {
 				label: 'New “page not found”',
 				value: String(m?.total ?? '—'),
 				tone: (m?.total ?? 0) > 0 ? 'a' : 'c',
+				sub: `last 24 h · ${m?.paths?.length ?? 0} paths`,
 			},
-			{ k: 'stat', label: 'Redirects', value: String(r?.redirects ?? '—') },
-			{ k: 'stat', label: 'Google · 28 days', value: '—' },
+			{
+				k: 'stat',
+				label: 'Redirects',
+				value: String(r?.redirects ?? '—'),
+				sub: 'sitemap pages that redirect',
+			},
+			{ k: 'stat', label: 'Google · 28 days', value: '—', sub: 'needs the Search Console key' },
 			{
 				k: 'card',
 				title: `Sitemap · ${this.sitemapLabel()}`,
 				icon: 'tabler/sitemap',
+				buttons: [this.checkButton()],
 				chips: r
 					? [
 							{ t: `${r.ok} answer 200`, tone: 'g' },

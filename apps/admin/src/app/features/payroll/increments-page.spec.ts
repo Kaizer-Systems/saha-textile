@@ -49,7 +49,7 @@ const STAFF = [
 	person('e4', 'Gone Ghosh', { department: 'Accounts', leftOn: '2026-06-30' }),
 ];
 /** No row here is dated back to a month already paid: no arrears and no extra days (extra-day arrears brief). */
-const NONE = { arrearsINR: 0, extraDays: [], extraINR: 0 };
+const NONE = { arrearsINR: 0, extraDays: [], extraINR: 0, paidIn: '' };
 const ROWS: Record<string, Omit<IncrementRowPreview, 'employeeId'>> = {
 	e1: { ctcYearNowINR: 300_000, ctcYearNewINR: 324_000, changeMonthINR: 2_000, changePct: 8, checks: [], ...NONE },
 	e2: {
@@ -203,6 +203,8 @@ describe('Payroll › Increments (SR3)', () => {
 		const { page, find, lastInput } = await increments();
 		expect([page.from(), page.people().map((e) => e.id)]).toEqual(['2027-04-01', ['e1', 'e2', 'e3']]);
 		expect(text(find('small.text-muted'))).toBe('inc_sub');
+		// The heading names the cycle's day in words, never as 2027-04-01.
+		expect(page.fromWords()).toBe('1 Apr 2027');
 		expect(lastInput()).toEqual({
 			from: '2027-04-01',
 			reason: 'Increment cycle',
@@ -573,7 +575,7 @@ describe('arrears for extra days on Accept (extra-day arrears brief, 3 Dec 2026,
 					of(
 						rowsFor(input).map((r) =>
 							r.employeeId === 'e1'
-								? { ...r, arrearsINR: 2_000, extraDays: [extraDay], extraINR: 66.66 }
+								? { ...r, arrearsINR: 2_000, extraDays: [extraDay], extraINR: 66.66, paidIn: '2026-12' }
 								: r,
 						),
 					),
@@ -593,7 +595,7 @@ describe('arrears for extra days on Accept (extra-day arrears brief, 3 Dec 2026,
 			people: [{ name: 'Asha Das', headsINR: 2_000, extraINR: 66.66, extraDays: [extraDay] }],
 			total: 2,
 			from: '2027-04-01',
-			paidIn: '',
+			paidIn: '2026-12',
 		});
 		await page.accept();
 		expect(gateway.acceptIncrements).toHaveBeenCalledWith(expect.objectContaining({ arrearsOn: 'heads' }));

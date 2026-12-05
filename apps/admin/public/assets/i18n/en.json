@@ -11812,6 +11812,7 @@
 	"rev_check_decrease_needs_agreement": "This lowers the pay: tick that the employee agreed in writing or was given notice.",
 	"rev_check_below_minimum_wage": "Basic and DA are ₹{{amount}} under the State's minimum wage for the skill level.",
 	"rev_check_wages_under_half": "Basic and DA are under half the pay: ₹{{amount}} of the allowances counts as wages.",
+	"rev_check_not_after_last": "A revision must start after the last one: pick a later date.",
 	"payroll_problem_revision_rest_below_zero": "The other heads take more than the CTC. Lower one of them.",
 	"payroll_problem_revision_decrease_needs_agreement": "A decrease needs the employee's agreement or notice first.",
 	"payroll_problem_revision_not_after_last": "A revision must start after the last one.",

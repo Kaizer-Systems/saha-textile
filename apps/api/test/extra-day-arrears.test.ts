@@ -268,7 +268,13 @@ describe('an increment cycle dated back (XA-D2)', () => {
 			rows: [{ employeeId: 'emp_rina', way: { kind: 'percent' as const, pct: 6.25 }, rating: null }],
 		};
 		expect(await service.preview(input)).toMatchObject([
-			{ employeeId: 'emp_rina', arrearsINR: 2_000, extraDays: [{ day: '2026-11-15' }], extraINR: 66.66 },
+			{
+				employeeId: 'emp_rina',
+				arrearsINR: 2_000,
+				extraDays: [{ day: '2026-11-15' }],
+				extraINR: 66.66,
+				paidIn: '2026-12',
+			},
 		]);
 		await service.accept(input, undefined);
 		expect(stub.accept).toHaveBeenCalledWith(

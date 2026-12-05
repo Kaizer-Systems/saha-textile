@@ -14,6 +14,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 
+import { rangeWords } from './attendance-words';
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { RevisePayPopup } from './revise-pay-popup';
 
@@ -56,6 +57,8 @@ export class IncrementsPage {
 	private readonly modals = inject(NgbModal);
 
 	readonly from = signal(nextCycleStart());
+	/** The cycle's day in the admin's words for the heading: "1 Oct 2026", never "2026-10-01". */
+	readonly fromWords = computed(() => rangeWords(this.from(), ''));
 	readonly reason = signal('');
 	readonly store = signal('');
 	readonly department = signal('');
@@ -241,19 +244,24 @@ export class IncrementsPage {
 	 * month that paid an extra day from a day's pay; Back saves nothing.
 	 */
 	private async arrearsChoice(ids: ReadonlySet<string>): Promise<ArrearsOn | null | undefined> {
-		const people = this.chosen().flatMap((e) => {
+		const rows = this.chosen().flatMap((e) => {
 			const row = this.rowOf(e.id);
-			return row?.extraINR
-				? [{ name: e.name, headsINR: row.arrearsINR, extraINR: row.extraINR, extraDays: row.extraDays }]
-				: [];
+			return row?.extraINR ? [{ e, row }] : [];
 		});
-		if (!people.length) return null;
+		const [first] = rows;
+		if (!first) return null;
 		const popup = this.modals.open(ExtraDayArrearsPopup, { centered: true, size: 'lg' });
 		(popup.componentInstance as ExtraDayArrearsPopup).start({
-			people,
+			people: rows.map(({ e, row }) => ({
+				name: e.name,
+				headsINR: row.arrearsINR,
+				extraINR: row.extraINR,
+				extraDays: row.extraDays,
+			})),
 			total: ids.size,
 			from: this.from(),
-			paidIn: '',
+			// The month the cycle's arrears go with, the same for every row; a cycle of one names it as Revise pay does.
+			paidIn: first.row.paidIn,
 		});
 		return popup.result.then(
 			(pick: ArrearsOn) => pick,

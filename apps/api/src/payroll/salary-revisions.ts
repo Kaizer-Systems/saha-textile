@@ -317,7 +317,11 @@ export class SalaryRevisionsService {
 		const extra = decrease ? [] : await this.extraDays(e.id, closed, next);
 		const shortfall = minimumWageShortfall(next, e.skillLevel, stateRules?.minimumWages, input.from);
 		const underHalf = codeWages(next) - next.basic - next.da;
+		// A revision starts after the last one (or after joining, before any): said here, so Revise pay and an
+		// increment cycle show it before Accept, and Accept refuses it as `revision_not_after_last`.
+		const lastFrom = e.salaryHistory?.at(-1)?.from ?? e.joinedOn;
 		const checks: SalaryRevisionPreview['checks'] = [
+			...(input.from <= lastFrom ? [{ code: 'not_after_last' as const, blocking: true, inr: 0 }] : []),
 			...(split.fits ? [] : [{ code: 'rest_below_zero' as const, blocking: true, inr: 0 }]),
 			...(decrease && !input.agreed
 				? [{ code: 'decrease_needs_agreement' as const, blocking: true, inr: 0 }]
@@ -400,8 +404,6 @@ export class SalaryRevisionsService {
 						arrearsPaidIn: null,
 					},
 				];
-		if (input.from <= (history.at(-1) as SalaryVersion).from)
-			throw new BadRequestException(accountsRefusal('revision_not_after_last'));
 		const at = now.toISOString();
 		const ctcYearINR = inr(w.nextCtc * 12);
 		const version: SalaryVersion = {

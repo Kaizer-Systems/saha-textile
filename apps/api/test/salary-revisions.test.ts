@@ -226,6 +226,45 @@ describe('revising one person (SR2)', () => {
 		const agreed = await service.preview('emp_s', ask({ way: { kind: 'percent', pct: -10 }, agreed: true }));
 		expect(agreed.checks.map((c) => c.code)).not.toContain('decrease_needs_agreement');
 	});
+
+	it('says before Accept when the day is not after the last revision, or the joining day before any', async () => {
+		const notAfter = { code: 'not_after_last', blocking: true, inr: 0 };
+		// No revision kept yet (none, or an empty list): the joining day is the last start.
+		for (const salaryHistory of [undefined, []]) {
+			const { service } = build({ ...PRIYA, salaryHistory });
+			const onJoining = await service.preview(
+				'emp_priya',
+				ask({ way: { kind: 'percent', pct: 5 }, from: '2025-04-01' }),
+			);
+			expect(onJoining.checks).toContainEqual(notAfter);
+			const later = await service.preview(
+				'emp_priya',
+				ask({ way: { kind: 'percent', pct: 5 }, from: '2025-04-02' }),
+			);
+			expect(later.checks).not.toContainEqual(notAfter);
+		}
+		// A rise already kept from 1 Oct: a cycle from 1 Oct is held on its row; one from 1 Nov is not.
+		const kept = {
+			...PRIYA,
+			salaryHistory: [
+				{
+					from: '2026-10-01',
+					structure: PRIYA_PAY,
+					ctcYearINR: 360_000,
+					reason: 'Annual increment',
+					decrease: false,
+					acceptedBy: null,
+					acceptedAt: '2026-10-01T04:00:00.000Z',
+					arrearsPaidIn: null,
+				},
+			],
+		};
+		const { service } = build(kept);
+		const same = await service.preview('emp_priya', ask({ way: { kind: 'percent', pct: 5 }, from: '2026-10-01' }));
+		expect(same.checks[0]).toEqual(notAfter);
+		const after = await service.preview('emp_priya', ask({ way: { kind: 'percent', pct: 5 }, from: '2026-11-01' }));
+		expect(after.checks).not.toContainEqual(notAfter);
+	});
 });
 
 describe('the edges of a revision', () => {

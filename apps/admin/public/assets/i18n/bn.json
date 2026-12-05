@@ -11812,6 +11812,7 @@
 	"rev_check_decrease_needs_agreement": "এতে বেতন কমছে: কর্মী লিখিতভাবে রাজি হয়েছেন বা নোটিস পেয়েছেন, টিক দিন।",
 	"rev_check_below_minimum_wage": "মূল বেতন ও DA দক্ষতার স্তরের রাজ্যের ন্যূনতম মজুরির চেয়ে ₹{{amount}} কম।",
 	"rev_check_wages_under_half": "মূল বেতন ও DA মোট বেতনের অর্ধেকের কম: ভাতার ₹{{amount}} মজুরি হিসেবে ধরা হবে।",
+	"rev_check_not_after_last": "সংশোধন আগেরটির পরে শুরু হতে হবে: পরের কোনো তারিখ বেছে নিন।",
 	"payroll_problem_revision_rest_below_zero": "অন্য খাতগুলি CTC ছাড়িয়ে যাচ্ছে। একটি কমান।",
 	"payroll_problem_revision_decrease_needs_agreement": "বেতন কমাতে আগে কর্মীর সম্মতি বা নোটিস লাগবে।",
 	"payroll_problem_revision_not_after_last": "সংশোধন আগেরটির পরে শুরু হতে হবে।",

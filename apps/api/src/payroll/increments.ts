@@ -77,6 +77,7 @@ export class IncrementsService {
 				arrearsINR: p.arrears?.inr ?? 0,
 				extraDays: p.arrears?.extraDays ?? [],
 				extraINR: p.arrears?.extraINR ?? 0,
+				paidIn: p.arrears?.paidIn ?? '',
 			});
 		}
 		return out;

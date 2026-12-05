@@ -3,7 +3,7 @@
 	[title]="'payroll_increments'"
 >
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-		<small class="text-muted">{{ 'inc_sub' | transloco: { n: people().length, date: from() } }}</small>
+		<small class="text-muted">{{ 'inc_sub' | transloco: { n: people().length, date: fromWords() } }}</small>
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			<app-export-menu
 				id="inc_export"
@@ -217,10 +217,11 @@
 				[ngModel]="b.rating"
 				(ngModelChange)="setBand(i, { rating: $event })"
 			/>
+			<!-- The width the category form gives its number boxes: room for "-12.5", and the band fits a phone. -->
 			<input
-				class="form-control form-control-sm w-auto"
+				class="form-control form-control-sm"
+				style="width: 90px"
 				type="number"
-				size="4"
 				[id]="'inc_band_pct_' + i"
 				[attr.aria-label]="'%'"
 				[ngModel]="b.pct"

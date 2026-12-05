@@ -298,7 +298,8 @@ on the salary in force in it, and a revision dated back pays its arrears once, w
 line naming the months, oldest first (Revise pay names them the same way). A month's arrears are the new salary for its days less what its salary heads paid: its extra-day pay and lines
 added on its payslip (a bonus, an old claim) are not salary already paid, so they never reduce the arrears. What the
 new salary would have paid is worked out in whole rupees, as the run pays a month's heads, so the revision's preview
-and the run agree to the paisa on a part month. A decrease needs the employee's agreement or notice. Each State's minimum wages by skill level (Payroll rules
+and the run agree to the paisa on a part month. A revision starts after the person's last one (or after joining,
+before any): the breakup says so before Accept, and an increment cycle leaves that person's row unselected. A decrease needs the employee's agreement or notice. Each State's minimum wages by skill level (Payroll rules
 › Minimum wages) are checked against each person's skill level. Payroll › Increments runs a cycle for many people
 at once, by rating band, the same % or the same amount, with plans saved by name.
 

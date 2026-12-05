@@ -1418,7 +1418,14 @@ export const SalaryRevisionPreview = z.object({
 		.nullable(),
 	checks: z.array(
 		z.object({
-			code: z.enum(['rest_below_zero', 'below_minimum_wage', 'decrease_needs_agreement', 'wages_under_half']),
+			/** `not_after_last`: dated on or before the person's last revision (or joining), so it can't be saved. */
+			code: z.enum([
+				'not_after_last',
+				'rest_below_zero',
+				'below_minimum_wage',
+				'decrease_needs_agreement',
+				'wages_under_half',
+			]),
 			blocking: z.boolean(),
 			inr: z.number().default(0),
 		}),
@@ -1476,6 +1483,8 @@ export const IncrementRowPreview = z.object({
 	arrearsINR: z.number().default(0),
 	extraDays: z.array(ExtraDayArrears).default([]),
 	extraINR: z.number().default(0),
+	/** XA: the payroll month its arrears go with ("2026-12"), named in the popup's note; empty with no arrears. */
+	paidIn: z.string().default(''),
 });
 export type IncrementRowPreview = z.infer<typeof IncrementRowPreview>;
 

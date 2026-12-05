@@ -255,8 +255,14 @@ describe('a revision’s breakup (SR2, SR4)', () => {
 		});
 	});
 
-	it('checks for a rest below nothing, pay under the minimum wage, a decrease without agreement and wages under half', () => {
-		for (const code of ['rest_below_zero', 'below_minimum_wage', 'decrease_needs_agreement', 'wages_under_half'])
+	it('checks for a day not after the last revision, a rest below nothing, pay under the minimum wage, a decrease without agreement and wages under half', () => {
+		for (const code of [
+			'not_after_last',
+			'rest_below_zero',
+			'below_minimum_wage',
+			'decrease_needs_agreement',
+			'wages_under_half',
+		])
 			accepted(SalaryRevisionPreview.safeParse({ ...preview, checks: [{ code, blocking: false }] }).success);
 		refused(
 			SalaryRevisionPreview.safeParse({ ...preview, checks: [{ code: 'over_budget', blocking: false }] }).success,

@@ -77,6 +77,7 @@ describe('a cycle (SR3)', () => {
 				arrearsINR: 0,
 				extraDays: [],
 				extraINR: 0,
+				paidIn: '',
 			},
 			{
 				employeeId: 'emp_amit',
@@ -88,6 +89,7 @@ describe('a cycle (SR3)', () => {
 				arrearsINR: 0,
 				extraDays: [],
 				extraINR: 0,
+				paidIn: '',
 			},
 		]);
 		expect(revisions.preview).toHaveBeenCalledWith('emp_priya', {

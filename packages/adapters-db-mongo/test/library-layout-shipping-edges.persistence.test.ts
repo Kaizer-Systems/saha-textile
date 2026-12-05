@@ -245,5 +245,10 @@ describe.runIf(hasMongoEnv())('media library, page layouts and shipping: the rem
 			.mockReturnValueOnce({ exec: async () => ({ upsertedCount: 0 }) } as never)
 			.mockReturnValueOnce({ exec: async () => ({ matchedCount: 0 }) } as never);
 		expect(await rules.saveSettings({ revision: 1, updatedAt: at, updatedBy: null } as never, 0)).toBe(false);
+		// Over a revision read (not 0), straight to the revision check: the database test takes this path only when
+		// earlier runs left settings behind, as a fresh CI database never has (6 Dec).
+		update.mockReturnValueOnce({ exec: async () => ({ matchedCount: 1 }) } as never);
+		expect(await rules.saveSettings({ revision: 4, updatedAt: at, updatedBy: null } as never, 3)).toBe(true);
+		expect(update).toHaveBeenLastCalledWith({ _id: expect.anything(), revision: 3 }, expect.anything());
 	});
 });

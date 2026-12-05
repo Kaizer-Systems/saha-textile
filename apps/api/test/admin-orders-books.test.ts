@@ -119,6 +119,8 @@ interface Options {
 	edocs?: boolean;
 	invoices?: { current?: unknown };
 	staff?: Record<string, unknown>;
+	/** The order's wallet entries, PayPal refunds and disputes, read only for who made them. */
+	money?: { wallet: unknown[]; refunds: unknown[]; disputes: unknown[] };
 	notices?: boolean;
 	books?: { refuse?: string };
 	eInvoice?: EInvoicePort;
@@ -214,6 +216,16 @@ function harness(options: Options = {}) {
 		options.edocs ? (edocs as never) : null,
 		options.invoices ? (invoices as never) : null,
 		options.books ? (books as never) : null,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		options.money ? ({ listForOrder: async () => options.money?.wallet } as never) : null,
+		options.money ? ({ listForOrder: async () => options.money?.refunds } as never) : null,
+		options.money ? ({ listForOrder: async () => options.money?.disputes } as never) : null,
 	);
 	return {
 		service,
@@ -482,6 +494,34 @@ describe('the order page service', () => {
 			adm_3: 'ops',
 		});
 		expect((await harness().service.detail('ord_1', NOW)).staff).toEqual({});
+	});
+
+	it('names who made the order’s wallet entries, PayPal refunds and disputes (W12–W18)', async () => {
+		const names = Object.fromEntries(
+			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((id) => [`adm_${id}`, { displayName: `Name ${id}` }]),
+		);
+		const dispute = {
+			createdBy: 'adm_d1',
+			confirmedBy: 'adm_d2',
+			close: { by: 'adm_d3' },
+			recoveries: [{ by: 'adm_d4' }, { by: null }],
+			writeOff: { requestedBy: 'adm_d5', approvedBy: 'adm_d6' },
+		};
+		const { service } = harness({
+			staff: names,
+			money: {
+				wallet: [{ by: 'adm_w' }, { by: null }],
+				refunds: [{ createdBy: 'adm_r' }],
+				// A draft the PayPal webhook opened, not yet confirmed, closed or written off, names nobody.
+				disputes: [
+					dispute,
+					{ createdBy: null, confirmedBy: null, close: null, recoveries: [], writeOff: null },
+				],
+			},
+		});
+		expect((await service.detail('ord_1', NOW)).staff).toEqual(
+			Object.fromEntries(Object.keys(names).map((id) => [id, `Name ${id.slice(4)}`])),
+		);
 	});
 
 	it('asks the e-document settings whether the GSTIN can get an IRN, and plans messages only with notices', async () => {

@@ -65,7 +65,9 @@ import {
 	parcelPieces,
 	parcelProblem,
 	parcelStateOf,
+	type PaymentDisputeRepository,
 	type PaymentRequestRepository,
+	type PaypalRefundRepository,
 	piecesOf,
 	type SettlementRepository,
 	shipmentProgress,
@@ -79,6 +81,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 	StaleRevisionError,
+	type WalletRepository,
 } from '@saha-textile/core-domain';
 
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
@@ -100,11 +103,14 @@ import {
 	LEDGER_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
+	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
+	PAYPAL_REFUND_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
+	WALLET_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { OrderNoticesService, type OrderNoticeFacts } from './order-notices.service';
@@ -347,6 +353,16 @@ export class AdminOrdersService implements OnModuleInit {
 		@Optional()
 		@Inject(PaymentMethodsService)
 		private readonly paymentMethods: Pick<PaymentMethodsService, 'resolve' | 'markUsed' | 'placeOf'> | null = null,
+		/** Wallet brief W12–W18: who made the order's wallet entries, PayPal refunds and disputes, named on its page. */
+		@Optional()
+		@Inject(WALLET_REPOSITORY)
+		private readonly walletEntries: Pick<WalletRepository, 'listForOrder'> | null = null,
+		@Optional()
+		@Inject(PAYPAL_REFUND_REPOSITORY)
+		private readonly paypalRefunds: Pick<PaypalRefundRepository, 'listForOrder'> | null = null,
+		@Optional()
+		@Inject(PAYMENT_DISPUTE_REPOSITORY)
+		private readonly disputes: Pick<PaymentDisputeRepository, 'listForOrder'> | null = null,
 	) {}
 
 	/**
@@ -405,6 +421,31 @@ export class AdminOrdersService implements OnModuleInit {
 			if (name) names[id] = name;
 		}
 		return names;
+	}
+
+	/**
+	 * Wallet brief W12–W18: the staff behind the order's wallet entries, PayPal refunds and disputes (opened, confirmed,
+	 * closed, each payment back, a write-off asked and approved). The page reads these from their own lists, so without
+	 * them here it showed "—" for whoever made one and did nothing else on the order.
+	 */
+	private async moneyStaff(orderId: string): Promise<Array<string | null>> {
+		const [entries, refunds, disputes] = await Promise.all([
+			this.walletEntries?.listForOrder(orderId) ?? [],
+			this.paypalRefunds?.listForOrder(orderId) ?? [],
+			this.disputes?.listForOrder(orderId) ?? [],
+		]);
+		return [
+			...entries.map((entry) => entry.by),
+			...refunds.map((refund) => refund.createdBy),
+			...disputes.flatMap((dispute) => [
+				dispute.createdBy,
+				dispute.confirmedBy,
+				dispute.close?.by ?? null,
+				...dispute.recoveries.map((recovery) => recovery.by),
+				dispute.writeOff?.requestedBy ?? null,
+				dispute.writeOff?.approvedBy ?? null,
+			]),
+		];
 	}
 
 	/**
@@ -558,12 +599,13 @@ export class AdminOrdersService implements OnModuleInit {
 
 	async detail(id: string, now = new Date()): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
-		const [payments, requests, shipments, settings, courierNames] = await Promise.all([
+		const [payments, requests, shipments, settings, courierNames, moneyStaff] = await Promise.all([
 			this.payments.listByOrder(id),
 			this.requests.listByOrder(id),
 			this.shipments.listByOrder(id),
 			this.settings.get(),
 			this.shipments.courierNames(20),
+			this.moneyStaff(id),
 		]);
 		const machine = machineOrder(order, shipments);
 		const rules = machineSettings(settings, await this.eInvoiceEnabled());
@@ -597,6 +639,7 @@ export class AdminOrdersService implements OnModuleInit {
 				...order.history.map((entry) => entry.by),
 				...payments.map((payment) => payment.recordedBy),
 				...requests.map((request) => request.createdBy),
+				...moneyStaff,
 			]),
 		};
 	}

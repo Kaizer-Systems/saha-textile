@@ -35,6 +35,7 @@ import { InvoicingModule } from '../invoicing/invoicing.module';
 import { LedgerModule } from '../ledger/ledger.module';
 import { OrderRoutingModule } from '../routing/order-routing.module';
 import { FxModule } from '../fx/fx.module';
+import { LocationsModule } from '../locations/locations.module';
 import { OrderStock } from './order-stock';
 import { OpenOrdersService } from './open-orders.service';
 import { PayPageController } from './pay-page.controller';
@@ -57,6 +58,8 @@ import { PaymentRequestsService } from './payment-requests.service';
 		WalletModule,
 		// Brief 26 revision 8 (R8-D2): the gateways' agreed charges for a paid request.
 		FxModule,
+		// V-19: the order list follows the store access of whoever reads it.
+		LocationsModule,
 	],
 	controllers: [
 		AdminOrdersController,

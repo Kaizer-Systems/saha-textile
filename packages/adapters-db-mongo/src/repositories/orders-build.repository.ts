@@ -211,6 +211,15 @@ function withListFilter(base: FilterQuery<OrderDoc>, listFilter: string): Filter
 	return { ...base, status: { $in: [...(STATUS_BY_FILTER[listFilter] ?? [])] } };
 }
 
+/** V-19: only orders shipping from the user's stores, and those with no ship-from store yet; null reach is every store. */
+function withinReach(
+	filter: FilterQuery<OrderDoc>,
+	reach: readonly string[] | null | undefined,
+): FilterQuery<OrderDoc> {
+	if (!reach) return filter;
+	return { $and: [filter, { $or: [{ shipsFromLocationId: { $in: [...reach] } }, { shipsFromLocationId: null }] }] };
+}
+
 /**
  * Reads that may run inside a use case's transaction join it (the session on the async call stack),
  * so a payment saved earlier in the same transaction is counted when the order is settled again.
@@ -300,8 +309,11 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return toOrder(saved as OrderDoc);
 	}
 
-	async list(query: OrderListQuery): Promise<{ orders: Order[]; total: number }> {
-		const filter = withListFilter(baseOrderFilter(query, await kindCategories(query.kindId)), query.filter);
+	async list(query: OrderListQuery, reach?: readonly string[] | null): Promise<{ orders: Order[]; total: number }> {
+		const filter = withinReach(
+			withListFilter(baseOrderFilter(query, await kindCategories(query.kindId)), query.filter),
+			reach,
+		);
 		const skip = (query.page - 1) * query.pageSize;
 		const [docs, total] = await Promise.all([
 			OrderModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(query.pageSize).lean<OrderDoc[]>().exec(),
@@ -310,8 +322,8 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 		return { orders: docs.map(toOrder), total };
 	}
 
-	async counts(query: OrderListQuery): Promise<Record<string, number>> {
-		const base = baseOrderFilter(query, await kindCategories(query.kindId));
+	async counts(query: OrderListQuery, reach?: readonly string[] | null): Promise<Record<string, number>> {
+		const base = withinReach(baseOrderFilter(query, await kindCategories(query.kindId)), reach);
 		const filters = ['all', 'needsAttention', 'partShipped', 'partDelivered', ...Object.keys(STATUS_BY_FILTER)];
 		const counts = await Promise.all(
 			filters.map((name) => OrderModel.countDocuments(withListFilter(base, name)).exec()),

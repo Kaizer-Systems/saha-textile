@@ -89,10 +89,14 @@ export interface AdminOrderRepository {
 	): Promise<Order>;
 	/** Saves a change when `expectedRevision` still matches, raising the revision. */
 	update(order: Order, expectedRevision: number, context?: TransactionContext, meta?: OrderWriteMeta): Promise<Order>;
-	/** Newest first; the list's filter, search and date range applied on the server. */
-	list(query: OrderListQuery): Promise<{ orders: Order[]; total: number }>;
-	/** Count per list filter (and `toPack`) for the same search and range. */
-	counts(query: OrderListQuery): Promise<Record<string, number>>;
+	/**
+	 * Newest first; the list's filter, search and date range applied on the server. `reach` (V-19, owner
+	 * 2026-12-06): the store ids the user works for, or null for every store. Orders with no ship-from store yet
+	 * stay in every list.
+	 */
+	list(query: OrderListQuery, reach?: readonly string[] | null): Promise<{ orders: Order[]; total: number }>;
+	/** Count per list filter (and `toPack`) for the same search, range and reach. */
+	counts(query: OrderListQuery, reach?: readonly string[] | null): Promise<Record<string, number>>;
 	/** Orders a business has on account and not settled, oldest first. */
 	listOpenOnAccount(
 		businessId: string,

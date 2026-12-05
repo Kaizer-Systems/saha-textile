@@ -504,10 +504,15 @@ export class AdminOrdersService implements OnModuleInit {
 		});
 	}
 
-	async list(query: OrderListQuery, now = new Date()): Promise<OrderListResponse> {
+	/** `reach`: the stores the user works for, null for every store (V-19). */
+	async list(
+		query: OrderListQuery,
+		now = new Date(),
+		reach: readonly string[] | null = null,
+	): Promise<OrderListResponse> {
 		const [{ orders, total }, counts, settings] = await Promise.all([
-			this.orders.list(query),
-			this.orders.counts(query),
+			this.orders.list(query, reach),
+			this.orders.counts(query, reach),
 			this.settings.get(),
 		]);
 		const items = await Promise.all(orders.map((order) => this.row(order, settings, now)));

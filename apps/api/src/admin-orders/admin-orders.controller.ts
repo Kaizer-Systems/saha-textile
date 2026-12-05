@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BusinessAddressWrite,
@@ -31,6 +31,8 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { listReach } from '../locations/location-reach.guard';
+import { LocationsService } from '../locations/locations.service';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { AdminCartService } from './admin-cart.service';
@@ -65,6 +67,8 @@ export class AdminOrdersController {
 		private readonly checkout: AdminOrderCreateService,
 		private readonly paymentRequests: PaymentRequestsService,
 		private readonly openOrders: OpenOrdersService,
+		// V-19: the list shows the orders of the stores in the user's reach.
+		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
 	) {}
 
 	@Get()
@@ -74,8 +78,11 @@ export class AdminOrdersController {
 		operationId: 'listAdminOrders',
 		summary: 'Orders with search, filters, date range and the four tiles',
 	})
-	list(@Query(new ZodValidationPipe(OrderListQuery)) query: OrderListQuery) {
-		return this.orders.list(query);
+	async list(
+		@Query(new ZodValidationPipe(OrderListQuery)) query: OrderListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.orders.list(query, new Date(), listReach(await this.locations.scope(principal)));
 	}
 
 	@Post('cart')

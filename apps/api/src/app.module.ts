@@ -28,6 +28,7 @@ import { GstSetOffModule } from './gst/gst-set-off.module';
 import { GstModule } from './gst/gst.module';
 import { OrderRoutingModule } from './routing/order-routing.module';
 import { OrderShipsFromModule } from './routing/order-ships-from.module';
+import { LocationReachGuard } from './locations/location-reach.guard';
 import { LocationsModule } from './locations/locations.module';
 import { DocumentsModule } from './documents/documents.module';
 import { ShippingModule } from './shipping/shipping.module';
@@ -158,6 +159,9 @@ export class AppModule {
 				// Runs after CSRF: a forged request is rejected before it is ever authenticated.
 				// Routes opt out with @Public(); everything else needs a valid session cookie.
 				{ provide: APP_GUARD, useClass: SessionGuard },
+				// After the session: a record under an admin route answers only to users whose stores reach it (V-19;
+				// owner, 2026-12-06). Out of reach reads exactly like a missing record.
+				{ provide: APP_GUARD, useClass: LocationReachGuard },
 			],
 		};
 	}

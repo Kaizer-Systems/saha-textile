@@ -264,6 +264,12 @@ describe('Fleet Command on this computer (D2.1, P1)', () => {
 			[...el(f).querySelectorAll('.xtop .xseg span')].find((s) => s.textContent?.trim() === '15m'),
 		);
 		expect(el(f).querySelector('.xh small')?.textContent).toBeTruthy();
+		// A range from outside the chips (the components sweep sets any value) reads the last hour.
+		const home = f.debugElement.query((d) => d.name === 'rc-fleet-home').componentInstance as {
+			range: { set(v: string): void };
+		};
+		home.range.set('2w');
+		await settle(f, () => expect(api.requests).toHaveBeenLastCalledWith(60));
 		// The honeycomb's third view: a restarted container is hot.
 		const restarts = [...el(f).querySelectorAll('.xh .xseg span')][2] as HTMLElement;
 		click(f, restarts);

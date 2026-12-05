@@ -327,8 +327,8 @@ export class FleetHome {
 	protected readonly mode = signal<HexMode>('cpu');
 	protected readonly ranges = RANGES;
 	protected readonly range = signal<RangeKey>('1h');
-	// The range is always one of RANGES: only its own chips set it.
-	private readonly span = computed(() => RANGES.find((r) => r.key === this.range()) as (typeof RANGES)[number]);
+	// A range that is not one of the chips (a value set from outside the page) reads the last hour.
+	private readonly span = computed(() => RANGES.find((r) => r.key === this.range()) ?? RANGES[1]);
 	protected readonly rangeWords = computed(() => `the last ${this.span().span}`);
 
 	private readonly requests = injectQuery(() => ({

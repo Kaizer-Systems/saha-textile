@@ -42,6 +42,11 @@ import {
 	type PenaltyMonth,
 	type PenaltyMonthView,
 	type PersonLeave,
+	AttendanceDayParams,
+	AttendancePenaltyParams,
+	AttendanceCalendarDayParams,
+	AttendancePenaltyDecisionParams,
+	AttendanceMonthQuery,
 } from '@saha-textile/contracts';
 import {
 	biometricPlan,
@@ -1387,12 +1392,6 @@ export class AttendanceDaysService {
 	}
 }
 
-const DayParams = z.object({ employeeId: z.string().min(1), day: IsoDate });
-const PenaltyParams = z.object({ employeeId: z.string().min(1), month: YearMonth });
-const CalendarParams = z.object({ locationId: z.string().min(1), day: IsoDate });
-const PenaltyDecision = PenaltyParams.extend({ correctionId: z.string().min(1).max(60) });
-const GridQuery = z.object({ month: YearMonth, locationId: z.string().min(1) });
-
 /**
  * AC A (owner, 5 Dec 2026): the month, its calendar, its penalties and the store list are read by those in charge of a
  * store (`attendance.index`, who may also ask for changes and apply leave) or read only, for payroll
@@ -1468,7 +1467,7 @@ export class AttendanceDaysController {
 	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendanceGrid', summary: 'A store’s month, day by day (AT2)' })
 	grid(
-		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
+		@Query(new ZodValidationPipe(AttendanceMonthQuery)) q: z.infer<typeof AttendanceMonthQuery>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.grid(principal, q.month, q.locationId);
@@ -1478,7 +1477,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendanceChange', summary: 'Change a day, or ask for the change (AT3)' })
 	change(
-		@Param(new ZodValidationPipe(DayParams)) p: z.infer<typeof DayParams>,
+		@Param(new ZodValidationPipe(AttendanceDayParams)) p: z.infer<typeof AttendanceDayParams>,
 		@Body(new ZodValidationPipe(DayChange)) body: DayChange,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
@@ -1515,7 +1514,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendanceApprove', summary: 'Approve a waiting change (AT3)' })
 	approve(
-		@Param(new ZodValidationPipe(DayParams)) p: z.infer<typeof DayParams>,
+		@Param(new ZodValidationPipe(AttendanceDayParams)) p: z.infer<typeof AttendanceDayParams>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.decide(principal, p.employeeId, p.day, true);
@@ -1525,7 +1524,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendanceReject', summary: 'Turn down a waiting change (AT3)' })
 	reject(
-		@Param(new ZodValidationPipe(DayParams)) p: z.infer<typeof DayParams>,
+		@Param(new ZodValidationPipe(AttendanceDayParams)) p: z.infer<typeof AttendanceDayParams>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.decide(principal, p.employeeId, p.day, false);
@@ -1536,7 +1535,7 @@ export class AttendanceDaysController {
 	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendanceCalendar', summary: 'Days marked on a location’s calendar (N5)' })
 	calendar(
-		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
+		@Query(new ZodValidationPipe(AttendanceMonthQuery)) q: z.infer<typeof AttendanceMonthQuery>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.calendar(principal, q.month, q.locationId);
@@ -1557,7 +1556,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceUnmarkDay', summary: 'Take a mark off a calendar day (N6, N7)' })
 	unmarkDay(
-		@Param(new ZodValidationPipe(CalendarParams)) p: z.infer<typeof CalendarParams>,
+		@Param(new ZodValidationPipe(AttendanceCalendarDayParams)) p: z.infer<typeof AttendanceCalendarDayParams>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.unmarkDay(principal, p.locationId, p.day);
@@ -1567,7 +1566,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.edit')
 	@ApiOperation({ operationId: 'attendanceMarkEveryone', summary: 'Mark everyone not yet marked on a day (N8)' })
 	markEveryone(
-		@Param(new ZodValidationPipe(CalendarParams)) p: z.infer<typeof CalendarParams>,
+		@Param(new ZodValidationPipe(AttendanceCalendarDayParams)) p: z.infer<typeof AttendanceCalendarDayParams>,
 		@Body(new ZodValidationPipe(MarkEveryone)) body: MarkEveryone,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
@@ -1592,7 +1591,7 @@ export class AttendanceDaysController {
 	@RequirePermissions(['attendance.index', 'attendance.export'])
 	@ApiOperation({ operationId: 'attendancePenalties', summary: 'A store’s penalties for a month (PN3)' })
 	penalties(
-		@Query(new ZodValidationPipe(GridQuery)) q: z.infer<typeof GridQuery>,
+		@Query(new ZodValidationPipe(AttendanceMonthQuery)) q: z.infer<typeof AttendanceMonthQuery>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.penaltyView(principal, q.month, q.locationId);
@@ -1602,7 +1601,7 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.index')
 	@ApiOperation({ operationId: 'attendancePenaltyCorrect', summary: 'Correct a month’s penalties, or ask to (PN3)' })
 	correctPenalty(
-		@Param(new ZodValidationPipe(PenaltyParams)) p: z.infer<typeof PenaltyParams>,
+		@Param(new ZodValidationPipe(AttendancePenaltyParams)) p: z.infer<typeof AttendancePenaltyParams>,
 		@Body(new ZodValidationPipe(PenaltyCorrectionWrite)) body: PenaltyCorrectionWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
@@ -1613,7 +1612,8 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendancePenaltyApprove', summary: 'Approve a waiting penalty correction (PN3)' })
 	approvePenalty(
-		@Param(new ZodValidationPipe(PenaltyDecision)) p: z.infer<typeof PenaltyDecision>,
+		@Param(new ZodValidationPipe(AttendancePenaltyDecisionParams))
+		p: z.infer<typeof AttendancePenaltyDecisionParams>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.decidePenalty(principal, p.employeeId, p.month, p.correctionId, true);
@@ -1623,7 +1623,8 @@ export class AttendanceDaysController {
 	@RequirePermissions('attendance.approve')
 	@ApiOperation({ operationId: 'attendancePenaltyReject', summary: 'Turn down a waiting penalty correction (PN3)' })
 	rejectPenalty(
-		@Param(new ZodValidationPipe(PenaltyDecision)) p: z.infer<typeof PenaltyDecision>,
+		@Param(new ZodValidationPipe(AttendancePenaltyDecisionParams))
+		p: z.infer<typeof AttendancePenaltyDecisionParams>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.decidePenalty(principal, p.employeeId, p.month, p.correctionId, false);

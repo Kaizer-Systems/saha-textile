@@ -73,7 +73,7 @@ A signup-finalisation request must not accept `role`, verified identifiers, prov
 
 ## Boundary validation
 
-`ZodValidationPipe` treats input as `unknown`, calls `safeParse`, and returns a sanitized `400` issue list. `pnpm check:route-contracts` rejects unnamed controller-local request shapes.
+`ZodValidationPipe` treats input as `unknown`, calls `safeParse`, and returns a sanitized `400` issue list. `pnpm check:route-contracts` reads every file that declares a controller (through `scripts/api-controllers.mjs`, so the controllers declared beside their services count too) and refuses a body, query or path parameter validated by a shape that is not imported from `@saha-textile/contracts`: an inline `z.object(…)` or a constant declared in the file. A contract narrowed in place, such as `AdminPinLoginRequest.pick({ pin: true })`, passes.
 
 ## Naming convention
 

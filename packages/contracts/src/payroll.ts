@@ -506,6 +506,17 @@ export const PayslipEditsInput = z.object({
 export type PayslipEditsInput = z.infer<typeof PayslipEditsInput>;
 export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
 
+/** PE4: the people whose edited figures on a published run become their salary. */
+export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
+export type PayslipKeepFiguresRequest = z.infer<typeof PayslipKeepFiguresRequest>;
+
+/** PE2: the payslip row an edit is for: the run's month (`YYYY-MM`) and the person. */
+export const PayslipEditRowParams = z.object({
+	month: z.string().regex(/^\d{4}-\d{2}$/),
+	employeeId: z.string().min(1),
+});
+export type PayslipEditRowParams = z.infer<typeof PayslipEditRowParams>;
+
 /** PE2-PE4: a payslip check: a blocking one stops publishing, the rest warn. */
 export const PayslipCheck = z.object({
 	code: z.enum([
@@ -1520,6 +1531,28 @@ export const PenaltyMonth = z.object({
 	version: z.number().int().nonnegative().default(0),
 });
 export type PenaltyMonth = z.infer<typeof PenaltyMonth>;
+
+/** AT2, N5, PN3: a store's month, read as the grid, the calendar's marks or the penalties. */
+export const AttendanceMonthQuery = z.object({ month: YearMonth, locationId: z.string().min(1) });
+export type AttendanceMonthQuery = z.infer<typeof AttendanceMonthQuery>;
+
+/** AT3: one person's day, to change, approve or turn down. */
+export const AttendanceDayParams = z.object({ employeeId: z.string().min(1), day: IsoDate });
+export type AttendanceDayParams = z.infer<typeof AttendanceDayParams>;
+
+/** N6–N8: a day on a location's calendar, to unmark or to mark everyone on. */
+export const AttendanceCalendarDayParams = z.object({ locationId: z.string().min(1), day: IsoDate });
+export type AttendanceCalendarDayParams = z.infer<typeof AttendanceCalendarDayParams>;
+
+/** PN3: one person's month of penalties, to correct. */
+export const AttendancePenaltyParams = z.object({ employeeId: z.string().min(1), month: YearMonth });
+export type AttendancePenaltyParams = z.infer<typeof AttendancePenaltyParams>;
+
+/** PN3: a waiting penalty correction, to approve or turn down. */
+export const AttendancePenaltyDecisionParams = AttendancePenaltyParams.extend({
+	correctionId: z.string().min(1).max(60),
+});
+export type AttendancePenaltyDecisionParams = z.infer<typeof AttendancePenaltyDecisionParams>;
 
 /** PN3: the Penalties tab: each person at the store with what the rules gave, the corrections, and what is taken. */
 export const PenaltyFired = z.object({

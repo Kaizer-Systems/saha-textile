@@ -3,7 +3,7 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
@@ -45,6 +45,9 @@ form marks every line Blocked. The bill keeps the supplier's name and GSTIN as t
 - **Cancel** (`POST /admin/expense-bills/:id/cancel` with a reason, `accounts.post`): a draft simply; a posted bill by
   posting the opposite of its voucher on the day it is cancelled, as a voided purchase entry is. The number is kept and
   never reused. A bill with payments can't be cancelled (`expense_bill_paid`): cancel its payment vouchers first.
+
+The list's filters (supplier, status, from and to), a draft's edit with its version, and the reason for a cancel (3 to 300
+characters) are the shared contracts `ExpenseBillListQuery`, `ExpenseBillEditRequest` and `ExpenseBillCancelRequest`.
 
 ## A bill from a supplier outside India
 

@@ -89,11 +89,10 @@ function contractImports(text) {
 	return names;
 }
 
-// Only the `*.controller.ts` files for now. The other controller files (api-controllers.mjs) are not checked yet:
-// four of them (expense-bills/expense-bills.ts, expense-bills/fee-invoices.ts, payroll/attendance-days.ts and
-// payroll/payslip-edits.ts) still validate with zod shapes declared beside the controller, 18 in all, which this
-// check refuses. Drop the filter once those shapes live in the contracts package.
-const files = controllerFiles(join(repositoryRoot, CONTROLLER_ROOT)).filter((file) => file.endsWith('.controller.ts'));
+// Every file that declares a controller (api-controllers.mjs), not only the `*.controller.ts` ones: about twenty declare
+// theirs beside the service they call. Until 5 Dec 2026 only `*.controller.ts` was read, and twelve shapes in four of the
+// others (expense bills, fee invoices, attendance days and payslip edits) had escaped into their own files.
+const files = controllerFiles(join(repositoryRoot, CONTROLLER_ROOT));
 if (files.length < 5) fail(`only ${files.length} controllers found under ${CONTROLLER_ROOT} — wrong path?`);
 
 const families = new Map(DECLARED_FAMILIES.map((name) => [name, { routes: 0, bodies: 0, controllers: 0 }]));

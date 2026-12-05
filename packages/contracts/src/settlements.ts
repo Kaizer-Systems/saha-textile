@@ -198,6 +198,22 @@ export const FeeInvoiceWrite = z.object({
 });
 export type FeeInvoiceWrite = z.infer<typeof FeeInvoiceWrite>;
 
+/** H8: Accounts › Settlements › Fee invoices, for one month (`YYYY-MM`) or all. */
+export const FeeInvoiceListQuery = z.object({
+	month: z
+		.string()
+		.regex(/^\d{4}-\d{2}$/)
+		.optional(),
+});
+export type FeeInvoiceListQuery = z.infer<typeof FeeInvoiceListQuery>;
+
+/** H8: what a provider's month of payouts booked, read before its fee invoice is typed. */
+export const FeeInvoiceBookedQuery = z.object({
+	methodRowId: z.string().min(1),
+	month: z.string().regex(/^\d{4}-\d{2}$/),
+});
+export type FeeInvoiceBookedQuery = z.infer<typeof FeeInvoiceBookedQuery>;
+
 /** What the month's payouts of the provider booked as its charges and their GST. */
 export const FeeInvoiceBooked = z.object({
 	chargesPaise: z.number().int(),

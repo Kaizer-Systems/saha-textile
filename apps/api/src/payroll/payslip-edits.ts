@@ -19,6 +19,8 @@ import {
 	type PayrollRow,
 	type PayrollRun,
 	type PayslipByRules,
+	PayslipKeepFiguresRequest,
+	PayslipEditRowParams,
 } from '@saha-textile/contracts';
 import {
 	keptLinesOf,
@@ -343,9 +345,6 @@ export class PayslipEditsService {
 	}
 }
 
-const KeepFigures = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
-const RowParams = z.object({ month: z.string().regex(/^\d{4}-\d{2}$/), employeeId: z.string().min(1) });
-
 @ApiTags(API_TAGS.payroll)
 @Audience('admin')
 @Controller('admin/payroll/runs/:month')
@@ -360,7 +359,7 @@ export class PayslipEditsController {
 	})
 	keep(
 		@Param('month') month: string,
-		@Body(new ZodValidationPipe(KeepFigures)) body: z.infer<typeof KeepFigures>,
+		@Body(new ZodValidationPipe(PayslipKeepFiguresRequest)) body: z.infer<typeof PayslipKeepFiguresRequest>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.edits.keep(month, body.employeeIds, principal);
@@ -370,7 +369,7 @@ export class PayslipEditsController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'payrollPayslipEdit', summary: 'Edit a payslip on a draft run (PE2)' })
 	edit(
-		@Param(new ZodValidationPipe(RowParams)) p: z.infer<typeof RowParams>,
+		@Param(new ZodValidationPipe(PayslipEditRowParams)) p: z.infer<typeof PayslipEditRowParams>,
 		@Body(new ZodValidationPipe(PayslipEditsInput)) body: PayslipEditsInput,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {

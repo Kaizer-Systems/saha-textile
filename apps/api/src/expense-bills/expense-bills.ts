@@ -23,17 +23,18 @@ import {
 	ExpenseBillCreditNoteWrite,
 	ExpenseBillPayWrite,
 	ExpenseBillSetOffWrite,
-	ExpenseBillStatus,
 	ExpenseBillWrite,
 	PrepaidUseWrite,
 	SupplierAdvanceWrite,
-	IsoDate,
 	PaymentVoucher,
 	SelfInvoice,
 	type AttachmentLink,
 	type ChartOfAccounts,
 	type ExpenseBill,
 	type ExpenseBillForm,
+	ExpenseBillEditRequest,
+	ExpenseBillCancelRequest,
+	ExpenseBillListQuery,
 } from '@saha-textile/contracts';
 import {
 	billLeft,
@@ -90,9 +91,6 @@ import { FeeInvoicesController, FeeInvoicesService } from './fee-invoices';
 import { SupplierPrepaymentsService, prepaidPut } from './supplier-prepayments';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const ExpenseBillEdit = ExpenseBillWrite.extend({ version: z.number().int().nonnegative() });
-type ExpenseBillEdit = z.infer<typeof ExpenseBillEdit>;
-const ExpenseBillCancel = z.object({ reason: z.string().trim().min(3).max(300) });
 /**
  * The ledgers a bill's line can be booked to: active expense ledgers open to postings (not control ledgers), leaving out
  * a firm's appropriation ledgers (interest, remuneration and share of profit to partners), which share the profit
@@ -105,12 +103,6 @@ export const expenseLedgers = (chart: ChartOfAccounts) => {
 	const shared = appropriationLedgerIds(chart);
 	return chart.ledgers.filter((l) => l.active && l.nature === 'expense' && l.handPosting && !shared.has(l.id));
 };
-const ExpenseBillQuery = z.object({
-	supplierId: z.string().optional(),
-	status: ExpenseBillStatus.optional(),
-	from: IsoDate.optional(),
-	to: IsoDate.optional(),
-});
 
 /**
  * Purchases › Expense bills (brief 25 EB1, EB2; approved 2026-11-25): a registered supplier's bill for something that
@@ -155,7 +147,7 @@ export class ExpenseBillsService {
 		return this.tds.prepare(write.tds, supplierId, write.paidOn);
 	}
 
-	list(query: z.infer<typeof ExpenseBillQuery>): Promise<ExpenseBill[]> {
+	list(query: z.infer<typeof ExpenseBillListQuery>): Promise<ExpenseBill[]> {
 		return this.bills.list(query);
 	}
 
@@ -292,7 +284,7 @@ export class ExpenseBillsService {
 		}
 	}
 
-	async update(id: string, edit: ExpenseBillEdit, now = new Date()): Promise<ExpenseBill> {
+	async update(id: string, edit: ExpenseBillEditRequest, now = new Date()): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
 		const { version, ...write } = edit;
@@ -773,7 +765,7 @@ export class ExpenseBillsController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'expenseBills', summary: 'Expense bills (brief 25 EB1)' })
-	list(@Query(new ZodValidationPipe(ExpenseBillQuery)) query: z.infer<typeof ExpenseBillQuery>) {
+	list(@Query(new ZodValidationPipe(ExpenseBillListQuery)) query: z.infer<typeof ExpenseBillListQuery>) {
 		return this.bills.list(query);
 	}
 
@@ -803,7 +795,7 @@ export class ExpenseBillsController {
 	@Put(':id')
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillUpdate', summary: 'Change a draft expense bill' })
-	update(@Param('id') id: string, @Body(new ZodValidationPipe(ExpenseBillEdit)) body: ExpenseBillEdit) {
+	update(@Param('id') id: string, @Body(new ZodValidationPipe(ExpenseBillEditRequest)) body: ExpenseBillEditRequest) {
 		return this.bills.update(id, body);
 	}
 
@@ -879,7 +871,7 @@ export class ExpenseBillsController {
 	@ApiOperation({ operationId: 'expenseBillCancel', summary: 'Cancel an expense bill (a posted one is reversed)' })
 	cancel(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(ExpenseBillCancel)) body: z.infer<typeof ExpenseBillCancel>,
+		@Body(new ZodValidationPipe(ExpenseBillCancelRequest)) body: z.infer<typeof ExpenseBillCancelRequest>,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.bills.cancel(id, body.reason, principal);

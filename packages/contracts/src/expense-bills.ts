@@ -79,6 +79,23 @@ export const ExpenseBillWrite = z.object({
 });
 export type ExpenseBillWrite = z.infer<typeof ExpenseBillWrite>;
 
+/** Purchases › Expense bills: the list's filters, by supplier, status and bill dates. */
+export const ExpenseBillListQuery = z.object({
+	supplierId: z.string().optional(),
+	status: ExpenseBillStatus.optional(),
+	from: IsoDate.optional(),
+	to: IsoDate.optional(),
+});
+export type ExpenseBillListQuery = z.infer<typeof ExpenseBillListQuery>;
+
+/** A draft bill's edit: the bill as written, with the version it was read at. */
+export const ExpenseBillEditRequest = ExpenseBillWrite.extend({ version: z.number().int().nonnegative() });
+export type ExpenseBillEditRequest = z.infer<typeof ExpenseBillEditRequest>;
+
+/** Cancelling a posted bill, which reverses its voucher, and why. */
+export const ExpenseBillCancelRequest = z.object({ reason: z.string().trim().min(3).max(300) });
+export type ExpenseBillCancelRequest = z.infer<typeof ExpenseBillCancelRequest>;
+
 /** H4: a supplier's credit note on a posted bill, as recorded: how much of which lines, its tax and its voucher. */
 export const ExpenseBillCreditNote = z.object({
 	id: Id,

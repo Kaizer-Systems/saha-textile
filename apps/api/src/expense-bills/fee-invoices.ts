@@ -23,6 +23,8 @@ import {
 	type PaymentMethodNode,
 	type Settlement,
 	type SettlementKind,
+	FeeInvoiceListQuery,
+	FeeInvoiceBookedQuery,
 } from '@saha-textile/contracts';
 import {
 	chainOf,
@@ -348,14 +350,6 @@ export class FeeInvoicesService {
 	}
 }
 
-const FeeInvoiceQuery = z.object({
-	month: z
-		.string()
-		.regex(/^\d{4}-\d{2}$/)
-		.optional(),
-});
-const FeeBookedQuery = z.object({ methodRowId: z.string().min(1), month: z.string().regex(/^\d{4}-\d{2}$/) });
-
 /** H8: Accounts › Settlements › Fee invoices. */
 @ApiTags(API_TAGS.accounts)
 @Audience('admin')
@@ -367,7 +361,7 @@ export class FeeInvoicesController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'feeInvoices', summary: "Providers' monthly fee invoices (H8)" })
-	list(@Query(new ZodValidationPipe(FeeInvoiceQuery)) query: z.infer<typeof FeeInvoiceQuery>) {
+	list(@Query(new ZodValidationPipe(FeeInvoiceListQuery)) query: z.infer<typeof FeeInvoiceListQuery>) {
 		return this.invoices.list(query.month);
 	}
 
@@ -375,7 +369,7 @@ export class FeeInvoicesController {
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('accounts.index')
 	@ApiOperation({ operationId: 'feeInvoiceBooked', summary: "What a provider's month of payouts booked (H8)" })
-	booked(@Query(new ZodValidationPipe(FeeBookedQuery)) query: z.infer<typeof FeeBookedQuery>) {
+	booked(@Query(new ZodValidationPipe(FeeInvoiceBookedQuery)) query: z.infer<typeof FeeInvoiceBookedQuery>) {
 		return this.invoices.booked(query.methodRowId, query.month);
 	}
 

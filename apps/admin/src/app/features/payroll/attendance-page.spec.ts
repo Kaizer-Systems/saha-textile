@@ -264,6 +264,12 @@ const enter = async (redraw: () => Promise<void>, box: Element | null | undefine
 };
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 
+/**
+ * Each test below renders the whole attendance page (grid, calendar, worklist): at most 1.2 s alone, but up to 5.7 s
+ * in a full coverage run on a loaded machine, past Vitest's 5 s. They get 20 s, as the biometric upload's tests do.
+ */
+const PAGE_RENDERS = { timeout: 20_000 };
+
 describe('the month in India', () => {
 	it('is already the new month in the small hours of the 1st', () => {
 		expect(currentMonth(new Date('2026-11-30T19:00:00.000Z'))).toBe('2026-12');
@@ -271,7 +277,7 @@ describe('the month in India', () => {
 	});
 });
 
-describe('Payroll › Attendance (AT2, AT3)', () => {
+describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
@@ -1058,149 +1064,157 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 	});
 });
 
-describe('Payroll › Attendance: the roll, closures, days to come and what holds the lock (payfix)', () => {
-	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ['Date'] });
-		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
-	});
-	afterEach(() => vi.useRealTimers());
+describe(
+	'Payroll › Attendance: the roll, closures, days to come and what holds the lock (payfix)',
+	PAGE_RENDERS,
+	() => {
+		beforeEach(() => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));
+		});
+		afterEach(() => vi.useRealTimers());
 
-	const GOPAL: Person = {
-		...RAFIQ,
-		employeeId: 'emp_3',
-		name: 'Gopal Hazra',
-		code: 'ST-013',
-		joinedOn: '2026-11-12',
-	};
-	const GONE: Person = {
-		...RAFIQ,
-		employeeId: 'emp_4',
-		name: 'Gone Before',
-		joinedOn: '2020-01-01',
-		leftOn: '2026-11-10',
-	};
-	const blocker = (locationId: string, name: string, over: Record<string, number> = {}) => ({
-		locationId,
-		name,
-		unmarked: 0,
-		upcoming: 0,
-		waiting: 0,
-		incomplete: 0,
-		...over,
-	});
-	const month = (over: Partial<AttendanceMonthGrid> = {}) =>
-		grid({
-			people: [GOPAL, GONE],
-			today: '2026-11-26',
-			closures: [{ day: '2026-11-26', reason: 'Stock-taking', paid: true }],
-			extraDays: [{ day: '2026-11-22', reason: 'Wedding sale' }],
-			lockBlockers: [
-				blocker('loc_b', 'Barasat'),
-				blocker('loc_s', 'Sodepur', { unmarked: 1, waiting: 2, incomplete: 1 }),
-				blocker('loc_x', '', { unmarked: 3, upcoming: 4 }),
-			],
+		const GOPAL: Person = {
+			...RAFIQ,
+			employeeId: 'emp_3',
+			name: 'Gopal Hazra',
+			code: 'ST-013',
+			joinedOn: '2026-11-12',
+		};
+		const GONE: Person = {
+			...RAFIQ,
+			employeeId: 'emp_4',
+			name: 'Gone Before',
+			joinedOn: '2020-01-01',
+			leftOn: '2026-11-10',
+		};
+		const blocker = (locationId: string, name: string, over: Record<string, number> = {}) => ({
+			locationId,
+			name,
+			unmarked: 0,
+			upcoming: 0,
+			waiting: 0,
+			incomplete: 0,
 			...over,
 		});
+		const month = (over: Partial<AttendanceMonthGrid> = {}) =>
+			grid({
+				people: [GOPAL, GONE],
+				today: '2026-11-26',
+				closures: [{ day: '2026-11-26', reason: 'Stock-taking', paid: true }],
+				extraDays: [{ day: '2026-11-22', reason: 'Wedding sale' }],
+				lockBlockers: [
+					blocker('loc_b', 'Barasat'),
+					blocker('loc_s', 'Sodepur', { unmarked: 1, waiting: 2, incomplete: 1 }),
+					blocker('loc_x', '', { unmarked: 3, upcoming: 4 }),
+				],
+				...over,
+			});
 
-	it('draws a day off the roll as not theirs, a closure as C, an extra day not worked as a weekly off', async () => {
-		const { page, find, redraw } = await attendance({ grid: month() });
-		expect(page.cell(GOPAL, '2026-11-10')).toMatchObject({ kind: 'not_employed', letter: '', open: false });
-		expect(page.cell(GONE, '2026-11-12')).toMatchObject({ kind: 'not_employed', open: false });
-		expect(page.cell(GONE, '2026-11-09').kind).toBe('upcoming');
-		expect(page.cell(GOPAL, '2026-11-26')).toMatchObject({ kind: 'closed', letter: 'C', tone: 'bg-dark' });
-		expect(page.cell(GOPAL, '2026-11-22')).toMatchObject({ kind: 'weekly_off', letter: 'WO' });
-		const off = find('#att_cell_emp_3_2026-11-10') as HTMLElement;
-		expect([off.tagName, text(off), off.title]).toEqual([
-			'SPAN',
-			'—',
-			'Gopal Hazra · Tue, 10 Nov 2026 · att_not_employed',
-		]);
-		expect((find('#att_cell_emp_3_2026-11-26') as HTMLElement).title).toBe(
-			'Gopal Hazra · Thu, 26 Nov 2026 · att_cal_kind_closed',
-		);
-		expect((find('#att_cell_emp_3_2026-11-14') as HTMLElement).title).toBe(
-			'Gopal Hazra · Sat, 14 Nov 2026 · att_status_holiday',
-		);
-		expect((find('#att_cell_emp_3_2026-11-27') as HTMLElement).title).toBe(
-			'Gopal Hazra · Fri, 27 Nov 2026 · att_cal_kind_upcoming',
-		);
-		// The name with the staff code under it, the day's weekday under its number, today marked.
-		expect(text(find('#att_grid tbody td'))).toBe('Gopal Hazra ST-013');
-		expect(page.weekday('2026-11-26')).toBe('payroll_weekday_4');
-		expect(find('#att_grid thead th.text-danger')?.textContent).toContain('26');
-		// A day off the roll opens nothing; a closure opens as closed.
-		page.openDay({} as TemplateRef<unknown>, GOPAL, '2026-11-10');
-		expect(page.form()).toBeNull();
-		find<HTMLButtonElement>('#att_cell_emp_3_2026-11-26')?.click();
-		await redraw();
-		expect(page.form()?.was).toBe('att_cal_kind_closed');
-		// The legend: each letter in its colour, and the dash for a day off the roll.
-		expect([...(find('#att_legend')?.querySelectorAll('.badge') ?? [])].map((b) => text(b))).toEqual(
-			page.legend.map((l) => l.letter),
-		);
-		expect(text(find('#att_legend'))).toContain('att_not_employed');
-	});
-
-	it('names what holds the lock at the other locations, opens their month, and says when the month can lock', async () => {
-		const { page, find, settle } = await attendance({ grid: month() });
-		expect(page.elsewhere().map((b) => b.locationId)).toEqual(['loc_s', 'loc_x']);
-		expect(page.elsewhereLine(page.elsewhere()[0] as never)).toBe(
-			'att_elsewhere_unmarked · att_elsewhere_waiting · att_elsewhere_incomplete',
-		);
-		expect(page.elsewhereLine(page.elsewhere()[1] as never)).toBe('att_elsewhere_unmarked');
-		expect(page.elsewhereLine(blocker('loc_y', 'Y', { waiting: 1 }))).toBe('att_elsewhere_waiting');
-		expect([page.upcoming(), page.lockable(), page.lockWhy(), page.lastDay()]).toEqual([
-			4,
-			false,
-			'att_lock_why_elsewhere',
-			'Mon, 30 Nov 2026',
-		]);
-		expect(find<HTMLButtonElement>('#att_lock')?.disabled).toBe(true);
-		expect(find('#att_lock')?.title).toBe('att_lock_why_elsewhere');
-		expect(text(find('#att_elsewhere'))).toContain('att_elsewhere_other');
-		expect(find('#att_elsewhere_open_loc_x')).toBeNull();
-		expect(find('#att_upcoming_note')).not.toBeNull();
-		find<HTMLButtonElement>('#att_elsewhere_open_loc_s')?.click();
-		await settle();
-		expect(page.locationId()).toBe('loc_s');
-	});
-
-	it('offers Lock only when no location holds it, and says why not otherwise', async () => {
-		const clear = await attendance({ grid: month({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
-		expect([clear.page.lockable(), clear.page.lockWhy(), clear.find('#att_elsewhere')]).toEqual([true, '', null]);
-		// K2 A: with nothing in the way, its own name on hover (it may show as its lock alone).
-		expect(clear.find('#att_lock')?.title).toBe('att_lock');
-		const waitingHere = await attendance({
-			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { waiting: 1 })] }),
+		it('draws a day off the roll as not theirs, a closure as C, an extra day not worked as a weekly off', async () => {
+			const { page, find, redraw } = await attendance({ grid: month() });
+			expect(page.cell(GOPAL, '2026-11-10')).toMatchObject({ kind: 'not_employed', letter: '', open: false });
+			expect(page.cell(GONE, '2026-11-12')).toMatchObject({ kind: 'not_employed', open: false });
+			expect(page.cell(GONE, '2026-11-09').kind).toBe('upcoming');
+			expect(page.cell(GOPAL, '2026-11-26')).toMatchObject({ kind: 'closed', letter: 'C', tone: 'bg-dark' });
+			expect(page.cell(GOPAL, '2026-11-22')).toMatchObject({ kind: 'weekly_off', letter: 'WO' });
+			const off = find('#att_cell_emp_3_2026-11-10') as HTMLElement;
+			expect([off.tagName, text(off), off.title]).toEqual([
+				'SPAN',
+				'—',
+				'Gopal Hazra · Tue, 10 Nov 2026 · att_not_employed',
+			]);
+			expect((find('#att_cell_emp_3_2026-11-26') as HTMLElement).title).toBe(
+				'Gopal Hazra · Thu, 26 Nov 2026 · att_cal_kind_closed',
+			);
+			expect((find('#att_cell_emp_3_2026-11-14') as HTMLElement).title).toBe(
+				'Gopal Hazra · Sat, 14 Nov 2026 · att_status_holiday',
+			);
+			expect((find('#att_cell_emp_3_2026-11-27') as HTMLElement).title).toBe(
+				'Gopal Hazra · Fri, 27 Nov 2026 · att_cal_kind_upcoming',
+			);
+			// The name with the staff code under it, the day's weekday under its number, today marked.
+			expect(text(find('#att_grid tbody td'))).toBe('Gopal Hazra ST-013');
+			expect(page.weekday('2026-11-26')).toBe('payroll_weekday_4');
+			expect(find('#att_grid thead th.text-danger')?.textContent).toContain('26');
+			// A day off the roll opens nothing; a closure opens as closed.
+			page.openDay({} as TemplateRef<unknown>, GOPAL, '2026-11-10');
+			expect(page.form()).toBeNull();
+			find<HTMLButtonElement>('#att_cell_emp_3_2026-11-26')?.click();
+			await redraw();
+			expect(page.form()?.was).toBe('att_cal_kind_closed');
+			// The legend: each letter in its colour, and the dash for a day off the roll.
+			expect([...(find('#att_legend')?.querySelectorAll('.badge') ?? [])].map((b) => text(b))).toEqual(
+				page.legend.map((l) => l.letter),
+			);
+			expect(text(find('#att_legend'))).toContain('att_not_employed');
 		});
-		expect(waitingHere.page.lockWhy()).toBe('att_lock_why_here');
-		const incompleteHere = await attendance({
-			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { incomplete: 1 })] }),
-		});
-		expect(incompleteHere.page.lockWhy()).toBe('att_lock_why_here');
-		const toCome = await attendance({
-			grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { upcoming: 2 })] }),
-		});
-		expect([toCome.page.lockWhy(), toCome.find('#att_upcoming_note') !== null]).toEqual([
-			'att_lock_why_upcoming',
-			true,
-		]);
-		const unanswered = await attendance({ grid: grid({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
-		expect(unanswered.page.lockWhy()).toBe('att_lock_why_here');
-		const loading = await attendance({ grid: null });
-		expect([
-			loading.page.lockable(),
-			loading.page.lockWhy(),
-			loading.page.upcoming(),
-			loading.page.elsewhere(),
-			loading.page.today(),
-		]).toEqual([false, 'att_lock_why_upcoming', 0, [], '2026-11-26']);
-		const lockedMonth = await attendance({ grid: month({ lockedAt: '2026-12-01T05:00:00.000Z' }) });
-		expect([lockedMonth.page.lockable(), lockedMonth.find('#att_elsewhere')]).toEqual([false, null]);
-	});
-});
 
-describe('Payroll › Attendance: who may see it, and its toolbar always on one line (K2 A, AC A)', () => {
+		it('names what holds the lock at the other locations, opens their month, and says when the month can lock', async () => {
+			const { page, find, settle } = await attendance({ grid: month() });
+			expect(page.elsewhere().map((b) => b.locationId)).toEqual(['loc_s', 'loc_x']);
+			expect(page.elsewhereLine(page.elsewhere()[0] as never)).toBe(
+				'att_elsewhere_unmarked · att_elsewhere_waiting · att_elsewhere_incomplete',
+			);
+			expect(page.elsewhereLine(page.elsewhere()[1] as never)).toBe('att_elsewhere_unmarked');
+			expect(page.elsewhereLine(blocker('loc_y', 'Y', { waiting: 1 }))).toBe('att_elsewhere_waiting');
+			expect([page.upcoming(), page.lockable(), page.lockWhy(), page.lastDay()]).toEqual([
+				4,
+				false,
+				'att_lock_why_elsewhere',
+				'Mon, 30 Nov 2026',
+			]);
+			expect(find<HTMLButtonElement>('#att_lock')?.disabled).toBe(true);
+			expect(find('#att_lock')?.title).toBe('att_lock_why_elsewhere');
+			expect(text(find('#att_elsewhere'))).toContain('att_elsewhere_other');
+			expect(find('#att_elsewhere_open_loc_x')).toBeNull();
+			expect(find('#att_upcoming_note')).not.toBeNull();
+			find<HTMLButtonElement>('#att_elsewhere_open_loc_s')?.click();
+			await settle();
+			expect(page.locationId()).toBe('loc_s');
+		});
+
+		it('offers Lock only when no location holds it, and says why not otherwise', async () => {
+			const clear = await attendance({ grid: month({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
+			expect([clear.page.lockable(), clear.page.lockWhy(), clear.find('#att_elsewhere')]).toEqual([
+				true,
+				'',
+				null,
+			]);
+			// K2 A: with nothing in the way, its own name on hover (it may show as its lock alone).
+			expect(clear.find('#att_lock')?.title).toBe('att_lock');
+			const waitingHere = await attendance({
+				grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { waiting: 1 })] }),
+			});
+			expect(waitingHere.page.lockWhy()).toBe('att_lock_why_here');
+			const incompleteHere = await attendance({
+				grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { incomplete: 1 })] }),
+			});
+			expect(incompleteHere.page.lockWhy()).toBe('att_lock_why_here');
+			const toCome = await attendance({
+				grid: month({ lockBlockers: [blocker('loc_b', 'Barasat', { upcoming: 2 })] }),
+			});
+			expect([toCome.page.lockWhy(), toCome.find('#att_upcoming_note') !== null]).toEqual([
+				'att_lock_why_upcoming',
+				true,
+			]);
+			const unanswered = await attendance({ grid: grid({ lockBlockers: [blocker('loc_b', 'Barasat')] }) });
+			expect(unanswered.page.lockWhy()).toBe('att_lock_why_here');
+			const loading = await attendance({ grid: null });
+			expect([
+				loading.page.lockable(),
+				loading.page.lockWhy(),
+				loading.page.upcoming(),
+				loading.page.elsewhere(),
+				loading.page.today(),
+			]).toEqual([false, 'att_lock_why_upcoming', 0, [], '2026-11-26']);
+			const lockedMonth = await attendance({ grid: month({ lockedAt: '2026-12-01T05:00:00.000Z' }) });
+			expect([lockedMonth.page.lockable(), lockedMonth.find('#att_elsewhere')]).toEqual([false, null]);
+		});
+	},
+);
+
+describe('Payroll › Attendance: who may see it, and its toolbar always on one line (K2 A, AC A)', PAGE_RENDERS, () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-11-26T06:00:00.000Z'));

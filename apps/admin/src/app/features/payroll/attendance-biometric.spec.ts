@@ -211,7 +211,11 @@ describe('a picked file as base64 (B1)', () => {
 	});
 });
 
-describe('Upload from the biometric machine (B1)', () => {
+/**
+ * Each test builds the whole attendance page (the first builds it four times), so on a busy machine one can pass Vitest's
+ * 5 s. A test cut off at 5 s keeps running and resets the test bed under the next one, which then finds nothing open.
+ */
+describe('Upload from the biometric machine (B1)', { timeout: 20_000 }, () => {
 	it('is offered to someone who may edit attendance, for a store chosen, while the month is open', async () => {
 		const { fixture } = await biometric();
 		const button = fixture.nativeElement.querySelector('#att_bio_open') as HTMLButtonElement;

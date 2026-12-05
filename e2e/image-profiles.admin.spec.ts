@@ -103,7 +103,8 @@ test.describe('Settings › Image profiles (step 2c)', () => {
 	test('a refused setting is explained under the form', async ({ page }) => {
 		await page.goto(`${ADMIN}/setting/image-profiles/create`, { waitUntil: 'networkidle' });
 		await page.locator('#profile_name').fill(`${RUN} big`);
-		await page.locator('#profile_max_mb').fill('30');
+		// Over the 100 MB a photo may be (owner, 2 Dec: quality 100, never lowered).
+		await page.locator('#profile_max_mb').fill('101');
 		await page.locator('#profile_save').click();
 		await expect(page.locator('#profile_error')).toContainText('Check the marked fields');
 	});

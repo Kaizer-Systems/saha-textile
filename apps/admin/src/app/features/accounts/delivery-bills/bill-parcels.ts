@@ -227,7 +227,8 @@ export class BillParcels {
 		const view = this.view();
 		if (!view) return;
 		const modal = this.modals.open(popup, { centered: true, size: 'lg', windowClass: 'theme-modal' });
-		(modal.componentInstance as BillParcelsUploadPopup | BillParcelsPickPopup).start(view);
+		// The pick popup loads its parcels while it is open and shows its own failure, so nothing waits on it here.
+		void (modal.componentInstance as BillParcelsUploadPopup | BillParcelsPickPopup).start(view);
 		const saved = (await modal.result.catch(() => null)) as BillParcelsView | null;
 		if (saved) {
 			this.queryClient.setQueryData(DELIVERY_BILL_KEYS.parcels(this.billId()), saved);

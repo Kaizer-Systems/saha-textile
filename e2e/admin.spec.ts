@@ -204,6 +204,8 @@ test.describe('Product builder', () => {
 						description: { en: 'Long', bn: 'Long' },
 						seo: { title: { en: 'T', bn: 'T' }, description: { en: 'D', bn: 'D' } },
 						categoryIds: ['cat_1'],
+						// Brief 26 B8: a product goes live only with an HSN code (its own, a variant's or its category's).
+						hsnCode: '5007',
 						'media.gallery': [asset?._id],
 						'media.altOverrides': { [String(asset?._id)]: { en: 'Alt', bn: 'Alt' } },
 					},

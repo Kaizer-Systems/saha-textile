@@ -67,6 +67,19 @@ describe('shop payment rules (OD1, shop04, shop05)', () => {
 		).toBeNull();
 	});
 
+	it('shop05 with rupees alone on sale (PayPal off): no popup, nothing to switch to, the retry message (6 Dec)', () => {
+		expect(
+			paymentPopup({
+				gateway: 'ccavenue',
+				state: 'failed',
+				homeCountry: 'IN',
+				enabled: ['INR'],
+				billingCountry: 'DE',
+				failureReason: 'International cards are not enabled',
+			}),
+		).toEqual({ popup: null, firstCurrency: null });
+	});
+
 	it('reads a foreign-card refusal loosely, and nothing else as one', () => {
 		expect(refusedAsForeignCard('Foreign card transactions not allowed')).toBe(true);
 		expect(refusedAsForeignCard('Card issued outside India is not supported')).toBe(true);

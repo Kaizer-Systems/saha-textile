@@ -83,7 +83,9 @@ export interface PaymentPopup {
  * - PayPal returned without a completed payment, for any reason (PayPal doesn't always say why):
  *   "Please choose your currency", with ₹ first for payers billed in India (shop04);
  * - the INR gateway refused a card and its reason says the card can't pay in rupees, for a buyer
- *   billed abroad: "Switch to your region's currency", their country's currency first (shop05);
+ *   billed abroad: "Switch to your region's currency", their country's currency first (shop05).
+ *   Only while another currency is on sale: with rupees alone (PayPal's keys missing) there is nothing
+ *   to switch to, so the normal retry message shows instead (owner, 6 Dec 2026: "Both cases");
  * - anything else: no popup, the normal retry message.
  */
 export function paymentPopup(input: PaymentPopupInput): PaymentPopup {
@@ -94,10 +96,8 @@ export function paymentPopup(input: PaymentPopupInput): PaymentPopup {
 		return { popup: 'chooseCurrency', firstCurrency: first };
 	}
 	if (input.state === 'failed' && !billedHome && refusedAsForeignCard(input.failureReason)) {
-		return {
-			popup: 'switchToRegionCurrency',
-			firstCurrency: firstCurrencyFor(input.billingCountry, input.enabled),
-		};
+		const first = firstCurrencyFor(input.billingCountry, input.enabled);
+		if (first) return { popup: 'switchToRegionCurrency', firstCurrency: first };
 	}
 	return { popup: null, firstCurrency: null };
 }

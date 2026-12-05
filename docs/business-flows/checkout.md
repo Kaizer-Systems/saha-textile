@@ -103,7 +103,7 @@ amount = round2(amountINR × rateFromINR × (1 + markupPercent / 100))
 - Prices follow the active rate source as it updates; a payment keeps the rate that priced it.
 - **One list everywhere:** `GET /currency` returns each enabled currency with `shopRateFromINR`, the stored rate with the markup on top (₹ as it is). The top bar's currency picker lists exactly these, and every price on the shop is shown at that rate, so a price seen while browsing is the price the checkout charges. A choice saved in the browser takes today's rate when the list arrives, and one the shop has stopped selling falls back to ₹.
 - A shopper billed in India who pays in another currency sees a quiet **Paying from India? Pay in ₹ instead** note (`payFromIndiaInRupees`). It never blocks Pay.
-- A shopper billed abroad who picks ₹ while the INR gateway doesn't take cards issued abroad (an order setting) gets the currency picker with the billing country's currency first (`currencyPicker.first`).
+- A shopper billed abroad who picks ₹ while the INR gateway doesn't take cards issued abroad (an order setting) gets the currency picker with the billing country's currency first (`currencyPicker.first`). The picker opens only while the shop sells another currency: with rupees alone (PayPal's keys missing) there is nothing to choose, so it stays shut and the shopper can try paying in rupees (owner, 6 Dec 2026).
 
 ## Shipping
 
@@ -155,7 +155,7 @@ The return page hands the outcome to the checkout in the browser's history state
 Both are the shop's confirmation modal (`theme-modal`, `icon-box`, `button-box`) over the checkout:
 
 - **Please choose your currency** (after PayPal returns without a completed payment): ₹ first for shoppers billed in India, each row naming how it pays ("Card, UPI, net banking" or "PayPal"); **Close** and **Continue in ₹**.
-- **Switch to your region's currency** (the INR gateway refused a card from abroad): no ₹, the billing country's currency first and marked "From your billing address"; **Try another card** and **Continue in £**.
+- **Switch to your region's currency** (the INR gateway refused a card from abroad): no ₹, the billing country's currency first and marked "From your billing address"; **Try another card** and **Continue in £**. It opens only while the shop sells another currency; with rupees alone (PayPal's keys missing) the shopper gets the line above Pay saying the payment didn't go through (owner, 6 Dec 2026).
 
 The popups list ₹, £, US$ and € where the shop offers them; **More currencies** adds the shop's other currencies, named by the browser in the page's language. **Continue** sets the shop's currency, so the checkout quotes again in it.
 

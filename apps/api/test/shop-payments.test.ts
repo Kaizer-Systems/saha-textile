@@ -60,6 +60,18 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		expect(h.calls.told).toEqual(['payment_not_completed']);
 	});
 
+	it('failed: the same refusal while the shop sells rupees alone (PayPal off) gets no popup (6 Dec)', async () => {
+		const h = harness({
+			order: makeOrder({ billingCountry: 'DE' }),
+			status: { state: 'failed', failureReason: 'International cards are not enabled for this merchant' },
+			sold: ['INR'],
+		});
+		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);
+		await h.service.ccavenueReturn({ attemptId: attempt.id }, NOW);
+		const outcome = await h.service.outcomeFor(attempt.id, h.shopper);
+		expect(outcome).toMatchObject({ result: 'failed', popup: null, firstCurrency: null });
+	});
+
 	it('paid after the hold ended for a piece sold meanwhile: refunded in full, order cancelled, sold lines named', async () => {
 		const h = harness({ order: makeOrder({ held: false, holdUntil: null }), soldOut: ['l1'] });
 		const attempt = await h.service.start(h.orders.get('ord_1') as Order, 'en', NOW);

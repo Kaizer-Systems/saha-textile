@@ -106,7 +106,7 @@ function harness(options: Options = {}) {
 					amount: 0,
 				};
 			},
-			listEnabled: async () => (options.enabled ?? ['INR', 'GBP']).map((code) => ({ code })),
+			listForShop: async () => (options.enabled ?? ['INR', 'GBP']).map((code) => ({ code })),
 		} as never,
 		{
 			factsFor: async () =>
@@ -243,7 +243,7 @@ describe('shop checkout: the last cases', () => {
 		expect(home.notes).toEqual([]);
 	});
 
-	it('opens no currency picker when no foreign currency is on sale', async () => {
+	it('opens no currency picker when the shop sells rupees alone (PayPal off, owner 6 Dec)', async () => {
 		const quote = await harness({ enabled: ['INR'] }).svc.quote(ask({ billing: typed('GB') }), shopper, NOW);
 		expect(quote.currencyPicker).toBeNull();
 	});

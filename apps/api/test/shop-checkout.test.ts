@@ -58,7 +58,7 @@ function harness(options: { cantShip?: boolean; policy?: string; gateways?: stri
 				markupPercent: code === 'INR' ? 0 : 6,
 				amount: 0,
 			}),
-			listEnabled: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'GBP' }],
+			listForShop: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'GBP' }],
 		} as never,
 		{ factsFor: async () => [{ facts: { categoryPaths: [['cat_silk']], currentSaleINR: null } }] } as never,
 		{} as never,

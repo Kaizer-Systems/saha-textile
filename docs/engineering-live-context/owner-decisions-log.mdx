@@ -3187,6 +3187,15 @@ Asked after the Bengali check of the extra-day arrears popup: rule BN-3 (2026-11
 - **The words** are the browser's own Bengali ones (জুলাই, আগস্ট, সেপ্টেঃ), matching the month names payroll and accounts already showed; Angular's shorter forms (জুল, আগ, সেপ) are not used.
 - **How:** `dateWords()` and the admin's `date` pipe in `apps/admin/src/app/core/i18n`; see the portal's Languages page.
 
+## Owner decision (2026-12-06) — with rupees alone on sale, no currency choice for a shopper billed abroad
+
+Asked what a shopper billed abroad should meet while CCAvenue works and PayPal's keys are missing (the shop then sells rupees only, revision 6 C5), the owner answered word for word: **"Both cases"**.
+
+- **Before paying:** the checkout's "Please choose your currency" box (shop09, for a buyer billed abroad paying in ₹ while the INR gateway doesn't take cards issued abroad) opens only while the shop sells another currency. With rupees alone it stays shut and the shopper can try paying in rupees.
+- **After a refused card:** "Switch to your region's currency" (shop05) opens only while the shop sells another currency. With rupees alone the shopper gets the existing line above Pay, "The payment didn't go through and nothing was charged. You can try again."
+- **Why:** with nothing but rupees on sale the box sent the shopper round in a circle (a pick of £ fell back to ₹ and the box came back) and the popup opened with an empty list. No new screen or wording: both use what exists, and both come back as before once PayPal's keys are set.
+- **How:** the checkout quote and the payment outcome read the currencies the shop sells (`CurrencyService.listForShop`), not every enabled one; `paymentPopup` opens shop05 only when a currency other than rupees is on sale.
+
 ## Owner decision (2026-12-05) — Back in stock on every stock move, except an unpaid checkout hold
 
 Asked whether a stock count that brings a sold-out product back should show Back in stock, the owner first asked which rule is accurate by business and by logic. They then took the recommendation, word for word: **"Yes, build that"**.

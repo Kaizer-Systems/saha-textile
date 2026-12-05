@@ -616,7 +616,9 @@ export class ShopCheckoutService {
 		if (settings.importDutyNotice === 'buyerPaysOnDelivery' && deliveryCountry !== shippingSettings.homeCountry) {
 			notes.push('importDutyBuyerPays');
 		}
-		const enabled = (await this.currency.listEnabled()).map((row) => row.code);
+		// What the shop sells, not every enabled currency: with rupees alone (PayPal's keys missing) there is nothing
+		// to choose, so the choice stays shut and the shopper can try paying in rupees (owner, 6 Dec 2026: "Both cases").
+		const enabled = (await this.currency.listForShop()).map((row) => row.code);
 		const currencyPicker =
 			code === 'INR' && billingCountry !== shippingSettings.homeCountry && !settings.inrGatewayForeignCards
 				? (() => {

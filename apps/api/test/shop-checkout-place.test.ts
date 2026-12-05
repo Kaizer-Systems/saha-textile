@@ -91,7 +91,7 @@ function harness(options: Options = {}) {
 				markupPercent: code === 'INR' ? 0 : 6,
 				amount: 0,
 			}),
-			listEnabled: async () => [{ code: 'INR' }, { code: 'GBP' }],
+			listForShop: async () => [{ code: 'INR' }, { code: 'GBP' }],
 		} as never,
 		{
 			factsFor: async () => [

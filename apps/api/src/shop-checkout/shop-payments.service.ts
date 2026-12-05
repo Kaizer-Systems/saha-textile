@@ -1099,7 +1099,8 @@ export class ShopPaymentsService {
 				failureReason: attempt.failureReason,
 				billingCountry: billing?.countryCode ?? billing?.country ?? settings.homeCountry,
 				homeCountry: settings.homeCountry,
-				enabled: (await this.currency.listEnabled()).map((row) => row.code),
+				// What the shop sells: with rupees alone (PayPal's keys missing) a refused card abroad gets the retry message.
+				enabled: (await this.currency.listForShop()).map((row) => row.code),
 			});
 			popup = chosen.popup;
 			firstCurrency = chosen.firstCurrency;

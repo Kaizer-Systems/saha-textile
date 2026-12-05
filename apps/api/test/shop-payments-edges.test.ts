@@ -227,7 +227,7 @@ function harness(options: Options = {}) {
 		stock as never,
 		{ issue: async () => 'RC/26-27/000001' } as never,
 		{ check: async () => undefined } as never,
-		{ listEnabled: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'EUR' }, { code: 'GBP' }] } as never,
+		{ listForShop: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'EUR' }, { code: 'GBP' }] } as never,
 		{
 			payments: { ccavenue: { returnUrl: 'https://api.test/payments/ccavenue/return' } },
 			media: { shopOrigin: 'https://shop.test' },

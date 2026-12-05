@@ -111,9 +111,14 @@ test.describe('Shop checkout rules for every address and currency', () => {
 		expect(s8.showAddressInIndia).toBe(true);
 
 		// S7: both abroad, paying in ₹ before the INR gateway takes cards issued abroad: the currency
-		// choice opens with the billing country's currency first.
+		// choice opens with the billing country's currency first, while the shop sells it. With rupees
+		// alone (PayPal's keys missing, as on CI) there is nothing to choose, so it stays shut and the
+		// shopper can try paying in ₹ (owner, 6 Dec: "Both cases"). The API's own list of what it sells.
+		const sold = ((await (await page.request.get(`${API_URL}/currency`)).json()) as Array<{ code: string }>).map(
+			(row) => row.code,
+		);
 		const s7 = await quote(page, { delivery: fresh(london), currency: 'INR' });
-		expect(s7.currencyPicker?.first).toBe('GBP');
+		expect(s7.currencyPicker).toEqual(sold.includes('GBP') ? { first: 'GBP' } : null);
 
 		// The test stack has no gateway keys, so Pay stays off for that reason and no other.
 		expect(s1.payBlocked).toBe('noGateway');

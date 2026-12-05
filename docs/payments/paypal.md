@@ -61,7 +61,7 @@ No PayPal documentation is included. The adapter follows PayPal's Orders v2, Inv
 | `PAYPAL_ENV`           | `sandbox` (PayPal's test system) or `live` (real money) |
 | `PAYPAL_WEBHOOK_ID`    | The webhook's id, for the signature check               |
 
-PayPal is on only when the client id, the secret and `PAYPAL_ENV` are all set and `PAYPAL_ENV` fits where the server runs: `live` only in production (`DEPLOY_ENV=production`), `sandbox` everywhere else. A mismatch fails closed: PayPal stays off, a startup line names the reason (never a value), and nothing is sent to PayPal. With PayPal's keys missing, the shop lists rupees only (`GET /currency`), keeps Pay off for any other currency (`noGateway`, with the checkout's "Online payment isn't open yet" notice), the worklist's Setup to finish tab names it, and the admin can't request a payment in them.
+PayPal is on only when the client id, the secret and `PAYPAL_ENV` are all set and `PAYPAL_ENV` fits where the server runs: `live` only in production (`DEPLOY_ENV=production`), `sandbox` everywhere else. A mismatch fails closed: PayPal stays off, a startup line names the reason (never a value), and nothing is sent to PayPal. With PayPal's keys missing, the shop lists rupees only (`GET /currency`), keeps Pay off for any other currency (`noGateway`, with the checkout's "Online payment isn't open yet" notice), the worklist's Setup to finish tab names it, and the admin can't request a payment in them. The checkout then opens neither currency choice for a shopper billed abroad (before paying, or after the INR gateway refuses a card from abroad): with nothing else to pay in, the shopper pays in rupees or tries another card.
 
 ## Bank and clearing
 

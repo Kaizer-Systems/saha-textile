@@ -102,6 +102,8 @@ export interface Options {
 	ledger?: unknown;
 	/** Runs when the pieces are checked before being kept again (to change the order meanwhile). */
 	beforeKeep?: (orders: Map<string, Order>) => void;
+	/** The currencies the shop sells (`GET /currency`): rupees alone while PayPal's keys are missing. */
+	sold?: string[];
 }
 
 export function harness(options: Options = {}) {
@@ -286,7 +288,9 @@ export function harness(options: Options = {}) {
 		stock as never,
 		{ issue: async () => 'RC/26-27/000001' } as never,
 		{ check: async (...args: unknown[]) => void calls.checked.push(args) } as never,
-		{ listEnabled: async () => [{ code: 'INR' }, { code: 'USD' }, { code: 'EUR' }, { code: 'GBP' }] } as never,
+		{
+			listForShop: async () => (options.sold ?? ['INR', 'USD', 'EUR', 'GBP']).map((code) => ({ code })),
+		} as never,
 		(options.config ?? {
 			payments: { ccavenue: { returnUrl: 'https://api.test/payments/ccavenue/return' } },
 			media: { shopOrigin: 'https://shop.test' },

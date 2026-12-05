@@ -413,8 +413,10 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 				{ code: 'gold', label: { en: 'Gold' } },
 			],
 		});
-		// Rebuilding every model's real indexes outgrew the 10 s default once the whole suite runs with coverage.
-	}, 60_000);
+		// Rebuilding every model's real indexes takes 2–3 s alone, but the four accuracy suites rebuild theirs on the
+		// same MongoDB at the same time: about 26 s beside them, and 73 s in the whole suite with coverage (5 Dec), past
+		// the 60 s this allowed, so every test here was skipped. 180 s leaves room on a slower machine.
+	}, 180_000);
 
 	afterAll(async () => {
 		await getMongoose().connection.db?.dropDatabase();

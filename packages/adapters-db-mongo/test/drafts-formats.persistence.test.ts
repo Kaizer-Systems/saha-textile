@@ -128,4 +128,26 @@ describe.runIf(hasMongoEnv())('product drafts and document formats (rs0)', () =>
 		expect((await formats.switchOn(`${P}b`, `${P}staff`))?.off).toBeNull();
 		expect(await formats.switchOn(`${P}none`, `${P}staff`)).toBeNull();
 	});
+
+	it('deletes a format by its id, and only that one (27 Nov: a format not in use)', async () => {
+		await insertRaw(DocumentFormatModel as never, {
+			_id: `${P}gone`,
+			doc: kind,
+			name: 'Gone',
+			updatedAt: new Date(at),
+		});
+		await insertRaw(DocumentFormatModel as never, {
+			_id: `${P}kept`,
+			doc: kind,
+			name: 'Kept',
+			updatedAt: new Date(at),
+		});
+		await formats.remove(`${P}gone`);
+		// Nothing to delete is not an error.
+		await formats.remove(`${P}none`);
+		expect([(await formats.findById(`${P}gone`))?.id ?? null, (await formats.findById(`${P}kept`))?.id]).toEqual([
+			null,
+			`${P}kept`,
+		]);
+	});
 });

@@ -345,4 +345,19 @@ describe('Create order’s payment from Settings › Payment methods', () => {
 		expect((await harness().svc.quote(input(typed()), rights)).linkValidHours).toBeNull();
 		await expect(svc.create(abroad, actor, rights)).rejects.toMatchObject(refusal('foreignCurrency'));
 	});
+
+	it('checks a card the same way while other methods are off: one with its machine goes through, one without is refused', async () => {
+		// Someone who may not keep an order open sees "keep open" off, and nothing else.
+		const noKeepOpen = { ...rights, keepOpen: false };
+		const { svc, payments } = withMethods(harness());
+		expect((await svc.quote(input(typed({ methodId: 'pm_card' })), noKeepOpen)).methodsOff).toEqual([
+			{ method: 'keepOpen', reason: 'noPermission' },
+		]);
+		await svc.create(input(typed({ methodId: 'pm_card' })), actor, noKeepOpen);
+		expect(payments.at(-1)).toMatchObject({ method: 'card', methodId: 'pm_card', instrumentId: 'pm_plutus2' });
+		await expect(svc.create(input(typed(), 'key-0000000000000002'), actor, noKeepOpen)).rejects.toMatchObject(
+			refusal('switchedOff'),
+		);
+		expect(payments).toHaveLength(1);
+	});
 });

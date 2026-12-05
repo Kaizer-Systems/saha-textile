@@ -228,7 +228,11 @@ const text = (node: Element | null | undefined) => node?.textContent?.replace(/\
 const parts = (label: Element) =>
 	[...label.querySelectorAll('.badge, .text-nowrap, b, small')].map((n) => text(n)).join('|');
 
-describe('the leave form (L A)', () => {
+/**
+ * Each test draws the whole leave form; on a loaded machine (the coverage run saw load averages of 75 to 114) a test passed
+ * Vitest's 5 s, and a test cut off keeps running under the next one. 20 s, as the attendance page's and the console's.
+ */
+describe('the leave form (L A)', { timeout: 20_000 }, () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
 		vi.setSystemTime(new Date('2026-12-02T05:35:00.000Z'));

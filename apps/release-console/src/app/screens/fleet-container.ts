@@ -503,13 +503,14 @@ export class FleetContainer {
 	protected readonly facts = computed<[string, string][]>(() => {
 		const f = this.viewData()?.facts;
 		const b = this.box();
-		// On a server its agent sends the image, digest, start and memory limit (not mounts, ports or settings).
+		// On a server its agent sends the image, digest, release, start and memory limit (not mounts, ports or settings).
 		if (!f && b) {
 			const id = b.digest.replace(/^sha256:/, '');
 			const total = b.hostMemory;
 			return [
 				['image', b.image],
 				['digest', id ? `sha256:${id.slice(0, 8)}…${id.slice(-2)}` : '—'],
+				...(b.release ? [['release', b.release] as [string, string]] : []),
 				['started', b.startedAt ? `${clockSeconds(b.startedAt)} (${upFor(b.startedAt, Date.now())})` : '—'],
 				[
 					'limits',

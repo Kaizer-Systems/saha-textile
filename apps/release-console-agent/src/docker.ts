@@ -111,15 +111,21 @@ export function containerOf(
 	const names = l['Names'];
 	const name = str(Array.isArray(names) ? names[0] : '').replace(/^\//, '');
 	const started = str(state['StartedAt']);
+	const labels = obj(l['Labels']);
+	// A release's containers are started from its own folder (`…/releases/<release>`, docker/production/bin).
+	const release = /\/releases\/([A-Za-z0-9._-]{1,120})\/?$/.exec(
+		str(labels['com.docker.compose.project.working_dir']),
+	);
 	return {
 		name,
-		service: str(obj(l['Labels'])['com.docker.compose.service']) || name,
+		service: str(labels['com.docker.compose.service']) || name,
 		image: str(obj(f['Config'])['Image']) || str(l['Image']),
 		digest: str(f['Image']),
 		state: str(state['Status']) || str(l['State']),
 		health: str(obj(state['Health'])['Status']) || 'none',
 		restarts: num(f['RestartCount']) ?? 0,
 		startedAt: started && !started.startsWith('0001') ? started : null,
+		release: release ? (release[1] as string) : null,
 		oomKilled: state['OOMKilled'] === true,
 		cpu: figures?.cpu ?? null,
 		mem: figures?.mem ?? null,

@@ -21,6 +21,8 @@ export const agentContainerSchema = z.object({
 	health: z.string().max(20),
 	restarts: z.number().int().min(0),
 	startedAt: z.string().nullable(),
+	/** The release it runs from: its Compose folder's name under `releases/` (none outside a release). */
+	release: z.string().max(120).nullable().default(null),
 	oomKilled: z.boolean(),
 	/** CPU in percent of one core (Docker's own measure), memory and its limit in bytes. */
 	cpu: n,

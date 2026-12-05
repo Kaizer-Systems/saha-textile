@@ -26,6 +26,7 @@ const box = (name: string, over: Partial<AgentContainer> = {}): AgentContainer =
 	health: 'healthy',
 	restarts: 0,
 	startedAt: '2026-12-05T09:00:00Z',
+	release: null,
 	oomKilled: false,
 	cpu: 5,
 	mem: 100 * MB,

@@ -773,6 +773,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		health: 'healthy',
 		restarts: 1,
 		startedAt: iso(53 * 60_000),
+		release: 'staging-20261205-1000-4b1c9e2a',
 		oomKilled: false,
 		cpu: 46,
 		mem: 400 * MIB,
@@ -806,6 +807,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 			box('saha-textile-edge-1', {
 				image: 'nginx',
 				digest: '',
+				release: null,
 				startedAt: null,
 				restarts: 0,
 				cpu: 2,
@@ -901,6 +903,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		await settle(f, () => expect(texts(f, '.xkv dd')[0]).toBe('ghcr.io/x/api:1'));
 		expect(texts(f, '.xkv dd').slice(1)).toEqual([
 			'sha256:91f2c0d4…e7',
+			'staging-20261205-1000-4b1c9e2a',
 			expect.stringMatching(/^\d\d:\d\d:\d\d \(/),
 			'768 MB memory',
 		]);

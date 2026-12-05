@@ -98,7 +98,11 @@ describe('Docker’s fixed read-only calls', () => {
 			Names: ['/saha-textile-api-1'],
 			Image: 'api',
 			State: 'running',
-			Labels: { 'com.docker.compose.service': 'api' },
+			Labels: {
+				'com.docker.compose.service': 'api',
+				'com.docker.compose.project.working_dir':
+					'/srv/saha-textile/releases/production-20261202-0912-4b1c9e2a',
+			},
 		};
 		const facts = {
 			Image: 'sha256:abc',
@@ -122,7 +126,16 @@ describe('Docker’s fixed read-only calls', () => {
 			restarts: 2,
 			oomKilled: true,
 			cpu: null,
+			release: 'production-20261202-0912-4b1c9e2a',
 		});
+		// Outside a release folder there is no release.
+		expect(
+			containerOf(
+				{ ...listed, Labels: { 'com.docker.compose.project.working_dir': '/Users/x/stack' } },
+				facts,
+				null,
+			).release,
+		).toBeNull();
 		expect(containerOf({ Names: 'x', Image: 'i', State: 'exited' }, null, null)).toMatchObject({
 			name: '',
 			service: '',

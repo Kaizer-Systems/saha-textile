@@ -13,6 +13,7 @@ import { FleetRestart } from './fleet-restart';
 import { TROUBLE_STEPS } from './trouble';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { ConsoleState } from '../data/console-state';
 import { type AreaLimit, type AreaMark, KitArea } from '../kit/area';
 import { KitBlocks } from '../kit/blocks';
 import { KIT_COLOURS } from '../kit/ring';
@@ -30,6 +31,15 @@ export function alertState(a: Alert, now: number): AlertState {
 	return 'open';
 }
 
+/**
+ * Where an alert is: a server agent's alerts name `<environment>/<server>[/<container>]`, this computer's
+ * name a container, a key or the Mac itself.
+ */
+export function alertPlace(a: Alert): { environment: string; server: string; container: string | null } | null {
+	const [environment, server, container] = a.subject.split('/');
+	return server ? { environment: environment as string, server, container: container ?? null } : null;
+}
+
 /** An alert's card in D2.6's list: its stripe, its words, its state's pill. */
 export function alertCard(
 	a: Alert,
@@ -37,7 +47,11 @@ export function alertCard(
 ): { stripe: string; tone: string; pill: string; state: AlertState; sub: string } {
 	const state = alertState(a, now);
 	const tone = a.level === 'red' ? 'r' : 'a';
-	const what = a.subject.startsWith('saha-textile-') ? serviceName(a.subject) : a.subject;
+	const at = alertPlace(a);
+	const subject = at ? (at.container ?? at.server) : a.subject;
+	const what = subject.startsWith('saha-textile-') ? serviceName(subject) : subject;
+	// A server's alert names its server (its environment for the server itself); this computer's, this Mac.
+	const where = at ? (at.container ? at.server : at.environment) : 'this Mac';
 	return {
 		state,
 		stripe: state === 'open' ? tone : state === 'seen' ? 'g' : 'm',
@@ -46,7 +60,7 @@ export function alertCard(
 		sub:
 			state === 'closed'
 				? `${what} · ended ${upFor(a.resolvedAt, now)} ago`
-				: `${what} · this Mac · ${upFor(a.firedAt, now)}`,
+				: `${what} · ${where} · ${upFor(a.firedAt, now)}`,
 	};
 }
 
@@ -59,6 +73,13 @@ export function alertMetric(
 	if (a.rule === 'errors-rising')
 		return { kind: 'errors', limit: { at: 5, label: 'alert at 5%' }, words: '% of requests answered 5xx' };
 	if (a.rule === 'container-down') return { kind: 'container', limit: null, words: '% of its memory limit' };
+	// A server's own rules (its agent's history draws them).
+	if (a.rule === 'server-disk')
+		return { kind: 'disk', limit: { at: 85, label: 'alert at 85%' }, words: '% of its disk used' };
+	if (a.rule === 'container-memory')
+		return { kind: 'container', limit: { at: 90, label: 'alert at 90%' }, words: '% of its memory limit' };
+	if (a.rule === 'container-restarting' || a.rule === 'container-unhealthy')
+		return { kind: 'container', limit: null, words: '% of its memory limit' };
 	return null;
 }
 
@@ -134,6 +155,8 @@ export class AlertLine {
 		queryFn: async (): Promise<[number, number][]> => {
 			const m = this.metric() as NonNullable<ReturnType<typeof alertMetric>>;
 			const a = this.alert();
+			const at = alertPlace(a);
+			if (at) return this.fromAgent(m.kind, at);
 			if (m.kind === 'errors')
 				return (await this.api.requests(this.minutes())).series.map((p) => [p[0], p[2] * 100]);
 			if (m.kind === 'disk') {
@@ -148,6 +171,21 @@ export class AlertLine {
 		refetchInterval: EVERY_MS * 6,
 		enabled: this.metric() !== null,
 	}));
+	/** A server's alert from its agent's history: the disk used of its size, or memory of its limit. */
+	private async fromAgent(
+		kind: 'disk' | 'container' | 'errors',
+		at: { environment: string; server: string; container: string | null },
+	): Promise<[number, number][]> {
+		const [part, whole] = await this.api.agentHistory(
+			at.environment,
+			at.server,
+			kind === 'disk' ? null : at.container,
+			kind === 'disk' ? ['disk_used', 'disk_total'] : ['mem', 'mem_limit'],
+			this.minutes(),
+		);
+		const of = whole?.points.at(-1)?.[1] ?? 0;
+		return (part?.points ?? []).map(([t, v]) => [t, of ? (v / of) * 100 : 0]);
+	}
 	private readonly points = computed(() => this.read.data() ?? []);
 	protected readonly values = computed(() =>
 		thin(
@@ -447,6 +485,7 @@ export class AlertLine {
 export class FleetAlerts {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
+	private readonly env = inject(ConsoleState);
 	private readonly router = inject(Router);
 	private readonly queries = inject(QueryClient);
 	protected readonly vp = inject(Viewport);
@@ -523,6 +562,14 @@ export class FleetAlerts {
 	/** The rule's ways to the fix (D2.6 "links to the fix"). */
 	protected links(a: Alert): { t: string; to: string; query: Record<string, string> }[] {
 		const c = a.subject;
+		const at = alertPlace(a);
+		// A server's alert opens its server or container while that server's environment is the one open.
+		if (at)
+			return at.environment !== this.env.environment()
+				? []
+				: at.container
+					? [{ t: 'Open container', to: 'fleet', query: { server: 'mac', container: at.container } }]
+					: [{ t: `Open ${at.server}`, to: 'fleet', query: { server: 'mac' } }];
 		switch (a.rule) {
 			case 'disk':
 				return [{ t: 'Open this Mac', to: 'fleet', query: { server: 'mac' } }];

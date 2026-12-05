@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	AlertLine,
+	alertPlace,
 	FleetAlerts,
 	alertCard,
 	alertMarks,
@@ -118,6 +119,15 @@ describe('an alert’s words, figure and timeline (D2.6)', () => {
 		expect(alertCard(alert({ level: 'red' }), now)).toMatchObject({ stripe: 'r', tone: 'tr', pill: 'tr' });
 		expect(alertCard(alert(), now)).toMatchObject({ stripe: 'a', sub: 'start-up disk · this Mac · 1 h' });
 		expect(alertCard(alert({ acknowledgedAt: iso(1) }), now)).toMatchObject({ stripe: 'g', tone: '', pill: 'tg' });
+		// A server's alert says where: its server, or its environment for the server itself.
+		expect(alertPlace(alert({ subject: 'staging/app-1/saha-textile-api-1' }))).toEqual({
+			environment: 'staging',
+			server: 'app-1',
+			container: 'saha-textile-api-1',
+		});
+		expect(alertPlace(alert())).toBeNull();
+		expect(alertCard(alert({ subject: 'staging/app-1/saha-textile-api-1' }), now).sub).toBe('api-1 · app-1 · 1 h');
+		expect(alertCard(alert({ subject: 'staging/app-1' }), now).sub).toBe('app-1 · staging · 1 h');
 		expect(alertCard(alert({ resolvedAt: iso(120 * 60_000), subject: 'saha-textile-api' }), now)).toMatchObject({
 			stripe: 'm',
 			pill: 'tm',
@@ -130,6 +140,12 @@ describe('an alert’s words, figure and timeline (D2.6)', () => {
 		expect(alertMetric(alert({ rule: 'errors-rising' }))?.limit?.at).toBe(5);
 		expect(alertMetric(alert({ rule: 'container-down' }))?.limit).toBeNull();
 		expect(alertMetric(alert({ rule: 'helper-down' }))).toBeNull();
+		// A server's own rules (its agent's history draws them).
+		expect(alertMetric(alert({ rule: 'server-disk' }))?.limit?.at).toBe(85);
+		expect(alertMetric(alert({ rule: 'container-memory' }))?.limit?.at).toBe(90);
+		expect(alertMetric(alert({ rule: 'container-restarting' }))?.limit).toBeNull();
+		expect(alertMetric(alert({ rule: 'container-unhealthy' }))?.kind).toBe('container');
+		expect(alertMetric(alert({ rule: 'agent-silent' }))).toBeNull();
 		expect(alertSpan(alert(), now)).toBe(90);
 		expect(alertSpan(alert({ firedAt: iso(0), resolvedAt: iso(0) }), now)).toBe(40);
 		expect(alertSpan(alert({ firedAt: iso(5 * 86_400_000) }), now)).toBe(1440);
@@ -619,5 +635,67 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		expect(el(nothing).querySelector('rc-k-area')).not.toBeNull();
 		const none = line(alert({ rule: 'helper-down' }));
 		expect(el(none).querySelector('rc-k-area')).toBeNull();
+		// A server's alerts draw from its agent's history: the disk of its size, memory of its limit.
+		const a = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+		a['agentHistory'] = vi.fn(async (_e: string, _s: string, _c: string | null, names: string[]) =>
+			names.map((name, i) => ({ source: 'x', name, points: [[now, i ? 200 : 50]] })),
+		);
+		const serverDisk = line(alert({ id: 12, rule: 'server-disk', subject: 'staging/app-1' }));
+		await settle(serverDisk, () =>
+			expect(a['agentHistory']).toHaveBeenCalledWith(
+				'staging',
+				'app-1',
+				null,
+				['disk_used', 'disk_total'],
+				expect.any(Number),
+			),
+		);
+		const memory = line(alert({ id: 13, rule: 'container-memory', subject: 'staging/app-1/saha-textile-api-1' }));
+		await settle(memory, () =>
+			expect(a['agentHistory']).toHaveBeenCalledWith(
+				'staging',
+				'app-1',
+				'saha-textile-api-1',
+				['mem', 'mem_limit'],
+				expect.any(Number),
+			),
+		);
+		await settle(memory, () => expect(el(memory).querySelector('rc-k-area')?.innerHTML).toContain('alert at 90%'));
+		// Memory with no limit read reads 0; no line at all reads nothing.
+		a['agentHistory'] = vi.fn(async () => [{ source: 'x', name: 'mem', points: [[now, 5]] }]);
+		const unlimited = line(
+			alert({ id: 15, rule: 'container-restarting', subject: 'staging/app-1/saha-textile-api-1' }),
+		);
+		await settle(unlimited, () => expect(a['agentHistory']).toHaveBeenCalled());
+		a['agentHistory'] = vi.fn(async () => []);
+		const blank = line(alert({ id: 14, rule: 'container-unhealthy', subject: 'staging/app-1/saha-textile-api-1' }));
+		await settle(blank, () => expect(a['agentHistory']).toHaveBeenCalled());
+	});
+
+	it('opens a server’s alert where it is, only on that server’s environment', async () => {
+		api.alerts.mockResolvedValue({
+			checkedAt: null,
+			rules: [],
+			firing: [
+				alert({ id: 20, rule: 'container-memory', subject: 'staging/app-1/saha-textile-api-1' }),
+				alert({ id: 21, rule: 'agent-silent', subject: 'staging/app-1' }),
+			],
+			recent: [],
+		} as never);
+		(api as unknown as Record<string, unknown>)['agentHistory'] = vi.fn(async () => []);
+		const here = draw(FleetAlerts, false, { alert: '20' }, {}, 'staging');
+		await settle(here, () => expect(texts(here, '.xrow.c11 .xbtn')).toEqual(['Open container']));
+		click(here, el(here).querySelector('.xrow.c11 .xbtn'));
+		expect(went()).toEqual([
+			['/p', 'p1', 'r', 'r1', 'fleet'],
+			{ queryParams: { server: 'mac', container: 'saha-textile-api-1' } },
+		]);
+		const server = draw(FleetAlerts, false, { alert: '21' }, {}, 'staging');
+		await settle(server, () => expect(texts(server, '.xrow.c11 .xbtn')).toEqual(['Open app-1']));
+		const elsewhere = draw(FleetAlerts, false, { alert: '20' }, {}, 'local');
+		await settle(elsewhere, () =>
+			expect(el(elsewhere).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-20'),
+		);
+		expect(texts(elsewhere, '.xrow.c11 .xbtn')).toEqual([]);
 	});
 });

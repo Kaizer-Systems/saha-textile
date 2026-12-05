@@ -173,6 +173,7 @@ export class PurchaseEntryBuilder {
 						line.unitPriceINR,
 						write.pricesIncludeGst,
 						line.gstRatePct,
+						write.billDate,
 					),
 					disabled: fact.productStatus === 'disabled',
 					notOrdered: Boolean(order) && !orderLine,
@@ -243,11 +244,23 @@ export class PurchaseEntryBuilder {
 				gstRatePct: supplier.taxType === 'none' ? 0 : line.gstRatePct,
 				// Brief 26 B12: the line as billed, our product's own rate, and why they differ.
 				descriptionOnBill: line.descriptionOnBill,
-				productRatePct: billRateFor(fact.hsnCode, line.unitPriceINR, write.pricesIncludeGst, line.gstRatePct),
+				productRatePct: billRateFor(
+					fact.hsnCode,
+					line.unitPriceINR,
+					write.pricesIncludeGst,
+					line.gstRatePct,
+					write.billDate,
+				),
 				// B8.11: a garment in the band where either rate is arguable reaches the CA's list with a note.
 				differReason:
 					!line.differReason?.trim() &&
-					eitherRateArguable(fact.hsnCode, line.unitPriceINR, write.pricesIncludeGst, line.gstRatePct)
+					eitherRateArguable(
+						fact.hsnCode,
+						line.unitPriceINR,
+						write.pricesIncludeGst,
+						line.gstRatePct,
+						write.billDate,
+					)
 						? EITHER_RATE_NOTE
 						: line.differReason,
 				quantity: line.quantity,

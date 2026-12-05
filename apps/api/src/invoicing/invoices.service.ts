@@ -277,6 +277,7 @@ export class InvoicesService {
 			interState: false,
 			shippingINR: 0,
 			composition: await this.underComposition(locationId, day),
+			on: day,
 		});
 		const skuOf = new Map(inputs.map((input) => [input.lineId, input.sku]));
 		return {
@@ -364,7 +365,7 @@ export class InvoicesService {
 		// The delivery charge goes on the order's first invoice; a split's extra charge on the parcel sent separately
 		// (Q1, 30 Nov), taxed with it at its goods' rate until the CA answers D20.1.
 		const shippingINR = (earlier.length ? 0 : (order.shipping?.chargeINR ?? 0)) + extraDeliveryINR;
-		const built = buildInvoiceLines(inputs, { interState, shippingINR, composition });
+		const built = buildInvoiceLines(inputs, { interState, shippingINR, composition, on: date });
 		const problem = built.problems[0];
 		if (problem) {
 			const sku = inputs.find((l) => l.lineId === problem.lineId)?.sku;

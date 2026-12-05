@@ -22,6 +22,7 @@ export function branchTaxInvoice(transfer: StockTransfer, invoice: BranchInvoice
 	const built = branchInvoice(
 		transfer.lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
 		intraState,
+		invoice.date,
 	);
 	const toState = invoice.toGstin.slice(0, 2);
 	return TaxInvoice.parse({

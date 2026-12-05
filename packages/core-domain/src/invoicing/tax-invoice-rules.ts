@@ -7,17 +7,27 @@ import { GARMENT_BAND_INR } from '../bundle/checks';
  * invoice with them. Rates are today's, until the CA confirms them (round 2, B2.4–B2.6, B2.9).
  */
 
+/** The day the garment bands changed (Notification 9/2025-Central Tax (Rate)); before it, Notification 1/2017's. */
+export const GARMENT_RATES_CHANGED_ON = '2025-09-22';
+/** Until 21 Sep 2025 a garment or made-up textile was 5% up to ₹1,000 a piece and 12% above (audit F-08). */
+export const GARMENT_BAND_BEFORE_INR = 1_000;
+
 /**
- * Today's GST rate for an HSN code and a piece's price (tax included):
+ * The GST rate for an HSN code and a piece's price (tax included) on a day of supply (`YYYY-MM-DD`; today's rates
+ * when no day is given):
  * - chapters 50–60, fabrics (a saree is a woven fabric): 5%;
- * - chapters 61–63, garments and made-up textiles: 5% up to ₹2,500 a piece, 18% above it;
+ * - chapters 61–63, garments and made-up textiles: from 22 Sep 2025, 5% up to ₹2,500 a piece and 18% above it;
+ *   before that day, 5% up to ₹1,000 a piece and 12% above it;
  * - anything else: unknown (null), so the invoice is refused until a rate is known.
  */
-export function gstRateFor(hsn: string | null | undefined, unitPriceINR: number): number | null {
+export function gstRateFor(hsn: string | null | undefined, unitPriceINR: number, on?: string | null): number | null {
 	const chapter = Number((hsn ?? '').slice(0, 2));
 	if (!/^\d{4}(\d{2}){0,2}$/.test(hsn ?? '')) return null;
 	if (chapter >= 50 && chapter <= 60) return 5;
-	if (chapter >= 61 && chapter <= 63) return unitPriceINR <= GARMENT_BAND_INR ? 5 : 18;
+	if (chapter >= 61 && chapter <= 63) {
+		if (on && on < GARMENT_RATES_CHANGED_ON) return unitPriceINR <= GARMENT_BAND_BEFORE_INR ? 5 : 12;
+		return unitPriceINR <= GARMENT_BAND_INR ? 5 : 18;
+	}
 	return null;
 }
 
@@ -44,7 +54,8 @@ export type InvoiceProblem = 'hsn_missing' | 'hsn_rate_missing' | 'no_lines';
  */
 export function buildInvoiceLines(
 	lines: readonly InvoiceLineInput[],
-	options: { interState: boolean; shippingINR: number; composition?: boolean },
+	/** `on`: the day of supply, which picks the rates in force (audit F-08); today's when absent. */
+	options: { interState: boolean; shippingINR: number; composition?: boolean; on?: string },
 ): { problems: { lineId: string; problem: InvoiceProblem }[]; lines: TaxInvoiceLine[]; totals: InvoiceTotals } {
 	const problems: { lineId: string; problem: InvoiceProblem }[] = [];
 	const out: TaxInvoiceLine[] = [];
@@ -58,7 +69,7 @@ export function buildInvoiceLines(
 		// bill of supply charges no tax: the whole price is the value.
 		const rate = options.composition
 			? 0
-			: gstRateFor(line.hsn, line.unit === 'MTR' ? unitPriceINR * 10 : unitPriceINR);
+			: gstRateFor(line.hsn, line.unit === 'MTR' ? unitPriceINR * 10 : unitPriceINR, options.on);
 		if (rate === null) {
 			problems.push({ lineId: line.lineId, problem: 'hsn_rate_missing' });
 			continue;

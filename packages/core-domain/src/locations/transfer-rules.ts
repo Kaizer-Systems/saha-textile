@@ -108,6 +108,8 @@ export function gstinsInOneState(fromGstin: string, toGstin: string): boolean {
 export function branchInvoice(
 	lines: readonly BranchInvoiceLine[],
 	intraState = false,
+	/** The day of supply, which picks the rates in force (audit F-08); today's when absent. */
+	on?: string,
 ): BranchTax & {
 	problems: BranchInvoiceProblem[];
 	lines: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }>;
@@ -122,7 +124,7 @@ export function branchInvoice(
 			continue;
 		}
 		const unit = line.quantity > 0 ? line.valueINR / line.quantity : 0;
-		const rate = gstRateFor(line.hsn, unit);
+		const rate = gstRateFor(line.hsn, unit, on);
 		if (rate === null) {
 			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
 			continue;

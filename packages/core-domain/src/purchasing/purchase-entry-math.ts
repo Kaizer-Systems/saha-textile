@@ -310,9 +310,11 @@ export function billRateFor(
 	unitPriceINR: number,
 	pricesIncludeGst: boolean,
 	gstRatePct: number,
+	/** The bill's date, which picks the rates in force (audit F-08); today's when absent. */
+	on?: string,
 ): number | null {
-	if (eitherRateArguable(hsn, unitPriceINR, pricesIncludeGst, gstRatePct)) return gstRatePct;
-	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR);
+	if (eitherRateArguable(hsn, unitPriceINR, pricesIncludeGst, gstRatePct, on)) return gstRatePct;
+	return gstRateFor(hsn, pricesIncludeGst ? unitPriceINR / (1 + gstRatePct / 100) : unitPriceINR, on);
 }
 
 /**
@@ -326,11 +328,12 @@ export function eitherRateArguable(
 	unitPriceINR: number,
 	pricesIncludeGst: boolean,
 	gstRatePct: number,
+	on?: string,
 ): boolean {
 	if (!pricesIncludeGst) return false;
-	const rate = gstRateFor(hsn, unitPriceINR / (1 + gstRatePct / 100));
+	const rate = gstRateFor(hsn, unitPriceINR / (1 + gstRatePct / 100), on);
 	if (rate === null || rate === gstRatePct) return false;
-	return gstRateFor(hsn, unitPriceINR / (1 + rate / 100)) === gstRatePct;
+	return gstRateFor(hsn, unitPriceINR / (1 + rate / 100), on) === gstRatePct;
 }
 
 /** B8.11: the note a line in the garment band carries to the CA's list when no one gave a reason of their own. */

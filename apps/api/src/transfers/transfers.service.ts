@@ -651,6 +651,7 @@ export class TransfersService implements OnModuleInit {
 			const built = branchInvoice(
 				lines.map((l) => ({ sku: l.sku, hsn: l.hsn, quantity: l.quantity, valueINR: l.valueINR as number })),
 				gstinsInOneState(sender.gstin, receiver.gstin),
+				istDay(now),
 			);
 			const problem = built.problems[0];
 			if (problem) throw refuse(`transfer_${problem.problem}:${problem.sku}`);

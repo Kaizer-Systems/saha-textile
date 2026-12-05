@@ -148,6 +148,7 @@ export const SCREEN_ICONS: Record<string, string> = {
 	services: 'tabler/apps',
 	processes: 'tabler/binary-tree',
 	infra: 'tabler/topology-star-3',
+	fleet: 'tabler/hexagons',
 	server: 'tabler/device-desktop',
 	terminal: 'tabler/terminal-2',
 	tail: 'tabler/logs',

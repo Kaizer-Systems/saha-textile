@@ -15,6 +15,7 @@ import { DepsScreen } from './deps-screen';
 import { DoCreateScreen } from './do-create';
 import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
+import { FleetScreen } from './fleet-screen';
 import { DeployScreen, HealthScreen, InfraScreen, ServerScreen, TailScreen } from './local-screens';
 import { JobsScreen, MessagesScreen } from './ops-screens';
 import { OverviewScreen } from './overview-screen';
@@ -51,6 +52,7 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	overview: null,
 	services: null,
 	deploy: 'local',
+	fleet: null,
 	server: 'normal',
 	infra: 'map',
 	tail: ['follow', 'errors', 'request'],
@@ -103,6 +105,7 @@ const TITLE_VERB =
 @Component({
 	selector: 'rc-screen-page',
 	imports: [
+		FleetScreen,
 		ClientsScreen,
 		CostsScreen,
 		JobsScreen,
@@ -482,6 +485,13 @@ const TITLE_VERB =
 							<rc-server-deploy-screen [environment]="tabKey()" />
 						} @else {
 							<rc-deploy-screen [environment]="tabKey()" />
+						}
+					}
+					@case ('fleet') {
+						@if (envOnServer()) {
+							<rc-server-state />
+						} @else {
+							<rc-fleet-screen />
 						}
 					}
 					@case ('server') {

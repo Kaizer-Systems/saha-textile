@@ -535,6 +535,7 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	services: 'rack',
 	processes: 'rack',
 	infra: 'rack',
+	fleet: 'rack',
 	server: 'rack',
 	terminal: 'terminal',
 	tail: 'terminal',

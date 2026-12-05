@@ -53,7 +53,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			subs: [
 				{
 					label: 'Servers',
-					items: ['services', 'processes', 'infra', 'server', 'terminal'],
+					items: ['fleet', 'services', 'processes', 'infra', 'server', 'terminal'],
 				},
 				{
 					label: 'Logs and traffic',
@@ -783,6 +783,20 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			partStates: null,
 			captions: {
 				map: 'Every container as a tile, coloured by CPU, with memory, network and disk',
+			},
+		},
+		fleet: {
+			label: 'Fleet',
+			states: {
+				command: 'Fleet Command',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				command: 'Every container and this Mac, live: figures, the honeycomb, the server card and CPU',
 			},
 		},
 		server: {

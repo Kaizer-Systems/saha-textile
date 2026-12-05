@@ -191,6 +191,10 @@ The console never makes a token or signs in for you. A browser sign-in for other
 - **Clickable rows.** A table or list row that opens something shows the pointer and the selected row's faint cyan wash on hover and keyboard focus; the open one stays lit.
 - **File trees.** Every file tree shows a folder or file icon before each name, as GitHub does; folders keep their ▸.
 
+### Fleet Command
+
+Run › Servers › **Fleet** is Fleet Command for the environment on this computer. It shows five live figures: requests a second, p95 response and errors from the edge's request log, containers up, and open alerts. Below them come every container on the honeycomb (coloured by CPU or memory), this Mac as a server card with its RAM ring and its CPU line, its CPU over the last hour, and the events (alerts raised and ended, local runs). Everything is read every 5 seconds from what the console already collects. Heartbeat bars light only the minutes the console was checking. A phone shows the health orb, three figures and the server card. On an environment that runs on a server, the screen says to link the agent; servers join once their agent sends the same figures.
+
 ### Loading
 
 A screen's first read covers the content area with its own loader, one of 29 drawings picked by the

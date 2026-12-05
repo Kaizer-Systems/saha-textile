@@ -23,26 +23,45 @@ export interface FleetFigure {
 const pct = (part: number | null, whole: number | null) =>
 	whole && whole > 0 ? Math.round(((part ?? 0) / whole) * 100) : 0;
 
-/** The last full minute against the hour's average: "▲ 12% vs last hour". */
-export function versusHour(values: number[]): { text: string; up: boolean } | null {
+/** Fleet's time ranges (D2.1's 15m · 1h · 24h · 7d): their minutes and how the comparison names them. */
+export const RANGES = [
+	{ key: '15m', minutes: 15, span: '15 min' },
+	{ key: '1h', minutes: 60, span: 'hour' },
+	{ key: '24h', minutes: 1440, span: '24 h' },
+	{ key: '7d', minutes: 10080, span: '7 days' },
+] as const;
+export type RangeKey = (typeof RANGES)[number]['key'];
+
+/** A long line thinned to at most `n` values for drawing, each the average of its stretch. */
+export function thin(values: number[], n = 120): number[] {
+	if (values.length <= n) return values;
+	const per = values.length / n;
+	return Array.from({ length: n }, (_, i) => {
+		const part = values.slice(Math.floor(i * per), Math.floor((i + 1) * per));
+		return part.reduce((a, b) => a + b, 0) / part.length;
+	});
+}
+
+/** The last full minute against the range's average: "▲ 12% vs last hour". */
+export function versusHour(values: number[], span = 'hour'): { text: string; up: boolean } | null {
 	if (values.length < 2) return null;
 	const last = values[values.length - 1] as number;
 	const before = values.slice(0, -1);
 	const mean = before.reduce((a, b) => a + b, 0) / before.length;
 	if (mean <= 0) return null;
 	const change = Math.round(((last - mean) / mean) * 100);
-	return { text: `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs last hour`, up: change >= 0 };
+	return { text: `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs last ${span}`, up: change >= 0 };
 }
 
 /** Requests a second, p95 and the error share, from the edge's per-minute series. */
-export function requestFigures(view: RequestsView | null | undefined): FleetFigure[] {
+export function requestFigures(view: RequestsView | null | undefined, span = 'hour'): FleetFigure[] {
 	const series = view?.series ?? [];
 	const requests = series.map((m) => m[3] / 60);
 	const p95 = series.map((m) => m[1] ?? 0);
 	const errors = series.map((m) => m[2] * 100);
 	const last = <T>(xs: T[]) => xs[xs.length - 1];
-	const rate = versusHour(requests);
-	const latency = versusHour(p95);
+	const rate = versusHour(requests, span);
+	const latency = versusHour(p95, span);
 	const err = last(errors) ?? 0;
 	return [
 		{
@@ -52,7 +71,7 @@ export function requestFigures(view: RequestsView | null | undefined): FleetFigu
 			sub: rate?.text ?? 'no requests read yet',
 			tone: 'c',
 			subTone: rate ? (rate.up ? 'g' : 'a') : 'm',
-			line: requests,
+			line: thin(requests),
 		},
 		{
 			label: 'p95 response',
@@ -61,7 +80,7 @@ export function requestFigures(view: RequestsView | null | undefined): FleetFigu
 			sub: latency?.text ?? 'no requests read yet',
 			tone: 'v',
 			subTone: latency ? (latency.up ? 'a' : 'g') : 'm',
-			line: p95,
+			line: thin(p95),
 		},
 		{
 			label: 'Errors',
@@ -70,7 +89,7 @@ export function requestFigures(view: RequestsView | null | undefined): FleetFigu
 			sub: 'budget 1%',
 			tone: err > 1 ? 'r' : err > 0.5 ? 'a' : 'g',
 			subTone: 'm',
-			line: errors,
+			line: thin(errors),
 		},
 	];
 }
@@ -107,14 +126,51 @@ export function alertFigure(firing: Alert[]): FleetFigure {
 	};
 }
 
-/** The honeycomb's colour for a container: CPU share, or memory against its limit. */
+/** What the honeycomb's colour means: CPU, memory, or whether Docker restarted the container. */
+export type HexMode = 'cpu' | 'memory' | 'restarts';
+/**
+ * The honeycomb's colour for a container: CPU share, memory against its limit, or (as D2's map draws
+ * restarts) hot when Docker restarted it and cool when it never did.
+ */
 export function containerLoad(
 	stat: { cpuPercent: number | null; memoryBytes: number | null; memoryLimitBytes: number | null },
-	mode: 'cpu' | 'memory',
+	mode: HexMode,
 	cpus: number | null,
+	restarts = 0,
 ): number {
+	if (mode === 'restarts') return restarts > 0 ? 95 : 4;
 	if (mode === 'cpu') return Math.min(100, Math.round((stat.cpuPercent ?? 0) / Math.max(1, cpus ?? 1)));
 	return pct(stat.memoryBytes, stat.memoryLimitBytes);
+}
+
+/** One container's cell on the honeycomb: its figures, its colour in the chosen view and its hover words. */
+export interface FleetCell {
+	name: string;
+	label: string;
+	cpu: number;
+	ram: number;
+	restarts: number;
+	hot: boolean;
+	value: number;
+	title: string;
+}
+/** Every container Docker measures, as honeycomb cells coloured by the chosen view (D2.1, P2). */
+export function hexCells(docker: DockerSnapshot, mode: HexMode): FleetCell[] {
+	return docker.stats.map((s) => {
+		const restarts = docker.containers.find((c) => c.name === s.name)?.restarts ?? 0;
+		const cpu = containerLoad(s, 'cpu', docker.cpus);
+		const ram = containerLoad(s, 'memory', docker.cpus);
+		return {
+			name: s.name,
+			label: hexLabel(s.name),
+			cpu,
+			ram,
+			restarts,
+			hot: ram >= 85,
+			value: containerLoad(s, mode, docker.cpus, restarts),
+			title: `${s.name} · CPU ${cpu}% · memory ${ram}% · restarts ${restarts}`,
+		};
+	});
 }
 
 /** "This Mac" as a server card: RAM and disk shares, and its words. */
@@ -126,18 +182,19 @@ export function macCard(mac: MacSnapshot | null | undefined): { ram: number; dis
 }
 
 /**
- * Heartbeat bars for the last hour, 40 slices, oldest first: red where a red alert was open, amber where
- * another was, green where the console was checking and nothing was open, faint where it was not running
- * (no reading in that slice), so no bar claims a check that never happened.
+ * Heartbeat bars, oldest first (40 slices of the last hour unless told otherwise): red where a red alert
+ * was open, amber where another was, green where the console was checking and nothing was open, faint
+ * where it was not running (no reading in that slice), so no bar claims a check that never happened.
  */
 export function alertBeats(
 	alerts: Alert[],
 	readings: number[],
 	now: number,
 	only?: (a: Alert) => boolean,
+	slices = 40,
+	spanMs = 60 * 60 * 1000,
 ): ('ok' | 'slow' | 'failed' | 'none')[] {
-	const slices = 40;
-	const step = (60 * 60 * 1000) / slices;
+	const step = spanMs / slices;
 	const start = now - slices * step;
 	const mine = only ? alerts.filter(only) : alerts;
 	return Array.from({ length: slices }, (_, i) => {

@@ -1,5 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 
 import {
 	type Branches,
@@ -701,6 +702,8 @@ export class TailScreen {
 	protected readonly short = short;
 	protected readonly level = lineLevel;
 	protected readonly container = signal<string>('');
+	/** The container an address names (`?container=`, from Fleet's Logs buttons), first if it runs. */
+	private readonly wanted = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('container') ?? '';
 	protected readonly tail = signal(300);
 	protected readonly find = signal('');
 	protected readonly request = signal('');
@@ -733,7 +736,11 @@ export class TailScreen {
 			const names = this.containers();
 			if (!this.container() && names.length)
 				// names is not empty here, so the first name is always there.
-				this.container.set(names.find((n) => n.includes('api')) ?? (names[0] as string));
+				this.container.set(
+					names.includes(this.wanted)
+						? this.wanted
+						: (names.find((n) => n.includes('api')) ?? (names[0] as string)),
+				);
 		});
 	}
 }

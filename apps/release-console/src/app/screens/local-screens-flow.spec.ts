@@ -1,6 +1,6 @@
 import { type Type, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,8 @@ interface Options {
 	repoId?: string | null;
 	env?: string;
 	phone?: boolean;
+	/** The address's query (Fleet's Logs buttons name a container). */
+	route?: Record<string, string>;
 }
 
 /** Builds one local screen against answers for the console API's calls it makes. */
@@ -57,6 +59,14 @@ function make<T>(type: Type<T>, answers: Answers, options: Options = {}) {
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: ConsoleApi, useValue: api },
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
+			...(options.route
+				? [
+						{
+							provide: ActivatedRoute,
+							useValue: { snapshot: { queryParamMap: convertToParamMap(options.route) } },
+						},
+					]
+				: []),
 			PageAction,
 			{
 				provide: ConsoleContext,
@@ -365,6 +375,27 @@ describe('Run › Logs', () => {
 		expect(read<unknown[]>(c, 'shown')).toHaveLength(1);
 		expect(api['logs']).toHaveBeenCalledWith('saha-textile-stack-mongo', 300, '');
 		expect(call(c, 'short', 'saha-textile-stack-mongo')).toBe('stack-mongo');
+	});
+
+	it('opens the container the address names, from Fleet’s Logs buttons, when it runs', async () => {
+		const docker = {
+			containers: [
+				container('saha-textile-stack-api', 'running', 'Up'),
+				container('saha-textile-stack-mongo', 'running', 'Up'),
+			],
+		};
+		const named = make(
+			TailScreen,
+			{ docker, logs: { lines } },
+			{ route: { container: 'saha-textile-stack-mongo' } },
+		);
+		await vi.waitFor(() =>
+			expect((named.c['container'] as WritableSignal<string>)()).toBe('saha-textile-stack-mongo'),
+		);
+		const gone = make(TailScreen, { docker, logs: { lines } }, { route: { container: 'saha-textile-gone' } });
+		await vi.waitFor(() =>
+			expect((gone.c['container'] as WritableSignal<string>)()).toBe('saha-textile-stack-api'),
+		);
 	});
 
 	it('reads once without following in another mode, and opens the API container first', async () => {

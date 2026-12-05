@@ -149,6 +149,7 @@ export const SCREEN_ICONS: Record<string, string> = {
 	processes: 'tabler/binary-tree',
 	infra: 'tabler/topology-star-3',
 	fleet: 'tabler/hexagons',
+	livemap: 'tabler/affiliate',
 	server: 'tabler/device-desktop',
 	terminal: 'tabler/terminal-2',
 	tail: 'tabler/logs',

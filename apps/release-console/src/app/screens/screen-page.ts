@@ -15,6 +15,7 @@ import { DepsScreen } from './deps-screen';
 import { DoCreateScreen } from './do-create';
 import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
+import { FleetMap } from './fleet-map';
 import { FleetScreen } from './fleet-screen';
 import { DeployScreen, HealthScreen, InfraScreen, ServerScreen, TailScreen } from './local-screens';
 import { JobsScreen, MessagesScreen } from './ops-screens';
@@ -33,7 +34,7 @@ import { CfDomainsScreen, DnsScreen, DoAccountScreen, DropletsScreen, PipelinesS
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 import { type KitBlock, KitBlocks } from '../kit/blocks';
-import { usesEnvironment } from '../kit/env';
+import { drawsOwnTop, usesEnvironment } from '../kit/env';
 import { KitIconDirective } from '../kit/ic';
 import { type KitChoice, PageAction } from '../kit/page-action';
 import { Viewport } from '../kit/viewport';
@@ -53,6 +54,7 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	services: null,
 	deploy: 'local',
 	fleet: null,
+	livemap: null,
 	server: 'normal',
 	infra: 'map',
 	tail: ['follow', 'errors', 'request'],
@@ -106,6 +108,7 @@ const TITLE_VERB =
 	selector: 'rc-screen-page',
 	imports: [
 		FleetScreen,
+		FleetMap,
 		ClientsScreen,
 		CostsScreen,
 		JobsScreen,
@@ -150,7 +153,9 @@ const TITLE_VERB =
 	host: { style: 'display: contents', '(document:keydown.escape)': 'closeLists()' },
 	template: `
 		@let s = info();
-		@if (vp.phone()) {
+		@if (ownTop()) {
+			<!-- The Fleet pages draw their own title row, as the approved D2 and D3 pictures do. -->
+		} @else if (vp.phone()) {
 			<h1
 				class="plt"
 				[style.font-size.px]="title().length > 18 ? 26 : 30"
@@ -494,6 +499,13 @@ const TITLE_VERB =
 							<rc-fleet-screen />
 						}
 					}
+					@case ('livemap') {
+						@if (envOnServer()) {
+							<rc-server-state />
+						} @else {
+							<rc-fleet-map />
+						}
+					}
 					@case ('server') {
 						@if (envOnServer()) {
 							<rc-server-state />
@@ -699,6 +711,11 @@ export class ScreenPage {
 		() =>
 			(this.ctx.repo()?.environments.find((e) => e.name === this.consoleState.environment())?.cloudId ?? null) !==
 			null,
+	);
+	/** A Fleet page on this computer's environment: it draws its own title row (D2 `.xtop`, D3 `.xlt`). */
+	protected readonly ownTop = computed(
+		() =>
+			!!this.info() && drawsOwnTop(this.screen(), this.ctx.repo()?.environments, this.consoleState.environment()),
 	);
 	/** The open Live deploy tab is an environment that runs on a server. */
 	protected readonly deployOnServer = computed(

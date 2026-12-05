@@ -17,7 +17,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { usesEnvironment } from '../kit/env';
+import { drawsOwnTop, usesEnvironment } from '../kit/env';
 import { KitIconDirective, iconifySrc } from '../kit/ic';
 import { Viewport } from '../kit/viewport';
 import { type ListItem, searchList, searchMenu } from '../menu/menu-search';
@@ -307,6 +307,12 @@ export class Shell {
 		const on = this.railOn();
 		return ['overview', 'ship', 'watch', 'run'].includes(on) ? on : 'more';
 	});
+	/** A Fleet page on the phone has no app bar: its own back link and large title lead (D3 pictures). */
+	protected readonly ownTop = computed(
+		() =>
+			this.ctx.level() === 'repository' &&
+			drawsOwnTop(this.ctx.page(), this.ctx.repo()?.environments, this.state.environment()),
+	);
 	/** "‹ Ship" over a screen opens its group's list; the Home screen has the project picker instead. */
 	protected readonly back = computed(() => {
 		const level = this.ctx.level();

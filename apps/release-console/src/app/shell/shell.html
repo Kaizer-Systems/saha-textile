@@ -10,7 +10,7 @@
 		[active]="ctx.projects.isPending()"
 	/>
 	<div>
-		@if (!phoneList()) {
+		@if (!phoneList() && !ownTop()) {
 		<div class="pnav">
 			@if (back(); as b) {
 			<span

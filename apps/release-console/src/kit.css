@@ -2152,3 +2152,13 @@ body {
 .rc-app .plist .li[tabindex]:focus-visible {
 	background: rgba(94, 214, 255, 0.06);
 }
+/* The D2 charts are divs in the frames; as the app's own elements (rc-k-area, rc-k-bars, rc-k-donut) they draw as
+   blocks too, so a chart's set width holds (D2.3's 90 px CPU line in each table row). */
+.rc-app .xchart {
+	display: block;
+}
+/* D2.3's container rows open their container: the same selected-row wash as the kit's other tables. */
+.rc-app .xtbl tbody tr[tabindex]:hover td,
+.rc-app .xtbl tbody tr[tabindex]:focus-visible td {
+	background: rgba(94, 214, 255, 0.06);
+}

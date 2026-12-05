@@ -65,9 +65,168 @@ export async function factsOf(name) {
 			([k, v]) => `${k} → ${(v ?? []).map((b) => `${b.HostIp}:${b.HostPort}`).join(', ') || 'not published'}`,
 		),
 		networks: Object.entries(c.NetworkSettings?.Networks ?? {}).map(([n, v]) => `${n} ${v.IPAddress ?? ''}`),
-		mounts: (c.Mounts ?? []).map((m) => `${m.Type} ${m.Destination}`),
+		mounts: (c.Mounts ?? []).map((m) => `${m.Type} ${m.Destination}${m.RW === false ? ' (read only)' : ''}`),
 		envNames: (c.Config?.Env ?? []).map((e) => String(e).split('=')[0]),
+		// For Fleet's Container page (Servers Anywhere brief D2.4): the image's digest, its last stop and its caps.
+		imageId: c.Image ?? '',
+		finished: c.State?.FinishedAt && !String(c.State.FinishedAt).startsWith('0001') ? c.State.FinishedAt : null,
+		memoryLimit: Number(c.HostConfig?.Memory ?? 0) || null,
+		cpuLimit: Number(c.HostConfig?.NanoCpus ?? 0) / 1e9 || null,
 	};
+}
+
+/* ----- Fleet (Servers Anywhere brief D2.2–D2.4): cores, what fills the disk, who calls whom ----- */
+
+/** `/proc/stat`'s per-core lines → `[busy, total]` ticks per core, in core order. */
+export function coreTicks(text) {
+	return lines(text)
+		.filter((l) => /^cpu\d+\s/.test(l))
+		.map((l) => {
+			const n = l.trim().split(/\s+/).slice(1, 9).map(Number);
+			const total = n.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+			const idle = (n[3] ?? 0) + (n[4] ?? 0);
+			return [total - idle, total];
+		});
+}
+/** Two readings of the cores → each core's busy share now, in percent (0 when it did not move). */
+export function coreShares(before, after) {
+	return after.map(([busy, total], i) => {
+		const [b0, t0] = before[i] ?? [busy, total];
+		const dt = total - t0;
+		return dt > 0 ? Math.round(Math.max(0, Math.min(100, ((busy - b0) / dt) * 100))) : 0;
+	});
+}
+
+/**
+ * The cores of the machine the containers run on (Docker's own on this Mac), read from `/proc/stat`
+ * inside a running stack container (the kernel's figures, not the container's), twice, half a second apart.
+ */
+export async function cores(names) {
+	const one = names.find((n) => STACK.test(n));
+	if (!one) return { cores: [] };
+	const r = await run('docker', [
+		'exec',
+		one,
+		'sh',
+		'-c',
+		'grep "^cpu[0-9]" /proc/stat; sleep 0.5; echo --; grep "^cpu[0-9]" /proc/stat',
+	]);
+	const [a = '', b = ''] = r.out.split('--');
+	return { cores: r.ok ? coreShares(coreTicks(a), coreTicks(b)) : [] };
+}
+
+const SIZE_UNITS = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 };
+/** `"9.3GB"` → bytes (Docker's own decimal units); 0 when unreadable. */
+export function dfBytes(text) {
+	const m = /^\s*([\d.]+)\s*([KMGT]?B)/i.exec(String(text ?? ''));
+	return m ? Math.round(Number(m[1]) * (SIZE_UNITS[m[2].toUpperCase()] ?? 0)) : 0;
+}
+/** `docker system df` JSON lines → what Docker keeps on the disk, by kind. */
+export function dockerDf(text) {
+	const out = { images: 0, containers: 0, volumes: 0, buildCache: 0 };
+	const key = { Images: 'images', Containers: 'containers', 'Local Volumes': 'volumes', 'Build Cache': 'buildCache' };
+	for (const l of lines(text)) {
+		try {
+			const row = JSON.parse(l);
+			const k = key[row.Type];
+			if (k) out[k] = dfBytes(row.Size);
+		} catch {
+			// a line that is not JSON is skipped
+		}
+	}
+	return out;
+}
+/** What Docker keeps on this Mac's disk: images, containers' own layers, volumes and the build cache. */
+export async function dockerDisk() {
+	const r = await run('docker', ['system', 'df', '--format', '{{json .}}'], 30_000);
+	return r.ok ? dockerDf(r.out) : null;
+}
+
+const MAPPED_V4 = '0000000000000000FFFF0000';
+/** A `/proc/net/tcp` or `tcp6` address (`0100007F:1F90`) → `[ip, port]`; true IPv6 peers → null. */
+export function tcpAddress(hex) {
+	const [ip = '', port = ''] = String(hex).split(':');
+	const v4 = ip.length === 32 && ip.toUpperCase().startsWith(MAPPED_V4) ? ip.slice(24) : ip;
+	if (v4.length !== 8) return null;
+	const parts = v4
+		.match(/../g)
+		.reverse()
+		.map((x) => parseInt(x, 16));
+	return [parts.join('.'), parseInt(port, 16)];
+}
+
+/**
+ * Who calls whom right now, from each container's own TCP table: a connection is counted once, by the
+ * address it reached (the other container's listening port), whichever end's table shows it.
+ * `tables`: each container's `/proc/net/tcp` and `tcp6`; `ips`: every container's address → its name.
+ */
+export function linksOf(tables, ips) {
+	const rows = tables.map((t) => ({
+		name: t.name,
+		rows: lines(t.text)
+			.map((l) => l.trim().split(/\s+/))
+			.filter((p) => /^\d+:$/.test(p[0] ?? ''))
+			.map((p) => ({ local: tcpAddress(p[1]), remote: tcpAddress(p[2]), state: p[3] ?? '' })),
+	}));
+	const listening = new Map(
+		rows.map((t) => [t.name, new Set(t.rows.filter((r) => r.state === '0A' && r.local).map((r) => r.local[1]))]),
+	);
+	const seen = new Set();
+	const count = new Map();
+	for (const t of rows)
+		for (const r of t.rows) {
+			if (r.state !== '01' || !r.local || !r.remote) continue;
+			const peer = ips.get(r.remote[0]);
+			if (!peer || peer === t.name) continue;
+			// This end called the peer (its listening port), or the peer called this end.
+			const out = listening.get(peer)?.has(r.remote[1]);
+			const into = listening.get(t.name)?.has(r.local[1]);
+			if (!out && !into) continue;
+			const [from, to, port, key] = out
+				? [t.name, peer, r.remote[1], `${r.local.join(':')}>${r.remote.join(':')}`]
+				: [peer, t.name, r.local[1], `${r.remote.join(':')}>${r.local.join(':')}`];
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const k = `${from}|${to}|${port}`;
+			count.set(k, (count.get(k) ?? 0) + 1);
+		}
+	return [...count.entries()]
+		.map(([k, n]) => {
+			const [from, to, port] = k.split('|');
+			return { from, to, port: Number(port), connections: n };
+		})
+		.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.port - b.port);
+}
+/** `docker inspect --format '{{.Name}} {{range…}}{{.IPAddress}} {{end}}'` lines → address → container. */
+export function addressesOf(text) {
+	const out = new Map();
+	for (const l of lines(text)) {
+		const [name = '', ...ips] = l.trim().split(/\s+/);
+		for (const ip of ips) if (ip) out.set(ip, name.replace(/^\//, ''));
+	}
+	return out;
+}
+/** Who calls whom among the running stack containers now (read-only: each one's TCP table). */
+export async function links(names) {
+	const stack = names.filter((n) => STACK.test(n));
+	if (!stack.length) return { links: [] };
+	const ips = await run('docker', [
+		'inspect',
+		'--format',
+		'{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}',
+		...stack,
+	]);
+	const tables = await Promise.all(
+		stack.map(async (name) => {
+			const r = await run(
+				'docker',
+				['exec', name, 'sh', '-c', 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; exit 0'],
+				8000,
+			);
+			return { name, text: r.out };
+		}),
+	);
+	return { links: linksOf(tables, addressesOf(ips.out)) };
 }
 
 const hexIp = (h) => {

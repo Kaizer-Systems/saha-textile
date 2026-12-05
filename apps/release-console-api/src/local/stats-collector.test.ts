@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { StatsCollector, rate, samplesOf } from './stats-collector.js';
+import { StatsCollector, rate, samplesOf, thinned } from './stats-collector.js';
 import { servicesFromSnapshot } from '../local-stack/local-stack.service.js';
 import { ConsoleStore } from '../store/console-store.js';
 
@@ -83,6 +83,46 @@ describe('stats', () => {
 		expect(c.history('mac', ['cpu'], 60, t0 + 61_000)[0]?.points.map(([, v]) => v)).toEqual([10, 30, 50]);
 		expect(c.history('mac', ['cpu'], 600, t0 + 61_000)[0]?.points).toEqual([[t0, 20]]);
 		store.onModuleDestroy();
+	});
+
+	it('answers every container’s lines at once, thinned for drawing (Fleet’s Server page)', () => {
+		process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-stats-'));
+		const store = new ConsoleStore();
+		const c = new StatsCollector({} as never, store, {} as never, {} as never, {} as never);
+		const t0 = Date.UTC(2026, 10, 20, 10, 0, 0);
+		for (let i = 0; i < 4; i++)
+			c.save(
+				[
+					['container:saha-textile-api', 'mem', 10 * (i + 1)],
+					['container:saha-textile-mongo', 'mem', 5],
+					['mac', 'cpu', 1],
+				],
+				t0 + i * 5_000,
+			);
+		c.save([['mac', 'cpu', 1]], t0 + 61_000);
+		const lines = c.containers(['mem'], 60, 10, t0 + 61_000);
+		expect(lines.map((l) => [l.source, l.points.length])).toEqual([
+			['container:saha-textile-api', 4],
+			['container:saha-textile-mongo', 4],
+		]);
+		// Beyond two hours the minute averages answer.
+		expect(c.containers(['mem'], 600, 10, t0 + 61_000).map((l) => l.points)).toEqual([[[t0, 25]], [[t0, 5]]]);
+		store.onModuleDestroy();
+	});
+
+	it('thins a long line to averages of its stretches', () => {
+		const pts: [number, number][] = [
+			[1, 1],
+			[2, 3],
+			[3, 5],
+			[4, 7],
+		];
+		expect(thinned(pts, 2)).toEqual([
+			[2, 2],
+			[4, 6],
+		]);
+		expect(thinned(pts, 10)).toBe(pts);
+		expect(thinned(pts, 0)).toBe(pts);
 	});
 
 	it('shows this project’s containers on the Services screen, with health from Docker’s status', () => {

@@ -20,6 +20,22 @@ export function rate(prev: number | undefined, now: number, seconds: number): nu
 	return (now - prev) / seconds;
 }
 
+/**
+ * A line thinned to at most `n` points for drawing: each point the average of its stretch of time, at
+ * that stretch's last moment. Shorter lines come back as they are.
+ */
+export function thinned(points: [number, number][], n: number): [number, number][] {
+	if (n < 1 || points.length <= n) return points;
+	const out: [number, number][] = [];
+	const per = points.length / n;
+	for (let i = 0; i < n; i++) {
+		const part = points.slice(Math.floor(i * per), Math.floor((i + 1) * per));
+		const last = part[part.length - 1] as [number, number];
+		out.push([last[0], part.reduce((a, p) => a + p[1], 0) / part.length]);
+	}
+	return out;
+}
+
 /** The figures one reading adds to the history: `[source, name, value]`. */
 export function samplesOf(
 	mac: MacSnapshot | null,
@@ -166,5 +182,23 @@ export class StatsCollector implements OnModuleInit, OnModuleDestroy {
 				(r) => [r.ts, r.value] as [number, number],
 			),
 		}));
+	}
+
+	/**
+	 * Every container's figures over the last `minutes` at once (Fleet's Server page, brief D2.3), each
+	 * line thinned to at most `points` points.
+	 */
+	containers(names: string[], minutes: number, points: number, now = Date.now()): Series[] {
+		const span = Math.min(Math.max(minutes, 1), 7 * 24 * 60) * 60_000;
+		const prefix = span <= RAW_KEEP_MS ? '' : 'm:';
+		const sources = (
+			this.store
+				.db()
+				.prepare('SELECT DISTINCT source FROM samples WHERE source LIKE ? AND ts >= ? ORDER BY source')
+				.all(`${prefix}container:%`, now - span) as { source: string }[]
+		).map((r) => r.source.slice(prefix.length));
+		return sources.flatMap((source) =>
+			this.history(source, names, minutes, now).map((s) => ({ ...s, points: thinned(s.points, points) })),
+		);
 	}
 }

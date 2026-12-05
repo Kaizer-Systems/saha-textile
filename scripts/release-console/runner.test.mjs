@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import {
 	containerStats,
+	lifeOf,
 	memoryUsed,
 	parseDf,
 	parseLoad,
@@ -230,4 +231,29 @@ test('a payment link token is masked anywhere in a line, plain or URL-encoded', 
 	const inside = maskLogLine('{"kind":"edge","uri":"/catalog/seo-route?path=%2Fpay%2Fabc123secret&x=1"}');
 	assert.ok(!inside.includes('abc123secret'));
 	assert.ok(inside.includes('%2Fpay%2F{{token}}&x=1'));
+});
+
+test("a container's life: restarts, start, health and a memory kill, from docker inspect", () => {
+	assert.deepEqual(
+		lifeOf({
+			Name: '/saha-textile-api',
+			RestartCount: 2,
+			State: { StartedAt: '2026-12-05T10:02:14Z', Health: { Status: 'healthy' }, OOMKilled: true },
+		}),
+		{
+			name: 'saha-textile-api',
+			restarts: 2,
+			startedAt: '2026-12-05T10:02:14Z',
+			health: 'healthy',
+			oomKilled: true,
+		},
+	);
+	assert.deepEqual(lifeOf({ Name: 'x', State: { StartedAt: '0001-01-01T00:00:00Z' } }), {
+		name: 'x',
+		restarts: 0,
+		startedAt: null,
+		health: 'none',
+		oomKilled: false,
+	});
+	assert.equal(lifeOf(undefined).name, '');
 });

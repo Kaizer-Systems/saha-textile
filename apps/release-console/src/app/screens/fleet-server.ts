@@ -1,0 +1,637 @@
+import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { Router } from '@angular/router';
+
+import { injectQuery } from '@tanstack/angular-query-experimental';
+
+import { alertBeats, macCard, thin } from './fleet-figures';
+import {
+	byPart,
+	diskParts,
+	gigabytes,
+	mapLabel,
+	megabytes,
+	memoryStack,
+	perSecond,
+	serviceName,
+	share,
+	upFor,
+	valuesOf,
+} from './fleet-pages';
+import { FleetRestart } from './fleet-restart';
+import { ConsoleApi } from '../data/console-api';
+import { ConsoleContext } from '../data/console-context';
+import { KitArea } from '../kit/area';
+import { KitBars } from '../kit/bars';
+import { type Beat, KitBeats } from '../kit/beats';
+import { KitDonut } from '../kit/donut';
+import { KIT_COLOURS } from '../kit/ring';
+import { Viewport } from '../kit/viewport';
+
+import type { Alert, DockerSnapshot, Series } from '@saha-textile/release-console-contracts';
+
+const EVERY_MS = 5000;
+const MIB = 1024 ** 2;
+
+/** One container's row on this Mac: its figures now, its last ten minutes and its last 30 checks. */
+export interface FleetRow {
+	name: string;
+	short: string;
+	/** Its name short enough for a phone card (P4). */
+	label: string;
+	image: string;
+	digest: string;
+	running: boolean;
+	hot: boolean;
+	warn: boolean;
+	cpu: number[];
+	mem: string;
+	memPct: number;
+	sub: string;
+	net: string;
+	restarts: number;
+	beats: Beat[];
+	up: string;
+}
+
+/** Every container on this Mac as a row, in the layout's order, from Docker and the console's history. */
+export function fleetRows(
+	docker: DockerSnapshot | null | undefined,
+	lines: Series[],
+	alerts: Alert[],
+	now: number,
+): FleetRow[] {
+	return byPart(docker?.containers ?? []).map((c) => {
+		const s = docker?.stats.find((x) => x.name === c.name);
+		const source = `container:${c.name}`;
+		const memPct = share(s?.memoryBytes, s?.memoryLimitBytes);
+		const readings = (lines.find((l) => l.source === source && l.name === 'cpu')?.points ?? []).map((p) => p[0]);
+		const rx = valuesOf(lines, source, 'net_rx_rate').at(-1) ?? 0;
+		const tx = valuesOf(lines, source, 'net_tx_rate').at(-1) ?? 0;
+		// The image as D2.3's table writes it: without its registry path ("api:4b1c9e2a").
+		const [full = c.image, tag = ''] = c.image.split('@');
+		const image = full.split('/').pop() as string;
+		return {
+			name: c.name,
+			short: serviceName(c.name),
+			label: mapLabel(c.name),
+			image,
+			digest: tag.replace(/^sha256:/, '').slice(0, 4),
+			running: c.state === 'running',
+			hot: memPct >= 85,
+			warn: c.state !== 'running' || c.health === 'unhealthy' || /unhealthy/i.test(c.status),
+			cpu: valuesOf(lines, source, 'cpu').slice(-10),
+			mem: `${megabytes(s?.memoryBytes)} / ${megabytes(s?.memoryLimitBytes)} MB`,
+			memPct,
+			sub: `${image} · ${megabytes(s?.memoryBytes)} MB`,
+			net: `${perSecond(rx + tx)} MB/s`,
+			restarts: c.restarts ?? 0,
+			beats: alertBeats(alerts, readings, now, (a) => a.subject === c.name, 30, 30 * 60_000),
+			up: c.state === 'running' ? upFor(c.startedAt ?? null, now) : c.state,
+		};
+	});
+}
+
+/** The moment of the newest reading: the history's last point, else Docker's own reading. */
+export function newest(lines: Series[], docker: DockerSnapshot | null | undefined): number {
+	const last = lines.reduce((a, l) => Math.max(a, l.points.at(-1)?.[0] ?? 0), 0);
+	return last || Date.parse(docker?.at ?? '') || 0;
+}
+
+/** What the Server page and the Containers list read, every 5 seconds. */
+function injectServerReads(api: ConsoleApi) {
+	return {
+		docker: injectQuery(() => ({
+			queryKey: ['local-docker'],
+			queryFn: () => api.docker(),
+			refetchInterval: EVERY_MS,
+		})),
+		lines: injectQuery(() => ({
+			queryKey: ['local-history-containers', 60],
+			queryFn: () => api.containersHistory(['cpu', 'mem', 'net_rx_rate', 'net_tx_rate'], 60, 60),
+			refetchInterval: EVERY_MS,
+		})),
+		alerts: injectQuery(() => ({
+			queryKey: ['local-alerts'],
+			queryFn: () => api.alerts(),
+			refetchInterval: EVERY_MS,
+		})),
+	};
+}
+
+/**
+ * Fleet › this Mac (Servers Anywhere brief D2.3; phone P3): the machine's four vital areas — live
+ * per-core CPU, memory stacked by container against what Docker has, network and the disk — and the
+ * container table with live lines, memory against each limit and 30 health checks a row. A row opens
+ * its container (D2.4); on the phone, Containers (P4) lists them.
+ */
+@Component({
+	selector: 'rc-fleet-server',
+	imports: [KitArea, KitBars, KitBeats, KitDonut],
+	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
+	template: `
+		@if (vp.phone()) {
+			<!-- The approved P pictures draw a 276-pixel D3 phone at 1.41305 times: so does the page. -->
+			<div style="margin: -6px -18px 0">
+				<div
+					class="xpb"
+					style="zoom: 1.41305"
+				>
+					<span
+						class="xback"
+						role="link"
+						tabindex="0"
+						(click)="back.emit()"
+						(keydown.enter)="back.emit()"
+					>
+						‹ Fleet
+					</span>
+					<h1
+						class="xlt"
+						style="margin: 0"
+					>
+						this Mac
+					</h1>
+					<div class="xtags">
+						<span class="xtag c">this computer</span>
+						<span class="xtag c">{{ memoryGb() }} GB</span>
+						<span class="xtag">{{ running() }} running</span>
+					</div>
+					<div [class]="hot() ? 'xp hot' : 'xp'">
+						<div class="xh">
+							Memory
+							<small>stacked by container</small>
+						</div>
+						<rc-k-area
+							[series]="stack().series"
+							[height]="86"
+							[max]="memoryTop"
+							[stack]="true"
+							[limit]="limit()"
+						/>
+					</div>
+					<div class="xp">
+						<div class="xh">CPU</div>
+						<rc-k-area
+							[series]="[{ colour: colour('c'), values: macCpu() }]"
+							[height]="56"
+							[max]="100"
+						/>
+					</div>
+					@if (disk(); as d) {
+						<div class="xp">
+							<div class="xh">Disk</div>
+							<div class="xmeter">
+								<i [style.width.%]="d.used"></i>
+							</div>
+							<span class="xm tm">{{ d.line }}</span>
+						</div>
+					}
+					<div
+						role="link"
+						tabindex="0"
+						style="cursor: pointer"
+						[class]="warnings() ? 'xcard hot' : 'xcard'"
+						(click)="list.emit()"
+						(keydown.enter)="list.emit()"
+					>
+						<span [class]="warnings() ? 'xdot a' : 'xdot'"></span>
+						<div>
+							<div class="nm">Containers</div>
+							<div class="sub">{{ listWords() }}</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		} @else {
+			<div
+				class="xmain"
+				style="padding: 0"
+			>
+				<div class="xtop">
+					<h1
+						class="xtitle"
+						style="margin: 0"
+					>
+						this Mac
+						<small
+							role="link"
+							tabindex="0"
+							style="cursor: pointer"
+							(click)="back.emit()"
+							(keydown.enter)="back.emit()"
+						>
+							‹ Fleet
+						</small>
+					</h1>
+					@if (hot()) {
+						<span class="xpill ta">RAM HIGH</span>
+					}
+					<span class="xsp"></span>
+					<span class="xtags">
+						<span class="xtag c">this computer</span>
+						<span class="xtag c">{{ machineWords() }}</span>
+						@if (docker.data()?.version; as v) {
+							<span class="xtag c">Docker {{ v }}</span>
+						}
+						<span class="xtag">{{ runningWords() }}</span>
+						@if (load(); as l) {
+							<span class="xtag">load {{ l }}</span>
+						}
+					</span>
+				</div>
+				<div class="xrow c4">
+					<div class="xp">
+						<div class="xh">
+							CPU
+							<small>per core now</small>
+						</div>
+						<rc-k-bars
+							[values]="cores.data()?.cores ?? []"
+							[height]="46"
+						/>
+						<rc-k-area
+							[series]="[{ colour: colour('c'), values: macCpu() }]"
+							[height]="58"
+							[max]="100"
+						/>
+					</div>
+					<div [class]="hot() ? 'xp hot' : 'xp'">
+						<div class="xh">
+							Memory
+							<small>by container</small>
+						</div>
+						<rc-k-area
+							[series]="stack().series"
+							[height]="104"
+							[max]="memoryTop"
+							[stack]="true"
+							[limit]="limit()"
+						/>
+					</div>
+					<div class="xp">
+						<div class="xh">
+							Network
+							<small>in · out MB/s</small>
+						</div>
+						<rc-k-area
+							[series]="network()"
+							[height]="104"
+							[max]="networkTop()"
+						/>
+					</div>
+					<div class="xp">
+						<div class="xh">
+							Disk
+							<small>what fills it</small>
+						</div>
+						@if (disk(); as d) {
+							<rc-k-donut
+								[parts]="d.parts"
+								[centre]="d.centre"
+								[under]="d.under"
+							/>
+						}
+					</div>
+				</div>
+				<div class="xp">
+					<div class="xh">
+						Containers on this Mac
+						<small>grouped by part, like a Compose stack</small>
+						<span class="xsp"></span>
+						<span
+							class="xbtn"
+							role="button"
+							tabindex="0"
+							(click)="logsForAll()"
+							(keydown.enter)="logsForAll()"
+						>
+							Logs for all
+						</span>
+					</div>
+					<table class="xtbl">
+						<thead>
+							<tr>
+								<th></th>
+								<th>Container</th>
+								<th>Image · digest</th>
+								<th>CPU · 10 min</th>
+								<th>Memory</th>
+								<th>Net</th>
+								<th>Restarts</th>
+								<th>Health · 30 checks</th>
+								<th>Up</th>
+							</tr>
+						</thead>
+						<tbody>
+							@for (r of rows(); track r.name) {
+								<tr
+									tabindex="0"
+									style="cursor: pointer"
+									[class]="r.hot ? 'hot' : ''"
+									[attr.aria-label]="'Open ' + r.short"
+									(click)="container.emit(r.name)"
+									(keydown.enter)="container.emit(r.name)"
+								>
+									<td><span [class]="r.warn || r.hot ? 'xdot a' : 'xdot'"></span></td>
+									<td [class]="r.hot ? 'xm ta' : 'xm'">{{ r.short }}</td>
+									<td [class]="r.digest ? 'xm' : 'xm tm'">
+										{{ r.image }}
+										@if (r.digest) {
+											<span class="tm">{{ r.digest }}…</span>
+										}
+									</td>
+									<td>
+										<rc-k-area
+											style="width: 90px"
+											[series]="[{ colour: colour(r.hot ? 'a' : 'c'), values: r.cpu }]"
+											[height]="22"
+											[max]="top(r.cpu)"
+											[bare]="true"
+										/>
+									</td>
+									<td [class]="r.hot ? 'xm ta' : 'xm'">
+										{{ r.mem }}
+										<div [class]="r.hot ? 'xmeter a' : 'xmeter'">
+											<i [style.width.%]="r.memPct"></i>
+										</div>
+									</td>
+									<td class="xm">{{ r.net }}</td>
+									<td [class]="r.restarts ? 'xm ta' : 'xm'">{{ r.restarts }}</td>
+									<td>
+										<rc-k-beats
+											style="height: 12px; width: 110px"
+											[beats]="r.beats"
+											[seed]="91 + $index"
+										/>
+									</td>
+									<td class="xm">{{ r.up }}</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		}
+	`,
+})
+export class FleetServer {
+	private readonly api = inject(ConsoleApi);
+	private readonly ctx = inject(ConsoleContext);
+	private readonly router = inject(Router);
+	protected readonly vp = inject(Viewport);
+	/** Back to Fleet; a row opens its container; the phone's Containers card opens the list (P4). */
+	readonly back = output();
+	readonly container = output<string>();
+	readonly list = output();
+	private readonly reads = injectServerReads(this.api);
+	protected readonly docker = this.reads.docker;
+	private readonly lines = this.reads.lines;
+	private readonly alerts = this.reads.alerts;
+	private readonly mac = injectQuery(() => ({
+		queryKey: ['local-mac'],
+		queryFn: () => this.api.mac(),
+		refetchInterval: EVERY_MS,
+	}));
+	private readonly macLines = injectQuery(() => ({
+		queryKey: ['local-history', 'mac', 'cpu,net_rx_rate,net_tx_rate', 60],
+		queryFn: () => this.api.history('mac', ['cpu', 'net_rx_rate', 'net_tx_rate'], 60),
+		refetchInterval: EVERY_MS,
+	}));
+	protected readonly cores = injectQuery(() => ({
+		queryKey: ['local-cores'],
+		queryFn: () => this.api.cores(),
+		refetchInterval: EVERY_MS,
+		enabled: !this.vp.phone(),
+	}));
+	private readonly diskRead = injectQuery(() => ({
+		queryKey: ['local-disk'],
+		queryFn: () => this.api.disk(),
+		refetchInterval: 30_000,
+	}));
+	/** The memory line's top: Docker's memory sits at nine tenths of the height, as D2.3 draws its limit. */
+	protected readonly memoryTop = 100 / 0.9;
+
+	private readonly card = computed(() => macCard(this.mac.data()));
+	protected readonly hot = computed(() => this.card().ram >= 85);
+	/** Docker's memory: what the containers share. */
+	private readonly dockerMemory = computed(() => this.docker.data()?.memoryTotal ?? null);
+	protected readonly memoryGb = computed(() => gigabytes(this.mac.data()?.memory.total ?? 0));
+	protected readonly machineWords = computed(() => {
+		const m = this.mac.data();
+		return `${m?.cpus ?? '—'} cores · ${gigabytes(m?.memory.total ?? 0)} GB`;
+	});
+	protected readonly load = computed(() => this.mac.data()?.load?.one.toFixed(2) ?? null);
+	protected readonly running = computed(
+		() => (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length,
+	);
+	protected readonly runningWords = computed(
+		() => `${this.running()} of ${this.docker.data()?.containers.length ?? 0} running`,
+	);
+	protected readonly stack = computed(() => memoryStack(this.lines.data() ?? [], this.dockerMemory()));
+	protected readonly limit = computed(() => {
+		const total = this.dockerMemory();
+		return total ? { at: 100, label: `${gigabytes(total)} GB` } : null;
+	});
+	protected readonly macCpu = computed(() => thin(valuesOf(this.macLines.data(), 'mac', 'cpu'), 60));
+	protected readonly network = computed(() => [
+		{
+			colour: KIT_COLOURS['c'] as string,
+			values: thin(valuesOf(this.macLines.data(), 'mac', 'net_rx_rate'), 60).map((v) => v / MIB),
+		},
+		{
+			colour: KIT_COLOURS['p'] as string,
+			values: thin(valuesOf(this.macLines.data(), 'mac', 'net_tx_rate'), 60).map((v) => v / MIB),
+		},
+	]);
+	protected readonly networkTop = computed(() => this.top(this.network().flatMap((s) => s.values)));
+	protected readonly disk = computed(() => diskParts(this.mac.data(), this.diskRead.data()));
+	private readonly alertList = computed(() => [
+		...(this.alerts.data()?.firing ?? []),
+		...(this.alerts.data()?.recent ?? []),
+	]);
+	protected readonly rows = computed(() => {
+		const lines = this.lines.data() ?? [];
+		return fleetRows(this.docker.data(), lines, this.alertList(), newest(lines, this.docker.data()));
+	});
+	protected readonly warnings = computed(() => this.rows().filter((r) => r.warn || r.hot).length);
+	protected readonly listWords = computed(() => {
+		const w = this.warnings();
+		return `${this.runningWords()}${w ? ` · ${w} warning${w === 1 ? '' : 's'}` : ''}`;
+	});
+
+	protected logsForAll(): void {
+		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'tail'], {
+			queryParams: { tab: 'follow' },
+		});
+	}
+	protected colour(tone: string): string {
+		// Only the kit's own tone letters reach here.
+		return KIT_COLOURS[tone] as string;
+	}
+	protected top(values: number[]): number {
+		return Math.max(0.05, ...values) * 1.15;
+	}
+}
+
+/**
+ * Fleet › this Mac › Containers on the phone (P4): a card a container with its live line and memory;
+ * swipe one left (or press ←) for Logs and Restart, tap it for its page (P5).
+ */
+@Component({
+	selector: 'rc-fleet-containers',
+	imports: [KitArea, FleetRestart],
+	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
+	template: `
+		<!-- The approved P pictures draw a 276-pixel D3 phone at 1.41305 times: so does the page. -->
+		<div style="margin: -6px -18px 0">
+			<div
+				class="xpb"
+				style="zoom: 1.41305"
+			>
+				<span
+					class="xback"
+					role="link"
+					tabindex="0"
+					(click)="back.emit()"
+					(keydown.enter)="back.emit()"
+				>
+					‹ this Mac
+				</span>
+				<h1
+					class="xlt"
+					style="margin: 0"
+				>
+					Containers
+				</h1>
+				@for (r of rows(); track r.name) {
+					<div
+						style="border-radius: 14px; overflow: hidden; display: grid; transition: grid-template-columns 0.2s ease"
+						[style.grid-template-columns]="
+							open() === r.name ? 'minmax(0, 1fr) 62px 70px' : 'minmax(0, 1fr) 0 0'
+						"
+						(pointerdown)="press($event)"
+						(pointerup)="release($event, r.name)"
+					>
+						<div
+							role="link"
+							tabindex="0"
+							style="cursor: pointer; touch-action: pan-y"
+							[class]="r.hot ? 'xcard hot' : 'xcard'"
+							[style.border-radius]="open() === r.name ? '0' : null"
+							[attr.aria-label]="'Open ' + r.short + '; press the left arrow for Logs and Restart'"
+							(click)="tap(r.name)"
+							(keydown.enter)="tap(r.name)"
+							(keydown.arrowleft)="open.set(r.name)"
+							(keydown.arrowright)="open.set(null)"
+						>
+							<span [class]="r.warn || r.hot ? 'xdot a' : 'xdot'"></span>
+							<div>
+								<div [class]="r.hot ? 'nm ta' : 'nm'">{{ r.label }}</div>
+								<div class="sub">{{ r.sub }}</div>
+							</div>
+							<rc-k-area
+								style="width: 56px"
+								[series]="[{ colour: colour(r.hot ? 'a' : 'c'), values: r.cpu }]"
+								[height]="24"
+								[max]="top(r.cpu)"
+								[bare]="true"
+							/>
+						</div>
+						<span
+							role="button"
+							style="display: grid; place-items: center; background: #123049; color: var(--c); font: 600 10px var(--f-mono); text-align: center; cursor: pointer; white-space: nowrap; overflow: hidden"
+							[attr.tabindex]="open() === r.name ? 0 : -1"
+							(click)="logs(r.name)"
+							(keydown.enter)="logs(r.name)"
+						>
+							≡
+							<br />
+							Logs
+						</span>
+						<span
+							role="button"
+							style="display: grid; place-items: center; background: linear-gradient(135deg, #6b4208, #8a2f3d); color: #ffd9a0; font: 600 10px var(--f-mono); text-align: center; cursor: pointer; white-space: nowrap; overflow: hidden"
+							[attr.tabindex]="open() === r.name ? 0 : -1"
+							(click)="restarting.set(r.name)"
+							(keydown.enter)="restarting.set(r.name)"
+						>
+							↻
+							<br />
+							Restart
+						</span>
+					</div>
+				}
+				<span
+					class="xm tm"
+					style="text-align: center"
+				>
+					← swipe a row for actions
+				</span>
+			</div>
+		</div>
+		@if (restarting(); as name) {
+			<rc-fleet-restart
+				[name]="name"
+				(closed)="restarting.set(null)"
+			/>
+		}
+	`,
+})
+export class FleetContainers {
+	private readonly api = inject(ConsoleApi);
+	private readonly ctx = inject(ConsoleContext);
+	private readonly router = inject(Router);
+	readonly back = output();
+	readonly container = output<string>();
+	/** The row whose actions show, and the one whose restart is being asked. */
+	protected readonly open = signal<string | null>(null);
+	protected readonly restarting = signal<string | null>(null);
+	private readonly reads = injectServerReads(this.api);
+	private startX: number | null = null;
+	private swiped = false;
+
+	protected readonly rows = computed(() => {
+		const lines = this.reads.lines.data() ?? [];
+		const alerts = [...(this.reads.alerts.data()?.firing ?? []), ...(this.reads.alerts.data()?.recent ?? [])];
+		return fleetRows(this.reads.docker.data(), lines, alerts, newest(lines, this.reads.docker.data())).filter(
+			(r) => r.running,
+		);
+	});
+
+	/** A swipe of 40 pixels opens a row's actions (left) or closes them (right). */
+	protected press(e: PointerEvent): void {
+		this.startX = e.clientX;
+		this.swiped = false;
+	}
+	protected release(e: PointerEvent, name: string): void {
+		if (this.startX === null) return;
+		const dx = e.clientX - this.startX;
+		this.startX = null;
+		if (Math.abs(dx) < 40) return;
+		this.swiped = true;
+		this.open.set(dx < 0 ? name : null);
+	}
+	/** A tap opens the container's page, unless it ended a swipe or its actions are showing. */
+	protected tap(name: string): void {
+		if (this.swiped) {
+			this.swiped = false;
+			return;
+		}
+		if (this.open() === name) this.open.set(null);
+		else this.container.emit(name);
+	}
+	protected logs(name: string): void {
+		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'tail'], {
+			queryParams: { tab: 'follow', container: name },
+		});
+	}
+	protected colour(tone: string): string {
+		// Only the kit's own tone letters reach here.
+		return KIT_COLOURS[tone] as string;
+	}
+	protected top(values: number[]): number {
+		return Math.max(1, ...values) * 1.15;
+	}
+}

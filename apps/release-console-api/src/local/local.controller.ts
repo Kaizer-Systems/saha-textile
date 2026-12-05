@@ -31,6 +31,13 @@ import {
 	confirmPinSchema,
 	localActionSchema,
 	startLocalSchema,
+	type ContainerLinks,
+	type ContainerView,
+	type Cores,
+	type DockerDisk,
+	containerViewSchema,
+	restartContainerSchema,
+	stackContainerSchema,
 } from '@saha-textile/release-console-contracts';
 import { z } from 'zod';
 
@@ -50,6 +57,12 @@ const historyQuery = z.object({
 	source: z.string().regex(/^(mac|container:saha-textile[a-z0-9_.-]*)$/),
 	names: z.string().regex(/^[a-z0-9_]+(,[a-z0-9_]+)*$/),
 	minutes: z.coerce.number().int().min(1).max(10080).default(60),
+});
+const containerQuery = z.object({ name: stackContainerSchema });
+const containersHistoryQuery = z.object({
+	names: z.string().regex(/^[a-z0-9_]+(,[a-z0-9_]+){0,5}$/),
+	minutes: z.coerce.number().int().min(1).max(10080).default(60),
+	points: z.coerce.number().int().min(10).max(240).default(60),
 });
 const logsQuery = z.object({
 	container: z.string().regex(/^saha-textile[a-z0-9_.-]*$/),
@@ -275,6 +288,52 @@ export class LocalController {
 			'GET',
 			`/logs?container=${encodeURIComponent(q.container)}&tail=${q.tail}&since=${q.since}`,
 		);
+	}
+
+	/** Fleet's Container page (brief D2.4): one container's facts, setting names only, and its processes. */
+	@Get('container')
+	async container(@Query() query: unknown): Promise<ContainerView> {
+		const { name } = parseBody(containerQuery, query);
+		const [facts, processes] = await Promise.all([
+			this.runner.call('GET', `/inspect/facts?container=${name}`),
+			// A stopped container has no processes to list.
+			this.runner.call('GET', `/inspect/top?container=${name}`).catch(() => []),
+		]);
+		return containerViewSchema.parse({ facts, processes });
+	}
+
+	/** Fleet's Server page (brief D2.3): every container's lines at once, thinned for drawing. */
+	@Get('history/containers')
+	containersHistory(@Query() query: unknown): Series[] {
+		const q = parseBody(containersHistoryQuery, query);
+		return this.stats.containers(q.names.split(','), q.minutes, q.points);
+	}
+
+	/** Fleet's Server page (brief D2.3): each core's busy share, and what Docker keeps on the disk. */
+	@Get('cores')
+	cores(): Promise<Cores> {
+		return this.runner.call('GET', '/inspect/cores');
+	}
+	@Get('disk')
+	disk(): Promise<DockerDisk> {
+		return this.runner.call('GET', '/inspect/disk');
+	}
+
+	/** Fleet's Live map (brief D2.2): who calls whom among the running containers now. */
+	@Get('links')
+	links(): Promise<ContainerLinks> {
+		return this.runner.call('GET', '/inspect/links');
+	}
+
+	/** Restarts one stack container after the console PIN (the device check until passkeys, brief D4). */
+	@Post('container/restart')
+	@HttpCode(200)
+	async restartContainer(@Req() req: Req, @Body() body: unknown): Promise<{ restarted: string }> {
+		const { container, pin } = parseBody(restartContainerSchema, body);
+		this.lock.confirm(sessionOf(req), pin, 'restart a container');
+		await this.runner.call('POST', '/inspect/restart', { container });
+		this.store.audit(null, 'container-restarted', container);
+		return { restarted: container };
 	}
 
 	@Get('history')

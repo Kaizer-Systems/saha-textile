@@ -21,3 +21,17 @@ export function usesEnvironment(menu: ConsoleMenu | null, page: string): boolean
 		}
 	return false;
 }
+
+/** The Fleet pages, which draw their own title row as the approved D2 and D3 pictures do. */
+const OWN_TOP = new Set(['fleet', 'livemap']);
+/**
+ * Whether the open screen draws its own title row (Servers Anywhere brief D2/D3): the Fleet pages on
+ * an environment on this computer. On a server's environment they show the server page, titled as usual.
+ */
+export function drawsOwnTop(
+	page: string,
+	environments: readonly { name: string; cloudId: string | null }[] | undefined,
+	env: string,
+): boolean {
+	return OWN_TOP.has(page) && (environments?.find((e) => e.name === env)?.cloudId ?? null) === null;
+}

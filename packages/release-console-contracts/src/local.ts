@@ -40,11 +40,84 @@ export const dockerSnapshotSchema = z.object({
 	cpus: num,
 	memoryTotal: num,
 	containers: z.array(
-		z.object({ name: z.string(), image: z.string(), state: z.string(), status: z.string(), ports: z.string() }),
+		z.object({
+			name: z.string(),
+			image: z.string(),
+			state: z.string(),
+			status: z.string(),
+			ports: z.string(),
+			/** From one `docker inspect` of them all (Fleet's Restarts view); an older helper leaves them out. */
+			restarts: z.number().optional(),
+			startedAt: z.string().nullable().optional(),
+			health: z.string().optional(),
+			oomKilled: z.boolean().optional(),
+		}),
 	),
 	stats: z.array(containerStatSchema),
 });
 export type DockerSnapshot = z.infer<typeof dockerSnapshotSchema>;
+
+/* ----- Fleet (Servers Anywhere brief D2.2–D2.4): one container, the cores, the disk, who calls whom ----- */
+
+/** A stack container's name: the only kind the console reads or restarts. */
+export const stackContainerSchema = z.string().regex(/^saha-textile-[a-z0-9-]+$/);
+
+/** One container's facts without any setting's value, and the processes inside it (D2.4). */
+export const containerViewSchema = z.object({
+	facts: z.object({
+		name: z.string(),
+		image: z.string(),
+		started: z.string().nullable(),
+		status: z.string(),
+		restarts: z.number(),
+		oomKilled: z.boolean(),
+		health: z.string(),
+		ports: z.array(z.string()),
+		networks: z.array(z.string()),
+		mounts: z.array(z.string()),
+		/** Setting names only; values never leave the Mac helper. */
+		envNames: z.array(z.string()),
+		imageId: z.string().default(''),
+		finished: z.string().nullable().default(null),
+		memoryLimit: num.default(null),
+		cpuLimit: num.default(null),
+	}),
+	processes: z.array(
+		z.object({
+			pid: z.number(),
+			cpu: z.number(),
+			mem: z.number(),
+			rssKb: z.number(),
+			elapsed: z.string(),
+			command: z.string(),
+			args: z.string(),
+		}),
+	),
+});
+export type ContainerView = z.infer<typeof containerViewSchema>;
+
+/** Each core's busy share now, in percent, of the machine the containers run on (D2.3). */
+export const coresSchema = z.object({ cores: z.array(z.number()) });
+export type Cores = z.infer<typeof coresSchema>;
+
+/** What Docker keeps on the disk, in bytes, by kind (D2.3 "what fills it"); null when Docker does not answer. */
+export const dockerDiskSchema = z
+	.object({ images: z.number(), containers: z.number(), volumes: z.number(), buildCache: z.number() })
+	.nullable();
+export type DockerDisk = z.infer<typeof dockerDiskSchema>;
+
+/** Who calls whom among the running containers now: open connections to a listening port (D2.2). */
+export const containerLinksSchema = z.object({
+	links: z.array(z.object({ from: z.string(), to: z.string(), port: z.number(), connections: z.number() })),
+});
+export type ContainerLinks = z.infer<typeof containerLinksSchema>;
+
+/** Restarting a container asks for the console PIN (the device check until passkeys, brief D4). */
+export const restartContainerSchema = z.object({
+	container: stackContainerSchema,
+	pin: z.string().min(6).max(200),
+});
+export type RestartContainer = z.infer<typeof restartContainerSchema>;
 
 const healthAnswer = z.object({ status: z.number().optional(), body: z.unknown() }).nullable();
 export const shopHealthSchema = z.object({

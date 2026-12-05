@@ -115,3 +115,18 @@ export function containerStats(row) {
 		pids: Number(row.PIDs ?? 0) || 0,
 	};
 }
+
+/**
+ * One `docker inspect` entry → what Fleet shows of a container's life (Servers Anywhere brief D2.1–D2.4):
+ * how often Docker restarted it, when it started, its health check and whether memory killed it last.
+ */
+export function lifeOf(c) {
+	const started = String(c?.State?.StartedAt ?? '');
+	return {
+		name: String(c?.Name ?? '').replace(/^\//, ''),
+		restarts: Number(c?.RestartCount ?? 0) || 0,
+		startedAt: started && !started.startsWith('0001') ? started : null,
+		health: String(c?.State?.Health?.Status ?? 'none'),
+		oomKilled: c?.State?.OOMKilled === true,
+	};
+}

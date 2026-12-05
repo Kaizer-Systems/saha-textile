@@ -107,6 +107,14 @@ import {
 	type WorkflowRun,
 	attentionCountsSchema,
 	dockerSnapshotSchema,
+	type ContainerLinks,
+	containerLinksSchema,
+	type ContainerView,
+	containerViewSchema,
+	type Cores,
+	coresSchema,
+	type DockerDisk,
+	dockerDiskSchema,
 	helperStatusSchema,
 	jobSchema,
 	jobsSchema,
@@ -801,6 +809,39 @@ export class ConsoleApi {
 			seriesListSchema,
 		);
 	}
+	/* Fleet (Servers Anywhere brief D2.2–D2.4), this Mac through the Mac helper */
+	/** One container's facts (setting names only) and the processes inside it. */
+	container(name: string): Promise<ContainerView> {
+		return this.call('GET', `/api/local/container?name=${encodeURIComponent(name)}`, containerViewSchema);
+	}
+	/** Each core's busy share now, of the machine the containers run on. */
+	cores(): Promise<Cores> {
+		return this.call('GET', '/api/local/cores', coresSchema);
+	}
+	/** What Docker keeps on the disk, by kind. */
+	disk(): Promise<DockerDisk> {
+		return this.call('GET', '/api/local/disk', dockerDiskSchema, undefined, 40_000);
+	}
+	/** Who calls whom among the running containers now. */
+	links(): Promise<ContainerLinks> {
+		return this.call('GET', '/api/local/links', containerLinksSchema);
+	}
+	/** Every container's lines at once, thinned to `points` points. */
+	containersHistory(names: string[], minutes: number, points: number): Promise<Series[]> {
+		return this.call(
+			'GET',
+			`/api/local/history/containers?names=${names.join(',')}&minutes=${minutes}&points=${points}`,
+			seriesListSchema,
+		);
+	}
+	/** Restarts one stack container after the console PIN (the device check until passkeys, brief D4). */
+	restartContainer(container: string, pin: string): Promise<{ restarted: string }> {
+		return this.call('POST', '/api/local/container/restart', z.object({ restarted: z.string() }), {
+			container,
+			pin,
+		});
+	}
+
 	/** One environment's background queues, from the shop API's read-only `/ops` (Job queues). */
 	opsJobs(p: string, r: string, env: string): Promise<VendorAnswer<OpsJobsView>> {
 		return this.call(

@@ -53,7 +53,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			subs: [
 				{
 					label: 'Servers',
-					items: ['fleet', 'services', 'processes', 'infra', 'server', 'terminal'],
+					items: ['fleet', 'livemap', 'services', 'processes', 'infra', 'server', 'terminal'],
 				},
 				{
 					label: 'Logs and traffic',
@@ -785,6 +785,21 @@ export const CONSOLE_MENU: ConsoleMenu = {
 				map: 'Every container as a tile, coloured by CPU, with memory, network and disk',
 			},
 		},
+		livemap: {
+			label: 'Live map',
+			states: {
+				traffic: 'Live map',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				traffic:
+					'Who talks to whom right now: every running container in its group, its open connections and the visitors into the edge',
+			},
+		},
 		fleet: {
 			label: 'Fleet',
 			states: {
@@ -796,7 +811,8 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			offStates: null,
 			partStates: null,
 			captions: {
-				command: 'Every container and this Mac, live: figures, the honeycomb, the server card and CPU',
+				command:
+					'Every container and this Mac, live: figures, the honeycomb, the server card and CPU; this Mac and each container open their own pages',
 			},
 		},
 		server: {

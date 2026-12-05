@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	RANGES,
 	alertBeats,
 	alertFigure,
 	containerFigure,
@@ -10,6 +11,7 @@ import {
 	macCard,
 	orbSvg,
 	requestFigures,
+	thin,
 	versusHour,
 } from './fleet-figures';
 
@@ -125,6 +127,42 @@ describe('Fleet Command’s figures', () => {
 		expect(hexLabel('saha-textile-fy2526-audit-mongo')).toBe('mongo');
 		expect(hexLabel('saha-textile-release-console-api-1')).toBe('api-1');
 		expect(hexLabel('saha-textile-meilisearch-instance')).toBe('instance');
+	});
+});
+
+describe('Fleet Command’s ranges, Restarts view and longer checks', () => {
+	it('thins a long line for drawing, compares over the chosen range, and names the ranges', () => {
+		expect(thin([1, 2, 3], 5)).toEqual([1, 2, 3]);
+		expect(thin([1, 3, 5, 7], 2)).toEqual([2, 6]);
+		expect(thin(Array.from({ length: 500 }, () => 1))).toHaveLength(120);
+		expect(versusHour([10, 10, 12], '24 h')?.text).toBe('▲ 20% vs last 24 h');
+		expect(RANGES.map((r) => [r.key, r.minutes])).toEqual([
+			['15m', 15],
+			['1h', 60],
+			['24h', 1440],
+			['7d', 10080],
+		]);
+		const view = {
+			series: [
+				[0, 200, 0, 600],
+				[1, 210, 0, 720],
+			],
+		} as unknown as RequestsView;
+		expect(requestFigures(view, '7 days')[0]?.sub).toBe('▲ 20% vs last 7 days');
+	});
+
+	it('colours a cell hot when Docker restarted it, cool when it never did', () => {
+		const s = { cpuPercent: 1, memoryBytes: 1, memoryLimitBytes: 10 };
+		expect(containerLoad(s, 'restarts', 2, 1)).toBe(95);
+		expect(containerLoad(s, 'restarts', 2)).toBe(4);
+	});
+
+	it('draws any number of checks over any span', () => {
+		const now = Date.parse('2026-12-05T11:00:00.000Z');
+		const beats = alertBeats([], [now - 1000], now, undefined, 30, 30 * 60_000);
+		expect(beats).toHaveLength(30);
+		expect(beats.at(-1)).toBe('ok');
+		expect(beats.at(0)).toBe('none');
 	});
 });
 

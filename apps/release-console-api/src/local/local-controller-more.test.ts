@@ -144,3 +144,72 @@ describe('this Mac’s routes', () => {
 		);
 	});
 });
+
+describe('Fleet’s routes on this Mac (brief D2.2–D2.4)', () => {
+	const facts = {
+		name: 'saha-textile-api',
+		image: 'api',
+		started: null,
+		status: 'running',
+		restarts: 0,
+		oomKilled: false,
+		health: 'none',
+		ports: [],
+		networks: [],
+		mounts: [],
+		envNames: [],
+	};
+	it('reads one container’s facts and processes, and none for a stopped one', async () => {
+		const { c, runner } = make({
+			call: async (_m, path) =>
+				path.startsWith('/inspect/facts')
+					? facts
+					: [{ pid: 1, cpu: 1, mem: 1, rssKb: 1, elapsed: '1', command: 'node', args: '' }],
+		});
+		expect((await c.container({ name: 'saha-textile-api' })).processes).toHaveLength(1);
+		expect(runner.call.mock.calls.map((x) => x[1])).toEqual([
+			'/inspect/facts?container=saha-textile-api',
+			'/inspect/top?container=saha-textile-api',
+		]);
+		const stopped = make({
+			call: async (_m, path) => {
+				if (path.startsWith('/inspect/top')) throw new Error('not running');
+				return facts;
+			},
+		});
+		expect((await stopped.c.container({ name: 'saha-textile-api' })).processes).toEqual([]);
+		await expect(c.container({ name: 'postgres' })).rejects.toThrow();
+	});
+
+	it('reads every container’s lines at once, thinned', () => {
+		const { c, stats } = make();
+		(stats as unknown as { containers: ReturnType<typeof vi.fn> }).containers = vi.fn(() => []);
+		c.containersHistory({ names: 'cpu,mem' });
+		c.containersHistory({ names: 'cpu', minutes: '10', points: '30' });
+		expect((stats as unknown as { containers: ReturnType<typeof vi.fn> }).containers.mock.calls).toEqual([
+			[['cpu', 'mem'], 60, 60],
+			[['cpu'], 10, 30],
+		]);
+		expect(() => c.containersHistory({ names: 'a,b,c,d,e,f,g' })).toThrow();
+	});
+
+	it('asks the helper for the cores, the disk and who calls whom', async () => {
+		const { c, runner } = make({ call: async () => ({}) });
+		await c.cores();
+		await c.disk();
+		await c.links();
+		expect(runner.call.mock.calls.map((x) => x[1])).toEqual(['/inspect/cores', '/inspect/disk', '/inspect/links']);
+	});
+
+	it('restarts a stack container only after the PIN, and records it', async () => {
+		const { c, runner, store } = make({ call: async () => ({ restarted: 'saha-textile-api' }) });
+		const lock = (c as unknown as { lock: { confirm: ReturnType<typeof vi.fn> } }).lock;
+		expect(await c.restartContainer(req, { container: 'saha-textile-api', pin: '135790' })).toEqual({
+			restarted: 'saha-textile-api',
+		});
+		expect(lock.confirm).toHaveBeenCalledWith(undefined, '135790', 'restart a container');
+		expect(runner.call).toHaveBeenCalledWith('POST', '/inspect/restart', { container: 'saha-textile-api' });
+		expect(store.audit).toHaveBeenCalledWith(null, 'container-restarted', 'saha-textile-api');
+		await expect(c.restartContainer(req, { container: 'postgres', pin: '135790' })).rejects.toThrow();
+	});
+});

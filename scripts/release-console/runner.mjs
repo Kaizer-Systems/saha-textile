@@ -10,6 +10,9 @@
 import {
 	InspectError,
 	commandList,
+	cores,
+	dockerDisk,
+	links,
 	connectionsOf,
 	factsOf,
 	meiliReport,
@@ -34,6 +37,7 @@ import { pathToFileURL } from 'node:url';
 import {
 	containerStats,
 	jsonLines,
+	lifeOf,
 	memoryUsed,
 	parseDf,
 	parseLoad,
@@ -151,10 +155,11 @@ export async function macNow() {
 
 /** Docker on this Mac: its VM's size, this project's containers, and each one's live figures. */
 export async function dockerNow() {
-	const [infoText, ps, statsText] = await Promise.all([
+	// docker stats is the slow one: the list and each container's life are read while it runs.
+	const statsRead = sh('docker', ['stats', '--no-stream', '--format', '{{json .}}'], 30_000);
+	const [infoText, ps] = await Promise.all([
 		sh('docker', ['info', '--format', '{{json .}}']),
 		sh('docker', ['ps', '-a', '--format', '{{json .}}']),
-		sh('docker', ['stats', '--no-stream', '--format', '{{json .}}'], 30_000),
 	]);
 	const info = (() => {
 		try {
@@ -173,7 +178,31 @@ export async function dockerNow() {
 			ports: String(c.Ports ?? ''),
 		}));
 	const names = new Set(containers.map((c) => c.name));
-	const stats = jsonLines(statsText)
+	// One inspect for all of them: restarts, start, health and a memory kill (Fleet's Restarts view).
+	const lifeText = names.size ? await sh('docker', ['inspect', ...names]) : '';
+	const lives = new Map(
+		(() => {
+			try {
+				return JSON.parse(lifeText || '[]');
+			} catch {
+				return [];
+			}
+		})().map((c) => {
+			const l = lifeOf(c);
+			return [l.name, l];
+		}),
+	);
+	for (const c of containers) {
+		const l = lives.get(c.name);
+		if (l)
+			Object.assign(c, {
+				restarts: l.restarts,
+				startedAt: l.startedAt,
+				health: l.health,
+				oomKilled: l.oomKilled,
+			});
+	}
+	const stats = jsonLines(await statsRead)
 		.map(containerStats)
 		.filter((s) => names.has(s.name));
 	return {
@@ -1036,6 +1065,17 @@ export function createRunner(token) {
 						return send(200, await factsOf(q('container')));
 					if (req.method === 'GET' && path === '/inspect/connections')
 						return send(200, await connectionsOf(q('container')));
+					// Fleet (Servers Anywhere brief D2.2–D2.3): cores, the disk, who calls whom, among running containers.
+					const running = async () =>
+						(await shared('docker', 2000, dockerNow)).containers
+							.filter((c) => c.state === 'running')
+							.map((c) => c.name);
+					if (req.method === 'GET' && path === '/inspect/cores')
+						return send(200, await shared('cores', 2000, async () => cores(await running())));
+					if (req.method === 'GET' && path === '/inspect/disk')
+						return send(200, await shared('disk', 30_000, dockerDisk));
+					if (req.method === 'GET' && path === '/inspect/links')
+						return send(200, await shared('links', 4000, async () => links(await running())));
 					if (req.method === 'GET' && path === '/inspect/networks')
 						return send(200, await shared('networks', 5000, networks));
 					if (req.method === 'GET' && path === '/inspect/monitor') {

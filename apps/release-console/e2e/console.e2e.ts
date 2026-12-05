@@ -2028,3 +2028,180 @@ test('Code: the repository’s home, a folder, a file with marked lines, Go to f
 	).toBeVisible();
 	await page.screenshot({ path: info.outputPath('code-search.png'), fullPage: true });
 });
+
+/**
+ * Sample answers for this Mac's figures on Fleet's pages (Servers Anywhere brief D2.2–D2.4): no Mac
+ * helper runs in these tests. Setting names only, never a value.
+ */
+async function sampleFleet(page: Page): Promise<string[]> {
+	const at = new Date().toISOString();
+	const MIB = 1024 ** 2;
+	const stat = (name: string, cpu: number, mem: number, limit: number) => ({
+		name,
+		cpuPercent: cpu,
+		memoryBytes: mem * MIB,
+		memoryLimitBytes: limit * MIB,
+		netRxBytes: 0,
+		netTxBytes: 0,
+		blockReadBytes: 0,
+		blockWriteBytes: 0,
+		pids: 3,
+	});
+	const box = (name: string, image: string) => ({
+		name,
+		image,
+		state: 'running',
+		status: 'Up 3 hours (healthy)',
+		ports: '',
+		restarts: 0,
+		startedAt: at,
+		health: 'healthy',
+		oomKilled: false,
+	});
+	const restarts: string[] = [];
+	const answers: [string | RegExp, unknown][] = [
+		[
+			'**/api/local/docker',
+			{
+				at,
+				reachable: true,
+				version: '29.1',
+				cpus: 4,
+				memoryTotal: 8192 * MIB,
+				containers: [
+					box('saha-textile-edge', 'nginx:1.30'),
+					box('saha-textile-api', 'api:local'),
+					box('saha-textile-mongo', 'mongo:9.0.4'),
+				],
+				stats: [
+					stat('saha-textile-edge', 1, 22, 128),
+					stat('saha-textile-api', 46, 412, 768),
+					stat('saha-textile-mongo', 18, 900, 8192),
+				],
+			},
+		],
+		[
+			'**/api/local/mac',
+			{
+				at,
+				cpu: { user: 10, sys: 5, idle: 85, used: 15 },
+				memory: { total: 16384 * MIB, used: 9000 * MIB, compressed: 0, wired: 0 },
+				swapUsed: 0,
+				load: { one: 1.2, five: 1, fifteen: 1 },
+				disk: { total: 500_000 * MIB, free: 200_000 * MIB, used: 300_000 * MIB },
+				network: { rx: 0, tx: 0 },
+				cpus: 10,
+			},
+		],
+		['**/api/local/cores', { cores: [12, 30, 8, 5] }],
+		['**/api/local/disk', { images: 9000 * MIB, containers: 0, volumes: 3000 * MIB, buildCache: 0 }],
+		[
+			'**/api/local/links',
+			{
+				links: [
+					{ from: 'saha-textile-edge', to: 'saha-textile-api', port: 4000, connections: 3 },
+					{ from: 'saha-textile-api', to: 'saha-textile-mongo', port: 27017, connections: 5 },
+				],
+			},
+		],
+		[
+			/\/api\/local\/container\?/,
+			{
+				facts: {
+					name: 'saha-textile-api',
+					image: 'api:local',
+					started: at,
+					status: 'running',
+					restarts: 0,
+					oomKilled: false,
+					health: 'healthy',
+					ports: ['4000/tcp → not published'],
+					networks: ['saha-textile_private 172.30.0.2'],
+					mounts: ['bind /run/secrets/api.env (read only)'],
+					envNames: ['MONGODB_HOST', 'REDIS_HOST', 'SHOP_ORIGIN', 'MEILISEARCH_HOST'],
+					imageId: 'sha256:91f2c0d4aaaabbbbe7',
+					finished: null,
+					memoryLimit: 768 * MIB,
+					cpuLimit: 2,
+				},
+				processes: [
+					{
+						pid: 1,
+						cpu: 38,
+						mem: 4,
+						rssKb: 400_000,
+						elapsed: '3:00:00',
+						command: 'node',
+						args: 'node dist/main.js',
+					},
+				],
+			},
+		],
+		[
+			'**/api/local/logs**',
+			{ container: 'saha-textile-api', lines: [`${at} {"level":"warn","message":"slow query"}`] },
+		],
+	];
+	for (const [url, body] of answers) await page.route(url, (route) => route.fulfill({ json: body }));
+	await page.route('**/api/local/container/restart', async (route) => {
+		restarts.push(String(route.request().postDataJSON()?.container));
+		await route.fulfill({ json: { restarted: 'saha-textile-api' } });
+	});
+	return restarts;
+}
+
+test('Fleet: this Mac, its containers and one container open in turn; Restart asks the PIN; the Live map shows a box', async ({
+	page,
+}, info) => {
+	const restarts = await sampleFleet(page);
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	await page.goto(`${repo}/fleet`);
+	await expect(page.getByRole('heading', { name: /^Fleet/ })).toBeVisible();
+	if (isPhone(page)) {
+		// P1 → P3 → P4 → P5: the server card, the Containers card, a row; the row's Restart behind ←.
+		await page.getByRole('link', { name: /this Mac/ }).click();
+		await expect(page.getByRole('heading', { name: 'this Mac' })).toBeVisible();
+		await page.getByRole('link', { name: /^Containers/ }).click();
+		await expect(page.getByRole('heading', { name: 'Containers' })).toBeVisible();
+		const api = page.getByRole('link', { name: /^Open api/ });
+		await api.focus();
+		await page.keyboard.press('ArrowLeft');
+		await api
+			.locator('xpath=..')
+			.getByRole('button', { name: /Restart/ })
+			.click();
+	} else {
+		// D2.1 → D2.3 → D2.4: the server card, then the API's row.
+		await page.getByRole('link', { name: 'Open this Mac' }).click();
+		await expect(page.getByRole('heading', { name: /^this Mac/ })).toBeVisible();
+		// Each core named, or one line for them all when the bars are too narrow for names.
+		await expect(page.getByText(/core 2 · 30%|4 cores · average 14% · busiest 30%/)).toBeVisible();
+		await page.getByRole('row', { name: 'Open api' }).click();
+		await expect(page.getByRole('heading', { name: /^api/ })).toBeVisible();
+		await expect(valueOf(page, 'settings')).toHaveText('4 names · values never shown');
+		await expect(page.getByText('node dist/main.js')).toBeVisible();
+		await page.getByRole('button', { name: /Restart · device check/ }).click();
+	}
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText(/Requests to it fail for a few seconds/)).toBeVisible();
+	await page.keyboard.type(PIN);
+	await dialog.getByRole('button', { name: 'Restart' }).click();
+	await expect(dialog).toHaveCount(0);
+	expect(restarts).toEqual(['saha-textile-api']);
+	await page.screenshot({ path: info.outputPath('fleet-container.png'), fullPage: true });
+
+	await page.goto(`${repo}/livemap`);
+	if (isPhone(page)) {
+		// P2: the honeycomb; a tapped cell names its figures.
+		await expect(page.getByRole('heading', { name: 'Map' })).toBeVisible();
+		await page.getByRole('button', { name: /saha-textile-edge/ }).click();
+		await expect(page.getByText(/CPU 0% · RAM 17%/)).toBeVisible();
+	} else {
+		// D2.2: the boxes and their lines; a box shows its vitals at the right.
+		await expect(page.getByRole('heading', { name: /^Live map/ })).toBeVisible();
+		await page.getByRole('button', { name: 'Show edge' }).click();
+		await expect(valueOf(page, 'to api')).toHaveText('3 open');
+	}
+	await page.screenshot({ path: info.outputPath('fleet-map.png'), fullPage: true });
+});

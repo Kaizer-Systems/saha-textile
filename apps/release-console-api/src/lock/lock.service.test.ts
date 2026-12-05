@@ -49,11 +49,13 @@ describe('console lock', () => {
 		expect(restarted.valid(restarted.unlock('482913'))).toBe(true);
 	});
 
-	it('ends a session after 30 idle minutes and on Lock now', () => {
+	it('ends a PIN session after 15 idle minutes (brief D4) and on Lock now', () => {
 		vi.useFakeTimers({ now: new Date('2026-11-10T10:00:00Z') });
 		const lock = new LockService(new ConsoleStore());
 		const a = lock.setup('482913');
-		vi.setSystemTime(new Date('2026-11-10T10:31:00Z'));
+		vi.setSystemTime(new Date('2026-11-10T10:14:00Z'));
+		expect(lock.valid(a)).toBe(true);
+		vi.setSystemTime(new Date('2026-11-10T10:29:01Z'));
 		expect(lock.valid(a)).toBe(false);
 		const b = lock.unlock('482913');
 		lock.lock(b);

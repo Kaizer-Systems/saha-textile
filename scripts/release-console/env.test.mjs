@@ -46,11 +46,54 @@ test('writes an owner-only file and prints no value', () => {
 		root,
 		project,
 		read: () => new Map([['CONSOLE_DO_READ_TOKEN', 'test-value-3']]),
+		readTools: () => new Map(),
 	});
 	assert.equal(ok, true);
 	assert.equal(statSync(join(root, CONSOLE_ENV_FILE)).mode & 0o777, 0o600);
 	assert.match(readFileSync(join(root, CONSOLE_ENV_FILE), 'utf8'), /test-value-3/);
 	assert.ok(!lines.join('\n').includes('test-value-3'));
+});
+
+test('adds the push key pair from /tools, and writes the rest when /tools cannot be read', () => {
+	const root = tempRoot();
+	const read = () => new Map([['CONSOLE_DO_READ_TOKEN', 'test-value-5']]);
+	const pushed = writeConsoleEnv({
+		root,
+		project,
+		read,
+		readTools: () =>
+			new Map([
+				['CONSOLE_PUSH_PUBLIC_KEY', 'test-public'],
+				['CONSOLE_PUSH_PRIVATE_KEY', 'test-private'],
+				['CONSOLE_PUSH_SUBJECT', ''],
+				['CONSOLE_TUNNEL_TOKEN', 'test-tunnel'],
+			]),
+	});
+	const text = readFileSync(join(root, CONSOLE_ENV_FILE), 'utf8');
+	assert.match(text, /^CONSOLE_PUSH_PRIVATE_KEY=test-private$/m);
+	assert.doesNotMatch(text, /TUNNEL|PUSH_SUBJECT/);
+	assert.ok(
+		pushed.lines.some((l) =>
+			l.includes('Push key pair from /tools: CONSOLE_PUSH_PUBLIC_KEY, CONSOLE_PUSH_PRIVATE_KEY'),
+		),
+	);
+	assert.ok(!pushed.lines.some((l) => l.includes('Also in the folder')));
+	assert.ok(!pushed.lines.join('\n').includes('test-private'));
+	const none = writeConsoleEnv({ root, project, read, readTools: () => new Map() });
+	assert.ok(none.lines.some((l) => l.endsWith('not there yet (push stays off)')));
+	const refused = writeConsoleEnv({
+		root,
+		project,
+		read,
+		readTools: () => {
+			throw new SecretsError('No folder /tools.');
+		},
+	});
+	assert.equal(refused.ok, true);
+	assert.ok(
+		refused.lines.some((l) => l.includes('could not be read, so push stays off on this Mac. No folder /tools.')),
+	);
+	assert.match(readFileSync(join(root, CONSOLE_ENV_FILE), 'utf8'), /test-value-5/);
 });
 
 test('keeps the last file when Infisical cannot be read, and fails when there is none', () => {

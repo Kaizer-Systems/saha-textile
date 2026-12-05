@@ -9,6 +9,9 @@ import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
 import { ConsoleMoveController } from './console-move/console-move.controller.js';
 import { ConsoleMove } from './console-move/console-move.service.js';
+import { DevicesStore } from './devices/devices-store.js';
+import { DevicesController } from './devices/devices.controller.js';
+import { DevicesService } from './devices/devices.service.js';
 import { HealthController } from './health/health.controller.js';
 import { KeySourceService } from './keys/key-source.js';
 import { LocalStackController } from './local-stack/local-stack.controller.js';
@@ -35,6 +38,8 @@ import { TracesController, TracingController } from './local/traces.controller.j
 import { ConsoleStore } from './store/console-store.js';
 import { ProductsController } from './products/products.controller.js';
 import { ProductsService } from './products/products.service.js';
+import { PushController } from './push/push.controller.js';
+import { PushService } from './push/push.service.js';
 import { CodeController } from './code/code.controller.js';
 import { CodeService } from './code/code.service.js';
 import { PullsController } from './pulls/pulls.controller.js';
@@ -70,6 +75,8 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		AppFilesController,
 		ConsoleModeController,
 		ConsoleMoveController,
+		DevicesController,
+		PushController,
 	],
 	providers: [
 		CoverageService,
@@ -99,6 +106,10 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		ConsoleMove,
 		RequestLog,
 		DropletJobs,
+		// Devices, passkeys and push alerts (Servers Anywhere brief D4, D5, D2.8).
+		DevicesStore,
+		DevicesService,
+		PushService,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },
 		{ provide: APP_GUARD, useClass: SessionGuard },
 	],

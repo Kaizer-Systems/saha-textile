@@ -78,6 +78,7 @@ export const CONSOLE_PAGE_ICONS: Record<string, string> = {
 	add: 'tabler/square-rounded-plus',
 	attention: 'tabler/bell-ringing',
 	audit: 'tabler/history',
+	devices: 'tabler/devices',
 	settings: 'tabler/settings',
 };
 
@@ -367,6 +368,10 @@ export const INLINE_ICONS = [
 	'tabler/git-fork',
 	'tabler/star',
 	'tabler/star-filled',
+	// Devices and alerts (D2.8) and the lock screen's passkey (D4).
+	'tabler/bell',
+	'tabler/moon',
+	'tabler/fingerprint',
 ];
 
 /** Every one-colour icon the console can show. */

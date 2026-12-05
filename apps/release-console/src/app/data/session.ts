@@ -13,7 +13,7 @@ function readStored(): string | null {
 
 /**
  * The unlocked session's token. It lives in this tab's session storage only, so closing the tab
- * locks the console; the local API also ends it after 30 idle minutes or a restart.
+ * locks the console; the local API also ends it after 15 idle minutes (12 hours after a passkey sign-in) or a restart.
  */
 @Injectable({ providedIn: 'root' })
 export class ConsoleSession {

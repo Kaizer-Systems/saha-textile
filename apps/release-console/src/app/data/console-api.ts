@@ -2,6 +2,25 @@ import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import {
+	type AddDevice,
+	type CreationTicket,
+	type Device,
+	type DevicesView,
+	type PasskeyAssertion,
+	type PasskeyRegistration,
+	type PasskeySignInAnswer,
+	type PushMode,
+	type PushSubscriptionJson,
+	type RequestTicket,
+	type SignInHint,
+	creationTicketSchema,
+	deviceSchema,
+	devicesViewSchema,
+	passkeyCheckAnswerSchema,
+	passkeySignInAnswerSchema,
+	pushTestAnswerSchema,
+	requestTicketSchema,
+	signInHintSchema,
 	type AlertsView,
 	alertsViewSchema,
 	type Alert,
@@ -1100,5 +1119,61 @@ export class ConsoleApi {
 	}
 	localReadiness(repo: string): Promise<Readiness> {
 		return this.call('GET', `/api/local/readiness?repo=${encodeURIComponent(repo)}`, readinessSchema);
+	}
+
+	/* devices, passkeys and push alerts (Servers Anywhere brief D4, D5, D2.8) */
+	devices(): Promise<DevicesView> {
+		return this.call('GET', '/api/devices', devicesViewSchema);
+	}
+	/** Open: what the lock screen offers this device. */
+	deviceHint(id: string): Promise<SignInHint> {
+		return this.call('GET', `/api/devices/hint/${encodeURIComponent(id)}`, signInHintSchema);
+	}
+	addDeviceOptions(name: string): Promise<CreationTicket> {
+		return this.call('POST', '/api/devices/add-options', creationTicketSchema, { name });
+	}
+	addDevice(
+		input: Omit<AddDevice, 'passkey'> & { passkey: { ticket: string; credential: PasskeyRegistration } | null },
+	): Promise<Device> {
+		return this.call('POST', '/api/devices/add', deviceSchema, input);
+	}
+	removeDevice(id: string, pin: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/devices/${encodeURIComponent(id)}/remove`, okAnswerSchema, { pin });
+	}
+	/** A device that signed in with the PIN says which it is. */
+	deviceSeen(id: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/devices/${encodeURIComponent(id)}/seen`, okAnswerSchema, {});
+	}
+	signInOptions(device: string | null): Promise<RequestTicket> {
+		return this.call('POST', '/api/devices/passkey/sign-in-options', requestTicketSchema, { device });
+	}
+	passkeySignIn(ticket: string, credential: PasskeyAssertion): Promise<PasskeySignInAnswer> {
+		return this.call('POST', '/api/devices/passkey/sign-in', passkeySignInAnswerSchema, { ticket, credential });
+	}
+	checkOptions(device: string): Promise<RequestTicket> {
+		return this.call('POST', '/api/devices/passkey/check-options', requestTicketSchema, { device });
+	}
+	/** The device check: the passkey's answer, swapped for the one-time code a change sends as its PIN. */
+	async passkeyCheck(ticket: string, credential: PasskeyAssertion): Promise<string> {
+		return (await this.call('POST', '/api/devices/passkey/check', passkeyCheckAnswerSchema, { ticket, credential }))
+			.code;
+	}
+	pushSubscribe(id: string, subscription: PushSubscriptionJson, mode: PushMode): Promise<{ ok: true }> {
+		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/subscribe`, okAnswerSchema, {
+			subscription,
+			mode,
+		});
+	}
+	pushMode(id: string, mode: PushMode): Promise<{ ok: true }> {
+		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/mode`, okAnswerSchema, { mode });
+	}
+	pushOff(id: string): Promise<{ ok: true }> {
+		return this.call('POST', `/api/push/devices/${encodeURIComponent(id)}/off`, okAnswerSchema, {});
+	}
+	pushWording(showNames: boolean, pin: string): Promise<{ ok: true }> {
+		return this.call('POST', '/api/push/wording', okAnswerSchema, { showNames, pin });
+	}
+	async pushTest(): Promise<number> {
+		return (await this.call('POST', '/api/push/test', pushTestAnswerSchema, {})).sent;
 	}
 }

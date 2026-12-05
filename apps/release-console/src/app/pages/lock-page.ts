@@ -13,11 +13,17 @@ import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { when } from './format-time';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleSession } from '../data/session';
+import { passkeyRefusal } from '../devices/passkey-browser';
+import { ThisDevice } from '../devices/this-device';
+import { KitIconDirective } from '../kit/ic';
 import { Viewport } from '../kit/viewport';
 import { PIN_LENGTH, PinBoxes } from '../shared/pin-boxes';
 import { VersionBanner } from '../shared/version-banner';
+
+import type { RequestTicket } from '@saha-textile/release-console-contracts';
 
 const LENGTH = PIN_LENGTH;
 
@@ -26,16 +32,17 @@ export { fillDigits } from '../shared/pin-boxes';
 /**
  * The lock screen (round 1's d-lock and p-lock): set the PIN on first run, then unlock with the PIN or, once one is
  * set, the password. The PIN is typed straight into the six boxes; the sixth digit submits. Five wrong tries lock
- * the console for 15 minutes. The passkey button of the approved drawing comes with the passkeys step.
+ * the console for 15 minutes. A device with its own passkey (brief D4) signs in with it first: "Sign in with Touch
+ * ID" over "or your PIN" on a desktop, the Face ID tile and "Use the PIN instead" on the phone.
  */
 @Component({
 	selector: 'rc-lock-page',
-	imports: [NgTemplateOutlet, PinBoxes, VersionBanner],
+	imports: [NgTemplateOutlet, KitIconDirective, PinBoxes, VersionBanner],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@if (vp.phone()) {
-			<!-- Round 1's phone lock (p-lock), with the PIN in place of Face ID until passkeys are built. -->
+			<!-- Round 1's phone lock (p-lock): Face ID first on a device with its own passkey, else the PIN. -->
 			<div
 				class="xs papp rc-app"
 				style="grid-template-rows: auto minmax(0, 1fr)"
@@ -54,7 +61,7 @@ export { fillDigits } from '../shared/pin-boxes';
 				</form>
 			</div>
 		} @else {
-			<!-- Round 1's desktop lock (d-lock), the PIN its way in until passkeys are built. -->
+			<!-- Round 1's desktop lock (d-lock): the passkey first on a device with its own, the PIN as the fallback. -->
 			<div
 				class="xs rc-app"
 				style="display: grid; place-items: center; align-content: center; gap: 20px"
@@ -88,10 +95,98 @@ export { fillDigits } from '../shared/pin-boxes';
 			} @else if (status.data(); as s) {
 				@if (lockedUntil(); as until) {
 					<div class="t m">Too many wrong tries. The console opens again at {{ until }}.</div>
+				} @else if (passkeyHere() && vp.phone() && !pinChosen()) {
+					<div
+						style="width: 110px; height: 110px; border-radius: 30px; display: grid; place-items: center; background: linear-gradient(135deg, rgba(94, 214, 255, 0.16), rgba(155, 123, 255, 0.16)); box-shadow: inset 0 0 0 1px rgba(94, 214, 255, 0.4), 0 0 40px -8px #9b7bff"
+					>
+						@if (device.word() === 'Face ID') {
+							<svg
+								viewBox="0 0 60 60"
+								width="64"
+								height="64"
+								fill="none"
+								stroke="#5ed6ff"
+								stroke-width="3"
+								stroke-linecap="round"
+								aria-hidden="true"
+							>
+								<path
+									d="M6 18V10a4 4 0 0 1 4-4h8M42 6h8a4 4 0 0 1 4 4v8M54 42v8a4 4 0 0 1-4 4h-8M18 54h-8a4 4 0 0 1-4-4v-8"
+								/>
+								<path d="M21 22v4M39 22v4M30 24v10h-3M22 41c5 4 11 4 16 0" />
+							</svg>
+						} @else {
+							<svg
+								viewBox="0 0 64 64"
+								width="64"
+								height="64"
+								fill="none"
+								stroke="#5ed6ff"
+								stroke-width="2.6"
+								stroke-linecap="round"
+								aria-hidden="true"
+							>
+								<path
+									d="M32 10c-10 0-18 8-18 18v6M50 30c0-10-8-18-18-18M22 52c3-6 4-12 4-18a6 6 0 0 1 12 0c0 8-2 14-5 20M44 50c2-5 2-10 2-16M32 34c0 9-2 15-6 21"
+								/>
+							</svg>
+						}
+					</div>
+					<button
+						type="button"
+						class="btn p"
+						style="width: 100%; justify-content: center; padding: 16px; font-size: 15px"
+						[disabled]="busy()"
+						(click)="passkeySignIn()"
+					>
+						{{ busy() ? 'Checking…' : 'Unlock with ' + device.word() }}
+					</button>
+					@if (message(); as m) {
+						<div
+							class="t tr"
+							role="alert"
+						>
+							{{ m }}
+						</div>
+					}
+					<span
+						class="t c"
+						role="button"
+						tabindex="0"
+						style="color: var(--c); cursor: pointer"
+						(click)="usePin()"
+						(keydown.enter)="usePin()"
+					>
+						Use the PIN instead
+					</span>
 				} @else {
+					@if (passkeyHere() && !vp.phone()) {
+						<button
+							type="button"
+							class="btn p"
+							style="width: 100%; justify-content: center; padding: 15px"
+							[disabled]="busy()"
+							(click)="passkeySignIn()"
+						>
+							<i
+								class="ic dk"
+								rcIc="tabler/fingerprint"
+							></i>
+							{{ busy() ? 'Checking…' : 'Sign in with ' + device.word() }}
+						</button>
+						<div
+							class="row"
+							style="width: 100%; gap: 12px"
+						>
+							<span style="flex: 1; height: 1px; background: var(--ln)"></span>
+							<span class="lbl">or your PIN</span>
+							<span style="flex: 1; height: 1px; background: var(--ln)"></span>
+						</div>
+					}
 					<div
 						class="t m"
 						id="pin-help"
+						[hidden]="passkeyHere() && !vp.phone()"
 					>
 						@if (!s.pinSet) {
 							{{
@@ -170,6 +265,8 @@ export { fillDigits } from '../shared/pin-boxes';
 					} @else {
 						<rc-pin-boxes
 							label="Console PIN"
+							[passkey]="false"
+							[autofocus]="!passkeyHere() || vp.phone()"
 							[disabled]="busy()"
 							(changed)="pin.set($event)"
 							(complete)="submit()"
@@ -194,7 +291,11 @@ export { fillDigits } from '../shared/pin-boxes';
 								: '5 wrong tries lock the console for 15 minutes.'
 						}}
 						<br />
-						On this computer only.
+						@if (hint.data()?.name; as name) {
+							{{ name }}{{ lastSignIn() }}
+						} @else {
+							On this computer only.
+						}
 					</div>
 				}
 			}
@@ -206,7 +307,24 @@ export class LockPage {
 	private readonly session = inject(ConsoleSession);
 	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
+	protected readonly device = inject(ThisDevice);
 	private readonly pins = viewChild(PinBoxes);
+	/** On the phone, the owner chose the PIN over this device's passkey. */
+	protected readonly pinChosen = signal(false);
+	/** What the console knows of this device: its passkey and its last sign-in. */
+	protected readonly hint = injectQuery(() => ({
+		queryKey: ['device-hint', this.device.id()],
+		queryFn: () => this.api.deviceHint(this.device.id() as string),
+		enabled: !!this.device.id(),
+	}));
+	/** This device signs in with its own passkey: the console lists it with one, and a PIN is set. */
+	protected readonly passkeyHere = computed(() => !!this.hint.data()?.passkey && !!this.status.data()?.pinSet);
+	protected readonly lastSignIn = computed(() => {
+		const at = this.hint.data()?.lastSignIn;
+		return at ? ` · last sign-in ${when(at)}` : '';
+	});
+	/** The passkey request, fetched before the tap: Safari asks for Face ID only straight from a tap. */
+	private ticket: Promise<RequestTicket> | null = null;
 	private readonly passwordBox = viewChild<ElementRef<HTMLInputElement>>('passwordBox');
 	protected readonly pin = signal('');
 	protected readonly first = signal<string | null>(null);
@@ -242,6 +360,39 @@ export class LockPage {
 			const box = this.passwordBox();
 			if (box) queueMicrotask(() => box.nativeElement.focus());
 		});
+		effect(() => {
+			if (this.passkeyHere()) void this.prefetch();
+		});
+	}
+
+	private prefetch(): Promise<RequestTicket> {
+		this.ticket ??= this.device.signInTicket();
+		this.ticket.catch(() => (this.ticket = null));
+		return this.ticket;
+	}
+
+	protected usePin(): void {
+		this.pinChosen.set(true);
+		this.message.set('');
+	}
+
+	/** Signs in with this device's passkey: a session of 12 hours. */
+	protected async passkeySignIn(): Promise<void> {
+		if (this.busy()) return;
+		this.busy.set(true);
+		this.message.set('');
+		try {
+			const ticket = await this.prefetch();
+			this.ticket = null;
+			this.session.set(await this.device.signIn(ticket));
+			void this.router.navigateByUrl(this.session.take());
+		} catch (err) {
+			this.message.set(passkeyRefusal(err));
+			void this.prefetch();
+			void this.status.refetch();
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	/** Empties the PIN boxes and puts the keyboard back in the first one. */
@@ -300,6 +451,8 @@ export class LockPage {
 		this.busy.set(true);
 		try {
 			this.session.set((await this.api.unlock(given)).session);
+			// A listed device that used the PIN says which it is, for its row in Devices and alerts.
+			void this.device.seen();
 			void this.router.navigateByUrl(this.session.take());
 		} catch (err) {
 			this.message.set((err as Error).message);

@@ -19,6 +19,7 @@ import { when } from './format-time';
 import { PageHead } from './page-head';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { DevicesPage } from '../devices/devices-page';
 import { type KitBlock, KitBlocks, type KitButton } from '../kit/blocks';
 import { KitPanel } from '../kit/panel';
 import { Viewport } from '../kit/viewport';
@@ -26,16 +27,20 @@ import { CONSOLE_PAGE_ICONS } from '../shared/icons';
 
 import type { Project, Vendor } from '@saha-textile/release-console-contracts';
 
-/** The console level: all projects by workspace, Add a project, Attention, Audit and Console settings. */
+/** The console level: all projects by workspace, Add a project, Attention, Audit, Devices and alerts, Console settings. */
 @Component({
 	selector: 'rc-console-page',
-	imports: [NgTemplateOutlet, PageHead, AddProject, KitBlocks, KitPanel],
+	imports: [NgTemplateOutlet, PageHead, AddProject, DevicesPage, KitBlocks, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
 		@switch (page()) {
 			@case ('add') {
 				<rc-add-project />
+			}
+			@case ('devices') {
+				<!-- Settings › Devices and alerts (Servers Anywhere brief D2.8). -->
+				<rc-devices-page />
 			}
 			@case ('settings') {
 				<rc-page-head
@@ -55,8 +60,8 @@ import type { Project, Vendor } from '@saha-textile/release-console-contracts';
 							class="t m"
 							style="font-size: 13px"
 						>
-							The console locks when this tab closes, after 30 idle minutes, and when its local API
-							restarts.
+							The console locks when this tab closes, after 15 idle minutes (12 hours when this device
+							signed in with its passkey), and when its local API restarts.
 						</div>
 						@if (!vp.phone()) {
 							<div

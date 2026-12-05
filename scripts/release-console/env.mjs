@@ -14,6 +14,12 @@ import { ROOT, SecretsError, describeError, loadInventory } from '../secrets/inv
 import { isBlank, renderEnvFile } from '../secrets/render.mjs';
 
 export const CONSOLE_FOLDER = 'release-console';
+/**
+ * The push key pair (brief D5) lives in /tools beside the console server's settings, so the console on its server and
+ * on this Mac send with the same keys; this Mac's console reads it from the key file written here.
+ */
+export const TOOLS_FOLDER = 'tools';
+export const PUSH_NAMES = ['CONSOLE_PUSH_PUBLIC_KEY', 'CONSOLE_PUSH_PRIVATE_KEY', 'CONSOLE_PUSH_SUBJECT'];
 export const CONSOLE_ENV_DIR = 'docker/release-console/env';
 export const CONSOLE_ENV_FILE = `${CONSOLE_ENV_DIR}/console.env`;
 /** Every key the console reads; the two change keys are made later and may stay blank. */
@@ -74,18 +80,20 @@ export function buildConsoleEnv(values, { source }) {
 	const names = filled.map(([name]) => name);
 	const missing = missingNames(names);
 	const optionalBlank = CONSOLE_KEY_NAMES.filter((n) => !names.includes(n) && !missing.includes(n));
-	const extra = names.filter((n) => !CONSOLE_KEY_NAMES.includes(n));
+	const extra = names.filter((n) => !CONSOLE_KEY_NAMES.includes(n) && !PUSH_NAMES.includes(n));
 	return { text, names, missing, optionalBlank, extra };
 }
 
 /**
- * @param {{ root?: string, project?: import('../secrets/inventory.mjs').Project, read?: () => Map<string, string>, notes?: Set<string> }} [options]
+ * @param {{ root?: string, project?: import('../secrets/inventory.mjs').Project, read?: () => Map<string, string>,
+ *   readTools?: () => Map<string, string>, notes?: Set<string> }} [options]
  * @returns {{ ok: boolean, lines: string[] }}
  */
 export function writeConsoleEnv({
 	root = ROOT,
 	project = loadInventory().projects.local,
 	read,
+	readTools,
 	notes = new Set(),
 } = {}) {
 	const path = join(root, CONSOLE_ENV_FILE);
@@ -123,6 +131,25 @@ export function writeConsoleEnv({
 			],
 		};
 	}
+	// The push key pair from /tools; without it push alerts stay off on this Mac, and the rest is written as usual.
+	let push;
+	try {
+		const tools = (
+			readTools ??
+			(() =>
+				exportFolder({
+					projectId: project.projectId,
+					environment: project.environment,
+					folder: TOOLS_FOLDER,
+					notes,
+				}))
+		)();
+		const found = PUSH_NAMES.filter((n) => !isBlank(tools.get(n)));
+		for (const n of found) values.set(n, tools.get(n));
+		push = `  Push key pair from /${TOOLS_FOLDER}: ${found.length ? found.join(', ') : 'not there yet (push stays off)'}`;
+	} catch (error) {
+		push = `  Push key pair: /${TOOLS_FOLDER} could not be read, so push stays off on this Mac. ${describeError(error)}`;
+	}
 	const built = buildConsoleEnv(values, { source });
 	mkdirSync(join(root, CONSOLE_ENV_DIR), { recursive: true, mode: 0o700 });
 	replaceFile(path, built.text, 0o600);
@@ -132,6 +159,7 @@ export function writeConsoleEnv({
 	if (built.optionalBlank.length) lines.push(`  Optional, blank: ${built.optionalBlank.join(', ')}`);
 	if (built.extra.length)
 		lines.push(`  Also in the folder (linked by name on Connections): ${built.extra.join(', ')}`);
+	lines.push(push);
 	if (notes.has(CACHE_NOTE)) lines.push(`  ${CACHE_NOTE}`);
 	lines.push('The console reads the new file at once; no restart needed.');
 	return { ok: true, lines };

@@ -158,11 +158,13 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 		await popup.getByRole('button', { name: 'Continue in US$' }).click();
 		await expect(popup).toHaveCount(0);
 
-		// The checkout now quotes in US$ when the shop really sells it (PayPal's keys present, as on this Mac).
-		// Without them, as on CI, the shop sells only ₹, so the US$ choice falls back to ₹ before checkout (C5).
-		// The API's own list, not the stand-in above (`page.request` is not routed).
+		// Then the checkout quotes in the shop's currency. With PayPal's keys (as on this Mac) every list the shop
+		// reads sells US$, so that is US$. Without them (as on CI) the browser holds two lists: the top bar checks
+		// the choice against the server render's (₹ only, so it falls back to ₹: C5) when that render finished
+		// fetching it first, and against the stand-in above (so it keeps US$) when not. Which one is a race, so
+		// there only the summary following the top bar's currency is checked. The API's own list, not the
+		// stand-in (`page.request` is not routed).
 		const sold = (await (await page.request.get(`${API_URL}/currency`)).json()) as Array<{ code: string }>;
-		const quotedIn = sold.some((row) => row.code === 'USD') ? 'US$' : '₹';
 		if (await page.locator('#chk_delivery_name').isVisible()) {
 			await page.locator('#chk_delivery_name').fill('Diya Sharma');
 			await page.locator('#chk_delivery_mobile').fill('9830012345');
@@ -172,7 +174,23 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 			if (await page.locator('#chk_delivery_label').isVisible())
 				await page.locator('#chk_delivery_label').fill('Home');
 		}
-		await expect(page.locator('.summary-total')).toContainText(quotedIn);
+		if (sold.some((row) => row.code === 'USD')) {
+			await expect(page.locator('.summary-total')).toContainText('US$');
+		} else {
+			const shopCurrency = page.locator('app-currency button.dropdown-toggle').first();
+			await expect
+				.poll(
+					async () => {
+						const code = (await shopCurrency.innerText()).trim();
+						const total = await page.locator('.summary-total').innerText();
+						return code === 'USD'
+							? total.includes('US$')
+							: code === 'INR' && total.includes('₹') && !total.includes('US$');
+					},
+					{ message: 'the summary is priced in the top bar’s currency' },
+				)
+				.toBe(true);
+		}
 
 		// A reload never opens the popup again; the return page was replaced in the history.
 		await page.reload();

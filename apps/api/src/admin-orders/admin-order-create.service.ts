@@ -363,12 +363,13 @@ export class AdminOrderCreateService {
 			);
 		}
 		// Brief 26 revision 9 (F4), wallet brief V3.2: a card payment names its machine, which only a method from
-		// Settings › Payment methods knows, and a card machine takes rupees only.
+		// Settings › Payment methods knows. A card on an order not in rupees never reaches here: the quote lists the
+		// card as off for its currency, and the check above refuses it as `foreignCurrency`.
 		const typed = input.payment.method === 'manual' ? input.payment.payment : null;
-		if (typed?.method === 'card' && this.cardRefused(typed, quote.methodsOff)) {
+		if (typed?.method === 'card' && this.cardRefused(typed)) {
 			throw new ConflictException(
 				codedRefusal('method_off', 'That payment method cannot be used here', 'payment', {
-					reason: quote.methodsOff.some((row) => row.method === 'card') ? 'foreignCurrency' : 'switchedOff',
+					reason: 'switchedOff',
 				}),
 			);
 		}
@@ -683,9 +684,9 @@ export class AdminOrderCreateService {
 			});
 	}
 
-	/** A card without a method from Settings › Payment methods, or on an order not in rupees, can't be taken. */
-	private cardRefused(payment: { methodId?: string | null }, off: AdminCheckoutQuote['methodsOff']): boolean {
-		return !payment.methodId || !this.paymentMethods || off.some((row) => row.method === 'card');
+	/** A card without a method from Settings › Payment methods (and so without its machine) can't be taken. */
+	private cardRefused(payment: { methodId?: string | null }): boolean {
+		return !payment.methodId || !this.paymentMethods;
 	}
 
 	private overrideAllowed(input: AdminOrderCreate, rights: CheckoutRights): boolean {

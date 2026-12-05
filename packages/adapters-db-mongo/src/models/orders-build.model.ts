@@ -102,12 +102,18 @@ const ShipmentSchema = new Schema<OrdersBuildDoc>(
 		trackingKey: { type: String, required: true },
 		/** Declared so the month-end shipping read (MS1) can filter on it: a loose schema drops undeclared filters. */
 		shippedOn: { type: String },
+		/**
+		 * Declared for the same reason, for Insights' delivery times: undeclared, its date filter was dropped and every
+		 * shipped parcel came back, a not-yet-delivered one (null) breaking the Deep dive's delivery card.
+		 */
+		deliveredOn: { type: String },
 		createdAt: { type: String, required: true },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.Shipment },
 );
 ShipmentSchema.index({ orderId: 1, createdAt: 1 });
 ShipmentSchema.index({ shippedOn: 1 });
+ShipmentSchema.index({ deliveredOn: 1 });
 ShipmentSchema.index({ trackingKey: 1 });
 ShipmentSchema.index({ courierName: 1 });
 

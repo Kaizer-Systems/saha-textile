@@ -793,6 +793,14 @@ async function seed(): Promise<void> {
 			shippedOn: '2031-03-12',
 			deliveredOn: '2031-03-20',
 		}),
+		// Shipped and not delivered yet, as a new parcel is saved; and one delivered after March.
+		insertRaw(ShipmentModel, { _id: `${P}sh4`, orderId: `${P}o1`, shippedOn: '2031-03-25', deliveredOn: null }),
+		insertRaw(ShipmentModel, {
+			_id: `${P}sh5`,
+			orderId: `${P}o1`,
+			shippedOn: '2031-03-28',
+			deliveredOn: '2031-04-02',
+		}),
 		insertRaw(WishlistItemModel, {
 			_id: `${P}w1`,
 			customerId: `${P}c1`,
@@ -1397,6 +1405,13 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(rows).toContainEqual(
 				expect.objectContaining({ days: 8, country: 'in', state: 'Tripura', city: null, postalCode: null }),
 			);
+			// Only parcels delivered in the range: not one still on its way, nor one delivered after it.
+			expect(
+				rows.filter((row) => row.orderId.startsWith(P)).map((row) => `${row.shippedOn}>${row.deliveredOn}`),
+			).toEqual(
+				expect.arrayContaining(['2031-03-02>2031-03-05', '2031-03-03>2031-03-04', '2031-03-12>2031-03-20']),
+			);
+			expect(rows.filter((row) => row.orderId.startsWith(P))).toHaveLength(3);
 		});
 
 		it('counts return reasons and parcels that came back by State', async () => {

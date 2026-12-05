@@ -6,6 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { type FleetEvent, alertBeats, fleetEvents, thin } from './fleet-figures';
 import { clockSeconds, megabytes, perSecond, serviceName, share, size, upFor, valuesOf } from './fleet-pages';
 import { FleetRestart } from './fleet-restart';
+import { WITH_AGENT, dockerOfServer, injectServerSource } from './fleet-source';
 import { lineLevel, readLogLine } from './local-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
@@ -131,7 +132,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 							(click)="back.emit()"
 							(keydown.enter)="back.emit()"
 						>
-							‹ this Mac
+							‹ {{ machine() }}
 						</small>
 					</h1>
 					@for (p of pills(); track p.t) {
@@ -156,15 +157,17 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 					>
 						Traces
 					</span>
-					<span
-						class="xbtn w"
-						role="button"
-						tabindex="0"
-						(click)="restarting.set(true)"
-						(keydown.enter)="restarting.set(true)"
-					>
-						↻ Restart · device check
-					</span>
+					@if (!onServer()) {
+						<span
+							class="xbtn w"
+							role="button"
+							tabindex="0"
+							(click)="restarting.set(true)"
+							(keydown.enter)="restarting.set(true)"
+						>
+							↻ Restart · device check
+						</span>
+					}
 				</div>
 				<div class="xrow c4">
 					<div [class]="hot() ? 'xp hot' : 'xp'">
@@ -258,7 +261,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 								</tbody>
 							</table>
 						} @else {
-							<div class="xm tm">No processes: it is not running.</div>
+							<div class="xm tm">{{ agentNote() || 'No processes: it is not running.' }}</div>
 						}
 						<div class="xh">
 							Health and life
@@ -338,32 +341,51 @@ export class FleetContainer {
 	readonly back = output();
 	protected readonly restarting = signal(false);
 
-	private readonly docker = injectQuery(() => ({
+	/** The environment runs on a server: its container through its observer; facts and lines come with its agent. */
+	private readonly source = injectServerSource();
+	protected readonly onServer = this.source.server;
+	private readonly local = computed(() => this.onServer() === null);
+	private readonly remote = this.source.read;
+	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
 		refetchInterval: EVERY_MS,
+		enabled: this.local(),
 	}));
+	private readonly docker = {
+		data: computed(() => (this.local() ? this.localDocker.data() : dockerOfServer(this.remote.data()))),
+	};
 	private readonly view = injectQuery(() => ({
 		queryKey: ['local-container', this.name()],
 		queryFn: () => this.api.container(this.name()),
 		refetchInterval: EVERY_MS,
+		enabled: this.local(),
 	}));
 	private readonly history = injectQuery(() => ({
 		queryKey: ['local-history', `container:${this.name()}`, NAMES.join(), 60],
 		queryFn: () => this.api.history(`container:${this.name()}`, NAMES, 60),
 		refetchInterval: EVERY_MS,
+		enabled: this.local(),
 	}));
 	private readonly alerts = injectQuery(() => ({
 		queryKey: ['local-alerts'],
 		queryFn: () => this.api.alerts(),
 		refetchInterval: EVERY_MS,
+		enabled: this.local(),
 	}));
+	/** The service a server's container runs (its observer reads logs by service). */
+	private readonly service = computed(
+		() => this.remote.data()?.containers.items.find((c) => c.name === this.name())?.service ?? '',
+	);
 	private readonly logs = injectQuery(() => ({
-		queryKey: ['logs', this.name(), 60],
-		queryFn: () => this.api.logs(this.name(), 60, '1h'),
+		queryKey: ['logs', this.onServer(), this.name(), 60],
+		queryFn: async () => (this.local() ? this.api.logs(this.name(), 60, '1h') : this.source.logs(this.service())),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone(),
+		enabled: !this.vp.phone() && (this.local() || !!this.service()),
 	}));
+	/** Back to the machine it runs on: this Mac, or the environment's server. */
+	protected readonly machine = this.source.machine;
+	protected readonly agentNote = computed(() => (this.local() ? '' : WITH_AGENT));
 
 	protected readonly short = computed(() => serviceName(this.name()));
 	private readonly row = computed(() => this.docker.data()?.containers.find((c) => c.name === this.name()));

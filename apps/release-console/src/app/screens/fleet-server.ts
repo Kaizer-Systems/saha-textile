@@ -18,6 +18,7 @@ import {
 	valuesOf,
 } from './fleet-pages';
 import { FleetRestart } from './fleet-restart';
+import { WITH_AGENT, dockerOfServer, injectServerSource, serverCard } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -65,8 +66,8 @@ export function fleetRows(
 		const source = `container:${c.name}`;
 		const memPct = share(s?.memoryBytes, s?.memoryLimitBytes);
 		const readings = (lines.find((l) => l.source === source && l.name === 'cpu')?.points ?? []).map((p) => p[0]);
-		const rx = valuesOf(lines, source, 'net_rx_rate').at(-1) ?? 0;
-		const tx = valuesOf(lines, source, 'net_tx_rate').at(-1) ?? 0;
+		const rx = valuesOf(lines, source, 'net_rx_rate').at(-1);
+		const tx = valuesOf(lines, source, 'net_tx_rate').at(-1);
 		// The image as D2.3's table writes it: without its registry path ("api:4b1c9e2a").
 		const [full = c.image, tag = ''] = c.image.split('@');
 		const image = full.split('/').pop() as string;
@@ -83,7 +84,8 @@ export function fleetRows(
 			mem: `${megabytes(s?.memoryBytes)} / ${megabytes(s?.memoryLimitBytes)} MB`,
 			memPct,
 			sub: `${image} · ${megabytes(s?.memoryBytes)} MB`,
-			net: `${perSecond(rx + tx)} MB/s`,
+			// No line read for it yet (or a server's, until its agent): no figure rather than a made-up 0.
+			net: rx === undefined || tx === undefined ? '—' : `${perSecond(rx + tx)} MB/s`,
 			restarts: c.restarts ?? 0,
 			beats: alertBeats(alerts, readings, now, (a) => a.subject === c.name, 30, 30 * 60_000),
 			up: c.state === 'running' ? upFor(c.startedAt ?? null, now) : c.state,
@@ -97,23 +99,34 @@ export function newest(lines: Series[], docker: DockerSnapshot | null | undefine
 	return last || Date.parse(docker?.at ?? '') || 0;
 }
 
-/** What the Server page and the Containers list read, every 5 seconds. */
+/**
+ * What the Server page and the Containers list read: this Mac's Docker and history every 5 seconds, or
+ * on a server's environment its containers through its observer every 15 (lines come with its agent).
+ */
 function injectServerReads(api: ConsoleApi) {
+	const { server, read: remote, machine } = injectServerSource();
+	const local = injectQuery(() => ({
+		queryKey: ['local-docker'],
+		queryFn: () => api.docker(),
+		refetchInterval: EVERY_MS,
+		enabled: server() === null,
+	}));
 	return {
-		docker: injectQuery(() => ({
-			queryKey: ['local-docker'],
-			queryFn: () => api.docker(),
-			refetchInterval: EVERY_MS,
-		})),
+		server,
+		remote,
+		machine,
+		docker: { data: computed(() => (server() === null ? local.data() : dockerOfServer(remote.data()))) },
 		lines: injectQuery(() => ({
 			queryKey: ['local-history-containers', 60],
 			queryFn: () => api.containersHistory(['cpu', 'mem', 'net_rx_rate', 'net_tx_rate'], 60, 60),
 			refetchInterval: EVERY_MS,
+			enabled: server() === null,
 		})),
 		alerts: injectQuery(() => ({
 			queryKey: ['local-alerts'],
 			queryFn: () => api.alerts(),
 			refetchInterval: EVERY_MS,
+			enabled: server() === null,
 		})),
 	};
 }
@@ -150,17 +163,19 @@ function injectServerReads(api: ConsoleApi) {
 						class="xlt"
 						style="margin: 0"
 					>
-						this Mac
+						{{ machine() }}
 					</h1>
 					<div class="xtags">
-						<span class="xtag c">this computer</span>
-						<span class="xtag c">{{ memoryGb() }} GB</span>
+						<span class="xtag c">{{ place() }}</span>
+						@if (onServer() === null) {
+							<span class="xtag c">{{ memoryGb() }} GB</span>
+						}
 						<span class="xtag">{{ running() }} running</span>
 					</div>
 					<div [class]="hot() ? 'xp hot' : 'xp'">
 						<div class="xh">
 							Memory
-							<small>stacked by container</small>
+							<small>{{ agentNote() || 'stacked by container' }}</small>
 						</div>
 						<rc-k-area
 							[series]="stack().series"
@@ -213,7 +228,7 @@ function injectServerReads(api: ConsoleApi) {
 						class="xtitle"
 						style="margin: 0"
 					>
-						this Mac
+						{{ machine() }}
 						<small
 							role="link"
 							tabindex="0"
@@ -229,7 +244,7 @@ function injectServerReads(api: ConsoleApi) {
 					}
 					<span class="xsp"></span>
 					<span class="xtags">
-						<span class="xtag c">this computer</span>
+						<span class="xtag c">{{ place() }}</span>
 						<span class="xtag c">{{ machineWords() }}</span>
 						@if (docker.data()?.version; as v) {
 							<span class="xtag c">Docker {{ v }}</span>
@@ -244,7 +259,7 @@ function injectServerReads(api: ConsoleApi) {
 					<div class="xp">
 						<div class="xh">
 							CPU
-							<small>per core now</small>
+							<small>{{ agentNote() || 'per core now' }}</small>
 						</div>
 						<rc-k-bars
 							[values]="cores.data()?.cores ?? []"
@@ -259,7 +274,7 @@ function injectServerReads(api: ConsoleApi) {
 					<div [class]="hot() ? 'xp hot' : 'xp'">
 						<div class="xh">
 							Memory
-							<small>by container</small>
+							<small>{{ agentNote() || 'by container' }}</small>
 						</div>
 						<rc-k-area
 							[series]="stack().series"
@@ -272,7 +287,7 @@ function injectServerReads(api: ConsoleApi) {
 					<div class="xp">
 						<div class="xh">
 							Network
-							<small>in · out MB/s</small>
+							<small>{{ agentNote() || 'in · out MB/s' }}</small>
 						</div>
 						<rc-k-area
 							[series]="network()"
@@ -296,7 +311,7 @@ function injectServerReads(api: ConsoleApi) {
 				</div>
 				<div class="xp">
 					<div class="xh">
-						Containers on this Mac
+						Containers on {{ machine() }}
 						<small>grouped by part, like a Compose stack</small>
 						<span class="xsp"></span>
 						<span
@@ -388,39 +403,52 @@ export class FleetServer {
 	protected readonly docker = this.reads.docker;
 	private readonly lines = this.reads.lines;
 	private readonly alerts = this.reads.alerts;
+	/** The environment runs on a server (its figures through its observer and DigitalOcean); else this Mac. */
+	protected readonly onServer = this.reads.server;
+	protected readonly machine = this.reads.machine;
+	/** Where a figure comes only with the server agent, the page says so. */
+	protected readonly agentNote = computed(() => (this.onServer() === null ? '' : WITH_AGENT));
 	private readonly mac = injectQuery(() => ({
 		queryKey: ['local-mac'],
 		queryFn: () => this.api.mac(),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 	private readonly macLines = injectQuery(() => ({
 		queryKey: ['local-history', 'mac', 'cpu,net_rx_rate,net_tx_rate', 60],
 		queryFn: () => this.api.history('mac', ['cpu', 'net_rx_rate', 'net_tx_rate'], 60),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 	protected readonly cores = injectQuery(() => ({
 		queryKey: ['local-cores'],
 		queryFn: () => this.api.cores(),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone(),
+		enabled: !this.vp.phone() && this.onServer() === null,
 	}));
 	private readonly diskRead = injectQuery(() => ({
 		queryKey: ['local-disk'],
 		queryFn: () => this.api.disk(),
 		refetchInterval: 30_000,
+		enabled: this.onServer() === null,
 	}));
 	/** The memory line's top: Docker's memory sits at nine tenths of the height, as D2.3 draws its limit. */
 	protected readonly memoryTop = 100 / 0.9;
 
-	private readonly card = computed(() => macCard(this.mac.data()));
+	private readonly card = computed(() =>
+		this.onServer() === null ? macCard(this.mac.data()) : serverCard(this.reads.remote.data()),
+	);
 	protected readonly hot = computed(() => this.card().ram >= 85);
 	/** Docker's memory: what the containers share. */
 	private readonly dockerMemory = computed(() => this.docker.data()?.memoryTotal ?? null);
 	protected readonly memoryGb = computed(() => gigabytes(this.mac.data()?.memory.total ?? 0));
 	protected readonly machineWords = computed(() => {
+		if (this.onServer() !== null) return `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
 		const m = this.mac.data();
 		return `${m?.cpus ?? '—'} cores · ${gigabytes(m?.memory.total ?? 0)} GB`;
 	});
+	/** The first tag: this computer, or the server's cloud. */
+	protected readonly place = computed(() => (this.onServer() === null ? 'this computer' : 'DigitalOcean'));
 	protected readonly load = computed(() => this.mac.data()?.load?.one.toFixed(2) ?? null);
 	protected readonly running = computed(
 		() => (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length,
@@ -445,7 +473,21 @@ export class FleetServer {
 		},
 	]);
 	protected readonly networkTop = computed(() => this.top(this.network().flatMap((s) => s.values)));
-	protected readonly disk = computed(() => diskParts(this.mac.data(), this.diskRead.data()));
+	/** What fills the disk on this Mac; on a server, its share used from DigitalOcean's monitoring. */
+	protected readonly disk = computed(() => {
+		if (this.onServer() === null) return diskParts(this.mac.data(), this.diskRead.data());
+		const used = this.card().disk;
+		return {
+			parts: [
+				{ label: 'Used', pct: used, tone: 'c' },
+				{ label: 'Free', pct: 100 - used, tone: 'm' },
+			],
+			centre: `${used}%`,
+			under: 'of its disk',
+			line: `${used}% of its disk used`,
+			used,
+		};
+	});
 	private readonly alertList = computed(() => [
 		...(this.alerts.data()?.firing ?? []),
 		...(this.alerts.data()?.recent ?? []),
@@ -497,7 +539,7 @@ export class FleetServer {
 					(click)="back.emit()"
 					(keydown.enter)="back.emit()"
 				>
-					‹ this Mac
+					‹ {{ reads.machine() }}
 				</span>
 				<h1
 					class="xlt"
@@ -550,17 +592,19 @@ export class FleetServer {
 							<br />
 							Logs
 						</span>
-						<span
-							role="button"
-							style="display: grid; place-items: center; background: linear-gradient(135deg, #6b4208, #8a2f3d); color: #ffd9a0; font: 600 10px var(--f-mono); text-align: center; cursor: pointer; white-space: nowrap; overflow: hidden"
-							[attr.tabindex]="open() === r.name ? 0 : -1"
-							(click)="restarting.set(r.name)"
-							(keydown.enter)="restarting.set(r.name)"
-						>
-							↻
-							<br />
-							Restart
-						</span>
+						@if (reads.server() === null) {
+							<span
+								role="button"
+								style="display: grid; place-items: center; background: linear-gradient(135deg, #6b4208, #8a2f3d); color: #ffd9a0; font: 600 10px var(--f-mono); text-align: center; cursor: pointer; white-space: nowrap; overflow: hidden"
+								[attr.tabindex]="open() === r.name ? 0 : -1"
+								(click)="restarting.set(r.name)"
+								(keydown.enter)="restarting.set(r.name)"
+							>
+								↻
+								<br />
+								Restart
+							</span>
+						}
 					</div>
 				}
 				<span
@@ -588,7 +632,7 @@ export class FleetContainers {
 	/** The row whose actions show, and the one whose restart is being asked. */
 	protected readonly open = signal<string | null>(null);
 	protected readonly restarting = signal<string | null>(null);
-	private readonly reads = injectServerReads(this.api);
+	protected readonly reads = injectServerReads(this.api);
 	private startX: number | null = null;
 	private swiped = false;
 

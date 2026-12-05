@@ -184,7 +184,12 @@ let navigate = vi.fn(async () => true);
 let params = new BehaviorSubject(convertToParamMap({}));
 
 /** Draws a Fleet component at phone or desktop size, at an address with these query parameters. */
-function draw<T>(type: Type<T>, phone: boolean, query: Record<string, string> = {}): ComponentFixture<T> {
+function draw<T>(
+	type: Type<T>,
+	phone: boolean,
+	query: Record<string, string> = {},
+	env = 'local',
+): ComponentFixture<T> {
 	vi.stubGlobal(
 		'matchMedia',
 		vi.fn(() => ({ matches: phone, addEventListener: () => undefined })),
@@ -209,6 +214,7 @@ function draw<T>(type: Type<T>, phone: boolean, query: Record<string, string> = 
 			},
 		],
 	});
+	TestBed.inject(ConsoleState).setEnvironment(env);
 	const fixture = TestBed.createComponent(type);
 	fixture.detectChanges();
 	return fixture;
@@ -703,5 +709,110 @@ describe('Run › Servers › Live map (D2.2, P2)', () => {
 		api.docker.mockResolvedValue({ ...docker(), containers: [], stats: [] });
 		const empty = draw(FleetMap, true);
 		await settle(empty, () => expect(el(empty).textContent).toContain('Tap a cell for its figures.'));
+	});
+});
+
+describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server")', () => {
+	const STAGING = { name: 'staging', label: 'Staging', cloudId: 'do-1' };
+	const state = {
+		environment: 'staging',
+		machine: { state: 'ok', message: '', cpuPercent: 31, memoryPercent: 87, diskPercent: 45 },
+		shop: { state: 'ok', message: '', queues: [] },
+		containers: {
+			state: 'ok',
+			message: '',
+			items: [
+				{
+					service: 'api',
+					name: 'saha-textile-api-1',
+					state: 'running',
+					health: 'healthy',
+					restarts: 0,
+					cpuPercent: 46,
+					memBytes: 400 * MIB,
+					memLimitBytes: 768 * MIB,
+				},
+				{
+					service: 'worker',
+					name: 'saha-textile-worker-1',
+					state: 'exited',
+					health: null,
+					restarts: 2,
+					cpuPercent: null,
+					memBytes: null,
+					memLimitBytes: null,
+				},
+			],
+		},
+		readAt: iso(0),
+	};
+	const server = () => {
+		envs = [STAGING as never];
+		const a = api as unknown as Record<string, unknown>;
+		a['serverState'] = vi.fn(async () => state);
+		a['serverLogs'] = vi.fn(async () => ({
+			service: 'api',
+			sinceMinutes: 60,
+			lines: [`${iso(0)} {"level":"warn","message":"slow"}`],
+		}));
+		a['links'] = vi.fn(async () => ({ links: [] }));
+	};
+	const said = (f: ComponentFixture<unknown>) => el(f).textContent?.replace(/\s+/g, ' ') ?? '';
+
+	it('draws Fleet Command, the server and its rows from its observer, and leaves this Mac alone', async () => {
+		server();
+		const f = draw(FleetScreen, false, {}, 'staging');
+		await settle(f, () => expect(texts(f, '.xhex text')).toEqual(['api-1', 'worker-1']));
+		expect(el(f).querySelector('.xtitle small')?.textContent).toContain('Staging server');
+		expect(texts(f, '.xrow.c5 .xk .d')[0]).toBe('comes with the server agent');
+		expect(el(f).querySelector('.xcard .sub')?.textContent).toContain('RAM 87% · disk 45% · CPU 31%');
+		expect(api.docker).not.toHaveBeenCalled();
+		expect(api.requests).not.toHaveBeenCalled();
+		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');
+		await settle(p, () => expect(el(p).querySelectorAll('.xtbl tbody tr').length).toBe(2));
+		expect(el(p).querySelector('.xtitle')?.textContent).toContain('Staging server');
+		expect(texts(p, '.xtop .xtag').slice(0, 2)).toEqual(['DigitalOcean', 'RAM 87% · CPU 31%']);
+		expect(el(p).querySelector('rc-k-donut svg')?.getAttribute('aria-label')).toBe('45% of its disk');
+		expect(said(p)).toContain('Containers on Staging server');
+		expect(texts(p, '.xtbl tbody tr td:nth-child(6)')).toEqual(['—', '—']);
+		expect(texts(p, '.xh small')).toContain('comes with the server agent');
+		expect(api.cores).not.toHaveBeenCalled();
+	});
+
+	it('opens a server’s container with its logs through the observer and no restart', async () => {
+		server();
+		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api-1' }, 'staging');
+		await settle(f, () =>
+			expect((api as unknown as Record<string, ReturnType<typeof vi.fn>>)['serverLogs']).toHaveBeenCalledWith(
+				'p1',
+				'r1',
+				'staging',
+				'api',
+			),
+		);
+		await settle(f, () => expect(el(f).querySelector('.xlog')?.textContent).toContain('slow'));
+		expect(el(f).querySelector('.xtitle small')?.textContent).toContain('‹ Staging server');
+		expect(said(f)).not.toContain('Restart · device check');
+		expect(said(f)).toContain('comes with the server agent');
+		expect(api.container).not.toHaveBeenCalled();
+		const gone = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-gone' }, 'staging');
+		await settle(gone, () => expect(texts(gone, '.xpill')[0]).toContain('UNKNOWN'));
+	});
+
+	it('draws the server’s map with its note, and the phone’s pages', async () => {
+		server();
+		const m = draw(FleetMap, false, {}, 'staging');
+		await settle(m, () => expect(texts(m, 'svg > text')[0]).toBe('APP · STAGING SERVER'));
+		expect(said(m)).toContain('Who calls whom on a server comes with the server agent.');
+		expect(api.links).not.toHaveBeenCalled();
+		const p1 = draw(FleetScreen, true, {}, 'staging');
+		await settle(p1, () => expect(texts(p1, '.xcard .nm')).toEqual(['Staging server']));
+		const p3 = draw(FleetScreen, true, { server: 'mac' }, 'staging');
+		await settle(p3, () => expect(texts(p3, '.xtag')).toEqual(['DigitalOcean', '1 running']));
+		expect(el(p3).querySelector('.xm.tm')?.textContent).toBe('45% of its disk used');
+		const p4 = draw(FleetScreen, true, { server: 'mac', list: 'containers' }, 'staging');
+		await settle(p4, () => expect(texts(p4, '.xcard .nm')).toEqual(['api-1']));
+		expect(el(p4).querySelector('.xback')?.textContent).toContain('Staging server');
+		expect(said(p4)).not.toContain('Restart');
 	});
 });

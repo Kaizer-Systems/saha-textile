@@ -6,6 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { type HexMode, hexCells, thin } from './fleet-figures';
 import { HEX_MODES } from './fleet-home';
 import { type MapMode, edgeNow, liveMap, megabytes, serviceName, share, tracedAs, valuesOf } from './fleet-pages';
+import { WITH_AGENT, dockerOfServer, injectServerSource } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -280,12 +281,16 @@ const MODES: [MapMode, string][] = [
 								}
 							}
 						</svg>
-						@if (!m.nodes.length) {
+						@if (!m.nodes.length || !local()) {
 							<div
 								class="xm tm"
 								style="padding: 0 8px 8px"
 							>
-								No container is running on this Mac, so nothing talks to anything yet.
+								{{
+									local()
+										? 'No container is running on this Mac, so nothing talks to anything yet.'
+										: 'Who calls whom on a server ' + withAgent + '.'
+								}}
 							</div>
 						}
 					</div>
@@ -341,6 +346,7 @@ export class FleetMap {
 	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
 	protected readonly modes = MODES;
+	protected readonly withAgent = WITH_AGENT;
 	protected readonly mode = signal<MapMode>('traffic');
 	protected readonly hexModes = HEX_MODES;
 	protected readonly hexMode = signal<HexMode>('cpu');
@@ -348,22 +354,33 @@ export class FleetMap {
 	protected readonly selected = signal<string | null>(null);
 	protected readonly tapped = signal<number | null>(null);
 
-	private readonly docker = injectQuery(() => ({
+	/** The environment runs on a server: its containers through its observer; connections come with its agent. */
+	private readonly source = injectServerSource();
+	protected readonly onServer = this.source.server;
+	private readonly local = computed(() => this.onServer() === null);
+	private readonly remote = this.source.read;
+	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
 		refetchInterval: EVERY_MS,
+		enabled: this.local(),
 	}));
+	private readonly docker = {
+		data: computed(() => (this.local() ? this.localDocker.data() : dockerOfServer(this.remote.data()))),
+	};
+	/** The machine the boxes sit on: this Mac, or the environment's server. */
+	protected readonly machine = this.source.machine;
 	private readonly links = injectQuery(() => ({
 		queryKey: ['local-links'],
 		queryFn: () => this.api.links(),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone(),
+		enabled: !this.vp.phone() && this.local(),
 	}));
 	private readonly requests = injectQuery(() => ({
 		queryKey: ['local-requests', 5],
 		queryFn: () => this.api.requests(5),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone(),
+		enabled: !this.vp.phone() && this.local(),
 	}));
 	/** The traces' time per call, only while Latency is shown; tracing that is off says so and draws none. */
 	private readonly traces = injectQuery(() => ({
@@ -371,13 +388,13 @@ export class FleetMap {
 		queryFn: () => this.api.traces('slowest'),
 		refetchInterval: 30_000,
 		retry: false,
-		enabled: !this.vp.phone() && this.mode() === 'latency',
+		enabled: !this.vp.phone() && this.mode() === 'latency' && this.local(),
 	}));
 	private readonly cpuLine = injectQuery(() => ({
 		queryKey: ['local-history', `container:${this.chosen()}`, 'cpu', 60],
 		queryFn: () => this.api.history(`container:${this.chosen()}`, ['cpu'], 60),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone() && !!this.chosen(),
+		enabled: !this.vp.phone() && !!this.chosen() && this.local(),
 	}));
 
 	private readonly traced = computed(() => {
@@ -386,7 +403,14 @@ export class FleetMap {
 	});
 	private readonly edge = computed(() => edgeNow(this.requests.data()?.series));
 	protected readonly map = computed(() =>
-		liveMap(this.docker.data(), this.links.data()?.links ?? [], this.mode(), this.edge(), this.traced()),
+		liveMap(
+			this.docker.data(),
+			this.links.data()?.links ?? [],
+			this.mode(),
+			this.edge(),
+			this.traced(),
+			this.machine().toUpperCase(),
+		),
 	);
 	/** The box shown at the right: the one clicked, else the API (or the first box). */
 	protected readonly chosen = computed(() => {
@@ -457,7 +481,7 @@ export class FleetMap {
 		this.docker.data()
 			? [
 					{
-						name: 'this Mac',
+						name: this.machine(),
 						cells: this.cells().map((c) => ({ label: c.label, value: c.value, title: c.title })),
 					},
 				]

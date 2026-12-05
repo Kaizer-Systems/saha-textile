@@ -494,18 +494,10 @@ const TITLE_VERB =
 						}
 					}
 					@case ('fleet') {
-						@if (envOnServer()) {
-							<rc-server-state />
-						} @else {
-							<rc-fleet-screen />
-						}
+						<rc-fleet-screen />
 					}
 					@case ('livemap') {
-						@if (envOnServer()) {
-							<rc-server-state />
-						} @else {
-							<rc-fleet-map />
-						}
+						<rc-fleet-map />
 					}
 					@case ('server') {
 						@if (envOnServer()) {
@@ -712,10 +704,7 @@ export class ScreenPage {
 			null,
 	);
 	/** A Fleet page on this computer's environment: it draws its own title row (D2 `.xtop`, D3 `.xlt`). */
-	protected readonly ownTop = computed(
-		() =>
-			!!this.info() && drawsOwnTop(this.screen(), this.ctx.repo()?.environments, this.consoleState.environment()),
-	);
+	protected readonly ownTop = computed(() => !!this.info() && drawsOwnTop(this.screen()));
 	/** The open Live deploy tab is an environment that runs on a server. */
 	protected readonly deployOnServer = computed(
 		() => (this.ctx.repo()?.environments.find((e) => e.name === this.tabKey())?.cloudId ?? null) !== null,

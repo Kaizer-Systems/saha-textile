@@ -132,19 +132,14 @@ describe('the D2 Server picture’s drawings', () => {
 });
 
 describe('which screens draw their own title row', () => {
-	it('is the Fleet pages, on an environment on this computer only', async () => {
+	it('is the Fleet pages, on every environment', async () => {
 		const { drawsOwnTop } = await import('./env');
-		const envs = [
-			{ name: 'local', cloudId: null },
-			{ name: 'production', cloudId: 'do-1' },
-		];
-		expect(drawsOwnTop('fleet', envs, 'local')).toBe(true);
-		expect(drawsOwnTop('livemap', envs, 'local')).toBe(true);
-		expect(drawsOwnTop('fleet', envs, 'production')).toBe(false);
-		expect(drawsOwnTop('services', envs, 'local')).toBe(false);
-		expect(drawsOwnTop('fleet', undefined, 'local')).toBe(true);
-		// Live logs and Alerts read a server too: their own title row everywhere.
-		expect(drawsOwnTop('tail', envs, 'production')).toBe(true);
-		expect(drawsOwnTop('alerts', envs, 'production')).toBe(true);
+		expect(['fleet', 'livemap', 'tail', 'alerts', 'services'].map(drawsOwnTop)).toEqual([
+			true,
+			true,
+			true,
+			true,
+			false,
+		]);
 	});
 });

@@ -314,11 +314,7 @@ export class Shell {
 		return ['overview', 'ship', 'watch', 'run'].includes(on) ? on : 'more';
 	});
 	/** A Fleet page on the phone has no app bar: its own back link and large title lead (D3 pictures). */
-	protected readonly ownTop = computed(
-		() =>
-			this.ctx.level() === 'repository' &&
-			drawsOwnTop(this.ctx.page(), this.ctx.repo()?.environments, this.state.environment()),
-	);
+	protected readonly ownTop = computed(() => this.ctx.level() === 'repository' && drawsOwnTop(this.ctx.page()));
 	/** "‹ Ship" over a screen opens its group's list; the Home screen has the project picker instead. */
 	protected readonly back = computed(() => {
 		const level = this.ctx.level();

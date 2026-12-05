@@ -19,6 +19,7 @@ import {
 	requestFigures,
 	thin,
 } from './fleet-figures';
+import { WITH_AGENT, dockerOfServer, injectServerSource, serverCard } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -124,7 +125,7 @@ export const HEX_MODES: [HexMode, string][] = [
 							label="RAM"
 						/>
 						<div>
-							<div class="nm">this Mac</div>
+							<div class="nm">{{ machine() }}</div>
 							<div [class]="hot() ? 'sub ta' : 'sub'">{{ phoneSub() }}</div>
 						</div>
 						<span [class]="hot() ? 'xdot a' : 'xdot'"></span>
@@ -198,7 +199,7 @@ export const HEX_MODES: [HexMode, string][] = [
 					<div class="xp">
 						<div class="xh">
 							Container map
-							<small>every container on this Mac · colour = load</small>
+							<small>every container on {{ machine() }} · colour = load</small>
 							<span class="xsp"></span>
 							<span class="xseg js">
 								@for (m of modes; track m[0]) {
@@ -242,7 +243,7 @@ export const HEX_MODES: [HexMode, string][] = [
 							role="link"
 							tabindex="0"
 							style="cursor: pointer"
-							[attr.aria-label]="'Open this Mac'"
+							[attr.aria-label]="'Open ' + machine()"
 							[class]="hot() ? 'xcard hot' : 'xcard'"
 							(click)="server.emit()"
 							(keydown.enter)="server.emit()"
@@ -254,7 +255,7 @@ export const HEX_MODES: [HexMode, string][] = [
 							/>
 							<div>
 								<div class="nm">
-									this Mac
+									{{ machine() }}
 									<span [class]="hot() ? 'xdot a' : 'xdot'"></span>
 								</div>
 								<div [class]="hot() ? 'sub ta' : 'sub'">{{ card().sub }}</div>
@@ -278,7 +279,7 @@ export const HEX_MODES: [HexMode, string][] = [
 					<div class="xp">
 						<div class="xh">
 							CPU
-							<small>% · this Mac, {{ rangeWords() }}</small>
+							<small>% · {{ machine() }}, {{ rangeWords() }}</small>
 						</div>
 						<rc-k-area
 							[series]="[{ colour: colour('c'), values: cpu() }]"
@@ -330,56 +331,82 @@ export class FleetHome {
 	// A range that is not one of the chips (a value set from outside the page) reads the last hour.
 	private readonly span = computed(() => RANGES.find((r) => r.key === this.range()) ?? RANGES[1]);
 	protected readonly rangeWords = computed(() => `the last ${this.span().span}`);
-
+	/** The environment runs on a server: its containers come through its observer, its machine from DigitalOcean. */
+	private readonly source = injectServerSource();
+	protected readonly onServer = this.source.server;
+	private readonly serverRead = this.source.read;
 	private readonly requests = injectQuery(() => ({
 		queryKey: ['local-requests', this.span().minutes],
 		queryFn: () => this.api.requests(this.span().minutes),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
-	private readonly docker = injectQuery(() => ({
+	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 	private readonly mac = injectQuery(() => ({
 		queryKey: ['local-mac'],
 		queryFn: () => this.api.mac(),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
+	/** The containers: this Mac's Docker, or the server's through its observer, in one shape. */
+	private readonly docker = {
+		data: computed(() =>
+			this.onServer() === null ? this.localDocker.data() : dockerOfServer(this.serverRead.data()),
+		),
+	};
 	private readonly alerts = injectQuery(() => ({
 		queryKey: ['local-alerts'],
 		queryFn: () => this.api.alerts(),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 	private readonly jobs = injectQuery(() => ({
 		queryKey: ['local-jobs'],
 		queryFn: () => this.api.jobs(),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 	private readonly history = injectQuery(() => ({
 		queryKey: ['local-history', 'mac', 'cpu', this.span().minutes],
 		queryFn: () => this.api.history('mac', ['cpu'], this.span().minutes),
 		refetchInterval: EVERY_MS,
+		enabled: this.onServer() === null,
 	}));
 
+	protected readonly machine = this.source.machine;
 	/** "Saha Textile · Local · this Mac" under the title (D2.1's "Saha Textile · production · blr1"). */
 	protected readonly where = computed(() => {
 		const env = this.ctx.environments().find((e) => e.name === this.state.environment());
-		return [this.ctx.project()?.name, env?.label, 'this Mac'].filter(Boolean).join(' · ');
+		return [this.ctx.project()?.name, env?.label, this.machine()].filter(Boolean).join(' · ');
 	});
 	protected readonly envs = computed(() => this.ctx.environments());
-	protected readonly figures = computed<FleetFigure[]>(() => [
-		...requestFigures(this.requests.data(), this.span().span),
-		containerFigure(this.docker.data()),
-		alertFigure(this.alerts.data()?.firing ?? []),
-	]);
+	protected readonly figures = computed<FleetFigure[]>(() => {
+		const figures = [
+			...requestFigures(this.requests.data(), this.span().span),
+			containerFigure(this.docker.data()),
+			alertFigure(this.alerts.data()?.firing ?? []),
+		];
+		// On a server, requests, p95, errors and its alerts come with its agent (brief D1).
+		return this.onServer() === null
+			? figures
+			: figures.map((f, i) =>
+					i === 3 ? f : { ...f, value: '—', unit: '', sub: WITH_AGENT, tone: 'm', subTone: 'm' },
+				);
+	});
 	/** The phone's three small figures (P1): requests a second, p95 and errors. */
 	protected readonly phoneFigures = computed(() =>
 		this.figures()
 			.slice(0, 3)
 			.map((f, i) => [['req/s', 'p95 ms', 'errors'][i], `${f.value}${i === 2 && f.unit ? f.unit : ''}`, f.tone]),
 	);
-	protected readonly card = computed(() => macCard(this.mac.data()));
+	protected readonly card = computed(() =>
+		this.onServer() === null ? macCard(this.mac.data()) : serverCard(this.serverRead.data()),
+	);
 	protected readonly hot = computed(() => this.card().ram >= 85);
 	/** P1's card words: how many containers run here, and the CPU. */
 	protected readonly phoneSub = computed(() => {
@@ -419,7 +446,7 @@ export class FleetHome {
 		return d
 			? [
 					{
-						name: 'this Mac',
+						name: this.machine(),
 						cells: hexCells(d, this.mode()).map((c) => ({
 							label: c.label,
 							value: c.value,

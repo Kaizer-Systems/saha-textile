@@ -153,7 +153,7 @@ The lock is one for the whole company's month, so the grid also returns `lockBlo
 days nobody answered, the days still to come with no answer, the changes waiting and the incomplete days, exactly what
 `POST /admin/attendance/lock/:month` refuses on (a location outside the user's charge is counted without its name).
 **Lock the month** is offered only when every location is clear; otherwise the page names the other locations still
-holding it, each with a link to its month, and says when the month can be locked. A refusal shows its own words once.
+holding it, in the stores list's order (by name), each with a link to its month, and says when the month can be locked. A refusal shows its own words once.
 
 Apply leave for someone and My attendance's Ask for leave open the leave forms (see Leave forms below).
 
@@ -207,8 +207,9 @@ season for a year). It opens at the toolbar's month and moves it.
 - **Day:** a timeline 09:00–21:00 (wider for longer shifts): each shift a bar, the mark in a tick, the time worked so
   far, the minutes late after the grace striped, the red line now; not marked rows first in light red.
 - **Quarter** and **Year** (the financial year): small months, a dot per day by the share who came in, or (Year) by
-  the share on leave; holidays, closures, weekly offs, today and days to come; each month's payroll run under it in the
-  quarter. A dot or a small month opens the month.
+  the share on leave; holidays, closures, weekly offs, today and days to come; under each month's name its own festival
+  season, whichever season is picked; each month's payroll run under it in the quarter. A dot or a small month opens the
+  month.
 - **Custom:** the month's look over any range picked.
 
 `GET /admin/attendance/calendars/org?from&to&locationIds&department` returns each day counted across the stores picked
@@ -227,7 +228,9 @@ which opens the leave panel filled in; Ask for a change opens the attendance pag
 is what may still be asked: the year's balance less what already waits, so Taken, Waiting and Left add up to the year's
 leave, as the leave forms show it. On a phone My calendar is
 compact; a day opens a sheet with its status, what waits (and who answers it), and the buttons to ask for a change to a
-past day, withdraw what waits, or ask for leave on that day.
+past day, withdraw what waits, or ask for leave on that day. In dark mode the day's panel, this sheet and the leave
+panel take the admin's dark card colours, with the people still to answer in a dark amber. On My attendance, My days
+opens its list of the month's days under the two cards, above the calendar.
 
 `GET /admin/attendance/calendars/person/:employeeId?from&to` (in the user's charge) and `GET /admin/attendance/me/calendar`
 return the person, their days, their location's calendar, the past days with no answer, the locked months, their leave,

@@ -94,7 +94,9 @@ function askParams(a: Ask, name: (id: string) => string): WorklistRow['params'] 
 		last: a.last.day,
 		// L A: a whole day counts 1, a half 0.5, each as it was asked.
 		days: a.days.reduce((sum, d) => sum + ((d.pending as Ask['pending']).status === 'half' ? 0.5 : 1), 0),
-		from: a.first.status,
+		// A day nobody marked has no status of its own yet (its record only holds the request): it reads "Not marked".
+		// (Marked or set, as attendance-days' isSet reads it; imported here it would load the two files in a circle.)
+		from: a.first.inAt || a.first.markedBy || a.first.changedBy ? a.first.status : 'unmarked',
 		to: a.pending.status,
 		leave: a.pending.leaveKey ?? '',
 	};

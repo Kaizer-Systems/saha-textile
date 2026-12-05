@@ -218,7 +218,7 @@ describe('asked by me (N1)', () => {
 			kind: 'leave_asked',
 			area: 'attendance',
 			askedBy: 'adm_rina',
-			params: { name: 'Rina Das', day: '2026-11-30', from: 'absent', to: 'leave', leave: 'CL' },
+			params: { name: 'Rina Das', day: '2026-11-30', from: 'unmarked', to: 'leave', leave: 'CL' },
 			open: { path: ['/payroll/attendance'], query: { month: '2026-11', locationId: 'loc_gariahat' } },
 		});
 		expect(of('attendance_change:rina_2026-11-18')?.params).toMatchObject({ to: 'present', leave: '' });

@@ -703,7 +703,8 @@ describe('the organisation calendar (K A)', () => {
 			['October 2026', 'November 2026', 'December 2026'],
 		]);
 		expect(c.quarter().map((m) => m.foot?.badge.text)).toEqual(['cal_run_paid', 'cal_run_posted', 'cal_run_none']);
-		expect(c.quarter()[0]?.season?.id).toBe('puja');
+		// Each month names its own season, whichever is picked (P05: Puja picked, November and December weddings).
+		expect(c.quarter().map((m) => m.season?.id)).toEqual(['puja', 'wed', 'wed']);
 		expect(all('.cal-mini').length).toBe(3);
 		expect(c.rateLegend().map((r) => r.label)).toEqual(['cal_group_came_in', 'cal_group_days']);
 		(all('.cal-dot').find((d) => d.textContent?.trim() === '5') as HTMLElement).click();

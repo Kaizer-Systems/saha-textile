@@ -826,9 +826,10 @@ describe('a month still running, and what holds the lock (payfix T A, bugs 2 and
 			waiting: 0,
 			incomplete: 1,
 		});
+		// In the stores list's order (the repository lists them by name).
 		expect(grid.lockBlockers.map((b) => [b.locationId, b.name])).toEqual([
-			['loc_far', 'Far store'],
 			['loc_gariahat', 'Gariahat store'],
+			['loc_far', 'Far store'],
 		]);
 	});
 
@@ -837,8 +838,8 @@ describe('a month still running, and what holds the lock (payfix T A, bugs 2 and
 		await service.change(manager, 'amit', '2026-11-04', present);
 		const grid = await service.grid(manager, '2026-11', 'loc_gariahat', at('12:00'));
 		expect(grid.lockBlockers.map((b) => [b.locationId, b.name, b.waiting])).toEqual([
-			['loc_far', '', 0],
 			['loc_gariahat', 'Gariahat store', 1],
+			['loc_far', '', 0],
 		]);
 		const locked = build({ month: NOV() });
 		expect((await locked.service.grid(manager, '2026-11', 'loc_gariahat', at('12:00'))).lockBlockers).toEqual([]);
@@ -852,6 +853,8 @@ describe('a month still running, and what holds the lock (payfix T A, bugs 2 and
 				'loc_lost',
 				new Date('2026-12-05T06:00:00Z'),
 			);
+			// A location the stores list no longer has comes after the listed ones.
+			expect(lost.lockBlockers.at(-1)?.locationId).toBe('loc_lost');
 			expect(lost.lockBlockers.find((b) => b.locationId === 'loc_lost')).toMatchObject({
 				name: 'loc_lost',
 				unmarked: 1,

@@ -127,12 +127,7 @@ other on a phone; the month's days full width below. -->
 			</div>
 		</div>
 	</div>
-	<!-- K A (section 14, P09): My calendar: the month with its colour codes; a day opens to ask for a change or leave. -->
-	<app-person-calendar
-		[ownNav]="true"
-		[(anchor)]="calendarDay"
-		(applyLeave)="openAsk($event)"
-	/>
+	<!-- My days opens under the cards, where E06 and E-L12 draw it; the calendar follows. -->
 	@if (showDays()) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="theme-table no-footer table-fit table">
@@ -171,7 +166,14 @@ other on a phone; the month's days full width below. -->
 			</tbody>
 		</table>
 	</div>
-	} } @else if (problem()) {
+	}
+	<!-- K A (section 14, P09): My calendar: the month with its colour codes; a day opens to ask for a change or leave. -->
+	<app-person-calendar
+		[ownNav]="true"
+		[(anchor)]="calendarDay"
+		(applyLeave)="openAsk($event)"
+	/>
+	} @else if (problem()) {
 	<p
 		class="text-muted mb-0"
 		id="att_problem"

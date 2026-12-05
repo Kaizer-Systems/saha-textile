@@ -11830,6 +11830,7 @@
 	"att_status_weekly_off": "সাপ্তাহিক ছুটি",
 	"att_status_holiday": "ছুটির দিন",
 	"att_status_incomplete": "অসম্পূর্ণ",
+	"att_status_unmarked": "মার্ক করা হয়নি",
 	"att_mark_in": "ঢোকার সময় দিন",
 	"att_mark_out": "বেরোনোর সময় দিন",
 	"att_this_month": "এই মাসে",

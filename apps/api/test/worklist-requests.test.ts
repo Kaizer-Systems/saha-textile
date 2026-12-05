@@ -29,7 +29,12 @@ const WAITING = [
 	day('rina', '2026-12-19', {}),
 	day('rina', '2026-12-18', {}),
 	day('rina', '2026-12-09', { status: 'half', askedAt: '2026-12-02T06:00:00.000Z' }),
-	day('moumita', '2026-11-19', { status: 'present', leaveKey: null, askedBy: 'adm_manager' }),
+	// Moumita's 19th was marked in (incomplete); her 20th nobody marked.
+	{
+		...(day('moumita', '2026-11-19', { status: 'present', leaveKey: null, askedBy: 'adm_manager' }) as object),
+		status: 'incomplete',
+		inAt: '2026-11-19T04:58:00.000Z',
+	} as never,
 	day('moumita', '2026-11-20', { status: 'present', leaveKey: null, askedBy: 'adm_manager' }),
 ];
 
@@ -115,9 +120,11 @@ describe('leave asked over several days (payfix bug 7)', () => {
 			['adm_rina', 'Rina Das'],
 		]);
 		expect(rows.find((r) => r.kind === 'attendance_change')).toMatchObject({
-			params: { name: 'Moumita Ghosh', day: '2026-11-19', days: 1, from: 'absent', to: 'present' },
+			params: { name: 'Moumita Ghosh', day: '2026-11-19', days: 1, from: 'incomplete', to: 'present' },
 			askedByName: 'subhajit@example.test',
 		});
+		// A day nobody marked has no status of its own: it reads "Not marked" (FC-ATTENDANCE).
+		expect(rows.find((r) => r.id === 'attendance_change:moumita_2026-11-20')?.params['from']).toBe('unmarked');
 		// Each asker is looked up once.
 		expect(admins.findById).toHaveBeenCalledTimes(2);
 	});

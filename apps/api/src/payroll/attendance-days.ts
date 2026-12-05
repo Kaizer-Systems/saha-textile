@@ -812,7 +812,12 @@ export class AttendanceDaysService {
 			if (d.pending) of(d.locationId).waiting += 1;
 			else if (isSet(d) && d.status === 'incomplete') of(d.locationId).incomplete += 1;
 		}
-		return [...by.values()].sort((a, b) => a.locationId.localeCompare(b.locationId));
+		// In the stores list's order (by name, as every store list shows them); a location no longer listed comes last.
+		const place = (id: string) => {
+			const at = locations.findIndex((l) => l.id === id);
+			return at < 0 ? locations.length : at;
+		};
+		return [...by.values()].sort((a, b) => place(a.locationId) - place(b.locationId));
 	}
 
 	/**

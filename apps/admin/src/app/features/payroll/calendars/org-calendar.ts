@@ -647,8 +647,9 @@ export class OrgCalendar {
 		];
 	});
 
+	/** Under a small month's name, the month's own season, whichever is picked (P05, P06). */
 	private seasonLine(month: string): Season | null {
-		return this.bands().find((s) => s.to >= firstOf(month) && s.from <= lastOf(month)) ?? null;
+		return this.seasons().find((s) => s.to >= firstOf(month) && s.from <= lastOf(month)) ?? null;
 	}
 
 	private dots(month: string) {

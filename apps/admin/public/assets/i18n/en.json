@@ -11830,6 +11830,7 @@
 	"att_status_weekly_off": "Weekly off",
 	"att_status_holiday": "Holiday",
 	"att_status_incomplete": "Incomplete",
+	"att_status_unmarked": "Not marked",
 	"att_mark_in": "Mark in",
 	"att_mark_out": "Mark out",
 	"att_this_month": "This month",

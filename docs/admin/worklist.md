@@ -4,7 +4,7 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
@@ -32,7 +32,7 @@ Filters:
 - **All** and one tab per area with its count: **Attendance and leave**, **Payroll**, **Stock**, **Purchases and cash**, **Pages and content**, **Access** and **Setup to finish**.
 - **Approve**, **Fix** and **Check**, the three things a row can need.
 
-The table shows **Needs** (a coloured pill), **From** (the area), **What**, **Asked by** (the person's name) and **Since**, newest first; its columns size to what they hold and the table scrolls sideways on a narrow screen. Dates in **What** read in words ("Thu, 19 Nov 2026", "18–19 Dec 2026") and a change to a day names both statuses. A leave asked over several days is one row, with its first and last day and how many days; a half day says so. Each row's actions are icons in one row, each named on hover: **Open** (an eye), which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once, for every day a leave request asked for. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
+The table shows **Needs** (a coloured pill), **From** (the area), **What**, **Asked by** (the person's name) and **Since**, newest first; its columns size to what they hold and the table scrolls sideways on a narrow screen. Dates in **What** read in words ("Thu, 19 Nov 2026", "18–19 Dec 2026") and a change to a day names both statuses (a day nobody marked reads "Not marked", as in "Not marked → Present"). A leave asked over several days is one row, with its first and last day and how many days; a half day says so. Each row's actions are icons in one row, each named on hover: **Open** (an eye), which lands on the item's own page with the right month, location or record already chosen, and, on a yes-or-no row, a tick (**Approve**) and a cross (**Turn down**). The tick answers at once, for every day a leave request asked for. The cross asks **Why (the asker sees it)** and passes the reason to the asker. The first person to act closes a row for everyone. The Export menu downloads the rows on screen.
 
 When nothing waits, the page reads **Nothing waits on you.**
 

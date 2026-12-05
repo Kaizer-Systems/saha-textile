@@ -589,15 +589,33 @@ body.dark-only .cal-types .btn-check:checked + .btn {
 body.dark-only .badge.cal-pick {
 	color: #ffd9a8 !important;
 }
-body.dark-only .cal-leave-panel {
+/* The day's panel (P04) and the day's sheet (P09b) take the same dark look as the leave panel. */
+body.dark-only .cal-leave-panel,
+body.dark-only .cal-roster,
+body.dark-only .cal-sheet {
 	--bs-offcanvas-bg: #1c2128;
 	--bs-offcanvas-color: #dee2e6;
 	--bs-offcanvas-border-color: #1d3436;
 }
-body.dark-only .cal-leave-panel .list-group {
+body.dark-only .cal-leave-panel .list-group,
+body.dark-only .cal-roster .list-group {
 	--bs-list-group-bg: transparent;
 	--bs-list-group-color: inherit;
+	--bs-list-group-border-color: rgba(255, 255, 255, 0.3);
 }
-body.dark-only .cal-leave-panel .btn-close {
+/* The day's people still to answer: the dark amber the calendar's not-marked days use. */
+body.dark-only .cal-roster .list-group-item-warning {
+	color: inherit;
+	background-color: rgba(255, 193, 7, 0.12);
+	border-color: rgba(255, 193, 7, 0.35);
+}
+body.dark-only .cal-leave-panel .offcanvas-header,
+body.dark-only .cal-roster .offcanvas-header,
+body.dark-only .cal-sheet .offcanvas-header {
+	border-color: #1d3436 !important;
+}
+body.dark-only .cal-leave-panel .btn-close,
+body.dark-only .cal-roster .btn-close,
+body.dark-only .cal-sheet .btn-close {
 	filter: invert(1) grayscale(100%) brightness(200%);
 }

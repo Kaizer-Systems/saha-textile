@@ -140,7 +140,7 @@ describe('the worklist (WL1, WL2)', () => {
 		]);
 		expect(rows.find((r) => r.id === 'attendance_change:amit_2026-11-07')).toMatchObject({
 			id: 'attendance_change:amit_2026-11-07',
-			params: { name: 'amit', day: '2026-11-07', from: 'absent', to: 'present', leave: '' },
+			params: { name: 'amit', day: '2026-11-07', from: 'unmarked', to: 'present', leave: '' },
 			open: { path: ['/payroll/attendance'], query: { month: '2026-11', employeeId: 'amit', day: '2026-11-07' } },
 		});
 		expect(rows.find((r) => r.kind === 'payslip_blocking')?.open.path).toEqual([

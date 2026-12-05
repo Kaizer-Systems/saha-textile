@@ -22,9 +22,9 @@ import { loadConfig } from './config/app-config';
 import { LanguageStore } from './languages/language-store';
 
 /**
- * BROWSER-TEST DATABASE ONLY: gives `saha_textile_e2e` (or the database `E2E_DATABASE` names, which
- * must end in `_e2e`, as the stack's own rule) three live blog posts, so Home's blog section and the
- * blog pages have posts to show.
+ * BROWSER-TEST DATABASE ONLY: gives the stack's test database (`saha_textile_e2e`, or the one
+ * `E2E_DATABASE` names; a name that doesn't end in `_e2e` is refused) three live blog posts, so
+ * Home's blog section and the blog pages have posts to show.
  *
  *   pnpm --filter @saha-textile/api seed:e2e-blog
  *
@@ -35,8 +35,8 @@ import { LanguageStore } from './languages/language-store';
  * Run by `pnpm e2e:stack` after the demo catalogue. Excluded from `nest build`.
  */
 
-const DATABASE = process.env['E2E_DATABASE'] ?? 'saha_textile_e2e';
-if (!DATABASE.endsWith('_e2e')) throw new Error(`E2E_DATABASE must end in _e2e: ${DATABASE}`);
+/** The database the stack points the API at (its MONGODB_DB_NAME), which must be a test one. */
+const DATABASE = process.env['MONGODB_DB_NAME'] ?? '';
 const THEMES = resolve(__dirname, '../../storefront/public/assets/images/data/themes');
 /** The blog role's widths (core seeded-roles), no wider than the picture. */
 const BLOG_WIDTHS = [480, 800, 1200, 1600, 2400];
@@ -117,7 +117,7 @@ const POSTS: Post[] = [
 
 const CATEGORY = { slug: 'saree-guides', name: { en: 'Saree guides', bn: 'শাড়ির গাইড' } };
 
-if (process.env['MONGODB_DB_NAME'] !== DATABASE) throw new Error(`Refused: this seeds ${DATABASE} only.`);
+if (!DATABASE.endsWith('_e2e')) throw new Error(`Refused: this seeds a test database (…_e2e) only, not "${DATABASE}".`);
 const mongoHost = (process.env['MONGODB_HOST'] || '127.0.0.1').toLowerCase();
 if (!['127.0.0.1', 'localhost', '::1', '0.0.0.0'].includes(mongoHost))
 	throw new Error(`Refused: MONGODB_HOST=${mongoHost} is not a loopback host.`);

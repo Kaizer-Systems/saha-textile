@@ -20,6 +20,18 @@ const FETCH_TIMEOUT_MS = 10_000;
  * path counts: no dot or percent sign, so no path that could lead elsewhere takes an agent's token.
  */
 const AGENT_PATH = /^\/api\/agent\/[A-Za-z0-9_/-]*$/;
+/** This computer's own names for itself (and Docker's name for the Mac, as a local agent container calls it). */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'host.docker.internal']);
+
+/**
+ * A request from the Mac itself, to a console on the Mac that the tunnel also reaches (`pnpm console:tunnel`): its
+ * Host is one of the Mac's own names and it carries no Cloudflare header. Whatever comes through the tunnel carries
+ * the public name and Cloudflare's own headers (cf-ray, cf-connecting-ip …), which no caller can take off.
+ */
+export function fromThisComputer(headers: IncomingHttpHeaders): boolean {
+	const host = typeof headers.host === 'string' ? headers.host.replace(/:\d+$/, '').toLowerCase() : '';
+	return LOCAL_HOSTS.has(host) && !Object.keys(headers).some((name) => name.toLowerCase().startsWith('cf-'));
+}
 
 const headerSchema = z.object({ alg: z.literal('RS256'), kid: z.string().min(1) });
 const claimsSchema = z.object({
@@ -63,6 +75,10 @@ function partJson(part: string): unknown {
  * never reaches Fastify, so that code asks `allows()`, the same check. The console's own session check (SessionGuard)
  * still runs after the hook.
  * The token is never logged or kept.
+ *
+ * On the Mac the check is on only while the Cloudflare tunnel reaches it (Access settings written by `pnpm
+ * console:tunnel start`): then a request from the Mac itself (fromThisComputer) goes on as before, and every other
+ * one needs its Access token. On a server nothing is exempt.
  */
 @Injectable()
 export class AccessCheck {
@@ -126,7 +142,7 @@ export class AccessCheck {
 	/** The one check behind the hook and `allows()`. */
 	private async judge(url: string, headers: IncomingHttpHeaders): Promise<'ok' | 'reader' | 'missing' | 'invalid'> {
 		const access = this.settings.access;
-		if (access === null) return 'ok';
+		if (access === null || (this.settings.mode === 'mac' && fromThisComputer(headers))) return 'ok';
 		const token = headers[ACCESS_HEADER];
 		if (typeof token !== 'string' || token === '') return 'missing';
 		const claims = await this.verify(token, url.split('?')[0] as string, access);

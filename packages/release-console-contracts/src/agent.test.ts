@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	AGENT_BACKLOG_MS,
+	AGENT_BACKLOG_SLACK_MS,
 	agentConsoleMessageSchema,
 	agentEnvelopeSchema,
 	agentFrameSchema,
@@ -58,6 +60,14 @@ describe('the server agent’s shapes (brief D1)', () => {
 		expect(agentFrameSchema.safeParse({ ...frame, v: 2 }).success).toBe(false);
 		expect(agentNameSchema.safeParse('../etc').success).toBe(false);
 		expect(agentNameSchema.safeParse('Prod').success).toBe(false);
+	});
+
+	it('reads a backlog frame, marked inside the frame, and nothing but true as the mark', () => {
+		expect(agentFrameSchema.parse({ ...frame, backlog: true }).backlog).toBe(true);
+		expect(agentFrameSchema.parse(frame).backlog).toBeUndefined();
+		expect(agentFrameSchema.safeParse({ ...frame, backlog: false }).success).toBe(false);
+		expect(AGENT_BACKLOG_MS).toBe(7 * 24 * 3_600_000);
+		expect(AGENT_BACKLOG_SLACK_MS).toBeLessThan(AGENT_BACKLOG_MS);
 	});
 
 	it('reads the envelope, the pace and an enrolment', () => {

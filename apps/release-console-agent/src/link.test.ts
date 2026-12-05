@@ -1,12 +1,16 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { type IncomingHttpHeaders, type Server, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
 
-import { BUFFER_MAX, BUFFER_MAX_AGE_MS, FrameBuffer } from './buffer.js';
-import { ConsoleLink, DEAD_MS, type LinkIo, POST_RETRY_MS, STEADY_MS, backoff } from './link.js';
+import { type Backlog, DiskBacklog } from './backlog.js';
+import { BUFFER_MAX, BUFFER_MAX_AGE_MS, type Buffered, FrameBuffer } from './buffer.js';
+import { BACKLOG_IN_FLIGHT, ConsoleLink, DEAD_MS, type LinkIo, POST_RETRY_MS, STEADY_MS, backoff } from './link.js';
 import { accessHeaders, agentEnvSchema, realIo, run, streamUrl } from './main.js';
 import { type Clock, Pace, SLOW_MS, nothing, systemClock } from './pace.js';
 
@@ -143,8 +147,24 @@ afterEach(async () => {
 	for (const clean of cleanups.splice(0)) await clean();
 });
 
+/** A backlog in a list: what the disk would hold, and what the link made of it. */
+class ListBacklog implements Backlog {
+	taken = 0;
+	flushed = 0;
+	constructor(readonly items: Buffered[]) {}
+	take(at: number): void {
+		this.taken = Math.max(this.taken, at);
+	}
+	between(after: number, before: number, limit: number): Buffered[] {
+		return this.items.filter((i) => i.at > after && i.at < before).slice(0, limit);
+	}
+	flush(): void {
+		this.flushed++;
+	}
+}
+
 /** A console, a clock and a link to it (the real `ws` client and fetch), cleaned up after the test. */
-async function setUp(io: Partial<LinkIo> = {}) {
+async function setUp(io: Partial<LinkIo> = {}, backlog?: Backlog) {
 	const server = await new TestConsole().start();
 	const clock = new TestClock();
 	const pace = new Pace(clock);
@@ -154,7 +174,7 @@ async function setUp(io: Partial<LinkIo> = {}) {
 		CF_ACCESS_CLIENT_ID: 'id',
 		CF_ACCESS_CLIENT_SECRET: 'secret',
 	});
-	const link = new ConsoleLink(streamUrl(env), accessHeaders(env), { ...realIo(env), ...io }, clock, pace);
+	const link = new ConsoleLink(streamUrl(env), accessHeaders(env), { ...realIo(env), ...io }, clock, pace, backlog);
 	cleanups.push(
 		() => link.stop(),
 		() => server.close(),
@@ -427,17 +447,103 @@ describe('the console link', () => {
 	});
 });
 
+describe('the durable backlog on the link', () => {
+	/** `n` kept frames from `seq` on, read a minute apart and long before the frames in memory. */
+	const kept = (seq: number, n: number, at: number): Buffered[] =>
+		Array.from({ length: n }, (_, i) => ({
+			seq: seq + i,
+			at: at + i * 60_000,
+			envelope: { frame: JSON.stringify({ seq: seq + i, backlog: true }), sig: 'x' },
+		}));
+
+	it('sends the backlog first, 32 at a time as answers come, then the frames in memory, in the order read', async () => {
+		const backlog = new ListBacklog(kept(100, BACKLOG_IN_FLIGHT + 8, 1000));
+		const { server, clock, link, item, pending } = await setUp({}, backlog);
+		clock.advance(3 * 60 * 60_000);
+		link.push(item(200));
+		link.push(item(201));
+		link.start();
+		await until(() => server.seen.length === BACKLOG_IN_FLIGHT, 'the first backlog frames');
+		expect(server.seqs('socket')).toEqual(backlog.items.slice(0, BACKLOG_IN_FLIGHT).map((i) => i.seq));
+		// Memory waits until the backlog is out, so a new frame does not go either.
+		link.push(item(202));
+		expect(server.seen).toHaveLength(BACKLOG_IN_FLIGHT);
+		// One answer for many: they all leave, the backlog moves past them, and the next ones go.
+		server.send({ ack: 110, everyMs: 30_000 });
+		await until(() => server.seen.length === BACKLOG_IN_FLIGHT + 8 + 3, 'the rest, then memory');
+		expect(server.seqs('socket')).toEqual([...backlog.items.map((i) => i.seq), 200, 201, 202]);
+		expect(backlog.taken).toBe(backlog.items[10]?.at);
+		// A refusal with no number is the oldest waiting: it never travels again either.
+		server.send({ refused: null, reason: 'Refused: not newer than the last frame.' });
+		await until(() => backlog.taken === backlog.items[11]?.at, 'the refusal');
+		server.send({ ack: 202, everyMs: 30_000 });
+		await until(() => pending().length === 0, 'memory taken');
+		expect(backlog.taken).toBe(clock.now());
+		// Once out, the backlog is not asked again on this socket.
+		link.push(item(203));
+		await until(() => server.seen.length === BACKLOG_IN_FLIGHT + 12, 'the next frame');
+		link.stop();
+		expect(backlog.flushed).toBe(1);
+	});
+
+	it('sends again only what the console did not answer when the socket is lost', async () => {
+		const backlog = new ListBacklog(kept(10, 3, 1000));
+		const { server, clock, link } = await setUp({}, backlog);
+		clock.advance(60 * 60_000);
+		link.start();
+		await until(() => server.seen.length === 3, 'the backlog');
+		server.send({ ack: 10, everyMs: 30_000 });
+		await until(() => backlog.taken === 1000, 'the first answer');
+		server.socket.terminate();
+		await until(() => link.mode === 'waiting', 'the lost socket');
+		clock.advance(clock.pending[0] as number);
+		await until(() => server.seen.length === 5, 'the two unanswered again');
+		expect(server.seqs('socket')).toEqual([10, 11, 12, 11, 12]);
+		// An answer for a frame not waiting here (from before the socket was lost) changes nothing.
+		server.send({ ack: 9, everyMs: 2000 });
+		server.send({ ack: 11, everyMs: 30_000 });
+		await until(() => backlog.taken === 61_000, 'the next answer');
+	});
+
+	it('posts the backlog first too, oldest first, and stops at the first one with no answer', async () => {
+		const backlog = new ListBacklog(kept(10, 2, 1000));
+		const { server, clock, link, item, pending } = await setUp({}, backlog);
+		server.refuseUpgrade = 401;
+		clock.advance(60 * 60_000);
+		server.postAnswer = { status: 502, body: '' };
+		link.start();
+		await until(() => link.mode === 'post', 'POST');
+		link.push(item(20));
+		await until(() => server.seen.length === 1, 'the failed POST');
+		expect(server.seqs('post')).toEqual([10]);
+		expect(backlog.taken).toBe(0);
+		server.postAnswer = { status: 200, body: '{"everyMs":30000}' };
+		link.push(item(21));
+		await until(() => pending().length === 0, 'all taken');
+		expect(server.seqs('post')).toEqual([10, 10, 11, 20, 21]);
+		expect(backlog.taken).toBe(clock.now());
+	});
+});
+
 describe('running the agent', () => {
 	it('builds a frame at the pace and hands it to the link; one that cannot be built is skipped', async () => {
 		const server = await new TestConsole().start();
 		cleanups.push(() => server.close());
 		server.autoAck = 2000;
-		const env = agentEnvSchema.parse({ ...ENV, CONSOLE_URL: server.url });
+		const dir = mkdtempSync(join(tmpdir(), 'agent-run-'));
+		cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+		const env = agentEnvSchema.parse({ ...ENV, CONSOLE_URL: server.url, BACKLOG_DIR: dir });
 		const unreadable = async () => {
 			throw new Error('unreadable');
 		};
-		const io = { ...realIo(env), docker: async () => [], disk: unreadable, readFile: unreadable };
 		const clock = new TestClock();
+		const io = {
+			...realIo(env),
+			docker: async () => [],
+			disk: unreadable,
+			readFile: unreadable,
+			now: () => clock.now(),
+		};
 		let loops = 0;
 		const running = run(env, io, clock, () => loops++ >= 2);
 		await until(() => server.seen.length === 1, 'the first frame');
@@ -449,6 +555,12 @@ describe('running the agent', () => {
 		clock.advance(2000);
 		await running;
 		expect(server.seqs('socket')).toEqual([0, 1]);
+		// Each frame's backlog copy went to the disk first (one per 30 s: the second shares the first's 30 s).
+		expect(
+			new DiskBacklog(dir, () => clock.now()).between(0, Number.POSITIVE_INFINITY, 10).map((f) => f.seq),
+		).toEqual([0]);
+		// What the console took is written down (at the latest as the link stopped).
+		expect(Number(readFileSync(join(dir, 'taken'), 'utf8'))).toBeGreaterThanOrEqual(1_000_000);
 		// The link stopped with the loop.
 		await until(() => clock.pending.length === 0, 'nothing armed');
 

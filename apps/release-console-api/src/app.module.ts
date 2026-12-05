@@ -7,6 +7,8 @@ import { AgentsController } from './agents/agents.controller.js';
 import { AppFilesController } from './app-files/app-files.controller.js';
 import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
+import { ConsoleMoveController } from './console-move/console-move.controller.js';
+import { ConsoleMove } from './console-move/console-move.service.js';
 import { HealthController } from './health/health.controller.js';
 import { KeySourceService } from './keys/key-source.js';
 import { LocalStackController } from './local-stack/local-stack.controller.js';
@@ -67,6 +69,7 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		AgentsController,
 		AppFilesController,
 		ConsoleModeController,
+		ConsoleMoveController,
 	],
 	providers: [
 		CoverageService,
@@ -92,6 +95,8 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		LocalAlerts,
 		AgentRegistry,
 		AgentSockets,
+		// Move the console between its server and the Mac (Servers Anywhere brief C1, owner msg 39).
+		ConsoleMove,
 		RequestLog,
 		DropletJobs,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },

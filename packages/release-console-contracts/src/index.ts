@@ -72,4 +72,5 @@ export * from './coverage.js';
 export * from './pulls.js';
 export * from './code.js';
 export * from './server-mode.js';
+export * from './console-move.js';
 export * from './layout.js';

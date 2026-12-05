@@ -7,8 +7,11 @@ import {
 	NotFoundException,
 	type OnModuleDestroy,
 	type OnModuleInit,
+	ServiceUnavailableException,
 } from '@nestjs/common';
 import {
+	AGENT_BACKLOG_MS,
+	AGENT_BACKLOG_SLACK_MS,
 	type AgentEnvelope,
 	type AgentFrame,
 	type AgentPace,
@@ -26,12 +29,16 @@ import { ConsoleStore } from '../store/console-store.js';
 
 /**
  * A frame may be this far ahead of the console's clock, and this far behind it: the agent keeps what the
- * console did not take (an outage, a restart) and sends it when it can, oldest first.
+ * console did not take (an outage, a restart) and sends it when it can, oldest first. A frame from the agent's
+ * durable backlog (marked so inside the signed frame) may be up to 7 days behind, and is kept as history only.
  */
 const AHEAD_MS = 120_000;
 const BEHIND_MS = 15 * 60_000;
+const BACKLOG_BEHIND_MS = AGENT_BACKLOG_MS + AGENT_BACKLOG_SLACK_MS;
 /** Live frames kept in memory only (brief D1: "the last 10 minutes"). */
 const LIVE_MS = 10 * 60_000;
+/** After a copy of the console is brought in, the agents have this long to send their backlog before any is silent. */
+const MOVE_GRACE_MS = 10 * 60_000;
 /** Fleet counts as open while it asked for the agents within this long; then agents send every 2 s. */
 const VIEWER_MS = 15_000;
 const FAST_MS = 2_000;
@@ -59,7 +66,9 @@ interface AlertRow {
 }
 /** Everything the console holds in memory for one agent. */
 interface Live {
+	/** The latest live frame (what Fleet shows), and the last frame taken of either kind (rates are against it). */
 	frame: AgentFrame | null;
+	last: AgentFrame | null;
 	recent: { ts: number; rows: Row[] }[];
 	bucket: number;
 	sums: Map<string, { source: string; name: string; sum: number; n: number }>;
@@ -85,6 +94,11 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	private lastPace = SLOW_MS;
 	private readonly frameListeners = new Set<(environment: string) => void>();
 	private readonly paceListeners = new Set<(everyMs: number) => void>();
+	private readonly holdListeners = new Set<() => void>();
+	/** Why no frame is taken now (the console handed its data over to another), or null while it takes them. */
+	private holdReason: string | null = null;
+	/** No agent is called silent before this time (just after a copy came in). */
+	private quietUntil = 0;
 	private timer: NodeJS.Timeout | null = null;
 
 	constructor(private readonly store: ConsoleStore) {}
@@ -134,9 +148,12 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		this.apply([], AGENT_RULES, keyOf(environment, server), now);
 	}
 
-	/** Every few seconds: silent agents, and the pace once nobody has looked for a while. */
+	/**
+	 * Every few seconds: silent agents (not while this console takes no frames, nor just after a copy came in), and
+	 * the pace once nobody has looked for a while.
+	 */
 	tick(now: number): void {
-		this.checkSilent(now);
+		if (this.holdReason === null && now >= this.quietUntil) this.checkSilent(now);
 		this.paceChanged(now);
 	}
 
@@ -150,6 +167,35 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	onPace(listener: (everyMs: number) => void): () => void {
 		this.paceListeners.add(listener);
 		return () => this.paceListeners.delete(listener);
+	}
+
+	/**
+	 * Stops taking frames (`reason`), or takes them again (null). While held every frame is answered "not now", never
+	 * refused, so each agent keeps it on its own disk for the console that takes over (Move the console).
+	 */
+	hold(reason: string | null): void {
+		this.holdReason = reason;
+		if (reason !== null) for (const listener of this.holdListeners) listener();
+	}
+
+	/** Why no frame is taken now, or null. */
+	held(): string | null {
+		return this.holdReason;
+	}
+
+	/** Called whenever the console stops taking frames (the agents' sockets close). */
+	onHold(listener: () => void): () => void {
+		this.holdListeners.add(listener);
+		return () => this.holdListeners.delete(listener);
+	}
+
+	/**
+	 * Forgets what memory holds for every agent: the database changed under it (a copy brought in). The agents then
+	 * have 10 minutes to send what they kept before any is called silent.
+	 */
+	forgetLive(now = Date.now()): void {
+		this.live.clear();
+		this.quietUntil = now + MOVE_GRACE_MS;
 	}
 
 	/** A browser opened the live stream: agents send every 2 s until the last one closes. Returns the closer. */
@@ -177,6 +223,7 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	 * acknowledgement) and how often to send now.
 	 */
 	accept(envelope: AgentEnvelope, now = Date.now()): AgentPace & { seq: number } {
+		if (this.holdReason !== null) throw new ServiceUnavailableException(this.holdReason);
 		let raw: unknown;
 		try {
 			raw = JSON.parse(envelope.frame);
@@ -187,9 +234,13 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		if (!parsed.success) throw new BadRequestException('Not a frame.');
 		const frame = parsed.data;
 		const row = this.agent(frame.environment, frame.server);
-		if (!row || !signedBy(envelope, row.public_key)) throw new ForbiddenException('Refused.');
+		// Not linked here (yet): "not now", never "refused", so a console that has not brought the copy of the one
+		// before it in (Move the console) cannot make the agents drop the frames they kept.
+		if (!row) throw new ServiceUnavailableException('No agent is linked here for that server.');
+		if (!signedBy(envelope, row.public_key)) throw new ForbiddenException('Refused.');
 		const at = Date.parse(frame.at);
-		if (!(at <= now + AHEAD_MS && at >= now - BEHIND_MS))
+		const backlog = frame.backlog === true;
+		if (!(at <= now + AHEAD_MS && at >= now - (backlog ? BACKLOG_BEHIND_MS : BEHIND_MS)))
 			throw new ForbiddenException('Refused: the frame’s clock is off.');
 		if (row.last_at !== null && at <= Date.parse(row.last_at))
 			throw new ForbiddenException('Refused: not newer than the last frame.');
@@ -199,10 +250,15 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 			.run(frame.at, frame.seq, frame.environment, frame.server);
 		const key = keyOf(frame.environment, frame.server);
 		const live = this.liveOf(key);
-		this.keep(key, live, frameRows(frame, live.frame), at);
+		this.keep(key, live, frameRows(frame, live.last), at, !backlog || at >= now - LIVE_MS);
+		live.last = frame;
+		// A frame kept through an outage is judged at its own time, so the rules remember what it saw (a restart
+		// days ago is no alert now)…
+		const findings = frameFindings(frame, live.memory, at);
+		// …but a backlog frame only fills the history: what it saw is long over, so it raises no alert.
+		if (backlog) return { seq: frame.seq, everyMs: this.pace(now) };
 		live.frame = frame;
-		// A frame kept through an outage is judged at its own time; its alerts are written now.
-		this.apply(frameFindings(frame, live.memory, at), AGENT_RULES, key, now);
+		this.apply(findings, AGENT_RULES, key, now);
 		for (const listener of this.frameListeners) listener(frame.environment);
 		return { seq: frame.seq, everyMs: this.pace(now) };
 	}
@@ -344,20 +400,20 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	private liveOf(key: string): Live {
 		let live = this.live.get(key);
 		if (!live) {
-			live = { frame: null, recent: [], bucket: 0, sums: new Map(), memory: freshMemory() };
+			live = { frame: null, last: null, recent: [], bucket: 0, sums: new Map(), memory: freshMemory() };
 			this.live.set(key, live);
 		}
 		return live;
 	}
 
 	/**
-	 * Keeps one frame's figures: live for 10 minutes, and averaged into its 30-second point. When a frame
-	 * starts a new 30 seconds, the last point is written; a new 5 minutes or hour also writes those points
-	 * from the tier below, and the oldest points of every tier are let go.
+	 * Keeps one frame's figures: live for 10 minutes (`recent`: not a backlog frame older than that), and averaged
+	 * into its 30-second point. When a frame starts a new 30 seconds, the last point is written; a new 5 minutes or
+	 * hour also writes those points from the tier below, and the oldest points of every tier are let go.
 	 */
-	private keep(key: string, live: Live, rows: Row[], at: number): void {
-		live.recent.push({ ts: at, rows });
-		while ((live.recent[0] as { ts: number }).ts < at - LIVE_MS) live.recent.shift();
+	private keep(key: string, live: Live, rows: Row[], at: number, recent: boolean): void {
+		if (recent) live.recent.push({ ts: at, rows });
+		while (live.recent.length > 0 && (live.recent[0] as { ts: number }).ts < at - LIVE_MS) live.recent.shift();
 		const bucket = Math.floor(at / 30_000) * 30_000;
 		if (live.bucket && bucket > live.bucket) {
 			this.flush(key, live);

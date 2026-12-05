@@ -19,7 +19,8 @@ const AGENT_AUD = 'f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3';
 const PEOPLE_PATH = '/api/projects';
 const READER = '0123456789abcdef0123456789abcdef.access';
 const NOW_S = 1_800_000_000;
-const on = () => readServerEnv({ CONSOLE_ACCESS_TEAM: TEAM, CONSOLE_ACCESS_AUD: AUD });
+/** The console on its own server, behind Access (on the Mac a request from the Mac itself is exempt). */
+const on = () => readServerEnv({ CONSOLE_MODE: 'server', CONSOLE_ACCESS_TEAM: TEAM, CONSOLE_ACCESS_AUD: AUD });
 
 const pair = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
 const first = pair();

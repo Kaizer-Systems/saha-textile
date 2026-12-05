@@ -11,6 +11,14 @@ const n = z.number().nullable();
 /** A name for a server, an environment or a container: plain words, never a path or markup. */
 export const agentNameSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,62}$/);
 
+/**
+ * How long an agent keeps its durable backlog on its own disk: one frame per 30 seconds, for 7 days. A console that
+ * was away (the Mac asleep, a move between the Mac and a server) gets every one of them when it answers again.
+ */
+export const AGENT_BACKLOG_MS = 7 * 24 * 60 * 60_000;
+/** The console takes a backlog frame this much older still, for clocks and a slow drain. */
+export const AGENT_BACKLOG_SLACK_MS = 60 * 60_000;
+
 export const agentContainerSchema = z.object({
 	name: agentNameSchema,
 	/** The Compose service it runs (`com.docker.compose.service`), or its name. */
@@ -41,11 +49,18 @@ export const agentFrameSchema = z.object({
 	server: agentNameSchema,
 	environment: agentNameSchema,
 	/**
-	 * When it was read (the console refuses a frame more than 2 minutes off its own clock, or not newer than
-	 * the last one it took from this server), and its number since the agent started.
+	 * When it was read (the console refuses a frame more than 2 minutes ahead of its own clock, more than 15 minutes
+	 * behind it, or 7 days for a backlog frame, or not newer than the last one it took from this server), and its
+	 * number: it keeps growing across the agent's restarts while its backlog is kept.
 	 */
 	at: z.string(),
 	seq: z.number().int().min(0),
+	/**
+	 * Set on a frame from the agent's durable backlog (kept on its own disk while the console could not take it).
+	 * Inside the signed frame. The console takes it up to 7 days late (AGENT_BACKLOG_MS), still only when it is newer
+	 * than the last frame it took from that server, and keeps it as history only: no live view, no alert.
+	 */
+	backlog: z.literal(true).optional(),
 	host: z.object({
 		/** Each core's busy share since the last frame, in percent. */
 		cores: z.array(z.number()).max(256),

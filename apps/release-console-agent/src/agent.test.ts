@@ -282,8 +282,14 @@ describe('signing and one frame', () => {
 		};
 		const cfg = { server: 'app-1', environment: 'staging', hostProc: '/p', cgroupRoot: '/cg' };
 		const agent = new Agent(cfg, io, signer(KEY));
-		const first = await agent.next();
+		const { live: first, kept } = await agent.next();
 		expect(first).toMatchObject({ seq: 0, at: Date.parse('2026-12-05T10:00:00.000Z') });
+		// Its backlog copy: the same frame, marked inside what is signed.
+		expect(kept).toMatchObject({ seq: 0, at: first.at });
+		expect(JSON.parse(kept.envelope.frame)).toEqual({ ...JSON.parse(first.envelope.frame), backlog: true });
+		expect(
+			verify(null, Buffer.from(kept.envelope.frame), publicKey, Buffer.from(kept.envelope.sig, 'base64')),
+		).toBe(true);
 		const { frame: text, sig } = first.envelope;
 		expect(verify(null, Buffer.from(text), publicKey, Buffer.from(sig, 'base64'))).toBe(true);
 		const frame = JSON.parse(text);
@@ -295,7 +301,9 @@ describe('signing and one frame', () => {
 		]);
 		// No cgroup files here, so every container's figures came from Docker's one-shot stats.
 		expect(asked.filter((p) => p.includes('/stats?'))).toHaveLength(4);
-		expect((await agent.next()).seq).toBe(1);
+		expect((await agent.next()).live.seq).toBe(1);
+		// After a restart the numbers go on past the frames kept on the disk.
+		expect((await new Agent(cfg, io, signer(KEY), 41).next()).live.seq).toBe(41);
 		const failing = new Agent(
 			{ ...cfg, server: 'a', environment: 'b', hostProc: '/none' },
 			{
@@ -305,7 +313,7 @@ describe('signing and one frame', () => {
 			},
 			signer(KEY),
 		);
-		expect((await failing.next()).seq).toBe(0);
+		expect((await failing.next()).live.seq).toBe(0);
 		const noArray = new Agent(cfg, { ...io, docker: async () => ({}) }, signer(KEY));
 		expect((await noArray.frame()).containers).toEqual([]);
 		// A frame that cannot be dated is not built.
@@ -319,6 +327,7 @@ describe('starting the agent', () => {
 		AGENT_SERVER: 'app-1',
 		AGENT_ENVIRONMENT: 'staging',
 		AGENT_KEY: KEY,
+		BACKLOG_DIR: mkdtempSync(join(tmpdir(), 'agent-backlog-')),
 	};
 
 	it('checks its settings: an https console (or this machine), plain names, a key', () => {
@@ -326,6 +335,9 @@ describe('starting the agent', () => {
 			HOST_PROC: '/host/proc',
 			CGROUP_ROOT: '/host/sys/fs/cgroup',
 		});
+		expect(agentEnvSchema.parse({ ...env, BACKLOG_DIR: undefined }).BACKLOG_DIR).toBe(
+			'/var/lib/release-console-agent',
+		);
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://evil.example.com' }).success).toBe(false);
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://127.0.0.1:4417' }).success).toBe(true);
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://host.docker.internal:4417/' }).success).toBe(

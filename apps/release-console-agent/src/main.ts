@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 import { z } from 'zod';
 
 import { Agent, type AgentIo } from './agent.js';
+import { DiskBacklog } from './backlog.js';
 import { dockerGet } from './docker.js';
 import { ConsoleLink, type LinkIo, type PostAnswer } from './link.js';
 import { type Clock, Pace, systemClock } from './pace.js';
@@ -31,6 +32,8 @@ export const agentEnvSchema = z.object({
 	CGROUP_ROOT: z.string().default('/host/sys/fs/cgroup'),
 	DISK_PATH: z.string().default('/host/disk'),
 	DOCKER_SOCKET: z.string().default('/var/run/docker.sock'),
+	/** The agent's own small volume: its durable backlog (7 days of 30-second frames), the only place it writes. */
+	BACKLOG_DIR: z.string().default('/var/lib/release-console-agent'),
 });
 export type AgentEnv = z.infer<typeof agentEnvSchema>;
 
@@ -85,11 +88,12 @@ export function realIo(env: AgentEnv, fetcher: typeof fetch = fetch): AgentIo & 
 }
 
 /**
- * Runs the agent until it is stopped: a frame, handed to the console link, then the wait the pace asks for
- * (cut short when the console pushes a new pace), again.
+ * Runs the agent until it is stopped: a frame, its backlog copy kept on the disk, the frame handed to the console
+ * link, then the wait the pace asks for (cut short when the console pushes a new pace), again.
  */
 export async function run(env: AgentEnv, io: AgentIo & LinkIo, clock: Clock, stopped: () => boolean): Promise<void> {
 	const pace = new Pace(clock);
+	const backlog = new DiskBacklog(env.BACKLOG_DIR, () => clock.now());
 	const agent = new Agent(
 		{
 			server: env.AGENT_SERVER,
@@ -99,14 +103,18 @@ export async function run(env: AgentEnv, io: AgentIo & LinkIo, clock: Clock, sto
 		},
 		io,
 		signer(env.AGENT_KEY),
+		backlog.nextSeq,
 	);
-	const link = new ConsoleLink(streamUrl(env), accessHeaders(env), io, clock, pace);
+	const link = new ConsoleLink(streamUrl(env), accessHeaders(env), io, clock, pace, backlog);
 	link.start();
 	while (!stopped()) {
 		const from = clock.now();
 		// A frame that cannot be built is skipped; the next one comes at the pace's time.
 		const item = await agent.next().catch(() => null);
-		if (item) link.push(item);
+		if (item) {
+			backlog.keep(item.kept);
+			link.push(item.live);
+		}
 		await pace.wait(from);
 	}
 	link.stop();

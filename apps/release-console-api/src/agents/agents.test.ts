@@ -209,8 +209,9 @@ describe('the agents the console keeps', () => {
 
 		expect(() => agents.accept({ frame: 'not json', sig: '' }, T0)).toThrow('Not a frame.');
 		expect(() => agents.accept({ frame: '{"v":2}', sig: '' }, T0)).toThrow('Not a frame.');
+		// A server with no agent linked here: "not now", so the agent keeps the frame for a console that knows it.
 		expect(() => agents.accept(seal(frameAt(T0 + 3000, { server: 'web-1' }), privateKey), T0 + 3000)).toThrow(
-			'Refused.',
+			'No agent is linked here for that server.',
 		);
 		const forged = { ...seal(frameAt(T0 + 3000), privateKey), frame: JSON.stringify(frameAt(T0 + 3001)) };
 		expect(() => agents.accept(forged, T0 + 3000)).toThrow('Refused.');

@@ -1,5 +1,6 @@
 import { agentConsoleMessageSchema } from '@saha-textile/release-console-contracts';
 
+import { type Backlog, NoBacklog } from './backlog.js';
 import { type Buffered, FrameBuffer } from './buffer.js';
 import { type Clock, type Pace, nothing } from './pace.js';
 
@@ -25,6 +26,8 @@ export const STEADY_MS = 60_000;
 export const FAILURES_BEFORE_POST = 3;
 /** While frames go by POST, the WebSocket is tried again this often. */
 export const POST_RETRY_MS = 5 * 60_000;
+/** Backlog frames on the socket waiting for their answers at most; the next ones go as answers come. */
+export const BACKLOG_IN_FLIGHT = 32;
 
 /** The wait before reconnect attempt `n` (0 is the first): 1 s, 2 s, 4 s … at most 60 s, each ±30 % at random. */
 export function backoff(n: number, random: number): number {
@@ -46,6 +49,10 @@ function jsonOf(text: string): unknown {
  * buffer until taken, and travel in order whenever the socket (re)opens. When the socket cannot be opened
  * (3 failed attempts in a row, or an upgrade answered 4xx) frames go by POST, and the socket is tried
  * again every 5 minutes. Nothing that arrives is ever a command: only an answer or a pace.
+ *
+ * The durable backlog (backlog.ts) goes first: every kept frame the console has not taken and that is older than the
+ * oldest frame in memory travels, oldest first, a few at a time, before the frames in memory. So frames always reach
+ * the console in the order they were read, which it needs (each must be newer than the last it took).
  */
 export class ConsoleLink {
 	private readonly buffer = new FrameBuffer();
@@ -55,7 +62,10 @@ export class ConsoleLink {
 	private live: WebSocket | null = null;
 	/** The last frame sent on the open socket, and the frames sent there still waiting for their answer. */
 	private sentUpTo = -1;
-	private waiting: number[] = [];
+	private waiting: { seq: number; at: number }[] = [];
+	/** The newest backlog frame sent on the open socket, and whether none is left to send before the memory's. */
+	private backlogSentAt = Number.NEGATIVE_INFINITY;
+	private backlogDone = false;
 	/** Attempts in a row that never opened, and the reconnect step (1 s, 2 s, 4 s …). */
 	private failures = 0;
 	private step = 0;
@@ -72,6 +82,7 @@ export class ConsoleLink {
 		private readonly io: LinkIo,
 		private readonly clock: Clock,
 		private readonly pace: Pace,
+		private readonly backlog: Backlog = new NoBacklog(),
 	) {}
 
 	/** The frames not taken yet, oldest first. */
@@ -93,6 +104,7 @@ export class ConsoleLink {
 	/** Closes the socket and arms nothing more. */
 	stop(): void {
 		this.ended = true;
+		this.backlog.flush();
 		this.cancelRetry();
 		this.cancelDead();
 		this.cancelSteady();
@@ -136,6 +148,8 @@ export class ConsoleLink {
 		this.byPost = false;
 		this.sentUpTo = -1;
 		this.waiting = [];
+		this.backlogSentAt = Number.NEGATIVE_INFINITY;
+		this.backlogDone = false;
 		this.alive(ws);
 		this.cancelSteady = this.clock.after(STEADY_MS, () => (this.step = 0));
 		this.deliver();
@@ -168,19 +182,51 @@ export class ConsoleLink {
 		if (this.posting) return;
 		const live = this.live;
 		if (live) {
+			if (!this.backlogDone && !this.sendBacklog(live)) return;
 			for (const item of this.buffer.items) {
 				if (item.seq <= this.sentUpTo) continue;
-				live.send(JSON.stringify(item.envelope));
+				this.send(live, item);
 				this.sentUpTo = item.seq;
-				this.waiting.push(item.seq);
 			}
 		} else if (this.byPost) void this.postAll();
 	}
 
-	/** Every kept frame by POST, oldest first, until one gets no answer (it stays, for the next round). */
+	/**
+	 * Sends the next backlog frames, older than the oldest in memory, while fewer than 32 wait for their answers.
+	 * Answers whether the backlog is all sent (the frames in memory may follow).
+	 */
+	private sendBacklog(live: WebSocket): boolean {
+		const before = this.buffer.first()?.at ?? Number.POSITIVE_INFINITY;
+		while (this.waiting.length < BACKLOG_IN_FLIGHT) {
+			const after = Math.max(this.backlog.taken, this.backlogSentAt);
+			const next = this.backlog.between(after, before, BACKLOG_IN_FLIGHT - this.waiting.length);
+			if (next.length === 0) {
+				this.backlogDone = true;
+				return true;
+			}
+			for (const item of next) {
+				this.send(live, item);
+				this.backlogSentAt = item.at;
+			}
+		}
+		return false;
+	}
+
+	private send(live: WebSocket, item: Buffered): void {
+		live.send(JSON.stringify(item.envelope));
+		this.waiting.push({ seq: item.seq, at: item.at });
+	}
+
+	/** The oldest frame not taken yet: from the backlog when it holds one older than the memory's oldest. */
+	private oldest(): Buffered | undefined {
+		const first = this.buffer.first();
+		return this.backlog.between(this.backlog.taken, first?.at ?? Number.POSITIVE_INFINITY, 1)[0] ?? first;
+	}
+
+	/** Every kept frame by POST (the backlog's first), oldest first, until one gets no answer (it stays, for the next round). */
 	private async postAll(): Promise<void> {
 		this.posting = true;
-		for (let item = this.buffer.first(); item && this.byPost; item = this.buffer.first()) {
+		for (let item = this.oldest(); item && this.byPost; item = this.oldest()) {
 			const answer = await this.io.post(item.envelope).catch((): PostAnswer => ({ kind: 'failed' }));
 			if (answer.kind === 'failed') {
 				this.pace.slow();
@@ -188,6 +234,7 @@ export class ConsoleLink {
 			}
 			// Taken or refused, it never travels again.
 			this.buffer.remove(item.seq);
+			this.backlog.take(item.at);
 			if (answer.kind === 'taken' && answer.everyMs !== null) this.pace.set(answer.everyMs);
 		}
 		this.posting = false;
@@ -207,15 +254,21 @@ export class ConsoleLink {
 		} else if ('refused' in message) {
 			// Without a number the console could not read the frame: answers come in order, so it is the
 			// oldest one still waiting for its answer.
-			const seq = message.refused ?? this.waiting[0];
+			const seq = message.refused ?? this.waiting[0]?.seq;
 			if (seq === undefined) return;
 			this.buffer.remove(seq);
 			this.answered(seq);
 		} else this.pace.set(message.everyMs);
 	}
 
-	/** Frame `seq` was answered, and (answers coming in order) every frame sent before it. */
+	/**
+	 * Frame `seq` was answered, and (answers coming in order) every frame sent before it. Taken or refused, it never
+	 * travels again, so the backlog moves past it; while backlog frames are still to go, the next ones follow.
+	 */
 	private answered(seq: number): void {
-		this.waiting = this.waiting.filter((s) => s > seq);
+		const done = this.waiting.filter((w) => w.seq <= seq).at(-1);
+		this.waiting = this.waiting.filter((w) => w.seq > seq);
+		if (done) this.backlog.take(done.at);
+		if (!this.backlogDone) this.deliver();
 	}
 }

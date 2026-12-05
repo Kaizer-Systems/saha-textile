@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
 import { AgentRegistry } from './agent-registry.js';
-import { ALWAYS, AgentSockets, seqOf } from './agent-sockets.js';
+import { ALWAYS, AgentSockets, TRY_LATER, seqOf } from './agent-sockets.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 const GB = 1024 ** 3;
@@ -146,11 +146,40 @@ describe('the agents’ WebSocket (AGENT-PROTOCOL.md)', () => {
 		ws.close();
 	});
 
+	it('while the console takes no frames: closes every socket, turns upgrades away, and answers nothing', async () => {
+		sockets.attach(server, ALWAYS);
+		const ws = new WebSocket(`${base}/api/agent/stream`);
+		const closed = new Promise<number>((r) => ws.once('close', (code) => r(code)));
+		await opened(ws);
+		agents.hold('Moved to the Mac on 6 Dec.');
+		expect(await closed).toBe(TRY_LATER);
+		// "Not now", never "refused": the agent keeps its frames and tries again.
+		expect(await refusedWith(`${base}/api/agent/stream`)).toBe(503);
+		// A frame already on its way gets no answer: the socket closes and the frame stays with the agent.
+		const sent: string[] = [];
+		const closes: number[] = [];
+		const { privateKey } = agents.enrol('staging', 'app-1');
+		agents.hold(null);
+		agents.hold('Moved.');
+		sockets.message(
+			{ send: (t: string) => sent.push(t), close: (code: number) => closes.push(code) } as never,
+			JSON.stringify(seal(frameAt(Date.now()), privateKey)),
+		);
+		expect(sent).toEqual([]);
+		expect(closes).toEqual([TRY_LATER]);
+		// Taking frames again lets the agents in.
+		agents.hold(null);
+		const back = new WebSocket(`${base}/api/agent/stream`);
+		await opened(back);
+		back.close();
+	});
+
 	it('answers a failure that is not a refusal with plain words', () => {
 		const sent: string[] = [];
 		const quiet = new AgentSockets(
 			{
 				onPace: () => () => undefined,
+				onHold: () => () => undefined,
 				accept: () => {
 					throw new Error('disk full');
 				},

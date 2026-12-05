@@ -32,9 +32,12 @@ FROM ${NODE_IMAGE} AS agent
 ENV NODE_ENV=production \
 	HOST_PROC=/host/proc \
 	DISK_PATH=/host/disk \
-	DOCKER_SOCKET=/var/run/docker.sock
+	DOCKER_SOCKET=/var/run/docker.sock \
+	BACKLOG_DIR=/var/lib/release-console-agent
 WORKDIR /app
 COPY --from=build --chown=node:node /out/agent /app
+# The durable backlog's folder, owned by the agent: a new named volume mounted here starts with this owner.
+RUN install -d -o node -g node -m 0700 /var/lib/release-console-agent
 USER node
 # Its settings and key come from the secrets file, never from the image or `docker inspect`.
 CMD ["node", "--env-file=/run/secrets/agent.env", "dist/main.js"]

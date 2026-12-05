@@ -30,11 +30,13 @@ with the token in `env/runner-token`, which the helper writes on first start.
 
 ## Files in `env/` (git-ignored, never in an image)
 
-| File           | Written by                                                                                              | Read by                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `console.env`  | `pnpm console:env`, from Infisical `saha-textile-dev · dev · /release-console`, with your own CLI login | The console, mounted read-only at `/run/secrets/console.env` |
-| `runner-token` | The Mac helper, on its first start                                                                      | The helper and the console (read-only mount)                 |
-| `runner.pid`   | `pnpm console:up`                                                                                       | `pnpm console:down`                                          |
+| File           | Written by                                                                                              | Read by                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `console.env`  | `pnpm console:env`, from Infisical `saha-textile-dev · dev · /release-console`, with your own CLI login | The console, mounted read-only at `/run/secrets/console.env`  |
+| `runner-token` | The Mac helper, on its first start                                                                      | The helper and the console (read-only mount)                  |
+| `runner.pid`   | `pnpm console:up`                                                                                       | `pnpm console:down`                                           |
+| `tunnel.env`   | `pnpm console:tunnel start`, from Infisical `/tools`                                   | Compose, as the console's Access settings (no file: no check) |
+| `tunnel-token` | `pnpm console:tunnel start`                                                                             | The `tunnel` service (cloudflared), mounted read-only         |
 
 When Infisical cannot be read, `pnpm console:env` keeps the last `console.env` and says so. The
 console reads the file again whenever it changes; no restart is needed.
@@ -101,6 +103,62 @@ CONSOLE_IMAGE=ghcr.io/<owner>/saha-textile-release-console@sha256:… \
   docker compose -f server.compose.yaml up --detach --wait
 ```
 
-The console runs as `node` (uid 1000), so its data folder belongs to that user. Nothing publishes the
-console image yet: `publish-images.yml` builds the shop's four images and the server agent. The
-console's image, a deploy job for it and its server's first boot come with C1's go-ahead.
+The console runs as `node` (uid 1000), so its data folder belongs to that user. That is the by-hand
+way; the tools deploy below does all of it.
+
+### Its server: first boot and deploy
+
+| Piece                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `first-boot.yaml`                    | The tools server's user data, filled by `pnpm console:first-boot -- --out <file>` (`scripts/release-console/tools-first-boot.mjs`): admin and deploy users, SSH only through that server's own tunnel (not the console's), Docker, 2 GiB swap, UFW, security patches, and the DigitalOcean volume `saha-textile-release-console-data` mounted at `/mnt/saha_textile_release_console_data` (formatted only when empty) with `console/` owned by uid 1000. Its deploy key pair is made once in `~/.release-console/servers/saha-textile-tools/`. |
+| `bin/receive-console.sh`             | The deploy user's only command (forced by its SSH key). `start`: checks and installs `server.compose.yaml`, `compose.env` (the image pinned by digest, sizes), `env/server.env` (0600) and `env/tunnel-token` (0400, cloudflared's uid), pulls, starts and waits until healthy. `stop`: stops both containers; the data stays on the volume. Refuses to start when the volume is not mounted.                                                                                                                                                  |
+| `.github/workflows/deploy-tools.yml` | By hand, in the `tools` GitHub environment. `start` finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` from Infisical as the tools deploy identity (`scripts/release-console/tools-release.mjs`), and ships the folder over the SSH tunnel. `stop` stops the console there.                                                                                                                                                                                                                  |
+| `publish-images.yml`                 | Publishes the console image (`saha-textile-release-console`, optional, like the agent and the portal) with every staging merge.                                                                                                                                                                                                                                                                                                                                                                                                                |
+
+Infisical, `saha-textile-local · dev · /tools` (the console's own keys stay in
+`/release-console`): `CONSOLE_ORIGIN` (https), `CONSOLE_INFISICAL_CLIENT_ID`,
+`CONSOLE_INFISICAL_CLIENT_SECRET`, `CONSOLE_INFISICAL_PROJECT_ID`, `CONSOLE_INFISICAL_ENV`,
+`CONSOLE_ACCESS_TEAM`, `CONSOLE_ACCESS_AUD`, `CONSOLE_TUNNEL_TOKEN`; optional
+`CONSOLE_ACCESS_AGENT_AUD`, `CONSOLE_ACCESS_READER_ID`, `CONSOLE_INFISICAL_SITE`,
+`CONSOLE_INFISICAL_PATH`, `CONSOLE_MEMORY`, `CONSOLE_HEAP_MB`. The tunnel token is written to its own
+file only, never into `server.env`.
+
+The `tools` GitHub environment: variables `INFISICAL_IDENTITY_ID` (may read that folder only),
+`SERVER_SSH_HOST`, `SERVER_SSH_KNOWN_HOSTS`; secrets `DEPLOY_SSH_KEY`, `CF_ACCESS_CLIENT_ID`,
+`CF_ACCESS_CLIENT_SECRET`; a required reviewer.
+
+## Server or Mac: switching at any time
+
+One Cloudflare tunnel carries the console's address (`console.sahatextile.com`, where the agents
+send) to wherever the console runs: the `cloudflared` service of `server.compose.yaml` on its server,
+or the `tunnel` service of `compose.yaml` (profile `tunnel`) on this Mac. Only one console holds the
+data and takes the agents' frames at a time.
+
+```
+# Server → Mac
+pnpm console:move --from https://console.sahatextile.com --to http://127.0.0.1:4400
+pnpm console:tunnel start            # this Mac takes the address
+# then Deploy tools, action stop      (the server's console and connector stop)
+
+# Mac → server
+pnpm console:move --from http://127.0.0.1:4400 --to https://console.sahatextile.com
+# then Deploy tools, action start     (the server takes the address)
+pnpm console:tunnel stop
+```
+
+- **Nothing is missing.** The console that hands over stops taking frames first and answers the
+  agents "not now"; each agent keeps one frame per 30 s on its own volume for 7 days and sends them
+  oldest first once a console answers. The same holds while the Mac is shut: open it within 7 days.
+- **The copy** holds the console's database: history, alerts, the agents' pinned public keys,
+  projects, settings and the activity log. Never the PIN, the password or a key value (the receiving
+  console keeps its own). Each side asks its own PIN. The receiving console saves its own data to
+  `move/before-….db` first (`pnpm console:move undo` puts it back) and refuses a copy older than what
+  it holds unless `--force`.
+- **`pnpm console:tunnel start`** reads `CONSOLE_TUNNEL_TOKEN` and the Access settings from
+  `/tools` with your Infisical login, and starts only when this Mac's console holds
+  the data and the server's does not (it asks both; with Access in the way, set `CF_ACCESS_CLIENT_ID` /
+  `CF_ACCESS_CLIENT_SECRET`, or pass `--server-moved-out`). It writes `env/tunnel.env` (the Access
+  settings: everything that comes through the tunnel must carry an Access sign-in, while this Mac's own
+  browser and agents go on as before) and `env/tunnel-token`, both 0600 and git-ignored.
+- **An https console** sits behind Access: `pnpm console:move` sends `CF_ACCESS_CLIENT_ID` /
+  `CF_ACCESS_CLIENT_SECRET` when set (a service token the people's Access application lets in).

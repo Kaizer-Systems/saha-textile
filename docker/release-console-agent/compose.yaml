@@ -3,7 +3,9 @@
 #   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
 #   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
 #   - Docker's socket, read only, for three GET calls built into the agent (containers, facts, figures).
-# It publishes no port, joins no stack network, and runs as `node` on a read-only file system.
+# It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
+# place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console
+# oldest first whenever the console was away: the Mac asleep, or the console moving between its server and the Mac).
 #
 #   AGENT_IMAGE=… DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f compose.yaml up -d
 #
@@ -35,6 +37,7 @@ services:
       # there instead of asking Docker for stats every frame.
       - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
       - disk-probe:/host/disk:ro
+      - backlog:/var/lib/release-console-agent
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true
     security_opt:
@@ -52,3 +55,7 @@ volumes:
   # Empty, and never written: it lives on Docker's data disk, so its size and free space are that disk's.
   disk-probe:
     name: saha_textile_release_console_agent_disk_probe
+  # The durable backlog: hourly files, compressed once the hour is over, at most 7 days and 256 MB. Named, so a
+  # release that updates the agent keeps it.
+  backlog:
+    name: saha_textile_release_console_agent_backlog

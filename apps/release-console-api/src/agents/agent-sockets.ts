@@ -1,7 +1,13 @@
 import type { IncomingHttpHeaders, IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 
-import { HttpException, Injectable, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
+import {
+	HttpException,
+	Injectable,
+	type OnApplicationBootstrap,
+	type OnModuleDestroy,
+	ServiceUnavailableException,
+} from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { agentEnvelopeSchema } from '@saha-textile/release-console-contracts';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -15,6 +21,8 @@ export const AGENT_STREAM_PATH = '/api/agent/stream';
 const BEAT_MS = 25_000;
 /** A frame is a few hundred kilobytes at most (the envelope's own limit), with room for its JSON. */
 const MAX_MESSAGE = 600_000;
+/** The close code for "try again later" (RFC 6455 registry): the console takes no frames now. */
+export const TRY_LATER = 1013;
 
 /** Whether a request may go on: Cloudflare Access's check when the console runs behind it; always on the Mac. */
 export type AllowsRequest = (path: string, headers: IncomingHttpHeaders) => Promise<boolean>;
@@ -42,6 +50,7 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 	private timer: NodeJS.Timeout | null = null;
 	private detach: () => void = () => undefined;
 	private readonly stopPace: () => void;
+	private readonly stopHold: () => void;
 
 	constructor(
 		private readonly agents: AgentRegistry,
@@ -49,6 +58,10 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 		private readonly access: AccessCheck,
 	) {
 		this.stopPace = agents.onPace((everyMs) => this.broadcast({ everyMs }));
+		// Handed over to another console: every agent's socket closes, and they keep their frames until it answers.
+		this.stopHold = agents.onHold(() => {
+			for (const ws of this.wss.clients) ws.close(TRY_LATER, 'The console takes no frames now.');
+		});
 	}
 
 	onApplicationBootstrap(): void {
@@ -63,6 +76,7 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 	onModuleDestroy(): void {
 		if (this.timer) clearInterval(this.timer);
 		this.stopPace();
+		this.stopHold();
 		this.detach();
 		for (const ws of this.wss.clients) ws.terminate();
 		this.wss.close();
@@ -84,6 +98,8 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 		};
 		if (path !== AGENT_STREAM_PATH) return refuse('404 Not Found');
 		if (!(await allows(path, req.headers))) return refuse('401 Unauthorized');
+		// Not "refused": the agent keeps its frames and tries again (Move the console).
+		if (this.agents.held() !== null) return refuse('503 Service Unavailable');
 		this.wss.handleUpgrade(req, socket, head, (ws) => this.connected(ws));
 	}
 
@@ -93,8 +109,11 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 		ws.on('message', (data) => this.message(ws, String(data)));
 	}
 
-	/** One message from an agent: its envelope checked and kept, then answered. */
-	message(ws: Pick<WebSocket, 'send'>, text: string): void {
+	/**
+	 * One message from an agent: its envelope checked and kept, then answered. While the console takes no frames the
+	 * socket closes instead, with no answer, so the agent keeps the frame.
+	 */
+	message(ws: Pick<WebSocket, 'send' | 'close'>, text: string): void {
 		let parsed: unknown;
 		try {
 			parsed = JSON.parse(text);
@@ -107,6 +126,7 @@ export class AgentSockets implements OnApplicationBootstrap, OnModuleDestroy {
 			const { seq, everyMs } = this.agents.accept(envelope.data);
 			ws.send(JSON.stringify({ ack: seq, everyMs }));
 		} catch (err) {
+			if (err instanceof ServiceUnavailableException) return ws.close(TRY_LATER, err.message);
 			const reason = err instanceof HttpException ? err.message : 'Refused.';
 			ws.send(JSON.stringify({ refused: seqOf(envelope.data.frame), reason }));
 		}

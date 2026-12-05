@@ -6,6 +6,12 @@ import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 
 import type { Buffered } from './buffer.js';
+
+/** One frame read now, signed twice: as it goes live, and marked as backlog for the agent's own disk. */
+export interface Fresh {
+	live: Buffered;
+	kept: Buffered;
+}
 import type { AgentContainer, AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
 
 /** What the agent reads, so tests run without a machine: files, the disk, Docker's fixed calls, the time. */
@@ -31,7 +37,7 @@ const isId = (id: string) => /^[0-9a-f]{12,64}$/.test(id);
  * carries it. It never runs a command.
  */
 export class Agent {
-	private seq = 0;
+	private seq: number;
 	private cores: [number, number][] = [];
 	/** Each container's last CPU reading, by id: its cgroup's CPU time, or Docker's counters. */
 	private usage = new Map<string, CpuUsage>();
@@ -41,7 +47,11 @@ export class Agent {
 		private readonly cfg: AgentConfig,
 		private readonly io: AgentIo,
 		private readonly sign: (frame: string) => AgentEnvelope,
-	) {}
+		/** The first frame's number: past every frame kept on the disk (backlog.ts), so answers never mix them up. */
+		firstSeq = 0,
+	) {
+		this.seq = firstSeq;
+	}
 
 	private read(file: string): Promise<string> {
 		return this.io.readFile(`${this.cfg.hostProc}/${file}`).catch(() => '');
@@ -137,9 +147,13 @@ export class Agent {
 		return figures;
 	}
 
-	/** The next frame, read now and signed, ready to wait for the console. */
-	async next(): Promise<Buffered> {
+	/** The next frame, read now and signed, ready to wait for the console; and its backlog copy. */
+	async next(): Promise<Fresh> {
 		const frame = await this.frame();
-		return { seq: frame.seq, at: Date.parse(frame.at), envelope: this.sign(JSON.stringify(frame)) };
+		const at = Date.parse(frame.at);
+		return {
+			live: { seq: frame.seq, at, envelope: this.sign(JSON.stringify(frame)) },
+			kept: { seq: frame.seq, at, envelope: this.sign(JSON.stringify({ ...frame, backlog: true })) },
+		};
 	}
 }

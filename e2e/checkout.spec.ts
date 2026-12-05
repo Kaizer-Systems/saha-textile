@@ -110,6 +110,22 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 	test('opens the currency popup over the checkout after a payment that didn’t go through (shop04, shop05)', async ({
 		page,
 	}) => {
+		// The popup lists what the shop sells (`GET /currency`). Without PayPal's keys, as on CI, the shop sells
+		// only ₹ (revision 6, C5), so the seeded US$ is stood in for too, as the confirm answer is below.
+		await page.route(
+			(url) => url.origin === new URL(API_URL).origin && url.pathname === '/currency',
+			async (route) => {
+				const response = await route.fetch();
+				const sold = (await response.json()) as Array<Record<string, unknown> & { code: string }>;
+				const inr = sold.find((row) => row.code === 'INR');
+				const usd = { ...inr, code: 'USD', symbol: 'US$', rateFromINR: 0.012, shopRateFromINR: 0.012 * 1.06 };
+				await route.fulfill({
+					response,
+					json: sold.some((row) => row.code === 'USD') ? sold : [...sold, usd],
+				});
+			},
+		);
+
 		// Its own shopper: one account takes one one-time code at a time.
 		await signIn(page, 'diya.sharma.007@example.com');
 		await addToBag(page);
@@ -142,7 +158,11 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 		await popup.getByRole('button', { name: 'Continue in US$' }).click();
 		await expect(popup).toHaveCount(0);
 
-		// The checkout now quotes in US$ (PayPal, which this stack has no keys for either).
+		// The checkout now quotes in US$ when the shop really sells it (PayPal's keys present, as on this Mac).
+		// Without them, as on CI, the shop sells only ₹, so the US$ choice falls back to ₹ before checkout (C5).
+		// The API's own list, not the stand-in above (`page.request` is not routed).
+		const sold = (await (await page.request.get(`${API_URL}/currency`)).json()) as Array<{ code: string }>;
+		const quotedIn = sold.some((row) => row.code === 'USD') ? 'US$' : '₹';
 		if (await page.locator('#chk_delivery_name').isVisible()) {
 			await page.locator('#chk_delivery_name').fill('Diya Sharma');
 			await page.locator('#chk_delivery_mobile').fill('9830012345');
@@ -152,7 +172,7 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 			if (await page.locator('#chk_delivery_label').isVisible())
 				await page.locator('#chk_delivery_label').fill('Home');
 		}
-		await expect(page.locator('.summary-total')).toContainText('US$');
+		await expect(page.locator('.summary-total')).toContainText(quotedIn);
 
 		// A reload never opens the popup again; the return page was replaced in the history.
 		await page.reload();

@@ -4,7 +4,7 @@ wide: true
 description: Testing approach and completion checks for storefront and admin changes.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-06'
 source_of_truth:
     - apps/storefront/vite.config.ts
     - apps/storefront/package.json
@@ -120,7 +120,7 @@ A change is done when it passes these checks, not when it renders once.
 
 ## Limitations
 
-- `COVERAGE_FLOOR` in `scripts/coverage.mjs` is 10, so CI fails a workspace only below 10% on any metric, while the rule for changed code stays 100%. The list of files with missed lines shows what is below 100%.
+- `COVERAGE_FLOOR` in `scripts/coverage.mjs` is 100, so one missed statement, branch, function or line in any file fails its workspace, even when the file was not part of your change. The list of files with missed lines shows where it is.
 - The speed gate reports and does not fail the build until the repository variable `SPEED_GATE_ENFORCE` is `true`.
 
 ## Changing a status

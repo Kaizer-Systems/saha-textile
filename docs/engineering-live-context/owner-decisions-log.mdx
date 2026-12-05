@@ -2532,6 +2532,8 @@ from now on, so the gap stops growing while the backlog is worked off. Owner: "Y
 
 ## Owner decision round (2026-11-24) — CI coverage floor at 50% for now
 
+**Superseded on 2026-12-06:** the floor is back at 100 (see the 2026-12-06 decision below).
+
 So the staging deployment can go ahead while the coverage backlog is tested: "If the coverage check 100% is like a single
 place where 100% numeric figure has to be changed, can you temporarily just drop it to 50% or 60%? Because yeah, 50% is
 fine ... later, when we have completed all of the test cases and everything, we'll just put it back to 100 again. So we
@@ -3216,3 +3218,14 @@ Asked whether a stock count that brings a sold-out product back should show Back
     - a made-to-order product.
 - **Badges:** "Only N left" still wins over Back in stock.
 - **How:** `BackInStockMovement` wraps every stock move (`apps/api/src/infra/back-in-stock-movement.ts`). The checkout hold is a release on an order still waiting for payment that has a hold time (`checkoutHoldEnded`). The purchase entry's own back-in-stock step stays until the end-of-project clean-up (PS8).
+
+## Owner decision (2026-12-06) — the CI coverage floor is back at 100
+
+Once every workspace reached 100% on statements, branches, functions and lines (full `pnpm coverage` on a clean checkout,
+5 and 6 Dec), the owner wrote: **"raise the coverage floor back to 100"**.
+
+- **One number:** `COVERAGE_FLOOR` in `scripts/coverage.mjs` is 100. CI's **Tests at 100% coverage** job fails any workspace
+  with a single missed statement, branch, function or line, or with a failing test. The summary's percentages are rounded
+  down, so 99.999% reads as 99.99% and fails.
+- **Unchanged:** every change keeps its own files at 100% (AGENTS.md §5); no excluded files and no ignore comments.
+- **Ends** the 10% floor of 2026-11-24, which let staging be deployed while the backlog was tested.

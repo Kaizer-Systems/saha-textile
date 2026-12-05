@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 /**
- * Test coverage of the application code. Every workspace must reach COVERAGE_FLOOR on statements,
- * branches, functions and lines, and its tests must pass. The goal is 100; the floor is lower for now
- * (see COVERAGE_FLOOR). Every file below 100% is listed either way, so a chat can check the files it
- * changed (AGENTS.md §5: every change keeps its own code at 100%).
+ * Test coverage of the application code. Every workspace must reach COVERAGE_FLOOR (100) on statements,
+ * branches, functions and lines, and its tests must pass. Every file below 100% is listed, so a chat can
+ * check the files it changed (AGENTS.md §5: every change keeps its own code at 100%).
  *
  *   pnpm coverage                  every workspace
  *   pnpm coverage -- api contracts just those
@@ -27,12 +26,11 @@ import { localMongoTarget, testDatabaseUri } from './secrets/test-login.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
 /**
- * The share (in %) of each metric every workspace must reach. The goal is 100. Lowered on 24 Nov 2026 (owner:
- * "temporarily just drop it ... later when we have completed all of the test cases ... we'll just put it back to
- * 100 again"), to 10 so the Release Console's two apps (then 12–18% and 16–27%) pass while the backlog is tested
- * and staging can be deployed. Raise it as coverage grows; 100 when the backlog is done.
+ * The share (in %) of each metric every workspace must reach. Lowered to 10 on 24 Nov 2026 so staging could be
+ * deployed while the backlog was tested; back at 100 on 6 Dec 2026, once every workspace reached it (owner: "raise
+ * the coverage floor back to 100"). The summary's pct is rounded down, so a single missed statement fails it.
  */
-const COVERAGE_FLOOR = 10;
+const COVERAGE_FLOOR = 100;
 const DENOMINATOR = 'src/zz-denominator.spec.ts';
 
 const WORKSPACES = {

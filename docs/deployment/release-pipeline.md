@@ -3,7 +3,7 @@ title: Release Pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-06'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
@@ -66,7 +66,7 @@ flowchart TB
 
 1. **CI** (`ci.yml`) runs on every pull request into `main`, `dev` or `staging`, and on every push to `main` and `dev`. Its jobs:
     - **Lint & Typecheck**: the repository guards, lint, the script tests and the type check.
-    - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs`.
+    - **Tests at 100% coverage**: unit tests for every workspace, failing any workspace below `COVERAGE_FLOOR` in `scripts/coverage.mjs` (100: one missed statement, branch, function or line fails it) or with a failing test.
     - **Production builds**: the apps built as they ship.
     - **Browser tests on production builds**: the Playwright suite against those builds.
     - **Speed gate**: Lighthouse on the shop's home page, split into parallel parts.

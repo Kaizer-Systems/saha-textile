@@ -1,0 +1,115 @@
+# Developer portal on a server, or on the Mac
+
+Servers Anywhere brief B (step P1) and `DEC-PORTAL-PRIVATE-ACCESS`, answered Q6 A on 3 Dec 2026: a Cloudflare
+tunnel plus Cloudflare Access over the whole host. The portal can run in three ways, and all three stay available:
+
+| Where                   | Command                                                                     | Who can open it                                                                 |
+| ----------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| This Mac, live rebuilds | `pnpm portal:persistent` (unchanged)                                        | This Mac only, `127.0.0.1:3457`, behind the local sign-in (Identity Loom)       |
+| This Mac, the release   | `pnpm portal:serve -- build`, then `pnpm portal:serve`                      | This Mac only, `http://127.0.0.1:8081`: the image exactly as a server serves it |
+| A server, or this Mac   | `compose.yaml` on the server; `pnpm portal:serve -- up --tunnel` on the Mac | `https://portal.sahatextile.com`, through the tunnel and Access only            |
+
+The tunnel follows the portal: its connector runs beside the portal, wherever the portal should answer. Run it in
+one place at a time (stop it on the server before `--tunnel` on the Mac, and the other way round): two running
+connectors would share the address between them.
+
+## The image
+
+`Dockerfile`, target `portal`, published as `saha-textile-developer-portal` to private GHCR by
+`.github/workflows/publish-images.yml` (marked optional: a broken portal image never holds back the shop's).
+
+- One composite build (`scripts/portal/build-site.mjs`): Docusaurus, Storybook, TypeDoc, the Scalar API reference
+  and the MongoDB catalogue, the same steps `pnpm portal:persistent` runs on every rebuild, source validation
+  included. It builds from a full clone: the pages' freshness check, Docusaurus's "last updated" lines and the
+  catalogue's changes since the last release read the git history and release tags (publish-images.yml fetches them
+  for the portal only, with no token left in `.git/config`). The history stays in the build stage. The build also
+  writes `/portal-build.json` and `/portal-probes.json` (the release gate's list of files to ask for).
+- `--build-arg PORTAL_SKIP_VALIDATION=1` leaves the source validation out, for a local look at a working copy whose
+  pages are not yet marked fresh; a release never sets it.
+- Served by Nginx as its own `nginx` user (uid 101), port 8081, on a read-only file system with a small tmpfs at
+  `/tmp`, no capabilities and no new privileges. No secrets: static files only.
+- Every answer carries `X-Robots-Tag: noindex, nofollow, noarchive` and every page the robots `noindex` tag, as
+  defence in depth (Access is what keeps it private). Every answer also carries `X-Saha-Textile-Portal: origin`,
+  which the release gate uses to spot a request that reached the portal without passing Access.
+- Hashed assets are kept a year by the browser only (`private`); pages revalidate.
+- `/__portal/health` answers `ok` for Docker's health check.
+- Guides for admin staff (brief part E) are read from the `guides` volume at `/guides/`.
+
+### Scalar's Test Request and the API sandbox
+
+Scalar sends to `/sandbox/api/` on the portal's own address (docs/api/sandbox.md). The image passes that to
+staging's sandbox only, never production. The address is fixed when the image is built:
+
+```
+docker build -f docker/developer-portal/Dockerfile --target portal \
+  --build-arg PORTAL_SANDBOX_URL=http://sandbox-api.staging.internal:4000 .
+```
+
+- Empty (the default): no sandbox; `/sandbox/api/` answers 503 and Scalar's "Your computer" still works.
+- Otherwise it must be `http(s)://<name>.staging.internal[:port]`. Anything else, or a production host anywhere in
+  the built Scalar reference or among the OpenAPI document's servers, fails the build
+  (`scripts/portal/sandbox-target.mjs`).
+- At each start (`40-portal-sandbox.sh`) the sandbox is connected only when that name resolves on the server (the
+  layout maps it to staging's private address) and, for https, when staging's internal certificate authority is in
+  `tls/internal-ca.pem`. Otherwise the portal starts with the 503 answer. The person's Access token is never passed
+  on to the sandbox.
+
+## The Compose part
+
+`compose.yaml` is the layout part named `portal`: the `portal` service and its tunnel's connector, `portal-tunnel`
+(`cloudflare/cloudflared:2026.11.1`, pinned). Neither publishes a port. `local.compose.yaml` adds
+`127.0.0.1:8081` on this Mac only, for `pnpm portal:serve`.
+
+Files beside it, never in git:
+
+| File                  | Holds                                                               | Mode                                          |
+| --------------------- | ------------------------------------------------------------------- | --------------------------------------------- |
+| `env/tunnel-token`    | The portal tunnel's token, one line                                 | owned by `65532` (cloudflared's user), `0400` |
+| `tls/internal-ca.pem` | Staging's internal certificate authority, only for an https sandbox | readable                                      |
+
+On a server:
+
+```
+install -d -m 0700 /opt/saha-textile-developer-portal/env
+# compose.yaml in /opt/saha-textile-developer-portal, env/tunnel-token as above, then
+PORTAL_IMAGE=ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
+  docker compose -f compose.yaml up --detach --wait
+```
+
+On this Mac, `pnpm portal:serve -- up --tunnel` reads the token once from Infisical with your own login
+(saha-textile-local · dev, the folder `cloudflare/access.json` names) into `env/tunnel-token` (`0400`), then starts
+both services from the same file.
+
+Sized for the tools server: the portal is capped at 64 MB, the connector at 128 MB.
+
+## Cloudflare Tunnel and Access
+
+`cloudflare/access.json` holds the settings as names only (no address, e-mail, token or tag; the repository is
+public). Nothing here changes a Cloudflare account: `pnpm portal:access` checks the file against the decision's
+baseline and prints the steps to take in Zero Trust:
+
+- a tunnel `saha-textile-developer-portal` whose only public hostname is `portal.sahatextile.com` → `http://portal:8081`;
+- a self-hosted Access application over the whole host (no path), 12-hour sessions, hidden from the App Launcher,
+  HttpOnly cookies;
+- people: the Access group `saha-textile-developers` (the owner's e-mail and each developer the owner names, added
+  in Zero Trust), each from an enrolled device (WARP);
+- machines: one service token, `saha-textile-portal-link-check`, for the release gate and link check in the job
+  that deploys the portal, and nothing else;
+- no Bypass and no Everyone rule: anyone else gets the sign-in page.
+
+## The release gate
+
+`pnpm portal:gate` (`scripts/portal/access-gate.mjs`) is the portal's release test; a release counts only when
+every check passes:
+
+1. Without access, the home page, a deep page, a JS chunk, the search index, a Storybook file, the TypeDoc data,
+   the API reference, the OpenAPI document, the database catalogue, the build manifest and the guides index all get
+   Cloudflare Access's sign-in, never content.
+2. A made-up service token gets no content.
+3. The link checker's token reads every one of them from the portal, each with `X-Robots-Tag` noindex.
+4. That token opens none of the other hosts (`console.sahatextile.com`).
+5. Straight to the server's address, ports 22, 80, 443, 4400 and 8081 refuse or drop the connection.
+
+It needs `PORTAL_LINK_CHECK_CLIENT_ID` and `PORTAL_LINK_CHECK_CLIENT_SECRET` (the token, from Infisical), and
+`PORTAL_ORIGIN_ADDRESS` (the server's public address); `PORTAL_ACCESS_TEAM` or `--team` names the Zero Trust team
+whose sign-in page to expect. It prints check names and pass or fail only, never an address, a token or content.

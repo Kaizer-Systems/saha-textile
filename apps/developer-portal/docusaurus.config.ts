@@ -5,8 +5,12 @@ const config: Config = {
 	title: 'Saha Textile Developer Portal',
 	tagline: 'Private operating manual for the Saha Textile platform.',
 	favicon: 'img/saha-textile-seal-180.png',
-	url: 'https://developers.sahatextile.com',
+	// The hosted portal's address (Servers Anywhere brief B), behind Cloudflare Access over the whole host.
+	url: 'https://portal.sahatextile.com',
 	baseUrl: '/',
+	// Every page carries <meta name="robots" content="noindex, nofollow">, beside the server's X-Robots-Tag header.
+	// Defence in depth only: Access keeps the portal private.
+	noIndex: true,
 	organizationName: 'Kaizer-Systems',
 	projectName: 'saha-textile',
 	onBrokenLinks: 'throw',

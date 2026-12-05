@@ -37,8 +37,9 @@ jobs:
     name: Publish ${{ matrix.target }}
     needs: proof
     runs-on: ubuntu-latest
-    # A broken agent image never holds back the shop's: its deploy then runs without the agent (find-images.sh).
-    continue-on-error: ${{ matrix.target == 'agent' }}
+    # An image marked optional never holds back the shop's: a broken agent image means a deploy runs without the
+    # agent (find-images.sh); a broken portal image leaves the portal on its last release.
+    continue-on-error: ${{ matrix.optional == true }}
     permissions:
       contents: read
       packages: write
@@ -47,15 +48,41 @@ jobs:
       matrix:
         # The four stack images come from one Dockerfile; the Release Console's server agent (Servers Anywhere
         # brief D1) from its own. A deploy starts the agent only when the server has an AGENT_KEY in Infisical.
+        # The developer portal (brief B) is its own static image, served on its server behind a tunnel and Access.
+        # The Release Console's image (brief C1) runs on its tools server (deploy-tools.yml) or on the Mac; optional,
+        # so a broken console image never holds the shop back (deploy-tools.yml builds it itself when GHCR has none).
         include:
           - { target: api, image: saha-textile-api, file: docker/images/Dockerfile }
           - { target: storefront, image: saha-textile-storefront, file: docker/images/Dockerfile }
           - { target: admin, image: saha-textile-admin, file: docker/images/Dockerfile }
           - { target: ops, image: saha-textile-ops, file: docker/images/Dockerfile }
-          - { target: agent, image: saha-textile-release-console-agent, file: docker/release-console-agent/Dockerfile }
+          - {
+              target: agent,
+              image: saha-textile-release-console-agent,
+              file: docker/release-console-agent/Dockerfile,
+              optional: true,
+            }
+          - {
+              target: portal,
+              image: saha-textile-developer-portal,
+              file: docker/developer-portal/Dockerfile,
+              optional: true,
+            }
+          - {
+              target: console,
+              image: saha-textile-release-console,
+              file: docker/release-console/Dockerfile,
+              optional: true,
+            }
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The portal's build reads the git history and release tags (its pages' freshness, "last updated" lines and
+          # the database catalogue's changes since the last release), so it gets all of it; the others need one commit.
+          fetch-depth: ${{ matrix.target == 'portal' && '0' || '1' }}
+          # The history goes into the portal's build stage, so no token may stay in .git/config.
+          persist-credentials: false
 
       - name: Read the code fingerprint
         id: tree

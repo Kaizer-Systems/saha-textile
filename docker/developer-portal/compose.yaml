@@ -1,0 +1,77 @@
+# The developer portal as a part (Servers Anywhere brief B and A: the layout part named `portal`). The same file runs
+# on its server (the tools server, at first) and on this Mac (`pnpm portal:serve -- up --tunnel`). Dormant: nothing
+# starts it until the owner makes the tunnel and the Access application (README.md beside it).
+#
+#   PORTAL_IMAGE=ghcr.io/<owner>/saha-textile-developer-portal@sha256:… \
+#     docker compose -f compose.yaml up --detach --wait
+#
+# No published port. The tunnel's connector below is the only way in: it dials out to Cloudflare, and its public
+# hostname (portal.sahatextile.com, set on the tunnel in Cloudflare) sends to http://portal:8081 behind an Access
+# application over the whole host. The tunnel follows the portal: run this file where the portal should answer,
+# and stop it everywhere else (two running connectors would share the address between them).
+#
+# Files beside it, never in git:
+#   env/tunnel-token   the portal tunnel's token, one line (owned by 65532, cloudflared's own user, 0400)
+#   tls/               staging's internal certificate authority as internal-ca.pem, only when the API sandbox is
+#                      reached over https (40-portal-sandbox.sh); may be empty
+name: saha-textile-developer-portal
+
+services:
+  portal:
+    image: ${PORTAL_IMAGE:?PORTAL_IMAGE names the portal image, pinned by digest}
+    container_name: saha-textile-developer-portal
+    restart: unless-stopped
+    networks: [portal]
+    volumes:
+      # Guides for admin staff (brief part E): written by their own job, read-only here.
+      - guides:/srv/guides:ro
+      - ./tls:/etc/portal/tls:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,uid=101,gid=101,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    cpus: 0.5
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+  # Pinned to one release; the token is read from a file, so `docker inspect` never shows it.
+  portal-tunnel:
+    image: cloudflare/cloudflared:2026.11.1
+    container_name: saha-textile-developer-portal-tunnel
+    restart: unless-stopped
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/portal-tunnel-token]
+    depends_on:
+      portal:
+        condition: service_healthy
+    networks: [portal]
+    secrets:
+      - portal-tunnel-token
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+networks:
+  portal:
+    name: saha_textile_developer_portal
+
+secrets:
+  portal-tunnel-token:
+    file: ./env/tunnel-token
+
+volumes:
+  guides:
+    name: saha_textile_developer_portal_guides

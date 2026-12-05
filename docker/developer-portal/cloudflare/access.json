@@ -1,0 +1,54 @@
+{
+	"$comment": "The developer portal's Cloudflare Tunnel and Access settings (Servers Anywhere brief B; DEC-PORTAL-PRIVATE-ACCESS answered Q6 A, 3 Dec 2026). Names only: no address, e-mail, token or tag is in this public repository. The owner applies them in Cloudflare Zero Trust (`pnpm portal:access` prints the steps); the release gate (`pnpm portal:gate`) reads the same file.",
+	"version": 1,
+	"host": "portal.sahatextile.com",
+	"tunnel": {
+		"name": "saha-textile-developer-portal",
+		"publicHostname": "portal.sahatextile.com",
+		"service": "http://portal:8081",
+		"token": { "folder": "/tools", "name": "PORTAL_TUNNEL_TOKEN" }
+	},
+	"application": {
+		"name": "Saha Textile developer portal",
+		"type": "self-hosted",
+		"domain": "portal.sahatextile.com",
+		"path": "",
+		"sessionDuration": "12h",
+		"appLauncherVisible": false,
+		"cookies": { "httpOnly": true, "sameSite": "lax", "bindingCookie": true },
+		"audienceTag": { "folder": "/tools", "name": "PORTAL_ACCESS_AUD" }
+	},
+	"policies": [
+		{
+			"name": "Developers on an enrolled device",
+			"action": "allow",
+			"include": { "accessGroup": "saha-textile-developers" },
+			"require": { "warp": true },
+			"sessionDuration": "12h"
+		},
+		{
+			"name": "CI link checker",
+			"action": "service-auth",
+			"include": { "serviceToken": "saha-textile-portal-link-check" }
+		}
+	],
+	"accessGroups": [
+		{
+			"name": "saha-textile-developers",
+			"members": "The owner's e-mail and each developer the owner names, added in Zero Trust by hand (never in git)."
+		}
+	],
+	"serviceTokens": [
+		{
+			"name": "saha-textile-portal-link-check",
+			"duration": "8760h",
+			"usedBy": "The portal's release gate and link check, in the job that deploys the portal; no other job reads it.",
+			"clientId": { "folder": "/tools", "name": "PORTAL_LINK_CHECK_CLIENT_ID" },
+			"clientSecret": { "folder": "/tools", "name": "PORTAL_LINK_CHECK_CLIENT_SECRET" }
+		}
+	],
+	"releaseGate": {
+		"otherHosts": ["console.sahatextile.com"],
+		"originPorts": [22, 80, 443, 4400, 8081]
+	}
+}

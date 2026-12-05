@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { access, cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ import {
 	readUrlEncodedBody,
 	sanitizePortalReturnPath,
 } from './developer-portal-local-auth.mjs';
+import { buildPortalSite } from './portal/build-site.mjs';
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultPort = 3457;
@@ -31,11 +32,6 @@ const debounceMilliseconds = 450;
 assertLoopbackHost(host);
 const portalOrigin = formatPortalOrigin(host, port);
 
-const portalPackage = '@saha-textile/developer-portal';
-const storybookPackage = '@saha-textile/developer-portal-storybook';
-const typedocPackage = '@saha-textile/developer-portal-typedoc';
-const scalarPackage = '@saha-textile/developer-portal-scalar';
-const apiPackage = '@saha-textile/api';
 const temporaryBuildRoot = join(tmpdir(), 'saha-textile-developer-portal-');
 const mountedChildRoots = new Set(['storybook', 'typedoc', 'api/reference', 'database/catalogue']);
 const localAuthDirectory = join(repositoryRoot, 'apps', 'developer-portal', 'local-auth');
@@ -141,15 +137,6 @@ function isIgnoredPath(filename) {
 		.some((segment) => ignoredPathSegments.has(segment));
 }
 
-async function pathExists(path) {
-	try {
-		await access(path);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 function run(command, arguments_, options = {}) {
 	return new Promise((resolvePromise, rejectPromise) => {
 		log(`run: ${command} ${arguments_.join(' ')}`);
@@ -177,167 +164,19 @@ function run(command, arguments_, options = {}) {
 	});
 }
 
-async function verifyGeneratedSurface(label, directory) {
-	const indexPath = join(directory, 'index.html');
-	if (!(await pathExists(indexPath))) {
-		throw new Error(`${label} did not generate ${indexPath}`);
-	}
-	const details = await stat(indexPath);
-	if (!details.isFile() || details.size === 0) {
-		throw new Error(`${label} generated an empty index page`);
-	}
-}
-
 async function buildCandidate() {
 	const sequence = ++buildSequence;
 	const candidateRoot = await mkdtemp(temporaryBuildRoot);
-	const siteDirectory = join(candidateRoot, 'site');
-	const storybookDirectory = join(candidateRoot, 'storybook');
-	const typedocDirectory = join(candidateRoot, 'typedoc');
-	const scalarDirectory = join(candidateRoot, 'scalar');
-	const mongodbCatalogueDirectory = join(candidateRoot, 'mongodb-catalogue');
-	const openApiPath = join(candidateRoot, 'openapi.json');
-
 	try {
-		log(`build ${sequence}: validating sources`);
-		await run(process.execPath, ['scripts/validate-developer-portal.mjs']);
-
-		log(`build ${sequence}: composing shared TypeDoc theme`);
-		await run(process.execPath, ['apps/developer-portal-typedoc/scripts/compose-theme.mjs']);
-
-		log(`build ${sequence}: checking Storybook component coverage`);
-		await run(process.execPath, ['apps/developer-portal-storybook/scripts/check-component-coverage.mjs']);
-
-		log(`build ${sequence}: composing isolated application styles for Storybook`);
-		await run(process.execPath, ['apps/developer-portal-storybook/scripts/compose-application-styles.mjs']);
-
-		log(`build ${sequence}: building the Angular Storybook child`);
-		await run(
-			'corepack',
-			[
-				'pnpm',
-				'--filter',
-				storybookPackage,
-				'exec',
-				'ng',
-				'run',
-				'developer-portal-storybook:build-storybook',
-				'--output-dir',
-				storybookDirectory,
-			],
-			{
-				env: {
-					STORYBOOK_DISABLE_TELEMETRY: '1',
-				},
-			},
-		);
-
-		log(`build ${sequence}: building the TypeDoc child`);
-		await run('corepack', [
-			'pnpm',
-			'--filter',
-			typedocPackage,
-			'exec',
-			'typedoc',
-			'--options',
-			'typedoc.json',
-			'--out',
-			typedocDirectory,
-		]);
-
-		log(`build ${sequence}: generating the source-only OpenAPI artifact`);
-		await run('corepack', ['pnpm', '--filter', apiPackage, 'exec', 'nest', 'build']);
-		await run(process.execPath, ['apps/api/dist/generate-openapi.js', '--output', openApiPath]);
-
-		log(`build ${sequence}: building the Scalar child with Test Request available`);
-		await run('corepack', [
-			'pnpm',
-			'--filter',
-			scalarPackage,
-			'exec',
-			'vite',
-			'build',
-			'--outDir',
-			scalarDirectory,
-		]);
-
-		log(`build ${sequence}: generating the source-only MongoDB catalogue`);
-		await run(
-			process.execPath,
-			// The OpenAPI document just written, so "Used by" links land on each operation in the API reference.
-			[
-				'--import',
-				'tsx',
-				'scripts/generate-catalogue.ts',
-				'--output',
-				mongodbCatalogueDirectory,
-				'--openapi',
-				openApiPath,
-			],
-			{
-				cwd: join(repositoryRoot, 'packages/adapters-db-mongo'),
-			},
-		);
-
-		log(`build ${sequence}: building Docusaurus`);
-		await run('corepack', [
-			'pnpm',
-			'--filter',
-			portalPackage,
-			'exec',
-			'docusaurus',
-			'build',
-			'--out-dir',
-			siteDirectory,
-		]);
-
-		await Promise.all([
-			verifyGeneratedSurface('Docusaurus', siteDirectory),
-			verifyGeneratedSurface('Storybook', storybookDirectory),
-			verifyGeneratedSurface('TypeDoc', typedocDirectory),
-			verifyGeneratedSurface('Scalar', scalarDirectory),
-			verifyGeneratedSurface('MongoDB catalogue', mongodbCatalogueDirectory),
-		]);
-
-		await Promise.all([
-			cp(storybookDirectory, join(siteDirectory, 'storybook'), { recursive: true }),
-			cp(typedocDirectory, join(siteDirectory, 'typedoc'), { recursive: true }),
-			cp(scalarDirectory, join(siteDirectory, 'api', 'reference'), { recursive: true }),
-			cp(openApiPath, join(siteDirectory, 'api', 'openapi.json')),
-			cp(mongodbCatalogueDirectory, join(siteDirectory, 'database', 'catalogue'), {
-				recursive: true,
-			}),
-		]);
-
-		await writeFile(
-			join(siteDirectory, 'portal-build.json'),
-			`${JSON.stringify(
-				{
-					buildSequence: sequence,
-					builtAt: new Date().toISOString(),
-					children: {
-						docusaurus: '/',
-						storybook: '/storybook/',
-						typedoc: '/typedoc/',
-						scalar: {
-							route: '/api/reference/',
-							openapi: '/api/openapi.json',
-							status: 'scaffolded',
-							testRequest: true,
-						},
-						mongodbCatalogue: {
-							route: '/database/catalogue/',
-							status: 'scaffolded-current-evidence',
-						},
-					},
-				},
-				null,
-				2,
-			)}\n`,
-			'utf8',
-		);
-
-		log(`build ${sequence}: composite verification passed`);
+		// The same composite build the portal image runs (scripts/portal/build-site.mjs), here with this server's
+		// own runner, so a shutdown can stop the step in progress.
+		const siteDirectory = await buildPortalSite({
+			work: candidateRoot,
+			root: repositoryRoot,
+			run,
+			log: (message) => log(`build ${sequence}: ${message}`),
+			buildSequence: sequence,
+		});
 		return { candidateRoot, sequence, siteDirectory };
 	} catch (error) {
 		await rm(candidateRoot, { force: true, recursive: true });

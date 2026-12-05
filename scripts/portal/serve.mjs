@@ -1,0 +1,167 @@
+/**
+ * The developer portal's server image on this Mac (Servers Anywhere brief B: the portal runs on a server or on the
+ * Mac, at will). `pnpm portal:persistent` stays as it is (live rebuilds behind the local sign-in); this runs the
+ * release image exactly as a server runs it, from the same Compose part (docker/developer-portal/compose.yaml).
+ *
+ *   pnpm portal:serve                       the image at http://127.0.0.1:8081, this Mac only (same as `up`)
+ *   pnpm portal:serve -- build              build the image here: saha-textile-developer-portal:local
+ *   pnpm portal:serve -- up [--tunnel] [--image <ref>]
+ *                                           --tunnel: portal.sahatextile.com answers from this Mac through the
+ *                                           portal's tunnel and Access; no port is published then. The token is
+ *                                           docker/developer-portal/env/tunnel-token, read once from Infisical
+ *                                           (saha-textile-local · dev, the folder access.json names) with your own
+ *                                           login when it is not there yet. Stop the server's copy first: two
+ *                                           connectors share the address.
+ *   pnpm portal:serve -- down               stop it (the guides volume stays)
+ *   pnpm portal:serve -- status
+ */
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { replaceFile } from '../secrets/files.mjs';
+import { exportFolder } from '../secrets/infisical.mjs';
+import { loadInventory } from '../secrets/inventory.mjs';
+import { loadAccessConfig } from './access-config.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PART = join(ROOT, 'docker', 'developer-portal');
+export const LOCAL_IMAGE = 'saha-textile-developer-portal:local';
+export const TOKEN_FILE = join(PART, 'env', 'tunnel-token');
+
+const USAGE = 'Usage: pnpm portal:serve -- [build | up [--tunnel] [--image <ref>] | down | status]';
+
+/** The command and its options. */
+export function argsOf(argv) {
+	const [command = 'up', ...rest] = argv.filter((arg) => arg !== '--');
+	if (!['build', 'up', 'down', 'status'].includes(command)) throw new Error(USAGE);
+	const index = rest.indexOf('--image');
+	const image = index >= 0 ? rest[index + 1] : undefined;
+	if (index >= 0 && !image) throw new Error('--image names an image.');
+	return { command, tunnel: rest.includes('--tunnel'), image };
+}
+
+/** The tunnel's token must be a non-empty file readable by this user only (`0400` or `0600`). */
+export function tokenProblem(file = TOKEN_FILE, { stat = statSync, read = readFileSync } = {}) {
+	let details;
+	try {
+		details = stat(file);
+	} catch {
+		return `No tunnel token at ${file}: put the portal tunnel's token there (one line, chmod 400).`;
+	}
+	if ((details.mode & 0o077) !== 0) return `${file} must be readable by you only (chmod 400).`;
+	if (read(file, 'utf8').trim() === '') return `${file} is empty.`;
+	return null;
+}
+
+/** One Infisical folder of the local project (saha-textile-local · dev), as names → values. */
+export function readFromInfisical(folder, { inventory = loadInventory, exportImpl = exportFolder } = {}) {
+	const project = inventory().projects.local;
+	return exportImpl({ projectId: project.projectId, environment: project.environment, folder });
+}
+
+/**
+ * Writes the tunnel's token from Infisical into `file` (`0400`), with the owner's own CLI login: the folder and name
+ * access.json gives (`/tools`, PORTAL_TUNNEL_TOKEN), in the local project, as `pnpm console:tunnel` reads its own.
+ * The value is never printed.
+ */
+export function fetchToken(file, { config = loadAccessConfig(), read = readFromInfisical, write = replaceFile } = {}) {
+	const { folder, name } = config.tunnel.token;
+	const token = read(folder.slice(1)).get(name)?.trim();
+	if (!token) throw new Error(`Infisical ${folder}/${name} is empty: save the portal tunnel's token there first.`);
+	write(file, `${token}\n`, 0o400);
+}
+
+/** The source tree's short hash, as the published images are stamped; `local` without git. */
+export function buildIdOf(run = spawnSync) {
+	const result = run('git', ['rev-parse', 'HEAD^{tree}'], { cwd: ROOT, encoding: 'utf8' });
+	return result.status === 0 ? String(result.stdout).trim().slice(0, 12) : 'local';
+}
+
+/** The docker commands one request runs, in order (each `[args, env]`). */
+export function planOf({ command, tunnel, image }, { buildId = 'local' } = {}) {
+	const compose = ['compose', '-f', join(PART, 'compose.yaml')];
+	const local = [...compose, '-f', join(PART, 'local.compose.yaml')];
+	const env = { PORTAL_IMAGE: image ?? LOCAL_IMAGE };
+	if (command === 'build') {
+		return [
+			[
+				[
+					'build',
+					'-f',
+					join(PART, 'Dockerfile'),
+					'--target',
+					'portal',
+					'--build-arg',
+					`BUILD_ID=${buildId}`,
+					'-t',
+					LOCAL_IMAGE,
+					ROOT,
+				],
+				{},
+			],
+		];
+	}
+	if (command === 'down') return [[[...local, 'down'], env]];
+	if (command === 'status') return [[[...compose, 'ps'], env]];
+	return tunnel
+		? [[[...compose, 'up', '--detach', '--wait'], env]]
+		: [[[...local, 'up', '--detach', '--wait', 'portal'], env]];
+}
+
+/** Runs one request; returns the exit code. `run` is spawnSync (inherited terminal). */
+export function serve(
+	argv,
+	{
+		run = spawnSync,
+		print = console.log,
+		tokenCheck = tokenProblem,
+		tokenFetch = fetchToken,
+		exists = existsSync,
+	} = {},
+) {
+	const args = argsOf(argv);
+	if (args.command === 'up' && args.tunnel) {
+		let problem;
+		try {
+			if (!exists(TOKEN_FILE)) tokenFetch(TOKEN_FILE);
+			problem = tokenCheck();
+		} catch (error) {
+			problem = error.message;
+		}
+		if (problem) {
+			print(problem);
+			return 1;
+		}
+	}
+	if (args.command === 'up' && !args.image) {
+		const found = run('docker', ['image', 'inspect', LOCAL_IMAGE], { stdio: 'ignore' });
+		if (found.status !== 0) {
+			print(`No ${LOCAL_IMAGE} on this Mac yet: build it with pnpm portal:serve -- build (or pass --image).`);
+			return 1;
+		}
+	}
+	const buildId = args.command === 'build' ? buildIdOf(run) : 'local';
+	for (const [dockerArgs, env] of planOf(args, { buildId })) {
+		const result = run('docker', dockerArgs, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+		if (result.status !== 0) return result.status ?? 1;
+	}
+	if (args.command === 'up') {
+		print(
+			args.tunnel
+				? 'The portal answers at https://portal.sahatextile.com from this Mac, through its tunnel and Access.'
+				: 'The portal answers at http://127.0.0.1:8081 (this Mac only).',
+		);
+	}
+	return 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+	try {
+		process.exitCode = serve(process.argv.slice(2));
+	} catch (error) {
+		process.stderr.write(`${error.message}\n`);
+		process.exitCode = 1;
+	}
+}

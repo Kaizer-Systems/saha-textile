@@ -1,6 +1,14 @@
 import { resolveLegacyAddress, setLocalePrefixTest } from '@saha-textile/core-domain/legacy-resolve';
 
-import { DEFAULT_LOCALE, isLocale, localeRedirectFor, type LocaleRedirect, retiredLocaleRedirect } from './locale';
+import {
+	DEFAULT_LOCALE,
+	FIRST_LOAD_WAIT_MS,
+	isLocale,
+	localeRedirectFor,
+	type LocaleRedirect,
+	retiredLocaleRedirect,
+	waitAtMost,
+} from './locale';
 
 // Old addresses lose their language prefix before they are compared: the shop's own languages.
 setLocalePrefixTest(isLocale);
@@ -171,14 +179,14 @@ async function refresh(apiUrl: string): Promise<void> {
  * while it refreshes.
  *
  * Until the catalogue has loaded once there is no copy to serve: every old address would answer 410 and a page could
- * be judged gone. So until then each request starts a load, or joins the one in flight, and waits for it: at most
- * `loadCatalog`'s 3 s, and no time at all while the API refuses connections. No backoff applies before the first good
- * load (5 Dec 2026: the shop started before the API, its early tries failed, and the growing backoff kept the tables
- * empty after the API was up, so old addresses answered 410 for up to a minute after a start).
+ * be judged gone. So until then each request starts a load, or joins the one in flight, and waits for it for up to
+ * `FIRST_LOAD_WAIT_MS` (the load carries on, up to `loadCatalog`'s 3 s, for the requests after). No backoff applies
+ * before the first good load (5 Dec 2026: the shop started before the API, its early tries failed, and the growing
+ * backoff kept the tables empty after the API was up, so old addresses answered 410 for up to a minute after a start).
  */
 export async function refreshLegacyCatalog(apiUrl: string): Promise<void> {
 	if (!catalogReady) {
-		await (refreshing ??= refresh(apiUrl));
+		await waitAtMost((refreshing ??= refresh(apiUrl)), FIRST_LOAD_WAIT_MS);
 		return;
 	}
 	const now = Date.now();

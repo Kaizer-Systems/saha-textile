@@ -44,11 +44,11 @@ export default defineEventHandler(async (event) => {
 		return true;
 	}
 
-	// The shop's languages (from the API, at most once a minute), handed on to the renderer.
-	await refreshSupportedLocales(serverApiUrl());
+	// The shop's languages (from the API, at most once a minute), handed on to the renderer, and the old-address
+	// catalogue. Both at once: before their first loads a request waits for each up to a second, so one second in all.
+	await Promise.all([refreshSupportedLocales(serverApiUrl()), refreshLegacyCatalog(serverApiUrl())]);
 	Object.assign(req, { shopLocales: supportedLocales() });
 
-	await refreshLegacyCatalog(serverApiUrl());
 	const redirect = storefrontAddress(path, getCookie(event, LOCALE_COOKIE));
 	if (!redirect) return;
 

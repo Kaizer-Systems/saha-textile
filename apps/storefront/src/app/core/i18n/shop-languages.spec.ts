@@ -96,6 +96,29 @@ describe('the shop’s language list (from the API)', () => {
 		expect([supportedLocales(), down.mock.calls.length]).toEqual([['en', 'bn'], 2]);
 	});
 
+	it('before the list has loaded once, lets a request go after a second while a slow answer carries on', async () => {
+		vi.useFakeTimers();
+		resetSupportedLocales();
+		let reply: (value: Response) => void = () => {};
+		const slow = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(() => new Promise<Response>((resolve) => (reply = resolve)));
+		let returned = false;
+		const first = refreshSupportedLocales('https://api.test', 1_000_000).then(() => (returned = true));
+		await vi.advanceTimersByTimeAsync(999);
+		expect(returned).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await first;
+		expect([returned, supportedLocalesReady()]).toEqual([true, false]);
+		// The next request joins the same question; when it answers, the list is there for everyone.
+		const second = refreshSupportedLocales('https://api.test', 1_000_000);
+		expect(slow).toHaveBeenCalledTimes(1);
+		reply({ ok: true, json: async () => ({ default: 'en', active: ['en', 'bn'] }) } as Response);
+		await second;
+		expect(supportedLocales()).toEqual(['en', 'bn']);
+		vi.useRealTimers();
+	});
+
 	it('keeps the last list when the API fails or answers nonsense, and asks again soon', async () => {
 		setSupportedLocales(['en', 'bn']);
 		vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'));

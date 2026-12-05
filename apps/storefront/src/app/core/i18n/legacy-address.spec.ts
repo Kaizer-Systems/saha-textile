@@ -172,6 +172,29 @@ describe('live paths and the catalogue refresh', () => {
 		expect([returned, legacyCatalogReady()]).toEqual([2, true]);
 	});
 
+	it('before its first good load, lets a request go after a second while a slow load carries on', async () => {
+		// An API that answers late (the slow-API browser test, 5 Dec 2026): no request waits out the load's 3 s.
+		vi.useFakeTimers();
+		const waiting: Array<[string, (value: Response) => void]> = [];
+		const fetcher = vi.fn((url: string) => new Promise<Response>((resolve) => waiting.push([url, resolve])));
+		vi.stubGlobal('fetch', fetcher);
+		let returned = false;
+		const first = refreshLegacyCatalog('https://api.test').then(() => (returned = true));
+		await vi.advanceTimersByTimeAsync(999);
+		expect(returned).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await first;
+		expect([returned, legacyCatalogReady()]).toEqual([true, false]);
+		// The next request joins the load still in flight instead of starting another, and it lands for everyone.
+		const second = refreshLegacyCatalog('https://api.test');
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		for (const [url, resolve] of waiting)
+			resolve(url.includes('legacy-redirects') ? reply([]) : reply({ products: ['silk'], collections: [] }));
+		await second;
+		expect([legacyCatalogReady(), isLiveStorefrontPath('/product/silk')]).toEqual([true, true]);
+		vi.useRealTimers();
+	});
+
 	it('once loaded, keeps the copy on a failure, backs off, and never makes a visitor wait for a refresh', async () => {
 		vi.useFakeTimers();
 		const fetcher = vi.fn(async () => reply({ products: ['silk'], collections: [] }));

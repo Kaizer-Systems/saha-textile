@@ -32,8 +32,23 @@ let refreshing: Promise<void> | null = null;
 const LOCALES_TTL_MS = 60_000;
 /** After a failed answer, ask again soon (once the list has loaded; before that every request asks). */
 const RETRY_MS = 5_000;
-/** The longest a request waits for the list. */
-const LOCALES_TIMEOUT_MS = 3_000;
+/** The longest one question for the list may take; a slow API still delivers it for the requests after. */
+const LOCALES_TIMEOUT_MS = 10_000;
+/**
+ * The longest a request waits for a list's first load (the languages here, the old-address catalogue in
+ * `legacy-address.ts`). The load carries on and the requests after it get the list. An API that has just come up
+ * answers in milliseconds, so a request right after a start gets the real answer; an API that answers late costs each
+ * request a second at most until a load succeeds, never the load's whole timeout (5 Dec 2026: the browser test of an
+ * API 6 s late took 8.6 s for a product page when each request waited out two 3 s timeouts).
+ */
+export const FIRST_LOAD_WAIT_MS = 1_000;
+
+/** Waits for `work`, but no longer than `ms`; `work` carries on either way. */
+export function waitAtMost(work: Promise<void>, ms: number): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const limit = new Promise<void>((done) => (timer = setTimeout(done, ms)));
+	return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+}
 
 /** The active languages, English first. */
 export function supportedLocales(): readonly Locale[] {
@@ -73,9 +88,9 @@ export function supportedLocalesReady(): boolean {
  * Fetches the list from the API at most once a minute. A failure keeps the last list.
  *
  * Until the list has loaded once, the shop knows English alone and would render `/bn/…` as not found. So until then
- * each request asks, or joins the question in flight, and waits for the answer (at most 3 s), instead of waiting out
- * the retry time after a failure (5 Dec 2026: the shop started before the API, its early tries failed, and Bengali
- * pages answered 404 for up to 5 s after the API was up).
+ * each request asks, or joins the question in flight, and waits for the answer for up to `FIRST_LOAD_WAIT_MS`, instead
+ * of waiting out the retry time after a failure (5 Dec 2026: the shop started before the API, its early tries failed,
+ * and Bengali pages answered 404 for up to 5 s after the API was up).
  */
 export function refreshSupportedLocales(apiUrl: string, now: number = Date.now()): Promise<void> {
 	if (loaded && now - loadedAt < LOCALES_TTL_MS) return Promise.resolve();
@@ -96,7 +111,7 @@ export function refreshSupportedLocales(apiUrl: string, now: number = Date.now()
 			refreshing = null;
 		}
 	})();
-	return refreshing;
+	return loaded ? refreshing : waitAtMost(refreshing, FIRST_LOAD_WAIT_MS);
 }
 
 /** Back to English alone, as before the API answered (tests). */

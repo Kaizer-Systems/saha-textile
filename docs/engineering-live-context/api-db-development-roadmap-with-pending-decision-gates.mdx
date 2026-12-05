@@ -3,7 +3,7 @@ title: 'API and Database Development Roadmap'
 description: 'Canonical A-J backend delivery plan, decision gates, and verification contract.'
 audience: [backend, operator, agent]
 document_role: canonical
-last_verified: 2026-08-09
+last_verified: 2026-12-06
 search_keywords: 'api database roadmap backend chunks gates verification deployment'
 ---
 
@@ -527,7 +527,7 @@ generation/storage remains a private owner action; setup does not prove mailbox 
 - **DONE:** canonical Engineering Live Context, dynamic LIVE/search indexing, shared theme, one Angular Storybook, scoped TypeDoc, and the verified persistent composite local runner.
 - **BLOCKED — Scalar/Test Request:** OpenAPI completeness, deterministic CI generation, security/error/idempotency semantics, drift tests, and an approved non-production target are not complete.
 - **BLOCKED — database catalogue:** persistence schemas, nested validators/indexes, mappings, migrations, and deterministic sanitized examples are not stable enough for authoritative generation.
-- **BLOCKED — deployment:** `DEC-PORTAL-PRIVATE-ACCESS` is unanswered; whole-host default-deny identity and origin protection must be implemented and probed before promotion.
+- **READY — deployment:** `DEC-PORTAL-PRIVATE-ACCESS` answered 2026-12-03 (tunnel and Access over the whole host); identity, origin protection and the bypass probes are built (`pnpm portal:gate`) and must pass before promotion.
 - **PARTIAL — follow-up debt:** repository-level pnpm/peer/formatting issues and Storybook bundle/shell warnings remain tracked separately from the completed local portal foundation.
 
 #### Open item from launch and sale events (2026-11-09)

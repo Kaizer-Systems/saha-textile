@@ -3,7 +3,7 @@ title: 'Pending Decisions'
 description: 'Canonical inbox of unresolved owner decisions and stable implementation gates.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-11-04'
+last_verified: '2026-12-06'
 search_keywords: 'pending decisions owner questions implementation gates unresolved'
 ---
 
@@ -33,22 +33,22 @@ search_keywords: 'pending decisions owner questions implementation gates unresol
 
 ## Open-decision index
 
-| ID                          | Decision                                                                                             | Primary impact                                |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `DEC-NUMBERING`             | Order, tax-invoice, purchase-invoice, and related document numbering — **partly settled 2026-08-21** | Orders, invoices, sequences, GST audit        |
-| `DEC-TAX-HSN`               | Tax classes, GST slabs, and HSN granularity — **partly settled 2026-08-21**                          | Catalog, checkout, invoices, accounting       |
-| `DEC-SHIPPING`              | Launch shipping-rate policy — **partly settled 2026-08-21**                                          | Checkout, Shiprocket seam, promotions         |
-| `DEC-RETURNS`               | Return/refund policy — **partly settled 2026-08-21**                                                 | Orders, returns, refunds, customer support    |
-| `DEC-ORDER-SNAPSHOT`        | Immutable order-line snapshot fields — **partly settled 2026-08-21**                                 | Orders, invoices, analytics, support          |
-| `DEC-CUSTOMER-CREDIT`       | Ledger, store credit, wallet, and points scope — **partly settled 2026-08-21**                       | Customers, refunds, checkout                  |
-| `DEC-SCOPE-GAPS`            | Missing business flows and launch scope                                                              | Whole product                                 |
-| `DEC-PORTAL-PRIVATE-ACCESS` | Developer-portal identity policy and origin-protection mechanism                                     | Portal deployment, Cloudflare, service access |
-| `DEC-PERF-TRIM`             | Which unused styles, icons and font weights to remove once development is finished                   | Storefront speed, theme, design system        |
-| `DEC-SHORTS-PRODUCT-LINK`   | Whether a Short's on-screen episode code links it to a product, and how                              | Shorts popup, product page, admin             |
-| `DEC-TRACING-SERVERS`       | Whether to switch on OpenTelemetry tracing on staging and production                                 | Server memory, Release Console traces         |
-| `DEC-PWA-OFFLINE`           | What the installed shop does offline, and the footer's app-store badges                              | Service worker, cart, footer                  |
-| `DEC-DISPLAY-FONT`          | Where, if anywhere, the shop uses the Russo One display font                                         | Storefront typography, Brand Kit              |
-| `DEC-METRE-SCRAP`           | What happens when a fabric cut would leave less than the shortest cut on the roll                    | Shop product page, cart, stock write-offs     |
+| ID                                                                                          | Decision                                                                                             | Primary impact                                |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `DEC-NUMBERING`                                                                             | Order, tax-invoice, purchase-invoice, and related document numbering — **partly settled 2026-08-21** | Orders, invoices, sequences, GST audit        |
+| `DEC-TAX-HSN`                                                                               | Tax classes, GST slabs, and HSN granularity — **partly settled 2026-08-21**                          | Catalog, checkout, invoices, accounting       |
+| `DEC-SHIPPING`                                                                              | Launch shipping-rate policy — **partly settled 2026-08-21**                                          | Checkout, Shiprocket seam, promotions         |
+| `DEC-RETURNS`                                                                               | Return/refund policy — **partly settled 2026-08-21**                                                 | Orders, returns, refunds, customer support    |
+| `DEC-ORDER-SNAPSHOT`                                                                        | Immutable order-line snapshot fields — **partly settled 2026-08-21**                                 | Orders, invoices, analytics, support          |
+| `DEC-CUSTOMER-CREDIT`                                                                       | Ledger, store credit, wallet, and points scope — **partly settled 2026-08-21**                       | Customers, refunds, checkout                  |
+| `DEC-SCOPE-GAPS`                                                                            | Missing business flows and launch scope                                                              | Whole product                                 |
+| ~~`DEC-PORTAL-PRIVATE-ACCESS`~~ resolved 2026-12-03 (owner log § DEC-PORTAL-PRIVATE-ACCESS) | Developer-portal identity policy and origin-protection mechanism                                     | Portal deployment, Cloudflare, service access |
+| `DEC-PERF-TRIM`                                                                             | Which unused styles, icons and font weights to remove once development is finished                   | Storefront speed, theme, design system        |
+| `DEC-SHORTS-PRODUCT-LINK`                                                                   | Whether a Short's on-screen episode code links it to a product, and how                              | Shorts popup, product page, admin             |
+| `DEC-TRACING-SERVERS`                                                                       | Whether to switch on OpenTelemetry tracing on staging and production                                 | Server memory, Release Console traces         |
+| `DEC-PWA-OFFLINE`                                                                           | What the installed shop does offline, and the footer's app-store badges                              | Service worker, cart, footer                  |
+| `DEC-DISPLAY-FONT`                                                                          | Where, if anywhere, the shop uses the Russo One display font                                         | Storefront typography, Brand Kit              |
+| `DEC-METRE-SCRAP`                                                                           | What happens when a fabric cut would leave less than the shortest cut on the roll                    | Shop product page, cart, stock write-offs     |
 
 ---
 
@@ -449,6 +449,8 @@ Notes:
 ---
 
 ## 24. `DEC-PORTAL-PRIVATE-ACCESS` — Developer-portal private-access design
+
+**Resolved 2026-12-03:** choice A, a Cloudflare tunnel and Access over the whole host (owner decisions log, 2026-12-03). The text below is kept as the question was asked.
 
 ### Decision needed
 

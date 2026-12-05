@@ -3,7 +3,7 @@ title: Compose and Kubernetes
 description: How the Docker Compose deployment relates to Kubernetes, what single-node Kubernetes would and would not add, and when a move makes sense.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-06'
 source_of_truth:
     - docker/production/compose.yaml
     - docker/production/bin/lib.sh
@@ -61,6 +61,16 @@ flowchart LR
         P3 --> RS
     end
 ```
+
+## Layouts: one server or several
+
+`docker/production/layouts/<env>.yaml` places each part (shop, admin, api, worker, mongo, redis, search, portal, console) on a named server. Without a file every part runs on the environment's one server, exactly as before: the generated Compose file is then byte-identical to `docker/production/compose.yaml`.
+
+- `node scripts/deploy/plan-layout.mjs plan <env>` prints where each part runs, the deploy order, what changes and the guideline checks. A check either stops or warns; a warning is accepted in writing in the file's `accepted:` list, and an accepted warning that has stopped firing must be removed.
+- With more than one server, parts reach each other by fixed `<part>.<env>.internal` names through each server's link (a small Nginx container), TLS both ways with certificates from the environment's own certificate authority (`scripts/deploy/internal-tls.sh`). Data ports are open on the private address only.
+- The deploy runs in waves inside the one approved job (data, release steps, apps, edges, live) and puts back every server that changed if a wave fails; a rollback takes the layout back too.
+- Moving the database, Redis or search is the Deploy workflow's `move` action (`scripts/deploy/move-part.sh`), approved on its own and run before the deploy of the layout that moves it: check, back up, copy, verify, switch, a 30-minute watch, and the old copy kept stopped for 7 days.
+- `docker/production/layouts/README.md` and `docker/production/parts/README.md` have the details.
 
 ## Kubernetes on a single droplet
 

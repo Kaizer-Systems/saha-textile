@@ -3,7 +3,7 @@ title: 'Production Deployment Plan'
 description: 'The agreed path from a merged change to the live shop: branches, images, secrets, droplet, Cloudflare, backups, monitoring and the DNS switch.'
 audience: [engineering, operator, agent]
 document_role: canonical
-last_verified: 2026-11-08
+last_verified: 2026-12-06
 search_keywords: 'deployment plan github actions ghcr digest droplet cloudflare tunnel origin certificate backups rollback staging production'
 ---
 
@@ -336,7 +336,7 @@ whose name matches fully or partly, with its place in the tree (for example Watc
 
 ## 13. Developer portal
 
-**Stays local for now.** It is not hosted. `DEC-PORTAL-PRIVATE-ACCESS` remains open, and its release gate is unchanged.
+**On a server or on the Mac, the owner's choice.** `DEC-PORTAL-PRIVATE-ACCESS` is answered (2026-12-03, choice A): `portal.sahatextile.com` is reached only through a Cloudflare tunnel, with Access over the whole host. The image (`docker/developer-portal`) runs on the tools server or, with `pnpm portal:serve -- up --tunnel`, on the Mac. Every portal release runs the bypass tests (`pnpm portal:gate`); a failure keeps the previous portal. Not deployed yet: it waits for the owner's Zero Trust steps.
 
 ## 14. The DNS switch
 

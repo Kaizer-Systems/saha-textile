@@ -3,7 +3,7 @@ title: 'Owner Decisions'
 description: 'Authoritative record of currently locked Saha Textile owner decisions.'
 audience: [engineering, product, operator, agent]
 document_role: canonical
-last_verified: '2026-11-06'
+last_verified: '2026-12-06'
 search_keywords: 'owner decisions authoritative locked intent architecture product operations'
 ---
 
@@ -3246,3 +3246,14 @@ From the owner's review of the FY 2025-26 audit recheck (`.claude/fy2526-audit/R
   that address is in the State where the business is registered, IGST when it is in another State. The parcel abroad
   goes out under the owner's existing "export off" arrangement. The legal points are already with the CA as round-2
   `B3.2` and `D8.6`; the ₹2,500 garment-line test (audit R-02) is already `B2.6` (purchase side `B8.11`).
+
+## Owner decision (2026-12-03) — `DEC-PORTAL-PRIVATE-ACCESS`: a tunnel and Access over the whole portal host
+
+Answered in the Servers Anywhere brief (question Q6), choice **A**: "the portal behind a tunnel and Access over the whole host".
+
+- **Host:** `portal.sahatextile.com`, reached only through a Cloudflare tunnel; the portal's server opens no port.
+- **Who:** the owner plus developers the owner names, in the Access group `saha-textile-developers`, each from a WARP-enrolled device. Sessions last 12 hours. The application is hidden from the App Launcher, with no Bypass and no Everyone rule.
+- **Machines:** one service token, `saha-textile-portal-link-check`, used only by the portal's release gate.
+- **Bypass tests in every portal release** (`pnpm portal:gate`): eleven probes refused without access, a made-up token refused, the link-check token reading every probe with `noindex`, that token opening no other host, and the server's address refusing ports 22, 80, 443, 4400 and 8081.
+- **Where it runs:** on a server or on the Mac, the owner's choice at any time (owner, 6 Dec: "I may choose to deploy it or run it locally on my Mac. Both options should be there for me").
+- **Status:** built 6 Dec 2026 (`docker/developer-portal`, `scripts/portal`); not deployed. It goes live after the owner's Zero Trust steps and a passing gate.

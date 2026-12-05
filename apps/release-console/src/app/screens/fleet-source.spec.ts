@@ -3,12 +3,21 @@ import { TestBed } from '@angular/core/testing';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { WITH_AGENT, dockerOfServer, injectServerSource, serverCard } from './fleet-source';
+import {
+	MAC_ONLY,
+	WITH_AGENT,
+	agentCard,
+	alertsHere,
+	dockerOfAgent,
+	dockerOfServer,
+	injectServerSource,
+	serverCard,
+} from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 
-import type { ServerState } from '@saha-textile/release-console-contracts';
+import type { AgentFrame, Alert, AlertsView, ServerState } from '@saha-textile/release-console-contracts';
 
 const state = {
 	environment: 'staging',
@@ -70,9 +79,111 @@ describe('Fleet on a server, through its observer', () => {
 	});
 });
 
+const GIB = 1024 ** 3;
+const frame = {
+	v: 1,
+	server: 'app-1',
+	environment: 'staging',
+	at: '2026-12-05T10:00:00.000Z',
+	seq: 4,
+	host: {
+		cores: [10, 30],
+		cpu: 20.4,
+		memTotal: 4 * GIB,
+		memUsed: 3 * GIB,
+		diskTotal: 100 * GIB,
+		diskUsed: 40 * GIB,
+		netRx: 1,
+		netTx: 2,
+		load1: 0.4,
+		uptimeS: 9,
+	},
+	containers: [
+		{
+			name: 'saha-textile-api-1',
+			service: 'api',
+			image: 'ghcr.io/x/api:1',
+			digest: 'sha256:abc',
+			state: 'running',
+			health: 'healthy',
+			restarts: 1,
+			startedAt: '2026-12-05T09:00:00Z',
+			oomKilled: false,
+			cpu: 5,
+			mem: 100,
+			memLimit: 200,
+			netRx: 1,
+			netTx: 2,
+			blkRead: 3,
+			blkWrite: 4,
+		},
+		{
+			name: 'saha-textile-edge-1',
+			service: 'edge',
+			image: 'nginx',
+			digest: '',
+			state: 'running',
+			health: 'none',
+			restarts: 0,
+			startedAt: null,
+			oomKilled: true,
+			cpu: null,
+			mem: null,
+			memLimit: null,
+			netRx: null,
+			netTx: null,
+			blkRead: null,
+			blkWrite: null,
+		},
+	],
+	links: [],
+} as AgentFrame;
+
+describe('Fleet on a server, from its agent', () => {
+	it('reads the agent’s frame as this Mac’s Docker reading, and draws its card', () => {
+		const d = dockerOfAgent(frame);
+		expect([d.cpus, d.memoryTotal, d.reachable, d.at]).toEqual([2, 4 * GIB, true, frame.at]);
+		expect(d.containers.map((c) => [c.status, c.health, c.restarts, c.oomKilled])).toEqual([
+			['running (healthy)', 'healthy', 1, false],
+			['running', 'none', 0, true],
+		]);
+		expect(d.stats[0]).toMatchObject({
+			cpuPercent: 5,
+			memoryBytes: 100,
+			memoryLimitBytes: 200,
+			blockWriteBytes: 4,
+		});
+		expect(dockerOfAgent({ ...frame, host: { ...frame.host, cores: [] } }).cpus).toBeNull();
+		expect(agentCard(frame)).toEqual({ ram: 75, disk: 40, cpu: 20, sub: 'RAM 75% · disk 40% · CPU 20%' });
+		const blank = { ...frame.host, cpu: null, memUsed: null, diskTotal: null };
+		expect(agentCard({ ...frame, host: blank }).sub).toBe('RAM 0% · disk 0% · CPU 0%');
+		expect(MAC_ONLY).toBe('read on this Mac only');
+	});
+
+	it('keeps this computer’s alerts here and a server’s alerts on its environment, named by the container', () => {
+		const a = (id: number, rule: string, subject: string) => ({ id, rule, subject }) as unknown as Alert;
+		const view = {
+			firing: [a(1, 'disk', 'start-up disk'), a(2, 'container-memory', 'staging/app-1/saha-textile-api-1')],
+			recent: [a(3, 'server-disk', 'staging/app-1'), a(4, 'agent-silent', 'production/db-1')],
+		} as unknown as AlertsView;
+		expect(alertsHere(view, null).map((x) => x.id)).toEqual([1]);
+		expect(alertsHere(view, 'staging').map((x) => [x.id, x.subject])).toEqual([
+			[2, 'saha-textile-api-1'],
+			[3, 'app-1'],
+		]);
+		expect(alertsHere(undefined, 'staging')).toEqual([]);
+	});
+});
+
 describe('the server source of the Fleet pages', () => {
 	it('names the environment’s server, reads it and its logs, and leaves this Mac’s alone', async () => {
-		const api = { serverState: vi.fn(async () => state), serverLogs: vi.fn(async () => ({ lines: [] })) };
+		const api = {
+			serverState: vi.fn(async () => state),
+			serverLogs: vi.fn(async () => ({ lines: [] })),
+			agents: vi.fn(async () => ({ agents: [], everyMs: 30_000 })),
+			agentHistory: vi.fn(async () => []),
+			agentContainersHistory: vi.fn(async () => []),
+		};
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
@@ -99,6 +210,29 @@ describe('the server source of the Fleet pages', () => {
 		expect(api.serverState).toHaveBeenCalledWith('', '', 'staging');
 		await source.logs('api');
 		expect(api.serverLogs).toHaveBeenCalledWith('', '', 'staging', 'api');
+		// No agent yet: the observer's containers and DigitalOcean's card.
+		await vi.waitFor(() => expect(api.agents).toHaveBeenCalledWith('staging'));
+		expect(source.agent()).toBeNull();
+		expect(source.docker()?.containers[0]?.name).toBe('saha-textile-worker-1');
+		expect(source.card().ram).toBe(87);
+		// Once its agent sends, the agent's frame, card, server name and history.
+		api.agents.mockResolvedValue({
+			agents: [
+				{ environment: 'staging', server: 'web-1', enrolledAt: 'x', lastAt: null, silent: false, frame: null },
+				{ environment: 'staging', server: 'app-1', enrolledAt: 'x', lastAt: 'y', silent: false, frame },
+			],
+			everyMs: 2000,
+		} as never);
+		await vi.waitFor(() => expect(source.agent()?.server).toBe('app-1'), { timeout: 5000 });
+		expect([source.machine(), source.card().ram, source.docker()?.cpus]).toEqual(['app-1', 75, 2]);
+		await source.history(['cpu'], 60);
+		await source.history(['mem'], 60, 'saha-textile-api-1');
+		await source.containersHistory(['cpu'], 60, 60);
+		expect(api.agentHistory.mock.calls).toEqual([
+			['staging', 'app-1', null, ['cpu'], 60],
+			['staging', 'app-1', 'saha-textile-api-1', ['mem'], 60],
+		]);
+		expect(api.agentContainersHistory).toHaveBeenCalledWith('staging', 'app-1', ['cpu'], 60, 60);
 		env.setEnvironment('local');
 		expect([source.server(), source.machine()]).toEqual([null, 'this Mac']);
 	});

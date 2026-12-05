@@ -262,7 +262,16 @@ describe('the agents the console keeps', () => {
 		const now = T0 + 250 * 30_000;
 		const live = agents.history('staging', 'app-1', undefined, ['cpu'], 5, now)[0];
 		expect(live?.points.length).toBe(11);
-		expect(agents.history('staging', 'app-1', 'api', ['mem'], 10, now)[0]?.source).toBe('api');
+		expect(agents.history('staging', 'app-1', 'api', ['mem'], 10, now)[0]?.source).toBe('container:api');
+		expect(agents.history('staging', 'app-1', undefined, ['mem_used'], 10, now)[0]?.source).toBe('server');
+		// Every container at once, thinned: from the live frames, then from the stored points.
+		const all = agents.containers('staging', 'app-1', ['cpu', 'mem'], 10, 5, now);
+		expect(all.map((l) => `${l.source} ${l.name} ${l.points.length}`)).toEqual([
+			'container:api cpu 5',
+			'container:api mem 5',
+		]);
+		expect(agents.containers('staging', 'app-1', ['cpu'], 120, 60, now)[0]?.points.length).toBe(60);
+		expect(agents.containers('staging', 'web-1', ['cpu'], 5, 60, now)).toEqual([]);
 		const day = agents.history('staging', 'app-1', undefined, ['cpu'], 120, now)[0];
 		expect(day?.points.length).toBe(240);
 		const month = agents.history('staging', 'app-1', undefined, ['cpu'], 25 * 60, now)[0];
@@ -321,6 +330,7 @@ describe('the agents’ routes', () => {
 			revoke: vi.fn(),
 			view: vi.fn(() => ({ agents: [], everyMs: 30_000 })),
 			history: vi.fn(() => []),
+			containers: vi.fn(() => []),
 		};
 		const lock = { confirm: vi.fn() };
 		const store = { audit: vi.fn() };
@@ -354,5 +364,10 @@ describe('the agents’ routes', () => {
 			['staging', 'app-1', 'api', ['cpu'], 5],
 		]);
 		expect(() => c.history({ environment: 'staging', server: 'app-1', names: 'a;b', minutes: '5' })).toThrow();
+		c.containersHistory({ environment: 'staging', server: 'app-1', names: 'cpu,mem', minutes: '60', points: '60' });
+		expect(agents.containers).toHaveBeenCalledWith('staging', 'app-1', ['cpu', 'mem'], 60, 60);
+		expect(() =>
+			c.containersHistory({ environment: 'staging', server: 'app-1', names: 'cpu', minutes: '60', points: '1' }),
+		).toThrow();
 	});
 });

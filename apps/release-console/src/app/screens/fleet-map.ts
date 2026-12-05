@@ -6,7 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { type HexMode, hexCells, thin } from './fleet-figures';
 import { HEX_MODES } from './fleet-home';
 import { type MapMode, edgeNow, liveMap, megabytes, serviceName, share, tracedAs, valuesOf } from './fleet-pages';
-import { WITH_AGENT, dockerOfServer, injectServerSource } from './fleet-source';
+import { WITH_AGENT, injectServerSource } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -281,16 +281,12 @@ const MODES: [MapMode, string][] = [
 								}
 							}
 						</svg>
-						@if (!m.nodes.length || !local()) {
+						@if (note(); as n) {
 							<div
 								class="xm tm"
 								style="padding: 0 8px 8px"
 							>
-								{{
-									local()
-										? 'No container is running on this Mac, so nothing talks to anything yet.'
-										: 'Who calls whom on a server ' + withAgent + '.'
-								}}
+								{{ n }}
 							</div>
 						}
 					</div>
@@ -346,7 +342,6 @@ export class FleetMap {
 	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
 	protected readonly modes = MODES;
-	protected readonly withAgent = WITH_AGENT;
 	protected readonly mode = signal<MapMode>('traffic');
 	protected readonly hexModes = HEX_MODES;
 	protected readonly hexMode = signal<HexMode>('cpu');
@@ -354,11 +349,10 @@ export class FleetMap {
 	protected readonly selected = signal<string | null>(null);
 	protected readonly tapped = signal<number | null>(null);
 
-	/** The environment runs on a server: its containers through its observer; connections come with its agent. */
+	/** The environment runs on a server: its containers and connections from its agent (else its observer). */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
-	private readonly remote = this.source.read;
 	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
@@ -366,16 +360,28 @@ export class FleetMap {
 		enabled: this.local(),
 	}));
 	private readonly docker = {
-		data: computed(() => (this.local() ? this.localDocker.data() : dockerOfServer(this.remote.data()))),
+		data: computed(() => (this.local() ? this.localDocker.data() : this.source.docker())),
 	};
 	/** The machine the boxes sit on: this Mac, or the environment's server. */
 	protected readonly machine = this.source.machine;
-	private readonly links = injectQuery(() => ({
+	private readonly localLinks = injectQuery(() => ({
 		queryKey: ['local-links'],
 		queryFn: () => this.api.links(),
 		refetchInterval: EVERY_MS,
 		enabled: !this.vp.phone() && this.local(),
 	}));
+	/** Who calls whom: this Mac's containers' TCP tables, or the server's agent's latest frame. */
+	private readonly links = {
+		data: computed(() => (this.local() ? this.localLinks.data() : { links: this.source.agent()?.links ?? [] })),
+	};
+	/** The line under the map: why it is empty, or that a server's connections need its agent. */
+	protected readonly note = computed(() => {
+		if (this.local())
+			return this.map().nodes.length
+				? ''
+				: 'No container is running on this Mac, so nothing talks to anything yet.';
+		return this.source.agent() ? '' : `Who calls whom on a server ${WITH_AGENT}.`;
+	});
 	private readonly requests = injectQuery(() => ({
 		queryKey: ['local-requests', 5],
 		queryFn: () => this.api.requests(5),
@@ -391,17 +397,21 @@ export class FleetMap {
 		enabled: !this.vp.phone() && this.mode() === 'latency' && this.local(),
 	}));
 	private readonly cpuLine = injectQuery(() => ({
-		queryKey: ['local-history', `container:${this.chosen()}`, 'cpu', 60],
-		queryFn: () => this.api.history(`container:${this.chosen()}`, ['cpu'], 60),
+		queryKey: ['fleet-history-container', this.onServer(), this.chosen(), 'cpu', 60],
+		queryFn: () =>
+			this.local()
+				? this.api.history(`container:${this.chosen()}`, ['cpu'], 60)
+				: this.source.history(['cpu'], 60, this.chosen()),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone() && !!this.chosen() && this.local(),
+		enabled: !this.vp.phone() && !!this.chosen() && (this.local() || this.source.agent() !== null),
 	}));
 
 	private readonly traced = computed(() => {
-		const t = this.traces.data();
+		// This Mac's traces and request log only: a reading kept from before a switch to a server is not drawn.
+		const t = this.local() ? this.traces.data() : undefined;
 		return t?.state === 'ok' ? t.edges : [];
 	});
-	private readonly edge = computed(() => edgeNow(this.requests.data()?.series));
+	private readonly edge = computed(() => edgeNow(this.local() ? this.requests.data()?.series : undefined));
 	protected readonly map = computed(() =>
 		liveMap(
 			this.docker.data(),

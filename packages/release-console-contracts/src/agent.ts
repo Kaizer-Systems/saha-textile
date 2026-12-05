@@ -135,3 +135,8 @@ export const agentHistoryQuerySchema = z.object({
 		.min(1)
 		.max(366 * 24 * 60),
 });
+
+/** Every container of one server at once, each line thinned to `points` (Fleet's Server page, D2.3). */
+export const agentContainersQuerySchema = agentHistoryQuerySchema.omit({ container: true }).extend({
+	points: z.coerce.number().int().min(2).max(500),
+});

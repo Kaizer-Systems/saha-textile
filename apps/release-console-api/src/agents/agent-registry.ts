@@ -21,6 +21,7 @@ import {
 import { AGENT_RULES, SILENT_MS, frameFindings, frameRows, freshMemory, silentFinding } from './fleet-rules.js';
 import type { RuleMemory } from './fleet-rules.js';
 import type { Finding } from '../local/local-alerts.js';
+import { thinned } from '../local/stats-collector.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 /** A frame may be this far off the console's clock. */
@@ -62,6 +63,8 @@ interface Live {
 }
 
 const keyOf = (environment: string, server: string) => `${environment}/${server}`;
+/** The stored tier a span reads: 30-second points up to a day, 5-minute points up to 30 days, hourly beyond. */
+const tierOf = (span: number) => (span <= TIERS[0].keepMs ? 30 : span <= TIERS[1].keepMs ? 300 : 3600);
 
 /**
  * The server agents (Servers Anywhere brief D1). Enrolment makes an Ed25519 key pair: the public half is
@@ -168,6 +171,7 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	/**
 	 * A server's (or one of its containers') figures over the last `minutes`: the live frames up to 10
 	 * minutes, then 30-second points up to a day, 5-minute points up to 30 days, hourly points beyond.
+	 * Each line is named as this Mac's history names its own: `server`, or `container:<name>`.
 	 */
 	history(
 		environment: string,
@@ -179,11 +183,12 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	): Series[] {
 		const key = keyOf(environment, server);
 		const source = container ?? 'server';
+		const label = container === undefined ? 'server' : `container:${container}`;
 		const span = minutes * MINUTE;
 		if (span <= LIVE_MS) {
 			const recent = this.live.get(key)?.recent ?? [];
 			return names.map((name) => ({
-				source,
+				source: label,
 				name,
 				points: recent.flatMap(({ ts, rows }) =>
 					ts >= now - span
@@ -194,19 +199,54 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 				),
 			}));
 		}
-		const tier = span <= TIERS[0].keepMs ? 30 : span <= TIERS[1].keepMs ? 300 : 3600;
 		const stmt = this.store
 			.db()
 			.prepare(
 				'SELECT ts, value FROM fleet_samples WHERE agent = ? AND tier = ? AND source = ? AND name = ? AND ts >= ? ORDER BY ts',
 			);
 		return names.map((name) => ({
-			source,
+			source: label,
 			name,
-			points: (stmt.all(key, tier, source, name, now - span) as { ts: number; value: number }[]).map(
+			points: (stmt.all(key, tierOf(span), source, name, now - span) as { ts: number; value: number }[]).map(
 				(r) => [r.ts, r.value] as [number, number],
 			),
 		}));
+	}
+
+	/**
+	 * Every container's figures on a server over the last `minutes` at once (Fleet's Server page, D2.3),
+	 * each line thinned to at most `points` points, as this Mac's `history/containers` answers.
+	 */
+	containers(
+		environment: string,
+		server: string,
+		names: string[],
+		minutes: number,
+		points: number,
+		now = Date.now(),
+	): Series[] {
+		const key = keyOf(environment, server);
+		const span = minutes * MINUTE;
+		const seen =
+			span <= LIVE_MS
+				? (this.live.get(key)?.recent ?? []).flatMap((f) => f.rows.map((r) => r[0]))
+				: (
+						this.store
+							.db()
+							.prepare(
+								'SELECT DISTINCT source FROM fleet_samples WHERE agent = ? AND tier = ? AND ts >= ?',
+							)
+							.all(key, tierOf(span), now - span) as { source: string }[]
+					).map((r) => r.source);
+		return [...new Set(seen)]
+			.filter((source) => source !== 'server')
+			.sort()
+			.flatMap((name) =>
+				this.history(environment, server, name, names, minutes, now).map((s) => ({
+					...s,
+					points: thinned(s.points, points),
+				})),
+			);
 	}
 
 	/** How often agents send: every 2 s while someone has Fleet open, every 30 s otherwise. */

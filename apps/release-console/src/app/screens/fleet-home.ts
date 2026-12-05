@@ -19,7 +19,7 @@ import {
 	requestFigures,
 	thin,
 } from './fleet-figures';
-import { WITH_AGENT, dockerOfServer, injectServerSource, serverCard } from './fleet-source';
+import { MAC_ONLY, WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -32,7 +32,12 @@ import { Viewport } from '../kit/viewport';
 import type { Alert, DockerSnapshot } from '@saha-textile/release-console-contracts';
 
 const EVERY_MS = 5000;
-const CONTAINER_RULES = new Set<Alert['rule']>(['container-down']);
+const CONTAINER_RULES = new Set<Alert['rule']>([
+	'container-down',
+	'container-restarting',
+	'container-unhealthy',
+	'container-memory',
+]);
 export const HEX_MODES: [HexMode, string][] = [
 	['cpu', 'CPU'],
 	['memory', 'Memory'],
@@ -164,7 +169,7 @@ export const HEX_MODES: [HexMode, string][] = [
 							</span>
 						}
 					</span>
-					<span class="xlive">LIVE · 5 s</span>
+					<span class="xlive">LIVE · {{ pace().every }}</span>
 				</div>
 				<div class="xrow c5">
 					@for (f of figures(); track f.label) {
@@ -237,7 +242,7 @@ export const HEX_MODES: [HexMode, string][] = [
 						<div class="xh">
 							Servers
 							<span class="xsp"></span>
-							<small>this computer · every 5 s</small>
+							<small>{{ pace().from }} · every {{ pace().every }}</small>
 						</div>
 						<div
 							role="link"
@@ -331,10 +336,9 @@ export class FleetHome {
 	// A range that is not one of the chips (a value set from outside the page) reads the last hour.
 	private readonly span = computed(() => RANGES.find((r) => r.key === this.range()) ?? RANGES[1]);
 	protected readonly rangeWords = computed(() => `the last ${this.span().span}`);
-	/** The environment runs on a server: its containers come through its observer, its machine from DigitalOcean. */
+	/** The environment runs on a server: its figures from its agent, else its observer and DigitalOcean. */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
-	private readonly serverRead = this.source.read;
 	private readonly requests = injectQuery(() => ({
 		queryKey: ['local-requests', this.span().minutes],
 		queryFn: () => this.api.requests(this.span().minutes),
@@ -353,17 +357,15 @@ export class FleetHome {
 		refetchInterval: EVERY_MS,
 		enabled: this.onServer() === null,
 	}));
-	/** The containers: this Mac's Docker, or the server's through its observer, in one shape. */
+	/** The containers: this Mac's Docker, or the server's (its agent, else its observer), in one shape. */
 	private readonly docker = {
-		data: computed(() =>
-			this.onServer() === null ? this.localDocker.data() : dockerOfServer(this.serverRead.data()),
-		),
+		data: computed(() => (this.onServer() === null ? this.localDocker.data() : this.source.docker())),
 	};
+	/** The console's alerts: this Mac's rules here, a server's agent's rules on its environment. */
 	private readonly alerts = injectQuery(() => ({
 		queryKey: ['local-alerts'],
 		queryFn: () => this.api.alerts(),
 		refetchInterval: EVERY_MS,
-		enabled: this.onServer() === null,
 	}));
 	private readonly jobs = injectQuery(() => ({
 		queryKey: ['local-jobs'],
@@ -371,14 +373,23 @@ export class FleetHome {
 		refetchInterval: EVERY_MS,
 		enabled: this.onServer() === null,
 	}));
+	/** The machine's CPU over the range: this Mac's history, or the server's agent's. */
 	private readonly history = injectQuery(() => ({
-		queryKey: ['local-history', 'mac', 'cpu', this.span().minutes],
-		queryFn: () => this.api.history('mac', ['cpu'], this.span().minutes),
+		queryKey: ['fleet-cpu', this.onServer(), this.source.agent()?.server, this.span().minutes],
+		queryFn: () =>
+			this.onServer() === null
+				? this.api.history('mac', ['cpu'], this.span().minutes)
+				: this.source.history(['cpu'], this.span().minutes),
 		refetchInterval: EVERY_MS,
-		enabled: this.onServer() === null,
+		enabled: this.onServer() === null || this.source.agent() !== null,
 	}));
 
 	protected readonly machine = this.source.machine;
+	/** Where the figures come from and how often: this computer, the server's agent, or its observer. */
+	protected readonly pace = computed(() => {
+		if (this.onServer() === null) return { from: 'this computer', every: '5 s' };
+		return this.source.agent() ? { from: 'its agent', every: '2 s' } : { from: 'its observer', every: '15 s' };
+	});
 	/** "Saha Textile · Local · this Mac" under the title (D2.1's "Saha Textile · production · blr1"). */
 	protected readonly where = computed(() => {
 		const env = this.ctx.environments().find((e) => e.name === this.state.environment());
@@ -389,14 +400,16 @@ export class FleetHome {
 		const figures = [
 			...requestFigures(this.requests.data(), this.span().span),
 			containerFigure(this.docker.data()),
-			alertFigure(this.alerts.data()?.firing ?? []),
+			alertFigure(this.alertList().filter((a) => a.resolvedAt === null)),
 		];
-		// On a server, requests, p95, errors and its alerts come with its agent (brief D1).
-		return this.onServer() === null
-			? figures
-			: figures.map((f, i) =>
-					i === 3 ? f : { ...f, value: '—', unit: '', sub: WITH_AGENT, tone: 'm', subTone: 'm' },
-				);
+		if (this.onServer() === null) return figures;
+		// On a server the edge's request log is not read; its alerts come with its agent (brief D1).
+		const agent = this.source.agent() !== null;
+		return figures.map((f, i) =>
+			i === 3 || (i === 4 && agent)
+				? f
+				: { ...f, value: '—', unit: '', sub: agent ? MAC_ONLY : WITH_AGENT, tone: 'm', subTone: 'm' },
+		);
 	});
 	/** The phone's three small figures (P1): requests a second, p95 and errors. */
 	protected readonly phoneFigures = computed(() =>
@@ -405,7 +418,7 @@ export class FleetHome {
 			.map((f, i) => [['req/s', 'p95 ms', 'errors'][i], `${f.value}${i === 2 && f.unit ? f.unit : ''}`, f.tone]),
 	);
 	protected readonly card = computed(() =>
-		this.onServer() === null ? macCard(this.mac.data()) : serverCard(this.serverRead.data()),
+		this.onServer() === null ? macCard(this.mac.data()) : this.source.card(),
 	);
 	protected readonly hot = computed(() => this.card().ram >= 85);
 	/** P1's card words: how many containers run here, and the CPU. */
@@ -415,10 +428,7 @@ export class FleetHome {
 	});
 	private readonly points = computed(() => this.history.data()?.[0]?.points ?? []);
 	protected readonly cpu = computed(() => thin(this.points().map((p) => p[1])));
-	private readonly alertList = computed(() => {
-		const a = this.alerts.data();
-		return [...(a?.firing ?? []), ...(a?.recent ?? [])];
-	});
+	private readonly alertList = computed(() => alertsHere(this.alerts.data(), this.onServer()));
 	private readonly now = computed(() => this.points().at(-1)?.[0] ?? 0);
 	private beatsFor(only?: (a: Alert) => boolean): Beat[] {
 		return alertBeats(
@@ -432,7 +442,10 @@ export class FleetHome {
 	}
 	protected readonly allBeats = computed<Beat[]>(() => this.beatsFor());
 	protected readonly containerBeats = computed<Beat[]>(() => this.beatsFor((a) => CONTAINER_RULES.has(a.rule)));
-	protected readonly events = computed(() => fleetEvents(this.alertList(), this.jobs.data() ?? []));
+	/** Alerts and, on this computer's environment, its local runs (never a reading kept from before a switch). */
+	protected readonly events = computed(() =>
+		fleetEvents(this.alertList(), this.onServer() === null ? (this.jobs.data() ?? []) : []),
+	);
 	protected readonly orb = computed(() => {
 		const d = this.docker.data();
 		const all = d?.containers ?? [];

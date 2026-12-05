@@ -6,7 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { type FleetEvent, alertBeats, fleetEvents, thin } from './fleet-figures';
 import { clockSeconds, megabytes, perSecond, serviceName, share, size, upFor, valuesOf } from './fleet-pages';
 import { FleetRestart } from './fleet-restart';
-import { WITH_AGENT, dockerOfServer, injectServerSource } from './fleet-source';
+import { MAC_ONLY, WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
 import { lineLevel, readLogLine } from './local-screens';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
@@ -341,11 +341,17 @@ export class FleetContainer {
 	readonly back = output();
 	protected readonly restarting = signal(false);
 
-	/** The environment runs on a server: its container through its observer; facts and lines come with its agent. */
+	/** The environment runs on a server: its container from its agent (else through its observer). */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
 	private readonly remote = this.source.read;
+	/** This container in the server's agent's latest frame, with the machine's memory beside it. */
+	private readonly box = computed(() => {
+		const a = this.source.agent();
+		const c = a?.containers.find((x) => x.name === this.name());
+		return a && c ? { ...c, hostMemory: a.host.memTotal } : null;
+	});
 	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
@@ -353,7 +359,7 @@ export class FleetContainer {
 		enabled: this.local(),
 	}));
 	private readonly docker = {
-		data: computed(() => (this.local() ? this.localDocker.data() : dockerOfServer(this.remote.data()))),
+		data: computed(() => (this.local() ? this.localDocker.data() : this.source.docker())),
 	};
 	private readonly view = injectQuery(() => ({
 		queryKey: ['local-container', this.name()],
@@ -361,18 +367,27 @@ export class FleetContainer {
 		refetchInterval: EVERY_MS,
 		enabled: this.local(),
 	}));
+	/** Its facts and processes, read on this Mac only: a reading kept from before a switch to a server is not shown. */
+	private readonly viewData = computed(() => (this.local() ? this.view.data() : undefined));
+	/** Its lines: this Mac's history, or the server's agent's (both name them `container:<name>`). */
 	private readonly history = injectQuery(() => ({
-		queryKey: ['local-history', `container:${this.name()}`, NAMES.join(), 60],
-		queryFn: () => this.api.history(`container:${this.name()}`, NAMES, 60),
+		queryKey: ['fleet-history-container', this.onServer(), this.name(), NAMES.join(), 60],
+		queryFn: () =>
+			this.local()
+				? this.api.history(`container:${this.name()}`, NAMES, 60)
+				: this.source.history(NAMES, 60, this.name()),
 		refetchInterval: EVERY_MS,
-		enabled: this.local(),
+		enabled: this.local() || this.source.agent() !== null,
 	}));
-	private readonly alerts = injectQuery(() => ({
+	private readonly alertsRead = injectQuery(() => ({
 		queryKey: ['local-alerts'],
 		queryFn: () => this.api.alerts(),
 		refetchInterval: EVERY_MS,
-		enabled: this.local(),
 	}));
+	/** This environment's alerts about this container. */
+	private readonly alerts = computed(() =>
+		alertsHere(this.alertsRead.data(), this.onServer()).filter((a) => a.subject === this.name()),
+	);
 	/** The service a server's container runs (its observer reads logs by service). */
 	private readonly service = computed(
 		() => this.remote.data()?.containers.items.find((c) => c.name === this.name())?.service ?? '',
@@ -385,21 +400,24 @@ export class FleetContainer {
 	}));
 	/** Back to the machine it runs on: this Mac, or the environment's server. */
 	protected readonly machine = this.source.machine;
-	protected readonly agentNote = computed(() => (this.local() ? '' : WITH_AGENT));
+	/** Where the processes would be: the agent does not read them, so a server's page says where they are read. */
+	protected readonly agentNote = computed(() =>
+		this.local() ? '' : this.source.agent() ? `Processes: ${MAC_ONLY}.` : WITH_AGENT,
+	);
 
 	protected readonly short = computed(() => serviceName(this.name()));
 	private readonly row = computed(() => this.docker.data()?.containers.find((c) => c.name === this.name()));
 	private readonly stat = computed(() => this.docker.data()?.stats.find((s) => s.name === this.name()));
 	private readonly limitBytes = computed(
-		() => this.view.data()?.facts.memoryLimit ?? this.stat()?.memoryLimitBytes ?? null,
+		() => this.viewData()?.facts.memoryLimit ?? this.stat()?.memoryLimitBytes ?? null,
 	);
 	protected readonly memPct = computed(() => share(this.stat()?.memoryBytes, this.limitBytes()));
 	protected readonly hot = computed(() => this.memPct() >= 85);
 	protected readonly memMb = computed(() => megabytes(this.stat()?.memoryBytes));
 	protected readonly limitMb = computed(() => megabytes(this.limitBytes()));
-	protected readonly restarts = computed(() => this.view.data()?.facts.restarts ?? this.row()?.restarts ?? 0);
+	protected readonly restarts = computed(() => this.viewData()?.facts.restarts ?? this.row()?.restarts ?? 0);
 	protected readonly pillTone = computed(() =>
-		this.hot() ? 'ta' : (this.view.data()?.facts.health ?? this.row()?.health) === 'unhealthy' ? 'tr' : 'tg',
+		this.hot() ? 'ta' : (this.viewData()?.facts.health ?? this.row()?.health) === 'unhealthy' ? 'tr' : 'tg',
 	);
 	/** D2.4's pills: its state and memory, restarts, and a last stop by the memory limit. */
 	protected readonly pills = computed(() => {
@@ -411,14 +429,14 @@ export class FleetContainer {
 		];
 		const n = this.restarts();
 		if (n) out.push({ t: `${n} RESTART${n === 1 ? '' : 'S'}`, tone: 'ta' });
-		if (this.view.data()?.facts.oomKilled) out.push({ t: 'LAST STOP: OUT OF MEMORY', tone: 'tr' });
+		if (this.viewData()?.facts.oomKilled) out.push({ t: 'LAST STOP: OUT OF MEMORY', tone: 'tr' });
 		return out;
 	});
 	/** The cores the figure is a share of: the container's own cap, else every core Docker has. */
-	protected readonly cores = computed(() => this.view.data()?.facts.cpuLimit ?? this.docker.data()?.cpus ?? 1);
+	protected readonly cores = computed(() => this.viewData()?.facts.cpuLimit ?? this.docker.data()?.cpus ?? 1);
 	protected readonly cpuNow = computed(() => Math.round((this.stat()?.cpuPercent ?? 0) / Math.max(1, this.cores())));
 	protected readonly cpuWords = computed(() =>
-		this.view.data()?.facts.cpuLimit ? `capped at ${this.cores()} cores` : 'no cap',
+		this.viewData()?.facts.cpuLimit ? `capped at ${this.cores()} cores` : 'no cap',
 	);
 	private readonly lines = computed(() => this.history.data() ?? []);
 	private line(name: string): number[] {
@@ -441,7 +459,7 @@ export class FleetContainer {
 
 	/** The five busiest processes inside, as D2.4's table lists them. */
 	protected readonly processes = computed(() =>
-		[...(this.view.data()?.processes ?? [])]
+		[...(this.viewData()?.processes ?? [])]
 			.sort((a, b) => b.cpu - a.cpu)
 			.slice(0, 5)
 			.map((p) => ({
@@ -456,24 +474,17 @@ export class FleetContainer {
 	);
 	private beats(slices: number, minutes: number): Beat[] {
 		const r = this.readings();
-		return alertBeats(
-			[...(this.alerts.data()?.firing ?? []), ...(this.alerts.data()?.recent ?? [])],
-			r,
-			r.at(-1) ?? 0,
-			(a) => a.subject === this.name(),
-			slices,
-			minutes * 60_000,
-		);
+		return alertBeats(this.alerts(), r, r.at(-1) ?? 0, undefined, slices, minutes * 60_000);
 	}
 	protected readonly beats60 = computed(() => this.beats(60, 60));
 	protected readonly beats30 = computed(() => this.beats(30, 30));
 	/** Its life: when it started, a stop by the memory limit or otherwise, and its alerts. */
 	protected readonly life = computed<FleetEvent[]>(() => {
-		const f = this.view.data()?.facts;
-		const mine = [...(this.alerts.data()?.firing ?? []), ...(this.alerts.data()?.recent ?? [])].filter(
-			(a) => a.subject === this.name(),
-		);
-		const out = fleetEvents(mine, [], 4);
+		const b = this.box();
+		const f =
+			this.viewData()?.facts ??
+			(b ? { started: b.startedAt, finished: null, oomKilled: b.oomKilled, restarts: b.restarts } : undefined);
+		const out = fleetEvents(this.alerts(), [], 4);
 		if (f?.finished)
 			out.push({
 				at: f.finished,
@@ -490,7 +501,24 @@ export class FleetContainer {
 	});
 	/** D2.4's facts, with setting names only: values are never shown. */
 	protected readonly facts = computed<[string, string][]>(() => {
-		const f = this.view.data()?.facts;
+		const f = this.viewData()?.facts;
+		const b = this.box();
+		// On a server its agent sends the image, digest, start and memory limit (not mounts, ports or settings).
+		if (!f && b) {
+			const id = b.digest.replace(/^sha256:/, '');
+			const total = b.hostMemory;
+			return [
+				['image', b.image],
+				['digest', id ? `sha256:${id.slice(0, 8)}…${id.slice(-2)}` : '—'],
+				['started', b.startedAt ? `${clockSeconds(b.startedAt)} (${upFor(b.startedAt, Date.now())})` : '—'],
+				[
+					'limits',
+					b.memLimit && (total === null || b.memLimit < total)
+						? `${megabytes(b.memLimit)} MB memory`
+						: 'no memory cap',
+				],
+			];
+		}
 		if (!f) return [];
 		const published = f.ports.filter((p) => !p.endsWith('not published'));
 		const id = f.imageId.replace(/^sha256:/, '');
@@ -511,7 +539,7 @@ export class FleetContainer {
 		];
 	});
 	protected readonly settings = computed(() => {
-		const names = this.view.data()?.facts.envNames ?? [];
+		const names = this.viewData()?.facts.envNames ?? [];
 		return { shown: names.slice(0, 3), more: Math.max(0, names.length - 3) };
 	});
 	/** The log's last lines, newest last, with their level as D2.5 writes it. */

@@ -33,6 +33,7 @@ import {
 	type MacSnapshot,
 	type PipelineStage,
 	type Series,
+	type AgentsView,
 	type ShopHealth,
 	type AttentionItem,
 	type AuditEntry,
@@ -123,6 +124,7 @@ import {
 	logsSchema,
 	macSnapshotSchema,
 	seriesListSchema,
+	agentsViewSchema,
 	shopHealthSchema,
 	attentionItemsSchema,
 	auditEntriesSchema,
@@ -835,6 +837,40 @@ export class ConsoleApi {
 			`/api/local/history/containers?names=${names.join(',')}&minutes=${minutes}&points=${points}`,
 			seriesListSchema,
 		);
+	}
+	/* Fleet on a server: its agent's frames (brief D1) */
+	/** The enrolled agents of an environment with their latest frames; asking keeps them sending every 2 s. */
+	agents(environment: string): Promise<AgentsView> {
+		return this.call('GET', `/api/agents?environment=${encodeURIComponent(environment)}`, agentsViewSchema);
+	}
+	/** One server's (or one of its containers') lines over the last `minutes`. */
+	agentHistory(
+		environment: string,
+		server: string,
+		container: string | null,
+		names: string[],
+		minutes: number,
+	): Promise<Series[]> {
+		const q = new URLSearchParams({ environment, server, names: names.join(','), minutes: String(minutes) });
+		if (container) q.set('container', container);
+		return this.call('GET', `/api/agents/history?${q}`, seriesListSchema);
+	}
+	/** Every container of one server at once, thinned to `points` points. */
+	agentContainersHistory(
+		environment: string,
+		server: string,
+		names: string[],
+		minutes: number,
+		points: number,
+	): Promise<Series[]> {
+		const q = new URLSearchParams({
+			environment,
+			server,
+			names: names.join(','),
+			minutes: String(minutes),
+			points: String(points),
+		});
+		return this.call('GET', `/api/agents/history/containers?${q}`, seriesListSchema);
 	}
 	/** Restarts one stack container after the console PIN (the device check until passkeys, brief D4). */
 	restartContainer(container: string, pin: string): Promise<{ restarted: string }> {

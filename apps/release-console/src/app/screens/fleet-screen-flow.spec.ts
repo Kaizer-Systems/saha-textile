@@ -760,8 +760,215 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 			lines: [`${iso(0)} {"level":"warn","message":"slow"}`],
 		}));
 		a['links'] = vi.fn(async () => ({ links: [] }));
+		a['agents'] = vi.fn(async () => ({ agents: [], everyMs: 30_000 }));
 	};
 	const said = (f: ComponentFixture<unknown>) => el(f).textContent?.replace(/\s+/g, ' ') ?? '';
+	/** The server's agent sends (brief D1): its frame, its history, and an alert it raised. */
+	const box = (name: string, over: Record<string, unknown>) => ({
+		name,
+		service: name.split('-')[2],
+		image: 'ghcr.io/x/api:1',
+		digest: 'sha256:91f2c0d4aaaabbbbe7',
+		state: 'running',
+		health: 'healthy',
+		restarts: 1,
+		startedAt: iso(53 * 60_000),
+		oomKilled: false,
+		cpu: 46,
+		mem: 400 * MIB,
+		memLimit: 768 * MIB,
+		netRx: 1,
+		netTx: 2,
+		blkRead: 3,
+		blkWrite: 4,
+		...over,
+	});
+	const frame = {
+		v: 1,
+		server: 'app-1',
+		environment: 'staging',
+		at: iso(0),
+		seq: 9,
+		host: {
+			cores: [10, 30],
+			cpu: 20,
+			memTotal: 4 * GIB,
+			memUsed: 3 * GIB,
+			diskTotal: 100 * GIB,
+			diskUsed: 40 * GIB,
+			netRx: 1,
+			netTx: 2,
+			load1: 0.4,
+			uptimeS: 9,
+		},
+		containers: [
+			box('saha-textile-api-1', {}),
+			box('saha-textile-edge-1', {
+				image: 'nginx',
+				digest: '',
+				startedAt: null,
+				restarts: 0,
+				cpu: 2,
+				mem: 20 * MIB,
+				memLimit: 4 * GIB,
+			}),
+		],
+		links: [{ from: 'saha-textile-edge-1', to: 'saha-textile-api-1', port: 4000, connections: 3 }],
+	};
+	const agent = () => {
+		server();
+		const a = api as unknown as Record<string, unknown>;
+		a['agents'] = vi.fn(async () => ({
+			agents: [
+				{ environment: 'staging', server: 'app-1', enrolledAt: 'x', lastAt: iso(0), silent: false, frame },
+			],
+			everyMs: 2000,
+		}));
+		a['agentHistory'] = vi.fn(async (_e: string, _s: string, container: string | null, names: string[]) =>
+			names.map((name) => ({
+				source: container ? `container:${container}` : 'server',
+				name,
+				points: pair(name === 'mem' ? 230 * MIB : 2 * MIB),
+			})),
+		);
+		a['agentContainersHistory'] = vi.fn(async (_e: string, _s: string, names: string[]) =>
+			['saha-textile-api-1', 'saha-textile-edge-1'].flatMap((c) =>
+				names.map((name) => ({
+					source: `container:${c}`,
+					name,
+					points: pair(name === 'mem' ? 200 * MIB : MIB),
+				})),
+			),
+		);
+		api.alerts = vi.fn(async () => ({
+			firing: [
+				{
+					id: 7,
+					rule: 'container-memory',
+					subject: 'staging/app-1/saha-textile-api-1',
+					level: 'amber',
+					title: 'api at 92%',
+					detail: '',
+					firedAt: iso(60_000),
+					resolvedAt: null,
+				},
+			],
+			recent: [alert],
+		})) as never;
+		return a as Record<string, ReturnType<typeof vi.fn>>;
+	};
+
+	it('draws Fleet Command and the server page from the server’s agent', async () => {
+		const a = agent();
+		const f = draw(FleetScreen, false, {}, 'staging');
+		await settle(f, () => expect(el(f).querySelector('.xtitle small')?.textContent).toContain('app-1'));
+		await settle(f, () => expect(texts(f, '.xhex text').sort()).toEqual(['api-1', 'edge-1']));
+		expect(texts(f, '.xrow.c5 .xk .d').slice(0, 3)).toEqual(Array(3).fill('read on this Mac only'));
+		expect(texts(f, '.xrow.c5 .xk .d')[4]).not.toBe('comes with the server agent');
+		expect(el(f).querySelector('.xcard .sub')?.textContent).toContain('RAM 75% · disk 40% · CPU 20%');
+		expect(said(f)).toContain('its agent · every 2 s');
+		expect(texts(f, '.xtop .xlive')).toEqual(['LIVE · 2 s']);
+		await settle(f, () => expect(a['agentHistory']).toHaveBeenCalledWith('staging', 'app-1', null, ['cpu'], 60));
+		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');
+		await settle(p, () => expect(el(p).querySelectorAll('.xtbl tbody tr').length).toBe(2));
+		expect(texts(p, '.xtop .xtag')).toEqual(['DigitalOcean', '2 cores · 4.0 GB', '2 of 2 running', 'load 0.40']);
+		expect(texts(p, '.xh small')).not.toContain('comes with the server agent');
+		expect(a['agentContainersHistory']).toHaveBeenCalledWith(
+			'staging',
+			'app-1',
+			['cpu', 'mem', 'net_rx_rate', 'net_tx_rate'],
+			60,
+			60,
+		);
+		expect(a['agentHistory']).toHaveBeenCalledWith(
+			'staging',
+			'app-1',
+			null,
+			['cpu', 'net_rx_rate', 'net_tx_rate'],
+			60,
+		);
+		expect(api.cores).not.toHaveBeenCalled();
+		const p3 = draw(FleetScreen, true, { server: 'mac' }, 'staging');
+		await settle(p3, () => expect(texts(p3, '.xtag')).toEqual(['DigitalOcean', '4.0 GB', '2 running']));
+		const p4 = draw(FleetScreen, true, { server: 'mac', list: 'containers' }, 'staging');
+		await settle(p4, () => expect(texts(p4, '.xcard .nm').sort()).toEqual(['api-1', 'edge-1']));
+		expect(el(p4).querySelector('.xback')?.textContent).toContain('app-1');
+	});
+
+	it('opens a server’s container with its agent’s facts, lines and alerts', async () => {
+		const a = agent();
+		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api-1' }, 'staging');
+		await settle(f, () => expect(texts(f, '.xkv dd')[0]).toBe('ghcr.io/x/api:1'));
+		expect(texts(f, '.xkv dd').slice(1)).toEqual([
+			'sha256:91f2c0d4…e7',
+			expect.stringMatching(/^\d\d:\d\d:\d\d \(/),
+			'768 MB memory',
+		]);
+		expect(said(f)).toContain('Processes: read on this Mac only.');
+		expect(said(f)).toContain('started again · restart 1');
+		expect(said(f)).toContain('api at 92%');
+		expect(a['agentHistory']).toHaveBeenCalledWith(
+			'staging',
+			'app-1',
+			'saha-textile-api-1',
+			['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'block_write_rate'],
+			60,
+		);
+		expect(said(f)).not.toContain('Restart · device check');
+		const edge = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-edge-1' }, 'staging');
+		await settle(edge, () => expect(texts(edge, '.xkv dd')).toEqual(['nginx', '—', '—', 'no memory cap']));
+		const gone = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-gone' }, 'staging');
+		await settle(gone, () => expect(said(gone)).toContain('Processes: read on this Mac only.'));
+		expect(texts(gone, '.xkv dd')).toEqual([]);
+	});
+
+	it('draws who calls whom on a server from its agent', async () => {
+		const a = agent();
+		const m = draw(FleetMap, false, {}, 'staging');
+		await settle(m, () => expect(texts(m, 'svg > text')).toContain('APP · APP-1'));
+		expect(said(m)).not.toContain('comes with the server agent');
+		await settle(m, () =>
+			expect(a['agentHistory']).toHaveBeenCalledWith('staging', 'app-1', 'saha-textile-api-1', ['cpu'], 60),
+		);
+		expect(api.links).not.toHaveBeenCalled();
+	});
+
+	it('drops this Mac’s readings when the environment switches to a server', async () => {
+		agent();
+		envs = [{ name: 'local', label: 'Local' }, STAGING] as never;
+		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api-1' }, 'local');
+		await settle(f, () => expect(said(f)).toContain('ffmpeg'));
+		TestBed.inject(ConsoleState).setEnvironment('staging');
+		await settle(f, () => expect(texts(f, '.xkv dd')[0]).toBe('ghcr.io/x/api:1'));
+		expect(said(f)).not.toContain('ffmpeg');
+		const home = draw(FleetScreen, false, {}, 'local');
+		await settle(home, () => expect(said(home)).toContain('Deploy'));
+		TestBed.inject(ConsoleState).setEnvironment('staging');
+		await settle(home, () => expect(said(home)).toContain('its agent · every 2 s'));
+		expect(said(home)).not.toContain('Deploy');
+	});
+
+	it('says what it does not know when the agent cannot read the machine’s memory', async () => {
+		const a = agent();
+		const blind = { ...frame, host: { ...frame.host, memTotal: null } };
+		a['agents'] = vi.fn(async () => ({
+			agents: [
+				{
+					environment: 'staging',
+					server: 'app-1',
+					enrolledAt: 'x',
+					lastAt: iso(0),
+					silent: false,
+					frame: blind,
+				},
+			],
+			everyMs: 2000,
+		}));
+		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');
+		await settle(p, () => expect(texts(p, '.xtop .xtag')[1]).toBe('2 cores · — GB'));
+		const c = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-edge-1' }, 'staging');
+		await settle(c, () => expect(texts(c, '.xkv dd').at(-1)).toBe('4,096 MB memory'));
+	});
 
 	it('draws Fleet Command, the server and its rows from its observer, and leaves this Mac alone', async () => {
 		server();
@@ -770,6 +977,7 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		expect(el(f).querySelector('.xtitle small')?.textContent).toContain('Staging server');
 		expect(texts(f, '.xrow.c5 .xk .d')[0]).toBe('comes with the server agent');
 		expect(el(f).querySelector('.xcard .sub')?.textContent).toContain('RAM 87% · disk 45% · CPU 31%');
+		expect(said(f)).toContain('its observer · every 15 s');
 		expect(api.docker).not.toHaveBeenCalled();
 		expect(api.requests).not.toHaveBeenCalled();
 		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');

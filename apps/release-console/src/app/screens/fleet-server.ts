@@ -18,7 +18,7 @@ import {
 	valuesOf,
 } from './fleet-pages';
 import { FleetRestart } from './fleet-restart';
-import { WITH_AGENT, dockerOfServer, injectServerSource, serverCard } from './fleet-source';
+import { WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -100,34 +100,39 @@ export function newest(lines: Series[], docker: DockerSnapshot | null | undefine
 }
 
 /**
- * What the Server page and the Containers list read: this Mac's Docker and history every 5 seconds, or
- * on a server's environment its containers through its observer every 15 (lines come with its agent).
+ * What the Server page and the Containers list read: this Mac's Docker and history every 5 seconds, or on
+ * a server's environment its agent's frames and history (else its containers through its observer).
  */
 function injectServerReads(api: ConsoleApi) {
-	const { server, read: remote, machine } = injectServerSource();
+	const source = injectServerSource();
+	const { server, machine, agent } = source;
 	const local = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => api.docker(),
 		refetchInterval: EVERY_MS,
 		enabled: server() === null,
 	}));
+	const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate'];
+	const alerts = injectQuery(() => ({
+		queryKey: ['local-alerts'],
+		queryFn: () => api.alerts(),
+		refetchInterval: EVERY_MS,
+	}));
 	return {
 		server,
-		remote,
+		source,
 		machine,
-		docker: { data: computed(() => (server() === null ? local.data() : dockerOfServer(remote.data()))) },
+		agent,
+		docker: { data: computed(() => (server() === null ? local.data() : source.docker())) },
 		lines: injectQuery(() => ({
-			queryKey: ['local-history-containers', 60],
-			queryFn: () => api.containersHistory(['cpu', 'mem', 'net_rx_rate', 'net_tx_rate'], 60, 60),
+			queryKey: ['fleet-history-containers', server(), agent()?.server, 60],
+			queryFn: () =>
+				server() === null ? api.containersHistory(NAMES, 60, 60) : source.containersHistory(NAMES, 60, 60),
 			refetchInterval: EVERY_MS,
-			enabled: server() === null,
+			enabled: server() === null || agent() !== null,
 		})),
-		alerts: injectQuery(() => ({
-			queryKey: ['local-alerts'],
-			queryFn: () => api.alerts(),
-			refetchInterval: EVERY_MS,
-			enabled: server() === null,
-		})),
+		/** This environment's alerts, a server's named by its container alone. */
+		alerts: computed(() => alertsHere(alerts.data(), server())),
 	};
 }
 
@@ -167,8 +172,8 @@ function injectServerReads(api: ConsoleApi) {
 					</h1>
 					<div class="xtags">
 						<span class="xtag c">{{ place() }}</span>
-						@if (onServer() === null) {
-							<span class="xtag c">{{ memoryGb() }} GB</span>
+						@if (memoryGb(); as gb) {
+							<span class="xtag c">{{ gb }} GB</span>
 						}
 						<span class="xtag">{{ running() }} running</span>
 					</div>
@@ -262,7 +267,7 @@ function injectServerReads(api: ConsoleApi) {
 							<small>{{ agentNote() || 'per core now' }}</small>
 						</div>
 						<rc-k-bars
-							[values]="cores.data()?.cores ?? []"
+							[values]="coreValues()"
 							[height]="46"
 						/>
 						<rc-k-area
@@ -402,24 +407,31 @@ export class FleetServer {
 	private readonly reads = injectServerReads(this.api);
 	protected readonly docker = this.reads.docker;
 	private readonly lines = this.reads.lines;
-	private readonly alerts = this.reads.alerts;
-	/** The environment runs on a server (its figures through its observer and DigitalOcean); else this Mac. */
+	/** The environment runs on a server (its agent's figures, else its observer's and DigitalOcean's); else this Mac. */
 	protected readonly onServer = this.reads.server;
 	protected readonly machine = this.reads.machine;
-	/** Where a figure comes only with the server agent, the page says so. */
-	protected readonly agentNote = computed(() => (this.onServer() === null ? '' : WITH_AGENT));
+	private readonly agent = this.reads.agent;
+	/** Where a figure comes only with the server agent and it does not send yet, the page says so. */
+	protected readonly agentNote = computed(() =>
+		this.onServer() === null || this.agent() !== null ? '' : WITH_AGENT,
+	);
 	private readonly mac = injectQuery(() => ({
 		queryKey: ['local-mac'],
 		queryFn: () => this.api.mac(),
 		refetchInterval: EVERY_MS,
 		enabled: this.onServer() === null,
 	}));
+	/** The machine's lines: this Mac's history (`mac`), or its agent's (`server`). */
 	private readonly macLines = injectQuery(() => ({
-		queryKey: ['local-history', 'mac', 'cpu,net_rx_rate,net_tx_rate', 60],
-		queryFn: () => this.api.history('mac', ['cpu', 'net_rx_rate', 'net_tx_rate'], 60),
+		queryKey: ['fleet-history-machine', this.onServer(), this.agent()?.server, 60],
+		queryFn: () =>
+			this.onServer() === null
+				? this.api.history('mac', ['cpu', 'net_rx_rate', 'net_tx_rate'], 60)
+				: this.reads.source.history(['cpu', 'net_rx_rate', 'net_tx_rate'], 60),
 		refetchInterval: EVERY_MS,
-		enabled: this.onServer() === null,
+		enabled: this.onServer() === null || this.agent() !== null,
 	}));
+	private readonly lineSource = computed(() => (this.onServer() === null ? 'mac' : 'server'));
 	protected readonly cores = injectQuery(() => ({
 		queryKey: ['local-cores'],
 		queryFn: () => this.api.cores(),
@@ -436,20 +448,35 @@ export class FleetServer {
 	protected readonly memoryTop = 100 / 0.9;
 
 	private readonly card = computed(() =>
-		this.onServer() === null ? macCard(this.mac.data()) : serverCard(this.reads.remote.data()),
+		this.onServer() === null ? macCard(this.mac.data()) : this.reads.source.card(),
+	);
+	/** Each core's busy share now: this Mac's Docker, or the server's agent. */
+	protected readonly coreValues = computed(
+		() => (this.onServer() === null ? this.cores.data()?.cores : this.agent()?.host.cores) ?? [],
 	);
 	protected readonly hot = computed(() => this.card().ram >= 85);
 	/** Docker's memory: what the containers share. */
 	private readonly dockerMemory = computed(() => this.docker.data()?.memoryTotal ?? null);
-	protected readonly memoryGb = computed(() => gigabytes(this.mac.data()?.memory.total ?? 0));
+	/** The machine's memory in GB: this Mac's, or the server's from its agent; none from the observer. */
+	protected readonly memoryGb = computed(() => {
+		const total = this.onServer() === null ? this.mac.data()?.memory.total : this.agent()?.host.memTotal;
+		return total ? gigabytes(total) : null;
+	});
 	protected readonly machineWords = computed(() => {
-		if (this.onServer() !== null) return `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
-		const m = this.mac.data();
-		return `${m?.cpus ?? '—'} cores · ${gigabytes(m?.memory.total ?? 0)} GB`;
+		const f = this.agent();
+		if (this.onServer() === null) {
+			const m = this.mac.data();
+			return `${m?.cpus ?? '—'} cores · ${gigabytes(m?.memory.total ?? 0)} GB`;
+		}
+		if (f) return `${f.host.cores.length} cores · ${this.memoryGb() ?? '—'} GB`;
+		return `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
 	});
 	/** The first tag: this computer, or the server's cloud. */
 	protected readonly place = computed(() => (this.onServer() === null ? 'this computer' : 'DigitalOcean'));
-	protected readonly load = computed(() => this.mac.data()?.load?.one.toFixed(2) ?? null);
+	protected readonly load = computed(() => {
+		const one = this.onServer() === null ? this.mac.data()?.load?.one : this.agent()?.host.load1;
+		return typeof one === 'number' ? one.toFixed(2) : null;
+	});
 	protected readonly running = computed(
 		() => (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length,
 	);
@@ -461,15 +488,15 @@ export class FleetServer {
 		const total = this.dockerMemory();
 		return total ? { at: 100, label: `${gigabytes(total)} GB` } : null;
 	});
-	protected readonly macCpu = computed(() => thin(valuesOf(this.macLines.data(), 'mac', 'cpu'), 60));
+	protected readonly macCpu = computed(() => thin(valuesOf(this.macLines.data(), this.lineSource(), 'cpu'), 60));
 	protected readonly network = computed(() => [
 		{
 			colour: KIT_COLOURS['c'] as string,
-			values: thin(valuesOf(this.macLines.data(), 'mac', 'net_rx_rate'), 60).map((v) => v / MIB),
+			values: thin(valuesOf(this.macLines.data(), this.lineSource(), 'net_rx_rate'), 60).map((v) => v / MIB),
 		},
 		{
 			colour: KIT_COLOURS['p'] as string,
-			values: thin(valuesOf(this.macLines.data(), 'mac', 'net_tx_rate'), 60).map((v) => v / MIB),
+			values: thin(valuesOf(this.macLines.data(), this.lineSource(), 'net_tx_rate'), 60).map((v) => v / MIB),
 		},
 	]);
 	protected readonly networkTop = computed(() => this.top(this.network().flatMap((s) => s.values)));
@@ -488,10 +515,7 @@ export class FleetServer {
 			used,
 		};
 	});
-	private readonly alertList = computed(() => [
-		...(this.alerts.data()?.firing ?? []),
-		...(this.alerts.data()?.recent ?? []),
-	]);
+	private readonly alertList = this.reads.alerts;
 	protected readonly rows = computed(() => {
 		const lines = this.lines.data() ?? [];
 		return fleetRows(this.docker.data(), lines, this.alertList(), newest(lines, this.docker.data()));
@@ -638,10 +662,12 @@ export class FleetContainers {
 
 	protected readonly rows = computed(() => {
 		const lines = this.reads.lines.data() ?? [];
-		const alerts = [...(this.reads.alerts.data()?.firing ?? []), ...(this.reads.alerts.data()?.recent ?? [])];
-		return fleetRows(this.reads.docker.data(), lines, alerts, newest(lines, this.reads.docker.data())).filter(
-			(r) => r.running,
-		);
+		return fleetRows(
+			this.reads.docker.data(),
+			lines,
+			this.reads.alerts(),
+			newest(lines, this.reads.docker.data()),
+		).filter((r) => r.running);
 	});
 
 	/** A swipe of 40 pixels opens a row's actions (left) or closes them (right). */

@@ -5,6 +5,7 @@ import {
 	type EnrolledAgent,
 	type Series,
 	agentEnvelopeSchema,
+	agentContainersQuerySchema,
 	agentHistoryQuerySchema,
 	agentNameSchema,
 	enrolAgentSchema,
@@ -71,5 +72,12 @@ export class AgentsController {
 	history(@Query() query: unknown): Series[] {
 		const q = parseBody(agentHistoryQuerySchema, query);
 		return this.agents.history(q.environment, q.server, q.container, q.names, q.minutes);
+	}
+
+	/** Every container of one server at once, each line thinned for drawing (Fleet's Server page). */
+	@Get('agents/history/containers')
+	containersHistory(@Query() query: unknown): Series[] {
+		const q = parseBody(agentContainersQuerySchema, query);
+		return this.agents.containers(q.environment, q.server, q.names, q.minutes, q.points);
 	}
 }

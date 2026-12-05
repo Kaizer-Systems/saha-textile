@@ -737,7 +737,9 @@ body {
 					.nav-right {
 						> ul {
 							> li {
-								span {
+								// Not the bell's count: it keeps its own white, which reaches AA on its red (4.83 : 1);
+								// this light grey left it at 4.2 : 1 whenever something was unread (5 Dec).
+								span:not(.badge) {
 									color: #efefef;
 								}
 							}

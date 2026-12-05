@@ -133,6 +133,32 @@ describe('the smaller screens', () => {
 		await vi.waitFor(() => expect(c.diskValues()).toEqual([25]));
 	});
 
+	it('draws the disk’s own figures when its size is unknown, and no steps for a rule this app does not know', async () => {
+		const alerts = vi.fn(async () => ({
+			firing: [
+				{ id: 1, rule: 'disk', level: 'red', title: 'Disk', detail: 'd.', firedAt: 't', resolvedAt: null },
+				{
+					id: 2,
+					rule: 'retired-rule',
+					level: 'amber',
+					title: 'Old',
+					detail: 'd.',
+					firedAt: 't',
+					resolvedAt: null,
+				},
+			],
+			recent: [],
+			rules: [],
+		}));
+		const history = vi.fn(async () => [{ name: 'disk_used', points: [[1, 50]] }]);
+		const c = make(AlertsScreen, { alerts, history }, { inputs: { tab: 'firing' } }).c as {
+			diskValues: () => number[];
+			blocks: () => { k: string; title?: string }[];
+		};
+		await vi.waitFor(() => expect(c.diskValues()).toEqual([50]));
+		expect(c.blocks().filter((b) => b.title === 'What to do')).toHaveLength(1);
+	});
+
 	it('clears an environment tag when none is picked, and says when nothing answered', async () => {
 		const setEnvTag = vi.fn(async () => undefined);
 		const { c, fixture } = make(

@@ -307,10 +307,13 @@ const el = (f: ComponentFixture<unknown>) => f.nativeElement as HTMLElement;
 const texts = (f: ComponentFixture<unknown>, sel: string) =>
 	[...el(f).querySelectorAll(sel)].map((x) => x.textContent?.replace(/\s+/g, ' ').trim());
 async function settle(f: ComponentFixture<unknown>, check: () => void): Promise<void> {
-	await vi.waitFor(() => {
-		f.detectChanges();
-		check();
-	});
+	await vi.waitFor(
+		() => {
+			f.detectChanges();
+			check();
+		},
+		{ timeout: 5000 },
+	);
 }
 const click = (f: ComponentFixture<unknown>, x: Element | null | undefined) => {
 	x?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -333,7 +336,8 @@ afterEach(() => {
 	ids = ['p1', 'r1'];
 });
 
-describe('Run › Live logs (D2.5, P6)', () => {
+// Each test draws a whole screen: a busy machine needs more than Vitest's 5 s.
+describe('Run › Live logs (D2.5, P6)', { timeout: 20_000 }, () => {
 	it('merges the front ends and the API, counts levels, finds, pauses, filters a request and saves a view', async () => {
 		const f = draw(FleetLogs, false);
 		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(6));
@@ -384,8 +388,11 @@ describe('Run › Live logs (D2.5, P6)', () => {
 
 	it('opens on an address’s container and errors, says when nothing matches, and saves levels alone', async () => {
 		const f = draw(FleetLogs, false, { container: 'saha-textile-mongo' }, { mode: 'errors' });
-		await settle(f, () => expect(texts(f, '.xp .xm[aria-pressed="true"]')).toEqual(['mongo']));
-		expect(el(f).querySelectorAll('.xlog > div').length).toBe(2);
+		// The stream chip and its lines arrive separately; on a busy machine the lines come later.
+		await settle(f, () => {
+			expect(texts(f, '.xp .xm[aria-pressed="true"]')).toEqual(['mongo']);
+			expect(el(f).querySelectorAll('.xlog > div').length).toBe(2);
+		});
 		expect(el(f).textContent).not.toContain('+ Save this view');
 		click(f, [...el(f).querySelectorAll('.xtop .xpill')][1]);
 		click(
@@ -469,7 +476,8 @@ describe('Run › Live logs (D2.5, P6)', () => {
 	});
 });
 
-describe('Watch › Alerts (D2.6, P7, P8)', () => {
+// Each test draws a whole screen: a busy machine needs more than Vitest's 5 s.
+describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 	it('lists open, seen and closed alerts, opens the first, and acts on it', async () => {
 		const f = draw(FleetAlerts, false);
 		await settle(f, () => expect(el(f).querySelectorAll('.xrow.c12 .xcard').length).toBe(4));

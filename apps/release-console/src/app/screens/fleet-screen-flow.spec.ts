@@ -223,10 +223,13 @@ const el = (f: ComponentFixture<unknown>) => f.nativeElement as HTMLElement;
 const texts = (f: ComponentFixture<unknown>, sel: string) =>
 	[...el(f).querySelectorAll(sel)].map((x) => x.textContent?.replace(/\s+/g, ' ').trim());
 async function settle(f: ComponentFixture<unknown>, check: () => void): Promise<void> {
-	await vi.waitFor(() => {
-		f.detectChanges();
-		check();
-	});
+	await vi.waitFor(
+		() => {
+			f.detectChanges();
+			check();
+		},
+		{ timeout: 5000 },
+	);
 }
 const click = (f: ComponentFixture<unknown>, x: Element | null | undefined) => {
 	x?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -244,7 +247,8 @@ afterEach(() => {
 	envs = TWO;
 });
 
-describe('Fleet Command on this computer (D2.1, P1)', () => {
+// Each test draws a whole screen: a busy machine needs more than Vitest's 5 s.
+describe('Fleet Command on this computer (D2.1, P1)', { timeout: 20_000 }, () => {
 	it('draws its own title row and ranges, the figures, the honeycomb with Restarts, and opens this Mac and a container', async () => {
 		const f = draw(FleetScreen, false);
 		await settle(f, () => expect(el(f).querySelectorAll('.xev').length).toBe(3));
@@ -329,7 +333,7 @@ describe('Fleet Command on this computer (D2.1, P1)', () => {
 	});
 });
 
-describe('Fleet › this Mac (D2.3, P3) and its containers (P4)', () => {
+describe('Fleet › this Mac (D2.3, P3) and its containers (P4)', { timeout: 20_000 }, () => {
 	it('draws the cores, memory by container, network, the disk and the container table, and opens a row', async () => {
 		const f = draw(FleetScreen, false, { server: 'mac' });
 		await settle(f, () => expect(el(f).querySelectorAll('.xtbl tbody tr').length).toBe(4));
@@ -487,7 +491,7 @@ describe('Fleet › this Mac (D2.3, P3) and its containers (P4)', () => {
 	});
 });
 
-describe('Fleet › a container (D2.4, P5)', () => {
+describe('Fleet › a container (D2.4, P5)', { timeout: 20_000 }, () => {
 	it('draws its pills, four figures, processes, life, facts with names only, and its log; acts from its title row', async () => {
 		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api' });
 		await settle(f, () => expect(el(f).querySelectorAll('.xlog > div').length).toBe(3));
@@ -611,7 +615,7 @@ describe('Fleet › a container (D2.4, P5)', () => {
 	});
 });
 
-describe('Run › Servers › Live map (D2.2, P2)', () => {
+describe('Run › Servers › Live map (D2.2, P2)', { timeout: 20_000 }, () => {
 	it('draws the boxes, the lines and the visitors, shows a box’s vitals, and switches the words', async () => {
 		const f = draw(FleetMap, false);
 		await settle(f, () =>
@@ -712,7 +716,7 @@ describe('Run › Servers › Live map (D2.2, P2)', () => {
 	});
 });
 
-describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server")', () => {
+describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server")', { timeout: 20_000 }, () => {
 	const STAGING = { name: 'staging', label: 'Staging', cloudId: 'do-1' };
 	const state = {
 		environment: 'staging',

@@ -7,7 +7,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { CashGateway } from '@core/cash/cash.gateway';
+import { CASH_KEYS, CashGateway } from '@core/cash/cash.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ARRIVES, CashTodayPage } from './today-sheet';
@@ -178,6 +178,15 @@ describe('today’s sheet', () => {
 		await fixture.whenStable();
 		await vi.waitFor(() =>
 			expect(gateway.open).toHaveBeenCalledWith({ boxId: 'box_till', count, carryDifference: false }),
+		);
+		fixture.detectChanges();
+		await fixture.whenStable();
+		expect(modals.open).toHaveBeenCalledTimes(1);
+		// The same state read again as a new copy (a box, day, open sheet and unsettled count it has asked about)
+		// asks nothing more.
+		TestBed.inject(QueryClient).setQueryData(
+			CASH_KEYS.today('box_till'),
+			today({ sheet: null, denominations: [] }),
 		);
 		fixture.detectChanges();
 		await fixture.whenStable();

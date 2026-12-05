@@ -75,7 +75,7 @@ afterEach(() => {
 	h.uploads.length = 0;
 });
 
-async function run(env: Record<string, string> = {}) {
+async function run(env: Record<string, string | undefined> = {}) {
 	vi.resetModules();
 	vi.stubEnv('MONGODB_DB_NAME', 'saha_textile_e2e');
 	vi.stubEnv('MONGODB_HOST', '');
@@ -96,11 +96,18 @@ async function run(env: Record<string, string> = {}) {
 }
 
 describe('the e2e blog seed', () => {
-	it('refuses any database but the e2e one, a remote host, and a run without Spaces credentials', async () => {
+	it('refuses any database but a test one, a remote host, and a run without Spaces credentials', async () => {
 		expect(String((await run({ MONGODB_DB_NAME: 'saha_textile_local' })).failure)).toContain(
-			'seeds saha_textile_e2e only',
+			'seeds a test database (…_e2e) only, not "saha_textile_local"',
 		);
+		expect(String((await run({ MONGODB_DB_NAME: undefined })).failure)).toContain('only, not ""');
 		expect(String((await run({ MONGODB_HOST: 'db.example.test' })).failure)).toContain('not a loopback host');
+		// A run's own test database (E2E_DATABASE in the stack) passes the database check.
+		expect(
+			String(
+				(await run({ MONGODB_DB_NAME: 'saha_textile_cilocal_e2e', MONGODB_HOST: 'db.example.test' })).failure,
+			),
+		).toContain('not a loopback host');
 		h.spaces = { key: 'k', secret: undefined, bucket: 'b' };
 		expect(String((await run()).failure)).toContain('Spaces credentials are required');
 		h.spaces = { key: 'k', secret: 's', bucket: 'b' };

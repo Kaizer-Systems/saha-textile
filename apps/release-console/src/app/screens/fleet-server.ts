@@ -469,7 +469,7 @@ export class FleetServer {
 			return `${m?.cpus ?? '—'} cores · ${gigabytes(m?.memory.total ?? 0)} GB`;
 		}
 		if (f) return `${f.host.cores.length} cores · ${this.memoryGb() ?? '—'} GB`;
-		return `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
+		return this.card().trouble ?? `RAM ${this.card().ram}% · CPU ${this.card().cpu}%`;
 	});
 	/** The first tag: this computer, or the server's cloud. */
 	protected readonly place = computed(() => (this.onServer() === null ? 'this computer' : 'DigitalOcean'));

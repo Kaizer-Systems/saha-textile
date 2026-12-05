@@ -96,6 +96,18 @@ export function requestFigures(view: RequestsView | null | undefined, span = 'ho
 
 /** Containers up, and how many are unhealthy or stopped. */
 export function containerFigure(docker: DockerSnapshot | null | undefined): FleetFigure {
+	// Containers that could not be read are not "all healthy".
+	if (docker && !docker.reachable)
+		return {
+			label: 'Containers',
+			value: '—',
+			unit: '',
+			sub: 'not answering',
+			tone: 'm',
+			subTone: 'm',
+			line: [],
+			beats: true,
+		};
 	const all = docker?.containers ?? [];
 	const up = all.filter((c) => c.state === 'running').length;
 	const warn = all.filter((c) => c.state !== 'running' || /unhealthy/i.test(c.status)).length;
@@ -174,11 +186,17 @@ export function hexCells(docker: DockerSnapshot, mode: HexMode): FleetCell[] {
 }
 
 /** "This Mac" as a server card: RAM and disk shares, and its words. */
-export function macCard(mac: MacSnapshot | null | undefined): { ram: number; disk: number; cpu: number; sub: string } {
+export function macCard(mac: MacSnapshot | null | undefined): {
+	ram: number;
+	disk: number;
+	cpu: number;
+	sub: string;
+	trouble: string | null;
+} {
 	const ram = mac ? pct(mac.memory.used, mac.memory.total) : 0;
 	const disk = mac?.disk ? pct(mac.disk.used, mac.disk.total) : 0;
 	const cpu = Math.round(mac?.cpu?.used ?? 0);
-	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%` };
+	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%`, trouble: null };
 }
 
 /**

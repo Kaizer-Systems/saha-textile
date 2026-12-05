@@ -420,9 +420,12 @@ export class FleetHome {
 	protected readonly card = computed(() =>
 		this.onServer() === null ? macCard(this.mac.data()) : this.source.card(),
 	);
-	protected readonly hot = computed(() => this.card().ram >= 85);
+	/** Amber: the machine is near its memory, or (a server) could not be read. */
+	protected readonly hot = computed(() => this.card().ram >= 85 || this.card().trouble !== null);
 	/** P1's card words: how many containers run here, and the CPU. */
 	protected readonly phoneSub = computed(() => {
+		const trouble = this.card().trouble;
+		if (trouble) return trouble;
 		const n = (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length;
 		return `${n} container${n === 1 ? '' : 's'} · CPU ${this.card().cpu}%`;
 	});

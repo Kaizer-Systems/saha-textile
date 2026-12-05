@@ -994,6 +994,28 @@ describe('Fleet on a server’s environment (owner, 5 Dec: "on an actual server"
 		expect(api.cores).not.toHaveBeenCalled();
 	});
 
+	it('says when the environment has no server yet, instead of drawing it healthy', async () => {
+		server();
+		const none = {
+			...state,
+			machine: { ...state.machine, state: 'none', message: 'No server named saha-textile-staging yet.' },
+			containers: { state: 'none', message: 'The observer login did not answer.', items: [] },
+		};
+		(api as unknown as Record<string, unknown>)['serverState'] = vi.fn(async () => none);
+		const f = draw(FleetScreen, false, {}, 'staging');
+		await settle(f, () =>
+			expect(el(f).querySelector('.xcard .sub')?.textContent).toContain(
+				'No server named saha-textile-staging yet.',
+			),
+		);
+		expect(el(f).querySelector('.xcard .xdot')?.className).toBe('xdot a');
+		expect(texts(f, '.xrow.c5 .xk .d')[3]).toBe('not answering');
+		const p = draw(FleetScreen, false, { server: 'mac' }, 'staging');
+		await settle(p, () => expect(texts(p, '.xtop .xtag')[1]).toBe('No server named saha-textile-staging yet.'));
+		const phone = draw(FleetScreen, true, {}, 'staging');
+		await settle(phone, () => expect(said(phone)).toContain('No server named saha-textile-staging yet.'));
+	});
+
 	it('opens a server’s container with its logs through the observer and no restart', async () => {
 		server();
 		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api-1' }, 'staging');

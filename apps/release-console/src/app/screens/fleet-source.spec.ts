@@ -73,7 +73,21 @@ describe('Fleet on a server, through its observer', () => {
 	});
 
 	it('draws the server’s card from DigitalOcean’s monitoring', () => {
-		expect(serverCard(state)).toEqual({ ram: 87, disk: 45, cpu: 31, sub: 'RAM 87% · disk 45% · CPU 31%' });
+		expect(serverCard(state)).toEqual({
+			ram: 87,
+			disk: 45,
+			cpu: 31,
+			sub: 'RAM 87% · disk 45% · CPU 31%',
+			trouble: null,
+		});
+		// No server yet, or not read: it says why instead of zeros that look healthy.
+		const none = { ...state, machine: { ...state.machine, state: 'none', message: 'No server named x yet.' } };
+		expect(serverCard(none as ServerState)).toMatchObject({
+			sub: 'No server named x yet.',
+			trouble: 'No server named x yet.',
+		});
+		const silent = { ...state, machine: { ...state.machine, state: 'error', message: '' } };
+		expect(serverCard(silent as ServerState).trouble).toBe('Its figures could not be read.');
 		expect(serverCard(undefined).sub).toBe('RAM 0% · disk 0% · CPU 0%');
 		expect(WITH_AGENT).toBe('comes with the server agent');
 	});
@@ -154,7 +168,13 @@ describe('Fleet on a server, from its agent', () => {
 			blockWriteBytes: 4,
 		});
 		expect(dockerOfAgent({ ...frame, host: { ...frame.host, cores: [] } }).cpus).toBeNull();
-		expect(agentCard(frame)).toEqual({ ram: 75, disk: 40, cpu: 20, sub: 'RAM 75% · disk 40% · CPU 20%' });
+		expect(agentCard(frame)).toEqual({
+			ram: 75,
+			disk: 40,
+			cpu: 20,
+			sub: 'RAM 75% · disk 40% · CPU 20%',
+			trouble: null,
+		});
 		const blank = { ...frame.host, cpu: null, memUsed: null, diskTotal: null };
 		expect(agentCard({ ...frame, host: blank }).sub).toBe('RAM 0% · disk 0% · CPU 0%');
 		expect(MAC_ONLY).toBe('read on this Mac only');

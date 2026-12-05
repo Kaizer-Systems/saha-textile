@@ -74,6 +74,7 @@ describe('Fleet Command’s figures', () => {
 
 	it('counts containers up and their warnings, and the open alerts', () => {
 		const docker = {
+			reachable: true,
 			containers: [
 				{ state: 'running', status: 'Up (healthy)' },
 				{ state: 'running', status: 'Up (unhealthy)' },
@@ -87,12 +88,24 @@ describe('Fleet Command’s figures', () => {
 			tone: 'a',
 			beats: true,
 		});
+		// Containers that could not be read are not "all healthy".
+		expect(containerFigure({ ...docker, reachable: false })).toMatchObject({
+			value: '—',
+			sub: 'not answering',
+			tone: 'm',
+		});
 		expect(
-			containerFigure({ containers: [{ state: 'running', status: 'Up' }] } as unknown as DockerSnapshot).sub,
+			containerFigure({
+				reachable: true,
+				containers: [{ state: 'running', status: 'Up' }],
+			} as unknown as DockerSnapshot).sub,
 		).toBe('1 warning'.replace('1 warning', 'all healthy'));
 		expect(containerFigure(null)).toMatchObject({ value: '0', unit: '/ 0 up', tone: 'c' });
 		expect(
-			containerFigure({ containers: [{ state: 'exited', status: 'Exited' }] } as unknown as DockerSnapshot).sub,
+			containerFigure({
+				reachable: true,
+				containers: [{ state: 'exited', status: 'Exited' }],
+			} as unknown as DockerSnapshot).sub,
 		).toBe('1 warning');
 		expect(alertFigure([])).toMatchObject({ value: '0', sub: 'nothing open', tone: 'g', subTone: 'g' });
 		expect(alertFigure([alert()])).toMatchObject({ value: '1', sub: 'api stopped', tone: 'a', subTone: 'a' });
@@ -115,7 +128,13 @@ describe('Fleet Command’s figures', () => {
 			memory: { used: 6, total: 8 },
 			disk: { used: 40, total: 100 },
 		} as unknown as MacSnapshot;
-		expect(macCard(mac)).toEqual({ ram: 75, disk: 40, cpu: 23, sub: 'RAM 75% · disk 40% · CPU 23%' });
+		expect(macCard(mac)).toEqual({
+			ram: 75,
+			disk: 40,
+			cpu: 23,
+			sub: 'RAM 75% · disk 40% · CPU 23%',
+			trouble: null,
+		});
 		expect(macCard({ ...mac, cpu: null, disk: null } as unknown as MacSnapshot).sub).toBe(
 			'RAM 75% · disk 0% · CPU 0%',
 		);

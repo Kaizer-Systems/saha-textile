@@ -61,12 +61,20 @@ export function dockerOfServer(s: ServerState | null | undefined): DockerSnapsho
 }
 
 /** A server as Fleet's card draws it: its RAM, disk and CPU shares from DigitalOcean's monitoring. */
-export function serverCard(s: ServerState | null | undefined): { ram: number; disk: number; cpu: number; sub: string } {
+export function serverCard(s: ServerState | null | undefined): {
+	ram: number;
+	disk: number;
+	cpu: number;
+	sub: string;
+	trouble: string | null;
+} {
 	const m = s?.machine;
 	const ram = Math.round(m?.memoryPercent ?? 0);
 	const disk = Math.round(m?.diskPercent ?? 0);
 	const cpu = Math.round(m?.cpuPercent ?? 0);
-	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%` };
+	// A server that does not exist yet, or could not be read, says why instead of drawing zeros as healthy.
+	const trouble = m && m.state !== 'ok' ? m.message || 'Its figures could not be read.' : null;
+	return { ram, disk, cpu, sub: trouble ?? `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%`, trouble };
 }
 
 /** An agent's frame in the shape of this Mac's Docker reading. */
@@ -106,11 +114,17 @@ const share = (part: number | null, whole: number | null) =>
 	part !== null && whole ? Math.round((part / whole) * 100) : 0;
 
 /** A server as Fleet's card draws it, from its agent's frame. */
-export function agentCard(f: AgentFrame): { ram: number; disk: number; cpu: number; sub: string } {
+export function agentCard(f: AgentFrame): {
+	ram: number;
+	disk: number;
+	cpu: number;
+	sub: string;
+	trouble: string | null;
+} {
 	const ram = share(f.host.memUsed, f.host.memTotal);
 	const disk = share(f.host.diskUsed, f.host.diskTotal);
 	const cpu = Math.round(f.host.cpu ?? 0);
-	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%` };
+	return { ram, disk, cpu, sub: `RAM ${ram}% · disk ${disk}% · CPU ${cpu}%`, trouble: null };
 }
 
 /** The rules a server's agent is judged by; every other rule is about this computer. */

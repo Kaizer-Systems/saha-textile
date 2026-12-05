@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -14,6 +15,7 @@ import { rangeWords } from './attendance-words';
 import { CalHeader, type CalPerson, type CalView } from './calendars/cal-header';
 import { firstOf, lastOf, monthOf, shiftLine } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
+import { openLeavePanel } from './leave/leave-panel';
 import { monthLabel } from './payroll-format';
 
 const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -33,6 +35,7 @@ export class EmployeeCalendarPage {
 	private readonly gateway = inject(AttendanceGateway);
 	private readonly transloco = inject(TranslocoService);
 	private readonly router = inject(Router);
+	private readonly offcanvas = inject(NgbOffcanvas);
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
 	readonly employeeId = toSignal(inject(ActivatedRoute).paramMap.pipe(map((p) => p.get('id') ?? '')), {
@@ -155,16 +158,31 @@ export class EmployeeCalendarPage {
 		void this.router.navigate(id ? ['/payroll/employees', id, 'calendar'] : ['/payroll/employees']);
 	}
 
-	/** Apply leave over the days picked (today when none), in the attendance page's pop-up for the person. */
+	/**
+	 * L A (P14): the days picked open the leave panel filled in for the person; with none picked, Apply leave for
+	 * someone opens as a page with the person picked (P12b), to pick the days there.
+	 */
 	applyLeave(days?: PickedDays): void {
 		const p = this.person();
 		if (!p) return;
-		const list = this.picked();
-		const from = days?.from ?? list[0] ?? istToday();
-		const to = days?.to ?? list.at(-1) ?? from;
-		void this.router.navigate(['/payroll/attendance'], {
-			queryParams: { month: monthOf(from), locationId: p.locationId, leaveFor: p.id, from, to },
+		const list = days?.days ?? this.picked();
+		if (!list.length) {
+			void this.router.navigate(['/payroll/attendance/leave'], { queryParams: { employeeId: p.id } });
+			return;
+		}
+		const ref = openLeavePanel(this.offcanvas, {
+			title: 'lv_panel_ask',
+			titleDirect: 'lv_panel_apply',
+			titleParams: { name: p.name },
+			note: 'lv_from_calendar',
+			mode: 'someone',
+			employeeId: p.id,
+			picker: false,
+			days: list.map((day) => ({ day, part: 'full' })),
+			withReason: true,
 		});
+		// Saved, the days picked are done with; dismissed, they stay picked.
+		void ref.result.then(() => this.picked.set([])).catch(() => undefined);
 	}
 
 	/** Ask for a change to the first day picked (today when none): the attendance page's day pop-up. */

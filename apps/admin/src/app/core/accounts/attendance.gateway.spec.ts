@@ -232,4 +232,31 @@ describe('the attendance gateway’s refusals and someone’s leave (payfix)', (
 		gone.flush({});
 		http.verify();
 	});
+
+	it('reads the leave forms (L A), asks for leave and withdraws a request, mine or someone’s', () => {
+		const { gateway, http } = setUp();
+		expect(ATTENDANCE_KEYS.leaveForm('')).toEqual(['attendance', 'leave-form', '']);
+		gateway.leaveForm(null).subscribe();
+		http.expectOne(`${api}/me/leave/form`).flush({});
+		gateway.leaveForm('emp a').subscribe();
+		http.expectOne(`${api}/leave/emp%20a/form`).flush({});
+		const write = { leaveKey: 'CL', days: [{ day: '2026-12-14', part: 'full' as const }], reason: '' };
+		gateway.requestLeave(null, write).subscribe();
+		const mine = http.expectOne((req) => req.method === 'POST' && req.url === `${api}/me/leave/requests`);
+		expect([mine.request.body, mine.request.context.get(QUIET_ERRORS)]).toEqual([write, true]);
+		mine.flush([]);
+		gateway.requestLeave('emp a', write).subscribe();
+		http.expectOne((req) => req.method === 'POST' && req.url === `${api}/leave/emp%20a/requests`).flush([]);
+		gateway.withdrawLeave(null, '2026-12-14').subscribe();
+		const gone = http.expectOne(
+			(req) => req.method === 'DELETE' && req.url === `${api}/me/leave/requests/2026-12-14`,
+		);
+		expect(gone.request.context.get(QUIET_ERRORS)).toBe(true);
+		gone.flush({});
+		gateway.withdrawLeave('emp a', '2026-12-14').subscribe();
+		http.expectOne(
+			(req) => req.method === 'DELETE' && req.url === `${api}/leave/emp%20a/requests/2026-12-14`,
+		).flush({});
+		http.verify();
+	});
 });

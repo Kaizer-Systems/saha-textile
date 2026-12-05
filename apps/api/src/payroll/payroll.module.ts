@@ -37,6 +37,7 @@ import { OrdersSetupModule } from '../orders-setup/orders-setup.module';
 
 import { AttendanceCalendarsController, AttendanceCalendarsService } from './attendance-calendars';
 import { AttendanceDaysController, AttendanceDaysService } from './attendance-days';
+import { LeaveRequestsController, LeaveRequestsService } from './leave-requests';
 import { PayrollAdvancesService } from './payroll-advances.service';
 import { PayrollReturnsService } from './payroll-returns.service';
 import { PayrollRulesService } from './payroll-rules.service';
@@ -75,6 +76,7 @@ export { employeeStoreFor };
 		PayrollSetupController,
 		AttendanceDaysController,
 		AttendanceCalendarsController,
+		LeaveRequestsController,
 		SalaryRevisionsController,
 		Form16Controller,
 		IncrementsController,
@@ -89,6 +91,7 @@ export { employeeStoreFor };
 		PayrollAdvancesService,
 		AttendanceDaysService,
 		AttendanceCalendarsService,
+		LeaveRequestsService,
 		SalaryRevisionsService,
 		Form16Service,
 		PenaltiesService,

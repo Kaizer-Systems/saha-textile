@@ -21,6 +21,7 @@
 		"src/payroll/leave.ts",
 		"src/payroll/attendance-days.ts",
 		"src/payroll/attendance-calendars.ts",
+		"src/payroll/leave-requests.ts",
 		"src/payroll/penalty-rules.ts",
 		"src/payroll/salary-revision.ts",
 		"src/payroll/payslip-edits.ts",

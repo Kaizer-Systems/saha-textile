@@ -15,6 +15,8 @@ import type {
 	CalendarDayWrite,
 	DayChange,
 	LeaveAsk,
+	LeaveFormView,
+	LeaveRequestWrite,
 	MarkEveryone,
 	MyAttendance,
 	PenaltyCorrectionWrite,
@@ -38,6 +40,8 @@ export const ATTENDANCE_KEYS = {
 	overview: (query: OverviewAsk) => ['attendance', 'overview', query] as const,
 	person: (employeeId: string, from: string, to: string) => ['attendance', 'person', employeeId, from, to] as const,
 	myCalendar: (from: string, to: string) => ['attendance', 'me', 'calendar', from, to] as const,
+	/** L A: the leave form, yours (no person) or someone's. */
+	leaveForm: (employeeId: string) => ['attendance', 'leave-form', employeeId] as const,
 };
 
 /** K A: what the organisation calendar asks for: the days, the stores picked (all in charge when none), a team. */
@@ -168,6 +172,27 @@ export class AttendanceGateway {
 	/** K A: withdraw what I asked for on a day, while it waits. */
 	withdrawMine(day: string): Observable<AttendanceDay> {
 		return this.http.delete<AttendanceDay>(this.api(`me/days/${encodeURIComponent(day)}/ask`), QUIET);
+	}
+
+	/** L A: the leave form: the types with their rules and balance, the requests waiting, who answers. */
+	leaveForm(employeeId: string | null): Observable<LeaveFormView> {
+		return this.http.get<LeaveFormView>(
+			this.api(employeeId ? `leave/${encodeURIComponent(employeeId)}/form` : 'me/leave/form'),
+		);
+	}
+
+	/** L A: a leave request of days apart or together (yours, or someone's: at once or asked for). */
+	requestLeave(employeeId: string | null, write: LeaveRequestWrite): Observable<AttendanceDay[]> {
+		const path = employeeId ? `leave/${encodeURIComponent(employeeId)}/requests` : 'me/leave/requests';
+		return this.http.post<AttendanceDay[]>(this.api(path), write, QUIET);
+	}
+
+	/** L A: withdraw the waiting request holding a day (yours, or one you asked for someone). */
+	withdrawLeave(employeeId: string | null, day: string): Observable<{ withdrawn: number }> {
+		const path = employeeId
+			? `leave/${encodeURIComponent(employeeId)}/requests/${encodeURIComponent(day)}`
+			: `me/leave/requests/${encodeURIComponent(day)}`;
+		return this.http.delete<{ withdrawn: number }>(this.api(path), QUIET);
 	}
 
 	/** PN3: correct a month's penalties (applied at once, or asked for). */

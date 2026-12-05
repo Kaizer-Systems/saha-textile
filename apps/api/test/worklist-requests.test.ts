@@ -77,6 +77,23 @@ describe('leave asked over several days (payfix bug 7)', () => {
 		]);
 	});
 
+	it('keeps one request of whole days and halves as one row, its days added day by day (L A)', async () => {
+		const mixed = [
+			day('rina', '2026-12-18', {}),
+			day('rina', '2026-12-19', { status: 'half', halfOf: 'second' }),
+			day('rina', '2026-12-21', { status: 'half', halfOf: 'first' }),
+		];
+		expect(asksOf(mixed).map((a) => [a.first.day, a.last.day, a.days.length])).toEqual([
+			['2026-12-18', '2026-12-21', 3],
+		]);
+		const { service, attendance } = build();
+		attendance.pending.mockResolvedValueOnce(mixed);
+		const rows = await service.rows(owner);
+		expect(rows.map((r) => [r.params['day'], r.params['last'], r.params['days']])).toEqual([
+			['2026-12-18', '2026-12-21', 2],
+		]);
+	});
+
 	it('shows one row per request with its first and last day and how many days, the asker by name', async () => {
 		const admins = {
 			findById: vi.fn(async (id: string) =>

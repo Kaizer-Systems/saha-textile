@@ -67,14 +67,15 @@ interface Ask {
 
 /**
  * Payfix (T A, bug 7): the waiting days grouped by the request that asked for them: a leave over several days was
- * asked once (one person, one asker, one moment, one type), so it is one row; a change to a day is its own row.
+ * asked once (one person, one asker, one moment, one type), so it is one row; a change to a day is its own row. L A
+ * (section 15): one request may mix whole days and halves, so a request's days are one row whatever each one's part.
  */
 export function asksOf(waiting: readonly AttendanceDay[]): Ask[] {
 	const groups = new Map<string, AttendanceDay[]>();
 	for (const d of [...waiting].sort((a, b) => a.day.localeCompare(b.day))) {
 		const p = d.pending as NonNullable<AttendanceDay['pending']>;
 		const leave = !!p.leaveKey && (p.status === 'leave' || p.status === 'half');
-		const key = leave ? [d.employeeId, p.askedBy, p.askedAt, p.leaveKey, p.status].join('|') : d.id;
+		const key = leave ? [d.employeeId, p.askedBy, p.askedAt, p.leaveKey].join('|') : d.id;
 		groups.set(key, [...(groups.get(key) ?? []), d]);
 	}
 	return [...groups.values()].map((days) => {
@@ -91,7 +92,8 @@ function askParams(a: Ask, name: (id: string) => string): WorklistRow['params'] 
 		name: name(a.first.employeeId),
 		day: a.first.day,
 		last: a.last.day,
-		days: a.days.length * (a.pending.status === 'half' ? 0.5 : 1),
+		// L A: a whole day counts 1, a half 0.5, each as it was asked.
+		days: a.days.reduce((sum, d) => sum + ((d.pending as Ask['pending']).status === 'half' ? 0.5 : 1), 0),
 		from: a.first.status,
 		to: a.pending.status,
 		leave: a.pending.leaveKey ?? '',

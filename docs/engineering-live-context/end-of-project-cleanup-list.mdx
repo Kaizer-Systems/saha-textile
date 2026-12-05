@@ -226,6 +226,17 @@ Attendance › Calendar; the day's actions moved into the calendar's day panel.
 | AC1 | The store's month calendar (`app-attendance-calendar`)      | `apps/admin/src/app/features/payroll/attendance-calendar.{ts,html,spec.ts}`; its `att_cal_kind_*` and `att_cal_today` words     | `calendars/org-calendar` (the organisation calendar) |
 | AC2 | The calendar day's pop-up of actions on the attendance page | `#actionsModal`, `picked`, `pickDay` in `attendance-page.{html,ts}` (Open the day stays: the month-end table uses `openInGrid`) | The calendar's day panel (`calAct` on the page)      |
 
+## Leave forms (2026-12-05)
+
+The leave forms (Portal Animation Brief section 15, L A) replaced the Ask for leave and Apply leave for someone pop-ups
+(removed with the build, the owner's "replace both forms"). What the old pop-ups used stays until the end-of-project pass:
+
+| #   | Piece                                      | Files                                                                                                                                                                                                                                                                                                                           | Replaced by                                                                     |
+| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| LF1 | The one-range leave routes (`LeaveAsk`)    | `POST /admin/attendance/me/leave`, `POST /admin/attendance/leave/:employeeId` (`askLeave`, `leaveForOther`, `leaveFor`, `leaveDays` in `apps/api/src/payroll/attendance-days.ts`); `LeaveAsk` in contracts                                                                                                                      | `POST /admin/attendance/{me/leave,leave/:employeeId}/requests` (days and parts) |
+| LF2 | Someone's leave left for the old type list | `GET /admin/attendance/leave/:employeeId` (`personLeave`), `PersonLeave` in contracts, `personLeave` and its key in `core/accounts/attendance.gateway.ts`                                                                                                                                                                       | `GET /admin/attendance/leave/:employeeId/form`                                  |
+| LF3 | The old pop-ups' gateway calls and words   | `askLeave`, `leaveFor` in `attendance.gateway.ts`; `leaveChoice` in `attendance-words.ts`; `att_leave_pick_person`, `att_leave_day(s)`, `att_leave_half`, `att_half_day`, `att_ask_send`, `att_leave_for_help_*`, `att_notice`, `att_reason_optional`, and (with `leaveChoice`) `att_left_n`, `att_no_balance`, `att_waiting_n` | The leave form's `lv_*` words                                                   |
+
 ## Release Console redesign (2026-12-05)
 
 The console now draws everything from `apps/release-console/src/kit.css` (the approved Servers Anywhere carousels'

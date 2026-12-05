@@ -78,7 +78,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1126 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1132 routes in 51 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1322,6 +1322,12 @@ Payroll runs, employees, pay revisions, attendance and the worklist.
 | `DELETE` | `/admin/payroll/increment-plans/:id`                                   | `accounts.edit`                           | Remove an increment plan                                        |
 | `POST`   | `/admin/payroll/increments/preview`                                    | `accounts.edit`                           | Work out an increment cycle                                     |
 | `POST`   | `/admin/payroll/increments/accept`                                     | `accounts.edit`                           | Accept an increment cycle’s rows                                |
+| `GET`    | `/admin/attendance/me/leave/form`                                      | `attendance.use`                          | My leave form: types, balance, requests (L A)                   |
+| `POST`   | `/admin/attendance/me/leave/requests`                                  | `attendance.use`                          | Ask for leave, days apart or together (L A)                     |
+| `DELETE` | `/admin/attendance/me/leave/requests/:day`                             | `attendance.use`                          | Withdraw my waiting leave request (L A)                         |
+| `GET`    | `/admin/attendance/leave/:employeeId/form`                             | `attendance.index`                        | Someone’s leave form (L A)                                      |
+| `POST`   | `/admin/attendance/leave/:employeeId/requests`                         | `attendance.index`                        | Apply leave for someone, or ask for it (L A)                    |
+| `DELETE` | `/admin/attendance/leave/:employeeId/requests/:day`                    | `attendance.index`                        | Withdraw a leave request I asked for (L A)                      |
 | `GET`    | `/admin/payroll/rules`                                                 | `accounts.index`                          | Payroll rule versions, oldest first                             |
 | `POST`   | `/admin/payroll/rules`                                                 | `accounts.lock`                           | Add a dated payroll rule version                                |
 | `GET`    | `/admin/payroll/schemes/:month`                                        | `accounts.index`                          | Which schemes apply in a month                                  |

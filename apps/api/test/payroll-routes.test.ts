@@ -41,6 +41,7 @@ import { LocationsModule } from '../src/locations/locations.module';
 import { PageBuilderModule } from '../src/page-builder/page-builder.module';
 import { OrdersSetupModule } from '../src/orders-setup/orders-setup.module';
 import { AttendanceCalendarsController, AttendanceCalendarsService } from '../src/payroll/attendance-calendars';
+import { LeaveRequestsController, LeaveRequestsService } from '../src/payroll/leave-requests';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { IncrementsController, IncrementsService } from '../src/payroll/increments';
 import { PayrollDraftsService } from '../src/payroll/payroll-drafts';
@@ -165,6 +166,8 @@ describe('the payroll module', () => {
 			AttendanceDaysController,
 			// K A (section 14): the attendance calendars.
 			AttendanceCalendarsController,
+			// L A (section 15): the leave forms.
+			LeaveRequestsController,
 			SalaryRevisionsController,
 			// Revision 6, C6: Form 16 Part B.
 			Form16Controller,
@@ -180,6 +183,7 @@ describe('the payroll module', () => {
 			PayrollAdvancesService,
 			AttendanceDaysService,
 			AttendanceCalendarsService,
+			LeaveRequestsService,
 			SalaryRevisionsService,
 			Form16Service,
 			PenaltiesService,

@@ -38,7 +38,7 @@ other on a phone; the month's days full width below. -->
 			[toolFold]="1"
 			[toolEntries]="askEntries()"
 			[disabled]="!m.leave.length"
-			(click)="openAsk(askModal)"
+			(click)="openAsk()"
 		>
 			<i class="ri-calendar-event-line"></i>
 			{{ 'att_ask_leave' | transloco }}
@@ -131,7 +131,7 @@ other on a phone; the month's days full width below. -->
 	<app-person-calendar
 		[ownNav]="true"
 		[(anchor)]="calendarDay"
-		(applyLeave)="openAskFor($event)"
+		(applyLeave)="openAsk($event)"
 	/>
 	@if (showDays()) {
 	<div class="table-responsive datatable-wrapper border-table">
@@ -179,108 +179,4 @@ other on a phone; the month's days full width below. -->
 		{{ 'payroll_problem_' + problem() | transloco }}
 	</p>
 	}
-	<ng-template
-		#askModal
-		let-modal
-	>
-		<div class="modal-header">
-			<h5 class="modal-title">{{ 'att_ask_leave' | transloco }}</h5>
-			<button
-				type="button"
-				class="btn btn-close"
-				[title]="'close' | transloco"
-				(click)="modal.dismiss()"
-			></button>
-		</div>
-		@let a = ask();
-		<!-- Payfix (REQUEST-24): the type in the theme's searchable select with the days left, the days in the admin's
-		range calendar, the half day under them, and why. -->
-		<div class="modal-body theme-form theme-form-2">
-			<div class="mb-3">
-				<label
-					class="form-label-title"
-					for="att_ask_type"
-				>
-					{{ 'att_leave_type' | transloco }}
-				</label>
-				<select2
-					class="custom-select keep-case"
-					id="att_ask_type"
-					[data]="typeChoices()"
-					[value]="a.leaveKey"
-					[noResultMessage]="'no_data_found' | transloco"
-					(update)="pickType($event)"
-				/>
-				@if (askType()?.noticeDays) {
-				<small class="text-muted">{{ 'att_notice' | transloco: { n: askType()?.noticeDays } }}</small>
-				}
-			</div>
-			<div class="mb-2">
-				<span class="form-label-title d-block">
-					{{ (a.half ? 'att_leave_day' : 'att_leave_days') | transloco }}
-				</span>
-				<app-period-picker
-					id="att_ask_dates"
-					[choices]="[]"
-					[start]="'custom'"
-					[future]="true"
-					[single]="a.half"
-					[range]="{ from: a.from, to: a.to }"
-					[display]="rangeText"
-					[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-					(picked)="setAskDates($event)"
-				/>
-			</div>
-			@if (askType()?.halfDays) {
-			<div class="form-check mb-3">
-				<input
-					class="form-check-input"
-					id="att_ask_half"
-					type="checkbox"
-					[checked]="a.half"
-					(change)="setAsk({ half: !a.half })"
-				/>
-				<label
-					class="form-check-label"
-					for="att_ask_half"
-				>
-					{{ 'att_half_day' | transloco }}
-				</label>
-			</div>
-			}
-			<div>
-				<label
-					class="form-label-title"
-					for="att_ask_reason"
-				>
-					{{ 'att_reason_optional' | transloco }}
-				</label>
-				<input
-					class="form-control"
-					id="att_ask_reason"
-					maxlength="300"
-					[ngModel]="a.reason"
-					(ngModelChange)="setAsk({ reason: $event })"
-				/>
-			</div>
-		</div>
-		<div class="modal-footer">
-			<button
-				type="button"
-				class="btn btn-outline"
-				(click)="modal.dismiss()"
-			>
-				{{ 'cancel' | transloco }}
-			</button>
-			<button
-				type="button"
-				class="btn btn-theme"
-				id="att_ask_send"
-				[disabled]="busy() || !a.leaveKey || !a.from || a.to < a.from"
-				(click)="sendAsk()"
-			>
-				{{ 'att_ask_send' | transloco }}
-			</button>
-		</div>
-	</ng-template>
 </app-page-wrapper>

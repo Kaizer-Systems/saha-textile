@@ -184,7 +184,7 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 			[toolEntries]="leaveEntries()"
 			[title]="'att_leave_for' | transloco"
 			[disabled]="!g?.people?.length"
-			(click)="openLeave(leaveModal)"
+			(click)="applyLeave()"
 		>
 			<i class="ri-user-add-line"></i>
 			{{ 'att_leave_apply' | transloco }}
@@ -556,132 +556,6 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 				(click)="saveDay()"
 			>
 				{{ (mayEdit() ? 'save' : 'att_ask_change') | transloco }}
-			</button>
-		</div>
-		}
-	</ng-template>
-	<!-- Brief 26 N3: leave applied for someone else. -->
-	<ng-template
-		#leaveModal
-		let-modal
-	>
-		@if (leave(); as l) {
-		<div class="modal-header">
-			<h5 class="modal-title">{{ 'att_leave_for' | transloco }}</h5>
-			<button
-				type="button"
-				class="btn-close"
-				[title]="'close' | transloco"
-				[attr.aria-label]="'close' | transloco"
-				(click)="modal.dismiss()"
-			></button>
-		</div>
-		<!-- Payfix (REQUEST-23, REQUEST-24): the person first, in the theme's searchable select; then the types with
-		that person's days left, the days in the admin's range calendar, a half day under them, and why. -->
-		<div class="modal-body theme-form theme-form-2">
-			<div class="mb-3">
-				<label
-					class="form-label-title"
-					for="att_leave_person"
-				>
-					{{ 'pnc_person' | transloco }}
-				</label>
-				<select2
-					class="custom-select keep-case"
-					id="att_leave_person"
-					[data]="peopleChoices()"
-					[value]="l.employeeId"
-					[minCountForSearch]="0"
-					[placeholder]="'att_leave_pick_person' | transloco"
-					[noResultMessage]="'no_data_found' | transloco"
-					(update)="pickLeave('employeeId', $event)"
-				/>
-			</div>
-			<div class="mb-3">
-				<label
-					class="form-label-title"
-					for="att_leave_type"
-				>
-					{{ 'pn_leave_type' | transloco }}
-				</label>
-				<select2
-					class="custom-select keep-case"
-					id="att_leave_type"
-					[data]="typeChoices()"
-					[value]="l.leaveKey"
-					[disabled]="!l.employeeId"
-					[noResultMessage]="'no_data_found' | transloco"
-					(update)="pickLeave('leaveKey', $event)"
-				/>
-			</div>
-			<div class="mb-2">
-				<span class="form-label-title d-block">
-					{{ (l.half ? 'att_leave_day' : 'att_leave_days') | transloco }}
-				</span>
-				<app-period-picker
-					id="att_leave_dates"
-					[choices]="[]"
-					[start]="'custom'"
-					[future]="true"
-					[single]="l.half"
-					[range]="{ from: l.from, to: l.to }"
-					[display]="rangeText"
-					[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
-					(picked)="setLeaveDates($event)"
-				/>
-			</div>
-			@if (leaveHalfDays()) {
-			<div class="form-check mb-3">
-				<input
-					class="form-check-input"
-					type="checkbox"
-					id="att_leave_half"
-					[checked]="l.half"
-					(change)="setLeave({ half: !l.half })"
-				/>
-				<label
-					class="form-check-label"
-					for="att_leave_half"
-				>
-					{{ 'att_leave_half' | transloco }}
-				</label>
-			</div>
-			}
-			<div class="mb-2">
-				<label
-					class="form-label-title"
-					for="att_leave_reason"
-				>
-					{{ 'att_reason' | transloco }}
-				</label>
-				<input
-					class="form-control"
-					id="att_leave_reason"
-					maxlength="300"
-					[ngModel]="l.reason"
-					(ngModelChange)="setLeave({ reason: $event })"
-				/>
-			</div>
-			<p class="help-text mb-0">
-				{{ (mayEdit() ? 'att_leave_for_help_edit' : 'att_leave_for_help_ask') | transloco }}
-			</p>
-		</div>
-		<div class="modal-footer">
-			<button
-				type="button"
-				class="btn btn-outline"
-				(click)="modal.dismiss()"
-			>
-				{{ 'cancel' | transloco }}
-			</button>
-			<button
-				type="button"
-				class="btn btn-theme"
-				id="att_leave_save"
-				[disabled]="busy() || !l.employeeId || !l.leaveKey || !l.from || l.to < l.from || (l.half && !leaveHalfDays())"
-				(click)="saveLeave()"
-			>
-				{{ (mayEdit() ? 'att_leave_apply' : 'att_leave_ask') | transloco }}
 			</button>
 		</div>
 		}

@@ -95,7 +95,8 @@ export class WorklistPage {
 					? 'wl_what_attendance_change'
 					: days > 1
 						? 'wl_what_leave_asked_days'
-						: p['to'] === 'half'
+						: // L A: two halves on two days are one day "on" both; half a day is one day's half.
+							p['to'] === 'half' && range === rangeWords(String(p['day']), String(p['day']))
 							? 'wl_what_leave_asked_half'
 							: 'wl_what_leave_asked',
 				{

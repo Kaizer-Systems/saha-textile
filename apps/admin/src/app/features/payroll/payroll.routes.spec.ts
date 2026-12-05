@@ -12,7 +12,9 @@ describe('the payroll routes', () => {
 			employees: 'EmployeesPage',
 			'employees/:id/calendar': 'EmployeeCalendarPage',
 			attendance: 'AttendancePage',
+			'attendance/leave': 'LeavePage',
 			'my-attendance': 'MyAttendancePage',
+			'my-attendance/leave': 'LeavePage',
 			increments: 'IncrementsPage',
 			'runs/:month/payslips/:employeeId/edit': 'PayslipEditPage',
 			runs: 'PayrollRunPage',
@@ -22,5 +24,10 @@ describe('the payroll routes', () => {
 			'advances/:employeeId': 'AdvancesPage',
 			statutory: 'StatutoryReturnsPage',
 		});
+		// L A: the leave pages say whose form they are.
+		expect(routes.filter((r) => r.path.endsWith('/leave')).map((r) => [r.path, r.data])).toEqual([
+			['attendance/leave', { mode: 'someone' }],
+			['my-attendance/leave', { mode: 'self' }],
+		]);
 	});
 });

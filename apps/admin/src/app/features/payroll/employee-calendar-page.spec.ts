@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
+import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { CalHeader } from './calendars/cal-header';
 import { PersonCalendar } from './calendars/person-calendar';
 import { EmployeeCalendarPage } from './employee-calendar-page';
+import { LeavePanel } from './leave/leave-panel';
 
 import type { PersonCalendar as PersonCalendarData } from '@saha-textile/contracts';
 
@@ -200,47 +202,68 @@ describe('Employees › a person › Calendar (K A)', () => {
 		});
 	});
 
-	it('takes the days picked to Apply leave or Ask for a change on the attendance page, today when none', async () => {
-		const { p, navigate, find } = await page();
+	it('opens Apply leave for someone with the person when no day is picked, Ask for a change on today', async () => {
+		const { navigate, find } = await page();
 		find('#cal_person_leave')?.click();
 		find('#cal_person_change')?.click();
-		expect(navigate.mock.calls.map((c) => c[1])).toEqual([
-			{
-				queryParams: {
-					month: '2026-12',
-					locationId: 'g',
-					leaveFor: 'rina',
-					from: '2026-12-02',
-					to: '2026-12-02',
-				},
-			},
-			{ queryParams: { month: '2026-12', locationId: 'g', employeeId: 'rina', day: '2026-12-02' } },
+		expect(navigate.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+			[['/payroll/attendance/leave'], { queryParams: { employeeId: 'rina' } }],
+			[
+				['/payroll/attendance'],
+				{ queryParams: { month: '2026-12', locationId: 'g', employeeId: 'rina', day: '2026-12-02' } },
+			],
 		]);
-		p.picked.set(['2026-12-09', '2026-12-11']);
+	});
+
+	it('opens the leave panel with the days picked (L A, P14); saved, they are no longer picked', async () => {
+		const { p, navigate } = await page();
+		let settleRef: (value: unknown) => void = () => undefined;
+		let dismissRef: (reason: unknown) => void = () => undefined;
+		const show = vi.fn();
+		const open = vi.spyOn(TestBed.inject(NgbOffcanvas), 'open').mockImplementation(
+			() =>
+				({
+					componentInstance: { show },
+					result: new Promise((ok, no) => {
+						settleRef = ok;
+						dismissRef = no;
+					}),
+				}) as never,
+		);
+		p.picked.set(['2026-12-14', '2026-12-16']);
 		p.applyLeave();
-		p.askChange();
-		p.applyLeave({ from: '2026-12-18', to: '2026-12-19' });
-		expect(navigate.mock.calls.slice(2).map((c) => c[1])).toEqual([
-			{
-				queryParams: {
-					month: '2026-12',
-					locationId: 'g',
-					leaveFor: 'rina',
-					from: '2026-12-09',
-					to: '2026-12-11',
-				},
-			},
-			{ queryParams: { month: '2026-12', locationId: 'g', employeeId: 'rina', day: '2026-12-09' } },
-			{
-				queryParams: {
-					month: '2026-12',
-					locationId: 'g',
-					leaveFor: 'rina',
-					from: '2026-12-18',
-					to: '2026-12-19',
-				},
-			},
+		expect(open).toHaveBeenCalledWith(
+			LeavePanel,
+			expect.objectContaining({ position: 'end', panelClass: 'cal-leave-panel' }),
+		);
+		expect(show).toHaveBeenCalledWith({
+			title: 'lv_panel_ask',
+			titleDirect: 'lv_panel_apply',
+			titleParams: { name: 'Rina Das' },
+			note: 'lv_from_calendar',
+			mode: 'someone',
+			employeeId: 'rina',
+			picker: false,
+			days: [
+				{ day: '2026-12-14', part: 'full' },
+				{ day: '2026-12-16', part: 'full' },
+			],
+			withReason: true,
+		});
+		dismissRef('closed');
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(p.picked()).toEqual(['2026-12-14', '2026-12-16']);
+		p.applyLeave({ from: '2026-12-18', to: '2026-12-19', days: ['2026-12-18', '2026-12-19'] });
+		settleRef(undefined);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(p.picked()).toEqual([]);
+		expect(show.mock.calls[1]?.[0].days).toEqual([
+			{ day: '2026-12-18', part: 'full' },
+			{ day: '2026-12-19', part: 'full' },
 		]);
+		expect(navigate).not.toHaveBeenCalled();
 	});
 
 	it('lists people by their staff code alone until the stores are read', async () => {

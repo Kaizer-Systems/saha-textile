@@ -1,12 +1,11 @@
 import { Component, computed, effect, inject, signal, viewChild, type TemplateRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -19,13 +18,14 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { ToolChoice, ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
 import { type CalendarCell } from './attendance-calendar';
 import { AttendancePenalties } from './attendance-penalties';
-import { leaveChoice, monthChoices, rangeWords, weekdayDate } from './attendance-words';
+import { monthChoices, weekdayDate } from './attendance-words';
 import { OrgCalendar, type CalAction } from './calendars/org-calendar';
+import { openLeavePanel } from './leave/leave-panel';
 import { monthLabel, monthShortLabel } from './payroll-format';
 
 import type {
@@ -36,16 +36,6 @@ import type {
 	CalendarDayWrite,
 	DayStatus,
 } from '@saha-textile/contracts';
-
-/** Brief 26 N3: the pop-up for leave applied for someone else. */
-export interface LeaveForm {
-	employeeId: string;
-	leaveKey: string;
-	from: string;
-	to: string;
-	half: boolean;
-	reason: string;
-}
 
 /** Brief 26 N7: the closure pop-up's fields. */
 export interface ClosureForm {
@@ -187,7 +177,6 @@ export function fileBase64(file: Blob): Promise<string> {
 		OrgCalendar,
 		AdvancedDropdown,
 		PeriodPicker,
-		Select2,
 		ToolRow,
 		ToolItemDirective,
 		ToolChoice,
@@ -235,14 +224,14 @@ export class AttendancePage {
 	}));
 
 	private readonly route = inject(ActivatedRoute);
+	private readonly router = inject(Router);
+	private readonly offcanvas = inject(NgbOffcanvas);
 	private readonly dayModal = viewChild<TemplateRef<unknown>>('dayModal');
-	private readonly leaveModal = viewChild<TemplateRef<unknown>>('leaveModal');
 	private readonly bioModal = viewChild<TemplateRef<unknown>>('bioModal');
 	private readonly closureModal = viewChild<TemplateRef<unknown>>('closureModal');
 	private readonly extraModal = viewChild<TemplateRef<unknown>>('extraModal');
-	/** K A: leave to apply for someone, opened once their store's month is read (a calendar's day, or a link). */
-	private readonly wantedLeave = signal<{ employeeId: string; from: string; to: string } | null>(null);
 	private readonly exporter = viewChild(ExportMenu);
+	private readonly orgCalendar = viewChild(OrgCalendar);
 	/** Brief 26 WL1: a worklist row's day, opened once the month is read. */
 	private readonly wanted = signal<{ employeeId: string; day: string } | null>(null);
 
@@ -254,14 +243,8 @@ export class AttendancePage {
 		if (q?.get('tab') === 'penalties') this.view.set('penalties');
 		if (q?.get('employeeId') && q.get('day'))
 			this.wanted.set({ employeeId: q.get('employeeId') as string, day: q.get('day') as string });
-		// K A: from a person's calendar: the calendar view, or leave for them over the days picked.
+		// K A: from a person's calendar, the calendar view.
 		if (q?.get('view') === 'calendar') this.view.set('calendar');
-		if (q?.get('leaveFor') && q.get('from'))
-			this.wantedLeave.set({
-				employeeId: q.get('leaveFor') as string,
-				from: q.get('from') as string,
-				to: q.get('to') ?? (q.get('from') as string),
-			});
 		// The first store in the user's charge until they pick another.
 		effect(() => {
 			const first = this.stores.data()?.[0]?.id;
@@ -277,16 +260,6 @@ export class AttendancePage {
 			const person = grid.people.find((p) => p.employeeId === want.employeeId);
 			if (person) this.openDay(template, person, want.day);
 		});
-		effect(() => {
-			const want = this.wantedLeave();
-			const grid = this.grid.data();
-			const template = this.leaveModal();
-			if (!want || !grid || !template) return;
-			this.wantedLeave.set(null);
-			if (!grid.people.some((p) => p.employeeId === want.employeeId)) return;
-			// Filled before it opens, so the pop-up is drawn once with the person and days.
-			this.openLeave(template, want);
-		});
 	}
 
 	/**
@@ -298,7 +271,7 @@ export class AttendancePage {
 		this.locationId.set(a.locationId);
 		this.month.set(a.day.slice(0, 7));
 		if (a.kind === 'mark' || a.kind === 'change') this.wanted.set({ employeeId: a.employeeId ?? '', day: a.day });
-		else if (a.kind === 'leave') this.wantedLeave.set({ employeeId: a.employeeId ?? '', from: a.day, to: a.day });
+		else if (a.kind === 'leave') this.leaveFor(a.employeeId ?? '', a.days ?? [a.day], a.from);
 		else if (a.kind === 'everyone') void this.everyonePresent(a.day);
 		else if (a.kind === 'unmark') void this.unmark(a.day);
 		else if (a.kind === 'closed') this.openFrom(this.closureModal(), (t) => this.openClosure(t, a.day));
@@ -361,7 +334,7 @@ export class AttendancePage {
 			label: 'att_leave_for',
 			icon: 'ri-user-add-line',
 			disabled: !this.grid.data()?.people.length,
-			run: () => this.openFrom(this.leaveModal(), (t) => this.openLeave(t)),
+			run: () => this.applyLeave(),
 		},
 	]);
 	readonly bioEntries = computed<ToolEntry[]>(() => [
@@ -611,66 +584,29 @@ export class AttendancePage {
 		}
 	}
 
-	/* ------------------------------------------------------------ brief 26 N3: leave for someone else */
+	/* ------------------------------------------------------------ L A (section 15): leave for someone else */
 
-	readonly leave = signal<LeaveForm | null>(null);
-	/** Payfix (REQUEST-23): the person picked's leave left by type, for the type list. */
-	readonly personLeave = injectQuery(() => {
-		const id = this.leave()?.employeeId ?? '';
-		return {
-			queryKey: ATTENDANCE_KEYS.personLeave(id),
-			queryFn: () => firstValueFrom(this.gateway.personLeave(id)),
-			enabled: !!id,
-		};
-	});
-	/** Payfix (REQUEST-24): the people of the store, for the theme's searchable select. */
-	readonly peopleChoices = computed(() =>
-		(this.grid.data()?.people ?? []).map((p) => ({
-			value: p.employeeId,
-			label: p.code ? `${p.name} · ${p.code}` : p.name,
-		})),
-	);
-	/** The store's leave types, each with the person's days left and what already waits. */
-	readonly typeChoices = computed(() => {
-		const left = this.personLeave.data()?.leave ?? [];
-		const t = (key: string, params: Record<string, unknown>) => this.transloco.translate(key, params);
-		return (this.grid.data()?.leaveTypes ?? []).map((type) => ({
-			value: type.key,
-			label: leaveChoice(type, left.find((l) => l.key === type.key) ?? null, t),
-		}));
-	});
-	/** Whether the type picked takes half days (unknown until the person's leave is read: offered). */
-	readonly leaveHalfDays = computed(() => {
-		const l = this.leave();
-		return this.personLeave.data()?.leave.find((x) => x.key === l?.leaveKey)?.halfDays ?? true;
-	});
-	readonly rangeText = (from: string, to: string) => rangeWords(from, to);
+	/** Apply leave for someone (P12): a page of its own, the people of the stores in the user's charge. */
+	applyLeave(): void {
+		void this.router.navigate(['/payroll/attendance/leave']);
+	}
 
-	openLeave(template: TemplateRef<unknown>, start: Partial<LeaveForm> = {}): void {
-		const g = this.grid.data();
-		// The first day of the month, or today in the month still running.
-		const today = this.today();
-		const first = today.slice(0, 7) === this.month() ? today : (this.days()[0] ?? '');
-		this.leave.set({
-			employeeId: '',
-			leaveKey: g?.leaveTypes[0]?.key ?? '',
-			from: first,
-			to: first,
-			half: false,
-			reason: '',
-			...start,
+	/**
+	 * L A (P14b): a calendar's days for one person (the week roster's cells, a day's row) open the leave panel with the
+	 * person picked in the select2 and the days filled in.
+	 */
+	leaveFor(employeeId: string, days: readonly string[], from: 'roster' | 'day' = 'day'): void {
+		const ref = openLeavePanel(this.offcanvas, {
+			title: 'att_leave_for',
+			note: from === 'roster' ? 'lv_from_roster' : 'lv_from_day',
+			mode: 'someone',
+			employeeId,
+			picker: true,
+			days: days.map((day) => ({ day, part: 'full' })),
+			withReason: from !== 'roster',
 		});
-		this.modal = this.modals.open(template, { centered: true });
-	}
-
-	/** Payfix: a person or type picked in the searchable select. */
-	pickLeave(field: 'employeeId' | 'leaveKey', event: Select2UpdateEvent): void {
-		this.setLeave({ [field]: event.value === null || event.value === undefined ? '' : String(event.value) });
-	}
-
-	/** Payfix: the days picked in the admin's date-range calendar (one day for a half day). */
-	setLeaveDates(choice: PeriodChoice): void {
-		this.setLeave({ from: choice.from ?? '', to: choice.to ?? '' });
+		// Saved, the roster's days picked are done with; dismissed, they stay picked.
+		void ref.result.then(() => this.orgCalendar()?.rosterPick.set(null)).catch(() => undefined);
 	}
 
 	/* ------------------------------------------------------------------ brief 26 B1: the biometric machine's report */
@@ -753,42 +689,6 @@ export class AttendancePage {
 			const code = apiProblem(error, 'failed');
 			const [what, column = ''] = code.split(':');
 			this.notifier.showError(this.transloco.translate(`payroll_problem_${what}`, { column }));
-		} finally {
-			this.busy.set(false);
-		}
-	}
-
-	setLeave(patch: Partial<LeaveForm>): void {
-		this.leave.update((l) => {
-			if (!l) return l;
-			const next = { ...l, ...patch };
-			// A half day is one day; a type without half days takes whole days.
-			if (next.half) next.to = next.from;
-			return next;
-		});
-	}
-
-	async saveLeave(): Promise<void> {
-		const l = this.leave();
-		if (!l) return;
-		this.busy.set(true);
-		try {
-			await firstValueFrom(
-				this.gateway.leaveFor(l.employeeId, {
-					leaveKey: l.leaveKey,
-					from: l.from,
-					to: l.half ? l.from : l.to,
-					half: l.half,
-					reason: l.reason.trim(),
-				}),
-			);
-			this.notifier.showSuccess(
-				this.transloco.translate(this.mayEdit() ? 'att_leave_applied' : 'att_leave_asked_for'),
-			);
-			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
-			this.modal?.close();
-		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
 		} finally {
 			this.busy.set(false);
 		}

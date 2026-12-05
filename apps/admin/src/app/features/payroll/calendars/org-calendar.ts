@@ -79,6 +79,17 @@ export interface CalAction {
 	locationId: string;
 	day: string;
 	employeeId?: string;
+	/** L A (P14b): the days dragged along a person's row in the week roster, for Apply leave. */
+	days?: readonly string[];
+	from?: 'roster' | 'day';
+}
+
+/** L A (P14b): the days picked along one person's row of the week roster. */
+export interface RosterPick {
+	employeeId: string;
+	name: string;
+	locationId: string;
+	days: readonly string[];
 }
 
 /** Staff-code order (ST-001 first), then names. */
@@ -147,6 +158,7 @@ const KINDS: Record<'month' | 'week', readonly string[]> = {
 	selector: 'app-org-calendar',
 	imports: [TranslocoModule, NgTemplateOutlet, CalHeader, CalLegend],
 	templateUrl: './org-calendar.html',
+	host: { '(document:pointerup)': 'endPick()' },
 })
 export class OrgCalendar {
 	private readonly gateway = inject(AttendanceGateway);
@@ -711,6 +723,50 @@ export class OrgCalendar {
 		this.anchor.set(day);
 		this.view.set('month');
 		this.monthChange.emit(monthOf(day));
+	}
+
+	/* ---------------------------------------------------------- L A (P14b): days dragged along a person's row */
+
+	readonly rosterPick = signal<RosterPick | null>(null);
+	private drag: { p: RosterPick; from: string; to: string } | null = null;
+
+	/** A press on a person's day in the roster starts a drag along their row (a click alone still opens the day). */
+	startPick(locationId: string, employeeId: string, name: string, day: string, event: PointerEvent): void {
+		if (!this.mayAsk()) return;
+		// No text is selected while dragging; touch lets the cells under the finger see it pass.
+		event.preventDefault();
+		(event.target as Element | null)?.releasePointerCapture?.(event.pointerId);
+		this.drag = { p: { employeeId, name, locationId, days: [] }, from: day, to: day };
+	}
+
+	overPick(employeeId: string, day: string): void {
+		if (this.drag?.p.employeeId === employeeId) this.drag.to = day;
+	}
+
+	/** Let go on another day of the same row: the days between are picked for Apply leave. */
+	endPick(): void {
+		const drag = this.drag;
+		this.drag = null;
+		if (!drag || drag.from === drag.to) return;
+		const [from, to] = drag.from < drag.to ? [drag.from, drag.to] : [drag.to, drag.from];
+		this.rosterPick.set({ ...drag.p, days: this.weekDays().filter((d) => d >= from && d <= to) });
+	}
+
+	readonly isRosterPicked = (employeeId: string, day: string) =>
+		this.rosterPick()?.employeeId === employeeId && !!this.rosterPick()?.days.includes(day);
+
+	/** Apply leave for the person over the days picked, in the leave panel with them picked (P14b). */
+	applyPicked(): void {
+		const pick = this.rosterPick();
+		if (!pick) return;
+		this.act.emit({
+			kind: 'leave',
+			locationId: pick.locationId,
+			day: pick.days[0] as string,
+			employeeId: pick.employeeId,
+			days: pick.days,
+			from: 'roster',
+		});
 	}
 
 	ask(kind: CalAction['kind'], locationId: string, day: string, employeeId?: string): void {

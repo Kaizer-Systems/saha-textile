@@ -155,7 +155,23 @@
 		{{ 'cal_pay_revised' | transloco: { day: shortDay(r.from) + ' ' + r.from.slice(0, 4), from: money(r.beforeINR),
 		to: money(r.afterINR) } }}
 	</small>
-	} } @else if (!mine()) {
+	} } @else if (!mine() && picked().length) {
+	<!-- L A (P14): the days picked, and Apply leave for them in the panel. -->
+	<span
+		class="badge cal-pick text-dark border"
+		id="cal_person_picked"
+	>
+		{{ pickedWords() }}
+	</span>
+	<button
+		type="button"
+		class="btn btn-sm btn-theme"
+		id="cal_person_apply"
+		(click)="applyPicked()"
+	>
+		{{ 'lv_apply_these' | transloco }}
+	</button>
+	} @else if (!mine()) {
 	<small class="text-muted">{{ 'cal_pick_hint' | transloco }}</small>
 	}
 </div>

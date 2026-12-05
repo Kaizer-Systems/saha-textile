@@ -25,6 +25,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rangeWords, weekdayDate } from '../attendance-words';
+import { dayList, shortRange, together } from '../leave/leave-model';
 import { monthLabel, monthShortLabel } from '../payroll-format';
 import { CalLegend, dimmed } from './cal-legend';
 import {
@@ -59,6 +60,8 @@ import type { AttendanceDay, DayChange, DayStatus } from '@saha-textile/contract
 export interface PickedDays {
 	from: string;
 	to: string;
+	/** L A: the days picked one by one, when they are not a run from the first to the last. */
+	days?: readonly string[];
 }
 
 /** Every kind a person's month can show (P07), leave types added in their place. */
@@ -273,12 +276,15 @@ export class PersonCalendar {
 		);
 	});
 
-	/** The side panel's leave: each type taken, waiting and left, those with nothing to say left out. */
+	/**
+	 * The side panel's leave: each type taken, waiting and left, those with nothing to say left out. L A (P07, P11):
+	 * left after what already waits, as the leave form shows it (Taken · Waiting · Left add up to the year's).
+	 */
 	readonly leaveRows = computed(() =>
 		(this.cal.data()?.leave ?? [])
 			.filter((l) => (l.left ?? 0) > 0 || l.taken > 0 || l.waiting > 0)
 			.sort((a, b) => leaveRank(a.key) - leaveRank(b.key) || a.key.localeCompare(b.key))
-			.map((l) => ({ ...l, cls: leaveLook(l.key).cls })),
+			.map((l) => ({ ...l, left: l.left === null ? null : l.left - l.waiting, cls: leaveLook(l.key).cls })),
 	);
 	/** The month the panel sums: the one shown once it is over, else the last month over. */
 	readonly summary = computed(() => {
@@ -356,6 +362,18 @@ export class PersonCalendar {
 		this.picked.set(now.includes(day) ? now.filter((d) => d !== day) : [...now, day].sort());
 	}
 	readonly isPicked = (day: string) => this.picked().includes(day);
+	/** L A (P14): "3 days picked · 14–16 Dec" over the month, and Apply leave for these days. */
+	readonly pickedWords = computed(() => {
+		this.words();
+		const list = this.picked();
+		if (!list.length) return '';
+		const when = together(list) ? shortRange(list[0] as string, list.at(-1) as string) : dayList(list, this.t);
+		return this.t(list.length > 1 ? 'lv_days_picked' : 'lv_day_picked', { n: list.length, when });
+	});
+	applyPicked(): void {
+		const list = this.picked();
+		this.applyLeave.emit({ from: list[0] as string, to: list.at(-1) as string, days: list });
+	}
 
 	/* --------------------------------------------------------------------------------------- the day's sheet */
 

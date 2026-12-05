@@ -1,27 +1,25 @@
-import { Component, computed, inject, signal, viewChild, type TemplateRef } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayLetter, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
 
-import { leaveChoice, monthChoices, rangeWords, weekdayDate, weekdayShort } from './attendance-words';
-import { leaveLook, leaveRank } from './calendars/calendar-model';
+import { monthChoices, weekdayDate, weekdayShort } from './attendance-words';
+import { daysBetween, leaveLook, leaveRank } from './calendars/calendar-model';
 import { PersonCalendar, type PickedDays } from './calendars/person-calendar';
 import { monthLabel } from './payroll-format';
 
-import type { AttendanceDay, DayStatus, LeaveAsk } from '@saha-textile/contracts';
+import type { AttendanceDay, DayStatus } from '@saha-textile/contracts';
 
 /** Payfix (G6): a day's status as a pill in its grid colour. */
 const PILL: Record<DayStatus, string> = {
@@ -43,16 +41,7 @@ const istToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000)
  */
 @Component({
 	selector: 'app-my-attendance-page',
-	imports: [
-		PageWrapper,
-		TranslocoModule,
-		FormsModule,
-		PeriodPicker,
-		Select2,
-		ToolRow,
-		ToolItemDirective,
-		PersonCalendar,
-	],
+	imports: [PageWrapper, TranslocoModule, PeriodPicker, ToolRow, ToolItemDirective, PersonCalendar],
 	templateUrl: './my-attendance-page.html',
 })
 export class MyAttendancePage {
@@ -60,8 +49,7 @@ export class MyAttendancePage {
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
-	private readonly modals = inject(NgbModal);
-	private modal: NgbModalRef | null = null;
+	private readonly router = inject(Router);
 
 	readonly busy = signal(false);
 	readonly showDays = signal(false);
@@ -102,7 +90,6 @@ export class MyAttendancePage {
 		enabled: this.showDays() && !!this.me.data(),
 	}));
 
-	private readonly askModal = viewChild.required<TemplateRef<unknown>>('askModal');
 	/** K2 A: Ask for leave and My days as lines in More, on a phone. */
 	readonly askEntries = computed<ToolEntry[]>(() => [
 		{
@@ -110,7 +97,7 @@ export class MyAttendancePage {
 			label: 'att_ask_leave',
 			icon: 'ri-calendar-event-line',
 			disabled: !this.me.data()?.leave.length,
-			run: () => this.openAsk(this.askModal()),
+			run: () => this.openAsk(),
 		},
 	]);
 	readonly daysEntries = computed<ToolEntry[]>(() => [
@@ -135,13 +122,16 @@ export class MyAttendancePage {
 		Object.entries(this.me.data()?.leaveByType ?? {}).map(([key, n]) => `${n} ${key}`),
 	);
 
-	/** Payfix: each type's days left as a small badge, "CL 5"; a type given on request or without pay has none. */
+	/**
+	 * Payfix: each type's days left as a small badge, "CL 5"; a type given on request or without pay has none. L A
+	 * (P09, P11): left after what already waits, as the leave form and the calendar's panel show it.
+	 */
 	readonly leaveLeft = computed(() =>
 		(this.me.data()?.leave ?? [])
 			.filter((l) => l.left !== null)
 			// K A (P09): in the calendars' order, casual leave first.
 			.sort((a, b) => leaveRank(a.key) - leaveRank(b.key) || a.key.localeCompare(b.key))
-			.map((l) => ({ key: l.key, left: l.left })),
+			.map((l) => ({ key: l.key, left: (l.left as number) - l.waiting })),
 	);
 
 	readonly time = (iso: string) => istTime(iso);
@@ -181,66 +171,17 @@ export class MyAttendancePage {
 		}
 	}
 
-	readonly ask = signal<LeaveAsk>({ leaveKey: '', from: istToday(), to: istToday(), half: false, reason: '' });
-	/** The type picked, for its balance and whether it takes half days. */
-	readonly askType = computed(() => this.me.data()?.leave.find((l) => l.key === this.ask().leaveKey) ?? null);
-	/** Payfix (REQUEST-24): the types in the theme's searchable select, each with its days left and what waits. */
-	readonly typeChoices = computed(() => {
-		this.words();
-		const t = (key: string, params: Record<string, unknown>) => this.transloco.translate(key, params);
-		return (this.me.data()?.leave ?? []).map((l) => ({ value: l.key, label: leaveChoice(l, l, t) }));
-	});
-	readonly rangeText = (from: string, to: string) => rangeWords(from, to);
-
-	pickType(event: Select2UpdateEvent): void {
-		this.setAsk({
-			leaveKey: event.value === null || event.value === undefined ? '' : String(event.value),
-			half: false,
-		});
-	}
-
-	/** Payfix: the days picked in the admin's date-range calendar (one day for a half day). */
-	setAskDates(choice: PeriodChoice): void {
-		this.setAsk({ from: choice.from ?? '', to: choice.to ?? '' });
-	}
-
-	setAsk(patch: Partial<LeaveAsk>): void {
-		this.ask.update((a) => {
-			const next = { ...a, ...patch };
-			// A half day is one day; a later "from" moves "to" with it.
-			if (next.to < next.from || next.half) next.to = next.from;
-			return next;
-		});
-	}
-
 	/** K A: the day My calendar shows (today, until moved). */
 	readonly calendarDay = signal(istToday());
 	/** K A (P09): each leave type's badge in its calendar colour. */
 	readonly leaveClass = (key: string) => leaveLook(key).cls;
 
-	/** K A: Ask for leave from a day of My calendar, those days filled in. */
-	openAskFor(days: PickedDays): void {
-		this.openAsk(this.askModal());
-		this.setAsk({ from: days.from, to: days.to });
-	}
-
-	openAsk(template: TemplateRef<unknown>): void {
-		const first = this.me.data()?.leave[0]?.key ?? '';
-		this.ask.set({ leaveKey: first, from: istToday(), to: istToday(), half: false, reason: '' });
-		this.modal = this.modals.open(template, { centered: true });
-	}
-
-	async sendAsk(): Promise<void> {
-		this.busy.set(true);
-		try {
-			await firstValueFrom(this.gateway.askLeave(this.ask()));
-			this.notifier.showSuccess(this.transloco.translate('att_leave_asked'));
-			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
-			this.modal?.close();
-		} catch (error) {
-			this.notifier.showError(this.transloco.translate(`payroll_problem_${apiProblem(error, 'failed')}`));
-		} finally {
-			this.busy.set(false);
-		}
+	/** L A: Ask for leave (P11), a page of its own; from a day of My calendar, that day filled in. */
+	openAsk(days?: PickedDays): void {
+		const list = days ? (days.days ?? daysBetween(days.from, days.to)) : [];
+		void this.router.navigate(
+			['/payroll/my-attendance/leave'],
+			list.length ? { queryParams: { days: list.join(',') } } : {},
+		);
 	}
 }

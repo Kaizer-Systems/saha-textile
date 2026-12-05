@@ -14,7 +14,7 @@ import { AuthStore } from '@core/state/auth.store';
 
 import { CalHeader } from './cal-header';
 import { addDays, daysBetween, monthOf, weekdayOf } from './calendar-model';
-import { OrgCalendar, byCode, byRow, quarterMonths, unmarkedFirst } from './org-calendar';
+import { OrgCalendar, type RosterPick, byCode, byRow, quarterMonths, unmarkedFirst } from './org-calendar';
 
 import type { AttendanceDay, AttendanceMonthGrid, AttendanceOverview } from '@saha-textile/contracts';
 
@@ -602,6 +602,65 @@ describe('the organisation calendar (K A)', () => {
 		// One month's week: no month names in the head.
 		await go(() => c.move(1));
 		expect(c.weekHead('2026-12-07')).toBe('payroll_weekday_1 7');
+	});
+
+	it('picks days dragged along a person’s row for Apply leave (L A, P14b); a click alone still opens the day', async () => {
+		const { c, find, go, acts } = await calendar({ month: '2026-12' });
+		await go(() => c.setView('week'));
+		const press = (id: string) =>
+			find(id)?.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, cancelable: true }));
+		const over = (id: string) => find(id)?.dispatchEvent(new PointerEvent('pointerenter'));
+		const letGo = () => document.dispatchEvent(new PointerEvent('pointerup'));
+		// A press and let-go on one day picks nothing (the click opens the day).
+		press('#cal_week_moumita_2026-12-03');
+		letGo();
+		expect(c.rosterPick()).toBeNull();
+		// Another row passed over is not this person's.
+		press('#cal_week_moumita_2026-12-04');
+		over('#cal_week_rina_2026-12-02');
+		over('#cal_week_moumita_2026-12-02');
+		letGo();
+		await go(() => undefined);
+		expect(c.rosterPick()).toEqual({
+			employeeId: 'moumita',
+			name: 'Moumita Ghosh',
+			locationId: 'g',
+			days: ['2026-12-02', '2026-12-03', '2026-12-04'],
+		});
+		expect(find('#cal_week_moumita_2026-12-03')?.className).toContain('cal-pick');
+		expect([c.isRosterPicked('rina', '2026-12-03'), text(find('#cal_week_picked'))]).toEqual([
+			false,
+			'lv_person_picked',
+		]);
+		find('#cal_week_apply')?.click();
+		expect(acts.at(-1)).toEqual({
+			kind: 'leave',
+			locationId: 'g',
+			day: '2026-12-02',
+			employeeId: 'moumita',
+			days: ['2026-12-02', '2026-12-03', '2026-12-04'],
+			from: 'roster',
+		});
+		// One day dragged onto the next, forwards.
+		press('#cal_week_rina_2026-12-03');
+		over('#cal_week_rina_2026-12-04');
+		letGo();
+		await go(() => undefined);
+		expect(c.rosterPick()?.days).toEqual(['2026-12-03', '2026-12-04']);
+		c.rosterPick.set({ ...(c.rosterPick() as RosterPick), days: ['2026-12-04'] });
+		await go(() => undefined);
+		expect(text(find('#cal_week_picked'))).toBe('lv_person_picked_one');
+		// Nothing picked, nothing asked; the read-only can't drag.
+		c.rosterPick.set(null);
+		const before = acts.length;
+		c.applyPicked();
+		expect(acts.length).toBe(before);
+		const reader = await calendar({ month: '2026-12', mayAsk: false });
+		await reader.go(() => reader.c.setView('week'));
+		reader.c.startPick('g', 'rina', 'Rina Das', '2026-12-03', new PointerEvent('pointerdown'));
+		reader.c.overPick('rina', '2026-12-04');
+		reader.c.endPick();
+		expect(reader.c.rosterPick()).toBeNull();
 	});
 
 	it('draws the day as a timeline: not marked first, the red line now, a row’s buttons asking the page', async () => {

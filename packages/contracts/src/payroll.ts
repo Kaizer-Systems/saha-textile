@@ -276,6 +276,8 @@ export const DayChange = z.object({
 	inAt: IsoDateTime.nullable().default(null),
 	outAt: IsoDateTime.nullable().default(null),
 	reason: z.string().trim().min(3).max(300),
+	/** L A (section 15): which half of a half day of leave was asked for (the morning's, or the afternoon's). */
+	halfOf: z.enum(['first', 'second']).nullable().optional(),
 });
 export type DayChange = z.infer<typeof DayChange>;
 
@@ -296,6 +298,8 @@ export const AttendanceDay = z.object({
 	markedBy: Id.nullable().default(null),
 	changedBy: Id.nullable().default(null),
 	reason: z.string().nullable().default(null),
+	/** L A: a half day of leave's half, as it was asked for. */
+	halfOf: z.enum(['first', 'second']).nullable().optional(),
 	pending: DayChange.extend({ askedBy: Id, askedAt: IsoDateTime }).nullable().default(null),
 	version: z.number().int().nonnegative().default(0),
 	/** Brief 26 B1: marked from the biometric machine's report (a later upload may replace it). */

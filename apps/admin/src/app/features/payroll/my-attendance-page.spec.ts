@@ -1,11 +1,9 @@
-import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -110,16 +108,12 @@ function server(start: Partial<MyAttendance> = {}) {
 				}),
 			]),
 		),
-		askLeave: vi.fn(() => of([])),
 	};
 }
 
 async function myAttendance(gateway: Record<string, unknown> = server()) {
 	TestBed.resetTestingModule();
-	document.body.querySelectorAll('.my-att-test-modal').forEach((node) => node.remove());
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const refs: { close: ReturnType<typeof vi.fn>; dismiss: ReturnType<typeof vi.fn> }[] = [];
-	const views: { detectChanges: () => void }[] = [];
 	TestBed.configureTestingModule({
 		imports: [
 			MyAttendancePage,
@@ -134,53 +128,35 @@ async function myAttendance(gateway: Record<string, unknown> = server()) {
 			provideRouter([]),
 			{ provide: AttendanceGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
-			{
-				provide: NgbModal,
-				useValue: {
-					open: vi.fn((content: TemplateRef<unknown>) => {
-						const ref = { close: vi.fn(), dismiss: vi.fn() };
-						refs.push(ref);
-						if (!(content instanceof TemplateRef)) return ref;
-						const view = content.createEmbeddedView({ $implicit: ref });
-						TestBed.inject(ApplicationRef).attachView(view);
-						view.detectChanges();
-						const holder = document.createElement('div');
-						holder.className = 'my-att-test-modal';
-						holder.append(...(view.rootNodes as Node[]));
-						document.body.append(holder);
-						views.push(view);
-						return ref;
-					}),
-				},
-			},
 		],
 	});
 	// The theme's searchable select and the admin's period picker are their own components; the page drives them.
 	TestBed.overrideComponent(MyAttendancePage, {
 		// K A: My calendar is its own component (calendars/person-calendar.spec.ts); the page places it.
-		remove: { imports: [Select2, PeriodPicker, PersonCalendar] },
+		remove: { imports: [PeriodPicker, PersonCalendar] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(MyAttendancePage);
 	fixture.detectChanges();
 	await settle(fixture);
 	const redraw = async () => {
-		views.at(-1)?.detectChanges();
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		views.at(-1)?.detectChanges();
+		fixture.detectChanges();
 	};
 	const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
-	return { fixture, page: fixture.componentInstance, redraw, find, notifier, refs, settle: () => settle(fixture) };
+	const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+	return {
+		fixture,
+		page: fixture.componentInstance,
+		redraw,
+		find,
+		notifier,
+		navigate,
+		settle: () => settle(fixture),
+	};
 }
 
-const inModal = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
-	[...document.querySelectorAll('.my-att-test-modal')].at(-1)?.querySelector(selector) as T | null;
-const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
-	await redraw();
-};
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 
 describe('My attendance (AT1)', () => {
@@ -212,21 +188,31 @@ describe('My attendance (AT1)', () => {
 		expect(text(find('#att_today + small'))).toBe('Shift 10:00 to 19:00');
 	});
 
-	it('asks for leave from a day of My calendar (K A), those days filled in', async () => {
-		const { page, refs } = await myAttendance();
-		page.openAskFor({ from: '2026-11-30', to: '2026-12-01' });
-		expect([page.ask().from, page.ask().to, refs.length]).toEqual(['2026-11-30', '2026-12-01', 1]);
+	it('opens Ask for leave as its page (L A, P11), from a day of My calendar with those days filled in', async () => {
+		const { page, find, navigate } = await myAttendance();
+		find<HTMLButtonElement>('#att_ask')?.click();
+		page.openAsk({ from: '2026-11-30', to: '2026-12-01' });
+		page.openAsk({ from: '2026-12-14', to: '2026-12-16', days: ['2026-12-14', '2026-12-16'] });
+		expect(navigate.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+			[['/payroll/my-attendance/leave'], {}],
+			[['/payroll/my-attendance/leave'], { queryParams: { days: '2026-11-30,2026-12-01' } }],
+			[['/payroll/my-attendance/leave'], { queryParams: { days: '2026-12-14,2026-12-16' } }],
+		]);
 		expect(page.calendarDay()).toBe('2026-11-26');
 		const odd = { name: 'Odd', waiting: 0, halfDays: false, noticeDays: null };
 		const two = await myAttendance(
 			server({
 				leave: [
 					{ key: 'ZZ', left: 1, ...odd },
-					{ key: 'AA', left: 2, ...odd },
+					{ key: 'AA', left: 2, ...odd, waiting: 0.5 },
 				],
 			}),
 		);
-		expect(two.page.leaveLeft().map((l) => l.key)).toEqual(['AA', 'ZZ']);
+		// L A: left after what already waits, as the leave form shows it.
+		expect(two.page.leaveLeft()).toEqual([
+			{ key: 'AA', left: 1.5 },
+			{ key: 'ZZ', left: 1 },
+		]);
 	});
 
 	it('shows a dash for leave left when no type keeps a balance, and asks for none without a type', async () => {
@@ -283,8 +269,7 @@ describe('My attendance (AT1)', () => {
 			loading.page.state(),
 			loading.page.monthLeave(),
 			loading.page.leaveLeft(),
-			loading.page.typeChoices(),
-		]).toEqual(['', 'out', [], [], []]);
+		]).toEqual(['', 'out', [], []]);
 		expect([loading.find('#att_problem'), loading.find('#att_me_name')]).toEqual([null, null]);
 	});
 
@@ -329,99 +314,6 @@ describe('My attendance (AT1)', () => {
 		const { page } = await myAttendance(gateway);
 		await page.days.refetch();
 		expect(gateway.myMonth).toHaveBeenCalledWith('');
-	});
-
-	it('asks for leave from today on the first type, with its balance and notice', async () => {
-		const { find, redraw, page } = await myAttendance();
-		find<HTMLButtonElement>('#att_ask')?.click();
-		await redraw();
-		expect(page.ask()).toEqual({ leaveKey: 'EL', from: '2026-11-26', to: '2026-11-26', half: false, reason: '' });
-		// The types in the theme's searchable select, each with the days left (and what waits).
-		expect(page.typeChoices()).toEqual([
-			{ value: 'EL', label: 'Earned leave (EL) · 0 left' },
-			{ value: 'CL', label: 'Casual leave (CL) · 5.5 left' },
-			{ value: 'ML', label: 'Maternity leave (ML) · att_no_balance' },
-		]);
-		expect(text(inModal('#att_ask_type + small'))).toBe('Ask 15 days ahead');
-		expect(inModal('#att_ask_half')).toBeNull();
-		page.pickType({ value: 'CL' } as never);
-		await redraw();
-		expect(page.askType()?.key).toBe('CL');
-		expect(inModal('#att_ask_type + small')).toBeNull();
-		expect(inModal('#att_ask_half')).not.toBeNull();
-		page.pickType({ value: null } as never);
-		expect(page.ask().leaveKey).toBe('');
-		page.pickType({ value: undefined } as never);
-		expect(page.ask().leaveKey).toBe('');
-	});
-
-	it('keeps the dates in order, and a half day to one day', async () => {
-		const { find, redraw, page } = await myAttendance();
-		find<HTMLButtonElement>('#att_ask')?.click();
-		await redraw();
-		page.pickType({ value: 'CL' } as never);
-		// The days come from the admin's range calendar, read in the admin's dates.
-		page.setAskDates({ period: 'custom', from: '2026-12-02', to: '2026-12-04' });
-		expect([page.ask().from, page.ask().to]).toEqual(['2026-12-02', '2026-12-04']);
-		expect(page.rangeText('2026-12-02', '2026-12-04')).toBe('2–4 Dec 2026');
-		// A later "from" moves "to" with it.
-		page.setAsk({ from: '2026-12-06' });
-		expect(page.ask().to).toBe('2026-12-06');
-		page.setAskDates({ period: 'custom', from: '2026-12-06', to: '2026-12-08' });
-		await redraw();
-		(inModal('#att_ask_half') as HTMLInputElement).click();
-		await redraw();
-		expect([page.ask().half, page.ask().to]).toEqual([true, '2026-12-06']);
-		(inModal('#att_ask_half') as HTMLInputElement).click();
-		await redraw();
-		expect(page.ask().half).toBe(false);
-		await enter(redraw, inModal('#att_ask_reason'), 'Sister’s wedding');
-		expect(page.ask().reason).toBe('Sister’s wedding');
-		page.setAskDates({ period: 'custom' });
-		expect([page.ask().from, page.ask().to]).toEqual(['', '']);
-		await redraw();
-		expect(inModal<HTMLButtonElement>('#att_ask_send')?.disabled).toBe(true);
-	});
-
-	it('sends the ask, says it went, and closes; or says why it was refused', async () => {
-		const gateway = server();
-		const { find, redraw, page, notifier, refs } = await myAttendance(gateway);
-		find<HTMLButtonElement>('#att_ask')?.click();
-		await redraw();
-		page.pickType({ value: 'CL' } as never);
-		await redraw();
-		inModal<HTMLButtonElement>('#att_ask_send')?.click();
-		await redraw();
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(gateway.askLeave).toHaveBeenCalledWith({
-			leaveKey: 'CL',
-			from: '2026-11-26',
-			to: '2026-11-26',
-			half: false,
-			reason: '',
-		});
-		expect(notifier.showSuccess).toHaveBeenCalledWith('att_leave_asked');
-		expect(refs.at(-1)?.close).toHaveBeenCalled();
-		gateway.askLeave.mockReturnValueOnce(throwError(() => ({ error: { message: 'leave_not_enough' } })));
-		await page.sendAsk();
-		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_leave_not_enough');
-		expect(page.busy()).toBe(false);
-		// Send waits for a type.
-		page.setAsk({ leaveKey: '' });
-		await redraw();
-		expect(inModal<HTMLButtonElement>('#att_ask_send')?.disabled).toBe(true);
-	});
-
-	it('starts an ask with no type while the person is not known or has no types, and sends with no pop-up open', async () => {
-		const loading = await myAttendance({ ...server(), me: vi.fn(() => NEVER) });
-		loading.page.openAsk({} as TemplateRef<unknown>);
-		expect([loading.page.ask().leaveKey, loading.page.askType()]).toEqual(['', null]);
-		const gateway = server({ leave: [] });
-		const known = await myAttendance(gateway);
-		await known.page.sendAsk();
-		expect([gateway.askLeave.mock.calls.length, known.notifier.showSuccess.mock.calls.length]).toEqual([1, 1]);
-		known.page.openAsk({} as TemplateRef<unknown>);
-		expect(known.page.ask().leaveKey).toBe('');
 	});
 
 	it('lists this month’s penalties and warnings, and leaves the row out when there are none', async () => {
@@ -492,12 +384,12 @@ describe('My attendance: its toolbar (K2 A)', () => {
 	});
 
 	it('offers Ask for leave and My days as lines in More, with their icons, doing what the buttons do', async () => {
-		const { page, redraw } = await myAttendance();
+		const { page, redraw, navigate } = await myAttendance();
 		expect(page.askEntries()[0]).toMatchObject({ label: 'att_ask_leave', icon: 'ri-calendar-event-line' });
 		expect(page.askEntries()[0]?.disabled).toBe(false);
 		page.askEntries()[0]?.run();
 		await redraw();
-		expect(page.ask().leaveKey).not.toBe('');
+		expect(navigate).toHaveBeenCalledWith(['/payroll/my-attendance/leave'], {});
 		expect(page.daysEntries()[0]).toMatchObject({ label: 'att_my_days', icon: 'ri-list-check', active: false });
 		page.daysEntries()[0]?.run();
 		expect([page.showDays(), page.daysEntries()[0]?.active]).toEqual([true, true]);

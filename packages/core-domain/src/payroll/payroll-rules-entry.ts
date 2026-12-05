@@ -17,6 +17,7 @@ export { CODE_ON_WAGES_FROM } from './bonus';
 export * from './leave';
 export * from './attendance-days';
 export * from './attendance-calendars';
+export * from './leave-requests';
 export * from './penalty-rules';
 export * from './salary-revision';
 export * from './payslip-edits';

@@ -24,6 +24,26 @@
 	[rows]="legend()"
 	[(hidden)]="hidden"
 />
+@if (rosterPick(); as rp) {
+<!-- L A (P14b): the days dragged along a person's row, and Apply leave for them. -->
+<div class="d-flex align-items-center mb-2 gap-2">
+	<span
+		class="badge cal-pick text-dark border"
+		id="cal_week_picked"
+	>
+		{{ (rp.days.length > 1 ? 'lv_person_picked' : 'lv_person_picked_one') | transloco: { name: rp.name, n:
+		rp.days.length } }}
+	</span>
+	<button
+		type="button"
+		class="btn btn-sm btn-theme"
+		id="cal_week_apply"
+		(click)="applyPicked()"
+	>
+		{{ 'lv_apply_for' | transloco: { name: rp.name } }}
+	</button>
+</div>
+}
 <!-- P02: the roster, the person column fixed while the days scroll sideways (G1). -->
 <div
 	class="table-responsive datatable-wrapper border-table"
@@ -60,7 +80,10 @@
 					[class]="c.cls"
 					[class.cal-dim]="hid(c.ks)"
 					[class.cal-click]="c.open && mayAsk()"
+					[class.cal-pick]="isRosterPicked(r.p.employeeId, x.day)"
 					[id]="'cal_week_' + r.p.employeeId + '_' + x.day"
+					(pointerdown)="c.open && startPick(store.locationId, r.p.employeeId, r.p.name, x.day, $event)"
+					(pointerenter)="overPick(r.p.employeeId, x.day)"
 					(click)="c.open && mayAsk() && ask('change', store.locationId, x.day, r.p.employeeId)"
 				>
 					@if (c.pill; as p) {

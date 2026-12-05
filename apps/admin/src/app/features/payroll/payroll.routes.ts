@@ -9,9 +9,20 @@ export default [
 		loadComponent: () => import('./employee-calendar-page').then((m) => m.EmployeeCalendarPage),
 	},
 	{ path: 'attendance', loadComponent: () => import('./attendance-page').then((m) => m.AttendancePage) },
+	// L A (section 15): Apply leave for someone (P12) and Ask for leave (P11), each a page.
+	{
+		path: 'attendance/leave',
+		loadComponent: () => import('./leave/leave-page').then((m) => m.LeavePage),
+		data: { mode: 'someone' },
+	},
 	{
 		path: 'my-attendance',
 		loadComponent: () => import('./my-attendance-page').then((m) => m.MyAttendancePage),
+	},
+	{
+		path: 'my-attendance/leave',
+		loadComponent: () => import('./leave/leave-page').then((m) => m.LeavePage),
+		data: { mode: 'self' },
 	},
 	{ path: 'runs', loadComponent: () => import('./payroll-run-page').then((m) => m.PayrollRunPage) },
 	{

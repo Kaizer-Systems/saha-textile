@@ -4,10 +4,11 @@ description: Dated versions of the payroll rules, with professional tax and the 
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-05'
-search_keywords: attendance calendar organisation calendar my calendar week roster day timeline quarter year season payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
+search_keywords: leave form ask for leave apply leave for someone half day leave balance withdraw request attendance calendar organisation calendar my calendar week roster day timeline quarter year season payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location statutory returns women slabs february exemption actual pay starting set
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll
+    - packages/contracts/src/leave-requests.ts
     - apps/api/src/payroll
     - apps/admin/src/app/features/payroll
 ---
@@ -154,10 +155,7 @@ days nobody answered, the days still to come with no answer, the changes waiting
 **Lock the month** is offered only when every location is clear; otherwise the page names the other locations still
 holding it, each with a link to its month, and says when the month can be locked. A refusal shows its own words once.
 
-Apply leave for someone picks the person in the admin's searchable select first; the leave types then show that
-person's days left and what already waits (`GET /admin/attendance/leave/:employeeId`), the days come from the admin's
-date-range calendar, and a half day is offered only for a type taken in half days. My attendance asks for leave the
-same way.
+Apply leave for someone and My attendance's Ask for leave open the leave forms (see Leave forms below).
 
 **Who sees the page.** Payroll › Attendance opens for those in charge of a store (`attendance.index`, who also ask for
 changes and apply leave) and, read only, for those with `attendance.export`, as an accountant has it for payroll: the
@@ -224,7 +222,10 @@ Details, Calendar, Pay and payslips, Leave). Month: every kind of day with its t
 holiday names; the side panel: leave this leave year as Taken · Waiting · Left by type (comp-off days earned on extra
 days are leave given, not taken), the month's summary and its payslip (for the person and those who see the accounts),
 the holidays ahead. Year: twelve small months by status, each month's payslip state, the pay revision marked. On the
-employee's page, days picked go to Apply leave or Ask for a change on the attendance page. On a phone My calendar is
+employee's page, the days picked show over the month ("3 days picked · 14–16 Dec") with **Apply leave for these days**,
+which opens the leave panel filled in; Ask for a change opens the attendance page's day pop-up. Left in the side panel
+is what may still be asked: the year's balance less what already waits, so Taken, Waiting and Left add up to the year's
+leave, as the leave forms show it. On a phone My calendar is
 compact; a day opens a sheet with its status, what waits (and who answers it), and the buttons to ask for a change to a
 past day, withdraw what waits, or ask for leave on that day.
 
@@ -234,6 +235,54 @@ each month's summary and payslip, their pay revisions, who answers their request
 who see every location) and the holidays ahead. `POST /admin/attendance/me/days/:day/ask` asks for a change to one of the
 person's own past days (it waits like a manager's change; never in a locked month, one at a time per day) and
 `DELETE /admin/attendance/me/days/:day/ask` withdraws what they asked for while it waits.
+
+## Leave forms
+
+Leave is asked for, or applied, on one form in two cases (section 15 of the Portal Animation Brief, L A): for yourself
+(Payroll › My attendance › **Ask for leave**, `/payroll/my-attendance/leave`) and for someone else (Payroll › Attendance
+› **Apply leave**, `/payroll/attendance/leave`). Someone's form starts with the employee picker (the admin's select2,
+only the people of the stores in the user's charge, by staff code) and stays off until a person is picked; yours has no
+picker. Beside the form: the person's balance as Taken · Waiting · Left by type, and their requests still waiting, each
+withdrawn by its icon by whoever asked for it.
+
+- **Types** come from the organisation's payroll rules (the person's State), casual leave first, each card with what may
+  still be asked ("4 left", "none left", "on request", "no balance") and its rule ("half days · no notice", "whole days ·
+  7 days' notice", "half days · half pay", "26 weeks · whole days", "earned on extra days", "unpaid"). A type with
+  nothing left is off.
+- **Days** are picked on the month, one by one or by dragging across a range, together or apart, each **Full**,
+  **First half** or **Second half** (half a day is the smallest part). Days already asked for, days in a locked month,
+  days off the roll and, for a type with notice, the days before its first allowed day can't be picked. Picking a
+  type taken in whole days turns halves into whole days and says why.
+- **The line before Save** shows every check the server makes: nothing picked yet; within the balance ("Asking 2.5 days
+  · CL left 4 · 1.5 left after"); exactly all that is left (amber); over it, by how much (red, Save off); weekly offs,
+  holidays and closures skipped by a type that doesn't count them ("Counts 2 days · 25 and 27 Dec are skipped") or
+  counted by one that does (maternity); inside the notice period, with the first allowed day; days already asked
+  (waiting); a locked month; days off the roll. Under it the type's rules in a line.
+- **Who decides** is known before Save: for yourself, it goes to the store's approver ("Goes to Subhajit Mondal (your
+  store manager) for approval."); for someone, it applies at once for those with `attendance.edit` ("Applies at once",
+  Save reads Apply leave) and otherwise goes to the worklist ("Goes to the worklist for approval · You may ask; Arindam
+  Basu approves.", Save reads Ask for this leave).
+
+From the calendars the form opens in a panel from the right with the days filled in and no month: from the days picked
+on a person's calendar (Employees › a person › Calendar), and from the organisation calendar's week roster, where
+dragging along a person's row picks days and **Apply leave for** the person opens the panel with them picked in the
+select2; a day's panel and the day timeline open it for that person and day.
+
+`GET /admin/attendance/me/leave/form` (`attendance.use`) and `GET /admin/attendance/leave/:employeeId/form`
+(`attendance.index`, a store in the user's charge) return the person, today, what Save does (`self`, `direct` or
+`worklist`), who answers (by name with the role that lets them; never the person asking; the store's own approvers,
+else administrators and those who see every location), the types with their rules and balance (`left` is before what
+waits), and the requests waiting (`mine` when the user asked it). `POST /admin/attendance/me/leave/requests` and
+`POST /admin/attendance/leave/:employeeId/requests` take `{ leaveKey, days: [{ day, part }], reason }` and check it
+again with core's `checkLeave` (`packages/core-domain/src/payroll/leave-requests.ts`): the type in force for the
+person, half days only where the type takes them, the notice, days off skipped unless the type counts them, no day
+already waiting, no locked month, the person's days on the roll, and the balance (what is left less what waits; a type
+given on request against its days, one without pay or allowed below nothing unlimited). Each day counted is saved as
+one request (the same moment), a half day with its half (`halfOf`); the worklist shows the request as one row whatever
+its days' parts. `DELETE /admin/attendance/me/leave/requests/:day` and
+`DELETE /admin/attendance/leave/:employeeId/requests/:day` withdraw the whole waiting request holding the day, only
+by whoever asked for it. Every request and withdrawal is in the audit trail (`attendance.leave.ask`,
+`attendance.leave.apply`, `attendance.leave.withdraw`).
 
 ## Revising pay
 

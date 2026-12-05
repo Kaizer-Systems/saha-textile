@@ -116,12 +116,13 @@ function calendarOf(from: string, to: string, over: Partial<PersonCalendarData> 
 			{ key: 'EL', name: 'Earned leave', onRequest: false },
 		],
 		leave: [
-			{ key: 'EL', name: 'Earned leave', taken: 1, waiting: 3, left: 20.5 },
-			{ key: 'CL', name: 'Casual leave', taken: 4, waiting: 2, left: 4 },
+			// L A: the API's left is before what waits; the panel shows it after (4 · 2 · 4, as P11).
+			{ key: 'EL', name: 'Earned leave', taken: 1, waiting: 3, left: 23.5 },
+			{ key: 'CL', name: 'Casual leave', taken: 4, waiting: 2, left: 6 },
 			{ key: 'LOP', name: 'Leave without pay', taken: 1, waiting: 0, left: null },
 			{ key: 'ML', name: 'Maternity leave', taken: 0, waiting: 0, left: null },
 			{ key: 'ZZ', name: 'Odd', taken: 1, waiting: 0, left: 0 },
-			{ key: 'AA', name: 'Aye', taken: 0, waiting: 1, left: 0 },
+			{ key: 'AA', name: 'Aye', taken: 0, waiting: 1, left: 1 },
 		],
 		months: [
 			{
@@ -335,8 +336,20 @@ describe('a person’s calendar (K A)', () => {
 			['2026-11-16', '2026-11-18'],
 			expect.stringContaining('cal-pick'),
 		]);
+		// L A (P14): the days picked over the month, and Apply leave for them.
+		expect(text(find('#cal_person_picked'))).toBe('lv_days_picked');
+		expect(c.pickedWords()).toBe('lv_days_picked');
+		const applied: unknown[] = [];
+		c.applyLeave.subscribe((d) => applied.push(d));
+		find('#cal_person_apply')?.click();
+		expect(applied).toEqual([{ from: '2026-11-16', to: '2026-11-18', days: ['2026-11-16', '2026-11-18'] }]);
 		find('#cal_person_2026-11-16')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 		expect(c.picked()).toEqual(['2026-11-18']);
+		expect(c.pickedWords()).toBe('lv_day_picked');
+		c.picked.set(['2026-11-17', '2026-11-18']);
+		expect(c.pickedWords()).toBe('lv_days_picked');
+		c.picked.set([]);
+		expect(c.pickedWords()).toBe('');
 		await go(() => c.move(1));
 		expect(c.anchor()).toBe('2026-12-01');
 		await go(() => c.move(0));

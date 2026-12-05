@@ -1,11 +1,10 @@
 import { ApplicationRef, CUSTOM_ELEMENTS_SCHEMA, TemplateRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { Select2 } from 'ng-select2-component';
 import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,6 +19,7 @@ import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
 import { OrgCalendar } from './calendars/org-calendar';
+import { LeavePanel } from './leave/leave-panel';
 
 import type { AttendanceDay, AttendanceMonthGrid } from '@saha-textile/contracts';
 
@@ -153,16 +153,6 @@ async function attendance(options: Options = {}) {
 		markDay: vi.fn(() => of({})),
 		unmarkDay: vi.fn(() => of({})),
 		markEveryone: vi.fn(() => of({})),
-		leaveFor: vi.fn(() => of([])),
-		personLeave: vi.fn((employeeId: string) =>
-			of({
-				employeeId,
-				leave: [
-					{ key: 'EL', name: 'Earned leave', left: 12, waiting: 0, halfDays: false, noticeDays: 7 },
-					{ key: 'CL', name: 'Casual leave', left: 5, waiting: 1.5, halfDays: true, noticeDays: null },
-				],
-			}),
-		),
 		...options.gateway,
 	};
 	TestBed.configureTestingModule({
@@ -228,7 +218,7 @@ async function attendance(options: Options = {}) {
 	TestBed.overrideComponent(AttendancePage, {
 		// The Export menu and the Penalties tab are their own components; this page hands them what they show.
 		// Payfix: the theme's searchable select and the admin's period picker likewise.
-		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown, Select2, PeriodPicker, OrgCalendar] },
+		remove: { imports: [ExportMenu, AttendancePenalties, AdvancedDropdown, PeriodPicker, OrgCalendar] },
 		add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
 	});
 	if (options.bare) TestBed.overrideComponent(AttendancePage, { set: { template: '' } });
@@ -705,34 +695,11 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		expect(refs.length).toBe(1);
 	});
 
-	it('lands from a person’s calendar (K A): the Calendar view, or leave for them over the days picked', async () => {
+	it('lands from a person’s calendar (K A) on the Calendar view', async () => {
 		const calendar = await attendance({
 			route: { snapshot: { queryParamMap: convertToParamMap({ view: 'calendar', month: '2026-11' }) } },
 		});
 		expect(calendar.page.view()).toBe('calendar');
-		const query = {
-			month: '2026-11',
-			locationId: 'loc_b',
-			leaveFor: 'emp_1',
-			from: '2026-11-18',
-			to: '2026-11-19',
-		};
-		const leave = await attendance({ route: { snapshot: { queryParamMap: convertToParamMap(query) } } });
-		expect([
-			leave.page.leave()?.employeeId,
-			leave.page.leave()?.from,
-			leave.page.leave()?.to,
-			leave.refs.length,
-		]).toEqual(['emp_1', '2026-11-18', '2026-11-19', 1]);
-		const one = await attendance({
-			route: { snapshot: { queryParamMap: convertToParamMap({ leaveFor: 'emp_1', from: '2026-11-18' }) } },
-		});
-		expect(one.page.leave()?.to).toBe('2026-11-18');
-		// Someone not in the store's month: nothing opens.
-		const stranger = await attendance({
-			route: { snapshot: { queryParamMap: convertToParamMap({ leaveFor: 'emp_9', from: '2026-11-18' }) } },
-		});
-		expect([stranger.page.leave(), stranger.refs.length]).toEqual([null, 0]);
 	});
 
 	it('does what a calendar’s day asks (K A), at that day’s store and month', async () => {
@@ -742,11 +709,45 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 		expect([h.page.locationId(), h.page.month(), h.page.form()?.day]).toEqual(['loc_s', '2026-10', '2026-10-05']);
 		h.page.calAct({ kind: 'mark', locationId: 'loc_b', day: '2026-11-06' });
 		await h.settle();
+		// L A (P14b): a day's Apply leave, or the roster's days dragged, open the leave panel with the person picked.
+		const show = vi.fn();
+		const outcomes: { ok: (v: unknown) => void; no: (v: unknown) => void }[] = [];
+		const open = vi.spyOn(TestBed.inject(NgbOffcanvas), 'open').mockImplementation(
+			() =>
+				({
+					componentInstance: { show },
+					result: new Promise((ok, no) => outcomes.push({ ok, no })),
+				}) as never,
+		);
 		h.page.calAct({ kind: 'leave', locationId: 'loc_b', day: '2026-11-09', employeeId: 'emp_1' });
-		await h.settle();
-		expect([h.page.leave()?.employeeId, h.page.leave()?.from]).toEqual(['emp_1', '2026-11-09']);
 		h.page.calAct({ kind: 'leave', locationId: 'loc_b', day: '2026-11-09' });
+		h.page.calAct({
+			kind: 'leave',
+			locationId: 'loc_b',
+			day: '2026-11-09',
+			employeeId: 'emp_1',
+			days: ['2026-11-09', '2026-11-10'],
+			from: 'roster',
+		});
+		expect(open).toHaveBeenCalledWith(LeavePanel, expect.objectContaining({ panelClass: 'cal-leave-panel' }));
+		expect(show.mock.calls.map((c) => [c[0].employeeId, c[0].note, c[0].days.length, c[0].withReason])).toEqual([
+			['emp_1', 'lv_from_day', 1, true],
+			['', 'lv_from_day', 1, true],
+			['emp_1', 'lv_from_roster', 2, false],
+		]);
+		expect(show.mock.calls[0]?.[0]).toMatchObject({ title: 'att_leave_for', mode: 'someone', picker: true });
+		// Saved, the roster's days are no longer picked; dismissed, they stay.
+		const roster = { rosterPick: { set: vi.fn() } };
+		Object.assign(h.page, { orgCalendar: () => roster });
+		outcomes[1]?.no('closed');
+		outcomes[2]?.ok(undefined);
 		await h.settle();
+		expect(roster.rosterPick.set).toHaveBeenCalledTimes(1);
+		expect(roster.rosterPick.set).toHaveBeenCalledWith(null);
+		Object.assign(h.page, { orgCalendar: () => undefined });
+		outcomes[0]?.ok(undefined);
+		await h.settle();
+		open.mockRestore();
 		h.page.calAct({ kind: 'closed', locationId: 'loc_b', day: '2026-11-10' });
 		await h.redraw();
 		expect(h.page.closure()?.day).toBe('2026-11-10');
@@ -1055,154 +1056,6 @@ describe('Payroll › Attendance (AT2, AT3)', () => {
 			expect(loading.page.peopleOptions()).toEqual([]);
 		});
 	});
-
-	describe('leave applied for someone (N3)', () => {
-		const open = async (h: Awaited<ReturnType<typeof attendance>>) => {
-			h.find<HTMLButtonElement>('#att_leave_for')?.click();
-			await h.redraw();
-		};
-
-		it('starts with nobody picked, the first leave type and today in the month still running (payfix)', async () => {
-			const h = await attendance();
-			await open(h);
-			expect(h.page.leave()).toEqual({
-				employeeId: '',
-				leaveKey: 'EL',
-				from: '2026-11-26',
-				to: '2026-11-26',
-				half: false,
-				reason: '',
-			});
-			// The person in the theme's searchable select, with the staff code when there is one.
-			expect(h.page.peopleChoices()).toEqual([
-				{ value: 'emp_1', label: 'Asha Das' },
-				{ value: 'emp_2', label: 'Rafiq Ali' },
-			]);
-			// The types, without days left until a person is picked; the type list is off until then.
-			expect(h.page.typeChoices().map((t) => t.label)).toEqual(['Earned leave (EL)', 'Casual leave (CL)']);
-			expect(inModal('#att_leave_type')?.getAttribute('ng-reflect-disabled') ?? 'off').toBeTruthy();
-			expect(h.gateway.personLeave).not.toHaveBeenCalled();
-			const none = await attendance({ grid: grid({ people: [] }) });
-			expect(none.find<HTMLButtonElement>('#att_leave_for')?.disabled).toBe(true);
-			const noTypes = await attendance({ grid: grid({ leaveTypes: [] }) });
-			await open(noTypes);
-			expect(noTypes.page.leave()?.leaveKey).toBe('');
-			// Opened before the month is read, it starts on the month's first day; a month not whole, on none.
-			const loading = await attendance({ grid: null });
-			loading.page.month.set('2026-10');
-			loading.page.openLeave({} as TemplateRef<unknown>);
-			expect(loading.page.leave()).toMatchObject({ employeeId: '', leaveKey: '', from: '2026-10-01' });
-			const partMonth = await attendance({ grid: null });
-			partMonth.page.month.set('2026-1');
-			partMonth.page.openLeave({} as TemplateRef<unknown>);
-			expect(partMonth.page.leave()).toMatchObject({ from: '', to: '' });
-		});
-
-		it('lists the picked person’s days left by type, and offers a half day only where the type takes one', async () => {
-			const h = await attendance({ grid: grid({ people: [{ ...ASHA, code: 'ST-002' }, RAFIQ] }) });
-			await open(h);
-			expect(h.page.peopleChoices()[0]).toEqual({ value: 'emp_1', label: 'Asha Das · ST-002' });
-			h.page.pickLeave('employeeId', { value: 'emp_1' } as never);
-			await h.settle();
-			expect(h.gateway.personLeave).toHaveBeenCalledWith('emp_1');
-			expect(h.page.typeChoices()).toEqual([
-				{ value: 'EL', label: 'Earned leave (EL) · att_left_n' },
-				{ value: 'CL', label: 'Casual leave (CL) · att_left_n · att_waiting_n' },
-			]);
-			// Earned leave is taken in whole days: no half-day box.
-			expect([h.page.leaveHalfDays(), inModal('#att_leave_half')]).toEqual([false, null]);
-			h.page.pickLeave('leaveKey', { value: 'CL' } as never);
-			await h.redraw();
-			expect(h.page.leaveHalfDays()).toBe(true);
-			expect(inModal('#att_leave_half')).not.toBeNull();
-			// A type the person's leave does not name, or a cleared pick.
-			h.page.pickLeave('leaveKey', { value: null } as never);
-			expect([h.page.leave()?.leaveKey, h.page.leaveHalfDays()]).toEqual(['', true]);
-			h.page.pickLeave('employeeId', { value: undefined } as never);
-			expect(h.page.leave()?.employeeId).toBe('');
-			// The days come from the admin's range calendar, and read in the admin's dates.
-			h.page.setLeaveDates({ period: 'custom', from: '2026-12-18', to: '2026-12-19' });
-			expect([h.page.leave()?.from, h.page.leave()?.to]).toEqual(['2026-12-18', '2026-12-19']);
-			h.page.setLeaveDates({ period: 'custom' });
-			expect([h.page.leave()?.from, h.page.leave()?.to]).toEqual(['', '']);
-			expect(h.page.rangeText('2026-12-18', '2026-12-19')).toBe('18–19 Dec 2026');
-		});
-
-		it('holds Save until a person, a type and a first day are set, and while the last day is before the first', async () => {
-			const h = await attendance();
-			await open(h);
-			const save = inModal<HTMLButtonElement>('#att_leave_save') as HTMLButtonElement;
-			expect(save.disabled).toBe(true);
-			h.page.setLeave({ employeeId: 'emp_2', leaveKey: 'CL', from: '2026-11-10', to: '2026-11-08' });
-			await h.settle();
-			await h.redraw();
-			expect(save.disabled).toBe(true);
-			(inModal('#att_leave_half') as HTMLInputElement).click();
-			await h.redraw();
-			// A half day is one day.
-			expect([h.page.leave()?.to, save.disabled]).toEqual(['2026-11-10', false]);
-			h.page.setLeave({ leaveKey: '' });
-			await h.redraw();
-			expect(save.disabled).toBe(true);
-			h.page.setLeave({ leaveKey: 'CL', employeeId: '' });
-			await h.redraw();
-			expect(save.disabled).toBe(true);
-			h.page.setLeave({ employeeId: 'emp_2', from: '' });
-			await h.redraw();
-			expect(save.disabled).toBe(true);
-			// A half day on a type taken in whole days is held too.
-			h.page.setLeave({ from: '2026-11-10', leaveKey: 'EL', half: true });
-			await h.redraw();
-			expect(save.disabled).toBe(true);
-		});
-
-		it('applies the leave at once for an editor, a half day on its first day, with the reason trimmed', async () => {
-			const h = await attendance();
-			await open(h);
-			expect([text(inModal('#att_leave_save')), text(inModal('.help-text'))]).toEqual([
-				'att_leave_apply',
-				'att_leave_for_help_edit',
-			]);
-			h.page.setLeave({ employeeId: 'emp_2', leaveKey: 'CL', from: '2026-11-10', to: '2026-11-12', half: true });
-			await enter(h.redraw, inModal('#att_leave_reason'), '  Fever  ');
-			(inModal('#att_leave_save') as HTMLButtonElement).click();
-			await h.settle();
-			expect(h.gateway.leaveFor).toHaveBeenCalledWith('emp_2', {
-				leaveKey: 'CL',
-				from: '2026-11-10',
-				to: '2026-11-10',
-				half: true,
-				reason: 'Fever',
-			});
-			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_leave_applied');
-			expect(h.refs.at(-1)?.close).toHaveBeenCalled();
-			h.page.setLeave({ half: false, to: '2026-11-12' });
-			await h.page.saveLeave();
-			expect(h.gateway.leaveFor).toHaveBeenLastCalledWith('emp_2', expect.objectContaining({ to: '2026-11-12' }));
-			h.gateway.leaveFor.mockReturnValueOnce(throwError(() => refusal('leave_not_enough')));
-			await h.page.saveLeave();
-			expect(h.notifier.showError).toHaveBeenCalledWith('payroll_problem_leave_not_enough');
-			expect(h.page.busy()).toBe(false);
-		});
-
-		it('asks for the leave for someone who may not change days', async () => {
-			const h = await attendance({ permissions: ['attendance.index'] });
-			await open(h);
-			expect([text(inModal('#att_leave_save')), text(inModal('.help-text'))]).toEqual([
-				'att_leave_ask',
-				'att_leave_for_help_ask',
-			]);
-			await h.page.saveLeave();
-			expect(h.notifier.showSuccess).toHaveBeenCalledWith('att_leave_asked_for');
-		});
-
-		it('saves no leave with none open', async () => {
-			const h = await attendance();
-			h.page.setLeave({ reason: 'x' });
-			await h.page.saveLeave();
-			expect([h.page.leave(), h.gateway.leaveFor.mock.calls.length]).toEqual([null, 0]);
-		});
-	});
 });
 
 describe('Payroll › Attendance: the roll, closures, days to come and what holds the lock (payfix)', () => {
@@ -1340,10 +1193,8 @@ describe('Payroll › Attendance: the roll, closures, days to come and what hold
 			loading.page.lockWhy(),
 			loading.page.upcoming(),
 			loading.page.elsewhere(),
-			loading.page.peopleChoices(),
-			loading.page.typeChoices(),
 			loading.page.today(),
-		]).toEqual([false, 'att_lock_why_upcoming', 0, [], [], [], '2026-11-26']);
+		]).toEqual([false, 'att_lock_why_upcoming', 0, [], '2026-11-26']);
 		const lockedMonth = await attendance({ grid: month({ lockedAt: '2026-12-01T05:00:00.000Z' }) });
 		expect([lockedMonth.page.lockable(), lockedMonth.find('#att_elsewhere')]).toEqual([false, null]);
 	});
@@ -1463,13 +1314,15 @@ describe('Payroll › Attendance: who may see it, and its toolbar always on one 
 		const h = await attendance();
 		const modals = TestBed.inject(NgbModal);
 		expect(h.page.leaveEntries()[0]).toMatchObject({ icon: 'ri-user-add-line', disabled: false });
+		// L A: Apply leave for someone is its own page (P12).
+		const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
 		h.page.leaveEntries()[0]?.run();
-		await h.redraw();
-		expect(h.page.leave()?.leaveKey).toBe('EL');
+		h.find<HTMLButtonElement>('#att_leave_for')?.click();
+		expect(navigate.mock.calls).toEqual([[['/payroll/attendance/leave']], [['/payroll/attendance/leave']]]);
 		expect(h.page.bioEntries()[0]).toMatchObject({ icon: 'ri-fingerprint-line', disabled: false });
 		h.page.bioEntries()[0]?.run();
 		expect(h.page.bio()?.fileName).toBe('');
-		expect(vi.mocked(modals.open).mock.calls.length).toBe(2);
+		expect(vi.mocked(modals.open).mock.calls.length).toBe(1);
 		expect(h.page.lockEntries()[0]).toMatchObject({
 			label: 'att_lock',
 			disabled: true,
@@ -1488,7 +1341,6 @@ describe('Payroll › Attendance: who may see it, and its toolbar always on one 
 
 	it('opens nothing from More while the page has no pop-ups to open', async () => {
 		const h = await attendance({ bare: true });
-		h.page.leaveEntries()[0]?.run();
 		h.page.bioEntries()[0]?.run();
 		expect(vi.mocked(TestBed.inject(NgbModal).open)).not.toHaveBeenCalled();
 	});

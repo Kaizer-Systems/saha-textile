@@ -480,6 +480,60 @@
 	font-size: 9px;
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+	The leave forms (section 15, L A; P11-P14b): the type grid, a half's choice turned off, the month to pick days on
+	(the pictures' sizes), a picked day's part, a day's date in its row, and the panel's width. Everything else is the
+	admin's own: btn-check, list-group, btn-group ins-seg, alerts, badges, the select2 and the offcanvas.
+--------------------------------------------------------------------------------------------------------------- */
+.cal-types {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+.cal-types .btn {
+	display: block;
+	text-align: start;
+	padding: 6px 10px !important;
+}
+.cal-types .btn small {
+	font-size: 11.5px;
+}
+.cal-types .btn-check:checked + .btn {
+	background: color-mix(in srgb, var(--theme-color) 12%, transparent);
+	box-shadow: inset 0 0 0 1px var(--theme-ink);
+}
+.cal-seg-off:disabled {
+	background: transparent !important;
+	color: #adb5bd !important;
+	border-color: #dee2e6 !important;
+	opacity: 1;
+}
+.cal-pickmonth {
+	font-size: 12px;
+}
+.cal-pickmonth th {
+	padding: 4px;
+}
+.cal-month.cal-pickmonth td {
+	height: 58px;
+	padding: 3px 5px;
+	user-select: none;
+	touch-action: none;
+}
+.cal-pickmonth .cal-num {
+	font-size: 12px;
+}
+.cal-pick-word {
+	color: #b36200;
+}
+.cal-day-when {
+	width: 96px;
+	flex: none;
+}
+.cal-leave-panel {
+	--bs-offcanvas-width: 600px;
+}
+
 /* Dark mode: only colours (split into the dark file). */
 body.dark-only .cal-month td.table-info {
 	--bs-table-bg: rgba(13, 202, 240, 0.16);
@@ -517,4 +571,33 @@ body.dark-only .cal-tl {
 }
 body.dark-only .cal-week > tbody > tr:nth-child(2n) > td:first-child {
 	background-color: #1c2128;
+}
+body.dark-only .cal-pick-word {
+	color: #ffb04a;
+}
+body.dark-only .cal-seg-off:disabled {
+	color: #6c757d !important;
+	border-color: rgba(255, 255, 255, 0.15) !important;
+}
+/* The leave forms in dark mode: the type picked tinted (not the theme's filled button), the picked-days badge and the
+panel readable on the dark card. */
+body.dark-only .cal-types .btn-check:checked + .btn {
+	color: inherit;
+	background: color-mix(in srgb, var(--theme-color) 18%, transparent);
+	border-color: var(--theme-color);
+}
+body.dark-only .badge.cal-pick {
+	color: #ffd9a8 !important;
+}
+body.dark-only .cal-leave-panel {
+	--bs-offcanvas-bg: #1c2128;
+	--bs-offcanvas-color: #dee2e6;
+	--bs-offcanvas-border-color: #1d3436;
+}
+body.dark-only .cal-leave-panel .list-group {
+	--bs-list-group-bg: transparent;
+	--bs-list-group-color: inherit;
+}
+body.dark-only .cal-leave-panel .btn-close {
+	filter: invert(1) grayscale(100%) brightness(200%);
 }

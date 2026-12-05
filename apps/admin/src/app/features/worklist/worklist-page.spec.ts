@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { WorklistGateway } from '@core/worklist/worklist.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { rangeWords } from '@features/payroll/attendance-words';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 
 import { WORKLIST_AREAS, WORKLIST_NEEDS, WorklistPage } from './worklist-page';
@@ -465,5 +466,18 @@ describe('the worklist (WL1)', () => {
 				}),
 			),
 		).toBe('Rina Das, half a day of CL on 9 Dec 2026');
+		// L A: one request of two halves on two days is one day on both, never "half a day".
+		expect(
+			page.what(
+				row('leave_asked', {
+					name: 'Rina Das',
+					day: '2026-12-09',
+					last: '2026-12-10',
+					days: 1,
+					to: 'half',
+					leave: 'CL',
+				}),
+			),
+		).toBe(`Rina Das, CL on ${rangeWords('2026-12-09', '2026-12-10')}`);
 	});
 });

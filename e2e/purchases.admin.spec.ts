@@ -179,9 +179,13 @@ test.describe('Product and category forms (F01–F03)', () => {
 	test('a metre product asks for its cut and weight per metre', async ({ page }) => {
 		const item = await copyProduct('metre-form', 0);
 		await page.goto(`${ADMIN}/product/edit/${item.id}?tab=inventory`);
-		// Choose only once the saved product has loaded: its arrival fills every field again.
-		await page.waitForLoadState('networkidle');
-		await page.locator('#sold_by').selectOption('metre');
+		// Choose only once the saved product has loaded: its arrival fills every field again, "sold by" too. Its SKU
+		// shows when it has; on CI's slower machine an idle network came first and the choice was undone (5 Dec).
+		await expect(page.locator('#sku')).toHaveValue(item.sku);
+		await expect(async () => {
+			await page.locator('#sold_by').selectOption('metre');
+			await expect(page.locator('#shortest_cut')).toBeVisible({ timeout: 1_000 });
+		}).toPass({ timeout: 15_000 });
 		await expect(page.locator('#shortest_cut')).toHaveValue('1.0');
 		await expect(page.locator('#weight_per_metre')).toBeVisible();
 		await page.locator('#add_quick_length').click();

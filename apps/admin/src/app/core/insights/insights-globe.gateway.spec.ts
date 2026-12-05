@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
 
 import { InsightsGlobeGateway } from './insights-globe.gateway';
 
@@ -23,12 +24,16 @@ describe('InsightsGlobeGateway', () => {
 		const placesCall = http.expectOne(
 			`${runtimeConfig.apiUrl}/admin/insights/globe/places?preset=last_30_days&level=country&atContinent=Asia`,
 		);
+		expect(placesCall.request.context.get(NO_PAGE_COVER)).toBe(true);
 		placesCall.flush({ level: 'country', places: [] });
 		expect(await places).toEqual({ level: 'country', places: [] });
 		const orders = gateway.orders({ atPostal: '700026', limit: 40 });
-		http.expectOne(`${runtimeConfig.apiUrl}/admin/insights/globe/orders?atPostal=700026&limit=40`).flush({
-			total: 0,
-		});
+		const ordersCall = http.expectOne(
+			`${runtimeConfig.apiUrl}/admin/insights/globe/orders?atPostal=700026&limit=40`,
+		);
+		// A number's panel loads in place: covering the page made it flash under a resting pointer (5 Dec).
+		expect(ordersCall.request.context.get(NO_PAGE_COVER)).toBe(true);
+		ordersCall.flush({ total: 0 });
 		expect(await orders).toEqual({ total: 0 });
 		http.verify();
 	});

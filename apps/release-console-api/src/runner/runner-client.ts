@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
 
+import { consoleMode } from '../server-mode/server-env.js';
+
 /** The Mac helper could not be reached or refused; the message is safe to show. */
 export class HelperError extends Error {
 	constructor(
@@ -16,10 +18,12 @@ export class HelperError extends Error {
 /**
  * Talks to the Mac helper (`pnpm console:runner`). In Docker it is `host.docker.internal:4419`;
  * outside Docker, `127.0.0.1:4419`. The token is the file the helper writes, mounted read-only.
+ * On a server (`CONSOLE_MODE=server`) there is no Mac helper: every call is refused at once.
  */
 @Injectable()
 export class RunnerClient {
 	private readonly url = process.env['CONSOLE_RUNNER_URL'] ?? 'http://127.0.0.1:4419';
+	private readonly mode = consoleMode(process.env);
 
 	private token(): string | null {
 		const file =
@@ -28,7 +32,13 @@ export class RunnerClient {
 		return existsSync(file) ? readFileSync(file, 'utf8').trim() || null : null;
 	}
 
+	/** The helper can be used: on the Mac, once the helper has written its key. Nothing is sent to it. */
+	usable(): boolean {
+		return this.mode === 'mac' && this.token() !== null;
+	}
+
 	async call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeout = 30_000): Promise<T> {
+		if (this.mode === 'server') throw new HelperError('On the Mac only.', 409);
 		const token = this.token();
 		if (!token)
 			throw new HelperError('The Mac helper has not run yet. Start the console with pnpm console:up.', 503);

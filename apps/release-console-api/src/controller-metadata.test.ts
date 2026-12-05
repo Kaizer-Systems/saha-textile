@@ -13,6 +13,7 @@ vi.mock('./products/products.service.js', async (load) => ({ ...(await load<obje
 vi.mock('./keys/key-source.js', async (load) => ({ ...(await load<object>()), KeySourceService: undefined }));
 vi.mock('./store/console-store.js', async (load) => ({ ...(await load<object>()), ConsoleStore: undefined }));
 vi.mock('./runner/runner-client.js', async (load) => ({ ...(await load<object>()), RunnerClient: undefined }));
+vi.mock('./server-mode/access-check.js', async (load) => ({ ...(await load<object>()), AccessCheck: undefined }));
 vi.mock('./local/stats-collector.js', async (load) => ({ ...(await load<object>()), StatsCollector: undefined }));
 vi.mock('./local-stack/local-stack.service.js', async (load) => ({
 	...(await load<object>()),

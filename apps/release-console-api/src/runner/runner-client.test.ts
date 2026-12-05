@@ -92,6 +92,27 @@ describe('RunnerClient', () => {
 		await expect(new RunnerClient().call('GET', '/mac')).rejects.toMatchObject({ status: 502 });
 	});
 
+	it('on a server, refuses every call at once without looking for the helper', async () => {
+		vi.stubEnv('CONSOLE_RUNNER_TOKEN_FILE', keyFile('example-runner-token'));
+		vi.stubEnv('CONSOLE_MODE', 'server');
+		const fetch = answer(200, '{"ok":true}');
+		vi.stubGlobal('fetch', fetch);
+		const client = new RunnerClient();
+		expect(client.usable()).toBe(false);
+		const refused = client.call('POST', '/run', {});
+		await expect(refused).rejects.toBeInstanceOf(HelperError);
+		await expect(refused).rejects.toMatchObject({ status: 409, message: 'On the Mac only.' });
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('is usable on the Mac once the helper has written its key, without calling it', () => {
+		vi.stubEnv('CONSOLE_MODE', undefined);
+		vi.stubEnv('CONSOLE_RUNNER_TOKEN_FILE', keyFile(null));
+		expect(new RunnerClient().usable()).toBe(false);
+		vi.stubEnv('CONSOLE_RUNNER_TOKEN_FILE', keyFile('example-runner-token'));
+		expect(new RunnerClient().usable()).toBe(true);
+	});
+
 	it('answers nothing when an answered call carries no JSON', async () => {
 		vi.stubEnv('CONSOLE_RUNNER_TOKEN_FILE', keyFile('example-runner-token'));
 		vi.stubGlobal('fetch', answer(200, ''));

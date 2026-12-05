@@ -85,23 +85,50 @@ export type AgentEnvelope = z.infer<typeof agentEnvelopeSchema>;
 export const agentPaceSchema = z.object({ everyMs: z.number().int().min(1000).max(300_000) });
 export type AgentPace = z.infer<typeof agentPaceSchema>;
 
-/** Enrolling a server's agent asks for the console PIN; the answer holds the private key once. */
+/** On the agent's WebSocket: a frame taken (and the pace now), a frame refused, or a new pace. */
+export const agentAckSchema = z.object({ ack: z.number().int().min(0), everyMs: agentPaceSchema.shape.everyMs });
+export type AgentAck = z.infer<typeof agentAckSchema>;
+export const agentRefusedSchema = z.object({
+	refused: z.number().int().min(0).nullable(),
+	reason: z.string().max(200),
+});
+export type AgentRefused = z.infer<typeof agentRefusedSchema>;
+export const agentConsoleMessageSchema = z.union([agentAckSchema, agentRefusedSchema, agentPaceSchema]);
+export type AgentConsoleMessage = z.infer<typeof agentConsoleMessageSchema>;
+
+/**
+ * Linking a server's agent asks for the console PIN. Its key goes straight into that environment's Infisical at
+ * /servers/<server>/AGENT_KEY, never shown (owner decision E1 A, 6 Dec 2026), through the Mac helper: that needs the
+ * project and repository whose environment it is. `show` hands the private half back once instead, for when
+ * Infisical cannot be reached.
+ */
+const ids = z.string().regex(/^[a-z0-9-]+$/);
 export const enrolAgentSchema = z.object({
 	environment: agentNameSchema,
 	server: agentNameSchema,
 	pin: z.string().min(6).max(200),
+	keyTo: z.enum(['infisical', 'show']).default('infisical'),
+	projectId: ids.optional(),
+	repositoryId: ids.optional(),
 });
+export type EnrolAgent = z.input<typeof enrolAgentSchema>;
 export const enrolledAgentSchema = z.object({
 	environment: z.string(),
 	server: z.string(),
 	publicKey: z.string(),
-	/** PKCS#8, base64: shown once, for Infisical /servers/<name>/AGENT_KEY. Never kept by the console. */
-	privateKey: z.string(),
+	/** PKCS#8, base64, only when it was asked to be shown once; never kept by the console. */
+	privateKey: z.string().nullable(),
+	/** Where the private half was saved instead (`/servers/<server>/AGENT_KEY`), or none when it is shown. */
+	savedIn: z.string().nullable(),
 });
 export type EnrolledAgent = z.infer<typeof enrolledAgentSchema>;
 
 /** Revoking a server's agent asks for the console PIN too; its key stops working at once. */
-export const revokeAgentSchema = enrolAgentSchema;
+export const revokeAgentSchema = z.object({
+	environment: agentNameSchema,
+	server: agentNameSchema,
+	pin: z.string().min(6).max(200),
+});
 
 /** One enrolled agent as Fleet reads it: when it last sent, and its latest frame (kept in memory). */
 export const agentSeenSchema = z.object({

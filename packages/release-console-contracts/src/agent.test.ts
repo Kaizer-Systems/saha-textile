@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	agentConsoleMessageSchema,
 	agentEnvelopeSchema,
 	agentFrameSchema,
 	agentHistoryQuerySchema,
@@ -86,5 +87,14 @@ describe('the server agent’s shapes (brief D1)', () => {
 				minutes: '5',
 			}).success,
 		).toBe(false);
+	});
+
+	it('reads what the console says on the agent’s WebSocket', () => {
+		expect(agentConsoleMessageSchema.parse({ ack: 4, everyMs: 2000 })).toEqual({ ack: 4, everyMs: 2000 });
+		expect(agentConsoleMessageSchema.parse({ refused: null, reason: 'Not a frame.' })).toMatchObject({
+			refused: null,
+		});
+		expect(agentConsoleMessageSchema.parse({ everyMs: 30_000 })).toEqual({ everyMs: 30_000 });
+		expect(agentConsoleMessageSchema.safeParse({ ack: -1 }).success).toBe(false);
 	});
 });

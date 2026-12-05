@@ -193,13 +193,16 @@ describe('the agents the console keeps', () => {
 	it('enrols with a fresh key, takes only frames signed by it, newer and on time, and answers the pace', () => {
 		const { privateKey, publicKey } = agents.enrol('staging', 'app-1', T0);
 		expect(publicKey.length).toBeGreaterThan(40);
-		expect(agents.accept(seal(frameAt(T0), privateKey), T0)).toEqual({ everyMs: 30_000 });
+		expect(agents.accept(seal(frameAt(T0), privateKey), T0)).toEqual({ seq: 0, everyMs: 30_000 });
 		// Asking for the agents (Fleet open) makes them send every 2 s for a while.
 		const seen = agents.view('staging', T0 + 1000);
 		expect(seen.everyMs).toBe(2000);
 		expect(seen.agents[0]).toMatchObject({ server: 'app-1', lastAt: frameAt(T0).at, silent: false });
 		expect(seen.agents[0]?.frame?.containers[0]?.name).toBe('api');
-		expect(agents.accept(seal(frameAt(T0 + 2000, { seq: 1 }), privateKey), T0 + 2000)).toEqual({ everyMs: 2000 });
+		expect(agents.accept(seal(frameAt(T0 + 2000, { seq: 1 }), privateKey), T0 + 2000)).toEqual({
+			seq: 1,
+			everyMs: 2000,
+		});
 		expect(agents.view('production', T0).agents).toEqual([]);
 		expect(agents.view(undefined, T0 + 60_000).agents).toHaveLength(1);
 		expect(agents.pace(T0 + 80_000)).toBe(30_000);
@@ -212,7 +215,10 @@ describe('the agents the console keeps', () => {
 		const forged = { ...seal(frameAt(T0 + 3000), privateKey), frame: JSON.stringify(frameAt(T0 + 3001)) };
 		expect(() => agents.accept(forged, T0 + 3000)).toThrow('Refused.');
 		expect(() => agents.accept(seal(frameAt(T0 + 2000), privateKey), T0 + 3000)).toThrow('not newer');
-		expect(() => agents.accept(seal(frameAt(T0 - 200_000), privateKey), T0 + 3000)).toThrow('clock is off');
+		// Up to 2 minutes ahead and 15 minutes behind (a buffer sent after an outage), never older than the last.
+		expect(() => agents.accept(seal(frameAt(T0 + 200_000), privateKey), T0 + 3000)).toThrow('clock is off');
+		expect(() => agents.accept(seal(frameAt(T0 - 16 * 60_000), privateKey), T0 + 3000)).toThrow('clock is off');
+		expect(() => agents.accept(seal(frameAt(T0 - 200_000), privateKey), T0 + 3000)).toThrow('not newer');
 		expect(() => agents.accept(seal({ ...frameAt(T0), at: 'whenever' }, privateKey), T0)).toThrow('clock is off');
 
 		// Enrolling again replaces the key: the old one stops working, the new one starts fresh.
@@ -307,11 +313,36 @@ describe('the agents the console keeps', () => {
 		vi.useFakeTimers();
 		const spy = vi.spyOn(agents, 'checkSilent');
 		agents.onModuleInit();
-		vi.advanceTimersByTime(30_000);
+		vi.advanceTimersByTime(5_000);
 		expect(spy).toHaveBeenCalledTimes(1);
 		agents.onModuleDestroy();
 		vi.useRealTimers();
 		new AgentRegistry(store).onModuleDestroy();
+	});
+
+	it('tells listeners of each frame taken and of every change of pace', () => {
+		const { privateKey } = agents.enrol('staging', 'app-1', T0);
+		const frames: string[] = [];
+		const paces: number[] = [];
+		const offFrame = agents.onFrame((e) => frames.push(e));
+		const offPace = agents.onPace((p) => paces.push(p));
+		agents.accept(seal(frameAt(T0), privateKey), T0);
+		expect(frames).toEqual(['staging']);
+		// A browser opens the stream: fast until the last one closes; a second close changes nothing.
+		const close = agents.watch(T0);
+		const other = agents.watch(T0);
+		expect(agents.pace(T0 + 60_000)).toBe(2000);
+		close();
+		close();
+		expect(agents.pace(T0 + 60_000)).toBe(2000);
+		other();
+		agents.view(undefined, T0 + 100_000);
+		agents.tick(T0 + 200_000);
+		expect(paces).toEqual([2000, 30_000, 2000, 30_000]);
+		offFrame();
+		offPace();
+		agents.accept(seal(frameAt(T0 + 1000), privateKey), T0 + 1000);
+		expect(frames).toEqual(['staging']);
 	});
 
 	it('lists the server rules as waiting until an agent is enrolled', () => {
@@ -324,51 +355,210 @@ describe('the agents the console keeps', () => {
 });
 
 describe('the agents’ routes', () => {
-	const make = () => {
+	const req = { headers: { 'x-console-session': 's' } };
+	const VIEW = { agents: [], everyMs: 30_000 };
+	const make = (over: { remote?: boolean; source?: 'infisical' | 'file' } = {}) => {
 		const agents = {
-			accept: vi.fn(() => ({ everyMs: 2000 })),
+			accept: vi.fn(() => ({ seq: 3, everyMs: 2000 })),
 			enrol: vi.fn(() => ({ publicKey: 'pub', privateKey: 'priv' })),
+			pin: vi.fn(),
 			revoke: vi.fn(),
-			view: vi.fn(() => ({ agents: [], everyMs: 30_000 })),
+			view: vi.fn(() => VIEW),
 			history: vi.fn(() => []),
 			containers: vi.fn(() => []),
+			watch: vi.fn(() => () => undefined),
+			onFrame: vi.fn(() => () => undefined),
 		};
 		const lock = { confirm: vi.fn() };
 		const store = { audit: vi.fn() };
-		return { c: new AgentsController(agents as never, lock as never, store as never), agents, lock, store };
+		const runner = { call: vi.fn(async () => ({ publicKey: 'made-on-the-mac', folder: '/servers/app-1' })) };
+		const repo = {
+			name: 'shop',
+			secrets: [{ id: 'sec-1', vendor: 'infisical' }],
+			environments: [
+				{
+					name: 'staging',
+					secretsId: over.source === 'file' ? null : 'sec-1',
+					secretsPath: 'Saha Textile Staging/staging',
+				},
+			],
+		};
+		const projects = { repository: vi.fn(() => ({ repo })) };
+		const remote = {
+			enabled: () => over.remote === true,
+			get: vi.fn(async (path: string) => (path === '/api/agents' ? VIEW : [])),
+		};
+		const c = new AgentsController(
+			agents as never,
+			lock as never,
+			store as never,
+			runner as never,
+			projects as never,
+			remote as never,
+		);
+		return { c, agents, lock, store, runner, projects, remote };
 	};
-	const req = { headers: { 'x-console-session': 's' } };
+	/** A stream's reply: what it wrote, and its close. */
+	const streamReply = () => {
+		const written: string[] = [];
+		let close: () => void = () => undefined;
+		const head = vi.fn();
+		const reply = {
+			hijack: vi.fn(),
+			raw: {
+				writeHead: head,
+				write: (t: string) => written.push(t),
+				on: (_e: string, cb: () => void) => (close = cb),
+			},
+		};
+		return { reply, written, head, close: () => close() };
+	};
 
-	it('takes frames, enrols and revokes with the PIN, and reads agents and history', () => {
-		const { c, agents, lock, store } = make();
-		expect(c.frames({ frame: '{}', sig: 'x' })).toEqual({ everyMs: 2000 });
-		expect(() => c.frames({ frame: 1 })).toThrow();
-		const body = { environment: 'staging', server: 'app-1', pin: '135790' };
-		expect(c.enrol(req, body)).toEqual({
+	it('streams the environment’s agents now and at each of its frames, with a beat, until closed', () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		let frame: (e: string) => void = () => undefined;
+		const unwatch = vi.fn();
+		const { c, agents } = make();
+		agents.view.mockReturnValue({ agents: [], everyMs: 2000 });
+		agents.watch.mockReturnValue(unwatch);
+		agents.onFrame.mockImplementation(((cb: (e: string) => void) => {
+			frame = cb;
+			return () => undefined;
+		}) as never);
+		const s = streamReply();
+		c.stream({ headers: { origin: 'http://localhost:4400' } }, 'staging', s.reply as never);
+		expect(s.reply.hijack).toHaveBeenCalled();
+		expect(s.head.mock.calls[0]?.[1]).toMatchObject({
+			'content-type': 'text/event-stream; charset=utf-8',
+			'access-control-allow-origin': 'http://localhost:4400',
+		});
+		frame('staging');
+		frame('production');
+		vi.advanceTimersByTime(25_000);
+		expect(s.written).toEqual([
+			'event: agents\ndata: {"agents":[],"everyMs":2000}\n\n',
+			'event: agents\ndata: {"agents":[],"everyMs":2000}\n\n',
+			': beat\n\n',
+		]);
+		s.close();
+		expect(unwatch).toHaveBeenCalled();
+		vi.advanceTimersByTime(25_000);
+		expect(s.written).toHaveLength(3);
+		// Every environment, from a page the console does not serve: no CORS header for it.
+		const all = streamReply();
+		c.stream({ headers: { origin: 'https://elsewhere.example' } }, undefined, all.reply as never);
+		frame('production');
+		expect(all.written).toHaveLength(2);
+		expect(all.head.mock.calls[0]?.[1]).not.toHaveProperty('access-control-allow-origin');
+		expect(() => c.stream({ headers: {} }, 'Bad Name', streamReply().reply as never)).toThrow();
+		vi.useRealTimers();
+	});
+
+	it('streams Fleet read from the console on its server every 2 s, and says when it did not answer', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		const { c, remote } = make({ remote: true });
+		const s = streamReply();
+		c.stream({ headers: {} }, 'staging', s.reply as never);
+		await vi.waitFor(() => expect(s.written).toHaveLength(1));
+		remote.get.mockRejectedValueOnce(new Error('down'));
+		vi.advanceTimersByTime(2_000);
+		await vi.waitFor(() => expect(s.written.at(-1)).toBe(': the server console did not answer\n\n'));
+		s.close();
+		vi.advanceTimersByTime(30_000);
+		expect(s.written).toHaveLength(2);
+		vi.useRealTimers();
+	});
+
+	it('links an agent with its key saved in Infisical, or shown once, and revokes it, each with the PIN', async () => {
+		const { c, agents, lock, store, runner } = make();
+		const body = { environment: 'staging', server: 'app-1', pin: '135790', projectId: 'p1', repositoryId: 'shop' };
+		expect(await c.enrol(req, body)).toEqual({
+			environment: 'staging',
+			server: 'app-1',
+			publicKey: 'made-on-the-mac',
+			privateKey: null,
+			savedIn: '/servers/app-1/AGENT_KEY',
+		});
+		expect(runner.call).toHaveBeenCalledWith(
+			'POST',
+			'/agent-key',
+			{ place: expect.anything(), server: 'app-1' },
+			190_000,
+		);
+		expect(agents.pin).toHaveBeenCalledWith('staging', 'app-1', 'made-on-the-mac');
+		expect(lock.confirm).toHaveBeenCalledWith('s', '135790', 'link a server agent');
+		expect(await c.enrol(req, { ...body, keyTo: 'show' })).toEqual({
 			environment: 'staging',
 			server: 'app-1',
 			publicKey: 'pub',
 			privateKey: 'priv',
+			savedIn: null,
 		});
-		expect(lock.confirm).toHaveBeenCalledWith('s', '135790', 'enrol a server agent');
-		expect(() => c.enrol(req, { ...body, server: '../etc' })).toThrow();
+		await expect(c.enrol(req, { ...body, projectId: undefined })).rejects.toThrow(
+			'Name the project and repository',
+		);
+		await expect(c.enrol(req, { ...body, server: '../etc' })).rejects.toThrow();
 		expect(c.revoke(req, body)).toEqual({ revoked: true });
-		expect(store.audit.mock.calls.map((call) => call[1])).toEqual(['agent-enrolled', 'agent-revoked']);
-		c.view();
-		c.view('staging');
+		expect(store.audit.mock.calls.map((call) => [call[1], call[2]])).toEqual([
+			['agent-enrolled', 'staging/app-1 · key saved in Infisical /servers/app-1/AGENT_KEY'],
+			['agent-enrolled', 'staging/app-1 · key shown once'],
+			['agent-revoked', 'staging/app-1'],
+		]);
+		const file = make({ source: 'file' });
+		await expect(file.c.enrol(req, body)).rejects.toThrow('can only be shown once');
+	});
+
+	it('reads agents and history here, or from the console on its server, which also links and revokes them', async () => {
+		const { c, agents } = make();
+		expect(c.frames({ frame: '{}', sig: 'x' })).toEqual({ everyMs: 2000 });
+		expect(() => c.frames({ frame: 1 })).toThrow();
+		await c.view();
+		await c.view('staging');
 		expect(agents.view.mock.calls).toEqual([[undefined], ['staging']]);
-		expect(() => c.view('Bad Name')).toThrow();
-		c.history({ environment: 'staging', server: 'app-1', names: 'cpu,mem_used', minutes: '60' });
-		c.history({ environment: 'staging', server: 'app-1', container: 'api', names: 'cpu', minutes: '5' });
+		await expect(c.view('Bad Name')).rejects.toThrow();
+		await c.history({ environment: 'staging', server: 'app-1', names: 'cpu,mem_used', minutes: '60' });
+		await c.history({ environment: 'staging', server: 'app-1', container: 'api', names: 'cpu', minutes: '5' });
 		expect(agents.history.mock.calls).toEqual([
 			['staging', 'app-1', undefined, ['cpu', 'mem_used'], 60],
 			['staging', 'app-1', 'api', ['cpu'], 5],
 		]);
-		expect(() => c.history({ environment: 'staging', server: 'app-1', names: 'a;b', minutes: '5' })).toThrow();
-		c.containersHistory({ environment: 'staging', server: 'app-1', names: 'cpu,mem', minutes: '60', points: '60' });
+		await expect(
+			c.history({ environment: 'staging', server: 'app-1', names: 'a;b', minutes: '5' }),
+		).rejects.toThrow();
+		await c.containersHistory({
+			environment: 'staging',
+			server: 'app-1',
+			names: 'cpu,mem',
+			minutes: '60',
+			points: '60',
+		});
 		expect(agents.containers).toHaveBeenCalledWith('staging', 'app-1', ['cpu', 'mem'], 60, 60);
-		expect(() =>
+		await expect(
 			c.containersHistory({ environment: 'staging', server: 'app-1', names: 'cpu', minutes: '60', points: '1' }),
-		).toThrow();
+		).rejects.toThrow();
+		const far = make({ remote: true });
+		expect(await far.c.view('staging')).toEqual(VIEW);
+		expect(await far.c.view()).toEqual(VIEW);
+		await far.c.history({ environment: 'staging', server: 'app-1', names: 'cpu', minutes: '5' });
+		await far.c.containersHistory({
+			environment: 'staging',
+			server: 'app-1',
+			names: 'cpu',
+			minutes: '5',
+			points: '9',
+		});
+		expect(far.remote.get.mock.calls).toEqual([
+			['/api/agents', { environment: 'staging' }],
+			['/api/agents', {}],
+			['/api/agents/history', { environment: 'staging', server: 'app-1', names: 'cpu', minutes: '5' }],
+			[
+				'/api/agents/history/containers',
+				{ environment: 'staging', server: 'app-1', names: 'cpu', minutes: '5', points: '9' },
+			],
+		]);
+		const body = { environment: 'staging', server: 'app-1', pin: '135790' };
+		await expect(far.c.enrol(req, body)).rejects.toThrow('linked in the console on its own server');
+		expect(() => far.c.revoke(req, body)).toThrow('revoked in the console on its own server');
+		expect(far.agents.view).not.toHaveBeenCalled();
 	});
 });

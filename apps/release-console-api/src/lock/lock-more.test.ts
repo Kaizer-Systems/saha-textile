@@ -8,6 +8,7 @@ import { LockService, MAX_TRIES } from './lock.service.js';
 import { SessionGuard, sessionOf } from './session.guard.js';
 import { ConsoleStore } from '../store/console-store.js';
 
+import type { AccessCheck } from '../server-mode/access-check.js';
 import type { ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
 
@@ -55,8 +56,9 @@ describe('the session guard', () => {
 	it('lets open routes and unlocked sessions through, and refuses the rest', () => {
 		const lock = { valid: vi.fn((s?: string) => s === 'good') } as unknown as LockService;
 		const reflector = (open: boolean) => ({ getAllAndOverride: () => open }) as unknown as Reflector;
-		expect(new SessionGuard(reflector(true), lock).canActivate(context({}))).toBe(true);
-		const guard = new SessionGuard(reflector(false), lock);
+		const access = { isReader: vi.fn(() => false) } as unknown as AccessCheck;
+		expect(new SessionGuard(reflector(true), lock, access).canActivate(context({}))).toBe(true);
+		const guard = new SessionGuard(reflector(false), lock, access);
 		expect(guard.canActivate(context({ 'x-console-session': ['good', 'other'] }))).toBe(true);
 		expect(() => guard.canActivate(context({ 'x-console-session': 'bad' }))).toThrow('The console is locked.');
 		expect(sessionOf({ headers: {} })).toBeUndefined();

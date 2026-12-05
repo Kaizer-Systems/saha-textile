@@ -328,6 +328,35 @@ export function saveSecrets(body) {
 }
 
 /**
+ * Links a server's agent (agent linking brief E1 A): agent-key.mjs, in its own process, makes the key pair, writes
+ * the private half into Infisical /servers/<server>/AGENT_KEY and prints the public half only.
+ * @param {{ place: unknown, server: unknown }} body
+ */
+export function linkAgent(body, run = spawn) {
+	return new Promise((resolve, reject) => {
+		const child = run(process.execPath, [join(ROOT, 'scripts/release-console/agent-key.mjs')], {
+			cwd: ROOT,
+			stdio: ['pipe', 'pipe', 'ignore'],
+		});
+		let out = '';
+		const timer = setTimeout(() => child.kill('SIGTERM'), 180_000);
+		child.stdout.setEncoding('utf8');
+		child.stdout.on('data', (chunk) => (out += chunk));
+		child.on('close', () => {
+			clearTimeout(timer);
+			try {
+				const answer = JSON.parse(out);
+				if (answer.error) reject(Object.assign(new Error(answer.error), { status: 422 }));
+				else resolve(answer);
+			} catch {
+				reject(Object.assign(new Error('Infisical could not be written.'), { status: 502 }));
+			}
+		});
+		child.stdin.end(JSON.stringify(body));
+	});
+}
+
+/**
  * The deploy identity id of the tier an Infisical place belongs to, from the name list (not a
  * secret; the Infisical chat, 23 Nov). The create job sets it as INFISICAL_IDENTITY_ID (Release Path
  * brief C5); a tier without one answers null.
@@ -884,6 +913,22 @@ export function createRunner(token) {
 					return send(200, await saveSecrets({ place, changes: body.changes }));
 				} finally {
 					forget(placeKey(place));
+				}
+			}
+			// Agent linking brief (E1 A): a server's key made here, its private half straight into Infisical.
+			if (req.method === 'POST' && path === '/agent-key') {
+				let raw = '';
+				for await (const chunk of req) {
+					raw += chunk;
+					if (raw.length > 8 * 1024) return send(413, { message: 'Too long.' });
+				}
+				const body = raw ? JSON.parse(raw) : {};
+				const place = placeFrom(body.place);
+				if (!place) return send(400, { message: 'That is not a place in Infisical.' });
+				try {
+					return send(200, await linkAgent({ place, server: body.server }));
+				} catch (err) {
+					return send(err.status ?? 500, { message: err.message });
 				}
 			}
 			// Release Path brief, Part 3: new values made on this Mac and written into Infisical (names only back).

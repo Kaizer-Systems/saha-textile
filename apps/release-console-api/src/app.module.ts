@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 
 import { AgentRegistry } from './agents/agent-registry.js';
+import { AgentSockets } from './agents/agent-sockets.js';
 import { AgentsController } from './agents/agents.controller.js';
 import { AppFilesController } from './app-files/app-files.controller.js';
 import { CoverageController } from './code-coverage/coverage.controller.js';
@@ -37,6 +38,11 @@ import { CodeService } from './code/code.service.js';
 import { PullsController } from './pulls/pulls.controller.js';
 import { PullsService } from './pulls/pulls.service.js';
 import { RepoCopy } from './pulls/repo-copy.js';
+import { AccessCheck } from './server-mode/access-check.js';
+import { ConsoleModeController } from './server-mode/console-mode.controller.js';
+import { FleetRemote } from './server-mode/fleet-remote.js';
+import { InfisicalIdentity } from './server-mode/infisical-identity.js';
+import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 
 @Module({
 	controllers: [
@@ -60,6 +66,7 @@ import { RepoCopy } from './pulls/repo-copy.js';
 		LocalController,
 		AgentsController,
 		AppFilesController,
+		ConsoleModeController,
 	],
 	providers: [
 		CoverageService,
@@ -73,12 +80,18 @@ import { RepoCopy } from './pulls/repo-copy.js';
 		CodeService,
 		// The console API's own copies of repositories, in its data folder (pull request page, Q2).
 		{ provide: RepoCopy, useFactory: () => new RepoCopy() },
+		// The server-only settings (Servers Anywhere brief, C1), checked once at start; none is set on the Mac.
+		{ provide: ServerSettings, useFactory: () => readServerEnv(process.env) },
+		AccessCheck,
+		InfisicalIdentity,
+		FleetRemote,
 		AttentionService,
 		KeySourceService,
 		RunnerClient,
 		StatsCollector,
 		LocalAlerts,
 		AgentRegistry,
+		AgentSockets,
 		RequestLog,
 		DropletJobs,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },

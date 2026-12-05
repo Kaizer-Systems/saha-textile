@@ -24,8 +24,12 @@ import type { Finding } from '../local/local-alerts.js';
 import { thinned } from '../local/stats-collector.js';
 import { ConsoleStore } from '../store/console-store.js';
 
-/** A frame may be this far off the console's clock. */
-const SKEW_MS = 120_000;
+/**
+ * A frame may be this far ahead of the console's clock, and this far behind it: the agent keeps what the
+ * console did not take (an outage, a restart) and sends it when it can, oldest first.
+ */
+const AHEAD_MS = 120_000;
+const BEHIND_MS = 15 * 60_000;
 /** Live frames kept in memory only (brief D1: "the last 10 minutes"). */
 const LIVE_MS = 10 * 60_000;
 /** Fleet counts as open while it asked for the agents within this long; then agents send every 2 s. */
@@ -76,12 +80,17 @@ const tierOf = (span: number) => (span <= TIERS[0].keepMs ? 30 : span <= TIERS[1
 export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	private readonly live = new Map<string, Live>();
 	private viewerAt = 0;
+	/** Browsers holding the live stream open (Fleet on screen). */
+	private watchers = 0;
+	private lastPace = SLOW_MS;
+	private readonly frameListeners = new Set<(environment: string) => void>();
+	private readonly paceListeners = new Set<(everyMs: number) => void>();
 	private timer: NodeJS.Timeout | null = null;
 
 	constructor(private readonly store: ConsoleStore) {}
 
 	onModuleInit(): void {
-		this.timer = setInterval(() => this.checkSilent(Date.now()), SLOW_MS);
+		this.timer = setInterval(() => this.tick(Date.now()), 5_000);
 		this.timer.unref();
 	}
 
@@ -94,6 +103,15 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		const pair = generateKeyPairSync('ed25519');
 		const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
 		const privateKey = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+		this.pin(environment, server, publicKey, now);
+		return { publicKey, privateKey };
+	}
+
+	/**
+	 * Pins a server's public key made elsewhere (the Mac helper, which saved the private half in Infisical).
+	 * Pinning again replaces the old key, which stops working, and starts the server's frames afresh.
+	 */
+	pin(environment: string, server: string, publicKey: string, now = Date.now()): void {
 		this.store
 			.db()
 			.prepare(
@@ -103,7 +121,6 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 			)
 			.run(environment, server, publicKey, new Date(now).toISOString());
 		this.live.delete(keyOf(environment, server));
-		return { publicKey, privateKey };
 	}
 
 	/** Forgets a server's agent: its key stops working and its open alerts end. Its history stays until it ages out. */
@@ -117,8 +134,49 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		this.apply([], AGENT_RULES, keyOf(environment, server), now);
 	}
 
-	/** One signed frame from an agent: checked, kept and judged; the answer is how often to send now. */
-	accept(envelope: AgentEnvelope, now = Date.now()): AgentPace {
+	/** Every few seconds: silent agents, and the pace once nobody has looked for a while. */
+	tick(now: number): void {
+		this.checkSilent(now);
+		this.paceChanged(now);
+	}
+
+	/** Called with an environment each time a frame of one of its servers is taken. */
+	onFrame(listener: (environment: string) => void): () => void {
+		this.frameListeners.add(listener);
+		return () => this.frameListeners.delete(listener);
+	}
+
+	/** Called with the new pace whenever it changes (someone opened or closed Fleet). */
+	onPace(listener: (everyMs: number) => void): () => void {
+		this.paceListeners.add(listener);
+		return () => this.paceListeners.delete(listener);
+	}
+
+	/** A browser opened the live stream: agents send every 2 s until the last one closes. Returns the closer. */
+	watch(now = Date.now()): () => void {
+		this.watchers += 1;
+		this.paceChanged(now);
+		let open = true;
+		return () => {
+			if (!open) return;
+			open = false;
+			this.watchers -= 1;
+			this.paceChanged(Date.now());
+		};
+	}
+
+	private paceChanged(now: number): void {
+		const pace = this.pace(now);
+		if (pace === this.lastPace) return;
+		this.lastPace = pace;
+		for (const listener of this.paceListeners) listener(pace);
+	}
+
+	/**
+	 * One signed frame from an agent: checked, kept and judged. The answer is its number (the agent's
+	 * acknowledgement) and how often to send now.
+	 */
+	accept(envelope: AgentEnvelope, now = Date.now()): AgentPace & { seq: number } {
 		let raw: unknown;
 		try {
 			raw = JSON.parse(envelope.frame);
@@ -131,7 +189,8 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		const row = this.agent(frame.environment, frame.server);
 		if (!row || !signedBy(envelope, row.public_key)) throw new ForbiddenException('Refused.');
 		const at = Date.parse(frame.at);
-		if (!(Math.abs(now - at) <= SKEW_MS)) throw new ForbiddenException('Refused: the frame’s clock is off.');
+		if (!(at <= now + AHEAD_MS && at >= now - BEHIND_MS))
+			throw new ForbiddenException('Refused: the frame’s clock is off.');
 		if (row.last_at !== null && at <= Date.parse(row.last_at))
 			throw new ForbiddenException('Refused: not newer than the last frame.');
 		this.store
@@ -142,13 +201,16 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		const live = this.liveOf(key);
 		this.keep(key, live, frameRows(frame, live.frame), at);
 		live.frame = frame;
-		this.apply(frameFindings(frame, live.memory, now), AGENT_RULES, key, now);
-		return { everyMs: this.pace(now) };
+		// A frame kept through an outage is judged at its own time; its alerts are written now.
+		this.apply(frameFindings(frame, live.memory, at), AGENT_RULES, key, now);
+		for (const listener of this.frameListeners) listener(frame.environment);
+		return { seq: frame.seq, everyMs: this.pace(now) };
 	}
 
 	/** Every enrolled agent of an environment (or all), with its latest frame; asking keeps the agents fast. */
 	view(environment: string | undefined, now = Date.now()): AgentsView {
 		this.viewerAt = now;
+		this.paceChanged(now);
 		const rows = this.store
 			.db()
 			.prepare('SELECT * FROM agents ORDER BY environment, server')
@@ -251,7 +313,7 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 
 	/** How often agents send: every 2 s while someone has Fleet open, every 30 s otherwise. */
 	pace(now: number): number {
-		return now - this.viewerAt < VIEWER_MS ? FAST_MS : SLOW_MS;
+		return this.watchers > 0 || now - this.viewerAt < VIEWER_MS ? FAST_MS : SLOW_MS;
 	}
 
 	/** Raises "agent silent" for each agent that sent before and has been quiet for over 2 minutes. */

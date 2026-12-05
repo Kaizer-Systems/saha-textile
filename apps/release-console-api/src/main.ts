@@ -6,6 +6,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 
 import { AppModule } from './app.module.js';
 import { SESSION_HEADER } from './lock/session.guard.js';
+import { AccessCheck } from './server-mode/access-check.js';
 
 /**
  * The console's API. On the Mac it listens on 127.0.0.1 only; inside its Docker image it listens on
@@ -18,6 +19,8 @@ async function bootstrap(): Promise<void> {
 		AppModule,
 		new FastifyAdapter({ bodyLimit: 40 * 1024 * 1024 }),
 	);
+	// On its server, every request but the health check must carry a Cloudflare Access sign-in (off on the Mac).
+	app.get(AccessCheck).install(app.getHttpAdapter().getInstance());
 	app.enableCors({
 		origin: [process.env['CONSOLE_ORIGIN'] ?? 'http://localhost:4400'],
 		methods: ['GET', 'POST', 'PUT', 'DELETE'],

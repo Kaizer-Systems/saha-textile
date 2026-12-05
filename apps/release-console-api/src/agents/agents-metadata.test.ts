@@ -6,14 +6,21 @@ import { describe, expect, it, vi } from 'vitest';
  */
 vi.mock('./agent-registry.js', async (load) => ({ ...(await load<object>()), AgentRegistry: undefined }));
 vi.mock('../lock/lock.service.js', async (load) => ({ ...(await load<object>()), LockService: undefined }));
+vi.mock('../runner/runner-client.js', async (load) => ({ ...(await load<object>()), RunnerClient: undefined }));
+vi.mock('../projects/projects.service.js', async (load) => ({ ...(await load<object>()), ProjectsService: undefined }));
+vi.mock('../server-mode/fleet-remote.js', async (load) => ({ ...(await load<object>()), FleetRemote: undefined }));
 vi.mock('../store/console-store.js', async (load) => ({ ...(await load<object>()), ConsoleStore: undefined }));
+vi.mock('@nestjs/core', async (load) => ({ ...(await load<object>()), HttpAdapterHost: undefined }));
+vi.mock('../server-mode/access-check.js', async (load) => ({ ...(await load<object>()), AccessCheck: undefined }));
 
 describe('the agents’ metadata without what they are given', () => {
 	it('declares Object for each missing type', async () => {
 		const types = (target: object) => Reflect.getMetadata('design:paramtypes', target) as unknown[];
 		const { AgentsController } = await import('./agents.controller.js');
 		const { AgentRegistry } = await vi.importActual<typeof import('./agent-registry.js')>('./agent-registry.js');
-		expect(types(AgentsController)).toEqual([Object, Object, Object]);
+		expect(types(AgentsController)).toEqual([Object, Object, Object, Object, Object, Object]);
 		expect(types(AgentRegistry)).toEqual([Object]);
+		const { AgentSockets } = await import('./agent-sockets.js');
+		expect(types(AgentSockets)).toEqual([Object, Object, Object]);
 	});
 });

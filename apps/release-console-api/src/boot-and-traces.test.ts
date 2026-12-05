@@ -8,14 +8,22 @@ import { HelperError, RunnerClient } from './runner/runner-client.js';
 import type { ArgumentsHost } from '@nestjs/common';
 
 /** The Nest app main.ts starts, answered locally. */
-const nest = vi.hoisted(() => ({
-	app: {
-		enableCors: vi.fn(),
-		enableShutdownHooks: vi.fn(),
-		listen: vi.fn(async () => undefined),
-	},
-	logs: [] as string[],
-}));
+const nest = vi.hoisted(() => {
+	const server = { fastify: true };
+	const access = { install: vi.fn() };
+	return {
+		server,
+		access,
+		app: {
+			enableCors: vi.fn(),
+			enableShutdownHooks: vi.fn(),
+			listen: vi.fn(async () => undefined),
+			get: vi.fn((_type: unknown) => access),
+			getHttpAdapter: () => ({ getInstance: () => server }),
+		},
+		logs: [] as string[],
+	};
+});
 vi.mock('@nestjs/core', async (original) => ({
 	...(await original<typeof import('@nestjs/core')>()),
 	NestFactory: { create: vi.fn(async () => nest.app) },
@@ -222,6 +230,9 @@ describe('the console API’s start', () => {
 			expect.objectContaining({ origin: ['http://localhost:4400'] }),
 		);
 		expect(nest.logs.at(-1)).toBe('Release Console API on 127.0.0.1:4410');
+		// The Cloudflare Access check is offered the Fastify server before it starts (it stays off on the Mac).
+		expect(nest.app.get.mock.calls.at(-1)?.at(0)).toHaveProperty('name', 'AccessCheck');
+		expect(nest.access.install).toHaveBeenCalledWith(nest.server);
 		vi.stubEnv('CONSOLE_ORIGIN', 'http://console.example.test');
 		vi.stubEnv('CONSOLE_API_PORT', '4999');
 		vi.stubEnv('CONSOLE_HOST', '0.0.0.0');

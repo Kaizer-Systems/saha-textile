@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import criticalCss, {
 	WARM_GAP_MS,
+	WARM_HEADER,
 	WARM_HOME_LIMIT_MS,
 	WARM_RETRY_MS,
 	WARM_START_MS,
@@ -49,6 +50,7 @@ vi.mock('node:worker_threads', () => ({
 	},
 }));
 vi.mock('h3', () => ({
+	getRequestHeader: (event: { request?: Record<string, string> }, name: string) => event.request?.[name],
 	getRequestURL: (event: { path: string }) => new URL(event.path, 'https://shop.test'),
 	getResponseStatus: (event: { status: number }) => event.status,
 	setResponseHeader: (event: { headers: Record<string, string> }, name: string, value: string) => {
@@ -114,9 +116,11 @@ afterEach(() => {
 /** A copy of the shop opening its own pages: each page goes through the plugin's hook, as Nitro's local request does. */
 const shop = (sitemaps: Array<{ status: number; body: string } | 'down'>, pages: Record<string, number> = {}) => {
 	const opened: Array<{ path: string; cookie?: string }> = [];
+	const sent: Array<Record<string, string> | undefined> = [];
 	let hook: Hook | null = null;
 	const localFetch: LocalFetch = async (path, init) => {
 		opened.push({ path, cookie: init?.headers?.['cookie'] });
+		sent.push(init?.headers);
 		if (path === '/sitemap.xml') {
 			const next = sitemaps.shift() ?? { status: 503, body: '' };
 			if (next === 'down') throw new Error('refused');
@@ -124,11 +128,14 @@ const shop = (sitemaps: Array<{ status: number; body: string } | 'down'>, pages:
 		}
 		const status = pages[path] ?? 200;
 		// A dark page links one more stylesheet, so its answer has a key of its own.
-		if (status === 200) visit(hook as Hook, init?.headers?.['cookie'] ? `${path}dark` : path);
+		if (status === 200)
+			visit(hook as Hook, init?.headers?.['cookie'] ? `${path}dark` : path, undefined, {
+				request: init?.headers,
+			});
 		return { status, text: async () => '<!doctype html> s1' };
 	};
 	hook = boot(localFetch);
-	return { opened, hook: () => hook as Hook };
+	return { opened, sent, hook: () => hook as Hook };
 };
 
 describe('critical CSS plugin', () => {
@@ -324,6 +331,75 @@ describe('critical CSS plugin', () => {
 		// A new worker starts with a new visit; nothing from before is posted to it.
 		visit(hook, '/q', '<!doctype html> s1');
 		expect(fake.workers[1]?.posted).toEqual([{ key: 'key:/q', html: 'doc:s1' }]);
+	});
+
+	it('marks its own warm-up requests, so a visitor’s page goes first', async () => {
+		vi.useFakeTimers();
+		const { sent } = shop([{ status: 200, body: '<loc>x</loc>' }]);
+		await vi.advanceTimersByTimeAsync(WARM_START_MS + WARM_GAP_MS * 2);
+		expect(sent).toEqual([
+			{ [WARM_HEADER]: '1' },
+			{ [WARM_HEADER]: '1' },
+			{ cookie: 'st_theme=dark', [WARM_HEADER]: '1' },
+		]);
+	});
+
+	it('hands the worker one run at a time, a visitor’s before the warm-up’s', () => {
+		const hook = boot() as Hook;
+		const warm = { request: { [WARM_HEADER]: '1' } };
+		visit(hook, '/w1', '<!doctype html> s1', warm);
+		visit(hook, '/w2', '<!doctype html> s1', warm);
+		expect(visit(hook, '/v', '<!doctype html> s1').header).toBe('pending');
+		const worker = fake.workers[0];
+		expect(worker?.posted).toEqual([{ key: 'key:/w1', html: 'doc:s1' }]);
+		answer({ key: 'key:/w1', html: 'css-w1' });
+		expect(worker?.posted.at(-1)).toEqual({ key: 'key:/v', html: 'doc:s1' });
+		answer({ key: 'key:/v', html: 'css-v' });
+		expect(worker?.posted.at(-1)).toEqual({ key: 'key:/w2', html: 'doc:s1' });
+		answer({ key: 'key:/w2', html: 'css-w2' });
+		expect(worker?.posted).toHaveLength(3);
+		expect(visit(hook, '/v').header).toBe('inlined');
+	});
+
+	it('moves a planned warm-up run ahead when a visitor asks for a page it holds', () => {
+		const hook = boot() as Hook;
+		const warm = { request: { [WARM_HEADER]: '1' } };
+		visit(hook, '/w1', '<!doctype html> s1', warm);
+		visit(hook, '/w2', '<!doctype html> s1', warm);
+		visit(hook, '/w3', '<!doctype html> s1', warm);
+		// A visitor's Home, already planned by the warm-up: it moves ahead, and a second visit keeps it there.
+		expect(visit(hook, '/w3').header).toBe('pending');
+		visit(hook, '/w3');
+		answer({ key: 'key:/w1', html: 'css-w1' });
+		expect(fake.workers[0]?.posted.map((run) => (run as { key: string }).key)).toEqual(['key:/w1', 'key:/w3']);
+	});
+
+	it('gives the next run of waiting pages a visitor’s place when a visitor waits for one of them', () => {
+		fake.max = 3;
+		const hook = boot() as Hook;
+		const warm = { request: { [WARM_HEADER]: '1' } };
+		visit(hook, '/p', '<!doctype html> s1', warm);
+		visit(hook, '/q', '<!doctype html> s1', warm);
+		// While /p runs: a warm-up page with something new waits; a visitor's page that it holds marks the wait as a
+		// visitor's, and a visitor's page with more joins it.
+		visit(hook, '/p', '<!doctype html> s2', warm);
+		visit(hook, '/p', '<!doctype html> s2');
+		visit(hook, '/p', '<!doctype html> s3');
+		answer({ key: 'key:/p', html: 'css-one' });
+		// The waiting pages' run goes before the warm-up's /q, planned earlier.
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s1+s2+s3' });
+	});
+
+	it('keeps a run of waiting warm-up pages behind what was planned before it', () => {
+		const hook = boot() as Hook;
+		const warm = { request: { [WARM_HEADER]: '1' } };
+		visit(hook, '/p', '<!doctype html> s1', warm);
+		visit(hook, '/q', '<!doctype html> s1', warm);
+		visit(hook, '/p', '<!doctype html> s2', warm);
+		answer({ key: 'key:/p', html: 'css-one' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/q', html: 'doc:s1' });
+		answer({ key: 'key:/q', html: 'css-q' });
+		expect(fake.workers[0]?.posted.at(-1)).toEqual({ key: 'key:/p', html: 'doc:s1+s2' });
 	});
 
 	it('starts a fresh worker after one fails, forgetting the work in flight', () => {

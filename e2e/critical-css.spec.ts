@@ -1,5 +1,24 @@
+import type { APIRequestContext } from '@playwright/test';
+
 import { readsHome } from './home-lock';
 import { expect, test } from './support';
+
+/**
+ * Home's HTML once its critical CSS is inlined, or '' after three minutes; it answers as soon as Home is inlined. Right
+ * after a start the shop warms its own pages (Home, categories, sarees): a visitor's page goes to the worker first but
+ * may wait for the run already in progress. While the browser tests load the machine, one Home run took 28 s and the
+ * next 44 s, and Home was inlined 85 s after the first visit (5 Dec 2026), so the old 30 s fell short in CI.
+ */
+async function inlinedHome(request: APIRequestContext, path: string): Promise<{ state: string; html: string }> {
+	let state = '';
+	for (let tries = 0; tries < 180; tries++) {
+		const answer = await request.get(path);
+		state = answer.headers()['x-st-critical'] ?? '';
+		if (state === 'inlined') return { state, html: await answer.text() };
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+	return { state, html: '' };
+}
 
 /**
  * Critical CSS (speed baseline, option A): Home's first visit after a start is sent as drawn while the server works
@@ -14,13 +33,8 @@ test.describe('critical CSS on Home', () => {
 		page,
 		request,
 	}) => {
-		let state = '';
-		for (let tries = 0; tries < 30 && state !== 'inlined'; tries++) {
-			const answer = await request.get('/en/');
-			state = answer.headers()['x-st-critical'] ?? '';
-			if (state !== 'inlined') await new Promise((resolve) => setTimeout(resolve, 1000));
-		}
-		expect(state).toBe('inlined');
+		test.setTimeout(240_000);
+		expect((await inlinedHome(request, '/en/')).state).toBe('inlined');
 
 		await page.goto('/en/');
 		await expect(page.locator('style[data-st-critical]')).toHaveCount(1);
@@ -60,15 +74,8 @@ test.describe('critical CSS on Home', () => {
 	});
 
 	test('in বাংলা too, the critical CSS starts no font download of its own', async ({ request }) => {
-		let html = '';
-		for (let tries = 0; tries < 30; tries++) {
-			const answer = await request.get('/bn/');
-			if (answer.headers()['x-st-critical'] === 'inlined') {
-				html = await answer.text();
-				break;
-			}
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-		}
+		test.setTimeout(240_000);
+		const { html } = await inlinedHome(request, '/bn/');
 		const critical = /<style data-st-critical>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? '';
 		expect(critical).toContain('Public Sans Fallback');
 		// বাংলা pages preload their Bengali text font (17 Nov), so the critical CSS keeps its face; every font file it

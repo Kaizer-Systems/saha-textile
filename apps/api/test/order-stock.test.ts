@@ -77,6 +77,22 @@ describe('an order’s pieces in stock (DEC-STOCK-RESERVE, K7)', () => {
 		expect(costs.get('a')).toBe(500);
 	});
 
+	it('marks only a shop checkout’s unpaid hold ending, so it never starts Back in stock (owner, 2026-12-05)', async () => {
+		const { helper, moves } = stock();
+		const waiting = { ...order, status: 'awaiting_payment' as const, holdUntil: '2026-12-05T10:15:00.000Z' };
+		await helper.release(waiting, order.lines, null, {} as never, 'now');
+		// The same release without a hold time (an admin order waiting for payment) or once paid is a real return.
+		await helper.release({ ...waiting, holdUntil: null }, order.lines, 'adm', {} as never, 'now');
+		await helper.release({ ...waiting, status: 'processing' as const }, order.lines, 'adm', {} as never, 'now');
+		await helper.reserve(waiting, order.lines.slice(0, 1), null, {} as never, 'now');
+		expect(moves.map((row) => [row.source, row.checkoutHoldEnded])).toEqual([
+			['reservation_released', true],
+			['reservation_released', false],
+			['reservation_released', false],
+			['reservation', false],
+		]);
+	});
+
 	it('holds a set piece by piece, never the set’s own line (bundle builder brief E08)', async () => {
 		const { helper, moves } = stock();
 		const set = Order.parse({

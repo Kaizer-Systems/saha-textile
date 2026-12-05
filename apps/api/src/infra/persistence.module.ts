@@ -165,9 +165,12 @@ import type {
 	MessageOutboxRepository,
 	NotificationSettingsRepository,
 	NotificationTemplateRepository,
+	ProductRepository,
+	ProductVariantRepository,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { BackInStockMovement } from './back-in-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
@@ -626,11 +629,20 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PAYMENT_VOUCHER_REPOSITORY, useClass: MongoPaymentVoucherRepository },
 		{ provide: MONEY_LANDING_REPOSITORY, useClass: MongoMoneyLandingRepository },
 		{
-			// Every stock move records its location (accounts brief F4).
+			// Every stock move records its location (accounts brief F4), and starts Back in stock when it makes a
+			// sold-out product buyable again (owner, 2026-12-05).
 			provide: STOCK_MOVEMENT,
-			useFactory: (locations: LocationRepository) =>
-				new LocationStockMovement(new MongoStockMovement(), locations),
-			inject: [LOCATION_REPOSITORY],
+			useFactory: (
+				locations: LocationRepository,
+				products: ProductRepository,
+				variants: ProductVariantRepository,
+			) =>
+				new BackInStockMovement(
+					new LocationStockMovement(new MongoStockMovement(), locations),
+					products,
+					variants,
+				),
+			inject: [LOCATION_REPOSITORY, PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY],
 		},
 		{ provide: STOCK_READ_REPOSITORY, useClass: MongoStockReadRepository },
 		{ provide: INVENTORY_COST_LAYER_REPOSITORY, useClass: MongoInventoryCostLayerRepository },

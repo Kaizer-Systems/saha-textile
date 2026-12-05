@@ -285,6 +285,11 @@ export interface StockMovementPort {
 			at: string;
 			/** Where the pieces move (accounts brief F4); the API fills the default stock location when omitted. */
 			locationId?: string | null;
+			/**
+			 * The move lets go of an unpaid checkout's hold (OD1). Those pieces never left the shop, so it never
+			 * starts a product's Back in stock badge (owner, 2026-12-05).
+			 */
+			checkoutHoldEnded?: boolean;
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;

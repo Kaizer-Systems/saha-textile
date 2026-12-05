@@ -3186,3 +3186,24 @@ Asked after the Bengali check of the extra-day arrears popup: rule BN-3 (2026-11
 - **Every date in the admin** follows the language switch: in বাংলা its month and weekday words are Bengali; digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" → "রবি, 15 নভেঃ 2026"). English is unchanged.
 - **The words** are the browser's own Bengali ones (জুলাই, আগস্ট, সেপ্টেঃ), matching the month names payroll and accounts already showed; Angular's shorter forms (জুল, আগ, সেপ) are not used.
 - **How:** `dateWords()` and the admin's `date` pipe in `apps/admin/src/app/core/i18n`; see the portal's Languages page.
+
+## Owner decision (2026-12-05) — Back in stock on every stock move, except an unpaid checkout hold
+
+Asked whether a stock count that brings a sold-out product back should show Back in stock, the owner first asked which rule is accurate by business and by logic. They then took the recommendation, word for word: **"Yes, build that"**.
+
+- **It starts on any move** that makes a sold-out product buyable again:
+    - a purchase entry
+    - a customer return put back on the shelf
+    - a count or adjustment that adds pieces
+    - held pieces released
+    - an order's or a transfer's kept pieces let go
+    - stock arriving by transfer
+- **Why:** the shopper saw Sold out and can buy again, whatever the reason. The Notify Me email already goes out on all
+  of these.
+- **It never starts for:**
+    - an unpaid checkout's 15-minute hold ending: the pieces never left the shop, and the badge would flicker with abandoned carts;
+    - opening stock;
+    - a product's first stock;
+    - a made-to-order product.
+- **Badges:** "Only N left" still wins over Back in stock.
+- **How:** `BackInStockMovement` wraps every stock move (`apps/api/src/infra/back-in-stock-movement.ts`). The checkout hold is a release on an order still waiting for payment that has a hold time (`checkoutHoldEnded`). The purchase entry's own back-in-stock step stays until the end-of-project clean-up (PS8).

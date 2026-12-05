@@ -3,6 +3,7 @@ import 'reflect-metadata';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
+import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { LocationStockMovement } from '../src/infra/location-stock-movement';
 import { buildMailboxTokenStore } from '../src/infra/mail-adapters-factory';
 import { PersistenceModule } from '../src/infra/persistence.module';
@@ -55,7 +56,10 @@ describe('persistence providers: the last factories', () => {
 
 	it('keeps the language list, every stock move’s location, and the two Redis queues', () => {
 		expect(factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] })).toBeInstanceOf(LanguageStore);
-		expect(factoryFor(STOCK_MOVEMENT)({ list: async () => [] })).toBeInstanceOf(LocationStockMovement);
+		// Every stock move records its location, then may start Back in stock (owner, 2026-12-05).
+		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});
+		expect(moves).toBeInstanceOf(BackInStockMovement);
+		expect((moves as { inner: unknown }).inner).toBeInstanceOf(LocationStockMovement);
 		expect(factoryFor(DOCUMENT_RENDERER)({ redis, documents: { renderTimeoutMs: 30_000 } })).toBeDefined();
 		expect(factoryFor(QUEUE_STATS)({ redis })).toBeDefined();
 	});

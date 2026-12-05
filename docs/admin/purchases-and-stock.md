@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-06'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -16,6 +16,7 @@ source_of_truth:
     - packages/core-domain/src/catalog/cart-line.ts
     - packages/adapters-db-mongo/src/repositories/purchasing.repository.ts
     - apps/api/src/purchasing
+    - apps/api/src/infra/back-in-stock-movement.ts
     - apps/api/src/catalog/catalog.service.ts
     - apps/api/src/catalog/taxonomy.service.ts
     - apps/api/src/cart/cart-lines.service.ts
@@ -125,13 +126,35 @@ stock together. Accounts › Reports › CARO 3(ii)(a) filters and exports by lo
 (`?locationId=`). The year-end check "stock counted this year" passes when every location that holds stock has a
 posted count this year, or a count of every location was posted.
 
+## Back in stock
+
+A product that showed Sold out starts its 14-day Back in stock badge the moment a stock move makes it buyable again, whatever the move:
+
+- a purchase entry
+- a customer return put back on the shelf
+- a count or adjustment that adds pieces
+- held pieces released
+- an order's or a transfer's kept pieces let go
+- stock arriving by transfer
+
+"Sold out" and "buyable" use the shop's own figure: the free pieces (on hand less held and kept for orders) of the product's live variants.
+
+Two moves never start it, because the pieces never left the shop:
+
+- opening stock
+- an unpaid checkout's hold ending: a release on an order still waiting for payment that has a hold time, flagged `checkoutHoldEnded`
+
+It also never starts for a product's first stock (no units received before) or for a made-to-order product.
+
+`BackInStockMovement` wraps every stock move, so no route can miss it. It reads the product's variants before the move and outside its transaction, so a count that lowers one colour and raises another is judged on where the product started. It writes the date inside the move's transaction, so a move that rolls back leaves no badge. The Notify Me email is separate: it goes out whenever a variant has free stock, whatever the move.
+
 ## Opening stock
 
 `/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`; empty means today) and Note. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date after today or SKU twice in the sheet, and returns the number the load would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
 
 The received date only places pieces in the ageing bands; the load enters the books on the posting day, so a received date may lie before the books-closed date.
 
-Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and a purchase entry starts Back in stock only for a product that has received units before. A load never sets the back-in-stock date, because it is a product's first stock.
+Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
 
 On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local` moves the demo catalogue's typed stock into opening-stock loads with a demo cost (55% of the selling price unless `--cost-pct` says otherwise). A second run changes nothing.
 

@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-06'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -91,15 +91,15 @@ A standalone blouse may use design as a variation axis, because the design ident
 
 A card shows at most one promotional badge and one stock fact.
 
-| Badge         | Qualifies when                                                                                 |
-| ------------- | ---------------------------------------------------------------------------------------------- |
-| Sale          | A variant sells below its MRP                                                                  |
-| Featured      | An operator marks the product                                                                  |
-| Bestseller    | The weekly job ranks it in the top 8 by all-time units                                         |
-| Trending      | The weekly job ranks it in the top 8 for the last 30 days, excluding bestsellers               |
-| New           | Published in the last 30 days                                                                  |
-| Low stock     | Sellable units are at or below the threshold, default 2, for a product that has been restocked |
-| Back in stock | Restocked in the last 14 days                                                                  |
+| Badge         | Qualifies when                                                                                                                                           |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sale          | A variant sells below its MRP                                                                                                                            |
+| Featured      | An operator marks the product                                                                                                                            |
+| Bestseller    | The weekly job ranks it in the top 8 by all-time units                                                                                                   |
+| Trending      | The weekly job ranks it in the top 8 for the last 30 days, excluding bestsellers                                                                         |
+| New           | Published in the last 30 days                                                                                                                            |
+| Low stock     | Sellable units are at or below the threshold, default 2, for a product that has been restocked                                                           |
+| Back in stock | Sold out, then buyable again in the last 14 days by any stock move except opening stock or an unpaid checkout hold ending; never a product's first stock |
 
 An operator can pin or hide a badge, but a pin only chooses among badges that already qualify.
 

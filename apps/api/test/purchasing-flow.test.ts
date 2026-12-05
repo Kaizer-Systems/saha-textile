@@ -61,6 +61,7 @@ import { PurchasingSupport } from '../src/purchasing/purchasing-support';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockApprovalsService } from '../src/purchasing/stock-approvals.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
+import { BackInStockMovement } from '../src/infra/back-in-stock-movement';
 import { StockWriter } from '../src/purchasing/stock-writer';
 import { StockService } from '../src/purchasing/stock.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -1159,6 +1160,91 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			await approvals.approve(request?.id ?? '', owner);
 			expect((await repos.read.items([ids.fabricVar])).get(ids.fabricVar)?.onHand).toBe(420);
 			expect((await counts.get(count.id, owner)).status).toBe('posted');
+		});
+	});
+
+	describe('back in stock on every stock move (owner, 2026-12-05)', () => {
+		it('starts the badge when a committed adjustment brings a sold-out product back, never on a rollback or a checkout hold', async () => {
+			const product = 'prd_it_back';
+			const variant = 'var_it_back';
+			await ProductModel.collection.insertOne({
+				_id: product as never,
+				type: 'simple',
+				sku: 'ST-BCK-0001',
+				title: { en: 'Kantha Stitch Saree' },
+				slug: 'it-back',
+				status: 'live',
+				basePriceINR: 4_200,
+				categoryIds: [],
+				lifetimeUnitsReceived: 3,
+			});
+			await ProductVariantModel.collection.insertOne(variantDoc(variant, product, 'ST-BCK-0001', 4_200) as never);
+			const movement = new BackInStockMovement(repos.movement, repos.products, repos.variants);
+			const backWriter = new StockWriter(repos.read, movement, repos.layers, repos.holds, outbox);
+			const add = {
+				variantId: variant,
+				action: 'add' as const,
+				quantity: 2,
+				reasonCode: 'manual_recount_correction' as const,
+				holdReason: null,
+				holdId: null,
+				note: 'Found on the shelf',
+				referenceType: 'stock_adjustment' as const,
+				referenceId: 'adj_it_back',
+				referenceNumber: null,
+				actor: OWNER,
+				approver: null,
+				source: 'manual_adjustment' as const,
+			};
+			const backInStockAt = async () => (await repos.products.findById(product, 'admin'))?.backInStockAt ?? null;
+
+			// A change that rolls back leaves neither the pieces nor the badge.
+			await expect(
+				support.inTransaction(async (context) => {
+					await backWriter.apply(add, context);
+					throw new Error('stopped after the move');
+				}),
+			).rejects.toThrow('stopped after the move');
+			expect(await backInStockAt()).toBeNull();
+			expect((await repos.read.items([variant])).get(variant)?.onHand).toBe(0);
+
+			// An unpaid checkout's hold ending makes the piece free again, but it never left the shop.
+			await ProductVariantModel.updateOne(
+				{ _id: variant },
+				{ $set: { 'stock.quantity': 1, 'stock.reserved': 1 } },
+			).exec();
+			await support.inTransaction((context) =>
+				movement.move(
+					{
+						variantId: variant,
+						productId: product,
+						quantityDelta: 0,
+						heldDelta: 0,
+						reservedDelta: -1,
+						source: 'reservation_released',
+						reasonCode: null,
+						note: 'Order ST-2612-000001',
+						referenceType: 'order',
+						referenceId: 'ord_it_back',
+						referenceNumber: 'ST-2612-000001',
+						actorUserId: null,
+						approverUserId: null,
+						at: new Date().toISOString(),
+						checkoutHoldEnded: true,
+					},
+					context,
+				),
+			);
+			expect(await backInStockAt()).toBeNull();
+
+			// Sold out again, then two pieces found by an adjustment: the badge starts with the move.
+			await ProductVariantModel.updateOne({ _id: variant }, { $set: { 'stock.quantity': 0 } }).exec();
+			const before = Date.now();
+			await support.inTransaction((context) => backWriter.apply(add, context));
+			const started = await backInStockAt();
+			expect(started).not.toBeNull();
+			expect(Date.parse(started as string)).toBeGreaterThanOrEqual(before - 1_000);
+			expect((await repos.read.items([variant])).get(variant)?.onHand).toBe(2);
 		});
 	});
 

@@ -257,6 +257,10 @@ export class OrderStock {
 						at,
 						// Kept and sold at the order's ships-from location; not assigned → the default stock location.
 						locationId: order.shipsFromLocationId ?? null,
+						// Only a shop checkout sets a hold time: letting go of it while the order still waits for
+						// payment never starts Back in stock (owner, 2026-12-05).
+						checkoutHoldEnded:
+							kind === 'release' && order.status === 'awaiting_payment' && !!order.holdUntil,
 					},
 					context,
 				);

@@ -1,7 +1,51 @@
 /// <reference types="vitest" />
 
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 import angular from '@analogjs/vite-plugin-angular';
-import { defineConfig } from 'vite';
+import { type Plugin, build, defineConfig } from 'vite';
+
+/**
+ * Builds `src/service-worker/sw.ts` to `/sw.js` once the app is built: one plain script (a service worker cannot load
+ * modules everywhere), named by the build's fingerprint (the page names every built file, so it changes with them),
+ * which is the same 12 characters the console's API reports as its build. Builds only: development has no worker.
+ */
+function serviceWorker(): Plugin {
+	let root = '';
+	let outDir = '';
+	return {
+		name: 'release-console-service-worker',
+		apply: 'build',
+		configResolved(config) {
+			root = config.root;
+			outDir = resolve(config.root, config.build.outDir);
+		},
+		async closeBundle() {
+			const page = readFileSync(join(outDir, 'index.html'));
+			const fingerprint = createHash('sha256').update(page).digest('hex').slice(0, 12);
+			await build({
+				configFile: false,
+				root,
+				logLevel: 'warn',
+				publicDir: false,
+				define: { __RC_BUILD__: JSON.stringify(fingerprint) },
+				build: {
+					outDir,
+					emptyOutDir: false,
+					target: 'es2022',
+					lib: {
+						entry: resolve(root, 'src/service-worker/sw.ts'),
+						formats: ['iife'],
+						name: 'releaseConsoleWorker',
+						fileName: () => 'sw.js',
+					},
+				},
+			});
+		},
+	};
+}
 
 // The Release Console: a client-only Angular app on the owner's computer (no server rendering,
 // never deployed). Its local API listens on 127.0.0.1:4410.
@@ -12,7 +56,7 @@ export default defineConfig(() => ({
 	resolve: { mainFields: ['module'] },
 	// The shared contracts are compiled to CommonJS; pre-bundling turns them into ES modules in dev.
 	optimizeDeps: { include: ['@saha-textile/release-console-contracts'] },
-	plugins: [angular({ tsconfig: 'tsconfig.app.json' })],
+	plugins: [angular({ tsconfig: 'tsconfig.app.json' }), serviceWorker()],
 	test: {
 		globals: true,
 		environment: 'jsdom',

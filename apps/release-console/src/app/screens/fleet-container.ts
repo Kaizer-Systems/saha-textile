@@ -30,7 +30,7 @@ export function mounts(list: string[]): string {
 const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'block_write_rate'];
 
 /**
- * Fleet › a container (Servers Anywhere brief D2.4; phone P5) on this computer: four big live figures
+ * Fleet › a container (Servers Anywhere brief D2.4; phone P5; tablet D3b's detail) on this computer: four big live figures
  * with the memory limit drawn in red, the processes inside, health checks and its life, facts with
  * setting names only (values never leave the Mac helper), and its log's tail. Restart asks for the
  * console PIN, the device check until passkeys (D4).
@@ -41,7 +41,80 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
-		@if (vp.phone()) {
+		@if (vp.tablet()) {
+			<!-- The tablet split view's detail (D3b): the title row, memory and CPU side by side, the live log, at the
+			     frame's spacing (the phone body around it has 6 px above and 18 px at the sides). -->
+			<div style="display: grid; gap: 10px; align-content: start; min-width: 0; margin: 6px -4px 0">
+				<div class="xtop">
+					<h1
+						style="margin: 0"
+						[class]="hot() ? 'xtitle ta' : 'xtitle'"
+					>
+						{{ short() }}
+					</h1>
+					<span [class]="'xpill ' + pillTone()">MEMORY {{ memPill() }}</span>
+					<span class="xsp"></span>
+					<span
+						class="xbtn"
+						role="button"
+						tabindex="0"
+						(click)="openLogs()"
+						(keydown.enter)="openLogs()"
+					>
+						Logs
+					</span>
+					@if (!onServer()) {
+						<span
+							class="xbtn w"
+							role="button"
+							tabindex="0"
+							(click)="restarting.set(true)"
+							(keydown.enter)="restarting.set(true)"
+						>
+							↻ Restart · device check
+						</span>
+					}
+				</div>
+				<div class="xrow c11">
+					<div [class]="hot() ? 'xp hot' : 'xp'">
+						<div class="xh">Memory</div>
+						<rc-k-area
+							[series]="[{ colour: colour(hot() ? 'a' : 'c'), values: memLine() }]"
+							[height]="110"
+							[max]="100"
+							[limit]="{ at: 100, label: capLabel() }"
+						/>
+					</div>
+					<div class="xp">
+						<div class="xh">CPU</div>
+						<rc-k-area
+							[series]="[{ colour: colour('c'), values: cpuLine() }]"
+							[height]="110"
+							[max]="100"
+						/>
+					</div>
+				</div>
+				<div class="xp">
+					<div class="xh">Logs · live</div>
+					<div
+						class="xlog"
+						style="max-height: 120px"
+					>
+						@for (l of logLines(); track $index) {
+							<div [class]="l.row">
+								<span [class]="l.cls">{{ l.word }}</span>
+								{{ l.text }}
+							</div>
+						} @empty {
+							<div>
+								<span class="lv-i">INFO</span>
+								nothing logged in the last hour
+							</div>
+						}
+					</div>
+				</div>
+			</div>
+		} @else if (vp.phone()) {
 			<!-- The approved P pictures draw a 276-pixel D3 phone at 1.41305 times: so does the page. -->
 			<div style="margin: -6px -18px 0">
 				<div
@@ -64,7 +137,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 						>
 							{{ short() }}
 						</h1>
-						<span [class]="'xpill ' + pillTone()">{{ memPct() }}%</span>
+						<span [class]="'xpill ' + pillTone()">{{ memPill() }}</span>
 					</div>
 					<div [class]="hot() ? 'xp hot' : 'xp'">
 						<div class="xk">
@@ -75,7 +148,7 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 							[series]="[{ colour: colour(hot() ? 'a' : 'c'), values: memLine() }]"
 							[height]="70"
 							[max]="100"
-							[limit]="{ at: 100, label: 'limit' }"
+							[limit]="{ at: 100, label: capLabel() }"
 						/>
 					</div>
 					<div
@@ -177,13 +250,13 @@ const NAMES = ['cpu', 'mem', 'net_rx_rate', 'net_tx_rate', 'block_read_rate', 'b
 						</div>
 						<div class="xk">
 							<span [class]="'n ' + (hot() ? 'ta' : 'tc')">{{ memMb() }}</span>
-							<span [class]="'d ' + (hot() ? 'ta' : 'tm')">of {{ limitMb() }} limit</span>
+							<span [class]="'d ' + (hot() ? 'ta' : 'tm')">{{ capWords() }}</span>
 						</div>
 						<rc-k-area
 							[series]="[{ colour: colour(hot() ? 'a' : 'c'), values: memLine() }]"
 							[height]="70"
 							[max]="100"
-							[limit]="{ at: 100, label: 'limit' }"
+							[limit]="{ at: 100, label: capLabel() }"
 						/>
 					</div>
 					<div class="xp">
@@ -407,7 +480,7 @@ export class FleetContainer {
 		queryKey: ['logs', this.onServer(), this.name(), 60],
 		queryFn: async () => (this.local() ? this.api.logs(this.name(), 60, '1h') : this.source.logs(this.service())),
 		refetchInterval: EVERY_MS,
-		enabled: !this.vp.phone() && (this.local() || !!this.service()),
+		enabled: (!this.vp.phone() || this.vp.tablet()) && (this.local() || !!this.service()),
 	}));
 	/** Back to the machine it runs on: this Mac, or the environment's server. */
 	protected readonly machine = this.source.machine;
@@ -422,7 +495,20 @@ export class FleetContainer {
 	private readonly limitBytes = computed(
 		() => this.viewData()?.facts.memoryLimit ?? this.stat()?.memoryLimitBytes ?? null,
 	);
-	protected readonly memPct = computed(() => share(this.stat()?.memoryBytes, this.limitBytes()));
+	/**
+	 * What its memory is a share of: its own limit, else the whole machine's memory (a container with no limit can
+	 * use all of it), else nothing known.
+	 */
+	private readonly capBytes = computed(() => this.limitBytes() ?? this.docker.data()?.memoryTotal ?? null);
+	protected readonly memPct = computed(() => share(this.stat()?.memoryBytes, this.capBytes()));
+	protected readonly memPill = computed(() => (this.capBytes() ? `${this.memPct()}%` : '—'));
+	/** The red line: its own limit, or the machine's memory when it has none. */
+	protected readonly capLabel = computed(() => (this.limitBytes() ? 'limit' : 'machine'));
+	protected readonly capWords = computed(() => {
+		if (this.limitBytes()) return `of ${this.limitMb()} limit`;
+		const cap = this.capBytes();
+		return cap ? `of ${megabytes(cap)} on ${this.machine()} · no limit` : 'no limit';
+	});
 	protected readonly hot = computed(() => this.memPct() >= 85);
 	protected readonly memMb = computed(() => megabytes(this.stat()?.memoryBytes));
 	protected readonly limitMb = computed(() => megabytes(this.limitBytes()));
@@ -434,7 +520,7 @@ export class FleetContainer {
 	protected readonly pills = computed(() => {
 		const out = [
 			{
-				t: `${(this.row()?.state ?? 'unknown').toUpperCase()} · MEMORY ${this.memPct()}%`,
+				t: `${(this.row()?.state ?? 'unknown').toUpperCase()} · MEMORY ${this.memPill()}`,
 				tone: this.pillTone(),
 			},
 		];
@@ -454,8 +540,8 @@ export class FleetContainer {
 		return thin(valuesOf(this.lines(), `container:${this.name()}`, name), 60);
 	}
 	protected readonly memLine = computed(() => {
-		const limit = this.limitBytes();
-		return limit ? this.line('mem').map((v) => (v / limit) * 100) : [];
+		const cap = this.capBytes();
+		return cap ? this.line('mem').map((v) => (v / cap) * 100) : [];
 	});
 	protected readonly cpuLine = computed(() => this.line('cpu').map((v) => v / Math.max(1, this.cores())));
 	protected readonly netLine = computed(() => this.line('net_rx_rate').map((v) => v / 1024 ** 2));

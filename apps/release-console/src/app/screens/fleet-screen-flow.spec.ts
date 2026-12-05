@@ -582,6 +582,23 @@ describe('Fleet › a container (D2.4, P5)', { timeout: 20_000 }, () => {
 		expect(texts(f, '.xev span:last-child')).not.toContain('killed · out of memory');
 	});
 
+	it('draws a container with no limit of its own against the machine’s memory, or no share when that is unknown', async () => {
+		api.docker.mockResolvedValue({ ...docker(), stats: [stat('saha-textile-api', 80, 2 * GIB, null)] });
+		api.container.mockResolvedValue({ facts: facts({ memoryLimit: null }), processes: [] });
+		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api' });
+		await settle(f, () => expect(texts(f, '.xpill')[0]).toBe('RUNNING · MEMORY 25%'));
+		expect(texts(f, '.xrow.c4 .xk .d')[0]).toBe('of 8,192 on this Mac · no limit');
+		expect([...el(f).querySelectorAll('rc-k-area text')].map((t) => t.textContent)).toContain('machine');
+		api.docker.mockResolvedValue({
+			...docker(),
+			memoryTotal: null,
+			stats: [stat('saha-textile-api', 80, 2 * GIB, null)],
+		});
+		const g = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-api' });
+		await settle(g, () => expect(texts(g, '.xpill')[0]).toBe('RUNNING · MEMORY —'));
+		expect(texts(g, '.xrow.c4 .xk .d')[0]).toBe('no limit');
+	});
+
 	it('before its facts arrive, and for a container Docker no longer lists', async () => {
 		api.container.mockReturnValue(new Promise(() => undefined));
 		const f = draw(FleetScreen, false, { server: 'mac', container: 'saha-textile-gone' });

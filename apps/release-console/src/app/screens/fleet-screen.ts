@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type TemplateRef, computed, inject, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -6,8 +6,9 @@ import { map } from 'rxjs';
 
 import { FleetContainer } from './fleet-container';
 import { FleetHome } from './fleet-home';
-import { FleetContainers, FleetServer } from './fleet-server';
+import { FleetContainers, FleetServer, FleetSide } from './fleet-server';
 import { Viewport } from '../kit/viewport';
+import { useTabletList } from '../shell/tablet-list';
 
 const CONTAINER = /^saha-textile-[a-z0-9-]+$/;
 /** A server's name as its agent gives it (`mac`: the environment's only or first machine). */
@@ -23,21 +24,29 @@ interface At {
 /**
  * Run › Servers › Fleet (Servers Anywhere brief D2.1, D2.3, D2.4; phone P1, P3, P4, P5): Fleet Command,
  * one server by its name (`?server=app-1`; `mac` is this Mac, or the environment's only or first server),
- * its containers on the phone (`&list=containers`) and one container (`&container=saha-textile-api`).
+ * its containers on the phone (`&list=containers`) and one container (`&container=saha-textile-api`). On a
+ * tablet (D3b) a server's containers are the split view's list, beside the server or the open container.
  */
 @Component({
 	selector: 'rc-fleet-screen',
-	imports: [FleetHome, FleetServer, FleetContainers, FleetContainer],
+	imports: [FleetHome, FleetServer, FleetContainers, FleetContainer, FleetSide],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
+		<ng-template #side>
+			<rc-fleet-side
+				[server]="at().server ?? 'mac'"
+				[open]="at().container"
+				(container)="go({ container: $event })"
+			/>
+		</ng-template>
 		@if (at().container; as c) {
 			<rc-fleet-container
 				[name]="c"
 				[server]="at().server ?? 'mac'"
 				(back)="vp.phone() ? go({ container: null, list: 'containers' }) : go({ container: null, list: null })"
 			/>
-		} @else if (at().list && vp.phone() && at().server; as s) {
+		} @else if (at().list && vp.phone() && !vp.tablet() && at().server; as s) {
 			<rc-fleet-containers
 				[server]="s"
 				(back)="go({ list: null })"
@@ -74,6 +83,16 @@ export class FleetScreen {
 			container: CONTAINER.test(container) ? container : null,
 		};
 	});
+
+	private readonly side = viewChild<TemplateRef<unknown>>('side');
+
+	constructor() {
+		// D3b: on a tablet, a server's containers fill the list on the left (once the view has its rows).
+		useTabletList(() => {
+			const rows = this.side();
+			return this.vp.tablet() && this.at().server && rows ? { title: 'Containers', rows } : null;
+		});
+	}
 
 	/** Opens another Fleet page, keeping the rest of the address (the screen's tab). */
 	protected go(params: Record<string, string | null>): void {

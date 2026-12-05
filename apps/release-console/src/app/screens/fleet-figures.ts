@@ -168,7 +168,9 @@ export interface FleetCell {
 }
 /** Every container Docker measures, as honeycomb cells coloured by the chosen view (D2.1, P2). */
 export function hexCells(docker: DockerSnapshot, mode: HexMode): FleetCell[] {
-	return docker.stats.map((s) => {
+	return docker.stats.map((stat) => {
+		// A container with no limit of its own can use the whole machine's memory: its share is of that.
+		const s = { ...stat, memoryLimitBytes: stat.memoryLimitBytes ?? docker.memoryTotal ?? null };
 		const restarts = docker.containers.find((c) => c.name === s.name)?.restarts ?? 0;
 		const cpu = containerLoad(s, 'cpu', docker.cpus);
 		const ram = containerLoad(s, 'memory', docker.cpus);

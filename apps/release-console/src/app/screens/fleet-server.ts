@@ -11,9 +11,11 @@ import {
 	mapLabel,
 	megabytes,
 	memoryStack,
+	partOf,
 	perSecond,
 	serviceName,
 	share,
+	size,
 	upFor,
 	valuesOf,
 } from './fleet-pages';
@@ -61,10 +63,12 @@ export function fleetRows(
 	alerts: Alert[],
 	now: number,
 ): FleetRow[] {
+	// A container with no limit of its own can use the whole machine's memory: its share is of that.
+	const machine = docker?.memoryTotal ?? null;
 	return byPart(docker?.containers ?? []).map((c) => {
 		const s = docker?.stats.find((x) => x.name === c.name);
 		const source = `container:${c.name}`;
-		const memPct = share(s?.memoryBytes, s?.memoryLimitBytes);
+		const memPct = share(s?.memoryBytes, s?.memoryLimitBytes ?? machine);
 		const readings = (lines.find((l) => l.source === source && l.name === 'cpu')?.points ?? []).map((p) => p[0]);
 		const rx = valuesOf(lines, source, 'net_rx_rate').at(-1);
 		const tx = valuesOf(lines, source, 'net_tx_rate').at(-1);
@@ -81,7 +85,9 @@ export function fleetRows(
 			hot: memPct >= 85,
 			warn: c.state !== 'running' || c.health === 'unhealthy' || /unhealthy/i.test(c.status),
 			cpu: valuesOf(lines, source, 'cpu').slice(-10),
-			mem: `${megabytes(s?.memoryBytes)} / ${megabytes(s?.memoryLimitBytes)} MB`,
+			mem: s?.memoryLimitBytes
+				? `${megabytes(s.memoryBytes)} / ${megabytes(s.memoryLimitBytes)} MB`
+				: `${megabytes(s?.memoryBytes)} MB · no limit`,
 			memPct,
 			sub: `${image} · ${megabytes(s?.memoryBytes)} MB`,
 			// No line read for it yet (or a server's, until its agent): no figure rather than a made-up 0.
@@ -208,20 +214,23 @@ function injectServerReads(api: ConsoleApi, named: () => string) {
 							<span class="xm tm">{{ d.line }}</span>
 						</div>
 					}
-					<div
-						role="link"
-						tabindex="0"
-						style="cursor: pointer"
-						[class]="warnings() ? 'xcard hot' : 'xcard'"
-						(click)="list.emit()"
-						(keydown.enter)="list.emit()"
-					>
-						<span [class]="warnings() ? 'xdot a' : 'xdot'"></span>
-						<div>
-							<div class="nm">Containers</div>
-							<div class="sub">{{ listWords() }}</div>
+					<!-- On a tablet the containers are the split view's list already (D3b). -->
+					@if (!vp.tablet()) {
+						<div
+							role="link"
+							tabindex="0"
+							style="cursor: pointer"
+							[class]="warnings() ? 'xcard hot' : 'xcard'"
+							(click)="list.emit()"
+							(keydown.enter)="list.emit()"
+						>
+							<span [class]="warnings() ? 'xdot a' : 'xdot'"></span>
+							<div>
+								<div class="nm">Containers</div>
+								<div class="sub">{{ listWords() }}</div>
+							</div>
 						</div>
-					</div>
+					}
 				</div>
 			</div>
 		} @else {
@@ -701,6 +710,89 @@ export class FleetContainers {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'tail'], {
 			queryParams: { tab: 'follow', container: name },
 		});
+	}
+	protected colour(tone: string): string {
+		// Only the kit's own tone letters reach here.
+		return KIT_COLOURS[tone] as string;
+	}
+	protected top(values: number[]): number {
+		return Math.max(1, ...values) * 1.15;
+	}
+}
+
+/**
+ * Fleet's containers in the tablet split view's list (brief D3b, approved desktop carousel frame 8): a card a running
+ * container, with the server it runs on, its memory and its live line; the open one ringed in its colour. A card
+ * opens its container on the right.
+ */
+@Component({
+	selector: 'rc-fleet-side',
+	imports: [KitArea],
+	changeDetection: ChangeDetectionStrategy.OnPush,
+	host: { style: 'display: contents' },
+	template: `
+		@for (r of rows(); track r.name) {
+			<div
+				role="link"
+				tabindex="0"
+				style="cursor: pointer"
+				[class]="r.hot ? 'xcard hot' : 'xcard'"
+				[style.box-shadow]="r.name === open() ? ring(r.hot) : null"
+				[attr.aria-current]="r.name === open() ? 'page' : null"
+				(click)="container.emit(r.name)"
+				(keydown.enter)="container.emit(r.name)"
+			>
+				<span [class]="r.warn || r.hot ? 'xdot a' : 'xdot'"></span>
+				<div>
+					<div [class]="r.hot ? 'nm ta' : 'nm'">{{ r.label }}</div>
+					<!-- The kit's own .xcard .sub, as the desktop frame draws it: the tablet shell is also the phone app's
+					     box (.papp), whose small-line rule (the phone pictures' .ph .sub) must not reach this list. -->
+					<div
+						class="sub"
+						style="font: 10.5px/1.3 var(--f-mono)"
+					>
+						{{ r.sub }}
+					</div>
+				</div>
+				<rc-k-area
+					style="width: 50px"
+					[series]="[{ colour: colour(r.tone), values: r.cpu }]"
+					[height]="22"
+					[max]="top(r.cpu)"
+					[bare]="true"
+				/>
+			</div>
+		}
+	`,
+})
+export class FleetSide {
+	private readonly api = inject(ConsoleApi);
+	/** The server, by its agent's name (`mac`: this Mac, or the environment's only or first server). */
+	readonly server = input('mac');
+	/** The container open on the right, if one is. */
+	readonly open = input<string | null>(null);
+	readonly container = output<string>();
+	protected readonly reads = injectServerReads(this.api, () => this.server());
+
+	protected readonly rows = computed(() => {
+		const docker = this.reads.docker.data();
+		const lines = this.reads.lines.data() ?? [];
+		const memory = new Map((docker?.stats ?? []).map((x) => [x.name, x.memoryBytes]));
+		return fleetRows(docker, lines, this.reads.alerts(), newest(lines, docker))
+			.filter((r) => r.running)
+			.map((r) => ({
+				...r,
+				// D3b's words: the server it runs on and its memory ("app-1 · 412 MB"); its line in its group's colour.
+				sub: `${this.reads.machine()} · ${size(memory.get(r.name))}`,
+				tone: r.hot ? 'a' : partOf(r.name) === 'data' ? 'v' : 'c',
+			}));
+	});
+
+	/** The open card's ring: amber on a container running hot (as D3b's worker), else cyan. */
+	protected ring(hot: boolean): string {
+		return hot
+			? '0 0 0 1px var(--a), 0 12px 30px -18px rgba(255, 181, 71, 0.7)'
+			: '0 0 0 1px var(--c), 0 12px 30px -18px var(--c)';
 	}
 	protected colour(tone: string): string {
 		// Only the kit's own tone letters reach here.

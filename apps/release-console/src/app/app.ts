@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 
 import { VersionWatch } from './data/version-watch';
+import { Pwa } from './pwa/pwa';
 import { warmIcons } from './shared/icons';
 import { TipLayer } from './shared/tip-layer';
 
@@ -16,5 +17,7 @@ export class App {
 	constructor() {
 		warmIcons();
 		inject(VersionWatch).start();
+		// The installable app (brief C4): its service worker, and whether it is installed (P12).
+		inject(Pwa).start();
 	}
 }

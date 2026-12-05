@@ -14,6 +14,7 @@ import { Router, RouterOutlet } from '@angular/router';
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { TabletList } from './tablet-list';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -22,6 +23,8 @@ import { KitIconDirective, iconifySrc } from '../kit/ic';
 import { Viewport } from '../kit/viewport';
 import { type ListItem, searchList, searchMenu } from '../menu/menu-search';
 import { repositoryMenu } from '../menu/repo-menu';
+import { InstallCard } from '../pwa/install-card';
+import { Pwa } from '../pwa/pwa';
 import { serviceName } from '../screens/fleet-pages';
 import { FleetRestart } from '../screens/fleet-restart';
 import { injectPlanFeatures } from '../screens/product-screen';
@@ -34,12 +37,13 @@ import { VersionBanner } from '../shared/version-banner';
 import type { ConsoleMenu, MenuGroup, MenuSub } from '../menu/menu.types';
 import type { Project, Repository } from '@saha-textile/release-console-contracts';
 
-/** The five console-level menus. */
+/** The console-level menus. */
 export const CONSOLE_PAGES: [string, string][] = [
 	['projects', 'All projects'],
 	['add', 'Add a project'],
 	['attention', 'Attention'],
 	['audit', 'Audit (every project)'],
+	['devices', 'Devices and alerts'],
 	['settings', 'Console settings'],
 ];
 /** The six project-level menus. */
@@ -149,6 +153,25 @@ export interface PaletteGroup {
 	label: string;
 	rows: PaletteRow[];
 }
+/** One row of the tablet's list (D3b's left column): a page, a screen, a menu group, or one of More's rows. */
+export interface SideRow {
+	id: string;
+	label: string;
+	small: string;
+	icon: string;
+	logo: boolean;
+	/** The page the detail shows. */
+	on: boolean;
+	/** The row's right side: › or what a screen waits for (a plan, "later"). */
+	kbd: string;
+	open: () => void;
+}
+/** The tablet's list: its large title and its rows, under their sub-group headings. */
+export interface SideList {
+	title: string;
+	groups: { label: string; rows: SideRow[] }[];
+}
+
 /** What the palette was opened for: ⌘K search, a rail group (the opened menu), the pickers or the owner menu. */
 export type PaletteKind = 'search' | 'project' | 'repo' | 'who' | `group:${string}`;
 
@@ -166,12 +189,23 @@ const PAGE_WORDS: Record<string, string[]> = {
 /**
  * The console frame: on a desktop the top bar and the RC rail around the page, on a phone the app
  * with its navigation bar, scrolling body and tab bar (Servers Anywhere brief R, carousels
- * VggUnHzBDzyrpTByJdwRqS and 9UNiHaRsoEvgnP2JUXDhm8).
+ * VggUnHzBDzyrpTByJdwRqS and 9UNiHaRsoEvgnP2JUXDhm8), and on a tablet the split view (brief D3b):
+ * the phone app's tab list on the left and the desktop page on the right.
  */
 @Component({
 	selector: 'rc-shell',
-	imports: [RouterOutlet, NgTemplateOutlet, KitIconDirective, ConfirmHost, LoadOverlay, VersionBanner, FleetRestart],
+	imports: [
+		RouterOutlet,
+		NgTemplateOutlet,
+		KitIconDirective,
+		ConfirmHost,
+		LoadOverlay,
+		VersionBanner,
+		FleetRestart,
+		InstallCard,
+	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
+	providers: [TabletList],
 	host: { '(document:keydown)': 'onKey($event)' },
 	templateUrl: './shell.html',
 })
@@ -181,6 +215,9 @@ export class Shell {
 	protected readonly state = inject(ConsoleState);
 	protected readonly ctx = inject(ConsoleContext);
 	protected readonly vp = inject(Viewport);
+	private readonly pwa = inject(Pwa);
+	/** A screen's own list for the tablet's left column (Fleet's containers, D3b), while it has one. */
+	private readonly tabletList = inject(TabletList);
 	protected readonly rail = RAIL;
 	protected readonly phoneTabs = PHONE_TABS;
 	protected readonly src = iconifySrc;
@@ -225,6 +262,14 @@ export class Shell {
 		const id = this.ctx.projectId();
 		return counts.filter((c) => !id || c.projectId === id).reduce((n, c) => n + c.count, 0);
 	});
+	/** The app icon's count (P12): what needs the owner in every project, once it has been read. */
+	private readonly attentionEverywhere = computed(() =>
+		this.attentionCounts.data()?.reduce((n, c) => n + c.count, 0),
+	);
+	/** The Home pages (All projects, an overview): where the install card shows (P12) while it applies. */
+	protected readonly home = computed(
+		() => this.ctx.page() === 'overview' || (this.ctx.level() === 'console' && this.ctx.page() === 'projects'),
+	);
 	/**
 	 * Which loader the content area shows on its first read, who it says it is reading and what
 	 * (brief N5kmX6DLJv1ECitVUPFHJ8): each screen's own drawing, picked by its place in the menu.
@@ -292,7 +337,8 @@ export class Shell {
 	/** The rail cell lit for this page: none at the console level, Overview at the project level. */
 	protected readonly railOn = computed(() => {
 		const level = this.ctx.level();
-		if (level === 'console') return '';
+		// Devices and alerts sits under Settings (D2.8 lights the rail's Settings).
+		if (level === 'console') return this.ctx.page() === 'devices' ? 'settings' : '';
 		if (level === 'project') return 'overview';
 		const page = this.ctx.page();
 		if (page === 'overview' || page === 'settings') return page;
@@ -337,9 +383,7 @@ export class Shell {
 	protected readonly listGroups = computed<PaletteGroup[]>(() => {
 		const list = this.phoneList();
 		const g = list ? this.groupOf(list) : null;
-		return g
-			? g.subs.map((s) => ({ label: s.label ?? '', rows: s.items.flatMap((k) => this.screenRow(k, g, s)) }))
-			: [];
+		return g ? this.groupRows(g) : [];
 	});
 	/** More (approved round 1 frame): every other group, settings and Lock now. */
 	protected readonly moreRows = computed(() => {
@@ -367,6 +411,66 @@ export class Shell {
 			},
 			{ key: 'lock', label: 'Lock now', small: '', icon: 'tabler/lock', logo: false },
 		];
+	});
+
+	/**
+	 * The tablet's list (D3b's left column): the tab the owner opened, else the open screen's group, else Home (the
+	 * pages of the level the owner is on).
+	 */
+	protected readonly sideKey = computed(() => {
+		const list = this.phoneList();
+		if (list) return list;
+		const g = this.ctx.level() === 'repository' ? this.openGroup() : null;
+		return g ? railKeyOf(g) : 'home';
+	});
+	/** The open screen's own list, unless the owner opened a tab's list over it. */
+	protected readonly sidePart = computed(() => (this.phoneList() ? null : this.tabletList.part()));
+	/** The tablet's tab bar lights the tab its list belongs to. */
+	protected readonly sideTab = computed(() => {
+		const key = this.sideKey();
+		if (key === 'home') return 'overview';
+		return ['ship', 'watch', 'run'].includes(key) ? key : 'more';
+	});
+	protected readonly side = computed<SideList>(() => {
+		const key = this.sideKey();
+		if (key === 'home') return this.homeList();
+		if (key === 'more')
+			return {
+				title: 'More',
+				groups: [
+					{
+						label: '',
+						rows: this.moreRows().map((r) => ({
+							id: r.key,
+							label: r.label,
+							small: r.small,
+							icon: r.icon,
+							logo: r.logo,
+							on: false,
+							kbd: '›',
+							open: () => this.openMore(r.key),
+						})),
+					},
+				],
+			};
+		const g = this.groupOf(key);
+		const page = this.ctx.level() === 'repository' ? this.ctx.page() : '';
+		return {
+			title: g ? groupName(g) : 'More',
+			groups: (g ? this.groupRows(g) : []).map((s) => ({
+				label: s.label,
+				rows: s.rows.map((r) => ({
+					id: r.link.join('/'),
+					label: r.label,
+					small: '',
+					icon: r.icon,
+					logo: false,
+					on: r.link.at(-1) === page,
+					kbd: r.kbd === '↵' ? '›' : r.kbd,
+					open: () => this.run(r),
+				})),
+			})),
+		};
 	});
 
 	/** The command palette (D2.7): ⌘K search, a rail group's opened menu, the pickers and the owner menu. */
@@ -506,6 +610,90 @@ export class Shell {
 		effect(() => {
 			if (this.palette()) queueMicrotask(() => this.paletteInput()?.nativeElement.focus());
 		});
+		// The count on the installed app's icon follows the bell (P12), once it has been read.
+		effect(() => {
+			const n = this.attentionEverywhere();
+			if (n !== undefined) this.pwa.badge(n);
+		});
+	}
+
+	/** A menu group's screens, under its sub-group headings (the phone's list, the tablet's list). */
+	private groupRows(g: MenuGroup): PaletteGroup[] {
+		return g.subs.map((s) => ({ label: s.label ?? '', rows: s.items.flatMap((k) => this.screenRow(k, g, s)) }));
+	}
+	/**
+	 * Home on the tablet: the console's pages; a project's pages and repositories; or a repository's Overview, its
+	 * groups (each opens its list) and Settings, as its rail has them.
+	 */
+	private homeList(): SideList {
+		const level = this.ctx.level();
+		const page = this.ctx.page();
+		const project = this.ctx.project();
+		const row = (id: string, label: string, icon: string, open: () => void): SideRow => ({
+			id,
+			label,
+			small: '',
+			icon,
+			logo: false,
+			on: id === page,
+			kbd: '›',
+			open,
+		});
+		if (level === 'repository')
+			return {
+				title: this.ctx.repo()?.name ?? 'Home',
+				groups: [
+					{
+						label: '',
+						rows: this.railItems().flatMap((r) =>
+							r
+								? [
+										{
+											...row(r.key, r.full, r.icon, () =>
+												r.menu ? this.phoneList.set(r.key) : this.goScreen(r.key),
+											),
+											logo: !!r.logo,
+											on: !r.menu && r.key === page,
+										},
+									]
+								: [],
+						),
+					},
+				],
+			};
+		if (level === 'project' && project)
+			return {
+				title: project.name,
+				groups: [
+					{
+						label: '',
+						rows: PROJECT_PAGES.map(([key, label]) =>
+							row(key, label, PROJECT_PAGE_ICONS[key] as string, () => this.go(['/p', project.id, key])),
+						),
+					},
+					{
+						label: 'Repositories',
+						rows: project.repositories.map((r) => ({
+							...row(r.id, r.name, 'tabler/brand-git', () =>
+								this.go(['/p', project.id, 'r', r.id, 'overview']),
+							),
+							small: r.role || r.sourceCode.repository,
+							on: false,
+						})),
+					},
+				],
+			};
+		return {
+			title: 'Console',
+			groups: [
+				{
+					label: '',
+					rows: CONSOLE_PAGES.map(([key, label]) =>
+						row(key, label, CONSOLE_PAGE_ICONS[key] as string, () => this.go(['/console', key])),
+					),
+				},
+			],
+		};
 	}
 
 	private screenRow(key: string, g: MenuGroup, sub: MenuSub): PaletteRow[] {

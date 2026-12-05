@@ -1,4 +1,191 @@
-@if (vp.phone()) {
+@if (vp.tablet()) {
+<!-- The tablet split view (Servers Anywhere brief D3b; approved desktop carousel VggUnHzBDzyrpTByJdwRqS, frame 8):
+     a list on the left and the detail on the right, like Mail. The list column holds the phone app's picker, lists
+     and tab bar; the detail is the phone app's body, as wide as the split leaves it. -->
+<div
+	class="xs papp rc-app"
+	style="
+		grid-template-rows: minmax(0, 1fr);
+		grid-template-columns: 300px minmax(0, 1fr);
+		padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+	"
+>
+	<rc-load-overlay
+		#boot
+		loader="boot"
+		source="the console"
+		what="projects · keys · Mac helper"
+		[full]="true"
+		[active]="ctx.projects.isPending()"
+	/>
+	<div
+		style="
+			border-right: 1px solid var(--ln);
+			display: grid;
+			grid-template-rows: auto minmax(0, 1fr) auto;
+			min-height: 0;
+		"
+	>
+		<div>
+			@if (!sidePart()) {
+			<div
+				class="pnav"
+				style="padding: 10px 12px 2px"
+			>
+				<span
+					class="gem"
+					style="width: 14px; height: 14px"
+				></span>
+				<button
+					type="button"
+					class="pick"
+					aria-haspopup="dialog"
+					(click)="openPalette('project')"
+				>
+					{{ pickProject()?.name ?? 'All projects' }}
+					<span class="car">▾</span>
+				</button>
+				<span class="grow"></span>
+				<button
+					type="button"
+					class="ibtn"
+					style="width: 34px; height: 34px"
+					aria-label="Search every screen"
+					(click)="openPalette('search')"
+				>
+					<i
+						class="ic"
+						rcIc="tabler/search"
+					></i>
+				</button>
+			</div>
+			}
+		</div>
+		<nav
+			style="
+				padding: 10px 12px;
+				display: grid;
+				gap: 8px;
+				align-content: start;
+				grid-auto-rows: max-content;
+				min-height: 0;
+				overflow-y: auto;
+				overscroll-behavior: contain;
+			"
+			aria-label="List"
+		>
+			@let part = sidePart();
+			<span
+				class="xlt"
+				style="font-size: 22px"
+			>
+				{{ part ? part.title : side().title }}
+			</span>
+			@if (part && envSwitch()) {
+			<div
+				class="xseg"
+				role="tablist"
+				aria-label="Environment"
+				style="display: grid; text-align: center"
+				[style.grid-template-columns]="'repeat(' + envs().length + ', 1fr)'"
+			>
+				@for (e of envs(); track e.name) {
+				<span
+					role="tab"
+					tabindex="0"
+					[class.on]="state.environment() === e.name"
+					[attr.aria-selected]="state.environment() === e.name"
+					(click)="openEnv(e.name)"
+					(keydown.enter)="openEnv(e.name)"
+				>
+					{{ e.label }}
+				</span>
+				}
+			</div>
+			} @if (part) {
+			<ng-container [ngTemplateOutlet]="part.rows" />
+			} @else { @for (g of side().groups; track g.label) { @if (g.label) {
+			<div class="pgh">{{ g.label }}</div>
+			}
+			<div class="plist">
+				@for (r of g.rows; track r.id) {
+				<div
+					class="li"
+					role="link"
+					tabindex="0"
+					[style.background]="r.on ? 'rgba(94, 214, 255, 0.06)' : null"
+					[attr.aria-current]="r.on ? 'page' : null"
+					(click)="r.open()"
+					(keydown.enter)="r.open()"
+				>
+					<span class="bx">
+						@if (r.logo) {
+						<img
+							class="logo"
+							alt=""
+							[src]="src(r.icon)"
+						/>
+						} @else {
+						<i
+							class="ic"
+							[rcIc]="r.icon"
+						></i>
+						}
+					</span>
+					<span>
+						{{ r.label }}@if (r.small) {
+						<small>{{ r.small }}</small>
+						}
+					</span>
+					<span class="chev">{{ r.kbd }}</span>
+				</div>
+				}
+			</div>
+			} } @if (home() && !phoneList()) {
+			<rc-install-card />
+			}
+		</nav>
+		<div
+			class="ptab"
+			role="tablist"
+			aria-label="App sections"
+		>
+			@for (t of phoneTabs; track t.key) {
+			<span
+				role="tab"
+				tabindex="0"
+				[class.on]="sideTab() === t.key"
+				[attr.aria-selected]="sideTab() === t.key"
+				(click)="openPhoneTab(t.key)"
+				(keydown.enter)="openPhoneTab(t.key)"
+			>
+				<i
+					class="ic"
+					[rcIc]="t.icon"
+				></i>
+				{{ t.label }}@if (t.key === 'watch' && attention()) {
+				<sup>{{ attention() }}</sup>
+				}
+			</span>
+			}
+		</div>
+	</div>
+	<div class="pbody rc-main">
+		<rc-version-banner />
+		<rc-load-overlay
+			[loader]="load().loader"
+			[source]="load().source"
+			[what]="load().what"
+			[enabled]="!!ctx.projects.data()"
+			[under]="boot.covering()"
+			[opened]="ctx.level() + '|' + ctx.projectId() + '|' + ctx.repoId() + '|' + ctx.page()"
+		/>
+		<router-outlet />
+	</div>
+	<ng-container [ngTemplateOutlet]="paletteView" />
+	<rc-confirm-host />
+</div>
+} @else if (vp.phone()) {
 <!-- The phone app (approved phone carousel 9UNiHaRsoEvgnP2JUXDhm8; round 1 p-more). -->
 <div class="xs papp rc-app">
 	<rc-load-overlay
@@ -128,6 +315,9 @@
 		} } }
 		<div [style.display]="phoneList() ? 'none' : 'contents'">
 			<rc-version-banner />
+			@if (home()) {
+			<rc-install-card />
+			}
 			<rc-load-overlay
 				[loader]="load().loader"
 				[source]="load().source"
@@ -167,8 +357,15 @@
 	<rc-confirm-host />
 </div>
 } @else {
-<!-- The desktop (approved desktop carousel VggUnHzBDzyrpTByJdwRqS). -->
-<div class="xs rc-app">
+<!-- The desktop (approved desktop carousel VggUnHzBDzyrpTByJdwRqS). Installed on an iPad (full screen under a
+     see-through status bar) it keeps clear of the status bar and the home bar; elsewhere these are 0. -->
+<div
+	class="xs rc-app"
+	style="
+		padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+			env(safe-area-inset-left, 0px);
+	"
+>
 	<rc-load-overlay
 		#boot
 		loader="boot"

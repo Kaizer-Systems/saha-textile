@@ -54,6 +54,15 @@ export class MongoPaymentDisputeRepository implements PaymentDisputeRepository {
 		return docs.map(disputeOf);
 	}
 
+	async listDrafts(limit: number): Promise<PaymentDispute[]> {
+		const docs = await PaymentDisputeModel.find({ status: 'draft' })
+			.sort({ createdAt: 1, _id: 1 })
+			.limit(limit)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(disputeOf);
+	}
+
 	async listWaitingWriteOffs(limit: number): Promise<PaymentDispute[]> {
 		const docs = await PaymentDisputeModel.find({
 			status: 'lost',

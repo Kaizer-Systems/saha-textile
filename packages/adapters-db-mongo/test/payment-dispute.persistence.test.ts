@@ -75,6 +75,8 @@ describe.skipIf(!hasMongoEnv())('payment disputes persistence (integration, rs0)
 		expect(await repo.get('pdp_none')).toBeNull();
 		expect((await repo.listForOrder('ord_1')).map((d) => d.id)).toEqual([first.id, draft.id]);
 		expect((await repo.listOpen(10)).map((d) => d.id)).toEqual([first.id, draft.id]);
+		// The worklist's drafts only, however many open cases are older (W20).
+		expect((await repo.listDrafts(1)).map((d) => d.id)).toEqual([draft.id]);
 		const saved = await tx.withTransaction((context) => repo.save({ ...first, status: 'won' }, 0, context));
 		expect(saved.version).toBe(1);
 		await expect(repo.save({ ...first, status: 'lost' }, 0)).rejects.toThrow('payment_dispute_changed');

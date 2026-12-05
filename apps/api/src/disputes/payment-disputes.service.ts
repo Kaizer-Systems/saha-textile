@@ -638,7 +638,7 @@ export class PaymentDisputesService {
 	async worklistRows(principal: AuthenticatedPrincipal | undefined): Promise<WorklistRow[]> {
 		const rows: WorklistRow[] = [];
 		if (principal?.permissions.includes('accounts.post'))
-			for (const record of (await this.records.listOpen(100)).filter((r) => r.status === 'draft'))
+			for (const record of await this.records.listDrafts(100))
 				rows.push({
 					id: `dispute_to_confirm:${record.id}`,
 					kind: 'dispute_to_confirm',

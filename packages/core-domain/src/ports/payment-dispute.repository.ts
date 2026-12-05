@@ -11,6 +11,8 @@ export interface PaymentDisputeRepository {
 	listForOrder(orderId: string): Promise<PaymentDispute[]>;
 	/** Drafts and open disputes, oldest first (the staff worklist and the year-end list). */
 	listOpen(limit: number): Promise<PaymentDispute[]>;
+	/** Wallet brief W20: drafts only (cases PayPal reported, waiting for staff to confirm their figures), oldest first. */
+	listDrafts(limit: number): Promise<PaymentDispute[]>;
 	/** Wallet brief W20: lost cases whose write-off waits for a super admin, the oldest asked first. */
 	listWaitingWriteOffs(limit: number): Promise<PaymentDispute[]>;
 	/** Wallet brief W19: lost cases that left the customer owing something, the latest closed first. */

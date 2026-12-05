@@ -95,6 +95,7 @@ function setup(options: Options = {}) {
 				[...records.values()].find((r) => r.caseId === caseId) ?? null,
 			listForOrder: async (orderId: string) => [...records.values()].filter((r) => r.orderId === orderId),
 			listOpen: async () => [...records.values()].filter((r) => r.status === 'draft' || r.status === 'open'),
+			listDrafts: async () => [...records.values()].filter((r) => r.status === 'draft'),
 			listLostOwing: async () => [...records.values()].filter((r) => r.status === 'lost'),
 			listWaitingWriteOffs: async () =>
 				[...records.values()].filter((r) => r.status === 'lost' && !!r.writeOff && !r.writeOff.approvedAt),

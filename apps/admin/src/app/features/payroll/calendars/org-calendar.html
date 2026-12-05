@@ -659,9 +659,12 @@
 	@if (roster(); as r) {
 	<div class="offcanvas-header border-bottom">
 		<div>
+			<!-- The panel opens with its title in focus, so the close button keeps its resting look (P04, P09b). -->
 			<h5
 				class="offcanvas-title"
 				id="cal_roster_title"
+				tabindex="-1"
+				ngbAutofocus
 			>
 				{{ r.title }}
 			</h5>

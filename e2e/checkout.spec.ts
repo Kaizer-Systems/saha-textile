@@ -96,12 +96,14 @@ test.describe('Shop checkout', { tag: '@desktop-only' }, () => {
 		}
 
 		// The server's quote: the piece, the shipping line and the total. A stack without INR gateway
-		// keys keeps Pay off (`noGateway`) and the button names why (owner, 21 Nov: option 1).
+		// keys (`noGateway`) says online payment isn't open yet, and Pay keeps its amount and stays off
+		// (revision 6, C5, 29 Nov: replaced "Choose another currency to pay" for this case).
 		await expect(page.locator('body')).toContainText(/Katan Banarasi Saree/);
 		await expect(page.locator('body')).toContainText(/Shipping/);
 		await expect(page.locator('.summary-total')).toContainText(/₹[\d,]+/);
+		await expect(page.locator('#chk_pay_not_open')).toContainText('Online payment isn’t open yet');
 		const pay = page.locator('button.proceed-btn');
-		await expect(pay).toHaveText('Choose another currency to pay');
+		await expect(pay).toHaveText(/Pay ₹[\d,]+/);
 		await expect(pay).toBeDisabled();
 	});
 

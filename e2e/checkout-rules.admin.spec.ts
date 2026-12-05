@@ -131,9 +131,12 @@ test.describe('Shop checkout rules for every address and currency', () => {
 			if (await page.locator('#chk_delivery_label').isVisible())
 				await page.locator('#chk_delivery_label').fill('Home');
 		}
-		// No gateway keys on the test stack: Pay names the reason it is off (owner, 21 Nov: option 1).
+		// No gateway keys on the test stack: the notice says online payment isn't open yet, and Pay keeps
+		// its amount and stays off (revision 6, C5, 29 Nov).
 		await expect(page.locator('.summary-total')).toContainText(/₹[\d,]+/);
-		await expect(page.locator('button.proceed-btn')).toHaveText('Choose another currency to pay');
+		await expect(page.locator('#chk_pay_not_open')).toContainText('Online payment isn’t open yet');
+		await expect(page.locator('button.proceed-btn')).toHaveText(/Pay ₹[\d,]+/);
+		await expect(page.locator('button.proceed-btn')).toBeDisabled();
 		await expect(page.locator('body')).toContainText(/discounted piece|ships free|Every piece ships free/);
 	});
 });

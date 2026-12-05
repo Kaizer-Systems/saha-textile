@@ -4196,6 +4196,7 @@ test` **69/69** · admin build clean · `git diff --check` clean. No API or DB s
 - _(append)_
 
 ---
+- 2026-12-05 — [DONE] **Three browser tests brought up to date with rules changed since they were written** (PR #7's full local CI, reported by the Release Console chat at ea71ff8e5). `e2e/checkout.spec.ts` (shop01/15/17) and `e2e/checkout-rules.admin.spec.ts` (S1–S7) still expected Pay to read "Choose another currency to pay" on a stack without gateway keys; since C5 (040d88937, 29 Nov) the Payment box says "Online payment isn’t open yet…" (`#chk_pay_not_open`) and Pay keeps its amount and stays off, which both now check. `e2e/business-flows.admin.spec.ts` (open order, oo04) paid ₹500 over the balance without marking it; since brief 26 B9 (73573e016, 28 Nov) that needs `advance: true`, which it now sends. Test files only; the three files' 18 tests pass on an own-port stack (API 4140, shop 4290, admin 4350, `saha_textile_rcfix_e2e`). Tool: claude-code.
 
 ## Infra / Docker / Nginx / CI-CD / secrets injection
 

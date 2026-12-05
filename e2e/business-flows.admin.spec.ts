@@ -665,9 +665,10 @@ test.describe('The whole business, end to end', () => {
 			revision: now.order.revision,
 		});
 		expect(now.order).toMatchObject({ status: 'awaiting_payment', paymentStatus: 'part_paid' });
-		// oo04: ₹500 more than is due is kept as paid ahead.
+		// oo04: ₹500 more than is due is kept as paid ahead, once it is marked as an advance (brief 26 B9).
 		now = await api.ok<OrderDetail>('POST', `/admin/orders/${opened.id}/payments`, {
 			...upi(preview.dueINR + 500).payment,
+			advance: true,
 			reference: 'UPI-PART-2',
 			revision: now.order.revision,
 		});

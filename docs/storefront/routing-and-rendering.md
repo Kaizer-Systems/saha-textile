@@ -173,6 +173,8 @@ The configuration is:
 
 The page is complete before any script runs, so the application scripts are not needed for the first paint. Vite links the entry as `<script type="module">` and each script file it imports as `<link rel="modulepreload">`, which a browser fetches at high priority, so on a phone's line about 430 KB of scripts would share the bandwidth with the page's first picture and styles. A build step, `script-priority.vite.ts`, marks those tags `fetchpriority="low"` (the Fetch Priority API; Chrome gives an `async` script the same priority). The browser then gives the first picture, the stylesheets and the preloaded fonts the line first and fetches the scripts straight after; Angular's event replay keeps a tap made before hydration. Inline scripts and module scripts without `src` are left alone, and a tag that already names a priority keeps it.
 
+A replayed tick needs care. When a shopper ticks a box before the page wakes, the browser ticks it at once, but waking draws every box again from the page's state, unticked, and only then does Angular replay the tick to its handler. A handler that reads the box's `checked` then sees the opposite of what the shopper did. The listing's filters (options such as Fabric, Price, Category and Rating) therefore turn the ticked value on or off against the address, never against the box. Any new box whose handler acts on a change should do the same.
+
 ## Browser-only safety
 
 Code executed during SSR cannot assume `window`, `document`, browser storage, media APIs, or DOM-dependent libraries exist.

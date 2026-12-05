@@ -32,7 +32,11 @@ export interface SignatureCutResult {
 }
 
 /** A picture's pixels the picker works on: a phone photo, a scan, or one turned from HEIC. */
-type Picture = { source: CanvasImageSource; width: number; height: number };
+interface Picture {
+	source: CanvasImageSource;
+	width: number;
+	height: number;
+}
 
 const isHeic = (file: File) => /image\/hei[cf]/i.test(file.type) || /\.(heic|heif)$/i.test(file.name);
 

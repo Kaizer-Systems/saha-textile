@@ -16,7 +16,10 @@ export type Trouble =
 	| 'infisical'
 	| 'disk'
 	| 'key'
-	| 'errors';
+	| 'errors'
+	| 'server-container'
+	| 'server-disk'
+	| 'agent';
 
 /** Each failure's steps, in order; text between backticks is a command, shown as code. */
 export const TROUBLE_STEPS: Record<Trouble, string[]> = {
@@ -79,6 +82,21 @@ export const TROUBLE_STEPS: Record<Trouble, string[]> = {
 	errors: [
 		'Open Run › Live logs › Errors only to see the failing requests.',
 		'Watch › APM shows which route is failing and since when.',
+	],
+	'server-container': [
+		'Run › Fleet › the server › the container shows its restarts, its memory against its limit and its health checks.',
+		'Run › Live logs for that container shows why it stopped or fails its check.',
+		'A container that runs out of memory needs a higher limit in its Compose part, or less load; change it through a release, never by hand on the server.',
+	],
+	'server-disk': [
+		'Run › Fleet › the server shows what fills its disk.',
+		'Each release keeps the files of the last 3 releases; older ones go when the next release finishes.',
+		'If the data itself has grown, resize the server’s volume in DigitalOcean (Cloud › Droplets).',
+	],
+	agent: [
+		'If DigitalOcean still shows the server running (Cloud › Droplets), the agent or its way out to the console is down.',
+		'On the server, `docker compose -p saha-textile-release-console-agent ps` shows whether the agent runs; it starts again by itself unless it was stopped.',
+		'Enrolling a server again stops its old key: save the new AGENT_KEY in Infisical /servers/<name>, then start the agent again.',
 	],
 };
 

@@ -1,0 +1,46 @@
+# Release Console server agent: one per server (Servers Anywhere brief D1). It only reads and sends.
+#   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table);
+#   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
+#   - Docker's socket, read only, for three GET calls built into the agent (containers, facts, figures).
+# It publishes no port, joins no stack network, and runs as `node` on a read-only file system.
+#
+#   AGENT_IMAGE=… DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f compose.yaml up -d
+#
+# env/agent.env (never in git) holds CONSOLE_URL, AGENT_SERVER, AGENT_ENVIRONMENT, AGENT_KEY (Infisical
+# /servers/<name>/AGENT_KEY) and the Access service token CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET.
+name: saha-textile-release-console-agent
+
+services:
+  agent:
+    image: ${AGENT_IMAGE:-saha-textile-release-console-agent:local}
+    build:
+      context: ../..
+      dockerfile: docker/release-console-agent/Dockerfile
+    container_name: saha-textile-release-console-agent
+    restart: unless-stopped
+    # tini as PID 1, so `docker stop` ends the agent at once.
+    init: true
+    # The socket belongs to the docker group; the agent joins that group only.
+    group_add:
+      - '${DOCKER_GID:-999}'
+    volumes:
+      - ./env/agent.env:/run/secrets/agent.env:ro
+      - /proc:/host/proc:ro
+      - disk-probe:/host/disk:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    cpus: 0.25
+    logging:
+      driver: local
+      options:
+        max-size: 5m
+
+volumes:
+  # Empty, and never written: it lives on Docker's data disk, so its size and free space are that disk's.
+  disk-probe:
+    name: saha_textile_release_console_agent_disk_probe

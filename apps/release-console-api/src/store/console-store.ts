@@ -32,6 +32,11 @@ const MIGRATIONS = [
 	// Alerts can be acknowledged and snoozed (Servers Anywhere brief D2.6).
 	`ALTER TABLE alerts ADD COLUMN acknowledged_at TEXT;
 	 ALTER TABLE alerts ADD COLUMN snoozed_until TEXT;`,
+	// Server agents (brief D1): each server's pinned public key, and its figures in three tiers
+	// (30-second points for 24 hours, 5-minute points for 30 days, hourly points for 12 months).
+	`CREATE TABLE agents (environment TEXT NOT NULL, server TEXT NOT NULL, public_key TEXT NOT NULL, enrolled_at TEXT NOT NULL, last_at TEXT, last_seq INTEGER, PRIMARY KEY (environment, server));
+	 CREATE TABLE fleet_samples (tier INTEGER NOT NULL, ts INTEGER NOT NULL, agent TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL, value REAL NOT NULL);
+	 CREATE INDEX fleet_samples_lookup ON fleet_samples (agent, tier, source, name, ts);`,
 ];
 
 /**

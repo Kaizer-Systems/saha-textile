@@ -81,10 +81,55 @@ export const RULES: Record<AlertRule, Omit<AlertRuleState, 'state' | 'note'>> = 
 		firesWhen: 'server errors over 5% of requests for 5 minutes',
 		sendsTo: 'Attention and this screen',
 	},
+	// A server's own rules, judged from its agent's frames (agents/fleet-rules.ts, brief D1).
+	'container-restarting': {
+		rule: 'container-restarting',
+		label: 'Container restarting',
+		watches: 'each server’s agent',
+		firesWhen: 'a container restarts (open for 10 minutes after the last restart)',
+		sendsTo: 'Attention and this screen',
+	},
+	'container-unhealthy': {
+		rule: 'container-unhealthy',
+		label: 'Container unhealthy',
+		watches: 'each server’s agent',
+		firesWhen: 'a container fails its health check for over 1 minute',
+		sendsTo: 'Attention and this screen',
+	},
+	'container-memory': {
+		rule: 'container-memory',
+		label: 'Container memory',
+		watches: 'each server’s agent',
+		firesWhen: 'a container uses over 90% of its memory limit (red over 97%)',
+		sendsTo: 'Attention and this screen',
+	},
+	'server-disk': {
+		rule: 'server-disk',
+		label: 'Server disk filling',
+		watches: 'each server’s agent',
+		firesWhen: 'over 85% used (red over 95%)',
+		sendsTo: 'Attention and this screen',
+	},
+	'agent-silent': {
+		rule: 'agent-silent',
+		label: 'Agent silent',
+		watches: 'the console',
+		firesWhen: 'a server’s agent sends nothing for over 2 minutes',
+		sendsTo: 'Attention and this screen',
+	},
 };
 
-/** How many 5-second checks in a row a finding needs before it fires. */
-const NEEDS: Record<AlertRule, number> = {
+/** The rules judged from server agents' frames rather than from this computer's readings. */
+const AGENT_JUDGED = new Set<AlertRule>([
+	'container-restarting',
+	'container-unhealthy',
+	'container-memory',
+	'server-disk',
+	'agent-silent',
+]);
+
+/** How many 5-second checks in a row a finding needs before it fires (this computer's rules only). */
+const NEEDS: Partial<Record<AlertRule, number>> = {
 	disk: 1,
 	'container-down': 6,
 	'helper-down': 12,
@@ -234,7 +279,7 @@ export class LocalAlerts {
 			seen.add(key);
 			const n = (this.streak.get(key) ?? 0) + 1;
 			this.streak.set(key, n);
-			if (n < NEEDS[f.rule]) continue;
+			if (n < (NEEDS[f.rule] as number)) continue;
 			const row = open.find((a) => a.rule === f.rule && a.subject === f.subject);
 			if (row)
 				db.prepare('UPDATE alerts SET level = ?, title = ?, detail = ? WHERE id = ?').run(
@@ -302,6 +347,7 @@ export class LocalAlerts {
 				.prepare('SELECT * FROM alerts WHERE resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 50')
 				.all() as unknown as AlertRow[]
 		).map(toAlert);
+		const agents = (this.store.db().prepare('SELECT COUNT(*) AS n FROM agents').get() as { n: number }).n > 0;
 		const rules = ALERT_RULES.map((rule): AlertRuleState => {
 			if (rule === 'errors-rising' && !this.requestLog)
 				return {
@@ -309,6 +355,8 @@ export class LocalAlerts {
 					state: 'waiting',
 					note: 'Starts once the local stack’s edge is running and has served requests.',
 				};
+			if (AGENT_JUDGED.has(rule) && !agents)
+				return { ...RULES[rule], state: 'waiting', note: 'Starts once a server’s agent is enrolled.' };
 			return { ...RULES[rule], state: firing.some((a) => a.rule === rule) ? 'firing' : 'ok', note: null };
 		});
 		return { checkedAt: this.checkedAt, rules, firing, recent };

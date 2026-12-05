@@ -1,0 +1,347 @@
+import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+
+import {
+	BadRequestException,
+	ForbiddenException,
+	Injectable,
+	NotFoundException,
+	type OnModuleDestroy,
+	type OnModuleInit,
+} from '@nestjs/common';
+import {
+	type AgentEnvelope,
+	type AgentFrame,
+	type AgentPace,
+	type AgentsView,
+	type AlertRule,
+	type Series,
+	agentFrameSchema,
+} from '@saha-textile/release-console-contracts';
+
+import { AGENT_RULES, SILENT_MS, frameFindings, frameRows, freshMemory, silentFinding } from './fleet-rules.js';
+import type { RuleMemory } from './fleet-rules.js';
+import type { Finding } from '../local/local-alerts.js';
+import { ConsoleStore } from '../store/console-store.js';
+
+/** A frame may be this far off the console's clock. */
+const SKEW_MS = 120_000;
+/** Live frames kept in memory only (brief D1: "the last 10 minutes"). */
+const LIVE_MS = 10 * 60_000;
+/** Fleet counts as open while it asked for the agents within this long; then agents send every 2 s. */
+const VIEWER_MS = 15_000;
+const FAST_MS = 2_000;
+const SLOW_MS = 30_000;
+const MINUTE = 60_000;
+/** The stored tiers: point length (seconds) and how long they are kept. */
+const TIERS = [
+	{ tier: 30, keepMs: 24 * 60 * MINUTE },
+	{ tier: 300, keepMs: 30 * 24 * 60 * MINUTE },
+	{ tier: 3600, keepMs: 365 * 24 * 60 * MINUTE },
+] as const;
+
+type Row = [source: string, name: string, value: number];
+interface AgentRow {
+	environment: string;
+	server: string;
+	public_key: string;
+	enrolled_at: string;
+	last_at: string | null;
+}
+interface AlertRow {
+	id: number;
+	rule: string;
+	subject: string;
+}
+/** Everything the console holds in memory for one agent. */
+interface Live {
+	frame: AgentFrame | null;
+	recent: { ts: number; rows: Row[] }[];
+	bucket: number;
+	sums: Map<string, { source: string; name: string; sum: number; n: number }>;
+	memory: RuleMemory;
+}
+
+const keyOf = (environment: string, server: string) => `${environment}/${server}`;
+
+/**
+ * The server agents (Servers Anywhere brief D1). Enrolment makes an Ed25519 key pair: the public half is
+ * pinned here, the private half is handed out once, for Infisical. Each signed frame is checked against the
+ * pinned key, refused when its clock is off or it is not newer than the last one, kept live in memory for
+ * 10 minutes and in the database as 30-second, 5-minute and hourly points, and judged by the server rules.
+ */
+@Injectable()
+export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
+	private readonly live = new Map<string, Live>();
+	private viewerAt = 0;
+	private timer: NodeJS.Timeout | null = null;
+
+	constructor(private readonly store: ConsoleStore) {}
+
+	onModuleInit(): void {
+		this.timer = setInterval(() => this.checkSilent(Date.now()), SLOW_MS);
+		this.timer.unref();
+	}
+
+	onModuleDestroy(): void {
+		if (this.timer) clearInterval(this.timer);
+	}
+
+	/** A new key pair for this server's agent; enrolling again replaces the old key, which stops working. */
+	enrol(environment: string, server: string, now = Date.now()): { publicKey: string; privateKey: string } {
+		const pair = generateKeyPairSync('ed25519');
+		const publicKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+		const privateKey = pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64');
+		this.store
+			.db()
+			.prepare(
+				`INSERT INTO agents (environment, server, public_key, enrolled_at) VALUES (?, ?, ?, ?)
+				 ON CONFLICT (environment, server) DO UPDATE SET public_key = excluded.public_key,
+				 enrolled_at = excluded.enrolled_at, last_at = NULL, last_seq = NULL`,
+			)
+			.run(environment, server, publicKey, new Date(now).toISOString());
+		this.live.delete(keyOf(environment, server));
+		return { publicKey, privateKey };
+	}
+
+	/** Forgets a server's agent: its key stops working and its open alerts end. Its history stays until it ages out. */
+	revoke(environment: string, server: string, now = Date.now()): void {
+		const gone = this.store
+			.db()
+			.prepare('DELETE FROM agents WHERE environment = ? AND server = ?')
+			.run(environment, server);
+		if (!gone.changes) throw new NotFoundException('No agent for that server.');
+		this.live.delete(keyOf(environment, server));
+		this.apply([], AGENT_RULES, keyOf(environment, server), now);
+	}
+
+	/** One signed frame from an agent: checked, kept and judged; the answer is how often to send now. */
+	accept(envelope: AgentEnvelope, now = Date.now()): AgentPace {
+		let raw: unknown;
+		try {
+			raw = JSON.parse(envelope.frame);
+		} catch {
+			throw new BadRequestException('Not a frame.');
+		}
+		const parsed = agentFrameSchema.safeParse(raw);
+		if (!parsed.success) throw new BadRequestException('Not a frame.');
+		const frame = parsed.data;
+		const row = this.agent(frame.environment, frame.server);
+		if (!row || !signedBy(envelope, row.public_key)) throw new ForbiddenException('Refused.');
+		const at = Date.parse(frame.at);
+		if (!(Math.abs(now - at) <= SKEW_MS)) throw new ForbiddenException('Refused: the frame’s clock is off.');
+		if (row.last_at !== null && at <= Date.parse(row.last_at))
+			throw new ForbiddenException('Refused: not newer than the last frame.');
+		this.store
+			.db()
+			.prepare('UPDATE agents SET last_at = ?, last_seq = ? WHERE environment = ? AND server = ?')
+			.run(frame.at, frame.seq, frame.environment, frame.server);
+		const key = keyOf(frame.environment, frame.server);
+		const live = this.liveOf(key);
+		this.keep(key, live, frameRows(frame, live.frame), at);
+		live.frame = frame;
+		this.apply(frameFindings(frame, live.memory, now), AGENT_RULES, key, now);
+		return { everyMs: this.pace(now) };
+	}
+
+	/** Every enrolled agent of an environment (or all), with its latest frame; asking keeps the agents fast. */
+	view(environment: string | undefined, now = Date.now()): AgentsView {
+		this.viewerAt = now;
+		const rows = this.store
+			.db()
+			.prepare('SELECT * FROM agents ORDER BY environment, server')
+			.all() as unknown as AgentRow[];
+		return {
+			agents: rows
+				.filter((r) => environment === undefined || r.environment === environment)
+				.map((r) => ({
+					environment: r.environment,
+					server: r.server,
+					enrolledAt: r.enrolled_at,
+					lastAt: r.last_at,
+					silent: r.last_at !== null && now - Date.parse(r.last_at) > SILENT_MS,
+					frame: this.live.get(keyOf(r.environment, r.server))?.frame ?? null,
+				})),
+			everyMs: this.pace(now),
+		};
+	}
+
+	/**
+	 * A server's (or one of its containers') figures over the last `minutes`: the live frames up to 10
+	 * minutes, then 30-second points up to a day, 5-minute points up to 30 days, hourly points beyond.
+	 */
+	history(
+		environment: string,
+		server: string,
+		container: string | undefined,
+		names: string[],
+		minutes: number,
+		now = Date.now(),
+	): Series[] {
+		const key = keyOf(environment, server);
+		const source = container ?? 'server';
+		const span = minutes * MINUTE;
+		if (span <= LIVE_MS) {
+			const recent = this.live.get(key)?.recent ?? [];
+			return names.map((name) => ({
+				source,
+				name,
+				points: recent.flatMap(({ ts, rows }) =>
+					ts >= now - span
+						? rows
+								.filter((r) => r[0] === source && r[1] === name)
+								.map((r) => [ts, r[2]] as [number, number])
+						: [],
+				),
+			}));
+		}
+		const tier = span <= TIERS[0].keepMs ? 30 : span <= TIERS[1].keepMs ? 300 : 3600;
+		const stmt = this.store
+			.db()
+			.prepare(
+				'SELECT ts, value FROM fleet_samples WHERE agent = ? AND tier = ? AND source = ? AND name = ? AND ts >= ? ORDER BY ts',
+			);
+		return names.map((name) => ({
+			source,
+			name,
+			points: (stmt.all(key, tier, source, name, now - span) as { ts: number; value: number }[]).map(
+				(r) => [r.ts, r.value] as [number, number],
+			),
+		}));
+	}
+
+	/** How often agents send: every 2 s while someone has Fleet open, every 30 s otherwise. */
+	pace(now: number): number {
+		return now - this.viewerAt < VIEWER_MS ? FAST_MS : SLOW_MS;
+	}
+
+	/** Raises "agent silent" for each agent that sent before and has been quiet for over 2 minutes. */
+	checkSilent(now: number): void {
+		const rows = this.store
+			.db()
+			.prepare('SELECT * FROM agents WHERE last_at IS NOT NULL')
+			.all() as unknown as AgentRow[];
+		for (const r of rows) {
+			const lastAt = r.last_at as string;
+			const quiet = now - Date.parse(lastAt) > SILENT_MS;
+			this.apply(
+				quiet ? [silentFinding(r.environment, r.server, lastAt)] : [],
+				['agent-silent'],
+				keyOf(r.environment, r.server),
+				now,
+			);
+		}
+	}
+
+	private agent(environment: string, server: string): AgentRow | undefined {
+		return this.store
+			.db()
+			.prepare('SELECT * FROM agents WHERE environment = ? AND server = ?')
+			.get(environment, server) as unknown as AgentRow | undefined;
+	}
+
+	private liveOf(key: string): Live {
+		let live = this.live.get(key);
+		if (!live) {
+			live = { frame: null, recent: [], bucket: 0, sums: new Map(), memory: freshMemory() };
+			this.live.set(key, live);
+		}
+		return live;
+	}
+
+	/**
+	 * Keeps one frame's figures: live for 10 minutes, and averaged into its 30-second point. When a frame
+	 * starts a new 30 seconds, the last point is written; a new 5 minutes or hour also writes those points
+	 * from the tier below, and the oldest points of every tier are let go.
+	 */
+	private keep(key: string, live: Live, rows: Row[], at: number): void {
+		live.recent.push({ ts: at, rows });
+		while ((live.recent[0] as { ts: number }).ts < at - LIVE_MS) live.recent.shift();
+		const bucket = Math.floor(at / 30_000) * 30_000;
+		if (live.bucket && bucket > live.bucket) {
+			this.flush(key, live);
+			for (const [below, above] of [
+				[30, 300],
+				[300, 3600],
+			] as const) {
+				const len = above * 1000;
+				const from = Math.floor(live.bucket / len) * len;
+				if (Math.floor(bucket / len) * len > from) this.rollUp(key, below, above, from, from + len, at);
+			}
+		}
+		if (bucket !== live.bucket) {
+			live.bucket = bucket;
+			live.sums = new Map();
+		}
+		for (const [source, name, value] of rows) {
+			const k = `${source}|${name}`;
+			const s = live.sums.get(k) ?? { source, name, sum: 0, n: 0 };
+			s.sum += value;
+			s.n += 1;
+			live.sums.set(k, s);
+		}
+	}
+
+	private flush(key: string, live: Live): void {
+		const db = this.store.db();
+		const insert = db.prepare(
+			'INSERT INTO fleet_samples (tier, ts, agent, source, name, value) VALUES (30, ?, ?, ?, ?, ?)',
+		);
+		db.exec('BEGIN');
+		for (const s of live.sums.values()) insert.run(live.bucket, key, s.source, s.name, s.sum / s.n);
+		db.exec('COMMIT');
+	}
+
+	private rollUp(key: string, below: number, above: number, from: number, to: number, now: number): void {
+		const db = this.store.db();
+		db.prepare(
+			`INSERT INTO fleet_samples (tier, ts, agent, source, name, value)
+			 SELECT ?, ?, agent, source, name, AVG(value) FROM fleet_samples
+			 WHERE agent = ? AND tier = ? AND ts >= ? AND ts < ? GROUP BY source, name`,
+		).run(above, from, key, below, from, to);
+		for (const t of TIERS)
+			db.prepare('DELETE FROM fleet_samples WHERE tier = ? AND ts < ?').run(t.tier, now - t.keepMs);
+	}
+
+	/**
+	 * Opens, updates and ends alerts for one server: `found` is what is wrong now among `rules`; any open
+	 * alert of those rules about this server (or its containers) that is no longer found ends.
+	 */
+	private apply(found: Finding[], rules: readonly AlertRule[], where: string, now: number): void {
+		const db = this.store.db();
+		const at = new Date(now).toISOString();
+		const open = (
+			db.prepare('SELECT id, rule, subject FROM alerts WHERE resolved_at IS NULL').all() as unknown as AlertRow[]
+		).filter(
+			(a) =>
+				(rules as readonly string[]).includes(a.rule) &&
+				(a.subject === where || a.subject.startsWith(`${where}/`)),
+		);
+		for (const f of found) {
+			const row = open.find((a) => a.rule === f.rule && a.subject === f.subject);
+			if (row)
+				db.prepare('UPDATE alerts SET level = ?, title = ?, detail = ? WHERE id = ?').run(
+					f.level,
+					f.title,
+					f.detail,
+					row.id,
+				);
+			else
+				db.prepare(
+					'INSERT INTO alerts (rule, subject, level, title, detail, fired_at) VALUES (?, ?, ?, ?, ?, ?)',
+				).run(f.rule, f.subject, f.level, f.title, f.detail, at);
+		}
+		for (const a of open)
+			if (!found.some((f) => f.rule === a.rule && f.subject === a.subject))
+				db.prepare('UPDATE alerts SET resolved_at = ? WHERE id = ?').run(at, a.id);
+	}
+}
+
+/** Whether the frame was signed by the pinned key; a malformed key or signature is simply not. */
+export function signedBy(envelope: AgentEnvelope, publicKey: string): boolean {
+	try {
+		const key = createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
+		return verify(null, Buffer.from(envelope.frame), key, Buffer.from(envelope.sig, 'base64'));
+	} catch {
+		return false;
+	}
+}

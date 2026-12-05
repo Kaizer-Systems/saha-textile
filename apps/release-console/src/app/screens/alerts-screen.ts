@@ -17,6 +17,11 @@ const RULE_ICONS: Record<AlertRule, string> = {
 	'run-failed': 'tabler/rocket',
 	'key-expiring': 'tabler/key',
 	'errors-rising': 'tabler/alert-triangle',
+	'container-restarting': 'tabler/brand-docker',
+	'container-unhealthy': 'tabler/activity',
+	'container-memory': 'tabler/gauge',
+	'server-disk': 'tabler/device-floppy',
+	'agent-silent': 'tabler/plug-connected',
 };
 
 /** Each rule's steps on Firing now, from the shared troubleshooting list. */
@@ -27,6 +32,11 @@ export const RULE_TROUBLE: Record<AlertRule, Trouble> = {
 	'run-failed': 'run-failed',
 	'key-expiring': 'key',
 	'errors-rising': 'errors',
+	'container-restarting': 'server-container',
+	'container-unhealthy': 'server-container',
+	'container-memory': 'server-container',
+	'server-disk': 'server-disk',
+	'agent-silent': 'agent',
 };
 
 const at = (iso: string | null) =>

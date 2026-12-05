@@ -7,9 +7,11 @@ last_verified: '2026-12-05'
 source_of_truth:
     - apps/release-console
     - apps/release-console-api
+    - apps/release-console-agent
     - packages/release-console-contracts
     - .release-console.json
     - docker/release-console
+    - docker/release-console-agent
     - scripts/release-console
     - .github/workflows/ci.yml
 ---
@@ -204,6 +206,18 @@ The Fleet pages draw their own title row, as the approved D2 and D3 pictures do:
 - **Alerts** (Watch › **Alerts**, D2.6; phone P7, P8). The alerts with a severity stripe and their state: open, seen (acknowledged or snoozed) or closed (ended in the last 7 days). The chosen alert's page draws its own figure (the start-up disk, the container's memory against its limit, or the share of requests answered 5xx) with the line it fires at and flags where it was raised, seen and ended, its timeline, and what the console suggests with links to the fix. **Acknowledge** needs no PIN and **Snooze 1 h** keeps it out of Attention and the badges until then; both are recorded in the activity log. The rules table stays under them. The phone lists them under Open, Seen and Closed; an alert's page has Snooze, Acknowledge and, for a container, **↻ Restart · device check**.
 - **⌘K actions** (D2.7). In a repository on this computer's environment, typing two letters or more offers actions before the screens: **Restart** a container (it asks the console PIN, the device check until passkeys), its **Logs** with errors only, and **Open** its page.
 - **What it reads.** The Mac helper's `docker` reading carries each container's restarts, start, health and a last stop by memory (one `docker inspect` of them all). The console API adds `GET /api/local/container`, `/cores`, `/disk`, `/links` and `/history/containers` (every container's lines at once, thinned for drawing), and `POST /api/local/container/restart` (the PIN, then the helper's restart).
+
+#### The server agent
+
+Each server runs one small agent (`apps/release-console-agent`, image `docker/release-console-agent/Dockerfile`, Compose part `docker/release-console-agent/compose.yaml`). It only reads and sends: it opens no port, takes no command and runs as `node` on a read-only file system with every capability dropped.
+
+- **What it reads.** The host's `/proc`, mounted read-only: CPU per core, memory, network, load and uptime, and each container's TCP table (`/proc/<pid>/net/tcp` and `tcp6`) for who calls whom. The disk Docker keeps its data on, through an empty volume of its own (only its size and free space). Docker's socket, read-only, for three GET calls built into the agent and nothing else: the containers, one container's facts, and one container's figures (`stats`, one shot). Any other path is refused before it reaches the socket.
+- **What it sends.** One frame every 30 seconds, or every 2 seconds while someone has Fleet open: the machine, every container (name, Compose service, image, digest, state, health, restarts, start, a last stop by memory, CPU, memory and its limit, network and disk counters) and the links. The frame is signed with the server's own Ed25519 key and sent by HTTPS `POST /api/agent/frames`, through Cloudflare Access with the agent's service token (`CF-Access-Client-Id` / `CF-Access-Client-Secret`). The console's answer is the pace, `{ "everyMs": 2000 | 30000 }`; without an answer the agent waits 30 seconds.
+- **Enrolment.** `POST /api/agents` with the environment, the server's name and the console PIN makes a new key pair. The console keeps only the public half; the private half is in that answer once, for Infisical `/servers/<name>/AGENT_KEY`. Enrolling the server again replaces the key, and the old one stops working. `POST /api/agents/revoke` (PIN) forgets the server. Both are recorded in the activity log.
+- **What the console takes.** A frame signed by that server's pinned key, no more than 2 minutes off the console's clock, and newer than the last frame it took from that server. Anything else is refused. `GET /api/agents?environment=` lists the enrolled agents with their latest frames (asking for it is what makes the agents send every 2 seconds), and `GET /api/agents/history` reads one server's or container's figures.
+- **What it keeps.** The last 10 minutes of frames in memory; 30-second points for 24 hours, 5-minute points for 30 days and hourly points for 12 months in the console's database (`fleet_samples`). Byte counters are kept as rates per second.
+- **Its rules.** Watch › Alerts judges every frame: a container restarting (open for 10 minutes after its last restart), a container unhealthy for over a minute, a container over 90% of its memory limit (red over 97%; a container with no limit is not judged), the server's disk over 85% (red over 95%), and an agent that sent before and has been silent for over 2 minutes. An alert's subject is `<environment>/<server>` or `<environment>/<server>/<container>`.
+- **Running it.** On the server, `env/agent.env` beside the Compose part (never in git) holds `CONSOLE_URL` (https; plain http only to the same machine, for a test), `AGENT_SERVER`, `AGENT_ENVIRONMENT`, `AGENT_KEY` and the Access token. Start it with `DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f compose.yaml up -d`, which lets the agent into the socket's group only.
 
 ### Loading
 

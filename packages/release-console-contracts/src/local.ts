@@ -218,6 +218,12 @@ export const ALERT_RULES = [
 	'run-failed',
 	'key-expiring',
 	'errors-rising',
+	// A server's own rules, judged from its agent's frames (brief D1).
+	'container-restarting',
+	'container-unhealthy',
+	'container-memory',
+	'server-disk',
+	'agent-silent',
 ] as const;
 export const alertRuleSchema = z.enum(ALERT_RULES);
 export type AlertRule = z.infer<typeof alertRuleSchema>;

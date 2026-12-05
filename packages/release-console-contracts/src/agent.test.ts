@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+	agentEnvelopeSchema,
+	agentFrameSchema,
+	agentHistoryQuerySchema,
+	agentNameSchema,
+	agentPaceSchema,
+	agentsViewSchema,
+	enrolAgentSchema,
+} from './index.js';
+
+const frame = {
+	v: 1,
+	server: 'app-1',
+	environment: 'staging',
+	at: '2026-12-05T10:00:00.000Z',
+	seq: 3,
+	host: {
+		cores: [12, 40],
+		cpu: 26,
+		memTotal: 4e9,
+		memUsed: 2e9,
+		diskTotal: 8e10,
+		diskUsed: 1e10,
+		netRx: 1,
+		netTx: 2,
+		load1: 0.4,
+		uptimeS: 100,
+	},
+	containers: [
+		{
+			name: 'saha-textile-api-1',
+			service: 'api',
+			image: 'ghcr.io/x/api:1',
+			digest: 'sha256:abc',
+			state: 'running',
+			health: 'healthy',
+			restarts: 0,
+			startedAt: null,
+			oomKilled: false,
+			cpu: 4,
+			mem: 1,
+			memLimit: 2,
+			netRx: null,
+			netTx: null,
+			blkRead: null,
+			blkWrite: null,
+		},
+	],
+	links: [{ from: 'saha-textile-edge-1', to: 'saha-textile-api-1', port: 4000, connections: 2 }],
+};
+
+describe('the server agent’s shapes (brief D1)', () => {
+	it('reads a frame, and refuses names that are not plain words', () => {
+		expect(agentFrameSchema.parse(frame).containers).toHaveLength(1);
+		expect(agentFrameSchema.safeParse({ ...frame, v: 2 }).success).toBe(false);
+		expect(agentNameSchema.safeParse('../etc').success).toBe(false);
+		expect(agentNameSchema.safeParse('Prod').success).toBe(false);
+	});
+
+	it('reads the envelope, the pace and an enrolment', () => {
+		expect(agentEnvelopeSchema.parse({ frame: '{}', sig: 'AA==' }).sig).toBe('AA==');
+		expect(agentPaceSchema.safeParse({ everyMs: 500 }).success).toBe(false);
+		expect(enrolAgentSchema.safeParse({ environment: 'staging', server: 'app-1', pin: '135790' }).success).toBe(
+			true,
+		);
+	});
+
+	it('reads Fleet’s list of agents and a history question', () => {
+		const seen = { environment: 'staging', server: 'app-1', enrolledAt: 'x', lastAt: null, silent: false, frame };
+		expect(agentsViewSchema.parse({ agents: [seen], everyMs: 2000 }).agents[0]?.frame?.seq).toBe(3);
+		expect(
+			agentHistoryQuerySchema.parse({
+				environment: 'staging',
+				server: 'app-1',
+				names: 'cpu,mem_used',
+				minutes: '60',
+			}),
+		).toEqual({ environment: 'staging', server: 'app-1', names: ['cpu', 'mem_used'], minutes: 60 });
+		expect(
+			agentHistoryQuerySchema.safeParse({
+				environment: 'staging',
+				server: 'app-1',
+				names: 'cpu;rm',
+				minutes: '5',
+			}).success,
+		).toBe(false);
+	});
+});

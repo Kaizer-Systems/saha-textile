@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 
+import { AgentRegistry } from './agents/agent-registry.js';
+import { AgentsController } from './agents/agents.controller.js';
 import { AppFilesController } from './app-files/app-files.controller.js';
 import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
@@ -56,6 +58,7 @@ import { RepoCopy } from './pulls/repo-copy.js';
 		TracesController,
 		TracingController,
 		LocalController,
+		AgentsController,
 		AppFilesController,
 	],
 	providers: [
@@ -75,6 +78,7 @@ import { RepoCopy } from './pulls/repo-copy.js';
 		RunnerClient,
 		StatsCollector,
 		LocalAlerts,
+		AgentRegistry,
 		RequestLog,
 		DropletJobs,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },

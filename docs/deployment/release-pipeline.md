@@ -3,7 +3,7 @@ title: Release Pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml

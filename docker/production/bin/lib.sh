@@ -111,16 +111,94 @@ sync_edge() {
 	fi
 }
 
+# The services a release's compose file runs on this server, one line: " api worker edge " (with spaces round
+# each, so a test can look for " name "). A layout gives each server only its own parts (layouts/README.md).
+release_services() {
+	printf ' %s ' "$(compose_for "$1" config --services 2>/dev/null | tr '\n' ' ')"
+}
+
 # Every app container is replaced on every deploy, even with the same image, because Compose does
-# not notice a changed secret file and a rotated secret must reach the running apps.
+# not notice a changed secret file and a rotated secret must reach the running apps. Only the apps this
+# release runs here: every one with a single server, this server's own with a layout. `no-edge` leaves the
+# edge for its own wave (deploy-wave.sh).
 swap_apps() {
-	local release="$1" service
-	for service in api storefront admin; do
+	local release="$1" edge="${2:-edge}" service services
+	services="$(release_services "$release")"
+	for service in api storefront admin portal; do
+		[[ "$services" == *" $service "* ]] || continue
 		swap_in "$release" "$service" || return 1
 	done
-	# No visitor talks to the worker, and its jobs wait in Redis while it restarts.
-	compose_for "$release" up --detach --no-deps --force-recreate worker >/dev/null
-	sync_edge "$release"
+	# No visitor talks to the worker, and its jobs wait in Redis while it restarts. The console keeps its own
+	# database, so it never runs twice side by side; the tunnels follow what they serve.
+	for service in worker console console-tunnel portal-tunnel; do
+		[[ "$services" == *" $service "* ]] || continue
+		compose_for "$release" up --detach --no-deps --force-recreate "$service" >/dev/null
+	done
+	if [[ "$edge" == edge && "$services" == *" edge "* ]]; then sync_edge "$release"; fi
+}
+
+# ---- Layouts: parts on several servers (Servers Anywhere brief A) --------------------------------------
+# A layout's release carries layout/server.env (scripts/deploy/layout/split.mjs): this server's name, its
+# parts and services, its private address when other servers reach it here, its data volume. A release
+# without it is the one-server arrangement, which runs exactly as before.
+
+# One value of layout/server.env, or nothing.
+layout_value() {
+	[[ -f "$1/layout/server.env" ]] || return 0
+	sed -n "s/^$2=//p" "$1/layout/server.env" | tail -n 1
+}
+
+# The link (Nginx, TLS both ways) reads its files from the server's own folder, like the edge, so a new
+# release replaces them and reloads it. A release with no link/ has nothing to do here.
+sync_link() {
+	local release="$1" link="$SAHA_TEXTILE_ROOT/link" name
+	[[ -f "$release/link/nginx.conf" ]] || return 0
+	install -d -m 0755 "$link"
+	install -d -m 0700 "$link/certs"
+	install -m 0644 "$release/link/nginx.conf" "$link/nginx.conf"
+	for name in ca.pem link.pem; do install -m 0644 "$release/link/certs/$name" "$link/certs/$name"; done
+	install -m 0600 "$release/link/certs/link.key" "$link/certs/link.key"
+	compose_for "$release" up --detach --no-deps link >/dev/null
+	compose_for "$release" exec -T link sh -c \
+		'nginx -t -q -c /etc/nginx/link/nginx.conf && nginx -s reload -c /etc/nginx/link/nginx.conf 2>/dev/null'
+	say 'Link up to date'
+}
+
+# Stops what <leaving> ran here that <target> does not: a part that moved to another server, or every part of
+# a server that left the layout. Data services are stopped, never removed, so their data and container stay
+# for move-part.sh's undo; everything else is removed.
+retire_extra() {
+	local leaving="$1" target="$2" keep service containers
+	keep="$(release_services "$target")"
+	for service in $(compose_for "$leaving" config --services 2>/dev/null); do
+		[[ "$keep" == *" $service "* ]] && continue
+		containers="$(compose_for "$leaving" ps --all --quiet "$service")"
+		[[ -n "$containers" ]] || continue
+		# shellcheck disable=SC2086 # one container id per word
+		docker stop --time 30 $containers >/dev/null
+		case "$service" in
+		mongo | redis | meilisearch) ;;
+		# shellcheck disable=SC2086
+		*) docker rm $containers >/dev/null ;;
+		esac
+		say "Stopped $service: this server no longer runs it"
+	done
+}
+
+# The API's search key on a search server of a layout: made from its fixed id (SEARCH_KEY_UID), so its value
+# is the one the deploy worked out for the API servers (split.mjs) and this server sends nothing back.
+ensure_layout_search_key() {
+	local release="$1" uid
+	uid="$(layout_value "$release" SEARCH_KEY_UID)"
+	[[ -n "$uid" ]] || return 0
+	say 'Making sure the API search key is there'
+	compose_for "$release" exec -T -e KEY_UID="$uid" meilisearch sh -c '
+		master="$(sed -n "s/^master_key *= *\"\(.*\)\"/\1/p" /run/secrets/meilisearch.toml)"
+		code="$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $master" "http://127.0.0.1:7700/keys/$KEY_UID")"
+		[ "$code" = 200 ] && exit 0
+		curl -fsS -o /dev/null -X POST -H "Authorization: Bearer $master" -H "Content-Type: application/json" \
+			--data "{\"uid\":\"$KEY_UID\",\"name\":\"Saha Textile API\",\"actions\":[\"*\"],\"indexes\":[\"*\"],\"expiresAt\":null}" \
+			http://127.0.0.1:7700/keys'
 }
 
 # ---- The data services' own secrets ---------------------------------------------------------
@@ -244,18 +322,32 @@ restore_data_secrets() {
 # Safe to repeat. Starts the replica set once, then sets the app user's password from the server's copy,
 # and the Release Console's read-only monitor login when its password is set (Release Path brief Q9):
 # server figures, index use and the slow-query log; it can read no shop data and write nothing.
+#
+# The replica set's one member is named mongo:27017 on a single server. In a layout it carries the server's own
+# name (MONGO_MEMBER_HOST, <server>.mongo.<environment>.internal:27017), which the mongo container answers to and
+# which other servers reach through the link while the database moves (move-part.sh). A one-member set whose name
+# differs is renamed here, by force when the member cannot find itself under its old name.
 ensure_database() {
-	local release="$1" database user
+	local release="$1" database user settings="$1/secrets/api.env" member
 	say 'Preparing the database'
-	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$release/secrets/api.env")"
-	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$release/secrets/api.env")"
-	compose_for "$release" exec -T -e APP_DATABASE="$database" -e APP_USER="$user" mongo sh -s <<'SCRIPT'
+	[[ -f "$settings" ]] || settings="$release/secrets/data.env"
+	database="$(sed -n 's/^MONGODB_DB_NAME=//p' "$settings")"
+	user="$(sed -n 's/^MONGODB_USERNAME=//p' "$settings")"
+	member="$(layout_value "$release" MONGO_MEMBER_HOST)"
+	compose_for "$release" exec -T -e APP_DATABASE="$database" -e APP_USER="$user" -e MEMBER="${member:-mongo:27017}" \
+		mongo sh -s <<'SCRIPT'
 set -eu
 umask 077
 root="$(cat /run/secrets/mongo-root-username)"
 cat >/tmp/prepare.js <<'JS'
 const status = (() => { try { return rs.status().ok; } catch (error) { return 0; } })();
-if (!status) rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] });
+const member = process.env.MEMBER;
+if (!status) rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: member }] });
+const conf = (() => { try { return rs.conf(); } catch (error) { return null; } })();
+if (status && conf && conf.members.length === 1 && conf.members[0].host !== member) {
+	conf.members[0].host = member;
+	rs.reconfig(conf, { force: !db.hello().isWritablePrimary });
+}
 for (let i = 0; i < 60 && !db.hello().isWritablePrimary; i += 1) sleep(500);
 if (!db.hello().isWritablePrimary) throw new Error('The replica set has no primary.');
 const appDb = db.getSiblingDB(process.env.APP_DATABASE);

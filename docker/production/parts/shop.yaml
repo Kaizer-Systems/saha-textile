@@ -1,0 +1,20 @@
+#: Layout part "shop" (README.md in this folder): the storefront, two copies by default (layout copies.shop; Compose service storefront).
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  storefront:
+    <<: *hardened
+    image: ${STOREFRONT_IMAGE}
+    scale: 2
+    env_file: ./public/storefront.env
+    environment:
+      DEPLOY_ENV: ${DEPLOY_ENV}
+      # The only page the admin may frame: the Page Builder's preview (server/middleware/preview.ts).
+      ADMIN_ORIGIN: https://${ADMIN_HOST}
+      # The server calls the API through the edge, which presents the Origin Certificate.
+      NODE_EXTRA_CA_CERTS: /certs/origin-ca.pem
+    volumes:
+      - ${SAHA_TEXTILE_ROOT}/certs/origin-ca.pem:/certs/origin-ca.pem:ro
+    mem_limit: 768m
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [private]

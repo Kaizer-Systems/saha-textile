@@ -1,0 +1,26 @@
+#: Layout part "search" (README.md in this folder): Meilisearch, its settings file and its volume (Compose service meilisearch).
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  meilisearch:
+    <<: *hardened
+    image: getmeili/meilisearch:v1.16.0
+    environment:
+      MEILI_CONFIG_FILE_PATH: /run/secrets/meilisearch.toml
+    secrets:
+      - meilisearch.toml
+    volumes:
+      - meili_data:/meili_data
+    mem_limit: 1g
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:7700/health']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [private]
+
+secrets:
+  meilisearch.toml:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/meilisearch.toml
+
+volumes:
+  meili_data:

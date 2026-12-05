@@ -1,0 +1,15 @@
+# Today's arrangement written out: every part on the environment's one server. The same as having no layout file,
+# except that its warnings must be accepted (the plan prints the lines).
+version: 1
+environment: production
+servers:
+  saha-textile-production: { region: blr1, size: s-4vcpu-8gb, parts: [mongo, redis, search, api, worker, shop, admin] }
+copies:
+  api: 2
+  shop: 2
+accepted:
+  - check: data-volume
+    by: owner
+    date: 2026-12-06
+    reason: "Today's server keeps its data on its own disk, with nightly backups to Spaces."
+    warning: 'mongo, redis and search on saha-textile-production would sit on a server with no attached volume.'

@@ -20,15 +20,27 @@ name: Deploy
 # then carries agent/ and deploy.sh starts or updates the agent once the stack is live. Without that key
 # the release has no agent/ and deploy.sh stops any agent still running. The agent never fails a deploy.
 #
+# Layouts (Servers Anywhere brief A5, A8): the environment's layout file (docker/production/layouts/<environment>.yaml,
+# from this commit, never typed in) says which server runs which parts; without one every part runs on the one
+# server, exactly as before. scripts/deploy/deploy-layout.sh plans it (plan-layout.mjs: the guideline checks stop a
+# layout that would break the shop, or one with a warning not accepted in the file), then deploys server by server in
+# waves (data, steps, apps, edges) inside this one job, so there is still one approval. `plan_only` prints the plan
+# and stops. Moving the database, Redis or search is its own run (`action: move`, its own approval) before the
+# deploy of the layout that moves it (scripts/deploy/move-part.sh).
+#
 # The repository is public, so anyone signed in can read these logs. Every step prints its name and
 # pass or fail only: never a host, an address, a value or container logs.
 #
-# The environment needs, as variables: INFISICAL_IDENTITY_ID, SERVER_SSH_HOST (the tunnel's SSH
-# host), SERVER_SSH_KNOWN_HOSTS (the server's host key line) and API_HOST; and as secrets:
-# DEPLOY_SSH_KEY (the deploy user's private key), CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET
-# (the Cloudflare Access service token). docker/production/README.md, "A new server", lists them.
+# The environment needs, as variables: INFISICAL_IDENTITY_ID and API_HOST; and as secrets: CF_ACCESS_CLIENT_ID and
+# CF_ACCESS_CLIENT_SECRET (the Cloudflare Access service token). Each server's SSH host, host key, private address
+# and deploy key come from Infisical (/servers/<name>). An environment whose one server predates that may keep the
+# variables SERVER_SSH_HOST and SERVER_SSH_KNOWN_HOSTS and the secret DEPLOY_SSH_KEY, used while its layout has one
+# server. docker/production/README.md, "A new server", lists them.
 
-run-name: ${{ inputs.action == 'rollback' && 'Roll back' || 'Deploy' }} ${{ inputs.environment }} · ${{ github.ref_name }}
+run-name: >-
+  ${{ inputs.plan_only && 'Plan' || inputs.action == 'rollback' && 'Roll back' || startsWith(inputs.action, 'move') && 'Move' ||
+  inputs.action == 'undo-move' && 'Undo a move' || inputs.action == 'remove-old-copy' && 'Remove an old copy' || 'Deploy' }}
+  ${{ inputs.environment }}${{ inputs.part && format(' · {0}', inputs.part) || '' }} · ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
@@ -47,10 +59,24 @@ on:
         default: ''
         required: false
       action:
-        description: deploy (this commit) or rollback (the server puts its previous release back, from images on disk)
+        description: >-
+          deploy (this commit), rollback (each server puts its previous release back, from images on disk, and the
+          layout with it), move (the part named below to where this commit's layout puts it, before deploying that
+          layout), undo-move (start the part's kept old copy and point its name back), remove-old-copy (after 7 days)
         type: choice
-        options: [deploy, rollback]
+        options: [deploy, rollback, move, undo-move, remove-old-copy]
         default: deploy
+        required: false
+      part:
+        description: For move, undo-move and remove-old-copy, the data part.
+        type: choice
+        options: ['', mongo, redis, search]
+        default: ''
+        required: false
+      plan_only:
+        description: Print the layout's plan (where each part runs, what changes, the checks) and stop. Nothing is deployed.
+        type: boolean
+        default: false
         required: false
       rotate:
         description: >-
@@ -75,7 +101,7 @@ permissions:
 jobs:
   images:
     name: Images for this commit
-    if: inputs.action != 'rollback'
+    if: (inputs.action == 'deploy' || inputs.action == 'move' || inputs.action == 'undo-move') && !inputs.plan_only
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -106,7 +132,7 @@ jobs:
   publish:
     name: Publish
     needs: images
-    if: inputs.action != 'rollback' && needs.images.outputs.found != 'true' && inputs.environment != 'production'
+    if: inputs.action == 'deploy' && !inputs.plan_only && needs.images.outputs.found != 'true' && inputs.environment != 'production'
     permissions:
       contents: read
       packages: write
@@ -115,7 +141,7 @@ jobs:
   resolve:
     name: Image digests
     needs: [images, publish]
-    if: always() && inputs.action != 'rollback' && needs.images.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    if: always() && !inputs.plan_only && needs.images.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -145,9 +171,13 @@ jobs:
           grep -q '^found=true$' "$GITHUB_OUTPUT" || { echo 'FAILED: the images are not in GHCR.' >&2; exit 1; }
 
   deploy:
+    # The Release Console's server lane finds this job by these two names (server-deploy.ts in its contracts).
     name: ${{ inputs.action == 'rollback' && 'Roll back' || 'Deploy to' }} ${{ inputs.environment }}
     needs: resolve
-    if: ${{ !cancelled() && (inputs.action == 'rollback' || needs.resolve.result == 'success') }}
+    # A release folder (and so the images) only for deploy, move and undo-move; the rest act on what the servers hold.
+    if: >-
+      ${{ !cancelled() && (inputs.plan_only || inputs.action == 'rollback' || inputs.action == 'remove-old-copy' ||
+      needs.resolve.result == 'success') }}
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     permissions:
@@ -158,6 +188,8 @@ jobs:
     env:
       TIER: ${{ inputs.environment }}
       ACTION: ${{ inputs.action || 'deploy' }}
+      PART: ${{ inputs.part }}
+      PLAN_ONLY: ${{ inputs.plan_only }}
       ALLOW_BLANK: ${{ inputs.allow_blank }}
       ROTATE: ${{ inputs.rotate }}
       RESTART_DATABASE: ${{ inputs.restart_database }}
@@ -190,10 +222,21 @@ jobs:
           ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           missing=''
-          for name in IDENTITY SSH_HOST KNOWN_HOSTS API_HOST DEPLOY_KEY ACCESS_ID ACCESS_SECRET; do
+          for name in IDENTITY API_HOST ACCESS_ID ACCESS_SECRET; do
             [ -n "${!name}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "FAILED: this environment is missing:$missing (docker/production/README.md, A new server)." >&2; exit 1; }
+          # The one-server SSH settings go together, or not at all (then /servers/<name> in Infisical holds them).
+          if [ -n "$SSH_HOST$KNOWN_HOSTS$DEPLOY_KEY" ] && { [ -z "$SSH_HOST" ] || [ -z "$KNOWN_HOSTS" ] || [ -z "$DEPLOY_KEY" ]; }; then
+            echo 'FAILED: SERVER_SSH_HOST, SERVER_SSH_KNOWN_HOSTS and DEPLOY_SSH_KEY go together.' >&2; exit 1
+          fi
+          case "$ACTION" in
+            move|undo-move|remove-old-copy) [ -n "$PART" ] || { echo "FAILED: $ACTION needs the part." >&2; exit 1; } ;;
+            *) [ -z "$PART" ] || { echo 'FAILED: the part goes only with move, undo-move or remove-old-copy.' >&2; exit 1; } ;;
+          esac
+          if [ "$ACTION" != deploy ] && { [ "$ROTATE" = true ] || [ -n "$ALLOW_BLANK" ]; }; then
+            echo 'FAILED: rotate and allow_blank go only with deploy.' >&2; exit 1
+          fi
           if [ "$RESTART_DATABASE" = true ] && [ "$ROTATE" != true ]; then
             echo 'FAILED: restart_database goes only with rotate.' >&2; exit 1
           fi
@@ -212,16 +255,15 @@ jobs:
               { echo "FAILED: $name is not tagged may-deploy-blank in docker/production/required-secrets.txt." >&2; exit 1; }
           done
 
+      # Every action reads Infisical: the release's values, and each server's /servers folder when there are several.
       - name: Install the Infisical CLI
-        if: env.ACTION == 'deploy'
         run: bash scripts/deploy/install-infisical.sh
 
       - name: Sign in to Infisical as this environment's deploy identity
-        if: env.ACTION == 'deploy'
         run: node scripts/secrets/github-login.mjs "${{ vars.INFISICAL_IDENTITY_ID }}"
 
       - name: Write the release folder
-        if: env.ACTION == 'deploy'
+        if: (env.ACTION == 'deploy' || env.ACTION == 'move' || env.ACTION == 'undo-move') && env.PLAN_ONLY != 'true'
         env:
           API_IMAGE: ${{ needs.resolve.outputs.api }}
           STOREFRONT_IMAGE: ${{ needs.resolve.outputs.storefront }}
@@ -245,7 +287,7 @@ jobs:
           node scripts/secrets/cli.mjs release "$TIER" --images "$RUNNER_TEMP/images.env" --out "$RELEASE_DIR" "${flags[@]}" >/dev/null
 
       - name: Check the release folder
-        if: env.ACTION == 'deploy'
+        if: (env.ACTION == 'deploy' || env.ACTION == 'move' || env.ACTION == 'undo-move') && env.PLAN_ONLY != 'true'
         run: bash "$RELEASE_DIR/bin/deploy.sh" --check-only "$RELEASE_DIR" >/dev/null
 
       - name: Install cloudflared
@@ -256,6 +298,7 @@ jobs:
           sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
 
       - name: Open the way to the server
+        if: vars.SERVER_SSH_HOST != ''
         env:
           SSH_HOST: ${{ vars.SERVER_SSH_HOST }}
           KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
@@ -279,26 +322,60 @@ jobs:
             echo "  ProxyCommand cloudflared access ssh --hostname %h --service-token-id $ACCESS_ID --service-token-secret $ACCESS_SECRET"
           } > "$SSH_DIR/config"
 
+      # The layout's plan: where each part runs, what changes, the guideline checks (the same code as the pull
+      # request's check and the Release Console's Layout screen). With several servers it reads their /servers folders
+      # and asks each what it runs. A stop, or a warning not accepted in the layout file, ends the job here.
+      - name: Plan the layout
+        if: env.PLAN_ONLY == 'true'
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh plan "$TIER"
+
+      # One server: the release as before, shipped once. Several: each server its own release, then the waves, and
+      # every server that changed is put back if one fails.
       - name: Ship the release and deploy it on the server
-        if: env.ACTION == 'deploy'
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           id="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}"
           echo "RELEASE_ID=$id" >> "$GITHUB_ENV"
-          {
-            printf 'release %s\n%s\n%s\n' "$id" "$GHCR_USER" "$GHCR_TOKEN"
-            tar -C "$RELEASE_DIR" -czf - .
-          } | ssh -F "$SSH_DIR/config" server
+          WORK="$RUNNER_TEMP/layout" IMAGES_FILE="$RUNNER_TEMP/images.env" \
+            bash scripts/deploy/deploy-layout.sh deploy "$TIER" "$RELEASE_DIR" "$id"
 
       - name: Roll back on the server
-        if: env.ACTION == 'rollback'
-        run: printf 'rollback\n' | ssh -F "$SSH_DIR/config" server
+        if: env.ACTION == 'rollback' && env.PLAN_ONLY != 'true'
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: WORK="$RUNNER_TEMP/layout" bash scripts/deploy/deploy-layout.sh rollback "$TIER"
+
+      # Moving a data part (brief A6): its own run and approval, before the deploy of the layout that moves it.
+      - name: Move the part
+        if: (env.ACTION == 'move' || env.ACTION == 'undo-move' || env.ACTION == 'remove-old-copy') && env.PLAN_ONLY != 'true'
+        timeout-minutes: 420
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          id="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::8}"
+          export WORK="$RUNNER_TEMP/layout"
+          case "$ACTION" in
+            move) bash scripts/deploy/move-part.sh "$TIER" "$PART" "$RELEASE_DIR" "$id" ;;
+            undo-move) bash scripts/deploy/move-part.sh "$TIER" "$PART" --undo "$RELEASE_DIR" "$id" ;;
+            remove-old-copy) bash scripts/deploy/move-part.sh "$TIER" "$PART" --remove-old ;;
+          esac
 
       # deploy.sh already checked readiness on the server; this proves the way in through Cloudflare.
       # /health/live, because the edge answers /health/ready only to callers inside the server (404 here).
       - name: Health through Cloudflare
+        if: env.PLAN_ONLY != 'true' && env.ACTION != 'remove-old-copy'
         env:
           API_HOST: ${{ vars.API_HOST }}
         run: |
@@ -312,7 +389,7 @@ jobs:
       # A tag per live release, so the Release Console can deploy an older version (brief Q3). Each
       # environment accepts its own tags (<environment>-*). A refused tag never fails a live deploy.
       - name: Tag the live release
-        if: env.ACTION == 'deploy'
+        if: env.ACTION == 'deploy' && env.PLAN_ONLY != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -323,4 +400,4 @@ jobs:
 
       - name: Remove the release folder and keys from the runner
         if: always()
-        run: rm -rf "$RELEASE_DIR" "$SSH_DIR" "$RUNNER_TEMP/images.env"
+        run: rm -rf "$RELEASE_DIR" "$SSH_DIR" "$RUNNER_TEMP/images.env" "$RUNNER_TEMP/layout"

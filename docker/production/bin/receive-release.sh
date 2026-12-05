@@ -10,7 +10,17 @@
 #   <tar.gz>
 #
 # Or one line, `rollback`: the live release's own bin/rollback.sh puts the previous release back, from
-# images already on disk (owner, 2026-11-23, Release Path brief Q3). Nothing else is accepted.
+# images already on disk (owner, 2026-11-23, Release Path brief Q3).
+#
+# A layout with several servers (Servers Anywhere brief A5; scripts/deploy/deploy-layout.sh) also sends one line:
+#   status              names-only facts: this server's releases, the data parts it runs, their size, free disk
+#   layout              the live release's layout file (names only)
+#   wave <id> <wave>    one wave of a received layout release (bin/deploy-wave.sh)
+#   undo <id>           puts this server back as it was before release <id>
+#   retire              stops the live release's parts but the data services
+#   move <part> <step>  one step of moving a data part (bin/move-step.sh, scripts/deploy/move-part.sh)
+# A layout release sent with `release <id>` is received, checked and its images pulled; its waves follow.
+# Nothing else is accepted.
 #
 # It unpacks into /opt/saha-textile/releases/<id>/, signs in to GHCR for the pulls, runs that
 # release's own bin/deploy.sh and signs out again, whatever happened. Like lib.sh, it prints step
@@ -27,7 +37,8 @@ die() {
 
 [[ "$(id -u)" == 0 ]] || die 'Run through sudo: the release folder is root-only.'
 
-read -r word id || [[ -n "${word:-}" ]] || die 'No release header.'
+read -r word id extra rest || [[ -n "${word:-}" ]] || die 'No release header.'
+[[ -z "${rest:-}" ]] || die 'The request is not valid.'
 if [[ "$word" == rollback && -z "${id:-}" ]]; then
 	[[ -L "$ROOT/current" && -L "$ROOT/previous" ]] || die 'There is no previous release to go back to.'
 	say 'Rolling back'
@@ -35,7 +46,69 @@ if [[ "$word" == rollback && -z "${id:-}" ]]; then
 	say 'Rolled back.'
 	exit 0
 fi
-[[ "$word" == release && "$id" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ ]] || die 'The release header is not valid.'
+
+# One release folder this server received: its id must be one, and the folder there.
+received() {
+	[[ "$1" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && -d "$ROOT/releases/$1" ]] || die 'There is no such release here.'
+	printf '%s' "$ROOT/releases/$1"
+}
+
+if [[ "$word" == status && -z "${id:-}" ]]; then
+	say 'reachable'
+	for link in current previous; do
+		if [[ -L "$ROOT/$link" ]]; then say "$link $(basename "$(readlink "$ROOT/$link")")"; else say "$link none"; fi
+	done
+	data=/var/lib/docker
+	if [[ -L "$ROOT/current" && -f "$ROOT/current/layout/server.env" ]]; then
+		volume="$(sed -n 's/^DATA_VOLUME_PATH=//p' "$ROOT/current/layout/server.env" | tail -n 1)"
+		[[ -z "$volume" || ! -d "$volume" ]] || data="$volume"
+	fi
+	[[ -d "$data" ]] || data=/
+	say "disk-free-gb $(df -Pk "$data" | awk 'NR == 2 { printf "%d", $4 / 1048576 }')"
+	project="${COMPOSE_PROJECT:-saha-textile}"
+	for pair in mongo:mongo_data redis:redis_data search:meili_data; do
+		part="${pair%%:*}" service="${pair%%:*}"
+		[[ "$part" == search ]] && service=meilisearch
+		[[ -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$project" \
+			--filter "label=com.docker.compose.service=$service")" ]] || continue
+		say "running $part"
+		say "image $part $(docker inspect --format '{{.Config.Image}}' "$(docker ps --quiet --filter \
+			"label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service" | head -n 1)")"
+		mount="$(docker volume inspect --format '{{.Mountpoint}}' "${project}_${pair##*:}" 2>/dev/null || true)"
+		[[ -n "$mount" && -d "$mount" ]] || continue
+		say "data-gb $part $(du -sk "$mount" | awk '{ printf "%.1f", $1 / 1048576 }')"
+	done
+	for part in mongo redis search; do [[ ! -f "$ROOT/moves/$part" ]] || say "kept $part"; done
+	exit 0
+fi
+if [[ "$word" == layout && -z "${id:-}" ]]; then
+	[[ -L "$ROOT/current" && -f "$ROOT/current/layout/layout.yaml" ]] || die 'The live release records no layout.'
+	cat "$ROOT/current/layout/layout.yaml"
+	exit 0
+fi
+if [[ "$word" == wave && -n "${extra:-}" ]]; then
+	release="$(received "$id")"
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" "$extra" "$release"
+	exit 0
+fi
+if [[ "$word" == undo && -z "${extra:-}" ]]; then
+	release="$(received "${id:-}")"
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" undo "$release"
+	exit 0
+fi
+if [[ "$word" == retire && -z "${id:-}" ]]; then
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/deploy-wave.sh" retire "$(readlink "$ROOT/current")"
+	exit 0
+fi
+if [[ "$word" == move && -n "${extra:-}" ]]; then
+	[[ "$id" =~ ^(mongo|redis|search)$ ]] || die 'Only the database, Redis and search move.'
+	[[ -L "$ROOT/current" ]] || die 'Nothing runs here.'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$(readlink "$ROOT/current")/bin/move-step.sh" "$id" "$extra"
+	exit 0
+fi
+[[ "$word" == release && "$id" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$ && -z "${extra:-}" ]] ||
+	die 'The release header is not valid.'
 read -r user || die 'No GHCR user.'
 read -r token || die 'No GHCR token.'
 [[ "$user" =~ ^[A-Za-z0-9-]+(\[bot\])?$ ]] || die 'The GHCR user is not valid.'
@@ -68,6 +141,12 @@ printf '%s' "$token" | docker login ghcr.io --username "$user" --password-stdin 
 	die 'GHCR refused the sign-in.'
 unset token
 
+if [[ -f "$release/layout/server.env" ]]; then
+	say 'Staging'
+	SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy-wave.sh" stage "$release"
+	say "Release $id received; its waves follow."
+	exit 0
+fi
 say 'Deploying'
 SAHA_TEXTILE_ROOT="$ROOT" bash "$release/bin/deploy.sh" "$release"
 say "Release $id deployed."

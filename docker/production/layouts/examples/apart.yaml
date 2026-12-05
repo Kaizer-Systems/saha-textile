@@ -1,0 +1,16 @@
+# Scenario 1 · everything apart (Servers Anywhere brief A1): every part on its own server, the portal and the console
+# on their own tools servers (deployed through the tools environment, so they are not in this file).
+version: 1
+environment: production
+servers:
+  web-1: { region: blr1, size: s-1vcpu-2gb, parts: [shop] }
+  web-2: { region: blr1, size: s-1vcpu-1gb, parts: [admin] }
+  app-1: { region: blr1, size: s-2vcpu-4gb, parts: [api] }
+  app-2: { region: blr1, size: s-2vcpu-4gb, parts: [worker] }
+  db-1: { region: blr1, size: s-2vcpu-4gb, parts: [mongo], volume: 100 }
+  cache-1: { region: blr1, size: s-1vcpu-1gb, parts: [redis], volume: 10 }
+  search-1: { region: blr1, size: s-1vcpu-2gb, parts: [search], volume: 20 }
+copies:
+  api: 2
+  shop: 2
+accepted: []

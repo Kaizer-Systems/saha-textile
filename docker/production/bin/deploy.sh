@@ -469,6 +469,9 @@ prune_releases() {
 	done < <(find "$(dirname "$RELEASE")" -mindepth 1 -maxdepth 1 -type d -print0 | xargs -0 ls -dt)
 }
 
+# deploy-wave.sh sources this file for its functions (a layout's waves, one server at a time): it stops here.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 if [[ "$CHECK_ONLY" == 1 ]]; then
 	check_release
 	say 'The release folder passed every check. Nothing was started.'

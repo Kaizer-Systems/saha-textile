@@ -1,0 +1,44 @@
+#: Layout part "console" (README.md in this folder): the Release Console in server mode (Servers Anywhere brief C),
+#: as docker/release-console/server.compose.yaml runs it; keep the two in step.
+services:
+  # The Release Console in server mode: keys from Infisical with its own machine identity (secrets/console.env holds
+  # that identity), its database on the server's data volume. No open port: its own Cloudflare tunnel sends
+  # console.<domain> to console:4400, behind Cloudflare Access.
+  console:
+    <<: *hardened
+    image: ${CONSOLE_IMAGE}
+    env_file: ./secrets/console.env
+    environment:
+      CONSOLE_MODE: server
+      CONSOLE_HOST: 0.0.0.0
+      NODE_OPTIONS: --max-old-space-size=${CONSOLE_HEAP_MB:-384}
+    volumes:
+      - console_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: ${CONSOLE_MEMORY:-512m}
+    networks: [private]
+
+  console-tunnel:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.11.1
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/console-tunnel-token]
+    depends_on:
+      console: { condition: service_healthy }
+    secrets:
+      - console-tunnel-token
+    read_only: true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    networks: [private]
+
+secrets:
+  console-tunnel-token:
+    file: ./secrets/console-tunnel-token
+
+volumes:
+  console_data:

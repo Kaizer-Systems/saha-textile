@@ -1,0 +1,343 @@
+/**
+ * The plan for one layout (Servers Anywhere brief A3-A5): what each server runs, which names it reaches on other
+ * servers and which of its parts other servers reach, its certificate names, the secrets and images it receives,
+ * the deploy's waves, what changes since the last release, and the guideline findings. Names only: addresses are
+ * added later, on the runner, from Infisical (split.mjs), and never reach a log.
+ */
+import { acceptanceLines, list, runChecks, verdictOf } from './checks.mjs';
+import { isPublic, placements } from './layout.mjs';
+import { LayoutError } from './yaml.mjs';
+import { DATA_PARTS, PARTS, dataVolumePath, internalName, memberName, searchKeyUid, serverName } from './parts.mjs';
+
+/** The files of secrets/ an edge needs: the origin certificate and Cloudflare's client CA (or the DNS token). */
+export const EDGE_SECRETS = ['origin.pem', 'origin.key', 'origin-ca.pem', 'cloudflare-client-ca.pem', 'do-dns-token'];
+
+/**
+ * Which image each part runs, by its release.env name.
+ * @type {Record<string, string>}
+ */
+export const PART_IMAGES = {
+	api: 'API_IMAGE',
+	worker: 'API_IMAGE',
+	shop: 'STOREFRONT_IMAGE',
+	admin: 'ADMIN_IMAGE',
+	portal: 'PORTAL_IMAGE',
+	console: 'CONSOLE_IMAGE',
+};
+
+/**
+ * @typedef {import('./layout.mjs').Layout} Layout
+ * @typedef {import('./checks.mjs').Facts} Facts
+ * @typedef {import('./checks.mjs').Finding} Finding
+ * @typedef {{ part: string, server: string, port: number, names: string[] }} Outbound
+ * @typedef {{ part: string, port: number, from: string[] }} Inbound
+ * @typedef {{ name: string, region: string, size: string, volume: number | null, parts: string[], edge: boolean,
+ *   link: boolean, leaving: boolean, forwards: string[], services: string[], outbound: Outbound[], inbound: Inbound[],
+ *   aliases: Record<string, string[]>, certificate: string[], secrets: string[], images: string[],
+ *   env: Record<string, string>, dataVolume: string | null }} ServerPlan
+ * @typedef {{ kind: string, words: string }} Change
+ * @typedef {{ part: string, from: string, to: string, phase: 'join' | 'switch' }} Moving
+ * @typedef {{ environment: string, source: 'file' | 'default', multi: boolean, servers: ServerPlan[],
+ *   waves: { name: string, servers: string[] }[], changes: Change[], dns: { part: string, host: string, from: string,
+ *   to: string }[], findings: Finding[], notes: string[], verdict: 'go' | 'stop', searchKeyUid: string | null,
+ *   moving: Moving | null }} Plan
+ */
+
+/** @param {string[]} names */
+const unique = (names) => [...new Set(names)];
+
+/**
+ * @param {Layout} layout
+ * @param {{ facts?: Facts, previous?: Layout | null, moving?: Moving | null }} [context]
+ *   moving: a data part on two servers while move-part.sh moves it (applyMove)
+ * @returns {Plan}
+ */
+export function buildPlan(layout, { facts = {}, previous = null, moving = null } = {}) {
+	const env = layout.environment;
+	const where = placements(layout);
+	const before = previous ? placements(previous) : new Map();
+	const multi = layout.servers.length > 1;
+
+	// A server that served a public part in the last release keeps forwarding it for one release, so visitors whose
+	// DNS still names it are served while Cloudflare's record moves (brief A6: "switch the edge").
+	/** @type {Map<string, string[]>} */
+	const forwarding = new Map();
+	/** @type {Plan['dns']} */
+	const dns = [];
+	for (const [part, from] of before) {
+		const to = where.get(part);
+		if (!isPublic(part) || !to || to === from) continue;
+		forwarding.set(from, [...(forwarding.get(from) ?? []), part]);
+		dns.push({ part, host: /** @type {string} */ (PARTS[part].host), from, to });
+	}
+	// Servers that left the layout: one that served a public part forwards it for this release; the others only
+	// have their parts stopped (the retire wave).
+	const leaving = (previous?.servers ?? [])
+		.filter((server) => !layout.servers.some((other) => other.name === server.name))
+		.map((server) => ({ ...server, parts: [] }));
+	const all = [...layout.servers, ...leaving];
+	const linked = layout.servers.length + leaving.filter((server) => forwarding.has(server.name)).length > 1;
+
+	/** @type {ServerPlan[]} */
+	const servers = all.map((server) => {
+		const isLeaving = leaving.includes(server);
+		const forwards = forwarding.get(server.name) ?? [];
+		const needs = unique([...server.parts.flatMap((part) => PARTS[part].needs), ...forwards]);
+		/** @type {Outbound[]} */
+		const outbound = needs
+			.filter((part) => where.has(part) && where.get(part) !== server.name)
+			.map((part) => ({
+				part,
+				server: /** @type {string} */ (where.get(part)),
+				port: /** @type {number} */ (PARTS[part].port),
+				// A public part's Compose name too, so the edge's fixed routes (http://api:4000) reach it unchanged.
+				names: [...(isPublic(part) ? PARTS[part].services.slice(0, 1) : []), internalName(part, env)],
+			}));
+		const edge = server.parts.some(isPublic) || forwards.length > 0;
+		const link = linked && (!isLeaving || forwards.length > 0);
+		/** @type {Record<string, string[]>} */
+		const aliases = {};
+		if (multi) {
+			for (const part of DATA_PARTS) {
+				if (server.parts.includes(part)) {
+					aliases[PARTS[part].services[0]] = [internalName(part, env), memberName(part, server.name, env)];
+				}
+			}
+		}
+		const services = [
+			...server.parts.flatMap((part) => PARTS[part].services),
+			...(edge ? ['edge'] : []),
+			...(link ? ['link'] : []),
+		];
+		const secrets = unique([
+			...server.parts.flatMap((part) => PARTS[part].secrets),
+			...(edge ? EDGE_SECRETS : []),
+			...(server.parts.includes('mongo') && multi ? ['data.env'] : []),
+		]);
+		const images = unique([...server.parts.flatMap((part) => PART_IMAGES[part] ?? []), 'OPS_IMAGE']);
+		/** @type {Record<string, string>} */
+		const appEnv = {};
+		if (multi && (server.parts.includes('api') || server.parts.includes('worker'))) {
+			appEnv.MONGODB_HOST = internalName('mongo', env);
+			appEnv.REDIS_HOST = internalName('redis', env);
+			appEnv.MEILISEARCH_HOST = `http://${internalName('search', env)}:${PARTS.search.port}`;
+		}
+		return {
+			name: server.name,
+			region: server.region,
+			size: server.size,
+			volume: server.volume,
+			parts: [...server.parts],
+			edge,
+			link,
+			leaving: isLeaving,
+			forwards,
+			services,
+			outbound,
+			inbound: [],
+			aliases,
+			certificate: [],
+			secrets,
+			images,
+			env: appEnv,
+			dataVolume:
+				server.volume !== null && server.parts.some((part) => DATA_PARTS.includes(part))
+					? dataVolumePath(env, server.name)
+					: null,
+		};
+	});
+
+	if (moving) applyMove(servers, moving, env);
+	for (const server of servers) {
+		for (const out of server.outbound) {
+			const target = /** @type {ServerPlan} */ (servers.find((other) => other.name === out.server));
+			const entry = target.inbound.find((item) => item.part === out.part);
+			if (entry) entry.from.push(server.name);
+			else target.inbound.push({ part: out.part, port: out.port, from: [server.name] });
+		}
+	}
+	for (const server of servers) {
+		if (!server.link) continue;
+		server.certificate = unique([
+			serverName(server.name, env),
+			...server.inbound.map((item) => internalName(item.part, env)),
+			...DATA_PARTS.filter((part) => server.services.includes(PARTS[part].services[0])).map((part) =>
+				memberName(part, server.name, env),
+			),
+		]);
+	}
+
+	const named = (/** @type {(server: ServerPlan) => boolean} */ test) =>
+		servers.filter(test).map((server) => server.name);
+	const appsFirst = named((server) => server.parts.includes('api') || server.parts.includes('worker'));
+	const waves = [
+		{ name: 'data', servers: named((server) => server.parts.some((part) => DATA_PARTS.includes(part))) },
+		{ name: 'steps', servers: named((server) => server.parts.includes('api')) },
+		{ name: 'apps', servers: appsFirst },
+		{
+			name: 'apps',
+			servers: named(
+				(server) =>
+					!appsFirst.includes(server.name) &&
+					server.parts.some((part) => ['shop', 'admin', 'portal', 'console'].includes(part)),
+			),
+		},
+		{ name: 'edges', servers: named((server) => server.edge) },
+		{ name: 'retire', servers: named((server) => server.leaving && server.services.length === 0) },
+	].filter((wave) => wave.servers.length > 0);
+
+	/** @type {Change[]} */
+	const changes = [];
+	if (previous) {
+		for (const server of layout.servers) {
+			if (!previous.servers.some((other) => other.name === server.name)) {
+				changes.push({ kind: 'new-server', words: `${server.name} is new: ${list(server.parts)}.` });
+			}
+		}
+		for (const server of previous.servers) {
+			if (layout.servers.some((other) => other.name === server.name)) continue;
+			changes.push({
+				kind: 'server-leaves',
+				words: forwarding.has(server.name)
+					? `${server.name} leaves the layout; for this release it only forwards ${list(forwarding.get(server.name) ?? [])}.`
+					: `${server.name} leaves the layout; its parts stop.`,
+			});
+		}
+		for (const [part, from] of before) {
+			const to = where.get(part);
+			if (!to) changes.push({ kind: 'part-removed', words: `${part} no longer runs (it ran on ${from}).` });
+			else if (to !== from) {
+				changes.push({
+					kind: DATA_PARTS.includes(part) ? 'data-move' : 'part-moves',
+					words: DATA_PARTS.includes(part)
+						? `${part} moves ${from} → ${to} (its own move job, before the deploy).`
+						: `${part} moves ${from} → ${to}: it starts on ${to}, then stops on ${from}.`,
+				});
+			}
+		}
+		for (const [part, to] of where) {
+			if (!before.has(part)) changes.push({ kind: 'part-added', words: `${part} is new, on ${to}.` });
+		}
+		for (const part of /** @type {const} */ (['api', 'shop'])) {
+			if (previous.copies[part] !== layout.copies[part]) {
+				changes.push({
+					kind: 'copies',
+					words: `${part}: ${previous.copies[part]} → ${layout.copies[part]} copies.`,
+				});
+			}
+		}
+	}
+	for (const item of dns) {
+		changes.push({
+			kind: 'dns',
+			words: `Point ${item.host} at ${item.to} in Cloudflare; ${item.from} forwards it until the next release.`,
+		});
+	}
+	for (const server of servers) {
+		for (const out of server.outbound) {
+			changes.push({
+				kind: 'link',
+				words: `${server.name} reaches ${out.part} on ${out.server} as ${internalName(out.part, env)} (port ${out.port}, TLS).`,
+			});
+		}
+	}
+
+	const { findings, notes } = runChecks(layout, { facts, previous });
+	return {
+		environment: env,
+		source: layout.source,
+		multi,
+		servers,
+		waves,
+		changes,
+		dns,
+		findings,
+		notes,
+		verdict: verdictOf(findings, layout),
+		searchKeyUid: (multi || moving) && where.has('search') ? searchKeyUid(env) : null,
+		moving,
+	};
+}
+
+/**
+ * A data part on two servers while it moves (brief A6; move-part.sh). `join`: the layout is the live one, and a new
+ * copy starts on `to` and follows the copy on `from`. `switch`: the layout is the new one, the part's name points at
+ * `to`, and the old copy on `from` stays, following it, until the move is kept. The copy that does not hold the
+ * part's name answers only to its member name; the two reach each other by member names, through their links.
+ * @param {ServerPlan[]} servers
+ * @param {Moving} moving
+ * @param {string} env
+ */
+export function applyMove(servers, { part, from, to, phase }, env) {
+	const source = servers.find((server) => server.name === from);
+	const target = servers.find((server) => server.name === to);
+	if (!DATA_PARTS.includes(part) || !source || !target || source === target) {
+		throw new LayoutError(`A move takes a data part between two of the layout's servers.`);
+	}
+	const named = phase === 'join' ? source : target;
+	const extra = phase === 'join' ? target : source;
+	const service = PARTS[part].services[0];
+	if (!extra.parts.includes(part)) extra.parts.push(part);
+	for (const name of PARTS[part].services) if (!extra.services.includes(name)) extra.services.unshift(name);
+	extra.secrets = unique([...extra.secrets, ...PARTS[part].secrets, ...(part === 'mongo' ? ['data.env'] : [])]);
+	extra.aliases[service] = [memberName(part, extra.name, env)];
+	named.aliases[service] = [internalName(part, env), memberName(part, named.name, env)];
+	for (const [server, other] of [
+		[named, extra],
+		[extra, named],
+	]) {
+		// Both servers already have a link: a plan with two servers or more gives every server one.
+		if (server.volume !== null && !server.dataVolume) server.dataVolume = dataVolumePath(env, server.name);
+		const port = /** @type {number} */ (PARTS[part].port);
+		const name = memberName(part, other.name, env);
+		const same = server.outbound.find((out) => out.server === other.name && out.port === port);
+		if (same) same.names = unique([...same.names, name]);
+		else server.outbound.push({ part, server: other.name, port, names: [name] });
+	}
+}
+
+/**
+ * The plan in words, for a log anyone may read: server names, parts and findings only.
+ * @param {Plan} plan
+ * @param {{ today: string }} options
+ */
+export function describePlan(plan, { today }) {
+	const lines = [
+		`Layout for ${plan.environment}: ${plan.source === 'file' ? 'its layout file' : 'no layout file, so every part on one server (today)'}.`,
+	];
+	for (const server of plan.servers) {
+		const extra = [...(server.edge ? ['edge'] : []), ...(server.link ? ['link'] : [])];
+		const parts = !server.leaving
+			? list(server.parts)
+			: server.forwards.length > 0
+				? `forwards ${list(server.forwards)}`
+				: 'leaves: its parts stop';
+		lines.push(
+			`  ${server.name} (${server.region}, ${server.size}${server.volume ? `, ${server.volume} GB volume` : ''}): ${parts}${extra.length ? ` + ${list(extra)}` : ''}`,
+		);
+	}
+	lines.push('Deploy order:');
+	for (const wave of plan.waves) lines.push(`  ${wave.name}: ${wave.servers.join(', ')}`);
+	if (plan.changes.length > 0) {
+		lines.push('What this release changes:');
+		for (const change of plan.changes) lines.push(`  • ${change.words}`);
+	}
+	lines.push('Checks:');
+	if (plan.findings.length === 0) lines.push('  ✓ every guideline is met');
+	for (const item of plan.findings) {
+		const mark = item.level === 'stop' ? '✗ stops:' : item.accepted ? '! accepted:' : '! warns:';
+		lines.push(`  ${mark} ${item.wording}`);
+		if (item.accepted)
+			lines.push(`      accepted by ${item.accepted.by} on ${item.accepted.date}: ${item.accepted.reason}`);
+	}
+	for (const note of plan.notes) lines.push(`  – ${note}`);
+	const open = plan.findings.filter((item) => item.level === 'warn' && !item.accepted);
+	if (plan.source === 'file' && open.length > 0) {
+		lines.push(
+			'To go ahead anyway, add these lines under accepted: in the layout file, with your name and reason:',
+		);
+		for (const item of open) lines.push(...acceptanceLines(item, today));
+	}
+	lines.push(plan.verdict === 'go' ? 'Plan: go.' : 'Plan: stopped. Nothing was deployed.');
+	return lines;
+}

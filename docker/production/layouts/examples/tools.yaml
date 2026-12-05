@@ -1,0 +1,6 @@
+# The tools environment (Servers Anywhere brief A8, Q5 A): the portal and the console on one small server.
+version: 1
+environment: tools
+servers:
+  tools-1: { region: blr1, size: s-1vcpu-2gb, parts: [portal, console], volume: 10 }
+accepted: []

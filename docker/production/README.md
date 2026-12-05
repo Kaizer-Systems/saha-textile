@@ -162,6 +162,15 @@ deploy once the console has linked the server: the environment's Infisical proje
   of the release, with a `WARNING:` line in the deploy job.
 - Never on this computer: a release with `DEPLOY_ENV=local` leaves the agent alone.
 
+## Layouts: parts on several servers
+
+Which server runs which parts is a layout file per environment (`layouts/README.md`): everything on one server (no
+file, today), one server per part, or any grouping. Each server's compose file is put together from `parts/`
+(`parts/README.md`); with one server it is `compose.yaml`, word for word. A layout with several servers deploys in
+waves (`bin/deploy-wave.sh`, through `bin/receive-release.sh`'s `wave`, `undo`, `retire`, `status` and `layout`
+requests), and moves a data part with `bin/move-step.sh` (`move` requests), both driven from the deploy runner by
+`scripts/deploy/deploy-layout.sh` and `scripts/deploy/move-part.sh`.
+
 ## A new server
 
 Every step here changes an account, so each one waits for the owner's yes at the time. Nothing in
@@ -189,15 +198,20 @@ the repository runs them by itself.
    `/opt/saha-textile/certs/`.
 5. **The GitHub environment** (`staging` or `production`), read by `.github/workflows/deploy.yml`:
 
-    | Kind     | Name                      | Holds                                                             |
-    | -------- | ------------------------- | ----------------------------------------------------------------- |
-    | Variable | `INFISICAL_IDENTITY_ID`   | That environment's deploy identity (`docker/infisical/README.md`) |
-    | Variable | `SERVER_SSH_HOST`         | The tunnel's SSH hostname                                         |
-    | Variable | `SERVER_SSH_KNOWN_HOSTS`  | The server's host key line, read through the tunnel once          |
-    | Variable | `API_HOST`                | The API's public host, for the health check through Cloudflare    |
-    | Secret   | `DEPLOY_SSH_KEY`          | The deploy key's private half                                     |
-    | Secret   | `CF_ACCESS_CLIENT_ID`     | The Access service token's id                                     |
-    | Secret   | `CF_ACCESS_CLIENT_SECRET` | The Access service token's secret                                 |
+    | Kind     | Name                     | Holds                                                             |
+    | -------- | ------------------------ | ----------------------------------------------------------------- |
+    | Variable | `INFISICAL_IDENTITY_ID`  | That environment's deploy identity (`docker/infisical/README.md`) |
+    | Variable | `SERVER_SSH_HOST`        | The tunnel's SSH hostname (one server; else `/servers/<name>`)    |
+    | Variable | `SERVER_SSH_KNOWN_HOSTS` | The server's host key line, read through the tunnel once          |
+    | Variable | `API_HOST`               | The API's public host, for the health check through Cloudflare    |
+    | Secret   | `DEPLOY_SSH_KEY`         | The deploy key's private half                                     |
+
+    With a layout of several servers, each server's SSH host, host key, private address and deploy key go in
+    Infisical, `/servers/<name>` (`SSH_HOST`, `SSH_KNOWN_HOSTS`, `PRIVATE_IP`, `DEPLOY_SSH_KEY`), and the
+    environment's internal authority in `/internal-tls` (`CA_CERT`, `CA_KEY`, made once with
+    `scripts/deploy/internal-tls.sh ca`). The three `SERVER_*`/`DEPLOY_SSH_KEY` settings above are then not needed.
+    | Secret | `CF_ACCESS_CLIENT_ID` | The Access service token's id |
+    | Secret | `CF_ACCESS_CLIENT_SECRET` | The Access service token's secret |
 
 6. **Deploy:** the Release Console's Ship › Live deploy on that environment's tab (or **Run
    workflow** on GitHub). The workflow finds this commit's images in GHCR by its tree, publishes

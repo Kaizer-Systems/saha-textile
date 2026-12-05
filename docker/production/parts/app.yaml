@@ -1,0 +1,17 @@
+#: Layout part "app" (README.md in this folder): what the API and the worker share: x-app and their api.env. Comes with either.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+x-app: &app
+  <<: *hardened
+  image: ${API_IMAGE}
+  environment:
+    DOTENV_CONFIG_PATH: /run/secrets/api.env
+    # Page Builder FX-8: just after each switch the worker asks the shop for the page in every shop language.
+    SHOP_ORIGIN: https://${STOREFRONT_HOST}
+  secrets:
+    - source: api_env
+      target: api.env
+  networks: [private]
+
+secrets:
+  api_env:
+    file: ./secrets/api.env

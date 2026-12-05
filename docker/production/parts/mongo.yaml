@@ -1,0 +1,56 @@
+#: Layout part "mongo" (README.md in this folder): MongoDB, its secrets (read from the server's own folder) and its volumes.
+#: Lines starting "#:" are notes for this file only; everything else is copied into each server's compose file.
+services:
+  mongo:
+    <<: *hardened
+    image: mongo:9.0.4
+    # mongod refuses a keyfile unless it is mode 400 and owned by its user, which a bind mount
+    # cannot promise on every host, so the keyfile is copied in with the right owner first.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        install -o mongodb -g mongodb -m 400 /run/secrets/mongo-keyfile /data/configdb/keyfile &&
+        exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth
+        --keyFile /data/configdb/keyfile --wiredTigerCacheSizeGB 2
+    environment:
+      MONGO_INITDB_ROOT_USERNAME_FILE: /run/secrets/mongo-root-username
+      MONGO_INITDB_ROOT_PASSWORD_FILE: /run/secrets/mongo-root-password
+    secrets:
+      - mongo-keyfile
+      - mongo-root-username
+      - mongo-root-password
+      - mongo-app-password
+      - mongo-monitor-password
+    volumes:
+      - mongo_data:/data/db
+      - mongo_configdb:/data/configdb
+    mem_limit: 3g
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 15s
+    networks: [private]
+
+secrets:
+  # The database, Redis and search containers outlive every release, and Compose never re-reads a
+  # running container's mounts. So their files come from the server's own folder, which deploy.sh
+  # fills from the first release: a release folder is deleted by a later cleanup, and a container
+  # whose file is gone cannot start again after a reboot.
+  mongo-keyfile:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-keyfile
+  mongo-root-username:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-username
+  mongo-root-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-root-password
+  mongo-app-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-app-password
+  # The Release Console's read-only login (Release Path brief Q9); empty when not set up.
+  mongo-monitor-password:
+    file: ${SAHA_TEXTILE_ROOT:?set by bin/lib.sh}/data-secrets/mongo-monitor-password
+
+volumes:
+  mongo_data:
+  mongo_configdb:

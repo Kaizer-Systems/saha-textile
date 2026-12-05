@@ -1,0 +1,427 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import { ROOT } from './plan-layout.mjs';
+
+const MARK = 'zzmadeup';
+const DIGEST = `@sha256:${'a'.repeat(64)}`;
+const ID = '20261206-120000-0123abcd';
+const ADDRESSES = {
+	'web-1': '10.0.0.11',
+	'app-1': '10.0.0.12',
+	'db-1': '10.0.0.21',
+	'db-2': '10.0.0.22',
+	'saha-textile-production': '10.0.0.5',
+};
+
+/**
+ * A checkout with no node_modules, as the deploy job has, plus a stand-in `ssh` and `infisical` on PATH.
+ * The ssh stand-in logs every request (host, first line) to calls.log, answers `status` and `layout` from
+ * answers/<host>.status and answers/<host>.layout, and fails a request listed in answers/fail.
+ */
+function bench({ layout, layoutText, tls = true } = {}) {
+	const dir = mkdtempSync(join(tmpdir(), 'deploy-layout-'));
+	const repo = join(dir, 'repo');
+	for (const part of [
+		'scripts/deploy',
+		'scripts/secrets',
+		'scripts/server',
+		'docker/production',
+		'docker/infisical',
+		'docker/release-console-agent',
+	]) {
+		cpSync(join(ROOT, part), join(repo, part), { recursive: true });
+	}
+	cpSync(join(ROOT, 'package.json'), join(repo, 'package.json'));
+	if (layout)
+		writeFileSync(
+			join(repo, 'docker/production/layouts/production.yaml'),
+			readFileSync(join(ROOT, 'docker/production/layouts/examples', `${layout}.yaml`), 'utf8'),
+		);
+	if (layoutText) writeFileSync(join(repo, 'docker/production/layouts/production.yaml'), layoutText);
+	const bin = join(dir, 'bin');
+	const answers = join(dir, 'answers');
+	mkdirSync(bin);
+	mkdirSync(answers);
+	writeFileSync(
+		join(bin, 'ssh'),
+		`#!/usr/bin/env bash
+host="\${@: -1}"
+IFS= read -r line
+printf '%s|%s\\n' "$host" "$line" >>"${answers}/../calls.log"
+if [[ "$line" == release* ]]; then cat >/dev/null; fi
+if [[ -f "${answers}/fail" ]] && grep -qxF "$host|$line" "${answers}/fail"; then echo "stand-in: $line failed" >&2; exit 1; fi
+case "$line" in
+status) [[ -f "${answers}/$host.status" ]] || exit 255; cat "${answers}/$host.status" ;;
+layout) [[ -f "${answers}/$host.layout" ]] || exit 1; cat "${answers}/$host.layout" ;;
+'move '*) [[ -f "${answers}/$host.$line" ]] && cat "${answers}/$host.$line" || echo "$line ok" ;;
+*) echo "$host: $line done" ;;
+esac
+`,
+	);
+	const tlsDir = join(dir, 'tls');
+	spawnSync('bash', [join(ROOT, 'scripts/deploy/internal-tls.sh'), 'ca', tlsDir, 'production']);
+	const folders = {};
+	for (const [server, address] of Object.entries(ADDRESSES)) {
+		folders[`/servers/${server}`] = {
+			SSH_HOST: `${server}.ssh.${MARK}.test`,
+			SSH_KNOWN_HOSTS: `${server} ssh-ed25519 AAAA`,
+			PRIVATE_IP: address,
+			DEPLOY_SSH_KEY: `${MARK}key`,
+		};
+	}
+	if (tls)
+		folders['/internal-tls'] = {
+			CA_CERT: readFileSync(join(tlsDir, 'ca.pem'), 'utf8'),
+			CA_KEY: readFileSync(join(tlsDir, 'ca.key'), 'utf8'),
+		};
+	writeFileSync(join(dir, 'folders.json'), JSON.stringify(folders));
+	writeFileSync(
+		join(bin, 'infisical'),
+		`#!/usr/bin/env node
+const folders = require(${JSON.stringify(join(dir, 'folders.json'))});
+const path = process.argv[process.argv.indexOf('--path') + 1];
+if (!folders[path]) { console.error('Folder not found'); process.exit(1); }
+console.log(JSON.stringify(Object.entries(folders[path]).map(([key, value]) => ({ key, value }))));
+`,
+	);
+	chmodSync(join(bin, 'ssh'), 0o755);
+	chmodSync(join(bin, 'infisical'), 0o755);
+	const release = join(dir, 'release');
+	mkdirSync(join(release, 'secrets'), { recursive: true });
+	writeFileSync(join(release, 'release.env'), `API_IMAGE=registry.test/api${DIGEST}\n`);
+	writeFileSync(
+		join(release, 'secrets', 'api.env'),
+		'MONGODB_HOST=mongo\nMONGODB_DB_NAME=saha_textile_prod\nMONGODB_USERNAME=app\n',
+	);
+	writeFileSync(join(release, 'secrets', 'meilisearch.toml'), `master_key = "${MARK}-master"\n`);
+	const sshDir = join(dir, 'ssh');
+	mkdirSync(sshDir);
+	writeFileSync(join(sshDir, 'config'), 'Host server\n  HostName example.test\n');
+	const status = (host, lines) => writeFileSync(join(answers, `${host}.status`), `${lines.join('\n')}\n`);
+	const run = (args, env = {}, script = 'deploy-layout.sh') =>
+		spawnSync('bash', [join(repo, 'scripts/deploy', script), ...args], {
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				PATH: `${bin}:${process.env.PATH}`,
+				GHCR_USER: 'bot',
+				GHCR_TOKEN: `${MARK}token`,
+				WORK: join(dir, 'work'),
+				...env,
+			},
+		});
+	const calls = () =>
+		existsSync(join(dir, 'calls.log')) ? readFileSync(join(dir, 'calls.log'), 'utf8').trim().split('\n') : [];
+	return { dir, repo, answers, release, sshDir, status, run, calls };
+}
+
+test('one server: the plan, then the release shipped once, as before', () => {
+	const b = bench();
+	const plan = b.run(['plan', 'production']);
+	assert.equal(plan.status, 0, plan.stderr);
+	assert.match(plan.stdout, /no layout file/);
+	const deployed = b.run(['deploy', 'production', b.release, ID], { SSH_DIR: b.sshDir });
+	assert.equal(deployed.status, 0, deployed.stderr);
+	assert.deepEqual(b.calls(), [`server|release ${ID}`]);
+	assert.ok(existsSync(join(b.dir, 'work/servers/saha-textile-production/compose.yaml')));
+	assert.ok(!`${deployed.stdout}${deployed.stderr}`.includes(MARK));
+	const back = b.run(['rollback', 'production'], { SSH_DIR: b.sshDir, WORK: join(b.dir, 'work2') });
+	assert.equal(back.status, 0, back.stderr);
+	assert.equal(b.calls().at(-1), 'server|rollback');
+	// Without the job's one-server config, the server's own /servers folder gives the way in.
+	const own = b.run(['rollback', 'production'], { WORK: join(b.dir, 'work3') });
+	assert.equal(own.status, 0, own.stderr);
+	assert.equal(b.calls().at(-1), 'saha-textile-production|rollback');
+	const shipped = b.run(['deploy', 'production', b.release, '20261206-120001-0123abcd'], {
+		WORK: join(b.dir, 'work4'),
+	});
+	assert.equal(shipped.status, 0, shipped.stderr);
+	assert.equal(b.calls().at(-1), 'saha-textile-production|release 20261206-120001-0123abcd');
+	assert.match(b.run(['deploy', 'production', b.release, 'nope']).stderr, /release id is not valid/);
+	assert.match(b.run(['other', 'production']).stderr, /Usage/);
+});
+
+test('several servers: facts, a release each, the waves in order, then live', () => {
+	const b = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'app-1'])
+		b.status(host, ['reachable', 'current none', 'previous none', 'disk-free-gb 40']);
+	b.status('db-1', ['reachable', 'current none', 'previous none', 'disk-free-gb 90']);
+	const plan = b.run(['plan', 'production']);
+	assert.equal(plan.status, 0, plan.stderr);
+	assert.match(plan.stdout, /Plan: go\./);
+	const deployed = b.run(['deploy', 'production', b.release, ID], { WORK: join(b.dir, 'w1') });
+	assert.equal(deployed.status, 0, deployed.stderr);
+	assert.deepEqual(b.calls().slice(-12), [
+		`web-1|release ${ID}`,
+		`app-1|release ${ID}`,
+		`db-1|release ${ID}`,
+		`db-1|wave ${ID} data`,
+		`app-1|wave ${ID} steps`,
+		`app-1|wave ${ID} apps`,
+		`web-1|wave ${ID} apps`,
+		`web-1|wave ${ID} edges`,
+		`app-1|wave ${ID} edges`,
+		`web-1|wave ${ID} live`,
+		`app-1|wave ${ID} live`,
+		`db-1|wave ${ID} live`,
+	]);
+	assert.match(deployed.stdout, /Release is live on every server\./);
+	assert.ok(!`${deployed.stdout}${deployed.stderr}`.includes(MARK));
+	assert.ok(!`${deployed.stdout}${deployed.stderr}`.includes('10.0.0.'));
+});
+
+test('several servers: a failed wave puts back every server that changed, in reverse order', () => {
+	const b = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'app-1', 'db-1'])
+		b.status(host, ['reachable', 'current 20261201-000000-00000000', 'previous none']);
+	writeFileSync(
+		join(b.answers, 'db-1.layout'),
+		readFileSync(join(ROOT, 'docker/production/layouts/examples/grouped.yaml'), 'utf8'),
+	);
+	writeFileSync(join(b.answers, 'fail'), `web-1|wave ${ID} apps\n`);
+	const failed = b.run(['deploy', 'production', b.release, ID]);
+	assert.equal(failed.status, 1);
+	assert.match(failed.stderr, /did not go live\. Every server that changed was put back\./);
+	assert.deepEqual(b.calls().slice(-4), [
+		`web-1|wave ${ID} apps`,
+		`web-1|undo ${ID}`,
+		`app-1|undo ${ID}`,
+		`db-1|undo ${ID}`,
+	]);
+	writeFileSync(join(b.answers, 'fail'), `app-1|undo ${ID}\nweb-1|wave ${ID} apps\n`);
+	const worse = b.run(['deploy', 'production', b.release, ID], { WORK: join(b.dir, 'w2') });
+	assert.match(worse.stdout, /app-1 could not be put back: use SSH\./);
+	writeFileSync(join(b.answers, 'fail'), `web-1|release ${ID}\n`);
+	assert.match(
+		b.run(['deploy', 'production', b.release, ID], { WORK: join(b.dir, 'w3') }).stderr,
+		/web-1 did not take its release\. Nothing has changed on any server\./,
+	);
+	writeFileSync(join(b.answers, 'fail'), `db-1|wave ${ID} live\n`);
+	assert.match(
+		b.run(['deploy', 'production', b.release, ID], { WORK: join(b.dir, 'w4') }).stderr,
+		/did not finish going live: db-1/,
+	);
+});
+
+test('several servers: a plan that stops deploys nothing; servers that left are reached and retired', () => {
+	const b = bench({ layout: 'grouped' });
+	b.status('web-1', ['unreachable']);
+	b.status('app-1', ['reachable', 'current none']);
+	b.status('db-1', ['reachable', 'current none']);
+	const stopped = b.run(['deploy', 'production', b.release, ID]);
+	assert.equal(stopped.status, 1);
+	assert.match(stopped.stdout, /web-1 cannot be reached/);
+	assert.ok(!b.calls().some((call) => call.includes('release ')));
+
+	const c = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'app-1', 'db-1'])
+		c.status(host, ['reachable', 'current 20261201-000000-00000000', 'previous none']);
+	c.status('saha-textile-production', ['reachable', 'current 20261130-000000-00000000']);
+	writeFileSync(
+		join(c.answers, 'web-1.layout'),
+		readFileSync(join(ROOT, 'docker/production/layouts/examples/one-server.yaml'), 'utf8'),
+	);
+	const moved = c.run(['deploy', 'production', c.release, ID]);
+	assert.equal(moved.status, 0, moved.stderr);
+	assert.ok(c.calls().includes(`saha-textile-production|wave ${ID} edges`), 'it forwards for this release');
+	assert.ok(c.calls().includes('saha-textile-production|status'));
+
+	const d = bench({ layout: 'grouped' });
+	for (const host of ['web-1', 'db-1'])
+		d.status(host, ['reachable', 'current 20261201-000000-00000000', 'previous none']);
+	d.status('app-1', ['reachable', 'current 20261201-000000-00000000', 'running mongo', 'data-gb mongo 3.0']);
+	writeFileSync(
+		join(d.answers, 'web-1.layout'),
+		readFileSync(join(ROOT, 'docker/production/layouts/examples/api-with-database.yaml'), 'utf8').replace(
+			'core-1',
+			'app-1',
+		),
+	);
+	writeFileSync(join(d.answers, 'fail'), 'never\n');
+	const retired = d.run(['deploy', 'production', d.release, ID]);
+	assert.equal(retired.status, 1, 'data moves first');
+	assert.match(retired.stdout, /move it first/);
+});
+
+test('several servers: rollback takes back every server that ran the newest release, in reverse order', () => {
+	const b = bench({ layout: 'grouped' });
+	b.status('web-1', ['reachable', `current ${ID}`, 'previous 20261201-000000-00000000']);
+	b.status('app-1', ['reachable', `current ${ID}`, 'previous none']);
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000', 'previous none']);
+	const back = b.run(['rollback', 'production']);
+	assert.equal(back.status, 0, back.stderr);
+	assert.deepEqual(b.calls().slice(-2), ['app-1|retire', 'web-1|rollback']);
+	writeFileSync(join(b.answers, 'fail'), 'web-1|rollback\n');
+	assert.match(b.run(['rollback', 'production'], { WORK: join(b.dir, 'w2') }).stderr, /did not roll back: web-1/);
+	for (const host of ['web-1', 'app-1', 'db-1']) b.status(host, ['reachable', 'current none']);
+	assert.match(b.run(['rollback', 'production'], { WORK: join(b.dir, 'w3') }).stderr, /No server has a live release/);
+});
+
+test('the deploy needs the internal authority for several servers', () => {
+	const b = bench({ layout: 'grouped', tls: false });
+	for (const host of ['web-1', 'app-1', 'db-1']) b.status(host, ['reachable', 'current none']);
+	const refused = b.run(['deploy', 'production', b.release, ID]);
+	assert.notEqual(refused.status, 0);
+	assert.match(refused.stderr, /need the internal authority/);
+});
+
+/** A layout that moves mongo from db-1 (the grouped layout's database server) to a new db-2. */
+const MOVED = readFileSync(join(ROOT, 'docker/production/layouts/examples/grouped.yaml'), 'utf8').replace(
+	/ {2}db-1: \{[^}]*\}/,
+	'  db-1: { region: blr1, size: s-4vcpu-8gb, parts: [redis, search], volume: 100 }\n  db-2: { region: blr1, size: s-4vcpu-8gb, parts: [mongo], volume: 100 }',
+);
+const QUICK = { MOVE_WATCH_SECONDS: '1', MOVE_POLL_SECONDS: '0', MOVE_WATCH_POLL_SECONDS: '0' };
+
+/** A bench where the live layout is the grouped one, and this commit's layout puts <part> on db-2. */
+function moveBench(part = 'mongo') {
+	const text = MOVED.replace(
+		'parts: [redis, search]',
+		`parts: [${['mongo', 'redis', 'search'].filter((p) => p !== part).join(', ')}]`,
+	).replace('parts: [mongo]', `parts: [${part}]`);
+	const b = bench({ layoutText: text });
+	b.status('web-1', ['reachable', 'current 20261201-000000-00000000']);
+	b.status('app-1', ['reachable', 'current 20261201-000000-00000000', 'previous none']);
+	b.status('db-1', [
+		'reachable',
+		'current 20261201-000000-00000000',
+		'running mongo',
+		'image mongo mongo:9.0.4',
+		'data-gb mongo 3.0',
+		'running redis',
+		'running search',
+	]);
+	b.status('db-2', ['reachable', 'current none', 'disk-free-gb 90']);
+	writeFileSync(
+		join(b.answers, 'db-1.layout'),
+		readFileSync(join(ROOT, 'docker/production/layouts/examples/grouped.yaml'), 'utf8'),
+	);
+	let runs = 0;
+	const move = (args, env = {}) =>
+		b.run(
+			['production', part, ...args],
+			{ ...QUICK, WORK: join(b.dir, `move-${(runs += 1)}`), ...env },
+			'move-part.sh',
+		);
+	return { ...b, move };
+}
+
+test('move-part: mongo, every step in order, on the server each belongs to', () => {
+	const b = moveBench('mongo');
+	const moved = b.move([b.release, ID]);
+	assert.equal(moved.status, 0, moved.stderr);
+	// The watch asks for the API's health again and again; once is enough here.
+	const steps = b
+		.calls()
+		.filter((call, at, all) => !call.endsWith('|status') && !call.endsWith('|layout') && all.indexOf(call) === at);
+	const member = (server) => `${server}.mongo.production.internal:27017`;
+	assert.deepEqual(
+		steps.filter((call) => call.includes('|move ')),
+		[
+			'db-1|move mongo backup',
+			`db-1|move mongo add=${member('db-2')}`,
+			`db-1|move mongo caught-up=${member('db-2')}`,
+			'db-1|move mongo counts=saha_textile_prod',
+			'db-2|move mongo counts=saha_textile_prod',
+			`db-1|move mongo handover=${member('db-2')}`,
+			`db-2|move mongo demote=${member('db-1')}`,
+			'app-1|move mongo health',
+			`db-2|move mongo remove=${member('db-1')}`,
+			'db-1|move mongo stop',
+		],
+	);
+	assert.deepEqual(
+		steps
+			.filter((call) => /\|wave \S+ (join|link)$/.test(call))
+			.map((call) => call.replace(/\d{8}-\d{6}-[0-9a-f]{8} /, '')),
+		['db-2|wave join', 'db-1|wave join', 'db-2|wave link', 'app-1|wave link', 'db-1|wave link'],
+	);
+	assert.match(moved.stdout, /Moved: mongo runs on db-2\. Now deploy this commit/);
+	assert.ok(!`${moved.stdout}${moved.stderr}`.includes(MARK));
+});
+
+test('move-part: redis follows, pauses the jobs, and is promoted; search is rebuilt after the switch', () => {
+	const redis = moveBench('redis');
+	redis.status('db-1', [
+		'reachable',
+		'current 20261201-000000-00000000',
+		'running mongo',
+		'running redis',
+		'image redis redis:8.8.4-alpine',
+		'running search',
+	]);
+	const moved = redis.move([redis.release, ID]);
+	assert.equal(moved.status, 0, moved.stderr);
+	const steps = redis.calls().filter((call) => call.includes('|move '));
+	assert.deepEqual(steps.slice(0, 4), [
+		'db-1|move redis backup',
+		'db-2|move redis follow=db-1.redis.production.internal:6379',
+		'db-2|move redis synced',
+		'web-1|move redis workers-stop',
+	]);
+	assert.ok(steps.includes('db-2|move redis promote'));
+	assert.ok(steps.includes('app-1|move redis workers-start'));
+	const search = moveBench('search');
+	const built = search.move([search.release, ID]);
+	assert.equal(built.status, 0, built.stderr);
+	assert.ok(search.calls().includes('app-1|move search rebuild'));
+});
+
+test('move-part: refusals before anything moves, and putting back when a step fails', () => {
+	const b = moveBench('mongo');
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000', 'running mongo', 'image mongo mongo:9.0.3']);
+	assert.match(b.move([b.release, ID]).stderr, /db-1 runs mongo mongo:9\.0\.3, this commit mongo:9\.0\.4/);
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000', 'running mongo', 'data-gb mongo 80']);
+	assert.match(b.move([b.release, ID]).stderr, /db-2 has 90 GB free; mongo needs 1\.5 × 80 GB/);
+	b.status('db-2', ['unreachable']);
+	assert.match(b.move([b.release, ID]).stderr, /db-2 does not answer/);
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000']);
+	assert.match(b.move([b.release, ID]).stderr, /No server runs mongo now/);
+	writeFileSync(
+		join(b.answers, 'db-1.layout'),
+		readFileSync(join(ROOT, 'docker/production/layouts/examples/one-server.yaml'), 'utf8'),
+	);
+	assert.match(b.move([b.release, ID]).stderr, /Everything still runs on one server/);
+	assert.match(b.move(['/no/release', 'bad']).stderr, /release id is not valid/);
+
+	const c = moveBench('mongo');
+	writeFileSync(join(c.answers, 'fail'), 'db-1|move mongo backup\n');
+	assert.match(c.move([c.release, ID]).stderr, /backup did not finish: nothing was moved/);
+	writeFileSync(join(c.answers, 'fail'), `db-1|move mongo caught-up=db-2.mongo.production.internal:27017\n`);
+	const copy = c.move([c.release, ID], { MOVE_COPY_SECONDS: '0' });
+	assert.match(copy.stderr, /The copy did not complete\. Nothing has moved/);
+	writeFileSync(join(c.answers, 'db-2.move mongo counts=saha_textile_prod'), 'orders 1 3\n');
+	writeFileSync(join(c.answers, 'fail'), 'none\n');
+	assert.match(c.move([c.release, ID]).stderr, /The copy did not complete/);
+	rmSync(join(c.answers, 'db-2.move mongo counts=saha_textile_prod'));
+	writeFileSync(join(c.answers, 'fail'), 'app-1|move mongo health\n');
+	const watched = c.move([c.release, ID], { MOVE_WATCH_SECONDS: '5' });
+	assert.match(watched.stderr, /The watch failed, so mongo was put back on db-1/);
+	assert.ok(c.calls().includes('db-2|move mongo handover=db-1.mongo.production.internal:27017'));
+	writeFileSync(join(c.answers, 'fail'), 'db-1|move mongo handover=db-2.mongo.production.internal:27017\n');
+	assert.match(c.move([c.release, ID]).stderr, /The switch did not complete, so mongo was put back on db-1/);
+});
+
+test('move-part: undo starts the kept old copy; remove-old after 7 days', () => {
+	const b = moveBench('mongo');
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000', 'kept mongo']);
+	b.status('db-2', ['reachable', 'current none', 'running mongo']);
+	const undone = b.move(['--undo', b.release, ID]);
+	assert.equal(undone.status, 0, undone.stderr);
+	assert.ok(b.calls().includes('db-1|move mongo start-old=db-1.mongo.production.internal:27017'));
+	assert.ok(b.calls().includes('db-2|move mongo stop'));
+	const removed = b.move(['--remove-old']);
+	assert.equal(removed.status, 0, removed.stderr);
+	assert.equal(b.calls().at(-1), 'db-1|move mongo remove-old');
+	b.status('db-1', ['reachable', 'current 20261201-000000-00000000']);
+	assert.match(b.move(['--remove-old']).stderr, /No old mongo copy is kept/);
+	assert.match(b.move(['--undo', b.release, ID]).stderr, /No old mongo copy is kept/);
+	assert.match(
+		b.run(['production', 'api', b.release, ID], QUICK, 'move-part.sh').stderr,
+		/Only the database, Redis and search move/,
+	);
+});

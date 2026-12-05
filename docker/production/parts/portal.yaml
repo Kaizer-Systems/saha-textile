@@ -1,0 +1,32 @@
+#: Layout part "portal" (README.md in this folder): the developer portal (Servers Anywhere brief B). Its image and
+#: tunnel come from docker/developer-portal; keep the two in step.
+services:
+  # The developer portal: static files from unprivileged Nginx, no secrets. No open port: its own Cloudflare tunnel
+  # sends portal.<domain> to portal:8081, and Cloudflare Access covers the whole host.
+  portal:
+    <<: *hardened
+    image: ${PORTAL_IMAGE}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    networks: [private]
+
+  portal-tunnel:
+    <<: *hardened
+    image: cloudflare/cloudflared:2026.11.1
+    command: [tunnel, --no-autoupdate, run, --token-file, /run/secrets/portal-tunnel-token]
+    depends_on: [portal]
+    secrets:
+      - portal-tunnel-token
+    read_only: true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    networks: [private]
+
+secrets:
+  portal-tunnel-token:
+    file: ./secrets/portal-tunnel-token

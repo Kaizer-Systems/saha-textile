@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -63,14 +65,20 @@ describe('the period picker as a form field', () => {
 		expect(picker.isDateDisabled({ year: 2026, month: 12, day: 25 })).toBe(false);
 	});
 
-	it('picks a single day with one click, and hides the second date box', () => {
+	it('picks a single day with one click, and its box shows that day', () => {
 		const { fixture, picker, picked, menu, dropdown, root } = setup({ single: true, start: 'custom', choices: [] });
 		picker.onDateSelection(new NgbDate(2026, 12, 25), dropdown);
 		expect(picked).toEqual([{ period: 'custom', from: '2026-12-25', to: '2026-12-25' }]);
 		expect(menu.close).toHaveBeenCalledOnce();
 		(root.querySelector('a') as HTMLElement).click();
 		fixture.detectChanges();
-		expect(root.querySelectorAll('.custom-dt-picker')).toHaveLength(1);
+		const box = root.querySelector('.custom-dt-picker input') as HTMLInputElement;
+		expect([root.querySelectorAll('.custom-dt-picker').length, box.placeholder, box.value]).toEqual([
+			1,
+			'yyyy-mm-dd',
+			'2026-12-25',
+		]);
+		expect(box.getAttribute('aria-label')).toBe('Start date');
 	});
 
 	it('lists months to pick, names the one shown, and sends the one picked', () => {
@@ -118,6 +126,86 @@ describe('the period picker as a form field', () => {
 			['wide', 'November 2026', false],
 			['narrow', 'Nov 2026', true],
 		]);
+	});
+});
+
+describe('the custom range: one box and one calendar in the menu (RC A, owner 5 Dec)', () => {
+	const dayIn = (root: HTMLElement, n: number) =>
+		[...root.querySelectorAll<HTMLElement>('.custom-dp-dropdown .custom-day')].find(
+			(cell) => cell.textContent?.trim() === String(n),
+		) as HTMLElement;
+	const shaded = (root: HTMLElement) =>
+		[...root.querySelectorAll<HTMLElement>('.custom-dp-dropdown .custom-day.range')].map((cell) =>
+			Number(cell.textContent?.trim()),
+		);
+
+	it('opens the calendar in the menu, shades the days up to the pointer, and applies on the second click', () => {
+		vi.useFakeTimers({ now: new Date(2026, 10, 20, 12), toFake: ['Date'] });
+		const { fixture, picker, picked, root } = setup({ start: 'custom', choices: ['custom'] });
+		const anchor = root.querySelector('a') as HTMLElement;
+		// Nothing is drawn while the menu is shut.
+		expect(root.querySelector('ngb-datepicker')).toBeNull();
+		anchor.click();
+		fixture.detectChanges();
+
+		// One box with no calendar button, and the calendar in the menu, in the theme's look.
+		const boxes = root.querySelectorAll<HTMLInputElement>('.custom-dt-picker input');
+		expect(boxes).toHaveLength(1);
+		const box = boxes[0];
+		expect([box.placeholder, box.value, box.getAttribute('aria-label')]).toEqual([
+			'Start date → End date',
+			'',
+			'Start date → End date',
+		]);
+		expect(root.querySelectorAll('.custom-dt-picker button')).toHaveLength(0);
+		const calendar = root.querySelector('.custom-dp-dropdown ngb-datepicker') as HTMLElement;
+		expect(calendar.closest('[ngbdropdownmenu]')).not.toBeNull();
+		expect(
+			['dropdown-menu', 'show', 'position-static', 'shadow-none', 'w-100'].every((c) =>
+				calendar.classList.contains(c),
+			),
+		).toBe(true);
+
+		// First click: the start.
+		dayIn(root, 9).click();
+		fixture.detectChanges();
+		expect(box.value).toBe('2026-11-09 → …');
+		expect(picked).toEqual([]);
+
+		// Pointing at the 12th shades the 9th to the 12th; leaving the day shades the start alone.
+		dayIn(root, 12).dispatchEvent(new MouseEvent('mouseenter'));
+		fixture.detectChanges();
+		expect(shaded(root)).toEqual([9, 10, 11, 12]);
+		dayIn(root, 12).dispatchEvent(new MouseEvent('mouseleave'));
+		fixture.detectChanges();
+		expect(shaded(root)).toEqual([9]);
+
+		// Second click: the end; the range goes out, the menu shuts and the calendar goes with it.
+		dayIn(root, 12).dispatchEvent(new MouseEvent('mouseenter'));
+		dayIn(root, 12).click();
+		fixture.detectChanges();
+		expect(picked).toEqual([{ period: 'custom', from: '2026-11-09', to: '2026-11-12' }]);
+		expect(root.querySelector('ngb-datepicker')).toBeNull();
+		expect(picker.label()).toBe('2026-11-09 – 2026-11-12');
+		expect(box.value).toBe('2026-11-09 → 2026-11-12');
+
+		// Opened again: drawn afresh on the range picked, with nothing left shaded by the pointer.
+		expect(picker.hoveredDate()).not.toBeNull();
+		anchor.click();
+		fixture.detectChanges();
+		expect(picker.hoveredDate()).toBeNull();
+		expect(shaded(root)).toEqual([9, 10, 11, 12]);
+	});
+
+	it('keeps "Custom range…" on the anchor for a page that shows the dates itself (RC2 A)', () => {
+		const { picker } = setup({
+			choices: ['custom'],
+			start: 'custom',
+			range: { from: '2026-11-09', to: '2026-11-20' },
+			rangeOnAnchor: false,
+		});
+		expect(picker.fromDate()).toEqual(new NgbDate(2026, 11, 9));
+		expect(picker.label()).toBe('');
 	});
 });
 

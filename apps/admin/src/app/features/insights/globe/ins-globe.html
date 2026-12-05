@@ -30,11 +30,13 @@
 					{{ range().label }}
 				</span>
 				}
+				<!-- RC2 A (owner, 5 Dec): the chip shows the dates, so the link keeps its name. -->
 				<app-period-picker
 					class="ins-custom"
 					[choices]="['custom']"
 					[start]="'custom'"
 					[labelPrefix]="'period_'"
+					[rangeOnAnchor]="false"
 					(picked)="setCustom($event)"
 				/>
 			</div>

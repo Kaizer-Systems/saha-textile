@@ -193,7 +193,8 @@ body {
 			.custom-day {
 				color: #fff;
 
-				&.focused {
+				// A day in the range keeps the range's colour when it holds the keyboard focus, as in light mode (RC A).
+				&.focused:not(.range) {
 					background-color: #6c757d;
 				}
 			}

@@ -4,7 +4,7 @@ wide: true
 description: State ownership, data sources, interceptors and runtime configuration in the admin application.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-03'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/admin/src/app/app.config.ts
     - apps/admin/src/app/core/config/runtime-config.ts
@@ -40,6 +40,8 @@ The admin application combines server-state queries, application stores, two car
 Insights reads through `InsightsGateway` (`core/insights/insights.gateway.ts`), one method per chart family, with cache keys in `INSIGHT_KEYS`. The pages call it from `injectQuery`, so every chart caches by its full parameter object.
 
 `InsightsState` is provided by the Insights page and the chart builder, not at root. It holds the dates (`preset`, `from`, `to`, `season`, `compare`), the filters in `FILTER_KEYS`, the `exclude` list (at most ten `<dimension>:<value>` items) and the names shown on the filter chips. The page address holds all of it: `toQuery()` writes it, `fromQuery()` reads it and falls back to the start view (`last_30_days`, compared with last year) when a value is malformed, so a copied link opens the same view. "Make this my default" keeps a person's usual dates in this browser only (`saha-textile-insights-dates`). `echarts-loader.ts` loads Apache ECharts on first use and `chart-tokens.ts` reads the `--ins-*` colours (see [Styles and dark mode](./styles-and-dark-mode)). The chart frame, boards and builder are described in [Business Insights](./insights).
+
+The order globe reads through `InsightsGlobeGateway` (`core/insights/insights-globe.gateway.ts`): the counts for a level, and a place's orders. Both reads carry `NO_PAGE_COVER`, so the loader interceptor leaves the page uncovered and the globe says it is loading in place. A covering overlay would take the pointer off a number and close its order panel.
 
 ## Data sources
 
@@ -111,7 +113,7 @@ The admin application loads `public/config.json` at startup, through `provideApp
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from `GET /auth/admin/csrf` and is held in memory by `core/auth/csrf-tokens.ts`.
 - The idle lock's keep-alive refresh uses the same cross-tab lock as the interceptor's 401 rotation (`core/auth/session-refresh-lock.ts`), so two tabs never rotate one token at once.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
-- The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore`, and the global error handler turns failed calls into the admin's error messages.
+- The client build interceptor (`client-build.interceptor.ts`) adds `x-client-build` (the admin's build, with `-app` for the installed app) to requests that change something, the loader interceptor drives `LoaderStore` (except for requests marked `NO_PAGE_COVER`: the Inbox, Stock and the order globe), and the global error handler turns failed calls into the admin's error messages.
 
 ## Security rules
 

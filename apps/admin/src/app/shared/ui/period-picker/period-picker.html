@@ -4,6 +4,7 @@
 	autoClose="outside"
 	[placement]="placement()"
 	#dropdown="ngbDropdown"
+	(openChange)="opened($event)"
 >
 	<a
 		role="button"
@@ -52,78 +53,48 @@
 			}
 		</button>
 		} @if (selected() === 'custom' && !months().length) {
+		<!--
+			RC A (owner, 5 Dec): one box and one calendar, shown in the menu. The first click is the start, the days
+			up to the pointer highlight, the second click is the end. The calendar wears the theme's pop-up look
+			(.custom-dp-dropdown .dropdown-menu) without floating; it is drawn afresh each time the menu opens.
+		-->
 		<div class="px-3 pt-2 pb-2">
-			<div class="dp-hidden position-absolute custom-dp-dropdown">
-				<div class="input-group">
-					<input
-						name="periodDatepicker"
-						class="form-control"
-						ngbDatepicker
-						#datepicker="ngbDatepicker"
-						[autoClose]="'outside'"
-						(dateSelect)="onDateSelection($event, dropdown)"
-						[displayMonths]="displayMonths()"
-						[dayTemplate]="day"
-						[markDisabled]="isDateDisabled"
-						[startDate]="fromDate() ?? today"
-						outsideDays="hidden"
-						tabindex="-1"
-						readonly
-					/>
-					<ng-template
-						#day
-						let-date
-						let-focused="focused"
-					>
-						<span
-							class="custom-day"
-							[class.focused]="focused"
-							[class.range]="isRange(date)"
-							[class.faded]="isHovered(date) || isInside(date)"
-							(mouseenter)="hoveredDate.set(date)"
-							(mouseleave)="hoveredDate.set(null)"
-						>
-							{{ date.day }}
-						</span>
-					</ng-template>
-				</div>
-			</div>
 			<div class="input-group custom-dt-picker mb-2">
 				<input
 					class="form-control"
-					placeholder="yyyy-mm-dd"
-					[attr.aria-label]="'start_date' | transloco"
-					[value]="formatter.format(fromDate())"
+					[placeholder]="single() ? 'yyyy-mm-dd' : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[attr.aria-label]="single() ? ('start_date' | transloco) : ('start_date' | transloco) + ' → ' + ('end_date' | transloco)"
+					[value]="picking()"
 					readonly
 				/>
-				<button
-					[title]="'start_date' | transloco"
-					class="btn btn-outline-secondary"
-					type="button"
-					[attr.aria-label]="'start_date' | transloco"
-					(click)="datepicker.toggle()"
-				>
-					<i class="ri-calendar-line"></i>
-				</button>
 			</div>
-			@if (!single()) {
-			<div class="input-group custom-dt-picker">
-				<input
-					class="form-control"
-					placeholder="yyyy-mm-dd"
-					[attr.aria-label]="'end_date' | transloco"
-					[value]="formatter.format(toDate())"
-					readonly
+			@if (dropdown.isOpen()) {
+			<div class="custom-dp-dropdown">
+				<ngb-datepicker
+					class="dropdown-menu show position-static w-100 shadow-none"
+					(dateSelect)="onDateSelection($event, dropdown)"
+					[displayMonths]="displayMonths()"
+					[dayTemplate]="day"
+					[markDisabled]="isDateDisabled"
+					[startDate]="fromDate() ?? today"
+					outsideDays="hidden"
 				/>
-				<button
-					[title]="'end_date' | transloco"
-					class="btn btn-outline-secondary"
-					type="button"
-					[attr.aria-label]="'end_date' | transloco"
-					(click)="datepicker.toggle()"
+				<ng-template
+					#day
+					let-date
+					let-focused="focused"
 				>
-					<i class="ri-calendar-line"></i>
-				</button>
+					<span
+						class="custom-day"
+						[class.focused]="focused"
+						[class.range]="isRange(date)"
+						[class.faded]="isHovered(date) || isInside(date)"
+						(mouseenter)="hoveredDate.set(date)"
+						(mouseleave)="hoveredDate.set(null)"
+					>
+						{{ date.day }}
+					</span>
+				</ng-template>
 			</div>
 			}
 		</div>

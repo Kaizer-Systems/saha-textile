@@ -125,7 +125,10 @@
 				{{ 'cal_view_' + v | transloco }}
 			</button>
 			}
-			<!-- Custom: the admin's period picker, its two dates and a two-month calendar (CRITIQUE: reuse). -->
+			<!--
+				Custom: the admin's period picker, one box and a two-month calendar in its menu (CRITIQUE: reuse; RC A).
+				The menu opens under the button and runs right, over the calendar, where it fits: run left, it covered the menu bar.
+			-->
 			<app-period-picker
 				class="cal-custom-pick"
 				[id]="id() + '_view_custom'"
@@ -135,7 +138,7 @@
 				[displayMonths]="2"
 				[range]="range()"
 				[display]="customWord"
-				placement="bottom-end"
+				[placement]="['bottom-start', 'bottom-end']"
 				[anchorClass]="'btn btn-outline rounded-start-0' + (view() === 'custom' ? ' active' : '')"
 				(picked)="pickRange($event)"
 			/>

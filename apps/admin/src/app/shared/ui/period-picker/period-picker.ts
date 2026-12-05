@@ -4,11 +4,11 @@ import { TranslocoModule } from '@jsverse/transloco';
 import {
 	NgbDate,
 	NgbDateParserFormatter,
+	NgbDatepicker,
 	NgbDropdown,
 	NgbDropdownAnchor,
 	NgbDropdownItem,
 	NgbDropdownMenu,
-	NgbInputDatepicker,
 	type PlacementArray,
 } from '@ng-bootstrap/ng-bootstrap';
 
@@ -65,13 +65,14 @@ const toNgbDate = (date: Date): NgbDate => new NgbDate(date.getFullYear(), date.
  * The period choice on a home page tile (`DEC-ADMIN-HOME-WIDGETS`).
  *
  * Assembled from what the admin already has: `ngbDropdown` from the language switch, and the
- * date-range picker from `shared/ui/table`, whose `custom-day` and `custom-dt-picker` classes
- * it reuses. There is no CSS of its own.
+ * date-range picker from `shared/ui/table`, whose `custom-day`, `custom-dt-picker` and `custom-dp-dropdown`
+ * classes it reuses. There is no CSS of its own. Custom range shows one box and one calendar in the menu
+ * (RC A, owner 5 Dec): the first click is the start, the second the end.
  */
 @Component({
 	selector: 'app-period-picker',
 	templateUrl: './period-picker.html',
-	imports: [TranslocoModule, NgbDropdown, NgbDropdownAnchor, NgbDropdownItem, NgbDropdownMenu, NgbInputDatepicker],
+	imports: [TranslocoModule, NgbDropdown, NgbDropdownAnchor, NgbDropdownItem, NgbDropdownMenu, NgbDatepicker],
 })
 export class PeriodPicker implements OnInit {
 	readonly formatter = inject(NgbDateParserFormatter);
@@ -92,6 +93,11 @@ export class PeriodPicker implements OnInit {
 	readonly range = input<{ from: string; to: string } | null>(null);
 	/** Payfix: how a range reads on the anchor, in the admin's dates; the two days as kept by default. */
 	readonly display = input<((from: string, to: string) => string) | null>(null);
+	/**
+	 * RC2 A (owner, 5 Dec): false keeps "Custom range…" on the anchor once dates are picked, for a page that shows
+	 * the dates itself (the order globe's chip). The range is on the anchor by default.
+	 */
+	readonly rangeOnAnchor = input(true);
 	/** Payfix: the anchor's look: a small link by default, a form box (`form-select`) in a form or a toolbar. */
 	readonly anchorClass = input('txt-primary d-inline-block small mt-2');
 	/** Payfix: a month to pick (`YYYY-MM`) in place of a period: the choices, the one shown and its name. */
@@ -155,13 +161,26 @@ export class PeriodPicker implements OnInit {
 		if (this.months().length) return this.monthName()(this.monthValue());
 		const from = this.fromDate();
 		const to = this.toDate();
-		if (this.selected() !== 'custom') return '';
+		if (this.selected() !== 'custom' || !this.rangeOnAnchor()) return '';
 		// A field shows the range its page holds; otherwise the one picked here.
 		const range = this.range();
 		const [a, b] = range ? [range.from, range.to] : [this.formatter.format(from), this.formatter.format(to)];
 		if (!a || !b) return '';
 		const display = this.display();
 		return display ? display(a, b) : `${a} – ${b}`;
+	}
+
+	/** What the custom box reads: the day, the range, or its start with the end to come. */
+	picking(): string {
+		const from = this.formatter.format(this.fromDate());
+		const to = this.formatter.format(this.toDate());
+		if (!from || this.single()) return from;
+		return `${from} → ${to || '…'}`;
+	}
+
+	/** A menu that opens shades nothing the pointer left behind on its last visit. */
+	opened(open: boolean): void {
+		if (open) this.hoveredDate.set(null);
 	}
 
 	choose(preset: PeriodPreset, dropdown: NgbDropdown): void {
@@ -197,10 +216,11 @@ export class PeriodPicker implements OnInit {
 		this.toDate.set(null);
 	}
 
+	/** After the start, the days up to and including the one under the pointer (RC A's picture shades it too). */
 	isHovered(date: NgbDate): boolean {
 		const from = this.fromDate();
 		const hovered = this.hoveredDate();
-		return Boolean(from && !this.toDate() && hovered && date.after(from) && date.before(hovered));
+		return Boolean(from && !this.toDate() && hovered && date.after(from) && !date.after(hovered));
 	}
 
 	isInside(date: NgbDate): boolean {

@@ -100,6 +100,8 @@ describe('PeriodPicker', () => {
 		picker.onDateSelection(day(2026, 8, 1), menu);
 		picker.hoveredDate.set(day(2026, 8, 10));
 		expect(picker.isHovered(day(2026, 8, 5))).toBe(true);
+		// The day under the pointer is shaded as the days before it (RC A).
+		expect(picker.isHovered(day(2026, 8, 10))).toBe(true);
 		expect(picker.isHovered(day(2026, 8, 20))).toBe(false);
 		expect(picker.isRange(day(2026, 8, 1))).toBe(true);
 		expect(picker.isRange(day(2026, 8, 5))).toBe(true);

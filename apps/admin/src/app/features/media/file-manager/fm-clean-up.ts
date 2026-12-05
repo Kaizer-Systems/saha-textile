@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, TemplateRef, computed, effect, inject, output, signal, untracked, viewChild } from '@angular/core';
 
 import { ToastrService } from '@damjantonkli/ngx-toastr';
@@ -7,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type EmailPictureQuery,
 	type EmailPictureRow,
@@ -49,7 +49,7 @@ export function monthlyCost(bytes: number): number {
 @Component({
 	selector: 'app-fm-clean-up',
 	templateUrl: './fm-clean-up.html',
-	imports: [DatePipe, FileSizePipe, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, FileSizePipe, PluralPipe, TranslocoModule],
 })
 export class FmCleanUp {
 	/** A44: the chosen files, for the Media page's Trash. */

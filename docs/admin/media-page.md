@@ -4,7 +4,7 @@ wide: true
 description: The admin Media page as a file manager — views kept in the address, picking items, the right-click and ⋮ menus, Move to, Rename, Trash with the in-use block, Undo, dragging onto folders, keyboard keys, uploading with the duplicate and storage checks, the upload tray, sharing, storage details, Preview and Download.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/media-library.ts
     - packages/core-domain/src/media/library.ts

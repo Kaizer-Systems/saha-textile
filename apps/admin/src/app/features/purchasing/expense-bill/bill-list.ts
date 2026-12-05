@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { dateWords } from '@core/i18n/date-language';
 import { EXPENSE_BILL_KEYS, ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { periodRange } from '@features/accounts/edoc-list';
@@ -75,11 +76,13 @@ export class ExpenseBillListPage {
 	}
 
 	day(iso: string): string {
-		return new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+		return dateWords(
+			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+			}),
+		);
 	}
 
 	/** Every matching bill (not only the page in view), as the table shows them. */

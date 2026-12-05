@@ -1,4 +1,4 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
 	Component,
@@ -33,6 +33,7 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { Editor, NgxEditorModule, type Toolbar, toHTML } from 'ngx-editor';
 import { type Subscription, firstValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { INBOX_KEY, INBOX_REFRESH_MS, MailboxGateway, injectInboxSummaryQuery } from '@core/mailboxes/mailbox.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -193,7 +194,7 @@ const statusOf = (error: unknown): number => (error instanceof HttpErrorResponse
 		PageWrapper,
 		TranslocoModule,
 		Select2,
-		DatePipe,
+		AdminDatePipe,
 		NgTemplateOutlet,
 		FormFields,
 		RouterLink,

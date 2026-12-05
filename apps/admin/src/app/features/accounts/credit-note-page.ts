@@ -14,6 +14,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
+import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -194,15 +195,19 @@ export class CreditNotePage {
 			) / 100,
 	);
 	readonly month = computed(() =>
-		new Date(`${this.note.data()?.date.slice(0, 7) ?? '2026-01'}-01T00:00:00`).toLocaleDateString('en-GB', {
-			month: 'long',
-		}),
+		dateWords(
+			new Date(`${this.note.data()?.date.slice(0, 7) ?? '2026-01'}-01T00:00:00`).toLocaleDateString('en-GB', {
+				month: 'long',
+			}),
+		),
 	);
 
 	/** "2026-11" as B8 writes it: "November 2026". */
 	monthLabel(month: string): string {
 		if (!month) return '';
-		return new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+		return dateWords(
+			new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
+		);
 	}
 
 	taxOf(n: Pick<CreditNote, 'cgstINR' | 'sgstINR' | 'igstINR'>): number {
@@ -225,11 +230,13 @@ export class CreditNotePage {
 	}
 
 	day(iso: string): string {
-		return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+		return dateWords(
+			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+			}),
+		);
 	}
 
 	quantity(lineId: string, current: number): number {

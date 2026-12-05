@@ -1,3 +1,5 @@
+import { dateWords } from '@core/i18n/date-language';
+
 import type { EditLogEntry } from '@saha-textile/contracts';
 
 /** One row of the Q11 edit log table, in words. */
@@ -19,7 +21,7 @@ const text = (value: unknown): string => (value === null || value === undefined 
 /** "25 Nov 10:41", as Q11 draws it. */
 export function logWhen(iso: string): string {
 	const at = new Date(iso);
-	const day = at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+	const day = dateWords(at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
 	const time = at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 	return `${day} ${time}`;
 }

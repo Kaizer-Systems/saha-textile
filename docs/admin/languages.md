@@ -4,7 +4,7 @@ wide: true
 description: Adding, switching and removing languages for the admin and the shop, the rules the API applies, the to-do counts, the 301s for a language the shop stops showing, and the 30-day reminder before stored text is erased.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/language.ts
     - packages/core-domain/src/catalog/language-rules.ts

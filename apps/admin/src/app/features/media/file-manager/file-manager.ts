@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import {
 	Component,
 	DestroyRef,
@@ -25,6 +24,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { type Observable, lastValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { heicToJpeg } from '@core/media-library/heic';
 import {
 	type MediaBrowseQuery,
@@ -185,7 +185,7 @@ const typing = (target: EventTarget | null): boolean => {
 	selector: 'app-file-manager',
 	templateUrl: './file-manager.html',
 	imports: [
-		DatePipe,
+		AdminDatePipe,
 		FmUploadPopups,
 		FmCleanUp,
 		PageWrapper,

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 
 import { ToastrService } from '@damjantonkli/ngx-toastr';
@@ -8,6 +7,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	MediaLibraryGateway,
 	type MediaActivityPage,
@@ -67,7 +67,7 @@ const WEB_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 @Component({
 	selector: 'app-fm-details',
 	templateUrl: './fm-details.html',
-	imports: [TranslocoModule, FileSizePipe, FormFields, LanguageSwitch, PluralPipe, DatePipe],
+	imports: [TranslocoModule, FileSizePipe, FormFields, LanguageSwitch, PluralPipe, AdminDatePipe],
 })
 export class FmDetails {
 	readonly modal = inject(NgbActiveModal);

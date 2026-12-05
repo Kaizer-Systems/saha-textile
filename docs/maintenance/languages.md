@@ -3,10 +3,12 @@ title: Languages
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/core-domain/src/catalog/languages.ts
     - packages/core-domain/src/catalog/language-rules.ts
+    - apps/admin/src/app/core/i18n/date-language.ts
+    - apps/admin/src/app/core/i18n/admin-date.pipe.ts
     - scripts/check-i18n-parity.mjs
     - apps/storefront/src/app/core/i18n/locale-fonts.ts
     - packages/adapters-db-mongo/scripts/migrate-french-to-bengali.ts
@@ -95,6 +97,15 @@ Catalogue words come from `packages/adapters-db-mongo/src/seed/demo-bengali.ts` 
 ## Numbers
 
 Bengali pages use English digits for prices, sizes, PIN codes, phone and order numbers, and dates. Month and weekday names stay Bengali. Code that formats a number for a page language passes it through `intlLocale()` (shared in `@saha-textile/core-domain/languages`), which turns `bn` into `bn-IN-u-nu-latn`.
+
+### Dates in the admin
+
+Every date the admin writes follows its language switch: in বাংলা the month and weekday words are Bengali, and the digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" reads "রবি, 15 নভেঃ 2026"; "November 2026" reads "নভেম্বর 2026"). A date is still formatted in English as before, and `dateWords()` (`apps/admin/src/app/core/i18n/date-language.ts`) then swaps its English month and weekday words for the browser's own Bengali ones, from one table covering every way an English date writes them ("Sep", "Sept", "September"). English is untouched, and code that trims a date's year or reads its shape keeps working.
+
+- **The language** is a signal set by the app whenever the switcher changes (`setDateLanguage`), so a template or a computed value that writes a date redraws at once.
+- **Templates** use the admin's own `date` pipe (`AdminDatePipe`, `core/i18n/admin-date.pipe.ts`), which takes Angular's `DatePipe` place: the same formats (`'d MMM y, h:mm a'`), with the words swapped. Screens import it instead of Angular's.
+- **Code** that writes a date with `toLocaleDateString` or `Intl.DateTimeFormat` wraps the result in `dateWords()`. The `shortDate` and `shortDateTime` pipes follow a switch at once.
+- **A month alone**, as payroll and accounts name it (`monthLabel`, `monthShortLabel`, `monthName`), was already in the reader's language.
 
 ## Names and delivery details
 

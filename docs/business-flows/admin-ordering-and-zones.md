@@ -3,7 +3,7 @@ title: Admin Ordering, Zones and Payments
 description: How staff create and run orders for shop customers and businesses, how business zones price a piece, how pieces are kept in stock for orders, and how payments, payment requests, open orders and the shop checkout quote work.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/order.ts
     - packages/contracts/src/order-admin.ts

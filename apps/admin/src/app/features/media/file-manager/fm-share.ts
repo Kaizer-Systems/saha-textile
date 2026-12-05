@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, type TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -8,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type MediaFileRow,
 	MediaLibraryGateway,
@@ -36,7 +36,7 @@ export const shareAddress = (code: string): string => `${runtimeConfig.siteUrl.r
 @Component({
 	selector: 'app-fm-share',
 	templateUrl: './fm-share.html',
-	imports: [DatePipe, TranslocoModule, FileSizePipe, PluralPipe],
+	imports: [AdminDatePipe, TranslocoModule, FileSizePipe, PluralPipe],
 })
 export class FmShare {
 	readonly modal = inject(NgbActiveModal);

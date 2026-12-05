@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts

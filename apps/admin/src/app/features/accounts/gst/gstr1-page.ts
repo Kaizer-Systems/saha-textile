@@ -11,6 +11,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -80,11 +81,13 @@ export class Gstr1Page {
 	readonly monthName = computed(() => {
 		const month = this.draft.data()?.month;
 		return month
-			? new Date(`${month}-01T00:00:00Z`).toLocaleString('en-IN', {
-					month: 'long',
-					year: 'numeric',
-					timeZone: 'UTC',
-				})
+			? dateWords(
+					new Date(`${month}-01T00:00:00Z`).toLocaleString('en-IN', {
+						month: 'long',
+						year: 'numeric',
+						timeZone: 'UTC',
+					}),
+				)
 			: '';
 	});
 	private fileModal: NgbModalRef | null = null;

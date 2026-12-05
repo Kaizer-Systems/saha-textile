@@ -8,11 +8,12 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway, selfInvoiceProblemKey } from '@core/accounts/self-invoices.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ReasonPopup } from '@features/purchasing/shared/reason-popup';
+import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
@@ -91,11 +92,13 @@ export class PaymentVoucherPage {
 	}
 
 	day(iso: string): string {
-		return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+		return dateWords(
+			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+			}),
+		);
 	}
 
 	async print(): Promise<void> {

@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout

@@ -6,6 +6,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
@@ -27,14 +28,16 @@ export const AUDIT_CHIPS: readonly AuditChip[] = [
 
 /** When, as the table shows it: the day and time in India. */
 export function whenText(at: string): string {
-	return new Date(at).toLocaleString('en-IN', {
-		day: '2-digit',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-		hour12: false,
-		timeZone: 'Asia/Kolkata',
-	});
+	return dateWords(
+		new Date(at).toLocaleString('en-IN', {
+			day: '2-digit',
+			month: 'short',
+			hour: '2-digit',
+			minute: '2-digit',
+			hour12: false,
+			timeZone: 'Asia/Kolkata',
+		}),
+	);
 }
 
 /**

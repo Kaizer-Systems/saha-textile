@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +9,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { YEAR_CLOSE_KEYS, YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
@@ -70,7 +70,7 @@ export function checkIcon(state: YearCloseCheck['state']): string {
  */
 @Component({
 	selector: 'app-year-close-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, DatePipe],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, AdminDatePipe],
 	templateUrl: './year-close-page.html',
 })
 export class YearClosePage {

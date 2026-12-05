@@ -1,9 +1,9 @@
-import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type AdminBuilderPageRow,
 	type ComingUpResponse,
@@ -113,7 +113,7 @@ export const LATER_PAGES: readonly LaterPage[] = [
 @Component({
 	selector: 'app-page-builder-pages',
 	templateUrl: './page-builder-pages.html',
-	imports: [DatePipe, PageWrapper, PluralPipe, RouterLink, TranslocoModule],
+	imports: [AdminDatePipe, PageWrapper, PluralPipe, RouterLink, TranslocoModule],
 })
 export class PageBuilderPages {
 	private readonly gateway = inject(PageBuilderGateway);

@@ -1,4 +1,4 @@
-import { DatePipe, isPlatformBrowser, SlicePipe, AsyncPipe } from '@angular/common';
+import { isPlatformBrowser, SlicePipe, AsyncPipe } from '@angular/common';
 import {
 	Component,
 	computed,
@@ -34,6 +34,7 @@ import {
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
 import { Observable } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { intlLocale } from '@core/i18n/localized-fields';
 import { ORDER_STATUS_PILL } from '@core/orders/order-format';
 import { pill } from '@core/purchasing/purchasing-format';
@@ -106,7 +107,7 @@ export interface ChartOptions {
 		RouterModule,
 		NgbRating,
 		SlicePipe,
-		DatePipe,
+		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe_1,
 		AsyncPipe,

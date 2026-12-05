@@ -4,7 +4,7 @@ wide: true
 description: The four legal pages — Privacy Policy, Terms & Conditions, Refund & Returns Policy, Shipping Policy — written per language in Admin › Pages, saved with every earlier version kept, and read by the shop from the API with a Last updated date.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - packages/contracts/src/legal-page.ts
     - packages/core-domain/src/legal/legal-pages.ts

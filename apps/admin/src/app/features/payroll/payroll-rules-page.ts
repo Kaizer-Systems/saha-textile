@@ -24,6 +24,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -102,10 +103,12 @@ const LEGACY_STATE = '19';
 
 /** Payfix (REQUEST-24): a holiday in the admin's dates with its weekday ("Fri, 2 Oct 2026"). */
 export function holidayDay(day: string): string {
-	const weekday = new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-		timeZone: 'Asia/Kolkata',
-		weekday: 'short',
-	});
+	const weekday = dateWords(
+		new Date(`${day}T12:00:00+05:30`).toLocaleDateString('en-IN', {
+			timeZone: 'Asia/Kolkata',
+			weekday: 'short',
+		}),
+	);
 	return `${weekday}, ${shortDate(day)}`;
 }
 

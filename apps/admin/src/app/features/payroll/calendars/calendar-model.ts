@@ -1,5 +1,7 @@
 import { calendarDayOf, type CalendarDayOf } from '@saha-textile/core-domain/payroll-rules';
 
+import { dateWords } from '@core/i18n/date-language';
+
 import type {
 	AttendanceDay,
 	AttendanceMonthGrid,
@@ -396,11 +398,13 @@ export function monthPanel(
 
 /** "2 Oct": a day in a list, on one line. */
 export function shortDay(day: string): string {
-	return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {
-		day: 'numeric',
-		month: 'short',
-		timeZone: 'UTC',
-	});
+	return dateWords(
+		new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', {
+			day: 'numeric',
+			month: 'short',
+			timeZone: 'UTC',
+		}),
+	);
 }
 
 /* -------------------------------------------------------------------------------------- dots: quarter and year */

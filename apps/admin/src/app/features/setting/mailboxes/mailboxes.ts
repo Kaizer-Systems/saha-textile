@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, TemplateRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -8,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { MAILBOXES_KEY, MailboxGateway, injectMailboxesQuery } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -83,7 +83,7 @@ const CONNECT_ERRORS: Readonly<Record<string, string>> = {
 @Component({
 	selector: 'app-mailboxes-settings',
 	templateUrl: './mailboxes.html',
-	imports: [PageWrapper, TranslocoModule, Select2, FormFields, ConfirmationModal, DatePipe],
+	imports: [PageWrapper, TranslocoModule, Select2, FormFields, ConfirmationModal, AdminDatePipe],
 })
 export class MailboxesSettings {
 	private readonly gateway = inject(MailboxGateway);

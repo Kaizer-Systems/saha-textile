@@ -3,7 +3,7 @@ title: CCAvenue Dynamic Event Notification
 description: CCAvenue's server-to-server event posts (the webhook), transcribed from HDFC's Dynamic Event Notification document, with the parameters of each event.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: CCAvenue webhook Dynamic Event Notification order status echo URL reconciliation risk status payment type status encResp server to server
 source_of_truth:
     - packages/adapters-payments/src

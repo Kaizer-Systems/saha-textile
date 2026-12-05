@@ -12,6 +12,7 @@ import { IdleLockService } from '@core/auth/idle-lock.service';
 import { injectBrandQuery } from '@core/brand/brand.gateway';
 import { applyThemeColor } from '@core/brand/theme-color';
 import { ThemeModeStore } from '@core/brand/theme-mode';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { closePopupsOnHistory } from '@core/navigation/close-popups-on-history';
 import { AuthStore } from '@core/state/auth.store';
 import { SettingStore } from '@core/state/setting.store';
@@ -79,8 +80,11 @@ export class App {
 
 		this.translate.setActiveLang('en');
 		// The page states its language, so the Bengali type rules (`:lang(bn)`) and screen
-		// readers follow the switcher.
-		this.translate.langChanges$.subscribe((lang) => (page.documentElement.lang = lang));
+		// readers follow the switcher; dates follow it too (BN-3: Bengali month and weekday names).
+		this.translate.langChanges$.subscribe((lang) => {
+			page.documentElement.lang = lang;
+			setDateLanguage(lang);
+		});
 		this.settingStore.loadSetting().subscribe();
 
 		effect(() => {

@@ -3178,3 +3178,11 @@ Asked about the other seven choices on that page, each built as the recommended 
 - **T15:** a new joiner's leave panel reads one line, "Joined 16 Nov 2026: leave counted from that day."
 - **T16:** a person's year view keeps the calendars' full header, so other years can be reached.
 - **TA:** the month-end notes stay hidden in the Calendar view, which marks the same days on the month.
+
+## Owner decision (2026-12-05) — every date in the admin follows BN-3
+
+Asked after the Bengali check of the extra-day arrears popup: rule BN-3 (2026-11-08) keeps month and weekday names Bengali, but full dates across the admin (the attendance pages, the employees list, revision letters, the popup's days) still showed English names in বাংলা. The owner: "Yes, Bengali names".
+
+- **Every date in the admin** follows the language switch: in বাংলা its month and weekday words are Bengali; digits, order and punctuation stay as in English ("Sun, 15 Nov 2026" → "রবি, 15 নভেঃ 2026"). English is unchanged.
+- **The words** are the browser's own Bengali ones (জুলাই, আগস্ট, সেপ্টেঃ), matching the month names payroll and accounts already showed; Angular's shorter forms (জুল, আগ, সেপ) are not used.
+- **How:** `dateWords()` and the admin's `date` pipe in `apps/admin/src/app/core/i18n`; see the portal's Languages page.

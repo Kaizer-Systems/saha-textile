@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -8,13 +7,13 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
-
-import { askConfirm } from '@features/purchasing/shared/popups';
 
 import { MakeLayoutPopup } from './make-layout-popup';
 
@@ -39,7 +38,7 @@ interface Note {
 @Component({
 	selector: 'app-document-formats',
 	templateUrl: './document-formats.html',
-	imports: [PageWrapper, RouterLink, TranslocoModule, HasPermissionDirective, DatePipe, FormsModule],
+	imports: [PageWrapper, RouterLink, TranslocoModule, HasPermissionDirective, AdminDatePipe, FormsModule],
 })
 export class DocumentFormatsSettings {
 	private readonly service = inject(DocumentFormatService);

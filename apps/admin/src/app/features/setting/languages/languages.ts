@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, TemplateRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -16,6 +15,7 @@ import {
 	type LanguageTodoResponse,
 } from '@core/admin-languages/admin-languages.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	LANGUAGE_REMINDERS_QUERY_KEY,
 	LANGUAGE_SETTINGS_QUERY_KEY,
@@ -89,7 +89,7 @@ type Dialog =
 		RouterModule,
 		ReactiveFormsModule,
 		TranslocoModule,
-		DatePipe,
+		AdminDatePipe,
 		Button,
 		FormFields,
 		HasPermissionDirective,

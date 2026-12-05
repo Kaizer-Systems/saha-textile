@@ -10,6 +10,7 @@ import { firstValueFrom, map } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { REFUND_VOUCHER_KEYS, RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { ORDERS_KEY, OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -80,11 +81,13 @@ export class RefundVoucherPage {
 	);
 
 	day(iso: string): string {
-		return new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+		return dateWords(
+			new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+			}),
+		);
 	}
 
 	private async run(work: () => Promise<void>, done: string | null = null): Promise<void> {

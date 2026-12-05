@@ -3,7 +3,7 @@ title: CCAvenue status enquiry
 description: HDFC VAS integration-guide section 3, transcribed as printed, plus the ASP.NET, Java and PHP Status API sample kits.
 status: implemented
 audience: [backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 search_keywords: orderStatusTracker enc_request DoWebTrans tracking_id status enquiry
 source_of_truth:
     - packages/core-domain/src/ports/payment-gateway.port.ts

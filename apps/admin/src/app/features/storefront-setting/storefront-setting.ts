@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -8,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectStorefrontSearchSettingsQuery } from '@data-access/queries/search-term.queries';
@@ -58,7 +58,7 @@ const TABS = ['search', 'youtube', 'share'];
 		Button,
 		HasPermissionDirective,
 		TranslocoModule,
-		DatePipe,
+		AdminDatePipe,
 	],
 })
 export class StorefrontSetting {

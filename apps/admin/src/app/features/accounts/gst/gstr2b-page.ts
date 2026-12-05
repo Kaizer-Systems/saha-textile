@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -84,11 +85,13 @@ export class Gstr2bPage {
 	});
 	/** The month as words, "November 2026". */
 	readonly monthName = computed(() =>
-		new Date(`${this.month()}-01T00:00:00Z`).toLocaleString('en-IN', {
-			month: 'long',
-			year: 'numeric',
-			timeZone: 'UTC',
-		}),
+		dateWords(
+			new Date(`${this.month()}-01T00:00:00Z`).toLocaleString('en-IN', {
+				month: 'long',
+				year: 'numeric',
+				timeZone: 'UTC',
+			}),
+		),
 	);
 
 	constructor() {

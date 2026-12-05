@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
@@ -6,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
 /**
@@ -14,7 +14,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
  */
 @Component({
 	selector: 'app-edoc-activity',
-	imports: [PageWrapper, TranslocoModule, DatePipe],
+	imports: [PageWrapper, TranslocoModule, AdminDatePipe],
 	templateUrl: './edoc-activity.html',
 })
 export class EDocActivityPage {

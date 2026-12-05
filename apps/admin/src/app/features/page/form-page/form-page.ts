@@ -1,4 +1,4 @@
-import { DOCUMENT, DatePipe, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, inject, input, signal } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -10,6 +10,7 @@ import { Editor, NgxEditorModule } from 'ngx-editor';
 import { lastValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { type AdminLegalPage, LegalPagesGateway } from '@core/legal-pages/legal-pages.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -48,7 +49,7 @@ export interface PageGap {
 		Button,
 		LanguageSwitch,
 		TranslocoModule,
-		DatePipe,
+		AdminDatePipe,
 	],
 })
 export class FormPage {

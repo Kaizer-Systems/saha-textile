@@ -1,4 +1,4 @@
-import { isPlatformBrowser, AsyncPipe, DatePipe } from '@angular/common';
+import { isPlatformBrowser, AsyncPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import {
 	Component,
@@ -60,6 +60,7 @@ import { debounceTime, switchMap, takeUntil } from 'rxjs/operators';
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { nextInProductQueue } from '@core/catalog/product-queue';
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	focusField,
 	gapsByLocale,
@@ -241,7 +242,7 @@ function sellingWithinMrp(group: AbstractControl): ValidationErrors | null {
 		NgbNavOutlet,
 		TranslocoModule,
 		AsyncPipe,
-		DatePipe,
+		AdminDatePipe,
 		CurrencySymbolPipe,
 		HasPermissionDirective,
 		RouterLink,

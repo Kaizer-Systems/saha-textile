@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { currencyDisplayName, FETCH_TIME_PATTERN, FX_KEY, FxGateway, injectFxOverviewQuery } from '@core/fx/fx.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { refusalCodes, shippingProblemKey, staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -106,7 +107,9 @@ export class Currency {
 	when(value: string | null): string {
 		if (!value) return '—';
 		const date = new Date(value);
-		const day = date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
+		const day = dateWords(
+			date.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }),
+		);
 		const time = date.toLocaleTimeString('en-IN', {
 			timeZone: 'Asia/Kolkata',
 			hour: '2-digit',

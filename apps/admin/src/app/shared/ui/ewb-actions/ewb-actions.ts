@@ -9,6 +9,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { EDOC_KEYS, EDocsGateway } from '@core/edocs/edocs.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -27,16 +28,18 @@ type Move = 'road' | 'rail' | 'air' | 'ship';
 /** "3 Dec, 11:59 pm", India time, the way the portal counts the day. */
 export function ewbWhen(iso: string | null | undefined): string {
 	if (!iso) return '';
-	return new Date(iso)
-		.toLocaleString('en-IN', {
-			day: 'numeric',
-			month: 'short',
-			hour: 'numeric',
-			minute: '2-digit',
-			hour12: true,
-			timeZone: 'Asia/Kolkata',
-		})
-		.replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toLowerCase()}`);
+	return dateWords(
+		new Date(iso)
+			.toLocaleString('en-IN', {
+				day: 'numeric',
+				month: 'short',
+				hour: 'numeric',
+				minute: '2-digit',
+				hour12: true,
+				timeZone: 'Asia/Kolkata',
+			})
+			.replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toLowerCase()}`),
+	);
 }
 
 /** A date and time typed in India time (`2026-12-05T23:59`) as the instant the server keeps. */

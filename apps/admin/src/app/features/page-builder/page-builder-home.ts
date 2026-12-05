@@ -1,4 +1,4 @@
-import { DatePipe, DecimalPipe } from '@angular/common';
+import { DecimalPipe } from '@angular/common';
 import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
@@ -9,6 +9,7 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import {
 	type AdminBuilderPage,
 	type AdminLayoutRow,
@@ -53,7 +54,7 @@ export const STATUS_CLASS: Record<AdminLayoutRow['status'] | 'waiting', string> 
 @Component({
 	selector: 'app-page-builder-home',
 	templateUrl: './page-builder-home.html',
-	imports: [ConfirmationModal, DatePipe, DecimalPipe, PageWrapper, PbThumb, RouterLink, TranslocoModule],
+	imports: [ConfirmationModal, AdminDatePipe, DecimalPipe, PageWrapper, PbThumb, RouterLink, TranslocoModule],
 })
 export class PageBuilderHome {
 	private readonly gateway = inject(PageBuilderGateway);

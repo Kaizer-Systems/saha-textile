@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
-import { weekdayDate } from './attendance-words';
+import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel } from './payroll-format';
 
 import type { ArrearsOn, ExtraDayArrears } from '@saha-textile/contracts';
@@ -70,11 +70,11 @@ export class ExtraDayArrearsPopup {
 			.join(', ');
 	}
 
-	/** A person's days for the cycle's table: "15 Nov (2×)". */
+	/** A person's days for the cycle's table: "15 Nov (2×)", the year left off (weekday names differ in length). */
 	days(p: ExtraArrearsPerson): string {
 		return p.extraDays
 			.filter((d) => d.differenceINR > 0)
-			.map((d) => `${this.day(d.day).slice(5)} (${this.rules(d)})`)
+			.map((d) => `${rangeWords(d.day, '').slice(0, -5)} (${this.rules(d)})`)
 			.join(', ');
 	}
 

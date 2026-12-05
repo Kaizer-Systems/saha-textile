@@ -7,6 +7,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { InvoicesGateway } from '@core/accounts/invoices.gateway';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiProblem, openPdf } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -35,11 +36,13 @@ export class OrderDocuments {
 	readonly busy = signal(false);
 
 	day(iso: string): string {
-		return new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric',
-		});
+		return dateWords(
+			new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', {
+				day: 'numeric',
+				month: 'short',
+				year: 'numeric',
+			}),
+		);
 	}
 
 	inr(value: number): string {

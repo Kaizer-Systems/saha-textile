@@ -8,6 +8,7 @@ import { BehaviorSubject, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdleLockService } from '@core/auth/idle-lock.service';
+import { dateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { SettingStore } from '@core/state/setting.store';
 
@@ -66,12 +67,12 @@ describe('Admin App', () => {
 		expect(render().translate.setActiveLang).toHaveBeenCalledWith('en');
 	});
 
-	it('states the page language as the switcher changes it', () => {
+	it('states the page language as the switcher changes it, and dates follow it (BN-3)', () => {
 		const { translate } = render();
 		translate.langChanges$.next('bn');
-		expect(document.documentElement.lang).toBe('bn');
+		expect([document.documentElement.lang, dateLanguage()]).toEqual(['bn', 'bn']);
 		translate.langChanges$.next('en');
-		expect(document.documentElement.lang).toBe('en');
+		expect([document.documentElement.lang, dateLanguage()]).toEqual(['en', 'en']);
 	});
 
 	it('watches for idleness only with a session', () => {

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -7,6 +6,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { type RevisionRow, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 
 /** One change made in this session, as History lists it (E3); undo goes back through these. */
@@ -26,7 +26,7 @@ export interface SessionLine {
 @Component({
 	selector: 'app-pb-history',
 	templateUrl: './pb-history.html',
-	imports: [DatePipe, TranslocoModule],
+	imports: [AdminDatePipe, TranslocoModule],
 })
 export class PbHistory {
 	readonly modal = inject(NgbActiveModal);

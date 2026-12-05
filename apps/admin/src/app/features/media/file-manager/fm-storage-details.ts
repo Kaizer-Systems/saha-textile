@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -7,6 +6,7 @@ import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { MediaLibraryGateway, type StorageSummary } from '@core/media-library/media-library.gateway';
 import { MEDIA_LIBRARY_KEY, injectNightlyCheckQuery } from '@data-access/queries/media-library.queries';
 import { FileSizePipe } from '@shared/pipes/language.pipes';
@@ -28,7 +28,7 @@ export const STORAGE_ROWS: Readonly<Record<string, { label: string; note: string
 @Component({
 	selector: 'app-fm-storage-details',
 	templateUrl: './fm-storage-details.html',
-	imports: [DatePipe, TranslocoModule, FileSizePipe],
+	imports: [AdminDatePipe, TranslocoModule, FileSizePipe],
 })
 export class FmStorageDetails {
 	readonly modal = inject(NgbActiveModal);

@@ -3,6 +3,8 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
+import { dateWords } from '@core/i18n/date-language';
+
 import type { DocumentSignatureView } from '@saha-textile/contracts';
 
 /**
@@ -144,6 +146,6 @@ export class SavedSignatures {
 	}
 
 	day(iso: string): string {
-		return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+		return dateWords(new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }));
 	}
 }

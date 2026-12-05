@@ -1,4 +1,4 @@
-import { DatePipe, isPlatformBrowser } from '@angular/common';
+import { isPlatformBrowser } from '@angular/common';
 import {
 	Component,
 	DOCUMENT,
@@ -26,6 +26,7 @@ import {
 } from '@ng-bootstrap/ng-bootstrap';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { Params } from '@data-access/interfaces/core.interface';
@@ -90,10 +91,9 @@ const STORE_PREFIX = 'saha-textile:table-picks:';
 		Pagination,
 		DeleteModal,
 		ConfirmationModal,
-		DatePipe,
+		AdminDatePipe,
 		TranslocoModule,
 		CurrencySymbolPipe,
-		DatePipe,
 	],
 })
 export class Table<T extends IBaseRow = IBaseRow> {

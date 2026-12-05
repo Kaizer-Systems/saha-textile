@@ -1,4 +1,4 @@
-import { isPlatformBrowser, DatePipe } from '@angular/common';
+import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, PLATFORM_ID, inject, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -16,6 +16,7 @@ import {
 } from '@ng-bootstrap/ng-bootstrap';
 
 import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } from '@core/auth/auth-gateway';
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -55,7 +56,7 @@ const PASSWORD_MIN_LENGTH = 12;
 		Button,
 		NgbNavOutlet,
 		TranslocoModule,
-		DatePipe,
+		AdminDatePipe,
 		PinPad,
 		ConfirmationModal,
 		TitleCaseDirective,

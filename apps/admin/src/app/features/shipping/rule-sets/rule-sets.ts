@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { dateWords } from '@core/i18n/date-language';
 import {
 	injectShippingRuleSetsQuery,
 	SHIPPING_KEY,
@@ -90,11 +91,13 @@ export class ShippingRuleSets {
 	/** "19 Nov · Moulik": the day it was last saved and who saved it (brief rl01). */
 	edited(row: AdminShippingRuleSetRow): string {
 		if (row.ruleSet.kind === 'premade' || !row.ruleSet.updatedAt) return '—';
-		const day = new Date(row.ruleSet.updatedAt).toLocaleDateString('en-IN', {
-			timeZone: 'Asia/Kolkata',
-			day: 'numeric',
-			month: 'short',
-		});
+		const day = dateWords(
+			new Date(row.ruleSet.updatedAt).toLocaleDateString('en-IN', {
+				timeZone: 'Asia/Kolkata',
+				day: 'numeric',
+				month: 'short',
+			}),
+		);
 		const who = row.updatedByName?.trim().split(/\s+/)[0];
 		return who ? `${day} · ${who}` : day;
 	}

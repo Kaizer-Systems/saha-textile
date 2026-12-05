@@ -1,8 +1,9 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, inject, input, output } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 
 import { fileKind, fileTypeLabel } from './file-kinds';
@@ -34,7 +35,7 @@ export interface FmItemEvent {
 @Component({
 	selector: 'app-fm-file-list',
 	templateUrl: './fm-file-list.html',
-	imports: [DatePipe, NgTemplateOutlet, TranslocoModule, FileSizePipe, PluralPipe],
+	imports: [AdminDatePipe, NgTemplateOutlet, TranslocoModule, FileSizePipe, PluralPipe],
 })
 export class FmFileList {
 	/** G01: on a phone the list is rows rather than the wide table (Trash keeps its table with its two actions). */

@@ -1,4 +1,3 @@
-import { DatePipe } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -7,6 +6,7 @@ import { languageName } from '@saha-textile/core-domain/languages';
 import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
+import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { istInputToUtc } from '@core/i18n/ist-time';
 import {
 	type AdminBuilderPage,
@@ -38,7 +38,7 @@ const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 @Component({
 	selector: 'app-pb-go-live',
 	templateUrl: './pb-go-live.html',
-	imports: [DatePipe, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, PluralPipe, TranslocoModule],
 })
 export class PbGoLive {
 	readonly modal = inject(NgbActiveModal);

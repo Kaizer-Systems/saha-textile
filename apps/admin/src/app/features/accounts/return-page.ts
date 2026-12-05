@@ -8,6 +8,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
+import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -52,7 +53,7 @@ export class ReturnPage {
 	/** When a step was reached, from the return's timeline; null when not yet. */
 	reached(entry: OrderReturn, step: ReturnStatus): string | null {
 		const at = entry.timeline.find((t) => t.status === step)?.at;
-		return at ? new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null;
+		return at ? dateWords(new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) : null;
 	}
 
 	choice(lineId: string, current: { outcome: ReturnOutcome | null; note: string }) {

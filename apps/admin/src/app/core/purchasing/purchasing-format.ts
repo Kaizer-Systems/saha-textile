@@ -3,6 +3,8 @@ import { Pipe, inject, type PipeTransform } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { formatQuantity, formatRupees, type SoldBy } from '@saha-textile/core-domain/purchasing';
 
+import { dateWords } from '@core/i18n/date-language';
+
 /**
  * Shared bits of the purchases and stock screens: money and quantities the way the API writes
  * them (English digits in every language, BN-3), status pills on the theme's own `status-*`
@@ -43,12 +45,14 @@ export function shortDate(value: string | null | undefined): string {
 	if (!value) return '—';
 	const date = value.length === 10 ? new Date(`${value}T12:00:00+05:30`) : new Date(value);
 	if (Number.isNaN(date.getTime())) return '—';
-	return date.toLocaleDateString('en-IN', {
-		timeZone: 'Asia/Kolkata',
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-	});
+	return dateWords(
+		date.toLocaleDateString('en-IN', {
+			timeZone: 'Asia/Kolkata',
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric',
+		}),
+	);
 }
 
 /** `12 Nov 2026, 4:12 pm` in India time. */
@@ -56,12 +60,14 @@ export function shortDateTime(value: string | null | undefined): string {
 	if (!value) return '—';
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return '—';
-	const day = date.toLocaleDateString('en-IN', {
-		timeZone: 'Asia/Kolkata',
-		day: 'numeric',
-		month: 'short',
-		year: 'numeric',
-	});
+	const day = dateWords(
+		date.toLocaleDateString('en-IN', {
+			timeZone: 'Asia/Kolkata',
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric',
+		}),
+	);
 	const time = date.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
 	return `${day}, ${time.toLowerCase()}`;
 }
@@ -219,14 +225,16 @@ export class StockQuantityPipe implements PipeTransform {
 	}
 }
 
-@Pipe({ name: 'shortDate' })
+// Not pure: the date's month words follow a language switch at once (BN-3).
+@Pipe({ name: 'shortDate', pure: false })
 export class ShortDatePipe implements PipeTransform {
 	transform(value: string | null | undefined): string {
 		return shortDate(value);
 	}
 }
 
-@Pipe({ name: 'shortDateTime' })
+// Not pure: the date's month words follow a language switch at once (BN-3).
+@Pipe({ name: 'shortDateTime', pure: false })
 export class ShortDateTimePipe implements PipeTransform {
 	transform(value: string | null | undefined): string {
 		return shortDateTime(value);

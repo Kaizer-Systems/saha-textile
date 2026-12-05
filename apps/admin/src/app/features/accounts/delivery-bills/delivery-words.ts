@@ -1,3 +1,5 @@
+import { dateWords } from '@core/i18n/date-language';
+
 /**
  * Split-charge brief DB1–DB2 and MS1: words shared by the bill's card, its popups and the month page.
  */
@@ -14,9 +16,11 @@ export function counted(key: string, count: number): string {
 
 /** "30 Nov": the day a parcel was sent, as the card's and the month page's tables show it. */
 export function dayMonth(date: string): string {
-	return new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', {
-		day: 'numeric',
-		month: 'short',
-		timeZone: 'Asia/Kolkata',
-	});
+	return dateWords(
+		new Date(`${date}T12:00:00+05:30`).toLocaleDateString('en-IN', {
+			day: 'numeric',
+			month: 'short',
+			timeZone: 'Asia/Kolkata',
+		}),
+	);
 }

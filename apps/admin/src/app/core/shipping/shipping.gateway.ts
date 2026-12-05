@@ -5,6 +5,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dateWords } from '@core/i18n/date-language';
 import { QUIET_ERRORS } from '@core/interceptors/global-error-handler.interceptor';
 
 import type {
@@ -222,7 +223,7 @@ export function savedAtWords(iso: string, now = new Date()): string {
 		now.toLocaleDateString('en-IN', { ...zone, dateStyle: 'short' });
 	const time = at.toLocaleTimeString('en-IN', { ...zone, hour: '2-digit', minute: '2-digit', hour12: false });
 	if (sameDay) return time;
-	return `${at.toLocaleDateString('en-IN', { ...zone, day: 'numeric', month: 'short' })}, ${time}`;
+	return `${dateWords(at.toLocaleDateString('en-IN', { ...zone, day: 'numeric', month: 'short' }))}, ${time}`;
 }
 
 type Translate = (key: string, params?: Record<string, string>) => string;

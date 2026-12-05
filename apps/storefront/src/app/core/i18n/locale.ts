@@ -30,8 +30,10 @@ let loaded = false;
 let loadedAt = 0;
 let refreshing: Promise<void> | null = null;
 const LOCALES_TTL_MS = 60_000;
-/** After a failed answer, ask again soon: until the list has loaded once, prefixes are trusted. */
+/** After a failed answer, ask again soon (once the list has loaded; before that every request asks). */
 const RETRY_MS = 5_000;
+/** The longest a request waits for the list. */
+const LOCALES_TIMEOUT_MS = 3_000;
 
 /** The active languages, English first. */
 export function supportedLocales(): readonly Locale[] {
@@ -67,12 +69,21 @@ export function supportedLocalesReady(): boolean {
 	return loaded;
 }
 
-/** Fetches the list from the API at most once a minute. A failure keeps the last list. */
+/**
+ * Fetches the list from the API at most once a minute. A failure keeps the last list.
+ *
+ * Until the list has loaded once, the shop knows English alone and would render `/bn/…` as not found. So until then
+ * each request asks, or joins the question in flight, and waits for the answer (at most 3 s), instead of waiting out
+ * the retry time after a failure (5 Dec 2026: the shop started before the API, its early tries failed, and Bengali
+ * pages answered 404 for up to 5 s after the API was up).
+ */
 export function refreshSupportedLocales(apiUrl: string, now: number = Date.now()): Promise<void> {
-	if (now - loadedAt < LOCALES_TTL_MS) return Promise.resolve();
+	if (loaded && now - loadedAt < LOCALES_TTL_MS) return Promise.resolve();
 	refreshing ??= (async () => {
 		try {
-			const answer = await fetch(`${apiUrl}/storefront/languages`);
+			const answer = await fetch(`${apiUrl}/storefront/languages`, {
+				signal: AbortSignal.timeout(LOCALES_TIMEOUT_MS),
+			});
 			const body: unknown = answer.ok ? await answer.json() : null;
 			const list = parseLanguageList(body);
 			if (list) {

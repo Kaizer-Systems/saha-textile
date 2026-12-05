@@ -45,8 +45,6 @@ let retryAt = 0;
 let backoffMs = 0;
 let catalogReady = false;
 let refreshing: Promise<void> | null = null;
-/** Set once the first load has finished, loaded or not: only that one may hold a request back. */
-let firstLoadDone = false;
 
 const CATALOG_TTL_MS = 15_000;
 const MAX_BACKOFF_MS = 60_000;
@@ -160,24 +158,31 @@ async function refresh(apiUrl: string): Promise<void> {
 		loadedAt = Date.now();
 		backoffMs = 0;
 	} catch {
-		// A failed read keeps the last good copy and waits longer each time.
+		// A failed read keeps the last good copy and waits longer each time (once there is a copy; see below).
 		backoffMs = Math.min(Math.max(backoffMs * 2, 1000), MAX_BACKOFF_MS);
 		retryAt = Date.now() + backoffMs;
 	} finally {
 		refreshing = null;
-		firstLoadDone = true;
 	}
 }
 
 /**
- * Reloads redirect rows and the live catalogue. A save shows up on the next refresh. Only the
- * very first load holds a request back; after that a stale copy keeps serving while it refreshes.
+ * Reloads redirect rows and the live catalogue. A save shows up on the next refresh, and a stale copy keeps serving
+ * while it refreshes.
+ *
+ * Until the catalogue has loaded once there is no copy to serve: every old address would answer 410 and a page could
+ * be judged gone. So until then each request starts a load, or joins the one in flight, and waits for it: at most
+ * `loadCatalog`'s 3 s, and no time at all while the API refuses connections. No backoff applies before the first good
+ * load (5 Dec 2026: the shop started before the API, its early tries failed, and the growing backoff kept the tables
+ * empty after the API was up, so old addresses answered 410 for up to a minute after a start).
  */
 export async function refreshLegacyCatalog(apiUrl: string): Promise<void> {
+	if (!catalogReady) {
+		await (refreshing ??= refresh(apiUrl));
+		return;
+	}
 	const now = Date.now();
 	if (now - loadedAt >= CATALOG_TTL_MS && now >= retryAt) refreshing ??= refresh(apiUrl);
-	// A slow or absent API would otherwise hold every request whose arrival starts a retry.
-	if (!catalogReady && !firstLoadDone && refreshing) await refreshing;
 }
 
 /** Back to a server that has loaded nothing. */
@@ -190,5 +195,4 @@ export function resetLegacyCatalog(): void {
 	backoffMs = 0;
 	catalogReady = false;
 	refreshing = null;
-	firstLoadDone = false;
 }

@@ -70,13 +70,30 @@ describe('the shop’s language list (from the API)', () => {
 		resetSupportedLocales();
 		const fetched = answer({ default: 'en', active: ['en', 'bn', 'hi'] });
 		await refreshSupportedLocales('https://api.test', 1_000_000);
-		expect(fetched).toHaveBeenCalledWith('https://api.test/storefront/languages');
+		expect(fetched).toHaveBeenCalledWith('https://api.test/storefront/languages', {
+			signal: expect.any(AbortSignal),
+		});
 		expect([supportedLocales(), supportedLocalesReady()]).toEqual([['en', 'bn', 'hi'], true]);
 		expect(localeOfPath('/hi/cart')).toBe('hi');
 		expect(isLocale('ta')).toBe(false);
 		expect(localeRedirectFor('/ta/cart', undefined)).toEqual({ location: '/en/ta/cart', status: 301 });
 		await refreshSupportedLocales('https://api.test', Date.now() + 30_000);
 		expect(fetched).toHaveBeenCalledTimes(1);
+	});
+
+	it('before the list has loaded once, asks again on the next request, without waiting out the retry time', async () => {
+		// The shop started before the API (5 Dec 2026): Bengali pages answered 404 until the retry time ran out.
+		resetSupportedLocales();
+		const down = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('down'));
+		await refreshSupportedLocales('https://api.test', 1_000_000);
+		expect(supportedLocalesReady()).toBe(false);
+		down.mockResolvedValue({ ok: true, json: async () => ({ default: 'en', active: ['en', 'bn'] }) } as Response);
+		// Two requests at the same moment share one question.
+		await Promise.all([
+			refreshSupportedLocales('https://api.test', 1_000_000),
+			refreshSupportedLocales('https://api.test', 1_000_000),
+		]);
+		expect([supportedLocales(), down.mock.calls.length]).toEqual([['en', 'bn'], 2]);
 	});
 
 	it('keeps the last list when the API fails or answers nonsense, and asks again soon', async () => {

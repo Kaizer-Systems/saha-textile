@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-05'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -133,6 +133,13 @@ Every page is served under its language, `/en/…` or `/bn/…`, including priva
 | Assets, `/api/*`, `/_analog/*`, dev internals, files with an extension | Untouched                                                                                        |
 
 There is no redirect on browser language or IP. Old addresses are resolved first, from `seoRedirects`, and then the locale rules apply.
+
+**Both lists come from the API, and a request waits for the first copy.** The middleware keeps two lists in memory:
+
+- the shop's languages (`GET /storefront/languages`, refreshed once a minute, `refreshSupportedLocales`);
+- the old-address catalogue (`/catalog/products/legacy-redirects` and `/catalog/live-paths`, every 15 seconds, `refreshLegacyCatalog`).
+
+Until each list has loaded once, every request starts a load, or joins the one in flight, and waits for it, at most 3 seconds. Answering from empty lists would send every old address a `410` and render Bengali pages as not found, which is what happened when the shop started before the API. Once a list has loaded, a refresh never makes a request wait, and a failed refresh keeps the last copy; the catalogue then backs off from 1 second up to a minute. A `410` sent while the catalogue has never loaded (the API down) carries `no-store`.
 
 **The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders, and clicking records the choice in the `st_locale` cookie — which is the only input `/` reads.
 

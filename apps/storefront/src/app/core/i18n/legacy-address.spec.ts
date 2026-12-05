@@ -138,34 +138,69 @@ describe('live paths and the catalogue refresh', () => {
 		expect(legacyCatalogReady()).toBe(true);
 	});
 
-	it('keeps the last copy on a failure and backs off', async () => {
-		const fetcher = vi.fn(async () => reply({}, 500));
+	it('before its first good load, lets every request try again at once, and waits for the try', async () => {
+		// The shop started before the API (5 Dec 2026): its early tries failed. The next request must not answer from
+		// empty tables (every old address a 410) while a backoff runs out.
+		const fetcher = vi.fn<(url: string) => Promise<Response>>(async () => reply({}, 500));
 		vi.stubGlobal('fetch', fetcher);
 		await refreshLegacyCatalog('https://api.test');
-		expect(legacyCatalogReady()).toBe(false);
-		const calls = fetcher.mock.calls.length;
 		await refreshLegacyCatalog('https://api.test');
-		expect(fetcher.mock.calls.length).toBe(calls);
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		expect(legacyCatalogReady()).toBe(false);
+		fetcher.mockImplementation(async (url: string) =>
+			url.includes('legacy-redirects')
+				? reply([{ sourcePath: '/old', statusCode: 301, targetPath: '/en/new' }])
+				: reply({ products: [], collections: [] }),
+		);
+		await refreshLegacyCatalog('https://api.test');
+		expect(legacyCatalogReady()).toBe(true);
+		expect(storefrontAddress('/old', undefined)).toEqual({ status: 301, location: '/en/new' });
 	});
 
-	it('holds only the first request back; later retries run without making a visitor wait', async () => {
+	it('before its first good load, makes requests that come together share one try', async () => {
+		const waiting: Array<[string, (value: Response) => void]> = [];
+		const fetcher = vi.fn((url: string) => new Promise<Response>((resolve) => waiting.push([url, resolve])));
+		vi.stubGlobal('fetch', fetcher);
+		let returned = 0;
+		const first = refreshLegacyCatalog('https://api.test').then(() => (returned += 1));
+		const second = refreshLegacyCatalog('https://api.test').then(() => (returned += 1));
+		await Promise.resolve();
+		expect([returned, fetcher.mock.calls.length]).toEqual([0, 2]);
+		for (const [url, resolve] of waiting)
+			resolve(url.includes('legacy-redirects') ? reply([]) : reply({ products: [], collections: [] }));
+		await Promise.all([first, second]);
+		expect([returned, legacyCatalogReady()]).toEqual([2, true]);
+	});
+
+	it('once loaded, keeps the copy on a failure, backs off, and never makes a visitor wait for a refresh', async () => {
 		vi.useFakeTimers();
-		let answer: (value: Response) => void = () => {};
-		const fetcher = vi.fn(async () => reply({}, 500));
+		const fetcher = vi.fn(async () => reply({ products: ['silk'], collections: [] }));
 		vi.stubGlobal('fetch', fetcher);
 		await refreshLegacyCatalog('https://api.test');
-		expect(legacyCatalogReady()).toBe(false);
-		vi.advanceTimersByTime(2_000);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		// Fresh for 15 s: no load at all.
+		await refreshLegacyCatalog('https://api.test');
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		vi.advanceTimersByTime(15_000);
+		fetcher.mockImplementation(async () => reply({}, 500));
+		await refreshLegacyCatalog('https://api.test');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		expect([legacyCatalogReady(), isLiveStorefrontPath('/product/silk')]).toEqual([true, true]);
+		// Within the backoff (1 s after a first failure) nothing is asked again; after it, a refresh starts and the
+		// request that started it does not wait for it.
+		await refreshLegacyCatalog('https://api.test');
+		expect(fetcher).toHaveBeenCalledTimes(4);
+		vi.advanceTimersByTime(1_000);
+		let answer: (value: Response) => void = () => {};
 		fetcher.mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve)));
 		let returned = false;
-		const second = refreshLegacyCatalog('https://api.test').then(() => (returned = true));
+		const third = refreshLegacyCatalog('https://api.test').then(() => (returned = true));
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(returned).toBe(true);
-		expect(fetcher).toHaveBeenCalledTimes(4);
+		expect([returned, fetcher.mock.calls.length]).toEqual([true, 6]);
 		answer(reply([]));
-		answer(reply({ products: [], collections: [] }));
-		await second;
+		await third;
 		vi.useRealTimers();
 	});
 });

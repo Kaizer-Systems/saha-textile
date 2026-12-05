@@ -455,7 +455,7 @@ export class FleetHome {
 		const up = all.filter((c) => c.state === 'running').length;
 		const warn = all.filter((c) => c.state !== 'running' || /unhealthy/i.test(c.status)).length;
 		// Drawn from three counts only.
-		return this.sanitizer.bypassSecurityTrustHtml(orbSvg(up, all.length, warn));
+		return this.sanitizer.bypassSecurityTrustHtml(orbSvg(up, all.length, warn, !!d && !d.reachable));
 	});
 	protected readonly hex = computed<HexGroup[]>(() => {
 		const d = this.docker.data();

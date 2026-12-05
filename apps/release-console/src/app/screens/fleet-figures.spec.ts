@@ -216,6 +216,8 @@ describe('Fleet Command’s checks, orb and events', () => {
 		expect(orbSvg(13, 14, 1)).toContain('>1 warning</text>');
 		expect(orbSvg(2, 2, 2)).toContain('>2 warnings</text>');
 		expect(orbSvg(3, 3, 0)).toContain('>all healthy</text>');
+		expect(orbSvg(0, 0, 0, true)).toContain('>—</text>');
+		expect(orbSvg(0, 0, 0, true)).toContain('>not answering</text>');
 		expect(orbSvg(0, 0, 0)).toContain('stroke-dasharray="0 415"');
 	});
 

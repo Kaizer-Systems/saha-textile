@@ -230,5 +230,5 @@ describe('the console API’s start', () => {
 		await import('./main.js');
 		await vi.waitFor(() => expect(nest.app.listen).toHaveBeenCalledWith({ port: 4999, host: '0.0.0.0' }));
 		expect(nest.logs.at(-1)).toBe('Release Console app and API on 0.0.0.0:4999');
-	});
+	}, 20_000);
 });

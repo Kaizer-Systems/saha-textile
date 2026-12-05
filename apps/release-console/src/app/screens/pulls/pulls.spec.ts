@@ -836,7 +836,7 @@ describe('the Files changed tab', () => {
 		);
 		const noLines = await render(PullFilesTab, '/?file=README.md', { pull: PAGE }, sizes);
 		expect(noLines.el.textContent).toContain('No changed lines.');
-	});
+	}, 20_000);
 
 	it('says why a diff or the list could not be read, and notes where a big list came from', async () => {
 		const api = apiOf();

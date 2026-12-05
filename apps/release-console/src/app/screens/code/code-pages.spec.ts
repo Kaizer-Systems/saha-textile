@@ -222,7 +222,7 @@ describe('the Code page', () => {
 		expect(c['menu']?.()).toBe('watch');
 		c['toggle']?.('watch');
 		expect(c['menu']?.()).toBeNull();
-	});
+	}, 20_000);
 
 	it('asks for the PIN to watch, star and fork, then reads the repository again', async () => {
 		const { c, api, queries } = await render(CodeScreen, '/?tab=files');

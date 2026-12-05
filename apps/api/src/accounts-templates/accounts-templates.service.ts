@@ -168,6 +168,31 @@ export class AccountsTemplatesService {
 			});
 	}
 
+	/**
+	 * Audit V-13: the statement layouts the kind unlocks, recorded as installed when none is yet. A layout added to the
+	 * library after the books were set up (P&L and balance sheet, 24 Nov 2026) was otherwise never recorded, so the
+	 * statements could not be printed. Layouts only: they change nothing in the books, unlike a chart.
+	 */
+	async installUnlockedReports(by: string | null): Promise<void> {
+		await this.ensureLibrary();
+		const [templates, installs, kind] = await Promise.all([
+			this.templates.list(),
+			this.installs.list(),
+			this.kind(),
+		]);
+		const have = new Set(installs.map((install) => install.code));
+		const installedAt = new Date().toISOString();
+		for (const template of published(unlockedFor(templates, kind)).filter(
+			(t) => t.kind === 'report' && !have.has(t.code),
+		))
+			await this.installs.save({
+				code: template.code,
+				version: latestVersion(template).version,
+				installedAt,
+				installedBy: by,
+			});
+	}
+
 	/** AT7 Install: the company now uses this version of the template (what it adds to the books is done before). */
 	async markInstalled(code: string, version: number, by: string | null, now = new Date()): Promise<void> {
 		await this.installs.save({ code, version, installedAt: now.toISOString(), installedBy: by });

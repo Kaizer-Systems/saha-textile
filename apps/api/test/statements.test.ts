@@ -52,6 +52,8 @@ const BALANCES: Record<string, Record<string, number>> = {
 function build(
 	options: {
 		layouts?: unknown[];
+		/** The layouts recording the unlocked ones adds (V-13). */
+		installs?: unknown[];
 		kind?: string;
 		chart?: unknown;
 		year?: unknown;
@@ -79,16 +81,16 @@ function build(
 			{ id: 'loc_old', name: 'Old godown', active: false },
 		]),
 	};
-	const service = new StatementsService(
-		ledger as never,
-		{
-			installedReports: async () => options.layouts ?? LAYOUTS,
-			kind: async () => options.kind ?? 'private_limited',
-		} as never,
-		locations as never,
-		years as never,
-	);
-	return { service, ledger, locations, years };
+	let layouts = options.layouts ?? LAYOUTS;
+	const templates = {
+		installedReports: async () => layouts,
+		installUnlockedReports: vi.fn(async () => {
+			layouts = [...layouts, ...(options.installs ?? [])];
+		}),
+		kind: async () => options.kind ?? 'private_limited',
+	};
+	const service = new StatementsService(ledger as never, templates as never, locations as never, years as never);
+	return { service, ledger, locations, years, templates };
 }
 
 describe('which installed layout a statement uses', () => {
@@ -140,6 +142,21 @@ describe('a statement as at a day (U2)', () => {
 		expect(today.rows.every((r) => r.lastYearPaise === null)).toBe(true);
 		const now = await service.statement('profitLoss', {}, undefined);
 		expect(now.asAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+	});
+
+	it('records the unlocked layouts for P&L by location too, with or without a signed-in person (audit V-13)', async () => {
+		const { service, templates } = build({ layouts: [], installs: LAYOUTS });
+		await service.plByLocation({ from: '2026-04-01', to: '2026-11-30' }, undefined);
+		expect(templates.installUnlockedReports).toHaveBeenCalledWith(null);
+	});
+
+	it('records the layouts the kind unlocks when none fits yet, then prints (audit V-13)', async () => {
+		const { service, templates } = build({ layouts: [], installs: LAYOUTS });
+		await expect(service.statement('balanceSheet', {}, owner)).resolves.toBeDefined();
+		expect(templates.installUnlockedReports).toHaveBeenCalledWith('adm_1');
+		const anonymous = build({ layouts: [], installs: LAYOUTS });
+		await anonymous.service.statement('profitLoss', {}, undefined);
+		expect(anonymous.templates.installUnlockedReports).toHaveBeenCalledWith(null);
 	});
 
 	it('refuses a statement whose layout isn’t installed', async () => {

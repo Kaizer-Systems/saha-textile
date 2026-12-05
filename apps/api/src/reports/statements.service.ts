@@ -55,7 +55,10 @@ export class StatementsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<LedgerService, 'chart' | 'balancesAtLocations' | 'entries'>,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'installedReports' | 'kind'>,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'installedReports' | 'installUnlockedReports' | 'kind'
+		>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'list'>,
 		@Inject(YEAR_CLOSE_REPOSITORY) private readonly years: Pick<YearCloseRepository, 'get'>,
 	) {}
@@ -115,8 +118,14 @@ export class StatementsService {
 		};
 	}
 
-	private async layout(kind: StatementKind) {
-		const found = (await this.templates.installedReports()).find((r) => isLayoutFor(kind, r.code));
+	/** The installed layout for a statement; when none is, the layouts the kind unlocks are recorded first (V-13). */
+	private async layout(kind: StatementKind, by: string | null) {
+		const fits = async () => (await this.templates.installedReports()).find((r) => isLayoutFor(kind, r.code));
+		let found = await fits();
+		if (!found) {
+			await this.templates.installUnlockedReports(by);
+			found = await fits();
+		}
 		if (!found) throw new BadRequestException(accountsRefusal('statement_not_installed'));
 		return found;
 	}
@@ -127,7 +136,7 @@ export class StatementsService {
 		principal: AuthenticatedPrincipal | undefined,
 		today = istDay(new Date()),
 	): Promise<FinancialStatement> {
-		const layout = await this.layout(kind);
+		const layout = await this.layout(kind, principal?.userId ?? null);
 		const at = query.asAt ?? today;
 		const only = query.locationId ? [query.locationId] : [];
 		const start = yearStart(at);
@@ -184,7 +193,7 @@ export class StatementsService {
 	/** U3: each location's own profit for the period (the head office's costs fall in its own column). */
 	async plByLocation(query: PlByLocationQuery, principal: AuthenticatedPrincipal | undefined): Promise<PlByLocation> {
 		if (query.from > query.to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
-		const layout = await this.layout('profitLoss');
+		const layout = await this.layout('profitLoss', principal?.userId ?? null);
 		const chart = await this.ledger.chart();
 		const locations = (await this.locations.list(principal)).filter((l) => l.active);
 		const run = async (only: string[]) => {

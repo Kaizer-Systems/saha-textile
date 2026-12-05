@@ -288,4 +288,16 @@ describe('limits from the limits rule set (accounts brief O4)', () => {
 		vi.spyOn(stores.templates, 'findByCode').mockResolvedValueOnce(null);
 		expect(await service.limitOn('cash_payment_one_person', '2026-11-24')).toBeNull();
 	});
+	it('records only the statement layouts the kind unlocks, keeping what is installed (audit V-13)', async () => {
+		const { stores, service } = serviceFor('private_limited');
+		const at = new Date().toISOString();
+		stores.installs.rows.push({ code: 'CH-COMMON', version: 1, installedAt: at, installedBy: null });
+		stores.installs.rows.push({ code: 'RP-SCH3-PL', version: 1, installedAt: at, installedBy: null });
+		await service.installUnlockedReports('usr_owner');
+		expect(stores.installs.rows.map((i) => [i.code, i.version, i.installedBy])).toEqual([
+			['CH-COMMON', 1, null],
+			['RP-SCH3-PL', 1, null],
+			['RP-SCH3-BS', 5, 'usr_owner'],
+		]);
+	});
 });

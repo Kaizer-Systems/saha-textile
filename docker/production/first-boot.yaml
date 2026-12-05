@@ -209,7 +209,14 @@ runcmd:
       -c,
       'ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4/address) && echo "ListenAddress $ip" > /etc/ssh/sshd_config.d/61-saha-textile-private.conf || echo "first-boot: no private address for SSH" >&2',
     ]
-  - [systemctl, restart, ssh]
+  # Ubuntu (24.04 and later) starts sshd from ssh.socket, whose listen addresses are read from sshd_config only at
+  # daemon-reload: reload after both files above, then restart the socket so 127.0.0.1 and the private address are
+  # the only listeners from now on, not only after the first reboot. An image without socket activation restarts sshd.
+  - [
+      sh,
+      -c,
+      'systemctl daemon-reload && if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh.service && systemctl restart ssh.socket; else systemctl restart ssh.service; fi',
+    ]
   - [touch, /opt/saha-textile/first-boot.done]
 
 final_message: 'Saha Textile first boot finished after $UPTIME seconds'

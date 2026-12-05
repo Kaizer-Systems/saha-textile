@@ -37,15 +37,20 @@ export function memory(text: string): { total: number | null; used: number | nul
 	return { total, used: total !== null && available !== null ? total - available : null };
 }
 
-/** `/proc/net/dev` → bytes in and out over every interface but the loopback and Docker's own bridges. */
-export function network(text: string): { rx: number; tx: number } {
+/** The machine's own traffic leaves out the loopback and Docker's bridges (their bytes also cross a real one). */
+export const HOST_SKIPS = /^(lo$|docker|br-|veth)/;
+/** A container's traffic is every interface of its own network namespace but the loopback. */
+export const CONTAINER_SKIPS = /^lo$/;
+
+/** `/proc/net/dev` (or a process's `net/dev`) → bytes in and out over every interface `skip` does not match. */
+export function network(text: string, skip: RegExp = HOST_SKIPS): { rx: number; tx: number } {
 	let rx = 0;
 	let tx = 0;
 	for (const l of lines(text).slice(2)) {
 		const colon = l.indexOf(':');
 		if (colon < 0) continue;
 		const iface = l.slice(0, colon).trim();
-		if (iface === 'lo' || /^(docker|br-|veth)/.test(iface)) continue;
+		if (skip.test(iface)) continue;
 		const n = l
 			.slice(colon + 1)
 			.trim()

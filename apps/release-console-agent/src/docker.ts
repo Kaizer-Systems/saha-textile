@@ -48,6 +48,12 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** A container's CPU counters, kept between frames: Docker's one-shot figures carry no earlier reading. */
 export type CpuTicks = [container: number, system: number];
 
+/** A container's figures as the frame carries them (from its cgroup files, or Docker's one-shot stats). */
+export type ContainerFigures = Pick<
+	AgentContainer,
+	'cpu' | 'mem' | 'memLimit' | 'netRx' | 'netTx' | 'blkRead' | 'blkWrite'
+>;
+
 /**
  * `/containers/{id}/stats` (one shot) → CPU in percent of one core since the last frame, memory without
  * the page cache Docker counts, its limit, and the network and disk byte counters.
@@ -56,7 +62,7 @@ export function statsOf(
 	stats: unknown,
 	prev: CpuTicks | undefined,
 ): {
-	figures: Pick<AgentContainer, 'cpu' | 'mem' | 'memLimit' | 'netRx' | 'netTx' | 'blkRead' | 'blkWrite'>;
+	figures: ContainerFigures;
 	ticks: CpuTicks | null;
 } {
 	const s = obj(stats);
@@ -100,11 +106,7 @@ export function statsOf(
 }
 
 /** One container as the frame carries it: from the list, its facts and its figures. */
-export function containerOf(
-	listed: unknown,
-	facts: unknown,
-	figures: ReturnType<typeof statsOf>['figures'] | null,
-): AgentContainer {
+export function containerOf(listed: unknown, facts: unknown, figures: ContainerFigures | null): AgentContainer {
 	const l = obj(listed);
 	const f = obj(facts);
 	const state = obj(f['State']);

@@ -10,8 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Agent, type AgentIo } from './agent.js';
 import { DockerRefused, containerOf, dockerGet, idOf, pidOf, statsOf } from './docker.js';
 import { addressesOf, linksOf, tcpAddress } from './links.js';
-import { agentEnvSchema, forever, realIo, run, sleep, startIfMain } from './main.js';
-import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
+import { accessHeaders, agentEnvSchema, forever, realIo, startIfMain, streamUrl } from './main.js';
+import { CONTAINER_SKIPS, coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 import { signer } from './sign.js';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -36,6 +36,8 @@ describe('the machine’s figures from /proc', () => {
 		const dev =
 			'Inter-|\n face |\n  lo: 9 0 0 0 0 0 0 0 9\n eth0: 100 0 0 0 0 0 0 0 200\ndocker0: 5 0 0 0 0 0 0 0 5\n';
 		expect(network(dev)).toEqual({ rx: 100, tx: 200 });
+		// A container's own namespace: every interface but the loopback.
+		expect(network(dev, CONTAINER_SKIPS)).toEqual({ rx: 105, tx: 205 });
 		expect([load1('0.42 0.3 0.2 1/2 3'), load1('x')]).toEqual([0.42, null]);
 		expect([uptime('100.6 9'), uptime('')]).toEqual([101, null]);
 	});
@@ -240,7 +242,7 @@ describe('signing and one frame', () => {
 		expect(() => signer(rsa.toString('base64'))).toThrow('not an Ed25519');
 	});
 
-	it('reads the machine and its containers, signs, sends, and keeps the console’s pace', async () => {
+	it('reads the machine and its containers, and signs each frame with the next number', async () => {
 		const files: Record<string, string> = {
 			'/p/stat': 'cpu0 100 0 100 700 100 0 0 0',
 			'/p/meminfo': 'MemTotal: 1000 kB\nMemAvailable: 400 kB',
@@ -249,7 +251,7 @@ describe('signing and one frame', () => {
 			'/p/uptime': '10',
 			'/p/42/net/tcp': '',
 		};
-		const sent: string[] = [];
+		const asked: string[] = [];
 		const io: AgentIo = {
 			readFile: async (p) => {
 				if (p in files) return files[p] as string;
@@ -257,12 +259,14 @@ describe('signing and one frame', () => {
 			},
 			disk: async () => ({ total: 100, used: 40 }),
 			docker: async (path) => {
+				asked.push(path);
 				if (path === '/containers/json?all=1')
 					return [
 						{ Id: ID, Names: ['/saha-textile-api-1'], Labels: {} },
 						{ Id: 'bad', Names: ['/x'] },
 						{ Id: 'b'.repeat(12), Names: ['/Not Allowed'] },
 						{ Id: 'c'.repeat(12), Names: ['/saha-textile-edge-1'] },
+						{ Id: 'd'.repeat(12), Names: ['/saha-textile-web-1'] },
 					];
 				if (path === `/containers/${'c'.repeat(12)}/json`) throw new Error('gone');
 				if (path.endsWith('/json'))
@@ -271,41 +275,41 @@ describe('signing and one frame', () => {
 						NetworkSettings: { Networks: { n: { IPAddress: '10.0.0.2' } } },
 					};
 				if (path.includes(ID)) return { cpu_stats: { cpu_usage: { total_usage: 1 }, system_cpu_usage: 2 } };
+				if (path.includes('d'.repeat(12))) return {};
 				throw new Error('no stats');
-			},
-			post: async (e) => {
-				sent.push(e.frame);
-				return sent.length === 1 ? { everyMs: 2000 } : null;
 			},
 			now: () => Date.parse('2026-12-05T10:00:00.000Z'),
 		};
-		const agent = new Agent({ server: 'app-1', environment: 'staging', hostProc: '/p' }, io, signer(KEY));
-		expect(await agent.tick()).toBe(2000);
-		const frame = JSON.parse(sent[0] as string);
+		const cfg = { server: 'app-1', environment: 'staging', hostProc: '/p', cgroupRoot: '/cg' };
+		const agent = new Agent(cfg, io, signer(KEY));
+		const first = await agent.next();
+		expect(first).toMatchObject({ seq: 0, at: Date.parse('2026-12-05T10:00:00.000Z') });
+		const { frame: text, sig } = first.envelope;
+		expect(verify(null, Buffer.from(text), publicKey, Buffer.from(sig, 'base64'))).toBe(true);
+		const frame = JSON.parse(text);
 		expect(frame).toMatchObject({ server: 'app-1', seq: 0, host: { memUsed: 614_400, diskUsed: 40, load1: 0.5 } });
 		expect(frame.containers.map((c: { name: string }) => c.name)).toEqual([
 			'saha-textile-api-1',
 			'saha-textile-edge-1',
+			'saha-textile-web-1',
 		]);
-		expect(await agent.tick()).toBe(30_000);
-		expect(JSON.parse(sent[1] as string).seq).toBe(1);
+		// No cgroup files here, so every container's figures came from Docker's one-shot stats.
+		expect(asked.filter((p) => p.includes('/stats?'))).toHaveLength(4);
+		expect((await agent.next()).seq).toBe(1);
 		const failing = new Agent(
-			{ server: 'a', environment: 'b', hostProc: '/none' },
+			{ ...cfg, server: 'a', environment: 'b', hostProc: '/none' },
 			{
 				...io,
 				docker: async () => Promise.reject(new Error('x')),
 				disk: async () => Promise.reject(new Error('y')),
-				post: async () => Promise.reject(new Error('z')),
 			},
 			signer(KEY),
 		);
-		expect(await failing.tick()).toBe(30_000);
-		const noArray = new Agent(
-			{ server: 'a', environment: 'b', hostProc: '/p' },
-			{ ...io, docker: async () => ({}) },
-			signer(KEY),
-		);
+		expect((await failing.next()).seq).toBe(0);
+		const noArray = new Agent(cfg, { ...io, docker: async () => ({}) }, signer(KEY));
 		expect((await noArray.frame()).containers).toEqual([]);
+		// A frame that cannot be dated is not built.
+		await expect(new Agent(cfg, { ...io, now: () => Number.NaN }, signer(KEY)).next()).rejects.toThrow();
 	});
 });
 
@@ -318,7 +322,10 @@ describe('starting the agent', () => {
 	};
 
 	it('checks its settings: an https console (or this machine), plain names, a key', () => {
-		expect(agentEnvSchema.parse(env).HOST_PROC).toBe('/host/proc');
+		expect(agentEnvSchema.parse(env)).toMatchObject({
+			HOST_PROC: '/host/proc',
+			CGROUP_ROOT: '/host/sys/fs/cgroup',
+		});
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://evil.example.com' }).success).toBe(false);
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://127.0.0.1:4417' }).success).toBe(true);
 		expect(agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://host.docker.internal:4417/' }).success).toBe(
@@ -329,6 +336,17 @@ describe('starting the agent', () => {
 			agentEnvSchema.safeParse({ ...env, CONSOLE_URL: 'http://host.docker.internal.example.com' }).success,
 		).toBe(false);
 		expect(agentEnvSchema.safeParse({ ...env, AGENT_SERVER: '../x' }).success).toBe(false);
+	});
+
+	it('reaches the console’s live line on wss (ws only on this machine), with the Access token when set', () => {
+		expect(streamUrl(agentEnvSchema.parse(env))).toBe('wss://console.example.com/api/agent/stream');
+		expect(streamUrl(agentEnvSchema.parse({ ...env, CONSOLE_URL: 'http://127.0.0.1:4417' }))).toBe(
+			'ws://127.0.0.1:4417/api/agent/stream',
+		);
+		expect(accessHeaders(agentEnvSchema.parse(env))).toEqual({});
+		expect(
+			accessHeaders(agentEnvSchema.parse({ ...env, CF_ACCESS_CLIENT_ID: 'id', CF_ACCESS_CLIENT_SECRET: 's' })),
+		).toEqual({ 'CF-Access-Client-Id': 'id', 'CF-Access-Client-Secret': 's' });
 	});
 
 	it('posts to the console through Access, reads the machine, and starts only as the program run', async () => {
@@ -343,18 +361,25 @@ describe('starting the agent', () => {
 			}),
 			fetcher as unknown as typeof fetch,
 		);
-		expect(await io.post({ frame: '{}', sig: 'x' })).toEqual({ everyMs: 5000 });
+		const envelope = { frame: '{}', sig: 'x' };
+		expect(await io.post(envelope)).toEqual({ kind: 'taken', everyMs: 5000 });
 		const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('https://console.example.com/api/agent/frames');
 		expect(init.headers).toMatchObject({ 'CF-Access-Client-Id': 'id', 'CF-Access-Client-Secret': 'secret' });
-		fetcher.mockResolvedValueOnce(new Response('nope', { status: 403 }));
-		expect(await io.post({ frame: '{}', sig: 'x' })).toBeNull();
+		// A 2xx is the frame taken, whatever its pace says.
 		fetcher.mockResolvedValueOnce(new Response('{"everyMs":1}', { status: 200 }));
-		expect(await io.post({ frame: '{}', sig: 'x' })).toBeNull();
+		expect(await io.post(envelope)).toEqual({ kind: 'taken', everyMs: null });
 		fetcher.mockResolvedValueOnce(new Response('not json', { status: 200 }));
-		expect(await io.post({ frame: '{}', sig: 'x' })).toBeNull();
+		expect(await io.post(envelope)).toEqual({ kind: 'taken', everyMs: null });
+		// A 4xx refuses the frame; "not now" (408, 429) and 5xx keep it for later.
+		fetcher.mockResolvedValueOnce(new Response('nope', { status: 403 }));
+		expect(await io.post(envelope)).toEqual({ kind: 'refused' });
+		for (const status of [408, 429, 502]) {
+			fetcher.mockResolvedValueOnce(new Response('later', { status }));
+			expect(await io.post(envelope)).toEqual({ kind: 'failed' });
+		}
 		const bare = realIo(agentEnvSchema.parse(env), fetcher as unknown as typeof fetch);
-		await bare.post({ frame: '{}', sig: 'x' });
+		await bare.post(envelope);
 		expect((fetcher.mock.calls.at(-1) as unknown as [string, RequestInit])[1].headers).toEqual({
 			'content-type': 'application/json',
 		});
@@ -362,27 +387,10 @@ describe('starting the agent', () => {
 		expect(await io.readFile(join(tmpdir(), 'none-such-file')).catch(() => 'missing')).toBe('missing');
 		await expect(io.docker('/containers/json?all=1')).rejects.toThrow();
 		expect(io.now()).toBeGreaterThan(0);
-		// One frame, then stopped.
-		const once = () => {
-			let n = 0;
-			return () => n++ > 0;
-		};
-		const waits: number[] = [];
-		const wait = async (ms: number) => void waits.push(ms);
-		const quiet = { post: async () => ({ everyMs: 1000 }), docker: async () => [] };
-		await run(agentEnvSchema.parse(env), { ...io, ...quiet }, once(), wait);
-		// A frame that cannot be built waits 30 s and tries again.
-		await run(agentEnvSchema.parse(env), { ...io, ...quiet, now: () => Number.NaN }, once(), wait);
-		// Nothing readable on the machine still sends a frame.
-		const broken = async () => {
-			throw new Error('unreadable');
-		};
-		await run(agentEnvSchema.parse(env), { ...io, ...quiet, disk: broken, readFile: broken }, once(), wait);
-		expect(waits).toEqual([1000, 30_000, 1000]);
-		await sleep(1);
 		expect(startIfMain(undefined, 'file:///x', {})).toBe(false);
 		expect(startIfMain('/a/main.js', 'file:///b/main.js', {})).toBe(false);
 		expect(() => startIfMain('/a/main.js', pathToFileURL('/a/main.js').href, {})).toThrow();
+		// Started and stopped at once: the socket it began to open is closed again.
 		expect(startIfMain('/a/main.js', pathToFileURL('/a/main.js').href, env, () => true)).toBe(true);
 		expect(forever()).toBe(false);
 	}, 20_000);

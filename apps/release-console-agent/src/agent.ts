@@ -1,18 +1,18 @@
 import { agentFrameSchema, agentNameSchema } from '@saha-textile/release-console-contracts';
 
-import { type CpuTicks, containerOf, idOf, pidOf, statsOf } from './docker.js';
+import { type CpuUsage, cpuShare, readCgroup } from './cgroup.js';
+import { type ContainerFigures, type CpuTicks, containerOf, idOf, pidOf, statsOf } from './docker.js';
 import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 
-import type { AgentContainer, AgentEnvelope, AgentFrame, AgentPace } from '@saha-textile/release-console-contracts';
+import type { Buffered } from './buffer.js';
+import type { AgentContainer, AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
 
-/** What the agent touches, so tests run without a machine: files, the disk, Docker's fixed calls, the console. */
+/** What the agent reads, so tests run without a machine: files, the disk, Docker's fixed calls, the time. */
 export interface AgentIo {
 	readFile(path: string): Promise<string>;
 	disk(): Promise<{ total: number; used: number } | null>;
 	docker(path: string): Promise<unknown>;
-	/** Sends one signed frame; the console's pace, or null when it refused or did not answer. */
-	post(envelope: AgentEnvelope): Promise<AgentPace | null>;
 	now(): number;
 }
 export interface AgentConfig {
@@ -20,21 +20,22 @@ export interface AgentConfig {
 	environment: string;
 	/** Where the host's /proc is mounted (read only). */
 	hostProc: string;
+	/** Where the host's cgroup v2 tree is mounted (read only), with no slash at the end. */
+	cgroupRoot: string;
 }
 
-const SLOW_MS = 30_000;
 const isId = (id: string) => /^[0-9a-f]{12,64}$/.test(id);
 
 /**
- * One server's agent: reads the machine and its containers, signs the frame and sends it; the console's
- * answer sets how often (2 s while someone has Fleet open, 30 s otherwise). It never runs a command.
+ * One server's agent: reads the machine and its containers and signs each frame; the console link (link.ts)
+ * carries it. It never runs a command.
  */
 export class Agent {
 	private seq = 0;
 	private cores: [number, number][] = [];
-	private readonly ticks = new Map<string, CpuTicks>();
-	/** How long to wait before the next frame. */
-	everyMs = SLOW_MS;
+	/** Each container's last CPU reading, by id: its cgroup's CPU time, or Docker's counters. */
+	private usage = new Map<string, CpuUsage>();
+	private ticks = new Map<string, CpuTicks>();
 
 	constructor(
 		private readonly cfg: AgentConfig,
@@ -65,25 +66,28 @@ export class Agent {
 		const containers: AgentContainer[] = [];
 		const tables: { name: string; text: string }[] = [];
 		const ips = new Map<string, string>();
+		// Only this frame's containers keep a reading, so gone ones are forgotten.
+		const nextUsage = new Map<string, CpuUsage>();
+		const nextTicks = new Map<string, CpuTicks>();
 		for (const l of Array.isArray(listed) ? listed : []) {
 			const id = idOf(l);
 			if (!isId(id)) continue;
 			const facts = await this.io.docker(`/containers/${id}/json`).catch(() => null);
-			const stats = await this.io.docker(`/containers/${id}/stats?stream=false&one-shot=true`).catch(() => null);
-			const figures = stats ? statsOf(stats, this.ticks.get(id)) : null;
-			if (figures?.ticks) this.ticks.set(id, figures.ticks);
-			const c = containerOf(l, facts, figures?.figures ?? null);
+			const pid = pidOf(facts);
+			const figures = (await this.fromCgroup(id, pid, nextUsage)) ?? (await this.fromDocker(id, nextTicks));
+			const c = containerOf(l, facts, figures);
 			// Only names the console accepts travel (Compose names are lower-case words).
 			if (!agentNameSchema.safeParse(c.name).success) continue;
 			containers.push(c);
 			for (const ip of addressesOf(facts)) ips.set(ip, c.name);
-			const pid = pidOf(facts);
 			if (pid)
 				tables.push({
 					name: c.name,
 					text: `${await this.read(`${pid}/net/tcp`)}\n${await this.read(`${pid}/net/tcp6`)}`,
 				});
 		}
+		this.usage = nextUsage;
+		this.ticks = nextTicks;
 		return agentFrameSchema.parse({
 			v: 1,
 			server: this.cfg.server,
@@ -107,11 +111,35 @@ export class Agent {
 		});
 	}
 
-	/** Reads, signs and sends one frame; how long to wait before the next. */
-	async tick(): Promise<number> {
-		const envelope = this.sign(JSON.stringify(await this.frame()));
-		const pace = await this.io.post(envelope).catch(() => null);
-		this.everyMs = pace?.everyMs ?? SLOW_MS;
-		return this.everyMs;
+	/** A container's figures from its cgroup files (AGENT-PROTOCOL.md); null when they cannot be read. */
+	private async fromCgroup(
+		id: string,
+		pid: number | null,
+		next: Map<string, CpuUsage>,
+	): Promise<ContainerFigures | null> {
+		if (pid === null) return null;
+		const reading = await readCgroup(
+			(path) => this.io.readFile(path),
+			{ cgroupRoot: this.cfg.cgroupRoot, hostProc: this.cfg.hostProc, id, pid },
+			() => this.io.now(),
+		);
+		if (!reading) return null;
+		next.set(id, reading.usage);
+		return { ...reading.figures, cpu: cpuShare(reading.usage, this.usage.get(id)) };
+	}
+
+	/** The fallback: Docker's one-shot stats call; null when Docker has none. */
+	private async fromDocker(id: string, next: Map<string, CpuTicks>): Promise<ContainerFigures | null> {
+		const stats = await this.io.docker(`/containers/${id}/stats?stream=false&one-shot=true`).catch(() => null);
+		if (!stats) return null;
+		const { figures, ticks } = statsOf(stats, this.ticks.get(id));
+		if (ticks) next.set(id, ticks);
+		return figures;
+	}
+
+	/** The next frame, read now and signed, ready to wait for the console. */
+	async next(): Promise<Buffered> {
+		const frame = await this.frame();
+		return { seq: frame.seq, at: Date.parse(frame.at), envelope: this.sign(JSON.stringify(frame)) };
 	}
 }

@@ -1,5 +1,6 @@
 # Release Console server agent: one per server (Servers Anywhere brief D1). It only reads and sends.
 #   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table);
+#   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
 #   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
 #   - Docker's socket, read only, for three GET calls built into the agent (containers, facts, figures).
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system.
@@ -23,9 +24,16 @@ services:
     # The socket belongs to the docker group; the agent joins that group only.
     group_add:
       - '${DOCKER_GID:-999}'
+    # The host's cgroup namespace, so the path each container's process shows in /proc/<pid>/cgroup is the
+    # host's own and resolves under the cgroup tree mounted below (seen from a namespace of its own, the path
+    # climbs out as `/../…` and leads nowhere).
+    cgroup: host
     volumes:
       - ./env/agent.env:/run/secrets/agent.env:ro
       - /proc:/host/proc:ro
+      # Each container's own counters (cpu.stat, memory.*, io.stat), read only: the agent reads its figures
+      # there instead of asking Docker for stats every frame.
+      - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
       - disk-probe:/host/disk:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true

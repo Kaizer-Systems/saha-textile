@@ -2,12 +2,14 @@ import { computed, inject } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { injectAgents } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
 
 import type {
 	AgentFrame,
+	AgentSeen,
 	Alert,
 	AlertsView,
 	DockerSnapshot,
@@ -139,13 +141,19 @@ const SERVER_RULES = new Set<string>([
 /**
  * The alerts that belong to the environment on screen, with a container's alert named by the container
  * alone (as this Mac's are): on this computer's environment its own rules; on a server's, the alerts its
- * agent raised for that environment.
+ * agents raised for that environment (`on` keeps one server's only).
  */
-export function alertsHere(view: AlertsView | undefined, server: string | null): Alert[] {
+export function alertsHere(view: AlertsView | undefined, server: string | null, on: string | null = null): Alert[] {
 	const all = [...(view?.firing ?? []), ...(view?.recent ?? [])];
 	if (server === null) return all.filter((a) => !SERVER_RULES.has(a.rule));
+	const at = on === null ? `${server}/` : `${server}/${on}`;
 	return all
-		.filter((a) => SERVER_RULES.has(a.rule) && a.subject.startsWith(`${server}/`))
+		.filter(
+			(a) =>
+				SERVER_RULES.has(a.rule) &&
+				a.subject.startsWith(at) &&
+				(on === null || a.subject.length === at.length || a.subject[at.length] === '/'),
+		)
 		.map((a) => ({ ...a, subject: a.subject.split('/').at(-1) as string }));
 }
 
@@ -154,12 +162,40 @@ export const WITH_AGENT = 'comes with the server agent';
 /** What a page says where even the agent sends nothing (processes, the request log): this Mac only. */
 export const MAC_ONLY = 'read on this Mac only';
 
+/** A server whose agent has sent: its name, its latest frame, and whether it has gone silent since. */
+export interface AgentServer {
+	name: string;
+	frame: AgentFrame;
+	silent: boolean;
+}
+
+/** Every server's containers together, in this Mac's Docker shape: Fleet Command's figures over all of them. */
+export function dockersOf(servers: AgentServer[]): DockerSnapshot | null {
+	if (!servers.length) return null;
+	const all = servers.map((s) => dockerOfAgent(s.frame));
+	return {
+		at: all
+			.map((d) => d.at)
+			.sort()
+			.at(-1) as string,
+		reachable: true,
+		version: null,
+		cpus: null,
+		memoryTotal: null,
+		containers: all.flatMap((d) => d.containers),
+		stats: all.flatMap((d) => d.stats),
+	};
+}
+
 /**
- * The environment's server: `server` names the environment when it runs on a server (null on this
- * computer's), `read` is its observer's reading (every 15 seconds), `agent` its agent's latest frame
- * (asked every 2 seconds, which keeps the agent sending that often), `logs` reads one service's lines.
+ * The environment's servers. `server` names the environment when it runs on a server (null on this
+ * computer's), `read` is its observer's reading (every 15 seconds), `seen` every agent linked there and
+ * `servers` those that have sent, by name (an environment may run on several servers, D2.1). The agents
+ * arrive live on the environment's stream (2-second polling while it is not connected). `agent` is the
+ * server the address names (`named`; `mac` or none means the environment's first), `logs` reads one
+ * service's lines.
  */
-export function injectServerSource() {
+export function injectServerSource(named: () => string | null = () => null) {
 	const api = inject(ConsoleApi);
 	const ctx = inject(ConsoleContext);
 	const state = inject(ConsoleState);
@@ -173,16 +209,29 @@ export function injectServerSource() {
 		refetchInterval: 15_000,
 		enabled: server() !== null,
 	}));
-	const agents = injectQuery(() => ({
-		queryKey: ['agents', server()],
-		queryFn: () => api.agents(server() as string),
-		refetchInterval: 2_000,
-		enabled: server() !== null,
-	}));
-	/** The environment's first server whose agent has sent a frame (one server an environment until layouts). */
-	const agent = computed(() =>
-		server() === null ? null : ((agents.data()?.agents ?? []).find((a) => a.frame)?.frame ?? null),
+	const agents = injectAgents(server);
+	/** Every agent linked on the environment, by its server's name. */
+	const seen = computed<AgentSeen[]>(() =>
+		server() === null
+			? []
+			: (agents.data()?.agents ?? [])
+					.filter((a) => a.environment === server())
+					.sort((a, b) => a.server.localeCompare(b.server)),
 	);
+	/** Every server whose agent has sent a frame, by name. */
+	const servers = computed<AgentServer[]>(() =>
+		seen().flatMap((a) => (a.frame ? [{ name: a.server, frame: a.frame, silent: a.silent }] : [])),
+	);
+	const lookup = (name: string): AgentServer | null => servers().find((s) => s.name === name) ?? null;
+	/** The server the address names, else the environment's first that has sent. */
+	const agent = computed<AgentFrame | null>(() => {
+		const want = named();
+		return (want ? lookup(want)?.frame : undefined) ?? servers()[0]?.frame ?? null;
+	});
+	/** How often the agents send now (2 s while someone watches Fleet, else 30 s). */
+	const everyMs = computed(() => agents.data()?.everyMs ?? null);
+	/** The environment's agents have been read (until then, nothing is said about them). */
+	const known = computed(() => server() !== null && agents.data() !== undefined);
 	/** The server's containers: from its agent, else through its observer. */
 	const docker = computed(() => {
 		const f = agent();
@@ -200,11 +249,30 @@ export function injectServerSource() {
 		return env ? `${env.label} server` : 'this Mac';
 	});
 	const logs = (service: string): Promise<ServerLogs> => api.serverLogs(...ids(), server() as string, service);
-	/** The agent's lines: its machine's (`server`) or one container's (`container:<name>`). */
-	const history = (names: string[], minutes: number, container: string | null = null): Promise<Series[]> =>
-		api.agentHistory(server() as string, (agent() as AgentFrame).server, container, names, minutes);
+	/** An agent's lines: its machine's (`server`) or one container's (`container:<name>`); the named server's by default. */
+	const history = (
+		names: string[],
+		minutes: number,
+		container: string | null = null,
+		on: string = (agent() as AgentFrame).server,
+	): Promise<Series[]> => api.agentHistory(server() as string, on, container, names, minutes);
 	/** Every container's lines at once, thinned. */
 	const containersHistory = (names: string[], minutes: number, points: number): Promise<Series[]> =>
 		api.agentContainersHistory(server() as string, (agent() as AgentFrame).server, names, minutes, points);
-	return { server, read, agent, docker, card, machine, logs, history, containersHistory };
+	return {
+		server,
+		read,
+		seen,
+		servers,
+		lookup,
+		agent,
+		everyMs,
+		known,
+		docker,
+		card,
+		machine,
+		logs,
+		history,
+		containersHistory,
+	};
 }

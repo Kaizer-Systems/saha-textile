@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { VENDOR_NAMES } from '@saha-textile/release-console-contracts';
 
+import { AgentsScreen } from './agents-screen';
 import { ApmScreen } from './apm-screen';
 import { ChangesScreen } from './changes-screen';
 import { ClientsScreen } from './clients-screen';
@@ -56,6 +57,7 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	deploy: 'local',
 	fleet: null,
 	livemap: null,
+	agents: null,
 	server: 'normal',
 	infra: 'map',
 	tail: ['follow', 'errors', 'request'],
@@ -110,6 +112,7 @@ const TITLE_VERB =
 	imports: [
 		FleetScreen,
 		FleetMap,
+		AgentsScreen,
 		FleetLogs,
 		FleetAlerts,
 		ClientsScreen,
@@ -498,6 +501,9 @@ const TITLE_VERB =
 					}
 					@case ('livemap') {
 						<rc-fleet-map />
+					}
+					@case ('agents') {
+						<rc-agents-screen />
 					}
 					@case ('server') {
 						@if (envOnServer()) {

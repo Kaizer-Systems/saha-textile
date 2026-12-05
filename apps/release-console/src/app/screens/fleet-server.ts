@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
@@ -101,10 +101,11 @@ export function newest(lines: Series[], docker: DockerSnapshot | null | undefine
 
 /**
  * What the Server page and the Containers list read: this Mac's Docker and history every 5 seconds, or on
- * a server's environment its agent's frames and history (else its containers through its observer).
+ * a server's environment the named server's agent's frames and history (else its containers through its
+ * observer).
  */
-function injectServerReads(api: ConsoleApi) {
-	const source = injectServerSource();
+function injectServerReads(api: ConsoleApi, named: () => string) {
+	const source = injectServerSource(named);
 	const { server, machine, agent } = source;
 	const local = injectQuery(() => ({
 		queryKey: ['local-docker'],
@@ -131,8 +132,8 @@ function injectServerReads(api: ConsoleApi) {
 			refetchInterval: EVERY_MS,
 			enabled: server() === null || agent() !== null,
 		})),
-		/** This environment's alerts, a server's named by its container alone. */
-		alerts: computed(() => alertsHere(alerts.data(), server())),
+		/** This server's alerts (this environment's, through its observer), a server's named by its container alone. */
+		alerts: computed(() => alertsHere(alerts.data(), server(), agent()?.server ?? null)),
 	};
 }
 
@@ -400,11 +401,13 @@ export class FleetServer {
 	private readonly ctx = inject(ConsoleContext);
 	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
+	/** The server, by its agent's name (`mac`: this Mac, or the environment's only or first server). */
+	readonly server = input('mac');
 	/** Back to Fleet; a row opens its container; the phone's Containers card opens the list (P4). */
 	readonly back = output();
 	readonly container = output<string>();
 	readonly list = output();
-	private readonly reads = injectServerReads(this.api);
+	private readonly reads = injectServerReads(this.api, () => this.server());
 	protected readonly docker = this.reads.docker;
 	private readonly lines = this.reads.lines;
 	/** The environment runs on a server (its agent's figures, else its observer's and DigitalOcean's); else this Mac. */
@@ -651,12 +654,14 @@ export class FleetContainers {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
 	private readonly router = inject(Router);
+	/** The server, by its agent's name (`mac`: this Mac, or the environment's only or first server). */
+	readonly server = input('mac');
 	readonly back = output();
 	readonly container = output<string>();
 	/** The row whose actions show, and the one whose restart is being asked. */
 	protected readonly open = signal<string | null>(null);
 	protected readonly restarting = signal<string | null>(null);
-	protected readonly reads = injectServerReads(this.api);
+	protected readonly reads = injectServerReads(this.api, () => this.server());
 	private startX: number | null = null;
 	private swiped = false;
 

@@ -22,8 +22,8 @@ export function usesEnvironment(menu: ConsoleMenu | null, page: string): boolean
 	return false;
 }
 
-/** The Fleet pages, which draw their own title row on every environment (they read a server too). */
-const OWN_TOP = new Set(['fleet', 'livemap', 'tail', 'alerts']);
+/** The Fleet pages (and Server agents, drawn like D2.8), which draw their own title row on every environment. */
+const OWN_TOP = new Set(['fleet', 'livemap', 'agents', 'tail', 'alerts']);
 /**
  * Whether the open screen draws its own title row (Servers Anywhere brief D2/D3): the Fleet pages, on
  * this computer's environment and on a server's.

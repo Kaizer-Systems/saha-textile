@@ -29,4 +29,46 @@ describe('the console API’s server agent calls (brief D1)', () => {
 			'/api/agents/history/containers?environment=staging&server=app-1&names=cpu%2Cmem&minutes=60&points=60',
 		]);
 	});
+
+	it('lists every environment’s agents, links and revokes one with the PIN, and reads where the console runs', async () => {
+		const answers: Record<string, unknown> = {
+			'GET /api/agents': { agents: [], everyMs: 30_000 },
+			'POST /api/agents': {
+				environment: 'production',
+				server: 'saha-textile-production',
+				publicKey: 'pk',
+				privateKey: null,
+				savedIn: '/servers/saha-textile-production/AGENT_KEY',
+			},
+			'POST /api/agents/revoke': { revoked: true },
+			'GET /api/console/mode': {
+				mode: 'mac',
+				helper: true,
+				infisical: false,
+				access: false,
+				fleetFromServer: false,
+			},
+		};
+		const fetch = vi.fn(async (url: string, init: RequestInit) => {
+			const key = `${init.method} ${String(url).replace(CONSOLE_API, '')}`;
+			return new Response(JSON.stringify(answers[key]), { status: 200 });
+		});
+		vi.stubGlobal('fetch', fetch);
+		TestBed.configureTestingModule({ providers: [provideRouter([]), provideTanStackQuery(new QueryClient())] });
+		const api = TestBed.inject(ConsoleApi);
+		expect(await api.agents()).toEqual({ agents: [], everyMs: 30_000 });
+		const link = { environment: 'production', server: 'saha-textile-production', pin: '135790' };
+		expect((await api.linkAgent({ ...link, keyTo: 'infisical', projectId: 'p', repositoryId: 'r' })).savedIn).toBe(
+			'/servers/saha-textile-production/AGENT_KEY',
+		);
+		expect(await api.revokeAgent('production', 'saha-textile-production', '135790')).toEqual({ revoked: true });
+		expect((await api.consoleMode()).helper).toBe(true);
+		expect(JSON.parse(String(fetch.mock.calls[1]?.[1].body))).toEqual({
+			...link,
+			keyTo: 'infisical',
+			projectId: 'p',
+			repositoryId: 'r',
+		});
+		expect(JSON.parse(String(fetch.mock.calls[2]?.[1].body))).toEqual(link);
+	});
 });

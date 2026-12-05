@@ -688,10 +688,12 @@ describe('Watch › Alerts (D2.6, P7, P8)', { timeout: 20_000 }, () => {
 		click(here, el(here).querySelector('.xrow.c11 .xbtn'));
 		expect(went()).toEqual([
 			['/p', 'p1', 'r', 'r1', 'fleet'],
-			{ queryParams: { server: 'mac', container: 'saha-textile-api-1' } },
+			{ queryParams: { server: 'app-1', container: 'saha-textile-api-1' } },
 		]);
 		const server = draw(FleetAlerts, false, { alert: '21' }, {}, 'staging');
 		await settle(server, () => expect(texts(server, '.xrow.c11 .xbtn')).toEqual(['Open app-1']));
+		click(server, el(server).querySelector('.xrow.c11 .xbtn'));
+		expect(went()).toEqual([['/p', 'p1', 'r', 'r1', 'fleet'], { queryParams: { server: 'app-1' } }]);
 		const elsewhere = draw(FleetAlerts, false, { alert: '20' }, {}, 'local');
 		await settle(elsewhere, () =>
 			expect(el(elsewhere).querySelector('.xrow.c12 > .xp:last-child .xh')?.textContent).toContain('A-20'),

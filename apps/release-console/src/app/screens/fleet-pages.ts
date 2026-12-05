@@ -183,7 +183,11 @@ export function tracedAs(name: string): string | null {
 }
 
 export interface MapNode {
+	/** Unique on the map: the container's name, after its server's on a map of several servers. */
+	key: string;
 	name: string;
+	/** The server it runs on, when the map draws several (else the environment's only machine). */
+	server: string | null;
 	label: string;
 	part: Part;
 	x: number;
@@ -236,82 +240,107 @@ export function edgeNow(series: [number, number | null, number, number][] | unde
 	return m ? { perSecond: m[3] / 60, p95: m[1] === null ? null : Math.round(m[1]), errors: m[2] * 100 } : null;
 }
 
-/**
- * D2.2's live map, drawn from what is true now: every running container in its group's box, a line for
- * each open connection between two of them, and the visitors' line into the edge. The mode picks the
- * words: open connections and CPU, the traces' time per call, or the edge's errors.
- */
-export function liveMap(
-	docker: DockerSnapshot | null | undefined,
-	links: { from: string; to: string; connections: number }[],
+/** A link between two containers, as the agents and this Mac's TCP tables give it. */
+export interface MapLink {
+	from: string;
+	to: string;
+	connections: number;
+}
+
+/** A container's box on the map: its colours and the figure at its right, in the mode's words. */
+function mapNode(
+	c: { name: string },
+	part: Part,
+	x: number,
+	y: number,
+	stat: { cpuPercent: number | null; memoryBytes: number | null; memoryLimitBytes: number | null } | undefined,
 	mode: MapMode,
 	edge: EdgeNow | null,
 	traced: TracesList['edges'],
-	where = 'THIS MAC',
+	server: string | null,
+): MapNode {
+	const ram = share(stat?.memoryBytes, stat?.memoryLimitBytes);
+	const isHot = ram >= 85;
+	const into = traced.filter((e) => e.to === tracedAs(c.name));
+	const ms = into.length ? Math.round(into.reduce((a, e) => a + e.ms, 0) / into.length) : null;
+	const isEdge = /edge|nginx/.test(c.name);
+	const right =
+		mode === 'traffic'
+			? isHot
+				? `RAM ${ram}%`
+				: `${Math.round(stat?.cpuPercent ?? 0)}% CPU`
+			: mode === 'latency'
+				? isEdge && edge?.p95 !== null && edge
+					? `● ${edge.p95} ms`
+					: ms !== null
+						? `${ms} ms`
+						: ''
+				: isEdge && edge
+					? `${edge.errors.toFixed(2)}%`
+					: '';
+	return {
+		key: server ? `${server}/${c.name}` : c.name,
+		name: c.name,
+		server,
+		label: mapLabel(c.name),
+		part,
+		x,
+		y,
+		fill: isHot ? '#2a1d08' : BOX[part].node,
+		stroke: isHot ? AMBER : part === 'data' ? '#9b7bff' : '#5ed6ff',
+		ink: isHot ? AMBER : '#e2f6ff',
+		right,
+		rightInk: isHot ? AMBER : isEdge && mode === 'latency' ? '#5dffa8' : '#86a7bb',
+	};
+}
+
+/** A box's look: its group's colours, or amber with the memory share when a container in it runs hot. */
+function mapBox(part: Part, x: number, height: number, label: string, hotRam: number | null): LiveMap['boxes'][number] {
+	return {
+		part,
+		x,
+		width: BOX_W,
+		height,
+		stroke: hotRam !== null ? 'rgba(255,181,71,.5)' : BOX[part].stroke,
+		fill: hotRam !== null ? 'rgba(255,181,71,.03)' : BOX[part].fill,
+		label: `${label}${hotRam !== null ? ` · RAM ${hotRam}%` : ''}`,
+		ink: hotRam !== null ? AMBER : BOX[part].ink,
+	};
+}
+
+/** The first container in a box running hot: its memory share, or none. */
+function hotRamOf(
+	inside: { name: string }[],
+	stat: Map<string, { memoryBytes: number | null; memoryLimitBytes: number | null }>,
+): number | null {
+	for (const c of inside) {
+		const ram = share(stat.get(c.name)?.memoryBytes, stat.get(c.name)?.memoryLimitBytes);
+		if (ram >= 85) return ram;
+	}
+	return null;
+}
+
+/**
+ * The lines between boxes (each open connection, `keyOf` placing a container on the map) and the
+ * visitors' line into the edge, then the map's size.
+ */
+function finishMap(
+	nodes: MapNode[],
+	boxes: LiveMap['boxes'],
+	boxH: number,
+	columns: number,
+	links: { link: MapLink; from: string; to: string }[],
+	mode: MapMode,
+	edge: EdgeNow | null,
+	traced: TracesList['edges'],
+	room = 0,
 ): LiveMap {
-	const running = byPart((docker?.containers ?? []).filter((c) => c.state === 'running'));
-	const parts = PART_ORDER.filter((p) => running.some((c) => partOf(c.name) === p));
-	const rows = Math.max(1, ...parts.map((p) => running.filter((c) => partOf(c.name) === p).length));
-	const boxH = rows * ROW + 40;
-	const stat = new Map((docker?.stats ?? []).map((s) => [s.name, s]));
-	const hot = (name: string) => share(stat.get(name)?.memoryBytes, stat.get(name)?.memoryLimitBytes) >= 85;
-	const nodes: MapNode[] = [];
-	const boxes = parts.map((part, col) => {
-		const x = 150 + col * COL_W;
-		const inside = running.filter((c) => partOf(c.name) === part);
-		const hotOne = inside.find((c) => hot(c.name));
-		inside.forEach((c, i) => {
-			const s = stat.get(c.name);
-			const ram = share(s?.memoryBytes, s?.memoryLimitBytes);
-			const isHot = hot(c.name);
-			const into = traced.filter((e) => e.to === tracedAs(c.name));
-			const ms = into.length ? Math.round(into.reduce((a, e) => a + e.ms, 0) / into.length) : null;
-			const isEdge = /edge|nginx/.test(c.name);
-			const right =
-				mode === 'traffic'
-					? isHot
-						? `RAM ${ram}%`
-						: `${Math.round(s?.cpuPercent ?? 0)}% CPU`
-					: mode === 'latency'
-						? isEdge && edge?.p95 !== null && edge
-							? `● ${edge.p95} ms`
-							: ms !== null
-								? `${ms} ms`
-								: ''
-						: isEdge && edge
-							? `${edge.errors.toFixed(2)}%`
-							: '';
-			nodes.push({
-				name: c.name,
-				label: mapLabel(c.name),
-				part,
-				x: x + 20,
-				y: 80 + i * ROW,
-				fill: isHot ? '#2a1d08' : BOX[part].node,
-				stroke: isHot ? AMBER : part === 'data' ? '#9b7bff' : '#5ed6ff',
-				ink: isHot ? AMBER : '#e2f6ff',
-				right,
-				rightInk: isHot ? AMBER : isEdge && mode === 'latency' ? '#5dffa8' : '#86a7bb',
-			});
-		});
-		const hotRam = hotOne ? share(stat.get(hotOne.name)?.memoryBytes, stat.get(hotOne.name)?.memoryLimitBytes) : 0;
-		return {
-			part,
-			x,
-			width: BOX_W,
-			height: boxH,
-			stroke: hotOne ? 'rgba(255,181,71,.5)' : BOX[part].stroke,
-			fill: hotOne ? 'rgba(255,181,71,.03)' : BOX[part].fill,
-			label: `${part.toUpperCase()} · ${where}${hotOne ? ` · RAM ${hotRam}%` : ''}`,
-			ink: hotOne ? AMBER : BOX[part].ink,
-		};
-	});
-	const at = new Map(nodes.map((n) => [n.name, n]));
+	const at = new Map(nodes.map((n) => [n.key, n]));
 	const cy = (n: MapNode) => n.y + NODE_H / 2;
 	const paths: MapPath[] = [];
-	for (const l of links) {
-		const a = at.get(l.from);
-		const b = at.get(l.to);
+	for (const { link: l, from, to } of links) {
+		const a = at.get(from);
+		const b = at.get(to);
 		if (!a || !b) continue;
 		let d: string;
 		let lx: number;
@@ -336,7 +365,7 @@ export function liveMap(
 		const fromWorker = /worker/.test(l.from);
 		const edgeMs = traced.find((e) => e.from === tracedAs(l.from) && e.to === tracedAs(l.to))?.ms ?? null;
 		paths.push({
-			key: `${l.from}>${l.to}`,
+			key: `${from}>${to}`,
 			d,
 			colour: fromWorker ? AMBER : COLOUR[b.part],
 			width: Math.min(2.4, 1.4 + l.connections * 0.2),
@@ -377,11 +406,104 @@ export function liveMap(
 		});
 	return {
 		// Never narrower than D2.2's own drawing, so words keep its size.
-		width: Math.max(150 + parts.length * COL_W, 760),
+		width: Math.max(150 + columns * COL_W + room, 760),
 		height,
 		boxes,
 		nodes,
 		paths,
 		entry: { y: height / 2, label: entryLabel },
 	};
+}
+
+/**
+ * D2.2's live map, drawn from what is true now: every running container in its group's box, a line for
+ * each open connection between two of them, and the visitors' line into the edge. The mode picks the
+ * words: open connections and CPU, the traces' time per call, or the edge's errors. `server` names the
+ * one server it all runs on, when it is a server.
+ */
+export function liveMap(
+	docker: DockerSnapshot | null | undefined,
+	links: MapLink[],
+	mode: MapMode,
+	edge: EdgeNow | null,
+	traced: TracesList['edges'],
+	where = 'THIS MAC',
+	server: string | null = null,
+): LiveMap {
+	const running = byPart((docker?.containers ?? []).filter((c) => c.state === 'running'));
+	const parts = PART_ORDER.filter((p) => running.some((c) => partOf(c.name) === p));
+	const rows = Math.max(1, ...parts.map((p) => running.filter((c) => partOf(c.name) === p).length));
+	const boxH = rows * ROW + 40;
+	const stat = new Map((docker?.stats ?? []).map((s) => [s.name, s]));
+	const nodes: MapNode[] = [];
+	const boxes = parts.map((part, col) => {
+		const x = 150 + col * COL_W;
+		const inside = running.filter((c) => partOf(c.name) === part);
+		inside.forEach((c, i) =>
+			nodes.push(mapNode(c, part, x + 20, 80 + i * ROW, stat.get(c.name), mode, edge, traced, server)),
+		);
+		return mapBox(part, x, boxH, `${part.toUpperCase()} · ${where}`, hotRamOf(inside, stat));
+	});
+	const keyOf = (name: string) => (server ? `${server}/${name}` : name);
+	return finishMap(
+		nodes,
+		boxes,
+		boxH,
+		parts.length,
+		links.map((l) => ({ link: l, from: keyOf(l.from), to: keyOf(l.to) })),
+		mode,
+		edge,
+		traced,
+	);
+}
+
+/** What a server mostly runs (its tools aside): the group its box is coloured as and placed by. */
+export function mainPart(names: string[]): Part {
+	const counts = PART_ORDER.map((p) => (p === 'tools' ? 0 : names.filter((n) => partOf(n) === p).length));
+	const most = Math.max(...counts);
+	return most ? (PART_ORDER[counts.indexOf(most)] as Part) : 'tools';
+}
+
+/**
+ * D2.2 for an environment on several servers: a box a server (named by it, amber when a container in it
+ * runs hot), placed as traffic flows (front ends, then the API, then data, as D2.2's WEB-1, APP-1, DB-1),
+ * its running containers inside in the layout's order, and each server's own connections.
+ */
+export function liveMapOfServers(
+	servers: { name: string; docker: DockerSnapshot; links: MapLink[] }[],
+	mode: MapMode,
+): LiveMap {
+	const columns = servers
+		.map((s) => {
+			const running = byPart(s.docker.containers.filter((c) => c.state === 'running'));
+			return {
+				...s,
+				running,
+				part: mainPart(running.map((c) => c.name)),
+				stat: new Map(s.docker.stats.map((x) => [x.name, x])),
+			};
+		})
+		.sort((a, b) => PART_ORDER.indexOf(a.part) - PART_ORDER.indexOf(b.part) || a.name.localeCompare(b.name));
+	const rows = Math.max(1, ...columns.map((c) => c.running.length));
+	const boxH = rows * ROW + 40;
+	const nodes: MapNode[] = [];
+	const boxes = columns.map((s, col) => {
+		const x = 150 + col * COL_W;
+		s.running.forEach((c, i) =>
+			nodes.push(mapNode(c, partOf(c.name), x + 20, 80 + i * ROW, s.stat.get(c.name), mode, null, [], s.name)),
+		);
+		return mapBox(s.part, x, boxH, s.name.toUpperCase(), hotRamOf(s.running, s.stat));
+	});
+	return finishMap(
+		nodes,
+		boxes,
+		boxH,
+		columns.length,
+		columns.flatMap((s) => s.links.map((l) => ({ link: l, from: `${s.name}/${l.from}`, to: `${s.name}/${l.to}` }))),
+		mode,
+		null,
+		[],
+		// Room for the words of the last box's own lines, which leave it at the right.
+		50,
+	);
 }

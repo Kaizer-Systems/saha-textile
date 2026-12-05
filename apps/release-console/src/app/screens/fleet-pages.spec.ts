@@ -7,6 +7,8 @@ import {
 	edgeNow,
 	gigabytes,
 	liveMap,
+	liveMapOfServers,
+	mainPart,
 	megabytes,
 	memoryStack,
 	partOf,
@@ -248,6 +250,79 @@ describe('the live map (D2.2)', () => {
 		);
 		expect(noEdge.paths[0]?.key).toBe('visitors');
 		expect(noEdge.nodes[0]?.right).toBe('0% CPU');
+	});
+
+	it('keys a server’s boxes by its name, so its lines still join', () => {
+		const m = liveMap(docker, links, 'traffic', null, [], 'APP-1', 'app-1');
+		expect(m.nodes.map((n) => [n.key, n.server]).slice(0, 2)).toEqual([
+			['app-1/saha-textile-edge', 'app-1'],
+			['app-1/saha-textile-storefront', 'app-1'],
+		]);
+		expect(m.paths[1]?.key).toBe('app-1/saha-textile-edge>app-1/saha-textile-storefront');
+		expect(liveMap(docker, [], 'traffic', null, []).nodes[0]?.key).toBe('saha-textile-edge');
+	});
+
+	it('names what a server mostly runs, its tools aside', () => {
+		expect(mainPart(['saha-textile-edge', 'saha-textile-api-1', 'saha-textile-api-2'])).toBe('app');
+		expect(mainPart(['saha-textile-mongo', 'saha-textile-release-console-agent'])).toBe('data');
+		expect(mainPart(['saha-textile-edge', 'saha-textile-mongo'])).toBe('web');
+		expect(mainPart(['saha-textile-release-console-agent'])).toBe('tools');
+		expect(mainPart([])).toBe('tools');
+	});
+
+	it('draws a box a server on several, placed as traffic flows, with each one’s own lines', () => {
+		const of = (names: string[], hot = '') =>
+			({
+				containers: names.map((n) => c(n)),
+				stats: names.map((n) => st(n, 5, n === hot ? 95 : 20)),
+			}) as unknown as DockerSnapshot;
+		const m = liveMapOfServers(
+			[
+				{ name: 'db-1', docker: of(['mongo', 'redis']), links: [] },
+				{
+					name: 'app-1',
+					docker: of(['api-1', 'worker'], 'worker'),
+					links: [{ from: 'saha-textile-api-1', to: 'saha-textile-worker', connections: 1 }],
+				},
+				{
+					name: 'web-1',
+					docker: of(['edge', 'storefront']),
+					links: [{ from: 'saha-textile-edge', to: 'saha-textile-storefront', connections: 3 }],
+				},
+				{ name: 'empty', docker: { containers: [], stats: [] } as unknown as DockerSnapshot, links: [] },
+			],
+			'latency',
+		);
+		expect(m.boxes.map((b) => [b.label, b.part])).toEqual([
+			['WEB-1', 'web'],
+			['APP-1 · RAM 95%', 'app'],
+			['DB-1', 'data'],
+			['EMPTY', 'tools'],
+		]);
+		expect(m.nodes.map((n) => n.key)).toEqual([
+			'web-1/saha-textile-edge',
+			'web-1/saha-textile-storefront',
+			'app-1/saha-textile-api-1',
+			'app-1/saha-textile-worker',
+			'db-1/saha-textile-mongo',
+			'db-1/saha-textile-redis',
+		]);
+		expect(m.paths.map((p) => p.key)).toEqual([
+			'visitors',
+			'web-1/saha-textile-edge>web-1/saha-textile-storefront',
+			'app-1/saha-textile-api-1>app-1/saha-textile-worker',
+		]);
+		expect(m.nodes.map((n) => n.right)).toEqual(['', '', '', '', '', '']);
+		expect(m.width).toBe(150 + 4 * 220 + 50);
+		// Two boxes with the same group sit by name.
+		const twin = liveMapOfServers(
+			[
+				{ name: 'web-2', docker: of(['edge']), links: [] },
+				{ name: 'web-1', docker: of(['edge']), links: [] },
+			],
+			'traffic',
+		);
+		expect(twin.boxes.map((b) => b.label)).toEqual(['WEB-1', 'WEB-2']);
 	});
 });
 

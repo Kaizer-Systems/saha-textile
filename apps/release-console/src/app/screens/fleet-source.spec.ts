@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
@@ -10,9 +11,11 @@ import {
 	alertsHere,
 	dockerOfAgent,
 	dockerOfServer,
+	dockersOf,
 	injectServerSource,
 	serverCard,
 } from './fleet-source';
+import { AgentStream } from '../data/agent-stream';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -192,6 +195,23 @@ describe('Fleet on a server, from its agent', () => {
 			[3, 'app-1'],
 		]);
 		expect(alertsHere(undefined, 'staging')).toEqual([]);
+		// One server's alerts only: its own, and its containers', never a server whose name starts the same.
+		const more = { ...view, recent: [...view.recent, a(5, 'server-disk', 'staging/app-10')] } as AlertsView;
+		expect(alertsHere(more, 'staging', 'app-1').map((x) => x.id)).toEqual([2, 3]);
+	});
+
+	it('counts every server’s containers together', () => {
+		const two = dockersOf([
+			{ name: 'app-1', frame, silent: false },
+			{ name: 'web-1', frame: { ...frame, server: 'web-1', at: '2026-12-05T10:00:05.000Z' }, silent: false },
+		]);
+		expect([two?.containers.length, two?.stats.length, two?.at, two?.reachable]).toEqual([
+			4,
+			4,
+			'2026-12-05T10:00:05.000Z',
+			true,
+		]);
+		expect(dockersOf([])).toBeNull();
 	});
 });
 
@@ -209,6 +229,7 @@ describe('the server source of the Fleet pages', () => {
 			providers: [
 				provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 				{ provide: ConsoleApi, useValue: api },
+				{ provide: AgentStream, useValue: { open: () => () => undefined, connected: () => false } },
 				{
 					provide: ConsoleContext,
 					useValue: {
@@ -224,8 +245,14 @@ describe('the server source of the Fleet pages', () => {
 		});
 		const env = TestBed.inject(ConsoleState);
 		env.setEnvironment('staging');
-		const source = TestBed.runInInjectionContext(() => injectServerSource());
-		expect([source.server(), source.machine()]).toEqual(['staging', 'Staging server']);
+		const named = signal<string | null>(null);
+		const source = TestBed.runInInjectionContext(() => injectServerSource(named));
+		expect([source.server(), source.machine(), source.known(), source.everyMs()]).toEqual([
+			'staging',
+			'Staging server',
+			false,
+			null,
+		]);
 		await vi.waitFor(() => expect(source.read.data()).toBe(state));
 		expect(api.serverState).toHaveBeenCalledWith('', '', 'staging');
 		await source.logs('api');
@@ -245,6 +272,11 @@ describe('the server source of the Fleet pages', () => {
 		} as never);
 		await vi.waitFor(() => expect(source.agent()?.server).toBe('app-1'), { timeout: 5000 });
 		expect([source.machine(), source.card().ram, source.docker()?.cpus]).toEqual(['app-1', 75, 2]);
+		expect([source.known(), source.everyMs(), source.seen().map((a) => a.server)]).toEqual([
+			true,
+			2000,
+			['app-1', 'web-1'],
+		]);
 		await source.history(['cpu'], 60);
 		await source.history(['mem'], 60, 'saha-textile-api-1');
 		await source.containersHistory(['cpu'], 60, 60);
@@ -253,7 +285,42 @@ describe('the server source of the Fleet pages', () => {
 			['staging', 'app-1', 'saha-textile-api-1', ['mem'], 60],
 		]);
 		expect(api.agentContainersHistory).toHaveBeenCalledWith('staging', 'app-1', ['cpu'], 60, 60);
+		await source.history(['cpu'], 60, null, 'web-1');
+		expect(api.agentHistory).toHaveBeenLastCalledWith('staging', 'web-1', null, ['cpu'], 60);
+		// Several servers: the address names one; a name not sending (or `mac`) means the first, by name.
+		api.agents.mockResolvedValue({
+			agents: [
+				{
+					environment: 'staging',
+					server: 'web-1',
+					enrolledAt: 'x',
+					lastAt: 'y',
+					silent: true,
+					frame: { ...frame, server: 'web-1' },
+				},
+				{ environment: 'staging', server: 'app-1', enrolledAt: 'x', lastAt: 'y', silent: false, frame },
+				{ environment: 'production', server: 'db-1', enrolledAt: 'x', lastAt: 'y', silent: false, frame },
+			],
+			everyMs: 2000,
+		} as never);
+		await vi.waitFor(() => expect(source.servers().map((s) => s.name)).toEqual(['app-1', 'web-1']), {
+			timeout: 5000,
+		});
+		expect(source.servers()[1]?.silent).toBe(true);
+		named.set('web-1');
+		expect([source.agent()?.server, source.lookup('web-1')?.name, source.lookup('db-1')]).toEqual([
+			'web-1',
+			'web-1',
+			null,
+		]);
+		named.set('mac');
+		expect(source.agent()?.server).toBe('app-1');
 		env.setEnvironment('local');
-		expect([source.server(), source.machine()]).toEqual([null, 'this Mac']);
+		expect([source.server(), source.machine(), source.seen(), source.known()]).toEqual([
+			null,
+			'this Mac',
+			[],
+			false,
+		]);
 	});
 });

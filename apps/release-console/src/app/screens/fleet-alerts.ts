@@ -568,8 +568,8 @@ export class FleetAlerts {
 			return at.environment !== this.env.environment()
 				? []
 				: at.container
-					? [{ t: 'Open container', to: 'fleet', query: { server: 'mac', container: at.container } }]
-					: [{ t: `Open ${at.server}`, to: 'fleet', query: { server: 'mac' } }];
+					? [{ t: 'Open container', to: 'fleet', query: { server: at.server, container: at.container } }]
+					: [{ t: `Open ${at.server}`, to: 'fleet', query: { server: at.server } }];
 		switch (a.rule) {
 			case 'disk':
 				return [{ t: 'Open this Mac', to: 'fleet', query: { server: 'mac' } }];

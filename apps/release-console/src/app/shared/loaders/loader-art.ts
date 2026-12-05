@@ -537,6 +537,7 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	infra: 'rack',
 	fleet: 'rack',
 	livemap: 'uplink',
+	agents: 'uplink',
 	server: 'rack',
 	terminal: 'terminal',
 	tail: 'terminal',

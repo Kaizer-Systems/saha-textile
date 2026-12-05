@@ -5,8 +5,19 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 
 import { type HexMode, hexCells, thin } from './fleet-figures';
 import { HEX_MODES } from './fleet-home';
-import { type MapMode, edgeNow, liveMap, megabytes, serviceName, share, tracedAs, valuesOf } from './fleet-pages';
-import { WITH_AGENT, injectServerSource } from './fleet-source';
+import {
+	type MapMode,
+	type MapNode,
+	edgeNow,
+	liveMap,
+	liveMapOfServers,
+	megabytes,
+	serviceName,
+	share,
+	tracedAs,
+	valuesOf,
+} from './fleet-pages';
+import { type AgentServer, WITH_AGENT, dockerOfAgent, injectServerSource } from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { KitArea } from '../kit/area';
@@ -14,7 +25,10 @@ import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
 
+import type { DockerSnapshot } from '@saha-textile/release-console-contracts';
+
 const EVERY_MS = 5000;
+type MapLinks = { from: string; to: string; connections: number }[];
 const MODES: [MapMode, string][] = [
 	['traffic', 'Traffic'],
 	['latency', 'Latency'],
@@ -70,7 +84,7 @@ const MODES: [MapMode, string][] = [
 						[groups]="hex()"
 						[size]="23"
 						[pickable]="true"
-						(pick)="tapped.set($event.cell)"
+						(pick)="tapped.set($event)"
 					/>
 					<div class="xp">
 						@if (tappedCell(); as c) {
@@ -81,8 +95,8 @@ const MODES: [MapMode, string][] = [
 									tabindex="0"
 									style="cursor: pointer"
 									[class]="c.hot ? 'ta' : ''"
-									(click)="openContainer(c.name)"
-									(keydown.enter)="openContainer(c.name)"
+									(click)="openContainer(c.name, c.server)"
+									(keydown.enter)="openContainer(c.name, c.server)"
 								>
 									{{ c.label }}
 								</b>
@@ -219,14 +233,14 @@ const MODES: [MapMode, string][] = [
 							>
 								Visitors
 							</text>
-							@for (n of m.nodes; track n.name) {
+							@for (n of m.nodes; track n.key) {
 								<g
 									role="button"
 									tabindex="0"
 									style="cursor: pointer"
 									[attr.aria-label]="'Show ' + n.label"
-									(click)="selected.set(n.name)"
-									(keydown.enter)="selected.set(n.name)"
+									(click)="selected.set(n.key)"
+									(keydown.enter)="selected.set(n.key)"
 								>
 									<rect
 										width="150"
@@ -236,7 +250,7 @@ const MODES: [MapMode, string][] = [
 										[attr.y]="n.y"
 										[attr.fill]="n.fill"
 										[attr.stroke]="n.stroke"
-										[attr.stroke-width]="n.name === chosen() ? 2 : 1"
+										[attr.stroke-width]="n.key === chosen()?.key ? 2 : 1"
 									/>
 									<text
 										[attr.x]="n.x + 14"
@@ -312,8 +326,8 @@ const MODES: [MapMode, string][] = [
 								class="xbtn"
 								role="button"
 								tabindex="0"
-								(click)="openContainer(s.name)"
-								(keydown.enter)="openContainer(s.name)"
+								(click)="openContainer(s.name, s.server)"
+								(keydown.enter)="openContainer(s.name, s.server)"
 							>
 								Open container
 							</span>
@@ -345,14 +359,17 @@ export class FleetMap {
 	protected readonly mode = signal<MapMode>('traffic');
 	protected readonly hexModes = HEX_MODES;
 	protected readonly hexMode = signal<HexMode>('cpu');
-	/** The box whose vitals show (desktop) and the cell last tapped (phone). */
+	/** The box whose vitals show (desktop, by its key) and the cell last tapped (phone). */
 	protected readonly selected = signal<string | null>(null);
-	protected readonly tapped = signal<number | null>(null);
+	protected readonly tapped = signal<{ group: number; cell: number } | null>(null);
 
-	/** The environment runs on a server: its containers and connections from its agent (else its observer). */
+	/** The environment runs on a server: its containers and connections from its agents (else its observer). */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
+	/** The servers whose agents send: on several, a box a server (D2.2's WEB-1, APP-1, DB-1). */
+	private readonly servers = this.source.servers;
+	private readonly several = computed(() => this.servers().length > 1);
 	private readonly localDocker = injectQuery(() => ({
 		queryKey: ['local-docker'],
 		queryFn: () => this.api.docker(),
@@ -397,11 +414,13 @@ export class FleetMap {
 		enabled: !this.vp.phone() && this.mode() === 'latency' && this.local(),
 	}));
 	private readonly cpuLine = injectQuery(() => ({
-		queryKey: ['fleet-history-container', this.onServer(), this.chosen(), 'cpu', 60],
-		queryFn: () =>
-			this.local()
-				? this.api.history(`container:${this.chosen()}`, ['cpu'], 60)
-				: this.source.history(['cpu'], 60, this.chosen()),
+		queryKey: ['fleet-history-container', this.onServer(), this.chosen()?.key, 'cpu', 60],
+		queryFn: () => {
+			const n = this.chosen() as MapNode;
+			return this.local()
+				? this.api.history(`container:${n.name}`, ['cpu'], 60)
+				: this.source.history(['cpu'], 60, n.name, n.server as string);
+		},
 		refetchInterval: EVERY_MS,
 		enabled: !this.vp.phone() && !!this.chosen() && (this.local() || this.source.agent() !== null),
 	}));
@@ -413,29 +432,43 @@ export class FleetMap {
 	});
 	private readonly edge = computed(() => edgeNow(this.local() ? this.requests.data()?.series : undefined));
 	protected readonly map = computed(() =>
-		liveMap(
-			this.docker.data(),
-			this.links.data()?.links ?? [],
-			this.mode(),
-			this.edge(),
-			this.traced(),
-			this.machine().toUpperCase(),
-		),
+		this.several()
+			? liveMapOfServers(
+					this.servers().map((s) => ({ name: s.name, docker: dockerOfAgent(s.frame), links: s.frame.links })),
+					this.mode(),
+				)
+			: liveMap(
+					this.docker.data(),
+					this.links.data()?.links ?? [],
+					this.mode(),
+					this.edge(),
+					this.traced(),
+					this.machine().toUpperCase(),
+					this.source.agent()?.server ?? null,
+				),
 	);
 	/** The box shown at the right: the one clicked, else the API (or the first box). */
-	protected readonly chosen = computed(() => {
+	protected readonly chosen = computed<MapNode | null>(() => {
 		const nodes = this.map().nodes;
 		const want = this.selected();
-		if (want && nodes.some((n) => n.name === want)) return want;
-		return (nodes.find((n) => n.part === 'app') ?? nodes[0])?.name ?? null;
+		return nodes.find((n) => n.key === want) ?? nodes.find((n) => n.part === 'app') ?? nodes[0] ?? null;
 	});
+	/** A box's containers and connections: its server's agent's on several servers, else the environment's. */
+	private placeOf(n: MapNode): { docker: DockerSnapshot | null | undefined; links: MapLinks } {
+		// On several servers every box's server is one whose agent sends.
+		if (!this.several()) return { docker: this.docker.data(), links: this.links.data()?.links ?? [] };
+		const frame = (this.source.lookup(n.server as string) as AgentServer).frame;
+		return { docker: dockerOfAgent(frame), links: frame.links };
+	}
 	protected readonly side = computed(() => {
-		const name = this.chosen();
-		const d = this.docker.data();
-		const c = d?.containers.find((x) => x.name === name);
-		if (!name || !c) return null;
-		const s = d?.stats.find((x) => x.name === name);
-		const links = this.links.data()?.links ?? [];
+		const node = this.chosen();
+		if (!node) return null;
+		const name = node.name;
+		// A box is drawn for a running container its server's reading lists.
+		const { docker, links } = this.placeOf(node);
+		const d = docker as DockerSnapshot;
+		const c = d.containers.find((x) => x.name === name) as DockerSnapshot['containers'][number];
+		const s = d.stats.find((x) => x.name === name);
 		const into = links.filter((l) => l.to === name).reduce((a, l) => a + l.connections, 0);
 		const latency = this.mode() === 'latency';
 		const out = links
@@ -452,6 +485,7 @@ export class FleetMap {
 		const unhealthy = c.health === 'unhealthy' || /unhealthy/i.test(c.status);
 		return {
 			name,
+			server: node.server,
 			label: serviceName(name),
 			// The map draws running containers only.
 			state: unhealthy ? 'UNHEALTHY' : c.health === 'healthy' ? 'HEALTHY' : 'RUNNING',
@@ -479,34 +513,44 @@ export class FleetMap {
 		};
 	});
 	protected readonly sideCpu = computed(() =>
-		thin(valuesOf(this.cpuLine.data(), `container:${this.chosen()}`, 'cpu'), 40),
+		thin(valuesOf(this.cpuLine.data(), `container:${this.chosen()?.name}`, 'cpu'), 40),
 	);
 
-	/** P2's cells, in Docker's order, with the figures the tapped one names. */
-	private readonly cells = computed(() => {
+	/** P2's cells, a group a server whose agent sends (else the machine's one), in Docker's order. */
+	private readonly groups = computed(() => {
+		const servers = this.servers();
+		if (servers.length)
+			return servers.map((s) => ({
+				name: s.name,
+				server: s.name,
+				cells: hexCells(dockerOfAgent(s.frame), this.hexMode()),
+			}));
 		const d = this.docker.data();
-		return d ? hexCells(d, this.hexMode()) : [];
+		return d ? [{ name: this.machine(), server: null, cells: hexCells(d, this.hexMode()) }] : [];
 	});
 	protected readonly hex = computed<HexGroup[]>(() =>
-		this.docker.data()
-			? [
-					{
-						name: this.machine(),
-						cells: this.cells().map((c) => ({ label: c.label, value: c.value, title: c.title })),
-					},
-				]
-			: [],
+		this.groups().map((g) => ({
+			name: g.name,
+			cells: g.cells.map((c) => ({ label: c.label, value: c.value, title: c.title })),
+		})),
 	);
-	/** The tapped cell, else the hottest by memory, as P2 names one. */
+	/** The tapped cell, else the hottest by memory, as P2 names one, with the server it runs on. */
 	protected readonly tappedCell = computed(() => {
-		const cells = this.cells();
+		const all = this.groups().flatMap((g, group) =>
+			g.cells.map((c, cell) => ({ ...c, server: g.server, group, cell })),
+		);
 		const t = this.tapped();
-		return (t !== null ? cells[t] : undefined) ?? [...cells].sort((a, b) => b.ram - a.ram)[0] ?? null;
+		return (
+			all.find((c) => c.group === t?.group && c.cell === t?.cell) ??
+			[...all].sort((a, b) => b.ram - a.ram)[0] ??
+			null
+		);
 	});
 
-	protected openContainer(name: string): void {
+	/** A container's page, on its server (`mac`: the environment's only or first machine). */
+	protected openContainer(name: string, server: string | null): void {
 		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'fleet'], {
-			queryParams: { server: 'mac', container: name },
+			queryParams: { server: server ?? 'mac', container: name },
 		});
 	}
 	protected openTraces(): void {

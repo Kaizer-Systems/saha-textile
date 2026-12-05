@@ -337,12 +337,14 @@ export class FleetContainer {
 	private readonly router = inject(Router);
 	protected readonly vp = inject(Viewport);
 	readonly name = input.required<string>();
+	/** The server it runs on, by its agent's name (`mac`: this Mac, or the environment's only or first server). */
+	readonly server = input('mac');
 	/** Back to this Mac (the phone: to its Containers list). */
 	readonly back = output();
 	protected readonly restarting = signal(false);
 
 	/** The environment runs on a server: its container from its agent (else through its observer). */
-	private readonly source = injectServerSource();
+	private readonly source = injectServerSource(() => this.server());
 	protected readonly onServer = this.source.server;
 	private readonly local = computed(() => this.onServer() === null);
 	private readonly remote = this.source.read;
@@ -371,7 +373,14 @@ export class FleetContainer {
 	private readonly viewData = computed(() => (this.local() ? this.view.data() : undefined));
 	/** Its lines: this Mac's history, or the server's agent's (both name them `container:<name>`). */
 	private readonly history = injectQuery(() => ({
-		queryKey: ['fleet-history-container', this.onServer(), this.name(), NAMES.join(), 60],
+		queryKey: [
+			'fleet-history-container',
+			this.onServer(),
+			this.source.agent()?.server,
+			this.name(),
+			NAMES.join(),
+			60,
+		],
 		queryFn: () =>
 			this.local()
 				? this.api.history(`container:${this.name()}`, NAMES, 60)
@@ -384,9 +393,11 @@ export class FleetContainer {
 		queryFn: () => this.api.alerts(),
 		refetchInterval: EVERY_MS,
 	}));
-	/** This environment's alerts about this container. */
+	/** This environment's alerts about this container (on its server, once its agent sends). */
 	private readonly alerts = computed(() =>
-		alertsHere(this.alertsRead.data(), this.onServer()).filter((a) => a.subject === this.name()),
+		alertsHere(this.alertsRead.data(), this.onServer(), this.source.agent()?.server ?? null).filter(
+			(a) => a.subject === this.name(),
+		),
 	);
 	/** The service a server's container runs (its observer reads logs by service). */
 	private readonly service = computed(

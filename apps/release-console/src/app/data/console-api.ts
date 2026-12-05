@@ -34,6 +34,9 @@ import {
 	type PipelineStage,
 	type Series,
 	type AgentsView,
+	type ConsoleMode,
+	type EnrolAgent,
+	type EnrolledAgent,
 	type ShopHealth,
 	type AttentionItem,
 	type AuditEntry,
@@ -125,6 +128,8 @@ import {
 	macSnapshotSchema,
 	seriesListSchema,
 	agentsViewSchema,
+	consoleModeSchema,
+	enrolledAgentSchema,
 	shopHealthSchema,
 	attentionItemsSchema,
 	auditEntriesSchema,
@@ -839,9 +844,32 @@ export class ConsoleApi {
 		);
 	}
 	/* Fleet on a server: its agent's frames (brief D1) */
-	/** The enrolled agents of an environment with their latest frames; asking keeps them sending every 2 s. */
-	agents(environment: string): Promise<AgentsView> {
-		return this.call('GET', `/api/agents?environment=${encodeURIComponent(environment)}`, agentsViewSchema);
+	/**
+	 * The enrolled agents of an environment (of every environment without one) with their latest frames;
+	 * asking keeps them sending every 2 s.
+	 */
+	agents(environment?: string): Promise<AgentsView> {
+		const q = environment === undefined ? '' : `?environment=${encodeURIComponent(environment)}`;
+		return this.call('GET', `/api/agents${q}`, agentsViewSchema);
+	}
+	/**
+	 * Links a server's agent after the console PIN (agent linking brief): its key saved straight into the
+	 * environment's Infisical through the Mac helper (`infisical`), or handed back once (`show`).
+	 */
+	linkAgent(body: EnrolAgent): Promise<EnrolledAgent> {
+		return this.call('POST', '/api/agents', enrolledAgentSchema, body, 200_000);
+	}
+	/** Revokes a server's agent after the console PIN: its key stops working at once. */
+	revokeAgent(environment: string, server: string, pin: string): Promise<{ revoked: true }> {
+		return this.call('POST', '/api/agents/revoke', z.object({ revoked: z.literal(true) }), {
+			environment,
+			server,
+			pin,
+		});
+	}
+	/** Where the console runs and which server-only parts are on (yes or no only). */
+	consoleMode(): Promise<ConsoleMode> {
+		return this.call('GET', '/api/console/mode', consoleModeSchema);
 	}
 	/** One server's (or one of its containers') lines over the last `minutes`. */
 	agentHistory(

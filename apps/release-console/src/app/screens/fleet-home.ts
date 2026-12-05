@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
+import { Router } from '@angular/router';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 
+import { AgentLink } from './agent-link';
 import {
 	type FleetFigure,
 	type HexMode,
@@ -19,7 +21,16 @@ import {
 	requestFigures,
 	thin,
 } from './fleet-figures';
-import { MAC_ONLY, WITH_AGENT, alertsHere, injectServerSource } from './fleet-source';
+import {
+	type AgentServer,
+	MAC_ONLY,
+	WITH_AGENT,
+	agentCard,
+	alertsHere,
+	dockerOfAgent,
+	dockersOf,
+	injectServerSource,
+} from './fleet-source';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
@@ -29,7 +40,7 @@ import { type HexGroup, KitHex } from '../kit/hex';
 import { KIT_COLOURS, KitRing } from '../kit/ring';
 import { Viewport } from '../kit/viewport';
 
-import type { Alert, DockerSnapshot } from '@saha-textile/release-console-contracts';
+import type { AgentSeen, Alert, DockerSnapshot, Environment, Series } from '@saha-textile/release-console-contracts';
 
 const EVERY_MS = 5000;
 const CONTAINER_RULES = new Set<Alert['rule']>([
@@ -38,21 +49,48 @@ const CONTAINER_RULES = new Set<Alert['rule']>([
 	'container-unhealthy',
 	'container-memory',
 ]);
+/** Each server's own colour in CPU by server (D2.1); amber and red stay for warnings. */
+const SERVER_TONES = ['c', 'v', 'p', 'g'];
 export const HEX_MODES: [HexMode, string][] = [
 	['cpu', 'CPU'],
 	['memory', 'Memory'],
 	['restarts', 'Restarts'],
 ];
 
+/** One server's card (D2.1's Servers, P1): what opens it, its ring, its words, its line and its state's pill. */
+export interface ServerCardView {
+	key: string;
+	name: string;
+	/** What `?server=` opens; none while its agent has not sent (nothing of it to open yet). */
+	route: string | null;
+	ram: number;
+	hot: boolean;
+	/** The dot's tone class after `xdot`: '', ' a' (hot), ' r' (silent) or ' m' (waiting). */
+	dot: string;
+	sub: string;
+	phoneSub: string;
+	cpu: number[];
+	beats: Beat[];
+	/** NO AGENT, WAITING or SILENT (agent linking brief), with its pill's tone. */
+	pill: { t: string; tone: string } | null;
+}
+
+/** The words of a server's card on the phone (P1): its containers running and its CPU. */
+export function phoneWords(docker: DockerSnapshot | null | undefined, cpu: number): string {
+	const n = (docker?.containers ?? []).filter((c) => c.state === 'running').length;
+	return `${n} container${n === 1 ? '' : 's'} · CPU ${cpu}%`;
+}
+
 /**
- * Fleet Command (Servers Anywhere brief D2.1; phone P1) for the environment on this computer: its own
- * title row with the time range, five live figures, every container on the honeycomb, this Mac as a
- * server card (it opens the Server page), its CPU over the range and the events. Servers join with
- * their agent (C2).
+ * Fleet Command (Servers Anywhere brief D2.1; phone P1): its own title row with the time range, five live
+ * figures, every container on the honeycomb (grouped by server), a card a server (each opens its Server
+ * page), CPU over the range (a line a server) and the events. On a server's environment the agents arrive
+ * live; a server whose agent is not linked says so and offers to link it (agent linking brief D1, P-a),
+ * one linked but silent or not yet sending says that too.
  */
 @Component({
 	selector: 'rc-fleet-home',
-	imports: [KitArea, KitBeats, KitHex, KitRing],
+	imports: [KitArea, KitBeats, KitHex, KitRing, AgentLink],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -116,25 +154,64 @@ export const HEX_MODES: [HexMode, string][] = [
 							}
 						</div>
 					</div>
-					<div
-						role="link"
-						tabindex="0"
-						style="cursor: pointer"
-						[class]="hot() ? 'xcard hot' : 'xcard'"
-						(click)="server.emit()"
-						(keydown.enter)="server.emit()"
-					>
-						<rc-k-ring
-							[pct]="card().ram"
-							[tone]="hot() ? 'a' : 'c'"
-							label="RAM"
-						/>
-						<div>
-							<div class="nm">{{ machine() }}</div>
-							<div [class]="hot() ? 'sub ta' : 'sub'">{{ phoneSub() }}</div>
+					@for (c of cards(); track c.key) {
+						<div
+							[attr.role]="c.route ? 'link' : null"
+							[attr.tabindex]="c.route ? 0 : null"
+							[style.cursor]="c.route ? 'pointer' : null"
+							[class]="c.hot ? 'xcard hot' : 'xcard'"
+							(click)="open(c)"
+							(keydown.enter)="open(c)"
+						>
+							<rc-k-ring
+								[pct]="c.ram"
+								[tone]="c.hot ? 'a' : 'c'"
+								label="RAM"
+							/>
+							<div>
+								<div class="nm">
+									{{ c.name }}
+									@if (c.pill; as p) {
+										<span
+											style="margin-left: 4px"
+											[class]="'xpill ' + p.tone"
+										>
+											{{ p.t }}
+										</span>
+									}
+								</div>
+								<div [class]="c.hot ? 'sub ta' : 'sub'">{{ c.phoneSub }}</div>
+							</div>
+							<span [class]="'xdot' + c.dot"></span>
 						</div>
-						<span [class]="hot() ? 'xdot a' : 'xdot'"></span>
-					</div>
+					}
+					@if (link() === 'none') {
+						<span class="xm tm">
+							Lines over time, cores, connections and its own alerts start once its agent sends.
+						</span>
+						<span
+							class="xbtn p"
+							role="button"
+							tabindex="0"
+							style="justify-content: center"
+							(click)="linking.set(true)"
+							(keydown.enter)="linking.set(true)"
+						>
+							Link its agent
+						</span>
+					} @else if (link() === 'waiting') {
+						<span class="xm tm">{{ waitingWords() }}</span>
+						<span
+							class="xbtn"
+							role="button"
+							tabindex="0"
+							style="justify-content: center"
+							(click)="openDeploy()"
+							(keydown.enter)="openDeploy()"
+						>
+							Open Live deploy
+						</span>
+					}
 				</div>
 			</div>
 		} @else {
@@ -204,7 +281,7 @@ export const HEX_MODES: [HexMode, string][] = [
 					<div class="xp">
 						<div class="xh">
 							Container map
-							<small>every container on {{ machine() }} · colour = load</small>
+							<small>{{ mapWords() }}</small>
 							<span class="xsp"></span>
 							<span class="xseg js">
 								@for (m of modes; track m[0]) {
@@ -224,7 +301,7 @@ export const HEX_MODES: [HexMode, string][] = [
 							[groups]="hex()"
 							[size]="23"
 							[pickable]="true"
-							(pick)="pickCell($event.cell)"
+							(pick)="pickCell($event)"
 						/>
 						<div
 							class="legend"
@@ -244,50 +321,105 @@ export const HEX_MODES: [HexMode, string][] = [
 							<span class="xsp"></span>
 							<small>{{ pace().from }} · every {{ pace().every }}</small>
 						</div>
-						<div
-							role="link"
-							tabindex="0"
-							style="cursor: pointer"
-							[attr.aria-label]="'Open ' + machine()"
-							[class]="hot() ? 'xcard hot' : 'xcard'"
-							(click)="server.emit()"
-							(keydown.enter)="server.emit()"
-						>
-							<rc-k-ring
-								[pct]="card().ram"
-								[tone]="hot() ? 'a' : 'c'"
-								label="RAM"
-							/>
-							<div>
-								<div class="nm">
-									{{ machine() }}
-									<span [class]="hot() ? 'xdot a' : 'xdot'"></span>
+						@for (c of cards(); track c.key) {
+							<div
+								[attr.role]="c.route ? 'link' : null"
+								[attr.tabindex]="c.route ? 0 : null"
+								[style.cursor]="c.route ? 'pointer' : null"
+								[attr.aria-label]="c.route ? 'Open ' + c.name : null"
+								[class]="c.hot ? 'xcard hot' : 'xcard'"
+								(click)="open(c)"
+								(keydown.enter)="open(c)"
+							>
+								<rc-k-ring
+									[pct]="c.ram"
+									[tone]="c.hot ? 'a' : 'c'"
+									label="RAM"
+								/>
+								<div>
+									<div class="nm">
+										{{ c.name }}
+										<span [class]="'xdot' + c.dot"></span>
+										@if (c.pill; as p) {
+											<span
+												style="margin-left: 6px"
+												[class]="'xpill ' + p.tone"
+											>
+												{{ p.t }}
+											</span>
+										}
+									</div>
+									<div [class]="c.hot ? 'sub ta' : 'sub'">{{ c.sub }}</div>
+									<rc-k-beats
+										style="height: 10px; margin-top: 5px"
+										[beats]="c.beats"
+										[seed]="31 + $index"
+									/>
 								</div>
-								<div [class]="hot() ? 'sub ta' : 'sub'">{{ card().sub }}</div>
-								<rc-k-beats
-									style="height: 10px; margin-top: 5px"
-									[beats]="allBeats()"
-									[seed]="31"
+								<rc-k-area
+									style="width: 60px"
+									[series]="[{ colour: colour(c.hot ? 'a' : 'c'), values: c.cpu }]"
+									[height]="30"
+									[max]="100"
+									[bare]="true"
 								/>
 							</div>
-							<rc-k-area
-								style="width: 60px"
-								[series]="[{ colour: colour(hot() ? 'a' : 'c'), values: cpu() }]"
-								[height]="30"
-								[max]="100"
-								[bare]="true"
-							/>
-						</div>
+						}
+						@if (link() === 'none') {
+							<div style="display: grid; gap: 8px; margin-top: 10px">
+								<span class="xm tm">
+									Its agent is not linked: lines over time, cores, connections and its own alerts
+									start once it sends.
+								</span>
+								<span style="display: flex; justify-content: flex-end">
+									<span
+										class="xbtn p"
+										role="button"
+										tabindex="0"
+										(click)="linking.set(true)"
+										(keydown.enter)="linking.set(true)"
+									>
+										Link its agent
+									</span>
+								</span>
+							</div>
+						} @else if (link() === 'waiting') {
+							<div style="display: grid; gap: 8px; margin-top: 10px">
+								<span class="xm tm">{{ waitingWords() }}</span>
+								<span style="display: flex; justify-content: flex-end">
+									<span
+										class="xbtn p"
+										role="button"
+										tabindex="0"
+										(click)="openDeploy()"
+										(keydown.enter)="openDeploy()"
+									>
+										Open Live deploy
+									</span>
+								</span>
+							</div>
+						}
 					</div>
 				</div>
 				<div class="xrow c2">
 					<div class="xp">
-						<div class="xh">
-							CPU
-							<small>% · {{ machine() }}, {{ rangeWords() }}</small>
-						</div>
+						@if (byServer().length) {
+							<div class="xh">
+								CPU by server
+								<small>% · {{ rangeWords() }}</small>
+								<span class="xsp"></span>
+								@for (b of byServer(); track b.name) {
+									<span [class]="'t' + b.tone + ' xm'">● {{ b.name }}</span>
+								}
+							</div>
+						} @else {
+							<div class="xh">
+								CPU
+								<small>% · {{ machine() }}, {{ rangeWords() }}</small>
+							</div>
+						}
 						<rc-k-area
-							[series]="[{ colour: colour('c'), values: cpu() }]"
+							[series]="cpuSeries()"
 							[height]="150"
 							[max]="100"
 						/>
@@ -318,27 +450,38 @@ export const HEX_MODES: [HexMode, string][] = [
 				</div>
 			</div>
 		}
+		@if (linking() && onServer(); as env) {
+			<rc-agent-link
+				[environment]="env"
+				(closed)="linking.set(false)"
+			/>
+		}
 	`,
 })
 export class FleetHome {
 	private readonly api = inject(ConsoleApi);
 	private readonly ctx = inject(ConsoleContext);
+	private readonly router = inject(Router);
 	protected readonly state = inject(ConsoleState);
 	private readonly sanitizer = inject(DomSanitizer);
 	protected readonly vp = inject(Viewport);
-	/** This Mac's card opens the Server page; a honeycomb cell opens its container. */
-	readonly server = output();
-	readonly container = output<string>();
+	/** A server's card opens its Server page (`mac` for this Mac); a honeycomb cell opens its container. */
+	readonly server = output<string>();
+	readonly container = output<{ server: string; name: string }>();
 	protected readonly modes = HEX_MODES;
 	protected readonly mode = signal<HexMode>('cpu');
 	protected readonly ranges = RANGES;
 	protected readonly range = signal<RangeKey>('1h');
+	/** The Link dialog is open (agent linking brief D2). */
+	protected readonly linking = signal(false);
 	// A range that is not one of the chips (a value set from outside the page) reads the last hour.
 	private readonly span = computed(() => RANGES.find((r) => r.key === this.range()) ?? RANGES[1]);
 	protected readonly rangeWords = computed(() => `the last ${this.span().span}`);
-	/** The environment runs on a server: its figures from its agent, else its observer and DigitalOcean. */
+	/** The environment runs on a server: its figures from its agents, else its observer and DigitalOcean. */
 	private readonly source = injectServerSource();
 	protected readonly onServer = this.source.server;
+	/** The servers whose agents send, by name (an environment may run on several, D2.1). */
+	private readonly servers = this.source.servers;
 	private readonly requests = injectQuery(() => ({
 		queryKey: ['local-requests', this.span().minutes],
 		queryFn: () => this.api.requests(this.span().minutes),
@@ -357,9 +500,12 @@ export class FleetHome {
 		refetchInterval: EVERY_MS,
 		enabled: this.onServer() === null,
 	}));
-	/** The containers: this Mac's Docker, or the server's (its agent, else its observer), in one shape. */
+	/** The containers: this Mac's Docker, every server's (their agents), else the observer's, in one shape. */
 	private readonly docker = {
-		data: computed(() => (this.onServer() === null ? this.localDocker.data() : this.source.docker())),
+		data: computed(() => {
+			if (this.onServer() === null) return this.localDocker.data();
+			return dockersOf(this.servers()) ?? this.source.docker();
+		}),
 	};
 	/** The console's alerts: this Mac's rules here, a server's agent's rules on its environment. */
 	private readonly alerts = injectQuery(() => ({
@@ -373,28 +519,40 @@ export class FleetHome {
 		refetchInterval: EVERY_MS,
 		enabled: this.onServer() === null,
 	}));
-	/** The machine's CPU over the range: this Mac's history, or the server's agent's. */
+	private readonly names = computed(() => this.servers().map((s) => s.name));
+	/** CPU over the range, a line a machine: this Mac's history, or each server's agent's. */
 	private readonly history = injectQuery(() => ({
-		queryKey: ['fleet-cpu', this.onServer(), this.source.agent()?.server, this.span().minutes],
-		queryFn: () =>
+		queryKey: ['fleet-cpu', this.onServer(), this.names().join(), this.span().minutes],
+		queryFn: (): Promise<Series[][]> =>
 			this.onServer() === null
-				? this.api.history('mac', ['cpu'], this.span().minutes)
-				: this.source.history(['cpu'], this.span().minutes),
+				? this.api.history('mac', ['cpu'], this.span().minutes).then((l) => [l])
+				: Promise.all(this.names().map((n) => this.source.history(['cpu'], this.span().minutes, null, n))),
 		refetchInterval: EVERY_MS,
-		enabled: this.onServer() === null || this.source.agent() !== null,
+		enabled: this.onServer() === null || this.names().length > 0,
 	}));
 
 	protected readonly machine = this.source.machine;
-	/** Where the figures come from and how often: this computer, the server's agent, or its observer. */
+	/** Where the figures come from and how often: this computer, the servers' agents, or the observer. */
 	protected readonly pace = computed(() => {
 		if (this.onServer() === null) return { from: 'this computer', every: '5 s' };
-		return this.source.agent() ? { from: 'its agent', every: '2 s' } : { from: 'its observer', every: '15 s' };
+		const n = this.servers().length;
+		if (!n) return { from: 'its observer', every: '15 s' };
+		// Servers that sent came in the agents' answer, which says how often they send.
+		return { from: n > 1 ? 'their agents' : 'its agent', every: `${(this.source.everyMs() as number) / 1000} s` };
 	});
 	/** "Saha Textile · Local · this Mac" under the title (D2.1's "Saha Textile · production · blr1"). */
 	protected readonly where = computed(() => {
 		const env = this.ctx.environments().find((e) => e.name === this.state.environment());
-		return [this.ctx.project()?.name, env?.label, this.machine()].filter(Boolean).join(' · ');
+		const n = this.servers().length;
+		return [this.ctx.project()?.name, env?.label, n > 1 ? `${n} servers` : this.machine()]
+			.filter(Boolean)
+			.join(' · ');
 	});
+	protected readonly mapWords = computed(() =>
+		this.servers().length > 1
+			? 'every container, grouped by server · colour = load'
+			: `every container on ${this.machine()} · colour = load`,
+	);
 	protected readonly envs = computed(() => this.ctx.environments());
 	protected readonly figures = computed<FleetFigure[]>(() => {
 		const figures = [
@@ -404,7 +562,7 @@ export class FleetHome {
 		];
 		if (this.onServer() === null) return figures;
 		// On a server the edge's request log is not read; its alerts come with its agent (brief D1).
-		const agent = this.source.agent() !== null;
+		const agent = this.servers().length > 0;
 		return figures.map((f, i) =>
 			i === 3 || (i === 4 && agent)
 				? f
@@ -417,26 +575,33 @@ export class FleetHome {
 			.slice(0, 3)
 			.map((f, i) => [['req/s', 'p95 ms', 'errors'][i], `${f.value}${i === 2 && f.unit ? f.unit : ''}`, f.tone]),
 	);
-	protected readonly card = computed(() =>
-		this.onServer() === null ? macCard(this.mac.data()) : this.source.card(),
-	);
-	/** Amber: the machine is near its memory, or (a server) could not be read. */
-	protected readonly hot = computed(() => this.card().ram >= 85 || this.card().trouble !== null);
-	/** P1's card words: how many containers run here, and the CPU. */
-	protected readonly phoneSub = computed(() => {
-		const trouble = this.card().trouble;
-		if (trouble) return trouble;
-		const n = (this.docker.data()?.containers ?? []).filter((c) => c.state === 'running').length;
-		return `${n} container${n === 1 ? '' : 's'} · CPU ${this.card().cpu}%`;
-	});
-	private readonly points = computed(() => this.history.data()?.[0]?.points ?? []);
+	/** Each machine's CPU line over the range, in the servers' order. */
+	// Each machine's answer holds its one CPU line, or none while it has not been read.
+	private readonly lines = computed(() => (this.history.data() ?? []).map((l) => l.flatMap((s) => s.points)));
+	private readonly points = computed(() => this.lines()[0] ?? []);
 	protected readonly cpu = computed(() => thin(this.points().map((p) => p[1])));
+	private cpuOf(i: number): number[] {
+		return thin((this.lines()[i] ?? []).map((p) => p[1]));
+	}
+	/** CPU by server (D2.1): a line a server in its own colour, named in the heading. */
+	protected readonly byServer = computed(() =>
+		this.servers().map((s, i) => ({
+			name: s.name,
+			tone: SERVER_TONES[i % SERVER_TONES.length] as string,
+			values: this.cpuOf(i),
+		})),
+	);
+	protected readonly cpuSeries = computed(() =>
+		this.byServer().length
+			? this.byServer().map((b) => ({ colour: this.colour(b.tone), values: b.values }))
+			: [{ colour: this.colour('c'), values: this.cpu() }],
+	);
 	private readonly alertList = computed(() => alertsHere(this.alerts.data(), this.onServer()));
 	private readonly now = computed(() => this.points().at(-1)?.[0] ?? 0);
-	private beatsFor(only?: (a: Alert) => boolean): Beat[] {
+	private beatsFor(only?: (a: Alert) => boolean, alerts = this.alertList(), points = this.points()): Beat[] {
 		return alertBeats(
-			this.alertList(),
-			this.points().map((p) => p[0]),
+			alerts,
+			points.map((p) => p[0]),
 			this.now(),
 			only,
 			40,
@@ -445,6 +610,105 @@ export class FleetHome {
 	}
 	protected readonly allBeats = computed<Beat[]>(() => this.beatsFor());
 	protected readonly containerBeats = computed<Beat[]>(() => this.beatsFor((a) => CONTAINER_RULES.has(a.rule)));
+
+	/**
+	 * A card a server: this Mac; the environment's server through its observer while no agent is linked
+	 * (NO AGENT); else each linked server, drawn from its agent (WAITING before its first frame, SILENT
+	 * after two minutes without one).
+	 */
+	protected readonly cards = computed<ServerCardView[]>(() => {
+		const env = this.onServer();
+		if (env === null) {
+			const c = macCard(this.mac.data());
+			return [this.single(c, 'mac', null)];
+		}
+		const seen = this.source.seen();
+		if (!seen.length)
+			return [this.single(this.source.card(), 'mac', this.known() ? { t: 'NO AGENT', tone: 'tm' } : null)];
+		return seen.map((a): ServerCardView => {
+			const frame = this.source.lookup(a.server);
+			return frame ? this.agentView(frame, this.servers().indexOf(frame)) : this.waitingView(a);
+		});
+	});
+	/** The agents of the environment have been read (until then, nothing is said about them). */
+	private readonly known = this.source.known;
+	/** What the Servers card offers under its cards: linking (no agent), or how a linked one starts. */
+	protected readonly link = computed<'none' | 'waiting' | null>(() => {
+		if (this.onServer() === null || !this.known()) return null;
+		const seen = this.source.seen();
+		if (!seen.length) return 'none';
+		return seen.some((a) => a.lastAt === null) ? 'waiting' : null;
+	});
+	protected readonly waitingWords = computed(() => {
+		// A server's environment is one of the repository's, by definition.
+		const env = this.ctx.environments().find((e) => e.name === this.onServer()) as Environment;
+		return `It starts with ${env.label}’s next deploy, which reads the key from Infisical.`;
+	});
+
+	/** This Mac's card, or the environment's server read through its observer. */
+	private single(
+		c: { ram: number; cpu: number; sub: string; trouble: string | null },
+		route: string,
+		pill: ServerCardView['pill'],
+	): ServerCardView {
+		const hot = c.ram >= 85 || c.trouble !== null;
+		return {
+			key: route,
+			name: this.machine(),
+			route,
+			ram: c.ram,
+			hot,
+			dot: hot ? ' a' : '',
+			sub: c.sub,
+			phoneSub: c.trouble ?? phoneWords(this.docker.data(), c.cpu),
+			cpu: this.cpu(),
+			beats: this.allBeats(),
+			pill,
+		};
+	}
+	/** A server drawn from its agent's latest frame. */
+	private agentView(s: AgentServer, i: number): ServerCardView {
+		const c = agentCard(s.frame);
+		const hot = c.ram >= 85;
+		const alerts = alertsHere(this.alerts.data(), this.onServer(), s.name);
+		return {
+			key: s.name,
+			name: s.name,
+			route: s.name,
+			ram: c.ram,
+			hot,
+			dot: s.silent ? ' r' : hot ? ' a' : '',
+			sub: c.sub,
+			phoneSub: phoneWords(dockerOfAgent(s.frame), c.cpu),
+			cpu: this.cpuOf(i),
+			beats: this.beatsFor(undefined, alerts, this.lines()[i] ?? []),
+			pill: s.silent ? { t: 'SILENT', tone: 'tr' } : null,
+		};
+	}
+	/**
+	 * A server linked but with no frame here: not sending yet (WAITING), or silent for over two minutes
+	 * (SILENT). Nothing of it to draw or open until a frame arrives.
+	 */
+	private waitingView(a: AgentSeen): ServerCardView {
+		const since = a.lastAt ? new Date(a.lastAt).toTimeString().slice(0, 8) : null;
+		const words = a.silent
+			? `Silent since ${since}.`
+			: `Linked: waiting for its ${since ? 'next' : 'first'} frame.`;
+		return {
+			key: a.server,
+			name: a.server,
+			route: null,
+			ram: 0,
+			hot: false,
+			dot: a.silent ? ' r' : ' m',
+			sub: words,
+			phoneSub: words,
+			cpu: [],
+			beats: Array<Beat>(40).fill('none'),
+			pill: a.silent ? { t: 'SILENT', tone: 'tr' } : { t: 'WAITING', tone: 'tc' },
+		};
+	}
+
 	/** Alerts and, on this computer's environment, its local runs (never a reading kept from before a switch). */
 	protected readonly events = computed(() =>
 		fleetEvents(this.alertList(), this.onServer() === null ? (this.jobs.data() ?? []) : []),
@@ -457,31 +721,38 @@ export class FleetHome {
 		// Drawn from three counts only.
 		return this.sanitizer.bypassSecurityTrustHtml(orbSvg(up, all.length, warn, !!d && !d.reachable));
 	});
+	private cells(d: DockerSnapshot) {
+		return hexCells(d, this.mode()).map((c) => ({ label: c.label, value: c.value, title: c.title }));
+	}
+	/** The honeycomb: a group a server whose agent sends (D2.1), else this machine's one. */
 	protected readonly hex = computed<HexGroup[]>(() => {
+		const servers = this.servers();
+		if (servers.length) return servers.map((s) => ({ name: s.name, cells: this.cells(dockerOfAgent(s.frame)) }));
 		const d = this.docker.data();
-		return d
-			? [
-					{
-						name: this.machine(),
-						cells: hexCells(d, this.mode()).map((c) => ({
-							label: c.label,
-							value: c.value,
-							title: c.title,
-						})),
-					},
-				]
-			: [];
+		return d ? [{ name: this.machine(), cells: this.cells(d) }] : [];
 	});
 
 	/** P1's environment switch words: "Prod", "Staging", "Dev". */
 	protected short(label: string): string {
 		return label === 'Production' ? 'Prod' : label === 'Development' ? 'Dev' : label;
 	}
-	/** A honeycomb cell opens its container's page (D2.4). */
-	protected pickCell(cell: number): void {
-		// A cell is drawn only once Docker answered, one per container it measures.
-		const cells = hexCells(this.docker.data() as DockerSnapshot, this.mode());
-		this.container.emit((cells[cell] as FleetCell).name);
+	/** A card opens its server's page; one whose agent has not sent yet has nothing to open. */
+	protected open(c: ServerCardView): void {
+		if (c.route) this.server.emit(c.route);
+	}
+	/** A honeycomb cell opens its container's page (D2.4), on its server. */
+	protected pickCell(at: { group: number; cell: number }): void {
+		const s = this.servers()[at.group];
+		// A cell is drawn only once its containers were read, one per container measured.
+		const d = s ? dockerOfAgent(s.frame) : (this.docker.data() as DockerSnapshot);
+		const cell = hexCells(d, this.mode())[at.cell] as FleetCell;
+		this.container.emit({ server: s?.name ?? 'mac', name: cell.name });
+	}
+	/** Live deploy for this environment: its next deploy starts a linked agent (E2 A). */
+	protected openDeploy(): void {
+		void this.router.navigate(['/p', this.ctx.projectId(), 'r', this.ctx.repoId(), 'deploy'], {
+			queryParams: { tab: this.onServer() },
+		});
 	}
 	/** The Events dots as D2.1 draws them: green by default, violet (and cyan) by an inline colour. */
 	protected dotStyle(tone: string): string | null {

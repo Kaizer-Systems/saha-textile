@@ -150,6 +150,7 @@ export const SCREEN_ICONS: Record<string, string> = {
 	infra: 'tabler/topology-star-3',
 	fleet: 'tabler/hexagons',
 	livemap: 'tabler/affiliate',
+	agents: 'tabler/antenna',
 	server: 'tabler/device-desktop',
 	terminal: 'tabler/terminal-2',
 	tail: 'tabler/logs',

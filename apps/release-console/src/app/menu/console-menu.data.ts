@@ -53,7 +53,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			subs: [
 				{
 					label: 'Servers',
-					items: ['fleet', 'livemap', 'services', 'processes', 'infra', 'server', 'terminal'],
+					items: ['fleet', 'livemap', 'agents', 'services', 'processes', 'infra', 'server', 'terminal'],
 				},
 				{
 					label: 'Logs and traffic',
@@ -798,6 +798,20 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			captions: {
 				traffic:
 					'Who talks to whom right now: every running container in its group, its open connections and the visitors into the edge',
+			},
+		},
+		agents: {
+			label: 'Server agents',
+			states: {
+				list: 'Server agents',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				list: 'Every server’s agent: its state, its last frame and its key, with Link, Re-key and Revoke',
 			},
 		},
 		fleet: {

@@ -14,15 +14,22 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { OrderForm, lineFromOption, lineFromOrder, orderEstimate } from './order-form';
 
-import type { PurchaseItemOption, PurchaseOrderLine } from '@saha-textile/contracts';
+import type { PurchaseItemOption, PurchaseOrderLine, PurchasePlace } from '@saha-textile/contracts';
 
 const suppliers = signal<unknown>(undefined);
 const h = vi.hoisted(() => ({
 	settings: undefined as unknown,
-	stores: undefined as unknown,
 	supplierQuery: null as null | (() => unknown),
 	enabled: [] as Array<() => boolean>,
+	/** §1: the reader's locations and the header's location. */
+	places: [] as PurchasePlace[],
+	current: null as string | null,
 }));
+vi.mock('../shared/purchase-places', async (original) => {
+	const real = await original<typeof import('../shared/purchase-places')>();
+	const { signal: make } = await import('@angular/core');
+	return { ...real, injectPurchasePlaces: () => real.purchasePlacesFrom(make(h.places), make(h.current)) };
+});
 vi.mock('@core/purchasing/purchasing.gateway', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing.gateway')>()),
 	injectSuppliersQuery: (query: () => unknown) => {
@@ -37,13 +44,20 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 		return { data: () => h.settings };
 	},
 }));
-vi.mock('@core/stores/store-location.gateway', async (original) => ({
-	...(await original<typeof import('@core/stores/store-location.gateway')>()),
-	injectStoreLocationsQuery: (enabled: () => boolean) => {
-		h.enabled.push(enabled);
-		return { data: () => h.stores };
-	},
-}));
+
+const place = (id: string, name: string, over: Partial<PurchasePlace> = {}): PurchasePlace => ({
+	id,
+	name,
+	shortCode: id.slice(4, 7).toUpperCase(),
+	address: '12 Jessore Road',
+	city: 'Madhyamgram',
+	stateCode: '19',
+	pin: '700129',
+	ownGstin: false,
+	isDefault: false,
+	...over,
+});
+const PLACES = [place('loc_bar', 'Barasat warehouse', { isDefault: true }), place('loc_mad', 'Madhyamgram store')];
 
 const t = (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key);
 
@@ -85,7 +99,8 @@ const order = (over: Record<string, unknown> = {}) => ({
 	status: 'draft',
 	supplierId: 'sup_1',
 	expectedBy: '2026-12-01',
-	deliverTo: 'Shop · Kolkata',
+	deliverTo: 'Madhyamgram store\n12 Jessore Road',
+	deliverToLocationId: 'loc_mad',
 	noteToSupplier: null,
 	internalNote: 'Pay on arrival',
 	version: 2,
@@ -158,9 +173,10 @@ const settle = async () => {
 afterEach(() => {
 	suppliers.set(undefined);
 	h.settings = undefined;
-	h.stores = undefined;
 	h.supplierQuery = null;
 	h.enabled = [];
+	h.places = [];
+	h.current = null;
 });
 
 describe('a purchase order’s form (po02): the last cases', () => {
@@ -186,18 +202,16 @@ describe('a purchase order’s form (po02): the last cases', () => {
 		).toEqual({ linesINR: 200, gstINR: 10, totalINR: 210, rates: [5] });
 	});
 
-	it('a new order: header problems, the shop’s delivery addresses, and suppliers to pick from', () => {
-		h.settings = { defaultDeliverTo: 'Warehouse · Howrah' };
-		h.stores = [
-			{ name: { en: 'Gariahat shop' }, address: { en: '12 Gariahat Rd' }, pinCode: '700019' },
-			{ name: { en: 'Warehouse · Howrah' } },
-			{ name: {}, address: {} },
-		];
+	it('a new order: header problems, Deliver to from the settings’ default, and suppliers to pick from', () => {
+		h.settings = { defaultDeliverToLocationId: 'loc_mad' };
+		h.places = PLACES;
 		const { page, fixture } = form();
-		expect(h.enabled.map((enabled) => enabled())).toEqual([true, true]);
-		expect(page.addressOptions()).toEqual(['Warehouse · Howrah', 'Gariahat shop · 12 Gariahat Rd · 700019']);
-		expect(page.deliverTo()).toBe('Warehouse · Howrah');
-		page.deliverTo.set(' ');
+		expect(h.enabled.map((enabled) => enabled())).toEqual([true]);
+		// §1 (7 Dec 2026): one of the reader's locations, its address printed on the order.
+		expect(page.deliverToLocationId()).toBe('loc_mad');
+		expect(page.deliverAddress()).toBe('12 Jessore Road, Madhyamgram, West Bengal 700129');
+		expect(page.places.fixed()).toBe(false);
+		page.deliverToLocationId.set('');
 		page.expectedBy.set('');
 		expect(page.headerProblems()).toEqual([
 			'po_supplier_required',
@@ -227,12 +241,28 @@ describe('a purchase order’s form (po02): the last cases', () => {
 		page.cancel();
 	});
 
-	it('with no settings or stores to read, no delivery address is offered', () => {
+	it('without the settings, Deliver to starts at the header’s location; with no location, nothing is offered', () => {
+		h.places = PLACES;
+		h.current = 'loc_mad';
+		expect(form({ permissions: [] }).page.deliverToLocationId()).toBe('loc_mad');
+		h.places = [];
 		const { page, router } = form({ permissions: [] });
-		expect([page.addressOptions(), page.deliverTo()]).toEqual([[], '']);
+		expect([page.deliverToLocationId(), page.deliverAddress()]).toEqual(['', '']);
 		expect(page.supplierOptions()).toEqual([]);
 		page.cancel();
 		expect(router.navigate).toHaveBeenCalledWith(['/purchase-orders']);
+	});
+
+	it('opens a draft made before §1 at the default deliver-to, and one made after at its own place', async () => {
+		h.places = PLACES;
+		h.settings = { defaultDeliverToLocationId: 'loc_bar' };
+		const old = form({ id: 'po_3', gateway: { order: vi.fn(() => of(order({ deliverToLocationId: null }))) } });
+		await settle();
+		old.fixture.detectChanges();
+		expect(old.page.deliverToLocationId()).toBe('loc_bar');
+		const placed = form({ id: 'po_3' });
+		await settle();
+		expect(placed.page.deliverToLocationId()).toBe('loc_mad');
 	});
 
 	it('starts with the supplier named in the address, ignoring one it cannot find', async () => {
@@ -321,7 +351,7 @@ describe('a purchase order’s form (po02): the last cases', () => {
 	describe('saving and sending', () => {
 		const ready = (page: OrderForm) => {
 			page.supplierId.set('sup_1');
-			page.deliverTo.set(' Shop ');
+			page.deliverToLocationId.set('loc_mad');
 			page.addOption(option('v1'));
 		};
 
@@ -335,7 +365,7 @@ describe('a purchase order’s form (po02): the last cases', () => {
 			expect(gateway.saveOrder).toHaveBeenCalledWith(
 				null,
 				expect.objectContaining({
-					deliverTo: 'Shop',
+					deliverToLocationId: 'loc_mad',
 					noteToSupplier: 'Please pack in pairs',
 					internalNote: null,
 				}),

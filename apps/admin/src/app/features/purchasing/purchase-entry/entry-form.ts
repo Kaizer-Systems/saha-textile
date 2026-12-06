@@ -36,6 +36,7 @@ import {
 } from './entry-lines';
 import { ImportPopup } from './import-popup';
 import { LineSearch } from '../shared/line-search';
+import { injectPurchasePlaces, receivingTaxType } from '../shared/purchase-places';
 import { linesQuantity } from '../shared/purchasing-labels';
 import { VariantGrid, parseQuantity, type GridPick } from '../shared/variant-grid';
 
@@ -113,6 +114,9 @@ export class EntryForm {
 	readonly billNumber = signal('');
 	readonly billDate = signal(this.today);
 	readonly goodsReceivedOn = signal(this.today);
+	/** §1 Received at: from the order's Deliver to, else the header's location, else the reader's first. */
+	readonly locationId = signal('');
+	readonly places = injectPurchasePlaces();
 	readonly pricesIncludeGst = signal(false);
 	readonly freight = signal('');
 	readonly roundOff = signal('0');
@@ -172,8 +176,13 @@ export class EntryForm {
 		booksClosedUpTo: this.settingsQuery.data()?.booksClosedUpTo ?? null,
 	}));
 
-	/** Worked out by the API from the supplier's kind and State against the shop's (never typed). */
-	readonly taxType = computed(() => this.supplier()?.taxType ?? this.entry()?.taxType ?? 'none');
+	/**
+	 * Worked out by the API from the supplier's kind and State against the GSTIN receiving the goods (never typed):
+	 * Received at's own registration when it has one (§1), else the shop's.
+	 */
+	readonly taxType = computed(
+		() => receivingTaxType(this.supplier(), this.places.byId(this.locationId())) ?? this.entry()?.taxType ?? 'none',
+	);
 	readonly header = computed<EntryHeader>(() => {
 		const kind = this.supplier()?.kind ?? this.entry()?.supplierKind ?? 'regular';
 		return {
@@ -222,6 +231,7 @@ export class EntryForm {
 		if (!this.billNumber().trim()) list.push('pe_bill_number_required');
 		if (!this.billDate()) list.push('pe_bill_date_required');
 		if (!this.goodsReceivedOn()) list.push('pe_received_required');
+		if (!this.locationId()) list.push('pe_received_at_required');
 		if (this.dates().refusal) list.push('books_closed');
 		return list;
 	});
@@ -264,6 +274,13 @@ export class EntryForm {
 	}
 
 	constructor() {
+		// A new entry starts at the order's Deliver to, else the header's location, else the default stock location,
+		// else the reader's first.
+		effect(() => {
+			if (this.locationId() || this.route.snapshot.paramMap.get('id')) return;
+			const id = this.places.pick(this.order()?.deliverToLocationId, this.places.current(), this.places.home());
+			if (id) this.locationId.set(id);
+		});
 		effect(() => {
 			const rows = this.suppliersQuery.data()?.items ?? [];
 			if (!rows.length) return;
@@ -323,6 +340,7 @@ export class EntryForm {
 		this.billNumber.set(entry.billNumber);
 		this.billDate.set(entry.billDate);
 		this.goodsReceivedOn.set(entry.goodsReceivedOn);
+		this.locationId.set(entry.locationId ?? '');
 		this.pricesIncludeGst.set(entry.pricesIncludeGst);
 		this.freight.set(entry.freightINR ? String(entry.freightINR) : '');
 		this.roundOff.set(String(entry.roundOffINR));
@@ -345,6 +363,8 @@ export class EntryForm {
 			this.order.set(order);
 			await this.useSupplier(order.supplierId);
 			this.purchaseOrderId.set(order.id);
+			// §1: Received at is taken from the order's Deliver to.
+			if (draft.locationId) this.locationId.set(draft.locationId);
 			const items = await firstValueFrom(
 				this.gateway.itemsByVariant(
 					draft.lines.map((line) => line.variantId),
@@ -609,6 +629,7 @@ export class EntryForm {
 						billNumber: this.billNumber(),
 						billDate: this.billDate(),
 						goodsReceivedOn: this.goodsReceivedOn(),
+						locationId: this.locationId(),
 						header: this.header(),
 						billAttachmentAssetId: this.attachment()?.assetId ?? null,
 						lines: this.lines(),

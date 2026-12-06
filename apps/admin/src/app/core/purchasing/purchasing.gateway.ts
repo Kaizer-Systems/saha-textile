@@ -23,6 +23,7 @@ import type {
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
 	PurchaseOrderWrite,
+	PurchasePlace,
 	PurchasePost,
 	PurchaseReturn,
 	PurchaseReturnListQuery,
@@ -57,6 +58,8 @@ export const PURCHASING_KEYS = {
 	orders: ['purchase-orders'] as const,
 	returns: ['purchase-returns'] as const,
 	stock: ['stock'] as const,
+	/** §1: the locations purchase forms offer. */
+	places: ['purchase-places'] as const,
 };
 
 /** One audit sentence on a document's Activity tab. */
@@ -124,6 +127,11 @@ export class PurchasingGateway {
 		return this.http.get<PurchaseDifference[]>(this.api('purchases/entries/differences'), { params: { ...query } });
 	}
 	private readonly id = (value: string) => encodeURIComponent(value);
+
+	/** §1 (7 Dec 2026): Deliver to, Received at and Sent from: the reader's locations that hold stock. */
+	places(): Observable<PurchasePlace[]> {
+		return this.http.get<PurchasePlace[]>(this.api('purchases/places'));
+	}
 
 	/* suppliers (s01–s03) */
 	suppliers(query: Partial<SupplierListQuery>): Observable<SupplierListResponse> {
@@ -293,9 +301,11 @@ export class PurchasingGateway {
 		kind: PurchaseReturn['kind'],
 		holdId: string | null,
 		excludeReturnId: string | null,
+		/** §1: what can go back from this location (the return's Sent from). */
+		locationId: string | null = null,
 	): Observable<ReturnableLine[]> {
 		return this.http.get<ReturnableLine[]>(this.api('purchase-returns/returnable'), {
-			params: queryParams({ entryId, kind, holdId, excludeReturnId }),
+			params: queryParams({ entryId, kind, holdId, excludeReturnId, locationId }),
 		});
 	}
 	saveReturn(id: string | null, body: PurchaseReturnWrite): Observable<PurchaseReturn> {

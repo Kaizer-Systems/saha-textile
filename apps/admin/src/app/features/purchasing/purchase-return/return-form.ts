@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
@@ -18,6 +18,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import { CapPopup } from './cap-popup';
 import { ReturnSend } from './return-send';
+import { injectPurchasePlaces } from '../shared/purchase-places';
 import { parseQuantity } from '../shared/variant-grid';
 
 import type {
@@ -88,6 +89,9 @@ export class ReturnForm {
 	readonly note = signal('');
 	readonly photos = signal<Array<{ assetId: string; name: string }>>([]);
 	readonly rows = signal<ReturnRow[]>([]);
+	/** §1 Sent from: taken from the entry's Received at; the pieces must be there. */
+	readonly locationId = signal('');
+	readonly places = injectPurchasePlaces();
 	readonly saving = signal(false);
 	readonly conflict = signal<string | null>(null);
 
@@ -132,11 +136,19 @@ export class ReturnForm {
 		() =>
 			!this.saving() &&
 			!!this.entry() &&
+			!!this.locationId() &&
 			this.picked().length > 0 &&
 			this.problems().every((problem) => !problem),
 	);
 
 	constructor() {
+		// Before an entry is picked, Sent from shows the header's location, else the default stock location, else the
+		// reader's first; picking the entry takes its Received at.
+		effect(() => {
+			if (this.locationId() || this.entry()) return;
+			const id = this.places.pick(this.places.current(), this.places.home());
+			if (id) this.locationId.set(id);
+		});
 		const id = this.route.snapshot.paramMap.get('id');
 		const entryId = this.route.snapshot.queryParamMap.get('entry');
 		const reason = this.route.snapshot.queryParamMap.get('reason') as PurchaseReturnReason | null;
@@ -185,14 +197,21 @@ export class ReturnForm {
 		if (value && value !== this.entry()?.id) void this.useEntry(value);
 	}
 
-	/** Loads the entry and what each of its lines can still give back. */
+	/**
+	 * Loads the entry and what each of its lines can still give back from Sent from: the draft's, else the entry's
+	 * Received at (else the reader's first location).
+	 */
 	async useEntry(entryId: string, doc: PurchaseReturn | null = null): Promise<void> {
 		try {
-			const [entry, lines] = await Promise.all([
-				firstValueFrom(this.gateway.entry(entryId)),
-				firstValueFrom(this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null)),
-			]);
+			const entry = await firstValueFrom(this.gateway.entry(entryId));
+			const kept = this.entry()?.id === entryId ? this.locationId() : '';
+			const from = kept || doc?.locationId || entry.locationId || '';
+			const locationId = this.places.pick(from) || from;
+			const lines = await firstValueFrom(
+				this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
+			);
 			this.entry.set(entry);
+			this.locationId.set(locationId);
 			const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
 			this.rows.set(
 				lines.map((line) => {
@@ -206,6 +225,13 @@ export class ReturnForm {
 		} catch (error) {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('purchasing_action_failed')));
 		}
+	}
+
+	/** Another Sent from: what can go back is read again for that location. */
+	async setLocation(locationId: string): Promise<void> {
+		this.locationId.set(locationId);
+		const entry = this.entry();
+		if (entry) await this.useEntry(entry.id, this.existing());
 	}
 
 	/** A short claim and a goods return take from different amounts: re-read them on a change of reason. */
@@ -266,6 +292,7 @@ export class ReturnForm {
 			const saved = await firstValueFrom(
 				this.gateway.saveReturn(existing?.id ?? null, {
 					purchaseEntryId: entry.id,
+					locationId: this.locationId(),
 					kind: this.kind(),
 					reason: this.reason(),
 					noteToSupplier: this.note().trim() || null,

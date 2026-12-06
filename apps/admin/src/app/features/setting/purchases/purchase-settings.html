@@ -229,14 +229,17 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control"
+			<select
+				class="form-select"
 				id="set_deliver_to"
-				maxlength="200"
 				[disabled]="!canEdit()"
-				[ngModel]="current.defaultDeliverTo"
+				[ngModel]="deliverToId()"
 				(ngModelChange)="setDeliverTo($event)"
-			/>
+			>
+				@for (place of places.list(); track place.id) {
+				<option [value]="place.id">{{ place.name }}</option>
+				}
+			</select>
 			<p class="help-text">{{ 'default_deliver_to_help' | transloco }}</p>
 		</app-form-fields>
 	</div>

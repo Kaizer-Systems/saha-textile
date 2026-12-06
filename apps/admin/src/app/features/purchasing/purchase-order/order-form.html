@@ -85,20 +85,20 @@
 					[labelClass]="'form-label-title col-sm-3 mb-0'"
 					[gridClass]="'col-sm-9'"
 				>
-					<input
-						class="form-control"
+					<select
+						class="form-select"
 						id="po_deliver_to"
-						list="po_deliver_to_places"
-						maxlength="300"
-						[ngModel]="deliverTo()"
-						(ngModelChange)="deliverTo.set($event); changed()"
-					/>
-					<datalist id="po_deliver_to_places">
-						@for (place of addressOptions(); track place) {
-						<option [value]="place"></option>
+						[disabled]="places.fixed()"
+						[ngModel]="deliverToLocationId()"
+						(ngModelChange)="deliverToLocationId.set($event); changed()"
+					>
+						@for (place of places.list(); track place.id) {
+						<option [value]="place.id">{{ place.name }}</option>
 						}
-					</datalist>
-					@if (touched() && !deliverTo().trim()) {
+					</select>
+					@if (deliverAddress(); as address) {
+					<p class="help-text">{{ 'po_deliver_to_help' | transloco: { address } }}</p>
+					} @if (touched() && !deliverToLocationId()) {
 					<div class="invalid-feedback d-block">{{ 'po_deliver_to_required' | transloco }}</div>
 					}
 				</app-form-fields>

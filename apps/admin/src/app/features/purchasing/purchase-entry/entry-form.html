@@ -175,6 +175,29 @@
 					/>
 					<p class="help-text">{{ 'pe_received_help' | transloco }}</p>
 				</app-form-fields>
+				<app-form-fields
+					[label]="'received_at'"
+					[for]="'pe_location'"
+					[required]="true"
+					[labelClass]="'form-label-title col-sm-3 mb-0'"
+					[gridClass]="'col-sm-9'"
+				>
+					<select
+						class="form-select"
+						id="pe_location"
+						[disabled]="places.fixed()"
+						[ngModel]="locationId()"
+						(ngModelChange)="locationId.set($event); changed()"
+					>
+						@for (place of places.list(); track place.id) {
+						<option [value]="place.id">{{ place.name }}</option>
+						}
+					</select>
+					<p class="help-text">{{ 'pe_received_at_help' | transloco }}</p>
+					@if (touched() && !locationId()) {
+					<div class="invalid-feedback d-block">{{ 'pe_received_at_required' | transloco }}</div>
+					}
+				</app-form-fields>
 			</div>
 			<div class="col-xl-6">
 				<app-form-fields

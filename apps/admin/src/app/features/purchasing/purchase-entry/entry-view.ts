@@ -27,6 +27,7 @@ import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
 import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
+import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnStatus, returnWhy } from '../shared/purchasing-labels';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
@@ -65,6 +66,8 @@ export class EntryView {
 
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<EntryTab>('lines');
+	/** §1: Received at, by name. */
+	readonly places = injectPurchasePlaces();
 	readonly tabs: readonly EntryTab[] = ['lines', 'payments', 'returns', 'activity'];
 	readonly steps = ENTRY_STEPS;
 	readonly pills = PILLS;

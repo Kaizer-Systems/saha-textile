@@ -240,6 +240,8 @@ export function entryWrite(input: {
 	billNumber: string;
 	billDate: string;
 	goodsReceivedOn: string;
+	/** §1 Received at. */
+	locationId: string;
 	header: EntryHeader;
 	billAttachmentAssetId: string | null;
 	lines: readonly EntryFormLine[];
@@ -251,6 +253,7 @@ export function entryWrite(input: {
 		billNumber: input.billNumber.trim(),
 		billDate: input.billDate,
 		goodsReceivedOn: input.goodsReceivedOn,
+		locationId: input.locationId || null,
 		pricesIncludeGst: input.header.pricesIncludeGst,
 		freightINR: parseRupees(input.header.freight) ?? 0,
 		freightGstRatePct: input.header.freightGstRatePct,

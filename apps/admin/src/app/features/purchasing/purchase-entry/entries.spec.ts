@@ -141,11 +141,27 @@ describe('bill lines (p06)', () => {
 			billNumber: '  BSW/0418 ',
 			billDate: '2026-11-10',
 			goodsReceivedOn: '2026-11-12',
+			locationId: 'loc_mad',
 			header: { ...header, roundOff: '25' },
 			billAttachmentAssetId: null,
 			lines: [...banarasi, { ...banarasi[0]!, key: 'x', quantity: '' }],
 		});
 		expect(write.billNumber).toBe('BSW/0418');
+		// §1 Received at goes with the bill; none picked yet goes as none.
+		expect(write.locationId).toBe('loc_mad');
+		expect(
+			entryWrite({
+				supplierId: 's1',
+				purchaseOrderId: null,
+				billNumber: 'B',
+				billDate: '2026-11-10',
+				goodsReceivedOn: '2026-11-12',
+				locationId: '',
+				header,
+				billAttachmentAssetId: null,
+				lines: [],
+			}).locationId,
+		).toBeNull();
 		expect(write.roundOffINR).toBe(10);
 		expect(write.lines).toHaveLength(4);
 		expect(write.printedTotalINR).toBe(184150);

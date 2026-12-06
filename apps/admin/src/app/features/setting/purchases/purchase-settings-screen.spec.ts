@@ -19,7 +19,17 @@ const h = vi.hoisted(() => ({
 	options: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled?: boolean }>,
 	confirm: true,
 	asked: [] as unknown[],
+	/** §1: the locations that hold stock. */
+	places: [] as Array<{ id: string; name: string; isDefault: boolean }>,
 }));
+vi.mock('@features/purchasing/shared/purchase-places', async (original) => {
+	const real = await original<typeof import('@features/purchasing/shared/purchase-places')>();
+	const { signal } = await import('@angular/core');
+	return {
+		...real,
+		injectPurchasePlaces: () => real.purchasePlacesFrom(signal(h.places as never), signal(null)),
+	};
+});
 vi.mock('@tanstack/angular-query-experimental', async (original) => {
 	const actual = await original<typeof import('@tanstack/angular-query-experimental')>();
 	const { computed, signal } = await import('@angular/core');
@@ -62,6 +72,7 @@ const settings = (over: Record<string, unknown> = {}) => ({
 	unpaidAlertDays: 30,
 	defaultPaymentTermsDays: 30,
 	defaultDeliverTo: 'loc_1',
+	defaultDeliverToLocationId: null,
 	business: { legalName: 'Roy Textiles' },
 	canChangeSteps: true,
 	stepRoleLabels: { role_gone: 'Old buyer' },
@@ -103,9 +114,30 @@ function make(permissions = ['setting.edit', 'role.index'], given: unknown = set
 }
 
 afterEach(() => {
+	h.places = [];
 	h.data.clear();
 	h.asked = [];
 	h.confirm = true;
+});
+
+describe('Settings › Purchases and stock: the default deliver-to location (§1, 7 Dec 2026)', () => {
+	it('shows the default stock location until one is chosen, and saves the one chosen', () => {
+		h.places = [
+			{ id: 'loc_bar', name: 'Barasat warehouse', isDefault: true },
+			{ id: 'loc_mad', name: 'Madhyamgram store', isDefault: false },
+		];
+		const { c } = make();
+		expect(c.deliverToId()).toBe('loc_bar');
+		c.setDeliverTo('loc_mad');
+		expect([c.form()?.defaultDeliverToLocationId, c.deliverToId()]).toEqual(['loc_mad', 'loc_mad']);
+		c.setDeliverTo('');
+		expect(c.form()?.defaultDeliverToLocationId).toBeNull();
+		h.places = [];
+		const none = make(['setting.edit'], null);
+		expect(none.c.deliverToId()).toBe('');
+		none.c.setDeliverTo('loc_mad');
+		expect(none.c.form()).toBeNull();
+	});
 });
 
 describe('Settings › Purchases and stock screen (x02)', () => {

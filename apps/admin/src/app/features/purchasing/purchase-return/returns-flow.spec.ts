@@ -7,7 +7,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,9 +18,16 @@ import { ReturnSend } from './return-send';
 import { ReturnView } from './return-view';
 import { SettlePopup } from './settle-popup';
 
-import type { PurchaseReturn, ReturnableLine } from '@saha-textile/contracts';
+import type { PurchasePlace, PurchaseReturn, ReturnableLine } from '@saha-textile/contracts';
 
 const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
+/** §1: the reader's locations, for Sent from. */
+const places = vi.hoisted(() => ({ list: [] as PurchasePlace[] }));
+vi.mock('../shared/purchase-places', async (original) => {
+	const real = await original<typeof import('../shared/purchase-places')>();
+	const { signal: make } = await import('@angular/core');
+	return { ...real, injectPurchasePlaces: () => real.purchasePlacesFrom(make(places.list), make(null)) };
+});
 const files = vi.hoisted(() => ({ saved: [] as string[] }));
 const returnsPage = signal<unknown>(undefined);
 const viewDoc = signal<unknown>(undefined);
@@ -106,7 +113,18 @@ const pieceLine = (over: Partial<ReturnableLine> = {}) =>
 		...over,
 	}) as ReturnableLine;
 const metreLine = pieceLine({ entryLineId: 'l2', soldBy: 'metre', freeToReturn: 25, unitCostINR: 310 });
-const entry = { id: 'pe_1', number: 'PE/1', taxType: 'intra_state' };
+const entry = { id: 'pe_1', number: 'PE/1', taxType: 'intra_state', locationId: 'loc_mad' };
+const place = (id: string, name: string): PurchasePlace => ({
+	id,
+	name,
+	shortCode: 'MAD',
+	address: '12 Jessore Road',
+	city: 'Madhyamgram',
+	stateCode: '19',
+	pin: '700129',
+	ownGstin: false,
+	isDefault: false,
+});
 const draft = (over: Partial<PurchaseReturn> = {}) =>
 	({
 		id: 'pr_1',
@@ -141,7 +159,61 @@ const conflict = new HttpErrorResponse({
 	},
 });
 
+describe('ReturnForm: Sent from (§1, 7 Dec 2026)', () => {
+	const gateway = (over: Partial<Record<keyof PurchasingGateway, unknown>> = {}) => ({
+		entry: vi.fn(() => of(entry)),
+		returnable: vi.fn(() => of([pieceLine()])),
+		returnDoc: vi.fn(() => of(draft({ locationId: 'loc_hp' }))),
+		saveReturn: vi.fn(() => of(draft({ id: 'pr_9' }))),
+		...over,
+	});
+
+	it('starts from the entry’s Received at, reads what can go back from another place, and saves it', async () => {
+		places.list = [place('loc_mad', 'Madhyamgram store'), place('loc_hp', 'Hindustan Park store')];
+		const g = gateway();
+		const { page } = render(ReturnForm, g, { query: { entry: 'pe_1' } });
+		await settle();
+		expect(page.locationId()).toBe('loc_mad');
+		expect(g.returnable).toHaveBeenLastCalledWith('pe_1', 'return_goods', null, null, 'loc_mad');
+		await page.setLocation('loc_hp');
+		expect(g.returnable).toHaveBeenLastCalledWith('pe_1', 'return_goods', null, null, 'loc_hp');
+		page.setQuantity(0, '1');
+		await page.save(true);
+		expect(g.saveReturn).toHaveBeenCalledWith(null, expect.objectContaining({ locationId: 'loc_hp' }));
+	});
+
+	it('opens a draft at its own Sent from; with no place to pick, keeps the entry’s and cannot save', async () => {
+		places.list = [place('loc_mad', 'Madhyamgram store'), place('loc_hp', 'Hindustan Park store')];
+		const draftPage = render(ReturnForm, gateway(), { id: 'pr_1' });
+		await settle();
+		expect(draftPage.page.locationId()).toBe('loc_hp');
+		await draftPage.page.setLocation('loc_mad');
+		expect(draftPage.page.locationId()).toBe('loc_mad');
+		places.list = [];
+		const before = render(ReturnForm, gateway({ entry: vi.fn(() => of({ ...entry, locationId: null })) }), {
+			query: { entry: 'pe_1' },
+		});
+		await settle();
+		expect(before.page.locationId()).toBe('');
+		before.page.setQuantity(0, '1');
+		expect(before.page.canSave()).toBe(false);
+		// Before the entry has loaded, a changed place reads nothing.
+		const blank = render(ReturnForm, gateway({ entries: vi.fn(() => of({ items: [] })) }));
+		await blank.page.setLocation('loc_mad');
+		expect(blank.page.rows()).toEqual([]);
+		// With places to pick and no entry yet, Sent from shows the reader's first.
+		places.list = [place('loc_hp', 'Hindustan Park store'), place('loc_mad', 'Madhyamgram store')];
+		const fresh = render(ReturnForm, gateway({ entries: vi.fn(() => of({ items: [] })) }));
+		await settle();
+		expect(fresh.page.locationId()).toBe('loc_hp');
+	});
+});
+
 describe('ReturnForm', () => {
+	beforeEach(() => {
+		places.list = [place('loc_mad', 'Madhyamgram store')];
+	});
+
 	const gateway = (over: Partial<Record<keyof PurchasingGateway, unknown>> = {}) => ({
 		entries: vi.fn(() =>
 			of({

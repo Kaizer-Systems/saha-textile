@@ -12,6 +12,7 @@ import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
+import { injectPurchasePlaces } from '@features/purchasing/shared/purchase-places';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -125,6 +126,11 @@ export class PurchaseSettings {
 
 	/** The page's working copy; filled from the server once, and again after each save. */
 	readonly form = signal<InventorySettingsWrite | null>(null);
+	/** §1: the locations that hold stock, and the one new orders deliver to (none saved: the default stock location). */
+	readonly places = injectPurchasePlaces();
+	readonly deliverToId = computed(
+		() => this.form()?.defaultDeliverToLocationId ?? this.places.list().find((place) => place.isDefault)?.id ?? '',
+	);
 	readonly typed = signal<Record<keyof Numbers, string>>({
 		priceChangeWarnPct: '',
 		marginFloorPct: '',
@@ -190,8 +196,9 @@ export class PurchaseSettings {
 		this.form.update((form) => (form ? { ...form, booksClosedUpTo: value || null } : form));
 	}
 
+	/** §1 (7 Dec 2026): the location a new purchase order delivers to; none saved reads as the default stock location. */
 	setDeliverTo(value: string): void {
-		this.form.update((form) => (form ? { ...form, defaultDeliverTo: value } : form));
+		this.form.update((form) => (form ? { ...form, defaultDeliverToLocationId: value || null } : form));
 	}
 
 	type(key: keyof Numbers, value: string): void {
@@ -256,6 +263,7 @@ export class PurchaseSettings {
 			unpaidAlertDays: data.unpaidAlertDays,
 			defaultPaymentTermsDays: data.defaultPaymentTermsDays,
 			defaultDeliverTo: data.defaultDeliverTo,
+			defaultDeliverToLocationId: data.defaultDeliverToLocationId,
 			// Shop details move to their own page (revision 3); this page passes them through unchanged.
 			business: data.business,
 		});

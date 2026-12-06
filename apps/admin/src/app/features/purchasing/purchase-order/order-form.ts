@@ -13,7 +13,6 @@ import { RupeesPipe, apiProblem, apiStatus } from '@core/purchasing/purchasing-f
 import { PURCHASING_KEYS, PurchasingGateway, injectSuppliersQuery } from '@core/purchasing/purchasing.gateway';
 import { injectInventorySettingsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
-import { injectStoreLocationsQuery } from '@core/stores/store-location.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -23,6 +22,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { OrderSend } from './order-send';
 import { LineSearch } from '../shared/line-search';
 import { parseRupees } from '../shared/payment-popup';
+import { injectPurchasePlaces } from '../shared/purchase-places';
 import { VariantGrid, parseQuantity, type GridPick } from '../shared/variant-grid';
 
 import type {
@@ -154,13 +154,14 @@ export class OrderForm {
 		...(this.supplierSearch() ? { q: this.supplierSearch() } : {}),
 	}));
 	private readonly settings = injectInventorySettingsQuery(() => this.auth.permissions().includes('setting.index'));
-	private readonly stores = injectStoreLocationsQuery(() => this.auth.permissions().includes('setting.index'));
+	/** §1 (7 Dec 2026): Deliver to is one of the reader's locations that hold stock. */
+	readonly places = injectPurchasePlaces();
 	/** Every supplier seen in the picker, so the chosen one keeps its details while the search changes. */
 	private readonly known = signal<ReadonlyMap<string, SupplierListRow>>(new Map());
 
 	readonly supplierId = signal<string>('');
 	readonly expectedBy = signal(addDays(istDay(new Date()), 10));
-	readonly deliverTo = signal('');
+	readonly deliverToLocationId = signal('');
 	readonly noteToSupplier = signal('');
 	readonly internalNote = signal('');
 	readonly lines = signal<OrderFormLine[]>([]);
@@ -178,21 +179,8 @@ export class OrderForm {
 		if (chosen && !list.some((row) => row.id === chosen.id)) list.unshift(chosen);
 		return list.map((row) => ({ value: row.id, label: row.shortName || row.legalName }));
 	});
-	readonly addressOptions = computed(() => {
-		const list: string[] = [];
-		const fallback = this.settings.data()?.defaultDeliverTo;
-		if (fallback) list.push(fallback);
-		for (const store of this.stores.data() ?? []) {
-			const row = store as unknown as {
-				name?: Record<string, string>;
-				address?: Record<string, string>;
-				pinCode?: string;
-			};
-			const text = [row.name?.['en'], row.address?.['en'], row.pinCode].filter(Boolean).join(' · ');
-			if (text && !list.includes(text)) list.push(text);
-		}
-		return list;
-	});
+	/** The address printed on the order for the chosen location. */
+	readonly deliverAddress = computed(() => this.places.addressOf(this.deliverToLocationId()));
 	readonly estimate = computed(() => orderEstimate(this.lines()));
 	readonly lineProblems = computed(() =>
 		this.lines().map((line) => {
@@ -208,7 +196,7 @@ export class OrderForm {
 		const problems: string[] = [];
 		if (!this.supplierId()) problems.push('po_supplier_required');
 		if (!this.expectedBy()) problems.push('po_expected_required');
-		if (!this.deliverTo().trim()) problems.push('po_deliver_to_required');
+		if (!this.deliverToLocationId()) problems.push('po_deliver_to_required');
 		return problems;
 	});
 	readonly canSave = computed(
@@ -225,9 +213,16 @@ export class OrderForm {
 				return next;
 			});
 		});
+		// A new order (or a draft from before §1) starts at the default deliver-to, else the header's location, else
+		// the default stock location, else the reader's first.
 		effect(() => {
-			const first = this.addressOptions()[0];
-			if (first && !this.deliverTo() && !this.id()) this.deliverTo.set(first);
+			if (this.deliverToLocationId()) return;
+			const id = this.places.pick(
+				this.settings.data()?.defaultDeliverToLocationId,
+				this.places.current(),
+				this.places.home(),
+			);
+			if (id) this.deliverToLocationId.set(id);
 		});
 		const id = this.id();
 		if (id) void this.load(id);
@@ -273,7 +268,7 @@ export class OrderForm {
 		this.order.set(order);
 		this.supplierId.set(order.supplierId);
 		this.expectedBy.set(order.expectedBy);
-		this.deliverTo.set(order.deliverTo);
+		this.deliverToLocationId.set(order.deliverToLocationId ?? '');
 		this.noteToSupplier.set(order.noteToSupplier ?? '');
 		this.internalNote.set(order.internalNote ?? '');
 		this.lines.set(order.lines.map(lineFromOrder));
@@ -361,7 +356,7 @@ export class OrderForm {
 		return {
 			supplierId: this.supplierId(),
 			expectedBy: this.expectedBy(),
-			deliverTo: this.deliverTo().trim(),
+			deliverToLocationId: this.deliverToLocationId(),
 			noteToSupplier: this.noteToSupplier().trim() || null,
 			internalNote: this.internalNote().trim() || null,
 			lines: this.lines().map((line) => {

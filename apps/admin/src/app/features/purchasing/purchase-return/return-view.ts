@@ -22,6 +22,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 
 import { ReturnSend } from './return-send';
 import { SettlePopup } from './settle-popup';
+import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnStatus, returnWhy } from '../shared/purchasing-labels';
 
 import type { PurchaseReturn } from '@saha-textile/contracts';
@@ -63,6 +64,8 @@ export class ReturnView {
 	readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
 	readonly tab = signal<'lines' | 'activity'>('lines');
 	readonly steps = RETURN_STEPS;
+	/** §1: Sent from, by name. */
+	readonly places = injectPurchasePlaces();
 	readonly query = injectQuery(() => ({
 		queryKey: [...PURCHASING_KEYS.returns, 'one', this.id()],
 		queryFn: () => firstValueFrom(this.gateway.returnDoc(this.id())),

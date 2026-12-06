@@ -42,6 +42,26 @@
 					<p class="help-text">{{ 'pr_entry_help' | transloco }}</p>
 				</app-form-fields>
 				<app-form-fields
+					[label]="'sent_from'"
+					[for]="'pr_location'"
+					[required]="true"
+					[labelClass]="'form-label-title col-sm-3 mb-0'"
+					[gridClass]="'col-sm-9'"
+				>
+					<select
+						class="form-select"
+						id="pr_location"
+						[disabled]="places.fixed()"
+						[ngModel]="locationId()"
+						(ngModelChange)="setLocation($event)"
+					>
+						@for (place of places.list(); track place.id) {
+						<option [value]="place.id">{{ place.name }}</option>
+						}
+					</select>
+					<p class="help-text">{{ 'pr_sent_from_help' | transloco }}</p>
+				</app-form-fields>
+				<app-form-fields
 					[label]="'pr_why'"
 					[for]="'pr_reason'"
 					[required]="true"

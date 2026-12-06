@@ -153,6 +153,14 @@ describe('a purchase order’s page (po04): the last cases', () => {
 		expect([one?.().enabled, activity?.().enabled]).toEqual([false, false]);
 	});
 
+	it('shows Deliver to as the location’s name and address on one line, and an old order’s text as typed', () => {
+		const { page } = view();
+		expect(page.deliverToText({ deliverTo: 'Barasat warehouse\n11/1A, K.B. Bose Road' })).toBe(
+			'Barasat warehouse · 11/1A, K.B. Bose Road',
+		);
+		expect(page.deliverToText({ deliverTo: 'Godown, Hazra Road' })).toBe('Godown, Hazra Road');
+	});
+
 	it('asks for the order, and for its activity only on that tab', async () => {
 		const { page, gateway } = view();
 		const [one, activity] = h.queries;

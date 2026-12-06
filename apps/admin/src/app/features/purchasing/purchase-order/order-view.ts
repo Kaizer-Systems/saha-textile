@@ -89,6 +89,11 @@ export class OrderView {
 		enabled: !!this.id() && this.tab() === 'activity',
 	}));
 	readonly order = computed(() => this.query.data() ?? null);
+
+	/** §1: the location's name and its address on one line (an order from before keeps its typed text). */
+	deliverToText(order: Pick<PurchaseOrder, 'deliverTo'>): string {
+		return order.deliverTo.split('\n').join(' · ');
+	}
 	readonly step = computed(() => {
 		const order = this.order();
 		return order ? orderStep(order) : 0;

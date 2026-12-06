@@ -148,6 +148,11 @@ export const LocationChip = z.object({
 	current: z.object({ id: Id, name: z.string(), shortCode: z.string() }).nullable(),
 	allLocations: z.boolean(),
 	choices: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })),
+	/**
+	 * The active locations outside the user's reach (brief "Locations, refunds and money from abroad" §3, approved
+	 * 2026-12-07): the switch lists them greyed with a lock, never to pick.
+	 */
+	elsewhere: z.array(z.object({ id: Id, name: z.string(), shortCode: z.string() })).default([]),
 	maySwitch: z.boolean(),
 	maySeeAll: z.boolean(),
 });

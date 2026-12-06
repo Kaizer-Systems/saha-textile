@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Location, PurchasePlace } from '@saha-textile/contracts';
+import type { Location, PurchasePlace, StockPlace } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
 	type LocationRepository,
+	type StockPlaceFilter,
 	defaultStockLocation,
 	termsOn,
 } from '@saha-textile/core-domain';
@@ -55,6 +56,58 @@ export class PurchaseLocations {
 				ownGstin: !!l.gstRegistrationId,
 				isDefault: l.id === home,
 			}));
+	}
+
+	/**
+	 * The stock screens' locations (brief "Locations, refunds and money from abroad" §2–3, approved 2026-12-07): every
+	 * active location that holds stock, marked where the reader works. Quantities everywhere are open to anyone who
+	 * may see stock; cost and changes only where they work.
+	 */
+	async forStock(principal: AuthenticatedPrincipal | undefined): Promise<StockPlace[]> {
+		const [scope, all] = await Promise.all([this.reach.scope(principal), this.locations.list()]);
+		const home = defaultStockLocation(all);
+		return all
+			.filter((l) => l.active && l.warehouse)
+			.map((l) => ({
+				id: l.id,
+				name: l.name,
+				shortCode: l.shortCode,
+				inReach: scope.ids.includes(l.id),
+				isDefault: l.id === home,
+			}));
+	}
+
+	/**
+	 * §2–3: what All Stock shows this reader, for one location or (null) All locations. A location must be an active
+	 * one that holds stock; `at` reads it (the default location also holds stock and cost placed before locations).
+	 * `inReach`: they work there (on All, anywhere), so they may change its stock and see its cost; `everywhere`: they
+	 * work at every location, so All locations shows them its cost; `reach` and `home` place a cost layer.
+	 */
+	async stockView(
+		locationId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{
+		at: StockPlaceFilter | null;
+		inReach: boolean;
+		everywhere: boolean;
+		reach: string[];
+		home: string | null;
+	}> {
+		const [scope, all] = await Promise.all([this.reach.scope(principal), this.locations.list()]);
+		const places = all.filter((l) => l.active && l.warehouse);
+		const reach = places.filter((l) => scope.ids.includes(l.id)).map((l) => l.id);
+		const home = defaultStockLocation(all);
+		const everywhere = reach.length === places.length;
+		if (!locationId) return { at: null, inReach: reach.length > 0, everywhere, reach, home };
+		if (!places.some((l) => l.id === locationId))
+			throw refuse('location_unknown', 'Pick a location that holds stock.', 'locationId');
+		return {
+			at: { locationId, orUnplaced: locationId === home },
+			inReach: reach.includes(locationId),
+			everywhere,
+			reach,
+			home,
+		};
 	}
 
 	/** V-19: the location ids a list shows this person, or null for every location. */

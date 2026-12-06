@@ -56,10 +56,11 @@ describe('persistence providers: the last factories', () => {
 
 	it('keeps the language list, every stock move’s location, and the two Redis queues', () => {
 		expect(factoryFor(LanguageStore)({}, { locales: ['en', 'bn'] })).toBeInstanceOf(LanguageStore);
-		// Every stock move records its location, then may start Back in stock (owner, 2026-12-05).
+		// Every stock move records its location and whether it shows on the website, then may start Back in stock
+		// (owner, 2026-12-05; brief "Locations, refunds and money from abroad" §2).
 		const moves = factoryFor(STOCK_MOVEMENT)({ list: async () => [] }, {}, {});
-		expect(moves).toBeInstanceOf(BackInStockMovement);
-		expect((moves as { inner: unknown }).inner).toBeInstanceOf(LocationStockMovement);
+		expect(moves).toBeInstanceOf(LocationStockMovement);
+		expect((moves as { inner: unknown }).inner).toBeInstanceOf(BackInStockMovement);
 		expect(factoryFor(DOCUMENT_RENDERER)({ redis, documents: { renderTimeoutMs: 30_000 } })).toBeDefined();
 		expect(factoryFor(QUEUE_STATS)({ redis })).toBeDefined();
 	});

@@ -12,6 +12,7 @@ import {
 	type ProductVariantRepository,
 	type StockMovementPort,
 	type TransactionContext,
+	websiteFreeToSell,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -190,7 +191,7 @@ export class OrderStock {
 	}
 
 	/**
-	 * The lines whose pieces are no longer free to sell (a late payment, OD1). Read-only; quantities of
+	 * The lines whose pieces are no longer free to sell on the website (a late payment, OD1). Read-only; quantities of
 	 * the same variant on several lines are added up. Untracked stock and made-to-order lines are free.
 	 */
 	async unavailableLines(order: Order): Promise<string[]> {
@@ -212,8 +213,8 @@ export class OrderStock {
 				continue;
 			}
 			if (!stock.tracked) continue;
-			const free = stock.quantity - stock.held - (stock.reserved ?? 0);
-			if (free < entry.quantity) out.push(...entry.lineIds);
+			// A shop order's pieces: free on the website (brief "Locations, refunds and money from abroad" §2, decision 4).
+			if (websiteFreeToSell(stock) < entry.quantity) out.push(...entry.lineIds);
 		}
 		return out;
 	}

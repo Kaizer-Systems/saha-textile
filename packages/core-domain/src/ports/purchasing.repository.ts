@@ -169,6 +169,17 @@ export interface StockHoldRecord {
 	closedBy: string | null;
 	/** The purchase entry the held pieces came from, when known (returns to supplier). */
 	entryId: string | null;
+	/**
+	 * Where the held pieces are (brief "Locations, refunds and money from abroad" §2, 2026-12-07); none on holds made
+	 * before, which count as the default stock location's.
+	 */
+	locationId?: string | null;
+}
+
+/** One location for a read that keeps to it; `orUnplaced` also takes what has no location (the default location). */
+export interface StockPlaceFilter {
+	locationId: string;
+	orUnplaced: boolean;
 }
 
 export interface StockHoldRepository {
@@ -179,8 +190,11 @@ export interface StockHoldRepository {
 		variantIds?: readonly string[];
 		page: number;
 		pageSize: number;
+		/** §2: the holds at one location. */
+		at?: StockPlaceFilter;
 	}): Promise<ListPage<StockHoldRecord> & { counts: Record<string, number> }>;
-	openForVariant(variantId: string): Promise<StockHoldRecord[]>;
+	/** Open holds on one item; at one location when named (§2). */
+	openForVariant(variantId: string, at?: StockPlaceFilter): Promise<StockHoldRecord[]>;
 	save(hold: StockHoldRecord, context?: TransactionContext): Promise<void>;
 }
 
@@ -299,11 +313,23 @@ export interface StockMovementPort {
 			 * starts a product's Back in stock badge (owner, 2026-12-05).
 			 */
 			checkoutHoldEnded?: boolean;
+			/**
+			 * The location's stock stays off the website (brief "Locations, refunds and money from abroad" §2, decision 4
+			 * Option A, 2026-12-07): the free pieces the move changes change the variant's `offWebsite` too, so the
+			 * website sells only stock at the locations that ship online orders. The API sets it from the location.
+			 */
+			offWebsite?: boolean;
 		},
 		context?: TransactionContext,
 	): Promise<{ ledgerId: string; onHandAfter: number; heldAfter: number }>;
 	/** Each variant's stock split by location (N1); variants with no split yet return no rows. */
 	locationStock(variantIds: readonly string[]): Promise<LocationStock[]>;
+	/**
+	 * §2, decision 4: works out again every variant's free stock kept off the website from its split by location, given
+	 * the locations whose stock stays off it (after a location's switches change, and once on release). Answers the
+	 * products whose figure changed, for the shop to refresh.
+	 */
+	recountOffWebsite(locationIds: readonly string[]): Promise<{ variants: number; productIds: string[] }>;
 	/**
 	 * Places stock that has no location yet at one location, once (F4 migration): the variant's own totals
 	 * become that location's row, and past ledger rows and cost layers without a location get it. Idempotent.
@@ -394,12 +420,20 @@ export interface StockReadRepository {
 		page: number;
 		pageSize: number;
 		olderThan: string;
+		/**
+		 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): the items held at one location, with that
+		 * location's on hand, held and kept for orders; "older than" reads the cost layers there.
+		 */
+		at?: StockPlaceFilter;
 	}): Promise<{
 		items: StockItemFacts[];
 		total: number;
 		counts: { low: number; out: number; held: number; older180: number };
 	}>;
-	totals(): Promise<{ pieces: number; metresTenths: number; low: number; out: number; held: number }>;
+	/** The tiles' totals: the company's, or one location's (§2). */
+	totals(
+		at?: StockPlaceFilter,
+	): Promise<{ pieces: number; metresTenths: number; low: number; out: number; held: number }>;
 	openLayers(variantIds: readonly string[]): Promise<StockLayerRow[]>;
 	layersOf(variantId: string): Promise<StockLayerRow[]>;
 	layersForEntry(entryId: string): Promise<StockLayerRow[]>;
@@ -413,8 +447,12 @@ export interface StockReadRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<{ items: StockLedgerRow[]; total: number }>;
-	/** Net units sold (orders placed less cancelled) per variant since an instant. */
-	soldSince(variantIds: readonly string[] | null, since: string): Promise<Map<string, number>>;
+	/** Net units sold (orders placed less cancelled) per variant since an instant; at one location when named (§2). */
+	soldSince(
+		variantIds: readonly string[] | null,
+		since: string,
+		locationId?: string | null,
+	): Promise<Map<string, number>>;
 	/** Net on-hand movement per variant since an instant, leaving out one reference (a count); at one location when named. */
 	movedSince(
 		variantIds: readonly string[],

@@ -1,5 +1,7 @@
 import type { StockAlert } from '@saha-textile/contracts';
 
+import { websiteFreeToSell } from '../locations/stock-location';
+
 import type { ProductVariantRepository, StockAlertRepository } from '../ports/catalog-extended.repository';
 import type { ProductRepository } from '../ports/catalog.repository';
 import type { CustomerRepository } from '../ports/customer.repository';
@@ -48,8 +50,9 @@ async function deliverOne(deps: StockAlertDeps, alert: StockAlert, run: StockAle
 		deps.variants.findById(alert.variantId, 'public'),
 		deps.customers.findById(alert.customerId),
 	]);
-	// Held pieces and pieces kept for orders are not for sale: the message waits for free-to-sell stock.
-	const free = variant ? variant.stock.quantity - (variant.stock.held ?? 0) - (variant.stock.reserved ?? 0) : 0;
+	// Held pieces, pieces kept for orders and stock at locations that don't ship online are not for sale on the website:
+	// the message waits for free-to-sell stock there (brief "Locations, refunds and money from abroad" §2, decision 4).
+	const free = variant ? websiteFreeToSell(variant.stock) : 0;
 	const canBuy = !!variant && (free > 0 || !!product?.madeToOrder);
 	if (!product || !canBuy || !customer || customer.status === 'deleted') {
 		run.waiting += 1;

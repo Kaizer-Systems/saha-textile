@@ -49,6 +49,8 @@ const toVariant = (doc: ProductVariantDoc): ProductVariant => ({
 		quantity: doc.stock?.quantity ?? 0,
 		held: doc.stock?.held ?? 0,
 		reserved: doc.stock?.reserved ?? 0,
+		// §2, decision 4: only when some free stock sits at a location that doesn't ship online.
+		...(doc.stock?.offWebsite ? { offWebsite: doc.stock.offWebsite } : {}),
 		lowStockThreshold: doc.stock?.lowStockThreshold ?? null,
 		allowBackorder: doc.stock?.allowBackorder ?? false,
 	},

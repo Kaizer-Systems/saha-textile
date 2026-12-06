@@ -629,18 +629,18 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PAYMENT_VOUCHER_REPOSITORY, useClass: MongoPaymentVoucherRepository },
 		{ provide: MONEY_LANDING_REPOSITORY, useClass: MongoMoneyLandingRepository },
 		{
-			// Every stock move records its location (accounts brief F4), and starts Back in stock when it makes a
-			// sold-out product buyable again (owner, 2026-12-05).
+			// Every stock move records its location (accounts brief F4) and whether its stock shows on the website
+			// (brief "Locations, refunds and money from abroad" §2), then starts Back in stock when it makes a sold-out
+			// product buyable again on the website (owner, 2026-12-05).
 			provide: STOCK_MOVEMENT,
 			useFactory: (
 				locations: LocationRepository,
 				products: ProductRepository,
 				variants: ProductVariantRepository,
 			) =>
-				new BackInStockMovement(
-					new LocationStockMovement(new MongoStockMovement(), locations),
-					products,
-					variants,
+				new LocationStockMovement(
+					new BackInStockMovement(new MongoStockMovement(), products, variants),
+					locations,
 				),
 			inject: [LOCATION_REPOSITORY, PRODUCT_REPOSITORY, PRODUCT_VARIANT_REPOSITORY],
 		},

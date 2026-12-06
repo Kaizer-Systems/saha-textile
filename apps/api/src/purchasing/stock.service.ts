@@ -13,11 +13,13 @@ import type {
 	StockHoldListQuery,
 	StockListQuery,
 	StockListResponse,
+	StockPlace,
 	StockListRow,
 	StockVariantDetail,
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
+	type LocationUsePort,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockHoldRecord,
@@ -25,6 +27,7 @@ import {
 	type StockItemFacts,
 	type StockLayerRow,
 	StockMovementRefusedError,
+	type StockPlaceFilter,
 	type StockReadRepository,
 	addDays,
 	adjustmentNeedsApproval,
@@ -43,6 +46,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
+	LOCATION_USE,
 	PURCHASE_ENTRY_REPOSITORY,
 	PURCHASE_ORDER_REPOSITORY,
 	STOCK_HOLD_REPOSITORY,
@@ -104,20 +108,46 @@ export class StockService {
 		@Optional() @Inject(StockAdjustmentBooks) private readonly adjustmentBooks: StockAdjustmentBooks | null = null,
 		/** §1 (2026-12-07): an adjustment happens at one of the person's locations. */
 		@Optional() @Inject(PurchaseLocations) private readonly places: PurchaseLocations | null = null,
+		/** §2: a location's stock value at cost, from the cost layers kept there (as its own page counts it). */
+		@Optional()
+		@Inject(LOCATION_USE)
+		private readonly use: Pick<LocationUsePort, 'stockValuePaise'> | null = null,
 	) {}
 
 	/**
 	 * §1: where an adjustment happens: the place the screen names (one of the person's locations that hold stock), else
-	 * the location picked in the header, else their first location, else the default stock location. Without the
-	 * locations kept, as written (the writer then uses the default stock location).
+	 * the location picked in the header, else their first location, else the default stock location. A release, or a
+	 * write-off of held pieces, happens where the hold is (§2; a hold made before locations is the default location's).
+	 * Without the locations kept, as written (the writer then uses the default stock location).
 	 */
 	private async placeFor(
 		write: StockAdjustmentWrite,
 		principal: AuthenticatedPrincipal | undefined,
+		hold: StockHoldRecord | null = null,
 	): Promise<string | null> {
 		if (!this.places) return write.locationId;
-		if (write.locationId) return (await this.places.place(write.locationId, principal, 'locationId')).id;
+		const named = hold ? (hold.locationId ?? (await this.places.defaultId())) : write.locationId;
+		if (named) return (await this.places.place(named, principal, hold ? 'holdId' : 'locationId')).id;
 		return this.places.forPerson(principal);
+	}
+
+	/**
+	 * §2: an item's on hand, held and kept for orders where a change happens: that location's share of it (the whole
+	 * item when no location is kept).
+	 */
+	private async stockWhere(
+		fact: StockItemFacts,
+		locationId: string | null,
+	): Promise<{ onHand: number; held: number; reserved: number }> {
+		if (!locationId) return { onHand: fact.onHand, held: fact.held, reserved: fact.reserved };
+		const split = await this.writer.splitAt([fact], await this.writer.at(locationId));
+		// One fact in, one split out.
+		return split.get(fact.variantId) as { onHand: number; held: number; reserved: number };
+	}
+
+	/** §2–3: the stock screens' Location choice: every active location that holds stock, marked where the reader works. */
+	async placesForStock(principal: AuthenticatedPrincipal | undefined): Promise<StockPlace[]> {
+		return this.places ? this.places.forStock(principal) : [];
 	}
 
 	/** E1: a removal kept and held as damaged is a hold (still ours, nothing reversed); it never waits. */
@@ -132,13 +162,18 @@ export class StockService {
 		return write.action === 'remove' ? (write.outcome ?? 'writtenOff') : null;
 	}
 
-	/** List rows with value, last received and age, from each item's open layers. */
-	private async rows(facts: readonly StockItemFacts[], seeCost: boolean): Promise<StockListRow[]> {
+	/** List rows with value, last received and age, from each item's open layers (at one location: the layers there). */
+	private async rows(
+		facts: readonly StockItemFacts[],
+		seeCost: boolean,
+		at: StockPlaceFilter | null = null,
+	): Promise<StockListRow[]> {
 		const today = this.support.today();
-		const [layers, images] = await Promise.all([
+		const [open, images] = await Promise.all([
 			this.stock.openLayers(facts.map((fact) => fact.variantId)),
 			this.support.thumbnails(facts.map((fact) => fact.galleryAssetId)),
 		]);
+		const layers = at ? await this.writer.layersAt(open, at.locationId) : open;
 		const byVariant = new Map<string, StockLayerRow[]>();
 		for (const layer of layers) byVariant.set(layer.variantId, [...(byVariant.get(layer.variantId) ?? []), layer]);
 		return facts.map((fact) => {
@@ -170,29 +205,60 @@ export class StockService {
 		});
 	}
 
-	/** i01: All stock with its tiles. */
+	/**
+	 * §2–3 (brief "Locations, refunds and money from abroad", approved 2026-12-07): whose stock All Stock shows. Without
+	 * the locations kept, the company's, and the reader works everywhere.
+	 */
+	private async viewOf(locationId: string | null, principal: AuthenticatedPrincipal | undefined) {
+		return this.places
+			? this.places.stockView(locationId, principal)
+			: { at: null, inReach: true, everywhere: true, reach: [] as string[], home: null };
+	}
+
+	/** §2: a location's stock value at cost, from the cost layers kept there; null when that can't be read. */
+	private async valueAt(at: StockPlaceFilter): Promise<number | null> {
+		return this.use ? (await this.use.stockValuePaise(at.locationId, at.orUnplaced)) / 100 : null;
+	}
+
+	/**
+	 * i01: All stock with its tiles; for one location (§2), every figure, tile, filter and count is that location's.
+	 * Quantities are open to everyone who may see stock; value at cost only to those who may see cost, at a location
+	 * they work at (on All locations, only to someone who works at every one).
+	 */
 	async list(query: StockListQuery, principal: AuthenticatedPrincipal | undefined): Promise<StockListResponse> {
-		const seeCost = canSeeCost(principal);
+		const view = await this.viewOf(query.locationId ?? null, principal);
+		const at = view.at;
+		const seeCost = canSeeCost(principal) && (at ? view.inReach : view.everywhere);
 		const today = this.support.today();
 		const olderThan = new Date(Date.parse(`${today}T00:00:00+05:30`) - 180 * MS_DAY).toISOString();
-		const [page, totals, sold, waiting, valuation] = await Promise.all([
-			this.stock.list({ ...query, olderThan }),
-			this.stock.totals(),
-			this.stock.soldSince(null, new Date(Date.now() - 30 * MS_DAY).toISOString()),
-			this.holdsRepository.open({ reason: 'waiting_for_supplier', page: 1, pageSize: 1 }),
-			seeCost ? this.stock.valuationAsOf(new Date().toISOString()) : Promise.resolve([]),
+		const since = new Date(Date.now() - 30 * MS_DAY).toISOString();
+		const { locationId: _locationId, ...filter } = query;
+		const [page, totals, sold, waiting, value] = await Promise.all([
+			this.stock.list({ ...filter, olderThan, ...(at ? { at } : {}) }),
+			at ? this.stock.totals(at) : this.stock.totals(),
+			at ? this.stock.soldSince(null, since, at.locationId) : this.stock.soldSince(null, since),
+			this.holdsRepository.open({ reason: 'waiting_for_supplier', page: 1, pageSize: 1, ...(at ? { at } : {}) }),
+			!seeCost
+				? Promise.resolve(null)
+				: at
+					? this.valueAt(at)
+					: this.stock
+							.valuationAsOf(new Date().toISOString())
+							.then((rows) => Math.round(rows.reduce((sum, row) => sum + row.valueINR * 100, 0)) / 100),
 		]);
-		const soldOut = [...(await this.stock.items([...sold.keys()])).values()].filter(
-			(fact) => fact.tracked && !fact.madeToOrder && fact.onHand - fact.held <= 0,
-		).length;
+		const soldFacts = [...(await this.stock.items([...sold.keys()])).values()];
+		const split = at ? await this.writer.splitAt(soldFacts, at) : null;
+		const soldOut = soldFacts.filter((fact) => {
+			const here = split?.get(fact.variantId) ?? fact;
+			return fact.tracked && !fact.madeToOrder && here.onHand - here.held <= 0;
+		}).length;
 		return {
-			items: await this.rows(page.items, seeCost),
+			items: await this.rows(page.items, seeCost, at),
 			total: page.total,
 			counts: page.counts,
+			scope: { locationId: at?.locationId ?? null, inReach: view.inReach, seesCost: seeCost },
 			tiles: {
-				valueAtCostINR: seeCost
-					? Math.round(valuation.reduce((sum, row) => sum + row.valueINR * 100, 0)) / 100
-					: null,
+				valueAtCostINR: value,
 				pieces: totals.pieces,
 				metresTenths: totals.metresTenths,
 				low: totals.low,
@@ -204,20 +270,27 @@ export class StockService {
 		};
 	}
 
-	/** i02 + i03: one item's movements, linked to their documents, and its cost layers. */
+	/**
+	 * i02 + i03: one item's movements, linked to their documents, and its cost layers. §2: cost only for the reader's
+	 * own locations: someone who doesn't work at every location sees the layers at theirs, and no company value.
+	 */
 	async detail(
 		variantId: string,
 		page: { page: number; pageSize: number },
 		principal: AuthenticatedPrincipal | undefined,
 	): Promise<StockVariantDetail> {
+		const view = await this.viewOf(null, principal);
 		const seeCost = canSeeCost(principal);
 		const fact = (await this.stock.items([variantId])).get(variantId);
 		if (!fact) throw missing('Item');
-		const [rows, ledger, layers] = await Promise.all([
-			this.rows([fact], seeCost),
+		const [rows, ledger, every] = await Promise.all([
+			this.rows([fact], seeCost && view.everywhere),
 			this.stock.ledger({ variantId, page: page.page, pageSize: page.pageSize }),
 			seeCost ? this.stock.layersOf(variantId) : Promise.resolve([]),
 		]);
+		const layers = view.everywhere
+			? every
+			: every.filter((layer) => view.reach.includes(String(layer.locationId ?? view.home)));
 		// One fact in, one row out.
 		const row = rows[0] as StockListRow;
 		const names = await this.support.names(
@@ -265,7 +338,8 @@ export class StockService {
 							sellsNext: open[0]?.id === layer.id,
 						}))
 				: null,
-			costBreakdown: seeCost ? fifoDraw(open, fact.onHand, fact.soldBy).breakdown || null : null,
+			costBreakdown:
+				seeCost && view.everywhere ? fifoDraw(open, fact.onHand, fact.soldBy).breakdown || null : null,
 		};
 	}
 
@@ -285,20 +359,22 @@ export class StockService {
 		const write = this.normalized(input);
 		const fact = await this.writer.facts(write.variantId);
 		const hold = await this.holdFor(write, fact);
+		const locationId = await this.placeFor(write, principal, hold);
+		// §2: the change happens at one location, so it is judged on that location's stock.
+		const here = await this.stockWhere(fact, locationId);
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
-			facts: { onHand: fact.onHand, held: fact.held, reserved: fact.reserved },
+			facts: here,
 			soldBy: fact.soldBy,
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		const locationId = await this.placeFor(write, principal);
 		const draw = write.action === 'remove' ? await this.writer.valueOf(fact, write.quantity, locationId) : null;
 		const onHandAfter =
-			fact.onHand + (write.action === 'remove' ? -write.quantity : write.action === 'add' ? write.quantity : 0);
+			here.onHand + (write.action === 'remove' ? -write.quantity : write.action === 'add' ? write.quantity : 0);
 		const heldAfter =
-			fact.held +
+			here.held +
 			(write.action === 'hold'
 				? write.quantity
 				: write.action === 'release' || (write.action === 'remove' && hold)
@@ -369,16 +445,16 @@ export class StockService {
 		}
 		const fact = await this.writer.facts(write.variantId);
 		const hold = await this.holdFor(write, fact);
+		const locationId = await this.placeFor(write, principal, hold);
 		const refusal = adjustmentRefusal({
 			action: write.action,
 			quantity: write.quantity,
-			facts: { onHand: fact.onHand, held: fact.held, reserved: fact.reserved },
+			facts: await this.stockWhere(fact, locationId),
 			soldBy: fact.soldBy,
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
 		if (refusal) throw refuse('adjustment_refused', refusal, 'quantity');
-		const locationId = await this.placeFor(write, principal);
 		const canApprove = holds(principal, 'stock.approve');
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();
@@ -567,9 +643,11 @@ export class StockService {
 		return { items, total: page.total, counts: page.counts, reminderDays: settings.heldReminderDays };
 	}
 
-	/** Open holds on one item (the Adjust window's release list). */
-	async holdsOf(variantId: string) {
-		return this.holdsRepository.openForVariant(variantId);
+	/** Open holds on one item (the Adjust window's release list); §2: at one location when named. */
+	async holdsOf(variantId: string, locationId: string | null = null) {
+		return locationId
+			? this.holdsRepository.openForVariant(variantId, await this.writer.at(locationId))
+			: this.holdsRepository.openForVariant(variantId);
 	}
 
 	/**

@@ -36,7 +36,11 @@ import {
 	type LocationRepository,
 	type LocationScope,
 	normaliseKinds,
+	offWebsiteLocations,
+	type SearchOutboxRepository,
 	shiftsInUse,
+	type StockMovementPort,
+	stockShowsOnWebsite,
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
@@ -53,10 +57,14 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
+	BUNDLE_STOCK,
 	ROLE_REPOSITORY,
+	SEARCH_OUTBOX,
 	SHOP_DETAILS_REPOSITORY,
+	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import type { BundleStockService } from '../catalog/bundles/bundle-stock.service';
 
 export interface LocationRow extends Location {
 	/** How many admin users work there (K1). */
@@ -100,7 +108,34 @@ export class LocationsService {
 		@Optional()
 		@Inject(STOCK_READ_REPOSITORY)
 		private readonly items: Pick<StockReadRepository, 'items' | 'search'> | null = null,
+		/**
+		 * Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A): when a
+		 * location starts or stops counting there, each variant's stock kept off it is worked out again, and the shop's
+		 * search entries and sets refresh.
+		 */
+		@Optional()
+		@Inject(STOCK_MOVEMENT)
+		private readonly stockSplit: Pick<StockMovementPort, 'recountOffWebsite'> | null = null,
+		@Optional()
+		@Inject(SEARCH_OUTBOX)
+		private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		@Optional()
+		@Inject(BUNDLE_STOCK)
+		private readonly bundleStock: Pick<BundleStockService, 'refreshContaining'> | null = null,
 	) {}
+
+	/**
+	 * §2, decision 4: after a location's switches change whether its stock shows on the website, every variant's stock
+	 * kept off the website is worked out again from its split by location, and the products that changed refresh on
+	 * the shop (search entries, sets). Moves made meanwhile count the new way (the locations are read on every move).
+	 */
+	private async websiteStockAfter(before: Location, after: Location): Promise<void> {
+		if (!this.stockSplit || stockShowsOnWebsite(before) === stockShowsOnWebsite(after)) return;
+		const { productIds } = await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
+		if (!productIds.length) return;
+		await this.searchOutbox?.request(productIds, new Date()).catch(() => undefined);
+		await this.bundleStock?.refreshContaining(productIds);
+	}
 
 	/** K3: a location this person may see, or not found (staff see only theirs, as in the list). */
 	private async seen(id: string, principal: AuthenticatedPrincipal | undefined): Promise<Location> {
@@ -357,6 +392,7 @@ export class LocationsService {
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
 		await this.repo.save(next, expectedUpdatedAt ?? current.updatedAt);
+		await this.websiteStockAfter(current, next);
 		return next;
 	}
 
@@ -367,6 +403,7 @@ export class LocationsService {
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
 		await this.repo.save(next, current.updatedAt);
+		await this.websiteStockAfter(current, next);
 		return next;
 	}
 
@@ -405,6 +442,8 @@ export class LocationsService {
 			current: current ? pick(current) : null,
 			allLocations: scope.all && !scope.current,
 			choices: all.filter((l) => l.active && scope.ids.includes(l.id)).map(pick),
+			// §3 (brief "Locations, refunds and money from abroad", 2026-12-07): the rest, listed greyed with a lock.
+			elsewhere: all.filter((l) => l.active && !scope.ids.includes(l.id)).map(pick),
 			maySwitch: maySeeAll || !!user?.maySwitch,
 			maySeeAll,
 		};

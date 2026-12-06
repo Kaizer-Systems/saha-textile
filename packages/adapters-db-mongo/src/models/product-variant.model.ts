@@ -23,6 +23,8 @@ export interface ProductVariantDoc {
 		quantity: number;
 		held?: number;
 		reserved?: number;
+		/** Free pieces at locations whose stock stays off the website (brief "Locations, refunds and money from abroad" §2). */
+		offWebsite?: number;
 		lowStockThreshold: number | null;
 		allowBackorder: boolean;
 	};
@@ -56,6 +58,11 @@ const ProductVariantSchema = new Schema<ProductVariantDoc>(
 			held: { type: Number, default: 0 },
 			/** Pieces kept for orders (`DEC-STOCK-RESERVE`): admin orders from save, shop orders from Pay. */
 			reserved: { type: Number, default: 0 },
+			/**
+			 * Free pieces at locations whose stock stays off the website (brief "Locations, refunds and money from abroad"
+			 * §2, decision 4 Option A): kept by every stock move there, worked out again when a location's switches change.
+			 */
+			offWebsite: { type: Number },
 			lowStockThreshold: { type: Number, default: null },
 			allowBackorder: { type: Boolean, default: false },
 		},

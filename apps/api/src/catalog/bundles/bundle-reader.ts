@@ -25,7 +25,7 @@ import {
 	type QuoteItem,
 } from '@saha-textile/core-domain';
 
-import { freeToSellOf, pricedRow } from '../catalog-read-model';
+import { freeToSellOf, pricedRow, stockFor, type StockReach } from '../catalog-read-model';
 import { localized } from '../catalog-locale';
 import type { SalePriceBook } from '../../events/sale-price-book';
 
@@ -106,7 +106,12 @@ export class BundleReader {
 		private readonly sales: SalePriceBook | null,
 	) {}
 
-	async resolve(bundle: ProductBundle, now: Date = new Date()): Promise<ResolvedBundle> {
+	/** `reach`: whose free stock counts (§2): the website's, or every location's for an admin sale. */
+	async resolve(
+		bundle: ProductBundle,
+		now: Date = new Date(),
+		reach: StockReach = 'website',
+	): Promise<ResolvedBundle> {
 		const method = this.methods ? await this.methods.findById(bundle.pricing.methodId) : null;
 		const levels = await Promise.all(
 			bundle.levels.map(async (level) => {
@@ -120,13 +125,13 @@ export class BundleReader {
 					take: level.take,
 					priceMode: level.priceMode,
 					source: level.source,
-					items: (await Promise.all(items.map((item) => this.item(item, now)))).filter(
+					items: (await Promise.all(items.map((item) => this.item(item, now, reach)))).filter(
 						(item): item is ResolvedItem => item !== null,
 					),
 				};
 			}),
 		);
-		const extras = (await Promise.all(bundle.extras.map((item) => this.item(item, now)))).filter(
+		const extras = (await Promise.all(bundle.extras.map((item) => this.item(item, now, reach)))).filter(
 			(item): item is ResolvedItem => item !== null,
 		);
 		return { bundle, method, levels, extras };
@@ -151,10 +156,14 @@ export class BundleReader {
 	async item(
 		item: ProductBundle['levels'][number]['items'][number],
 		now: Date = new Date(),
+		reach: StockReach = 'website',
 	): Promise<ResolvedItem | null> {
 		const product = await this.products.findById(item.productId, 'admin');
 		if (!product) return null;
-		const rows = (await this.variants.listForProduct(product.id, 'admin')).filter((row) => row.status === 'live');
+		const rows = stockFor(
+			(await this.variants.listForProduct(product.id, 'admin')).filter((row) => row.status === 'live'),
+			reach,
+		);
 		const madeToOrder = product.madeToOrder && product.status === 'live';
 		const pinned = item.variantId ? (rows.find((row) => row.id === item.variantId) ?? null) : null;
 		const shopperChooses = !item.variantId && rows.length > 1;
@@ -289,17 +298,22 @@ export class BundleReader {
 	async freeWithPage(
 		freeWith: Product['freeWith'],
 		image: (product: Product) => Promise<ResolvedImage | null>,
+		reach: StockReach = 'website',
 	): Promise<CatalogPageFreeWith | null> {
 		if (!freeWith || freeWith.items.length === 0) return null;
 		const items = (
 			await Promise.all(
 				freeWith.items.map(async (row) => {
-					const resolved = await this.item({
-						productId: row.productId,
-						variantId: row.variantId,
-						quantity: row.quantity,
-						priceInSetINR: null,
-					});
+					const resolved = await this.item(
+						{
+							productId: row.productId,
+							variantId: row.variantId,
+							quantity: row.quantity,
+							priceInSetINR: null,
+						},
+						new Date(),
+						reach,
+					);
 					if (!resolved || !resolved.live) return null;
 					return {
 						productId: resolved.productId,

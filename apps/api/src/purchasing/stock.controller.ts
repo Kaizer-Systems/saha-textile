@@ -19,7 +19,9 @@ import {
 	StockCountStart,
 	StockDetailQuery,
 	StockHoldListQuery,
+	StockHoldsQuery,
 	StockListQuery,
+	StockPlace,
 	ValuationQuery,
 	StockListResponse,
 	StockVariantDetail,
@@ -72,6 +74,26 @@ export class StockController {
 		return this.stock.list(query, principal);
 	}
 
+	@Get('places')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions([
+		'stock.index',
+		'stock.adjust',
+		'stock.hold',
+		'stock.approve',
+		'stock_count.count',
+		'stock_count.create',
+		'setting.index',
+	])
+	@Returns(StockPlace.array())
+	@ApiOperation({
+		operationId: 'stockPlaces',
+		summary: 'The stock screens’ locations: every active one that holds stock, marked where the reader works',
+	})
+	stockPlaces(@Principal() principal: AuthenticatedPrincipal | undefined) {
+		return this.stock.placesForStock(principal);
+	}
+
 	@Get('alerts')
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({
@@ -116,9 +138,12 @@ export class StockController {
 	@Get('items/:variantId/holds')
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock.index')
-	@ApiOperation({ operationId: 'stockItemHolds', summary: 'Open holds on one item' })
-	holdsOf(@Param('variantId') variantId: string) {
-		return this.stock.holdsOf(variantId);
+	@ApiOperation({ operationId: 'stockItemHolds', summary: 'Open holds on one item, at one location when named' })
+	holdsOf(
+		@Param('variantId') variantId: string,
+		@Query(new ZodValidationPipe(StockHoldsQuery)) query: StockHoldsQuery,
+	) {
+		return this.stock.holdsOf(variantId, query.locationId ?? null);
 	}
 
 	@Post('adjustments/preview')
@@ -210,8 +235,10 @@ export class StockController {
 export class StockCountsController {
 	constructor(
 		private readonly counts: StockCountsService,
-		// V-19: the list shows counts of the reader's locations and of every location.
-		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
+		// V-19: the list shows counts of the reader's locations and of every location; §2: a count changes stock only
+		// where its starter works.
+		@Inject(PurchaseLocations)
+		private readonly places: Pick<PurchaseLocations, 'listReach' | 'place' | 'stockView'>,
 	) {}
 
 	@Get()
@@ -242,10 +269,15 @@ export class StockCountsController {
 	@RequirePermissions('stock_count.create')
 	@Returns(StockCount)
 	@ApiOperation({ operationId: 'startStockCount', summary: 'Start a count; the shop keeps selling' })
-	start(
+	async start(
 		@Body(new ZodValidationPipe(StockCountStart)) body: StockCountStart,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
+		// §2–3 (brief "Locations, refunds and money from abroad"): a count corrects stock where it is taken, so it is taken
+		// at one of the starter's locations; every location only by someone who works at every one.
+		if (body.locationId) await this.places.place(body.locationId, principal, 'locationId');
+		else if (!(await this.places.stockView(null, principal)).everywhere)
+			throw refuse('location_required', 'Pick one of your locations to count.', 'locationId');
 		return this.counts.start(body, actorOf(principal));
 	}
 

@@ -813,6 +813,8 @@ export class TransfersService implements OnModuleInit {
 							closedAt: null,
 							closedBy: null,
 							entryId: null,
+							// Held where they arrived (brief "Locations, refunds and money from abroad" §2).
+							locationId: transfer.toLocationId,
 						},
 						context,
 					);

@@ -239,10 +239,34 @@ export const StockListQuery = z.object({
 	q: z.string().trim().max(100).optional(),
 	filter: z.enum(['all', 'low', 'out', 'held', 'older_180']).default('all'),
 	categoryId: Id.optional(),
+	/**
+	 * One location's stock (brief "Locations, refunds and money from abroad" §2, approved 2026-12-07): every figure,
+	 * tile, filter and count is that location's. Left out, the company's totals (All locations).
+	 */
+	locationId: Id.optional(),
 	page: z.coerce.number().int().min(1).default(1),
 	pageSize: z.coerce.number().int().min(1).max(100).default(15),
 });
 export type StockListQuery = z.infer<typeof StockListQuery>;
+
+/**
+ * A location that holds stock, as the stock screens offer it (brief §2–3): every active one, marked when the reader
+ * works there. Quantities everywhere are open to anyone who may see stock; cost and changes only where they work.
+ */
+export const StockPlace = z.object({
+	id: Id,
+	name: z.string(),
+	shortCode: z.string(),
+	/** The reader works there: they see its cost (with `stock.cost`) and may change its stock. */
+	inReach: z.boolean(),
+	/** The default stock location (stock and cost layers placed before locations count as its). */
+	isDefault: z.boolean(),
+});
+export type StockPlace = z.infer<typeof StockPlace>;
+
+/** The holds on one item, at one location when named (§2: the Adjust window's release list). */
+export const StockHoldsQuery = z.object({ locationId: Id.optional() });
+export type StockHoldsQuery = z.infer<typeof StockHoldsQuery>;
 
 export const StockListResponse = z.object({
 	items: z.array(StockListRow),
@@ -263,6 +287,14 @@ export const StockListResponse = z.object({
 		held: z.number().int(),
 		heldWaitingForSupplier: z.number().int(),
 	}),
+	/**
+	 * Whose figures these are (brief §2–3): the location chosen (null for All locations), whether the reader works
+	 * there (else view only: quantities, no cost, no changes) and whether value at cost is shown (with `stock.cost`,
+	 * for their own locations only; on All locations only to someone who works at every one).
+	 */
+	scope: z
+		.object({ locationId: Id.nullable(), inReach: z.boolean(), seesCost: z.boolean() })
+		.default({ locationId: null, inReach: true, seesCost: false }),
 });
 export type StockListResponse = z.infer<typeof StockListResponse>;
 

@@ -10,6 +10,7 @@ import {
 	type StockHoldRepository,
 	type StockItemFacts,
 	type StockMovementPort,
+	type StockPlaceFilter,
 	type StockReadRepository,
 	type TransactionContext,
 	defaultStockLocation,
@@ -141,6 +142,37 @@ export class StockWriter {
 		return { ...draw, layers };
 	}
 
+	/** §2: how a read keeps to one location: the default location also holds what was placed before locations. */
+	async at(locationId: string): Promise<StockPlaceFilter> {
+		return { locationId, orUnplaced: locationId === (await this.home()) };
+	}
+
+	/**
+	 * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): each item's on hand, held and kept for orders
+	 * at one location; an item with no split yet is all the default location's.
+	 */
+	async splitAt(
+		facts: readonly StockItemFacts[],
+		at: StockPlaceFilter,
+	): Promise<Map<string, { onHand: number; held: number; reserved: number }>> {
+		const rows = await this.movement.locationStock(facts.map((fact) => fact.variantId));
+		const placed = new Set(rows.map((row) => row.variantId));
+		return new Map(
+			facts.map((fact) => {
+				const row = rows.find((r) => r.variantId === fact.variantId && r.locationId === at.locationId);
+				const unplaced = at.orUnplaced && !placed.has(fact.variantId);
+				return [
+					fact.variantId,
+					row
+						? { onHand: row.onHand, held: row.held, reserved: row.reserved }
+						: unplaced
+							? { onHand: fact.onHand, held: fact.held, reserved: fact.reserved }
+							: { onHand: 0, held: 0, reserved: 0 },
+				];
+			}),
+		);
+	}
+
 	/** SC1: each variant's on-hand at one location (0 where it has none there). */
 	async onHandAt(variantIds: readonly string[], locationId: string): Promise<Map<string, number>> {
 		const rows = await this.movement.locationStock(variantIds);
@@ -233,6 +265,8 @@ export class StockWriter {
 					closedAt: null,
 					closedBy: null,
 					entryId: null,
+					// §2: held where the pieces are.
+					...(here ? { locationId: here } : {}),
 				},
 				context,
 			);

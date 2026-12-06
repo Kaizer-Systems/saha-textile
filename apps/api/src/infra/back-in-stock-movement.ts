@@ -30,7 +30,8 @@ function sellable(rows: readonly ProductVariant[], variantId: string | null = nu
  * hold ending (`checkoutHoldEnded`). A product's first stock is not "back" (it has received no units before), and a
  * made-to-order product is never sold out.
  *
- * It wraps every stock move, so no route can miss it. The variants are read before the move and outside its
+ * It wraps every stock move, so no route can miss it; it sits inside the location wrapper, so it sees where each move
+ * happens and whether that location's stock shows on the website. The variants are read before the move and outside its
  * transaction, which is the product as it stood before the whole change (a count that lowers one colour and raises
  * another is judged on where it started). The date is written inside the move's transaction, so a move that rolls
  * back leaves no badge.
@@ -44,7 +45,8 @@ export class BackInStockMovement implements StockMovementPort {
 
 	async move(input: MoveInput, context?: TransactionContext) {
 		const freed = input.quantityDelta - input.heldDelta - (input.reservedDelta ?? 0);
-		if (freed <= 0 || input.source === 'opening_stock' || input.checkoutHoldEnded) {
+		// Pieces freed at a location whose stock stays off the website don't make anything buyable there (§2, decision 4).
+		if (freed <= 0 || input.offWebsite || input.source === 'opening_stock' || input.checkoutHoldEnded) {
 			return this.inner.move(input, context);
 		}
 		const product = await this.products.findById(input.productId, 'admin');
@@ -69,5 +71,9 @@ export class BackInStockMovement implements StockMovementPort {
 
 	placeUnlocatedStock(locationId: string) {
 		return this.inner.placeUnlocatedStock(locationId);
+	}
+
+	recountOffWebsite(locationIds: readonly string[]) {
+		return this.inner.recountOffWebsite(locationIds);
 	}
 }

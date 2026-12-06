@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultStockLocation } from '../src/locations/stock-location';
+import {
+	defaultStockLocation,
+	offWebsiteLocations,
+	stockShowsOnWebsite,
+	websiteFreeToSell,
+} from '../src/locations/stock-location';
 
 const loc = (
 	id: string,
@@ -33,5 +38,27 @@ describe('default stock location (accounts brief F4)', () => {
 				loc('off', { active: false, shipsOnline: true }),
 			]),
 		).toBeNull();
+	});
+});
+
+describe('stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A)', () => {
+	it('counts only active locations that hold stock and ship online orders', () => {
+		expect(stockShowsOnWebsite(loc('bar', { shipsOnline: true }))).toBe(true);
+		expect(stockShowsOnWebsite(loc('mad'))).toBe(false);
+		expect(stockShowsOnWebsite(loc('off', { shipsOnline: true, active: false }))).toBe(false);
+		expect(stockShowsOnWebsite(loc('office', { shipsOnline: true, warehouse: false }))).toBe(false);
+		expect(
+			offWebsiteLocations([
+				loc('bar', { shipsOnline: true }),
+				loc('mad'),
+				loc('off', { shipsOnline: true, active: false }),
+			]),
+		).toEqual(['mad', 'off']);
+	});
+
+	it('sells free stock less what is free at locations off the website', () => {
+		expect(websiteFreeToSell({ quantity: 10, held: 1, reserved: 2, offWebsite: 4 })).toBe(3);
+		// Nothing kept off the website, and older rows without held or kept-for-orders figures.
+		expect(websiteFreeToSell({ quantity: 10 })).toBe(10);
 	});
 });

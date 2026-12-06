@@ -198,6 +198,8 @@ const StockHoldSchema = new Schema<AggregateDoc>(
 		reason: { type: String, required: true },
 		status: { type: String, required: true },
 		since: { type: String, required: true },
+		/** Where the held pieces are (brief "Locations, refunds and money from abroad" §2); none on older holds. */
+		locationId: { type: String },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.StockHold },
 );

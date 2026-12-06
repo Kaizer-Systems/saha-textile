@@ -899,6 +899,8 @@ export class ReturnsService {
 					closedAt: null,
 					closedBy: null,
 					entryId: null,
+					// Held where the return came back (brief "Locations, refunds and money from abroad" §2).
+					locationId: note.locationId,
 				},
 				context,
 			);

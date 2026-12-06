@@ -134,6 +134,9 @@ describe('a write-off’s place and its books', () => {
 	function service(places: ReturnType<typeof purchasePlaces> | null) {
 		const writer = {
 			facts: vi.fn(async () => stockFact),
+			// §2 (part 2): the change is judged on the location's own share; here every place holds all 8.
+			at: vi.fn(async (locationId: string) => ({ locationId, orUnplaced: false })),
+			splitAt: vi.fn(async () => new Map([['var_1', { onHand: 8, held: 0, reserved: 0 }]])),
 			valueOf: vi.fn(async (_f: unknown, quantity: number, locationId: string | null) => ({
 				parts: [],
 				valueINR: quantity * 100,

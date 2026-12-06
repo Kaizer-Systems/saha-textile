@@ -33,6 +33,13 @@ export const VariantStock = z.object({
 	 * order cancelled.
 	 */
 	reserved: z.number().int().nonnegative().default(0),
+	/**
+	 * Free to sell at the locations whose stock stays off the website (brief "Locations, refunds and money from
+	 * abroad" §2, decision 4 Option A, approved 2026-12-07): every location but the active ones that hold stock and
+	 * ship online orders. The website sells quantity − held − reserved − this. Kept by every stock move and worked out
+	 * again when a location's switches change; left out, nothing is kept off the website.
+	 */
+	offWebsite: z.number().int().optional(),
 	lowStockThreshold: z.number().int().nonnegative().nullable().default(null),
 	/** Backorders for this variant (OD2): off by default; the product's switch and limit, overridable here. */
 	allowBackorder: z.boolean().default(false),

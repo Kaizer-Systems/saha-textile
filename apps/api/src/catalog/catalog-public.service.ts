@@ -41,7 +41,7 @@ import {
 
 import { LanguageStore } from '../languages/language-store';
 import { catalogLocale, localized } from './catalog-locale';
-import { pricedRow, productReadModel, skuView } from './catalog-read-model';
+import { pricedRow, productReadModel, skuView, stockFor, type StockReach } from './catalog-read-model';
 import { MongoListing } from './mongo-listing';
 import {
 	ADDON_TEMPLATE_REPOSITORY,
@@ -192,10 +192,13 @@ export class CatalogPublicService {
 		return new Map(urls);
 	}
 
-	/** The product page: one product read, one variant read, every option group the page renders. */
-	async page(slug: string, variant?: string | null): Promise<CatalogProductPage> {
+	/**
+	 * The product page: one product read, one variant read, every option group the page renders. Its stock is the
+	 * website's; an admin sale reads every location's (`reach`, brief "Locations, refunds and money from abroad" §2).
+	 */
+	async page(slug: string, variant?: string | null, reach: StockReach = 'website'): Promise<CatalogProductPage> {
 		const product = await this.requireLive(slug);
-		const rows = await this.variants.listForProduct(product.id, 'public');
+		const rows = stockFor(await this.variants.listForProduct(product.id, 'public'), reach);
 		const read = productReadModel(product, rows, variant);
 		const groups = product.optionGroups.length ? product.optionGroups : groupsFromAttributes(product);
 		const swatchIds = groups.flatMap((group) => group.terms.flatMap((term) => term.swatchAssetId ?? []));
@@ -361,8 +364,8 @@ export class CatalogPublicService {
 					})
 				: [],
 			measurements,
-			bundle: await this.bundleFor(product),
-			freeWith: await this.freeWithFor(product),
+			bundle: await this.bundleFor(product, reach),
+			freeWith: await this.freeWithFor(product, reach),
 			breadcrumb: await this.breadcrumbFor(product),
 			rating: { average: product.ratingsSummary.avg, count: product.ratingsSummary.count },
 			faq: await this.faqFor(product),
@@ -370,10 +373,13 @@ export class CatalogPublicService {
 	}
 
 	/** What a cart needs of a product: the page when it can be sold, and its name either way. */
-	async cartRead(id: string): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
+	async cartRead(
+		id: string,
+		reach: StockReach = 'website',
+	): Promise<{ slug: string; title: string; page: CatalogProductPage | null } | null> {
 		const live = await this.products.findById(id, 'public');
 		if (live && isShownOnShop(live)) {
-			const page = await this.page(live.slug);
+			const page = await this.page(live.slug, undefined, reach);
 			return { slug: page.slug, title: page.title, page };
 		}
 		const retired = await this.products.findById(id, 'admin');
@@ -421,18 +427,18 @@ export class CatalogPublicService {
 	};
 
 	/** The set block (bundle builder brief, approved 2026-11-22): levels, extras and their prices, from core's engine. */
-	private async bundleFor(product: Product) {
+	private async bundleFor(product: Product, reach: StockReach = 'website') {
 		if (!this.bundles || !this.bundleReader || product.type !== 'bundle') return null;
 		const bundle = await this.bundles.findByProductId(product.id, 'public');
 		if (!bundle) return null;
-		const resolved = await this.bundleReader.resolve(bundle);
+		const resolved = await this.bundleReader.resolve(bundle, new Date(), reach);
 		return this.bundleReader.page(resolved, product, this.cardImage);
 	}
 
 	/** Free with this product (P8), as the page shows it. */
-	private async freeWithFor(product: Product) {
+	private async freeWithFor(product: Product, reach: StockReach) {
 		if (!this.bundleReader || !product.freeWith) return null;
-		return this.bundleReader.freeWithPage(product.freeWith, this.cardImage);
+		return this.bundleReader.freeWithPage(product.freeWith, this.cardImage, reach);
 	}
 
 	/**

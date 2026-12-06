@@ -84,7 +84,9 @@ export class AdminCartService {
 	async price(input: AdminCartWrite, now = new Date()): Promise<AdminCartView> {
 		const rate = await this.rate(input.currency);
 		const { pricing } = await this.buyerZone(input.buyer);
-		const reads = await Promise.all(input.lines.map((line) => this.catalog.cartRead(line.productId)));
+		// An admin order or a counter sale may be sent or sold from any location: every location's free stock counts, not
+		// only the website's (brief "Locations, refunds and money from abroad" §2, decision 4).
+		const reads = await Promise.all(input.lines.map((line) => this.catalog.cartRead(line.productId, 'everywhere')));
 		const priced = input.lines.map((line, index) => {
 			const page = reads[index]?.page ?? null;
 			const result = page ? priceCartLine(page, line) : null;
@@ -252,7 +254,10 @@ export class AdminCartService {
 					.filter((product) => product.type === 'bundle')
 					.map(
 						async (product) =>
-							[product.id, (await this.catalog.cartRead(product.id))?.page?.bundle ?? null] as const,
+							[
+								product.id,
+								(await this.catalog.cartRead(product.id, 'everywhere'))?.page?.bundle ?? null,
+							] as const,
 					),
 			),
 		);
@@ -315,7 +320,7 @@ export class AdminCartService {
 		const { pricing } = await this.buyerZone(
 			query.businessId ? { kind: 'business', businessId: query.businessId } : null,
 		);
-		const read = await this.catalog.cartRead(productId);
+		const read = await this.catalog.cartRead(productId, 'everywhere');
 		const page = read?.page;
 		if (!read || !page) {
 			throw new NotFoundException(codedRefusal('product_missing', 'That product is not on sale', 'productId'));

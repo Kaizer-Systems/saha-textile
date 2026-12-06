@@ -22,6 +22,7 @@ import { placePurchasesAtDefaultLocation } from '../migrations/purchases-at-loca
 import { seedPremadeShippingRuleSets } from '../migrations/shipping-premade';
 import { seedTodaysHomePage } from '../migrations/todays-home-page';
 import { updateWalletRefundPolicy } from '../migrations/wallet-refund-policy';
+import { keepStoreStockOffTheWebsite } from '../migrations/website-stock';
 
 /**
  * Every data migration, in id order. The release-steps runner applies each one once per
@@ -193,5 +194,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Purchases at a location (brief "Locations, refunds and money from abroad" §1, decision 2, approved 7 Dec 2026): purchase orders, entries and returns made before it get the default stock location, where their stock is already counted, and so does the default deliver-to; an old order keeps its Deliver to text for the print',
 		half: 'expand',
 		up: () => placePurchasesAtDefaultLocation(),
+	},
+	{
+		id: '0023-website-stock-ships-online',
+		description:
+			'Stock for the website (brief "Locations, refunds and money from abroad" §2, decision 4 Option A, approved 7 Dec 2026): stock with no location yet goes to the default stock location, and each variant keeps its free stock at locations that do not ship online orders off the website; the products that change are queued for search',
+		half: 'expand',
+		up: () => keepStoreStockOffTheWebsite(),
 	},
 ];

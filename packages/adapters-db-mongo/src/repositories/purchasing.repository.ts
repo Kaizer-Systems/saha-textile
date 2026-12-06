@@ -35,6 +35,7 @@ import {
 	type StockLayerRow,
 	type StockLedgerRow,
 	type StockMovementPort,
+	type StockPlaceFilter,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierListFilter,
@@ -77,6 +78,15 @@ import { sessionFrom } from '../transaction-manager';
 /* ------------------------------------------------------------------ shared helpers */
 
 const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Rows kept at one location (brief "Locations, refunds and money from abroad" §2, 2026-12-07); for the default stock
+ * location also those placed before locations (no location on them), as transfers and the location page count them.
+ */
+const placedAt = <T = AggregateDoc>(at: StockPlaceFilter): FilterQuery<T> =>
+	(at.orUnplaced
+		? { $or: [{ locationId: at.locationId }, { locationId: null }, { locationId: { $exists: false } }] }
+		: { locationId: at.locationId }) as FilterQuery<T>;
 
 /** `{ id, …rest }` → `{ _id, …rest }`. */
 function toDoc<T extends { id: string }>(value: T): AggregateDoc {
@@ -646,8 +656,9 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		variantIds?: readonly string[];
 		page: number;
 		pageSize: number;
+		at?: StockPlaceFilter;
 	}) {
-		const base: FilterQuery<AggregateDoc> = { status: 'open' };
+		const base: FilterQuery<AggregateDoc> = { status: 'open', ...(filter.at ? placedAt(filter.at) : {}) };
 		if (filter.variantIds) base.variantId = { $in: [...filter.variantIds] };
 		const query = { ...base, ...(filter.reason ? { reason: filter.reason } : {}) };
 		const { skip, limit } = page(filter);
@@ -664,8 +675,8 @@ export class MongoStockHoldRepository implements StockHoldRepository {
 		return { items: docs.map((doc) => fromDoc<StockHoldRecord>(doc) as StockHoldRecord), total, counts };
 	}
 
-	async openForVariant(variantId: string): Promise<StockHoldRecord[]> {
-		const docs = await StockHoldModel.find({ variantId, status: 'open' })
+	async openForVariant(variantId: string, at?: StockPlaceFilter): Promise<StockHoldRecord[]> {
+		const docs = await StockHoldModel.find({ variantId, status: 'open', ...(at ? placedAt(at) : {}) })
 			.sort({ since: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
@@ -934,6 +945,8 @@ export class MongoStockMovement implements StockMovementPort {
 						],
 					}
 				: {};
+		// §2, decision 4: free pieces moving at a location whose stock stays off the website move its share with them.
+		const freed = input.quantityDelta - input.heldDelta - reservedDelta;
 		const updated = await ProductVariantModel.findOneAndUpdate(
 			{ _id: input.variantId, ...guard },
 			{
@@ -941,6 +954,7 @@ export class MongoStockMovement implements StockMovementPort {
 					'stock.quantity': input.quantityDelta,
 					'stock.held': input.heldDelta,
 					...(reservedDelta ? { 'stock.reserved': reservedDelta } : {}),
+					...(input.offWebsite && freed ? { 'stock.offWebsite': freed } : {}),
 				},
 			},
 			{ returnDocument: 'after', session },
@@ -1003,6 +1017,51 @@ export class MongoStockMovement implements StockMovementPort {
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => LocationStock.parse(doc));
+	}
+
+	async recountOffWebsite(locationIds: readonly string[]): Promise<{ variants: number; productIds: string[] }> {
+		const kept = locationIds.length
+			? await LocationStockModel.aggregate<{ _id: string; productId: string; free: number }>([
+					{ $match: { locationId: { $in: [...locationIds] } } },
+					{
+						$group: {
+							_id: '$variantId',
+							productId: { $first: '$productId' },
+							free: {
+								$sum: {
+									$subtract: [
+										{ $ifNull: ['$onHand', 0] },
+										{ $add: [{ $ifNull: ['$held', 0] }, { $ifNull: ['$reserved', 0] }] },
+									],
+								},
+							},
+						},
+					},
+				]).exec()
+			: [];
+		const want = new Map(kept.map((row) => [row._id, row]));
+		const now = await ProductVariantModel.find(
+			{ $or: [{ _id: { $in: [...want.keys()] } }, { 'stock.offWebsite': { $exists: true, $ne: 0 } }] },
+			{ productId: 1, 'stock.offWebsite': 1 },
+		)
+			.lean<{ _id: string; productId: string; stock?: { offWebsite?: number } }[]>()
+			.exec();
+		const changed = now.filter(
+			(variant) => (variant.stock?.offWebsite ?? 0) !== (want.get(variant._id)?.free ?? 0),
+		);
+		if (changed.length)
+			await ProductVariantModel.bulkWrite(
+				changed.map((variant) => ({
+					updateOne: {
+						filter: { _id: variant._id },
+						update: { $set: { 'stock.offWebsite': want.get(variant._id)?.free ?? 0 } },
+					},
+				})),
+			);
+		return {
+			variants: changed.length,
+			productIds: [...new Set(changed.map((variant) => String(variant.productId)))],
+		};
 	}
 
 	async placeUnlocatedStock(locationId: string): Promise<{ variants: number; ledgerRows: number; layers: number }> {
@@ -1129,6 +1188,35 @@ const stockFields: PipelineStage = {
 		},
 	},
 };
+
+/**
+ * §2 (brief "Locations, refunds and money from abroad", 2026-12-07): a variant's stock as one location holds it. Its
+ * row there (`locationStock`, kept by every move) stands in for the variant's own totals.
+ */
+const atLocation = (at: StockPlaceFilter): PipelineStage[] => [
+	{ $addFields: { placeKey: { $concat: ['$_id', `:${at.locationId}`] } } },
+	{
+		$lookup: {
+			from: LocationStockModel.collection.collectionName,
+			localField: 'placeKey',
+			foreignField: '_id',
+			as: 'here',
+		},
+	},
+	{
+		$set: {
+			'stock.quantity': { $ifNull: [{ $first: '$here.onHand' }, 0] },
+			'stock.held': { $ifNull: [{ $first: '$here.held' }, 0] },
+			'stock.reserved': { $ifNull: [{ $first: '$here.reserved' }, 0] },
+		},
+	},
+	{ $project: { here: 0, placeKey: 0 } },
+];
+
+/** §2: the variants with stock kept at a location (a row there, even at nought: once held there, listed there). */
+async function variantsAt(at: StockPlaceFilter): Promise<string[]> {
+	return (await LocationStockModel.distinct('variantId', { locationId: at.locationId }).exec()).map(String);
+}
 
 export class MongoStockReadRepository implements StockReadRepository {
 	private async labels(
@@ -1301,7 +1389,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 	}
 
 	async list(filter: Parameters<StockReadRepository['list']>[0]) {
-		const match: FilterQuery<AggregateDoc> = {};
+		const match: FilterQuery<AggregateDoc> = filter.at ? { _id: { $in: await variantsAt(filter.at) } } : {};
 		if (filter.q) {
 			const pattern = new RegExp(escapeRegex(filter.q), 'i');
 			const products = await ProductModel.find({ 'title.en': pattern }, { _id: 1 })
@@ -1317,9 +1405,11 @@ export class MongoStockReadRepository implements StockReadRepository {
 		const older = await InventoryCostLayerModel.distinct('variantId', {
 			quantityRemaining: { $gt: 0 },
 			receivedAt: { $lt: new Date(filter.olderThan) },
+			...(filter.at ? placedAt<InventoryCostLayerDoc>(filter.at) : {}),
 		}).exec();
 		const scope: PipelineStage[] = [
 			{ $match: match },
+			...(filter.at ? atLocation(filter.at) : []),
 			...productLookup,
 			{
 				$match: {
@@ -1376,7 +1466,8 @@ export class MongoStockReadRepository implements StockReadRepository {
 		};
 	}
 
-	async totals() {
+	async totals(at?: StockPlaceFilter) {
+		const here: PipelineStage[] = at ? [{ $match: { _id: { $in: await variantsAt(at) } } }, ...atLocation(at)] : [];
 		const [row] = await ProductVariantModel.aggregate<{
 			pieces: number;
 			metres: number;
@@ -1384,6 +1475,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			out: number;
 			held: number;
 		}>([
+			...here,
 			...productLookup,
 			{ $match: { 'p.type': { $ne: 'bundle' }, 'stock.tracked': { $ne: false } } },
 			stockFields,
@@ -1480,12 +1572,17 @@ export class MongoStockReadRepository implements StockReadRepository {
 		return { items, total };
 	}
 
-	async soldSince(variantIds: readonly string[] | null, since: string): Promise<Map<string, number>> {
+	async soldSince(
+		variantIds: readonly string[] | null,
+		since: string,
+		locationId: string | null = null,
+	): Promise<Map<string, number>> {
 		const match: FilterQuery<AggregateDoc> = {
 			source: { $in: ['order_placed', 'order_cancelled'] },
 			createdAt: { $gte: new Date(since) },
 		};
 		if (variantIds) match.variantId = { $in: [...variantIds] };
+		if (locationId) match.locationId = locationId;
 		const rows = await InventoryLedgerModel.aggregate<{ _id: string; units: number }>([
 			{ $match: match },
 			{ $group: { _id: '$variantId', units: { $sum: { $multiply: ['$quantityDelta', -1] } } } },

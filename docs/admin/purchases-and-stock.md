@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-06'
+last_verified: '2026-12-07'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -16,6 +16,8 @@ source_of_truth:
     - packages/core-domain/src/catalog/cart-line.ts
     - packages/adapters-db-mongo/src/repositories/purchasing.repository.ts
     - apps/api/src/purchasing
+    - apps/api/src/locations/location-reach.guard.ts
+    - packages/adapters-db-mongo/src/migrations/purchases-at-location.ts
     - apps/api/src/infra/back-in-stock-movement.ts
     - apps/api/src/catalog/catalog.service.ts
     - apps/api/src/catalog/taxonomy.service.ts
@@ -67,19 +69,42 @@ Internal numbers come from `numberCounters`, one counter per series and financia
 
 `GET` and `POST /admin/settings/inventory`. The page holds:
 
-| Setting                | Who may change it | Notes                                                                                                        |
-| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| Who may do each step   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it |
-| Second person per step | Super admin only  | Check, post and payment can each need a person other than the one before                                     |
-| Books closed up to     | Super admin only  | Nothing may be dated on or before it; moving it earlier asks first. Opening stock posts on its own day       |
-| Price-change warning   | `setting.edit`    | % above the last bill                                                                                        |
-| Margin floor           | `setting.edit`    | % after GST; lines under it warn                                                                             |
-| Held stock reminder    | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                     |
-| Unpaid bill alert      | `setting.edit`    | Days after the bill date                                                                                     |
-| Default payment terms  | `setting.edit`    | For a new supplier                                                                                           |
-| Default delivery place | `setting.edit`    | Fills Deliver to on a new purchase order                                                                     |
+| Setting                | Who may change it | Notes                                                                                                                                            |
+| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Who may do each step   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it                                     |
+| Second person per step | Super admin only  | Check, post and payment can each need a person other than the one before                                                                         |
+| Books closed up to     | Super admin only  | Nothing may be dated on or before it; moving it earlier asks first. Opening stock posts on its own day                                           |
+| Price-change warning   | `setting.edit`    | % above the last bill                                                                                                                            |
+| Margin floor           | `setting.edit`    | % after GST; lines under it warn                                                                                                                 |
+| Held stock reminder    | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                                                         |
+| Unpaid bill alert      | `setting.edit`    | Days after the bill date                                                                                                                         |
+| Default payment terms  | `setting.edit`    | For a new supplier                                                                                                                               |
+| Default delivery place | `setting.edit`    | The location a new purchase order delivers to, and where reorder-list orders go (`defaultDeliverToLocationId`; none: the default stock location) |
 
 "Super admin" is the `admin` operator tier. A change to the step rules or the books-closed date from anyone else is refused (403) and written to the audit log. A step role must hold the step's permission. A step whose role was deleted is closed until the super admin chooses again, so a deleted role never opens a step to everyone.
+
+## Purchases at a location
+
+Every purchase names one of the business's locations: a purchase order's **Deliver to** (`deliverToLocationId`), a purchase entry's **Received at** (`locationId`) and a purchase return's **Sent from** (`locationId`). The choices are the reader's active locations that hold stock, from `GET /admin/purchases/places` (any purchase permission or `setting.index`; no stock value). With one location, the choice is filled in and fixed.
+
+| Document        | Where it starts                                                                                                  | What follows from it                                                                                                                  |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Purchase order  | Settings' default delivery place, else the location picked in the header, else the reader's first                | The printed Deliver to: the location's name over its address (`deliverTo`). An order saved before keeps its typed text for the print. |
+| Purchase entry  | The order's Deliver to (`receive-draft` fills `locationId`), else the header's location, else the reader's first | On posting, the stock moves, the FIFO cost layers and the journal lines go there. Can change until the entry is posted.               |
+| Purchase return | The entry's Received at                                                                                          | Only pieces of the entry's own cost layer at that location can go back; sending takes them out there and books the debit note there.  |
+
+- **Tax.** A bill's GST follows the GSTIN that receives the goods: the Received at location's own GST registration when it has one (a store in Tripura gets IGST from a West Bengal supplier), else the company's (the supplier's own tax type). Composition is read on the same GSTIN.
+- **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_reach`); an entry with no Received at and no order to take it from is refused `location_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and the entry's own layer at that location, and names pieces that are at another location in its cap reason.
+- **Reorder list.** Orders made from the reorder list deliver to the default delivery place, else the default stock location.
+- **Old records.** Release migration `0022-purchases-at-a-location` gives orders, entries and returns made before the default stock location, where their stock was already counted, and sets the default delivery place to it when none is set.
+- **Supplier payments** still post at the default stock location.
+
+## Who sees which purchase, count and adjustment
+
+A user sees and acts on the documents of the locations in their reach (`LocationsService.scope`: the super admin and anyone who may see all reach every location; others where they work). Records with no location (a count of every location, an adjustment made before locations) stay visible to everyone.
+
+- **Lists.** Purchase orders (by `deliverToLocationId`), entries and their tiles, returns, stock counts and the Approvals queue keep the reader's locations (`DocumentListFilter.reach`).
+- **Records.** The global `LocationReachGuard` answers a record at another location exactly as a missing one (404 with the route's own "… not found"): `admin/purchase-orders/:id`, `admin/purchases/entries/:id` (receipt print included), `admin/purchase-returns/:id` (debit note and challan prints included), `admin/purchase-returns/for-entry/:entryId`, `admin/stock-counts/:id`, `admin/stock/adjustments/:id` and `admin/stock/approvals/:id`, with every route under them.
 
 ## Settings › Shop details
 
@@ -104,6 +129,7 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 
 - **What happens to removed pieces.** "Written off: input tax credit reversed" (the default) or "Kept, held as damaged". Kept pieces become a hold with the reason Damaged, which never waits and posts nothing. Pieces already held are always written off.
 - **The note before saving.** The popup's preview shows the `SA/…` number the adjustment would take and, once the books are set up, its journal voucher number and the input tax it reverses. Nothing is taken until it applies (`DocumentNumbersService.preview`).
+- **Where it happens.** An adjustment happens at a location (`StockAdjustmentWrite.locationId`): the one named, else the location picked in the header, else the person's first location that holds stock, else the default stock location. A write-off draws the oldest cost layers at that location only (layers placed before locations count as the default stock location's); found pieces come in there; the journal voucher is booked there; a reversal goes back there. A count's corrections do the same at the count's location (every location: the default stock location).
 - **When it applies.** In one transaction: the `SA/…` number is taken first (the stock ledger row and an added cost layer carry it), the stock moves, and one journal voucher posts: stock loss against stock in hand at cost for a write-off (the reverse for an addition), plus the input tax taken back for damage, loss, free samples, recounts and other write-offs (s.17(5)(h)). The tax is the cost at the oldest layers times the item's GST rate for its HSN; an HSN with no rate reverses nothing. Before the books are set up the number is still taken and nothing posts. The adjustment keeps its number, outcome, input tax reversed, journal voucher and what it changed (on hand before and after, and the cost layers drawn or made with their source documents).
 - **Its page.** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
 - **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).

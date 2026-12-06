@@ -118,7 +118,10 @@ test('lets this Mac take the address only when it holds the data and the server 
 test('writes only the Access settings that have a value, and refuses a line break', () => {
 	const text = tunnelEnvText(VALUES);
 	assert.match(text, /^CONSOLE_ACCESS_TEAM=example-team$/m);
-	assert.doesNotMatch(text, /AGENT_AUD|TUNNEL_TOKEN|ORIGIN/);
+	assert.doesNotMatch(text, /AGENT_AUD|TUNNEL_TOKEN|CONSOLE_ORIGIN/);
+	// The public address the tunnel carries goes with them (not a secret): the console then knows it.
+	assert.match(text, new RegExp(`^CONSOLE_PUBLIC_URL=${ORIGIN}$`, 'm'));
+	assert.doesNotMatch(tunnelEnvText(new Map([['CONSOLE_ORIGIN', 'http://localhost:4400']])), /PUBLIC_URL/);
 	assert.throws(() => tunnelEnvText(new Map([['CONSOLE_ACCESS_AUD', 'a\nb']])), TunnelError);
 	assert.equal(tunnelEnvText(new Map()).split('\n').length, 2);
 });

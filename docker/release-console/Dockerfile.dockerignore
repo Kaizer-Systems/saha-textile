@@ -14,6 +14,14 @@
 !apps/release-console-api/
 !packages/release-console-contracts/
 
+# Run › Layout's planner: the deploy's layout code and the name list it reads (copied to /app/layout-code).
+!scripts/release-console/layout-screen.mjs
+!scripts/deploy/layout/
+!scripts/server/servers.mjs
+!scripts/secrets/inventory.mjs
+!docker/infisical/variable-names.json
+!docker/production/required-secrets.txt
+
 # Never sent, even inside the console's packages: installed modules, build output,
 # caches, local data and anything that holds keys.
 **/node_modules

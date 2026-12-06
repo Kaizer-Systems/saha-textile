@@ -82,7 +82,81 @@ export class InfisicalIdentity {
 	 * missing, and changing the secret when it is already there.
 	 */
 	async writeServerSecret(server: string, name: string, value: string): Promise<{ folder: string }> {
-		const c = this.config();
+		return this.writeIn(this.config(), server, name, value);
+	}
+
+	/**
+	 * Run › Layout on the console's server: one of a layout server's names (SSH_HOST, SSH_KNOWN_HOSTS, PRIVATE_IP,
+	 * DEPLOY_SSH_KEY) in its environment's own project at /servers/<server>, which the deploy reads (brief A8).
+	 */
+	async writeLayoutName(
+		projectId: string,
+		environment: string,
+		server: string,
+		name: string,
+		value: string,
+	): Promise<{ folder: string }> {
+		return this.writeIn({ ...this.config(), projectId, environment }, server, name, value);
+	}
+
+	/**
+	 * Run › Layout on the console's server: an environment's /servers folders in its own project, each with the names
+	 * it holds (never a value), as the Mac helper's name reader answers them; a folder Infisical refuses is an error.
+	 */
+	async serverFolders(
+		projectId: string,
+		environment: string,
+	): Promise<{
+		folders: { folder: string; rows: { name: string; state: 'set' }[] }[];
+		errors: { folder: string }[];
+	}> {
+		const c = { ...this.config(), projectId, environment };
+		let names: string[];
+		try {
+			const { folders } = await this.call(
+				c,
+				'list the servers’ folders',
+				'GET',
+				`/api/v2/folders?${new URLSearchParams({ projectId, environment, path: '/servers' }).toString()}`,
+				undefined,
+				foldersSchema,
+			);
+			names = folders.map((f) => f.name).filter((n) => serverNameSchema.safeParse(n).success);
+		} catch {
+			return { folders: [], errors: [{ folder: 'servers' }] };
+		}
+		const folders = [];
+		for (const name of names) {
+			const { secrets } = await this.call(
+				c,
+				`look in /servers/${name}`,
+				'GET',
+				`/api/v4/secrets?${new URLSearchParams({
+					projectId,
+					environment,
+					secretPath: `/servers/${name}`,
+					viewSecretValue: 'false',
+					expandSecretReferences: 'false',
+					includeImports: 'false',
+					recursive: 'false',
+				}).toString()}`,
+				undefined,
+				namesSchema,
+			);
+			folders.push({
+				folder: `servers/${name}`,
+				rows: secrets.map((s) => ({ name: s.secretKey, state: 'set' as const })),
+			});
+		}
+		return { folders, errors: [] };
+	}
+
+	private async writeIn(
+		c: InfisicalSettings,
+		server: string,
+		name: string,
+		value: string,
+	): Promise<{ folder: string }> {
 		if (!serverNameSchema.safeParse(server).success)
 			throw new InfisicalError('A server name is lower-case letters, digits and dashes.', 400);
 		if (!envNameSchema.safeParse(name).success)

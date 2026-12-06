@@ -12,13 +12,15 @@ import { CostsScreen } from './costs-screen';
 import { CoverageScreen } from './coverage-screen';
 import { DbMonitorScreen } from './db-monitor';
 import { DepsScreen } from './deps-screen';
-import { DoCreateScreen } from './do-create';
+import { CREATE_TABS, DoCreateScreen } from './do-create';
 import { DoJobsScreen } from './do-jobs';
 import { DomainsScreen } from './domains-screen';
 import { FleetAlerts } from './fleet-alerts';
 import { FleetLogs } from './fleet-logs';
 import { FleetMap } from './fleet-map';
 import { FleetScreen } from './fleet-screen';
+import { PhoneTop } from './layout-phone-top';
+import { LayoutScreen } from './layout-screen';
 import { DeployScreen, HealthScreen, InfraScreen, ServerScreen } from './local-screens';
 import { JobsScreen, MessagesScreen } from './ops-screens';
 import { OverviewScreen } from './overview-screen';
@@ -35,7 +37,7 @@ import { TracesScreen } from './traces-screen';
 import { CfDomainsScreen, DnsScreen, DoAccountScreen, DropletsScreen, PipelinesScreen } from './vendor-screens';
 import { ConsoleContext } from '../data/console-context';
 import { ConsoleState } from '../data/console-state';
-import { type KitBlock, KitBlocks } from '../kit/blocks';
+import { type KitBlock, KitBlocks, type KitButton } from '../kit/blocks';
 import { drawsOwnTop, usesEnvironment } from '../kit/env';
 import { KitIconDirective } from '../kit/ic';
 import { type KitChoice, PageAction } from '../kit/page-action';
@@ -54,6 +56,7 @@ const SCREEN_LATER = /^later-/;
 export const LIVE_TABS: Record<string, string | string[] | null> = {
 	overview: null,
 	services: null,
+	layout: null,
 	deploy: 'local',
 	fleet: null,
 	livemap: null,
@@ -72,13 +75,6 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	droplets: [
 		'list',
 		'region',
-		'image',
-		'size',
-		'v5',
-		'storage',
-		'auth',
-		'network',
-		'finalize',
 		'confirm',
 		'creating',
 		'done',
@@ -101,6 +97,15 @@ export const LIVE_TABS: Record<string, string | string[] | null> = {
 	queues: 'list',
 	messages: 'delivery',
 };
+
+/**
+ * A title-row button: a screen's action, with the kit's icon in front where its frame draws one, and marked
+ * `title` when the frame draws it by the title beside others (Run › Layout's Plan only and Save layout).
+ */
+export interface TitleButton extends KitButton {
+	icon?: string;
+	title?: boolean;
+}
 
 /** One repository screen: its place in that repository's menu, its tabs and its body. */
 /** The verbs whose buttons the approved frames repeat by the title (the generator's rule). */
@@ -125,6 +130,7 @@ const TITLE_VERB =
 		ChangesScreen,
 		OverviewScreen,
 		ServicesScreen,
+		LayoutScreen,
 		PlannedScreen,
 		ProductScreen,
 		Loading,
@@ -153,7 +159,7 @@ const TITLE_VERB =
 		CoverageScreen,
 	],
 	changeDetection: ChangeDetectionStrategy.OnPush,
-	providers: [PageAction],
+	providers: [PageAction, PhoneTop],
 	host: { style: 'display: contents', '(document:keydown.escape)': 'closeLists()' },
 	template: `
 		@let s = info();
@@ -166,7 +172,7 @@ const TITLE_VERB =
 			>
 				{{ title() }}
 			</h1>
-			@if (envDependent()) {
+			@if (envDependent() && !phoneTop.bare()) {
 				<div
 					class="pseg"
 					role="tablist"
@@ -186,7 +192,7 @@ const TITLE_VERB =
 					}
 				</div>
 			}
-			@if (tabs().length > 1 && !envTabs()) {
+			@if (tabs().length > 1 && !envTabs() && !phoneTop.bare()) {
 				<div
 					class="row"
 					style="gap: 6px; overflow: hidden; white-space: nowrap"
@@ -322,6 +328,12 @@ const TITLE_VERB =
 						[disabled]="a.disabled"
 						(click)="a.run()"
 					>
+						@if (a.icon) {
+							<i
+								class="ic s"
+								[rcIc]="a.icon"
+							></i>
+						}
 						{{ a.t }}
 					</button>
 				}
@@ -421,6 +433,10 @@ const TITLE_VERB =
 					}
 					@case ('services') {
 						<rc-services-screen />
+					}
+					@case ('layout') {
+						<!-- Run › Layout and Move… (layouts brief, approved 7 Dec 2026). -->
+						<rc-layout-screen [tab]="tabKey()" />
 					}
 					@case ('pulls') {
 						<rc-pulls-screen />
@@ -578,6 +594,7 @@ export class ScreenPage {
 	protected readonly consoleState = inject(ConsoleState);
 	protected readonly vp = inject(Viewport);
 	protected readonly pageAction = inject(PageAction);
+	protected readonly phoneTop = inject(PhoneTop);
 	/** Live plan answer: a plan lock's badge shows until the feature is on (null while unknown). */
 	private readonly features = injectPlanFeatures(
 		() => this.ctx.projectId(),
@@ -710,7 +727,13 @@ export class ScreenPage {
 			null,
 	);
 	/** A Fleet page on this computer's environment: it draws its own title row (D2 `.xtop`, D3 `.xlt`). */
-	protected readonly ownTop = computed(() => !!this.info() && drawsOwnTop(this.screen()));
+	protected readonly ownTop = computed(
+		() =>
+			!!this.info() &&
+			(drawsOwnTop(this.screen()) ||
+				// The phone's Create droplet draws its own title and step chips (DO plans brief, phone frames).
+				(this.vp.phone() && this.screen() === 'droplets' && CREATE_TABS.includes(this.tabKey()))),
+	);
 	/** The open Live deploy tab is an environment that runs on a server. */
 	protected readonly deployOnServer = computed(
 		() => (this.ctx.repo()?.environments.find((e) => e.name === this.tabKey())?.cloudId ?? null) !== null,
@@ -741,8 +764,12 @@ export class ScreenPage {
 	 * The one button the title row repeats, as the approved frames were drawn: the screen's first main
 	 * button, or the first that starts something (create, add, start, run, open …).
 	 */
-	protected readonly titleActions = computed(() => {
-		const a = this.pageAction.actions().find((x) => x.primary || TITLE_VERB.test(x.t));
+	protected readonly titleActions = computed((): TitleButton[] => {
+		const all: TitleButton[] = this.pageAction.actions();
+		// A screen whose approved frame draws several title buttons marks them (Run › Layout: Plan only, Save).
+		const marked = all.filter((x) => x.title);
+		if (marked.length) return marked;
+		const a = all.find((x) => x.primary || TITLE_VERB.test(x.t));
 		return a ? [a] : [];
 	});
 	/** The item choice's palette is open. */

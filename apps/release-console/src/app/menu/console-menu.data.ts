@@ -55,6 +55,11 @@ export const CONSOLE_MENU: ConsoleMenu = {
 					label: 'Servers',
 					items: ['fleet', 'livemap', 'agents', 'services', 'processes', 'infra', 'server', 'terminal'],
 				},
+				// Run › Layout (layouts brief, approved 7 Dec 2026): which server runs which parts, and Move….
+				{
+					label: 'Layout',
+					items: ['layout'],
+				},
 				{
 					label: 'Logs and traffic',
 					items: ['tail', 'network', 'cdn'],
@@ -182,6 +187,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 		pulls: ['pr', 'pull request', 'merge'],
 		terminal: ['ssh', 'shell', 'iterm', 'command'],
 		services: ['docker', 'container', 'restart'],
+		layout: ['layouts', 'parts', 'move a part', 'firewall', 'links between servers', 'servers'],
 		infra: ['cpu', 'droplet', 'containers'],
 		server: ['reboot', 'patches', 'metrics'],
 		issues: ['errors', 'exceptions', 'sentry'],
@@ -751,6 +757,25 @@ export const CONSOLE_MENU: ConsoleMenu = {
 				terminal: 'A terminal docked under the list, already connected to the server, inside the console',
 			},
 		},
+		layout: {
+			label: 'Layout',
+			states: {
+				servers: 'Servers',
+				plan: 'Plan',
+				firewall: 'Firewall',
+			},
+			off: false,
+			tip: null,
+			part: null,
+			offStates: null,
+			partStates: null,
+			captions: {
+				servers:
+					'Each server and its parts: drag a part onto another server; the database, Redis and search move with Move…',
+				plan: 'What this release changes, the guideline checks with their reasons, and the links between servers',
+				firewall: "Each server's Cloud Firewall, made from the layout",
+			},
+		},
 		processes: {
 			label: 'Processes',
 			states: {
@@ -1055,14 +1080,7 @@ export const CONSOLE_MENU: ConsoleMenu = {
 			label: 'Droplets',
 			states: {
 				list: 'Droplets',
-				region: '1 · Region',
-				image: '2 · Image',
-				size: '3 · Size',
-				v5: '3 · Size (sliders)',
-				storage: '4 · Storage',
-				auth: '5 · Sign-in',
-				network: '6 · Network',
-				finalize: '7 · Confirm',
+				region: 'Create droplet',
 				confirm: 'PIN',
 				creating: 'Creating',
 				done: 'Ready',
@@ -1091,20 +1109,10 @@ export const CONSOLE_MENU: ConsoleMenu = {
 				webconsole:
 					'Please go to the DigitalOcean portal to access this. DigitalOcean’s browser shell; the console’s own Terminal does this through Cloudflare Access.',
 			},
-			partStates: {
-				size: 'Partly here: every size and price. GPU sizes need DigitalOcean to enable GPU access for the account first.',
-			},
+			partStates: null,
 			captions: {
 				list: 'Every droplet on the account, read from DigitalOcean, with cost and what runs on it',
-				region: 'Step 1: region and private network (VPC), all datacenters from the live list',
-				image: 'Step 2: image tabs (OS, Solutions, Agents, Custom images, Snapshots, Backups) and the version list open',
-				size: 'Step 3: shared or dedicated CPU, Regular, Premium AMD or Premium Intel, every size with its price',
-				v5: 'Step 3, the newer configuration: vCPU, memory and boot disk sliders where the datacenter offers them',
-				storage:
-					'Step 4: extra block storage volume (size, format, mount) and DigitalOcean backups (weekly, daily, usage-based, window)',
-				auth: 'Step 5: SSH key or password, with what the first-boot file does about each',
-				network: 'Step 6: public IPv4, IPv6, private-only, metrics agent, console agent, first-boot script',
-				finalize: 'Step 7: how many, names, tags, project, and the cost',
+				region: "DigitalOcean's Create Droplet page in its own order (region, image, plan, storage, sign-in, network, name) with the Summary in view, every plan and price read live",
 				confirm: 'Creating a production droplet needs the environment name typed and your PIN',
 				creating: 'Creating: each call to DigitalOcean and Cloudflare as it happens',
 				done: 'Ready: linked to the console, ready for its first deploy',

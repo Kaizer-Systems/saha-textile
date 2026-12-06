@@ -7,13 +7,18 @@ import { VendorError, arr, getJson, num, rec, sendJson, str } from './http.js';
 
 const API = 'https://api.digitalocean.com/v2';
 
-async function call(method: 'POST' | 'DELETE' | 'GET', path: string, key: string, body?: unknown): Promise<unknown> {
+async function call(
+	method: 'POST' | 'PUT' | 'DELETE' | 'GET',
+	path: string,
+	key: string,
+	body?: unknown,
+): Promise<unknown> {
 	const a =
 		method === 'GET'
 			? await getJson(`${API}${path}`, key)
 			: method === 'DELETE'
 				? await remove(`${API}${path}`, key)
-				: await sendJson('POST', `${API}${path}`, key, body);
+				: await sendJson(method, `${API}${path}`, key, body);
 	if (a.status === 401) throw new VendorError('DigitalOcean refused the key (401).', 401);
 	if (a.status === 403)
 		throw new VendorError('The DigitalOcean key may not do this (403): it needs write scope.', 403);
@@ -32,6 +37,16 @@ async function remove(url: string, key: string) {
 	});
 	const body: unknown = await res.json().catch(() => null);
 	return { status: res.status, headers: res.headers, body };
+}
+
+/** A Cloud Firewall as DigitalOcean lists it. */
+export interface DoFirewall {
+	id: string;
+	name: string;
+	inbound_rules: Record<string, unknown>[];
+	outbound_rules: Record<string, unknown>[];
+	droplet_ids: number[];
+	tags: string[];
 }
 
 export interface DropletState {
@@ -116,6 +131,32 @@ export const doWrites = {
 	async deleteFirewall(key: string, id: string): Promise<void> {
 		await call('DELETE', `/firewalls/${id}`, key);
 	},
+	/** Every Cloud Firewall with its rules and what it covers (Run › Layout reads them before it changes one). */
+	async firewalls(key: string): Promise<DoFirewall[]> {
+		return arr(rec(await call('GET', '/firewalls?per_page=200', key))['firewalls'])
+			.map(rec)
+			.map((f) => ({
+				id: str(f['id']),
+				name: str(f['name']),
+				inbound_rules: arr(f['inbound_rules']).map(rec),
+				outbound_rules: arr(f['outbound_rules']).map(rec),
+				droplet_ids: arr(f['droplet_ids']).map(num),
+				tags: arr(f['tags']).map((t) => str(t)),
+			}));
+	},
+	/** Replaces a firewall's rules and what it covers (DigitalOcean's PUT takes the whole firewall). */
+	async updateFirewall(key: string, id: string, body: Record<string, unknown>): Promise<void> {
+		await call('PUT', `/firewalls/${id}`, key, body);
+	},
+	/** Gives a droplet a tag, making the tag first when it is new (both are no-ops when already so). */
+	async tagDroplet(key: string, tag: string, dropletId: number): Promise<void> {
+		await call('POST', '/tags', key, { name: tag }).catch((err: unknown) => {
+			if (!(err instanceof VendorError && err.status === 422)) throw err;
+		});
+		await call('POST', `/tags/${encodeURIComponent(tag)}/resources`, key, {
+			resources: [{ resource_id: String(dropletId), resource_type: 'droplet' }],
+		});
+	},
 	/** A firewall's inbound sources for port 443, by its name, or `null` when there is none. */
 	async firewall443(key: string, name: string): Promise<string[] | null> {
 		const fw = arr(rec(await call('GET', '/firewalls?per_page=200', key))['firewalls'])
@@ -154,6 +195,22 @@ export const doWrites = {
 	},
 	async deleteDroplet(key: string, id: number): Promise<void> {
 		await call('DELETE', `/droplets/${id}`, key);
+	},
+	/** Volumes with this name, in any region (the console's own server attaches its volume by name). */
+	async volumesNamed(key: string, name: string): Promise<{ id: string; region: string; dropletIds: number[] }[]> {
+		return arr(rec(await call('GET', `/volumes?name=${encodeURIComponent(name)}&per_page=200`, key))['volumes'])
+			.map(rec)
+			.map((v) => ({
+				id: str(v['id']),
+				region: str(rec(v['region'])['slug']),
+				dropletIds: arr(v['droplet_ids']).map(num),
+			}));
+	},
+	/** Droplets with this exact name (a second console server is never made). */
+	async dropletsNamed(key: string, name: string): Promise<number[]> {
+		return arr(rec(await call('GET', `/droplets?name=${encodeURIComponent(name)}&per_page=200`, key))['droplets'])
+			.map(rec)
+			.map((d) => num(d['id']));
 	},
 };
 

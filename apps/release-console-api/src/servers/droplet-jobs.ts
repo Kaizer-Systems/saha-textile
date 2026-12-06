@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { resolveNs } from 'node:dns/promises';
 import { Socket } from 'node:net';
 
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
 	CLOSED_PORTS,
 	CREATE_STEPS,
@@ -13,6 +13,8 @@ import {
 	FINISH_STEPS,
 	RENEW_STEPS,
 	SERVER_TARGETS,
+	TOOLS_ENVIRONMENT,
+	TOOLS_VOLUME,
 	type LeftItem,
 	type DoCatalog,
 	type DropletDraft,
@@ -27,8 +29,12 @@ import {
 	secretsSourceOf,
 	serverTargetOf,
 	sshHostOf,
+	layoutSshHostOf,
 } from '@saha-textile/release-console-contracts';
 
+import { type LayoutDeps, layoutDepsOf, type LayoutTarget } from './layout-server.js';
+import { LayoutPlanner } from '../layouts/layout-planner.js';
+import { LayoutsService } from '../layouts/layouts.service.js';
 import { ProjectsService } from '../projects/projects.service.js';
 import { RunnerClient } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
@@ -36,6 +42,53 @@ import { cfWrites, zoneFor } from '../vendors/cf-writes.js';
 import { digitalOceanAdapter } from '../vendors/digitalocean.adapter.js';
 import { cloudflareRanges, doWrites, firewallBody } from '../vendors/do-writes.js';
 import { VendorError } from '../vendors/http.js';
+
+/**
+ * The Release Console's own server (tools brief, approved 7 Dec 2026, its step table): its own tunnel and first-boot
+ * file, its volume found or made, the droplet, a firewall letting nothing in, the tunnel up. Then (owner, 7 Dec: "let
+ * Create fill the tools GitHub environment too") the same SSH host, Access, GitHub environment, identity and host-key
+ * steps a staging or production create ends with, for the `tools` environment deploy-tools.yml runs in. Deploy tools
+ * itself stays apart.
+ */
+export const TOOLS_STEPS: readonly (readonly [string, string])[] = [
+	['tunnel', 'Tunnel: the tools server’s own SSH tunnel'],
+	['first-boot', 'First-boot file: tools-first-boot.mjs on this machine'],
+	['volume', 'Volume: the console’s, found or made'],
+	['droplet', 'Droplet: made and switched on'],
+	['firewall', 'Cloud firewall: nothing comes in'],
+	['tunnel-up', 'Tunnel up: Server ready'],
+	['ssh-host', 'SSH host name through the tunnel'],
+	['access', 'Cloudflare Access: the deploy job and the people on the list'],
+	['github', 'GitHub environment: variables and secrets'],
+	['identity', 'Identity and approval: INFISICAL_IDENTITY_ID, a required reviewer, branch and tag rules'],
+	['known-hosts', 'The server’s SSH host key, read through the tunnel'],
+	['deploy-tools', 'Deploy tools: not run here'],
+];
+/** Everything out, nothing in (the console is reached only through its tunnel and Cloudflare Access). */
+const ALL_OUT = { addresses: ['0.0.0.0/0', '::/0'] };
+/** tools-first-boot.mjs keeps the tools server's deploy key pair in ~/.release-console/servers/saha-textile-tools/. */
+const TOOLS_KEY_OF = { project: 'saha-textile', environment: TOOLS_ENVIRONMENT };
+/**
+ * One of a layout's servers (the lead's 7 Dec follow-up; layouts brief A8): its own keys and tunnel, its SSH name, the
+ * environment's Access, its first boot from the layout, volume, droplet, tunnel up, then PRIVATE_IP in /servers.
+ */
+export const LAYOUT_STEPS: readonly (readonly [string, string])[] = [
+	['keys', 'Keys made on this machine: deploy key and host key, saved in Infisical /servers'],
+	['tunnel', 'Cloudflare tunnel for the server'],
+	['ssh-host', 'SSH host name through the tunnel'],
+	['access', 'Cloudflare Access: the deploy job and the people on the list'],
+	['first-boot', 'First-boot file filled in on this machine, from the layout'],
+	['volume', 'Block storage volume'],
+	['droplet', 'Request accepted by DigitalOcean'],
+	['active', 'Server built and switched on'],
+	['project', 'Moved into the DigitalOcean project'],
+	['firewall', 'Cloud Firewall attached'],
+	['dns', 'DNS records at Cloudflare, or DigitalOcean for a domain delegated there'],
+	['tunnel-up', 'First boot done: the tunnel is up'],
+	['private-ip', 'PRIVATE_IP saved in Infisical /servers'],
+	['github', 'GitHub environment: variables and secrets'],
+	['known-hosts', 'The server’s SSH host key, read through the tunnel'],
+];
 
 /** The four certificate files a server's /infrastructure holds (render.mjs, deploy.sh). */
 const CERT_FILES = ['origin.pem', 'origin.key', 'origin-ca.pem', 'cloudflare-client-ca.pem'];
@@ -62,6 +115,8 @@ export interface JobDeps {
 	probe: (host: string, port: number) => Promise<boolean>;
 	/** The HTTP status of an address through Cloudflare (0 when nothing answers), for the reachable card. */
 	health: (url: string) => Promise<number>;
+	/** A layout server's create: Run › Layout's reading of the layout, its keys and its /servers names. */
+	layout?: LayoutDeps;
 }
 
 /** A TCP connect with a short wait: true when the port answers. */
@@ -131,6 +186,8 @@ export class DropletJobs {
 		private readonly projects: ProjectsService,
 		private readonly store: ConsoleStore,
 		runner: RunnerClient,
+		@Optional() @Inject(LayoutsService) layouts?: LayoutsService,
+		@Optional() @Inject(LayoutPlanner) planner?: LayoutPlanner,
 	) {
 		this.deps = {
 			catalog: (key) => digitalOceanAdapter.catalog(key),
@@ -162,6 +219,7 @@ export class DropletJobs {
 				fetch(url, { signal: AbortSignal.timeout(15_000), redirect: 'manual' })
 					.then((r) => r.status)
 					.catch(() => 0),
+			...(layouts && planner ? { layout: layoutDepsOf(layouts, planner) } : {}),
 		};
 	}
 
@@ -208,6 +266,8 @@ export class DropletJobs {
 	): Promise<DropletJob> {
 		const { project, repo } = this.projects.repository(projectId, repoId);
 		const d = input.draft;
+		if (d.environment === TOOLS_ENVIRONMENT) return this.startTools(projectId, repoId, slotId, input);
+		if (d.layoutServer) return this.startLayout(projectId, repoId, slotId, input);
 		const env = repo.environments.find((e) => e.name === d.environment);
 		if (!env || env.cloudId !== slotId)
 			throw new BadRequestException(`${d.environment} is not an environment on this DigitalOcean account.`);
@@ -321,6 +381,508 @@ export class DropletJobs {
 			}
 		}
 		return done;
+	}
+
+	// ---------------------------------------------------------------- the console's own server
+
+	/** Checks the tools server's draft, the keys and the name, then runs its own steps (tools brief). */
+	private async startTools(
+		projectId: string,
+		repoId: string,
+		slotId: string,
+		input: StartDropletCreate,
+	): Promise<DropletJob> {
+		const { project, repo } = this.projects.repository(projectId, repoId);
+		const d = input.draft;
+		if (input.confirm.trim() !== d.environment) throw new BadRequestException(`Type ${d.environment} to confirm.`);
+		if (d.quantity !== 1 || d.names.length !== 1)
+			throw new BadRequestException('The console has one server of its own.');
+		if (!d.sshKeyIds.length) throw new BadRequestException('Pick at least one SSH key.');
+		if (!d.firstBoot || d.volumeName !== TOOLS_VOLUME)
+			throw new BadRequestException(
+				`The console's server needs its first-boot file and its volume ${TOOLS_VOLUME}.`,
+			);
+		const keys = await this.keys(project, repo, slotId);
+		const zoneName = keys.zones[0];
+		if (!zoneName) throw new BadRequestException('The repository names no Cloudflare zone for the tunnel.');
+		const zone = await this.deps.cf.zone(keys.cfKey, zoneName);
+		if (!(await this.deps.cf.accessEnabled(keys.cfKey, zone.accountId)))
+			throw new BadRequestException(
+				'Cloudflare Zero Trust is not switched on for this account, and the server’s SSH goes through it. In Cloudflare, open Zero Trust, choose a team name and the Free plan, then create again.',
+			);
+		// One name, checked above.
+		const name = d.names[0] as string;
+		if ((await this.deps.do.dropletsNamed(keys.doKey, name)).length)
+			throw new BadRequestException(`A droplet named ${name} exists already; the console makes no second one.`);
+		const found = (await this.deps.do.volumesNamed(keys.doKey, TOOLS_VOLUME)).some((v) => v.region === d.region);
+		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
+		const cost = dropletCost(d, size, found);
+		this.projects.setSshEmails(projectId, input.sshEmails);
+		const job = this.newJob(projectId, repoId, 'create', d.environment, name, TOOLS_STEPS);
+		job.monthly = cost.total;
+		job.hourly = cost.hourly;
+		this.store.audit(
+			projectId,
+			'droplet-create',
+			`${name}: the console's own server, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
+		);
+		// The tools deploy identity reads /tools in the local project (deploy-tools.yml), so its place is local's.
+		const source = secretsSourceOf(repo, 'local');
+		void this.runTools(job, {
+			d,
+			keys,
+			zone,
+			password: input.adminPassword,
+			projectId,
+			emails: input.sshEmails,
+			repository: repo.sourceCode.repository,
+			place: source.kind === 'infisical' ? source.place : null,
+		});
+		return this.view(job);
+	}
+
+	/** Tunnel, first-boot file, volume, droplet, firewall, tunnel up; then it stops at Server ready (T3 A). */
+	private async runTools(
+		job: DropletJob,
+		o: {
+			d: DropletDraft;
+			keys: Keys;
+			zone: { id: string; name: string; accountId: string };
+			password: string;
+			projectId: string;
+			emails: string[];
+			repository: string;
+			place: { project: string; environment: string } | null;
+		},
+	): Promise<void> {
+		const { deps } = this;
+		const { d, keys, zone } = o;
+		const name = job.name;
+		const up = d.region.toUpperCase();
+		const left: LeftItem[] = [];
+		let tunnelId = '';
+		let tunnelToken = '';
+		let userData = '';
+		let volumeId = '';
+		try {
+			await this.step(job, 'tunnel', async () => {
+				const found = await deps.cf.tunnelNamed(keys.cfKey, zone.accountId, name);
+				const t = found ?? (await deps.cf.createTunnel(keys.cfKey, zone.accountId, name));
+				tunnelId = t.id;
+				tunnelToken = await deps.cf.tunnelToken(keys.cfKey, zone.accountId, t.id);
+				return `${found ? 'kept' : 'created'} tunnel ${name} · its token read for the first-boot file · SSH reaches the server only through it`;
+			});
+			await this.step(job, 'first-boot', async () => {
+				// startTools refused a draft without an SSH key.
+				const adminKey = await deps.do.publicKey(keys.doKey, d.sshKeyIds[0] as number);
+				const out = await deps.helper<{ userData: string }>('/server/tools-first-boot', {
+					adminKey,
+					password: o.password,
+					tunnelToken,
+					volume: TOOLS_VOLUME,
+				});
+				userData = out.userData;
+				const kb = Math.round(Buffer.byteLength(userData) / 1024);
+				return `docker/release-console/first-boot.yaml: admin key, deploy key (its private half stays on this machine), password hash, tunnel token and volume filled in · ${kb} KB`;
+			});
+			await this.step(job, 'volume', async () => {
+				const all = await deps.do.volumesNamed(keys.doKey, TOOLS_VOLUME);
+				const here = all.find((v) => v.region === d.region);
+				const elsewhere = all[0];
+				if (!here && elsewhere)
+					throw new Stop(
+						`${TOOLS_VOLUME} is in ${elsewhere.region.toUpperCase()}; a volume cannot change region. Pick ${elsewhere.region.toUpperCase()} or make the server there.`,
+					);
+				if (here?.dropletIds.length) throw new Stop(`${TOOLS_VOLUME} is attached to another droplet.`);
+				if (here) {
+					volumeId = here.id;
+					return `${TOOLS_VOLUME} found in ${up} · attached; nothing is made`;
+				}
+				volumeId = await deps.do.createVolume(keys.doKey, {
+					size_gigabytes: d.volumeGb,
+					name: TOOLS_VOLUME,
+					region: d.region,
+					filesystem_type: 'ext4',
+					tags: d.tags,
+				});
+				return `POST /v2/volumes · ${TOOLS_VOLUME} made: ${d.volumeGb} GB ext4 in ${up}`;
+			});
+			await this.step(job, 'droplet', async () => {
+				const body = dropletRequestOf(d);
+				body['user_data'] = userData;
+				body['volumes'] = [volumeId];
+				const id = await deps.do.createDroplet(keys.doKey, body);
+				job.dropletId = id;
+				const until = Date.now() + deps.waits.activeFor;
+				for (;;) {
+					const s = await deps.do.droplet(keys.doKey, id);
+					if (s.status === 'active') {
+						job.ipv4 = s.ipv4;
+						job.ipv6 = s.ipv6;
+						job.privateIp = s.privateIp;
+						break;
+					}
+					if (Date.now() > until)
+						throw new Stop(`Still ${s.status} after ${deps.waits.activeFor / 60_000} minutes.`);
+					await deps.sleep(deps.waits.activeEvery);
+				}
+				if (d.projectId)
+					await deps.do.assign(keys.doKey, d.projectId, [`do:droplet:${id}`, `do:volume:${volumeId}`]);
+				return `POST /v2/droplets → droplet ${id} · active${d.projectId ? ' · moved into the DigitalOcean project with its volume' : ''}`;
+			});
+			// The droplet step above set it, or stopped the job.
+			const id = job.dropletId as number;
+			await this.step(job, 'firewall', async () => {
+				if ((await deps.do.firewallsNamed(keys.doKey, name)).length)
+					throw new Stop(`A Cloud Firewall named ${name} exists already; remove it first.`);
+				await deps.do.createFirewall(keys.doKey, {
+					name,
+					inbound_rules: [],
+					outbound_rules: [
+						{ protocol: 'tcp', ports: 'all', destinations: ALL_OUT },
+						{ protocol: 'udp', ports: 'all', destinations: ALL_OUT },
+						{ protocol: 'icmp', destinations: ALL_OUT },
+					],
+					droplet_ids: [id],
+					tags: [],
+				});
+				return `${name} · nothing comes in: the console is reached only through its tunnel and Cloudflare Access · all outbound`;
+			});
+			await this.step(job, 'tunnel-up', async () => {
+				const until = Date.now() + deps.waits.tunnelFor;
+				for (;;) {
+					const links = await deps.cf.tunnelConnections(keys.cfKey, zone.accountId, tunnelId);
+					if (links > 0)
+						return `cloudflared connected · ${links} link${links === 1 ? '' : 's'} · Server ready`;
+					if (Date.now() > until)
+						throw new Stop(
+							'The tunnel has not connected yet. First boot may still be running: open the Recovery Console on DigitalOcean to look.',
+						);
+					await deps.sleep(deps.waits.tunnelEvery);
+				}
+			});
+			// The tools GitHub environment, as a staging or production create fills its own (owner, 7 Dec).
+			const sshHost = sshHostOf(TOOLS_ENVIRONMENT, zone.name);
+			await this.step(job, 'ssh-host', async () => {
+				job.sshHost = sshHost;
+				await deps.cf.routeSsh(keys.cfKey, zone.accountId, tunnelId, sshHost);
+				const r = await deps.cf.pointTunnel(keys.cfKey, zone.id, sshHost, tunnelId);
+				return `${sshHost} → ssh://localhost:22 in the tunnel · DNS ${r === 'created' ? 'added' : 'already there'}`;
+			});
+			let token = { clientId: '', clientSecret: '' };
+			await this.step(job, 'access', async () => {
+				const tokenName = `${name} deploy`;
+				for (const old of await deps.cf.serviceTokensNamed(keys.cfKey, zone.accountId, tokenName))
+					await deps.cf.deleteServiceToken(keys.cfKey, zone.accountId, old);
+				const t = await deps.cf.serviceToken(keys.cfKey, zone.accountId, tokenName);
+				token = { clientId: t.clientId, clientSecret: t.clientSecret };
+				const codeAdded = await deps.cf.emailCodeSignIn(keys.cfKey, zone.accountId);
+				await deps.cf.accessApp(keys.cfKey, zone.accountId, {
+					name: `${name} SSH`,
+					host: sshHost,
+					tokenId: t.id,
+					observerTokenId: null,
+					emails: o.emails,
+				});
+				const people = `${o.emails.length} ${o.emails.length === 1 ? 'person' : 'people'} on the list`;
+				return `${sshHost}: the deploy job's new service token and ${people}${codeAdded ? ' · sign-in by email code added' : ''}`;
+			});
+			const target = { repository: o.repository, target: TOOLS_ENVIRONMENT };
+			await this.step(job, 'github', async () => {
+				const r = await deps.helper<{ environmentMade: boolean; set: string[] }>('/github/environment', {
+					repository: o.repository,
+					environment: TOOLS_ENVIRONMENT,
+					variables: { SERVER_SSH_HOST: sshHost },
+					secrets: { CF_ACCESS_CLIENT_ID: token.clientId, CF_ACCESS_CLIENT_SECRET: token.clientSecret },
+					deployKeyOf: TOOLS_KEY_OF,
+				});
+				return `${o.repository} · environment ${TOOLS_ENVIRONMENT}${r.environmentMade ? ' (made)' : ''} · set ${r.set.join(', ')}`;
+			});
+			// Deploy tools runs from the production branch, where the console's code is released.
+			await this.identityStep(
+				job,
+				{ ...target, place: o.place, branch: SERVER_TARGETS.production.branch },
+				{ left },
+			);
+			// Finish setup is an environment server's; here the reviewer is needed before Deploy tools runs.
+			for (const x of left)
+				x.text = x.text.replace(', then press Finish setup.', ', before you run Deploy tools.');
+			await this.step(job, 'known-hosts', async () => {
+				const { line } = await deps.helper<{ line: string }>('/server/known-hosts', {
+					host: sshHost,
+					tokenId: token.clientId,
+					tokenSecret: token.clientSecret,
+				});
+				await deps.helper('/github/environment', {
+					repository: o.repository,
+					environment: TOOLS_ENVIRONMENT,
+					variables: { SERVER_SSH_KNOWN_HOSTS: line },
+				});
+				return `${line.split(' ').slice(0, 2).join(' ')} · saved as SERVER_SSH_KNOWN_HOSTS`;
+			});
+			this.skip(
+				job,
+				'deploy-tools',
+				'Not run here: start the console with the workflow Deploy tools when you choose.',
+			);
+			job.left = left;
+			this.finish(job, null);
+			this.store.audit(
+				o.projectId,
+				'droplet-created',
+				`${name} (${id}) ready · the console's own server · ${job.ipv4}`,
+			);
+		} catch (err) {
+			const message = this.reason(err);
+			this.finish(job, message);
+			this.store.audit(o.projectId, 'droplet-create-failed', `${name}: ${message}`);
+		}
+	}
+
+	// ---------------------------------------------------------------- one of a layout's servers
+
+	/** Checks a layout server's draft against its environment's layout, then runs its own steps (LAYOUT_STEPS). */
+	private async startLayout(
+		projectId: string,
+		repoId: string,
+		slotId: string,
+		input: StartDropletCreate,
+	): Promise<DropletJob> {
+		const { project, repo } = this.projects.repository(projectId, repoId);
+		const d = input.draft;
+		// startCreate sent only a draft that names a layout server.
+		const server = d.layoutServer as string;
+		const env = repo.environments.find((e) => e.name === d.environment);
+		if (!env || env.cloudId !== slotId)
+			throw new BadRequestException(`${d.environment} is not an environment on this DigitalOcean account.`);
+		if (input.confirm.trim() !== d.environment) throw new BadRequestException(`Type ${d.environment} to confirm.`);
+		if (d.quantity !== 1 || d.names.length !== 1)
+			throw new BadRequestException('A layout server is made one at a time.');
+		if (!d.sshKeyIds.length) throw new BadRequestException('Pick at least one SSH key.');
+		if (!d.firstBoot)
+			throw new BadRequestException(`${server} needs its first-boot file: the layout's parts start from it.`);
+		const reader = this.deps.layout;
+		if (!reader)
+			throw new BadRequestException("This console cannot read layouts, so it cannot make a layout's server.");
+		const keys = await this.keys(project, repo, slotId);
+		const layout = await reader.target(projectId, repoId, env.name, server);
+		const name = `${projectId}-${layout.target}-${server}`;
+		if (d.names[0] !== name) throw new BadRequestException(`A layout's server is named ${name}.`);
+		// The layout's servers reach each other on the region's private network, so a server stays in its layout's region.
+		if (d.region !== layout.entry.region)
+			throw new BadRequestException(
+				`${server}'s layout puts it in ${layout.entry.region.toUpperCase()}: the other servers reach it on the private network there. Change the region on Run › Layout first.`,
+			);
+		if (layout.droplet)
+			throw new BadRequestException(`${server} has a droplet already; the console makes no second one.`);
+		const zone = await this.deps.cf.zone(keys.cfKey, layout.zone);
+		if (!(await this.deps.cf.accessEnabled(keys.cfKey, zone.accountId)))
+			throw new BadRequestException(
+				'Cloudflare Zero Trust is not switched on for this account, and the server’s SSH goes through it. In Cloudflare, open Zero Trust, choose a team name and the Free plan, then create again.',
+			);
+		if ((await this.deps.do.dropletsNamed(keys.doKey, name)).length)
+			throw new BadRequestException(`A droplet named ${name} exists already; the console makes no second one.`);
+		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
+		const cost = dropletCost(d, size);
+		this.projects.setSshEmails(projectId, input.sshEmails);
+		const job = this.newJob(projectId, repoId, 'create', d.environment, name, LAYOUT_STEPS);
+		job.monthly = cost.total;
+		job.hourly = cost.hourly;
+		this.store.audit(
+			projectId,
+			'droplet-create',
+			`${name}: ${server} of the ${layout.target} layout, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
+		);
+		void this.runLayout(job, {
+			d,
+			keys,
+			zone,
+			layout,
+			reader,
+			server,
+			envName: env.name,
+			password: input.adminPassword,
+			projectId,
+			emails: input.sshEmails,
+		});
+		return this.view(job);
+	}
+
+	/**
+	 * Keys, tunnel, SSH name, Access, first boot, volume, droplet, tunnel up, then PRIVATE_IP. The single server's
+	 * GitHub variables, host-key read, 443 firewall and DNS are not this server's: the deploy reads /servers/<server>,
+	 * its host key is set in advance, and Run › Layout makes its firewall and names from the layout.
+	 */
+	private async runLayout(
+		job: DropletJob,
+		o: {
+			d: DropletDraft;
+			keys: Keys;
+			zone: { id: string; name: string; accountId: string };
+			layout: LayoutTarget;
+			reader: LayoutDeps;
+			server: string;
+			envName: string;
+			password: string;
+			projectId: string;
+			emails: string[];
+		},
+	): Promise<void> {
+		const { deps } = this;
+		const { d, keys, zone, layout, server } = o;
+		const name = job.name;
+		const target = layout.target;
+		let tunnelId = '';
+		let tunnelToken = '';
+		let userData = '';
+		let volumeId: string | null = null;
+		try {
+			await this.step(job, 'keys', async () => {
+				const r = await o.reader.keys({ project: o.projectId, environment: target, server, zone: layout.zone });
+				return `${r.saved.join(', ')} saved in ${r.folder} · its host key made here, so its known_hosts line is set before it starts`;
+			});
+			await this.step(job, 'tunnel', async () => {
+				const found = await deps.cf.tunnelNamed(keys.cfKey, zone.accountId, name);
+				const t = found ?? (await deps.cf.createTunnel(keys.cfKey, zone.accountId, name));
+				tunnelId = t.id;
+				tunnelToken = await deps.cf.tunnelToken(keys.cfKey, zone.accountId, t.id);
+				return `${found ? 'kept' : 'created'} tunnel ${name} · its token read for the first-boot file`;
+			});
+			const sshHost = layoutSshHostOf(target, server, zone.name);
+			job.sshHost = sshHost;
+			await this.step(job, 'ssh-host', async () => {
+				await deps.cf.routeSsh(keys.cfKey, zone.accountId, tunnelId, sshHost);
+				const r = await deps.cf.pointTunnel(keys.cfKey, zone.id, sshHost, tunnelId);
+				return `${sshHost} → ssh://localhost:22 in the tunnel · DNS ${r === 'created' ? 'added' : 'already there'}`;
+			});
+			await this.step(job, 'access', async () => {
+				// The environment's deploy job reaches each of its servers with its one service token.
+				const envName = `${o.projectId}-${o.envName}`;
+				const [tokenId] = await deps.cf.serviceTokensNamed(keys.cfKey, zone.accountId, `${envName} deploy`);
+				const [observerTokenId] = await deps.cf.serviceTokensNamed(
+					keys.cfKey,
+					zone.accountId,
+					`${envName} observer`,
+				);
+				const codeAdded = await deps.cf.emailCodeSignIn(keys.cfKey, zone.accountId);
+				await deps.cf.accessApp(keys.cfKey, zone.accountId, {
+					name: `${name} SSH`,
+					host: sshHost,
+					tokenId: tokenId ?? null,
+					observerTokenId: observerTokenId ?? null,
+					emails: o.emails,
+				});
+				const people = `${o.emails.length} ${o.emails.length === 1 ? 'person' : 'people'} on the list`;
+				const deploy = tokenId
+					? `${o.envName}'s deploy token`
+					: `no ${o.envName} deploy token yet (Finish setup on ${o.envName}'s server makes it)`;
+				return `${sshHost}: ${deploy} and ${people}${codeAdded ? ' · sign-in by email code added' : ''}`;
+			});
+			await this.step(job, 'first-boot', async () => {
+				// startLayout refused a draft without an SSH key.
+				const adminKey = await deps.do.publicKey(keys.doKey, d.sshKeyIds[0] as number);
+				const out = await deps.helper<{ userData: string; parts: string[] }>('/layout/first-boot', {
+					project: o.projectId,
+					environment: target,
+					server,
+					layout: layout.text,
+					adminKey,
+					password: o.password,
+					tunnelToken,
+				});
+				userData = out.userData;
+				const kb = Math.round(Buffer.byteLength(userData) / 1024);
+				return `${server} runs ${out.parts.join(', ')} · admin key, deploy and observer keys, host key set in advance, password hash and tunnel token filled in · ${kb} KB`;
+			});
+			if (d.volumeGb > 0) {
+				await this.step(job, 'volume', async () => {
+					volumeId = await deps.do.createVolume(keys.doKey, {
+						size_gigabytes: d.volumeGb,
+						name: `${name}-data`,
+						region: d.region,
+						...(d.volumeFormat === 'none' ? {} : { filesystem_type: d.volumeFormat }),
+						tags: d.tags,
+					});
+					return `POST /v2/volumes · ${name}-data · ${d.volumeGb} GB ${d.volumeFormat}`;
+				});
+			} else this.skip(job, 'volume', 'the layout gives this server no volume');
+			await this.step(job, 'droplet', async () => {
+				const body = dropletRequestOf(d);
+				body['user_data'] = userData;
+				if (volumeId) body['volumes'] = [volumeId];
+				else delete body['volumes'];
+				job.dropletId = await deps.do.createDroplet(keys.doKey, body);
+				return `POST /v2/droplets → droplet ${job.dropletId}`;
+			});
+			// The droplet step above set it, or stopped the job.
+			const id = job.dropletId as number;
+			await this.step(job, 'active', async () => {
+				const until = Date.now() + deps.waits.activeFor;
+				for (;;) {
+					const s = await deps.do.droplet(keys.doKey, id);
+					if (s.status === 'active') {
+						job.ipv4 = s.ipv4;
+						job.ipv6 = s.ipv6;
+						job.privateIp = s.privateIp;
+						return 'status active';
+					}
+					if (Date.now() > until)
+						throw new Stop(`Still ${s.status} after ${deps.waits.activeFor / 60_000} minutes.`);
+					await deps.sleep(deps.waits.activeEvery);
+				}
+			});
+			if (d.projectId) {
+				const onDo = d.projectId;
+				await this.step(job, 'project', async () => {
+					const urns = [`do:droplet:${id}`, ...(volumeId ? [`do:volume:${volumeId}`] : [])];
+					await deps.do.assign(keys.doKey, onDo, urns);
+					return `POST /v2/projects/…/resources · ${urns.length} resource${urns.length === 1 ? '' : 's'}`;
+				});
+			} else this.skip(job, 'project', 'the account default');
+			this.skip(
+				job,
+				'firewall',
+				'Run › Layout makes this server’s firewall from the layout once its deploy has finished',
+			);
+			this.skip(job, 'dns', 'the layout’s public names are set by Run › Layout');
+			await this.step(job, 'tunnel-up', async () => {
+				const until = Date.now() + deps.waits.tunnelFor;
+				for (;;) {
+					const links = await deps.cf.tunnelConnections(keys.cfKey, zone.accountId, tunnelId);
+					if (links > 0) return `cloudflared connected · ${links} link${links === 1 ? '' : 's'}`;
+					if (Date.now() > until)
+						throw new Stop(
+							'The tunnel has not connected yet. First boot may still be running: open the Recovery Console on DigitalOcean to look.',
+						);
+					await deps.sleep(deps.waits.tunnelEvery);
+				}
+			});
+			await this.step(job, 'private-ip', async () => {
+				const ip = job.privateIp;
+				if (!ip)
+					throw new Stop(
+						'DigitalOcean gave the droplet no private address, so the other servers cannot reach it.',
+					);
+				await o.reader.names(target, server, { PRIVATE_IP: ip });
+				return `${ip} saved as PRIVATE_IP in /servers/${server}: the deploy reaches it inside the VPC`;
+			});
+			this.skip(job, 'github', `the deploy reads this server's names from /servers/${server}`);
+			this.skip(
+				job,
+				'known-hosts',
+				`set in advance: its host key is in the first boot and SSH_KNOWN_HOSTS in /servers/${server}`,
+			);
+			this.finish(job, null);
+			this.store.audit(
+				o.projectId,
+				'droplet-created',
+				`${name} (${id}) ready · ${server} of the ${target} layout`,
+			);
+		} catch (err) {
+			const message = this.reason(err);
+			this.finish(job, message);
+			this.store.audit(o.projectId, 'droplet-create-failed', `${name}: ${message}`);
+		}
 	}
 
 	// ---------------------------------------------------------------- create

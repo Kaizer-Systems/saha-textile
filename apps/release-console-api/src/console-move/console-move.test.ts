@@ -20,12 +20,15 @@ import { ConsoleMoveController } from './console-move.controller.js';
 import { ConsoleMove, movedOutReason } from './console-move.service.js';
 import { AgentRegistry } from '../agents/agent-registry.js';
 import { LockService } from '../lock/lock.service.js';
+import type { PublicAddress } from '../server-mode/public-address.js';
 import { ServerSettings } from '../server-mode/server-env.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 import type { AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
 
 const PIN = '135790';
+/** A console that knows no public address (these tests never ask it). */
+const NO_ADDRESS = { url: () => null } as unknown as PublicAddress;
 const NOW = Date.parse('2026-12-06T10:00:00.000Z');
 const frameAt = (ms: number, seq: number): AgentFrame => ({
 	v: 1,
@@ -69,7 +72,7 @@ function consoleWith(pin = PIN, fleet = false) {
 	const lock = new LockService(store);
 	const session = lock.setup(pin);
 	const agents = new AgentRegistry(store);
-	const move = new ConsoleMove(store, lock, agents, settings(fleet));
+	const move = new ConsoleMove(store, lock, agents, settings(fleet), NO_ADDRESS);
 	move.onModuleInit();
 	return { dir, store, lock, session, agents, move, controller: new ConsoleMoveController(move) };
 }
@@ -92,7 +95,7 @@ async function fetchCopy(from: Console, id: string, parts: number): Promise<Buff
 		const raw = Object.assign(new PassThrough(), { writeHead: () => undefined });
 		const done = new Promise<void>((r) => raw.on('finish', () => r()));
 		raw.on('data', (c: Buffer) => chunks.push(c));
-		from.controller.part(id, String(n), { hijack: () => undefined, raw } as never);
+		from.controller.part({ headers: {} }, id, String(n), { hijack: () => undefined, raw } as never);
 		await done;
 	}
 	return Buffer.concat(chunks);
@@ -221,7 +224,7 @@ describe('moving the console between its server and the Mac', () => {
 		expect(from.agents.held()).toBe(movedOutReason(new Date(NOW).toISOString()));
 		// A restart keeps it moved out, and clears any half-sent upload.
 		writeFileSync(join(from.dir, 'move', 'in-left-over.db.gz'), 'x');
-		const again = new ConsoleMove(from.store, from.lock, new AgentRegistry(from.store), settings(true));
+		const again = new ConsoleMove(from.store, from.lock, new AgentRegistry(from.store), settings(true), NO_ADDRESS);
 		again.onModuleInit();
 		expect(existsSync(join(from.dir, 'move', 'in-left-over.db.gz'))).toBe(false);
 		expect(again.brief()).toMatchObject({ state: 'moved-out', readsFleetFromServer: true });
@@ -295,10 +298,10 @@ describe('moving the console between its server and the Mac', () => {
 		const controller = new ConsoleMoveController({
 			part: () => ({ path: join(tmpdir(), 'no-such-copy.db.gz'), start: 0, end: 9 }),
 		} as never);
-		controller.part('copy-12345678', '0', { hijack: () => undefined, raw } as never);
+		controller.part({ headers: {} }, 'copy-12345678', '0', { hijack: () => undefined, raw } as never);
 		await closed;
 		expect(raw.destroyed).toBe(true);
-		expect(() => controller.part('../x', '0', { hijack: () => undefined, raw } as never)).toThrow(
+		expect(() => controller.part({ headers: {} }, '../x', '0', { hijack: () => undefined, raw } as never)).toThrow(
 			BadRequestException,
 		);
 	});

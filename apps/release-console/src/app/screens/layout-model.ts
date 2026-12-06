@@ -1,0 +1,551 @@
+import type { Tone } from '../kit/blocks';
+import type {
+	LayoutDataPart,
+	LayoutFile,
+	LayoutFinding,
+	LayoutFirewall,
+	LayoutMoveRun,
+	LayoutMoveStep,
+	LayoutPlan,
+	LayoutPlanAnswer,
+	LayoutServerFacts,
+	LayoutView,
+} from '@saha-textile/release-console-contracts';
+
+/**
+ * Run › Layout's words and figures (layouts brief 5NGCqfNLH7MksmZhHbceXP, approved 7 Dec 2026), worked out from the
+ * environment's layout, the deploy's own plan of it, and what the console read about its servers. The screen
+ * draws these as the approved frames do; nothing here reads anything.
+ */
+
+export const DATA_PARTS: readonly string[] = ['mongo', 'redis', 'search'];
+/** The parts the shop cannot run without (scripts/deploy/layout/parts.mjs REQUIRED_SHOP_PARTS). */
+export const REQUIRED_PARTS: readonly string[] = ['mongo', 'redis', 'search', 'api', 'worker', 'shop', 'admin'];
+const SHOP_ENVIRONMENTS: readonly string[] = ['development', 'staging', 'production'];
+const COPIED: readonly string[] = ['api', 'shop'];
+
+/** "a", "a and b", "a, b and c". */
+export function list(words: readonly string[]): string {
+	return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+/** A sentence's first letter in lower case and its last full stop gone (a check's reason in its table cell). */
+export const clause = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1).replace(/\.$/, '');
+
+/** Memory from a DigitalOcean size slug, in words: `s-2vcpu-4gb` → `4 GB`, `s-1vcpu-512mb-10gb` → `512 MB`. */
+export function memoryWords(size: string): string | null {
+	const m = /(?:^|-)(\d+)(gb|mb)(?:-|$)/.exec(size);
+	return m ? `${m[1]} ${m[2] === 'gb' ? 'GB' : 'MB'}` : null;
+}
+
+/** Where each part runs in a layout. */
+export function placements(layout: LayoutFile | null): Map<string, string> {
+	const out = new Map<string, string>();
+	for (const [name, server] of Object.entries(layout?.servers ?? {}))
+		for (const part of server.parts) if (!out.has(part)) out.set(part, name);
+	return out;
+}
+
+/**
+ * A part dragged onto another server: it leaves its server (which leaves the layout when nothing is left on it)
+ * and joins the other. Only app parts move this way; data parts move with Move….
+ */
+export function movePart(layout: LayoutFile, part: string, to: string): LayoutFile {
+	const servers: LayoutFile['servers'] = {};
+	for (const [name, server] of Object.entries(layout.servers)) {
+		const parts = server.parts.filter((p) => p !== part);
+		if (name === to) parts.push(part as (typeof parts)[number]);
+		if (parts.length) servers[name] = { ...server, parts };
+	}
+	return { ...layout, servers };
+}
+
+/** The parts that run somewhere else than in the live layout. */
+export function movesOf(
+	layout: LayoutFile | null,
+	previous: LayoutFile | null,
+): { part: string; from: string; to: string }[] {
+	const now = placements(layout);
+	const before = placements(previous);
+	return [...now].flatMap(([part, to]) => {
+		const from = before.get(part);
+		return from && from !== to ? [{ part, from, to }] : [];
+	});
+}
+
+/** One chip on a server card: a part (with its copies), a part that moves here or away, or what the plan adds. */
+export interface PartChip {
+	part: string;
+	text: string;
+	kind: 'part' | 'moving' | 'away' | 'plan';
+}
+
+/** A server card's chips in the frames' order: its parts, the parts leaving it, then the edge and the link. */
+export function serverChips(name: string, answer: LayoutPlanAnswer): PartChip[] {
+	const layout = answer.layout;
+	const before = placements(answer.previous);
+	const now = placements(layout);
+	const chips: PartChip[] = (layout?.servers[name]?.parts ?? []).map((part) => {
+		const copies = COPIED.includes(part) ? (layout?.copies?.[part as 'api' | 'shop'] ?? 2) : 1;
+		const from = before.get(part);
+		return {
+			part,
+			text: copies > 1 ? `${part} ×${copies}` : part,
+			kind: from && from !== name ? 'moving' : 'part',
+		};
+	});
+	for (const part of answer.previous?.servers[name]?.parts ?? []) {
+		const to = now.get(part);
+		if (to && to !== name) chips.push({ part, text: `${part} → ${to}`, kind: 'away' });
+	}
+	const planned = answer.plan?.servers.find((s) => s.name === name);
+	if (planned?.edge) chips.push({ part: 'edge', text: 'edge', kind: 'plan' });
+	if (planned?.link) chips.push({ part: 'link', text: 'link', kind: 'plan' });
+	return chips;
+}
+
+/** A server's name in a finding's words (`db-2 has 1 GB…`), so its card and memory chip can carry the warning. */
+const names = (finding: LayoutFinding, servers: string[]) =>
+	servers.filter((s) => new RegExp(`(^|[^a-z0-9-])${s.replace(/-/g, '\\-')}([^a-z0-9-]|$)`).test(finding.wording));
+
+/** One server card: its name, chips at the right, whether it is new, its figures, and whether a warning names it. */
+export interface ServerCard {
+	name: string;
+	tags: { t: string; tone: Tone }[];
+	isNew: boolean;
+	facts: LayoutServerFacts | null;
+	hot: boolean;
+	/** It held a data part in the live layout (or holds one now, before any live release): Move a part… */
+	canMove: boolean;
+	chips: PartChip[];
+	/** The phone's line under its name: memory, then the volume, or its figures. */
+	summary: string;
+}
+
+export function serverCards(view: LayoutView, answer: LayoutPlanAnswer): ServerCard[] {
+	const layout = answer.layout;
+	const open = answer.plan?.findings.filter((f) => !f.accepted) ?? [];
+	const live = answer.previous;
+	return Object.entries(layout?.servers ?? {}).map(([name, server]) => {
+		const facts = view.servers.find((s) => s.name === name) ?? null;
+		const named = open.filter((f) => names(f, [name]).length > 0);
+		const memory = memoryWords(server.size);
+		const isNew = !live?.servers[name];
+		const tags: { t: string; tone: Tone }[] = [{ t: server.region, tone: 'm' }];
+		if (memory) tags.push({ t: memory, tone: named.some((f) => f.check === 'server-memory') ? 'a' : 'm' });
+		if (server.volume) tags.push({ t: `${server.volume} GB volume`, tone: 'm' });
+		if (facts?.privateIp) tags.push({ t: facts.privateIp, tone: 'm' });
+		if (isNew) tags.push({ t: 'new', tone: 'v' });
+		const holds = (live ?? layout)?.servers[name]?.parts ?? [];
+		const figures = facts && facts.cpu !== null ? [`CPU ${facts.cpu}%`, `RAM ${facts.ram ?? 0}%`] : [];
+		return {
+			name,
+			tags,
+			isNew,
+			facts,
+			hot: named.length > 0,
+			canMove: holds.some((p) => DATA_PARTS.includes(p)),
+			chips: serverChips(name, answer),
+			summary: [memory ?? server.size, ...(server.volume ? [`${server.volume} GB volume`] : figures)].join(' · '),
+		};
+	});
+}
+
+/** The four figures over the board (D1). */
+export interface LayoutStat {
+	label: string;
+	value: string;
+	tone: Tone;
+	sub: string;
+}
+
+export function layoutStats(answer: LayoutPlanAnswer): LayoutStat[] {
+	const layout = answer.layout;
+	const servers = Object.keys(layout?.servers ?? {});
+	const isNew = servers.filter((s) => !answer.previous?.servers[s]).length;
+	const where = placements(layout);
+	const required = SHOP_ENVIRONMENTS.includes(answer.environment) ? REQUIRED_PARTS : [...where.keys()];
+	const twice = answer.plan?.findings.filter((f) => f.check === 'part-twice') ?? [];
+	const moves = movesOf(layout, answer.previous);
+	const findings = answer.plan?.findings ?? [];
+	const stops = findings.filter((f) => f.level === 'stop').length;
+	const warns = findings.filter((f) => f.level === 'warn' && !f.accepted).length;
+	const accepted = findings.filter((f) => f.accepted).length;
+	return [
+		{
+			label: 'Servers',
+			value: String(servers.length),
+			tone: 'c',
+			sub: `${servers.length - isNew} live · ${isNew} new`,
+		},
+		{
+			label: 'Parts placed',
+			value: `${required.filter((p) => where.has(p)).length} of ${required.length}`,
+			tone: 'c',
+			sub: twice.length ? 'a part is on two servers' : 'each on one server',
+		},
+		{
+			label: 'Moves in this release',
+			value: String(moves.length),
+			tone: 'c',
+			sub: moves.length ? moves.map((m) => `${m.part} → ${m.to}`).join(' · ') : 'none',
+		},
+		stops
+			? {
+					label: 'Checks',
+					value: `${stops} ${stops > 1 ? 'stops' : 'stop'}`,
+					tone: 'r',
+					sub: 'change the layout',
+				}
+			: warns
+				? {
+						label: 'Checks',
+						value: `${warns} ${warns > 1 ? 'warnings' : 'warning'}`,
+						tone: 'a',
+						sub: 'accept or change',
+					}
+				: {
+						label: 'Checks',
+						value: 'all met',
+						tone: 'g',
+						sub: accepted ? `${accepted} accepted in writing` : 'nothing to accept',
+					},
+	];
+}
+
+/** The line under the title: what the draft started from, and where names and addresses live (D1). */
+export function draftNote(view: LayoutView): string {
+	const from = view.live
+		? `draft from the live release ${view.live.release}`
+		: view.plan.source === 'default'
+			? `draft from today's arrangement: no layout file on ${view.branch} yet`
+			: `draft from ${view.branch}'s layout file: no live release yet`;
+	return `${from} · names only go to git; addresses stay in Infisical`;
+}
+
+/** One row of the Checks table (D2). */
+export interface CheckRow {
+	what: string;
+	result: string;
+	tone: Tone;
+	why: string;
+}
+
+const NOT_CHECKED = {
+	folders: "Not checked: the servers' /servers folders and whether they answer.",
+	memory: "Not checked: the servers' memory against last week's peaks (no figures yet).",
+};
+
+/**
+ * The guideline checks (brief A10) as the Checks card lists them: each met one, each one that could not be checked,
+ * then the warnings and stops with the plan's own words and reasons.
+ */
+export function checkRows(answer: LayoutPlanAnswer, view: LayoutView | null = null): CheckRow[] {
+	const plan = answer.plan;
+	if (!plan) return [];
+	const found = new Set(plan.findings.map((f) => f.check));
+	const met = (what: string, why: string): CheckRow => ({ what, result: '✓ met', tone: 'g', why });
+	const rows: CheckRow[] = [];
+	const servers = Object.entries(answer.layout?.servers ?? {});
+	const newOnes = servers.map(([n]) => n).filter((n) => !answer.previous?.servers[n]);
+	if (!found.has('part-twice')) rows.push(met('Every part placed once', 'a part runs on one server'));
+	if (!plan.notes.includes(NOT_CHECKED.folders)) {
+		if (!found.has('server-folder') && !found.has('server-address'))
+			rows.push(
+				met(
+					newOnes.length
+						? `${list(newOnes)} ${newOnes.length > 1 ? 'have their' : 'has its'} /servers folder in Infisical`
+						: 'Every server has its /servers folder in Infisical',
+					'SSH host, host key, private address, deploy key',
+				),
+			);
+		if (!found.has('server-unreachable')) rows.push(met('Every server answers', 'read just now'));
+	}
+	const regions = [...new Set(servers.map(([, s]) => s.region))];
+	if (!found.has('api-db-same-region') && !found.has('shop-api-same-region'))
+		rows.push(
+			met(
+				regions.length === 1 ? `All servers in one region (${regions[0]})` : 'The API with its data and shop',
+				'no round trip between regions',
+			),
+		);
+	// Room for each data part that moves (brief A10, move-disk): free disk against 1.5 × the data, where both are known.
+	for (const m of movesOf(answer.layout, answer.previous)) {
+		const free = view?.servers.find((s) => s.name === m.to)?.diskFreeGb ?? null;
+		const size = view?.dataGb[m.part];
+		if (!DATA_PARTS.includes(m.part) || free === null || size === undefined || found.has('move-disk')) continue;
+		if (free >= size * 1.5)
+			rows.push(met(`${m.to} has room for ${m.part}`, `${free} GB free; 1.5 × ${sizeWords(size)} needed`));
+	}
+	if (!plan.notes.includes(NOT_CHECKED.memory) && !found.has('server-memory'))
+		rows.push(met("Every server holds its parts' peaks", "last week's memory at its highest"));
+	for (const note of plan.notes)
+		rows.push({
+			what: note.replace(/^Not checked: /, '').replace(/^./, (c) => c.toUpperCase()),
+			result: 'not checked',
+			tone: 'm',
+			why: '',
+		});
+	const ordered = [
+		...plan.findings.filter((f) => f.level === 'warn'),
+		...plan.findings.filter((f) => f.level === 'stop'),
+	];
+	for (const f of ordered)
+		rows.push({
+			what: f.wording.replace(/\.$/, ''),
+			result: f.level === 'stop' ? '✗ stops' : f.accepted ? '✓ accepted' : '! warns',
+			tone: f.level === 'stop' ? 'r' : f.accepted ? 'g' : 'a',
+			why: clause(f.why),
+		});
+	return rows;
+}
+
+/** Each data part's move, in brief A6's words; the name the API's settings keep. */
+const MOVE_EFFECT: Record<string, { effect: string; setting: string }> = {
+	mongo: {
+		effect: 'a second member copies everything live; a few seconds at the hand-over',
+		setting: 'MONGODB_HOST',
+	},
+	redis: {
+		effect: "Redis's saved data is copied while the shop runs; background jobs pause about a minute at the switch",
+		setting: 'REDIS_HOST',
+	},
+	search: {
+		effect: 'a fresh index built from the database, no downtime; search reads “degraded” until it is ready',
+		setting: 'MEILISEARCH_HOST',
+	},
+};
+
+/**
+ * What this release changes (D2): each part that moves and what follows from it (the name that now points at its
+ * new server, that server's firewall and certificate), then the plan's other changes in its own words. With no
+ * live release yet, the plan's words as they are: the whole layout is new.
+ */
+export function changeRows(answer: LayoutPlanAnswer): string[] {
+	const plan = answer.plan;
+	if (!plan) return [];
+	if (!answer.previous) return plan.changes.map((c) => c.words);
+	const env = plan.environment;
+	const moves = movesOf(answer.layout, answer.previous);
+	const moved = new Set(moves.map((m) => m.part));
+	const rows: string[] = [];
+	for (const m of moves) {
+		const data = MOVE_EFFECT[m.part];
+		rows.push(
+			data
+				? `${m.part} moves ${m.from} → ${m.to}: ${data.effect}.`
+				: `${m.part} moves ${m.from} → ${m.to}: it starts on ${m.to}, then stops on ${m.from}.`,
+		);
+		for (const s of plan.servers.filter((x) => x.outbound.some((o) => o.part === m.part && o.server === m.to)))
+			rows.push(
+				data
+					? `${s.name}: ${data.setting} stays ${m.part}.${env}.internal; the name now points at ${m.to}.`
+					: `${s.name}: ${m.part}.${env}.internal now points at ${m.to}.`,
+			);
+		const target = plan.servers.find((x) => x.name === m.to);
+		const inbound = target?.inbound.find((i) => i.part === m.part);
+		if (inbound) rows.push(`Firewall ${m.to}: ${inbound.port} open to ${list(inbound.from)} only.`);
+		if (target?.link && inbound)
+			rows.push(`Certificate issued for ${m.part}.${env}.internal on ${m.to} (internal authority, 90 days).`);
+	}
+	const newOnly = Object.entries(answer.layout?.servers ?? {})
+		.filter(([name, s]) => !answer.previous?.servers[name] && s.parts.every((p) => moved.has(p)))
+		.map(([name]) => `${name} is new:`);
+	for (const c of plan.changes) {
+		if (['link', 'data-move', 'part-moves'].includes(c.kind)) continue;
+		if (c.kind === 'new-server' && newOnly.some((n) => c.words.startsWith(n))) continue;
+		rows.push(c.words);
+	}
+	return rows;
+}
+
+/** One row of Links between servers (D2, D3): who reaches what, by which name and port, and the firewall's rule. */
+export interface LinkRow {
+	from: string;
+	reaches: string;
+	as: string;
+	port: string;
+	firewall: string;
+}
+
+export function linkRows(plan: LayoutPlan | null): LinkRow[] {
+	const rows: LinkRow[] = [];
+	const env = plan?.environment ?? '';
+	for (const server of plan?.servers ?? []) {
+		const byTarget = new Map<string, LayoutPlan['servers'][number]['outbound']>();
+		for (const out of server.outbound) byTarget.set(out.server, [...(byTarget.get(out.server) ?? []), out]);
+		for (const [target, outs] of byTarget) {
+			const parts = outs.map((o) => o.part);
+			rows.push({
+				from: server.name,
+				reaches: `${parts.join(', ')} on ${target}`,
+				as: parts.length > 1 ? `${parts.join(' · ')} .${env}.internal` : `${parts.join('')}.${env}.internal`,
+				port: outs.map((o) => o.port).join(' · '),
+				firewall: `${target} lets in ${server.name}`,
+			});
+		}
+	}
+	return rows;
+}
+
+/** One server's Cloud Firewall (D3): the ports it opens, and to whom. */
+export function firewallRows(firewall: LayoutFirewall[]): { server: string; ports: string; from: string }[] {
+	return firewall.map((f) => ({
+		server: f.server,
+		ports: f.inbound.map((r) => r.port).join(' · ') || 'none',
+		from:
+			[
+				...new Set(f.inbound.flatMap((r) => ('cloudflare' in r.from ? ['Cloudflare only'] : r.from.servers))),
+			].join(' · ') || 'nobody',
+	}));
+}
+
+/** The open warnings (no written acceptance yet) and the stops of a plan. */
+export const openWarnings = (answer: LayoutPlanAnswer | null): LayoutFinding[] =>
+	answer?.plan?.findings.filter((f) => f.level === 'warn' && !f.accepted) ?? [];
+export const stopsOf = (answer: LayoutPlanAnswer | null): LayoutFinding[] =>
+	answer?.plan?.findings.filter((f) => f.level === 'stop') ?? [];
+
+/** The acceptance sheet's tick (D4): "I understand … and I accept this.", in each guideline's words. */
+export function understand(finding: LayoutFinding, layout: LayoutFile | null): string {
+	const server = names(finding, Object.keys(layout?.servers ?? {}))[0] ?? '';
+	const parts = layout?.servers[server]?.parts ?? [];
+	const what: Record<string, string> = {
+		'api-db-same-region': 'the shop will be slower',
+		'shop-api-same-region': 'pages will be slower',
+		'console-with-shop': "a break-in on the shop would reach the console's keys",
+		'server-memory': `${list(parts.length ? [...parts] : ['its parts'])} may be stopped for memory`,
+		'copies-one': 'a crash means downtime until the restart',
+		'data-volume': 'rebuilding the server would lose its data, except from backups',
+	};
+	return `I understand ${what[finding.check] ?? 'the layout works, but worse than recommended'}, and I accept this.`;
+}
+
+/** Move a part…'s words per data part (D5, brief A6's table). */
+/** A data part's size as D7 writes it: GB to one place from 1 GB, MB below (its agent's volume sizes). */
+export function sizeWords(gb: number): string {
+	return gb >= 1 ? `${Math.round(gb * 10) / 10} GB` : `${Math.round(gb * 1024)} MB`;
+}
+
+/**
+ * D6 and P3's line under a move: the shop's and checkout's state from the agents (the shop and API parts' containers)
+ * first, when an agent sends, then the part's own words (desktop) or "safe until step 5" (phone, `safe` given).
+ */
+export function movingLine(shop: LayoutView['shop'], during: string, safe?: boolean): { text: string; down: boolean } {
+	const said = shop && `Shop ${shop.shop ? 'up' : 'down'} · checkout ${shop.checkout ? 'up' : 'down'}`;
+	const tail = safe ? ' · safe until step 5' : '';
+	const down = !!shop && !(shop.shop && shop.checkout);
+	if (!said) return { text: `${during}${tail}`, down };
+	return { text: safe === undefined ? `${said} · ${clause(during)}` : `${said}${tail}`, down };
+}
+
+export const PART_WORDS: Record<string, { cost: string; now: string; during: string }> = {
+	mongo: {
+		cost: 'a few seconds at hand-over',
+		now: 'the database needs no window',
+		during: 'The shop keeps running · a few seconds at the hand-over',
+	},
+	redis: {
+		cost: 'jobs pause about 1 min',
+		now: 'about 1 minute without background jobs',
+		during: 'Background jobs run until the switch (about 1 minute without them)',
+	},
+	search: {
+		cost: 'rebuilt, no downtime',
+		now: 'search needs no window',
+		during: 'Search reads “degraded” until the new index is ready',
+	},
+};
+
+/** A step's words before its log line exists (D6), from brief A6. */
+export function stepWords(
+	key: LayoutMoveStep['key'],
+	part: string,
+	from: string,
+	to: string,
+	environment: string,
+): string {
+	const words: Record<LayoutMoveStep['key'], string> = {
+		check: `Check: ${to} answers · room for 1.5 × the data · the same version`,
+		backup: `Back up: the nightly backup of ${from}, now`,
+		copy:
+			part === 'mongo'
+				? `Copy: a second member on ${to} copies everything live`
+				: part === 'redis'
+					? `Copy: ${to} follows ${from}`
+					: 'Copy: nothing to copy; the index is built from the database',
+		verify:
+			part === 'mongo'
+				? 'Verify: the same documents and indexes on both'
+				: part === 'redis'
+					? 'Verify: the same keys on both'
+					: 'Verify: search answers on the new server',
+		switch:
+			part === 'redis'
+				? `Switch: jobs pause, ${to} takes over, jobs resume`
+				: `Switch: ${part}.${environment}.internal points at ${to}`,
+		watch: 'Watch 30 minutes',
+		keep: `Keep the old copy on ${from} for 7 days`,
+	};
+	return words[key];
+}
+
+/** The move under way (D6, P3): its place in the seven steps and how far it has come. */
+export interface MoveProgress {
+	run: LayoutMoveRun;
+	part: string;
+	from: string;
+	to: string;
+	/** The step under way, failed, or the next one (0-6). */
+	at: number;
+	/** Before the switch (step 5): Stop and put back is still safe. */
+	safe: boolean;
+	percent: number;
+}
+
+export function moveProgress(view: LayoutView): MoveProgress | null {
+	const run = view.moves.find((m) => m.action === 'move' && m.status !== 'completed');
+	if (!run) return null;
+	const at = run.steps.findIndex((s) => s.state === 'now' || s.state === 'failed');
+	const step = at < 0 ? 0 : at;
+	const done = run.steps.filter((s) => s.state === 'done').length;
+	const live = placements(view.plan.previous);
+	return {
+		run,
+		part: run.part,
+		from: run.from ?? live.get(run.part) ?? '',
+		to: run.to ?? placements(view.plan.committed).get(run.part) ?? '',
+		at: step,
+		safe: run.steps.find((s) => s.key === 'switch')?.state === 'todo',
+		percent: Math.round(((done + 0.5) / 7) * 100),
+	};
+}
+
+/** A move's step on the phone (P3): its name, and its detail on the line under it. */
+export function stepParts(words: string): { name: string; detail: string } {
+	const at = words.indexOf(': ');
+	if (at > 0) return { name: words.slice(0, at), detail: words.slice(at + 2) };
+	const lead = /^(Watch|Keep) (.*)$/.exec(words);
+	return lead ? { name: String(lead[1]), detail: String(lead[2]) } : { name: words, detail: '' };
+}
+
+/** A data part a server held in the live layout, or holds now (before any live release). */
+export function dataPartsOn(server: string, answer: LayoutPlanAnswer): LayoutDataPart[] {
+	const parts = (answer.previous ?? answer.layout)?.servers[server]?.parts ?? [];
+	return parts.filter((p): p is LayoutDataPart => DATA_PARTS.includes(p));
+}
+
+/**
+ * Why Move… cannot start, in move-part.sh's own words (brief A-9: a data move needs a live layout with more than one
+ * server), or why the chosen server is not where the branch's layout puts the part; null when it can.
+ */
+export function moveRefusal(view: LayoutView, part: string, to: string): string | null {
+	if (!view.live || !view.plan.previous)
+		return 'No live release records its layout yet: deploy this layout first, then move.';
+	if (Object.keys(view.plan.previous.servers).length < 2)
+		return 'Everything still runs on one server: deploy a layout that moves the apps off it first, then move the data.';
+	const where = placements(view.plan.committed).get(part);
+	if (where !== to)
+		return `${view.branch}'s layout puts ${part} on ${where ?? 'no server'}: save the layout with ${part} on ${to} and merge it first.`;
+	return null;
+}

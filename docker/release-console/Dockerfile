@@ -28,6 +28,13 @@ RUN pnpm turbo run build --filter @saha-textile/release-console-api --filter @sa
 RUN --mount=type=cache,id=saha-textile-pnpm,target=/pnpm/store \
 	pnpm --filter @saha-textile/release-console-api deploy --legacy --prod /out/console && \
 	cp -R apps/release-console/dist /out/console/public
+# Run › Layout plans with the deploy's own layout code inside the API, on the server as on the Mac: the files
+# scripts/release-console/layout-screen.mjs loads, at their repository paths (plain Node, no packages).
+RUN mkdir -p /out/console/layout-code && \
+	cp --parents scripts/release-console/layout-screen.mjs scripts/deploy/layout/*.mjs scripts/server/servers.mjs \
+		scripts/secrets/inventory.mjs docker/infisical/variable-names.json docker/production/required-secrets.txt \
+		/out/console/layout-code/ && \
+	rm -f /out/console/layout-code/scripts/deploy/layout/*.test.mjs
 
 # ---- run ---------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS console
@@ -37,6 +44,7 @@ ENV NODE_ENV=production \
 	CONSOLE_APP_DIR=/app/public \
 	CONSOLE_DATA_DIR=/data \
 	CONSOLE_KEYS_FILE=/run/secrets/console.env \
+	CONSOLE_LAYOUT_CODE=/app/layout-code/scripts/release-console/layout-screen.mjs \
 	CONSOLE_ORIGIN=http://localhost:4400
 WORKDIR /app
 COPY --from=build --chown=node:node /out/console /app

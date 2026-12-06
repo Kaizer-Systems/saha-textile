@@ -43,9 +43,14 @@ describe('what a push says', () => {
 		expect(
 			alertMessage(alert({ level: 'red', rule: 'agent-silent', subject: 'staging/web-1' }), parts),
 		).toMatchObject({
-			title: 'Staging · critical',
+			// A warning whatever its colour (brief D1, D2.8: "agent silent over 2 min").
+			title: 'Staging · warning',
 			body: 'A server has stopped sending its figures.',
 		});
+		expect(
+			alertMessage(alert({ level: 'red', rule: 'container-restarting', subject: 'staging/web-1/api' }), parts)
+				.title,
+		).toBe('Staging · critical');
 		expect(alertMessage(alert({ rule: 'disk', subject: 'mac' }), parts).title).toBe('Local · warning');
 		expect(alertMessage(alert({ rule: 'something-new' }), parts).body).toBe('Something needs a look.');
 	});
@@ -77,7 +82,11 @@ describe('what a push says', () => {
 		expect(shortName('saha-textile-api')).toBe('api');
 		expect(shortName('redis')).toBe('redis');
 		expect(shortName('saha-textile-')).toBe('saha-textile-');
-		expect(levelOf({ level: 'red' })).toBe('critical');
+		expect(levelOf({ level: 'red', rule: 'disk' })).toBe('critical');
+		expect(levelOf({ level: 'amber', rule: 'disk' })).toBe('warning');
+		// A rule the console does not know is pushed by its colour.
+		expect(levelOf({ level: 'red', rule: 'something-new' })).toBe('critical');
+		expect(levelOf({ level: 'amber', rule: 'something-new' })).toBe('warning');
 	});
 });
 

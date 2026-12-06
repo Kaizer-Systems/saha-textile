@@ -263,6 +263,11 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 		return { seq: frame.seq, everyMs: this.pace(now) };
 	}
 
+	/** Each agent's latest live frame, without counting as someone watching (the push events read backups in them). */
+	frames(): AgentFrame[] {
+		return [...this.live.values()].flatMap((l) => (l.frame ? [l.frame] : []));
+	}
+
 	/** Every enrolled agent of an environment (or all), with its latest frame; asking keeps the agents fast. */
 	view(environment: string | undefined, now = Date.now()): AgentsView {
 		this.viewerAt = now;

@@ -10,7 +10,13 @@ import {
 } from './passkey-browser';
 import { ConsoleApi } from '../data/console-api';
 
-import type { CreationTicket, Device, DevicesView, RequestTicket } from '@saha-textile/release-console-contracts';
+import type {
+	CreationTicket,
+	Device,
+	DevicesView,
+	PhonePasskey,
+	RequestTicket,
+} from '@saha-textile/release-console-contracts';
 
 const KEY = 'release-console-device';
 
@@ -48,6 +54,9 @@ export class ThisDevice {
 	readonly hasPasskey = computed(() => !!this.known()?.passkey);
 	/** "Face ID", "Touch ID", "Windows Hello", "Fingerprint" or "Passkey". */
 	readonly word = computed(() => this.known()?.word ?? this.guess().word);
+	/** A listed phone with a passkey at this address (devices brief 2 · C), read once when the PIN boxes first ask. */
+	readonly phone = signal<PhonePasskey | null>(null);
+	private phoneAsked = false;
 
 	private get api(): ConsoleApi {
 		return this.injector.get(ConsoleApi);
@@ -105,6 +114,29 @@ export class ThisDevice {
 	/** The device check: this device's passkey signs, and the console gives a one-time code for the change. */
 	async check(ticket: RequestTicket): Promise<string> {
 		return this.api.passkeyCheck(ticket.ticket, await getPasskey(ticket.options));
+	}
+
+	/** Reads, once, whether a listed phone has a passkey here (the line under the PIN boxes shows then). */
+	loadPhone(): void {
+		if (this.phoneAsked) return;
+		this.phoneAsked = true;
+		void this.readPhone();
+	}
+
+	/** The line is an extra: whatever goes wrong reading it, the PIN boxes stay as they are. */
+	private async readPhone(): Promise<void> {
+		try {
+			this.phone.set(await this.api.phonePasskey());
+		} catch {
+			// Read again the next time PIN boxes ask.
+			this.phoneAsked = false;
+		}
+	}
+
+	/** The device check with the phone's passkey, over the browser's own QR code: a one-time code for the change. */
+	async phoneCheck(): Promise<string> {
+		const ticket = await this.api.phoneCheckOptions();
+		return this.api.phoneCheck(ticket.ticket, await getPasskey(ticket.options));
 	}
 
 	/** A request for this device's new passkey, or null when the device has no way to check you itself. */

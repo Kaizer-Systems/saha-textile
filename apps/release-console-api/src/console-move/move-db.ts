@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 
 import { BadRequestException } from '@nestjs/common';
+import { type ConsoleModeName, consoleModeNameSchema } from '@saha-textile/release-console-contracts';
 
 import { consoleFileSchema } from '../store/console-file.js';
 
@@ -57,12 +58,13 @@ export function snapshot(db: DatabaseSync, path: string): void {
 
 /**
  * Readies a copy to leave: the PIN, the password and the lock state go (they stay each console's own), this console's
- * move record goes, and the copy notes which console made it and when. Answers what it holds.
+ * move record goes, and the copy notes which console made it, when, and where that console runs. Answers what it holds.
  */
 export function prepareCopy(
 	path: string,
 	consoleId: string,
 	at: string,
+	runsOn: ConsoleModeName,
 ): { tables: Record<string, number>; agents: Record<string, string | null> } {
 	const db = new DatabaseSync(path);
 	try {
@@ -79,9 +81,13 @@ export function prepareCopy(
 			db.prepare('UPDATE state SET json = ? WHERE id = 1').run(JSON.stringify(bare));
 		}
 		db.exec(
-			'DROP TABLE IF EXISTS console_move; CREATE TABLE move_source (console_id TEXT NOT NULL, made_at TEXT NOT NULL);',
+			'DROP TABLE IF EXISTS console_move; CREATE TABLE move_source (console_id TEXT NOT NULL, made_at TEXT NOT NULL, runs_on TEXT);',
 		);
-		db.prepare('INSERT INTO move_source (console_id, made_at) VALUES (?, ?)').run(consoleId, at);
+		db.prepare('INSERT INTO move_source (console_id, made_at, runs_on) VALUES (?, ?, ?)').run(
+			consoleId,
+			at,
+			runsOn,
+		);
 		return { tables: rowCounts(db), agents: agentsOf(db) };
 	} finally {
 		db.close();
@@ -92,14 +98,26 @@ export function prepareCopy(
 export interface CopyFacts {
 	from: string;
 	madeAt: string;
+	/** Where the console that made it ran; null for a copy made before copies said so. */
+	runsOn: ConsoleModeName | null;
 	agents: Record<string, string | null>;
 }
 
+/** What a copy holds, read before it is brought in: its facts, its rows, and its version beside this console's. */
+export interface CopyRead extends CopyFacts {
+	tables: Record<string, number>;
+	version: number;
+	here: number;
+}
+
+const versionOf = (d: DatabaseSync) =>
+	Number((d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+
 /**
- * Checks a copy before it is brought in: an SQLite database that is whole, made by a console of the same version
- * (the same tables, column for column), with its note of origin. Plain words when it is not.
+ * Reads a copy without bringing it in: an SQLite database that is whole, made by Move the console (its note of origin).
+ * Plain words when it is not. A copy of another version is read too, so the screen can say so.
  */
-export function checkCopy(db: DatabaseSync, path: string): CopyFacts {
+export function readCopy(db: DatabaseSync, path: string): CopyRead {
 	let copy: DatabaseSync;
 	try {
 		copy = new DatabaseSync(path, { readOnly: true });
@@ -107,8 +125,6 @@ export function checkCopy(db: DatabaseSync, path: string): CopyFacts {
 		throw new BadRequestException('That file is not a copy of a console.');
 	}
 	try {
-		const version = (d: DatabaseSync) =>
-			Number((d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
 		let whole = '';
 		try {
 			whole = String((copy.prepare('PRAGMA quick_check').get() as { quick_check: string }).quick_check);
@@ -117,35 +133,71 @@ export function checkCopy(db: DatabaseSync, path: string): CopyFacts {
 		}
 		if (whole !== 'ok')
 			throw new BadRequestException('That file is not a whole copy of a console; make a new one.');
-		if (version(copy) !== version(db))
-			throw new BadRequestException(
-				`The copy comes from a console of another version (${version(copy)}, this one ${version(db)}): update both to the same release first.`,
-			);
-		let source: { console_id: string; made_at: string } | undefined;
+		let source: { console_id: string; made_at: string; runs_on?: string | null } | undefined;
 		try {
-			source = copy.prepare('SELECT console_id, made_at FROM move_source').get() as typeof source;
+			source = copy.prepare('SELECT * FROM move_source').get() as typeof source;
 		} catch {
 			source = undefined;
 		}
 		if (!source) throw new BadRequestException('That file is not a copy made by Move the console.');
-		return { from: source.console_id, madeAt: source.made_at, agents: agentsOf(copy) };
+		let agents: Record<string, string | null> = {};
+		try {
+			agents = agentsOf(copy);
+		} catch {
+			// A copy from before the agents came: none to compare.
+		}
+		return {
+			from: source.console_id,
+			madeAt: source.made_at,
+			runsOn: consoleModeNameSchema.safeParse(source.runs_on).data ?? null,
+			agents,
+			tables: rowCounts(copy),
+			version: versionOf(copy),
+			here: versionOf(db),
+		};
 	} finally {
 		copy.close();
 	}
 }
 
 /**
- * The agents this console holds newer figures for than the copy: each with both times. Bringing the copy in would
+ * Checks a copy before it is brought in: whole, made by Move the console, and of the same version (the same tables,
+ * column for column). Plain words when it is not.
+ */
+export function checkCopy(db: DatabaseSync, path: string): CopyFacts {
+	const { from, madeAt, runsOn, agents, version, here } = readCopy(db, path);
+	if (version !== here)
+		throw new BadRequestException(
+			`The copy comes from a console of another version (${version}, this one ${here}): update both to the same release first.`,
+		);
+	return { from, madeAt, runsOn, agents };
+}
+
+/** One agent this console holds newer figures for than the copy: its last frame here, and in the copy (or none). */
+export interface NewerFigures {
+	agent: string;
+	here: string;
+	copy: string | null;
+}
+
+/**
+ * The agents this console holds newer figures for than the copy, each with both times. Bringing the copy in would
  * lose those figures, so it is refused unless the owner says to replace them.
  */
-export function newerHere(here: Record<string, string | null>, copy: Record<string, string | null>): string[] {
+export function newerFigures(here: Record<string, string | null>, copy: Record<string, string | null>): NewerFigures[] {
 	return Object.entries(here).flatMap(([agent, at]) => {
 		const theirs = copy[agent] ?? null;
 		if (at === null || (theirs !== null && Date.parse(theirs) >= Date.parse(at))) return [];
-		return [
-			`${agent} (here ${at.slice(0, 16).replace('T', ' ')} UTC, in the copy ${theirs === null ? 'none' : `${theirs.slice(0, 16).replace('T', ' ')} UTC`})`,
-		];
+		return [{ agent, here: at, copy: theirs }];
 	});
+}
+
+/** The same, in words: `staging/a (here 2026-12-06 10:00 UTC, in the copy 2026-12-06 09:00 UTC)`. */
+export function newerHere(here: Record<string, string | null>, copy: Record<string, string | null>): string[] {
+	const utc = (at: string) => `${at.slice(0, 16).replace('T', ' ')} UTC`;
+	return newerFigures(here, copy).map(
+		(n) => `${n.agent} (here ${utc(n.here)}, in the copy ${n.copy === null ? 'none' : utc(n.copy)})`,
+	);
 }
 
 /**

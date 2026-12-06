@@ -106,6 +106,63 @@ export function fillDigits(digits: string[], start: number, typed: string): { di
 			>
 				Use the PIN instead
 			</span>
+		} @else if (phoneAsking()) {
+			<!-- A phone's passkey over the browser's own QR code (devices brief 2 · C, C-D2). -->
+			<div>
+				<div class="step">
+					<span
+						class="n"
+						[style]="waitMark"
+					>
+						◐
+					</span>
+					<span>Your browser shows a QR code: scan it with your phone’s camera</span>
+					<span class="xm tm"></span>
+				</div>
+				<div class="step">
+					<span
+						class="n"
+						[style]="waitMark"
+					>
+						2
+					</span>
+					<span>
+						Confirm on the phone with Face ID or your fingerprint. It must be near this computer: the
+						browser uses Bluetooth to check.
+					</span>
+					<span class="xm tm"></span>
+				</div>
+				<div class="step">
+					<span
+						class="n"
+						[style]="waitMark"
+					>
+						3
+					</span>
+					<span>The change goes ahead by itself once the phone has confirmed.</span>
+					<span class="xm tm"></span>
+				</div>
+			</div>
+			<div
+				class="t m"
+				style="font-size: 13px"
+			>
+				The QR window is your browser’s own (Chrome or Firefox on Linux), drawn over this page; the console
+				never sees the phone’s face or finger, only its passkey’s signature.
+			</div>
+			@if (refusal(); as r) {
+				<span class="err">{{ r }}</span>
+			}
+			<span
+				class="t c"
+				role="button"
+				tabindex="0"
+				style="display: block; text-align: center; color: var(--c); cursor: pointer"
+				(click)="leavePhone()"
+				(keydown.enter)="leavePhone()"
+			>
+				Use the PIN instead
+			</span>
 		} @else {
 			<div
 				class="pinbox"
@@ -130,6 +187,18 @@ export function fillDigits(digits: string[], start: number, typed: string): { di
 					</i>
 				}
 			</div>
+			@if (phoneOffered()) {
+				<span
+					class="t c"
+					role="button"
+					tabindex="0"
+					style="display: block; text-align: center; color: var(--c); cursor: pointer"
+					(click)="askPhone()"
+					(keydown.enter)="askPhone()"
+				>
+					Use a passkey on my phone instead (QR code)
+				</span>
+			}
 		}
 	`,
 })
@@ -145,6 +214,19 @@ export class PinBoxes {
 	/** A change's device check may use this device's passkey; the lock screen has its own passkey button instead. */
 	readonly passkey = input(true);
 	private readonly pinChosen = signal(false);
+	/** The phone's passkey is being asked for (the browser's QR window is open). */
+	protected readonly phoneAsking = signal(false);
+	protected readonly waitMark =
+		'background:rgba(94,214,255,.1);color:var(--c);box-shadow:inset 0 0 0 1px rgba(94,214,255,.3)';
+	/**
+	 * A change's PIN boxes on a device without its own passkey (Linux, or a computer that offers none) offer a listed
+	 * phone's passkey instead, over the browser's own QR code (devices brief 2 · C).
+	 */
+	protected readonly phoneOffered = computed(
+		() => this.computer && this.passkey() && !this.device.hasPasskey() && !!this.device.phone()?.available,
+	);
+	/** A computer, not a phone or tablet: those make a passkey of their own instead (the brief draws nothing there). */
+	private readonly computer = !['iphone', 'ipad', 'android'].includes(this.device.guess().platform);
 	/** The boxes are this device's passkey sheet: a change, on a device with its own passkey, until the PIN is chosen. */
 	readonly usesPasskey = computed(() => this.passkey() && this.device.hasPasskey() && !this.pinChosen());
 	protected readonly asking = signal(false);
@@ -169,12 +251,17 @@ export class PinBoxes {
 				this.focus(0);
 			}
 		});
-		// As the passkey sheet: the dialog's "PIN" label goes, and the request is fetched; a tap that opened the dialog
-		// a moment ago still counts as the owner's, so the check starts at once where the browser allows it.
+		// A device without its own passkey learns, once, whether a listed phone can check it instead.
+		effect(() => {
+			if (this.computer && this.passkey() && !this.device.hasPasskey()) this.device.loadPhone();
+		});
+		// As the passkey sheet (or while a phone is asked): the dialog's "PIN" label goes, and the request is fetched; a
+		// tap that opened the dialog a moment ago still counts as the owner's, so the check starts at once where the
+		// browser allows it.
 		effect(() => {
 			const passkey = this.usesPasskey();
 			const label = this.host.nativeElement.parentElement?.querySelector(':scope > label');
-			if (label instanceof HTMLElement) label.hidden = passkey;
+			if (label instanceof HTMLElement) label.hidden = passkey || this.phoneAsking();
 			if (!passkey) return;
 			void this.prefetch();
 			if ((navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive)
@@ -216,6 +303,28 @@ export class PinBoxes {
 		const form = this.host.nativeElement.closest('form');
 		const main = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
 		if (form && main && !main.disabled) form.requestSubmit(main);
+	}
+
+	/** The device check with the phone's passkey: its one-time code fills the boxes and presses the main button. */
+	protected async askPhone(): Promise<void> {
+		if (this.disabled()) return;
+		this.phoneAsking.set(true);
+		this.refusal.set('');
+		try {
+			const code = await this.device.phoneCheck();
+			this.phoneAsking.set(false);
+			this.digits.set(code.split(''));
+			this.changed.emit(code);
+			this.complete.emit(code);
+			afterNextRender(() => this.pressMain(), { injector: this.injector });
+		} catch (err) {
+			this.refusal.set(passkeyRefusal(err));
+		}
+	}
+
+	protected leavePhone(): void {
+		this.phoneAsking.set(false);
+		this.refusal.set('');
 	}
 
 	protected usePin(): void {

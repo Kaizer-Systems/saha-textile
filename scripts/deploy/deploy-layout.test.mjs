@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -423,5 +423,72 @@ test('move-part: undo starts the kept old copy; remove-old after 7 days', () => 
 	assert.match(
 		b.run(['production', 'api', b.release, ID], QUICK, 'move-part.sh').stderr,
 		/Only the database, Redis and search move/,
+	);
+});
+
+/** Runs move-part.sh in the background, stops it (SIGTERM, as a cancelled run) once a request was made, and waits. */
+async function stopWhen(b, part, request, env) {
+	const child = spawn('bash', [join(b.repo, 'scripts/deploy/move-part.sh'), 'production', part, b.release, ID], {
+		env: {
+			...process.env,
+			PATH: `${join(b.dir, 'bin')}:${process.env.PATH}`,
+			GHCR_USER: 'bot',
+			GHCR_TOKEN: `${MARK}token`,
+			WORK: join(b.dir, `stop-${Date.now()}`),
+			...QUICK,
+			...env,
+		},
+	});
+	let stderr = '';
+	child.stderr.on('data', (chunk) => (stderr += chunk));
+	const closed = new Promise((resolve) => child.on('close', (code) => resolve(code)));
+	const deadline = Date.now() + 60_000;
+	while (!b.calls().some((call) => call.includes(request)) && Date.now() < deadline)
+		await new Promise((r) => setTimeout(r, 50));
+	child.kill('SIGTERM');
+	return { status: await closed, stderr };
+}
+
+test('move-part: a stop before the switch removes the new copy; after it, puts the part back', async () => {
+	const b = moveBench('mongo');
+	const member = (server) => `${server}.mongo.production.internal:27017`;
+	// The new member never catches up: the move waits in the copy step until it is stopped.
+	writeFileSync(join(b.answers, 'fail'), `db-1|move mongo caught-up=${member('db-2')}\n`);
+	const early = await stopWhen(b, 'mongo', 'caught-up=', { MOVE_COPY_SECONDS: '600', MOVE_POLL_SECONDS: '1' });
+	assert.equal(early.status, 1);
+	assert.match(early.stderr, /Stopped before the switch: the new copy on db-2 is removed and mongo serves from db-1/);
+	const after = b.calls();
+	assert.ok(after.includes(`db-1|move mongo remove=${member('db-2')}`), 'the new member leaves the set');
+	assert.equal(after.at(-1), 'db-2|move mongo stop');
+	assert.ok(!after.some((call) => call.includes('handover')), 'nothing switched');
+
+	// Stopped while it watches after the switch: put back as a failed watch would.
+	const c = moveBench('mongo');
+	const late = await stopWhen(c, 'mongo', 'move mongo health', {
+		MOVE_WATCH_SECONDS: '600',
+		MOVE_WATCH_POLL_SECONDS: '1',
+	});
+	assert.equal(late.status, 1);
+	assert.match(late.stderr, /Stopped after the switch began, so mongo was put back on db-1/);
+	assert.ok(c.calls().includes(`db-2|move mongo handover=${member('db-1')}`));
+	assert.ok(c.calls().includes(`db-1|move mongo remove=${member('db-2')}`));
+});
+
+test('move-part: a stop before the move begins, or after it was kept, changes nothing', () => {
+	const script = join(ROOT, 'scripts/deploy/move-part.sh');
+	const stop = (stage) =>
+		spawnSync(
+			'bash',
+			[
+				'-c',
+				`STAGE=${stage}; eval "$(sed -n '/^stopped() {/,/^}/p' "$0")"; die() { echo "$*"; }; PART=redis TO=db-2 stopped`,
+				script,
+			],
+			{ encoding: 'utf8' },
+		).stdout;
+	assert.match(stop('none'), /^Stopped before anything moved: redis serves from its server as before\./);
+	assert.match(
+		stop('kept'),
+		/^Stopped after the move was kept: redis runs on db-2; undo it with the undo-move action\./,
 	);
 });

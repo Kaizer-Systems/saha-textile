@@ -165,6 +165,31 @@ describe('this device', () => {
 		expect(api.checkOptions).toHaveBeenCalledWith(ID);
 	});
 
+	it('learns once whether a listed phone can check it, asks again after a failure, and checks with it', async () => {
+		let fail = true;
+		const phonePasskey = vi.fn(async () => {
+			if (fail) throw new Error('down');
+			return { available: true, name: 'iPhone 16 Pro · installed app' };
+		});
+		const { d, api } = make({
+			phonePasskey,
+			phoneCheckOptions: vi.fn(async () => ({ ticket: 'p'.repeat(20), options: OPTIONS })),
+			phoneCheck: vi.fn(async () => '654321'),
+		});
+		d.loadPhone();
+		d.loadPhone();
+		await vi.waitFor(() => expect(phonePasskey).toHaveBeenCalledTimes(1));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(d.phone()).toBeNull();
+		fail = false;
+		d.loadPhone();
+		await vi.waitFor(() => expect(d.phone()?.available).toBe(true));
+		d.loadPhone();
+		expect(phonePasskey).toHaveBeenCalledTimes(2);
+		expect(await d.phoneCheck()).toBe('654321');
+		expect(api.phoneCheck).toHaveBeenCalledWith('p'.repeat(20), expect.objectContaining({ id: 'AQ' }));
+	});
+
 	it('adds itself with a new passkey, or as a PIN device when it has no way to check you', async () => {
 		const { d, api } = make();
 		expect(await d.addTicket('Mac')).toBeNull();

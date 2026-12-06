@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SoftAuthenticator } from './authenticator.fixture.js';
 import { DEFAULT_QUIET, DevicesStore } from './devices-store.js';
-import { DevicesController } from './devices.controller.js';
+import { DevicesController, pageOrigin } from './devices.controller.js';
 import { CEREMONY_SECONDS, DevicesService, MAX_PENDING } from './devices.service.js';
+import { KeySourceService } from '../keys/key-source.js';
+import { pushedList } from '../push/push-kinds.js';
 import { LockService, MAX_TRIES } from '../lock/lock.service.js';
+import { PublicAddress } from '../server-mode/public-address.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 import type { PushService } from '../push/push.service.js';
@@ -25,7 +28,13 @@ function setUp(keys: { publicKey: string } | null = null) {
 		deviceAdded: vi.fn(async () => 0),
 		forget: vi.fn(),
 	};
-	const service = new DevicesService(devices, lock, store, push as unknown as PushService);
+	const service = new DevicesService(
+		devices,
+		lock,
+		store,
+		push as unknown as PushService,
+		new PublicAddress(new KeySourceService()),
+	);
 	const session = lock.setup(PIN);
 	return { store, lock, devices, push, service, session };
 }
@@ -38,14 +47,19 @@ function addWithPasskey(t: ReturnType<typeof setUp>, auth: SoftAuthenticator, se
 	return t.service.add(session, { ...phone, pin, passkey: { ticket, credential: auth.register(options.challenge) } });
 }
 
+const PUBLIC = 'https://console.sahatextile.com';
 beforeEach(() => {
 	process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-devices-'));
 	process.env['CONSOLE_ORIGIN'] = 'http://localhost:4400';
+	// Its own key file: the Mac's public address, as pnpm console:env writes it.
+	process.env['CONSOLE_KEYS_FILE'] = join(process.env['CONSOLE_DATA_DIR'], 'console.env');
+	writeFileSync(process.env['CONSOLE_KEYS_FILE'], `CONSOLE_PUBLIC_URL=${PUBLIC}\n`);
 });
 afterEach(() => {
 	vi.useRealTimers();
 	delete process.env['CONSOLE_DATA_DIR'];
 	delete process.env['CONSOLE_ORIGIN'];
+	delete process.env['CONSOLE_KEYS_FILE'];
 });
 
 describe('adding a device (D2.8 + Add this device)', () => {
@@ -74,7 +88,14 @@ describe('adding a device (D2.8 + Add this device)', () => {
 			detail: 'iPhone · installed app · Face ID · passkey',
 		});
 		const view = t.service.view(t.session);
-		expect(view.push).toEqual({ available: true, publicKey: 'BPUB', quiet: DEFAULT_QUIET, showNames: false });
+		expect(view.push).toEqual({
+			available: true,
+			publicKey: 'BPUB',
+			quiet: DEFAULT_QUIET,
+			showNames: false,
+			// What gets pushed comes from the one list the push service takes its levels from.
+			pushed: pushedList(),
+		});
 		expect(view.devices).toHaveLength(1);
 		expect(t.service.view(undefined).devices[0]?.current).toBe(false);
 	});
@@ -349,6 +370,150 @@ describe('the devices’ table', () => {
 	});
 });
 
+describe('passkeys at the console’s two addresses (the Mac behind the tunnel)', () => {
+	const at = (origin: string) => new SoftAuthenticator(-7, new URL(origin).hostname, origin);
+
+	it('makes and checks each passkey at the address it was made at, and offers it only there', () => {
+		const t = setUp();
+		const local = at('http://localhost:4400');
+		const remote = at(PUBLIC);
+		const made = (auth: SoftAuthenticator, origin: string | null) => {
+			const { ticket, options } = t.service.addOptions(t.session, phone.name, origin);
+			expect(options.rp.id).toBe(new URL(auth.origin).hostname);
+			return t.service.add(t.session, {
+				...phone,
+				pin: PIN,
+				passkey: { ticket, credential: auth.register(options.challenge) },
+			});
+		};
+		const here = made(local, null);
+		const there = made(remote, PUBLIC);
+		expect(t.devices.get(here.id)?.rpId).toBe('localhost');
+		expect(t.devices.get(there.id)?.rpId).toBe('console.sahatextile.com');
+		// The lock screen offers each passkey only at its own address.
+		expect(t.service.hint(there.id, PUBLIC).passkey).toBe(true);
+		expect(t.service.hint(there.id, 'http://localhost:4400').passkey).toBe(false);
+		expect(t.service.hint(here.id).passkey).toBe(true);
+		expect(t.service.signInOptions(here.id, PUBLIC).options).toMatchObject({
+			rpId: 'console.sahatextile.com',
+			allowCredentials: [],
+		});
+		// Signing in through the public address with its passkey.
+		const r = t.service.signInOptions(there.id, PUBLIC);
+		expect(t.service.signIn(r.ticket, remote.assert(r.options.challenge)).device).toBe(there.id);
+		// A passkey of the other address is refused, even when the browser offered it.
+		const wrong = t.service.signInOptions(null, PUBLIC);
+		expect(() => t.service.signIn(wrong.ticket, local.assert(wrong.options.challenge))).toThrow(/not listed/);
+		// The device check works where the passkey belongs, and says why it does not elsewhere.
+		const c = t.service.checkOptions(t.session, there.id, PUBLIC);
+		expect(t.service.check(t.session, c.ticket, remote.assert(c.options.challenge))).toMatch(/^\d{6}$/);
+		expect(() => t.service.checkOptions(t.session, there.id, 'http://localhost:4400')).toThrow(/other address/);
+	});
+
+	it('takes a page it does not know as its own page, so the browser’s answer from elsewhere is refused', () => {
+		const t = setUp();
+		const stranger = at('https://evil.test');
+		const { ticket, options } = t.service.addOptions(t.session, phone.name, 'https://evil.test');
+		expect(options.rp.id).toBe('localhost');
+		expect(() =>
+			t.service.add(t.session, {
+				...phone,
+				pin: PIN,
+				passkey: { ticket, credential: stranger.register(options.challenge) },
+			}),
+		).toThrow(/another address/);
+	});
+
+	it('reads a device added before the address was kept as one of the console’s own page', () => {
+		const t = setUp();
+		const local = at('http://localhost:4400');
+		const { ticket, options } = t.service.addOptions(t.session, phone.name);
+		const d = t.service.add(t.session, {
+			...phone,
+			pin: PIN,
+			passkey: { ticket, credential: local.register(options.challenge) },
+		});
+		t.store.db().prepare('UPDATE devices SET rp_id = NULL').run();
+		expect(t.service.hint(d.id).passkey).toBe(true);
+		expect(t.service.hint(d.id, PUBLIC).passkey).toBe(false);
+	});
+
+	it('adds the column to a table made before it, and brings the tables up at start', () => {
+		const t = setUp();
+		t.store.db().exec('DROP TABLE IF EXISTS devices');
+		t.store
+			.db()
+			.exec(
+				"CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, proof TEXT NOT NULL, platform TEXT NOT NULL, credential_id TEXT UNIQUE, public_key TEXT, alg INTEGER, sign_count INTEGER NOT NULL DEFAULT 0, transports TEXT NOT NULL DEFAULT '[]', push TEXT, push_mode TEXT NOT NULL DEFAULT 'all', push_since TEXT, created_at TEXT NOT NULL, last_used_at TEXT, last_what TEXT, last_sign_in TEXT)",
+			);
+		const fresh = new DevicesStore(t.store);
+		fresh.onModuleInit();
+		const columns = t.store.db().prepare('PRAGMA table_info(devices)').all() as { name: string }[];
+		expect(columns.map((c) => c.name)).toContain('rp_id');
+	});
+});
+
+describe('a phone’s passkey on a device without its own (devices brief 2 · C)', () => {
+	it('is offered only when a listed phone has a passkey here, and swaps its answer for a one-time code', () => {
+		const t = setUp();
+		expect(t.service.phonePasskey()).toEqual({ available: false, name: null });
+		expect(() => t.service.phoneCheckOptions(t.session)).toThrow(/No phone with a passkey here/);
+		// A Mac's passkey is not a phone's; an iPhone's made at the public address works there only.
+		const macAuth = new SoftAuthenticator(-7, 'console.sahatextile.com', PUBLIC);
+		const m = t.service.addOptions(t.session, 'Mac', PUBLIC);
+		t.service.add(t.session, {
+			name: 'Mac · Chrome',
+			proof: 'Touch ID · passkey',
+			platform: 'mac',
+			pin: PIN,
+			passkey: { ticket: m.ticket, credential: macAuth.register(m.options.challenge) },
+		});
+		expect(t.service.phonePasskey(PUBLIC).available).toBe(false);
+		const iphone = new SoftAuthenticator(-7, 'console.sahatextile.com', PUBLIC);
+		const { ticket, options } = t.service.addOptions(t.session, 'iPhone', PUBLIC);
+		const listed = t.service.add(t.session, {
+			...phone,
+			pin: PIN,
+			passkey: { ticket, credential: iphone.register(options.challenge) },
+		});
+		expect(t.service.phonePasskey()).toEqual({ available: false, name: null });
+		expect(t.service.phonePasskey(PUBLIC)).toEqual({ available: true, name: phone.name });
+		const linux = t.lock.unlock(PIN);
+		const asked = t.service.phoneCheckOptions(linux, PUBLIC);
+		// Over the browser's own QR code: the phone's passkey, by the hybrid way only.
+		expect(asked.options.allowCredentials).toEqual([{ type: 'public-key', id: iphone.id, transports: ['hybrid'] }]);
+		const code = t.service.phoneCheck(linux, asked.ticket, iphone.assert(asked.options.challenge));
+		expect(code).toMatch(/^\d{6}$/);
+		expect(() => t.lock.confirm(linux, code, 'restart a container')).not.toThrow();
+		expect(t.devices.get(listed.id)?.lastWhat).toBe('approved a change on another device');
+		// The Linux session stays its own: the phone's check does not make it the phone.
+		expect(t.lock.deviceOf(linux)).toBeNull();
+		// Another passkey (here the Mac's) is refused; so is a bad signature.
+		const again = t.service.phoneCheckOptions(linux, PUBLIC);
+		expect(() => t.service.phoneCheck(linux, again.ticket, macAuth.assert(again.options.challenge))).toThrow(
+			/not a listed phone/,
+		);
+		const bad = t.service.phoneCheckOptions(linux, PUBLIC);
+		expect(() =>
+			t.service.phoneCheck(
+				linux,
+				bad.ticket,
+				iphone.assert(bad.options.challenge, { signature: Buffer.from('x') }),
+			),
+		).toThrow(/does not match/);
+	});
+});
+
+describe('the page a passkey request comes from', () => {
+	it('reads the Origin, else the Referer’s origin, else nothing', () => {
+		expect(pageOrigin({ headers: { origin: PUBLIC } })).toBe(PUBLIC);
+		expect(pageOrigin({ headers: { origin: [PUBLIC, 'x'] } })).toBe(PUBLIC);
+		expect(pageOrigin({ headers: { origin: 'null', referer: `${PUBLIC}/lock?x=1` } })).toBe(PUBLIC);
+		expect(pageOrigin({ headers: { referer: 'not an address' } })).toBeNull();
+		expect(pageOrigin({ headers: {} })).toBeNull();
+	});
+});
+
 describe('the devices controller', () => {
 	it('reads each request with the shared contracts and hands it to the service', () => {
 		const service = {
@@ -362,6 +527,9 @@ describe('the devices controller', () => {
 			signIn: vi.fn(() => 'signed-in'),
 			checkOptions: vi.fn(() => 'check-options'),
 			check: vi.fn(() => '123456'),
+			phonePasskey: vi.fn(() => 'phone-passkey'),
+			phoneCheckOptions: vi.fn(() => 'phone-check-options'),
+			phoneCheck: vi.fn(() => '654321'),
 		};
 		const c = new DevicesController(service as unknown as DevicesService);
 		const req = { headers: { 'x-console-session': 's' } };
@@ -374,19 +542,26 @@ describe('the devices controller', () => {
 		};
 		const ticket = 't'.repeat(20);
 		expect(c.view(req)).toBe('view');
-		expect(c.hint(id)).toBe('hint');
-		expect(() => c.hint('bad id')).toThrow(/device id/);
-		expect(c.addOptions(req, { name: 'iPhone' })).toBe('add-options');
+		expect(c.hint(req, id)).toBe('hint');
+		expect(service.hint).toHaveBeenLastCalledWith(id, null);
+		expect(() => c.hint(req, 'bad id')).toThrow(/device id/);
+		expect(c.addOptions({ headers: { ...req.headers, origin: PUBLIC } }, { name: 'iPhone' })).toBe('add-options');
+		expect(service.addOptions).toHaveBeenLastCalledWith('s', 'iPhone', PUBLIC);
 		expect(c.add(req, { ...phone, pin: PIN, passkey: null })).toBe('added');
 		expect(c.remove(req, id, { pin: PIN })).toEqual({ ok: true });
 		expect(c.seen(req, id)).toEqual({ ok: true });
-		expect(c.signInOptions(undefined)).toBe('sign-in-options');
-		expect(service.signInOptions).toHaveBeenLastCalledWith(null);
-		c.signInOptions({ device: id });
-		expect(service.signInOptions).toHaveBeenLastCalledWith(id);
+		expect(c.signInOptions(req, undefined)).toBe('sign-in-options');
+		expect(service.signInOptions).toHaveBeenLastCalledWith(null, null);
+		c.signInOptions({ headers: { referer: `${PUBLIC}/console` } }, { device: id });
+		expect(service.signInOptions).toHaveBeenLastCalledWith(id, PUBLIC);
 		expect(c.signIn({ ticket, credential })).toBe('signed-in');
 		expect(c.checkOptions(req, { device: id })).toBe('check-options');
+		expect(service.checkOptions).toHaveBeenLastCalledWith('s', id, null);
 		expect(c.check(req, { ticket, credential })).toEqual({ code: '123456' });
+		expect(c.phonePasskey(req)).toBe('phone-passkey');
+		expect(c.phoneCheckOptions(req)).toBe('phone-check-options');
+		expect(c.phoneCheck(req, { ticket, credential })).toEqual({ code: '654321' });
+		expect(service.phoneCheck).toHaveBeenCalledWith('s', ticket, expect.objectContaining({ id: 'a' }));
 		expect(service.check).toHaveBeenCalledWith('s', ticket, expect.objectContaining({ id: 'a' }));
 	});
 });

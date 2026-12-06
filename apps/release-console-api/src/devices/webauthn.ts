@@ -42,7 +42,15 @@ export interface RelyingParty {
  * http://localhost:4400 on the Mac), and that address's host name as the passkeys' domain.
  */
 export function relyingParty(env: Readonly<Record<string, string | undefined>>): RelyingParty {
-	const origin = new URL(env['CONSOLE_ORIGIN'] || 'http://localhost:4400').origin;
+	return partyFor(new URL(env['CONSOLE_ORIGIN'] || 'http://localhost:4400').origin);
+}
+
+/**
+ * One page address as its own relying party: a ceremony asked from that page must come back from it, and its passkey
+ * belongs to that page's host. The console has two (its own page and its public address, behind the tunnel on the
+ * Mac), and each passkey works only at the one it was made at.
+ */
+export function partyFor(origin: string): RelyingParty {
 	return { origins: [origin], rpId: new URL(origin).hostname };
 }
 

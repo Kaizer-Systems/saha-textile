@@ -1,9 +1,20 @@
-import { Body, Controller, ForbiddenException, HttpCode, NotFoundException, Param, Post, Req } from '@nestjs/common';
+import {
+	BadRequestException,
+	Body,
+	Controller,
+	ForbiddenException,
+	HttpCode,
+	NotFoundException,
+	Param,
+	Post,
+	Req,
+} from '@nestjs/common';
 import {
 	deviceIdSchema,
 	pushActSchema,
 	pushModeChangeSchema,
 	pushWordingSchema,
+	quietHoursChangeSchema,
 	subscribePushSchema,
 } from '@saha-textile/release-console-contracts';
 
@@ -77,6 +88,22 @@ export class PushController {
 			'push-wording',
 			showNames ? 'Lock screens show server and container names' : 'Lock screens use generic wording',
 		);
+		return { ok: true };
+	}
+
+	/** Quiet hours for every device (devices brief 2 · B, Q3 A): a change, so it takes the device check. */
+	@Post('quiet')
+	@HttpCode(200)
+	quiet(@Req() req: Req, @Body() body: unknown): { ok: true } {
+		const { from, to, timeZone, off, pin } = parseBody(quietHoursChangeSchema, body);
+		try {
+			new Intl.DateTimeFormat('en-GB', { timeZone });
+		} catch {
+			throw new BadRequestException('That time zone is not known.');
+		}
+		this.lock.confirm(sessionOf(req), pin, 'change quiet hours');
+		this.devices.setQuiet(off ? { from: '00:00', to: '00:00', timeZone } : { from, to, timeZone });
+		this.store.audit(null, 'push-quiet', off ? 'No quiet hours' : `Quiet hours ${from} – ${to} (${timeZone})`);
 		return { ok: true };
 	}
 

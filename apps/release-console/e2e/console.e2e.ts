@@ -513,22 +513,44 @@ test('Job queues and Messages read the shop API’s operations address (screens 
 	await expect(cellWith(page, 'sign-in-code')).toBeVisible();
 });
 
-/** A made-up DigitalOcean account for the create steps: no real key or account is used. */
+/**
+ * A made-up DigitalOcean account for Create droplet, shaped as its API answers: `/v2/sizes` (what this account may
+ * create, with DigitalOcean's descriptions) and each region's own size list (which also names the plans above the
+ * account's limit: s-8vcpu-16gb, so-2vcpu-16gb). No real key or account is used.
+ */
 const sampleCatalog = {
 	regions: [
-		{ slug: 'blr1', name: 'Bangalore 1', available: true, sizes: [], features: [] },
+		{
+			slug: 'blr1',
+			name: 'Bangalore 1',
+			available: true,
+			sizes: [
+				's-1vcpu-1gb',
+				's-2vcpu-4gb',
+				's-4vcpu-8gb',
+				's-8vcpu-16gb',
+				's-2vcpu-4gb-amd',
+				's5-2vcpu-4gb-50gb',
+				's5-4vcpu-8gb-50gb',
+				'g-2vcpu-8gb',
+				'so-2vcpu-16gb',
+			],
+			features: [],
+		},
+		{ slug: 'sgp1', name: 'Singapore 1', available: true, sizes: ['s-2vcpu-4gb', 's-4vcpu-8gb'], features: [] },
 		{ slug: 'sfo1', name: 'San Francisco 1', available: false, sizes: [], features: [] },
 	],
 	sizes: [
-		['s-2vcpu-4gb', 'regular', 4096, 2, 80, 24],
-		['s-4vcpu-8gb', 'regular', 8192, 4, 160, 48],
-		['s-2vcpu-4gb-amd', 'amd', 4096, 2, 80, 28],
-		['s5-2vcpu-4gb-50gb', 'v5shared', 4096, 2, 50, 26],
-		['s5-4vcpu-8gb-50gb', 'v5shared', 8192, 4, 50, 50],
-		['g-2vcpu-8gb', 'general', 8192, 2, 25, 63],
-	].map(([slug, family, memoryMb, vcpus, diskGb, price]) => ({
+		['s-1vcpu-1gb', 'regular', 1024, 1, 25, 6, 'Basic'],
+		['s-2vcpu-4gb', 'regular', 4096, 2, 80, 24, 'Basic'],
+		['s-4vcpu-8gb', 'regular', 8192, 4, 160, 48, 'Basic'],
+		['s-2vcpu-4gb-amd', 'amd', 4096, 2, 80, 28, 'Basic AMD'],
+		['s5-2vcpu-4gb-50gb', 'v5shared', 4096, 2, 50, 26, 'v5 Shared'],
+		['s5-4vcpu-8gb-50gb', 'v5shared', 8192, 4, 50, 50, 'v5 Shared'],
+		['g-2vcpu-8gb', 'general', 8192, 2, 25, 63, 'General Purpose'],
+	].map(([slug, family, memoryMb, vcpus, diskGb, price, description]) => ({
 		slug,
-		description: String(family),
+		description,
 		family,
 		memoryMb,
 		vcpus,
@@ -536,7 +558,7 @@ const sampleCatalog = {
 		transferTb: 4,
 		priceMonthly: price,
 		priceHourly: Number(price) / 672,
-		regions: ['blr1'],
+		regions: ['blr1', 'sgp1'],
 		available: true,
 	})),
 	images: [
@@ -563,7 +585,9 @@ const sampleCatalog = {
 	missing: [],
 };
 
-test('DigitalOcean’s create steps read live lists, price the droplet and show the request', async ({ page }, info) => {
+test('Create droplet is DigitalOcean’s page in its order: live plans and prices, the Summary and the request', async ({
+	page,
+}, info) => {
 	await page.route('**/cloud/*/catalog', async (route) => {
 		const origin = route.request().headers()['origin'] ?? '*';
 		const headers = {
@@ -586,49 +610,131 @@ test('DigitalOcean’s create steps read live lists, price the droplet and show 
 	await expect(loader.locator('rc-load-piece svg .led').first()).toBeAttached();
 	await expect(page.getByText('New droplet for staging')).toBeVisible();
 	await expect(page.locator('rc-load-overlay.on')).toHaveCount(0);
-	await expect(page.getByRole('radio', { name: /Bangalore 1/ })).toHaveAttribute('aria-checked', 'true');
-	// Your droplet: its monthly cost by the title, what is chosen, and the request the console will send.
-	const cost = page.locator('.ch, .pgh').filter({ hasText: 'Your droplet' }).locator('.chipg');
-	const chosen = page.locator('dl, .plist').filter({ hasText: 'Volume and backups' });
+	if (info.project.name === 'phone') {
+		// The phone: our own design, one step at a time with the price bar (phone frames 2–10).
+		await expect(page.getByRole('heading', { name: 'New droplet' })).toBeVisible();
+		await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+		await expect(page.getByText('3 plans · SSD · shared CPU')).toBeVisible();
+		await expect(page.getByText('1 bigger plan above your limit')).toBeVisible();
+		const bar = page.locator('.pcard').filter({ hasText: 'Next ›' });
+		await expect(bar).toContainText('$24');
+		await page.getByRole('radio', { name: /4 vCPU · 8 GB/ }).click();
+		await expect(bar).toContainText('$48');
+		await page.getByRole('button', { name: 'Compare two plans' }).click();
+		const sheet = page.getByRole('dialog', { name: 'Compare · BLR1' });
+		await expect(sheet).toContainText("the shop's production");
+		await sheet.getByRole('button', { name: 'Use $24' }).click();
+		await expect(bar).toContainText('$24');
+		await page.getByRole('tab', { name: 'Storage-Optimized' }).click();
+		await expect(page.getByText('No Storage-Optimized plan here')).toBeVisible();
+		await page.getByRole('button', { name: 'Back to Basic' }).click();
+		await page.getByRole('radio', { name: 'Singapore · SGP1' }).click();
+		await expect(bar).toContainText('staging · SGP1');
+		return;
+	}
+	await expect(page.getByRole('tab', { name: 'Create droplet' })).toHaveAttribute('aria-selected', 'true');
+	await expect(page.getByLabel('Datacenter region')).toContainText('Bangalore · Datacenter 1 · BLR1');
+	// The Summary, always in view: the plan in DigitalOcean's words, the total, and the request.
+	const summary = page.locator('.card').filter({ has: page.locator('.ch', { hasText: /^\s*Summary/ }) });
+	const total = summary.locator('.xk .n');
 	const request = page.getByText(/POST https:\/\/api\.digitalocean\.com\/v2\/droplets/);
-	await expect(cost).toHaveText('$24/mo');
+	await expect(total).toContainText('$24.00');
+	await expect(summary).toContainText('s-2vcpu-4gb');
+	await expect(summary).toContainText('Select an SSH key to create this droplet.');
 
-	await page.getByRole('button', { name: 'Next: Image ›' }).click();
-	await page.getByRole('radio', { name: /^Debian/ }).click();
-	await expect(chosen).toContainText('Debian 13 x64');
-	await page.getByRole('radio', { name: /^Ubuntu/ }).click();
-	await page.getByRole('radio', { name: /26\.04 \(LTS\) x64 · our servers use this/ }).click();
-	await expect(chosen).toContainText('Ubuntu 26.04 (LTS) x64');
+	// Region: one list grouped by continent.
+	await page.getByLabel('Datacenter region').click();
+	await expect(page.getByRole('listbox', { name: 'Datacenter regions' })).toContainText('Asia');
+	await page.getByRole('option', { name: /Singapore/ }).click();
+	await expect(summary).toContainText('Singapore · SGP1');
+	await page.getByLabel('Datacenter region').click();
+	await page.getByRole('option', { name: /Bangalore/ }).click();
 
-	await page.getByRole('button', { name: 'Next: Size ›' }).click();
-	await page.getByRole('radio', { name: /\$48/ }).click();
-	await expect(cost).toHaveText('$48/mo');
-	// The sliders choose among DigitalOcean's v5 sizes, the cheapest with at least what is set.
-	await page.getByRole('tab', { name: 'Build your own (sliders)' }).click();
-	await expect(page.getByText(/2 combinations in\s+blr1/)).toBeVisible();
-	await page.getByRole('slider', { name: 'vCPU' }).focus();
-	await page.keyboard.press('ArrowLeft');
-	await page.getByRole('slider', { name: 'Memory' }).focus();
-	await page.keyboard.press('ArrowLeft');
-	await expect(request).toContainText('"size": "s5-2vcpu-4gb-50gb"');
-	await expect(cost).toHaveText('$26/mo');
+	// Image: one row per OS, its versions in a list.
+	await page.getByRole('radio', { name: 'Debian' }).click();
+	await expect(request).toContainText('"image": "debian-13-x64"');
+	await page.getByLabel('Ubuntu version').selectOption({ label: '24.04 (LTS) x64' });
+	await expect(request).toContainText('"image": "ubuntu-24-04-x64"');
+	await page.getByLabel('Ubuntu version').selectOption({ label: '26.04 (LTS) x64' });
 
-	await page.getByRole('button', { name: 'Next: Storage and backups ›' }).click();
-	await page.getByRole('radio', { name: /^Weekly/ }).click();
-	await expect(cost).toHaveText('$31.20/mo');
+	// Plan: DigitalOcean's tabs and plans, read live; the plan above the limit is dimmed with its reason.
+	await expect(page.getByRole('tab', { name: /Storage-Optimized/ })).toBeVisible();
+	await expect(page.getByText("s-8vcpu-16gb · above this account's limit")).toBeVisible();
+	await page.getByRole('radio', { name: /\$48\.00/ }).click();
+	await expect(total).toContainText('$48.00');
+	await page.getByRole('tab', { name: /General Purpose/ }).click();
+	await expect(summary).toContainText('General Purpose');
+	await expect(total).toContainText('$63.00');
+	await page.getByRole('tab', { name: /Storage-Optimized/ }).click();
+	await expect(
+		page.getByText('None of the Storage-Optimized plans can be made with this account in BLR1.'),
+	).toBeVisible();
+	await expect(summary).toContainText('so the Summary keeps your last plan');
+	await page.getByRole('tab', { name: /Basic/ }).click();
+	await expect(request).toContainText('"size": "s-1vcpu-1gb"');
+	await page.getByRole('radio', { name: /\$24\.00/ }).click();
+	await expect(request).toContainText('"size": "s-2vcpu-4gb"');
+
+	// Backups ticked: Weekly by default, priced from the plan.
+	await page.getByRole('checkbox', { name: /Enable automated backups/ }).click();
+	await expect(total).toContainText('$28.80');
 	await expect(request).toContainText('"plan": "weekly"');
+	await page.getByRole('checkbox', { name: /Enable automated backups/ }).click();
 
-	await page.getByRole('button', { name: 'Next: Sign-in ›' }).click();
+	// Authentication, then name and Create.
 	await page.getByRole('checkbox', { name: /example key/ }).click();
-	await expect(chosen).toContainText('SSH key example key');
-
-	await page.getByRole('button', { name: 'Next: Network and extras ›' }).click();
-	await expect(page.getByText("443 from Cloudflare's ranges only")).toBeVisible();
-	await page.getByRole('button', { name: 'Next: Name and confirm ›' }).click();
-	await expect(page.getByText('Not ready to create:')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: /Create staging droplet/ })).toBeEnabled();
+	await expect(summary).toContainText('Create asks your PIN.');
+	await expect(summary).not.toContainText('Select an SSH key');
 	await expect(request).toContainText(`"name": "browser-test-${info.project.name}-staging"`);
 	await expect(request).toContainText('"user_data": "(docker/production/first-boot.yaml');
+	await expect(summary.getByRole('button', { name: 'Create Droplet' })).toBeEnabled();
+});
+
+test('Create droplet’s tools choice is the console’s own server: $6, its volume, its first-boot file', async ({
+	page,
+}, info) => {
+	const cors = (origin: string) => ({
+		'access-control-allow-origin': origin,
+		'access-control-allow-credentials': 'true',
+		'access-control-allow-headers': 'content-type, x-console-session',
+	});
+	await page.route('**/cloud/*/catalog', (route) =>
+		route.request().method() === 'OPTIONS'
+			? route.fulfill({ status: 204, headers: cors(route.request().headers()['origin'] ?? '*') })
+			: route.fulfill({
+					status: 200,
+					contentType: 'application/json',
+					headers: cors(route.request().headers()['origin'] ?? '*'),
+					body: JSON.stringify({ state: 'ok', readAt: new Date().toISOString(), data: sampleCatalog }),
+				}),
+	);
+	await unlock(page);
+	await page.goto(`/p/browser-test-${info.project.name}/r/saha-textile/droplets?tab=region`);
+	// The banner's third choice (tools brief, T1 A); the volume is not on DigitalOcean yet, so it is made (T2 A).
+	await page.getByRole('radio', { name: 'tools' }).click();
+	await expect(page.getByText("New droplet for the Release Console's own server (tools)")).toBeVisible();
+	if (info.project.name === 'phone') {
+		await page.getByRole('tab', { name: 'Storage', exact: true }).click();
+		await expect(page.getByText("Attach the console's volume saha-textile-release-console-data")).toBeVisible();
+		await expect(page.getByText('made here, 10 GB, $1.00/mo')).toBeVisible();
+		const bar = page.locator('.pcard').filter({ hasText: 'Next ›' });
+		await expect(bar).toContainText('tools · BLR1');
+		await expect(bar).toContainText('$7');
+		await expect(bar).toContainText('volume $1.00');
+		return;
+	}
+	await expect(page.getByText('tools plan · console · minimum')).toBeVisible();
+	await expect(page.getByText("Attach the console's volume saha-textile-release-console-data")).toBeVisible();
+	await expect(
+		page.getByText('docker/release-console/first-boot.yaml (scripts/release-console/tools-first-boot.mjs)'),
+	).toBeVisible();
+	const summary = page.locator('.card').filter({ has: page.locator('.ch', { hasText: /^\s*Summary/ }) });
+	await expect(summary.locator('.xk .n')).toContainText('$7.00');
+	await expect(summary).toContainText('10 GB · $1.00/mo · saha-textile-release-console-data');
+	await expect(page.getByLabel('Droplet name')).toHaveValue(`browser-test-${info.project.name}-tools`);
+	await expect(page.getByText(/POST https:\/\/api\.digitalocean\.com\/v2\/droplets/)).toContainText(
+		'(the volume saha-textile-release-console-data, found or made just before)',
+	);
 });
 
 test('Create asks for the typed name, the admin password and the PIN, then follows each step', async ({
@@ -699,11 +805,15 @@ test('Create asks for the typed name, the admin password and the PIN, then follo
 		return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify(body) });
 	});
 	await unlock(page);
-	await page.goto(`/p/${base}/r/saha-textile/droplets?tab=auth`);
-	await page.getByRole('checkbox', { name: /example key/ }).click();
-	await page.getByRole('button', { name: 'Next: Network and extras ›' }).click();
-	await page.getByRole('button', { name: 'Next: Name and confirm ›' }).click();
-	await page.getByRole('button', { name: /Create staging droplet/ }).click();
+	await page.goto(`/p/${base}/r/saha-textile/droplets?tab=region`);
+	if (info.project.name === 'phone') {
+		// Sign-in is behind "+3"; then Next to the last step, whose bar button is Create Droplet.
+		await page.getByRole('button', { name: '+3' }).click();
+		await page.getByRole('checkbox', { name: /example key/ }).click();
+		await page.getByRole('button', { name: 'Next ›' }).click();
+		await page.getByRole('button', { name: 'Next ›' }).click();
+	} else await page.getByRole('checkbox', { name: /example key/ }).click();
+	await page.getByRole('button', { name: 'Create Droplet' }).click();
 	const box = page.getByRole('dialog', { name: `Create ${base}-staging` });
 	await expect(box).toBeVisible();
 	const go = box.getByRole('button', { name: /Create and pay/ });
@@ -2262,4 +2372,298 @@ test('Live logs merges the streams; an alert is acknowledged; ⌘K restarts a co
 		await dialog.getByRole('button', { name: 'Restart' }).click();
 		await expect.poll(() => restarts).toEqual(['saha-textile-api']);
 	}
+});
+
+/**
+ * Run › Layout's answers (layouts brief D1–D5, P1–P2): the brief's four servers, search moving from db-1 to the new
+ * db-2, one warning; a save sends the layout with its acceptance. No GitHub, helper or server is reached.
+ */
+async function sampleLayout(page: Page): Promise<unknown[]> {
+	const server = (name: string, parts: string[], more: Record<string, unknown> = {}) => ({
+		name,
+		region: 'blr1',
+		size: name === 'db-2' ? 's-1vcpu-1gb' : 's-2vcpu-4gb',
+		volume: null,
+		parts,
+		edge: false,
+		link: true,
+		leaving: false,
+		forwards: [],
+		services: [],
+		outbound: [],
+		inbound: [],
+		aliases: {},
+		certificate: [],
+		secrets: [],
+		images: [],
+		env: {},
+		dataVolume: null,
+		...more,
+	});
+	const file = (servers: Record<string, string[]>) => ({
+		version: 1,
+		environment: 'production',
+		servers: Object.fromEntries(
+			Object.entries(servers).map(([n, parts]) => [
+				n,
+				{ region: 'blr1', size: n === 'db-2' ? 's-1vcpu-1gb' : 's-2vcpu-4gb', parts },
+			]),
+		),
+		copies: { api: 2, shop: 2 },
+		accepted: [],
+	});
+	const live = file({ 'web-1': ['shop', 'admin'], 'app-1': ['api', 'worker'], 'db-1': ['mongo', 'redis', 'search'] });
+	const layout = file({
+		'web-1': ['shop', 'admin'],
+		'app-1': ['api', 'worker'],
+		'db-1': ['mongo', 'redis'],
+		'db-2': ['search'],
+	});
+	const warning = 'db-2 has 1 GB; its parts used 1.1 GB at peak last week.';
+	const plan = {
+		environment: 'production',
+		source: 'file',
+		committed: layout,
+		layout,
+		problems: [],
+		previous: live,
+		plan: {
+			environment: 'production',
+			source: 'file',
+			multi: true,
+			servers: [
+				server('web-1', ['shop', 'admin'], {
+					edge: true,
+					outbound: [{ part: 'api', server: 'app-1', port: 4000, names: [] }],
+				}),
+				server('app-1', ['api', 'worker'], {
+					edge: true,
+					outbound: [{ part: 'search', server: 'db-2', port: 7700, names: [] }],
+				}),
+				server('db-1', ['mongo', 'redis']),
+				server('db-2', ['search'], { inbound: [{ part: 'search', port: 7700, from: ['app-1'] }] }),
+			],
+			waves: [],
+			changes: [],
+			dns: [],
+			findings: [
+				{
+					check: 'server-memory',
+					level: 'warn',
+					wording: warning,
+					why: 'Containers may be stopped for running out of memory.',
+					accepted: null,
+				},
+			],
+			notes: [],
+			verdict: 'stop',
+			searchKeyUid: null,
+			moving: null,
+		},
+		firewall: [
+			{ server: 'db-2', name: 'n', tag: 't', inbound: [{ port: 7700, from: { servers: ['app-1'], tags: [] } }] },
+		],
+		text: 'version: 1\n',
+	};
+	const view = {
+		environment: 'production',
+		label: 'Production',
+		target: 'production',
+		branch: 'main',
+		live: { release: 'production-20261202-091200-4b1c9e2a', at: '2026-12-02T09:12:00Z' },
+		plan,
+		servers: [
+			{ name: 'web-1', droplet: true, privateIp: '10.0.0.11', cpu: 22, ram: 41, diskFreeGb: 40, running: [] },
+			{ name: 'db-2', droplet: true, privateIp: '10.0.0.22', cpu: null, ram: null, diskFreeGb: 18, running: [] },
+		],
+		dataGb: { search: 1.1 },
+		versions: { search: 'meilisearch v1.16.0' },
+		moves: [],
+		kept: [],
+		scheduled: [],
+		quiet: null,
+	};
+	const saved: unknown[] = [];
+	await page.route('**/api/projects/*/repos/*/layout/production', (route) =>
+		route.fulfill({ json: { state: 'ok', readAt: new Date().toISOString(), data: view } }),
+	);
+	await page.route('**/api/projects/*/repos/*/layout/production/save', async (route) => {
+		saved.push(route.request().postDataJSON());
+		await route.fulfill({
+			json: { message: 'Pull request #42 opened into main', url: 'https://github.com/o/r/pull/42' },
+		});
+	});
+	return saved;
+}
+
+test('Run › Layout: the servers and their parts, a warning accepted in writing, Move… and the plan', async ({
+	page,
+}, info) => {
+	const saved = await sampleLayout(page);
+	await unlock(page);
+	const repo = `/p/browser-test-${info.project.name}/r/saha-textile`;
+	await page.goto(`${repo}/layout`);
+	await pickEnvironment(page, 'Production');
+	if (isPhone(page)) {
+		// P1: each server a list; a data part opens Move search to… (P2), an app part Move to….
+		await expect(page.getByText('1 warning: db-2 has 1 GB')).toBeVisible();
+		await expect(page.getByText('tap · Move to…').first()).toBeVisible();
+		await page.locator('.plist .li', { hasText: 'search → db-2' }).click();
+		await expect(page.getByRole('dialog', { name: 'Move search to…' })).toBeVisible();
+		await expect(page.getByText(/Tue|no traffic figures from last week yet/).first()).toBeVisible();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page
+			.locator('.plist .li', { hasText: /^\s*admin/ })
+			.first()
+			.click();
+		await expect(page.getByRole('dialog', { name: 'Move admin to…' })).toBeVisible();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Save layout · device check' }).click();
+	} else {
+		// D1: the figures, the warning, the cards with their parts; Move a part… (D5) offers db-2 with its checks.
+		await expect(figure(page, 'Servers')).toContainText('3 live · 1 new');
+		await expect(page.getByText('search → db-2').first()).toBeVisible();
+		await expect(page.getByText('New: its first part arrives with this release.')).toBeVisible();
+		await page.getByRole('button', { name: /Move a part/ }).click();
+		const move = page.getByRole('dialog', { name: 'Move a part · db-1' });
+		await expect(move.getByText('checks pass')).toBeVisible();
+		await expect(move.getByText('18 GB free · blr1 · meilisearch v1.16.0')).toBeVisible();
+		await move.getByRole('button', { name: 'Cancel' }).click();
+		await page.getByRole('button', { name: 'Accept…' }).click();
+	}
+	// D4: the reason, the tick and the PIN; the save carries the acceptance in the warning's exact words.
+	const sheet = page.getByRole('dialog', { name: 'Save layout · Production · 1 warning' });
+	await expect(sheet.getByText('db-2 has 1 GB; its parts used 1.1 GB at peak last week.')).toBeVisible();
+	await sheet
+		.getByLabel('Why are you doing this? (kept with the release)')
+		.fill('Search on its own small server for two days.');
+	await sheet.getByRole('button', { name: /I understand search may be stopped for memory/ }).click();
+	await sheet.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await sheet.getByRole('button', { name: 'Accept and save · PIN' }).click();
+	await expect(page.getByText('Pull request #42 opened into main')).toBeVisible();
+	expect(saved).toEqual([
+		expect.objectContaining({
+			pin: PIN,
+			layout: expect.objectContaining({
+				accepted: [
+					expect.objectContaining({
+						check: 'server-memory',
+						by: 'owner',
+						reason: 'Search on its own small server for two days.',
+						warning: 'db-2 has 1 GB; its parts used 1.1 GB at peak last week.',
+					}),
+				],
+			}),
+		}),
+	]);
+	await page.screenshot({ path: info.outputPath('layout-servers.png'), fullPage: true });
+	// D2, D3: the links between servers and each server's Cloud Firewall.
+	await page.getByRole('tab', { name: 'Plan', exact: true }).click();
+	await expect(page.getByText('Firewall db-2: 7700 open to app-1 only.')).toBeVisible();
+	await page.getByRole('tab', { name: 'Firewall', exact: true }).click();
+	await expect(page.getByText(/SSH stays closed/)).toBeVisible();
+	await expect(cellWith(page, 'db-2')).toBeVisible();
+});
+
+test('Console settings › Where the console runs: hand the data over, save the copy, bring it in again', async ({
+	page,
+}, info) => {
+	await unlock(page);
+	await page.goto('/console/settings');
+	// The card's heading (a desktop's `.ch`, a phone's `.pgh`), with its chip beside it.
+	await expect(page.locator('.ch, .pgh').filter({ hasText: 'Where the console runs' })).toBeVisible();
+	await expect(page.getByText('takes the agents', { exact: true })).toBeVisible();
+	await expect(valueOf(page, 'Runs on')).toHaveText(/this Mac/);
+	// D2: what happens, how the copy travels (straight across stays dimmed, M1 A), the PIN.
+	await page.getByRole('button', { name: 'Move to its server…' }).click();
+	const out = page.getByRole('dialog', { name: 'Move the console to its server' });
+	await expect(out.getByRole('button', { name: /Send it straight there/ })).toBeDisabled();
+	await page.keyboard.type(PIN);
+	const download = page.waitForEvent('download');
+	await out.getByRole('button', { name: 'Hand over · PIN' }).click();
+	// D3: the agents held, the copy made and saved on this device.
+	const saved = await download;
+	expect(saved.suggestedFilename()).toMatch(/^copy-\d{8}-\d{6}-[0-9a-f]{6}\.db\.gz$/);
+	const file = info.outputPath(saved.suggestedFilename());
+	await saved.saveAs(file);
+	const moving = page.getByRole('dialog', { name: 'Handing the console over' });
+	await expect(moving.getByText(/Saved it on this device/)).toBeVisible();
+	await moving.getByRole('button', { name: 'Done' }).click();
+	// D4: the amber banner, the card handed over, Bring a copy in.
+	await expect(page.getByText(/This console handed its data over on/)).toBeVisible();
+	await expect(page.getByText('handed over', { exact: true })).toBeVisible();
+	// D5, D6: the same copy brought back in: read first (same version), then with the PIN.
+	await page.getByRole('button', { name: 'Bring a copy in…' }).click();
+	const bring = page.getByRole('dialog', { name: 'Bring a copy in' });
+	await bring.locator('input[type=file]').setInputFiles(file);
+	await expect(valueOf(page, 'Same version')).toHaveText('yes');
+	await bring.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await bring.getByRole('button', { name: 'Bring it in · PIN' }).click();
+	const done = page.getByRole('dialog', { name: 'Copy brought in' });
+	await expect(done.getByText('This console takes the agents’ frames now.')).toBeVisible();
+	await page.screenshot({ path: info.outputPath('console-move-brought-in.png') });
+	await done.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByText('takes the agents', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Undo the last copy…' })).toBeVisible();
+});
+
+test('Devices and alerts: another device joins by its code with its own passkey, is approved here, and quiet hours change', async ({
+	page,
+	browser,
+}, info) => {
+	await unlock(page);
+	await page.goto('/console/devices');
+	// A-D1: the QR code of a one-time link, and its code for a device without a camera.
+	await page.getByRole('button', { name: 'Add another device…' }).click();
+	const add = page.getByRole('dialog', { name: 'Add another device' });
+	await expect(add.getByRole('img', { name: /^QR code for http/ })).toBeVisible();
+	const code = (await add.locator('.xkv dd .mono').nth(1).textContent())?.trim() as string;
+	expect(code).toMatch(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
+	// A-P1 on the new device: the code typed on /join, and its own passkey made there (Chrome's virtual
+	// authenticator stands in for its Face ID or fingerprint).
+	const other = await browser.newContext({ baseURL: info.project.use.baseURL });
+	const join = await other.newPage();
+	const cdp = await other.newCDPSession(join);
+	await cdp.send('WebAuthn.enable');
+	await cdp.send('WebAuthn.addVirtualAuthenticator', {
+		options: {
+			protocol: 'ctap2',
+			transport: 'internal',
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true,
+		},
+	});
+	await join.goto('/join');
+	await join.getByLabel('Code').fill(code.toLowerCase());
+	await join.getByRole('button', { name: 'Continue' }).click();
+	await expect(join.getByText(/asked to add this device/)).toBeVisible();
+	await expect(join.getByText(`${code} · the same as on the`)).toBeVisible();
+	await join.getByRole('button', { name: /^Make its passkey · / }).click();
+	await expect(join.getByText(/Keep this page open/)).toBeVisible();
+	// A-D2 here: the new device, its code, approved with the PIN; the new device opens the console by itself.
+	const approve = page.getByRole('dialog', { name: 'Approve the new device' });
+	await expect(approve.getByText(`${code} · the same on its screen`)).toBeVisible();
+	await expect(approve.getByText(/^Its passkey is made: /)).toBeVisible();
+	await approve.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await approve.getByRole('button', { name: 'Approve · PIN' }).click();
+	await expect(approve).toBeHidden();
+	await expect(join).toHaveURL(/\/console\/devices$/);
+	await expect(join.getByRole('heading', { name: 'Devices and alerts' }).first()).toBeVisible();
+	await other.close();
+	// B: Change quiet hours… with the device check; D2.8's line reads the new hours.
+	await page.getByRole('button', { name: 'Change quiet hours…' }).click();
+	const quiet = page.getByRole('dialog', { name: 'Quiet hours' });
+	await quiet.getByLabel('From').fill('22:30');
+	await quiet.getByLabel('Until').fill('07:00');
+	await quiet.getByRole('textbox', { name: 'PIN digit 1 of 6' }).click();
+	await page.keyboard.type(PIN);
+	await quiet.getByRole('button', { name: 'Save · PIN' }).click();
+	await expect(quiet).toBeHidden();
+	await expect(page.getByText(/22:30 – 07:00 · warnings and info wait until morning/)).toBeVisible();
+	await page.screenshot({ path: info.outputPath('devices-joined-and-quiet-hours.png') });
 });

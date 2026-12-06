@@ -9,7 +9,13 @@ import { CoverageController } from './code-coverage/coverage.controller.js';
 import { CoverageService } from './code-coverage/coverage.service.js';
 import { ConsoleMoveController } from './console-move/console-move.controller.js';
 import { ConsoleMove } from './console-move/console-move.service.js';
+import { LayoutsController } from './layouts/layouts.controller.js';
+import { LayoutsService } from './layouts/layouts.service.js';
+import { LayoutPlanner } from './layouts/layout-planner.js';
+import { LayoutSettle } from './layouts/layout-settle.js';
 import { DevicesStore } from './devices/devices-store.js';
+import { DeviceJoins } from './devices/device-joins.js';
+import { DeviceJoinsController } from './devices/device-joins.controller.js';
 import { DevicesController } from './devices/devices.controller.js';
 import { DevicesService } from './devices/devices.service.js';
 import { HealthController } from './health/health.controller.js';
@@ -39,6 +45,7 @@ import { ConsoleStore } from './store/console-store.js';
 import { ProductsController } from './products/products.controller.js';
 import { ProductsService } from './products/products.service.js';
 import { PushController } from './push/push.controller.js';
+import { PushEvents } from './push/push-events.js';
 import { PushService } from './push/push.service.js';
 import { CodeController } from './code/code.controller.js';
 import { CodeService } from './code/code.service.js';
@@ -49,6 +56,7 @@ import { AccessCheck } from './server-mode/access-check.js';
 import { ConsoleModeController } from './server-mode/console-mode.controller.js';
 import { FleetRemote } from './server-mode/fleet-remote.js';
 import { InfisicalIdentity } from './server-mode/infisical-identity.js';
+import { PublicAddress } from './server-mode/public-address.js';
 import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 
 @Module({
@@ -75,7 +83,11 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		AppFilesController,
 		ConsoleModeController,
 		ConsoleMoveController,
+		// Run › Layout and Move… (layouts brief, approved 7 Dec 2026).
+		LayoutsController,
 		DevicesController,
+		// Add another device by QR code (devices brief 2 · A).
+		DeviceJoinsController,
 		PushController,
 	],
 	providers: [
@@ -104,12 +116,20 @@ import { ServerSettings, readServerEnv } from './server-mode/server-env.js';
 		AgentSockets,
 		// Move the console between its server and the Mac (Servers Anywhere brief C1, owner msg 39).
 		ConsoleMove,
+		// The console's public address (console.sahatextile.com), on its server and on the Mac.
+		PublicAddress,
+		LayoutsService,
+		LayoutPlanner,
+		LayoutSettle,
 		RequestLog,
 		DropletJobs,
 		// Devices, passkeys and push alerts (Servers Anywhere brief D4, D5, D2.8).
 		DevicesStore,
 		DevicesService,
+		DeviceJoins,
 		PushService,
+		// Pushes that are not alerts: deploy runs, certificates, the weekly list of accepted layout warnings (D2.8).
+		PushEvents,
 		{ provide: APP_FILTER, useClass: HelperErrorFilter },
 		{ provide: APP_GUARD, useClass: SessionGuard },
 	],

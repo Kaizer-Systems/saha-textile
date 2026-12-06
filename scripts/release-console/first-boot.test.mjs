@@ -103,6 +103,7 @@ test("the Network step's preview is the file a single server gets: its parts kep
 	assert.match(text, /'@@TUNNEL_TOKEN@@'/);
 	assert.match(text, /saha-textile-transparent-huge-pages\.service/);
 	assert.match(text, /\[ufw, allow, 443\/tcp\]/);
+	assert.match(text, /\[systemctl, enable, --now, saha-textile-backup\.timer\]/);
 	assert.doesNotMatch(text, /^\s*# (end of )?first-boot part /m);
 	assert.doesNotMatch(text, /saha-textile-data-volume|saha-textile-private-firewall/);
 });

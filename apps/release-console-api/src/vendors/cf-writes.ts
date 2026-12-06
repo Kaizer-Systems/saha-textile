@@ -516,6 +516,44 @@ export const cfWrites = {
 				409,
 			);
 	},
+	/**
+	 * Moves `host`'s proxied A record from one server's address to another's in place (Run › Layout, brief A-8), so
+	 * the name never goes without a record: an edit of the old record, a new record when there was none, nothing
+	 * when it already points there. A record pointing anywhere else is left alone and refused, as pointHost does.
+	 */
+	async repointHost(key: string, zoneId: string, host: string, from: string, to: string): Promise<'moved' | 'kept'> {
+		const existing = arr(
+			await call('GET', `/zones/${zoneId}/dns_records?name=${encodeURIComponent(host)}&per_page=50`, key),
+		).map(rec);
+		const old = existing.filter((r) => str(r['type']) === 'A' && str(r['content']) === from);
+		const there = existing.some((r) => str(r['type']) === 'A' && str(r['content']) === to);
+		const other = existing.find(
+			(r) => ['A', 'AAAA', 'CNAME'].includes(str(r['type'])) && ![from, to].includes(str(r['content'])),
+		);
+		if (other)
+			throw new VendorError(
+				`${host} points to ${str(other['content'])} (${str(other['type'])}), not ${from}; the console does not overwrite it.`,
+				409,
+			);
+		if (there) {
+			for (const r of old) await call('DELETE', `/zones/${zoneId}/dns_records/${str(r['id'])}`, key);
+			return 'kept';
+		}
+		const first = old[0];
+		if (first) {
+			await call('PATCH', `/zones/${zoneId}/dns_records/${str(first['id'])}`, key, { content: to });
+			for (const r of old.slice(1)) await call('DELETE', `/zones/${zoneId}/dns_records/${str(r['id'])}`, key);
+		} else
+			await call('POST', `/zones/${zoneId}/dns_records`, key, {
+				type: 'A',
+				name: host,
+				content: to,
+				proxied: true,
+				ttl: 1,
+				comment: 'Release Console: layout moved the part here',
+			});
+		return 'moved';
+	},
 	/** Removes `host`'s A records that point at `ip` only. */
 	async unpointHost(key: string, zoneId: string, host: string, ip: string): Promise<number> {
 		const ours = arr(

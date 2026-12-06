@@ -134,6 +134,47 @@ export function layoutFirstBoot(options, values) {
 	return { ...made, userData };
 }
 
+/** An OpenSSH private key as ssh-keygen writes it, and an ed25519 public key. */
+const HOST_PRIVATE =
+	/^-----BEGIN OPENSSH PRIVATE KEY-----\n[A-Za-z0-9+/=\n]{40,4000}-----END OPENSSH PRIVATE KEY-----\n?$/;
+const HOST_PUBLIC = /^ssh-ed25519 [A-Za-z0-9+/=]{40,200}(?: [A-Za-z0-9@._-]{1,100})?$/;
+
+/**
+ * A layout server's first-boot file with its SSH host key set in advance (cloud-init `ssh_keys`), so the deploy's
+ * known_hosts line (/servers/<server>/SSH_KNOWN_HOSTS) is right from its first boot instead of read off the server
+ * afterwards. Only that ed25519 key is kept: cloud-init deletes the image's keys and makes no others.
+ * @param {string} userData  the filled file (layoutFirstBoot)
+ * @param {{ privateKey: string, publicKey: string }} hostKey  ssh-keygen's two files
+ */
+export function withHostKey(userData, { privateKey, publicKey }) {
+	const pub = String(publicKey).trim();
+	if (!HOST_PRIVATE.test(String(privateKey)) || !HOST_PUBLIC.test(pub)) {
+		throw new ServerError("The server's host key is not an ed25519 key pair.");
+	}
+	const anchor = '\nssh_pwauth: false\n';
+	if (userData.split(anchor).length !== 2)
+		throw new ServerError('The first-boot file has no single ssh_pwauth line.');
+	const indented = String(privateKey)
+		.trim()
+		.split('\n')
+		.map((line) => `    ${line}`)
+		.join('\n');
+	const block = [
+		"# The server's own SSH host key, made on the owner's Mac (scripts/release-console/layout-keys.mjs), so the",
+		"# deploy's known_hosts line is right from the first boot.",
+		'ssh_deletekeys: true',
+		'ssh_genkeytypes: []',
+		'ssh_keys:',
+		'  ed25519_private: |',
+		indented,
+		`  ed25519_public: '${pub}'`,
+		'',
+	].join('\n');
+	const out = userData.replace(anchor, `${anchor}${block}`);
+	if (Buffer.byteLength(out) > 64 * 1024) throw new ServerError('The first-boot file is over 64 KB.');
+	return out;
+}
+
 /** @param {string[]} args @param {string} name */
 function option(args, name) {
 	const at = args.indexOf(name);

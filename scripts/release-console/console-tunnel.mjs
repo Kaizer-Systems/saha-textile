@@ -99,7 +99,10 @@ export function mayStart({ local, remote, origin, skipServerCheck = false }) {
 	];
 }
 
-/** The env/tunnel.env text: the Access settings only, named in the header, never printed. */
+/**
+ * The env/tunnel.env text: the Access settings, named in the header, never printed; and the public address the
+ * tunnel carries (`CONSOLE_PUBLIC_URL`, not a secret), so this Mac's console knows it and accepts passkeys made there.
+ */
 export function tunnelEnvText(values) {
 	const lines = ['# Written by pnpm console:tunnel start from Infisical; do not edit by hand. Never in git.'];
 	for (const name of ACCESS_NAMES) {
@@ -107,6 +110,8 @@ export function tunnelEnvText(values) {
 		if (/[\r\n]/.test(value)) throw new TunnelError(`${name} holds a line break.`);
 		if (value !== '') lines.push(`${name}=${value}`);
 	}
+	const origin = values.get('CONSOLE_ORIGIN') ?? '';
+	if (/^https:\/\/[a-z0-9.-]+$/.test(origin)) lines.push(`CONSOLE_PUBLIC_URL=${origin}`);
 	return `${lines.join('\n')}\n`;
 }
 

@@ -14,7 +14,9 @@ import {
 	type Device,
 	type DevicesView,
 	type PasskeyAssertion,
+	type PasskeyRegistration,
 	type PasskeySignInAnswer,
+	type PhonePasskey,
 	type RequestTicket,
 	type SignInHint,
 } from '@saha-textile/release-console-contracts';
@@ -25,12 +27,14 @@ import {
 	PASSKEY_ALGORITHMS,
 	PasskeyError,
 	type RelyingParty,
-	relyingParty,
+	partyFor,
 	verifyAssertion,
 	verifyRegistration,
 } from './webauthn.js';
 import { LockService } from '../lock/lock.service.js';
+import { pushedList } from '../push/push-kinds.js';
 import { PushService } from '../push/push.service.js';
+import { PublicAddress, consoleOrigin } from '../server-mode/public-address.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 /** A passkey request is answered within 2 minutes, once. */
@@ -38,7 +42,9 @@ export const CEREMONY_SECONDS = 120;
 /** At most this many requests wait at a time; the oldest goes first. */
 export const MAX_PENDING = 64;
 
-type Purpose = 'add' | 'sign-in' | 'check';
+type Purpose = 'add' | 'sign-in' | 'check' | 'phone';
+/** Phones and tablets: a device whose passkey a computer may use over the browser's QR code (devices brief 2 · C). */
+const PHONES: ReadonlySet<string> = new Set(['iphone', 'ipad', 'android']);
 interface Pending {
 	purpose: Purpose;
 	challenge: string;
@@ -46,6 +52,8 @@ interface Pending {
 	session: string | null;
 	/** The device whose passkey is asked for (a check, or a sign-in on a known device). */
 	device: string | null;
+	/** The page address the request was made for: the answer must come from there, signed for its host. */
+	origin: string;
 	until: number;
 }
 
@@ -64,13 +72,13 @@ const descriptor = (d: DeviceRow) => ({
 @Injectable()
 export class DevicesService {
 	private readonly pending = new Map<string, Pending>();
-	private readonly rp: RelyingParty = relyingParty(process.env);
 
 	constructor(
 		private readonly devices: DevicesStore,
 		private readonly lock: LockService,
 		private readonly store: ConsoleStore,
 		private readonly push: PushService,
+		private readonly address: PublicAddress,
 	) {
 		// "Last used" says what a device last approved (D2.8).
 		lock.onConfirmed((device, what) => {
@@ -88,15 +96,35 @@ export class DevicesService {
 				publicKey: this.push.keys()?.publicKey ?? null,
 				quiet: this.devices.quiet(),
 				showNames: this.devices.showNames(),
+				pushed: pushedList(),
 			},
 		};
 	}
 
-	/** What the lock screen offers a device it knows by id: its passkey, and when it last signed in. */
-	hint(id: string): SignInHint {
+	/**
+	 * The relying party for a page address: the console's own page and its public address are both allowed (the Mac
+	 * behind the tunnel is opened at both); anything else, or none named, is the console's own page.
+	 */
+	private party(origin: string | null): RelyingParty {
+		const allowed = this.address.origins();
+		return partyFor(origin !== null && allowed.includes(origin) ? origin : (allowed[0] as string));
+	}
+
+	/** The address a device's passkey belongs to: kept since it was made, else the console's own page's host. */
+	private static rpOf(d: DeviceRow): string {
+		return d.rpId ?? new URL(consoleOrigin()).hostname;
+	}
+
+	/** A device whose passkey works at this relying party (a passkey made elsewhere never offers itself here). */
+	private static usable(d: DeviceRow | null, rp: RelyingParty): d is DeviceRow {
+		return !!d?.credentialId && DevicesService.rpOf(d) === rp.rpId;
+	}
+
+	/** What the lock screen offers a device it knows by id: its passkey here, and when it last signed in. */
+	hint(id: string, origin: string | null = null): SignInHint {
 		const d = this.devices.get(id);
 		return {
-			passkey: !!d?.credentialId,
+			passkey: DevicesService.usable(d, this.party(origin)),
 			name: d?.name ?? null,
 			proof: d?.proof ?? null,
 			platform: d?.platform ?? null,
@@ -108,13 +136,15 @@ export class DevicesService {
 		purpose: Purpose,
 		session: string | null,
 		device: string | null,
+		rp: RelyingParty,
 	): { ticket: string; challenge: string } {
 		const now = Date.now();
 		for (const [k, p] of this.pending) if (p.until < now) this.pending.delete(k);
 		while (this.pending.size >= MAX_PENDING) this.pending.delete(this.pending.keys().next().value as string);
 		const ticket = randomBytes(24).toString('base64url');
 		const challenge = randomBytes(32).toString('base64url');
-		this.pending.set(ticket, { purpose, challenge, session, device, until: now + CEREMONY_SECONDS * 1000 });
+		const origin = rp.origins[0] as string;
+		this.pending.set(ticket, { purpose, challenge, session, device, origin, until: now + CEREMONY_SECONDS * 1000 });
 		return { ticket, challenge };
 	}
 
@@ -142,13 +172,14 @@ export class DevicesService {
 	 * passkey synced to another device of the same account (iCloud Keychain, Google Password Manager) never replaces
 	 * one already listed.
 	 */
-	addOptions(session: string, name: string): CreationTicket {
-		const { ticket, challenge } = this.issue('add', session, null);
+	addOptions(session: string, name: string, origin: string | null = null): CreationTicket {
+		const rp = this.party(origin);
+		const { ticket, challenge } = this.issue('add', session, null, rp);
 		return {
 			ticket,
 			options: {
 				challenge,
-				rp: { id: this.rp.rpId, name: 'Release Console' },
+				rp: { id: rp.rpId, name: 'Release Console' },
 				user: {
 					id: randomBytes(16).toString('base64url'),
 					name: `owner · ${name}`,
@@ -166,10 +197,13 @@ export class DevicesService {
 	/** Adds this device: with its new passkey, or with none (it uses the PIN). Confirmed with the device check. */
 	add(session: string, input: AddDevice): Device {
 		let passkey: NewPasskey | null = null;
+		let rpId: string | null = null;
 		if (input.passkey) {
 			const { credential, ticket } = input.passkey;
 			const p = this.take(ticket, 'add', session);
-			passkey = this.checked(() => verifyRegistration(credential, p.challenge, this.rp));
+			const rp = partyFor(p.origin);
+			passkey = this.checked(() => verifyRegistration(credential, p.challenge, rp));
+			rpId = rp.rpId;
 			if (this.devices.byCredential(passkey.credentialId))
 				throw new ConflictException('This passkey is listed already.');
 		}
@@ -186,11 +220,81 @@ export class DevicesService {
 			transports: passkey?.transports ?? [],
 			createdAt: now,
 			lastUsedAt: now,
+			rpId,
 		});
 		this.lock.bind(session, row.id);
 		this.store.audit(null, 'device-added', `${row.name} · ${row.proof}`);
 		void this.push.deviceAdded(row);
 		return DevicesStore.view(row, row.id);
+	}
+
+	/**
+	 * A new passkey made for a join (Add another device, devices brief 2 · A): checked like any added device's, at the
+	 * page address it was asked from, and never listed already. Nothing is saved until the device that asked approves.
+	 */
+	joinPasskey(join: string, ticket: string, credential: PasskeyRegistration): { passkey: NewPasskey; rpId: string } {
+		const p = this.take(ticket, 'add', join);
+		const rp = partyFor(p.origin);
+		const passkey = this.checked(() => verifyRegistration(credential, p.challenge, rp));
+		if (this.devices.byCredential(passkey.credentialId))
+			throw new ConflictException('This passkey is listed already.');
+		return { passkey, rpId: rp.rpId };
+	}
+
+	/** The listed phones (and tablets) whose passkey works at this page address. */
+	private phones(origin: string | null): DeviceRow[] {
+		const rp = this.party(origin);
+		return this.devices.all().filter((d) => PHONES.has(d.platform) && DevicesService.usable(d, rp));
+	}
+
+	/** Whether a listed phone has a passkey here: a device without its own then offers it under the PIN boxes. */
+	phonePasskey(origin: string | null = null): PhonePasskey {
+		const phone = this.phones(origin)[0];
+		return { available: !!phone, name: phone?.name ?? null };
+	}
+
+	/**
+	 * A device check with a phone's passkey over the browser's own QR code (WebAuthn's "hybrid" way): offered to a
+	 * device without a passkey of its own, such as a Linux desktop.
+	 */
+	phoneCheckOptions(session: string, origin: string | null = null): RequestTicket {
+		const rp = this.party(origin);
+		const phones = this.phones(origin);
+		if (!phones.length) throw new NotFoundException('No phone with a passkey here. Use the console PIN.');
+		const { ticket, challenge } = this.issue('phone', session, null, rp);
+		return {
+			ticket,
+			options: {
+				challenge,
+				rpId: rp.rpId,
+				timeout: CEREMONY_SECONDS * 1000,
+				userVerification: 'required',
+				allowCredentials: phones.map((d) => ({
+					type: 'public-key' as const,
+					id: d.credentialId as string,
+					transports: ['hybrid'],
+				})),
+			},
+		};
+	}
+
+	/** The phone's answer, swapped for the one-time code this session's change sends as its PIN. */
+	phoneCheck(session: string, ticket: string, credential: PasskeyAssertion): string {
+		const p = this.take(ticket, 'phone', session);
+		const rp = partyFor(p.origin);
+		const d = this.devices.byCredential(credential.rawId);
+		if (!d || !PHONES.has(d.platform) || !DevicesService.usable(d, rp))
+			throw new ForbiddenException('That passkey is not a listed phone’s.');
+		const { signCount } = this.checked(() =>
+			verifyAssertion(credential, p.challenge, rp, {
+				publicKey: d.publicKey as string,
+				alg: d.alg as number,
+				signCount: d.signCount,
+			}),
+		);
+		this.devices.counted(d.id, signCount);
+		this.devices.touch(d.id, 'approved a change on another device');
+		return this.lock.grantCheck(session);
 	}
 
 	/** Removes a device: its passkey, its sessions and its push end at once. */
@@ -211,16 +315,20 @@ export class DevicesService {
 		this.devices.touch(id, null);
 	}
 
-	/** The lock screen's passkey: this device's own when it is known, else any of the console's (or a phone's). */
-	signInOptions(device: string | null): RequestTicket {
+	/**
+	 * The lock screen's passkey: this device's own when it is known and made at this address, else any of the
+	 * console's made here (or a phone's).
+	 */
+	signInOptions(device: string | null, origin: string | null = null): RequestTicket {
+		const rp = this.party(origin);
 		const d = device ? this.devices.get(device) : null;
-		const own = d?.credentialId ? d : null;
-		const { ticket, challenge } = this.issue('sign-in', null, own?.id ?? null);
+		const own = DevicesService.usable(d, rp) ? d : null;
+		const { ticket, challenge } = this.issue('sign-in', null, own?.id ?? null, rp);
 		return {
 			ticket,
 			options: {
 				challenge,
-				rpId: this.rp.rpId,
+				rpId: rp.rpId,
 				timeout: CEREMONY_SECONDS * 1000,
 				userVerification: 'required',
 				allowCredentials: own ? [descriptor(own)] : [],
@@ -232,12 +340,13 @@ export class DevicesService {
 	signIn(ticket: string, credential: PasskeyAssertion): PasskeySignInAnswer {
 		const p = this.take(ticket, 'sign-in', null);
 		if (this.lock.status(undefined).lockedUntil) throw new ForbiddenException('Locked after too many wrong tries.');
+		const rp = partyFor(p.origin);
 		const d = this.devices.byCredential(credential.rawId);
-		if (!d?.publicKey || (p.device && p.device !== d.id))
+		if (!d?.publicKey || !DevicesService.usable(d, rp) || (p.device && p.device !== d.id))
 			throw new UnauthorizedException('This passkey is not listed in Devices and alerts.');
 		let signCount: number;
 		try {
-			signCount = verifyAssertion(credential, p.challenge, this.rp, {
+			signCount = verifyAssertion(credential, p.challenge, rp, {
 				publicKey: d.publicKey,
 				alg: d.alg as number,
 				signCount: d.signCount,
@@ -253,15 +362,20 @@ export class DevicesService {
 	}
 
 	/** A device check for one change: this device's passkey, asked for by this session. */
-	checkOptions(session: string, device: string): RequestTicket {
+	checkOptions(session: string, device: string, origin: string | null = null): RequestTicket {
+		const rp = this.party(origin);
 		const d = this.devices.get(device);
 		if (!d?.credentialId) throw new NotFoundException('This device has no passkey. Use the console PIN.');
-		const { ticket, challenge } = this.issue('check', session, d.id);
+		if (!DevicesService.usable(d, rp))
+			throw new NotFoundException(
+				'This device’s passkey belongs to the console’s other address. Use the console PIN.',
+			);
+		const { ticket, challenge } = this.issue('check', session, d.id, rp);
 		return {
 			ticket,
 			options: {
 				challenge,
-				rpId: this.rp.rpId,
+				rpId: rp.rpId,
 				timeout: CEREMONY_SECONDS * 1000,
 				userVerification: 'required',
 				allowCredentials: [descriptor(d)],
@@ -275,7 +389,7 @@ export class DevicesService {
 		const d = this.devices.byCredential(credential.rawId);
 		if (!d || d.id !== p.device) throw new ForbiddenException('That passkey is not this device’s.');
 		const { signCount } = this.checked(() =>
-			verifyAssertion(credential, p.challenge, this.rp, {
+			verifyAssertion(credential, p.challenge, partyFor(p.origin), {
 				publicKey: d.publicKey as string,
 				alg: d.alg as number,
 				signCount: d.signCount,

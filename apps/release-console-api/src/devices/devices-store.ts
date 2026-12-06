@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import {
 	type Device,
 	type DevicePlatform,
@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS devices (
 	created_at TEXT NOT NULL,
 	last_used_at TEXT,
 	last_what TEXT,
-	last_sign_in TEXT
+	last_sign_in TEXT,
+	rp_id TEXT
 );
 CREATE TABLE IF NOT EXISTS device_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`;
 
@@ -64,6 +65,12 @@ export interface DeviceRow {
 	lastUsedAt: string | null;
 	lastWhat: string | null;
 	lastSignIn: string | null;
+	/**
+	 * The address its passkey belongs to (`localhost`, `console.sahatextile.com`): a passkey works only on the page
+	 * address it was made at. Null for a device without a passkey, and for one added before this was kept (the
+	 * console's own page address then).
+	 */
+	rpId: string | null;
 }
 
 interface RawRow {
@@ -83,6 +90,7 @@ interface RawRow {
 	last_used_at: string | null;
 	last_what: string | null;
 	last_sign_in: string | null;
+	rp_id: string | null;
 }
 
 /** A stored value read back strictly: a damaged one counts as absent rather than failing the screen. */
@@ -114,6 +122,7 @@ function fromRaw(r: RawRow): DeviceRow {
 		lastUsedAt: r.last_used_at,
 		lastWhat: r.last_what,
 		lastSignIn: r.last_sign_in,
+		rpId: r.rp_id,
 	};
 }
 
@@ -121,15 +130,26 @@ function fromRaw(r: RawRow): DeviceRow {
 export const DEFAULT_QUIET: QuietHours = { from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' };
 
 @Injectable()
-export class DevicesStore {
+export class DevicesStore implements OnModuleInit {
 	private ready: DatabaseSync | null = null;
 
 	constructor(private readonly store: ConsoleStore) {}
+
+	/**
+	 * Brings the tables up when the console starts, so a copy of this console (Move the console) always has the same
+	 * columns as the console that brings it in.
+	 */
+	onModuleInit(): void {
+		this.db();
+	}
 
 	private db(): DatabaseSync {
 		const db = this.store.db();
 		if (this.ready !== db) {
 			db.exec(TABLES);
+			// A table made before the passkey's address was kept gains the column.
+			const columns = db.prepare('PRAGMA table_info(devices)').all() as { name: string }[];
+			if (!columns.some((c) => c.name === 'rp_id')) db.exec('ALTER TABLE devices ADD COLUMN rp_id TEXT');
 			this.ready = db;
 		}
 		return db;
@@ -156,8 +176,8 @@ export class DevicesStore {
 		const id = randomBytes(16).toString('base64url');
 		this.db()
 			.prepare(
-				`INSERT INTO devices (id, name, proof, platform, credential_id, public_key, alg, sign_count, transports, created_at, last_used_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO devices (id, name, proof, platform, credential_id, public_key, alg, sign_count, transports, created_at, last_used_at, rp_id)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.run(
 				id,
@@ -171,6 +191,7 @@ export class DevicesStore {
 				JSON.stringify(d.transports),
 				d.createdAt,
 				d.lastUsedAt,
+				d.rpId,
 			);
 		return this.get(id) as DeviceRow;
 	}

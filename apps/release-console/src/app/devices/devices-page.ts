@@ -11,9 +11,11 @@ import {
 
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
+import { AddAnotherDialog } from './add-another';
 import { passkeyRefusal } from './passkey-browser';
 import { type PushPlace, pushPlace, subscribeHere } from './push-browser';
 import { ThisDevice } from './this-device';
+import { type MoveButton, MoveButtons } from '../console-move/move-buttons';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock, KitBlocks, type KitButton, type Tone } from '../kit/blocks';
 import { KitDialog } from '../kit/dialog';
@@ -52,25 +54,34 @@ export function lastUsed(d: Pick<Device, 'lastUsedAt' | 'lastWhat'>, now = Date.
 	return d.lastWhat ? `${when} · ${d.lastWhat}` : when;
 }
 
-/** D2.8's Quiet hours line. */
+/** D2.8's Quiet hours line; an empty window is no quiet hours (devices brief 2 · B). */
 export const quietWords = (q: DevicesView['push']['quiet']): string =>
-	`${q.from} – ${q.to} · warnings and info wait until morning · critical always comes through`;
+	q.from === q.to
+		? 'none · every warning comes at once'
+		: `${q.from} – ${q.to} · warnings and info wait until morning · critical always comes through`;
 
-/** The three kinds D2.8 lists under "What gets pushed". */
-export const PUSHED: { tone: string; t: string }[] = [
-	{
-		tone: 'tr',
-		t: 'Critical: server not answering, container down or restarting in a loop, deploy failed, backup failed, sign-in from a new device',
-	},
-	{
-		tone: 'ta',
-		t: 'Warning: memory over 90%, disk over 85%, unhealthy over 1 min, agent silent over 2 min, certificate within 14 days',
-	},
-	{
-		tone: 'tc',
-		t: 'Info: deploy waiting for approval, deploy finished, rollback done, weekly accepted-warnings list',
-	},
-];
+/** The time zones the Quiet hours dialog offers: the browser's list, with the one in use always there. */
+export function timeZones(
+	current: string,
+	scope: { supportedValuesOf?: (key: 'timeZone') => string[] } = Intl,
+): string[] {
+	const all = scope.supportedValuesOf?.('timeZone') ?? [];
+	return all.includes(current) ? all : [current, ...all];
+}
+
+/**
+ * D2.8's "What gets pushed": one line per level (red, amber, cyan dot), from the console's own list of push kinds
+ * (the API's push-kinds.ts, which the push service takes each notification's level from), so it says what is sent.
+ */
+export function pushedLines(pushed: DevicesView['push']['pushed']): { tone: string; t: string }[] {
+	const tone = { critical: 'tr', warning: 'ta', info: 'tc' } as const;
+	return pushed
+		.filter((p) => p.items.length > 0)
+		.map((p) => ({
+			tone: tone[p.level],
+			t: `${p.level.charAt(0).toUpperCase()}${p.level.slice(1)}: ${p.items.join(', ')}`,
+		}));
+}
 const GENERIC = 'Generic: "Production · warning: a container is near its memory limit"';
 const ONE =
 	'Repeats update the same notification instead of stacking new ones. Resolving it removes it from every device.';
@@ -83,7 +94,7 @@ const ONE =
  */
 @Component({
 	selector: 'rc-devices-page',
-	imports: [KitBlocks, KitDialog, PageHead, PinBoxes],
+	imports: [AddAnotherDialog, KitBlocks, KitDialog, MoveButtons, PageHead, PinBoxes],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -110,6 +121,15 @@ const ONE =
 						Devices and alerts
 					</h1>
 					<span class="xsp"></span>
+					<span
+						class="xbtn"
+						role="button"
+						tabindex="0"
+						(click)="another.set(true)"
+						(keydown.enter)="another.set(true)"
+					>
+						Add another device…
+					</span>
 					<span
 						class="xbtn p"
 						role="button"
@@ -183,7 +203,7 @@ const ONE =
 				<div class="xrow c3">
 					<div class="xp">
 						<div class="xh">What gets pushed</div>
-						@for (k of pushed; track k.tone) {
+						@for (k of pushed(); track k.tone) {
 							<span class="xm">
 								<span [class]="k.tone">●</span>
 								{{ k.t }}
@@ -193,6 +213,16 @@ const ONE =
 					<div class="xp">
 						<div class="xh">Quiet hours</div>
 						<span class="xm">{{ quiet() }}</span>
+						<span
+							class="xm tc"
+							role="button"
+							tabindex="0"
+							style="cursor: pointer"
+							(click)="openQuiet()"
+							(keydown.enter)="openQuiet()"
+						>
+							Change quiet hours…
+						</span>
 						<div class="xh">Wording on lock screens</div>
 						<span class="xm">{{ generic }}</span>
 						<span
@@ -226,6 +256,106 @@ const ONE =
 					</div>
 				</div>
 			</div>
+		}
+		@if (another()) {
+			<rc-add-another (closed)="another.set(false)" />
+		}
+		@if (quietOpen()) {
+			<rc-k-dialog
+				title="Quiet hours"
+				(closed)="quietOpen.set(false)"
+			>
+				<form
+					style="display: contents"
+					(submit)="$event.preventDefault(); saveQuiet()"
+				>
+					<div
+						class="t m"
+						style="font-size: 13px"
+					>
+						Warnings and info that come in these hours wait until they end. Critical always comes through.
+						The same hours for every device with push on.
+					</div>
+					<div
+						class="row"
+						style="gap: 10px; align-items: start"
+					>
+						<div
+							class="fld"
+							style="flex: 1"
+						>
+							<label for="rc-quiet-from">From</label>
+							<input
+								#fromBox
+								id="rc-quiet-from"
+								class="in mono"
+								inputmode="numeric"
+								maxlength="5"
+								[value]="quietFrom()"
+								(input)="quietFrom.set(fromBox.value)"
+							/>
+						</div>
+						<div
+							class="fld"
+							style="flex: 1"
+						>
+							<label for="rc-quiet-to">Until</label>
+							<input
+								#toBox
+								id="rc-quiet-to"
+								class="in mono"
+								inputmode="numeric"
+								maxlength="5"
+								[value]="quietTo()"
+								(input)="quietTo.set(toBox.value)"
+							/>
+						</div>
+					</div>
+					<div class="fld">
+						<label for="rc-quiet-zone">Time zone</label>
+						<select
+							#zoneBox
+							id="rc-quiet-zone"
+							class="in"
+							(change)="quietZone.set(zoneBox.value)"
+						>
+							@for (z of zones(); track z) {
+								<option
+									[value]="z"
+									[selected]="z === quietZone()"
+								>
+									{{ z }}
+								</option>
+							}
+						</select>
+					</div>
+					<div
+						class="row"
+						role="checkbox"
+						tabindex="0"
+						style="cursor: pointer"
+						[attr.aria-checked]="quietOff()"
+						(click)="quietOff.set(!quietOff())"
+						(keydown.enter)="quietOff.set(!quietOff())"
+					>
+						<span [class]="quietOff() ? 'chipg c' : 'chipg m'">{{ quietOff() ? 'yes' : 'no' }}</span>
+						<span class="t">No quiet hours</span>
+					</div>
+					<div class="fld">
+						<label>PIN</label>
+						<rc-pin-boxes
+							label="Console PIN to change quiet hours"
+							[autofocus]="false"
+							[disabled]="busy()"
+							(changed)="pin.set($event)"
+						/>
+						@if (message()) {
+							<span class="err">{{ message() }}</span>
+						}
+					</div>
+					<rc-move-buttons [buttons]="quietButtons()" />
+				</form>
+			</rc-k-dialog>
 		}
 		@if (adding()) {
 			<rc-k-dialog
@@ -397,7 +527,7 @@ export class DevicesPage {
 	protected readonly device = inject(ThisDevice);
 	protected readonly vp = inject(Viewport);
 	protected readonly pinLength = PIN_LENGTH;
-	protected readonly pushed = PUSHED;
+	protected readonly pushed = computed(() => pushedLines(this.view.data()?.push.pushed ?? []));
 	protected readonly generic = GENERIC;
 	protected readonly one = ONE;
 	protected readonly emptyWords =
@@ -420,6 +550,28 @@ export class DevicesPage {
 	protected readonly note = signal('');
 	protected readonly testWords = signal('Send a test alert to all devices');
 	protected readonly adding = signal(false);
+	/** Add another device (devices brief 2 · A). */
+	protected readonly another = signal(false);
+	/** Change quiet hours (devices brief 2 · B): its fields, set from the hours in use when it opens. */
+	protected readonly quietOpen = signal(false);
+	protected readonly quietFrom = signal('23:00');
+	protected readonly quietTo = signal('07:00');
+	protected readonly quietZone = signal('Asia/Kolkata');
+	protected readonly quietOff = signal(false);
+	protected readonly zones = computed(() => timeZones(this.quietZone()));
+	protected readonly quietButtons = computed<MoveButton[]>(() => {
+		const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
+		const ok = this.quietOff() || (hhmm.test(this.quietFrom()) && hhmm.test(this.quietTo()));
+		return [
+			{ t: 'Cancel', run: () => this.quietOpen.set(false) },
+			{
+				t: this.busy() ? 'Saving…' : 'Save · PIN',
+				cls: 'p',
+				submit: true,
+				off: !ok || this.pin().length !== PIN_LENGTH || this.busy(),
+			},
+		];
+	});
 	protected readonly removing = signal<Device | null>(null);
 	/** The wording dialog: true to show names, false to go back to generic words. */
 	protected readonly wording = signal<boolean | null>(null);
@@ -449,7 +601,10 @@ export class DevicesPage {
 	/** The phone's page, drawn by the approved generator's rules: cards, a list of rows, full-width buttons. */
 	protected readonly phoneBlocks = computed<KitBlock[]>(() => {
 		const here = this.devices().find((d) => d.current);
-		const buttons: KitButton[] = [{ t: '+ Add this device', primary: true, run: () => this.openAdd() }];
+		const buttons: KitButton[] = [
+			{ t: '+ Add this device', primary: true, run: () => this.openAdd() },
+			{ t: 'Add another device…', run: () => this.another.set(true) },
+		];
 		if (here) buttons.push({ t: `Push here: ${pushWords(here).t}`, run: () => void this.pushTap(here) });
 		return [
 			{
@@ -481,7 +636,7 @@ export class DevicesPage {
 				k: 'card',
 				title: 'What gets pushed',
 				icon: 'tabler/bell',
-				items: PUSHED.map((p) => ({ k: 'note' as const, t: p.t })),
+				items: this.pushed().map((p) => ({ k: 'note' as const, t: p.t })),
 			},
 			{
 				k: 'card',
@@ -492,6 +647,7 @@ export class DevicesPage {
 					{ k: 'note', t: `Wording on lock screens · ${GENERIC}` },
 				],
 				buttons: [
+					{ t: 'Change quiet hours…', run: () => this.openQuiet() },
 					{
 						t: `${this.showNames() ? '☑' : '☐'} Show server and container names`,
 						run: () => this.wording.set(!this.showNames()),
@@ -512,6 +668,39 @@ export class DevicesPage {
 		this.pin.set('');
 		this.message.set('');
 		this.busy.set(false);
+	}
+
+	/** Opens Change quiet hours with the hours in use. */
+	protected openQuiet(): void {
+		this.resetDialog();
+		const q = this.view.data()?.push.quiet;
+		const off = !!q && q.from === q.to;
+		this.quietFrom.set(off ? '23:00' : (q?.from ?? '23:00'));
+		this.quietTo.set(off ? '07:00' : (q?.to ?? '07:00'));
+		this.quietZone.set(q?.timeZone ?? 'Asia/Kolkata');
+		this.quietOff.set(off);
+		this.quietOpen.set(true);
+	}
+
+	protected async saveQuiet(): Promise<void> {
+		this.busy.set(true);
+		this.message.set('');
+		try {
+			await this.api.setQuiet({
+				from: this.quietOff() ? '00:00' : this.quietFrom(),
+				to: this.quietOff() ? '00:00' : this.quietTo(),
+				timeZone: this.quietZone(),
+				off: this.quietOff(),
+				pin: this.pin(),
+			});
+			this.quietOpen.set(false);
+			await this.queries.invalidateQueries({ queryKey: ['devices'] });
+		} catch (err) {
+			this.message.set((err as Error).message);
+			this.pins()?.clear();
+		} finally {
+			this.busy.set(false);
+		}
 	}
 
 	/** Opens Add this device, and fetches its passkey request at once, for the tap that follows. */

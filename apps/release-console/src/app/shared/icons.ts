@@ -147,6 +147,7 @@ export const SCREEN_ICONS: Record<string, string> = {
 	dashboards: 'tabler/layout-dashboard',
 	// Run
 	services: 'tabler/apps',
+	layout: 'tabler/layout-grid',
 	processes: 'tabler/binary-tree',
 	infra: 'tabler/topology-star-3',
 	fleet: 'tabler/hexagons',
@@ -270,6 +271,12 @@ export function serviceLogo(name: string): string {
 
 /** Icons named in templates rather than in the maps above (kept whole by a test). */
 export const INLINE_ICONS = [
+	// Run › Layout (layouts brief): a part's grip, the Cloud Firewall card, the old copies kept.
+	'tabler/grip-vertical',
+	'tabler/wall',
+	'tabler/archive',
+	// A move's line when the shop or checkout is down (U9).
+	'tabler/alert-circle',
 	'tabler/check',
 	'tabler/apps',
 	'tabler/info-circle',

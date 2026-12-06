@@ -51,6 +51,8 @@ import { BRANCH_NAME, checkoutBranches, menusFileAt } from './git-branches.mjs';
 import { repositoryOf } from './infisical-places.mjs';
 import { loadInventory, ROOT, SERVER_TIERS, TIERS } from '../secrets/inventory.mjs';
 import { FirstBootError, firstBootTemplate, prepareFirstBoot } from './first-boot.mjs';
+import { prepareToolsFirstBoot } from './tools-server.mjs';
+import { layoutServerFirstBoot, layoutServerKeys } from './layout-keys.mjs';
 import { coverageLocal } from './coverage-local.mjs';
 import { tracingState } from './tracing.mjs';
 import {
@@ -335,6 +337,34 @@ export function saveSecrets(body) {
 export function linkAgent(body, run = spawn) {
 	return new Promise((resolve, reject) => {
 		const child = run(process.execPath, [join(ROOT, 'scripts/release-console/agent-key.mjs')], {
+			cwd: ROOT,
+			stdio: ['pipe', 'pipe', 'ignore'],
+		});
+		let out = '';
+		const timer = setTimeout(() => child.kill('SIGTERM'), 180_000);
+		child.stdout.setEncoding('utf8');
+		child.stdout.on('data', (chunk) => (out += chunk));
+		child.on('close', () => {
+			clearTimeout(timer);
+			try {
+				const answer = JSON.parse(out);
+				if (answer.error) reject(Object.assign(new Error(answer.error), { status: 422 }));
+				else resolve(answer);
+			} catch {
+				reject(Object.assign(new Error('Infisical could not be written.'), { status: 502 }));
+			}
+		});
+		child.stdin.end(JSON.stringify(body));
+	});
+}
+
+/**
+ * Save layout (layouts brief, 7 Dec): a new layout server's names into Infisical /servers/<server> through
+ * `layout-names.mjs` in its own process; the values go on stdin only, and only the names saved come back.
+ */
+export function saveLayoutNames(body, run = spawn) {
+	return new Promise((resolve, reject) => {
+		const child = run(process.execPath, [join(ROOT, 'scripts/release-console/layout-names.mjs')], {
 			cwd: ROOT,
 			stdio: ['pipe', 'pipe', 'ignore'],
 		});
@@ -964,6 +994,23 @@ export function createRunner(token) {
 					throw error;
 				}
 			}
+			// The Release Console's own server (tools brief, approved 7 Dec 2026): its first-boot file, filled here
+			// like a shop server's. The password and the tunnel token are used once and never kept or logged.
+			if (req.method === 'POST' && path === '/server/tools-first-boot') {
+				let raw = '';
+				for await (const chunk of req) {
+					raw += chunk;
+					if (raw.length > 16 * 1024) return send(413, { message: 'Too long.' });
+				}
+				const body = raw ? JSON.parse(raw) : {};
+				raw = '';
+				try {
+					return send(200, await prepareToolsFirstBoot(body));
+				} catch (error) {
+					if (error instanceof FirstBootError) return send(400, { message: error.message });
+					throw error;
+				}
+			}
 			// A new server's setup on this machine (owner, 21 Nov): certificate keys made here, the files
 			// saved to the environment's Infisical /infrastructure, GitHub's environment set with gh, and the
 			// host key read through the tunnel. Bodies are size-limited; nothing is logged.
@@ -1068,6 +1115,49 @@ export function createRunner(token) {
 				return send(200, await localOps(raw ? JSON.parse(raw) : {}));
 			}
 			if (req.method === 'GET' && path === '/tracing/state') return send(200, await tracingState(ROOT));
+			// Run › Layout (layouts brief, 7 Dec): a new layout server's names into Infisical /servers/<server>.
+			if (req.method === 'POST' && path === '/layout/server-names') {
+				let raw = '';
+				for await (const chunk of req) {
+					raw += chunk;
+					if (raw.length > 16 * 1024) return send(413, { message: 'Too long.' });
+				}
+				const body = raw ? JSON.parse(raw) : {};
+				raw = '';
+				try {
+					return send(200, await saveLayoutNames(body));
+				} catch (err) {
+					return send(err.status ?? 500, { message: err.message });
+				} finally {
+					// The planner's next read of the /servers folders sees the new names.
+					forget('secrets:');
+				}
+			}
+			// Run › Layout (the lead's 7 Dec follow-up h): a layout server's own keys into /servers/<server>, and its
+			// first-boot file with its host key set in advance, for the console's create job.
+			if (req.method === 'POST' && (path === '/layout/server-keys' || path === '/layout/first-boot')) {
+				let raw = '';
+				for await (const chunk of req) {
+					raw += chunk;
+					if (raw.length > 128 * 1024) return send(413, { message: 'Too long.' });
+				}
+				const body = raw ? JSON.parse(raw) : {};
+				raw = '';
+				try {
+					return send(
+						200,
+						path === '/layout/server-keys'
+							? await layoutServerKeys(body, { save: saveLayoutNames })
+							: await layoutServerFirstBoot(body),
+					);
+				} catch (err) {
+					if (err instanceof FirstBootError || typeof err.status === 'number')
+						return send(err.status ?? 400, { message: err.message });
+					throw err;
+				} finally {
+					forget('secrets:');
+				}
+			}
 			// Ship › Code › Coverage (brief CRmpBdP3ce62g1JoCAhh23): this copy's coverage reports, files and text.
 			if (req.method === 'GET' && path.startsWith('/coverage/')) {
 				const answer = coverageLocal(

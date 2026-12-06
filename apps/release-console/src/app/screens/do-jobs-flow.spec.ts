@@ -21,6 +21,7 @@ interface Screen {
 	message: () => string;
 	tagOf(j: DropletJob): string | null;
 	askTag(j: DropletJob): boolean;
+	ownServer(j: DropletJob): boolean;
 	dismiss(j: DropletJob): void;
 	destroy(d: Droplet): Promise<void>;
 	fix(environment: string, kind: 'finish' | 'renew'): Promise<void>;
@@ -132,6 +133,10 @@ describe('the droplet jobs screen', () => {
 		expect(c.tagOf(job())).toBeNull();
 		expect(c.askTag(job())).toBe(true);
 		expect(c.askTag(job({ kind: 'destroy' }))).toBe(false);
+		// The console's own server has no environment to tag (tools brief).
+		expect(c.askTag(job({ environment: 'tools' }))).toBe(false);
+		expect(c.ownServer(job({ environment: 'tools' }))).toBe(true);
+		expect(c.ownServer(job())).toBe(false);
 		expect(c.askTag(job({ state: 'running' }))).toBe(false);
 		expect(c.askTag(job({ dropletId: 8 }))).toBe(false);
 		c.dismiss(job());
@@ -190,7 +195,7 @@ describe('the droplet jobs screen', () => {
 		await vi.waitFor(() => expect(none.c.jobs.data()).toBeTruthy());
 		expect((none.c.listBlocks()[0] as Card).empty).toEqual({
 			title: 'No server is being created or destroyed.',
-			text: 'Start from 1 · Region.',
+			text: 'Start from Create droplet.',
 		});
 		expect(none.c.listBlocks()).toHaveLength(1);
 		const day = 86_400_000;

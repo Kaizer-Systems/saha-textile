@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 
+import { TOOLS_ENVIRONMENT } from '@saha-textile/release-console-contracts';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { map } from 'rxjs';
 
@@ -151,14 +152,17 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 							Tag environment
 						</button>
 					}
-					<button
-						k-act
-						type="button"
-						class="btn p"
-						(click)="firstDeploy(j)"
-					>
-						First deploy ›
-					</button>
+					<!-- The console's own server stops at Server ready; Deploy tools is its own step (tools brief, T3 A). -->
+					@if (!ownServer(j)) {
+						<button
+							k-act
+							type="button"
+							class="btn p"
+							(click)="firstDeploy(j)"
+						>
+							First deploy ›
+						</button>
+					}
 				</rc-k-banner>
 				@if (j.dropletId && (tagging() || askTag(j))) {
 					<!-- Owner, 23 Nov: when a create finishes, ask which environment the server is for. -->
@@ -219,7 +223,7 @@ const JOB_TONE: Record<DropletJob['state'], Tone> = { running: 'c', done: 'g', f
 							</div>
 						}
 					</div>
-					@if (j.state === 'failed' && j.kind !== 'destroy' && j.kind !== 'renew') {
+					@if (j.state === 'failed' && j.kind !== 'destroy' && j.kind !== 'renew' && !ownServer(j)) {
 						<div
 							class="t m"
 							style="font-size: 13px"
@@ -442,9 +446,14 @@ export class DoJobsScreen {
 		return j.dropletId ? (this.tags.data()?.[`do:droplet:${j.dropletId}`] ?? null) : null;
 	}
 	/** Ask once per finished create, after the tags are read, unless already tagged or cancelled. */
+	/** The Release Console's own server (tools brief): no environment to tag, deploy or finish setting up. */
+	protected ownServer(j: DropletJob): boolean {
+		return j.environment === TOOLS_ENVIRONMENT;
+	}
 	protected askTag(j: DropletJob): boolean {
 		return (
 			j.kind === 'create' &&
+			!this.ownServer(j) &&
 			j.state === 'done' &&
 			this.tags.isSuccess() &&
 			!this.tagOf(j) &&
@@ -583,7 +592,7 @@ export class DoJobsScreen {
 				title: 'Create and destroy jobs since the console started',
 				empty: jobs.length
 					? undefined
-					: { title: 'No server is being created or destroyed.', text: 'Start from 1 · Region.' },
+					: { title: 'No server is being created or destroyed.', text: 'Start from Create droplet.' },
 				items: jobs.length
 					? [
 							{

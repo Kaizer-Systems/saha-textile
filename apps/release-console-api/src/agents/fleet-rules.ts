@@ -70,7 +70,8 @@ export function frameFindings(frame: AgentFrame, mem: RuleMemory, now: number): 
 				out.push({
 					rule: 'container-unhealthy',
 					subject,
-					level: 'red',
+					// A warning, as brief D1 and D2.8 list it ("unhealthy over 1 min").
+					level: 'amber',
 					title: `${c.name} fails its health check`,
 					detail: `Unhealthy for ${Math.round((now - since) / 60_000)} min.`,
 				});
@@ -99,7 +100,8 @@ export function silentFinding(environment: string, server: string, lastAt: strin
 	return {
 		rule: 'agent-silent',
 		subject: `${environment}/${server}`,
-		level: 'red',
+		// A warning, as brief D1 and D2.8 list it ("agent silent over 2 min").
+		level: 'amber',
 		title: `${server}’s agent is silent`,
 		detail: `No figures since ${lastAt.slice(11, 16)} UTC: the server, its agent or the way out to the console is down.`,
 	};

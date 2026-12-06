@@ -458,14 +458,24 @@ describe('Watch › Alerts', () => {
 		];
 		const answer = {
 			checkedAt: 't',
-			rules: [rule('disk', 'n'), rule('key-expiring')],
+			// A rule waiting for its first reading reads "waits", in cyan.
+			rules: [rule('disk', 'n'), rule('key-expiring'), { ...rule('helper-down'), state: 'waiting' }],
 			firing,
 			recent: [{ ...firing[0], resolvedAt: 't' }],
 		};
 		const rules = open(AlertsScreen, { alerts: once(answer) });
 		await vi.waitFor(() =>
-			expect(rows(rules.blocks()[0]).map((r) => r.cells[0]?.t)).toEqual(['disk · n', 'key-expiring']),
+			expect(rows(rules.blocks()[0]).map((r) => r.cells[0]?.t)).toEqual([
+				'disk · n',
+				'key-expiring',
+				'helper-down',
+			]),
 		);
+		expect(rows(rules.blocks()[0]).map((r) => r.cells[4])).toEqual([
+			{ t: 'ok', pill: 'g' },
+			{ t: 'ok', pill: 'g' },
+			{ t: 'waits', pill: 'c' },
+		]);
 		const fire = open(AlertsScreen, { alerts: once(answer), history: once([]) }, { inputs: { tab: 'firing' } });
 		await vi.waitFor(() =>
 			expect(

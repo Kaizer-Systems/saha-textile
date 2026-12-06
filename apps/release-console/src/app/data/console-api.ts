@@ -4,6 +4,17 @@ import { Router } from '@angular/router';
 import {
 	type AddDevice,
 	type CreationTicket,
+	type JoinMade,
+	type JoinPublic,
+	type JoinStarted,
+	type JoinView,
+	type PhonePasskey,
+	type QuietHoursChange,
+	joinPublicSchema,
+	joinStartedSchema,
+	joinTokenSchema,
+	joinViewSchema,
+	phonePasskeySchema,
 	type Device,
 	type DevicesView,
 	type PasskeyAssertion,
@@ -34,6 +45,14 @@ import {
 	type ReviewServerDeploy,
 	type ServerDeployView,
 	serverDeployAnswerSchema,
+	type LayoutDone,
+	type LayoutFile,
+	type LayoutMove,
+	type LayoutPlanAnswer,
+	type LayoutView,
+	layoutDoneSchema,
+	layoutPlanAnswerSchema,
+	layoutViewSchema,
 	type SecretsView,
 	secretsPlacesSchema,
 	secretsViewSchema,
@@ -148,6 +167,19 @@ import {
 	seriesListSchema,
 	agentsViewSchema,
 	consoleModeSchema,
+	type ConsoleMoveAddress,
+	type ConsoleMoveStatus,
+	type MoveCopy,
+	type MoveCopyFacts,
+	type MoveInDone,
+	type MoveInStarted,
+	consoleMoveAddressSchema,
+	consoleMoveBriefSchema,
+	consoleMoveStatusSchema,
+	moveCopyFactsSchema,
+	moveCopySchema,
+	moveInDoneSchema,
+	moveInStartedSchema,
 	enrolledAgentSchema,
 	shopHealthSchema,
 	attentionItemsSchema,
@@ -270,6 +302,7 @@ export interface CoverageQuery {
 	base?: string | null;
 }
 const coverageTreeAnswer = vendorAnswer(coverageTreeAnswerSchema);
+const layoutViewAnswerSchema = vendorAnswer(layoutViewSchema);
 const coverageFileAnswer = vendorAnswer(coverageFileAnswerSchema);
 const codeDoneAnswer = vendorAnswer(codeDoneSchema);
 export function coverageQuery(q: CoverageQuery & { path?: string }): string {
@@ -1176,4 +1209,145 @@ export class ConsoleApi {
 	async pushTest(): Promise<number> {
 		return (await this.call('POST', '/api/push/test', pushTestAnswerSchema, {})).sent;
 	}
+
+	/* Move the console (Console settings › Where the console runs, move brief D1–D6) */
+	moveStatus(): Promise<ConsoleMoveStatus> {
+		return this.call('GET', '/api/console/move', consoleMoveStatusSchema);
+	}
+	moveAddress(): Promise<ConsoleMoveAddress> {
+		return this.call('GET', '/api/console/move/address', consoleMoveAddressSchema);
+	}
+	/** Hands the data over: the agents are held and a copy made (a minute or so for a large console). */
+	moveOut(pin: string): Promise<MoveCopy> {
+		return this.call('POST', '/api/console/move/out', moveCopySchema, { pin }, 600_000);
+	}
+	/** One part of the copy, as bytes. */
+	movePart(id: string, part: number): Promise<Blob> {
+		return this.bytes(`/api/console/move/out/${encodeURIComponent(id)}/${part}`);
+	}
+	moveTakeBack(pin: string): Promise<unknown> {
+		return this.call('POST', '/api/console/move/take-back', consoleMoveBriefSchema, { pin });
+	}
+	moveInStart(bytes: number, sha256: string): Promise<MoveInStarted> {
+		return this.call('POST', '/api/console/move/in', moveInStartedSchema, { bytes, sha256 });
+	}
+	/** One part of a copy being brought in, base64. */
+	moveInPart(id: string, part: number, data: string): Promise<unknown> {
+		return this.call(
+			'PUT',
+			`/api/console/move/in/${encodeURIComponent(id)}/${part}`,
+			okPartSchema,
+			{ data },
+			300_000,
+		);
+	}
+	moveInCheck(id: string): Promise<MoveCopyFacts> {
+		return this.call(
+			'POST',
+			`/api/console/move/in/${encodeURIComponent(id)}/check`,
+			moveCopyFactsSchema,
+			{},
+			300_000,
+		);
+	}
+	moveInFinish(id: string, pin: string, force: boolean): Promise<MoveInDone> {
+		const path = `/api/console/move/in/${encodeURIComponent(id)}/finish`;
+		return this.call('POST', path, moveInDoneSchema, { pin, force }, 300_000);
+	}
+	moveUndo(pin: string): Promise<MoveInDone> {
+		return this.call('POST', '/api/console/move/undo', moveInDoneSchema, { pin }, 300_000);
+	}
+
+	/* Add another device by QR code; quiet hours; a phone's passkey (devices brief 2 · A, B, C) */
+	joinStart(): Promise<JoinStarted> {
+		return this.call('POST', '/api/devices/joins', joinStartedSchema, {});
+	}
+	joinView(id: string): Promise<JoinView> {
+		return this.call('GET', `/api/devices/joins/${encodeURIComponent(id)}`, joinViewSchema);
+	}
+	joinApprove(id: string, pin: string): Promise<JoinView> {
+		return this.call('POST', `/api/devices/joins/${encodeURIComponent(id)}/approve`, joinViewSchema, { pin });
+	}
+	joinRefuse(id: string): Promise<JoinView> {
+		return this.call('POST', `/api/devices/joins/${encodeURIComponent(id)}/refuse`, joinViewSchema, {});
+	}
+	joinVisit(token: string): Promise<JoinPublic> {
+		return this.call('GET', `/api/devices/join/${encodeURIComponent(token)}`, joinPublicSchema);
+	}
+	joinByCode(code: string): Promise<{ token: string }> {
+		return this.call('POST', '/api/devices/join/code', joinTokenSchema, { code });
+	}
+	joinOptions(token: string, name: string): Promise<CreationTicket> {
+		return this.call('POST', `/api/devices/join/${encodeURIComponent(token)}/options`, creationTicketSchema, {
+			name,
+		});
+	}
+	joinMade(token: string, body: JoinMade): Promise<JoinPublic> {
+		return this.call('POST', `/api/devices/join/${encodeURIComponent(token)}/made`, joinPublicSchema, body);
+	}
+	setQuiet(body: QuietHoursChange): Promise<{ ok: true }> {
+		return this.call('POST', '/api/push/quiet', okAnswerSchema, body);
+	}
+	phonePasskey(): Promise<PhonePasskey> {
+		return this.call('GET', '/api/devices/phone-passkey', phonePasskeySchema);
+	}
+	phoneCheckOptions(): Promise<RequestTicket> {
+		return this.call('POST', '/api/devices/passkey/phone-check-options', requestTicketSchema, {});
+	}
+	/** A phone's passkey answer (over the browser's QR code), swapped for the one-time code a change sends as its PIN. */
+	async phoneCheck(ticket: string, credential: PasskeyAssertion): Promise<string> {
+		return (
+			await this.call('POST', '/api/devices/passkey/phone-check', passkeyCheckAnswerSchema, {
+				ticket,
+				credential,
+			})
+		).code;
+	}
+
+	/* Run › Layout (layouts brief, approved 7 Dec 2026) */
+	/** One environment's layout and plan, its servers, the live release and the move runs. */
+	layout(projectId: string, repoId: string, environment: string): Promise<VendorAnswer<LayoutView>> {
+		return this.call(
+			'GET',
+			`/api/projects/${projectId}/repos/${repoId}/layout/${environment}`,
+			layoutViewAnswerSchema,
+			undefined,
+			180_000,
+		) as Promise<VendorAnswer<LayoutView>>;
+	}
+	/** A rearranged layout, planned by the deploy's own code. */
+	planLayout(projectId: string, repoId: string, environment: string, layout: LayoutFile): Promise<LayoutPlanAnswer> {
+		const path = `/api/projects/${projectId}/repos/${repoId}/layout/${environment}/plan`;
+		return this.call('POST', path, layoutPlanAnswerSchema, { layout }, 60_000);
+	}
+	/** Save layout · device check: new servers' names into Infisical and the layout's pull request. */
+	saveLayout(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		pin: string,
+		layout: LayoutFile,
+	): Promise<LayoutDone> {
+		const path = `/api/projects/${projectId}/repos/${repoId}/layout/${environment}/save`;
+		return this.call('POST', path, layoutDoneSchema, { pin, layout }, 180_000);
+	}
+	/** Plan only: the Deploy workflow's plan of the branch's layout. */
+	planOnlyLayout(projectId: string, repoId: string, environment: string): Promise<LayoutDone> {
+		const path = `/api/projects/${projectId}/repos/${repoId}/layout/${environment}/plan-only`;
+		return this.call('POST', path, layoutDoneSchema, {}, 60_000);
+	}
+	/** Move a part…, Stop and put back, Undo move and Remove old copy, each with the device check. */
+	layoutAction(
+		projectId: string,
+		repoId: string,
+		environment: string,
+		action: 'move' | 'stop' | 'undo' | 'remove-old',
+		body: LayoutMove | { pin: string; runId: number } | { pin: string; part: string },
+	): Promise<LayoutDone> {
+		const path = `/api/projects/${projectId}/repos/${repoId}/layout/${environment}/${action}`;
+		return this.call('POST', path, layoutDoneSchema, body, 120_000);
+	}
 }
+
+/** A part's answer: how many parts came so far, of how many. */
+const okPartSchema = z.object({ received: z.number(), parts: z.number() });

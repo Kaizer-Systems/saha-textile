@@ -63,6 +63,13 @@ export const devicesViewSchema = z.object({
 		quiet: quietHoursSchema,
 		/** Lock-screen wording names servers and containers; off by default (generic wording). */
 		showNames: z.boolean(),
+		/**
+		 * What gets pushed (D2.8): critical, warning and info, each with its kinds' words, from the API's one list of
+		 * push kinds, which the push service takes each notification's level from too.
+		 */
+		pushed: z
+			.array(z.object({ level: z.enum(['critical', 'warning', 'info']), items: z.array(z.string()) }))
+			.default([]),
 	}),
 });
 export type DevicesView = z.infer<typeof devicesViewSchema>;
@@ -215,6 +222,76 @@ export const subscribePushSchema = z.object({
 export const pushModeChangeSchema = z.object({ mode: pushModeSchema });
 /** Lock-screen wording; showing names is a change, so it needs the device check. */
 export const pushWordingSchema = z.object({ showNames: z.boolean(), pin: deviceCheckSchema });
+
+/**
+ * POST /api/push/quiet: quiet hours, for every device (devices brief 2 · B, Q3 A), with the device check. `off` keeps no
+ * quiet hours (stored as an empty window, so nothing ever waits).
+ */
+export const quietHoursChangeSchema = quietHoursSchema.extend({ off: z.boolean(), pin: deviceCheckSchema });
+export type QuietHoursChange = z.infer<typeof quietHoursChangeSchema>;
+
+/* ----- Adding another device by QR code or its code (devices brief 2 · A, Q1 A) ----- */
+
+/**
+ * A device already signed in shows a one-time link (as a QR code) and a short code; the new device opens it, makes
+ * its own passkey there, and the device you hold approves it with its own check. One use, 5 minutes.
+ */
+export const joinStateSchema = z.enum(['waiting', 'opened', 'made', 'approved', 'refused', 'expired']);
+export type JoinState = z.infer<typeof joinStateSchema>;
+/** The code both screens show, as `K7Q-2MX`. */
+export const joinCodeTextSchema = z.string().regex(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/);
+/** POST /api/devices/joins: the link (for the QR code), its code and when they end. */
+export const joinStartedSchema = z.object({
+	id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/),
+	code: joinCodeTextSchema,
+	url: z.string(),
+	expiresAt: z.string(),
+});
+export type JoinStarted = z.infer<typeof joinStartedSchema>;
+/** GET /api/devices/joins/:id: what the device that asked sees. */
+export const joinViewSchema = z.object({
+	id: z.string(),
+	code: joinCodeTextSchema,
+	state: joinStateSchema,
+	expiresAt: z.string(),
+	openedAt: z.string().nullable(),
+	madeAt: z.string().nullable(),
+	/** The new device, once it made its passkey (or chose the PIN). */
+	device: z.object({ name: z.string(), proof: z.string(), platform: devicePlatformSchema }).nullable(),
+});
+export type JoinView = z.infer<typeof joinViewSchema>;
+/** GET /api/devices/join/:token (open, behind Access): what the new device sees; its session once approved. */
+export const joinPublicSchema = z.object({
+	code: joinCodeTextSchema,
+	/** The device that asked, by its name in Devices and alerts; null when it is not listed (signed in with the PIN). */
+	askedBy: z.string().nullable(),
+	state: joinStateSchema,
+	expiresAt: z.string(),
+	/** Handed over once, when approved: the new device's session and id. */
+	session: z.string().nullable(),
+	device: deviceIdSchema.nullable(),
+});
+export type JoinPublic = z.infer<typeof joinPublicSchema>;
+/** POST /api/devices/join/code (open): the code typed on a device without a camera. */
+export const joinCodeSchema = z.object({ code: z.string().trim().min(6).max(12) });
+export const joinTokenSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{32,64}$/) });
+/** POST /api/devices/join/:token/made (open): the new device, with its new passkey, or the PIN where it has none. */
+export const joinMadeSchema = z.object({
+	name: deviceNameSchema,
+	proof: proofWordsSchema,
+	platform: devicePlatformSchema,
+	passkey: z.object({ ticket: z.string().min(16).max(64), credential: passkeyRegistrationSchema }).nullable(),
+	pin: deviceCheckSchema.nullable(),
+});
+export type JoinMade = z.infer<typeof joinMadeSchema>;
+/** POST /api/devices/joins/:id/approve: the device check of the device that asked. */
+export const joinApproveSchema = z.object({ pin: deviceCheckSchema });
+
+/* ----- A phone's passkey on a device without its own (devices brief 2 · C) ----- */
+
+/** GET /api/devices/phone-passkey: whether a listed phone has a passkey at this address (the Linux line shows then). */
+export const phonePasskeySchema = z.object({ available: z.boolean(), name: z.string().nullable() });
+export type PhonePasskey = z.infer<typeof phonePasskeySchema>;
 
 /** POST /api/push/test: how many devices' push services took the test alert. */
 export const pushTestAnswerSchema = z.object({ sent: z.number().int().nonnegative() });

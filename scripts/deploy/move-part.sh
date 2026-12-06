@@ -23,6 +23,11 @@
 #
 # Settings from the environment as for deploy-layout.sh (GHCR_USER, GHCR_TOKEN, ACCESS_ID, ACCESS_SECRET, WORK),
 # and MOVE_WATCH_SECONDS (1800). Prints server names, steps and counts only.
+#
+# Stopped (the Release Console's Stop and put back cancels the run: SIGINT, then SIGTERM), it leaves nothing behind:
+# before the switch it removes the new copy (mongo's new member, Redis's follower, the new search server) and the
+# old copy goes on serving as it did; from the switch on, it puts the part back on the old server as a failed watch
+# does. Once the old copy is kept, the move is done and a stop changes nothing.
 ENVIRONMENT="${1:?Usage: move-part.sh <environment> <mongo|redis|search> <release folder> <release id> | --undo … | --remove-old}"
 PART="${2:?Name the part: mongo, redis or search.}"
 # shellcheck source=layout-lib.sh
@@ -36,6 +41,8 @@ search) PORT=7700 ;;
 esac
 WATCH="${MOVE_WATCH_SECONDS:-1800}"
 POLL="${MOVE_POLL_SECONDS:-10}"
+# How far the move has come, for a stop: none, joined (a new copy follows the old one), switching, switched, kept.
+STAGE=none
 
 # A copy's own name while it moves (memberName in scripts/deploy/layout/parts.mjs).
 member() { printf '%s.%s.%s.internal:%s' "$1" "$PART" "$ENVIRONMENT" "$PORT"; }
@@ -49,13 +56,18 @@ server_with() {
 	done
 	return 1
 }
+# Sleeps so that a stop is taken at once: bash runs a trap only between commands, and `wait` is one it interrupts.
+rest() {
+	sleep "$1" &
+	wait "$!" || true
+}
 # Waits until a step answers yes, every POLL seconds, at most <seconds>.
 until_yes() {
 	local seconds="$1" server="$2" step="$3" deadline
 	deadline=$((SECONDS + seconds))
 	until ask "$server" "move $PART $step" >/dev/null; do
 		((SECONDS < deadline)) || return 1
-		sleep "$POLL"
+		rest "$POLL"
 	done
 }
 # A new release id for each phase (a release folder is written once).
@@ -184,7 +196,7 @@ watch() {
 	while ((SECONDS < deadline)); do
 		if ask "$(api_server)" "move $PART health" >/dev/null 2>&1; then failures=0; else failures=$((failures + 1)); fi
 		((failures < 3)) || return 1
-		sleep "${MOVE_WATCH_POLL_SECONDS:-30}"
+		rest "${MOVE_WATCH_POLL_SECONDS:-30}"
 	done
 }
 
@@ -214,7 +226,31 @@ put_back() {
 keep() {
 	[[ "$PART" != mongo ]] || ask "$TO" "move mongo remove=$(member "$FROM")" >/dev/null
 	ask "$FROM" "move $PART stop"
+	STAGE=kept
 	say "Keep: the old copy on $FROM is stopped and kept for 7 days."
+}
+
+# Before the switch: the new copy goes (mongo's new member leaves the set first); the old copy never stopped serving.
+drop_new_copy() {
+	[[ "$PART" != mongo ]] || ask "$FROM" "move mongo remove=$(member "$TO")" >/dev/null 2>&1 || true
+	ask "$TO" "move $PART stop" >/dev/null 2>&1 || true
+}
+
+# A stop (the run cancelled) or an interrupt: leave nothing half-moved behind.
+stopped() {
+	trap - INT TERM
+	case "$STAGE" in
+	joined)
+		drop_new_copy
+		die "Stopped before the switch: the new copy on $TO is removed and $PART serves from $FROM as before."
+		;;
+	switching | switched)
+		put_back
+		die "Stopped after the switch began, so $PART was put back on $FROM."
+		;;
+	kept) die "Stopped after the move was kept: $PART runs on $TO; undo it with the undo-move action." ;;
+	*) die "Stopped before anything moved: $PART serves from its server as before." ;;
+	esac
 }
 
 move() {
@@ -225,6 +261,8 @@ move() {
 	check
 	say "Back up: $FROM"
 	ask "$FROM" "move $PART backup" || die 'The backup did not finish: nothing was moved.'
+	# From here a stop removes the new copy: the join may have started it on the new server already.
+	STAGE=joined
 	phase join "$FROM" "$TO" join || {
 		ask "$TO" "move $PART stop" >/dev/null 2>&1 || true
 		die 'The new copy did not start. Nothing has moved; the old copy serves as before.'
@@ -233,14 +271,15 @@ move() {
 	copy || copied=0
 	if [[ "$copied" == 1 && "$PART" == mongo ]]; then verify_mongo || copied=0; fi
 	if [[ "$copied" == 0 ]]; then
-		[[ "$PART" != mongo ]] || ask "$FROM" "move mongo remove=$(member "$TO")" >/dev/null 2>&1 || true
-		ask "$TO" "move $PART stop" >/dev/null 2>&1 || true
+		drop_new_copy
 		die 'The copy did not complete. Nothing has moved; the old copy serves as before.'
 	fi
+	STAGE=switching
 	if ! switch; then
 		put_back
 		die "The switch did not complete, so $PART was put back on $FROM."
 	fi
+	STAGE=switched
 	if ! watch; then
 		put_back
 		die "The watch failed, so $PART was put back on $FROM."
@@ -270,6 +309,7 @@ remove_old() {
 	ask "$server" "move $PART remove-old"
 }
 
+trap stopped INT TERM
 case "${3:-}" in
 --undo) undo "${4:-}" "${5:-}" ;;
 --remove-old) remove_old ;;

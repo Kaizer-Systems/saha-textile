@@ -35,7 +35,7 @@ with the token in `env/runner-token`, which the helper writes on first start.
 | `console.env`  | `pnpm console:env`, from Infisical `saha-textile-dev · dev · /release-console`, with your own CLI login | The console, mounted read-only at `/run/secrets/console.env`  |
 | `runner-token` | The Mac helper, on its first start                                                                      | The helper and the console (read-only mount)                  |
 | `runner.pid`   | `pnpm console:up`                                                                                       | `pnpm console:down`                                           |
-| `tunnel.env`   | `pnpm console:tunnel start`, from Infisical `/tools`                                   | Compose, as the console's Access settings (no file: no check) |
+| `tunnel.env`   | `pnpm console:tunnel start`, from Infisical `/tools`                                                    | Compose, as the console's Access settings (no file: no check) |
 | `tunnel-token` | `pnpm console:tunnel start`                                                                             | The `tunnel` service (cloudflared), mounted read-only         |
 
 When Infisical cannot be read, `pnpm console:env` keeps the last `console.env` and says so. The
@@ -48,6 +48,11 @@ console reads the file again whenever it changes; no restart is needed.
 | `CONSOLE_PORT`        | `4400`                               | Port on `127.0.0.1`                     |
 | `CONSOLE_RUNNER_PORT` | `4419`                               | Mac helper port                         |
 | `CONSOLE_IMAGE`       | `saha-textile-release-console:local` | Image to run, for example a GHCR digest |
+
+Run › Layout plans inside the API with the deploy's own layout code (`scripts/release-console/layout-screen.mjs` and
+the `scripts/deploy/layout/` files it loads), so its checks read the same on the Mac and on the server. On the Mac
+the API loads this checkout's copy; the image carries its own under `/app/layout-code` and names it with
+`CONSOLE_LAYOUT_CODE`. Rebuild the image after a change to those files.
 
 ## On its own server
 
@@ -81,6 +86,11 @@ the Mac helper's place (`docker/release-console-agent`).
   machine identity (the client ID and secret above) and reads its keys from the project and environment
   that `CONSOLE_INFISICAL_PROJECT_ID` and `CONSOLE_INFISICAL_ENV` name. Give that identity read access
   to the console's keys and nothing else.
+- **Layouts.** Run › Layout on the server reads which `/servers/<name>` folders exist (names only) and saves a
+  layout server's `PRIVATE_IP` there, in each environment's own project (the name list's staging and production
+  projects). For that, give the identity read and write on `/servers/**` in those projects, and nothing else in
+  them. Without it the layout's folder checks say they did not look, and Save says the address could not be
+  written. A new server's keys are made only on the Mac (Run › Layout says so on the server).
 - **Access.** `CONSOLE_ACCESS_TEAM` (the Zero Trust team name) and `CONSOLE_ACCESS_AUD` (the Access
   application's audience tag) let the console check every request's Access token itself, so a request that
   did not come through Access is refused even inside the server.
@@ -112,7 +122,7 @@ way; the tools deploy below does all of it.
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `first-boot.yaml`                    | The tools server's user data, filled by `pnpm console:first-boot -- --out <file>` (`scripts/release-console/tools-first-boot.mjs`): admin and deploy users, SSH only through that server's own tunnel (not the console's), Docker, 2 GiB swap, UFW, security patches, and the DigitalOcean volume `saha-textile-release-console-data` mounted at `/mnt/saha_textile_release_console_data` (formatted only when empty) with `console/` owned by uid 1000. Its deploy key pair is made once in `~/.release-console/servers/saha-textile-tools/`. |
 | `bin/receive-console.sh`             | The deploy user's only command (forced by its SSH key). `start`: checks and installs `server.compose.yaml`, `compose.env` (the image pinned by digest, sizes), `env/server.env` (0600) and `env/tunnel-token` (0400, cloudflared's uid), pulls, starts and waits until healthy. `stop`: stops both containers; the data stays on the volume. Refuses to start when the volume is not mounted.                                                                                                                                                  |
-| `.github/workflows/deploy-tools.yml` | By hand, in the `tools` GitHub environment. `start` finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` from Infisical as the tools deploy identity (`scripts/release-console/tools-release.mjs`), and ships the folder over the SSH tunnel. `stop` stops the console there.                                                                                                                                                                                                                  |
+| `.github/workflows/deploy-tools.yml` | By hand, in the `tools` GitHub environment. `start` finds this commit's console image in GHCR (or builds and pushes it), reads `/tools` from Infisical as the tools deploy identity (`scripts/release-console/tools-release.mjs`), and ships the folder over the SSH tunnel. `stop` stops the console there.                                                                                                                                                                                                                                   |
 | `publish-images.yml`                 | Publishes the console image (`saha-textile-release-console`, optional, like the agent and the portal) with every staging merge.                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Infisical, `saha-textile-local · dev · /tools` (the console's own keys stay in
@@ -126,6 +136,18 @@ file only, never into `server.env`.
 The `tools` GitHub environment: variables `INFISICAL_IDENTITY_ID` (may read that folder only),
 `SERVER_SSH_HOST`, `SERVER_SSH_KNOWN_HOSTS`; secrets `DEPLOY_SSH_KEY`, `CF_ACCESS_CLIENT_ID`,
 `CF_ACCESS_CLIENT_SECRET`; a required reviewer.
+
+The console makes this server and fills that environment in one Create, after the PIN: Cloud › DigitalOcean ›
+Droplets › Create droplet, the **tools** choice (tools brief, approved 7 Dec 2026). It makes the server's own
+tunnel, its first-boot file (through the Mac helper's `/server/tools-first-boot`), finds the volume
+`saha-textile-release-console-data` in the region or makes it (10 GB), the droplet and a Cloud Firewall letting
+nothing in, and waits for the tunnel (Server ready). Then, as a staging or production create does: the SSH host
+`ssh-tools.<zone>` on that tunnel, its Access application with a new deploy service token, and the `tools`
+environment's `SERVER_SSH_HOST`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, `DEPLOY_SSH_KEY` (read from this
+Mac, never shown), its branch and tag rules and `SERVER_SSH_KNOWN_HOSTS` (read through the tunnel).
+`INFISICAL_IDENTITY_ID` is set when `docker/infisical/variable-names.json` gives the local project a
+`deployIdentityId`, and the required reviewer is yours to add; what Create cannot set stays on its ready card with
+the reason. Deploy tools stays a separate step.
 
 ## Server or Mac: switching at any time
 

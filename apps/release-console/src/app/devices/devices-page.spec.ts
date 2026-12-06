@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DevicesPage, PUSHED, lastUsed, nextMode, pushWords, quietWords } from './devices-page';
+import { DevicesPage, lastUsed, nextMode, pushWords, pushedLines, quietWords, timeZones } from './devices-page';
 import { ConsoleApi } from '../data/console-api';
 import { type KitBlock } from '../kit/blocks';
 import { Viewport } from '../kit/viewport';
@@ -46,6 +46,12 @@ const DEVICES = [
 		current: false,
 	}),
 ];
+/** What the API lists as pushed (its push kinds); a level with none is left out. */
+const PUSHED: DevicesView['push']['pushed'] = [
+	{ level: 'critical', items: ['container down or restarting in a loop', 'deploy failed'] },
+	{ level: 'warning', items: ['memory over 90%'] },
+	{ level: 'info', items: [] },
+];
 const view = (devices = DEVICES, push: Partial<DevicesView['push']> = {}): DevicesView => ({
 	devices,
 	push: {
@@ -53,6 +59,7 @@ const view = (devices = DEVICES, push: Partial<DevicesView['push']> = {}): Devic
 		publicKey: 'B'.repeat(87),
 		quiet: { from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' },
 		showNames: false,
+		pushed: PUSHED,
 		...push,
 	},
 });
@@ -77,6 +84,12 @@ interface Page {
 	pushTap(d: Device): Promise<void>;
 	test(): Promise<void>;
 	place: unknown;
+	another: { set(v: boolean): void; (): boolean };
+	quietOpen: { set(v: boolean): void; (): boolean };
+	quietOff: () => boolean;
+	quietButtons: () => { t: string; off?: boolean }[];
+	saveQuiet(): Promise<void>;
+	openQuiet(): void;
 }
 
 function draw(opts: { phone?: boolean; data?: DevicesView; api?: Record<string, unknown> } = {}) {
@@ -143,7 +156,18 @@ describe('D2.8’s words', () => {
 		expect(quietWords({ from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' })).toBe(
 			'23:00 – 07:00 · warnings and info wait until morning · critical always comes through',
 		);
-		expect(PUSHED.map((p) => p.tone)).toEqual(['tr', 'ta', 'tc']);
+		expect(quietWords({ from: '00:00', to: '00:00', timeZone: 'Asia/Kolkata' })).toBe(
+			'none · every warning comes at once',
+		);
+		// The browser's time zones, with the one in use always there.
+		expect(timeZones('UTC', { supportedValuesOf: () => ['Asia/Kolkata', 'UTC'] })).toEqual(['Asia/Kolkata', 'UTC']);
+		expect(timeZones('Asia/Kolkata', { supportedValuesOf: () => ['UTC'] })).toEqual(['Asia/Kolkata', 'UTC']);
+		expect(timeZones('Asia/Kolkata', {})).toEqual(['Asia/Kolkata']);
+		expect(timeZones('Asia/Kolkata')).toContain('Asia/Kolkata');
+		expect(pushedLines(PUSHED)).toEqual([
+			{ tone: 'tr', t: 'Critical: container down or restarting in a loop, deploy failed' },
+			{ tone: 'ta', t: 'Warning: memory over 90%' },
+		]);
 	});
 });
 
@@ -345,17 +369,28 @@ describe('Devices and alerts on the phone', () => {
 			'Quiet hours',
 			'One alert, one notification',
 		]);
-		const [devices, , quiet, one] = blocks as Extract<KitBlock, { k: 'card' }>[];
-		expect(devices?.buttons?.map((b) => b.t)).toEqual(['+ Add this device', 'Push here: ON · ALL']);
+		const [devices, pushed, quiet, one] = blocks as Extract<KitBlock, { k: 'card' }>[];
+		expect(pushed?.items?.map((i) => (i.k === 'note' ? i.t : ''))).toEqual(pushedLines(PUSHED).map((l) => l.t));
+		expect(devices?.buttons?.map((b) => b.t)).toEqual([
+			'+ Add this device',
+			'Add another device…',
+			'Push here: ON · ALL',
+		]);
 		devices?.buttons?.[0]?.run();
 		expect(t.c.adding()).toBe(true);
 		devices?.buttons?.[1]?.run();
+		expect(t.c.another()).toBe(true);
+		t.c.another.set(false);
+		devices?.buttons?.[2]?.run();
 		await vi.waitFor(() => expect(t.api['pushMode']).toHaveBeenCalledWith(ID, 'critical'));
 		const table = devices?.items?.[0];
 		if (table?.k !== 'table') throw new Error('table');
 		table.rows[1]?.cells[4]?.act?.();
 		expect(t.c.removing()?.name).toBe('MacBook Pro · Safari, in the Dock');
+		expect(quiet?.buttons?.map((b) => b.t)).toEqual(['Change quiet hours…', '☐ Show server and container names']);
 		quiet?.buttons?.[0]?.run();
+		expect(t.c.quietOpen()).toBe(true);
+		quiet?.buttons?.[1]?.run();
 		expect(t.c.wording()).toBe(true);
 		one?.buttons?.[0]?.run();
 		await vi.waitFor(() => expect(t.api['pushTest']).toHaveBeenCalled());
@@ -364,9 +399,136 @@ describe('Devices and alerts on the phone', () => {
 		expect(t.c.phoneBlocks()[0]).toMatchObject({ items: [{ k: 'table' }, { k: 'note' }] });
 		const none = draw({ phone: true, data: view(DEVICES.slice(1), { showNames: true }) });
 		await loaded(none);
-		expect((none.c.phoneBlocks()[0] as Extract<KitBlock, { k: 'card' }>).buttons).toHaveLength(1);
-		expect((none.c.phoneBlocks()[2] as Extract<KitBlock, { k: 'card' }>).buttons?.[0]?.t).toBe(
+		expect((none.c.phoneBlocks()[0] as Extract<KitBlock, { k: 'card' }>).buttons).toHaveLength(2);
+		expect((none.c.phoneBlocks()[2] as Extract<KitBlock, { k: 'card' }>).buttons?.[1]?.t).toBe(
 			'☑ Show server and container names',
 		);
+	});
+});
+
+describe('Add another device and Change quiet hours (devices brief 2 · A, B)', () => {
+	const STARTED = {
+		id: 'j'.repeat(22),
+		code: 'K7Q-2MX',
+		url: `https://console.sahatextile.com/join?t=${'t'.repeat(43)}`,
+		expiresAt: new Date(Date.now() + 292_000).toISOString(),
+	};
+	const quietDialog = (el: HTMLElement) =>
+		[...el.querySelectorAll('[role="dialog"]')].find((d) => d.getAttribute('aria-label') === 'Quiet hours');
+
+	it('opens Add another device from the title row, by click or Enter, and refuses its request on Cancel', async () => {
+		const joinRefuse = vi.fn(async () => ({}));
+		const t = draw({ api: { joinStart: vi.fn(async () => STARTED), joinRefuse } });
+		await loaded(t);
+		const open = [...t.el.querySelectorAll<HTMLElement>('.xtop .xbtn')].find((b) =>
+			b.textContent?.includes('Add another device'),
+		) as HTMLElement;
+		open.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		t.render();
+		expect(t.c.another()).toBe(true);
+		t.c.another.set(false);
+		t.render();
+		open.click();
+		t.render();
+		await vi.waitFor(() => expect(t.api['joinStart']).toHaveBeenCalled());
+		t.render();
+		expect(t.el.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('Add another device');
+		const cancel = [...t.el.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+			(b) => b.textContent?.trim() === 'Cancel',
+		);
+		cancel?.click();
+		t.render();
+		expect(t.c.another()).toBe(false);
+		expect(joinRefuse).toHaveBeenCalledWith(STARTED.id);
+	});
+
+	it('changes quiet hours with the device check: from, until, the time zone, or none', async () => {
+		const t = draw({ api: { setQuiet: vi.fn(async () => ({ ok: true })) } });
+		await loaded(t);
+		const change = [...t.el.querySelectorAll<HTMLElement>('.xm.tc')].find((s) =>
+			s.textContent?.includes('Change quiet hours'),
+		) as HTMLElement;
+		change.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		t.render();
+		expect(quietDialog(t.el)).toBeTruthy();
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		t.render();
+		expect(t.c.quietOpen()).toBe(false);
+		change.click();
+		t.render();
+		const from = t.el.querySelector('#rc-quiet-from') as HTMLInputElement;
+		const to = t.el.querySelector('#rc-quiet-to') as HTMLInputElement;
+		const zone = t.el.querySelector('#rc-quiet-zone') as HTMLSelectElement;
+		expect([from.value, to.value, zone.value]).toEqual(['23:00', '07:00', 'Asia/Kolkata']);
+		from.value = '25:00';
+		from.dispatchEvent(new Event('input'));
+		t.c.pin.set('482913');
+		t.render();
+		expect(t.c.quietButtons()[1]).toMatchObject({ t: 'Save · PIN', off: true });
+		from.value = '22:30';
+		from.dispatchEvent(new Event('input'));
+		to.value = '06:30';
+		to.dispatchEvent(new Event('input'));
+		zone.value = 'Europe/London';
+		zone.dispatchEvent(new Event('change'));
+		t.render();
+		expect(t.c.quietButtons()[1]?.off).toBe(false);
+		(quietDialog(t.el)?.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+		await vi.waitFor(() =>
+			expect(t.api['setQuiet']).toHaveBeenCalledWith({
+				from: '22:30',
+				to: '06:30',
+				timeZone: 'Europe/London',
+				off: false,
+				pin: '482913',
+			}),
+		);
+		await vi.waitFor(() => expect(t.c.quietOpen()).toBe(false));
+		// No quiet hours: the tick (click or Enter) sends an empty window.
+		t.c.openQuiet();
+		t.render();
+		const tick = quietDialog(t.el)?.querySelector('[role="checkbox"]') as HTMLElement;
+		tick.click();
+		t.render();
+		expect(t.c.quietOff()).toBe(true);
+		expect(tick.textContent).toContain('yes');
+		tick.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		tick.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+		t.c.pin.set('482913');
+		await t.c.saveQuiet();
+		expect(t.api['setQuiet']).toHaveBeenLastCalledWith(
+			expect.objectContaining({ from: '00:00', to: '00:00', off: true }),
+		);
+		expect(t.c.quietOpen()).toBe(false);
+	});
+
+	it('opens with no quiet hours ticked when there are none, and says why a change was refused', async () => {
+		const t = draw({
+			data: view(DEVICES, { quiet: { from: '00:00', to: '00:00', timeZone: 'Europe/London' } }),
+			api: { setQuiet: vi.fn(async () => Promise.reject(new Error('That time zone is not known.'))) },
+		});
+		await loaded(t);
+		expect(t.el.textContent).toContain('none · every warning comes at once');
+		t.c.openQuiet();
+		t.render();
+		expect(t.c.quietOff()).toBe(true);
+		expect((t.el.querySelector('#rc-quiet-from') as HTMLInputElement).value).toBe('23:00');
+		expect((t.el.querySelector('#rc-quiet-zone') as HTMLSelectElement).value).toBe('Europe/London');
+		await t.c.saveQuiet();
+		expect(t.c.message()).toBe('That time zone is not known.');
+		t.render();
+		expect(quietDialog(t.el)?.querySelector('.err')?.textContent).toBe('That time zone is not known.');
+		const cancel = [...(quietDialog(t.el)?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+			(b) => b.textContent?.trim() === 'Cancel',
+		);
+		cancel?.click();
+		t.render();
+		expect(t.c.quietOpen()).toBe(false);
+		// Before the list is read, it opens with the usual hours.
+		const early = draw({ api: { devices: vi.fn(() => new Promise(() => undefined)) } });
+		early.c.openQuiet();
+		early.render();
+		expect((early.el.querySelector('#rc-quiet-from') as HTMLInputElement).value).toBe('23:00');
+		expect(early.c.quietOff()).toBe(false);
 	});
 });

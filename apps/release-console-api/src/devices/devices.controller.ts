@@ -5,6 +5,7 @@ import {
 	type DevicesView,
 	type PasskeyCheckAnswer,
 	type PasskeySignInAnswer,
+	type PhonePasskey,
 	type RequestTicket,
 	type SignInHint,
 	addDeviceSchema,
@@ -25,6 +26,24 @@ type Req = Parameters<typeof sessionOf>[0];
 /** Every route here but the open ones runs behind the session guard, so the session is there and valid. */
 const session = (req: Req): string => sessionOf(req) as string;
 
+/**
+ * The page the request came from: its Origin (every POST, and a GET from another port in development), else its
+ * Referer's origin (a GET from the same address). A passkey request is made for that page's address; the browser's
+ * own signed answer then has to come from there, so a page that names another address only gets a refusal.
+ */
+export function pageOrigin(req: Req): string | null {
+	const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+	const origin = one(req.headers['origin']);
+	if (origin && origin !== 'null') return origin;
+	const referer = one(req.headers['referer']);
+	if (!referer) return null;
+	try {
+		return new URL(referer).origin;
+	} catch {
+		return null;
+	}
+}
+
 /** Settings › Devices and alerts (brief D2.8), the lock screen's passkey, and the device check for every change. */
 @Controller('api/devices')
 export class DevicesController {
@@ -38,14 +57,14 @@ export class DevicesController {
 	/** Open: the lock screen asks what it can offer this device before anyone has signed in. */
 	@Get('hint/:id')
 	@Open()
-	hint(@Param('id') id: string): SignInHint {
-		return this.devices.hint(parseBody(deviceIdSchema, id));
+	hint(@Req() req: Req, @Param('id') id: string): SignInHint {
+		return this.devices.hint(parseBody(deviceIdSchema, id), pageOrigin(req));
 	}
 
 	@Post('add-options')
 	@HttpCode(200)
 	addOptions(@Req() req: Req, @Body() body: unknown): CreationTicket {
-		return this.devices.addOptions(session(req), parseBody(addOptionsSchema, body).name);
+		return this.devices.addOptions(session(req), parseBody(addOptionsSchema, body).name, pageOrigin(req));
 	}
 
 	@Post('add')
@@ -70,8 +89,8 @@ export class DevicesController {
 	@Post('passkey/sign-in-options')
 	@Open()
 	@HttpCode(200)
-	signInOptions(@Body() body: unknown): RequestTicket {
-		return this.devices.signInOptions(parseBody(signInOptionsSchema, body ?? {}).device);
+	signInOptions(@Req() req: Req, @Body() body: unknown): RequestTicket {
+		return this.devices.signInOptions(parseBody(signInOptionsSchema, body ?? {}).device, pageOrigin(req));
 	}
 
 	@Post('passkey/sign-in')
@@ -85,7 +104,7 @@ export class DevicesController {
 	@Post('passkey/check-options')
 	@HttpCode(200)
 	checkOptions(@Req() req: Req, @Body() body: unknown): RequestTicket {
-		return this.devices.checkOptions(session(req), parseBody(checkOptionsSchema, body).device);
+		return this.devices.checkOptions(session(req), parseBody(checkOptionsSchema, body).device, pageOrigin(req));
 	}
 
 	@Post('passkey/check')
@@ -93,5 +112,24 @@ export class DevicesController {
 	check(@Req() req: Req, @Body() body: unknown): PasskeyCheckAnswer {
 		const { ticket, credential } = parseBody(passkeyCheckSchema, body);
 		return { code: this.devices.check(session(req), ticket, credential) };
+	}
+
+	/** Whether a listed phone has a passkey at this address (devices brief 2 · C: the line under the PIN boxes). */
+	@Get('phone-passkey')
+	phonePasskey(@Req() req: Req): PhonePasskey {
+		return this.devices.phonePasskey(pageOrigin(req));
+	}
+
+	@Post('passkey/phone-check-options')
+	@HttpCode(200)
+	phoneCheckOptions(@Req() req: Req): RequestTicket {
+		return this.devices.phoneCheckOptions(session(req), pageOrigin(req));
+	}
+
+	@Post('passkey/phone-check')
+	@HttpCode(200)
+	phoneCheck(@Req() req: Req, @Body() body: unknown): PasskeyCheckAnswer {
+		const { ticket, credential } = parseBody(passkeyCheckSchema, body);
+		return { code: this.devices.phoneCheck(session(req), ticket, credential) };
 	}
 }

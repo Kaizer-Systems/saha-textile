@@ -533,6 +533,8 @@ export const LOADER_OF_SCREEN: Readonly<Record<string, string>> = {
 	slo: 'heartbeat',
 	dashboards: 'gauges',
 	services: 'rack',
+	// Run › Layout (layouts brief, 7 Dec): the servers and their parts.
+	layout: 'rack',
 	processes: 'rack',
 	infra: 'rack',
 	fleet: 'rack',

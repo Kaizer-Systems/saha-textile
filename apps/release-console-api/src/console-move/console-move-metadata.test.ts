@@ -9,6 +9,7 @@ vi.mock('../store/console-store.js', async (load) => ({ ...(await load<object>()
 vi.mock('../lock/lock.service.js', async (load) => ({ ...(await load<object>()), LockService: undefined }));
 vi.mock('../agents/agent-registry.js', async (load) => ({ ...(await load<object>()), AgentRegistry: undefined }));
 vi.mock('../server-mode/server-env.js', async (load) => ({ ...(await load<object>()), ServerSettings: undefined }));
+vi.mock('../server-mode/public-address.js', async (load) => ({ ...(await load<object>()), PublicAddress: undefined }));
 
 describe('the move’s metadata without what it is given', () => {
 	it('declares Object for each missing type', async () => {
@@ -17,6 +18,6 @@ describe('the move’s metadata without what it is given', () => {
 		const { ConsoleMove } =
 			await vi.importActual<typeof import('./console-move.service.js')>('./console-move.service.js');
 		expect(types(ConsoleMoveController)).toEqual([Object]);
-		expect(types(ConsoleMove)).toEqual([Object, Object, Object, Object]);
+		expect(types(ConsoleMove)).toEqual([Object, Object, Object, Object, Object]);
 	});
 });

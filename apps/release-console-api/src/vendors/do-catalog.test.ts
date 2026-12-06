@@ -69,6 +69,7 @@ describe('DigitalOcean create-step lists', () => {
 				'/vpcs?per_page=200': { body: { vpcs: [] } },
 				'/projects?per_page=200': { body: { projects: [] } },
 				'/droplets?per_page=200': { body: { droplets: [] } },
+				'/volumes?per_page=200': { body: { volumes: [] } },
 			}),
 		);
 		const c = await digitalOceanAdapter.catalog('example-key');

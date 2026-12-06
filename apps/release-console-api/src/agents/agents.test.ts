@@ -111,6 +111,7 @@ describe('a server’s own rules', () => {
 		expect(frameFindings(sick, mem, T0)).toEqual([]);
 		expect(frameFindings(sick, mem, T0 + 61_000)[0]).toMatchObject({
 			rule: 'container-unhealthy',
+			level: 'amber',
 			detail: 'Unhealthy for 1 min.',
 		});
 		expect(frameFindings(frameAt(T0), mem, T0 + 62_000)).toEqual([]);
@@ -147,6 +148,7 @@ describe('a server’s own rules', () => {
 		expect(silentFinding('staging', 'app-1', '2026-12-05T10:00:00.000Z')).toMatchObject({
 			rule: 'agent-silent',
 			subject: 'staging/app-1',
+			level: 'amber',
 			title: 'app-1’s agent is silent',
 			detail: expect.stringContaining('10:00 UTC'),
 		});

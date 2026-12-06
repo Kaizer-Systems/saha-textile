@@ -11,6 +11,8 @@ vi.mock('../local/local-alerts.js', async (load) => ({ ...(await load<object>())
 vi.mock('../push/push.service.js', async (load) => ({ ...(await load<object>()), PushService: undefined }));
 vi.mock('./devices-store.js', async (load) => ({ ...(await load<object>()), DevicesStore: undefined }));
 vi.mock('./devices.service.js', async (load) => ({ ...(await load<object>()), DevicesService: undefined }));
+vi.mock('./device-joins.js', async (load) => ({ ...(await load<object>()), DeviceJoins: undefined }));
+vi.mock('../server-mode/public-address.js', async (load) => ({ ...(await load<object>()), PublicAddress: undefined }));
 
 describe('the devices’ and push’s metadata without what they are given', () => {
 	it('declares Object for each missing type', async () => {
@@ -22,8 +24,12 @@ describe('the devices’ and push’s metadata without what they are given', () 
 		const { PushService } =
 			await vi.importActual<typeof import('../push/push.service.js')>('../push/push.service.js');
 		expect(types(DevicesController)).toEqual([Object]);
+		const { DeviceJoinsController } = await import('./device-joins.controller.js');
+		const { DeviceJoins } = await vi.importActual<typeof import('./device-joins.js')>('./device-joins.js');
+		expect(types(DeviceJoinsController)).toEqual([Object]);
+		expect(types(DeviceJoins)).toEqual([Object, Object, Object, Object, Object, Object]);
 		expect(types(PushController)).toEqual([Object, Object, Object, Object]);
-		expect(types(DevicesService)).toEqual([Object, Object, Object, Object]);
+		expect(types(DevicesService)).toEqual([Object, Object, Object, Object, Object]);
 		expect(types(DevicesStore)).toEqual([Object]);
 		expect(types(PushService)).toEqual([Object, Object, Object, Object]);
 	}, 20_000);

@@ -1,3 +1,5 @@
+import { kindOfAlert } from './push-kinds.js';
+
 import type { AlertRule, PushLevel, PushMessage, QuietHours } from '@saha-textile/release-console-contracts';
 
 /**
@@ -19,8 +21,8 @@ export interface AlertFacts {
 	snoozedUntil: string | null;
 }
 
-/** Red alerts are critical; amber ones are warnings. */
-export const levelOf = (a: Pick<AlertFacts, 'level'>): PushLevel => (a.level === 'red' ? 'critical' : 'warning');
+/** An alert's push level, from its kind in the one list of what gets pushed (push-kinds.ts, brief D2.8). */
+export const levelOf = (a: Pick<AlertFacts, 'level' | 'rule'>): PushLevel => kindOfAlert(a).level;
 
 /** One generic sentence per rule (D5: "A container is near its memory limit."). */
 const SENTENCES: Record<AlertRule, string> = {

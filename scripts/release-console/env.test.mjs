@@ -67,11 +67,19 @@ test('adds the push key pair from /tools, and writes the rest when /tools cannot
 				['CONSOLE_PUSH_PRIVATE_KEY', 'test-private'],
 				['CONSOLE_PUSH_SUBJECT', ''],
 				['CONSOLE_TUNNEL_TOKEN', 'test-tunnel'],
+				['CONSOLE_ORIGIN', 'https://console.example.test/'],
 			]),
 	});
 	const text = readFileSync(join(root, CONSOLE_ENV_FILE), 'utf8');
 	assert.match(text, /^CONSOLE_PUSH_PRIVATE_KEY=test-private$/m);
-	assert.doesNotMatch(text, /TUNNEL|PUSH_SUBJECT/);
+	assert.doesNotMatch(text, /TUNNEL|PUSH_SUBJECT|CONSOLE_ORIGIN/);
+	// The console's public address, as this Mac's console reads it (not a secret).
+	assert.match(text, /^CONSOLE_PUBLIC_URL=https:\/\/console\.example\.test$/m);
+	assert.ok(
+		pushed.lines.some((l) =>
+			l.includes('Public address from /tools CONSOLE_ORIGIN: written as CONSOLE_PUBLIC_URL'),
+		),
+	);
 	assert.ok(
 		pushed.lines.some((l) =>
 			l.includes('Push key pair from /tools: CONSOLE_PUSH_PUBLIC_KEY, CONSOLE_PUSH_PRIVATE_KEY'),
@@ -80,7 +88,9 @@ test('adds the push key pair from /tools, and writes the rest when /tools cannot
 	assert.ok(!pushed.lines.some((l) => l.includes('Also in the folder')));
 	assert.ok(!pushed.lines.join('\n').includes('test-private'));
 	const none = writeConsoleEnv({ root, project, read, readTools: () => new Map() });
-	assert.ok(none.lines.some((l) => l.endsWith('not there yet (push stays off)')));
+	assert.ok(none.lines.some((l) => l.includes('not there yet (push stays off)')));
+	assert.ok(none.lines.some((l) => l.includes('has no https CONSOLE_ORIGIN yet')));
+	assert.doesNotMatch(readFileSync(join(root, CONSOLE_ENV_FILE), 'utf8'), /PUBLIC_URL/);
 	const refused = writeConsoleEnv({
 		root,
 		project,

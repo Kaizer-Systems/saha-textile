@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { type CanActivateFn, Router, type Routes } from '@angular/router';
 
 import { ConsoleSession } from './data/session';
+import { JoinPage } from './devices/join-page';
 import { ConsolePage } from './pages/console-page';
 import { LockPage } from './pages/lock-page';
 import { ProjectPage } from './pages/project-page';
@@ -21,6 +22,8 @@ export const unlocked: CanActivateFn = (_route, state) => {
 
 export const routes: Routes = [
 	{ path: 'lock', component: LockPage },
+	// A new device joins from a signed-in one's QR code or code (devices brief 2 · A): open, before any session.
+	{ path: 'join', component: JoinPage },
 	{
 		path: '',
 		component: Shell,

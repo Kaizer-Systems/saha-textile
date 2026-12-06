@@ -5,7 +5,16 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { checkCopy, newerHere, prepareCopy, replaceFrom, rowCounts, snapshot } from './move-db.js';
+import {
+	checkCopy,
+	newerFigures,
+	newerHere,
+	prepareCopy,
+	readCopy,
+	replaceFrom,
+	rowCounts,
+	snapshot,
+} from './move-db.js';
 import { ConsoleStore } from '../store/console-store.js';
 
 const stores: ConsoleStore[] = [];
@@ -35,16 +44,33 @@ describe('the copy’s database work', () => {
 		empty.close();
 		expect(() => checkCopy(db, join(dir, 'plain.db'))).toThrow('not a copy made by Move the console');
 		snapshot(db, join(dir, 'copy.db'));
-		prepareCopy(join(dir, 'copy.db'), 'c1', '2026-12-06T10:00:00.000Z');
+		prepareCopy(join(dir, 'copy.db'), 'c1', '2026-12-06T10:00:00.000Z', 'server');
 		expect(checkCopy(db, join(dir, 'copy.db'))).toEqual({
 			from: 'c1',
 			madeAt: '2026-12-06T10:00:00.000Z',
+			runsOn: 'server',
 			agents: {},
 		});
 		const older = new DatabaseSync(join(dir, 'copy.db'));
 		older.exec('PRAGMA user_version = 3');
 		older.close();
 		expect(() => checkCopy(db, join(dir, 'copy.db'))).toThrow('another version (3, this one');
+		// Read anyway, so the screen can say it is of another version.
+		expect(readCopy(db, join(dir, 'copy.db'))).toMatchObject({ from: 'c1', version: 3, here: 8 });
+	});
+
+	it('reads a copy made before copies said where they ran, or before the agents came', () => {
+		const { db, dir } = store();
+		snapshot(db, join(dir, 'old.db'));
+		const old = new DatabaseSync(join(dir, 'old.db'));
+		old.exec(
+			"DROP TABLE agents; CREATE TABLE move_source (console_id TEXT NOT NULL, made_at TEXT NOT NULL); INSERT INTO move_source VALUES ('c0', 'then')",
+		);
+		old.close();
+		const read = readCopy(db, join(dir, 'old.db'));
+		expect(read).toMatchObject({ from: 'c0', madeAt: 'then', runsOn: null, agents: {} });
+		expect(read.tables['agents']).toBeUndefined();
+		expect(read.tables['audit']).toBe(0);
 	});
 
 	it('names each agent this console holds newer figures for', () => {
@@ -58,6 +84,7 @@ describe('the copy’s database work', () => {
 			'staging/a (here 2026-12-06 10:00 UTC, in the copy 2026-12-06 09:00 UTC)',
 			'production/d (here 2026-12-06 08:00 UTC, in the copy none)',
 		]);
+		expect(newerFigures({ 'staging/a': at(10) }, {})).toEqual([{ agent: 'staging/a', here: at(10), copy: null }]);
 	});
 
 	it('replaces the tables in one transaction, and puts nothing in when the settings cannot be written', () => {

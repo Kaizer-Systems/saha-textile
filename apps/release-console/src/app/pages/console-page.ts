@@ -17,6 +17,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { AddProject } from './add-project';
 import { when } from './format-time';
 import { PageHead } from './page-head';
+import { ConsoleMoveCard } from '../console-move/move-card';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
 import { DevicesPage } from '../devices/devices-page';
@@ -30,7 +31,7 @@ import type { Project, Vendor } from '@saha-textile/release-console-contracts';
 /** The console level: all projects by workspace, Add a project, Attention, Audit, Devices and alerts, Console settings. */
 @Component({
 	selector: 'rc-console-page',
-	imports: [NgTemplateOutlet, PageHead, AddProject, DevicesPage, KitBlocks, KitPanel],
+	imports: [NgTemplateOutlet, PageHead, AddProject, ConsoleMoveCard, DevicesPage, KitBlocks, KitPanel],
 	changeDetection: ChangeDetectionStrategy.OnPush,
 	host: { style: 'display: contents' },
 	template: `
@@ -48,6 +49,8 @@ import type { Project, Vendor } from '@saha-textile/release-console-contracts';
 					[icon]="icons['settings'] ?? ''"
 					[actions]="settingsActions"
 				/>
+				<!-- Where the console runs (move brief D1–D6): its server or the Mac, and moving the data between them. -->
+				<rc-console-move />
 				<div
 					[class]="vp.phone() ? '' : 'g2'"
 					[style.display]="vp.phone() ? 'contents' : null"

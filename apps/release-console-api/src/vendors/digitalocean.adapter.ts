@@ -6,6 +6,7 @@ import {
 	type DoRegion,
 	type DoSize,
 	type DoSshKey,
+	type DoVolume,
 	type DoVpc,
 	type Droplet,
 	type ImageKind,
@@ -109,6 +110,18 @@ export function toVpc(v: unknown): DoVpc {
 	};
 }
 
+/** A volume as DigitalOcean lists it (the console's own server attaches its volume by name). */
+export function toVolume(v: unknown): DoVolume {
+	const r = rec(v);
+	return {
+		id: str(r['id']),
+		name: str(r['name']),
+		region: str(rec(r['region'])['slug']),
+		sizeGb: num(r['size_gigabytes']),
+		dropletIds: arr(r['droplet_ids']).map(num),
+	};
+}
+
 export function toProject(v: unknown): DoProject {
 	const r = rec(v);
 	return { id: str(r['id']), name: str(r['name']), isDefault: r['is_default'] === true };
@@ -172,7 +185,7 @@ export const digitalOceanAdapter: CloudAdapter = {
 				return [];
 			}
 		};
-		const [regions, sizes, os, apps, own, sshKeys, vpcs, projects, droplets] = await Promise.all([
+		const [regions, sizes, os, apps, own, sshKeys, vpcs, projects, droplets, volumes] = await Promise.all([
 			soft(
 				'regions',
 				readAll('/regions', 'regions', key).then((l) => l.map(toRegion)),
@@ -209,6 +222,10 @@ export const digitalOceanAdapter: CloudAdapter = {
 				'droplets',
 				readAll('/droplets', 'droplets', key).then((l) => l.map(rec)),
 			),
+			soft(
+				'volumes',
+				readAll('/volumes', 'volumes', key).then((l) => l.map(toVolume)),
+			),
 		]);
 		const withBackups = droplets.filter((d) => arr(d['backup_ids']).length > 0);
 		const backups = (
@@ -224,6 +241,6 @@ export const digitalOceanAdapter: CloudAdapter = {
 			)
 		).flat();
 		const images = [...os, ...apps, ...own, ...backups].filter((i) => i.id > 0);
-		return { regions, sizes, images, sshKeys, vpcs, projects, missing };
+		return { regions, sizes, images, sshKeys, vpcs, projects, volumes, missing };
 	},
 };

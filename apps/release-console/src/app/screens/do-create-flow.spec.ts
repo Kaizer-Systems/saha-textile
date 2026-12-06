@@ -5,10 +5,12 @@ import { Router } from '@angular/router';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DO_STEPS, DoCreateScreen, cheapestAtLeast, countryOf, gb, money } from './do-create';
+import { CREATE_TABS, DoCreateScreen, PHONE_STEPS, cheapestAtLeast, gb, money, versionsPhrase } from './do-create';
 import { ConsoleApi } from '../data/console-api';
 import { ConsoleContext } from '../data/console-context';
+import { Viewport } from '../kit/viewport';
 
+import type { Plan, PlanAt, PlanView } from './do-create-plans';
 import type { DoCatalog, DoImage, DoRegion, DoSize, DropletDraft } from '@saha-textile/release-console-contracts';
 
 /** The screen's members these tests use (protected on the component). */
@@ -17,30 +19,54 @@ interface Screen {
 	readAt: () => string | null;
 	envs: () => string[];
 	draft: () => DropletDraft;
-	stepKey: () => string;
-	stepIndex: () => number;
-	nextLabel: () => string;
 	imageTab: WritableSignal<string>;
 	appSearch: WritableSignal<string>;
+	authTab: WritableSignal<string>;
+	regionsOpen: WritableSignal<boolean>;
+	allOs: WritableSignal<boolean>;
+	allPlans: WritableSignal<boolean>;
 	sliderGroup: WritableSignal<'shared' | 'dedicated'>;
+	regionGroups: () => Array<{ name: string; regions: DoRegion[] }>;
+	currentRegion: () => string;
+	phoneRegions: () => DoRegion[];
 	regionVpcs: () => unknown[];
 	defaultVpc: () => unknown;
+	ownVpcs: () => unknown[];
+	imageTabs: () => Array<[string, string]>;
 	osGroups: () => Array<{ name: string; versions: DoImage[] }>;
 	chosenImage: () => DoImage | undefined;
-	chosenOs: () => unknown;
+	chosenOs: () => { name: string } | undefined;
+	planOs: () => string;
+	shownOs: () => Array<{ name: string; versions: DoImage[] }>;
+	osFolded: () => boolean;
+	osNote: () => string;
 	apps: () => DoImage[];
-	cpuGroup: () => string;
-	groupFamilies: () => readonly string[];
-	planSize: () => string;
-	familySizes: () => DoSize[];
+	plans: () => unknown;
+	at: () => PlanAt | null;
+	view: () => PlanView | null;
+	chosen: () => Plan | undefined;
 	sliderSizes: () => DoSize[];
 	sliders: () => Array<{ key: string; values: number[]; index: number; value: number; text: string; pct: number }>;
 	sliderPick: () => DoSize | undefined;
 	backupPlans: () => Array<{ key: string; note: string }>;
-	projectName: () => string;
-	domains: () => string[];
+	allKeys: () => boolean;
 	size: () => DoSize | undefined;
-	cost: () => { total: number };
+	cost: () => { total: number; droplet: number; hourly: number };
+	summary: () => Array<[string, string]>;
+	createNote: () => string;
+	problems: () => string[];
+	requestText: () => string;
+	phoneStep: WritableSignal<number>;
+	lastStep: () => boolean;
+	stepChips: () => {
+		chips: Array<{ i: number; on: boolean; label: string }>;
+		rest: { n: number; next: number } | null;
+	};
+	showBar: () => boolean;
+	compareOpen: WritableSignal<boolean>;
+	compared: () => Plan | undefined;
+	comparePair: () => Plan[] | null;
+	compareRows: () => Array<[string, string, string]>;
 	typed: WritableSignal<string>;
 	password: WritableSignal<string>;
 	password2: WritableSignal<string>;
@@ -50,49 +76,59 @@ interface Screen {
 	isProduction: () => boolean;
 	emails: () => string[];
 	confirmProblem: () => string;
-	problems: () => string[];
-	requestText: () => string;
-	summary: () => Array<[string, string, string]>;
+	imageTable: () => Array<{
+		items: Array<{
+			head: string[];
+			rows: Array<{ id: string; cells: Array<{ t: string; pill?: string }> }>;
+			open: (r: { id: string }) => void;
+		}>;
+	}>;
 	patch(p: Partial<DropletDraft>): void;
 	go(tab: string): void;
-	next(): void;
-	back(): void;
 	useEnvironment(environment: string): void;
-	pickRegion(r: DoRegion): void;
+	toggleRegions(e: Event): void;
+	regionKey(e: KeyboardEvent): void;
+	pickVpc(id: string): void;
+	chooseRegion(r: DoRegion): void;
 	imagesOf(kind: string): DoImage[];
+	versionShown(g: { name: string; versions: DoImage[] }): DoImage | undefined;
+	pickVersion(g: { versions: DoImage[] }, id: string): void;
 	isChosen(i: DoImage): boolean;
 	pickImage(i: DoImage | undefined): void;
-	offered(s: DoSize): boolean;
-	familyCount(f: string): number;
-	pickGroup(g: string): void;
-	pickFamily(f: string): void;
+	pickTab(name: string): void;
+	pickOption(option: string): void;
+	pickPlan(slug: string): void;
 	pickSize(s: DoSize): void;
+	offered(s: DoSize): boolean;
 	slide(key: string, e: PointerEvent): void;
 	slideMove(key: string, e: PointerEvent): void;
 	slideKey(key: string, e: KeyboardEvent): void;
 	setVolume(v: string): void;
 	toggleKey(id: number): void;
+	toggleAllKeys(): void;
+	addSshKey(): void;
 	setQuantity(v: string): void;
+	stepQuantity(by: number): void;
 	setName(v: string): void;
-	addTag(input: HTMLInputElement): void;
-	removeTag(t: string): void;
+	setTags(v: string): void;
+	phoneNext(): void;
+	useCompared(): void;
 	addEmail(input: HTMLInputElement): void;
 	removeEmail(e: string): void;
 	create(): Promise<void>;
-	disk(s: DoSize): string;
 }
 
-const region = (slug: string, available = true): DoRegion => ({
+const region = (slug: string, name: string, sizes: string[], available = true): DoRegion => ({
 	slug,
-	name: `Region ${slug}`,
+	name,
 	available,
-	sizes: [],
+	sizes,
 	features: [],
 });
 const size = (slug: string, family: string, over: Partial<DoSize> = {}): DoSize =>
 	({
 		slug,
-		description: slug,
+		description: 'Basic',
 		family,
 		memoryMb: 4096,
 		vcpus: 2,
@@ -100,7 +136,7 @@ const size = (slug: string, family: string, over: Partial<DoSize> = {}): DoSize 
 		transferTb: 4,
 		priceMonthly: 24,
 		priceHourly: 0.036,
-		regions: ['blr1'],
+		regions: ['blr1', 'sgp1'],
 		available: true,
 		...over,
 	}) as DoSize;
@@ -118,45 +154,104 @@ const image = (id: number, over: Partial<DoImage> = {}): DoImage => ({
 	...over,
 });
 
+const BASIC = ['s-1vcpu-1gb', 's-1vcpu-2gb', 's-2vcpu-2gb', 's-2vcpu-4gb', 's-4vcpu-8gb'];
 const CATALOG: DoCatalog = {
-	regions: [region('blr1'), region('sgp1', false), region('fra1')],
+	regions: [
+		region('blr1', 'Bangalore 1', [
+			...BASIC,
+			's-8vcpu-16gb',
+			'g-2vcpu-8gb',
+			'so-2vcpu-16gb',
+			's5-1',
+			's5-2',
+			's5-4',
+			'g5-2',
+			'g5-4',
+		]),
+		region('sgp1', 'Singapore 1', [...BASIC, 'g-2vcpu-8gb']),
+		region('fra1', 'Frankfurt 1', ['s-1vcpu-1gb']),
+		region('ams2', 'Amsterdam 2', [], false),
+		region('nyc1', 'New York 1', ['s-2vcpu-4gb-amd']),
+	],
 	sizes: [
+		size('s-1vcpu-1gb', 'regular', { memoryMb: 1024, vcpus: 1, diskGb: 25, priceMonthly: 6, priceHourly: 0.009 }),
+		size('s-1vcpu-2gb', 'regular', { memoryMb: 2048, vcpus: 1, diskGb: 50, priceMonthly: 12, priceHourly: 0.018 }),
+		size('s-2vcpu-2gb', 'regular', { memoryMb: 2048, vcpus: 2, diskGb: 60, priceMonthly: 18 }),
 		size('s-2vcpu-4gb', 'regular'),
-		size('s-1vcpu-1gb', 'regular', { memoryMb: 1024, vcpus: 1, diskGb: 25, priceMonthly: 6 }),
-		size('s-8vcpu-16gb', 'regular', { regions: ['sgp1'], priceMonthly: 96 }),
-		size('g-2vcpu-8gb', 'general', { memoryMb: 8192, priceMonthly: 63 }),
-		size('s5-1', 'v5shared', { memoryMb: 1024, vcpus: 1, diskGb: 25, priceMonthly: 7 }),
-		size('s5-2', 'v5shared', { memoryMb: 2048, vcpus: 2, diskGb: 50, priceMonthly: 14 }),
-		size('s5-4', 'v5shared', { memoryMb: 4096, vcpus: 4, diskGb: 100, priceMonthly: 28 }),
-		size('g5-2', 'v5general', { memoryMb: 8192, vcpus: 2, diskGb: 50, priceMonthly: 60 }),
-		size('g5-4', 'v5general', { memoryMb: 4096, vcpus: 4, diskGb: 50, priceMonthly: 48 }),
-		size('gpu-h100', 'gpu', { available: false, priceMonthly: 2000 }),
+		size('s-4vcpu-8gb', 'regular', { memoryMb: 8192, vcpus: 4, diskGb: 160, priceMonthly: 48 }),
+		size('s-2vcpu-4gb-amd', 'amd', { description: 'Basic AMD', regions: ['nyc1'], priceMonthly: 28 }),
+		size('g-2vcpu-8gb', 'general', { description: 'General Purpose', memoryMb: 8192, priceMonthly: 63 }),
+		size('s5-1', 'v5shared', {
+			description: 'v5 Shared',
+			memoryMb: 1024,
+			vcpus: 1,
+			diskGb: 25,
+			priceMonthly: 7,
+			regions: ['blr1'],
+		}),
+		size('s5-2', 'v5shared', {
+			description: 'v5 Shared',
+			memoryMb: 2048,
+			vcpus: 2,
+			diskGb: 50,
+			priceMonthly: 14,
+			regions: ['blr1'],
+		}),
+		size('s5-4', 'v5shared', {
+			description: 'v5 Shared',
+			memoryMb: 4096,
+			vcpus: 4,
+			diskGb: 100,
+			priceMonthly: 28,
+			regions: ['blr1'],
+		}),
+		size('g5-2', 'v5general', {
+			description: 'v5 General Purpose',
+			memoryMb: 8192,
+			vcpus: 2,
+			diskGb: 50,
+			priceMonthly: 60,
+			regions: ['blr1'],
+		}),
+		size('g5-4', 'v5general', {
+			description: 'v5 General Purpose',
+			memoryMb: 4096,
+			vcpus: 4,
+			diskGb: 50,
+			priceMonthly: 48,
+			regions: ['blr1'],
+		}),
 	],
 	images: [
-		image(1, { slug: 'ubuntu-26-04-x64', name: '26.04', createdAt: '2026-04-01T00:00:00Z' }),
-		image(2, { slug: 'ubuntu-24-04-x64', name: '24.04', createdAt: '2024-04-01T00:00:00Z' }),
-		image(3, { slug: 'ubuntu-24-10-x64', name: '24.10', createdAt: '2024-04-01T00:00:00Z' }),
-		image(4, { slug: 'debian-13-x64', name: '13', distribution: 'Debian' }),
-		image(5, { slug: 'gpu-ubuntu-22', name: 'AI/ML ready', distribution: 'Ubuntu' }),
-		image(6, { slug: 'arch-x64', name: 'Rolling', distribution: 'Arch Linux' }),
-		image(7, { slug: 'zeta-x64', name: 'One', distribution: 'Zeta' }),
+		image(1, { slug: 'ubuntu-26-04-x64', name: '26.04 (LTS) x64' }),
+		image(2, { slug: 'ubuntu-24-04-x64', name: '24.04 (LTS) x64' }),
+		image(3, { slug: 'ubuntu-22-04-x64', name: '22.04 (LTS) x64' }),
+		image(4, { slug: 'debian-13-x64', name: '13 x64', distribution: 'Debian' }),
+		image(5, { slug: 'gpu-h100x1-base', name: 'AI/ML ready', distribution: 'Ubuntu' }),
+		image(6, { slug: 'fedora-45-x64', name: '45 x64', distribution: 'Fedora' }),
+		image(7, { slug: 'arch-x64', name: 'Rolling', distribution: 'Arch Linux' }),
+		image(8, { slug: 'zeta-x64', name: 'One', distribution: 'Zeta' }),
 		image(10, { slug: 'wordpress', name: 'WordPress', kind: 'app' }),
 		image(11, { slug: 'docker', name: 'Docker', kind: 'app' }),
 		image(20, { slug: null, name: 'before-upgrade', kind: 'snapshot' }),
 		image(21, { slug: null, name: 'nightly', kind: 'backup' }),
 	],
-	sshKeys: [{ id: 1, name: 'mac', fingerprint: 'aa' }],
+	sshKeys: [
+		{ id: 1, name: 'mac', fingerprint: 'aa' },
+		{ id: 2, name: 'phone', fingerprint: 'bb' },
+	],
 	vpcs: [
 		{ id: 'vpc-default', name: 'default-blr1', region: 'blr1', ipRange: '10.0.0.0/20', isDefault: true },
 		{ id: 'vpc-own', name: 'shop', region: 'blr1', ipRange: '10.1.0.0/20', isDefault: false },
 		{ id: 'vpc-fra', name: 'fra', region: 'fra1', ipRange: '10.2.0.0/20', isDefault: false },
 	],
 	projects: [
-		{ id: 'do-proj-1', name: 'Saha Textile', isDefault: false },
+		{ id: 'do-proj-1', name: 'saha-textile', isDefault: false },
 		{ id: 'do-proj-2', name: 'First project', isDefault: true },
 	],
 	missing: [],
 };
+const ok = (data: DoCatalog = CATALOG) => ({ state: 'ok', readAt: '2026-12-07T10:00:00Z', data });
 
 function make(
 	options: {
@@ -166,11 +261,15 @@ function make(
 		environments?: Array<{ name: string; cloudId: string; domains: string[] }>;
 		cloud?: boolean;
 		ids?: boolean;
+		render?: boolean;
+		repo?: boolean;
+		inPage?: HTMLElement;
 	} = {},
 ) {
 	const api = {
-		doCatalog: vi.fn(async () => options.answer ?? { state: 'ok', readAt: '2026-11-20T10:00:00Z', data: CATALOG }),
+		doCatalog: vi.fn(async () => options.answer ?? ok()),
 		createDroplet: vi.fn(async () => ({ id: 'job-1' })),
+		phonePasskey: vi.fn(async () => null),
 	};
 	const router = { navigate: vi.fn(async () => true) };
 	const repo = {
@@ -181,9 +280,9 @@ function make(
 		],
 	};
 	const ctx = {
-		projectId: () => (options.ids === false ? null : 'proj_1'),
+		projectId: () => (options.ids === false ? null : 'proj-1'),
 		repoId: () => (options.ids === false ? null : 'shop'),
-		repo: () => repo,
+		repo: () => (options.repo === false ? null : repo),
 		project: () =>
 			options.projectName === null
 				? null
@@ -198,8 +297,9 @@ function make(
 			{ provide: ConsoleContext, useValue: ctx },
 		],
 	});
-	TestBed.overrideComponent(DoCreateScreen, { set: { imports: [], template: '' } });
+	if (!options.render) TestBed.overrideComponent(DoCreateScreen, { set: { imports: [], template: '' } });
 	const fixture = TestBed.createComponent(DoCreateScreen);
+	options.inPage?.appendChild(fixture.nativeElement as HTMLElement);
 	fixture.componentRef.setInput('step', options.step ?? 'region');
 	fixture.detectChanges();
 	const c = fixture.componentInstance as unknown as Screen;
@@ -222,33 +322,37 @@ const pointer = (clientX: number, buttons = 1) =>
 	}) as unknown as PointerEvent;
 const key = (k: string) => ({ key: k, preventDefault: vi.fn() }) as unknown as KeyboardEvent;
 const input = (value: string) => Object.assign(document.createElement('input'), { value });
+const regionOf = (slug: string) => CATALOG.regions.find((r) => r.slug === slug) as DoRegion;
 
-describe('DigitalOcean create: helpers', () => {
-	it('words sizes and prices, and finds the cheapest size with enough of everything', () => {
+describe('Create droplet: helpers', () => {
+	it('words sizes, prices and versions, and finds the cheapest size with enough of everything', () => {
 		expect(gb(512)).toBe('512 MB');
 		expect(gb(1536)).toBe('1.5 GB');
 		expect(money(24)).toBe('$24');
 		expect(money(24.5)).toBe('$24.50');
-		expect(countryOf('blr1')).toBe('India');
-		expect(countryOf('zzz9')).toBe('');
+		expect(versionsPhrase(['26.04 (LTS) x64', '24.04 (LTS) x64', '22.04 (LTS) x64'])).toBe(
+			'26.04, 24.04 and 22.04 (LTS)',
+		);
+		expect(versionsPhrase(['13 x64'])).toBe('13');
+		expect(versionsPhrase(['26.04 (LTS) x64', '25.10 x64'])).toBe('26.04 (LTS) and 25.10');
+		expect(versionsPhrase([])).toBe('');
 		const min = { vcpus: 2, memoryMb: 2048, diskGb: 40 };
 		expect(cheapestAtLeast(CATALOG.sizes, ['v5shared'], 'blr1', min)?.slug).toBe('s5-2');
 		expect(cheapestAtLeast(CATALOG.sizes, ['v5shared'], 'sgp1', min)).toBeUndefined();
+		expect(CREATE_TABS).toContain('region');
+		expect(PHONE_STEPS).toHaveLength(7);
 	});
 });
 
-describe('DigitalOcean create: the steps', () => {
-	it('reads the catalog, starts from the first non-production environment and names the DigitalOcean project', async () => {
+describe('Create droplet: the page', () => {
+	it('reads DigitalOcean when it opens, starts from the first non-production environment and names the project', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		expect(c.readAt()).toBe('2026-11-20T10:00:00Z');
-		expect(c.envs()).toEqual(['production', 'staging']);
+		expect(c.readAt()).toBe('2026-12-07T10:00:00Z');
+		expect(c.envs()).toEqual(['production', 'staging', 'tools']);
 		expect(c.draft().environment).toBe('staging');
+		// "Saha Textile" here is the DigitalOcean project "saha-textile".
 		await vi.waitFor(() => expect(c.draft().projectId).toBe('do-proj-1'));
-		expect(c.projectName()).toBe('Saha Textile');
-		expect(c.domains()).toEqual(['staging.example.com']);
-		c.patch({ projectId: 'nope' });
-		expect(c.projectName()).toBe('the account default');
 	});
 
 	it('falls back to the default DigitalOcean project, and to staging when no environment runs on this account', async () => {
@@ -256,9 +360,12 @@ describe('DigitalOcean create: the steps', () => {
 		await other.loaded();
 		await vi.waitFor(() => expect(other.c.draft().projectId).toBe('do-proj-2'));
 		const none = make({ projectName: null, environments: [], cloud: false });
-		expect(none.c.envs()).toEqual(['staging']);
+		expect(none.c.envs()).toEqual(['staging', 'tools']);
 		const prodOnly = make({ environments: [{ name: 'production', cloudId: 'do1', domains: [] }] });
 		expect(prodOnly.c.draft().environment).toBe('production');
+		const noProjects = make({ answer: ok({ ...CATALOG, projects: [] }) });
+		await noProjects.loaded();
+		expect(noProjects.c.draft().projectId).toBeNull();
 	});
 
 	it('shows nothing for a catalog that could not be read', async () => {
@@ -269,29 +376,42 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.problems()).toEqual([]);
 		expect(c.regionVpcs()).toEqual([]);
 		expect(c.imagesOf('os')).toEqual([]);
-		expect(c.familyCount('regular')).toBe(0);
-		expect(c.backupPlans()[1]?.note).toContain('$0');
+		expect(c.plans()).toBeNull();
+		expect(c.at()).toBeNull();
+		expect(c.view()).toBeNull();
+		expect(c.backupPlans()[0]?.note).toContain('$0');
+		expect(c.phoneRegions()).toEqual([]);
+		expect(c.allKeys()).toBe(false);
+		expect(c.currentRegion()).toBe('blr1');
+		expect(c.osNote()).toBe('');
+		c.pickTab('Basic');
+		c.toggleAllKeys();
+		expect(c.draft().sshKeyIds).toEqual([]);
+		expect(c.compared()).toBeUndefined();
+		expect(c.comparePair()).toBeNull();
+		expect(c.compareRows()).toEqual([]);
+		c.useCompared();
+		expect(c.compareOpen()).toBe(false);
+		expect(c.regionGroups()).toEqual([]);
+		expect(c.chosenImage()).toBeUndefined();
+		c.pickOption('amd');
+		expect(c.sliderSizes()).toEqual([]);
+		expect(c.sliderPick()).toBeUndefined();
 	});
 
-	it('names each step, moves between them, and starts a new draft for another environment', async () => {
-		const { c, router, fixture } = make({ step: 'imageOpen' });
-		expect(c.stepKey()).toBe('image');
-		fixture.componentRef.setInput('step', 'confirm');
-		expect(c.stepKey()).toBe('finalize');
-		fixture.componentRef.setInput('step', 'nowhere');
-		expect(c.stepKey()).toBe('nowhere');
-		expect(c.stepIndex()).toBe(0);
-		fixture.componentRef.setInput('step', DO_STEPS[DO_STEPS.length - 1]?.[0] as string);
-		expect(c.nextLabel()).toBe('');
-		c.next();
-		expect(router.navigate).not.toHaveBeenCalled();
-		c.back();
-		expect(router.navigate).toHaveBeenLastCalledWith([], expect.objectContaining({ queryParamsHandling: 'merge' }));
-		fixture.componentRef.setInput('step', 'region');
-		c.next();
-		c.back();
+	it('works without the repository, and opens on an empty tab when DigitalOcean lists no plan at all', async () => {
+		const bare = make({ repo: false });
+		expect(bare.c.envs()).toEqual(['staging', 'tools']);
+		const empty = make({ answer: ok({ ...CATALOG, sizes: [], regions: [region('blr1', 'Bangalore 1', [])] }) });
+		await empty.loaded();
+		expect(empty.c.at()).toEqual({ tab: '', option: '', disk: '' });
+	});
+
+	it('goes to Create, and starts a new draft for another environment keeping the keys and project', () => {
+		const { c, router } = make();
+		c.go('confirm');
 		expect(router.navigate).toHaveBeenLastCalledWith([], {
-			queryParams: { tab: 'list' },
+			queryParams: { tab: 'confirm' },
 			queryParamsHandling: 'merge',
 		});
 		c.toggleKey(1);
@@ -300,31 +420,103 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.draft().sshKeyIds).toEqual([1]);
 		expect(c.isProduction()).toBe(true);
 	});
+});
 
-	it('picks a region, keeping the private network only where it lives', async () => {
+describe('Create droplet: region', () => {
+	it('lists the regions taking droplets by continent, opens and closes the list, and names the chosen one', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		c.pickRegion(region('sgp1', false));
-		expect(c.draft().region).not.toBe('sgp1');
-		c.patch({ vpcId: 'vpc-own' });
-		c.pickRegion(region('blr1'));
-		expect(c.draft().vpcId).toBe('vpc-own');
-		expect(c.regionVpcs()).toHaveLength(2);
-		expect(c.defaultVpc()).toMatchObject({ id: 'vpc-default' });
-		c.pickRegion(region('fra1'));
-		expect(c.draft()).toMatchObject({ region: 'fra1', vpcId: null });
-		c.pickRegion(region('blr1'));
+		expect(c.regionGroups().map((g) => [g.name, g.regions.map((r) => r.slug)])).toEqual([
+			['North America', ['nyc1']],
+			['Europe', ['fra1']],
+			['Asia', ['blr1', 'sgp1']],
+		]);
+		expect(c.currentRegion()).toBe('Bangalore · Datacenter 1 · BLR1');
+		const e = { preventDefault: vi.fn() } as unknown as Event;
+		c.toggleRegions(e);
+		expect(c.regionsOpen()).toBe(true);
+		c.regionKey(key('Escape'));
+		expect(c.regionsOpen()).toBe(false);
+		c.regionKey(key('ArrowDown'));
+		expect(c.regionsOpen()).toBe(true);
+		c.regionKey(key('Tab'));
+		expect(c.regionsOpen()).toBe(true);
+		c.patch({ region: 'xyz9' });
+		expect(c.currentRegion()).toBe('xyz9');
 	});
 
-	it('groups operating systems in DigitalOcean’s order, newest first, with GPU images last; searches apps; picks images', async () => {
+	it('keeps the private network only where it lives, and moves a plan the new region lacks', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		const groups = c.osGroups().map((g) => g.name);
-		expect(groups.slice(0, 2)).toEqual(['Ubuntu', 'Debian']);
-		expect(groups).toContain('Ubuntu for GPU droplets');
-		expect(groups.indexOf('Arch Linux')).toBeLessThan(groups.indexOf('Zeta'));
-		expect(c.osGroups()[0]?.versions.map((v) => v.id)).toEqual([1, 3, 2]);
-		expect(c.chosenOs()).toBeTruthy();
+		c.chooseRegion(regionOf('ams2'));
+		expect(c.draft().region).toBe('blr1');
+		c.pickVpc('vpc-own');
+		c.chooseRegion(regionOf('sgp1'));
+		expect(c.draft().vpcId).toBeNull();
+		c.chooseRegion(regionOf('blr1'));
+		c.pickVpc('vpc-own');
+		expect(c.ownVpcs()).toHaveLength(1);
+		expect(c.defaultVpc()).toMatchObject({ id: 'vpc-default' });
+		c.chooseRegion(regionOf('blr1'));
+		expect(c.draft().vpcId).toBe('vpc-own');
+		c.pickVpc('');
+		expect(c.draft().vpcId).toBeNull();
+		// Frankfurt offers only the $6 plan: the $24 plan moves there.
+		c.chooseRegion(regionOf('fra1'));
+		expect(c.draft()).toMatchObject({ region: 'fra1', size: 's-1vcpu-1gb', sizeFamily: 'regular' });
+		// New York offers no Regular plan: the plan stays, and the page says it is not offered.
+		c.chooseRegion(regionOf('nyc1'));
+		expect(c.draft().size).toBe('s-1vcpu-1gb');
+		expect(c.problems().join(' ')).toContain('not offered');
+	});
+
+	it('offers the owner’s two regions on the phone, and the chosen one when it is another', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		expect(c.phoneRegions().map((r) => r.slug)).toEqual(['sgp1', 'blr1']);
+		c.chooseRegion(regionOf('fra1'));
+		expect(c.phoneRegions().map((r) => r.slug)).toEqual(['sgp1', 'blr1', 'fra1']);
+	});
+});
+
+describe('Create droplet: image', () => {
+	it('draws one row per distribution, newest first, folds the list, and leaves GPU images out', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		expect(c.imageTabs().map((t) => t[1])).toEqual(['OS', 'Solutions', 'Custom images', 'Snapshots', 'Backups']);
+		expect(c.osGroups().map((g) => g.name)).toEqual(['Ubuntu', 'Debian', 'Fedora', 'Arch Linux', 'Zeta']);
+		expect(c.osGroups()[0]?.versions.map((v) => v.id)).toEqual([1, 2, 3]);
+		expect(c.planOs()).toBe('Ubuntu');
+		expect(c.osNote()).toBe(
+			'Ubuntu lists 26.04, 24.04 and 22.04 (LTS). The version the console starts from follows the Ubuntu decision you have open.',
+		);
+		expect(c.shownOs().map((g) => g.name)).toEqual(['Ubuntu', 'Debian', 'Fedora']);
+		expect(c.osFolded()).toBe(true);
+		const zeta = c.osGroups()[4] as { name: string; versions: DoImage[] };
+		c.pickImage(c.versionShown(zeta));
+		expect(c.shownOs().map((g) => g.name)).toEqual(['Ubuntu', 'Debian', 'Fedora', 'Zeta']);
+		c.allOs.set(true);
+		expect(c.osFolded()).toBe(false);
+		const ubuntu = c.osGroups()[0] as { name: string; versions: DoImage[] };
+		expect(c.versionShown(ubuntu)?.id).toBe(1);
+		c.pickVersion(ubuntu, '2');
+		expect(c.draft().image).toBe('ubuntu-24-04-x64');
+		expect(c.versionShown(ubuntu)?.id).toBe(2);
+		c.pickVersion(ubuntu, 'nope');
+		expect(c.draft().image).toBe('ubuntu-24-04-x64');
+	});
+
+	it('opens on the image list for the Image list open tab', () => {
+		const { c, fixture } = make({ step: 'image' });
+		expect(c.allOs()).toBe(true);
+		expect(c.phoneStep()).toBe(1);
+		fixture.componentRef.setInput('step', 'imageOpen');
+		expect(c.phoneStep()).toBe(1);
+	});
+
+	it('searches the Marketplace, picks snapshots and backups by id, and keeps only tabs with images', async () => {
+		const { c, loaded } = make();
+		await loaded();
 		c.appSearch.set('dock');
 		expect(c.apps().map((a) => a.name)).toEqual(['Docker']);
 		c.appSearch.set('');
@@ -337,31 +529,82 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.chosenOs()).toBeUndefined();
 		c.pickImage(c.imagesOf('app')[0]);
 		expect(c.draft().image).toBe('wordpress');
+		const plain = make({ answer: ok({ ...CATALOG, images: CATALOG.images.slice(0, 4) }) });
+		await plain.loaded();
+		expect(plain.c.imageTabs().map((t) => t[0])).toEqual(['os', 'app', 'custom']);
+		const noUbuntu = make({ answer: ok({ ...CATALOG, images: CATALOG.images.slice(3, 4) }) });
+		await noUbuntu.loaded();
+		expect(noUbuntu.c.osNote()).toBe('');
 	});
 
-	it('picks CPU groups, families and sizes, offered here or not', async () => {
+	it('draws snapshots and backups as a table and picks one from its row', async () => {
+		const { c, loaded } = make({
+			answer: ok({
+				...CATALOG,
+				images: [
+					...CATALOG.images,
+					image(22, { slug: null, name: 'old', kind: 'snapshot', sizeGb: 5, regions: [] }),
+				],
+			}),
+		});
+		await loaded();
+		c.imageTab.set('backup');
+		let table = c.imageTable()[0]?.items[0] as ReturnType<Screen['imageTable']>[number]['items'][number];
+		expect(table.head).toEqual(['Name', 'Droplet', 'Made', 'Size', 'Smallest disk', 'Regions']);
+		expect(table.rows[0]?.cells.map((x) => x.t)).toEqual([
+			'nightly',
+			'—',
+			expect.any(String),
+			'—',
+			'10 GB',
+			'blr1',
+		]);
+		table.open({ id: '21' });
+		table.open({ id: 'nope' });
+		table = c.imageTable()[0]?.items[0] as typeof table;
+		expect(table.rows[0]?.cells[0]?.pill).toBe('c');
+		c.imageTab.set('snapshot');
+		table = c.imageTable()[0]?.items[0] as typeof table;
+		expect(table.head).toEqual(['Name', 'Made', 'Size', 'Smallest disk', 'Regions']);
+		expect(table.rows[0]?.cells[0]?.pill).toBeUndefined();
+		expect(table.rows[1]?.cells.map((x) => x.t).slice(2)).toEqual(['5 GB', '10 GB', '—']);
+	});
+});
+
+describe('Create droplet: plan', () => {
+	it('opens on the agreed plan, in its tab, with DigitalOcean’s tabs read live', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		expect(c.cpuGroup()).toBe('shared');
-		expect(c.planSize()).toBe('s-2vcpu-4gb');
-		expect(c.familySizes().map((s) => s.slug)).toEqual(['s-1vcpu-1gb', 's-2vcpu-4gb', 's-8vcpu-16gb']);
-		c.pickGroup('dedicated');
-		expect(c.draft()).toMatchObject({ sizeFamily: 'general', size: 'g-2vcpu-8gb' });
-		expect(c.cpuGroup()).toBe('dedicated');
-		expect(c.groupFamilies()).toContain('general');
-		c.pickGroup('gpu');
-		expect(c.draft()).toMatchObject({ sizeFamily: 'gpu', size: 'g-2vcpu-8gb' });
-		expect(c.cpuGroup()).toBe('gpu');
-		c.pickGroup('shared');
-		expect(c.familyCount('regular')).toBe(2);
-		c.pickSize(CATALOG.sizes[2] as DoSize);
-		expect(c.draft().size).toBe('s-1vcpu-1gb');
-		c.pickSize(CATALOG.sizes[0] as DoSize);
-		expect(c.size()?.slug).toBe('s-2vcpu-4gb');
-		expect(c.cost().total).toBeGreaterThan(0);
+		expect(c.at()).toEqual({ tab: 'Basic', option: '', disk: 's' });
+		expect(c.view()?.tabs.map((t) => t.name)).toEqual(['Basic', 'General Purpose', 'Storage-Optimized']);
+		expect(c.chosen()?.slug).toBe('s-2vcpu-4gb');
+		expect(c.view()?.rows.find((r) => r.on)?.envPlan).toBe(true);
 	});
 
-	it('slides through real sizes only, by pointer and by arrow key', async () => {
+	it('moves between tabs and CPU options, choosing the first plan there, or keeping the plan where none can be made', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		c.pickTab('General Purpose');
+		expect(c.draft()).toMatchObject({ size: 'g-2vcpu-8gb', sizeFamily: 'general' });
+		c.pickTab('Storage-Optimized');
+		expect(c.draft().size).toBe('g-2vcpu-8gb');
+		expect(c.at()?.tab).toBe('Storage-Optimized');
+		expect(c.view()?.none).toBe(true);
+		c.pickTab('Basic');
+		expect(c.draft().size).toBe('s-1vcpu-1gb');
+		c.pickOption('amd');
+		// Premium AMD is in New York only: the tab shows it, the plan stays.
+		expect(c.draft().size).toBe('s-1vcpu-1gb');
+		expect(c.at()).toEqual({ tab: 'Basic', option: 'amd', disk: 's' });
+		c.pickPlan('s-2vcpu-4gb');
+		expect(c.at()?.option).toBe('');
+		// A plan the page does not draw (a v5 size): the first tab opens.
+		c.patch({ size: 's5-2' });
+		expect(c.at()?.tab).toBe('Basic');
+		expect(c.chosen()).toBeUndefined();
+	});
+
+	it('keeps the sliders for DigitalOcean’s newer sizes: real sizes only, by pointer and by arrow key', async () => {
 		const { c, loaded } = make();
 		await loaded();
 		c.sliderGroup.set('shared');
@@ -371,7 +614,6 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.draft().size).toBe('s5-4');
 		c.slideMove('vcpus', pointer(0, 0));
 		expect(c.draft().size).toBe('s5-4');
-		// The other two sliders stay at the chosen size's values until they move too.
 		c.slideMove('vcpus', pointer(0));
 		expect(c.draft().size).toBe('s5-4');
 		c.slide('memoryMb', pointer(0));
@@ -383,19 +625,31 @@ describe('DigitalOcean create: the steps', () => {
 		c.slideKey('nothing', key('ArrowLeft'));
 		c.slide('nothing', pointer(50));
 		expect(c.sliderPick()?.slug).toBe('s5-2');
+		c.pickSize(c.sliderPick() as DoSize);
+		expect(c.draft().size).toBe('s5-2');
+		c.pickSize(CATALOG.sizes[5] as DoSize);
+		expect(c.draft().size).toBe('s5-2');
 		c.sliderGroup.set('dedicated');
 		expect(c.sliders()[0]?.values).toEqual([2, 4]);
 		c.slide('vcpus', pointer(100));
 		expect(c.draft().size).toBe('g5-4');
-		// No dedicated size has 4 vCPU and 8 GB at once: the size stays as it was.
 		c.slide('memoryMb', pointer(100));
 		expect(c.draft().size).toBe('g5-4');
+		const none = make({ answer: ok({ ...CATALOG, sizes: [] }) });
+		await none.loaded();
+		expect(none.c.sliders()[0]?.values).toEqual([]);
+		expect(none.c.sliders()[0]?.text).toBe('0');
 	});
+});
 
-	it('words the backup plans from the size’s price, and keeps a volume within DigitalOcean’s limits', async () => {
+describe('Create droplet: storage, authentication, name', () => {
+	it('words backups from the plan’s price, and keeps a volume within DigitalOcean’s limits', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		expect(c.backupPlans().map((p) => p.key)).toEqual(['off', 'weekly', 'daily']);
+		expect(c.backupPlans().map((p) => [p.key, p.note])).toEqual([
+			['weekly', 'kept 4 weeks · +$4.80/mo (20%)'],
+			['daily', 'kept 7 days · +$7.20/mo (30%)'],
+		]);
 		c.setVolume('abc');
 		expect(c.draft().volumeGb).toBe(0);
 		c.setVolume('0');
@@ -404,34 +658,328 @@ describe('DigitalOcean create: the steps', () => {
 		expect(c.draft().volumeGb).toBe(16384);
 	});
 
-	it('sets keys, quantity, names, tags and who may sign in, then checks and sends the create', async () => {
-		const { c, api, router, loaded } = make();
+	it('ticks keys one by one or all, and opens DigitalOcean’s own SSH keys page to add one', async () => {
+		const { c, loaded } = make();
 		await loaded();
 		c.toggleKey(1);
-		c.toggleKey(1);
+		expect(c.allKeys()).toBe(false);
+		c.toggleAllKeys();
+		expect(c.draft().sshKeyIds).toEqual([1, 2]);
+		expect(c.allKeys()).toBe(true);
+		c.toggleAllKeys();
 		expect(c.draft().sshKeyIds).toEqual([]);
-		c.toggleKey(1);
+		c.toggleKey(2);
+		c.toggleKey(2);
+		expect(c.draft().sshKeyIds).toEqual([]);
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		c.addSshKey();
+		expect(open).toHaveBeenCalledWith('https://cloud.digitalocean.com/account/security', '_blank', 'noopener');
+		open.mockRestore();
+		c.authTab.set('password');
+		expect(c.authTab()).toBe('password');
+	});
+
+	it('sets how many, the names and the tags', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		c.stepQuantity(1);
+		expect(c.draft().names).toHaveLength(2);
 		c.setQuantity('3');
 		expect(c.draft().names).toHaveLength(3);
+		c.stepQuantity(-5);
+		expect(c.draft().quantity).toBe(1);
 		c.setQuantity('x');
 		expect(c.draft().quantity).toBe(1);
 		c.setName('   ');
 		c.setName('shop-staging');
 		expect(c.draft().names).toEqual(['shop-staging']);
-		const tag = input(' web ');
-		c.addTag(tag);
-		expect(tag.value).toBe('');
-		c.addTag(input('web'));
-		c.addTag(input(''));
-		expect(c.draft().tags.filter((t) => t === 'web')).toHaveLength(1);
-		c.removeTag('web');
+		c.setTags('saha-textile, web  web,,');
+		expect(c.draft().tags).toEqual(['saha-textile', 'web']);
+	});
+});
+
+describe('Create droplet: the Summary', () => {
+	it('sums up the plan as DigitalOcean does, with extras when chosen, and says what Create still needs', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		expect(c.summary()).toEqual([
+			['Plan type', 'Basic'],
+			['CPU option', 'Regular'],
+			['vCPU', '2'],
+			['RAM', '4 GB'],
+			['Disk', '80 GB'],
+			['Bandwidth', '4 TB'],
+			['Slug', 's-2vcpu-4gb'],
+			['Region', 'Bangalore · BLR1'],
+		]);
+		expect(c.cost()).toMatchObject({ droplet: 24, total: 24 });
+		expect(c.createNote()).toBe('Select an SSH key to create this droplet. Create asks your PIN.');
+		c.toggleKey(1);
+		expect(c.createNote()).toBe('Create asks your PIN.');
+		c.patch({ volumeGb: 100, backups: 'weekly', quantity: 2, names: ['a', 'a-2'] });
+		expect(c.summary().slice(8)).toEqual([
+			['Volume', '100 GB · $10.00/mo'],
+			['Backups', 'weekly · $4.80/mo'],
+			['Droplets', '2'],
+		]);
+		c.patch({ region: 'nyc1', quantity: 1, names: ['a'] });
+		expect(c.createNote()).toMatch(/^Image: .* Create asks your PIN\.$/);
+		expect(JSON.parse(c.requestText())).toMatchObject({ name: 'a', region: 'nyc1' });
+		c.patch({ size: 'nothing', region: 'xyz9' });
+		expect(
+			c
+				.summary()
+				.slice(0, 8)
+				.map((r) => r[1]),
+		).toEqual(['—', '—', '—', '—', '—', '—', 'nothing', 'xyz9']);
+	});
+});
+
+describe('Create droplet: the console’s own server (tools brief)', () => {
+	const tools = (c: Screen) => c.useEnvironment('tools');
+	const vol = (over: Record<string, unknown> = {}) => ({
+		id: 'vol-1',
+		name: 'saha-textile-release-console-data',
+		region: 'blr1',
+		sizeGb: 10,
+		dropletIds: [] as number[],
+		...over,
+	});
+	const withTools = (volumes?: ReturnType<typeof vol>[]) => ok({ ...CATALOG, ...(volumes ? { volumes } : {}) });
+	interface Tools {
+		isTools: () => boolean;
+		toolsAgreed: () => string;
+		toolsVolume: () => { found: boolean; stop: string; tone: string; words: string } | null;
+	}
+
+	it('is a third choice beside the environments, starting from the agreed tools server', async () => {
+		const { c, loaded } = make({ answer: withTools() });
+		await loaded();
+		const t = c as unknown as Screen & Tools;
+		expect(c.envs()).toEqual(['production', 'staging', 'tools']);
+		expect(t.isTools()).toBe(false);
+		expect(t.toolsVolume()).toBeNull();
+		tools(c);
+		expect(t.isTools()).toBe(true);
+		expect(c.draft()).toMatchObject({
+			environment: 'tools',
+			region: 'blr1',
+			size: 's-1vcpu-1gb',
+			volumeName: 'saha-textile-release-console-data',
+			names: ['proj-1-tools'],
+		});
+		expect(t.toolsAgreed()).toBe('$6, BLR1');
+		expect(c.view()?.rows.find((r) => r.envPlan)?.plan.slug).toBe('s-1vcpu-1gb');
+		// No production-only account starts on the tools server.
+		const prodOnly = make({ environments: [{ name: 'production', cloudId: 'do1', domains: [] }] });
+		expect(prodOnly.c.draft().environment).toBe('production');
+	});
+
+	it('says where its volume stands: none (made here, counted), found (attached, not counted), or unusable', async () => {
+		const missing = make({ answer: withTools() });
+		await missing.loaded();
+		tools(missing.c);
+		const m = missing.c as unknown as Screen & Tools;
+		expect(m.toolsVolume()).toEqual({
+			found: false,
+			stop: '',
+			tone: 'c',
+			words: 'made here, 10 GB, $1.00/mo',
+		});
+		expect(missing.c.cost()).toMatchObject({ droplet: 6, total: 7 });
+		expect(missing.c.summary().find((r) => r[0] === 'Volume')).toEqual([
+			'Volume',
+			'10 GB · $1.00/mo · saha-textile-release-console-data',
+		]);
+		const found = make({ answer: withTools([vol()]) });
+		await found.loaded();
+		tools(found.c);
+		expect((found.c as unknown as Tools).toolsVolume()).toMatchObject({
+			found: true,
+			stop: '',
+			tone: 'g',
+			words: 'attached; nothing is made',
+		});
+		expect(found.c.cost()).toMatchObject({ total: 6 });
+		expect(found.c.summary().find((r) => r[0] === 'Volume')?.[1]).toBe(
+			'10 GB · attached · saha-textile-release-console-data',
+		);
+		const away = make({ answer: withTools([vol({ region: 'sgp1' })]) });
+		await away.loaded();
+		tools(away.c);
+		expect((away.c as unknown as Tools).toolsVolume()).toMatchObject({
+			stop: 'saha-textile-release-console-data is in SGP1: a volume cannot change region. Pick SGP1 or make the server there.',
+			tone: 'a',
+			words: 'in SGP1: cannot change region',
+		});
+		// The read key may not list volumes: the create job looks it up by name.
+		const unread = make({ answer: ok({ ...CATALOG, missing: ['volumes'] }) });
+		await unread.loaded();
+		tools(unread.c);
+		expect((unread.c as unknown as Tools).toolsVolume()).toEqual({
+			found: false,
+			stop: '',
+			tone: 'm',
+			words: 'Create looks it up by name',
+		});
+		const busy = make({ answer: withTools([vol({ dropletIds: [9] })]) });
+		await busy.loaded();
+		tools(busy.c);
+		expect((busy.c as unknown as Tools).toolsVolume()).toMatchObject({
+			stop: 'saha-textile-release-console-data is attached to another droplet.',
+			words: 'attached to another droplet',
+		});
+	});
+
+	it('names the region alone when DigitalOcean lists no tools plan', async () => {
+		const { c, loaded } = make({ answer: ok({ ...CATALOG, sizes: [] }) });
+		await loaded();
+		expect((c as unknown as Tools).toolsAgreed()).toBe('BLR1');
+	});
+});
+
+describe('Create droplet: the phone', () => {
+	it('shows four step chips around the open step, ticks the done ones, and goes on with Next', () => {
+		const { c, router } = make();
+		expect(c.stepChips()).toEqual({
+			chips: [
+				{ i: 0, on: true, label: 'Region' },
+				{ i: 1, on: false, label: 'Image' },
+				{ i: 2, on: false, label: 'Plan' },
+				{ i: 3, on: false, label: 'Storage' },
+			],
+			rest: { n: 3, next: 4 },
+		});
+		c.phoneStep.set(2);
+		expect(c.stepChips().chips.map((s) => s.label)).toEqual(['Region ✓', 'Image ✓', 'Plan', 'Storage']);
+		c.phoneStep.set(6);
+		expect(c.stepChips()).toMatchObject({ rest: null });
+		expect(c.stepChips().chips.map((s) => s.label)).toEqual(['Storage ✓', 'Sign-in ✓', 'Network ✓', 'Name']);
+		expect(c.lastStep()).toBe(true);
+		c.phoneNext();
+		expect(router.navigate).toHaveBeenLastCalledWith([], {
+			queryParams: { tab: 'confirm' },
+			queryParamsHandling: 'merge',
+		});
+		c.phoneStep.set(0);
+		c.phoneNext();
+		expect(c.phoneStep()).toBe(1);
+	});
+
+	it('fills the phone page, following its height, so the price bar sits on the tab bar', async () => {
+		const seen: Array<{ cb: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> =
+			[];
+		vi.stubGlobal(
+			'ResizeObserver',
+			class {
+				observe = vi.fn();
+				disconnect = vi.fn();
+				constructor(cb: () => void) {
+					seen.push({ cb, observe: this.observe, disconnect: this.disconnect });
+				}
+			},
+		);
+		const page = Object.assign(document.createElement('div'), { className: 'pbody' });
+		Object.defineProperty(page, 'clientHeight', { value: 700 });
+		document.body.appendChild(page);
+		const { c, fixture } = make({ inPage: page });
+		await fixture.whenStable();
+		expect(seen).toHaveLength(1);
+		expect(seen[0]?.observe).toHaveBeenCalledWith(page);
+		seen[0]?.cb();
+		expect((c as unknown as { fill: () => number }).fill()).toBe(680);
+		fixture.destroy();
+		expect(seen[0]?.disconnect).toHaveBeenCalled();
+		// No ResizeObserver (an old browser): the column keeps its own height.
+		vi.stubGlobal('ResizeObserver', undefined);
+		const old = make({ inPage: page });
+		await old.fixture.whenStable();
+		expect((old.c as unknown as { fill: () => number }).fill()).toBe(0);
+		vi.unstubAllGlobals();
+		page.remove();
+	});
+
+	it('hides the price bar only over a family with nothing to make here', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		c.phoneStep.set(2);
+		expect(c.showBar()).toBe(true);
+		c.pickTab('Storage-Optimized');
+		expect(c.showBar()).toBe(false);
+		c.phoneStep.set(3);
+		expect(c.showBar()).toBe(true);
+	});
+
+	it('compares the plan with the one before it, else the console’s, else the nearest, and swaps on Use', async () => {
+		const { c, loaded } = make();
+		await loaded();
+		// Nothing chosen before: the nearest cheaper plan the console has a use for ($12, the console's own).
+		expect(c.compared()?.slug).toBe('s-1vcpu-2gb');
+		expect(c.comparePair()?.map((p) => p.slug)).toEqual(['s-1vcpu-2gb', 's-2vcpu-4gb']);
+		expect(c.compareRows()).toEqual([
+			['vCPU', '1', '2'],
+			['RAM', '2 GB', '4 GB'],
+			['Disk', '50 GB SSD', '80 GB SSD'],
+			['Transfer', '4 TB', '4 TB'],
+			['Hourly', '$0.018', '$0.036'],
+			['Fits', 'the console (recommended)', "the shop's staging"],
+		]);
+		c.compareOpen.set(true);
+		c.useCompared();
+		expect(c.draft().size).toBe('s-1vcpu-2gb');
+		expect(c.compareOpen()).toBe(false);
+		// Now the plan chosen before is the other side.
+		expect(c.compared()?.slug).toBe('s-2vcpu-4gb');
+		c.pickPlan('s-2vcpu-4gb');
+		c.pickPlan('s-2vcpu-4gb');
+		expect(c.compared()?.slug).toBe('s-1vcpu-2gb');
+		// The cheapest plan: nothing cheaper, so the next one up; a plan with no use known: the nearest cheaper.
+		c.pickPlan('s-1vcpu-1gb');
+		c.pickTab('General Purpose');
+		c.pickTab('Basic');
+		expect(c.draft().size).toBe('s-1vcpu-1gb');
+		expect(c.compared()?.slug).toBe('g-2vcpu-8gb');
+		const fresh = make();
+		await fresh.loaded();
+		fresh.c.patch({ size: 's-1vcpu-1gb' });
+		expect(fresh.c.compared()?.slug).toBe('s-1vcpu-2gb');
+		fresh.c.patch({ size: 's-2vcpu-2gb' });
+		expect(fresh.c.compared()?.slug).toBe('s-1vcpu-2gb');
+		fresh.c.patch({ size: 's-4vcpu-8gb' });
+		expect(fresh.c.compared()?.slug).toBe('s-2vcpu-4gb');
+		expect(fresh.c.compareRows().at(-1)).toEqual(['Fits', "the shop's staging", "the shop's production"]);
+		const lone = make({ answer: ok({ ...CATALOG, sizes: CATALOG.sizes.slice(3, 4) }) });
+		await lone.loaded();
+		expect(lone.c.compared()).toBeUndefined();
+		const odd = make({
+			answer: ok({
+				...CATALOG,
+				sizes: [
+					...CATALOG.sizes,
+					size('s-3vcpu-6gb', 'regular', { vcpus: 3, memoryMb: 6144, priceMonthly: 30 }),
+				],
+				regions: [region('blr1', 'Bangalore 1', [...BASIC, 's-3vcpu-6gb'])],
+			}),
+		});
+		await odd.loaded();
+		odd.c.patch({ size: 's-4vcpu-8gb' });
+		expect(odd.c.compared()?.slug).toBe('s-2vcpu-4gb');
+		expect(odd.c.compareRows().at(-1)?.[1]).toBe("the shop's staging");
+		odd.c.patch({ size: 's-3vcpu-6gb' });
+		expect(odd.c.compareRows().at(-1)).toEqual(['Fits', "the shop's staging", '—']);
+	});
+});
+
+describe('Create droplet: Create', () => {
+	it('asks for the typed name, the admin password, someone to sign in and the PIN, then sends the create', async () => {
+		const { c, api, router, loaded } = make();
+		await loaded();
+		c.toggleKey(1);
 		c.addEmail(input('not an email'));
 		c.addEmail(input('B@Example.test'));
 		c.addEmail(input('b@example.test'));
 		expect(c.emails()).toEqual(['a@b.test', 'b@example.test']);
 		c.removeEmail('a@b.test');
-		expect(JSON.parse(c.requestText())).toMatchObject({ name: 'shop-staging' });
-		expect(c.summary().map((row) => row[0])).toContain('Region');
 		expect(c.confirmProblem()).toMatch(/Type staging to confirm/);
 		c.typed.set('staging');
 		expect(c.confirmProblem()).toMatch(/at least 12/);
@@ -468,127 +1016,83 @@ describe('DigitalOcean create: the steps', () => {
 	it('shows the draft’s first problem before anything else', async () => {
 		const { c, loaded } = make();
 		await loaded();
-		c.patch({ region: 'sgp1' });
+		c.patch({ region: 'sgp1', size: 's-8vcpu-16gb' });
 		expect(c.problems().length).toBeGreaterThan(0);
 		expect(c.confirmProblem()).toBe(c.problems()[0]);
 	});
 
-	it('draws snapshots and backups as a table, picks one from its row, and warns before an unready create', async () => {
-		const { c, loaded } = make({
-			step: 'image',
-			answer: {
-				state: 'ok',
-				readAt: '2026-11-20T10:00:00Z',
-				data: {
-					...CATALOG,
-					images: [
-						...CATALOG.images,
-						image(22, { slug: null, name: 'old', kind: 'snapshot', sizeGb: 5, regions: [] }),
-					],
-				},
-			},
-		});
-		await loaded();
-		interface Table {
-			head: string[];
-			rows: { id: string; sel?: boolean; cells: { t: string; pill?: string }[] }[];
-			open: (r: { id: string }) => void;
-		}
-		const view = c as unknown as {
-			imageTable: () => { items: Table[] }[];
-			beforeCreate: () => { k: string; t?: string }[];
-			summaryTone(word: string): string;
-			pairSummary: () => boolean;
-			stacked: () => boolean;
-			isChosen(i: unknown): boolean;
-		};
-		c.imageTab.set('backup');
-		let table = view.imageTable()[0]?.items[0] as Table;
-		expect(table.head).toEqual(['Name', 'Droplet', 'Made', 'Size', 'Smallest disk', 'Regions']);
-		expect(table.rows[0]?.cells.map((x) => x.t)).toEqual([
-			'nightly',
-			'—',
-			expect.any(String),
-			'—',
-			'10 GB',
-			'blr1',
-		]);
-		table.open({ id: '21' });
-		table.open({ id: 'nope' });
-		table = view.imageTable()[0]?.items[0] as Table;
-		expect(table.rows[0]?.cells[0]?.pill).toBe('c');
-		c.imageTab.set('snapshot');
-		table = view.imageTable()[0]?.items[0] as Table;
-		expect(table.head).toEqual(['Name', 'Made', 'Size', 'Smallest disk', 'Regions']);
-		expect(table.rows[0]?.cells[0]?.pill).toBeUndefined();
-		expect(table.rows[1]?.cells.map((x) => x.t).slice(2)).toEqual(['5 GB', '10 GB', '—']);
-		expect(view.pairSummary()).toBe(true);
-		expect(view.stacked()).toBe(false);
-		expect(['cy', 'ok', 'amber', 'muted', ''].map((w) => view.summaryTone(w))).toEqual(['tc', 'tg', 'ta', 'm', '']);
-		expect(view.beforeCreate().at(-1)).toMatchObject({
-			k: 'banner',
-			t: expect.stringMatching(/^Not ready to create: /),
-		});
-		// Storage's frame stacks its cards full width.
-		const storage = make({ step: 'storage' }).c as unknown as { stacked: () => boolean };
-		expect(storage.stacked()).toBe(true);
-		const unread = make({ answer: { state: 'error', message: 'No key.' } });
-		await vi.waitFor(() => expect(unread.api.doCatalog).toHaveBeenCalled());
-		const unreadView = unread.c as unknown as { beforeCreate: () => { k: string }[] };
-		expect(unreadView.beforeCreate().map((b) => b.k)).toEqual(['card']);
-	});
-});
-
-describe('DigitalOcean create: the step without its cloud slot', () => {
-	it('asks nothing of DigitalOcean while the repository has no DigitalOcean cloud', () => {
-		const { c, api } = make({ cloud: false });
-		expect(api.doCatalog).not.toHaveBeenCalled();
-		expect(c.catalog()).toBeNull();
-	});
-});
-
-describe('DigitalOcean create: the rest', () => {
-	it('words disks, and works without a project or repository id', async () => {
+	it('asks nothing of DigitalOcean without a cloud slot, and works without a project or repository id', async () => {
+		const none = make({ cloud: false });
+		expect(none.api.doCatalog).not.toHaveBeenCalled();
 		const { c, api, loaded } = make({ ids: false, projectName: null });
-		expect(c.disk(CATALOG.sizes[0] as DoSize)).toBe('SSD');
-		expect(c.disk(CATALOG.sizes[3] as DoSize)).toBe('NVMe SSD');
 		await loaded();
 		expect(api.doCatalog).toHaveBeenCalledWith('', '', 'do1');
 		expect(c.draft().names[0]).toMatch(/^project-/);
 		await vi.waitFor(() => expect(c.draft().projectId).toBe('do-proj-2'));
 		c.useEnvironment('production');
-		expect(c.draft().names[0]).toMatch(/^project-/);
 		c.typed.set('production');
 		c.password.set('correct horse battery');
 		c.password2.set('correct horse battery');
 		c.pin.set('123456');
 		c.toggleKey(1);
-		c.patch({ region: 'blr1', size: 's-2vcpu-4gb', sizeFamily: 'regular' });
-		// No project: nobody may sign in over SSH until someone is added here.
 		c.addEmail(input('a@b.test'));
 		expect(c.confirmProblem()).toBe('');
 		await c.create();
 		expect(api.createDroplet).toHaveBeenCalledWith('', '', 'do1', expect.anything());
 	});
+});
 
-	it('sums up the chosen network, monitoring and first-boot file once those steps are reached', async () => {
-		const { c, fixture, loaded } = make();
+describe('Create droplet: drawn', () => {
+	it('draws the laptop page in DigitalOcean’s order with the Summary, and the phone’s steps with the price bar', async () => {
+		const { c, fixture, loaded } = make({ render: true });
 		await loaded();
-		fixture.componentRef.setInput('step', DO_STEPS[DO_STEPS.length - 1]?.[0] as string);
-		c.patch({ vpcId: 'vpc-own', ipv6: false, monitoring: false, firstBoot: false });
-		const text = c
-			.summary()
-			.map((row) => row[1])
-			.join(' | ');
-		expect(text).toContain('own VPC');
-		expect(text).toContain('IPv4');
-		expect(text).not.toContain('IPv6');
-		c.patch({ vpcId: null, ipv6: true, monitoring: true, firstBoot: true });
-		expect(
-			c
-				.summary()
-				.map((row) => row[1])
-				.join(' | '),
-		).toContain('first-boot file');
+		const el = fixture.nativeElement as HTMLElement;
+		const titles = () => [...el.querySelectorAll('.card > .ch')].map((h) => h.childNodes[0]?.textContent?.trim());
+		expect(titles()).toEqual([
+			'Choose a datacenter region',
+			'Choose an image',
+			'Choose a Droplet Plan',
+			'Volumes Block Storage',
+			'Backups',
+			'Authentication',
+			'Networking',
+			'Monitoring',
+			'Additional options',
+			'Quantity',
+			'Give your droplet a name',
+			'Finalize',
+			'Summary',
+		]);
+		expect(el.textContent).toContain('New droplet for staging');
+		c.regionsOpen.set(true);
+		c.patch({ volumeGb: 100, backups: 'weekly', firstBoot: false });
+		c.authTab.set('password');
+		c.compareOpen.set(true);
+		fixture.componentRef.setInput('step', 'confirm');
+		fixture.detectChanges();
+		expect(el.querySelector('.xpal')).not.toBeNull();
+		expect(el.textContent).toContain('a bare server');
+		expect(el.textContent).toContain('Password sign-in over SSH');
+		expect(el.querySelector('[role=dialog]')).not.toBeNull();
+		c.useEnvironment('tools');
+		fixture.detectChanges();
+		expect(el.textContent).toContain("New droplet for the Release Console's own server (tools)");
+		expect(el.textContent).toContain("Attach the console's volume saha-textile-release-console-data");
+		expect(el.textContent).toContain('docker/release-console/first-boot.yaml');
+		expect(el.textContent).toContain('its tunnel and its updates go out through it.');
+		expect(el.textContent).toContain('made here, 10 GB, $1.00/mo');
+		fixture.componentRef.setInput('step', 'v5');
+		fixture.detectChanges();
+		expect(el.textContent).toContain('Only in datacenters that offer it');
+		TestBed.inject(Viewport).phone.set(true);
+		for (let s = 0; s < PHONE_STEPS.length; s++) {
+			c.phoneStep.set(s);
+			fixture.detectChanges();
+			expect(el.querySelector('.plt')?.textContent).toContain('New droplet');
+		}
+		c.phoneStep.set(2);
+		fixture.detectChanges();
+		expect(el.textContent).toContain('Next ›');
+		TestBed.inject(Viewport).phone.set(false);
 	});
 });

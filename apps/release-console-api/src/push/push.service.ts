@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { type Alert, type PushMessage } from '@saha-textile/release-console-contracts';
 
+import { pushKind } from './push-kinds.js';
 import { type Delivery, type VapidKeys, deliver, vapidKeys } from './web-push.js';
 import { type AlertFacts, alertMessage, clearMessage, inQuietHours, levelOf, wants } from './wording.js';
 import { type DeviceRow, DevicesStore } from '../devices/devices-store.js';
@@ -238,6 +239,22 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 		return delivered;
 	}
 
+	/**
+	 * A push that is not an alert (a deploy, a certificate, the weekly list; PushEvents): every device with push on whose
+	 * choice takes its level. Answers how many it reached.
+	 */
+	async broadcast(message: PushMessage): Promise<number> {
+		const keys = this.keys();
+		if (!keys) return 0;
+		let delivered = 0;
+		for (const d of this.devices.all()) {
+			if (!d.push || !wants(d.pushMode, message.level)) continue;
+			if ((await this.push(keys, d, message, message.level === 'critical' ? 'high' : 'normal')) === 'sent')
+				delivered++;
+		}
+		return delivered;
+	}
+
 	/** D2.8 "Send a test alert to all devices": every device with push on, set to all or critical only. */
 	test(): Promise<number> {
 		if (!this.keys())
@@ -267,9 +284,9 @@ export class PushService implements OnModuleInit, OnModuleDestroy {
 				v: 1,
 				kind: 'show',
 				tag: `device-${d.id.slice(0, 20)}`,
-				title: 'Release Console · critical',
+				title: `Release Console · ${pushKind('new-device').level}`,
 				body: 'A new device was added. If it was not you, remove it now.',
-				level: 'critical',
+				level: pushKind('new-device').level,
 				url: '/console/devices',
 				actions: ['open'],
 				token: null,

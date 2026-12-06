@@ -8,15 +8,21 @@ import {
 	Injectable,
 	NotFoundException,
 	type OnModuleInit,
+	UnauthorizedException,
 } from '@nestjs/common';
 import {
+	type ConsoleModeName,
+	type ConsoleMoveAddress,
 	type ConsoleMoveBrief,
 	type ConsoleMoveState,
 	type ConsoleMoveStatus,
 	MOVE_PART_BYTES,
 	type MoveCopy,
+	type MoveCopyFacts,
 	type MoveInDone,
 	type MoveInStarted,
+	consoleModeNameSchema,
+	consoleMoveBriefSchema,
 	moveCopySchema,
 } from '@saha-textile/release-console-contracts';
 import { z } from 'zod';
@@ -26,14 +32,17 @@ import {
 	checkCopy,
 	gunzipTo,
 	gzipTo,
+	newerFigures,
 	newerHere,
 	prepareCopy,
+	readCopy,
 	replaceFrom,
 	sha256Of,
 	snapshot,
 } from './move-db.js';
 import { AgentRegistry } from '../agents/agent-registry.js';
 import { LockService } from '../lock/lock.service.js';
+import { PublicAddress } from '../server-mode/public-address.js';
 import { ServerSettings } from '../server-mode/server-env.js';
 import { consoleFileSchema } from '../store/console-file.js';
 import { ConsoleStore, dataDir } from '../store/console-store.js';
@@ -55,9 +64,12 @@ interface Upload {
 const lastInSchema = z.object({
 	at: z.string(),
 	from: z.string(),
+	fromRunsOn: consoleModeNameSchema.nullable().default(null),
 	before: z.string(),
 	tables: z.record(z.string(), z.number()),
 });
+/** How long the console waits for its public address to answer. */
+export const ADDRESS_TIMEOUT_MS = 5_000;
 
 /** The words the agents (and Fleet) get while this console has handed its data over. */
 export const movedOutReason = (since: string) =>
@@ -93,6 +105,7 @@ export class ConsoleMove implements OnModuleInit {
 		private readonly lock: LockService,
 		private readonly agents: AgentRegistry,
 		private readonly settings: ServerSettings,
+		private readonly publicAddress: PublicAddress,
 	) {}
 
 	/** Brings the move record up (its id made once), clears half-done uploads, and keeps a moved-out console held. */
@@ -116,12 +129,16 @@ export class ConsoleMove implements OnModuleInit {
 	/** Everything the Move screen shows. */
 	status(): ConsoleMoveStatus {
 		const row = this.row();
-		const agents = Object.entries(agentsOf(this.store.db())).map(([key, lastAt]) => {
+		const db = this.store.db();
+		const agents = Object.entries(agentsOf(db)).map(([key, lastAt]) => {
 			const [environment, server] = key.split('/') as [string, string];
 			return { environment, server, lastAt };
 		});
+		const pages = (pragma: string) => Number(Object.values(db.prepare(`PRAGMA ${pragma}`).get() as object)[0]);
 		return {
 			...this.brief(),
+			runsOn: this.settings.mode,
+			bytes: pages('page_count') * pages('page_size'),
 			copy: row.copy === null ? null : moveCopySchema.parse(JSON.parse(row.copy)),
 			lastIn: row.last_in === null ? null : lastInSchema.parse(JSON.parse(row.last_in)),
 			agents,
@@ -147,7 +164,7 @@ export class ConsoleMove implements OnModuleInit {
 		);
 		try {
 			snapshot(this.store.db(), raw);
-			const held = prepareCopy(raw, row.console_id, at);
+			const held = prepareCopy(raw, row.console_id, at, this.settings.mode);
 			const { bytes, sha256 } = await gzipTo(raw, join(this.dir(), `${id}.db.gz`));
 			const copy: MoveCopy = {
 				id,
@@ -194,9 +211,19 @@ export class ConsoleMove implements OnModuleInit {
 		return this.brief();
 	}
 
-	/** Starts bringing a copy in: its size and SHA-256 first, then its parts in order. */
-	inStart(session: string | undefined, pin: string, bytes: number, sha256: string, now = new Date()): MoveInStarted {
-		this.lock.confirm(session, pin, 'bring a copy of the console in');
+	/**
+	 * Starts bringing a copy in: its size and SHA-256 first, then its parts in order. An upload changes nothing, so an
+	 * unlocked session is enough (the screen reads the copy before asking for the PIN); a PIN given is checked.
+	 */
+	inStart(
+		session: string | undefined,
+		pin: string | undefined,
+		bytes: number,
+		sha256: string,
+		now = new Date(),
+	): MoveInStarted {
+		if (pin !== undefined) this.lock.confirm(session, pin, 'bring a copy of the console in');
+		else if (!this.lock.valid(session)) throw new UnauthorizedException('The console is locked.');
 		for (const [id, upload] of this.uploads) {
 			rmSync(upload.path, { force: true });
 			this.uploads.delete(id);
@@ -221,6 +248,47 @@ export class ConsoleMove implements OnModuleInit {
 		return { received: upload.next, parts: upload.parts };
 	}
 
+	/** An upload whose every part came. */
+	private complete(id: string): Upload {
+		const upload = this.uploads.get(id);
+		if (!upload) throw new NotFoundException('No such upload here; start again.');
+		if (upload.next !== upload.parts) throw new BadRequestException(`Part ${upload.next} has not come yet.`);
+		return upload;
+	}
+
+	/** The upload checked whole (size and SHA-256), then uncompressed to `raw`. */
+	private async unpack(upload: Upload, raw: string): Promise<void> {
+		if (statSync(upload.path).size !== upload.bytes || (await sha256Of(upload.path)) !== upload.sha256)
+			throw new BadRequestException(
+				'The copy did not arrive whole (its size or SHA-256 differs); send it again.',
+			);
+		await gunzipTo(upload.path, raw);
+	}
+
+	/**
+	 * What a whole upload holds, before it is brought in (brief D5): who made it, its rows, its version beside this
+	 * console's, and each agent this console holds newer figures for. Nothing changes; the upload stays for `finish`.
+	 */
+	async inCheck(id: string): Promise<MoveCopyFacts> {
+		const upload = this.complete(id);
+		const raw = join(this.dir(), `${id}.db`);
+		try {
+			await this.unpack(upload, raw);
+			const read = readCopy(this.store.db(), raw);
+			return {
+				from: read.from,
+				madeAt: read.madeAt,
+				runsOn: read.runsOn,
+				tables: read.tables,
+				version: read.version,
+				here: read.here,
+				newer: newerFigures(agentsOf(this.store.db()), read.agents),
+			};
+		} finally {
+			rmSync(raw, { force: true });
+		}
+	}
+
 	/**
 	 * Brings the copy in: checked, this console's own data saved first, then replaced in one go; this console takes
 	 * the agents' frames from then on. Refused while it holds newer figures than the copy, unless `force`.
@@ -233,23 +301,17 @@ export class ConsoleMove implements OnModuleInit {
 		now = new Date(),
 	): Promise<MoveInDone> {
 		this.lock.confirm(session, pin, 'bring a copy of the console in');
-		const upload = this.uploads.get(id);
-		if (!upload) throw new NotFoundException('No such upload here; start again.');
-		if (upload.next !== upload.parts) throw new BadRequestException(`Part ${upload.next} has not come yet.`);
+		const upload = this.complete(id);
 		const raw = join(this.dir(), `${id}.db`);
 		try {
-			if (statSync(upload.path).size !== upload.bytes || (await sha256Of(upload.path)) !== upload.sha256)
-				throw new BadRequestException(
-					'The copy did not arrive whole (its size or SHA-256 differs); send it again.',
-				);
-			await gunzipTo(upload.path, raw);
+			await this.unpack(upload, raw);
 			const facts = checkCopy(this.store.db(), raw);
 			const newer = newerHere(agentsOf(this.store.db()), facts.agents);
 			if (newer.length > 0 && !force)
 				throw new ConflictException(
 					`This console holds newer figures than the copy for ${newer.join(', ')}. Bring in a newer copy, or replace them anyway.`,
 				);
-			const done = this.replace(raw, facts.from, now);
+			const done = this.replace(raw, facts.from, now, facts.runsOn);
 			this.store.audit(
 				null,
 				'console-moved-in',
@@ -280,7 +342,12 @@ export class ConsoleMove implements OnModuleInit {
 	}
 
 	/** Saves this console's own data, then replaces it with the database at `path`, keeping its PIN and lock. */
-	private replace(path: string, from: string | null, now: Date): MoveInDone {
+	private replace(
+		path: string,
+		from: string | null,
+		now: Date,
+		fromRunsOn: ConsoleModeName | null = null,
+	): MoveInDone {
 		const at = now.toISOString();
 		const db = this.store.db();
 		const before = `before-${stamp(at)}-${randomBytes(3).toString('hex')}.db`;
@@ -303,7 +370,7 @@ export class ConsoleMove implements OnModuleInit {
 			state: 'active',
 			since: row.state === 'active' ? row.since : at,
 			copy: null,
-			last_in: from === null ? row.last_in : JSON.stringify({ at, from, before, tables }),
+			last_in: from === null ? row.last_in : JSON.stringify({ at, from, fromRunsOn, before, tables }),
 		});
 		this.removeCopy(row);
 		// One saved state is kept: this one (an undo's source goes too, its data being live again).
@@ -311,6 +378,38 @@ export class ConsoleMove implements OnModuleInit {
 			if (name.startsWith('before-') && name !== before) rmSync(join(this.dir(), name), { force: true });
 		this.agents.hold(null);
 		return { from, tables, before };
+	}
+
+	/**
+	 * The console's public address and which console it reaches, asked at that address (GET …/move/state): on its
+	 * server its own https page address; on the Mac `CONSOLE_PUBLIC_URL` (PublicAddress), or the server console's
+	 * (`CONSOLE_FLEET_URL`, with that service token); else unknown. A console that answers with this one's id is this one.
+	 */
+	async address(): Promise<ConsoleMoveAddress> {
+		const fleet = this.settings.fleet;
+		const url = this.publicAddress.url() ?? fleet?.url ?? null;
+		if (url === null) return { url, reaches: null, other: null };
+		let res: Response;
+		try {
+			res = await fetch(`${url}/api/console/move/state`, {
+				headers: {
+					accept: 'application/json',
+					...(fleet?.url === url
+						? { 'CF-Access-Client-Id': fleet.accessId, 'CF-Access-Client-Secret': fleet.accessSecret }
+						: {}),
+				},
+				redirect: 'manual',
+				signal: AbortSignal.timeout(ADDRESS_TIMEOUT_MS),
+			});
+		} catch {
+			return { url, reaches: 'nobody', other: null };
+		}
+		if ((res.status >= 300 && res.status < 400) || res.status === 401 || res.status === 403)
+			return { url, reaches: 'sign-in', other: null };
+		const brief = consoleMoveBriefSchema.safeParse(await res.json().catch(() => null));
+		if (!res.ok || !brief.success) return { url, reaches: 'nobody', other: null };
+		if (brief.data.consoleId === this.row().console_id) return { url, reaches: 'here', other: null };
+		return { url, reaches: 'other', other: { state: brief.data.state, since: brief.data.since } };
 	}
 
 	private dir(): string {

@@ -20,6 +20,13 @@ export const CONSOLE_FOLDER = 'release-console';
  */
 export const TOOLS_FOLDER = 'tools';
 export const PUSH_NAMES = ['CONSOLE_PUSH_PUBLIC_KEY', 'CONSOLE_PUSH_PRIVATE_KEY', 'CONSOLE_PUSH_SUBJECT'];
+/**
+ * The console's public address (console.sahatextile.com, where the agents send and the tunnel points), not a secret:
+ * /tools `CONSOLE_ORIGIN`, the one copy the tools deploy and `pnpm console:tunnel` read too, written here as
+ * `CONSOLE_PUBLIC_URL` so this Mac's console knows its address (Console settings › Where the console runs).
+ */
+export const ADDRESS_FROM = 'CONSOLE_ORIGIN';
+export const ADDRESS_NAME = 'CONSOLE_PUBLIC_URL';
 export const CONSOLE_ENV_DIR = 'docker/release-console/env';
 export const CONSOLE_ENV_FILE = `${CONSOLE_ENV_DIR}/console.env`;
 /** Every key the console reads; the two change keys are made later and may stay blank. */
@@ -80,7 +87,7 @@ export function buildConsoleEnv(values, { source }) {
 	const names = filled.map(([name]) => name);
 	const missing = missingNames(names);
 	const optionalBlank = CONSOLE_KEY_NAMES.filter((n) => !names.includes(n) && !missing.includes(n));
-	const extra = names.filter((n) => !CONSOLE_KEY_NAMES.includes(n) && !PUSH_NAMES.includes(n));
+	const extra = names.filter((n) => !CONSOLE_KEY_NAMES.includes(n) && !PUSH_NAMES.includes(n) && n !== ADDRESS_NAME);
 	return { text, names, missing, optionalBlank, extra };
 }
 
@@ -147,6 +154,12 @@ export function writeConsoleEnv({
 		const found = PUSH_NAMES.filter((n) => !isBlank(tools.get(n)));
 		for (const n of found) values.set(n, tools.get(n));
 		push = `  Push key pair from /${TOOLS_FOLDER}: ${found.length ? found.join(', ') : 'not there yet (push stays off)'}`;
+		const address = tools.get(ADDRESS_FROM) ?? '';
+		if (/^https:\/\/[a-z0-9.-]+\/?$/.test(address)) {
+			values.set(ADDRESS_NAME, address.replace(/\/$/, ''));
+			push += `\n  Public address from /${TOOLS_FOLDER} ${ADDRESS_FROM}: written as ${ADDRESS_NAME}`;
+		} else
+			push += `\n  Public address: /${TOOLS_FOLDER} has no https ${ADDRESS_FROM} yet (Console settings shows none)`;
 	} catch (error) {
 		push = `  Push key pair: /${TOOLS_FOLDER} could not be read, so push stays off on this Mac. ${describeError(error)}`;
 	}

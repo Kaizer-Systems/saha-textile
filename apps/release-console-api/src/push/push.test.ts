@@ -92,6 +92,7 @@ function setUp(keys: Record<string, string> | null = KEYS) {
 			transports: [],
 			createdAt: since,
 			lastUsedAt: null,
+			rpId: null,
 		});
 		const k = createECDH('prime256v1');
 		k.generateKeys();
@@ -225,7 +226,7 @@ describe('pushing alerts (D5)', () => {
 		const critical = t.addPhone('critical');
 		t.addPhone('none');
 		t.raise();
-		const red = t.raise({ level: 'red', rule: 'agent-silent', subject: 'staging/web-1' });
+		const red = t.raise({ level: 'red', rule: 'container-restarting', subject: 'staging/web-1' });
 		await t.push.tick(NOON);
 		expect(t.said().map((m) => [m.to, m.tag, m.title])).toEqual([
 			[critical.id, `alert-${red}`, 'Staging · critical'],
@@ -323,6 +324,36 @@ describe('one-off pushes', () => {
 		await expect(async () => setUp(null).push.test()).rejects.toThrow(/no key pair/);
 	});
 
+	it('broadcasts an event to every device whose choice takes its level; none without a key pair', async () => {
+		const t = setUp();
+		const all = t.addPhone();
+		const critical = t.addPhone('critical');
+		t.addPhone('none');
+		const message = (level: 'info' | 'critical') => ({
+			v: 1 as const,
+			kind: 'show' as const,
+			tag: `event-${level}`,
+			title: `Production · ${level}`,
+			body: 'A deploy finished.',
+			level,
+			url: '/p/x/r/y/deploy',
+			actions: ['open' as const],
+			token: null,
+			badge: 0,
+			quiet: false,
+		});
+		expect(await t.push.broadcast(message('info'))).toBe(1);
+		expect(await t.push.broadcast(message('critical'))).toBe(2);
+		expect(t.said().map((m) => [m.to, m.tag])).toEqual([
+			[all.id, 'event-info'],
+			[all.id, 'event-critical'],
+			[critical.id, 'event-critical'],
+		]);
+		t.answer(500);
+		expect(await t.push.broadcast(message('critical'))).toBe(0);
+		expect(await setUp(null).push.broadcast(message('info'))).toBe(0);
+	});
+
 	it('tells every other device that a device was added; none without a key pair', async () => {
 		const t = setUp();
 		const a = t.addPhone();
@@ -398,6 +429,17 @@ describe('the push controller', () => {
 			action: 'push-wording',
 			detail: 'Lock screens use generic wording',
 		});
+		// Quiet hours for every device (devices brief 2 · B), with the device check; none at all is an empty window.
+		const quiet = { from: '22:30', to: '06:30', timeZone: 'Asia/Kolkata', off: false };
+		expect(() => t.c.quiet(t.req, { ...quiet, pin: '000000' })).toThrow(/Wrong PIN/);
+		expect(() => t.c.quiet(t.req, { ...quiet, timeZone: 'Mars/Olympus', pin: '482913' })).toThrow(/not known/);
+		expect(t.c.quiet(t.req, { ...quiet, pin: '482913' })).toEqual({ ok: true });
+		expect(t.devices.quiet()).toEqual({ from: '22:30', to: '06:30', timeZone: 'Asia/Kolkata' });
+		expect(t.store.auditEntries(null)[0]?.detail).toBe('Quiet hours 22:30 – 06:30 (Asia/Kolkata)');
+		t.c.quiet(t.req, { ...quiet, off: true, pin: '482913' });
+		expect(t.devices.quiet()).toEqual({ from: '00:00', to: '00:00', timeZone: 'Asia/Kolkata' });
+		expect(t.store.auditEntries(null)[0]?.detail).toBe('No quiet hours');
+		expect(() => t.c.quiet(t.req, { ...quiet, from: '25:00', pin: '482913' })).toThrow();
 		expect(await t.c.test()).toEqual({ sent: 0 });
 		const id = t.raise();
 		expect(t.c.act({ token: t.push.actToken(id, t.phone.id), action: 'acknowledge' })).toEqual({ ok: true });

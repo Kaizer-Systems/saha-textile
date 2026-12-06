@@ -124,6 +124,16 @@ export type DoVpc = z.infer<typeof doVpcSchema>;
 export const doProjectSchema = z.object({ id: z.string(), name: z.string(), isDefault: z.boolean() });
 export type DoProject = z.infer<typeof doProjectSchema>;
 
+/** A block storage volume on the account (the console's own server attaches its volume by name). */
+export const doVolumeSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	region: z.string(),
+	sizeGb: z.number(),
+	dropletIds: z.array(z.number().int()),
+});
+export type DoVolume = z.infer<typeof doVolumeSchema>;
+
 /** Everything the seven steps choose from, read together when they open. */
 export const doCatalogSchema = z.object({
 	regions: z.array(doRegionSchema),
@@ -132,6 +142,8 @@ export const doCatalogSchema = z.object({
 	sshKeys: z.array(doSshKeySchema),
 	vpcs: z.array(doVpcSchema),
 	projects: z.array(doProjectSchema),
+	/** The account's volumes (absent from an older console API). */
+	volumes: z.array(doVolumeSchema).optional(),
 	/** Lists DigitalOcean refused or could not answer, named so the step can say why it is empty. */
 	missing: z.array(z.string()),
 });
@@ -149,6 +161,7 @@ export const BACKUP_SHARE: Record<BackupPlan, number> = { off: 0, weekly: 0.2, d
 export const VOLUME_PRICE_PER_GB = 0.1;
 
 const dropletName = z.string().regex(/^[a-zA-Z0-9.-]{1,63}$/, 'Letters, digits, dots and hyphens only.');
+const volumeName = z.string().regex(/^[a-z0-9][a-z0-9-]{2,62}$/, 'Lower-case letters, digits and hyphens only.');
 const tagName = z.string().regex(/^[a-zA-Z0-9_:-]{1,255}$/, 'Letters, digits, _, : and - only.');
 
 /** What the seven steps hold. */
@@ -164,6 +177,14 @@ export const dropletDraftSchema = z.object({
 	size: z.string().min(1),
 	volumeGb: z.number().int().min(0).max(16384),
 	volumeFormat: z.enum(['ext4', 'xfs', 'none']),
+	/** An existing volume to attach by name, made with `volumeGb` only when missing (the console's own server). */
+	volumeName: volumeName.nullable().optional(),
+	/** One server of the environment's layout (docker/production/layouts/<environment>.yaml), made by this create. */
+	layoutServer: z
+		.string()
+		.regex(/^[a-z](?:[a-z0-9-]{0,46}[a-z0-9])?$/)
+		.nullable()
+		.optional(),
 	backups: z.enum(BACKUP_PLANS),
 	backupWeekday: z.enum(BACKUP_WEEKDAYS),
 	backupHour: z.union(BACKUP_HOURS.map((h) => z.literal(h)) as [z.ZodLiteral<0>, ...z.ZodLiteral<number>[]]),
@@ -182,18 +203,29 @@ export type DropletDraft = z.infer<typeof dropletDraftSchema>;
 /** One server per environment, as `pnpm server:create` makes it (scripts/server/servers.mjs). */
 export const SERVER_REGION = 'blr1';
 export const SERVER_IMAGE = 'ubuntu-26-04-x64';
+/**
+ * The Release Console's own server (tools brief, approved 7 Dec 2026): made from Create droplet as a third choice
+ * beside the environments, on the $6 plan (owner, 6 Dec: $12 later), with the console's volume and its own
+ * first-boot file (docker/release-console/first-boot.yaml, scripts/release-console/tools-first-boot.mjs).
+ */
+export const TOOLS_ENVIRONMENT = 'tools';
+export const TOOLS_VOLUME = 'saha-textile-release-console-data';
+/** The console's volume, made this big only when DigitalOcean has none ($1.00 a month). */
+export const TOOLS_VOLUME_GB = 10;
 /** Staging's size, which any other environment not listed below starts from too. */
 const STAGING_SIZE = 's-2vcpu-4gb';
 export const SERVER_SIZES: Record<string, string> = {
 	production: 's-4vcpu-8gb',
 	staging: STAGING_SIZE,
 	development: STAGING_SIZE,
+	[TOOLS_ENVIRONMENT]: 's-1vcpu-1gb',
 };
 
 /** The agreed setup for a project's environment server; every step starts from it. */
 export function serverDraftOf(projectId: string, environment: string): DropletDraft {
 	const name = `${projectId}-${environment}`;
 	const size = SERVER_SIZES[environment] ?? STAGING_SIZE;
+	const tools = environment === TOOLS_ENVIRONMENT;
 	return {
 		environment,
 		region: SERVER_REGION,
@@ -202,8 +234,9 @@ export function serverDraftOf(projectId: string, environment: string): DropletDr
 		image: SERVER_IMAGE,
 		sizeFamily: sizeFamily(size),
 		size,
-		volumeGb: 0,
+		volumeGb: tools ? TOOLS_VOLUME_GB : 0,
 		volumeFormat: 'ext4',
+		volumeName: tools ? TOOLS_VOLUME : null,
 		backups: 'off',
 		backupWeekday: 'SUN',
 		backupHour: 20,
@@ -216,6 +249,36 @@ export function serverDraftOf(projectId: string, environment: string): DropletDr
 		names: [name],
 		tags: [projectId, name],
 		projectId: null,
+	};
+}
+
+/** A layout server as its layout file names it (scripts/deploy/layout/layout.mjs): where, how big, its volume. */
+export interface LayoutServerEntry {
+	region: string;
+	size: string;
+	volume?: number;
+}
+
+/**
+ * One of a layout's servers, preset from the layout: `<project>-<environment>-<server>`, its region and size, its
+ * volume (`<name>-data`, the layout's GB) and the tags the layout finds it by (Run › Layout's droplet check).
+ */
+export function layoutServerDraftOf(
+	projectId: string,
+	environment: string,
+	server: string,
+	entry: LayoutServerEntry,
+): DropletDraft {
+	const name = `${projectId}-${environment}-${server}`;
+	return {
+		...serverDraftOf(projectId, environment),
+		region: entry.region,
+		size: entry.size,
+		sizeFamily: sizeFamily(entry.size),
+		volumeGb: entry.volume ?? 0,
+		layoutServer: server,
+		names: [name],
+		tags: [projectId, `${projectId}-${environment}`, name],
 	};
 }
 
@@ -247,7 +310,8 @@ export function dropletRequestOf(d: DropletDraft): Record<string, unknown> {
 				? { plan: 'weekly', weekday: d.backupWeekday, hour: d.backupHour }
 				: { plan: 'daily', hour: d.backupHour };
 	if (d.vpcId) body['vpc_uuid'] = d.vpcId;
-	if (d.volumeGb > 0) body['volumes'] = ['(the volume created just before)'];
+	if (d.volumeName) body['volumes'] = [`(the volume ${d.volumeName}, found or made just before)`];
+	else if (d.volumeGb > 0) body['volumes'] = ['(the volume created just before)'];
 	if (d.firstBoot) body['user_data'] = FIRST_BOOT_MARK;
 	return body;
 }
@@ -264,10 +328,16 @@ export interface DropletCost {
 	hourly: number;
 }
 
-export function dropletCost(d: DropletDraft, size: DoSize | undefined): DropletCost {
+/** The volume a draft attaches by name, when the account has it already. */
+export function namedVolume(d: DropletDraft, c: Pick<DoCatalog, 'volumes'>): DoVolume | undefined {
+	return d.volumeName ? (c.volumes ?? []).find((v) => v.name === d.volumeName) : undefined;
+}
+
+/** `found`: the draft's named volume exists already, so it costs nothing new. */
+export function dropletCost(d: DropletDraft, size: DoSize | undefined, found = false): DropletCost {
 	const droplet = size?.priceMonthly ?? 0;
 	const backups = droplet * BACKUP_SHARE[d.backups];
-	const volume = d.volumeGb * VOLUME_PRICE_PER_GB;
+	const volume = found ? 0 : d.volumeGb * VOLUME_PRICE_PER_GB;
 	const each = droplet + backups + volume;
 	return { droplet, backups, volume, each, total: each * d.quantity, hourly: (size?.priceHourly ?? 0) * d.quantity };
 }
@@ -292,6 +362,12 @@ export function draftProblems(d: DropletDraft, c: DoCatalog): string[] {
 				`Size: the image needs at least ${image.minDiskGb} GB of disk; ${size.slug} has ${size.diskGb} GB.`,
 			);
 	}
+	const named = namedVolume(d, c);
+	if (named && region && named.region !== region.slug)
+		out.push(
+			`Volume: ${named.name} is in ${named.region.toUpperCase()}; a volume cannot change region. Pick ${named.region.toUpperCase()} or make the server there.`,
+		);
+	else if (named && named.dropletIds.length) out.push(`Volume: ${named.name} is attached to another droplet.`);
 	if (d.sshKeyIds.length === 0) out.push('Sign-in: pick at least one SSH key.');
 	if (d.names.length !== d.quantity) out.push('Name: one name per droplet.');
 	const parsed = dropletDraftSchema.safeParse(d);

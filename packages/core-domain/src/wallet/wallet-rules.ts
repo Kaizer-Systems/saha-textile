@@ -1,4 +1,6 @@
 import type {
+	BuyerAsked,
+	BuyerAskedWrite,
 	ChartTemplateLedger,
 	CreditNoteKind,
 	Order,
@@ -21,10 +23,38 @@ const rupees = (p: number): number => p / 100;
 /**
  * Whether a payment's refunds go to the customer's wallet: everything paid through PayPal (never refunded through PayPal),
  * and the wallet's own share of an order (CA A2.1–A2.2 (b): each part goes back where it came from). Rupee payments
- * by card, UPI, bank or cash go back the way they came.
+ * by card, UPI, bank or cash go back the way they came, unless the buyer asks for the wallet (`walletRefundAllowed`).
  */
 export function refundsToWallet(payment: Pick<OrderPayment, 'method' | 'gateway'>): boolean {
 	return payment.method === 'wallet' || (payment.method === 'gateway' && payment.gateway?.id === 'paypal');
+}
+
+/**
+ * Owner, 7 Dec 2026 (brief "Locations, refunds and money from abroad" §4, decision 6): a rupee share goes to the
+ * customer's wallet only when the buyer asked for it, recorded with how they asked and their own words. The original
+ * way stays the default; the wallet stays closed (no cash-out, no top-up); a credit note is issued either way.
+ */
+export function rupeeShareToWallet(buyerAsked: Pick<BuyerAskedWrite, 'words'> | null | undefined): boolean {
+	return !!buyerAsked && buyerAsked.words.trim().length > 0;
+}
+
+/**
+ * Whether one payment's refund may go to the wallet: PayPal money and the wallet's own share always do (owner, 29 Nov);
+ * a rupee payment only on the buyer's recorded request. A refusal reads `refund_wallet_needs_buyer_request`.
+ */
+export function walletRefundAllowed(
+	payment: Pick<OrderPayment, 'method' | 'gateway'>,
+	buyerAsked: Pick<BuyerAskedWrite, 'words'> | null | undefined,
+): boolean {
+	return refundsToWallet(payment) || rupeeShareToWallet(buyerAsked);
+}
+
+/** The refusal when the wallet is asked for a rupee payment without the buyer's request. */
+export const WALLET_NEEDS_BUYER_REQUEST = 'refund_wallet_needs_buyer_request';
+
+/** The buyer's request as kept with the refund: what staff typed (trimmed), who recorded it and when. */
+export function buyerAskedRecord(write: BuyerAskedWrite, recordedBy: string | null, at: string): BuyerAsked {
+	return { how: write.how, words: write.words.trim(), recordedBy, recordedAt: at };
 }
 
 /**

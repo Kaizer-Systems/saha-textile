@@ -28,6 +28,8 @@ export interface OrderNoticeFacts {
 	refundedINR?: number;
 	/** order_cancelled (wallet brief W24): what of the paid money is set off against unpaid invoices, never paid back. */
 	setOffINR?: number;
+	/** order_cancelled: the rupees go to the buyer's shop wallet because they asked (owner, 7 Dec 2026). */
+	toWalletAtRequest?: boolean;
 }
 
 const DAY = new Intl.DateTimeFormat('en-IN', {
@@ -257,7 +259,12 @@ export class OrderNoticesService {
 				return {
 					...base,
 					has_refund: backINR > 0,
-					refund_line: backINR > 0 ? `${noticeMoney(backINR, 'INR')} goes back to the way you paid.` : '',
+					refund_line:
+						backINR > 0
+							? facts.toWalletAtRequest
+								? `${noticeMoney(backINR, 'INR')} refunded to your shop wallet at your request.`
+								: `${noticeMoney(backINR, 'INR')} goes back to the way you paid.`
+							: '',
 				};
 			}
 			case 'order_refunded_sold_out': {

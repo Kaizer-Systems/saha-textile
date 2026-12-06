@@ -72,6 +72,8 @@ import {
 	type ProductVariantRepository,
 	refundInPaymentCurrency,
 	refundsToWallet,
+	rupeeShareToWallet,
+	buyerAskedRecord,
 	markupBackOnCreditNote,
 	markupPaise as markupOn,
 	PAYPAL_MARKUP_LEDGER_NAME,
@@ -86,6 +88,7 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	WALLET_NEEDS_BUYER_REQUEST,
 	walletOwner,
 	writeOffInputTax,
 } from '@saha-textile/core-domain';
@@ -365,6 +368,14 @@ export class ReturnsService {
 		}
 		const order = await this.order(orderId);
 		const at = now.toISOString();
+		// Owner, 7 Dec 2026: the wallet for this refund only when the buyer asked, recorded with how and their words, and
+		// only for an order with a customer account to hold it; checked before anything is saved.
+		const toWallet = write.refundTo === 'wallet';
+		if (toWallet && !rupeeShareToWallet(write.buyerAsked))
+			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+		if (toWallet && (!walletOwner(order.buyer) || !this.wallet))
+			throw new ConflictException(accountsRefusal('refund_wallet_needs_customer'));
+		const buyerAsked = toWallet && write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actorId, at) : null;
 		const entry = OrderReturn.parse({
 			id: `ret_${randomUUID()}`,
 			number: await this.numbers.childNumber('return', order.orderNumber, view.returns.length + 1),
@@ -378,6 +389,7 @@ export class ReturnsService {
 			reason: write.reason,
 			how: write.how,
 			refundTo: write.refundTo,
+			buyerAsked,
 			note: write.note,
 			shipmentId: write.shipmentId,
 			createdAt: at,
@@ -386,6 +398,11 @@ export class ReturnsService {
 		});
 		await this.returns.insert(entry);
 		await this.log(actorId, 'returns.start', 'orderReturn', entry.id, { number: entry.number, orderId });
+		if (buyerAsked)
+			await this.log(actorId, 'orderReturn.buyer_asked', 'orderReturn', entry.id, {
+				how: buyerAsked.how,
+				words: buyerAsked.words,
+			});
 		return entry;
 	}
 
@@ -463,7 +480,8 @@ export class ReturnsService {
 	/** A draft from its invoice (B4): goods or price lines, the ₹0 delivery share, totals and the s.34 deadline. */
 	private draft(
 		invoice: TaxInvoice,
-		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'>,
+		input: Pick<CreditNote, 'kind' | 'reason' | 'refundTo' | 'returnId' | 'shipmentId'> &
+			Partial<Pick<CreditNote, 'buyerAsked'>>,
 		lines: CreditNoteLine[],
 		actorId: string | null,
 		now: Date,
@@ -537,6 +555,8 @@ export class ReturnsService {
 				kind: 'goods_returned',
 				reason: REASON_WORDS[entry.reason],
 				refundTo: entry.refundTo,
+				// Owner, 7 Dec 2026: the buyer's request for the wallet goes with the note, for Refund now to start from.
+				buyerAsked: entry.buyerAsked,
 				returnId: entry.id,
 				shipmentId: null,
 			},
@@ -1251,17 +1271,22 @@ export class ReturnsService {
 	/** Wallet brief W10: how a credit note's refund splits between the customer's wallet and the rest, before it is made. */
 	async refundSplit(id: string): Promise<CreditNoteRefundSplit> {
 		const note = await this.creditNote(id);
-		const { walletPays, walletPaise, restPaise } = await this.walletShare(note);
-		const markup =
-			walletPaise > 0
-				? await this.markupBack(note, await this.order(note.orderId), walletPays, walletPaise)
-				: null;
+		const { walletPays, otherPays, walletPaise, restPaise } = await this.walletShare(note);
+		const order = await this.order(note.orderId);
+		const markup = walletPaise > 0 ? await this.markupBack(note, order, walletPays, walletPaise) : null;
 		return {
 			walletINR: walletPaise / 100,
 			restINR: restPaise / 100,
 			markupINR: (markup?.paise ?? 0) / 100,
 			markupPercent: markup?.percent ?? 0,
 			markupWhy: markup?.why ?? null,
+			// Owner, 7 Dec 2026: "Back to the … it was paid from (…)" names the payments the rest goes back to.
+			paidFrom: otherPays.map((p) => ({
+				method: p.method,
+				gateway: p.gateway?.id ?? null,
+				reference: p.gateway?.reference ?? p.reference ?? p.receiptNumber,
+			})),
+			walletAskable: !!walletOwner(order.buyer) && !!this.wallet,
 		};
 	}
 
@@ -1355,16 +1380,19 @@ export class ReturnsService {
 			);
 		if (restPaise === 0 && write.how !== 'wallet')
 			throw new BadRequestException(accountsRefusal('credit_note_refund_paypal_to_wallet'));
-		if (walletPaise === 0 && write.how === 'wallet')
-			throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
-		if (walletPaise > 0 && restPaise > 0 && write.how === 'wallet')
-			throw new BadRequestException(accountsRefusal('credit_note_refund_mixed_rest'));
+		// Owner, 7 Dec 2026: the rupee share goes to the wallet only when the buyer asked, recorded with their words; then
+		// all of the note goes there (the PayPal share always does).
+		const atRequest = write.how === 'wallet' && restPaise > 0;
+		if (atRequest && !rupeeShareToWallet(write.buyerAsked))
+			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
+		const buyerAsked =
+			atRequest && write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actorId, now.toISOString()) : null;
 		let customerId: string | null = null;
 		let walletLedger: string | null = null;
 		let markupPaise = 0;
 		let markupLedger: string | null = null;
 		const walletReference = gatewayRefundReference('WCN', note.id);
-		if (walletPaise > 0) {
+		if (walletPaise > 0 || atRequest) {
 			const order = await this.order(note.orderId);
 			customerId = walletOwner(order.buyer);
 			if (!customerId || !this.wallet)
@@ -1376,7 +1404,7 @@ export class ReturnsService {
 				'current_liabilities',
 				actorId,
 			);
-			markupPaise = (await this.markupBack(note, order, walletPays, walletPaise)).paise;
+			markupPaise = walletPaise > 0 ? (await this.markupBack(note, order, walletPays, walletPaise)).paise : 0;
 			// CA A2.10 (a): the mark-up given back is our cost, an indirect expense (CH-COMMON v11), made at first use.
 			if (markupPaise > 0)
 				markupLedger = await this.ledger.ensureRoleLedger(
@@ -1395,10 +1423,11 @@ export class ReturnsService {
 		// The rest (or, with no wallet share, the whole note): back through the gateway or paid by hand.
 		let ledger: { role: string } | { id: string } = { id: walletLedger as string };
 		let reference = walletReference;
+		// All of it to the wallet: the PayPal share, and the rupee share when the buyer asked.
 		let paidBack: Pick<CreditNoteRefund, 'paymentId' | 'currency' | 'amount'> = {
-			paymentId: walletPays[0]?.id ?? null,
+			paymentId: (walletPays[0] ?? otherPays[0])?.id ?? null,
 			currency: 'INR',
-			amount: walletPaise / 100,
+			amount: totalPaise / 100,
 		};
 		if (write.how === 'gateway') {
 			const paid = otherPays.find((p) => p.method === 'gateway' && p.gateway?.reference);
@@ -1439,7 +1468,8 @@ export class ReturnsService {
 			ledger = { id: write.ledgerId };
 			paidBack = { paymentId: null, currency: null, amount: null };
 		}
-		const mixed = walletPaise > 0 && restPaise > 0;
+		// Two ways back only when the rest doesn't go to the wallet too.
+		const mixed = walletPaise > 0 && restPaise > 0 && !atRequest;
 		const mainPaise = mixed ? restPaise : totalPaise;
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
@@ -1485,7 +1515,7 @@ export class ReturnsService {
 					{
 						customerId,
 						kind: 'refund',
-						amountINR: (walletPaise + markupPaise) / 100,
+						amountINR: ((atRequest ? totalPaise : walletPaise) + markupPaise) / 100,
 						order: { id: note.orderId, number: note.orderNumber },
 						document: { type: 'creditNote', id: note.id, number: note.number },
 						...(markupPaise ? { note: `PayPal mark-up refunded: ₹${markupPaise / 100}` } : {}),
@@ -1516,6 +1546,7 @@ export class ReturnsService {
 						...(markupPaise ? { markupINR: markupPaise / 100 } : {}),
 						// W24: the part set off (or kept for a set-off payment's share) stays on the record.
 						...(setOffINR ? { setOffINR } : {}),
+						buyerAsked,
 					},
 				}),
 				note.version,
@@ -1526,6 +1557,16 @@ export class ReturnsService {
 				if (entry) await this.saveReturn(entry, { status: 'refunded' }, actorId, now, context);
 			}
 			await this.log(actorId, 'creditNote.refund', 'creditNote', id, { how: write.how, reference }, context);
+			// Owner, 7 Dec 2026: the buyer's request for the wallet is kept in the note's log, for an audit.
+			if (buyerAsked)
+				await this.log(
+					actorId,
+					'creditNote.buyer_asked',
+					'creditNote',
+					id,
+					{ how: buyerAsked.how, words: buyerAsked.words },
+					context,
+				);
 			return next;
 		});
 	}

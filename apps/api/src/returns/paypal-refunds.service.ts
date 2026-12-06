@@ -238,6 +238,7 @@ export class PaypalRefundsService {
 						currency: record.currency,
 						amount: record.amount,
 						wallet: null,
+						buyerAsked: null,
 					};
 					await this.creditNotes.paidElsewhere(note, refund, by, new Date(record.createdAt), context);
 				},

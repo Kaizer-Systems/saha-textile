@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
-import { ParcelPiece } from './order-payment';
+import { PaymentGateway } from './order';
+import { ParcelPiece, PaymentMethod } from './order-payment';
 import { IsoDate } from './purchasing';
 import { TaxInvoiceLine, TaxInvoiceParty } from './tax-invoice';
+import { BuyerAsked, BuyerAskedWrite } from './wallet';
 
 /**
  * Returns, credit notes and debit notes (accounts brief B1–B11, decisions D4, D9; owner-approved 2026-11-23). A return
@@ -25,8 +27,11 @@ export type ReturnReason = z.infer<typeof ReturnReason>;
 export const ReturnHow = z.enum(['pickup', 'customer_sends']);
 export type ReturnHow = z.infer<typeof ReturnHow>;
 
-/** Where the money goes: back to the original payment, a bank transfer, or kept on the customer's account. */
-export const RefundTo = z.enum(['original_payment', 'bank_transfer', 'customer_account']);
+/**
+ * Where the money goes: back to the original payment, a bank transfer, kept on the customer's account, or the customer's
+ * shop wallet because the buyer asked (owner, 7 Dec 2026; the request is kept in `buyerAsked`).
+ */
+export const RefundTo = z.enum(['original_payment', 'bank_transfer', 'customer_account', 'wallet']);
 export type RefundTo = z.infer<typeof RefundTo>;
 
 /** What happens to a returned piece once checked (B3). */
@@ -72,6 +77,8 @@ export const OrderReturn = z.object({
 	reason: ReturnReason,
 	how: ReturnHow,
 	refundTo: RefundTo,
+	/** Refund to the wallet: how the buyer asked and their words, as staff recorded them (owner, 7 Dec 2026). */
+	buyerAsked: BuyerAsked.nullable().default(null),
 	note: z.string().trim().max(500).default(''),
 	creditNoteId: Id.nullable().default(null),
 	/** OD11 Q3: the parcel it was asked from, so its pieces leave that parcel's window (older rows: null). */
@@ -87,6 +94,8 @@ export const ReturnStart = z.object({
 	reason: ReturnReason,
 	how: ReturnHow,
 	refundTo: RefundTo,
+	/** Needed for `refundTo: 'wallet'` (refused `refund_wallet_needs_buyer_request` without); ignored otherwise. */
+	buyerAsked: BuyerAskedWrite.nullable().default(null),
 	note: z.string().trim().max(500).default(''),
 	/** OD11 Q3: a return from one parcel of a split order; its window counts from that parcel's delivery day. */
 	shipmentId: Id.nullable().default(null),
@@ -160,6 +169,11 @@ export const CreditNoteRefund = z.object({
 	 * choice); left out when none.
 	 */
 	markupINR: z.number().nonnegative().optional(),
+	/**
+	 * Owner, 7 Dec 2026: a rupee share paid to the wallet because the buyer asked, with how they asked and their words.
+	 * Null when nothing went to the wallet at their request.
+	 */
+	buyerAsked: BuyerAsked.nullable().default(null),
 });
 export type CreditNoteRefund = z.infer<typeof CreditNoteRefund>;
 
@@ -224,6 +238,8 @@ export const CreditNote = z.object({
 	interState: z.boolean(),
 	reason: z.string().trim().min(1).max(300),
 	refundTo: RefundTo,
+	/** From its return: the buyer's request for the wallet, which Refund now starts from (owner, 7 Dec 2026). */
+	buyerAsked: BuyerAsked.nullable().default(null),
 	lines: z.array(CreditNoteLine).min(1),
 	taxableINR: z.number().nonnegative(),
 	cgstINR: z.number().nonnegative(),
@@ -271,8 +287,11 @@ export type PriceAdjustmentWrite = z.infer<typeof PriceAdjustmentWrite>;
  */
 const CreditNotePayout = z.discriminatedUnion('how', [
 	z.object({ how: z.literal('gateway') }),
-	/** An order paid through PayPal: its refunds go only to the customer's wallet, in full (owner, 29 Nov). */
-	z.object({ how: z.literal('wallet') }),
+	/**
+	 * An order paid through PayPal: its refunds go only to the customer's wallet, in full (owner, 29 Nov). A rupee share
+	 * goes there too only with `buyerAsked` (owner, 7 Dec 2026), else refused `refund_wallet_needs_buyer_request`.
+	 */
+	z.object({ how: z.literal('wallet'), buyerAsked: BuyerAskedWrite.nullable().default(null) }),
 	z.object({
 		how: z.literal('by_hand'),
 		method: z.enum(['bank_transfer', 'upi', 'cash']),
@@ -291,6 +310,14 @@ export const CreditNoteRefundWrite = z.discriminatedUnion('how', [
 ]);
 export type CreditNoteRefundWrite = z.infer<typeof CreditNoteRefundWrite>;
 
+/** One payment a refund can go back to, as Refund now names it: its method, its gateway and its reference. */
+export const RefundPaidFrom = z.object({
+	method: PaymentMethod,
+	gateway: PaymentGateway.nullable(),
+	reference: z.string().nullable(),
+});
+export type RefundPaidFrom = z.infer<typeof RefundPaidFrom>;
+
 /** Wallet brief W10: how much of a credit note's refund goes back to the customer's wallet, and the rest. */
 export const CreditNoteRefundSplit = z.object({
 	walletINR: z.number().nonnegative(),
@@ -300,6 +327,13 @@ export const CreditNoteRefundSplit = z.object({
 	/** W10: the order's mark-up percent on the PayPal share (0 without one), and why it goes back or stays. */
 	markupPercent: z.number().nonnegative().default(0),
 	markupWhy: z.union([ReturnReason, CreditNoteKind]).nullable().default(null),
+	/**
+	 * The payments the rest goes back to, for "Back to the … it was paid from (…)" (owner, 7 Dec 2026): each one's method,
+	 * its gateway and the reference it was taken with. Older servers leave it out.
+	 */
+	paidFrom: z.array(RefundPaidFrom).default([]),
+	/** The order has a customer account whose wallet can take the rupee share when the buyer asks (owner, 7 Dec 2026). */
+	walletAskable: z.boolean().default(false),
 });
 export type CreditNoteRefundSplit = z.infer<typeof CreditNoteRefundSplit>;
 

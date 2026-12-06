@@ -411,6 +411,7 @@ export class PaymentDisputesService {
 					currency: record.currency,
 					amount: record.amount,
 					wallet: null,
+					buyerAsked: null,
 				};
 				await this.returns.paidElsewhere(note, refund, actorId, now, context);
 			}

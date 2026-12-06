@@ -242,6 +242,8 @@ describe('the wallet page: why each refund came in, and what a dispute holds (wa
 							rf_lines: 'line_cancelled',
 							rf_sold_out: 'sold_out_before_payment',
 						}[id],
+						// Owner, 7 Dec 2026: the cancel's rupees went to the wallet because the buyer asked.
+						buyerAsked: id === 'rf_cancel' ? { how: 'whatsapp', words: 'Keep it' } : null,
 					}
 				: null,
 	};
@@ -249,7 +251,7 @@ describe('the wallet page: why each refund came in, and what a dispute holds (wa
 		get: async (id: string) =>
 			({
 				cn_lost: { kind: 'lost_in_transit' },
-				cn_back: { kind: 'goods_returned' },
+				cn_back: { kind: 'goods_returned', refund: { buyerAsked: { how: 'phone', words: 'Keep it' } } },
 				cn_price: { kind: 'price_adjustment' },
 			})[id] ?? null,
 	};
@@ -279,16 +281,16 @@ describe('the wallet page: why each refund came in, and what a dispute holds (wa
 	it('names each refund from its voucher or credit note, lists the open disputes on this wallet, and keeps the total held', async () => {
 		const service = new WalletService(repo as never, vouchers as never, creditNotes as never, disputes as never);
 		const view = await service.view('cus_1', { page: 1, pageSize: 20 });
-		expect(view.entries.map((e) => [e.id, e.reason])).toEqual([
-			['a', 'cancelled'],
-			['b', 'pieces_cancelled'],
-			['c', null],
-			['d', null],
-			['e', 'parcel_lost'],
-			['f', 'returned'],
-			['g', null],
-			['h', null],
-			['i', null],
+		expect(view.entries.map((e) => [e.id, e.reason, e.atRequest])).toEqual([
+			['a', 'cancelled', true],
+			['b', 'pieces_cancelled', false],
+			['c', null, false],
+			['d', null, false],
+			['e', 'parcel_lost', false],
+			['f', 'returned', true],
+			['g', null, false],
+			['h', null, false],
+			['i', null, false],
 		]);
 		expect(view.holds).toEqual([
 			{ orderNumber: 'ST-2611-881068', amountINR: 4_680, since: '2026-11-30T04:00:00.000Z' },
@@ -318,7 +320,7 @@ describe('the wallet page: why each refund came in, and what a dispute holds (wa
 	it('gives no reasons and no holds when those records are not wired in', async () => {
 		const service = new WalletService(repo as never);
 		const view = await service.view('cus_1', { page: 1, pageSize: 20 });
-		expect(view.entries.every((e) => e.reason === null)).toBe(true);
+		expect(view.entries.every((e) => e.reason === null && !e.atRequest)).toBe(true);
 		expect(view.holds).toEqual([]);
 	});
 });

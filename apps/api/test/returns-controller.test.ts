@@ -104,6 +104,28 @@ describe('note prints (Rule 53)', () => {
 		expect(creditNoteData({ ...note, refundTo: 'bank_transfer' }, seller).values['refundTo']).toBe(
 			'A bank transfer to the customer',
 		);
+		// Owner, 7 Dec 2026: a rupee refund to the shop wallet at the buyer's request, planned on the return or paid so.
+		const atRequest = 'Refunded to your shop wallet at your request';
+		expect(creditNoteData({ ...note, refundTo: 'wallet' }, seller).values['refundTo']).toBe(atRequest);
+		const paid = {
+			status: 'paid' as const,
+			paidAt: null,
+			paidBy: null,
+			method: 'wallet' as const,
+			reference: 'WCN1',
+			voucherId: null,
+			paymentId: null,
+			currency: null,
+			amount: null,
+			wallet: null,
+			buyerAsked: {
+				how: 'email' as const,
+				words: 'Keep it',
+				recordedBy: null,
+				recordedAt: '2026-12-07T05:00:00.000Z',
+			},
+		};
+		expect(creditNoteData({ ...note, refund: paid }, seller).values['refundTo']).toBe(atRequest);
 	});
 
 	it('prints a debit note to the buyer, in IGST, metres as metres, saying which note it undoes', () => {
@@ -175,6 +197,9 @@ describe('return note print (B3)', () => {
 		expect(data.parties?.['customer']?.lines).toContain('Ananya Das');
 		expect(returnNoteData({ ...entry, note: 'Box torn' }, { buyer: note.buyer }, seller).values['reason']).toBe(
 			'Damaged on arrival: Box torn',
+		);
+		expect(returnNoteData({ ...entry, refundTo: 'wallet' }, { buyer: note.buyer }, seller).values['refund']).toBe(
+			'₹6,680.00 to your shop wallet, at your request',
 		);
 	});
 });

@@ -13,11 +13,19 @@ import { longDate } from '../purchasing/purchase-order-document';
 import type { DocumentData, DocumentRow } from './document-data';
 import { money } from './record-prints';
 
+/** Owner, 7 Dec 2026: a rupee refund put in the shop wallet because the buyer asked prints these words. */
+export const WALLET_AT_REQUEST_WORDS = 'Refunded to your shop wallet at your request';
+
 const REFUND_WORDS: Record<CreditNote['refundTo'], string> = {
 	original_payment: 'The original payment',
 	bank_transfer: 'A bank transfer to the customer',
 	customer_account: 'Kept on the customer’s account',
+	wallet: WALLET_AT_REQUEST_WORDS,
 };
+
+/** Where the note's money went, or goes: the wallet at the buyer's request once Refund now recorded it, else as set. */
+const refundWords = (note: Pick<CreditNote, 'refundTo' | 'refund'>): string =>
+	note.refund?.buyerAsked ? WALLET_AT_REQUEST_WORDS : REFUND_WORDS[note.refundTo];
 
 /** A return's reason as a credit note prints it (Rule 53: the reason in words). */
 export const REASON_WORDS: Record<ReturnReason, string> = {
@@ -115,7 +123,7 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 			originalInvoiceDate: longDate(note.invoiceDate),
 			placeOfSupply: state(note.placeOfSupply),
 			reason: note.reason,
-			refundTo: REFUND_WORDS[note.refundTo],
+			refundTo: refundWords(note),
 			amountInWords: rupeesInWords(note.totalINR),
 		},
 		parties: { billTo: { heading: 'Billed to', lines: buyerLines(note.buyer) } },
@@ -165,7 +173,10 @@ export function returnNoteData(
 			orderNo: entry.orderNumber,
 			date,
 			reason: [REASON_WORDS[entry.reason], entry.note].filter(Boolean).join(': '),
-			refund: `${money(value)} to ${REFUND_WORDS[entry.refundTo].toLowerCase()}`,
+			refund:
+				entry.refundTo === 'wallet'
+					? `${money(value)} to your shop wallet, at your request`
+					: `${money(value)} to ${REFUND_WORDS[entry.refundTo].toLowerCase()}`,
 		},
 		parties: { customer: { heading: 'Customer', lines: buyerLines(invoice.buyer) } },
 		rows: entry.lines.map((line, index) => ({

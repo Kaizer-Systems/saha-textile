@@ -787,22 +787,173 @@ describe('PayPal payments go back to the customer’s wallet (owner, 29 Nov)', (
 		expect(asked.walletMoves).toEqual([expect.objectContaining({ note: '' })]);
 	});
 
-	it('gives the wallet’s own share back to the wallet in full, and refuses the wallet for rupee money', async () => {
+	it('gives the wallet’s own share back to the wallet in full, and refuses the wallet for rupee money nobody asked for', async () => {
 		const share = setup({
 			payments: [payment({ id: 'pay_w', method: 'wallet', gateway: null })],
 			wallet: true,
 			customerId: 'cus_1',
 		});
 		const [voucher] = await share.service.cancelAndRefund('ord_1', write({ how: 'wallet' }), actor, NOW);
-		expect(voucher).toMatchObject({ how: 'wallet', amountINR: 2_600, chargeINR: 0 });
-		await expect(
-			setup({ wallet: true, customerId: 'cus_1' }).service.cancelAndRefund(
+		expect(voucher).toMatchObject({ how: 'wallet', amountINR: 2_600, chargeINR: 0, buyerAsked: null });
+		const rupees = setup({ wallet: true, customerId: 'cus_1' });
+		await expect(rupees.service.cancelAndRefund('ord_1', write({ how: 'wallet' }), actor, NOW)).rejects.toThrow(
+			'refund_wallet_needs_buyer_request',
+		);
+		// Refused before anything is cancelled.
+		expect(rupees.changed).toEqual([]);
+	});
+
+	describe('a rupee payment to the wallet because the buyer asked (owner, 7 Dec 2026)', () => {
+		const asked = { how: 'whatsapp', words: '  Please keep it in my wallet, I will buy the blue one  ' };
+		const kept = {
+			how: 'whatsapp',
+			words: 'Please keep it in my wallet, I will buy the blue one',
+			recordedBy: 'adm_1',
+			recordedAt: NOW.toISOString(),
+		};
+
+		it('pays it into the wallet with the request kept on the voucher and in its log, and tells the buyer so', async () => {
+			const made = setup({ wallet: true, customerId: 'cus_1' });
+			const [voucher] = await made.service.cancelAndRefund(
 				'ord_1',
-				write({ how: 'wallet' }),
+				write({ how: 'wallet', buyerAsked: asked }),
 				actor,
 				NOW,
-			),
-		).rejects.toThrow('refund_wallet_only_for_paypal');
+			);
+			expect(voucher).toMatchObject({
+				how: 'wallet',
+				status: 'refunded',
+				amountINR: 2_600,
+				markupINR: 0,
+				buyerAsked: kept,
+			});
+			expect(voucher?.reference).toMatch(/^WRF/);
+			// Nothing asked of the gateway; the wallet gets the rupees.
+			expect(made.asked).toEqual([]);
+			expect(made.walletMoves).toEqual([
+				expect.objectContaining({ customerId: 'cus_1', kind: 'refund', amountINR: 2_600 }),
+			]);
+			expect(made.logged.map((l) => l.action)).toContain('refundVoucher.buyer_asked');
+			expect((made.changed[0] as unknown[])[4]).toEqual({ toWalletAtRequest: true });
+		});
+
+		it('keeps an order paid partly by PayPal split: the PayPal share to the wallet as before, the rupees as asked', async () => {
+			const paypal = payment({
+				id: 'pay_pp',
+				currency: 'GBP',
+				amount: 100,
+				amountINR: 10_600,
+				gateway: { id: 'paypal', attemptId: 'att_pp', reference: 'CAP-77', requestId: null },
+			});
+			const both = setup({ payments: [paypal, payment()], wallet: true, customerId: 'cus_1' });
+			const vouchers = await both.service.cancelAndRefund(
+				'ord_1',
+				write({ how: 'wallet', buyerAsked: asked }),
+				actor,
+				NOW,
+			);
+			expect(vouchers.map((v) => [v.paymentId, v.how, v.buyerAsked?.how ?? null])).toEqual([
+				['pay_pp', 'wallet', null],
+				['pay_1', 'wallet', 'whatsapp'],
+			]);
+			// Asked the usual way, the PayPal share still goes to the wallet and the rupees through the gateway.
+			const usual = setup({ payments: [paypal, payment()], wallet: true, customerId: 'cus_1' });
+			const back = await usual.service.cancelAndRefund('ord_1', write(), actor, NOW);
+			expect(back.map((v) => [v.paymentId, v.how])).toEqual([
+				['pay_pp', 'wallet'],
+				['pay_1', 'gateway'],
+			]);
+			expect((usual.changed[0] as unknown[])[4]).toEqual({});
+		});
+
+		it('refuses it for an order with no customer account, before anything is cancelled', async () => {
+			const made = setup({ wallet: true });
+			await expect(
+				made.service.cancelAndRefund('ord_1', write({ how: 'wallet', buyerAsked: asked }), actor, NOW),
+			).rejects.toThrow('refund_wallet_needs_customer');
+			expect(made.changed).toEqual([]);
+		});
+
+		it('gives cancelled pieces back to the wallet when the buyer asked, and refuses it when they did not', async () => {
+			const made = setup({ wallet: true, customerId: 'cus_1', paidAheadINR: 1_000 });
+			const result = await made.service.cancelWaitingPieces(
+				'ord_1',
+				{
+					...(write({ how: 'wallet', buyerAsked: asked }) as object),
+					pieces: [{ lineId: 'a', quantity: 1 }],
+				} as never,
+				actor,
+				NOW,
+			);
+			expect(result.vouchers).toEqual([
+				expect.objectContaining({
+					how: 'wallet',
+					reason: 'line_cancelled',
+					amountINR: 1_000,
+					buyerAsked: kept,
+				}),
+			]);
+			const unasked = setup({ wallet: true, customerId: 'cus_1' });
+			await expect(
+				unasked.service.cancelWaitingPieces(
+					'ord_1',
+					{ ...(write({ how: 'wallet' }) as object), pieces: [{ lineId: 'a', quantity: 1 }] } as never,
+					actor,
+					NOW,
+				),
+			).rejects.toThrow('refund_wallet_needs_buyer_request');
+			expect(unasked.changed).toEqual([]);
+		});
+
+		it('sends what is left after a set-off to the wallet when the buyer asked', async () => {
+			const made = setup({ setOff: { owedINR: 1_000 }, wallet: true, customerId: 'cus_1' });
+			const vouchers = await made.service.cancelAndRefund(
+				'ord_1',
+				{
+					comment: null,
+					cancel,
+					revision: 4,
+					refund: { how: 'set_off', rest: { how: 'wallet', buyerAsked: asked } },
+				} as never,
+				actor,
+				NOW,
+			);
+			expect(vouchers.map((v) => [v.how, v.amountINR, v.buyerAsked?.how ?? null])).toEqual([
+				['set_off', 1_000, null],
+				['wallet', 1_600, 'whatsapp'],
+			]);
+			expect((made.changed[0] as unknown[])[4]).toEqual({ setOffINR: 1_000, toWalletAtRequest: true });
+		});
+
+		it('prints the owner’s words on the voucher, and names a PayPal wallet refund and a set-off in words', () => {
+			const base = RefundVoucher.parse({
+				id: 'rf_1',
+				number: 'RF/26-27/000009',
+				date: '2026-12-07',
+				orderId: 'ord_1',
+				orderNumber: 'ST-2612-000142',
+				paymentId: 'pay_1',
+				receiptNumber: 'RC/26-27/000013',
+				receiptDate: '2026-12-01',
+				payee: 'Priya Sharma',
+				amountINR: 4_725,
+				currency: 'INR',
+				amount: 4_725,
+				how: 'wallet',
+				reference: 'WRFpay1',
+				reason: 'order_cancelled',
+				status: 'refunded',
+				buyerAsked: kept,
+				locationId: 'loc_bar',
+				createdAt: NOW.toISOString(),
+				updatedAt: NOW.toISOString(),
+			});
+			const method = (patch: Partial<RefundVoucher>) =>
+				refundVoucherData({ ...base, ...patch }, { name: 'K', lines: [] }).values['method'];
+			expect(method({})).toBe('Refunded to your shop wallet at your request');
+			expect(method({ buyerAsked: null })).toBe('To your shop wallet');
+			expect(method({ how: 'set_off', buyerAsked: null })).toBe('Set off against your unpaid invoices');
+		});
 	});
 
 	it('refuses the wallet with no customer to hold it, or no wallet to put it in', async () => {

@@ -9,17 +9,20 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type BuyerAsked,
 	type CancelAndRefundWrite,
 	type Order,
 	type OrderPayment,
 	RefundVoucher,
 	type RefundByHand,
+	type RefundHowWrite,
 	type RefundVoucherReason,
 	type WaitingPiecesCancelResult,
 	type WaitingPiecesCancelWrite,
 } from '@saha-textile/contracts';
 import {
 	type AdminOrderRepository,
+	buyerAskedRecord,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
 	gatewayRefundReference,
@@ -38,7 +41,9 @@ import {
 	type TaxInvoiceRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	WALLET_NEEDS_BUYER_REQUEST,
 	walletOwner,
+	walletRefundAllowed,
 } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -79,9 +84,19 @@ export const paidPerPiece = (line: Pick<Order['lines'][number], 'lineTotalINR' |
 type Refunding =
 	| { how: 'gateway' }
 	| ({ how: 'bank_transfer' } & RefundByHand)
-	| { how: 'wallet' }
+	// Owner, 7 Dec 2026: a rupee payment goes to the wallet only with the buyer's request, kept here; PayPal money has none.
+	| { how: 'wallet'; buyerAsked: BuyerAsked | null }
 	// Wallet brief W24: set off against the business account's unpaid tax invoices.
 	| { how: 'set_off' };
+
+/** How a write asked the money back, the buyer's request (if any) stamped with who recorded it and when. */
+function refundingOf(write: Exclude<RefundHowWrite, { how: 'set_off' }>, actor: Actor, now: Date): Refunding {
+	if (write.how !== 'wallet') return write;
+	return {
+		how: 'wallet',
+		buyerAsked: write.buyerAsked ? buyerAskedRecord(write.buyerAsked, actor.id, now.toISOString()) : null,
+	};
+}
 
 /**
  * Refund vouchers (accounts brief C, Rule 51): money given back before anything was invoiced. Cancel and refund
@@ -120,11 +135,12 @@ export class RefundVouchersService {
 
 	/**
 	 * Where one payment goes back: the customer's wallet for a PayPal payment or the wallet's own share, whatever was asked;
-	 * otherwise as asked. Asking for the wallet for a rupee payment is refused.
+	 * otherwise as asked. The wallet for a rupee payment needs the buyer's request (owner, 7 Dec 2026), else refused.
 	 */
 	private howFor(payment: OrderPayment, asked: Refunding): Refunding {
-		if (refundsToWallet(payment)) return { how: 'wallet' };
-		if (asked.how === 'wallet') throw new BadRequestException(accountsRefusal('refund_wallet_only_for_paypal'));
+		if (refundsToWallet(payment)) return { how: 'wallet', buyerAsked: null };
+		if (asked.how === 'wallet' && !walletRefundAllowed(payment, asked.buyerAsked))
+			throw new BadRequestException(accountsRefusal(WALLET_NEEDS_BUYER_REQUEST));
 		return asked;
 	}
 
@@ -163,12 +179,20 @@ export class RefundVouchersService {
 			(p) => refundLeft(p, earlier).inrPaise > 0,
 		);
 		if (!paid.length) throw new ConflictException(accountsRefusal('nothing_to_refund'));
+		const asked = write.refund.how === 'set_off' ? null : refundingOf(write.refund, actor, now);
 		// W24: checked before anything is cancelled.
 		const setOff =
-			write.refund.how === 'set_off' ? await this.setOffPlan(orderId, paid, earlier, write.refund.rest) : null;
+			write.refund.how === 'set_off'
+				? await this.setOffPlan(
+						orderId,
+						paid,
+						earlier,
+						write.refund.rest ? refundingOf(write.refund.rest, actor, now) : null,
+					)
+				: null;
 		// The rest's route is checked as any refund's is; all of it set off needs no route.
-		if (!setOff) await this.refuseFor(paid, write.refund, before);
-		else if (setOff.rest) await this.refuseFor(paid, setOff.rest, before);
+		const route = setOff ? setOff.rest : asked;
+		if (route) await this.refuseFor(paid, route, before);
 		// Every voucher is kept at a location: with none, refused before the order is cancelled, never after it (found by
 		// the W24 browser check: the order stayed cancelled with its money neither refunded nor set off).
 		await this.locationOf(before);
@@ -185,8 +209,12 @@ export class RefundVouchersService {
 			},
 			actor,
 			now,
-			// W24: the cancel email names only what is paid back, not what is set off.
-			setOff ? { setOffINR: setOff.setOffINR } : {},
+			// W24: the cancel email names only what is paid back, not what is set off; a rupee refund to the wallet at
+			// the buyer's request says so (owner, 7 Dec 2026).
+			{
+				...(setOff ? { setOffINR: setOff.setOffINR } : {}),
+				...(route?.how === 'wallet' && route.buyerAsked ? { toWalletAtRequest: true } : {}),
+			},
 		);
 		const order = await this.order(orderId);
 		const made: RefundVoucher[] = [];
@@ -196,7 +224,7 @@ export class RefundVouchersService {
 				await this.refund(
 					order,
 					payment,
-					this.howFor(payment, write.refund),
+					this.howFor(payment, asked as Refunding),
 					'order_cancelled',
 					actor,
 					now,
@@ -241,6 +269,7 @@ export class RefundVouchersService {
 	): Promise<WaitingPiecesCancelResult> {
 		// W24 sets off the whole order's money on Cancel and refund only; pieces cancelled after a parcel left go back.
 		if (write.refund.how === 'set_off') throw new BadRequestException(accountsRefusal('set_off_not_for_pieces'));
+		const asked = refundingOf(write.refund, actor, now);
 		const before = await this.order(orderId);
 		// Which issued invoice holds each line (a line is invoiced once, with its first parcel).
 		const invoiceOf = new Map(
@@ -252,7 +281,7 @@ export class RefundVouchersService {
 		const paid = refundablePayments(await this.payments.listByOrder(orderId)).filter(
 			(p) => refundLeft(p, made).inrPaise > 0,
 		);
-		await this.refuseFor(paid, write.refund, before);
+		await this.refuseFor(paid, asked, before);
 		// Money to give back needs a location to keep its voucher at: refused before any piece is cancelled.
 		if (paid.length) await this.locationOf(before);
 		const saved = await this.adminOrders.cancelWaiting(orderId, write, actor, now);
@@ -301,7 +330,7 @@ export class RefundVouchersService {
 				await this.refund(
 					saved,
 					payment,
-					this.howFor(payment, write.refund),
+					this.howFor(payment, asked),
 					'line_cancelled',
 					actor,
 					now,
@@ -324,8 +353,8 @@ export class RefundVouchersService {
 		orderId: string,
 		paid: OrderPayment[],
 		earlier: RefundVoucher[],
-		rest: Exclude<Refunding, { how: 'set_off' }> | null,
-	): Promise<{ owedINR: number; setOffINR: number; rest: Exclude<Refunding, { how: 'set_off' }> | null }> {
+		rest: Refunding | null,
+	): Promise<{ owedINR: number; setOffINR: number; rest: Refunding | null }> {
 		if (!this.setOff) throw new ConflictException(accountsRefusal('set_off_unavailable'));
 		const view = await this.setOff.view(orderId);
 		if (view.blocked) throw new ConflictException(accountsRefusal('set_off_paypal_off'));
@@ -345,7 +374,7 @@ export class RefundVouchersService {
 		order: Order,
 		paid: OrderPayment[],
 		earlier: RefundVoucher[],
-		plan: { owedINR: number; setOffINR: number; rest: Exclude<Refunding, { how: 'set_off' }> | null },
+		plan: { owedINR: number; setOffINR: number; rest: Refunding | null },
 		write: CancelAndRefundWrite,
 		actor: Actor,
 		now: Date,
@@ -506,7 +535,7 @@ export class RefundVouchersService {
 		const answer = { outcome: refund.outcome === 'unknown' ? null : refund.outcome, refusal: null };
 		// Sold out first, or paid after the shop cancelled it: our side, so PayPal money goes to the wallet in full,
 		// its mark-up too (owner, 30 Nov; CA A2.10).
-		const how: Refunding = refundsToWallet(payment) ? { how: 'wallet' } : { how: 'gateway' };
+		const how: Refunding = refundsToWallet(payment) ? { how: 'wallet', buyerAsked: null } : { how: 'gateway' };
 		const run = (context: TransactionContext) =>
 			this.issue(
 				{
@@ -570,6 +599,7 @@ export class RefundVouchersService {
 			status: how.how === 'set_off' ? 'kept' : refundStatusOf(answer.outcome),
 			refusal: answer.refusal,
 			ledgerId: how.how === 'bank_transfer' ? how.ledgerId : null,
+			buyerAsked: how.how === 'wallet' ? how.buyerAsked : null,
 			locationId,
 			createdAt: at,
 			createdBy: actor.id,
@@ -582,6 +612,12 @@ export class RefundVouchersService {
 			order: order.orderNumber,
 			reason,
 		});
+		// Owner, 7 Dec 2026: the buyer's request for the wallet is kept in the voucher's log, for an audit.
+		if (done.buyerAsked)
+			await this.log.append(actor.id, 'refundVoucher.buyer_asked', 'refundVoucher', id, [], {
+				how: done.buyerAsked.how,
+				words: done.buyerAsked.words,
+			});
 		await this.log.append(null, 'refundVoucher.outcome', 'refundVoucher', id, [], {
 			status: done.status,
 			how: done.how,

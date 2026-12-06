@@ -672,7 +672,7 @@ export class AdminOrdersService implements OnModuleInit {
 		input: StatusChangeWrite,
 		actor: Actor,
 		now = new Date(),
-		noticeFacts: Pick<OrderNoticeFacts, 'setOffINR'> = {},
+		noticeFacts: Pick<OrderNoticeFacts, 'setOffINR' | 'toWalletAtRequest'> = {},
 	): Promise<AdminOrderDetail> {
 		const order = await this.get(id);
 		const settings = await this.settings.get();

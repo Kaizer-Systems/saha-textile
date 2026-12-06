@@ -2,6 +2,7 @@ import type { RefundVoucher, RefundVoucherReason } from '@saha-textile/contracts
 import { rupeesInWords } from '@saha-textile/core-domain';
 
 import { longDate } from '../purchasing/purchase-order-document';
+import { WALLET_AT_REQUEST_WORDS } from './credit-note-print';
 import type { DocumentData } from './document-data';
 import { money } from './record-prints';
 
@@ -12,6 +13,16 @@ export const REFUND_REASON_WORDS: Record<RefundVoucherReason, string> = {
 	sold_out_before_payment: 'Sold out before payment',
 	paid_after_cancel: 'Paid after the order was cancelled',
 };
+
+/**
+ * How the money went back, as the voucher prints it. A rupee payment put in the shop wallet because the buyer asked
+ * prints the owner's words (7 Dec 2026); PayPal money goes to the wallet without asking.
+ */
+export function refundMethodWords(voucher: Pick<RefundVoucher, 'how' | 'buyerAsked'>): string {
+	if (voucher.how === 'wallet') return voucher.buyerAsked ? WALLET_AT_REQUEST_WORDS : 'To your shop wallet';
+	if (voucher.how === 'set_off') return 'Set off against your unpaid invoices';
+	return voucher.how === 'gateway' ? 'Gateway refund' : 'Bank transfer';
+}
 
 /** C2 print (Rule 51): the receipt it gives back, how and to whom; an advance for goods carries no GST. */
 export function refundVoucherData(voucher: RefundVoucher, seller: { name: string; lines: string[] }): DocumentData {
@@ -27,7 +38,7 @@ export function refundVoucherData(voucher: RefundVoucher, seller: { name: string
 			receiptNo: voucher.receiptNumber ?? '—',
 			amount: money(voucher.amountINR),
 			taxReversed: 'None: an advance for goods carries no GST',
-			method: voucher.how === 'gateway' ? 'Gateway refund' : 'Bank transfer',
+			method: refundMethodWords(voucher),
 			reference: voucher.reference,
 			reason: REFUND_REASON_WORDS[voucher.reason],
 			amountInWords: rupeesInWords(voucher.amountINR),

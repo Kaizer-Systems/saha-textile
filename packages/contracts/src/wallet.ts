@@ -25,6 +25,25 @@ export const WalletEntryKind = z.enum([
 ]);
 export type WalletEntryKind = z.infer<typeof WalletEntryKind>;
 
+/**
+ * Owner, 7 Dec 2026 (brief "Locations, refunds and money from abroad" §4, decision 6): a rupee payment goes back the way
+ * it came unless the buyer asks for their shop wallet. The shop has no Cancel or Return button, so the buyer asks by
+ * WhatsApp, email, phone or at a store, and staff record how and the buyer's own words; both stay with the refund.
+ */
+export const BuyerAskedHow = z.enum(['whatsapp', 'email', 'phone', 'in_store']);
+export type BuyerAskedHow = z.infer<typeof BuyerAskedHow>;
+
+/** What staff type: how the buyer asked, and their words copied from the message or said on the call. */
+export const BuyerAskedWrite = z.object({
+	how: BuyerAskedHow,
+	words: z.string().trim().min(1).max(500),
+});
+export type BuyerAskedWrite = z.infer<typeof BuyerAskedWrite>;
+
+/** The request as kept with the refund: what staff typed, who recorded it and when. */
+export const BuyerAsked = BuyerAskedWrite.extend({ recordedBy: Id.nullable(), recordedAt: IsoDateTime });
+export type BuyerAsked = z.infer<typeof BuyerAsked>;
+
 /** The document behind an entry. */
 export const WalletDocumentType = z.enum(['refundVoucher', 'creditNote', 'payment', 'paypalRefund', 'paymentDispute']);
 export type WalletDocumentType = z.infer<typeof WalletDocumentType>;
@@ -75,8 +94,14 @@ export type WalletListQuery = z.infer<typeof WalletListQuery>;
 export const WalletEntryReason = z.enum(['cancelled', 'pieces_cancelled', 'returned', 'parcel_lost']);
 export type WalletEntryReason = z.infer<typeof WalletEntryReason>;
 
-/** An entry as a wallet view lists it: with the refund's reason, read from the voucher or credit note behind it. */
-export const WalletViewEntry = WalletEntry.extend({ reason: WalletEntryReason.nullable().default(null) });
+/**
+ * An entry as a wallet view lists it: with the refund's reason, read from the voucher or credit note behind it, and
+ * whether a rupee refund came in at the buyer's own request (owner, 7 Dec 2026), which the shop says in words.
+ */
+export const WalletViewEntry = WalletEntry.extend({
+	reason: WalletEntryReason.nullable().default(null),
+	atRequest: z.boolean().default(false),
+});
 export type WalletViewEntry = z.infer<typeof WalletViewEntry>;
 
 /** Wallet brief W23: money an open PayPal dispute holds, by order, and since when. */

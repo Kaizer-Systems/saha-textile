@@ -143,7 +143,7 @@ export class WalletService {
 			since ? this.wallets.balanceBefore(customerId, since) : 0,
 		]);
 		const entries = await Promise.all(
-			page.items.map(async (entry) => ({ ...entry, reason: await this.reasonOf(entry) })),
+			page.items.map(async (entry) => ({ ...entry, ...(await this.factsOf(entry)) })),
 		);
 		return {
 			customerId,
@@ -158,17 +158,22 @@ export class WalletService {
 		};
 	}
 
-	/** W7: why a refund came in, from the voucher or credit note behind it; null for anything else. */
-	private async reasonOf(entry: WalletEntry): Promise<WalletEntryReason | null> {
-		if (entry.kind !== 'refund') return null;
+	/**
+	 * W7: why a refund came in, from the voucher or credit note behind it (null for anything else), and whether it came
+	 * at the buyer's own request (owner, 7 Dec 2026: the shop says "Refunded to your shop wallet at your request").
+	 */
+	private async factsOf(entry: WalletEntry): Promise<{ reason: WalletEntryReason | null; atRequest: boolean }> {
+		const none = { reason: null, atRequest: false };
+		if (entry.kind !== 'refund') return none;
 		if (entry.document.type === 'refundVoucher') {
 			const voucher = await this.vouchers?.get(entry.document.id);
-			return (voucher && VOUCHER_REASON[voucher.reason]) ?? null;
+			return voucher ? { reason: VOUCHER_REASON[voucher.reason] ?? null, atRequest: !!voucher.buyerAsked } : none;
 		}
-		if (entry.document.type !== 'creditNote') return null;
+		if (entry.document.type !== 'creditNote') return none;
 		const note = await this.creditNotes?.get(entry.document.id);
-		if (note?.kind === 'lost_in_transit') return 'parcel_lost';
-		return note?.kind === 'goods_returned' ? 'returned' : null;
+		const atRequest = !!note?.refund?.buyerAsked;
+		if (note?.kind === 'lost_in_transit') return { reason: 'parcel_lost', atRequest };
+		return { reason: note?.kind === 'goods_returned' ? 'returned' : null, atRequest };
 	}
 
 	/** W23: each open dispute holding money from this customer's wallet: one whose order put money in it. */

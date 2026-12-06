@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	buyerAskedRecord,
 	cancelCharge,
 	refundsToWallet,
+	rupeeShareToWallet,
+	WALLET_NEEDS_BUYER_REQUEST,
+	walletRefundAllowed,
 	walletKey,
 	walletOwner,
 	walletPayment,
@@ -29,6 +33,35 @@ describe('customer wallet rules', () => {
 		expect(refundsToWallet({ method: 'gateway', gateway: { id: 'ccavenue' } } as never)).toBe(false);
 		expect(refundsToWallet({ method: 'gateway', gateway: null })).toBe(false);
 		expect(refundsToWallet({ method: 'upi', gateway: null })).toBe(false);
+	});
+
+	it('sends a rupee payment to the wallet only on the buyer’s recorded request (owner, 7 Dec 2026)', () => {
+		const upi = { method: 'upi', gateway: null } as const;
+		const paypal = { method: 'gateway', gateway: { id: 'paypal' } } as never;
+		expect(rupeeShareToWallet({ words: 'Please keep it in my wallet' })).toBe(true);
+		expect(rupeeShareToWallet({ words: '   ' })).toBe(false);
+		expect(rupeeShareToWallet(null)).toBe(false);
+		expect(rupeeShareToWallet(undefined)).toBe(false);
+		expect(walletRefundAllowed(upi, null)).toBe(false);
+		expect(walletRefundAllowed(upi, { words: 'Keep it in my wallet' })).toBe(true);
+		// PayPal money goes to the wallet with or without asking (29 Nov).
+		expect(walletRefundAllowed(paypal, null)).toBe(true);
+		expect(WALLET_NEEDS_BUYER_REQUEST).toBe('refund_wallet_needs_buyer_request');
+	});
+
+	it('keeps the buyer’s request trimmed, with who recorded it and when', () => {
+		expect(
+			buyerAskedRecord(
+				{ how: 'whatsapp', words: '  Keep it, I will buy the blue one  ' },
+				'adm_1',
+				'2026-12-07T10:00:00.000Z',
+			),
+		).toEqual({
+			how: 'whatsapp',
+			words: 'Keep it, I will buy the blue one',
+			recordedBy: 'adm_1',
+			recordedAt: '2026-12-07T10:00:00.000Z',
+		});
 	});
 
 	it('takes the smaller of the balance and what is due, never below nothing', () => {

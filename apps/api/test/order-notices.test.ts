@@ -225,6 +225,10 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		expect(
 			svc.variables(paid, { channel: 'email', template: 'order_cancelled' }, { setOffINR: 23_050 }),
 		).toMatchObject({ has_refund: false, refund_line: '' });
+		// Owner, 7 Dec 2026: rupees put in the shop wallet because the buyer asked say so.
+		expect(
+			svc.variables(paid, { channel: 'email', template: 'order_cancelled' }, { toWalletAtRequest: true }),
+		).toMatchObject({ has_refund: true, refund_line: '₹23,050 refunded to your shop wallet at your request.' });
 		const soldOut = svc.variables(
 			placed,
 			{ channel: 'email', template: 'order_refunded_sold_out' },

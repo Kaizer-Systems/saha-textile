@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	type DrawnLayer,
 	TRANSFER_LEDGERS,
 	branchInvoice,
 	dispatchBlockers,
@@ -147,10 +148,15 @@ describe('the cost layers that travel (D15)', () => {
 				{ layerId: 'old', quantity: 1, unitCostINR: 300, receivedAt: '2026-10-01T00:00:00.000Z' },
 				{ layerId: 'new', quantity: 1, unitCostINR: 320, receivedAt: '2026-11-10T00:00:00.000Z' },
 			],
+			short: [{ layerId: 'new', quantity: 1, unitCostINR: 320, receivedAt: '2026-11-10T00:00:00.000Z' }],
 			shortValueINR: 320,
 		});
-		expect(splitArrived(drawn, 0)).toEqual({ arrived: [], shortValueINR: 940 });
-		expect(splitArrived(drawn, 3).shortValueINR).toBe(0);
+		expect(splitArrived(drawn, 0)).toMatchObject({ arrived: [], shortValueINR: 940 });
+		expect(splitArrived(drawn, 0).short.map((l) => [l.layerId, l.quantity])).toEqual([
+			['old', 1],
+			['new', 2],
+		]);
+		expect(splitArrived(drawn, 3)).toMatchObject({ short: [], shortValueINR: 0 });
 	});
 });
 
@@ -300,19 +306,40 @@ describe('two GSTINs in one State, other States, and goods lost (REQUEST-37)', (
 		expect(sum(back, 'debitPaise')).toBe(sum(back, 'creditPaise'));
 	});
 
+	const layer = (unitCostINR: number, over: Partial<DrawnLayer> = {}): DrawnLayer => ({
+		layerId: 'l',
+		quantity: 1,
+		unitCostINR,
+		receivedAt: '2026-10-01T00:00:00.000Z',
+		...over,
+	});
+
+	it('takes back the input tax of short pieces at the rate each came in at, not today’s (audit R-04)', () => {
+		// A ₹1,100 kurta bought in Aug 2025 carried 12%; today's band would say 5%. A kept rate wins over either.
+		const kurtas = [
+			layer(1_100, { receivedAt: '2025-08-01T06:30:00.000Z' }),
+			layer(1_100, { quantity: 2, receivedAt: '2025-10-01T06:30:00.000Z' }),
+			layer(1_000, { inputTaxRatePct: 12 }),
+			layer(1_000, { inputTaxRatePct: null }),
+		];
+		expect(
+			transitLossInputTax([{ sku: 'KURTA', hsn: '6211', shortQuantity: 5, shortValueINR: 5_300, short: kurtas }]),
+		).toEqual({ taxINR: 132 + 110 + 120 + 50, problems: [] });
+	});
+
 	it('takes back the input tax of pieces lost within one GSTIN, at each short line’s rate, naming a line it can’t price', () => {
 		expect(
 			transitLossInputTax([
-				{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200 },
-				{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000 },
-				{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0 },
-				{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0 },
+				{ sku: 'SAREE', hsn: '5007', shortQuantity: 1, shortValueINR: 4_200, short: [layer(4_200)] },
+				{ sku: 'KURTA', hsn: '6211', shortQuantity: 1, shortValueINR: 3_000, short: [layer(3_000)] },
+				{ sku: 'ALL-HERE', hsn: null, shortQuantity: 0, shortValueINR: 0, short: [] },
+				{ sku: 'FREE', hsn: '5007', shortQuantity: 2, shortValueINR: 0, short: [] },
 			]),
 		).toEqual({ taxINR: 750, problems: [] });
 		expect(
 			transitLossInputTax([
-				{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10 },
-				{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10 },
+				{ sku: 'NOHSN', hsn: null, shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
+				{ sku: 'TOY', hsn: '9503', shortQuantity: 1, shortValueINR: 10, short: [layer(10)] },
 			]),
 		).toEqual({
 			taxINR: 0,

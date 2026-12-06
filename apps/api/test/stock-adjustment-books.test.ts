@@ -40,13 +40,30 @@ describe('stock adjustments numbered and posted (D5)', () => {
 		});
 		expect(numbers.issue).toHaveBeenCalledWith('stockAdjustment', { tx: 1 }, at);
 		expect(books.stockAdjusted).toHaveBeenCalledWith(
-			expect.objectContaining({ id: 'adj_1', number: 'SA/26-27/0004', ratePercent: 5, at: at.toISOString() }),
+			expect.objectContaining({ id: 'adj_1', number: 'SA/26-27/0004', inputTaxINR: 31, at: at.toISOString() }),
 			{ tx: 1 },
 			'adm_owner',
 		);
 		await service.number({} as never);
 		await service.posted({ ...writeOff, hsnCode: null }, number, {} as never, null);
-		expect(books.stockAdjusted).toHaveBeenLastCalledWith(expect.objectContaining({ ratePercent: 0 }), {}, null);
+		expect(books.stockAdjusted).toHaveBeenLastCalledWith(expect.objectContaining({ inputTaxINR: 0 }), {}, null);
+	});
+
+	it('takes back the input tax of the drawn layers at the rate each came in at, not today’s (audit R-04)', async () => {
+		const { service, books } = setup();
+		// Two kurtas at ₹1,100: one kept its bill's 12%, one bought in Aug 2025 carries the old band's 12% too.
+		const kurtas: AdjustmentToPost = {
+			...writeOff,
+			hsnCode: '6211',
+			valueINR: 2_200,
+			layers: [
+				{ quantity: 1, unitCostINR: 1_100, source: 'PE/1', inputTaxRatePct: 12 },
+				{ quantity: 1, unitCostINR: 1_100, source: 'PE/2', receivedAt: '2025-08-01T06:30:00.000Z' },
+			],
+		};
+		await service.posted(kurtas, 'SA/26-27/0004', {} as never, null);
+		expect(books.stockAdjusted).toHaveBeenLastCalledWith(expect.objectContaining({ inputTaxINR: 264 }), {}, null);
+		expect(await service.preview(kurtas)).toMatchObject({ itcINR: 264 });
 	});
 
 	it('shows E1’s numbers and tax without taking them, and only the SA number before the books are set up', async () => {

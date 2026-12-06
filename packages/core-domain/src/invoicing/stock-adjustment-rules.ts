@@ -1,5 +1,9 @@
 import type { AdjustmentOutcome, InventoryReasonCode } from '@saha-textile/contracts';
 
+import { istDay } from '../purchasing/fiscal-year';
+
+import { gstRateFor } from './tax-invoice-rules';
+
 /**
  * Numbered stock adjustments (accounts brief D5, E1 and E3; decision D9). A removal written off takes its value out of
  * stock into stock loss and, for pieces lost, damaged, used as samples or found missing on a recount, takes back their
@@ -30,6 +34,35 @@ export function reversesInputTax(
 	return (
 		action === 'remove' && outcome !== 'keptDamaged' && !!reasonCode && ITC_REVERSAL_REASONS.includes(reasonCode)
 	);
+}
+
+/** Pieces drawn from a cost layer, as a loss takes back their input tax (audit R-04). */
+export interface LostPart {
+	quantity: number;
+	unitCostINR: number;
+	receivedAt?: string | null;
+	inputTaxRatePct?: number | null;
+}
+
+/**
+ * Audit R-04: the GST rate pieces came in at — the rate on their bill, kept on the cost layer; for a layer that didn't
+ * keep it (opening stock, older layers), the HSN's rate at their cost on the day they came in. Null when the HSN has none.
+ */
+export function rateCameInAt(hsn: string | null, part: LostPart): number | null {
+	if (part.inputTaxRatePct !== undefined && part.inputTaxRatePct !== null) return part.inputTaxRatePct;
+	return gstRateFor(hsn, part.unitCostINR, part.receivedAt ? istDay(part.receivedAt) : null);
+}
+
+/**
+ * Audit R-04 (s.17(5)(h)): the input tax to take back on pieces lost, each layer's pieces at the rate they came in at,
+ * in rupees; a part whose rate can't be found counts nothing (the caller names it where that matters).
+ */
+export function lostInputTaxINR(hsn: string | null, parts: readonly LostPart[]): number {
+	const taxPaise = parts.reduce((sum, part) => {
+		const rate = rateCameInAt(hsn, part) ?? 0;
+		return sum + Math.round((paise(part.quantity * part.unitCostINR) * rate) / 100);
+	}, 0);
+	return taxPaise / 100;
 }
 
 /** The input tax on pieces at their cost (E1's "₹31.00" on ₹620 at 5%), in rupees. */

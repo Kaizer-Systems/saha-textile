@@ -96,6 +96,9 @@ export class StockWriter {
 			quantity: part.quantity,
 			unitCostINR: part.unitCostINR,
 			source: sources.get(part.layerId) as string | null,
+			// Audit R-04: what a loss takes the input tax back at.
+			receivedAt: part.receivedAt,
+			inputTaxRatePct: part.inputTaxRatePct,
 		}));
 		return { ...draw, layers };
 	}

@@ -342,6 +342,8 @@ export interface StockLayerRow {
 	quantityReceived: number;
 	quantityRemaining: number;
 	unitCostINR: number;
+	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
+	inputTaxRatePct: number | null;
 }
 
 export interface StockLedgerRow {

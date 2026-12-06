@@ -738,7 +738,7 @@ export class TransfersService implements OnModuleInit {
 			if (transfer.status !== 'in_transit') throw conflict('transfer_not_in_transit');
 			const counted = new Map(write.lines.map((l) => [l.lineId, l]));
 			const lines: TransferLine[] = [];
-			const lost: { sku: string; hsn: string | null; shortQuantity: number; shortValueINR: number }[] = [];
+			const lost: Parameters<typeof transitLossInputTax>[0][number][] = [];
 			let arrivedPaise = 0;
 			let short = false;
 			for (const line of transfer.lines) {
@@ -753,6 +753,7 @@ export class TransfersService implements OnModuleInit {
 					hsn: line.hsn,
 					shortQuantity: line.quantity - count.arrived,
 					shortValueINR: split.shortValueINR,
+					short: split.short,
 				});
 				for (const part of split.arrived)
 					await this.layers.createLayer(
@@ -769,6 +770,7 @@ export class TransfersService implements OnModuleInit {
 							receivedAt: part.receivedAt,
 							createdAt: at,
 							locationId: transfer.toLocationId,
+							inputTaxRatePct: part.inputTaxRatePct ?? null,
 						},
 						context,
 					);

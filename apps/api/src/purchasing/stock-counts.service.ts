@@ -34,7 +34,7 @@ import {
 } from '../infra/tokens';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
-import { StockWriter } from './stock-writer';
+import { StockWriter, type StockChangeResult } from './stock-writer';
 
 /** How many times a counter's save is merged and retried when another phone saved first. */
 const COUNT_SAVE_ATTEMPTS = 6;
@@ -426,9 +426,11 @@ export class StockCountsService {
 			.inTransaction(async (context) => {
 				// The stock adjustment number is taken first, so the stock rows and the vouchers carry it.
 				const adjustmentNumber = books ? await books.number(context, new Date(now)) : null;
+				// Audit R-04: the layers each shortage drew, so its input tax goes back at the rates they came in at.
+				const drawn = new Map<string, StockChangeResult['layers']>();
 				for (const line of differing) {
 					const difference = line.difference;
-					await this.writer.apply(
+					const applied = await this.writer.apply(
 						{
 							variantId: line.variantId,
 							action: difference < 0 ? 'remove' : 'add',
@@ -447,6 +449,7 @@ export class StockCountsService {
 						},
 						context,
 					);
+					if (difference < 0) drawn.set(line.variantId, applied.layers);
 				}
 				// Each item that differed is its own voucher: its cost, and on a shortage the input tax taken back.
 				let posting: StockCount['posting'] = null;
@@ -464,6 +467,7 @@ export class StockCountsService {
 								outcome: line.difference < 0 ? 'writtenOff' : null,
 								hsnCode: facts.get(line.variantId)?.hsnCode ?? null,
 								valueINR: Math.abs(line.valueINR as number),
+								layers: drawn.get(line.variantId),
 							},
 							adjustmentNumber,
 							context,

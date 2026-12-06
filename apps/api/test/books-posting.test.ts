@@ -575,7 +575,7 @@ describe('stock adjustments in the books (D5)', () => {
 		outcome: 'writtenOff' as const,
 		reasonCode: 'damage' as const,
 		valueINR: 620,
-		ratePercent: 5,
+		inputTaxINR: 31,
 		at: '2026-11-22T06:00:00.000Z',
 	};
 

@@ -1406,6 +1406,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			quantityReceived: doc.quantityReceived,
 			quantityRemaining: doc.quantityRemaining,
 			unitCostINR: doc.unitCostINR,
+			inputTaxRatePct: doc.inputTaxRatePct ?? null,
 		}));
 	}
 

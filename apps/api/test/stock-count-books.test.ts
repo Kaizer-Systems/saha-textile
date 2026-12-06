@@ -81,7 +81,10 @@ function build(found: unknown, books: { journal?: (id: string) => string | null;
 		{ save: vi.fn() } as never,
 		{ next: async () => 3 } as never,
 		{
-			apply: vi.fn(async (change: { referenceNumber: string }) => void writes.push(change)),
+			apply: vi.fn(async (change: { referenceNumber: string; variantId: string }) => {
+				writes.push(change);
+				return { layers: [{ quantity: 2, unitCostINR: 400, source: `PE/${change.variantId}` }] };
+			}),
 			refreshShop: vi.fn(),
 		} as never,
 		support as never,
@@ -132,6 +135,11 @@ describe('a count’s posting in the books', () => {
 			journalNumbers: ['JV/1', 'JV/2'],
 			itcReversedINR: 40,
 		});
+		// Audit R-04: a shortage's voucher gets the layers it drew; a surplus none.
+		expect(posted.map(([a]) => (a as { layers?: unknown[] }).layers)).toEqual([
+			[{ quantity: 2, unitCostINR: 400, source: 'PE/v1' }],
+			undefined,
+		]);
 		expect(done.posting).toEqual(saved[0]!.posting);
 		const text = (support.record.mock.lastCall as unknown as [{ text: string }])[0].text;
 		expect(text).toContain(

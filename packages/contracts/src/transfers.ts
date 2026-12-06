@@ -27,6 +27,8 @@ export const TransferDrawnLayer = z.object({
 	quantity: z.number().int().positive(),
 	unitCostINR: z.number().nonnegative(),
 	receivedAt: IsoDateTime,
+	/** Audit R-04: the GST rate on the bill the pieces came in on, carried to the receiving location's layer. */
+	inputTaxRatePct: z.number().min(0).max(100).nullable().optional(),
 });
 export type TransferDrawnLayer = z.infer<typeof TransferDrawnLayer>;
 

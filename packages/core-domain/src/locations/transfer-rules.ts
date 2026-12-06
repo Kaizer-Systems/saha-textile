@@ -1,5 +1,6 @@
 import type { ChartTemplateLedger } from '@saha-textile/contracts';
 
+import { rateCameInAt } from '../invoicing/stock-adjustment-rules';
 import { gstRateFor } from '../invoicing/tax-invoice-rules';
 
 /**
@@ -51,6 +52,8 @@ export interface DrawnLayer {
 	quantity: number;
 	unitCostINR: number;
 	receivedAt: string;
+	/** Audit R-04: the GST rate on the bill the pieces came in on; absent on transfers shipped before it was kept. */
+	inputTaxRatePct?: number | null;
 }
 
 /** A line's value at cost from the layers it drew on. */
@@ -65,18 +68,20 @@ export function drawnValueINR(drawn: readonly DrawnLayer[]): number {
 export function splitArrived(
 	drawn: readonly DrawnLayer[],
 	arrived: number,
-): { arrived: DrawnLayer[]; shortValueINR: number } {
+): { arrived: DrawnLayer[]; short: DrawnLayer[]; shortValueINR: number } {
 	const ordered = [...drawn].sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
 	const kept: DrawnLayer[] = [];
+	const short: DrawnLayer[] = [];
 	let left = arrived;
 	let shortPaise = 0;
 	for (const layer of ordered) {
 		const take = Math.min(left, layer.quantity);
 		if (take > 0) kept.push({ ...layer, quantity: take });
+		if (layer.quantity > take) short.push({ ...layer, quantity: layer.quantity - take });
 		left -= take;
 		shortPaise += paise(layer.unitCostINR * (layer.quantity - take));
 	}
-	return { arrived: kept, shortValueINR: rupees(shortPaise) };
+	return { arrived: kept, short, shortValueINR: rupees(shortPaise) };
 }
 
 /** A line of the branch invoice to another GSTIN: at cost, IGST at the item's rate. */
@@ -241,7 +246,14 @@ export function transferReceivePosting(input: {
  * its tax can't be worked out.
  */
 export function transitLossInputTax(
-	lines: readonly { sku: string; hsn: string | null; shortQuantity: number; shortValueINR: number }[],
+	lines: readonly {
+		sku: string;
+		hsn: string | null;
+		shortQuantity: number;
+		shortValueINR: number;
+		/** The layers the short pieces came from (audit R-04); each is taxed at the rate it came in at. */
+		short: readonly DrawnLayer[];
+	}[],
 ): { taxINR: number; problems: BranchInvoiceProblem[] } {
 	const problems: BranchInvoiceProblem[] = [];
 	let tax = 0;
@@ -251,13 +263,15 @@ export function transitLossInputTax(
 			problems.push({ sku: line.sku, problem: 'hsn_missing' });
 			continue;
 		}
-		// The rate of a piece at what the short pieces cost (a garment's rate follows its price).
-		const rate = gstRateFor(line.hsn, line.shortValueINR / line.shortQuantity);
-		if (rate === null) {
+		const rates = line.short.map((part) => rateCameInAt(line.hsn, part));
+		if (rates.includes(null)) {
 			problems.push({ sku: line.sku, problem: 'hsn_rate_missing' });
 			continue;
 		}
-		tax += Math.round((paise(line.shortValueINR) * rate) / 100);
+		tax += line.short.reduce(
+			(sum, part, i) => sum + Math.round((paise(part.unitCostINR * part.quantity) * (rates[i] as number)) / 100),
+			0,
+		);
 	}
 	return { taxINR: rupees(tax), problems };
 }

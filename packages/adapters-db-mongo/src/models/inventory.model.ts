@@ -90,6 +90,8 @@ export interface InventoryCostLayerDoc {
 	quantityRemaining: number;
 	receivedAt: Date;
 	createdAt?: Date;
+	/** Audit R-04: the GST rate on the bill these pieces came in on; null when not kept. */
+	inputTaxRatePct?: number | null;
 }
 
 const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
@@ -105,6 +107,7 @@ const InventoryCostLayerSchema = new Schema<InventoryCostLayerDoc>(
 		quantityReceived: { type: Number, required: true },
 		quantityRemaining: { type: Number, required: true },
 		receivedAt: { type: Date, required: true },
+		inputTaxRatePct: { type: Number, default: null },
 	},
 	{ collection: 'inventoryCostLayers', timestamps: { createdAt: true, updatedAt: false } },
 );

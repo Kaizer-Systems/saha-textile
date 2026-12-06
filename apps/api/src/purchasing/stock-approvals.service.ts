@@ -119,6 +119,7 @@ export class StockApprovalsService {
 								outcome: request.outcome ?? (request.action === 'remove' ? 'writtenOff' : null),
 								hsnCode: fact.hsnCode,
 								valueINR: done.valueINR,
+								layers: done.layers,
 							},
 							number as string,
 							context,

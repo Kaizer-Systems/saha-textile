@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	ITC_REVERSAL_REASONS,
 	adjustmentInputTaxINR,
+	lostInputTaxINR,
+	rateCameInAt,
 	reversesInputTax,
 	stockAdjustmentPosting,
 } from '../src/invoicing/stock-adjustment-rules';
@@ -36,5 +38,35 @@ describe('stock adjustments in the books', () => {
 			{ role: 'stock_loss', creditPaise: 31_000 },
 		]);
 		expect(stockAdjustmentPosting('remove', 0)).toEqual([]);
+	});
+});
+
+describe('the input tax a loss takes back, at the rate the pieces came in at (audit R-04)', () => {
+	it('uses the rate kept on the layer, else the HSN’s rate at the cost on the day the pieces came in', () => {
+		expect(rateCameInAt('6211', { quantity: 1, unitCostINR: 1_100, inputTaxRatePct: 12 })).toBe(12);
+		expect(rateCameInAt('6211', { quantity: 1, unitCostINR: 1_100, inputTaxRatePct: 0 })).toBe(0);
+		// ₹1,100 at 12:30 am on 22 Sep 2025 (IST) is in the new band, 5%; on 21 Sep the old one, 12%.
+		expect(rateCameInAt('6211', { quantity: 1, unitCostINR: 1_100, receivedAt: '2025-09-21T19:00:00.000Z' })).toBe(
+			5,
+		);
+		expect(rateCameInAt('6211', { quantity: 1, unitCostINR: 1_100, receivedAt: '2025-09-21T06:00:00.000Z' })).toBe(
+			12,
+		);
+		// No day and no kept rate: today's band.
+		expect(rateCameInAt('6211', { quantity: 1, unitCostINR: 2_600, inputTaxRatePct: null, receivedAt: null })).toBe(
+			18,
+		);
+		expect(rateCameInAt('9503', { quantity: 1, unitCostINR: 10 })).toBeNull();
+	});
+
+	it('adds each layer’s tax at its own rate, counting nothing where no rate is found', () => {
+		expect(
+			lostInputTaxINR('6211', [
+				{ quantity: 2, unitCostINR: 1_100, inputTaxRatePct: 12 },
+				{ quantity: 1, unitCostINR: 1_100, receivedAt: '2025-10-01T06:30:00.000Z' },
+			]),
+		).toBe(264 + 55);
+		expect(lostInputTaxINR('9503', [{ quantity: 3, unitCostINR: 10 }])).toBe(0);
+		expect(lostInputTaxINR('6211', [])).toBe(0);
 	});
 });

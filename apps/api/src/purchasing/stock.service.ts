@@ -305,6 +305,7 @@ export class StockService {
 								outcome: this.outcomeOf(write),
 								hsnCode: fact.hsnCode,
 								valueINR: draw?.valueINR ?? 0,
+								layers: draw?.layers,
 							})
 							// The tax on the cost shows only to those who may see cost.
 							.then((posting) => (canSeeCost(principal) ? posting : { ...posting, itcINR: null }))
@@ -451,6 +452,7 @@ export class StockService {
 									outcome: this.outcomeOf(write),
 									hsnCode: fact.hsnCode,
 									valueINR: done.valueINR,
+									layers: done.layers,
 								},
 								number as string,
 								context,

@@ -78,6 +78,17 @@ export interface CostLayerFact {
 	quantityRemaining: number;
 	/** Per stock unit (per piece, or per tenth of a metre). */
 	unitCostINR: number;
+	/** Audit R-04: the GST rate on the bill these pieces came in on; absent or null when not known. */
+	inputTaxRatePct?: number | null;
+}
+
+/** One layer's part of a draw: how many, at what cost, since when and the rate they came in at (R-04). */
+export interface DrawnPart {
+	layerId: string;
+	quantity: number;
+	unitCostINR: number;
+	receivedAt: string;
+	inputTaxRatePct: number | null;
 }
 
 /**
@@ -91,18 +102,24 @@ export function fifoDraw(
 ): {
 	valueINR: number;
 	uncosted: number;
-	parts: Array<{ layerId: string; quantity: number; unitCostINR: number }>;
+	parts: DrawnPart[];
 	breakdown: string;
 } {
 	const ordered = [...layers]
 		.filter((layer) => layer.quantityRemaining > 0)
 		.sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
 	let left = quantity;
-	const parts: Array<{ layerId: string; quantity: number; unitCostINR: number }> = [];
+	const parts: DrawnPart[] = [];
 	for (const layer of ordered) {
 		if (left <= 0) break;
 		const take = Math.min(left, layer.quantityRemaining);
-		parts.push({ layerId: layer.id, quantity: take, unitCostINR: layer.unitCostINR });
+		parts.push({
+			layerId: layer.id,
+			quantity: take,
+			unitCostINR: layer.unitCostINR,
+			receivedAt: layer.receivedAt,
+			inputTaxRatePct: layer.inputTaxRatePct ?? null,
+		});
 		left -= take;
 	}
 	const valuePaise = parts.reduce((sum, part) => sum + Math.round(part.quantity * part.unitCostINR * 100), 0);

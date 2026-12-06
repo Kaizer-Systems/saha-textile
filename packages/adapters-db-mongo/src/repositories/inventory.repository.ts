@@ -201,6 +201,7 @@ const toCostLayer = (doc: InventoryCostLayerDoc): InventoryCostLayer => ({
 	receivedAt: iso(doc.receivedAt),
 	createdAt: doc.createdAt ? iso(doc.createdAt) : undefined,
 	locationId: doc.locationId ?? null,
+	inputTaxRatePct: doc.inputTaxRatePct ?? null,
 });
 
 export class MongoInventoryCostLayerRepository implements InventoryCostLayerRepository {

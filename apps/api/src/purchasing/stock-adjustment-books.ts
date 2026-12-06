@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
+	AdjustmentLayer,
 	AdjustmentOutcome,
 	AdjustmentPreview,
 	AdjustmentRequest,
@@ -8,6 +9,7 @@ import type {
 import {
 	adjustmentInputTaxINR,
 	gstRateFor,
+	lostInputTaxINR,
 	reversesInputTax,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
@@ -24,6 +26,8 @@ export interface AdjustmentToPost {
 	outcome: AdjustmentOutcome | null;
 	hsnCode: string | null;
 	valueINR: number;
+	/** The cost layers a removal drew (audit R-04): their input tax goes back at the rate each came in at. */
+	layers?: readonly AdjustmentLayer[];
 }
 
 /**
@@ -38,9 +42,14 @@ export class StockAdjustmentBooks {
 		@Inject(BooksPostingService) private readonly books: BooksPostingService,
 	) {}
 
-	/** The item's GST rate at its cost per piece (the rate its purchase carried), or 0 when the HSN has none. */
-	private rate(adjustment: Pick<AdjustmentToPost, 'hsnCode' | 'valueINR' | 'quantity'>): number {
-		return gstRateFor(adjustment.hsnCode, adjustment.valueINR / adjustment.quantity) ?? 0;
+	/**
+	 * The input tax on the pieces at cost: each drawn layer at the rate it came in at (audit R-04); without the layers
+	 * (a count's line), the HSN's rate at the cost per piece today, or nothing when the HSN has none.
+	 */
+	private inputTaxINR(adjustment: AdjustmentToPost): number {
+		if (adjustment.layers?.length) return lostInputTaxINR(adjustment.hsnCode, adjustment.layers);
+		const rate = gstRateFor(adjustment.hsnCode, adjustment.valueINR / adjustment.quantity) ?? 0;
+		return adjustmentInputTaxINR(adjustment.valueINR, rate);
 	}
 
 	/** Inside the posting's transaction, before the stock moves: its SA number (the stock ledger row carries it). */
@@ -64,7 +73,7 @@ export class StockAdjustmentBooks {
 				outcome: adjustment.outcome,
 				reasonCode: adjustment.reasonCode,
 				valueINR: adjustment.valueINR,
-				ratePercent: this.rate(adjustment),
+				inputTaxINR: this.inputTaxINR(adjustment),
 				at: at.toISOString(),
 			},
 			context,
@@ -106,7 +115,7 @@ export class StockAdjustmentBooks {
 		const number = await this.numbers.preview('stockAdjustment', at);
 		if (!(await this.books.willPost())) return { number, itcINR: null, journalNumber: null };
 		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
-			? adjustmentInputTaxINR(adjustment.valueINR, this.rate(adjustment))
+			? this.inputTaxINR(adjustment)
 			: null;
 		return { number, itcINR, journalNumber: await this.numbers.preview('journal', at) };
 	}

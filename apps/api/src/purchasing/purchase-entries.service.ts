@@ -543,6 +543,8 @@ export class PurchaseEntriesService {
 								quantityReceived: units,
 								quantityRemaining: units,
 								receivedAt,
+								// Audit R-04: the rate the input tax was claimed at, so a loss takes back exactly that.
+								inputTaxRatePct: built.entry.itcClaimable ? line.gstRatePct : 0,
 							},
 							context,
 						);

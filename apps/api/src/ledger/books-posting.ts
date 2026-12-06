@@ -15,7 +15,6 @@ import { PaymentRoutingSettings } from '@saha-textile/contracts';
 import {
 	tdsDeductedPosting,
 	GATEWAY_CLEARING,
-	adjustmentInputTaxINR,
 	bankLanding,
 	billTotals,
 	defaultStockLocation,
@@ -182,7 +181,8 @@ export class BooksPostingService {
 			outcome: AdjustmentOutcome | null | undefined;
 			reasonCode: InventoryReasonCode | null;
 			valueINR: number;
-			ratePercent: number;
+			/** The input tax on the pieces, at the rates they came in at (audit R-04). */
+			inputTaxINR: number;
 			at: string;
 		},
 		context: TransactionContext,
@@ -190,7 +190,7 @@ export class BooksPostingService {
 	): Promise<{ journalNumber: string | null; itcINR: number | null }> {
 		if (!(await this.templates.booksSetUp())) return { journalNumber: null, itcINR: null };
 		const itcINR = reversesInputTax(adjustment.action, adjustment.outcome, adjustment.reasonCode)
-			? adjustmentInputTaxINR(adjustment.valueINR, adjustment.ratePercent)
+			? adjustment.inputTaxINR
 			: null;
 		const rows = [
 			...stockAdjustmentPosting(adjustment.action, adjustment.valueINR),

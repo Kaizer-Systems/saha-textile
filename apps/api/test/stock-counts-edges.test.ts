@@ -89,7 +89,9 @@ function build(parts: Parts = {}) {
 	};
 	const requests = { save: vi.fn(async () => undefined) };
 	const writer = {
-		apply: vi.fn(parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => undefined)),
+		apply: vi.fn(
+			parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => ({ layers: [] })),
+		),
 		refreshShop: vi.fn(async () => undefined),
 	};
 	const support = {

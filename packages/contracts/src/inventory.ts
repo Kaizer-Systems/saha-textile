@@ -150,6 +150,12 @@ export const InventoryCostLayer = z
 		createdAt: IsoDateTime.optional(),
 		/** The location the pieces sit at; the layer travels with them (D15). Absent or null before locations. */
 		locationId: Id.nullable().optional(),
+		/**
+		 * Audit R-04: the GST rate on the bill these pieces came in on (the input tax claimed), kept through transfers, so
+		 * a loss takes back what was claimed. Absent or null (opening stock, older layers): the HSN's rate at the cost on
+		 * the day they came in.
+		 */
+		inputTaxRatePct: z.number().min(0).max(100).nullable().optional(),
 	})
 	.superRefine((layer, ctx) => {
 		if (layer.quantityRemaining > layer.quantityReceived) {
@@ -373,6 +379,9 @@ export const AdjustmentLayer = z.object({
 	unitCostINR: z.number(),
 	/** The document that brought the layer in (OS/…, a purchase entry), or this adjustment's own number. */
 	source: z.string().nullable(),
+	/** Audit R-04: when the drawn pieces came in and the GST rate on their bill, for the input tax a loss takes back. */
+	receivedAt: IsoDateTime.optional(),
+	inputTaxRatePct: z.number().min(0).max(100).nullable().optional(),
 });
 export type AdjustmentLayer = z.infer<typeof AdjustmentLayer>;
 

@@ -3257,3 +3257,28 @@ Answered in the Servers Anywhere brief (question Q6), choice **A**: "the portal 
 - **Bypass tests in every portal release** (`pnpm portal:gate`): eleven probes refused without access, a made-up token refused, the link-check token reading every probe with `noindex`, that token opening no other host, and the server's address refusing ports 22, 80, 443, 4400 and 8081.
 - **Where it runs:** on a server or on the Mac, the owner's choice at any time (owner, 6 Dec: "I may choose to deploy it or run it locally on my Mac. Both options should be there for me").
 - **Status:** built 6 Dec 2026 (`docker/developer-portal`, `scripts/portal`); not deployed. It goes live after the owner's Zero Trust steps and a passing gate.
+
+## Owner decision (2026-12-07) — Release Console: six picture briefs approved, the server image is Ubuntu 26.04 LTS
+
+The owner approved every remaining Release Console picture brief with its recommended choices, and asked for the host
+findings of the Ubuntu research to be done.
+
+- **DigitalOcean plan picker, laptop and phone:** "Approved both briefs DO plans laptop and DO Plans Phone with the four
+  recommended choices". D1: plans above the account's limit are shown dimmed, with vCPU, memory and "Increase your
+  limit ↗". D2: one page in DigitalOcean's order, with the Summary always in view, replaces the seven steps. D3: the five
+  old Premium Intel sizes stay hidden, as on DigitalOcean's page. D4: Storage-Optimized says plainly that none can be made
+  with this account in Singapore or Bangalore. Condition: "dynamically retrieved DO data received via token". Every
+  plan, price, tab and region comes from the DigitalOcean API when the page opens; nothing is stored or hard-coded.
+- **Layouts and Move…, Move the console, Passkeys and push, Tablet and the installed app:** all approved. Move the
+  console: M1 A (the copy travels through the device you use), M2 A (frames kept by the agents fill the charts and
+  raise no alert). Tablet: T-a A (the phone app's tab bar under the list), T-b A (the install card on the Home pages
+  only, no close button), T-c A (the app icon shows the bell's count). Layouts: the eleven places where the built code
+  differs from brief part A stand as built.
+- **Server image:** Ubuntu 26.04 LTS for staging, production and the console's own server, after the eleven first-boot
+  tests on the first droplet (research of 6 Dec). The owner, on its two smaller findings: "do them and use newer tested
+  versions wherever applicable including docker's newer source-file format install steps." Docker's apt source moves to
+  the deb822 `docker.sources` file. MongoDB's Transparent Huge Pages settings are applied at boot on servers that run
+  MongoDB.
+- **Region and size (decided 6 Dec):** servers in Bangalore (BLR1), Spaces stays in Singapore (SGP1); the console's own
+  server starts on the $6 droplet. DigitalOcean's v5 plans are a later open chunk.
+- **Order:** everything up to deploying the console to its droplet is built first; the droplet and that deploy follow.

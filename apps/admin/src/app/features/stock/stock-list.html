@@ -68,11 +68,13 @@
 		button
 		class="d-flex gap-2"
 	>
+		@if (!viewOnly()) {
 		<app-export-menu
 			*hasPermission="'stock_report.export'"
 			id="stock_list_export"
 			[source]="exportListSource"
 		/>
+		}
 		<button
 			*hasPermission="'stock_count.create'"
 			type="button"
@@ -83,6 +85,15 @@
 			{{ 'start_a_stock_count' | transloco }}
 		</button>
 	</div>
+	@if (viewOnly()) {
+	<div
+		class="alert alert-info d-flex align-items-start gap-2"
+		id="stock_view_only"
+	>
+		<i class="ri-information-line"></i>
+		<div [innerHTML]="viewOnlyNote()"></div>
+	</div>
+	}
 	<app-table
 		[tableConfig]="tableConfig()"
 		[searchPlaceholder]="'stock_search_placeholder'"
@@ -94,6 +105,18 @@
 			tableFilters
 			class="d-flex flex-wrap gap-2"
 		>
+			<select
+				class="form-select w-auto"
+				id="stock_location"
+				[attr.aria-label]="'location' | transloco"
+				[ngModel]="locationId()"
+				(ngModelChange)="setLocation($event)"
+			>
+				<option value="">{{ 'location_all' | transloco }}</option>
+				@for (place of places.list(); track place.id) {
+				<option [value]="place.id">{{ place.name }}</option>
+				}
+			</select>
 			@for (item of filters; track item.key) {
 			<button
 				type="button"

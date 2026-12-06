@@ -73,7 +73,7 @@
 				(ngModelChange)="to.set($event)"
 			>
 				<option value="">—</option>
-				@for (place of mode() === 'send' ? targets() : v.locations; track place.id) {
+				@for (place of mode() === 'send' ? targets() : homes(); track place.id) {
 				<option [value]="place.id">{{ place.name }}</option>
 				}
 			</select>

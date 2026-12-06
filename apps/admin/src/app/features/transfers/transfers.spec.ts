@@ -255,7 +255,8 @@ describe('stock by location (N1) and a request (N2)', () => {
 		const modal = TestBed.inject(NgbActiveModal) as unknown as { close: ReturnType<typeof vi.fn> };
 		expect(page.sources()).toEqual([]);
 		expect(page.text(3)).toBe('3');
-		page.start({ view: stock as never, item: stock.items[1] as never });
+		// The reader works at Gariahat and asks Barasat.
+		page.start({ view: { ...stock, reach: ['loc_gar'] } as never, item: stock.items[1] as never });
 		fixture.detectChanges();
 		expect([page.variantId(), page.to(), page.from(), page.quantity()]).toEqual([
 			'v_mul',
@@ -263,6 +264,9 @@ describe('stock by location (N1) and a request (N2)', () => {
 			'loc_bar',
 			10,
 		]);
+		// "For" lists only the reader's own locations (brief "Locations, refunds and money from abroad" §3).
+		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLSelectElement;
+		expect([...forOptions.options].map((option) => option.value)).toEqual(['', 'loc_gar']);
 		expect(page.sources()).toEqual([{ id: 'loc_bar', name: 'Barasat', free: 400 }]);
 		expect(page.text(15)).toBe('1.5 m');
 		page.variantId.set('v_kan');
@@ -304,6 +308,7 @@ describe('stock by location (N1) and a request (N2)', () => {
 			view: {
 				...stock,
 				here: 'loc_gar',
+				reach: ['loc_gar'],
 				locations: [
 					{ id: 'loc_gar', name: 'G' },
 					{ id: 'loc_x', name: 'X' },
@@ -312,6 +317,10 @@ describe('stock by location (N1) and a request (N2)', () => {
 			item: null,
 		});
 		expect(lone.page.sources()).toEqual([{ id: 'loc_x', name: 'X', free: 0 }]);
+		// The header on a location the reader doesn't work at: "for" is their own first location.
+		const away = mount(RequestPopup, { request: refused });
+		away.page.start({ view: { ...stock, here: 'loc_bar', reach: ['loc_gar'] } as never, item: null });
+		expect(away.page.to()).toBe('loc_gar');
 	});
 });
 

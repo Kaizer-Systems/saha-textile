@@ -56,6 +56,7 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => {
 					version();
 					return h.data.get(keyOf(options().queryKey));
 				}),
+				isPending: () => false,
 			};
 		},
 	};
@@ -107,6 +108,7 @@ function stockRow(over: Partial<StockListRow> = {}): StockListRow {
 }
 
 const gateway = {
+	places: vi.fn(() => of([])),
 	list: vi.fn((_query: unknown) =>
 		of({ items: [stockRow(), stockRow({ variantId: 'v2', optionsLabel: null, soldBy: 'metre' })], total: 2 }),
 	),
@@ -145,7 +147,7 @@ const router = { navigate: vi.fn() };
 const queryClient = { invalidateQueries: vi.fn(async () => undefined) };
 const activeModal = { close: vi.fn() };
 let answer: unknown = true;
-const instance = { start: vi.fn(async () => undefined) };
+const instance = { start: vi.fn(async () => undefined), preset: { set: vi.fn() } };
 const modals = {
 	open: vi.fn(() => {
 		const result = answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -219,7 +221,10 @@ function make<T>(type: Type<T>, options: Options = {}) {
 			{ provide: StockGateway, useValue: gateway },
 			{
 				provide: LocationsGateway,
-				useValue: { list: () => of([{ id: 'loc_1', name: 'Barasat', active: true, warehouse: true }]) },
+				useValue: {
+					list: () => of([{ id: 'loc_1', name: 'Barasat', active: true, warehouse: true }]),
+					chip: () => of({ current: null, choices: [], elsewhere: [], maySwitch: true, maySeeAll: true }),
+				},
 			},
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
@@ -303,6 +308,7 @@ describe('All stock (i01)', () => {
 			total: 1,
 			tiles: { onHand: 5 },
 			counts: { low: 1, out: 0, held: 1, older180: 0 },
+			scope: { locationId: null, inReach: true, seesCost: true },
 		});
 		const { c, fixture } = make(StockList);
 		fixture.detectChanges();
@@ -325,6 +331,7 @@ describe('All stock (i01)', () => {
 	});
 
 	it('opens history, adjusts, receives, exports and starts a count', async () => {
+		put('stock/list', { items: [], total: 0, scope: { locationId: null, inReach: true, seesCost: true } });
 		const { c } = make(StockList);
 		const row = { id: 'v1', row: stockRow() } as never;
 		c.onAction({ actionToPerform: 'history' } as never);
@@ -345,6 +352,7 @@ describe('All stock (i01)', () => {
 		await c.exportList();
 		expect(h.csv.mock.calls[0]?.[1]).toContain('value_at_cost');
 		c.categoryId.set('c1');
+		put('stock/list', { items: [], total: 0, scope: { locationId: null, inReach: true, seesCost: false } });
 		const plain = make(StockList, { permissions: [] });
 		await plain.c.exportList();
 		await c.exportList();
@@ -966,5 +974,119 @@ describe('Reorder (po01)', () => {
 		c.set('v1', { ticked: false });
 		await c.makeOrders();
 		expect(gateway.reorderToOrders).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('Stock per location (brief "Locations, refunds and money from abroad" §2–3)', () => {
+	const place = (id: string, name: string, inReach = true) => ({
+		id,
+		name,
+		shortCode: id.slice(4).toUpperCase(),
+		inReach,
+		isDefault: false,
+	});
+	const PLACES = [
+		place('loc_bar', 'Barasat warehouse', false),
+		place('loc_mad', 'Madhyamgram store'),
+		place('loc_hp', 'Hindustan Park store'),
+	];
+	const at = (locationId: string | null, inReach = true, seesCost = true) => ({
+		items: [stockRow()],
+		total: 1,
+		scope: { locationId, inReach, seesCost },
+	});
+
+	it('starts where the header is, can be changed here, and reads that location', async () => {
+		put('stock/places', PLACES);
+		put('locations', { current: { id: 'loc_mad' } });
+		const { c } = make(StockList);
+		expect(c.locationId()).toBe('loc_mad');
+		expect(c.places.mine().map((p) => p.id)).toEqual(['loc_mad', 'loc_hp']);
+		expect(c.places.everywhere()).toBe(false);
+		const list = h.options.at(-1) as () => { queryFn: () => unknown; enabled?: boolean };
+		expect(list().enabled).toBe(true);
+		await list().queryFn();
+		expect(gateway.list).toHaveBeenLastCalledWith(expect.objectContaining({ locationId: 'loc_mad' }));
+		const tableData: Record<string, unknown> = { page: 4 };
+		Object.defineProperty(c, 'table', { value: () => ({ tableData }) });
+		c.setLocation('');
+		expect(tableData['page']).toBe(1);
+		await list().queryFn();
+		expect(gateway.list.mock.lastCall?.[0]).not.toHaveProperty('locationId');
+		// The header on an office (no stock there): All locations.
+		put('locations', { current: { id: 'loc_office' } });
+		expect(make(StockList).c.locationId()).toBe('');
+		expect(c.places.nameOf('loc_gone')).toBe('');
+	});
+
+	it('shows a location the reader doesn’t work at view only: a note, quantities, no cost, no changes', async () => {
+		put('stock/places', PLACES);
+		put('stock/list', at('loc_bar', false, false));
+		const { c } = make(StockList);
+		c.setLocation('loc_bar');
+		expect(c.viewOnly()).toBe(true);
+		expect(c.canSeeCost()).toBe(false);
+		expect(c.viewOnlyNote()).toBe('stock_view_only(Barasat warehouse|<b>tr_request_stock</b>)');
+		expect(c.tableConfig().rowActions.map((action) => action.actionToPerform)).toEqual(['history']);
+		expect(c.tableConfig().columns.some((column) => column.dataField === 'value')).toBe(false);
+		c.startCount();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/stock-counts'], { queryParams: { start: 1 } });
+	});
+
+	it('acts at the location chosen; on All locations the popup asks which of the reader’s first', async () => {
+		put('stock/places', PLACES);
+		put('stock/list', at('loc_mad'));
+		const { c } = make(StockList);
+		c.setLocation('loc_mad');
+		const row = { id: 'v1', row: stockRow() } as never;
+		await c.adjust(row);
+		expect(instance.start).toHaveBeenLastCalledWith(stockRow(), { locationId: 'loc_mad' });
+		c.onAction({ actionToPerform: 'receive', data: row } as never);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/purchase-entries', 'create'], {
+			queryParams: { variant: 'v1', location: 'loc_mad' },
+		});
+		c.startCount();
+		expect(router.navigate).toHaveBeenLastCalledWith(['/stock-counts'], {
+			queryParams: { start: 1, location: 'loc_mad' },
+		});
+		await c.exportList();
+		expect(gateway.list).toHaveBeenLastCalledWith(expect.objectContaining({ locationId: 'loc_mad', page: 1 }));
+		c.setLocation('');
+		await c.adjust(row);
+		expect(instance.start).toHaveBeenLastCalledWith(stockRow(), { ask: PLACES.slice(1) });
+	});
+
+	it('adjusts at a location: its holds, its figures, and asks first on All locations', async () => {
+		const at = make(AdjustPopup, { permissions: ['stock.adjust', 'stock.hold'] });
+		await at.c.start(stockRow(), { locationId: 'loc_mad' });
+		expect(gateway.holdsOf).toHaveBeenLastCalledWith('v1', 'loc_mad');
+		at.c.quantity.set('1');
+		at.c.note.set('Torn at the counter');
+		expect(at.c.body()).toMatchObject({ locationId: 'loc_mad' });
+
+		const asked = make(AdjustPopup, { permissions: ['stock.adjust', 'stock.hold'] });
+		await asked.c.start(stockRow({ onHand: 9 }), { ask: PLACES.slice(1) });
+		expect(asked.c.choices()).toHaveLength(2);
+		expect(asked.c.problem()).toBe('adjust_pick_location');
+		gateway.list.mockReturnValueOnce(of({ items: [stockRow({ onHand: 2, freeToSell: 2 })], total: 1 }) as never);
+		await asked.c.setWhere('loc_hp');
+		expect(gateway.list).toHaveBeenLastCalledWith({ locationId: 'loc_hp', q: 'ST-1', page: 1, pageSize: 100 });
+		expect([asked.c.where(), asked.c.row()?.onHand]).toEqual(['loc_hp', 2]);
+		expect(gateway.holdsOf).toHaveBeenLastCalledWith('v1', 'loc_hp');
+		// Nothing of it there, or the list can't be read: nought.
+		gateway.list.mockReturnValueOnce(of({ items: [], total: 0 }) as never);
+		await asked.c.setWhere('loc_mad');
+		expect(asked.c.row()).toMatchObject({ onHand: 0, held: 0, inOrders: 0, freeToSell: 0 });
+		gateway.list.mockReturnValueOnce(throwError(() => new Error('down')));
+		await asked.c.setWhere('loc_hp');
+		expect(asked.c.row()?.onHand).toBe(0);
+		// Back to no location: the company's figures, and it asks again.
+		await asked.c.setWhere(null);
+		expect([asked.c.where(), asked.c.row()?.onHand, asked.c.problem()]).toEqual([null, 9, 'adjust_pick_location']);
+
+		// With one location of their own, it is filled in.
+		const one = make(AdjustPopup, { permissions: ['stock.adjust'] });
+		await one.c.start(stockRow(), { ask: PLACES.slice(1, 2) });
+		expect(one.c.where()).toBe('loc_mad');
 	});
 });

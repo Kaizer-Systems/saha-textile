@@ -33,6 +33,7 @@ describe('the header location chip (accounts brief L2, L3)', () => {
 			current: { id: 'a', name: 'Barasat store', shortCode: 'BAR' },
 			allLocations: false,
 			choices: [{ id: 'a', name: 'Barasat store', shortCode: 'BAR' }],
+			elsewhere: [],
 			maySwitch: false,
 			maySeeAll: false,
 		});
@@ -46,10 +47,29 @@ describe('the header location chip (accounts brief L2, L3)', () => {
 			current: null,
 			allLocations: true,
 			choices: [{ id: 'a', name: 'Barasat store', shortCode: 'BAR' }],
+			elsewhere: [],
 			maySwitch: true,
 			maySeeAll: true,
 		});
 		expect(el.querySelector('#location_chip [ngbDropdownToggle], #location_chip button')).not.toBeNull();
 		expect(el.querySelector('.ri-lock-line')).toBeNull();
+	});
+	it('lists every other location greyed with a lock and a hover name, never to pick (§3, 7 Dec 2026)', async () => {
+		const el = await render({
+			current: { id: 'mad', name: 'Madhyamgram store', shortCode: 'MAD' },
+			allLocations: false,
+			choices: [{ id: 'mad', name: 'Madhyamgram store', shortCode: 'MAD' }],
+			elsewhere: [{ id: 'bar', name: 'Barasat warehouse', shortCode: 'BAR' }],
+			maySwitch: true,
+			maySeeAll: false,
+		});
+		const wrap = el.querySelector('#location_chip [title] ') as HTMLElement;
+		expect(wrap.title).toContain('location_no_access');
+		const greyed = wrap.querySelector('button') as HTMLButtonElement;
+		expect(greyed.disabled).toBe(true);
+		expect(greyed.classList).toContain('disabled');
+		expect(greyed.textContent).toContain('Barasat warehouse');
+		expect(greyed.querySelector('.ri-lock-line')).not.toBeNull();
+		expect(el.querySelectorAll('#location_chip hr')).toHaveLength(1);
 	});
 });

@@ -60,7 +60,11 @@ export class RequestPopup {
 			.filter((l) => l.id !== this.to())
 			.map((l) => ({ ...l, free: item.byLocation[l.id]?.free ?? 0 }));
 	});
-	/** Send stock: the sender's own locations, and every other place it can go to. */
+	/**
+	 * The reader's own locations: Send stock sends from one, and Request stock asks for one ("for": brief "Locations,
+	 * refunds and money from abroad" §3, approved 2026-12-07; the server refuses any other). Send stock goes to every
+	 * other place.
+	 */
 	readonly homes = computed(() => {
 		const view = this.view();
 		return view ? view.locations.filter((l) => view.reach.includes(l.id)) : [];
@@ -102,7 +106,8 @@ export class RequestPopup {
 			this.from.set(here && start.view.reach.includes(here) ? here : (start.view.reach[0] ?? ''));
 			this.to.set('');
 		} else {
-			this.to.set(start.view.here ?? '');
+			const here = start.view.here;
+			this.to.set(here && start.view.reach.includes(here) ? here : (start.view.reach[0] ?? ''));
 			const best = [...this.sources()].sort((a, b) => b.free - a.free)[0];
 			this.from.set(best?.id ?? '');
 		}

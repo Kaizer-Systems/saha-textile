@@ -61,6 +61,8 @@ export class CountList {
 			windowClass: 'theme-modal modal-lg',
 			ariaLabelledBy: 'count_start_title',
 		});
+		// From All Stock on one location: counted there (brief "Locations, refunds and money from abroad" §2).
+		(popup.componentInstance as CountStart).preset.set(this.route.snapshot.queryParamMap.get('location'));
 		const count = (await popup.result.catch(() => null)) as StockCount | null;
 		if (!count) return;
 		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });

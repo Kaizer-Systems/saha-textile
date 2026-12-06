@@ -1,7 +1,13 @@
 import { Component, inject } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { NgbDropdown, NgbDropdownItem, NgbDropdownMenu, NgbDropdownToggle } from '@ng-bootstrap/ng-bootstrap';
+import {
+	NgbDropdown,
+	NgbDropdownButtonItem,
+	NgbDropdownItem,
+	NgbDropdownMenu,
+	NgbDropdownToggle,
+} from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -10,11 +16,13 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 /**
  * The header's location chip (accounts brief L2, L3; owner-approved 2026-11-23). Owners and admins switch the
  * location or pick All locations, and every list follows (the API enforces it); staff see a fixed chip with a lock.
+ * Every other active location is listed too (brief "Locations, refunds and money from abroad" §3, approved
+ * 2026-12-07): greyed with a lock and never picked, its hover saying the reader has no access there.
  * Built from ngbDropdown, as the language switch is; no styles of its own.
  */
 @Component({
 	selector: 'app-location-chip',
-	imports: [TranslocoModule, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbDropdownItem],
+	imports: [TranslocoModule, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu, NgbDropdownItem, NgbDropdownButtonItem],
 	templateUrl: './location-chip.html',
 })
 export class LocationChipComponent {

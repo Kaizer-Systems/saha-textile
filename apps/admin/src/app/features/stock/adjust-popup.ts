@@ -21,6 +21,7 @@ import type {
 	InventoryReasonCode,
 	StockAdjustmentWrite,
 	StockListRow,
+	StockPlace,
 } from '@saha-textile/contracts';
 
 export type AdjustAction = StockAdjustmentWrite['action'];
@@ -83,6 +84,15 @@ export class AdjustPopup {
 	private readonly destroyRef = inject(DestroyRef);
 
 	readonly row = signal<StockListRow | null>(null);
+	/** The row as the screen handed it in (on All locations, the company's figures). */
+	private base: StockListRow | null = null;
+	/**
+	 * Where the change happens (brief "Locations, refunds and money from abroad" §2, 2026-12-07): the location chosen on
+	 * All Stock, or the one picked here; null leaves it to the server (the header's location, a hold's own location).
+	 */
+	readonly where = signal<string | null>(null);
+	/** §2: on All locations the popup asks first, among the reader's own locations. */
+	readonly choices = signal<StockPlace[]>([]);
 	readonly action = signal<AdjustAction>('remove');
 	readonly quantity = signal('');
 	readonly reason = signal<InventoryReasonCode | null>('damage');
@@ -128,14 +138,16 @@ export class AdjustPopup {
 	);
 	readonly needsApproval = computed(() => adjustmentNeedsApproval(this.effectiveAction(), this.canApprove()));
 	readonly problem = computed(() =>
-		adjustProblem({
-			action: this.action(),
-			units: this.units(),
-			reason: this.reason(),
-			holdReason: this.holdReason(),
-			holdId: this.holdId(),
-			note: this.note(),
-		}),
+		this.choices().length && !this.where()
+			? 'adjust_pick_location'
+			: adjustProblem({
+					action: this.action(),
+					units: this.units(),
+					reason: this.reason(),
+					holdReason: this.holdReason(),
+					holdId: this.holdId(),
+					note: this.note(),
+				}),
 	);
 
 	constructor() {
@@ -148,21 +160,63 @@ export class AdjustPopup {
 			.subscribe((preview) => this.preview.set(preview));
 	}
 
-	async start(row: StockListRow, preset: { action?: AdjustAction; holdId?: string } = {}): Promise<void> {
+	/**
+	 * Opens on one item. §2: `locationId` is where it happens (All Stock on one location, the row's figures are that
+	 * location's); `ask` lists the reader's locations to pick from first (All Stock on All locations; with one, it is
+	 * filled in).
+	 */
+	async start(
+		row: StockListRow,
+		preset: { action?: AdjustAction; holdId?: string; locationId?: string; ask?: readonly StockPlace[] } = {},
+	): Promise<void> {
 		this.row.set(row);
+		this.base = row;
+		this.where.set(preset.locationId ?? null);
+		this.choices.set([...(preset.ask ?? [])]);
 		const first = this.actions()[0];
 		this.setAction(preset.action ?? first ?? 'remove');
 		if (preset.holdId) this.holdId.set(preset.holdId);
-		try {
-			this.holds.set(await firstValueFrom(this.gateway.holdsOf(row.variantId)));
-		} catch {
-			this.holds.set([]);
-		}
+		const only = preset.ask?.length === 1 ? preset.ask[0] : undefined;
+		if (only) await this.located(only.id);
+		await this.loadHolds();
 		if (preset.holdId) {
 			const hold = this.holds().find((item) => item.id === preset.holdId);
 			if (hold)
 				this.quantity.set(row.soldBy === 'metre' ? (hold.quantity / 10).toFixed(1) : String(hold.quantity));
 		}
+		this.changed();
+	}
+
+	/** The holds on the item where the change happens (§2), or all of them when that is left to the server. */
+	private async loadHolds(): Promise<void> {
+		const row = this.row() as StockListRow;
+		try {
+			this.holds.set(await firstValueFrom(this.gateway.holdsOf(row.variantId, this.where())));
+		} catch {
+			this.holds.set([]);
+		}
+	}
+
+	/** §2: the item as the location picked holds it (nothing there reads as nought). */
+	private async located(id: string | null): Promise<void> {
+		const base = this.base as StockListRow;
+		this.where.set(id);
+		if (!id) {
+			this.row.set(base);
+			return;
+		}
+		const page = await firstValueFrom(
+			this.gateway.list({ locationId: id, q: base.sku, page: 1, pageSize: 100 }),
+		).catch(() => null);
+		const here = page?.items.find((item) => item.variantId === base.variantId);
+		this.row.set(here ?? { ...base, onHand: 0, held: 0, inOrders: 0, freeToSell: 0 });
+	}
+
+	/** §2: on All locations, the location picked first; its holds and figures follow. */
+	async setWhere(id: string | null): Promise<void> {
+		this.holdId.set(null);
+		await this.located(id);
+		await this.loadHolds();
 		this.changed();
 	}
 
@@ -191,8 +245,8 @@ export class AdjustPopup {
 			note: this.note().trim(),
 			photoAssetIds: this.photos().map((photo) => photo.assetId),
 			requestKey: this.key,
-			// Where it happens: the API takes the location picked in the header (§1, 7 Dec 2026).
-			locationId: null,
+			// Where it happens (§2): the location chosen; null, the API takes the header's (§1) or the hold's.
+			locationId: this.where(),
 		};
 	}
 

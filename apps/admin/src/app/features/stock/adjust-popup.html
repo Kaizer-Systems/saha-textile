@@ -21,6 +21,30 @@
 			stockQty: item.soldBy), free: (item.freeToSell | stockQty: item.soldBy) } }}
 		</span>
 	</div>
+	@if (choices().length) {
+	<div class="row align-items-center g-2 mb-4">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="adjust_where"
+		>
+			{{ 'location' | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<select
+				class="form-select"
+				id="adjust_where"
+				[ngModel]="where() ?? ''"
+				(ngModelChange)="setWhere($event || null)"
+			>
+				<option value="">—</option>
+				@for (place of choices(); track place.id) {
+				<option [value]="place.id">{{ place.name }}</option>
+				}
+			</select>
+		</div>
+	</div>
+	}
 	<div
 		class="btn-group mb-4 w-100"
 		role="group"

@@ -301,6 +301,8 @@
 							</div>
 							@if (toggle === 'store') {
 							<small class="help-text d-block mt-1">{{ 'location_store_help' | transloco }}</small>
+							} @if (toggle === 'shipsOnline') {
+							<small class="help-text d-block mt-1">{{ 'location_ships_online_help' | transloco }}</small>
 							} @if (toggle === 'showOnStoresPage') {
 							<small class="help-text d-block mt-1">{{ 'location_stores_page_help' | transloco }}</small>
 							}

@@ -36,7 +36,26 @@
 			{{ c.name }}
 			<small class="ms-2 opacity-75">{{ c.shortCode }}</small>
 		</button>
-		}
+		} @if (chip.elsewhere.length) {
+		<hr class="my-1" />
+		@for (c of chip.elsewhere; track c.id) {
+		<span
+			class="d-block"
+			[title]="'location_no_access' | transloco"
+		>
+			<button
+				type="button"
+				ngbDropdownItem
+				[disabled]="true"
+			>
+				{{ c.name }}
+				<i
+					class="ri-lock-line ms-1"
+					aria-hidden="true"
+				></i>
+			</button>
+		</span>
+		} }
 	</div>
 </div>
 } @else if (chip.current) {

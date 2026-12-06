@@ -35,6 +35,7 @@ import type {
 	StockHoldListQuery,
 	StockListQuery,
 	StockListResponse,
+	StockPlace,
 	StockVariantDetail,
 } from '@saha-textile/contracts';
 
@@ -72,6 +73,8 @@ export const STOCK_KEYS = {
 	settings: ['inventory-settings'] as const,
 	shopDetails: ['shop-details'] as const,
 	opening: ['opening-stock'] as const,
+	/** The stock screens' locations (brief "Locations, refunds and money from abroad" §2–3). */
+	places: ['stock', 'places'] as const,
 };
 
 /** The bell and the Stock menu badge (i05, i05b, po01, unpaid bills, held reminder). */
@@ -166,12 +169,20 @@ export class StockGateway {
 			params: queryParams({ page, pageSize }),
 		});
 	}
+	/** §2–3: every active location that holds stock, marked where the reader works (no Settings rights needed). */
+	places(): Observable<StockPlace[]> {
+		return this.http.get<StockPlace[]>(this.api('stock/places'));
+	}
+	/** Open holds on one item; at one location when named (§2). */
 	holdsOf(
 		variantId: string,
+		locationId: string | null = null,
 	): Observable<Array<{ id: string; quantity: number; reason: StockHold['reason']; note: string; since: string }>> {
 		return this.http.get<
 			Array<{ id: string; quantity: number; reason: StockHold['reason']; note: string; since: string }>
-		>(this.api(`stock/items/${this.id(variantId)}/holds`));
+		>(this.api(`stock/items/${this.id(variantId)}/holds`), {
+			params: queryParams({ locationId }),
+		});
 	}
 	held(
 		query: Partial<StockHoldListQuery>,

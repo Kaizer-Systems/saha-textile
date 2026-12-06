@@ -112,10 +112,11 @@
 				class="form-select"
 				id="count_where"
 				[ngModel]="locationId()"
-				(ngModelChange)="locationId.set($event)"
+				(ngModelChange)="setWhere($event)"
 			>
+				@if (places.everywhere()) {
 				<option value="">{{ 'count_every_location' | transloco }}</option>
-				@for (l of warehouses.data() ?? []; track l.id) {
+				} @for (l of warehouses(); track l.id) {
 				<option [value]="l.id">{{ l.name }}</option>
 				}
 			</select>

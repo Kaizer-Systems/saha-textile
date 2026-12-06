@@ -4,11 +4,9 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { catchError, firstValueFrom, of } from 'rxjs';
 
-import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -16,6 +14,8 @@ import { injectAdminUsersQuery } from '@data-access/queries/admin-users.queries'
 import { CategoryService } from '@data-access/services/category.service';
 import { categoryPaths } from '@features/purchasing/purchase-entry/draft-product-popup';
 import { LineSearch } from '@features/purchasing/shared/line-search';
+
+import { injectStockPlaces } from './stock-places';
 
 import type { AdminCategoryRow, PurchaseItemOption, StockCount, StockCountScope } from '@saha-textile/contracts';
 
@@ -47,15 +47,27 @@ export class CountStart {
 	readonly categoryIds = signal<string[]>([]);
 	readonly items = signal<PurchaseItemOption[]>([]);
 	readonly blind = signal(true);
-	/** SC1: where the count is taken ('' for every location). */
-	readonly locationId = signal('');
-	private readonly locationsGateway = inject(LocationsGateway);
-	readonly warehouses = injectQuery(() => ({
-		queryKey: LOCATION_KEYS.list,
-		queryFn: () => firstValueFrom(this.locationsGateway.list()),
-		select: (rows: { id: string; name: string; active: boolean; warehouse: boolean }[]) =>
-			rows.filter((l) => l.active && l.warehouse),
-	}));
+	/**
+	 * SC1: where the count is taken ('' for every location). A count corrects stock where it is taken, so it is taken at
+	 * one of the reader's own locations (brief "Locations, refunds and money from abroad" §2–3, approved 2026-12-07),
+	 * read without Settings rights (a Location manager has none); every location only for someone who works at each.
+	 */
+	readonly places = injectStockPlaces();
+	readonly warehouses = this.places.mine;
+	/** All Stock's location, when the count starts from there (§2). */
+	readonly preset = signal<string | null>(null);
+	private readonly picked = signal<string | null>(null);
+	readonly locationId = computed(() => this.picked() ?? this.defaultWhere());
+	/** All Stock's location, else every location for someone who works at each, else the header's or their first. */
+	private readonly defaultWhere = computed(() => {
+		const mine = this.places.mine();
+		const has = (id: string | null) => !!id && mine.some((place) => place.id === id);
+		const preset = this.preset();
+		if (has(preset)) return preset as string;
+		if (this.places.everywhere()) return '';
+		const start = this.places.start();
+		return has(start) ? start : (mine[0]?.id ?? '');
+	});
 	readonly counterIds = signal<string[]>([]);
 	readonly label = signal('');
 	readonly busy = signal(false);
@@ -101,6 +113,10 @@ export class CountStart {
 		variantIds: this.kind() === 'skus' ? this.items().map((item) => item.variantId) : [],
 	}));
 	readonly canStart = computed(() => !this.busy() && scopeReady(this.scope()));
+
+	setWhere(id: string): void {
+		this.picked.set(id);
+	}
 
 	chooseCategories(event: Select2UpdateEvent): void {
 		this.categoryIds.set(Array.isArray(event.value) ? event.value.map(String) : []);

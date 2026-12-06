@@ -16,7 +16,11 @@ import { CategoryService } from '@data-access/services/category.service';
 
 import { CountStart } from './count-start';
 
-/** Where a stock count is taken (brief 25 SC1): one warehouse, or every location. */
+/**
+ * Where a stock count is taken (brief 25 SC1): one warehouse, or every location. Since brief "Locations, refunds and
+ * money from abroad" §2–3 (7 Dec 2026): one of the reader's own locations, read without Settings rights; every
+ * location only for someone who works at each.
+ */
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
 	for (let i = 0; i < 6; i++) {
@@ -25,14 +29,16 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
-const LOCATIONS = [
-	{ id: 'loc_barasat', name: 'Barasat', active: true, warehouse: true },
-	{ id: 'loc_counter', name: 'Shop counter', active: true, warehouse: false },
-	{ id: 'loc_old', name: 'Old godown', active: false, warehouse: true },
-	{ id: 'loc_hq', name: 'Head office store', active: true, warehouse: true },
-];
+const place = (id: string, name: string, inReach = true) => ({
+	id,
+	name,
+	shortCode: id.slice(4, 7),
+	inReach,
+	isDefault: false,
+});
+const LOCATIONS = [place('loc_barasat', 'Barasat'), place('loc_hq', 'Head office store')];
 
-async function opened() {
+async function opened(places: unknown[] = LOCATIONS, current: string | null = null) {
 	TestBed.resetTestingModule();
 	const startCount = vi.fn(() => of({ id: 'cnt_9' }));
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
@@ -47,8 +53,11 @@ async function opened() {
 		],
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
-			{ provide: StockGateway, useValue: { startCount } },
-			{ provide: LocationsGateway, useValue: { list: vi.fn(() => of(LOCATIONS)) } },
+			{ provide: StockGateway, useValue: { startCount, places: vi.fn(() => of(places)) } },
+			{
+				provide: LocationsGateway,
+				useValue: { chip: vi.fn(() => of({ current: current ? { id: current } : null })) },
+			},
 			{ provide: AdminUsersGateway, useValue: { list: vi.fn(() => of({ items: [] })) } },
 			{ provide: CategoryService, useValue: { getCategoryRows: vi.fn(() => of([])) } },
 			{
@@ -74,7 +83,7 @@ const where = (fixture: { nativeElement: HTMLElement }) =>
 describe('where a stock count is taken (SC1)', () => {
 	it('offers every location, or one active warehouse, with a line saying what it means', async () => {
 		const { fixture, page } = await opened();
-		expect(page.warehouses.data()?.map((l) => l.id)).toEqual(['loc_barasat', 'loc_hq']);
+		expect(page.warehouses().map((l) => l.id)).toEqual(['loc_barasat', 'loc_hq']);
 		expect([...where(fixture).options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', 'count_every_location'],
 			['loc_barasat', 'Barasat'],
@@ -101,5 +110,25 @@ describe('where a stock count is taken (SC1)', () => {
 			label: '',
 		});
 		expect(modal.close).toHaveBeenLastCalledWith({ id: 'cnt_9' });
+	});
+
+	it('for someone who works at some locations: theirs only, the header’s first, else their first', async () => {
+		const fenced = [
+			place('loc_barasat', 'Barasat', false),
+			place('loc_hq', 'Head office store'),
+			place('loc_mad', 'Madhyamgram'),
+		];
+		const atHome = await opened(fenced, 'loc_mad');
+		expect([...where(atHome.fixture).options].map((o) => o.value)).toEqual(['loc_hq', 'loc_mad']);
+		expect(atHome.page.locationId()).toBe('loc_mad');
+		// The header on a location they don't work at: their first.
+		const elsewhere = await opened(fenced, 'loc_barasat');
+		expect(elsewhere.page.locationId()).toBe('loc_hq');
+		// From All Stock on one of theirs: counted there.
+		elsewhere.page.preset.set('loc_mad');
+		expect(elsewhere.page.locationId()).toBe('loc_mad');
+		// Nowhere to count.
+		const none = await opened([place('loc_barasat', 'Barasat', false)]);
+		expect(none.page.locationId()).toBe('');
 	});
 });

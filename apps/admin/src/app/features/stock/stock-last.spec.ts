@@ -137,7 +137,7 @@ const router = { navigate: vi.fn() };
 const queryClient = { invalidateQueries: vi.fn(async () => undefined) };
 const activeModal = { close: vi.fn() };
 let answer: unknown = true;
-const instance = { start: vi.fn(async () => undefined) };
+const instance = { start: vi.fn(async () => undefined), preset: { set: vi.fn() } };
 const modals = {
 	open: vi.fn(() => {
 		const result = answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);

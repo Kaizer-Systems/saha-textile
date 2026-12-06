@@ -43,7 +43,10 @@ const count = (locationId: string | null): StockCount =>
 		totals: { skus: 0, counted: 0, differences: 0 },
 	}) as unknown as StockCount;
 
-function mount(locationId: string | null, locations: unknown = [{ id: 'loc_b', name: 'Barasat', active: true }]) {
+function mount(
+	locationId: string | null,
+	locations: unknown = [{ id: 'loc_b', name: 'Barasat', shortCode: 'BAR', inReach: false, isDefault: true }],
+) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [
@@ -58,11 +61,15 @@ function mount(locationId: string | null, locations: unknown = [{ id: 'loc_b', n
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: 'cnt_1' }) } } },
-			{ provide: StockGateway, useValue: { count: vi.fn(() => of(count(locationId))) } },
+			// The stock screens' locations (brief "Locations, refunds and money from abroad" §2): no Settings rights needed.
 			{
-				provide: LocationsGateway,
-				useValue: { list: vi.fn(() => (locations === null ? NEVER : of(locations))) },
+				provide: StockGateway,
+				useValue: {
+					count: vi.fn(() => of(count(locationId))),
+					places: vi.fn(() => (locations === null ? NEVER : of(locations))),
+				},
 			},
+			{ provide: LocationsGateway, useValue: { chip: vi.fn(() => of({ current: null })) } },
 			{ provide: NgbModal, useValue: { open: vi.fn() } },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{

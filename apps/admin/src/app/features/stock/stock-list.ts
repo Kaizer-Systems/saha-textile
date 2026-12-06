@@ -20,7 +20,6 @@ import {
 } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
-import { AuthStore } from '@core/state/auth.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { CategoryService } from '@data-access/services/category.service';
@@ -33,6 +32,7 @@ import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export
 import { Table } from '@shared/ui/table/table';
 
 import { AdjustPopup } from './adjust-popup';
+import { injectStockPlaces } from './stock-places';
 
 import type { AdminCategoryRow, StockListQuery, StockListRow } from '@saha-textile/contracts';
 
@@ -84,7 +84,13 @@ export function toStockRow(
 	};
 }
 
-/** Stock › All stock (i01): on hand, held, in orders and free to sell for every item. */
+/**
+ * Stock › All stock (i01): on hand, held, in orders and free to sell for every item. A Location choice comes first in
+ * the filter row (brief "Locations, refunds and money from abroad" §2–3, approved 2026-12-07): All locations (the
+ * company's totals) or one location, starting where the header is and changed here without changing the header.
+ * Every figure, tile and filter is then that location's; row actions happen there (on All, they ask where first). A
+ * location the reader doesn't work at shows view only: its quantities, a note, no cost, no changes.
+ */
 @Component({
 	selector: 'app-stock-list',
 	templateUrl: './stock-list.html',
@@ -106,25 +112,43 @@ export class StockList {
 	private readonly modals = inject(NgbModal);
 	private readonly transloco = inject(TranslocoService);
 	private readonly queryClient = inject(QueryClient);
-	private readonly auth = inject(AuthStore);
 	private readonly categories = inject(CategoryService);
 
 	private readonly table = viewChild(Table);
-	readonly canSeeCost = computed(() => this.auth.permissions().includes('stock.cost'));
+	readonly places = injectStockPlaces();
+	/** The location chosen on this page; until then, the header's (§2). */
+	private readonly picked = signal<string | null>(null);
+	/** '' for All locations. */
+	readonly locationId = computed(() => this.picked() ?? this.places.start());
 	readonly filter = signal<StockFilter>('all');
 	readonly categoryId = signal('');
 	private readonly params = signal<Params>({});
 	readonly query = injectQuery(() => ({
-		queryKey: [...STOCK_KEYS.stock, 'list', this.filter(), this.categoryId(), this.params()],
+		queryKey: [...STOCK_KEYS.stock, 'list', this.locationId(), this.filter(), this.categoryId(), this.params()],
 		queryFn: () =>
 			firstValueFrom(
 				this.gateway.list({
+					...this.where(),
 					filter: this.filter(),
 					...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
 					...tablePage(this.params()),
 				}),
 			),
+		// It starts where the header is, so it waits to know that.
+		enabled: this.places.ready(),
 	}));
+	/** Whose figures these are (§2–3): the location, whether the reader works there, whether cost shows. */
+	readonly scope = computed(() => this.query.data()?.scope ?? { locationId: null, inReach: true, seesCost: false });
+	readonly canSeeCost = computed(() => this.scope().seesCost);
+	/** §3: a location outside the reader's reach: quantities only, no cost, no changes. */
+	readonly viewOnly = computed(() => !this.scope().inReach);
+	/** §3, as drawn: "View only. You don’t work at <place>: … use **Request stock**." */
+	readonly viewOnlyNote = computed(() =>
+		this.transloco.translate('stock_view_only', {
+			place: escapeHtml(this.places.nameOf(this.scope().locationId)),
+			action: `<b>${escapeHtml(this.transloco.translate('tr_request_stock'))}</b>`,
+		}),
+	);
 	private readonly categoryRows = toSignal(
 		this.categories.getCategoryRows().pipe(catchError(() => of([] as AdminCategoryRow[]))),
 		{
@@ -173,18 +197,23 @@ export class StockList {
 						icon: 'ri-history-line',
 						permission: 'stock.index',
 					},
-					{
-						label: 'adjust_stock',
-						actionToPerform: 'adjust',
-						icon: 'ri-equalizer-line',
-						permission: ['stock.adjust', 'stock.approve', 'stock.hold'],
-					},
-					{
-						label: 'receive_stock',
-						actionToPerform: 'receive',
-						icon: 'ri-inbox-archive-line',
-						permission: 'purchase.create',
-					},
+					// §3: no changes at a location the reader doesn't work at.
+					...(this.viewOnly()
+						? []
+						: [
+								{
+									label: 'adjust_stock',
+									actionToPerform: 'adjust',
+									icon: 'ri-equalizer-line',
+									permission: ['stock.adjust', 'stock.approve', 'stock.hold'],
+								},
+								{
+									label: 'receive_stock',
+									actionToPerform: 'receive',
+									icon: 'ri-inbox-archive-line',
+									permission: 'purchase.create',
+								},
+							]),
 				],
 				data: page ? page.items.map((row) => toStockRow(row, t)) : [],
 				total: page ? page.total : 0,
@@ -205,6 +234,19 @@ export class StockList {
 		this.categoryId.set(id);
 	}
 
+	/** §2: another location (or All, '') on this page only; the header stays where it is. */
+	setLocation(id: string): void {
+		const table = this.table();
+		if (table) table.tableData['page'] = 1;
+		this.picked.set(id);
+		this.params.update((params) => ({ ...params, page: 1 }));
+	}
+
+	/** The list's location, when one is chosen. */
+	private where(): { locationId?: string } {
+		return this.locationId() ? { locationId: this.locationId() } : {};
+	}
+
 	onTableChange(data?: Params): void {
 		this.params.set({ ...data });
 	}
@@ -219,16 +261,23 @@ export class StockList {
 		if (action.actionToPerform === 'history') this.open(row);
 		else if (action.actionToPerform === 'adjust') void this.adjust(row);
 		else if (action.actionToPerform === 'receive')
-			void this.router.navigate(['/purchase-entries', 'create'], { queryParams: { variant: row.id } });
+			// §2: received at the location chosen (the entry form asks on All locations).
+			void this.router.navigate(['/purchase-entries', 'create'], {
+				queryParams: { variant: row.id, ...(this.locationId() ? { location: this.locationId() } : {}) },
+			});
 	}
 
+	/** §2: adjust or hold at the location chosen; on All locations the popup asks which of the reader's first. */
 	async adjust(row: StockTableRow): Promise<void> {
 		const popup = this.modals.open(AdjustPopup, {
 			size: 'lg',
 			windowClass: 'theme-modal modal-lg',
 			ariaLabelledBy: 'adjust_popup_title',
 		});
-		await (popup.componentInstance as AdjustPopup).start(row.row);
+		await (popup.componentInstance as AdjustPopup).start(
+			row.row,
+			this.locationId() ? { locationId: this.locationId() } : { ask: this.places.mine() },
+		);
 		if (await popup.result.catch(() => null))
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
 	}
@@ -247,6 +296,7 @@ export class StockList {
 		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
 		const all = await firstValueFrom(
 			this.gateway.list({
+				...this.where(),
 				filter: this.filter(),
 				...(this.categoryId() ? { categoryId: this.categoryId() } : {}),
 				page: 1,
@@ -281,7 +331,9 @@ export class StockList {
 		);
 	}
 
+	/** §2: a count of the location chosen, when the reader works there. */
 	startCount(): void {
-		void this.router.navigate(['/stock-counts'], { queryParams: { start: 1 } });
+		const here = this.locationId() && !this.viewOnly() ? { location: this.locationId() } : {};
+		void this.router.navigate(['/stock-counts'], { queryParams: { start: 1, ...here } });
 	}
 }

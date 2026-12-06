@@ -67,6 +67,17 @@ describe('StockGateway', () => {
 		expect(params(http.get.mock.calls[2])).toBe('page=2&pageSize=50');
 	});
 
+	it('reads the stock screens’ locations, and one item’s holds at one location (§2, 7 Dec 2026)', async () => {
+		const { gateway, http } = setup();
+		await firstValueFrom(gateway.places());
+		await firstValueFrom(gateway.holdsOf('v1', 'loc_mad'));
+		expect(urls(http.get.mock.calls)).toEqual([
+			'https://api.test/admin/stock/places',
+			'https://api.test/admin/stock/items/v1/holds',
+		]);
+		expect(params(http.get.mock.calls[1])).toBe('locationId=loc_mad');
+	});
+
 	it('reads the bell’s alerts without covering the page, and marks them seen quietly (Inbox redesign R5)', async () => {
 		const { gateway, http } = setup();
 		await firstValueFrom(gateway.alerts());

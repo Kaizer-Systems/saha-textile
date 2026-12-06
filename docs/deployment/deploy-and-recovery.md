@@ -3,7 +3,7 @@ title: Deploy and Recovery
 description: Release folders, the side-by-side deploy, rollback, first run, secrets, backups, restore and monitoring.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - docker/production/README.md
     - docker/production/bin/lib.sh
@@ -25,6 +25,8 @@ source_of_truth:
 
 The scripts in `docker/production/bin/` deploy, roll back, back up and restore one environment. `pnpm production:proof` runs all of them on one machine with throwaway secrets, a local registry, an S3-compatible store and a local certificate authority, and checks the result.
 
+This page describes an environment on one server, the arrangement used when the environment has no layout file. With a layout file the same steps run on each server in waves; see [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several).
+
 ## Release folders
 
 ```text
@@ -36,7 +38,8 @@ The scripts in `docker/production/bin/` deploy, roll back, back up and restore o
 │   ├── required-secrets.txt
 │   ├── release.env        image digests, hostnames, public client IDs
 │   ├── secrets/           API, database, search and backup credentials
-│   └── public/            rendered config.json files
+│   ├── public/            rendered config.json files
+│   └── agent/             the server agent's Compose part and settings (only with an agent key)
 ├── current -> releases/<id>
 ├── previous -> releases/<id>
 ├── certs/                 Origin Certificate, Origin CA root, origin pull certificate
@@ -71,6 +74,7 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 13. Install the back-in-a-moment pages, with the shop's name and logo.
 14. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
 15. Mark the release as current.
+16. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
 
 ### Side-by-side swap
 
@@ -135,7 +139,7 @@ docker exec -it "$(docker compose --project-name saha-textile ps --quiet api | h
 
 ## Rollback
 
-`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. After a leak, deploy a fix instead.
+`bin/rollback.sh` swaps the previous release back in, with the same side-by-side method. It restores code and settings, not data. Its images are on disk, so it needs no registry login. A rotation made since then is undone with it, so the previous apps can reach their data. The server agent follows the release it returns to: that release's agent, or none. After a leak, deploy a fix instead.
 
 From GitHub or the Release Console, run the deploy workflow with `action: rollback`: it sends the server the single line `rollback`, and the live release's `bin/rollback.sh` does the swap. Every live release is also tagged `<environment>-<release id>`, so an older version can be deployed again.
 
@@ -172,6 +176,7 @@ flowchart LR
 
 - **Nightly**, plus before every production deploy.
 - **Encrypted with `age` using a public key.** The server can write backups and never read one back.
+- **Each server backs up what it runs**: the database where MongoDB runs, Redis where Redis runs.
 - **The shop database only**, not the database users, so a restore on another server keeps that server's passwords. A point-in-time dump is possible only for the whole server, so a write landing during the few seconds of the dump may be caught half-way; the next backup is whole again.
 - **Retention:** 30 daily and 12 monthly by lifecycle rule, with versioning on. A Spaces key is either read-only or read, write and delete, so the server's key could delete backups; versioning undoes accidental deletes.
 - **Search** is not backed up, because it rebuilds from MongoDB. **Media** already lives in Spaces.
@@ -194,7 +199,7 @@ It refuses without the confirmation, replaces the shop database, then rebuilds t
 | Backups                 | The last backup time, read by the worker, which emails when it is too old |
 | Logs                    | Docker's own logs on the droplet, read over SSH                           |
 
-The Release Console shows the servers (**Run › Servers**) and the logs and database figures. It reads each server through the read-only `observer` login, whose key can run only `bin/observe.sh` (`containers`, `logs`, `releases`, `disk`), and through the API's read-only `/ops` address, so it needs no agent and no open port. The admin application has no server screens.
+The Release Console shows the servers (**Run › Servers**) and the logs and database figures. On a server it has linked, each deploy runs the console's server agent, which sends the server's and its containers' figures to the console, signed, and opens no port (see [Release Console](/tooling/release-console)). The console also reads each server through the read-only `observer` login, whose key can run only `bin/observe.sh` (`containers`, `logs`, `releases`, `disk`), and through the API's read-only `/ops` address. The admin application has no server screens.
 
 ## Copying data between environments
 

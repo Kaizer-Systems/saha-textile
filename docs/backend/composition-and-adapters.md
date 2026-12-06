@@ -4,7 +4,7 @@ wide: true
 description: NestJS module wiring, dependency-injection tokens, adapters, the background worker and deployment hardening.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/api/src/app.module.ts
     - apps/api/src/config/app-config.ts
@@ -44,9 +44,10 @@ flowchart TD
     App --> Accounts["Accounts: Company, Ledger, Banks, Cash, Counter, SelfInvoices, ExpenseBills, Assets, Gst, GstSetOff, GstReports, Reports, Documents, Payroll, Exports"]
     App --> Insights["InsightsModule"]
     App --> Ops["HealthModule, OpsModule"]
+    App -. "sandbox mode only" .-> Sandbox["SandboxModule"]
 
     Persistence --> MongoRepos["Mongo repositories"]
-    Persistence --> Notifications["NotificationPort factory (MSG91 | console | unavailable)"]
+    Persistence --> Notifications["NotificationPort factory (MSG91 | console | unavailable | sandbox outbox)"]
     Persistence --> Transaction["MongoTransactionManager"]
     Persistence --> AuthAdapter["Argon2JwtAuth"]
     Persistence --> MongoConnection["Mongo connection lifecycle"]
@@ -55,7 +56,7 @@ flowchart TD
     Persistence --> Queues["BullMQ queues: media, documents, queue stats"]
 ```
 
-`AppModule.forRoot(config)` takes validated configuration and passes it to every module, so a test can compose the application with values that are not in the environment. `apps/api/src/bootstrap.ts` builds the application without opening a port. `main.ts` adds only the listener.
+`AppModule.forRoot(config)` takes validated configuration (read from the environment when none is passed) and passes it to every module, so a test can compose the application with values that are not in the environment. `SandboxModule` and its routes are imported only when `SANDBOX_MODE=true` ([API sandbox](/api/sandbox)). `apps/api/src/bootstrap.ts` builds the application without opening a port. `main.ts` adds only the listener.
 
 `PersistenceModule` binds repositories and external adapters. The feature modules consume them. Some modules bind a port of their own:
 
@@ -85,7 +86,7 @@ Tokens are declared in `apps/api/src/infra/tokens.ts`. There is one token for ea
 | Accounts repositories         | Company, locations, the general ledger, period and document locks, tax invoices, GST returns and drafts and GSTR-2B, TDS, cash and cash moves, banks and bank statements, settlements, transfers, self-invoices, expense bills, delivery-bill parcels, fixed assets, recurring entries, year close, books import, money landing, payment methods, accounts templates and lists, report definitions |
 | Payroll repositories          | Employees, increment plans, attendance and attendance days, penalty months, calendar days, payroll runs, rules, salary templates, statutory filings and advances, issued documents                                                                                                                                                                                                                 |
 | Documents                     | `DOCUMENT_FORMAT_REPOSITORY`, `DOCUMENT_SIGNATURE_REPOSITORY`; `DOCUMENT_RENDERER` is `BullMqDocumentRenderer`, which asks the worker for a PDF and waits                                                                                                                                                                                                                                          |
-| Insights                      | `INSIGHTS_REPOSITORY`, `DASHBOARD_REPOSITORY`                                                                                                                                                                                                                                                                                                                                                      |
+| Insights                      | `INSIGHTS_REPOSITORY`, `DASHBOARD_REPOSITORY`, `INSIGHTS_GLOBE_REPOSITORY` and `POSTAL_PLACE_REPOSITORY` (the order globe)                                                                                                                                                                                                                                                                         |
 | `TRANSACTION_MANAGER`         | `MongoTransactionManager`                                                                                                                                                                                                                                                                                                                                                                          |
 | `AUTH_PORT`                   | `Argon2JwtAuth`                                                                                                                                                                                                                                                                                                                                                                                    |
 | `SEARCH_PORT`, `LISTING_PORT` | `MeilisearchSearch` and `MeilisearchListing` (`apps/api/src/search`); `SEARCH_OUTBOX` holds product changes waiting for the index                                                                                                                                                                                                                                                                  |
@@ -102,6 +103,10 @@ Tokens are declared in `apps/api/src/infra/tokens.ts`. There is one token for ea
 `OAuthService` builds `GoogleIdTokenVerifier` and `FacebookTokenVerifier` from `@saha-textile/adapters-auth`. The worker adds `SharpImageCodec` from `@saha-textile/adapters-image-sharp`, `YazlZipArchive` from `@saha-textile/adapters-archive-zip` and `ChromiumDocumentRenderer` from `@saha-textile/adapters-pdf-chromium`.
 
 An unconfigured adapter fails at the point of use with a clear message. It never pretends the operation succeeded.
+
+`STOCK_MOVEMENT` is a chain of decorators around `MongoStockMovement`: `LocationStockMovement` records each move's location, and `BackInStockMovement` (`apps/api/src/infra/back-in-stock-movement.ts`) starts a product's Back in stock badge when a move makes a sold-out product buyable again.
+
+In sandbox mode (`SANDBOX_MODE=true`) nothing leaves the process: `NOTIFICATION_PORT` is `SandboxNotificationOutbox`, and `EDocGatewayFactory` returns the sandbox's e-invoice and e-way bill outboxes for every automatic path. Messages and e-documents are kept in the sandbox's outbox instead of being sent.
 
 ## Adapter packages
 
@@ -232,7 +237,7 @@ Cookie names default to `st_access`, `st_refresh`, `st_csrf`, `st_guest` and `st
 - A JWT or CSRF secret is missing, a placeholder, shorter than 64 characters, repetitive, or shared with another secret.
 - `COOKIE_SECURE` is off, or CORS is unset, uses a wildcard, uses HTTP or names a local origin.
 - `TRUST_PROXY` or `CLIENT_IP_HEADER` is unset.
-- The notification provider is not `msg91`, its key is missing, or `OTP_LOCAL_FIXED_CODE` is set.
+- The notification provider is not `msg91` or its key is missing (except in sandbox mode, which sends no messages), or `OTP_LOCAL_FIXED_CODE` is set.
 - Facebook credentials are half set.
 - MongoDB has no credentials, Redis has no password, or Spaces and its HTTPS CDN URL are not configured.
 - `MEILISEARCH_HOST` is unset, or `MEILISEARCH_API_KEY` is missing, a placeholder or shorter than 16 characters.
@@ -244,6 +249,8 @@ Cookie names default to `st_access`, `st_refresh`, `st_csrf`, `st_guest` and `st
 A release may leave `MSG91_AUTH_KEY`, `SPACES_KEY`, `SPACES_SECRET` and `SPACES_BUCKET` blank on purpose by naming them in `RELEASE_ALLOWED_BLANK`. The API then starts and the service refuses its own work (no message is sent, no file is stored). No other variable may be named there.
 
 The local stack sets `DEPLOY_ENV=local` to opt out.
+
+Before these rules, on every machine, a process started with `SANDBOX_MODE=true` refuses to start unless its database name ends in `_sandbox`, `SANDBOX_SNAPSHOT_FILE` is set, `DEPLOY_ENV` is not `production`, the live-only keys (`MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN`, `RESEND_API_KEY`) are blank, PayPal runs in its sandbox and CCAvenue points at its test hosts (`apps/api/src/config/sandbox-mode.ts`).
 
 ## Connection lifecycle and readiness
 

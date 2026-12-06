@@ -3,7 +3,7 @@ title: Overview
 description: Start here when maintaining the Saha Textile platform.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-07'
 source_of_truth:
     - docs/_data/portal-manifest.json
     - scripts/serve-developer-portal-persistent.mjs
@@ -40,6 +40,8 @@ The command palette (⌘K) searches every page. Its index is generated from page
 ## Access
 
 The complete portal runs on a local server that accepts loopback connections only and requires a local username and password. See [Developer portal commands](/getting-started/local-development#developer-portal-commands). These credentials belong to the portal server and are unrelated to storefront or admin accounts.
+
+The portal can also run from its own image, on a server or this Mac, where it is reached only through a Cloudflare tunnel with Cloudflare Access over the whole host. See [Developer portal](/deployment/overview#developer-portal) in the deployment overview.
 
 ## Resolving conflicts
 

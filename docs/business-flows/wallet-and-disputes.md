@@ -3,7 +3,7 @@ title: Customer Wallet, Refund Rules and Payment Disputes
 description: How a customer's wallet is filled and spent, where each refund goes, when the PayPal mark-up goes back, how a refund is set off against a business customer's unpaid invoices, and how PayPal disputes are recorded.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/api/src/wallet/wallet.controller.ts
     - apps/api/src/wallet/wallet.service.ts
@@ -117,7 +117,7 @@ A buyer can dispute a payment with PayPal, or their bank can reverse it. The gat
 | `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.        |
 | `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again. |
 
-A draft belongs to the order whose payment the case names. Creating it holds the wallet money that payment put in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. A draft appears in the worklist under Accounts for whoever holds `accounts.post`. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
+A draft belongs to the order whose payment the case names. Creating it holds the wallet money that payment put in the customer's wallet (`walletHeldINR`), so the customer cannot spend it. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
 
 **Statuses.** `draft`, `open`, `won`, `lost`.
 

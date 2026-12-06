@@ -3,7 +3,7 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -141,6 +141,8 @@ A newer version than the one installed shows as **Installed · update vN** in th
 The first read of the chart seeds it from the templates the company's kind unlocks: the newest version of each chart template, merged by `mergeCharts`. Two templates defining the same group or ledger key refuse with `template_duplicate_key:<key>`; a group or ledger pointing at a group none of them has refuses with `template_unknown_parent:<key>` or `template_unknown_group:<key>`.
 
 Each group and ledger is installed with its template key as its system key and the template's roles. What was installed is recorded in `templateInstalls` (code, version, when, by whom) when the books are set up. A chart that already exists is never seeded again.
+
+A financial statement (profit and loss, balance sheet) prints from an installed report layout. When none installed fits it, the statement first records every report layout the company's kind unlocks and the books lack, at its newest version and by the person who asked (`installUnlockedReports`), then prints. Only report layouts are recorded this way, never a chart or a tax rule set, so books set up before a layout joined the library still print it. When no layout fits even then, the statement is refused with `statement_not_installed`.
 
 The library row for each template says which version is installed and whether a newer one is waiting (`updateAvailable`). A newer version is never installed by itself.
 

@@ -3,7 +3,7 @@ title: Hosting Topology
 description: The droplet, its services, the traffic path through Cloudflare and Nginx, and the security controls at each layer.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - docker/production/compose.yaml
     - docker/production/nginx/edge.conf.template
@@ -18,7 +18,7 @@ source_of_truth:
 
 # Hosting topology
 
-Each hosted environment is one DigitalOcean droplet running Docker Compose, behind Cloudflare. Media and backups live in DigitalOcean Spaces. Staging, production and a development server all use the same stack; the Release Console creates the droplet, its firewall, its tunnel and its DNS records (see [Release Console](/tooling/release-console)).
+Each hosted environment is one DigitalOcean droplet running Docker Compose, behind Cloudflare, unless its layout file places its parts on several servers (see [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several)). This page describes the one-server arrangement. Media and backups live in DigitalOcean Spaces. Staging, production and a development server all use the same stack; the Release Console creates the droplet, its firewall, its tunnel and its DNS records (see [Release Console](/tooling/release-console)).
 
 ## Traffic path
 
@@ -128,7 +128,7 @@ The list below describes the `cloudflare` mode.
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Operating system | Ubuntu 26.04 LTS, security patches installed automatically                                                                      |
 | Reboots          | Chosen by the operator, with an alert when one is pending; after 7 days the server reboots itself at 4 am IST                   |
-| Users            | Root login and password SSH off; one admin user with sudo; a `deploy` user whose key can run only the deploy script             |
+| Users            | Root login and password SSH off; one admin user with sudo; `deploy` and `observer` users whose keys each run only one script    |
 | Firewall         | DigitalOcean Cloud Firewall as the gate, because Docker's published ports bypass UFW; UFW denies all incoming as a second layer |
 | SSH              | Through Cloudflare Tunnel; no port open to the internet                                                                         |
 | Emergency access | DigitalOcean Recovery Console, which works without a network and uses the admin user's password                                 |

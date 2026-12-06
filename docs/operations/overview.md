@@ -3,7 +3,7 @@ title: Operations Overview
 description: Available operational tools, background jobs and the runbooks that cover them.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-03'
+last_verified: '2026-12-07'
 source_of_truth:
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
@@ -91,7 +91,7 @@ Secrets reach only the containers that need them, and Angular applications recei
 | Reading a server and its logs | [Release Console](/tooling/release-console)                    |
 | Symptoms and fixes            | [Troubleshooting overview](/troubleshooting/overview)          |
 
-Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one DigitalOcean Uptime check on the storefront, and the Release Console's server screens.
+Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one DigitalOcean Uptime check on the storefront, and the Release Console's server screens. On a server the Release Console has linked, every deploy also starts the console's server agent, which sends that server's and its containers' figures to the console; a problem with the agent is a warning in the deploy log and never stops the deploy.
 
 ## Limitations
 

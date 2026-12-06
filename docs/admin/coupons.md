@@ -4,7 +4,7 @@ wide: true
 description: The Coupons list, the six-tab coupon builder with its Check it preview, who may use a coupon, how coupons combine, and the API behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/admin/src/app/features/coupon
     - apps/admin/src/app/core/coupons/coupons.gateway.ts

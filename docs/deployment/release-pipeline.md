@@ -3,15 +3,18 @@ title: Release Pipeline
 description: How a change moves from a branch to production, and how production runs the exact images staging tested.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-06'
+last_verified: '2026-12-07'
 source_of_truth:
     - .github/workflows/ci.yml
     - .github/workflows/publish-images.yml
     - .github/workflows/deploy.yml
+    - .github/workflows/deploy-tools.yml
     - docker/images/Dockerfile
     - docker/production/bin/deploy.sh
     - docker/production/bin/rollback.sh
     - scripts/deploy/find-images.sh
+    - scripts/deploy/deploy-layout.sh
+    - scripts/deploy/move-part.sh
     - scripts/coverage.mjs
     - docker/infisical/README.md
     - docs/engineering-live-context/production-deployment-plan.mdx
@@ -71,16 +74,18 @@ flowchart TB
     - **Browser tests on production builds**: the Playwright suite against those builds.
     - **Speed gate**: Lighthouse on the shop's home page, split into parallel parts.
     - **Release Console**: its lint, types, tests and build, run only when a change touches the console or shared setup.
-2. **Publishing** (`publish-images.yml`) runs when code merges into `staging`, and when `deploy.yml` finds that a commit has no images. It calls CI, runs `pnpm production:proof` on freshly built images, then pushes four images to GHCR: `api` (which also runs the worker), `storefront`, `admin` and `ops`.
+2. **Publishing** (`publish-images.yml`) runs when code merges into `staging`, and when `deploy.yml` finds that a commit has no images. It calls CI, runs `pnpm production:proof` on freshly built images, then pushes four images to GHCR: `api` (which also runs the worker), `storefront`, `admin` and `ops`. Three optional images are built beside them from their own Dockerfiles: the Release Console's server agent, the developer portal and the Release Console. A failed optional image never holds back the four.
 3. **Tags.** Each image is tagged `sha-<commit>` and `tree-<tree hash>`. A merge commit on `main` has a new commit ID but the same Git tree as the tested `staging` commit, so the tree tag finds the tested images. The image's build number, the first 12 characters of the tree hash, is stamped into the shop and the admin.
 4. **Deploying** is a separate, manual run of `deploy.yml` for one environment, started from the Release Console (**Ship › Release › Live deploy**) or with **Run workflow** on GitHub. Each environment accepts one branch: `staging` for staging, `main` for production, and any branch for a development server. The workflow:
-    1. looks for the commit's images in GHCR by tree tag and reads their four digests; when staging or development finds none, it publishes them first;
+    1. looks for the commit's images in GHCR by tree tag and reads their four digests, and the server agent's when it was published; when staging or development finds none, it publishes them first;
     2. for production, stops when the images were never published, because production runs only images that staging published;
     3. waits for approval in the environment's GitHub Environment (`staging`, `production` or `development`);
     4. signs in to Infisical as that environment's deploy identity, writes the release folder and runs `deploy.sh --check-only` on it;
-    5. ships the folder through the Cloudflare tunnel to the server's `deploy` user, which signs in to GHCR, pulls by digest and runs `bin/deploy.sh` (production takes an encrypted backup first);
+    5. ships the release through the Cloudflare tunnel (`scripts/deploy/deploy-layout.sh`). On one server, the arrangement without a layout file, the folder goes to the server's `deploy` user, which signs in to GHCR, pulls by digest and runs `bin/deploy.sh` (production takes an encrypted backup first). When the environment's layout file places its parts on several servers, the layout's plan runs first and stops on any failed check; each server then receives its own release, and the deploy runs in waves (data, release steps, apps, edges). A failed wave puts back every server that changed;
     6. checks `/health/live` through Cloudflare, and tags the commit `<environment>-<release id>`.
-5. **Rolling back** is the same workflow with `action: rollback`. The server's live release runs `bin/rollback.sh` and swaps the previous release back from images already on disk. Deploying an older tag is the other way back.
+5. **Rolling back** is the same workflow with `action: rollback`. The server's live release runs `bin/rollback.sh` and swaps the previous release back from images already on disk. With several servers, every server on the newest release goes back, in reverse order, so the layout goes back with the code. Deploying an older tag is the other way back.
+6. **Other runs of the same workflow.** `plan_only` prints the layout's plan (where each part runs, what changes and the checks) and deploys nothing. `action: move` moves the database, Redis or search to the server the commit's layout names, before the deploy of that layout (`scripts/deploy/move-part.sh`); `undo-move` and `remove-old-copy` act on the copy a move kept. Each run waits for its own approval. See [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several).
+7. **The Release Console's own server** has its own workflow, `deploy-tools.yml`, which starts or stops the console there, in the `tools` GitHub Environment.
 
 Deploys for one environment never run at the same time (the workflow's concurrency group).
 
@@ -93,6 +98,8 @@ Deploys for one environment never run at the same time (the workflow's concurren
 | `admin`      | The static Angular build behind Nginx               |
 | `ops`        | Backup and check tools (`age`, `aws`, `curl`, `jq`) |
 
+The optional images are `saha-textile-release-console-agent` (`docker/release-console-agent`), started on a server only when its environment holds an agent key, `saha-textile-developer-portal` (`docker/developer-portal`) and `saha-textile-release-console` (`docker/release-console`). A deploy without an agent image runs without the agent.
+
 GHCR packages are private, and a package published from a workflow is linked to the repository, which lets the workflow token read it. A tag can move; a digest cannot, so every deploy names images by digest.
 
 ## How the droplet gets images
@@ -104,7 +111,7 @@ The droplet holds no Git clone and no GitHub key. The deploy job sends the relea
 - **Logs are readable by any signed-in GitHub user**, because the repository is public. Deploy output reports step names and pass or fail only. It never prints a host address, a credential or container logs.
 - **Third-party Actions are pinned to full commit SHAs**, because deploy jobs handle secrets.
 - **Application secrets live in Infisical**, one project per environment (`saha-textile-staging`, `saha-textile-production` and so on). The deploy job reads only its own project, with a read-only identity that signs in through GitHub's OIDC token.
-- **GitHub Environments hold only the way in**: the variables `INFISICAL_IDENTITY_ID`, `SERVER_SSH_HOST`, `SERVER_SSH_KNOWN_HOSTS` and `API_HOST`, and the secrets `DEPLOY_SSH_KEY`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. Each Environment requires approval before a deploy starts.
+- **GitHub Environments hold only the way in**: the variables `INFISICAL_IDENTITY_ID` and `API_HOST`, and the secrets `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`. Each server's SSH host, host key, private address and deploy key come from Infisical, `/servers/<name>`. An environment whose one server was set up before that may keep the variables `SERVER_SSH_HOST` and `SERVER_SSH_KNOWN_HOSTS` and the secret `DEPLOY_SSH_KEY` while its layout has one server. Each Environment requires approval before a deploy starts.
 - **The workflow can refuse a blank value.** `allow_blank` names the required settings a deploy may run without; only names tagged `may-deploy-blank` in `docker/production/required-secrets.txt` qualify. `rotate` and `restart_database` change the database, Redis and search secrets on the server; see [Deploy and recovery](/deployment/deploy-and-recovery).
 
 ## Related pages

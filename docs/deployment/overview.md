@@ -3,7 +3,7 @@ title: Deployment Overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/api/.env.example
     - docker/mongo/docker-compose.yml
@@ -42,6 +42,8 @@ This page describes how Saha Textile is packaged and configured for deployment: 
 | `admin`      | The static Angular build behind Nginx                                     |
 | `ops`        | Backup and check tools, and the back-in-a-moment pages, run on demand     |
 
+Three more images have Dockerfiles of their own: the Release Console (`docker/release-console`), its server agent (`docker/release-console-agent`) and the developer portal (`docker/developer-portal`).
+
 Use `pnpm build:product-apps` for product builds. It targets only the storefront, admin application and API. An unfiltered `pnpm build` also includes the developer portal workspaces.
 
 ## Images and the local production-shaped stack
@@ -68,13 +70,13 @@ The stack reads secrets the way a droplet does. The API and worker read `api.env
 
 ## The production stack
 
-`docker/production/` holds the staging and production stack: Compose, Nginx and the deploy, rollback, backup and restore scripts. See `docker/production/README.md`.
+`docker/production/` holds the staging and production stack: Compose, layouts and their parts, Nginx and the deploy, rollback, backup and restore scripts. An environment runs on one server unless its layout file (`docker/production/layouts/<env>.yaml`) places its parts on several; see [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several). See `docker/production/README.md`.
 
 `pnpm production:proof` builds the images and runs the whole stack on one machine with throwaway secrets. `pnpm pipeline:local` goes further and walks a change through the same stages as GitHub (see [Local development](/getting-started/local-development#the-local-pipeline)). It uses a local registry for GHCR, SeaweedFS for Spaces and a local CA for Cloudflare's certificates. `pnpm production:proof clean` removes it.
 
 A deploy swaps each app side by side: the new container starts next to the old one, takes traffic once healthy, and the old one then stops gently, so visitors see no gap. Nginx reloads its config in place. The API and storefront run two copies each, so one copy crashing or hanging stops nothing. When an app is down anyway, Nginx answers with that app's own back-in-a-moment page. See [Deploy and recovery](./deploy-and-recovery).
 
-`.github/workflows/publish-images.yml` runs on a merge into `staging`: CI, then the proof, then it pushes four images to GHCR, tagged by commit and by Git tree hash. `.github/workflows/deploy.yml` deploys or rolls back one environment on request. Other workflows run the nightly and release speed gates (`speed-nightly.yml`, `speed-release.yml`) and refresh geographic data (`geo-refresh.yml`). See [Release pipeline](/deployment/release-pipeline).
+`.github/workflows/publish-images.yml` runs on a merge into `staging`: CI, then the proof, then it pushes the four product images to GHCR, tagged by commit and by Git tree hash, with the server agent, the developer portal and the Release Console images beside them. Those three are optional: a failed one never holds back the product images. `.github/workflows/deploy.yml` deploys or rolls back one environment on request, and `.github/workflows/deploy-tools.yml` starts or stops the Release Console on its own server. Other workflows run the nightly and release speed gates (`speed-nightly.yml`, `speed-release.yml`) and refresh geographic data (`geo-refresh.yml`). See [Release pipeline](/deployment/release-pipeline).
 
 ## Runtime configuration and secrets model
 
@@ -107,15 +109,13 @@ The full design is in [Production Deployment Plan](/engineering-live-context/pro
 
 ## Developer portal
 
-The developer portal is not part of the product images. It runs locally on a loopback-only server.
+The developer portal is not part of the product images. It runs locally behind its own sign-in (`pnpm portal:persistent`), or from its own image (`docker/developer-portal`) on a server or this Mac. The image is reached only through a Cloudflare tunnel, with Cloudflare Access over the whole host, and serves static files with no secrets. See `docker/developer-portal/README.md`.
 
-The portal can be hosted only when these conditions are met and tested:
+`pnpm portal:gate` is the release gate for a hosted portal. It checks that:
 
-- Default-deny access covers HTML, assets, search data, Engineering Live Context, Storybook, Scalar, TypeDoc and the database catalogue.
-- No unrestricted access policy exists.
-- Direct access to the origin is closed.
-- Human identities are allowlisted, and machine access uses scoped service tokens.
-- Unauthorized requests fail for both a page and a static asset.
+- requests without Access are refused, for pages and static assets alike, and a made-up token is refused;
+- the link-check service token reads every probe, with `noindex`, and opens no other host;
+- the server's own address refuses direct connections.
 
 `noindex` and robots directives are not access control. The local sign-in screen is not a hosted access design.
 
@@ -124,5 +124,5 @@ The repository is public. Private deployment does not make committed source priv
 ## Limitations
 
 - `pnpm production:proof` runs the stack on one machine with stand-ins for GHCR, Spaces and Cloudflare's certificates. The repository does not record a run against a real droplet.
-- The developer portal has no hosted access design, so it is not deployed.
+- The developer portal image is not deployed. It goes live after the Cloudflare Access setup and a passing `pnpm portal:gate`.
 - The API image has no pnpm or tsx, so package scripts cannot run inside it. Use the compiled `dist` entry points.

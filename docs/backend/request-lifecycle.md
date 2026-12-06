@@ -3,7 +3,7 @@ title: Request Lifecycle and Boundary Tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-05'
+last_verified: '2026-12-07'
 wide: true
 search_keywords: 'flight simulator photon post orders idempotency transaction ghost stages trace'
 source_of_truth:
@@ -79,12 +79,13 @@ sequenceDiagram
     Context-->>Client: x-request-id and safe ApiErrorResponse on failure
 ```
 
-Four global guards run in this order, as registered in `apps/api/src/app.module.ts`:
+Five global guards run in this order, as registered in `apps/api/src/app.module.ts`:
 
 1. `CookieAudienceGuard` records which session's cookies the route reads: storefront `st_*` or admin `st_admin_*`, from `@Audience`. It never refuses a request.
 2. `RefreshReuseGuard` runs on routes marked `@RotatesSession()`. It detects a replayed refresh token and revokes the family, before CSRF can reject the request.
 3. `CsrfGuard` checks unsafe methods that carry a session cookie.
 4. `SessionGuard` authenticates by default. Routes opt out with `@Public()`.
+5. `LocationReachGuard` checks admin routes under an order's id (`/admin/orders/:id…`). A user whose store access does not reach the order's ship-from store gets the same `order_missing` 404 as for an order that does not exist. Users who reach every store, and orders with no ship-from store yet, pass.
 
 After the guards:
 

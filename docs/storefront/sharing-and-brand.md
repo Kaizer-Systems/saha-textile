@@ -4,7 +4,7 @@ wide: true
 description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, and how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts

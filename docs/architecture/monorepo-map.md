@@ -3,7 +3,7 @@ title: Monorepo Map
 description: Workspace package ownership and responsibilities.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-07'
 source_of_truth:
     - pnpm-workspace.yaml
     - turbo.json
@@ -33,8 +33,9 @@ The repository is a pnpm and Turborepo workspace. This table lists each top-leve
 | `apps/developer-portal-storybook`       | Single Angular Storybook renderer for Storefront, Admin, and Shared component contexts                                               |
 | `apps/developer-portal-typedoc`         | Narrow TypeDoc child for exported contracts and core-domain symbols                                                                  |
 | `apps/developer-portal-scalar`          | Scalar child for the source-generated OpenAPI reference and Test Request                                                             |
-| `apps/release-console`                  | The Release Console: an operator dashboard that runs on the operator's own computer; English only, never deployed                    |
-| `apps/release-console-api`              | The Release Console's local API, bound to `127.0.0.1`; never deployed                                                                |
+| `apps/release-console`                  | The Release Console: an operator dashboard in one container, on the operator's Mac or a server behind Access                         |
+| `apps/release-console-api`              | The Release Console's API (NestJS on Fastify, its own SQLite database); serves the console app too                                   |
+| `apps/release-console-agent`            | The server agent: sends one server's and its containers' figures to the Release Console; opens no port                               |
 | `packages/contracts`                    | Zod schemas and shared API request/response shapes                                                                                   |
 | `packages/core-domain`                  | Entities, value objects, use cases, and port interfaces                                                                              |
 | `packages/http-transport`               | Framework-free browser CSRF, refresh coordination, request-id and safe-error policy                                                  |
@@ -59,11 +60,13 @@ The repository is a pnpm and Turborepo workspace. This table lists each top-leve
 | `docker/mongo`                          | Local Docker MongoDB 9.0.4 single-node replica-set (`rs0`) profile                                                                   |
 | `docker/redis`                          | Local Redis for the media queue (`pnpm redis:up`)                                                                                    |
 | `docker/images`, `docker/stack`         | Application images (API and worker, storefront, admin) and the local HTTPS stack behind Nginx (`pnpm stack:up`)                      |
-| `docker/production`                     | Staging and production stack: Compose, Nginx, and the deploy, rollback, backup and restore scripts                                   |
+| `docker/production`                     | Staging and production stack: Compose, layouts and parts, Nginx, and deploy, rollback, backup and restore                            |
 | `docker/infisical`                      | The Infisical secret names and setup notes                                                                                           |
-| `docker/release-console`                | Dockerfile and Compose for the Release Console                                                                                       |
+| `docker/developer-portal`               | The developer portal's image, Compose files and Nginx, on a server or this Mac behind Cloudflare Access                              |
+| `docker/release-console`                | Dockerfile, Compose files and first boot for the Release Console, on the Mac or its own server                                       |
+| `docker/release-console-agent`          | Dockerfile and Compose for the server agent                                                                                          |
 | `e2e`                                   | The Playwright suite for the shop and the admin                                                                                      |
-| `scripts`                               | Repository guards, portal validation, local services, the portal server, `production-proof.sh` and the back-in-a-moment page builder |
+| `scripts`                               | Repository guards, portal validation and serving, local services, deploy and layout tools, the console helper, `production-proof.sh` |
 | `docs`                                  | Portal pages and the data behind interactive components                                                                              |
 | `docs/engineering-live-context`         | Roadmap, decision log and architecture plans                                                                                         |
 

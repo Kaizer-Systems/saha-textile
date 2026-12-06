@@ -4,7 +4,7 @@ description: Mongoose models, repositories, mappers, seed tools and local replic
 search_keywords: 'mongo rs0 replica set connection uri directConnection models indexes repositories'
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-02'
+last_verified: '2026-12-07'
 source_of_truth:
     - packages/adapters-db-mongo/src/models
     - packages/adapters-db-mongo/src/repositories
@@ -69,6 +69,8 @@ The accounts families (company and locations, books, tax documents, banking and 
 
 Every schema passes an explicit `collection` option. `packages/adapters-db-mongo/src/collection-names.ts` is the single declaration, checked by `test/collection-names.test.ts`. The test fails when a model's physical name differs from its declared name, and when a collection with a model has no node on [Schema Nebula](./schema-nebula). Collections that are machinery rather than shop data (rate limits, pending signups and contact changes, search queue and checks, release records, upload reservations and the Undo Send queue) are listed as runtime-only and have no node. `pnpm mongo:align-collections` moves data from inferred names to declared names. It is idempotent, refuses to merge when both names hold data, and never runs at startup.
 
+The sandbox's outbox (`sandboxOutbox`) has no model. It exists only in a sandbox database, whose name ends in `_sandbox`, and `MongoSandboxStore` (`repositories/sandbox-store.ts`) checks that name before every outbox write, export or restore, so it can never touch the shop's database.
+
 ## Repository pattern
 
 ```text
@@ -92,6 +94,7 @@ save/upsert → strip public id → findByIdAndUpdate($set) → mapper
 - Customer address writes use one MongoDB statement, so concurrent edits cannot lose data.
 - Session, challenge and token repositories select hidden hashes only inside verification paths.
 - Order listing is scoped by `userId`.
+- The admin order list and its counts keep only orders shipping from the stores in the reader's reach, and orders with no ship-from store yet; a reader whose reach is every store sees them all.
 - A voucher's idempotency key is unique, so the same posting cannot be written twice.
 - Ledger reads by account, location or GSTIN use `journalLines`, one row per voucher line, not the voucher documents.
 

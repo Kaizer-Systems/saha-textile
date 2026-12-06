@@ -4,7 +4,7 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-05'
+last_verified: '2026-12-07'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
@@ -59,6 +59,8 @@ Each kind of row appears only for people who hold the permission that lets them 
 | `write_off_to_approve`                                         | Accounts   | Approve | A super admin                               | Yes                                                                    |
 
 A setup row names one missing step in its own words, for example a location with no bank account, a store with no GST registration, a State with employees but no payroll rules, missing payment gateway keys for the environment, MSG91 not set up, or missing PF and ESI numbers on the last payroll.
+
+The Accounts rows come from the 100 oldest of each kind: disputes PayPal reported that wait to be confirmed (drafts only, however many disputes are already open), and write-offs waiting for a super admin.
 
 A row's id is `<kind>:<the item's own id>`. A row can be answered only when its kind accepts an answer; any other id is refused with `worklist_not_answerable`, and a row someone else already closed with `worklist_item_gone`. Dispute rows that cannot be read are left out of the list, so one failing read never hides the others or the bell's count.
 

@@ -55,6 +55,11 @@ describe('returns gateway (accounts brief B)', () => {
 			key: 'rf_problem_set_off_rest_needed',
 			params: { sku: '' },
 		});
+		// Owner, 7 Dec 2026: the wallet refused for rupee money nobody asked for reads as Cancel and refund's does.
+		expect(returnProblemKey('refund_wallet_needs_buyer_request')).toEqual({
+			key: 'rf_problem_refund_wallet_needs_buyer_request',
+			params: { sku: '' },
+		});
 		expect(returnProblemKey('return_too_many:BAN-3')).toEqual({
 			key: 'ret_problem_return_too_many',
 			params: { sku: 'BAN-3' },

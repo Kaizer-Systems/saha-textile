@@ -438,7 +438,10 @@
 				rupees(setOffPlan().restINR) } }}
 			</p>
 			} } @if (payoutShown()) { @if (!setOffShown()) {
-			<p class="form-label mb-1">{{ 'rf_refund' | transloco }}</p>
+			<p class="form-label mb-1">
+				{{ walletRefund()?.only ? ('rf_refund' | transloco) : ('rf_refund_amount' | transloco: { amount:
+				refundAmount() }) }}
+			</p>
 			} @if (walletRefund(); as w) { @if (!setOffShown() || !w.only) {
 			<!-- Wallet brief W9: a PayPal payment (or the wallet's own share) goes back to the customer's wallet. -->
 			<label class="form-check d-block">
@@ -491,7 +494,11 @@
 				</table>
 			</div>
 			} @if (!walletRefund()?.only) {
-			<label class="form-check d-block">
+			<!-- Owner, 7 Dec 2026 (brief §4): the way it was paid first, the default; the wallet only when the buyer asked. -->
+			<label
+				class="form-check d-block mb-2"
+				for="rf_how_gateway"
+			>
 				<input
 					class="form-check-input"
 					type="radio"
@@ -501,10 +508,38 @@
 					[checked]="refundHow() === 'gateway'"
 					(change)="chooseRefund('gateway')"
 				/>
-				{{ 'rf_choose_gateway' | transloco: { amount: mode() === 'cancelPieces' ? rupees(backValue()) : r.amount
-				} }}
+				<span class="form-check-label">{{ originalLabel() }}</span>
+				<small class="help-text d-block">
+					{{ (r.viaGateway ? 'rf_original_help' : 'rf_original_help_by_hand') | transloco }}
+				</small>
 			</label>
-			<label class="form-check d-block">
+			@if (walletAskable()) {
+			<label
+				class="form-check d-block mb-2"
+				for="rf_how_wallet_asked"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="rf_how"
+					id="rf_how_wallet_asked"
+					[checked]="refundHow() === 'wallet'"
+					(change)="chooseRefund('wallet')"
+				/>
+				<span class="form-check-label">{{ 'rf_choose_wallet_asked' | transloco }}</span>
+				<small class="help-text d-block">{{ 'rf_wallet_asked_help' | transloco }}</small>
+			</label>
+			@if (refundHow() === 'wallet') {
+			<app-buyer-asked-fields
+				prefix="rf"
+				[(how)]="askedHow"
+				[(words)]="askedWords"
+			/>
+			} }
+			<label
+				class="form-check d-block mb-2"
+				for="rf_how_bank_transfer"
+			>
 				<input
 					class="form-check-input"
 					type="radio"
@@ -513,7 +548,10 @@
 					[checked]="refundHow() === 'bank_transfer'"
 					(change)="chooseRefund('bank_transfer')"
 				/>
-				{{ 'rf_choose_bank_transfer' | transloco }}
+				<span class="form-check-label">{{ 'rf_choose_bank_transfer' | transloco }}</span>
+				<small class="help-text d-block">
+					{{ (r.viaGateway ? 'rf_bank_help' : 'rf_bank_help_by_hand') | transloco }}
+				</small>
 			</label>
 			@if (refundHow() === 'bank_transfer') {
 			<div class="row g-2 mt-1">
@@ -594,7 +632,7 @@
 						<span class="d-block">{{ 'so_change_customer_cancel' | transloco }}</span>
 					</div>
 				</li>
-				} @else { @if (walletRefund()?.only) {
+				} @else { @if (walletRefund()?.only || toWalletAsked()) {
 				<li class="d-flex border-bottom gap-2 py-2">
 					<i class="ri-wallet-3-line"></i>
 					<div>
@@ -602,8 +640,8 @@
 						<span class="text-muted">· walletEntries</span>
 						<span class="d-block">
 							{{ (walletRefund()?.markupINR ? 'rf_change_wallet_markup' : 'rf_change_wallet') | transloco:
-							{ amount: rupees(walletRefund()?.backINR ?? 0), number: d?.order?.orderNumber, markup:
-							rupees(walletRefund()?.markupINR ?? 0) } }}
+							{ amount: rupees(toWalletAsked() ? toWalletAskedINR() : (walletRefund()?.backINR ?? 0)),
+							number: d?.order?.orderNumber, markup: rupees(walletRefund()?.markupINR ?? 0) } }}
 						</span>
 					</div>
 				</li>
@@ -626,9 +664,9 @@
 						<b>{{ 'rf_change_voucher_title' | transloco }}</b>
 						<span class="text-muted">· refundVouchers</span>
 						<span class="d-block">
-							{{ (walletRefund()?.only ? (walletRefund()?.markupINR ? 'rf_change_voucher_wallet_markup' :
-							'rf_change_voucher_wallet') : 'rf_change_voucher') | transloco: { receipt: r.receipts,
-							markup: rupees(walletRefund()?.markupINR ?? 0) } }}
+							{{ (walletRefund()?.only || toWalletAsked() ? (walletRefund()?.markupINR ?
+							'rf_change_voucher_wallet_markup' : 'rf_change_voucher_wallet') : 'rf_change_voucher') |
+							transloco: { receipt: r.receipts, markup: rupees(walletRefund()?.markupINR ?? 0) } }}
 						</span>
 					</div>
 				</li>
@@ -638,8 +676,8 @@
 						<b>{{ 'rf_change_customer_title' | transloco }}</b>
 						<span class="text-muted">· messageOutbox</span>
 						<span class="d-block">
-							{{ (walletRefund()?.only ? 'rf_change_customer_wallet' : 'rf_change_customer') | transloco
-							}}
+							{{ (walletRefund()?.only || toWalletAsked() ? 'rf_change_customer_wallet' :
+							'rf_change_customer') | transloco }}
 						</span>
 					</div>
 				</li>

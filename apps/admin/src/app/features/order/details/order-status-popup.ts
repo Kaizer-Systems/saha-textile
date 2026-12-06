@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { buyerAskedWrite, originalChoice, paidFromOf, walletBound } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway, refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { money } from '@core/orders/order-format';
@@ -14,12 +15,14 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { apiIssues, apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 
+import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
 import { cashAndBankLedgers } from '../../accounts/cash-bank-ledgers';
 import { SetOffChoice } from '../../accounts/set-off-choice';
 
 import type {
 	AdminOrderDetail,
 	AllowedNextStatus,
+	BuyerAskedHow,
 	Ledger,
 	ParcelPiece,
 	RefundHowWrite,
@@ -61,7 +64,7 @@ export const indiaToday = (): string => new Date(Date.now() + 330 * 60_000).toIS
 @Component({
 	selector: 'app-order-status-popup',
 	templateUrl: './order-status-popup.html',
-	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective],
+	imports: [FormsModule, TranslocoModule, SetOffChoice, TitleCaseDirective, BuyerAskedFields],
 })
 export class OrderStatusPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -84,8 +87,14 @@ export class OrderStatusPopup {
 	readonly podReference = signal('');
 	readonly cancelReason = signal<NonNullable<StatusChangeWrite['cancel']>['reason']>('customerAsked');
 	readonly cancelNote = signal('');
-	/** C1: a paid order not yet invoiced gives its money back with a refund voucher, by gateway or bank transfer. */
-	readonly refundHow = signal<'gateway' | 'bank_transfer'>('gateway');
+	/**
+	 * C1: a paid order not yet invoiced gives its money back with a refund voucher, by gateway or bank transfer; or, for
+	 * rupee money, to the buyer's shop wallet because the buyer asked (owner, 7 Dec 2026).
+	 */
+	readonly refundHow = signal<'gateway' | 'bank_transfer' | 'wallet'>('gateway');
+	/** The buyer's request for the wallet: how they asked and their words (both required). */
+	readonly askedHow = signal<BuyerAskedHow | ''>('');
+	readonly askedWords = signal('');
 	readonly refundLedger = signal('');
 	readonly refundReference = signal('');
 	readonly payFrom = signal<Ledger[]>([]);
@@ -318,10 +327,21 @@ export class OrderStatusPopup {
 						rest: rupees(this.setOffPlan().restINR),
 					})
 				: paidINR > 0
-					? this.t(wallet?.only ? 'ord_cancel_and_refund_wallet' : 'ord_cancel_and_refund', {
-							// W9: a refund all to the wallet names what reaches it, the mark-up included when it goes back.
-							amount: rupees(wallet?.only ? wallet.backINR : paidINR),
-						})
+					? this.t(
+							wallet?.only || this.toWalletAsked()
+								? 'ord_cancel_and_refund_wallet'
+								: 'ord_cancel_and_refund',
+							{
+								// W9: a refund all to the wallet names what reaches it, the mark-up included when it goes back.
+								amount: rupees(
+									wallet?.only
+										? wallet.backINR
+										: this.toWalletAsked()
+											? this.toWalletAskedINR()
+											: paidINR,
+								),
+							},
+						)
 					: this.t('ord_cancel_the_order'),
 		};
 	});
@@ -342,6 +362,32 @@ export class OrderStatusPopup {
 	});
 	/** C1 applies when the order is being cancelled with money to give back. */
 	readonly refundsOnCancel = computed(() => this.cancelling() && this.refunding().paidINR > 0);
+	/** Owner, 7 Dec 2026: what the choices give back, "Refund ₹4,725.00" (the pieces' value when cancelling pieces). */
+	readonly refundAmount = computed(() =>
+		this.mode() === 'cancelPieces' ? rupees(this.backValue()) : this.refunding().amount,
+	);
+	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the rupee payments it goes back to. */
+	readonly originalLabel = computed(() =>
+		originalChoice(
+			this.paidWithReceipt()
+				.filter((p) => !walletBound(p))
+				.map(paidFromOf),
+			this.t,
+		),
+	);
+	/** The wallet is offered for rupee money only to an order with a customer account to hold it. */
+	readonly walletAskable = computed(() => {
+		const buyer = this.detail()?.order.buyer;
+		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
+	});
+	/** The rupee money goes to the wallet too, because the buyer asked. */
+	readonly toWalletAsked = computed(() => !this.walletRefund()?.only && this.refundHow() === 'wallet');
+	/** What reaches the wallet when the buyer asked: the rupee money and any PayPal share (its mark-up included). */
+	readonly toWalletAskedINR = computed(() => {
+		const wallet = this.walletRefund();
+		const base = this.mode() === 'cancelPieces' ? this.backValue() : this.refunding().paidINR;
+		return Math.round((base - (wallet?.paidINR ?? 0) + (wallet?.backINR ?? 0)) * 100) / 100;
+	});
 	/**
 	 * Wallet brief W24 (approved 30 Nov): a business account's unpaid invoices that Cancel and refund can set the paid
 	 * money off against, read when the popup opens. Only the whole order's cancel offers it, never cancelled pieces.
@@ -413,7 +459,7 @@ export class OrderStatusPopup {
 		return money(amount, currency);
 	}
 
-	async chooseRefund(how: 'gateway' | 'bank_transfer'): Promise<void> {
+	async chooseRefund(how: 'gateway' | 'bank_transfer' | 'wallet'): Promise<void> {
 		this.refundHow.set(how);
 		if (how === 'bank_transfer' && !this.payFrom().length)
 			this.payFrom.set(cashAndBankLedgers(await firstValueFrom(this.ledgerGateway.chart())));
@@ -523,9 +569,13 @@ export class OrderStatusPopup {
 		};
 	}
 
-	/** A bank-transfer refund names the ledger it is paid from and its reference. */
+	/**
+	 * A bank-transfer refund names the ledger it is paid from and its reference; the wallet for rupee money, how the
+	 * buyer asked and their words.
+	 */
 	private refundReady(): boolean {
 		if (!this.refundsOnCancel() || !this.payoutShown() || this.walletRefund()?.only) return true;
+		if (this.refundHow() === 'wallet') return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
 		if (this.refundHow() !== 'bank_transfer') return true;
 		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
 	}
@@ -538,7 +588,10 @@ export class OrderStatusPopup {
 
 	private payoutWrite(): Exclude<RefundHowWrite, { how: 'set_off' }> {
 		// W9: all of it goes to the wallet; with a rupee part too, the server sends each payment where it belongs.
-		if (this.walletRefund()?.only) return { how: 'wallet' } as const;
+		if (this.walletRefund()?.only) return { how: 'wallet', buyerAsked: null } as const;
+		// Owner, 7 Dec 2026: the rupee part too, because the buyer asked (Save waits until both fields are filled).
+		if (this.refundHow() === 'wallet')
+			return { how: 'wallet', buyerAsked: buyerAskedWrite(this.askedHow(), this.askedWords()) } as const;
 		return this.refundHow() === 'gateway'
 			? ({ how: 'gateway' } as const)
 			: ({

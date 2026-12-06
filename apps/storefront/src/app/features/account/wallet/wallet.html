@@ -46,7 +46,11 @@
 						<td>{{ row.no }}</td>
 						<td>{{ row.at | shopDate }}</td>
 						<td>{{ row.amount }}</td>
-						<td>{{ row.remarkKey | transloco: { order: row.order } }}</td>
+						<td>
+							{{ row.remarkKey | transloco: { order: row.order } }} @if (row.atRequest) {
+							<span class="d-block text-content">{{ 'wallet_remark_at_request' | transloco }}</span>
+							}
+						</td>
 						<td>
 							<div [class]="statusClass[row.status]">
 								<span>{{ 'wallet_status_' + row.status | transloco }}</span>

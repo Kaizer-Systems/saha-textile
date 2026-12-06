@@ -140,6 +140,16 @@ export function editLogRows(
 					after: text(m['number']),
 				});
 				break;
+			// Owner, 7 Dec 2026: rupee money to the wallet because the buyer asked: how, and their words.
+			case 'refundVoucher.buyer_asked':
+			case 'creditNote.buyer_asked':
+				rows.push({
+					...base,
+					what: t('log_buyer_asked'),
+					field: t(`rf_asked_how_${String(m['how'])}`),
+					after: `“${text(m['words'])}”`,
+				});
+				break;
 			case 'refundVoucher.outcome':
 				rows.push({ ...base, what: t(`log_rf_outcome_${String(m['how'])}_${String(m['status'])}`) });
 				break;

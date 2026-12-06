@@ -7,6 +7,7 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
 import { REFUND_DESTINATIONS, RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { apiProblem, StockQuantityPipe } from '@core/purchasing/purchasing-format';
@@ -14,8 +15,16 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { OrderDocuments } from './order-documents';
+import { BuyerAskedFields } from '../../accounts/buyer-asked-fields';
 
-import type { OrderReturnsView, RefundTo, ReturnHow, ReturnReason } from '@saha-textile/contracts';
+import type {
+	BuyerAskedHow,
+	OrderReturnsView,
+	RefundPaidFrom,
+	RefundTo,
+	ReturnHow,
+	ReturnReason,
+} from '@saha-textile/contracts';
 
 export const RETURN_REASONS: readonly ReturnReason[] = [
 	'damaged_on_arrival',
@@ -39,7 +48,7 @@ export const ADJUSTMENT_REASONS = [
  */
 @Component({
 	selector: 'app-order-returns',
-	imports: [TranslocoModule, FormsModule, RouterLink, OrderDocuments, StockQuantityPipe],
+	imports: [TranslocoModule, FormsModule, RouterLink, OrderDocuments, StockQuantityPipe, BuyerAskedFields],
 	templateUrl: './order-returns.html',
 })
 export class OrderReturnsCard {
@@ -57,6 +66,10 @@ export class OrderReturnsCard {
 	readonly waitingPieces = input<string | null>(null);
 	/** "Cancel these pieces": the order page opens the cancel popup. */
 	readonly cancelWaiting = output<void>();
+	/** Owner, 7 Dec 2026: the order's rupee payments, for "Back to the … it was paid from (…)" (none: no rupee money). */
+	readonly paidFrom = input<readonly RefundPaidFrom[]>([]);
+	/** The order has a customer account, so its wallet can take the rupees when the buyer asks. */
+	readonly walletAskable = input(false);
 	/** OD11 A10: the parcel a return was started from (its pieces only, its own window); null = the whole order. */
 	readonly fromParcel = signal<OrderReturnsView['parcels'][number] | null>(null);
 	readonly reasons = RETURN_REASONS;
@@ -119,6 +132,39 @@ export class OrderReturnsCard {
 	readonly refundTo = signal<RefundTo>('original_payment');
 	/** The refund destinations each form offers (the store-balance seam, in the returns gateway). */
 	readonly destinations = REFUND_DESTINATIONS;
+	/** The buyer's request for the wallet: how they asked and their words (both required). */
+	readonly askedHow = signal<BuyerAskedHow | ''>('');
+	readonly askedWords = signal('');
+	/** The gateway can send it back by itself: every rupee payment came through one, with its reference. */
+	readonly viaGateway = computed(() => {
+		const paid = this.paidFrom();
+		return paid.length > 0 && paid.every((p) => p.method === 'gateway' && !!p.gateway && !!p.reference);
+	});
+	/** Start a return's choices (owner, 7 Dec 2026): the wallet only for rupee money and a customer account. */
+	readonly returnChoices = computed(() =>
+		this.destinations.return.filter((r) => r !== 'wallet' || (this.walletAskable() && this.paidFrom().length > 0)),
+	);
+	/** The form can be sent: pieces picked, and for the wallet how the buyer asked and their words. */
+	readonly startReady = computed(
+		() =>
+			this.picked() &&
+			(this.refundTo() !== 'wallet' || buyerAskedWrite(this.askedHow(), this.askedWords()) !== null),
+	);
+
+	/** A Refund to choice in words, as drawn: the way it was paid first, named; the wallet; a bank transfer. */
+	refundLabel(to: RefundTo): string {
+		const t = (key: string, params?: Record<string, unknown>) => this.transloco.translate(key, params);
+		if (to === 'original_payment')
+			return this.paidFrom().length ? originalChoice(this.paidFrom(), t) : t('ret_refund_original_payment');
+		return t(to === 'wallet' ? 'rf_choose_wallet_asked' : 'rf_choose_bank_transfer');
+	}
+
+	/** The help line under each choice. */
+	refundHelp(to: RefundTo): string {
+		if (to === 'wallet') return 'rf_wallet_asked_help';
+		if (to === 'original_payment') return this.viaGateway() ? 'rf_original_help' : 'ret_original_help_by_hand';
+		return this.viaGateway() ? 'rf_bank_help' : 'ret_bank_help_by_hand';
+	}
 	readonly note = signal('');
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
@@ -162,6 +208,9 @@ export class OrderReturnsCard {
 		this.quantities.set({});
 		this.lowerBy.set({});
 		this.note.set('');
+		this.refundTo.set('original_payment');
+		this.askedHow.set('');
+		this.askedWords.set('');
 		this.modal = this.modals.open(template, { centered: true, size: 'lg' });
 	}
 
@@ -189,6 +238,8 @@ export class OrderReturnsCard {
 					reason: this.reason(),
 					how: this.how(),
 					refundTo: this.refundTo(),
+					buyerAsked:
+						this.refundTo() === 'wallet' ? buyerAskedWrite(this.askedHow(), this.askedWords()) : null,
 					note: this.note(),
 					shipmentId: this.fromParcel()?.shipmentId ?? null,
 				}),

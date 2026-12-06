@@ -129,6 +129,9 @@ describe('the edit log rows (Q11)', () => {
 				entry('refundVoucher.retry', { diffs: [{ field: 'status', before: 'failed', after: 'refunded' }] }),
 				entry('refundVoucher.by_hand'),
 				entry('refundVoucher.print'),
+				// Owner, 7 Dec 2026: the buyer's request for the wallet, on a voucher and on a credit note.
+				entry('refundVoucher.buyer_asked', { metadata: { how: 'whatsapp', words: 'Keep it' } }),
+				entry('creditNote.buyer_asked', { metadata: { how: 'phone', words: 'Hold it for me' } }),
 			],
 			t,
 			inr,
@@ -139,6 +142,8 @@ describe('the edit log rows (Q11)', () => {
 			['log_rf_retry', 'log_field_status', 'rf_status_failed', 'rf_status_refunded'],
 			['log_rf_by_hand', 'log_field_status', '—', '—'],
 			['log_printed', '—', '—', 'PDF'],
+			['log_buyer_asked', 'rf_asked_how_whatsapp', '—', '“Keep it”'],
+			['log_buyer_asked', 'rf_asked_how_phone', '—', '“Hold it for me”'],
 		]);
 	});
 

@@ -8,6 +8,7 @@ import { injectQueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { INVOICE_KEYS, InvoicesGateway, invoiceProblemKey } from '@core/accounts/invoices.gateway';
+import { paidFromOf, walletBound } from '@core/accounts/refund-choice';
 import { ORDER_STATUS_PILL, money, shippingReason } from '@core/orders/order-format';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
 import { RupeesPipe, apiProblem, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
@@ -729,6 +730,21 @@ export class Details {
 		const line = this.detail()?.order.lines.find((row) => row.lineId === lineId);
 		return line ? (line.title['en'] ?? line.sku) : lineId;
 	}
+
+	/**
+	 * Owner, 7 Dec 2026: what Start a return's "Back to the … it was paid from (…)" names: the received rupee payments
+	 * (PayPal money and the wallet's own share always go back to the wallet).
+	 */
+	readonly rupeePaidFrom = computed(() =>
+		(this.detail()?.payments ?? [])
+			.filter((p) => p.state === 'received' && p.amountINR > 0 && !walletBound(p))
+			.map(paidFromOf),
+	);
+	/** The wallet can take a return's rupees only when the order has a customer account to hold it. */
+	readonly walletAskable = computed(() => {
+		const buyer = this.detail()?.order.buyer;
+		return !!(buyer?.kind === 'business' ? buyer.businessId : buyer?.customerId);
+	});
 
 	/** OD11 Q2: once a parcel has left, pieces still at the shop can be cancelled from the returns card. */
 	readonly canCancelWaiting = computed(() => {

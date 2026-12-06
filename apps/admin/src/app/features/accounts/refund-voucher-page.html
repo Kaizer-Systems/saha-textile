@@ -86,6 +86,17 @@
 							<span class="text-muted d-block">{{ 'rf_how' | transloco }}</span>
 							<b>{{ 'rf_how_' + v.how | transloco }} · {{ v.reference }}</b>
 						</div>
+						@if (v.buyerAsked; as a) {
+						<!-- Owner, 7 Dec 2026: rupee money paid to the wallet because the buyer asked, with their words. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_asked_how' | transloco }}</span>
+							<b>{{ 'rf_asked_how_' + a.how | transloco }}</b>
+						</div>
+						<div class="col-md-6 col-12">
+							<span class="text-muted d-block">{{ 'rf_asked_words' | transloco }}</span>
+							<b>“{{ a.words }}”</b>
+						</div>
+						}
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'ret_why' | transloco }}</span>
 							<b>{{ 'rf_reason_' + v.reason | transloco }}</b>

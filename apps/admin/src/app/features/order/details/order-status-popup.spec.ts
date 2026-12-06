@@ -775,7 +775,7 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		await popup.save();
 		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
 			'ord_1',
-			expect.objectContaining({ refund: { how: 'wallet' } }),
+			expect.objectContaining({ refund: { how: 'wallet', buyerAsked: null } }),
 		);
 	});
 
@@ -913,5 +913,72 @@ describe('Cancel and refund a PayPal order: to the customer’s wallet (wallet b
 		expect(popup.walletRefund()).toBeNull();
 		popup.start(detail({ payments: [gatewayPayment] }));
 		expect(popup.walletRefund()).toBeNull();
+	});
+});
+
+describe('Cancel and refund a rupee order: to the wallet only when the buyer asked (owner, 7 Dec 2026)', () => {
+	const withBuyer = (
+		payments: unknown[],
+		buyer: unknown = { kind: 'person', customerId: 'cus_1', businessId: null },
+	) => {
+		const order = detail({ payments });
+		return { ...order, order: { ...order.order, buyer } } as unknown as AdminOrderDetail;
+	};
+
+	it('offers the way it was paid first, then the wallet with the buyer’s words, and sends their request', async () => {
+		const { popup, refunds } = setup();
+		popup.start(withBuyer([gatewayPayment]));
+		popup.to.set('cancelled');
+		expect(popup.refundAmount()).toBe('₹2,600');
+		expect(popup.originalLabel()).toContain('rf_choose_original');
+		expect([popup.walletAskable(), popup.refundHow(), popup.toWalletAsked()]).toEqual([true, 'gateway', false]);
+		await popup.chooseRefund('wallet');
+		expect(popup.toWalletAsked()).toBe(true);
+		// Both fields are required before Save.
+		expect(popup.canSave()).toBe(false);
+		popup.askedHow.set('whatsapp');
+		expect(popup.canSave()).toBe(false);
+		popup.askedWords.set('  Please keep it in my wallet  ');
+		expect(popup.canSave()).toBe(true);
+		expect(popup.toWalletAskedINR()).toBe(2_600);
+		expect(popup.cancelView()?.button).toContain('ord_cancel_and_refund_wallet');
+		await popup.save();
+		expect(refunds.cancelAndRefund).toHaveBeenCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				refund: { how: 'wallet', buyerAsked: { how: 'whatsapp', words: 'Please keep it in my wallet' } },
+			}),
+		);
+	});
+
+	it('adds a PayPal share to what reaches the wallet, and names the pieces’ value when cancelling pieces', async () => {
+		const { popup } = setup();
+		const paypal = {
+			...gatewayPayment,
+			id: 'pay_pp',
+			amountINR: 1_000,
+			currency: 'GBP',
+			amount: 10,
+			gateway: { ...gatewayPayment.gateway, id: 'paypal' },
+		};
+		popup.start(withBuyer([paypal, gatewayPayment]));
+		popup.to.set('cancelled');
+		await popup.chooseRefund('wallet');
+		expect(popup.toWalletAskedINR()).toBe(3_600);
+		popup.mode.set('cancelPieces');
+		// Cancelling pieces: their value (none picked here), less the PayPal share, plus what reaches the wallet from it.
+		expect([popup.refundAmount(), popup.toWalletAskedINR()]).toEqual(['₹0', 0]);
+	});
+
+	it('doesn’t offer the wallet to an order with no customer account, and names a business account’s', () => {
+		const { popup } = setup();
+		popup.start(withBuyer([gatewayPayment], null));
+		expect(popup.walletAskable()).toBe(false);
+		popup.start(withBuyer([gatewayPayment], { kind: 'business', customerId: null, businessId: 'biz_1' }));
+		expect(popup.walletAskable()).toBe(true);
+		popup.start(withBuyer([gatewayPayment], { kind: 'business', customerId: 'cus_1', businessId: null }));
+		expect(popup.walletAskable()).toBe(false);
+		popup.detail.set(null);
+		expect(popup.walletAskable()).toBe(false);
 	});
 });

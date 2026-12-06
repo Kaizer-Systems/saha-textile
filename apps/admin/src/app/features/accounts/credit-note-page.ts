@@ -11,6 +11,7 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
+import { buyerAskedWrite, originalChoice } from '@core/accounts/refund-choice';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
 import { RETURN_KEYS, ReturnsGateway, returnProblemKey } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
@@ -21,12 +22,14 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DocumentLockBanner } from '@shared/components/document-lock/document-lock';
 
+import { BuyerAskedFields } from './buyer-asked-fields';
 import { cashAndBankLedgers } from './cash-bank-ledgers';
 import { editLogRows } from './edit-log-rows';
 import { rupees } from './ledger-helpers';
 import { SetOffChoice } from './set-off-choice';
 
 import type {
+	BuyerAskedHow,
 	CreditNote,
 	CreditNoteCancelChecks,
 	CreditNoteLine,
@@ -58,6 +61,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 		StockQuantityPipe,
 		LowerCasePipe,
 		SetOffChoice,
+		BuyerAskedFields,
 	],
 	templateUrl: './credit-note-page.html',
 })
@@ -97,6 +101,14 @@ export class CreditNotePage {
 		);
 	});
 	readonly refundHow = signal<'gateway' | 'by_hand' | 'wallet'>('gateway');
+	/** Owner, 7 Dec 2026: the buyer's request for the wallet (rupee money): how they asked and their words. */
+	readonly askedHow = signal<BuyerAskedHow | ''>('');
+	readonly askedWords = signal('');
+	/** The request kept with this note: the one its refund went with, else its return's while the wallet is planned. */
+	readonly asked = computed(() => {
+		const n = this.note.data();
+		return n?.refund?.buyerAsked ?? (n?.refundTo === 'wallet' ? n.buyerAsked : null);
+	});
 	/** W10: how much of this refund goes back to the customer's wallet (a PayPal payment, or the wallet's own share). */
 	readonly split = signal<CreditNoteRefundSplit | null>(null);
 	/** W10: all of it goes to the wallet, so there is nothing to choose. */
@@ -125,6 +137,19 @@ export class CreditNotePage {
 		const split = this.split();
 		return split ? Math.round((split.walletINR + split.markupINR) * 100) / 100 : 0;
 	});
+	/** "Back to the online payment it was paid from (INR gateway, ref 113000123)": the payments the rest goes back to. */
+	readonly originalLabel = computed(() =>
+		originalChoice(this.split()?.paidFrom ?? [], (key, params) => this.transloco.translate(key, params)),
+	);
+	/** The gateway can send the rest back: some payment was taken through one (older servers name none: offered). */
+	readonly viaGateway = computed(() => {
+		const paid = this.split()?.paidFrom ?? [];
+		return !paid.length || paid.some((p) => p.method === 'gateway' && !!p.gateway && !!p.reference);
+	});
+	/** The rest goes to the wallet too, because the buyer asked. */
+	readonly toWalletAsked = computed(() => !this.walletOnly() && this.refundHow() === 'wallet');
+	/** What reaches the wallet then: the whole note, and the PayPal share's mark-up when it goes back. */
+	readonly toWalletAll = computed(() => Math.round((this.toWallet() + (this.split()?.restINR ?? 0)) * 100) / 100);
 	/**
 	 * Wallet brief W24 (approved 30 Nov): the unpaid invoices this note could be set off against (a business account's
 	 * only), and whether set-off is picked. Null until Refund now opens, or when the read failed: the refund goes on.
@@ -336,29 +361,44 @@ export class CreditNotePage {
 			this.notifier.showError(apiProblem(error, this.transloco.translate('ord_action_failed')));
 			return;
 		}
-		this.refundHow.set(this.walletOnly() ? 'wallet' : 'gateway');
+		const split = this.split() as CreditNoteRefundSplit;
+		// Owner, 7 Dec 2026: a return the buyer asked to have in the wallet starts there, with their request filled in.
+		const planned = note.refundTo === 'wallet' && split.walletAskable ? note.buyerAsked : null;
+		this.askedHow.set(planned?.how ?? '');
+		this.askedWords.set(planned?.words ?? '');
+		this.refundHow.set(this.walletOnly() || planned ? 'wallet' : this.viaGateway() ? 'gateway' : 'by_hand');
 		// The large popup: 724 px on a tablet (wallet brief version 3).
 		this.modal = this.modals.open(refundModal, { centered: true, size: 'lg' });
 	}
 
-	/** Refund now can go: a refund by hand names its ledger and reference, unless all of it is set off. */
+	/**
+	 * Refund now can go: a refund by hand names its ledger and reference, the wallet for rupee money how the buyer asked
+	 * and their words, unless all of it is set off.
+	 */
 	readonly canConfirm = computed(() => {
 		if (this.busy()) return false;
-		if (!this.payoutShown() || this.refundHow() !== 'by_hand') return true;
+		if (!this.payoutShown()) return true;
+		if (this.toWalletAsked()) return buyerAskedWrite(this.askedHow(), this.askedWords()) !== null;
+		if (this.refundHow() !== 'by_hand') return true;
 		return !!this.refundLedger() && this.refundReference().trim().length >= 4;
 	});
 
 	refund(note: CreditNote): Promise<void> {
 		const how = this.refundHow();
 		const payout =
-			how === 'wallet' || how === 'gateway'
-				? ({ how } as const)
-				: ({
-						how: 'by_hand',
-						method: this.refundMethod(),
-						ledgerId: this.refundLedger(),
-						reference: this.refundReference(),
-					} as const);
+			how === 'wallet'
+				? ({
+						how,
+						buyerAsked: this.walletOnly() ? null : buyerAskedWrite(this.askedHow(), this.askedWords()),
+					} as const)
+				: how === 'gateway'
+					? ({ how } as const)
+					: ({
+							how: 'by_hand',
+							method: this.refundMethod(),
+							ledgerId: this.refundLedger(),
+							reference: this.refundReference(),
+						} as const);
 		// W24: set off what they owe; anything over goes back the usual way, which the server checks again at save.
 		const write: CreditNoteRefundWrite = this.settingOff()
 			? { how: 'set_off', rest: this.setOffPlan().restINR > 0 ? payout : null }

@@ -249,18 +249,30 @@
 			</div>
 			<div class="col-md-6">
 				<span class="form-label-title d-block">{{ 'ret_refund_to' | transloco }}</span>
-				@for (r of destinations.return; track r) {
-				<label class="form-check d-block">
+				<!-- Owner, 7 Dec 2026 (brief §4): the way it was paid first; the wallet only when the buyer asked. -->
+				@for (r of returnChoices(); track r) {
+				<label
+					class="form-check d-block mb-2"
+					[for]="'ret_refund_' + r"
+				>
 					<input
 						class="form-check-input"
 						type="radio"
 						name="ret_refund_to"
+						[id]="'ret_refund_' + r"
 						[checked]="refundTo() === r"
 						(change)="refundTo.set($any(r))"
 					/>
-					{{ 'ret_refund_' + r | transloco }}
+					<span class="form-check-label">{{ refundLabel(r) }}</span>
+					<small class="help-text d-block">{{ refundHelp(r) | transloco }}</small>
 				</label>
-				}
+				@if (r === 'wallet' && refundTo() === 'wallet') {
+				<app-buyer-asked-fields
+					prefix="ret"
+					[(how)]="askedHow"
+					[(words)]="askedWords"
+				/>
+				} }
 			</div>
 			<div class="col-md-6">
 				<label
@@ -292,7 +304,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="ret_start_confirm"
-			[disabled]="busy() || !picked()"
+			[disabled]="busy() || !startReady()"
 			(click)="start()"
 		>
 			{{ 'ret_start_confirm' | transloco }}

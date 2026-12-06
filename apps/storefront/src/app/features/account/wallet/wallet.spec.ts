@@ -30,6 +30,7 @@ const entry = (over: Partial<Entry>): Entry => ({
 	at: '2026-11-27T05:00:00.000Z',
 	by: null,
 	reason: null,
+	atRequest: false,
 	...over,
 });
 const view = (over: Partial<ShopWalletView>): ShopWalletView => ({
@@ -74,7 +75,7 @@ describe('wallet rows (wallet brief W7, W23)', () => {
 	it('puts each open hold first on the first page, then the entries, numbered across pages', () => {
 		const v = view({
 			holds: [{ orderNumber: 'ST-2611-881068', amountINR: 4680, since: '2026-11-30T04:00:00.000Z' }],
-			entries: [entry({ reason: 'returned', amountINR: 4680, orderNumber: 'ST-2611-881068' })],
+			entries: [entry({ reason: 'returned', amountINR: 4680, orderNumber: 'ST-2611-881068', atRequest: true })],
 		});
 		expect(walletRows(v, 1, 10)).toEqual([
 			{
@@ -84,6 +85,7 @@ describe('wallet rows (wallet brief W7, W23)', () => {
 				remarkKey: 'wallet_remark_on_hold',
 				order: 'ST-2611-881068',
 				status: 'on_hold',
+				atRequest: false,
 			},
 			{
 				no: 2,
@@ -92,6 +94,8 @@ describe('wallet rows (wallet brief W7, W23)', () => {
 				remarkKey: 'wallet_remark_refund_returned',
 				order: 'ST-2611-881068',
 				status: 'added',
+				// Owner, 7 Dec 2026: rupees put in the wallet because the shopper asked say so under the remark.
+				atRequest: true,
 			},
 		]);
 		const second = walletRows(v, 2, 10);

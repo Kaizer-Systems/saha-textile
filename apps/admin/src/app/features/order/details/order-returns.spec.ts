@@ -125,6 +125,61 @@ describe('the order’s returns card (B1, B2, B10, B11)', () => {
 		expect(navigate).toHaveBeenLastCalledWith(['/accounts/credit-notes', 'cn_3']);
 	});
 
+	it('offers Refund to as drawn: the way it was paid first, the wallet with the buyer’s words, a bank transfer (owner, 7 Dec 2026)', async () => {
+		const { fixture, card, gateway } = setup();
+		// No rupee money on the order: the original payment as before, and no wallet to ask for.
+		expect(card.returnChoices()).toEqual(['original_payment', 'bank_transfer']);
+		expect(card.refundLabel('original_payment')).toContain('ret_refund_original_payment');
+		fixture.componentRef.setInput('walletAskable', true);
+		fixture.componentRef.setInput('paidFrom', [{ method: 'upi', gateway: null, reference: 'UTR1' }]);
+		expect(card.returnChoices()).toEqual(['original_payment', 'wallet', 'bank_transfer']);
+		expect(card.refundLabel('original_payment')).toContain('rf_choose_original');
+		expect(card.refundLabel('wallet')).toContain('rf_choose_wallet_asked');
+		expect(card.refundLabel('bank_transfer')).toContain('rf_choose_bank_transfer');
+		expect(['original_payment', 'wallet', 'bank_transfer'].map((r) => card.refundHelp(r as never))).toEqual([
+			'ret_original_help_by_hand',
+			'rf_wallet_asked_help',
+			'ret_bank_help_by_hand',
+		]);
+		fixture.componentRef.setInput('paidFrom', [{ method: 'gateway', gateway: 'ccavenue', reference: '113000123' }]);
+		expect([card.viaGateway(), card.refundHelp('original_payment'), card.refundHelp('bank_transfer')]).toEqual([
+			true,
+			'rf_original_help',
+			'rf_bank_help',
+		]);
+		card.open({} as never);
+		card.setQuantity('a', 1);
+		card.refundTo.set('wallet');
+		// The wallet waits for how the buyer asked and their words.
+		expect(card.startReady()).toBe(false);
+		card.askedHow.set('email');
+		card.askedWords.set(' Keep it in my wallet ');
+		expect(card.startReady()).toBe(true);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith(
+			'ord_1',
+			expect.objectContaining({
+				refundTo: 'wallet',
+				buyerAsked: { how: 'email', words: 'Keep it in my wallet' },
+			}),
+		);
+		// Opening the form again starts from the original way, the fields empty.
+		card.open({} as never);
+		expect([card.refundTo(), card.askedHow(), card.askedWords(), card.startReady()]).toEqual([
+			'original_payment',
+			'',
+			'',
+			false,
+		]);
+		card.setQuantity('a', 1);
+		expect(card.startReady()).toBe(true);
+		await card.start();
+		expect(gateway.start).toHaveBeenLastCalledWith(
+			'ord_1',
+			expect.objectContaining({ refundTo: 'original_payment', buyerAsked: null }),
+		);
+	});
+
 	it('says why a start or a draft was refused', async () => {
 		const { card, notifier } = setup(true);
 		await card.start();

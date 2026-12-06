@@ -890,6 +890,8 @@
 				[orderId]="o.id"
 				[orderNumber]="o.orderNumber"
 				[waitingPieces]="canCancelWaiting() ? waitingPieces() : null"
+				[paidFrom]="rupeePaidFrom()"
+				[walletAskable]="walletAskable()"
 				(cancelWaiting)="cancelPiecesPopup()"
 			/>
 

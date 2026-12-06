@@ -161,8 +161,19 @@
 						</div>
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'ret_refund_to' | transloco }}</span>
-							<b>{{ 'ret_refund_' + n.refundTo | transloco }}</b>
+							<b>{{ 'ret_refund_' + (n.refund?.buyerAsked ? 'wallet' : n.refundTo) | transloco }}</b>
 						</div>
+						@if (asked(); as a) {
+						<!-- Owner, 7 Dec 2026: the buyer's request for the wallet, kept with the refund. -->
+						<div class="col-md-3 col-6">
+							<span class="text-muted d-block">{{ 'rf_asked_how' | transloco }}</span>
+							<b>{{ 'rf_asked_how_' + a.how | transloco }}</b>
+						</div>
+						<div class="col-md-6 col-12">
+							<span class="text-muted d-block">{{ 'rf_asked_words' | transloco }}</span>
+							<b>“{{ a.words }}”</b>
+						</div>
+						}
 						<div class="col-md-3 col-6">
 							<span class="text-muted d-block">{{ 'cn_deadline' | transloco }}</span>
 							<b>{{ day(n.deadline) }}</b>
@@ -398,6 +409,20 @@
 								</span>
 							</div>
 						</li>
+						@if (asked(); as a) {
+						<!-- Owner, 7 Dec 2026: the buyer's request for the wallet, kept with the refund. -->
+						<li class="d-flex border-bottom gap-2 py-2">
+							<i [class]="icon || 'ri-wallet-3-line'"></i>
+							<div>
+								<b>{{ 'ret_refund_wallet' | transloco }}</b>
+								<span class="text-muted">· walletEntries</span>
+								<span class="d-block">
+									{{ 'cn_effect_wallet_asked' | transloco: { how: ('rf_asked_how_' + a.how |
+									transloco), words: a.words } }}
+								</span>
+							</div>
+						</li>
+						}
 						<li class="d-flex gap-2 py-2">
 							<i [class]="icon || 'ri-history-line'"></i>
 							<div>
@@ -604,7 +629,8 @@
 	>
 		<div class="modal-header">
 			<h5 class="mb-0">
-				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : n.totalINR) } }}
+				{{ 'cn_refund_now' | transloco: { amount: inr(walletOnly() ? toWallet() : toWalletAsked() ?
+				toWalletAll() : n.totalINR) } }}
 			</h5>
 			<button
 				type="button"
@@ -680,24 +706,78 @@
 				{{ 'cn_refund_wallet_share' | transloco: { wallet: inr(toWallet()), rest: inr(split()?.restINR ?? 0) }
 				}}
 			</p>
-			} @if (!walletOnly() || !setOffShown()) { @for (h of ['gateway', 'by_hand']; track h) {
+			} @if (walletOnly()) { @if (!setOffShown()) { @for (h of ['gateway', 'by_hand']; track h) {
+			<label class="form-check d-block text-muted">
+				<input
+					class="form-check-input"
+					type="radio"
+					name="cn_refund_how"
+					disabled
+				/>
+				{{ 'cn_refund_how_' + h | transloco }}
+				<span class="small">({{ 'cn_refund_not_paypal' | transloco }})</span>
+			</label>
+			} } } @else {
+			<!-- Owner, 7 Dec 2026 (brief §4): the way it was paid first; the wallet only when the buyer asked. -->
 			<label
-				class="form-check d-block"
-				[class.text-muted]="walletOnly()"
+				class="form-check d-block mb-2"
+				for="cn_refund_how_gateway"
 			>
 				<input
 					class="form-check-input"
 					type="radio"
 					name="cn_refund_how"
-					[disabled]="walletOnly()"
-					[checked]="refundHow() === h"
-					(change)="refundHow.set($any(h))"
+					id="cn_refund_how_gateway"
+					[disabled]="!viaGateway()"
+					[checked]="refundHow() === 'gateway'"
+					(change)="refundHow.set('gateway')"
 				/>
-				{{ 'cn_refund_how_' + h | transloco }} @if (walletOnly()) {
-				<span class="small">({{ 'cn_refund_not_paypal' | transloco }})</span>
-				}
+				<span class="form-check-label">{{ originalLabel() }}</span>
+				<small class="help-text d-block">
+					{{ (viaGateway() ? 'rf_original_help' : 'rf_original_help_by_hand') | transloco }}
+				</small>
 			</label>
-			} } @if (refundHow() === 'by_hand') {
+			@if (split()?.walletAskable) {
+			<label
+				class="form-check d-block mb-2"
+				for="cn_refund_how_wallet_asked"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="cn_refund_how"
+					id="cn_refund_how_wallet_asked"
+					[checked]="refundHow() === 'wallet'"
+					(change)="refundHow.set('wallet')"
+				/>
+				<span class="form-check-label">{{ 'rf_choose_wallet_asked' | transloco }}</span>
+				<small class="help-text d-block">{{ 'rf_wallet_asked_help' | transloco }}</small>
+			</label>
+			@if (refundHow() === 'wallet') {
+			<app-buyer-asked-fields
+				prefix="cn"
+				[(how)]="askedHow"
+				[(words)]="askedWords"
+			/>
+			} }
+			<label
+				class="form-check d-block mb-2"
+				for="cn_refund_how_by_hand"
+			>
+				<input
+					class="form-check-input"
+					type="radio"
+					name="cn_refund_how"
+					id="cn_refund_how_by_hand"
+					[checked]="refundHow() === 'by_hand'"
+					(change)="refundHow.set('by_hand')"
+				/>
+				<span class="form-check-label">{{ 'cn_refund_how_by_hand' | transloco }}</span>
+				<small class="help-text d-block">
+					{{ (viaGateway() ? 'rf_bank_help' : 'rf_bank_help_by_hand') | transloco }}
+				</small>
+			</label>
+			} @if (refundHow() === 'by_hand') {
 			<div class="row g-2 mt-2">
 				<div class="col-md-4">
 					<label
@@ -798,9 +878,9 @@
 				(click)="refund(n)"
 			>
 				@if (settingOff()) { {{ (setOffPlan().restINR > 0 ? 'so_button_rest' : 'so_button') | transloco: { off:
-				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ?
-				'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ? toWallet() :
-				n.totalINR) } }} }
+				inr(setOffPlan().offINR), rest: inr(setOffPlan().restINR) } }} } @else { {{ (walletOnly() ||
+				toWalletAsked() ? 'cn_refund_to_wallet' : 'cn_refund_confirm') | transloco: { amount: inr(walletOnly() ?
+				toWallet() : toWalletAsked() ? toWalletAll() : n.totalINR) } }} }
 			</button>
 		</div>
 	</ng-template>

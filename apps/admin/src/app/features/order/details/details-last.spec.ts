@@ -1139,6 +1139,38 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		expect([page.canCancelWaiting(), page.waitingPieces()]).toEqual([false, null]);
 	});
 
+	it('hands Start a return the received rupee payments and whether a wallet can take them (owner, 7 Dec 2026)', () => {
+		const pay = (patch: Record<string, unknown>) => ({
+			method: 'upi',
+			state: 'received',
+			amountINR: 100,
+			gateway: null,
+			reference: 'UTR1',
+			receiptNumber: 'RC/1',
+			...patch,
+		});
+		data.set(
+			detail({ buyer: { kind: 'person', customerId: 'cus_1', businessId: null } } as never, {
+				payments: [
+					pay({}),
+					pay({ state: 'failed' }),
+					pay({ amountINR: 0 }),
+					pay({ method: 'wallet' }),
+					pay({ method: 'gateway', gateway: { id: 'paypal', reference: 'CAP-1' } }),
+				],
+			}),
+		);
+		const { page } = render();
+		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([
+			[{ method: 'upi', gateway: null, reference: 'UTR1' }],
+			true,
+		]);
+		data.set(detail({ buyer: { kind: 'business', customerId: 'cus_1', businessId: null } } as never));
+		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([[], false]);
+		data.set(undefined);
+		expect([page.rupeePaidFrom(), page.walletAskable()]).toEqual([[], false]);
+	});
+
 	it('words a parcel in the history: left, moved on, corrected, split charge, from the courier', () => {
 		data.set(detail());
 		const { page } = render();

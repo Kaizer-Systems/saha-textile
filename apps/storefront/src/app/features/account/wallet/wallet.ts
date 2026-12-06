@@ -24,6 +24,8 @@ export interface WalletRow {
 	remarkKey: string;
 	order: string;
 	status: WalletRowStatus;
+	/** A rupee refund put in the wallet because the shopper asked (owner, 7 Dec 2026), said under the remark. */
+	atRequest: boolean;
 }
 
 /** The status pill's theme class and its words. */
@@ -75,6 +77,7 @@ export function walletRows(view: ShopWalletView, page: number, pageSize: number)
 					remarkKey: 'wallet_remark_on_hold',
 					order: hold.orderNumber,
 					status: 'on_hold' as const,
+					atRequest: false,
 				}))
 			: [];
 	const entries: WalletRow[] = view.entries.map((entry) => ({
@@ -84,6 +87,7 @@ export function walletRows(view: ShopWalletView, page: number, pageSize: number)
 		remarkKey: remarkKey(entry),
 		order: entry.orderNumber,
 		status: entryStatus(entry),
+		atRequest: entry.atRequest,
 	}));
 	const first = (page - 1) * pageSize;
 	return [...holds, ...entries].map((row, i) => ({ ...row, no: first + i + 1 }));

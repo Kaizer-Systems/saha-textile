@@ -3282,3 +3282,14 @@ findings of the Ubuntu research to be done.
 - **Region and size (decided 6 Dec):** servers in Bangalore (BLR1), Spaces stays in Singapore (SGP1); the console's own
   server starts on the $6 droplet. DigitalOcean's v5 plans are a later open chunk.
 - **Order:** everything up to deploying the console to its droplet is built first; the droplet and that deploy follow.
+- **Security patches (7 Dec):** "bump node and nginx to the security patches too". Node 24.22.1 → 24.22.3 (`.nvmrc` and
+  every image's node base) and nginx 1.30.6 → 1.30.7 (the shop's edge, the layout edge and link, the portal image).
+  MongoDB, Redis and Meilisearch stay on their pins.
+- **Two more briefs approved (7 Dec):** "approved both briefs with the recommended choices". The console's own server
+  from Create droplet: T1 A (a third choice, tools, in Create droplet's banner), T2 A (its volume found by name and made
+  only when missing), T3 A (Create stops at Server ready; Deploy tools starts the console). Devices: Q1 A (a new device
+  makes only its own passkey and the device you hold approves it), Q2 A (the QR code drawn with `uqr` 0.1.3), Q3 A (one set
+  of quiet hours for every device).
+- **The console's server, set up in one go (7 Dec):** "let Create fill the tools GitHub environment too so that its not
+  by hand and its automated with one-click through approval". Create's single approval also fills the `tools` GitHub
+  environment that Deploy tools reads, as Create already does for staging and production.

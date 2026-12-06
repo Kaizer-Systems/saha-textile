@@ -5,6 +5,7 @@ import type { PayrollRulesVersion, PayrollRulesWrite } from '@saha-textile/contr
 import {
 	BONUS_2026,
 	bonusRulesOn,
+	CODE_ON_WAGES_FROM,
 	INCOME_TAX_2026,
 	PAYROLL_RULES_2026,
 	PAYROLL_SCHEMES_2026,
@@ -73,6 +74,26 @@ export const BUILT_IN_PAYROLL_RULES: PayrollRulesVersion = {
 	createdBy: null,
 	createdAt: '2026-04-01T00:00:00.000Z',
 };
+
+/** The first day the built-in rules cover: the start of FY 2025-26 (audit V-07). */
+export const BUILT_IN_RULES_START = '2025-04-01';
+
+/**
+ * Audit V-07: the built-in rules as they stood on a day. From 1 Apr 2026 the built-in version itself; before it the
+ * same figures (PF, ESI, PT and the Finance Act 2025 income tax did not change through FY 2025-26) with that day's
+ * bonus law: the Payment of Bonus Act on basic and DA until 20 Nov 2025, the Code on Wages from 21 Nov 2025.
+ */
+export function builtInRulesOn(day: string): PayrollRulesVersion {
+	if (day >= BUILT_IN_PAYROLL_RULES.from) return BUILT_IN_PAYROLL_RULES;
+	const code = day >= CODE_ON_WAGES_FROM;
+	const from = code ? CODE_ON_WAGES_FROM : BUILT_IN_RULES_START;
+	return {
+		...BUILT_IN_PAYROLL_RULES,
+		from,
+		id: `prs_built_in_${from}`,
+		bonus: { ...BONUS_2026, law: code ? 'code_on_wages' : 'bonus_act', wageBasis: code ? 'code' : 'basic_da' },
+	};
+}
 
 /** A stored version split into the month's pay rules, the scheme rules and each State's set (brief 25 ST1). */
 export function rulesOf(v: PayrollRulesVersion): {
@@ -193,20 +214,29 @@ export class PayrollRulesService {
 		if (first) throw new ConflictException(accountsRefusal(rulesInUseCode(first)));
 	}
 
-	/** Every version, oldest first, the built-in one included. */
+	/**
+	 * Every version, oldest first. The built-in one stands only until the company's own first version (audit R-03): once
+	 * the company has a version starting on or before it, the built-in one is never in force and is left out, so it
+	 * can't take over from the company's own rules (and their leave types) on its date.
+	 */
 	async list(): Promise<PayrollRulesVersion[]> {
-		const stored = await this.store.list();
+		const stored = (await this.store.list()).sort((a, b) => a.from.localeCompare(b.from));
+		const [first] = stored;
+		const versions =
+			first && first.from <= BUILT_IN_PAYROLL_RULES.from ? stored : [BUILT_IN_PAYROLL_RULES, ...stored];
 		// TX2: a version saved before income tax was part of the rules shows (and uses) the built-in rules.
-		return [BUILT_IN_PAYROLL_RULES, ...stored]
-			.map((v) => ({ ...v, incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX, bonus: v.bonus ?? { ...BONUS_2026 } }))
-			.sort((a, b) => a.from.localeCompare(b.from));
+		return versions.map((v) => ({
+			...v,
+			incomeTax: v.incomeTax ?? BUILT_IN_INCOME_TAX,
+			bonus: v.bonus ?? { ...BONUS_2026 },
+		}));
 	}
 
-	/** The rules in force on a month's last day (the built-in version for months before it too). */
+	/** The rules in force on a month's last day; before every version, the built-in rules as they stood then (V-07). */
 	async forMonth(month: string): Promise<ReturnType<typeof rulesOf>> {
 		const end = monthEnd(month);
 		const versions = await this.list();
-		const inForce = versions.filter((v) => v.from <= end).at(-1) ?? BUILT_IN_PAYROLL_RULES;
+		const inForce = versions.filter((v) => v.from <= end).at(-1) ?? builtInRulesOn(end);
 		return rulesOf(inForce);
 	}
 

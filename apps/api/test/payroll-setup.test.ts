@@ -5,7 +5,12 @@ import { PAYROLL_RULES_2026, PAYROLL_SCHEMES_2026 } from '@saha-textile/core-dom
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
-import { BUILT_IN_PAYROLL_RULES, PayrollRulesService, rulesOf } from '../src/payroll/payroll-rules.service';
+import {
+	BUILT_IN_PAYROLL_RULES,
+	builtInRulesOn,
+	PayrollRulesService,
+	rulesOf,
+} from '../src/payroll/payroll-rules.service';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
 
@@ -65,8 +70,34 @@ describe('payroll rule versions (S1)', () => {
 		expect((await service.forMonth('2026-09')).from).toBe('2026-04-01');
 		expect((await service.forMonth('2026-10')).pay.esiGrossLimitPaise).toBe(25_000_00);
 		expect((await service.forMonth('2027-05')).from).toBe('2027-04-01');
-		// Before the built-in version began: the built-in rules all the same.
-		expect((await service.forMonth('2025-11')).from).toBe('2026-04-01');
+		// Before the built-in version began: the built-in rules as they stood then (audit V-07).
+		expect((await service.forMonth('2025-11')).from).toBe('2025-11-21');
+	});
+
+	it('never lets the built-in rules take over from the company’s own earlier version (audit R-03)', async () => {
+		const own = version('2025-04-01', { states: [{ stateCode: '19', leave: [{ key: 'casual' }] } as never] });
+		const { service } = rulesBuild({ stored: [version('2026-06-01'), own] });
+		expect((await service.list()).map((v) => v.id)).toEqual(['prs_2025-04-01', 'prs_2026-06-01']);
+		expect((await service.forMonth('2026-05')).from).toBe('2025-04-01');
+		expect((await service.forMonth('2026-06')).from).toBe('2026-06-01');
+		// A first version after the built-in one's date leaves the built-in one in force until then.
+		const later = rulesBuild({ stored: [version('2026-06-01')] }).service;
+		expect((await later.list()).map((v) => v.id)).toEqual(['prs_built_in', 'prs_2026-06-01']);
+		expect((await later.forMonth('2026-05')).from).toBe('2026-04-01');
+	});
+
+	it('dates the built-in rules for months before 1 Apr 2026: Bonus Act until 20 Nov 2025, Code on Wages after (V-07)', async () => {
+		const { service } = rulesBuild();
+		const august = await service.forMonth('2025-08');
+		expect(august.from).toBe('2025-04-01');
+		expect(august.bonus).toMatchObject({ law: 'bonus_act', wageBasis: 'basic_da' });
+		expect(august.pay).toEqual({ ...PAYROLL_RULES_2026, from: '2025-04-01' });
+		const december = await service.forMonth('2025-12');
+		expect(december.from).toBe('2025-11-21');
+		expect(december.bonus).toMatchObject({ law: 'code_on_wages', wageBasis: 'code' });
+		expect((await service.forMonth('2026-04')).from).toBe('2026-04-01');
+		expect(builtInRulesOn('2026-05-01')).toBe(BUILT_IN_PAYROLL_RULES);
+		expect(builtInRulesOn('2025-11-20').id).toBe('prs_built_in_2025-04-01');
 	});
 
 	it('adds a version after the last month already approved, logging who added it', async () => {

@@ -48,6 +48,7 @@ import {
 	STOCK_HOLD_REPOSITORY,
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
+import { PurchaseLocations } from './purchase-locations';
 import { PurchasingSupport, actorOf, canSeeCost, holds, missing, refuse } from './purchasing-support';
 import { StockAdjustmentBooks } from './stock-adjustment-books';
 import { StockWriter } from './stock-writer';
@@ -101,7 +102,23 @@ export class StockService {
 		private readonly support: PurchasingSupport,
 		/** D5: SA numbers and the books (accounts brief E1, E3). */
 		@Optional() @Inject(StockAdjustmentBooks) private readonly adjustmentBooks: StockAdjustmentBooks | null = null,
+		/** §1 (2026-12-07): an adjustment happens at one of the person's locations. */
+		@Optional() @Inject(PurchaseLocations) private readonly places: PurchaseLocations | null = null,
 	) {}
+
+	/**
+	 * §1: where an adjustment happens: the place the screen names (one of the person's locations that hold stock), else
+	 * the location picked in the header, else their first location, else the default stock location. Without the
+	 * locations kept, as written (the writer then uses the default stock location).
+	 */
+	private async placeFor(
+		write: StockAdjustmentWrite,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<string | null> {
+		if (!this.places) return write.locationId;
+		if (write.locationId) return (await this.places.place(write.locationId, principal, 'locationId')).id;
+		return this.places.forPerson(principal);
+	}
 
 	/** E1: a removal kept and held as damaged is a hold (still ours, nothing reversed); it never waits. */
 	private normalized(write: StockAdjustmentWrite): StockAdjustmentWrite {
@@ -276,7 +293,8 @@ export class StockService {
 			hold: hold ? { quantity: hold.quantity, status: hold.status } : null,
 			tracked: fact.tracked,
 		});
-		const draw = write.action === 'remove' ? await this.writer.valueOf(fact, write.quantity) : null;
+		const locationId = await this.placeFor(write, principal);
+		const draw = write.action === 'remove' ? await this.writer.valueOf(fact, write.quantity, locationId) : null;
 		const onHandAfter =
 			fact.onHand + (write.action === 'remove' ? -write.quantity : write.action === 'add' ? write.quantity : 0);
 		const heldAfter =
@@ -306,6 +324,7 @@ export class StockService {
 								hsnCode: fact.hsnCode,
 								valueINR: draw?.valueINR ?? 0,
 								layers: draw?.layers,
+								locationId,
 							})
 							// The tax on the cost shows only to those who may see cost.
 							.then((posting) => (canSeeCost(principal) ? posting : { ...posting, itcINR: null }))
@@ -359,11 +378,12 @@ export class StockService {
 			tracked: fact.tracked,
 		});
 		if (refusal) throw refuse('adjustment_refused', refusal, 'quantity');
+		const locationId = await this.placeFor(write, principal);
 		const canApprove = holds(principal, 'stock.approve');
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();
 		const images = await this.support.thumbnails([fact.galleryAssetId]);
-		const draw = write.action === 'remove' ? await this.writer.valueOf(fact, write.quantity) : null;
+		const draw = write.action === 'remove' ? await this.writer.valueOf(fact, write.quantity, locationId) : null;
 
 		const base: AdjustmentRequest = {
 			id: `adj_${randomUUID()}`,
@@ -395,6 +415,7 @@ export class StockService {
 			rejectReason: null,
 			selfApproved: false,
 			outcome: this.outcomeOf(write),
+			locationId,
 		};
 
 		if (adjustmentNeedsApproval(write.action, canApprove)) {
@@ -438,6 +459,7 @@ export class StockService {
 						actor,
 						approver: write.action === 'remove' || write.action === 'add' ? actor : null,
 						source: 'manual_adjustment',
+						locationId,
 					},
 					context,
 				);
@@ -453,6 +475,7 @@ export class StockService {
 									hsnCode: fact.hsnCode,
 									valueINR: done.valueINR,
 									layers: done.layers,
+									locationId: done.locationId,
 								},
 								number as string,
 								context,

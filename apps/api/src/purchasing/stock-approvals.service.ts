@@ -32,8 +32,13 @@ export class StockApprovalsService {
 		@Optional() @Inject(StockAdjustmentBooks) private readonly adjustmentBooks: StockAdjustmentBooks | null = null,
 	) {}
 
-	async list(query: AdjustmentRequestListQuery, principal: AuthenticatedPrincipal | undefined) {
-		const page = await this.requests.list(query);
+	/** `reach`: the locations the reader works for, null for every location (V-19). */
+	async list(
+		query: AdjustmentRequestListQuery,
+		principal: AuthenticatedPrincipal | undefined,
+		reach: readonly string[] | null = null,
+	) {
+		const page = await this.requests.list({ ...query, reach });
 		if (canSeeCost(principal)) return page;
 		return {
 			...page,
@@ -106,6 +111,8 @@ export class StockApprovalsService {
 						actor: request.requestedBy,
 						approver: actor,
 						source: 'manual_adjustment',
+						// §1: at the place it was asked for (one asked before then: the default stock location).
+						locationId: request.locationId ?? null,
 					},
 					context,
 				);
@@ -120,6 +127,7 @@ export class StockApprovalsService {
 								hsnCode: fact.hsnCode,
 								valueINR: done.valueINR,
 								layers: done.layers,
+								locationId: done.locationId,
 							},
 							number as string,
 							context,

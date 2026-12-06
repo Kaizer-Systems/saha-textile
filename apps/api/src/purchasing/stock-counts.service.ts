@@ -64,8 +64,9 @@ export class StockCountsService {
 		return count;
 	}
 
-	list(query: { filter: string; page: number; pageSize: number }) {
-		return this.counts.list(query);
+	/** `reach`: the locations the reader works for, null for every location (V-19); counts of every location stay. */
+	list(query: { filter: string; page: number; pageSize: number }, reach: readonly string[] | null = null) {
+		return this.counts.list({ ...query, reach });
 	}
 
 	/** c02: whole shop, some categories, chosen SKUs, or what differed last time. */
@@ -161,6 +162,8 @@ export class StockCountsService {
 			this.stock.movedSince(variantIds, count.startedAt, count.id, count.locationId ?? null),
 			seeCost ? this.stock.openLayers(variantIds) : Promise.resolve([]),
 		]);
+		// §1: a shortage is valued on the oldest pieces where it is corrected, as posting draws them.
+		const here = await this.writer.layersAt(layers, count.locationId ?? null);
 		const lines: StockCountLine[] = count.lines.map((line) => {
 			const movedSince = moved.get(line.variantId) ?? 0;
 			const { expected, difference } = countLineDifference({
@@ -171,7 +174,12 @@ export class StockCountsService {
 			let valueINR: number | null = null;
 			if (seeCost && difference) {
 				const own = layers.filter((layer) => layer.variantId === line.variantId);
-				if (difference < 0) valueINR = -fifoDraw(own, -difference, line.soldBy).valueINR;
+				if (difference < 0)
+					valueINR = -fifoDraw(
+						here.filter((layer) => layer.variantId === line.variantId),
+						-difference,
+						line.soldBy,
+					).valueINR;
 				else {
 					const latest = [...own].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt))[0];
 					valueINR = Math.round(difference * (latest?.unitCostINR ?? 0) * 100) / 100;
@@ -340,6 +348,8 @@ export class StockCountsService {
 			costBreakdown: null,
 			countId: count.id,
 			countNumber: count.number,
+			// V-19: the request belongs to the location counted (none: every location).
+			locationId: count.locationId ?? null,
 			countSummary: {
 				skus: count.totals.skus,
 				differences: count.totals.differences,
@@ -426,6 +436,8 @@ export class StockCountsService {
 			.inTransaction(async (context) => {
 				// The stock adjustment number is taken first, so the stock rows and the vouchers carry it.
 				const adjustmentNumber = books ? await books.number(context, new Date(now)) : null;
+				// §1: the vouchers are booked where the stock was corrected.
+				const correctedAt = await this.writer.placeOf(fresh.locationId);
 				// Audit R-04: the layers each shortage drew, so its input tax goes back at the rates they came in at.
 				const drawn = new Map<string, StockChangeResult['layers']>();
 				for (const line of differing) {
@@ -468,6 +480,7 @@ export class StockCountsService {
 								hsnCode: facts.get(line.variantId)?.hsnCode ?? null,
 								valueINR: Math.abs(line.valueINR as number),
 								layers: drawn.get(line.variantId),
+								locationId: correctedAt,
 							},
 							adjustmentNumber,
 							context,

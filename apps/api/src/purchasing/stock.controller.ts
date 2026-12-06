@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdjustmentDecision,
@@ -41,6 +41,7 @@ import { API_TAGS } from '../openapi-tags';
 import { InventorySettingsService } from './inventory-settings.service';
 import { ShopDetailsService } from './shop-details.service';
 import { OpeningStockService } from './opening-stock.service';
+import { PurchaseLocations } from './purchase-locations';
 import { actorOf, canSeeCost, refuse } from './purchasing-support';
 import { StockApprovalsService } from './stock-approvals.service';
 import { StockCountsService } from './stock-counts.service';
@@ -55,6 +56,8 @@ export class StockController {
 	constructor(
 		private readonly stock: StockService,
 		private readonly approvals: StockApprovalsService,
+		// V-19: the approvals list shows requests at the reader's locations.
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
 	) {}
 
 	@Get()
@@ -170,11 +173,11 @@ export class StockController {
 		operationId: 'listStockApprovals',
 		summary: 'Write-offs and count differences waiting, approved or rejected',
 	})
-	approvalsList(
+	async approvalsList(
 		@Query(new ZodValidationPipe(AdjustmentRequestListQuery)) query: AdjustmentRequestListQuery,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.approvals.list(query, principal);
+		return this.approvals.list(query, principal, await this.places.listReach(principal));
 	}
 
 	@Post('approvals/:id/approve')
@@ -205,14 +208,21 @@ export class StockController {
 @Audience('admin')
 @Controller('admin/stock-counts')
 export class StockCountsController {
-	constructor(private readonly counts: StockCountsService) {}
+	constructor(
+		private readonly counts: StockCountsService,
+		// V-19: the list shows counts of the reader's locations and of every location.
+		@Inject(PurchaseLocations) private readonly places: Pick<PurchaseLocations, 'listReach'>,
+	) {}
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('stock_count.count')
 	@ApiOperation({ operationId: 'listStockCounts', summary: 'Counting, to review, waiting for approval, posted' })
-	list(@Query(new ZodValidationPipe(StockCountListQuery)) query: StockCountListQuery) {
-		return this.counts.list(query);
+	async list(
+		@Query(new ZodValidationPipe(StockCountListQuery)) query: StockCountListQuery,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.counts.list(query, await this.places.listReach(principal));
 	}
 
 	@Get(':id')

@@ -10,7 +10,7 @@ import { SuppliersController } from '../src/purchasing/suppliers.controller';
 describe('purchases and stock controllers, edges', () => {
 	it('sends holds to the holds route and write-offs to the adjustments route', () => {
 		const stock = { adjust: vi.fn(() => 'done') };
-		const controller = new StockController(stock as never, {} as never);
+		const controller = new StockController(stock as never, {} as never, {} as never);
 		expect(() => controller.adjust({ action: 'hold' } as never, undefined)).toThrow('wrong_route');
 		expect(() => controller.hold({ action: 'remove' } as never, undefined)).toThrow('wrong_route');
 		expect(() => controller.hold({ action: 'add' } as never, undefined)).toThrow('wrong_route');
@@ -32,8 +32,11 @@ describe('purchases and stock controllers, edges', () => {
 		expect(items.byVariants).toHaveBeenCalledWith(['v1'], null);
 		expect(items.variantGrid).toHaveBeenCalledWith('p1', null);
 		const returns = { returnable: vi.fn() };
-		new PurchaseReturnsController(returns as never).returnable({ entryId: 'pe_1', kind: 'damaged' } as never);
-		expect(returns.returnable).toHaveBeenCalledWith('pe_1', 'damaged', null, null);
+		new PurchaseReturnsController(returns as never, {} as never).returnable({
+			entryId: 'pe_1',
+			kind: 'damaged',
+		} as never);
+		expect(returns.returnable).toHaveBeenCalledWith('pe_1', 'damaged', null, null, null);
 		const suppliers = { checkGstin: vi.fn() };
 		new SuppliersController(suppliers as never).checkGstin({ gstin: '19AAPFS4821K1ZM' } as never);
 		expect(suppliers.checkGstin).toHaveBeenCalledWith('19AAPFS4821K1ZM', null);

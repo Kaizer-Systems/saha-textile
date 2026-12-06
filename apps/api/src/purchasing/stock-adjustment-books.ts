@@ -28,6 +28,8 @@ export interface AdjustmentToPost {
 	valueINR: number;
 	/** The cost layers a removal drew (audit R-04): their input tax goes back at the rate each came in at. */
 	layers?: readonly AdjustmentLayer[];
+	/** Where the stock changed (§1, 2026-12-07): the voucher is booked there; left out, the stock location. */
+	locationId?: string | null;
 }
 
 /**
@@ -75,6 +77,7 @@ export class StockAdjustmentBooks {
 				valueINR: adjustment.valueINR,
 				inputTaxINR: this.inputTaxINR(adjustment),
 				at: at.toISOString(),
+				locationId: adjustment.locationId ?? null,
 			},
 			context,
 			actor,

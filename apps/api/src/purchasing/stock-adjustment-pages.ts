@@ -189,6 +189,8 @@ export class StockAdjustmentPages {
 						source: 'manual_adjustment',
 						// Written-off pieces come back at the cost they left at, so stock value and the books agree.
 						unitCostINR: action === 'add' ? (original.valueAtCostINR ?? 0) / original.quantity : null,
+						// §1: back where the original changed the stock.
+						locationId: original.locationId ?? null,
 					},
 					context,
 				);
@@ -214,6 +216,7 @@ export class StockAdjustmentPages {
 					outcome: null,
 					itcReversedINR: null,
 					journalNumber: posted.journalNumber,
+					locationId: done.locationId,
 					reverses: original.id,
 					reversedBy: null,
 					reversedAt: null,

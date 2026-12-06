@@ -4,6 +4,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { AdjustmentLayer, InventoryReasonCode } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
+	type LocationRepository,
 	type SearchOutboxRepository,
 	type StockHoldRecord,
 	type StockHoldRepository,
@@ -11,12 +12,14 @@ import {
 	type StockMovementPort,
 	type StockReadRepository,
 	type TransactionContext,
+	defaultStockLocation,
 	fifoDraw,
 } from '@saha-textile/core-domain';
 
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	BUNDLE_STOCK,
+	LOCATION_REPOSITORY,
 	SEARCH_OUTBOX,
 	STOCK_HOLD_REPOSITORY,
 	STOCK_MOVEMENT,
@@ -43,7 +46,10 @@ export interface StockChange {
 	source: 'manual_adjustment' | 'stock_count';
 	/** Pieces added back by a reversal come in at the cost they left at, not the latest known cost (D5). */
 	unitCostINR?: number | null;
-	/** Brief 25 SC1: a count of one location corrects that location's stock; else the default location. */
+	/**
+	 * Brief 25 SC1: a count of one location corrects that location's stock; else the default location. A write-off or
+	 * addition happens at its own location (brief "Locations, refunds and money from abroad" §1, 2026-12-07).
+	 */
 	locationId?: string | null;
 }
 
@@ -57,6 +63,8 @@ export interface StockChangeResult {
 	holdId: string | null;
 	/** The cost layers drawn (a removal, oldest first) or made (an addition); none for holds (E3). */
 	layers: AdjustmentLayer[];
+	/** Where the stock changed: the change's own location, else the default stock location (§1). */
+	locationId: string | null;
 }
 
 /**
@@ -74,7 +82,34 @@ export class StockWriter {
 		@Inject(STOCK_HOLD_REPOSITORY) private readonly holds: StockHoldRepository,
 		@Optional() @Inject(SEARCH_OUTBOX) private readonly searchOutbox: SearchOutboxRepository | null = null,
 		@Optional() @Inject(BUNDLE_STOCK) private readonly bundleStock: BundleStockService | null = null,
+		/** §1: where a change names no location, the default stock location; without it, stock stays unplaced. */
+		@Optional()
+		@Inject(LOCATION_REPOSITORY)
+		private readonly locations: Pick<LocationRepository, 'list'> | null = null,
 	) {}
+
+	/** The default stock location, or null (no locations kept: stock stays unplaced). */
+	private async home(): Promise<string | null> {
+		return this.locations ? defaultStockLocation(await this.locations.list()) : null;
+	}
+
+	/** §1: where a change happens: its own location, else the default stock location. */
+	async placeOf(locationId: string | null | undefined): Promise<string | null> {
+		return locationId ?? (await this.home());
+	}
+
+	/**
+	 * §1: the cost layers at one location (left out: the default stock location's). Layers placed before locations
+	 * count as the default location's (F4), as transfers draw them.
+	 */
+	async layersAt<T extends { locationId?: string | null }>(
+		layers: readonly T[],
+		locationId: string | null | undefined,
+	): Promise<T[]> {
+		const home = await this.home();
+		const here = locationId ?? home;
+		return layers.filter((layer) => (layer.locationId ?? home) === here);
+	}
 
 	async facts(variantId: string): Promise<StockItemFacts> {
 		const fact = (await this.stock.items([variantId])).get(variantId);
@@ -86,9 +121,12 @@ export class StockWriter {
 		return this.holds.findById(id);
 	}
 
-	/** The value of `quantity` units at cost and the sentence for it ("1 at ₹8,600 + 1 at ₹9,295.61"). */
-	async valueOf(fact: StockItemFacts, quantity: number) {
-		const open = await this.stock.openLayers([fact.variantId]);
+	/**
+	 * The value of `quantity` units at cost and the sentence for it ("1 at ₹8,600 + 1 at ₹9,295.61"), drawn oldest first
+	 * from the layers at the change's location (§1: never another location's pieces).
+	 */
+	async valueOf(fact: StockItemFacts, quantity: number, locationId: string | null = null) {
+		const open = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
 		const draw = fifoDraw(open, quantity, fact.soldBy);
 		const sources = new Map(open.map((layer) => [layer.id, layer.sourceNumber]));
 		// Every part is drawn from one of these open layers.
@@ -111,6 +149,7 @@ export class StockWriter {
 
 	async apply(change: StockChange, context: TransactionContext): Promise<StockChangeResult> {
 		const fact = await this.facts(change.variantId);
+		const here = await this.placeOf(change.locationId);
 		const at = new Date().toISOString();
 		let quantityDelta = 0;
 		let heldDelta = 0;
@@ -123,7 +162,7 @@ export class StockWriter {
 			quantityDelta = -change.quantity;
 			// A held piece written off leaves held and on-hand together.
 			if (change.holdId) heldDelta = -change.quantity;
-			const draw = await this.valueOf(fact, change.quantity);
+			const draw = await this.valueOf(fact, change.quantity, here);
 			for (const part of draw.parts) await this.movement.consumeLayer(part.layerId, part.quantity, context);
 			valueINR = draw.valueINR;
 			breakdown = draw.breakdown;
@@ -146,6 +185,7 @@ export class StockWriter {
 					quantityReceived: change.quantity,
 					quantityRemaining: change.quantity,
 					receivedAt: at,
+					locationId: here,
 				},
 				context,
 			);
@@ -172,7 +212,7 @@ export class StockWriter {
 				actorUserId: change.actor,
 				approverUserId: change.approver,
 				at,
-				...(change.locationId ? { locationId: change.locationId } : {}),
+				...(here ? { locationId: here } : {}),
 			},
 			context,
 		);
@@ -222,6 +262,7 @@ export class StockWriter {
 			breakdown,
 			holdId,
 			layers,
+			locationId: here,
 		};
 	}
 

@@ -93,6 +93,9 @@ function build(parts: Parts = {}) {
 			parts.apply ?? (async (_change: { action: string; quantity: number; note: string }) => ({ layers: [] })),
 		),
 		refreshShop: vi.fn(async () => undefined),
+		// No locations kept: every layer counts, and a count of every location corrects none in particular.
+		layersAt: async <T>(layers: readonly T[]) => [...layers],
+		placeOf: async (id: string | null | undefined) => id ?? null,
 	};
 	const support = {
 		thumbnails: async () => new Map([['img_1', 'https://cdn.test/img_1.webp']]),
@@ -120,7 +123,10 @@ describe('stock counts: starting one (c02)', () => {
 	it('lists counts as the repository pages them', async () => {
 		const { service, counts } = build();
 		await service.list({ filter: 'open', page: 1, pageSize: 20 });
-		expect(counts.list).toHaveBeenCalledWith({ filter: 'open', page: 1, pageSize: 20 });
+		expect(counts.list).toHaveBeenCalledWith({ filter: 'open', page: 1, pageSize: 20, reach: null });
+		// V-19: the reader's locations go to the repository.
+		await service.list({ filter: 'all', page: 1, pageSize: 20 }, ['loc_mad']);
+		expect(counts.list).toHaveBeenLastCalledWith({ filter: 'all', page: 1, pageSize: 20, reach: ['loc_mad'] });
 	});
 
 	it('counts what differed last time, labelled by its first item’s category, or by its number', async () => {

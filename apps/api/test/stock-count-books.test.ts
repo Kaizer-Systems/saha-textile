@@ -86,6 +86,9 @@ function build(found: unknown, books: { journal?: (id: string) => string | null;
 				return { layers: [{ quantity: 2, unitCostINR: 400, source: `PE/${change.variantId}` }] };
 			}),
 			refreshShop: vi.fn(),
+			layersAt: async <T>(layers: readonly T[]) => [...layers],
+			// A count of every location corrects the default stock location (§1).
+			placeOf: async (id: string | null | undefined) => id ?? 'loc_main',
 		} as never,
 		support as never,
 		{
@@ -135,6 +138,8 @@ describe('a count’s posting in the books', () => {
 			journalNumbers: ['JV/1', 'JV/2'],
 			itcReversedINR: 40,
 		});
+		// §1: each voucher is booked where the stock was corrected.
+		expect(posted.map(([a]) => (a as { locationId?: string }).locationId)).toEqual(['loc_main', 'loc_main']);
 		// Audit R-04: a shortage's voucher gets the layers it drew; a surplus none.
 		expect(posted.map(([a]) => (a as { layers?: unknown[] }).layers)).toEqual([
 			[{ quantity: 2, unitCostINR: 400, source: 'PE/v1' }],

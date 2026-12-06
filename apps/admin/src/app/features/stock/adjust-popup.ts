@@ -191,6 +191,8 @@ export class AdjustPopup {
 			note: this.note().trim(),
 			photoAssetIds: this.photos().map((photo) => photo.assetId),
 			requestKey: this.key,
+			// Where it happens: the API takes the location picked in the header (§1, 7 Dec 2026).
+			locationId: null,
 		};
 	}
 

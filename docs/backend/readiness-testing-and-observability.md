@@ -185,6 +185,6 @@ A backend capability is complete when:
 
 ## Limitations
 
-- CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds and the browser suite on those builds. It does not deploy.
+- CI runs lint, type checks, the tests at 100% coverage against MongoDB, the production builds, the browser suite on those builds and the Layouts check (every layout file planned, each server's link settings through `nginx -t`). It does not deploy.
 - Readiness does not check Spaces.
 - The API exports structured logs, optional traces and the `/ops` counts. It has no metrics endpoint.

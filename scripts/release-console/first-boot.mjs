@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { renderFirstBoot } from '../server/servers.mjs';
+import { SINGLE_SERVER_PARTS, renderFirstBoot, shapeFirstBoot } from '../server/servers.mjs';
 
 const run = promisify(execFile);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -120,7 +120,7 @@ export async function prepareFirstBoot(
 	return { userData, deployPublicKey: deploy.publicKey, deployKeyFile: deploy.file };
 }
 
-/** The template itself, markers unfilled, for the Network step's preview. */
+/** The template as a single server gets it (its parts kept, markers unfilled), for the Network step's preview. */
 export function firstBootTemplate(root = ROOT) {
-	return readFileSync(join(root, TEMPLATE), 'utf8');
+	return shapeFirstBoot(readFileSync(join(root, TEMPLATE), 'utf8'), SINGLE_SERVER_PARTS);
 }

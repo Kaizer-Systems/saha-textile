@@ -6,7 +6,13 @@
 # What it sets up: the admin and deploy users, SSH reachable only through the Cloudflare tunnel,
 # Docker with the `local` log driver and live-restore, cloudflared as a service, UFW as a second
 # layer behind the DigitalOcean Cloud Firewall, 4 GiB swap, UTC, automatic security patches with
-# the 7-day reboot rule, and /opt/saha-textile with the deploy user's one command.
+# the 7-day reboot rule, MongoDB's host settings, and /opt/saha-textile with the deploy user's one command.
+#
+# Parts: the lines between "# first-boot part <name>" and "# end of first-boot part <name>" are only for a server
+# that runs that part. Today's one server (pnpm server:create, the console's create job) keeps mongo and edge and
+# leaves out volume and private. With a layout, `pnpm layout:first-boot -- <environment> <server>`
+# (scripts/server/layout-first-boot.mjs) keeps what that server runs: mongo where the layout puts MongoDB, edge where
+# a public part runs, volume where data parts sit on an attached volume, private where other servers reach it.
 
 timezone: Etc/UTC
 package_update: true
@@ -70,9 +76,102 @@ write_files:
   - path: /etc/sysctl.d/60-saha-textile.conf
     permissions: '0644'
     content: |
-      # Redis forks to save; MongoDB and Redis prefer memory over swap.
+      # Redis forks to save; the services prefer memory over swap (a server with MongoDB goes lower, 61-…-mongodb.conf).
       vm.overcommit_memory = 1
       vm.swappiness = 10
+  # first-boot part mongo: MongoDB's host settings, in place before Docker starts it.
+  # MongoDB 8.0 and later want Transparent Huge Pages on, set at every boot before mongod starts, with exactly these
+  # values (https://www.mongodb.com/docs/manual/administration/tcmalloc-performance/, MongoDB 9.0: the unit below is
+  # that page's, started before Docker instead of before mongod.service). THP is system-wide: Redis turns it off for its
+  # own process (redis.conf `disable-thp yes`, its default), and Meilisearch's documentation names no THP setting.
+  - path: /etc/systemd/system/saha-textile-transparent-huge-pages.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Transparent Huge Pages as MongoDB 8.0 and later need them
+      DefaultDependencies=no
+      After=sysinit.target local-fs.target
+      Before=docker.service
+      [Service]
+      Type=oneshot
+      ExecStart=/bin/sh -c 'echo always | tee /sys/kernel/mm/transparent_hugepage/enabled > /dev/null && echo defer+madvise | tee /sys/kernel/mm/transparent_hugepage/defrag > /dev/null && echo 0 | tee /sys/kernel/mm/transparent_hugepage/khugepaged/max_ptes_none > /dev/null && echo 1 | tee /proc/sys/vm/overcommit_memory > /dev/null'
+      [Install]
+      WantedBy=basic.target
+  - path: /etc/sysctl.d/61-saha-textile-mongodb.conf
+    permissions: '0644'
+    content: |
+      # MongoDB's production notes (https://www.mongodb.com/docs/manual/administration/production-notes/):
+      # vm.swappiness 1 where MongoDB shares the server with other software, and zone reclaim off.
+      vm.swappiness = 1
+      vm.zone_reclaim_mode = 0
+  - path: /etc/udev/rules.d/60-saha-textile-readahead.rules
+    permissions: '0644'
+    content: |
+      # MongoDB's production notes: readahead between 8 and 32 (512-byte sectors) for WiredTiger; 32 sectors = 16 KiB.
+      ACTION=="add|change", SUBSYSTEM=="block", KERNEL=="vd[a-z]|sd[a-z]", ATTR{queue/read_ahead_kb}="16"
+  # end of first-boot part mongo
+  # first-boot part volume: this server's attached DigitalOcean volume, where its data parts keep their data.
+  - path: /usr/local/sbin/saha-textile-data-volume
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # The layout's `volume`, mounted where each release's DATA_VOLUME_PATH says. An empty volume is formatted XFS,
+      # which MongoDB strongly recommends for WiredTiger (production notes); one that holds a file system is only
+      # mounted, never formatted again.
+      set -eu
+      dev=/dev/disk/by-id/scsi-0DO_Volume_@@DATA_VOLUME_NAME@@
+      mnt=@@DATA_VOLUME_PATH@@
+      i=0
+      while [ ! -e "$dev" ] && [ "$i" -lt 60 ]; do sleep 2; i=$((i + 1)); done
+      [ -e "$dev" ] || { echo 'first-boot: the data volume is not attached' >&2; exit 1; }
+      if ! blkid "$dev" >/dev/null 2>&1; then
+        command -v mkfs.xfs >/dev/null 2>&1 || apt-get install -y xfsprogs
+        mkfs.xfs -q -L data "$dev"
+      fi
+      fs=$(blkid -o value -s TYPE "$dev")
+      install -d -m 0755 "$mnt"
+      grep -q " $mnt " /etc/fstab || echo "$dev $mnt $fs defaults,nofail,discard,noatime 0 2" >> /etc/fstab
+      mountpoint -q "$mnt" || mount "$mnt"
+  - path: /etc/systemd/system/docker.service.d/60-saha-textile-data-volume.conf
+    permissions: '0644'
+    content: |
+      [Unit]
+      # The data parts keep their data on the volume: without it Docker stays stopped rather than start them empty.
+      RequiresMountsFor=@@DATA_VOLUME_PATH@@
+  # end of first-boot part volume
+  # first-boot part private: the layout's private firewall, a second layer behind the Cloud Firewall.
+  - path: /usr/local/sbin/saha-textile-private-firewall
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Other servers reach @@PRIVATE_PARTS@@ here, on the private address only (the link publishes them there).
+      # Docker's published ports pass by UFW, so the rule sits in DOCKER-USER, the chain Docker leaves alone: those
+      # ports answer only the private network's own range. The Cloud Firewall (by droplet tag) narrows it to the
+      # servers named in the layout's firewall plan, and the link's certificates to this environment's servers.
+      set -eu
+      md=http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4
+      ip=$(curl -fsS "$md/address")
+      mask=$(curl -fsS "$md/netmask")
+      range=$(python3 -c 'import ipaddress, sys; print(ipaddress.ip_network(sys.argv[1] + "/" + sys.argv[2], strict=False))' "$ip" "$mask")
+      iptables -N SAHA-TEXTILE-PRIVATE 2>/dev/null || iptables -F SAHA-TEXTILE-PRIVATE
+      for port in @@PRIVATE_PORTS@@; do
+        iptables -A SAHA-TEXTILE-PRIVATE -p tcp -m conntrack --ctorigdst "$ip" --ctorigdstport "$port" --ctdir ORIGINAL ! -s "$range" -j DROP
+      done
+      iptables -C DOCKER-USER -j SAHA-TEXTILE-PRIVATE 2>/dev/null || iptables -I DOCKER-USER -j SAHA-TEXTILE-PRIVATE
+  - path: /etc/systemd/system/saha-textile-private-firewall.service
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Other servers reach this server's parts only from the private network
+      After=docker.service
+      PartOf=docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/saha-textile-private-firewall
+      [Install]
+      WantedBy=docker.service
+  # end of first-boot part private
   - path: /etc/apt/apt.conf.d/52-saha-textile-upgrades
     permissions: '0644'
     content: |
@@ -107,6 +206,7 @@ write_files:
       Persistent=false
       [Install]
       WantedBy=timers.target
+  # first-boot part edge: the public certificate's timer, on the server whose edge serves the public hosts.
   - path: /etc/systemd/system/saha-textile-renew-certs.service
     permissions: '0644'
     content: |
@@ -134,6 +234,7 @@ write_files:
       release="$(readlink -f /opt/saha-textile/current)" || exit 0
       [ -d "$release" ] || exit 0
       exec bash "$release/bin/renew-certs.sh" "$release"
+  # end of first-boot part edge
   - path: /opt/saha-textile/bin/receive-release.sh
     permissions: '0755'
     owner: root:root
@@ -157,27 +258,44 @@ runcmd:
       'fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo "/swapfile none swap sw 0 0" >> /etc/fstab',
     ]
   - [sysctl, --system]
-  # Docker from Docker's own apt repository.
+  # first-boot part mongo
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, saha-textile-transparent-huge-pages.service]
+  - [sh, -c, 'udevadm control --reload && udevadm trigger --subsystem-match=block --action=change']
+  # end of first-boot part mongo
+  # first-boot part volume
+  - [/usr/local/sbin/saha-textile-data-volume]
+  # end of first-boot part volume
+  # Docker from Docker's own apt repository, set up as Docker's Ubuntu page writes it
+  # (https://docs.docker.com/engine/install/ubuntu/): the key in /etc/apt/keyrings, the source in deb822 form.
   - [
       sh,
       -c,
       'install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc',
     ]
+  - |
+    tee /etc/apt/sources.list.d/docker.sources <<EOF
+    Types: deb
+    URIs: https://download.docker.com/linux/ubuntu
+    Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+    Components: stable
+    Architectures: $(dpkg --print-architecture)
+    Signed-By: /etc/apt/keyrings/docker.asc
+    EOF
+  # cloudflared from Cloudflare's own apt repository (https://pkg.cloudflare.com/): its key and suite as Cloudflare
+  # gives them, the source in the same deb822 form.
+  - |
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && tee /etc/apt/sources.list.d/cloudflared.sources <<EOF
+    Types: deb
+    URIs: https://pkg.cloudflare.com/cloudflared
+    Suites: any
+    Components: main
+    Signed-By: /usr/share/keyrings/cloudflare-main.gpg
+    EOF
   - [
       sh,
       -c,
-      '. /etc/os-release && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list',
-    ]
-  # cloudflared from Cloudflare's own apt repository.
-  - [
-      sh,
-      -c,
-      'curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" > /etc/apt/sources.list.d/cloudflared.list',
-    ]
-  - [
-      sh,
-      -c,
-      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin cloudflared',
+      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin cloudflared',
     ]
   - [systemctl, enable, --now, docker]
   - [usermod, -aG, docker, '@@ADMIN_USER@@']
@@ -190,7 +308,9 @@ runcmd:
   # UFW is a second layer: Docker's published ports bypass it, so the Cloud Firewall is the gate.
   - [ufw, default, deny, incoming]
   - [ufw, default, allow, outgoing]
+  # first-boot part edge
   - [ufw, allow, 443/tcp]
+  # end of first-boot part edge
   - [ufw, --force, enable]
   - [
       sh,
@@ -200,8 +320,12 @@ runcmd:
   - [systemctl, enable, --now, unattended-upgrades]
   - [systemctl, daemon-reload]
   - [systemctl, enable, --now, saha-textile-reboot-check.timer]
-  # Does nothing behind Cloudflare; renews a public certificate 30 days before it ends (M10).
+  # first-boot part edge: does nothing behind Cloudflare; renews a public certificate 30 days before it ends (M10).
   - [systemctl, enable, --now, saha-textile-renew-certs.timer]
+  # end of first-boot part edge
+  # first-boot part private
+  - [systemctl, enable, --now, saha-textile-private-firewall.service]
+  # end of first-boot part private
   # WARP private access (owner, 21 Nov): SSH also answers on the private VPC address, reached only through the
   # tunnel's private route; the Cloud Firewall and UFW keep 22 closed to everything else.
   - [

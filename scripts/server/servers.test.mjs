@@ -1,18 +1,26 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import {
+	CLOUDFLARE_RANGES,
+	cloudflareRanges,
 	createServer,
 	describePlan,
 	destroyServer,
+	FIRST_BOOT_PARTS,
+	fillMarkers,
 	firewallRules,
 	firstBootValues,
 	renderFirstBoot,
 	ROOT,
 	serverOf,
 	ServerError,
+	shapeFirstBoot,
+	SINGLE_SERVER_PARTS,
 } from './servers.mjs';
 
 const template = readFileSync(join(ROOT, 'docker/production/first-boot.yaml'), 'utf8');
@@ -141,4 +149,179 @@ test('destroy removes staging but never production', async () => {
 	assert.ok(calls.some((c) => c.includes('droplet delete saha-textile-staging --force')));
 	assert.ok(calls.some((c) => c.includes('firewall delete fw1 --force')));
 	await assert.rejects(destroyServer('production', { exec }), ServerError);
+});
+
+test('first-boot parts: a block stays only for a server that runs its part, and the part lines go', () => {
+	const text = [
+		'a',
+		'  # first-boot part mongo: why',
+		'  m',
+		'  # end of first-boot part mongo',
+		'# first-boot part volume',
+		'v',
+		'# end of first-boot part volume',
+		'z',
+	].join('\n');
+	assert.equal(shapeFirstBoot(text, ['mongo']), 'a\n  m\nz');
+	assert.equal(shapeFirstBoot(text, []), 'a\nz');
+	assert.equal(shapeFirstBoot('plain\n', []), 'plain\n');
+	assert.throws(
+		() => shapeFirstBoot('# first-boot part cache\n# end of first-boot part cache', []),
+		/cache is not a/,
+	);
+	assert.throws(
+		() => shapeFirstBoot('# first-boot part mongo\n# first-boot part edge\n# end of first-boot part edge', []),
+		/edge starts inside the part mongo/,
+	);
+	assert.throws(() => shapeFirstBoot('# end of first-boot part edge', []), /edge ends where it never started/);
+	assert.throws(
+		() => shapeFirstBoot('# first-boot part mongo\n# end of first-boot part edge', ['mongo']),
+		/edge ends where it never started/,
+	);
+	assert.throws(() => shapeFirstBoot('# first-boot part edge\nx', ['edge']), /edge never ends/);
+	assert.equal(fillMarkers('@@A@@ @@B@@', { A: 'x' }), 'x @@B@@');
+	assert.deepEqual(SINGLE_SERVER_PARTS, ['mongo', 'edge']);
+	assert.deepEqual(FIRST_BOOT_PARTS, ['mongo', 'edge', 'volume', 'private']);
+});
+
+test("today's one server: MongoDB's host settings and the edge, no volume or private firewall", () => {
+	const out = renderFirstBoot(template, values);
+	assert.doesNotMatch(out, /^\s*# (end of )?first-boot part /m);
+	// MongoDB 8.0+ (tcmalloc-performance page): THP always, defrag defer+madvise, max_ptes_none 0, before Docker.
+	assert.match(out, /echo always \| tee \/sys\/kernel\/mm\/transparent_hugepage\/enabled/);
+	assert.match(out, /echo defer\+madvise \| tee \/sys\/kernel\/mm\/transparent_hugepage\/defrag/);
+	assert.match(out, /echo 0 \| tee \/sys\/kernel\/mm\/transparent_hugepage\/khugepaged\/max_ptes_none/);
+	assert.match(out, /Before=docker\.service\n/);
+	assert.match(out, /\[systemctl, enable, --now, saha-textile-transparent-huge-pages\.service\]/);
+	assert.match(out, /vm\.swappiness = 1\n/);
+	assert.match(out, /ATTR\{queue\/read_ahead_kb\}="16"/);
+	assert.match(out, /\[ufw, allow, 443\/tcp\]/);
+	assert.match(out, /saha-textile-renew-certs\.timer\]/);
+	assert.doesNotMatch(out, /saha-textile-data-volume|saha-textile-private-firewall|DATA_VOLUME|PRIVATE_PORTS/);
+	// Docker's and Cloudflare's sources in deb822 form, as Docker's Ubuntu page writes Docker's.
+	assert.match(
+		out,
+		/tee \/etc\/apt\/sources\.list\.d\/docker\.sources <<EOF\n {4}Types: deb\n {4}URIs: https:\/\/download\.docker\.com\/linux\/ubuntu\n {4}Suites: \$\(\. \/etc\/os-release && echo "\$\{UBUNTU_CODENAME:-\$VERSION_CODENAME\}"\)\n {4}Components: stable\n {4}Architectures: \$\(dpkg --print-architecture\)\n {4}Signed-By: \/etc\/apt\/keyrings\/docker\.asc\n {4}EOF\n/,
+	);
+	assert.match(
+		out,
+		/cloudflared\.sources <<EOF\n {4}Types: deb\n {4}URIs: https:\/\/pkg\.cloudflare\.com\/cloudflared\n {4}Suites: any\n {4}Components: main\n {4}Signed-By: \/usr\/share\/keyrings\/cloudflare-main\.gpg\n/,
+	);
+	assert.doesNotMatch(out, /docker\.list|cloudflared\.list/);
+	assert.match(out, /docker-ce docker-ce-cli containerd\.io docker-buildx-plugin docker-compose-plugin cloudflared/);
+	// Each piece of the shell in it reads as shell.
+	for (const script of [...out.matchAll(/^ {4}content: \|\n((?: {6}.*\n|\n)+)/gm)].map((m) => m[1])) {
+		const body = script.replace(/^ {6}/gm, '');
+		if (!body.startsWith('#!')) continue;
+		assert.equal(spawnSync('sh', ['-n'], { input: body }).status, 0, body);
+	}
+});
+
+test("create adds the admin's key when DigitalOcean lacks it and updates a firewall that exists", async () => {
+	const { calls, exec } = doctl({
+		'compute ssh-key create': JSON.stringify([{ fingerprint: 'cc:dd' }]),
+		'compute firewall list': JSON.stringify([{ id: 'fw9', name: 'saha-textile-staging' }]),
+	});
+	await createServer('staging', { values, ranges: RANGES, exec, template });
+	assert.ok(calls.some((c) => c.includes('ssh-key create saha-textile-staging-admin --public-key ssh-ed25519 ')));
+	assert.match(calls.find((c) => c.includes('droplet create')) ?? '', /--ssh-keys cc:dd/);
+	assert.ok(calls.some((c) => c.includes('firewall update fw9 --name saha-textile-staging')));
+	// Answers that are not lists count as none.
+	const odd = doctl({ 'compute droplet list': '{}', 'compute ssh-key list': '{}', 'compute firewall list': '{}' });
+	odd.exec = ((inner) => async (cmd, args) => {
+		const answer = await inner(cmd, args);
+		return args[2] === 'create' && args[1] === 'ssh-key'
+			? { stdout: JSON.stringify([{ fingerprint: 'ee' }]) }
+			: answer;
+	})(odd.exec);
+	await createServer('staging', { values, ranges: RANGES, exec: odd.exec, template });
+	const plain = doctl({ 'compute droplet list': '', 'compute ssh-key list': '', 'compute firewall list': '' });
+	plain.exec = ((inner) => async (cmd, args) =>
+		args[1] === 'ssh-key' && args[2] === 'create' ? { stdout: '[{"fingerprint":"ff"}]' } : inner(cmd, args))(
+		plain.exec,
+	);
+	await createServer('staging', { values, ranges: RANGES, exec: plain.exec });
+	const destroyed = doctl({ 'compute firewall list': '' });
+	await destroyServer('development', { exec: destroyed.exec });
+	assert.ok(!destroyed.calls.some((c) => c.includes('firewall delete')));
+});
+
+test("Cloudflare's ranges are read from both lists, an unreadable list counting as none", async () => {
+	/** @type {string[]} */
+	const asked = [];
+	const ranges = await cloudflareRanges(async (url) => {
+		asked.push(url);
+		return url.endsWith('v4')
+			? { ok: true, text: async () => '173.245.48.0/20\n103.21.244.0/22' }
+			: { ok: false, text: async () => 'never read' };
+	});
+	assert.deepEqual(asked, CLOUDFLARE_RANGES);
+	assert.deepEqual(ranges, ['173.245.48.0/20', '103.21.244.0/22', '']);
+});
+
+test('as a command: plan touches nothing, create and destroy need --yes, and no doctl means a plain message', () => {
+	const script = join(ROOT, 'scripts/server/servers.mjs');
+	const empty = mkdtempSync(join(tmpdir(), 'servers-no-doctl-'));
+	// No doctl on the path and no first-boot values: nothing can reach DigitalOcean.
+	const run = (/** @type {string[]} */ args) =>
+		spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: { PATH: empty, HOME: empty } });
+	try {
+		const plan = run(['plan', 'staging']);
+		assert.equal(plan.status, 0);
+		assert.match(plan.stdout, /Server for staging: droplet saha-textile-staging/);
+		const unsure = run(['create', 'staging']);
+		assert.equal(unsure.status, 1);
+		assert.match(unsure.stderr, /Nothing was done\. create changes your DigitalOcean account: add --yes\./);
+		assert.match(run(['create', 'staging', '--yes']).stderr, /SERVER_ADMIN_PASSWORD_HASH must be/);
+		assert.match(run(['destroy', 'staging', '--yes']).stderr, /doctl failed; run `doctl auth list`/);
+		assert.match(run(['remove']).stderr, /Use: plan\|create\|destroy/);
+		assert.match(run([]).stderr, /Use: plan\|create\|destroy/);
+	} finally {
+		rmSync(empty, { recursive: true, force: true });
+	}
+});
+
+test('every refusal of a first-boot value, and the files read from disk when no reader is given', () => {
+	const read = (path) => (path.endsWith('.sh') ? '#!/bin/sh\n' : path === '' ? 'not a key' : `${KEY}\n`);
+	const env = {
+		SERVER_DEPLOY_SSH_KEY_FILE: '/k/deploy.pub',
+		SERVER_OBSERVER_SSH_KEY_FILE: '/k/observer.pub',
+		SERVER_ADMIN_PASSWORD_HASH: values.ADMIN_PASSWORD_HASH,
+		SERVER_TUNNEL_TOKEN: values.TUNNEL_TOKEN,
+	};
+	// No admin key file named: the admin's own ~/.ssh/id_ed25519.pub.
+	assert.equal(firstBootValues(env, read).ADMIN_SSH_KEY, KEY);
+	assert.throws(() => firstBootValues({ ...env, SERVER_ADMIN_USER: 'Root!' }, read), /SERVER_ADMIN_USER/);
+	const { SERVER_TUNNEL_TOKEN: _token, ...noToken } = env;
+	assert.throws(() => firstBootValues(noToken, read), /SERVER_TUNNEL_TOKEN/);
+	const { SERVER_ADMIN_PASSWORD_HASH: _hash, ...noHash } = env;
+	assert.throws(() => firstBootValues(noHash, read), /SHA-512 crypt/);
+	const { SERVER_DEPLOY_SSH_KEY_FILE: _deploy, ...noDeploy } = env;
+	assert.throws(() => firstBootValues(noDeploy, read), /SERVER_DEPLOY_SSH_KEY_FILE/);
+	assert.throws(() => fillMarkers('x', { 'not-a-marker': 'y' }), /not a marker name/);
+	assert.match(describePlan('production').at(-1) ?? '', /Production is never removed by a script/);
+
+	const dir = mkdtempSync(join(tmpdir(), 'servers-keys-'));
+	try {
+		for (const name of ['admin', 'deploy', 'observer']) writeFileSync(join(dir, `${name}.pub`), `${KEY}\n`);
+		const got = firstBootValues({
+			...env,
+			SERVER_ADMIN_SSH_KEY_FILE: join(dir, 'admin.pub'),
+			SERVER_DEPLOY_SSH_KEY_FILE: join(dir, 'deploy.pub'),
+			SERVER_OBSERVER_SSH_KEY_FILE: join(dir, 'observer.pub'),
+		});
+		assert.equal(got.DEPLOY_SSH_KEY, KEY);
+		assert.equal(
+			Buffer.from(got.RECEIVE_RELEASE_B64, 'base64').toString(),
+			readFileSync(join(ROOT, 'docker/production/bin/receive-release.sh'), 'utf8'),
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('destroy reads an answer that is not a list as no firewall', async () => {
+	const { calls, exec } = doctl({ 'compute firewall list': '{}' });
+	await destroyServer('staging', { exec });
+	assert.ok(!calls.some((c) => c.includes('firewall delete')));
 });

@@ -171,6 +171,64 @@ waves (`bin/deploy-wave.sh`, through `bin/receive-release.sh`'s `wave`, `undo`, 
 requests), and moves a data part with `bin/move-step.sh` (`move` requests), both driven from the deploy runner by
 `scripts/deploy/deploy-layout.sh` and `scripts/deploy/move-part.sh`.
 
+- **The plan:** `pnpm layout:plan -- <environment>` prints what the deploy would do with that environment's layout
+  (the same code as the deploy; `--layout <file>` plans another file, such as an example).
+- **The pull request's check** (CI job **Layouts**; on a Mac, `pnpm layout:check -- plans`, then `links`): every
+  `layouts/<environment>.yaml` is planned, and a file that is not valid, a stop, or a warning not accepted in the
+  file fails, because the deploy would stop on it. Then, for every layout with more than one server
+  (the environments' files and `layouts/examples/`), each server's link settings are written with stand-in private
+  addresses and throwaway certificates from `scripts/deploy/internal-tls.sh`, and checked with `nginx -t` in the
+  link's own pinned image (`parts/link.yaml`). The same check passes on the owner's Mac with Docker (7 Dec 2026, 12
+  servers of the three examples), and two link containers there carried a connection across with TLS both ways and
+  refused a client with no certificate or another environment's.
+- **Each server's first boot:** `pnpm layout:first-boot -- <environment> <server> --out <file>` writes that server's
+  user data from `first-boot.yaml` with only the parts it needs (below, "A layout's servers").
+
+### A layout's servers
+
+`first-boot.yaml` marks its parts with `# first-boot part <name>` … `# end of first-boot part <name>`. Today's one
+server (`pnpm server:create`, the console's create job) keeps `mongo` and `edge`; with a layout,
+`scripts/server/layout-first-boot.mjs` keeps for each server what it runs:
+
+| Part      | Kept on a server that…                     | What it sets up                                                                                                                                                                                       |
+| --------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mongo`   | runs MongoDB                               | MongoDB's host settings (below)                                                                                                                                                                       |
+| `edge`    | runs the shop, the admin or the API        | UFW's 443 and the public certificate's timer                                                                                                                                                          |
+| `volume`  | keeps data parts on an attached volume     | formats the volume XFS when empty, mounts it at the release's `DATA_VOLUME_PATH` with `noatime`, and keeps Docker stopped while it is missing, so a data part never starts on an empty folder instead |
+| `private` | holds parts other servers reach (its link) | the private firewall: those ports answer on the private address to the private network's own range only (`DOCKER-USER`, since Docker's published ports pass by UFW)                                   |
+
+Every server keeps the rest: the admin, deploy and observer users, SSH through its own tunnel, Docker, UFW, swap,
+patches and the 7-day reboot rule. Without a layout file the command gives exactly what `pnpm server:create` gives (a
+test compares the two). The values come from the same terminal variables as `pnpm server:create`, one server at a
+time, since each server has its own tunnel token and deploy key; `--preview` prints the file with the secret markers
+left in. A server's volume is the DigitalOcean volume `saha-textile-<environment>-<server>-data`, which DigitalOcean
+names in `/dev/disk/by-id/` and the release mounts at `/mnt/saha_textile_<environment>_<server>_data` (dashes become
+underscores). The tools server has its own first boot (`pnpm console:first-boot`). Per-server addresses are not in
+the file: the Cloud Firewall (by droplet tag, `plan-layout.mjs firewall`) narrows each port to the servers the layout
+names, and the link's certificates to the environment's own servers.
+
+### MongoDB's host settings
+
+On every server that runs MongoDB (today's one server always), as MongoDB's 9.0 manual asks for 8.0 and later:
+
+- **Transparent Huge Pages on**, at every boot before Docker starts: `enabled` `always`, `defrag` `defer+madvise`,
+  `khugepaged/max_ptes_none` `0`, and `vm.overcommit_memory` `1`, by MongoDB's own unit
+  (`saha-textile-transparent-huge-pages.service`;
+  [TCMalloc performance](https://www.mongodb.com/docs/manual/administration/tcmalloc-performance/)). THP is
+  system-wide; Redis turns it off for its own process (`disable-thp yes`, its default), and Meilisearch's
+  documentation names no setting. The `mongo:9.0.4` image already sets `GLIBC_TUNABLES=glibc.pthread.rseq=0`, which
+  the same page asks for, so TCMalloc's per-CPU caches work.
+- `vm.swappiness = 1` (a server that also runs other software) and `vm.zone_reclaim_mode = 0`, and a readahead of
+  32 sectors (16 KiB) on the server's disks
+  ([production notes](https://www.mongodb.com/docs/manual/administration/production-notes/)). Other servers keep
+  `vm.swappiness = 10`.
+- Not set on the host, and why: `net.ipv4.tcp_keepalive_time` belongs to each container's own network namespace, so a
+  host value never reaches MongoDB (mongod caps its own sockets at 300 s); open files (64000) are a container limit;
+  `noatime` and XFS apply to a layout's data volume, not to today's system disk.
+- MongoDB 9.0.0 to 9.0.3 refuse to start on Ubuntu's `7.0.0-XX-generic` kernels; 9.0.4, which we pin, is the first
+  that starts there, and only on a kernel built from Linux 7.0.14 or later (production notes). Check
+  `/proc/version_signature` on the first droplet before anything else.
+
 ## A new server
 
 Every step here changes an account, so each one waits for the owner's yes at the time. Nothing in
@@ -187,9 +245,10 @@ the repository runs them by itself.
 3. **Create:** in a terminal, with `SERVER_ADMIN_SSH_KEY_FILE`, `SERVER_DEPLOY_SSH_KEY_FILE`,
    `SERVER_ADMIN_PASSWORD_HASH` and `SERVER_TUNNEL_TOKEN` set, run
    `pnpm server:create -- staging --yes`. It creates the droplet with the metrics agent, the first
-   boot from `first-boot.yaml` (admin and deploy users, SSH on 127.0.0.1 only, Docker with local
-   logs and live-restore, cloudflared, UFW, 4 GiB swap, security patches with the 7-day reboot
-   rule, `/opt/saha-textile` and `bin/receive-release.sh`) and a Cloud Firewall that lets in 443
+   boot from `first-boot.yaml` (admin and deploy users, SSH on 127.0.0.1 only, Docker from Docker's
+   apt repository with local logs and live-restore, cloudflared from Cloudflare's, both sources in
+   deb822 form, UFW, 4 GiB swap, security patches with the 7-day reboot rule, MongoDB's host
+   settings, `/opt/saha-textile` and `bin/receive-release.sh`) and a Cloud Firewall that lets in 443
    from Cloudflare's ranges only. `pnpm server:destroy -- staging --yes` removes a staging or
    development server; production is never removed by a script.
 4. **Cloudflare:** the tunnel's public hostname for SSH (`ssh://localhost:22`), a Cloudflare Access
@@ -198,20 +257,21 @@ the repository runs them by itself.
    `/opt/saha-textile/certs/`.
 5. **The GitHub environment** (`staging` or `production`), read by `.github/workflows/deploy.yml`:
 
-    | Kind     | Name                     | Holds                                                             |
-    | -------- | ------------------------ | ----------------------------------------------------------------- |
-    | Variable | `INFISICAL_IDENTITY_ID`  | That environment's deploy identity (`docker/infisical/README.md`) |
-    | Variable | `SERVER_SSH_HOST`        | The tunnel's SSH hostname (one server; else `/servers/<name>`)    |
-    | Variable | `SERVER_SSH_KNOWN_HOSTS` | The server's host key line, read through the tunnel once          |
-    | Variable | `API_HOST`               | The API's public host, for the health check through Cloudflare    |
-    | Secret   | `DEPLOY_SSH_KEY`         | The deploy key's private half                                     |
+    | Kind     | Name                      | Holds                                                             |
+    | -------- | ------------------------- | ----------------------------------------------------------------- |
+    | Variable | `INFISICAL_IDENTITY_ID`   | That environment's deploy identity (`docker/infisical/README.md`) |
+    | Variable | `SERVER_SSH_HOST`         | The tunnel's SSH hostname (one server; else `/servers/<name>`)    |
+    | Variable | `SERVER_SSH_KNOWN_HOSTS`  | The server's host key line, read through the tunnel once          |
+    | Variable | `API_HOST`                | The API's public host, for the health check through Cloudflare    |
+    | Secret   | `DEPLOY_SSH_KEY`          | The deploy key's private half                                     |
+    | Secret   | `CF_ACCESS_CLIENT_ID`     | The Access service token's id                                     |
+    | Secret   | `CF_ACCESS_CLIENT_SECRET` | The Access service token's secret                                 |
 
     With a layout of several servers, each server's SSH host, host key, private address and deploy key go in
     Infisical, `/servers/<name>` (`SSH_HOST`, `SSH_KNOWN_HOSTS`, `PRIVATE_IP`, `DEPLOY_SSH_KEY`), and the
     environment's internal authority in `/internal-tls` (`CA_CERT`, `CA_KEY`, made once with
-    `scripts/deploy/internal-tls.sh ca`). The three `SERVER_*`/`DEPLOY_SSH_KEY` settings above are then not needed.
-    | Secret | `CF_ACCESS_CLIENT_ID` | The Access service token's id |
-    | Secret | `CF_ACCESS_CLIENT_SECRET` | The Access service token's secret |
+    `scripts/deploy/internal-tls.sh ca`). The three `SERVER_*`/`DEPLOY_SSH_KEY` settings above are then not needed,
+    and each server's first boot comes from `pnpm layout:first-boot` ("A layout's servers" above).
 
 6. **Deploy:** the Release Console's Ship › Live deploy on that environment's tab (or **Run
    workflow** on GitHub). The workflow finds this commit's images in GHCR by its tree, publishes

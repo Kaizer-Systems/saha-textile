@@ -78,13 +78,26 @@ export async function main(argv, env = process.env, deps = {}) {
 	];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/**
+ * The command: prints what was done, or why not (never another error's own words); returns the exit code.
+ * @param {string[]} argv
+ * @param {{ env?: NodeJS.ProcessEnv, deps?: Parameters<typeof toolsFirstBoot>[1],
+ *   stdout?: (line: string) => void, stderr?: (line: string) => void }} [io]
+ */
+export async function command(
+	argv,
+	{ env = process.env, deps = {}, stdout = console.log, stderr = console.error } = {},
+) {
 	try {
-		for (const line of await main(process.argv.slice(2))) console.log(line);
+		for (const line of await main(argv, env, deps)) stdout(line);
+		return 0;
 	} catch (error) {
-		console.error(
-			error instanceof FirstBootError ? error.message : `Unexpected failure (${error?.code ?? error?.name}).`,
-		);
-		process.exitCode = 1;
+		const { code, name } = /** @type {{ code?: string, name?: string }} */ (error);
+		stderr(error instanceof FirstBootError ? error.message : `Unexpected failure (${code ?? name}).`);
+		return 1;
 	}
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	process.exitCode = await command(process.argv.slice(2));
 }

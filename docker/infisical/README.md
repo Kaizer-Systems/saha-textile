@@ -51,7 +51,7 @@ permissions:
     contents: read
     id-token: write
 steps:
-    # Infisical CLI 0.45.12 installed (pinned), then:
+    # Infisical CLI 0.45.14 installed (pinned), then:
     - run: node scripts/secrets/github-login.mjs <identity id of this environment>
     - run: pnpm secrets:release -- staging --images images.env --out "$RUNNER_TEMP/release"
     - run: bash "$RUNNER_TEMP/release/bin/deploy.sh" --check-only "$RUNNER_TEMP/release"

@@ -323,3 +323,27 @@ jobs:
       - name: Skipped
         if: steps.changed.outputs.run != 'true'
         run: echo "No console or shared setup change in this pull request; console checks skipped."
+
+  layouts:
+    name: Layouts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # The layout scripts are plain Node with no package: no install needed.
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+
+      # Every docker/production/layouts/<environment>.yaml planned as the deploy plans it: a file that is not valid,
+      # a stop, or a warning not accepted in the file fails here instead of stopping a deploy later.
+      - name: Plan every layout
+        run: node scripts/deploy/layout-check.mjs plans
+
+      # The server-to-server link's Nginx settings for every layout with more than one server (the examples too),
+      # with stand-in private addresses and throwaway certificates from internal-tls.sh, through nginx -t in the
+      # link's own pinned image.
+      - name: The links pass nginx -t
+        run: node scripts/deploy/layout-check.mjs links

@@ -5,7 +5,8 @@
 #
 # What it sets up: the admin and deploy users; SSH reachable only through this server's own Cloudflare tunnel (not
 # the console's: that one moves with the console between this server and the Mac); Docker with the `local` log driver
-# and live-restore; the DigitalOcean volume that holds the console's database, mounted (formatted only when empty);
+# and live-restore; the DigitalOcean volume that holds the console's database, mounted (formatted only when empty;
+# Docker does not start without it);
 # 2 GiB swap (the $6 size, brief Q5); UFW as a second layer; automatic security patches with the 7-day reboot rule;
 # and /opt/saha-textile-release-console with the deploy user's one command. The console itself, its settings file and
 # the console tunnel's token come with the first tools deploy (.github/workflows/deploy-tools.yml, action start).
@@ -115,6 +116,12 @@ write_files:
       mountpoint -q "$mnt" || mount "$mnt"
       # The console runs as `node` (uid 1000): its folder is that user's alone.
       install -d -o 1000 -g 1000 -m 0700 "$mnt/console"
+  - path: /etc/systemd/system/docker.service.d/60-saha-textile-console-volume.conf
+    permissions: '0644'
+    content: |
+      [Unit]
+      # The console's data is on the volume: without it Docker stays stopped rather than start the console empty.
+      RequiresMountsFor=/mnt/saha_textile_release_console_data
   - path: /opt/saha-textile-release-console/bin/receive-console.sh
     permissions: '0755'
     owner: root:root
@@ -134,27 +141,36 @@ runcmd:
     ]
   - [sysctl, --system]
   - [/usr/local/sbin/saha-textile-console-volume]
-  # Docker from Docker's own apt repository.
+  # Docker from Docker's own apt repository, set up as Docker's Ubuntu page writes it
+  # (https://docs.docker.com/engine/install/ubuntu/): the key in /etc/apt/keyrings, the source in deb822 form.
   - [
       sh,
       -c,
       'install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc',
     ]
+  - |
+    tee /etc/apt/sources.list.d/docker.sources <<EOF
+    Types: deb
+    URIs: https://download.docker.com/linux/ubuntu
+    Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+    Components: stable
+    Architectures: $(dpkg --print-architecture)
+    Signed-By: /etc/apt/keyrings/docker.asc
+    EOF
+  # cloudflared from Cloudflare's own apt repository (https://pkg.cloudflare.com/): this server's own tunnel, for SSH
+  # only. Its key and suite as Cloudflare gives them, the source in the same deb822 form.
+  - |
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && tee /etc/apt/sources.list.d/cloudflared.sources <<EOF
+    Types: deb
+    URIs: https://pkg.cloudflare.com/cloudflared
+    Suites: any
+    Components: main
+    Signed-By: /usr/share/keyrings/cloudflare-main.gpg
+    EOF
   - [
       sh,
       -c,
-      '. /etc/os-release && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list',
-    ]
-  # cloudflared from Cloudflare's own apt repository: this server's own tunnel, for SSH only.
-  - [
-      sh,
-      -c,
-      'curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg && echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" > /etc/apt/sources.list.d/cloudflared.list',
-    ]
-  - [
-      sh,
-      -c,
-      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin cloudflared',
+      'apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin cloudflared',
     ]
   - [systemctl, enable, --now, docker]
   - [usermod, -aG, docker, '@@ADMIN_USER@@']
@@ -183,7 +199,14 @@ runcmd:
       -c,
       'ip=$(curl -fsS http://169.254.169.254/metadata/v1/interfaces/private/0/ipv4/address) && echo "ListenAddress $ip" > /etc/ssh/sshd_config.d/61-saha-textile-private.conf || echo "first-boot: no private address for SSH" >&2',
     ]
-  - [systemctl, restart, ssh]
+  # Ubuntu (24.04 and later) starts sshd from ssh.socket, whose listen addresses are read from sshd_config only at
+  # daemon-reload: reload after both files above, then restart the socket so 127.0.0.1 and the private address are
+  # the only listeners from now on, not only after the first reboot. An image without socket activation restarts sshd.
+  - [
+      sh,
+      -c,
+      'systemctl daemon-reload && if systemctl is-enabled --quiet ssh.socket; then systemctl stop ssh.service && systemctl restart ssh.socket; else systemctl restart ssh.service; fi',
+    ]
   - [touch, /opt/saha-textile-release-console/first-boot.done]
 
 final_message: 'Saha Textile Release Console server: first boot finished after $UPTIME seconds'

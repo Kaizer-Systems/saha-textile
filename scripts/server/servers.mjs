@@ -56,18 +56,67 @@ export function serverOf(environment) {
 }
 
 /**
- * The droplet's user data: first-boot.yaml with every @@NAME@@ marker filled. Values that could
- * break out of their YAML quotes or line are refused, and so is a marker left unfilled.
+ * The parts of first-boot.yaml: lines between `# first-boot part <name>` and `# end of first-boot part <name>` are
+ * only for a server that runs that part (scripts/server/layout-first-boot.mjs). mongo: MongoDB's host settings;
+ * edge: the public port and certificate timer; volume: the attached data volume; private: the private firewall.
+ */
+export const FIRST_BOOT_PARTS = ['mongo', 'edge', 'volume', 'private'];
+/** Today's one server runs every part: MongoDB's settings and the edge; it has no volume and no other server. */
+export const SINGLE_SERVER_PARTS = ['mongo', 'edge'];
+
+const PART_START = /^\s*# first-boot part ([a-z]+)\b/;
+const PART_END = /^\s*# end of first-boot part ([a-z]+)\s*$/;
+
+/**
+ * first-boot.yaml with only the parts a server runs, and no part lines.
+ * @param {string} template
+ * @param {string[]} keep
+ */
+export function shapeFirstBoot(template, keep) {
+	/** @type {string[]} */
+	const out = [];
+	/** @type {string | null} */
+	let open = null;
+	for (const line of template.split('\n')) {
+		const start = PART_START.exec(line);
+		const end = PART_END.exec(line);
+		if (start) {
+			if (!FIRST_BOOT_PARTS.includes(start[1])) throw new ServerError(`${start[1]} is not a first-boot part.`);
+			if (open) throw new ServerError(`The first-boot part ${start[1]} starts inside the part ${open}.`);
+			open = start[1];
+		} else if (end) {
+			if (end[1] !== open) throw new ServerError(`The first-boot part ${end[1]} ends where it never started.`);
+			open = null;
+		} else if (!open || keep.includes(open)) out.push(line);
+	}
+	if (open) throw new ServerError(`The first-boot part ${open} never ends.`);
+	return out.join('\n');
+}
+
+/**
+ * Fills the markers (a name between double @ signs) it has values for and leaves the others. Values that could break out of their YAML
+ * quotes or line are refused.
  * @param {string} template
  * @param {Record<string, string>} values
  */
-export function renderFirstBoot(template, values) {
+export function fillMarkers(template, values) {
 	for (const [name, value] of Object.entries(values)) {
 		if (!/^[A-Z0-9_]+$/.test(name)) throw new ServerError(`${name} is not a marker name.`);
 		if (typeof value !== 'string' || !value || /[\r\n']/.test(value))
 			throw new ServerError(`${name} is empty or holds a line break or a quote.`);
 	}
-	const out = template.replace(/@@([A-Z0-9_]+)@@/g, (whole, name) => (name in values ? values[name] : whole));
+	return template.replace(/@@([A-Z0-9_]+)@@/g, (whole, name) => (name in values ? values[name] : whole));
+}
+
+/**
+ * The droplet's user data: first-boot.yaml with the parts the server runs (today's one server unless told) and
+ * every marker filled; a marker left unfilled is refused.
+ * @param {string} template
+ * @param {Record<string, string>} values
+ * @param {string[]} [keep]
+ */
+export function renderFirstBoot(template, values, keep = SINGLE_SERVER_PARTS) {
+	const out = fillMarkers(shapeFirstBoot(template, keep), values);
 	const left = [...new Set([...out.matchAll(/@@([A-Z0-9_]+)@@/g)].map((m) => m[1]))];
 	if (left.length) throw new ServerError(`first-boot.yaml still has ${left.join(', ')} unfilled.`);
 	return out;
@@ -129,7 +178,7 @@ export function describePlan(environment) {
 	return [
 		`Server for ${environment}: droplet ${s.name}, ${s.size}, ${s.region}, ${s.image}, tags ${s.tags.join(', ')}, DigitalOcean metrics agent on.`,
 		`Cloud Firewall ${s.name}: inbound 443 from Cloudflare's address ranges only (read at create time), nothing else inbound; all outbound.`,
-		'First boot (docker/production/first-boot.yaml): admin user with sudo and the Recovery Console password, deploy user forced to receive-release.sh, SSH on 127.0.0.1 only behind the Cloudflare tunnel, Docker with local logs and live-restore, cloudflared service, UFW, 4 GiB swap, UTC, security patches with the 7-day reboot rule, /opt/saha-textile.',
+		"First boot (docker/production/first-boot.yaml): admin user with sudo and the Recovery Console password, deploy user forced to receive-release.sh, SSH on 127.0.0.1 only behind the Cloudflare tunnel, Docker with local logs and live-restore, cloudflared service, UFW, 4 GiB swap, UTC, security patches with the 7-day reboot rule, MongoDB's host settings (Transparent Huge Pages on, swappiness 1, readahead 16 KiB), /opt/saha-textile.",
 		'Not done here: the tunnel itself, Cloudflare Access, DNS, the Origin Certificate and Authenticated Origin Pulls (docker/production/README.md, "A new server").',
 		s.removable
 			? `Can be removed with: pnpm server:destroy -- ${environment} --yes`
@@ -247,9 +296,12 @@ export async function destroyServer(environment, { exec = doctl } = {}) {
 	return [`${s.name} and its firewall were removed; the data on that server is gone.`];
 }
 
-/** Cloudflare's published address ranges, read when a server is created. */
-async function cloudflareRanges() {
-	const lists = await Promise.all(CLOUDFLARE_RANGES.map((u) => fetch(u).then((r) => (r.ok ? r.text() : ''))));
+/**
+ * Cloudflare's published address ranges, read when a server is created.
+ * @param {(url: string) => Promise<{ ok: boolean, text: () => Promise<string> }>} [get]
+ */
+export async function cloudflareRanges(get = fetch) {
+	const lists = await Promise.all(CLOUDFLARE_RANGES.map((u) => get(u).then((r) => (r.ok ? r.text() : ''))));
 	return lists.join('\n').split('\n');
 }
 

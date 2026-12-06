@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { FirstBootError, deployKey, keyFolder, passwordHash, prepareFirstBoot } from './first-boot.mjs';
+import {
+	FirstBootError,
+	deployKey,
+	firstBootTemplate,
+	keyFolder,
+	passwordHash,
+	prepareFirstBoot,
+} from './first-boot.mjs';
 
 const ADMIN = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleOnlyExampleOnlyExampleOnlyExample admin@example';
 const TOKEN = 'eyJhIjoiZXhhbXBsZS1vbmx5LXRva2VuLWZvci10ZXN0cyJ9eyJhIjoiZXhhbXBsZSJ9';
@@ -88,4 +95,56 @@ test('the first-boot file is filled with every marker and refuses a bad key or t
 		),
 		/tunnel token/,
 	);
+});
+
+test("the Network step's preview is the file a single server gets: its parts kept, its markers unfilled", () => {
+	const text = firstBootTemplate();
+	assert.match(text, /^#cloud-config\n/);
+	assert.match(text, /'@@TUNNEL_TOKEN@@'/);
+	assert.match(text, /saha-textile-transparent-huge-pages\.service/);
+	assert.match(text, /\[ufw, allow, 443\/tcp\]/);
+	assert.doesNotMatch(text, /^\s*# (end of )?first-boot part /m);
+	assert.doesNotMatch(text, /saha-textile-data-volume|saha-textile-private-firewall/);
+});
+
+test('openssl that is missing, fails or answers something else never gives a hash', async () => {
+	const dir = mkdtempSync(join(tmpdir(), 'rc-first-boot-openssl-'));
+	try {
+		const odd = join(dir, 'odd-openssl');
+		writeFileSync(odd, '#!/bin/sh\ncat >/dev/null\necho not-a-hash\n', { mode: 0o755 });
+		const failing = join(dir, 'failing-openssl');
+		writeFileSync(failing, '#!/bin/sh\ncat >/dev/null\nexit 3\n', { mode: 0o755 });
+		await assert.rejects(passwordHash('example only words', { command: odd }), /could not hash/);
+		await assert.rejects(passwordHash('example only words', { command: failing }), /could not hash/);
+		await assert.rejects(
+			passwordHash('example only words', { command: join(dir, 'no-such-openssl') }),
+			/could not start on this Mac/,
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('the first-boot file refuses an odd admin name and a file over 64 KB', async () => {
+	const root = mkdtempSync(join(tmpdir(), 'rc-first-boot-big-'));
+	const home = mkdtempSync(join(tmpdir(), 'rc-first-boot-big-home-'));
+	try {
+		mkdirSync(join(root, 'docker/production/bin'), { recursive: true });
+		writeFileSync(join(root, 'docker/production/bin/receive-release.sh'), '#!/bin/sh\n');
+		writeFileSync(join(root, 'docker/production/bin/observe.sh'), '#!/bin/sh\n');
+		writeFileSync(join(root, 'docker/production/first-boot.yaml'), `#cloud-config\n# ${'x'.repeat(70 * 1024)}\n`);
+		const deps = { root, home, exec: fakeKeygen, hash: async () => '$6$salt$hash' };
+		const input = {
+			project: 'saha-textile',
+			environment: 'staging',
+			adminKey: ADMIN,
+			password: 'x',
+			tunnelToken: TOKEN,
+		};
+		await assert.rejects(prepareFirstBoot({ ...input, adminUser: 'Root!' }, deps), /not a user name/);
+		await assert.rejects(prepareFirstBoot(input, deps), /over 64 KB/);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+		rmSync(home, { recursive: true, force: true });
+	}
 });

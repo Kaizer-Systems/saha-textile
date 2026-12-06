@@ -293,8 +293,9 @@ jobs:
       - name: Install cloudflared
         run: |
           curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
-          echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' |
-            sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+          # Cloudflare's key and suite, the source in deb822 form (as the servers' first boot writes it).
+          printf 'Types: deb\nURIs: https://pkg.cloudflare.com/cloudflared\nSuites: any\nComponents: main\nSigned-By: /usr/share/keyrings/cloudflare-main.gpg\n' |
+            sudo tee /etc/apt/sources.list.d/cloudflared.sources >/dev/null
           sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq cloudflared >/dev/null
 
       - name: Open the way to the server

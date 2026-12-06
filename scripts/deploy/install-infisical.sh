@@ -5,8 +5,8 @@
 # archive without checking it. For an upgrade, change VERSION and SHA256 together.
 set -euo pipefail
 
-VERSION=0.45.12
-SHA256=279e30a8824deacf462b479c440be7043f0b54a2b8023e4de42f16c149bfbfc2
+VERSION=0.45.14
+SHA256=aee706dfee561432cf85ed4d33a2ab8d3576cec55a34e0ae92c2350f35929b1e
 archive="cli_${VERSION}_linux_amd64.tar.gz"
 dir="${RUNNER_TEMP:?RUNNER_TEMP is not set}/infisical-cli"
 

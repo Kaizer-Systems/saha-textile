@@ -19,7 +19,7 @@
 #  the API reference, fails the build (scripts/portal/sandbox-target.mjs).
 # =============================================================================
 ARG NODE_IMAGE=node:24.22.1-alpine
-ARG NGINX_IMAGE=nginx:1.30.6-alpine
+ARG NGINX_IMAGE=nginx:1.30.7-alpine
 
 # ---- build: the whole portal, once ------------------------------------------
 FROM ${NODE_IMAGE} AS build

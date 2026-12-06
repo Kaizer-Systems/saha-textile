@@ -13,6 +13,7 @@ source_of_truth:
     - docker/production/nginx/edge-cloudflare.conf
     - docker/production/nginx/edge-public.conf
     - docker/production/bin/renew-certs.sh
+    - docker/production/first-boot.yaml
     - docs/engineering-live-context/production-deployment-plan.mdx
 ---
 
@@ -124,17 +125,19 @@ The list below describes the `cloudflare` mode.
 
 ## Droplet hardening
 
-| Area             | Setting                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Operating system | Ubuntu 26.04 LTS, security patches installed automatically                                                                      |
-| Reboots          | Chosen by the operator, with an alert when one is pending; after 7 days the server reboots itself at 4 am IST                   |
-| Users            | Root login and password SSH off; one admin user with sudo; `deploy` and `observer` users whose keys each run only one script    |
-| Firewall         | DigitalOcean Cloud Firewall as the gate, because Docker's published ports bypass UFW; UFW denies all incoming as a second layer |
-| SSH              | Through Cloudflare Tunnel; no port open to the internet                                                                         |
-| Emergency access | DigitalOcean Recovery Console, which works without a network and uses the admin user's password                                 |
-| fail2ban         | Not installed: no SSH port is open, and behind Cloudflare it would ban Cloudflare's own addresses                               |
-| Files            | `/opt/saha-textile` owned by root; secrets readable only by the user inside the container that needs them                       |
-| Logs             | Docker's `local` driver, about 100 MB per container, rotated                                                                    |
+| Area             | Setting                                                                                                                                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operating system | Ubuntu 26.04 LTS, security patches installed automatically                                                                                                                                                 |
+| Software sources | Docker and `cloudflared` from their makers' own apt repositories, each source written in deb822 form with its signing key named                                                                            |
+| MongoDB's host   | On every server that runs MongoDB: Transparent Huge Pages on at each boot before Docker starts, swappiness 1, zone reclaim off, readahead 16 KiB (MongoDB 8.0 and later); other servers keep swappiness 10 |
+| Reboots          | Chosen by the operator, with an alert when one is pending; after 7 days the server reboots itself at 4 am IST                                                                                              |
+| Users            | Root login and password SSH off; one admin user with sudo; `deploy` and `observer` users whose keys each run only one script                                                                               |
+| Firewall         | DigitalOcean Cloud Firewall as the gate, because Docker's published ports bypass UFW; UFW denies all incoming as a second layer                                                                            |
+| SSH              | Through Cloudflare Tunnel; no port open to the internet                                                                                                                                                    |
+| Emergency access | DigitalOcean Recovery Console, which works without a network and uses the admin user's password                                                                                                            |
+| fail2ban         | Not installed: no SSH port is open, and behind Cloudflare it would ban Cloudflare's own addresses                                                                                                          |
+| Files            | `/opt/saha-textile` owned by root; secrets readable only by the user inside the container that needs them                                                                                                  |
+| Logs             | Docker's `local` driver, about 100 MB per container, rotated                                                                                                                                               |
 
 ## Related pages
 

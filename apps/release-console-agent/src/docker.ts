@@ -1,16 +1,17 @@
 import { request } from 'node:http';
 
-import type { AgentContainer } from '@saha-textile/release-console-contracts';
+import type { AgentContainer, AgentVolume } from '@saha-textile/release-console-contracts';
 
 /**
  * The agent's fixed list of read-only Docker calls (brief D1: "a fixed list of read-only Docker calls
- * built into it; no socket proxy"): the containers, one container's facts, one container's figures.
- * Anything else is refused before it reaches the socket.
+ * built into it; no socket proxy"): the containers, one container's facts, one container's figures, and the
+ * volumes' sizes (Run › Layout's data sizes, layouts brief). Anything else is refused before it reaches the socket.
  */
 const ALLOWED = [
 	/^\/containers\/json\?all=1$/,
 	/^\/containers\/[0-9a-f]{12,64}\/json$/,
 	/^\/containers\/[0-9a-f]{12,64}\/stats\?stream=false&one-shot=true$/,
+	/^\/system\/df\?type=volume$/,
 ];
 
 export class DockerRefused extends Error {}
@@ -137,6 +138,22 @@ export function containerOf(listed: unknown, facts: unknown, figures: ContainerF
 		blkRead: figures?.blkRead ?? null,
 		blkWrite: figures?.blkWrite ?? null,
 	};
+}
+
+/**
+ * `/system/df?type=volume` → each volume, Compose's own name for it and the bytes it holds (Docker says -1 when it
+ * does not measure one, such as a volume bound to another folder).
+ */
+export function volumesOf(df: unknown): AgentVolume[] {
+	const list = obj(df)['Volumes'];
+	return (Array.isArray(list) ? list : []).slice(0, 64).map((v) => {
+		const size = num(obj(obj(v)['UsageData'])['Size']);
+		return {
+			name: str(obj(v)['Name']).slice(0, 200),
+			compose: str(obj(obj(v)['Labels'])['com.docker.compose.volume']).slice(0, 64),
+			bytes: size !== null && size >= 0 ? Math.round(size) : null,
+		};
+	});
 }
 
 /** A listed container's id and its process id (for its TCP table), from the list and its facts. */

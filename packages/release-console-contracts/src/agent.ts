@@ -44,6 +44,27 @@ export const agentContainerSchema = z.object({
 });
 export type AgentContainer = z.infer<typeof agentContainerSchema>;
 
+/** One Docker volume on a server, as the agent reads it: its name, Compose's own name for it, its size. */
+export const agentVolumeSchema = z.object({
+	name: z.string().max(200),
+	/** The volume's key in its Compose file (`com.docker.compose.volume`), or '' for one Compose did not make. */
+	compose: z.string().max(64),
+	/** Bytes, or null when Docker does not measure it (a volume bound to another place reports -1). */
+	bytes: z.number().int().nonnegative().nullable(),
+});
+export type AgentVolume = z.infer<typeof agentVolumeSchema>;
+
+/**
+ * The server's nightly backup, from /opt/saha-textile/status (first-boot part `backup`): when the last one finished,
+ * and when the last one failed with its one line of why, which the next backup that works removes. Times in UTC.
+ */
+export const agentBackupSchema = z.object({
+	lastAt: z.string().max(40).nullable(),
+	failedAt: z.string().max(40).nullable(),
+	reason: z.string().max(240).nullable(),
+});
+export type AgentBackup = z.infer<typeof agentBackupSchema>;
+
 export const agentFrameSchema = z.object({
 	v: z.literal(1),
 	server: agentNameSchema,
@@ -86,6 +107,14 @@ export const agentFrameSchema = z.object({
 			}),
 		)
 		.max(500),
+	/**
+	 * Docker's volumes and the bytes each holds (GET /system/df?type=volume, read every 10 minutes: it walks the
+	 * files), by the name Compose gives each in its file (`mongo_data`): Run › Layout's data sizes. Older agents
+	 * send none.
+	 */
+	volumes: z.array(agentVolumeSchema).max(64).optional(),
+	/** The nightly backup's state, where the server keeps one (a server running MongoDB or Redis); none elsewhere. */
+	backup: agentBackupSchema.optional(),
 });
 export type AgentFrame = z.infer<typeof agentFrameSchema>;
 

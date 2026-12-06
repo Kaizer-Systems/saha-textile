@@ -140,6 +140,8 @@ describe('a container’s figures from its cgroup v2 files', () => {
 					];
 				if (path === `/containers/${A}/json`) return { State: { Status: 'running', Pid: 42 } };
 				if (path === `/containers/${B}/json`) return { State: { Status: 'running', Pid: 47 } };
+				// The volumes' sizes (Run › Layout) are not a container's figures.
+				if (path === '/system/df?type=volume') return { Volumes: [] };
 				stats.push(path);
 				return { memory_stats: { usage: 300, limit: 900 } };
 			},

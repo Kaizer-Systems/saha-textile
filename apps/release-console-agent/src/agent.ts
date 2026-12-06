@@ -1,7 +1,8 @@
 import { agentFrameSchema, agentNameSchema } from '@saha-textile/release-console-contracts';
 
+import { backupOf } from './backup.js';
 import { type CpuUsage, cpuShare, readCgroup } from './cgroup.js';
-import { type ContainerFigures, type CpuTicks, containerOf, idOf, pidOf, statsOf } from './docker.js';
+import { type ContainerFigures, type CpuTicks, containerOf, idOf, pidOf, statsOf, volumesOf } from './docker.js';
 import { addressesOf, linksOf } from './links.js';
 import { coreShares, coreTicks, cpuOf, load1, memory, network, uptime } from './proc.js';
 
@@ -12,7 +13,7 @@ export interface Fresh {
 	live: Buffered;
 	kept: Buffered;
 }
-import type { AgentContainer, AgentEnvelope, AgentFrame } from '@saha-textile/release-console-contracts';
+import type { AgentContainer, AgentEnvelope, AgentFrame, AgentVolume } from '@saha-textile/release-console-contracts';
 
 /** What the agent reads, so tests run without a machine: files, the disk, Docker's fixed calls, the time. */
 export interface AgentIo {
@@ -28,9 +29,13 @@ export interface AgentConfig {
 	hostProc: string;
 	/** Where the host's cgroup v2 tree is mounted (read only), with no slash at the end. */
 	cgroupRoot: string;
+	/** Where the host's /opt/saha-textile/status is mounted (read only): the nightly backup's state. */
+	statusDir?: string;
 }
 
 const isId = (id: string) => /^[0-9a-f]{12,64}$/.test(id);
+/** Docker walks every file to size a volume, so the sizes are read this often at most. */
+export const VOLUMES_EVERY_MS = 10 * 60_000;
 
 /**
  * One server's agent: reads the machine and its containers and signs each frame; the console link (link.ts)
@@ -42,6 +47,8 @@ export class Agent {
 	/** Each container's last CPU reading, by id: its cgroup's CPU time, or Docker's counters. */
 	private usage = new Map<string, CpuUsage>();
 	private ticks = new Map<string, CpuTicks>();
+	/** The volumes' sizes as last read, and when. */
+	private volumes: { at: number; list: AgentVolume[] } | null = null;
 
 	constructor(
 		private readonly cfg: AgentConfig,
@@ -98,6 +105,10 @@ export class Agent {
 		}
 		this.usage = nextUsage;
 		this.ticks = nextTicks;
+		const volumes = await this.volumeSizes();
+		const backup = this.cfg.statusDir
+			? backupOf(await this.status('last-backup'), await this.status('last-backup-failed'))
+			: null;
 		return agentFrameSchema.parse({
 			v: 1,
 			server: this.cfg.server,
@@ -118,7 +129,24 @@ export class Agent {
 			},
 			containers,
 			links: linksOf(tables, ips),
+			...(volumes ? { volumes } : {}),
+			...(backup ? { backup } : {}),
 		});
+	}
+
+	/** One of the status files, or null when it is not there. */
+	private status(name: string): Promise<string | null> {
+		return this.io.readFile(`${this.cfg.statusDir}/${name}`).catch(() => null);
+	}
+
+	/** The volumes' sizes: read again every 10 minutes; kept from the last read meanwhile; none when Docker refuses. */
+	private async volumeSizes(): Promise<AgentVolume[] | null> {
+		const now = this.io.now();
+		if (this.volumes && now - this.volumes.at < VOLUMES_EVERY_MS) return this.volumes.list;
+		const df = await this.io.docker('/system/df?type=volume').catch(() => null);
+		if (df === null) return this.volumes?.list ?? null;
+		this.volumes = { at: now, list: volumesOf(df) };
+		return this.volumes.list;
 	}
 
 	/** A container's figures from its cgroup files (AGENT-PROTOCOL.md); null when they cannot be read. */

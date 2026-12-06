@@ -2,7 +2,8 @@
 #   - the host's /proc, read only (per-core CPU, memory, network, load, uptime, each container's TCP table);
 #   - the host's cgroup tree, read only (each container's own CPU, memory, limit and disk counters);
 #   - the disk Docker keeps its data on, through an empty volume of its own (only size and free space are read);
-#   - Docker's socket, read only, for three GET calls built into the agent (containers, facts, figures).
+#   - Docker's socket, read only, for four GET calls built into the agent (containers, facts, figures, volume sizes);
+#   - the server's /opt/saha-textile/status, read only: the nightly backup's last success and last failure.
 # It publishes no port, joins no stack network, and runs as `node` on a read-only file system. It writes in one
 # place only: its own small volume, the durable backlog (one signed frame per 30 s for 7 days, sent to the console
 # oldest first whenever the console was away: the Mac asleep, or the console moving between its server and the Mac).
@@ -37,6 +38,9 @@ services:
       # there instead of asking Docker for stats every frame.
       - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
       - disk-probe:/host/disk:ro
+      # The nightly backup's state (first-boot part backup): last-backup, and last-backup-failed until the next
+      # backup works. Read only; a server without the part shows an empty folder, and the agent sends nothing.
+      - /opt/saha-textile/status:/host/status:ro
       - backlog:/var/lib/release-console-agent
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true

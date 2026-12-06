@@ -65,6 +65,21 @@ describe('the server agent’s shapes (brief D1)', () => {
 	it('reads a backlog frame, marked inside the frame, and nothing but true as the mark', () => {
 		expect(agentFrameSchema.parse({ ...frame, backlog: true }).backlog).toBe(true);
 		expect(agentFrameSchema.parse(frame).backlog).toBeUndefined();
+		// Run › Layout's data sizes: Docker's volumes by their Compose names; an unmeasured one has no size.
+		const volumes = [
+			{ name: 'saha-textile-production_mongo_data', compose: 'mongo_data', bytes: 3_221_225_472 },
+			{ name: 'cache', compose: '', bytes: null },
+		];
+		expect(agentFrameSchema.parse({ ...frame, volumes }).volumes).toEqual(volumes);
+		// The nightly backup's state: the last good one, and a failure with its line until the next good one.
+		const backup = { lastAt: '2026-12-06T21:04:00Z', failedAt: '2026-12-07T21:05:03Z', reason: 'FAILED: dump' };
+		expect(agentFrameSchema.parse({ ...frame, backup }).backup).toEqual(backup);
+		expect(agentFrameSchema.safeParse({ ...frame, backup: { ...backup, reason: 'x'.repeat(241) } }).success).toBe(
+			false,
+		);
+		expect(
+			agentFrameSchema.safeParse({ ...frame, volumes: [{ name: 'x', compose: 'x', bytes: -1 }] }).success,
+		).toBe(false);
 		expect(agentFrameSchema.safeParse({ ...frame, backlog: false }).success).toBe(false);
 		expect(AGENT_BACKLOG_MS).toBe(7 * 24 * 3_600_000);
 		expect(AGENT_BACKLOG_SLACK_MS).toBeLessThan(AGENT_BACKLOG_MS);

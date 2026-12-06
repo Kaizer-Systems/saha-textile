@@ -3,8 +3,8 @@ title: Refund vouchers
 description: Cancel and refund a paid order before its invoice; the refund voucher (Rule 51) made with each refund, tried again or paid by bank transfer when the gateway refuses.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
-search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch
+last_verified: '2026-12-07'
+search_keywords: refund voucher RF rule 51 advance cancel paid order cancel and refund gateway refund retry bank transfer customer advance gateway clearing sold out before payment paid after cancel shop refund set-off set off unpaid invoices business account paypal set-off switch buyer asked wallet at your request how the buyer asked their words
 source_of_truth:
     - packages/contracts/src/refund-vouchers.ts
     - packages/core-domain/src/invoicing/refund-voucher-rules.ts
@@ -69,6 +69,34 @@ the fault is ours or the courier's, the wallet also gets the PayPal mark-up that
 | PayPal mark-up refunded (the mark-up) |                                                  |
 
 When the buyer asked to cancel (the cancel reason **customerAsked**), `markupINR` is 0 and the mark-up stays with us (the refund is the order's rupee value).
+
+## Rupee money to the wallet, when the buyer asks
+
+A rupee payment (gateway, UPI, bank transfer, cash or card) goes back the way it was paid by default. It goes to the
+customer's shop wallet only when the buyer asked for it. The shop has no Cancel or Return button, so the buyer asks by
+WhatsApp, email, phone or at a store, and staff record it in the refund popup:
+
+- **The choices**, in this order: "Back to the … it was paid from (…)" (the first rupee payment's method, each payment's
+  gateway and reference; greyed when the money didn't come through a gateway), "To the buyer’s shop wallet, because the
+  buyer asked", and "By bank transfer". Each has a help line. The wallet is offered only when the order has a customer
+  account (a person's or a business's).
+- **The request.** Choosing the wallet shows two required fields: **How the buyer asked** (WhatsApp message, Email, Phone
+  call, In person at a store) and **Their words** (up to 500 characters). The popup's button stays off until both are
+  filled.
+- **Sent as** `refund: { how: 'wallet', buyerAsked: { how, words } }` on `cancel-and-refund` and
+  `cancel-waiting-pieces` (also as a set-off's `rest`). Without `buyerAsked` the wallet is refused for rupee money:
+  `refund_wallet_needs_buyer_request`, before anything is cancelled. PayPal money still goes to the wallet without asking.
+- **Kept.** The voucher records `buyerAsked` (how, words, who recorded it, when); its log gets a
+  `refundVoucher.buyer_asked` row; the voucher's page shows How the buyer asked and Their words. An order paid partly by
+  PayPal keeps the split: the PayPal share to the wallet as always, the rupee share as chosen.
+- **Words to the buyer.** The voucher prints "Refunded to your shop wallet at your request" as how it was paid; the
+  cancellation email's refund line reads "₹… refunded to your shop wallet at your request."; the shop's wallet statement
+  says the same under the entry (`atRequest` on each wallet entry).
+- **Posting** is the wallet's: Debit Customer advance, Credit Customer wallet balances. The wallet stays closed: spent on
+  our shop only, never cashed out or topped up, and spending it is a payment.
+
+A voucher paid to the wallet reads **Shop wallet** as its How; one set off reads **Set off against unpaid invoices**, and
+prints so.
 
 The receipt the refund gives back posted when the payment was recorded (Where money lands › Customer advance), so the two net to nothing on Customer advance.
 

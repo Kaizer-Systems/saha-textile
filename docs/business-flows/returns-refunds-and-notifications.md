@@ -88,7 +88,7 @@ A refund before anything was invoiced is a refund voucher (`RF/26-27/000003`), m
 
 ## Refund now
 
-On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of four ways: the gateway the order was paid with, the customer's wallet, by hand (bank transfer, UPI or cash, from a cash or bank ledger with its reference), or a set-off against a business's unpaid invoices. `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. Refund forms offer the original method, a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
+On an issued credit note, `POST /admin/accounts/credit-notes/:id/refund` (`refund.action`) sends the money back one of four ways: the gateway the order was paid with, the customer's wallet, by hand (bank transfer, UPI or cash, from a cash or bank ledger with its reference), or a set-off against a business's unpaid invoices. `GET …/refund-split` shows first how much goes to the wallet and how much to the rest, and whether the PayPal mark-up goes back. Refund forms offer the original method, the buyer's shop wallet when the buyer asked (with how they asked and their words, owner 7 Dec 2026), a bank transfer for money returned by hand, and, on price adjustments, a business buyer's own account (`REFUND_DESTINATIONS` in the admin's returns gateway).
 
 ## Refund currency
 

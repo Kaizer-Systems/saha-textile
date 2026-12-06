@@ -3,8 +3,8 @@ title: Returns and credit notes
 description: Returns checked piece by piece, credit notes taken from the invoice line, price adjustments, parcels brought back, Cancel and debit notes, Refund now, the edit log, one editor at a time, and the order's Documents card.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-05'
-search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card
+last_verified: '2026-12-07'
+search_keywords: return credit note debit note extra charge supplementary invoice split delivery price adjustment undelivered parcel refund s.34 deadline rule 53 restock damaged write off input tax s.17(5)(h) cancel super admin edit log document lock take over return note documents card buyer asked wallet refund to wallet at your request
 source_of_truth:
     - packages/contracts/src/returns.ts
     - packages/core-domain/src/invoicing/credit-note-rules.ts
@@ -79,6 +79,24 @@ mark-up goes back for these:
 | Parcel refused at the door (`undelivered`)                | Kept     |
 
 The rule is `markupBackOnCreditNote` in `packages/core-domain/src/wallet/wallet-rules.ts`. A refund popup shows the mark-up given back or kept, with the reason. A refund can also be set off against what a business account owes ([Refund vouchers](./refund-vouchers.md#set-off-against-unpaid-invoices)).
+
+**Rupee money to the wallet, when the buyer asks.** Start a return's **Refund to** and a credit note's **Refund now**
+offer the same three choices as Cancel and refund ([Refund vouchers](./refund-vouchers.md#rupee-money-to-the-wallet-when-the-buyer-asks)):
+the way it was paid first, then "To the buyer’s shop wallet, because the buyer asked" with **How the buyer asked** and
+**Their words**, then a bank transfer (Refund now keeps its own "Paid by hand (bank transfer or UPI)").
+
+- A return started to the wallet (`refundTo: 'wallet'`, with `buyerAsked`) keeps the request; the credit note made from it
+  carries it (`CreditNote.buyerAsked`), and Refund now opens on the wallet with the request filled in. Without the request
+  the start is refused (`refund_wallet_needs_buyer_request`); without a customer account, `refund_wallet_needs_customer`.
+- Refund now with `{ how: 'wallet', buyerAsked }` puts the whole note in the wallet: the PayPal share as always (with its
+  mark-up when it goes back) and the rupee share at the buyer's request, on one voucher (Debit Sundry debtors, Credit
+  Customer wallet balances, PayPal mark-up refunded for the mark-up). `CreditNote.refund.buyerAsked` keeps the request
+  and the note's log gets a `creditNote.buyer_asked` row. Without the request the rupee share is refused
+  (`refund_wallet_needs_buyer_request`).
+- `GET …/refund-split` also returns `paidFrom` (each rupee payment's method, gateway and reference, for the first
+  choice's words) and `walletAskable` (the order has a customer account and the wallet is wired in).
+- The credit note prints "Refunded to your shop wallet at your request" under Refund to; its page lists the request in
+  What it changed. The return note prints "₹… to your shop wallet, at your request".
 
 A business buyer's own account (Customers › the business) gets an entry for each step: the credit note (the total off), the refund, a debit note or a Cancel (the total back on). Shoppers without a business account have none; their credit sits in Sundry debtors.
 

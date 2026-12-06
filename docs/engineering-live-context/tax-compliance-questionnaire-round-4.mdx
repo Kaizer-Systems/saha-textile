@@ -1,0 +1,137 @@
+---
+title: 'SAHA TEXTILE — TAX & COMPLIANCE CLARIFICATIONS, ROUND 4'
+description: 'Questions for the CA from the FY 2025-26 trial year: GST credit in the books, rule 37 with TDS, assets owned before the books start, payments abroad, and two confirmations; each with options, for and against, and a recommended answer.'
+audience: [engineering, product, operator, agent]
+document_role: canonical
+last_verified: '2026-12-07'
+search_keywords: 'gst tax compliance clarifications round 4 ca accountant input tax reversal rule 37 tds 15ca 15cb depreciation assets wallet refund'
+---
+
+{/*
+  ON HOLD — not sent (owner, 7 Dec 2026): "build it and keep it. Once we get the round 2 and 3's answer document, you will
+  first read through that and understand that, find out any concerns or incomplete answers or still confusions, and you
+  will put any follow-ups from round 2 and round 3 in the round 4 document, and then we'll send it once final
+  confirmation is there."
+  Source: the FY 2025-26 trial-year audit (.claude/fy2526-audit/RECHECK.md: V-09, V-03, V-14, F-12, R-04) and the owner's
+  6–7 Dec decisions on wallet refunds. Follow-ups from the round 2 and 3 answers go in section P below once those answers
+  arrive. Word form: node scripts/ca-questionnaire/build-word.mjs
+  docs/engineering-live-context/tax-compliance-questionnaire-round-4.mdx ".claude/Saha Textile - CA questions round 4.docx"
+  "Saha Textile: questions for the CA, round 4"
+*/}
+
+**For:** our Chartered Accountant · **From:** the Saha Textile team
+
+**How to answer.** Tick the option you choose for each question, or write your own answer in the box under it. The option marked **(Recommended)** is our preference; it is not binding on you. An option that says "the owner's choice" or "how our system works today" shows what has already been chosen or set up; you can still choose a different one. Please mark each answer FINAL, PROVISIONAL (with a date) or OUT OF SCOPE (with who should answer).
+
+**Why this round.** We ran a full trial year (April 2025 to March 2026) through our system for K.R. Marketing: purchases, sales, returns, stock write-offs, payroll, monthly GST returns and the year close. These questions are the points it raised that need your view. They are separate from rounds 2 and 3, which you already have. Unless a question says otherwise, "we" means K.R. Marketing, the proprietorship that runs the website, GST-registered in West Bengal only.
+
+---
+
+## H. GST credit in our books after the monthly set-off
+
+Each month our system prepares GSTR-3B and, once the return is approved, posts one journal that sets the input tax off against the output tax, head by head (IGST, CGST, SGST), in the order the portal uses. Some credit is taken back in table 4(B): credit on bills not paid within 180 days (rule 37, your round 2 answer to B8.2), which comes back once we pay; credit on goods lost, stolen, damaged or given away as samples (section 17(5)(h), round 2 D15.2); and credit on anything used for supplies we don't tax (rules 42 and 43), which is close to nil for us. The return comes out right, but in our books the Input ledgers keep the credit that was taken back, and the Output ledgers end the month in debit. We want each reversal posted in the books, so that at year end the Input ledgers equal the electronic credit ledger head by head.
+
+**H1.1** Credit taken back on goods lost, stolen, damaged or given away, and on anything used for supplies we don't tax. Which ledger takes it?
+
+- **(a) A separate expense ledger, "GST credit reversed": debit it, credit the Input ledger of each head (Recommended).** For: the tax cost shows on its own line, and it ties to table 4(B) month by month. Against: one more expense ledger in the profit and loss account.
+- **(b) The expense the goods themselves went to (stock written off, staff welfare, samples).** For: the full cost of the loss sits in one place. Against: table 4(B) is harder to tie to the books, since the tax is mixed into several expenses.
+- **(c) Custom.**
+
+**H1.2** Credit taken back because a supplier's bill is still unpaid after 180 days (rule 37). It comes back in table 4(A)(5) once we pay. Example: a ₹59,000 bill (₹50,000 plus ₹9,000 GST) dated 1 June is unpaid on 28 November, so ₹4,500 CGST and ₹4,500 SGST go back in November's return; we pay the supplier in January and claim the ₹9,000 again in January's return. Where does the ₹9,000 sit from November to January?
+
+- **(a) A current-asset ledger, "GST credit to reclaim", one per head: debit it, credit the Input ledger; reverse the entry when the credit is claimed again (Recommended).** For: the credit isn't lost, only waiting; the balance shows exactly what can still be claimed, and profit isn't touched by a timing difference. Against: three more ledgers (or one with a head-wise breakdown).
+- **(b) The expense ledger of H1.1 (a), with the reclaim booked as income.** For: one ledger for every reversal. Against: profit falls in one month and rises in another (or in another year) for credit that was never lost.
+- **(c) Custom.**
+
+**H1.3** Reverse-charge tax. We pay it in cash and claim it as credit in the same return (table 4(A)(3)). Our system keeps that credit in one ledger, "Input GST (reverse charge)". Should it move to the head-wise Input ledgers when it is claimed?
+
+- **(a) Yes: when the return is approved, move it to Input IGST, CGST and SGST by head, so the Input ledgers match the electronic credit ledger (Recommended).** For: one tally, head by head, at year end. Against: a few more lines in the month's set-off journal.
+- **(b) No: keep it in its own ledger and tally it separately at year end (how our system works today).** For: the reverse-charge credit stays visible on its own. Against: the Input ledgers and the electronic credit ledger never agree without a manual journal.
+- **(c) Custom.**
+
+**H1.4** The year-end check we'd build: the Input IGST, CGST and SGST ledgers each equal the electronic credit ledger for that head; the Output ledgers are nil after the March set-off; the GST payable ledgers equal what is still unpaid. Is that the tally you'd do?
+
+- **(a) Confirmed (Recommended).** For: catches every mismatch between books and portal before the year is closed. Against: none.
+- **(b) A different check.** Please say which.
+- **(c) Custom.**
+
+---
+
+## J. Rule 37 when we deduct TDS
+
+**J1.1** A supplier's bill for rent: ₹70,800 (₹60,000 plus ₹10,800 GST). We deduct TDS of ₹6,000 (10% of ₹60,000), deposit it, and pay the supplier ₹64,800 by bank within 180 days. For rule 37 and the second proviso to section 16(2), is the bill paid in full?
+
+- **(a) Yes: the TDS is paid to the Government on the supplier's behalf and is part of what we pay for the supply, so ₹64,800 plus ₹6,000 settles ₹70,800 (Recommended).** For: the supplier gets credit for the TDS against its own tax; no credit is reversed on a bill that is settled. Against: none we know of.
+- **(b) No: only the ₹64,800 paid to the supplier counts, so credit on the unpaid part is reversed after 180 days (how our system works today).** For: none we know of. Against: credit is reversed on a bill that is settled, and it can never be claimed back.
+- **(c) Custom.**
+
+---
+
+## K. Assets we already owned when the books start
+
+**K1.1** An asset bought before the books in our system start. Example: a computer bought in October 2021 for ₹1,20,000; our books start on 1 April 2025, when ₹1,53,817 of depreciation had already been charged on all such assets in the earlier years' books. How should such an asset come in?
+
+- **(a) At its original cost and date, with the depreciation charged up to 31 March 2025 from the earlier books (Recommended).** For: the fixed-asset schedule keeps gross cost and accumulated depreciation as AS 10 asks, and the income-tax block keeps the original cost and date. Against: needs the figures from the earlier books for every asset.
+- **(b) At its written-down value on 1 April 2025, as if bought that day.** For: the simplest entry. Against: the original cost and date are lost, which the schedule and the tax block both need.
+- **(c) Custom.**
+
+**K1.2** Depreciation in the month an asset is first used. Example: a sewing machine put to use on 20 August.
+
+- **(a) A full month's depreciation for August (how our system works today).** For: simple; acceptable when the accounting policy says so. Against: slightly more depreciation than the days used.
+- **(b) Depreciation by days, from 20 August (Recommended).** For: matches the days the asset was used, as AS 10's systematic basis expects. Against: a little more working each month.
+- **(c) From the next month, September.** For: simple. Against: understates depreciation in the first year.
+- **(d) Custom.**
+
+**K1.3** Income-tax depreciation by block of assets (section 32 and rule 5; half the rate for an asset used for less than 180 days in the year it is bought), for the tax audit report (Form 3CD, clause 18). Our system keeps each asset's income-tax rate but no block-wise schedule.
+
+- **(a) Our system keeps the block-wise schedule each year: opening written-down value, additions before and after 180 days, sales, depreciation, closing value (Recommended).** For: you get the clause 18 figures straight from the books. Against: more for us to set up and keep right.
+- **(b) You work it out from our asset register each year.** For: nothing more in our system. Against: done by hand every year.
+- **(c) Custom.**
+
+---
+
+## L. Payments to suppliers abroad
+
+Now and then we pay a supplier abroad in a foreign currency. Example: online advertising billed in US dollars by a company with no office in India, paid from our current account.
+
+**L1.1** What must we keep on file for such a payment (section 195, rule 37BB)?
+
+- **(a) The Form 15CA acknowledgement, or "not needed" with the reason (one of rule 37BB's exempt purposes); Form 15CB as well only where the payment is taxable in India and goes over ₹5 lakh in the year (Recommended).** For: matches what the bank asks for at the time of the remittance, and leaves a record for an audit. Against: staff must pick the right reason each time.
+- **(b) Forms 15CA and 15CB for every payment abroad.** For: never short of a document. Against: a CA's certificate for payments that don't need one.
+- **(c) Nothing on our side; the bank checks it when the money goes (how our system works today: the forms can be attached, but nothing is required).** For: no extra step. Against: no record of our own in an audit.
+- **(d) Custom.**
+
+**L1.2** TDS under section 195 on such payments.
+
+- **(a) None on online advertising, software subscriptions and similar services from a company with no permanent establishment in India, since the income isn't taxable here (Recommended, if true).** For: no TDS return for these payments. Against: each new kind of payment abroad needs checking first.
+- **(b) TDS at the rate in force or the tax treaty's rate, case by case.** Please give the cases where it applies.
+- **(c) Custom.**
+
+---
+
+## M. Two confirmations
+
+**M1.1** **Consumer law: refunds of rupee orders to the wallet, only when the buyer chooses it.** A refund of an order paid in rupees goes back to the card, UPI or bank account it was paid from. We want to offer the buyer a choice when the refund is made: back to the original method (the default) or to their wallet on our shop. The wallet is the same closed one as for PayPal orders (round 2, A2.8): spent only on our own catalogue, never cashed out, topped up or transferred, and with no expiry; the credit note is issued either way, and the refund date is the day the money reaches the wallet. Staff can't choose it for the buyer. Is this fine under the E-Commerce Rules 2020 and RBI's refund rules?
+
+- **(a) Fine, as long as the buyer chooses it each time and the original method stays the default (Recommended; the owner's choice).** For: the buyer gets credit at once, with nothing lost to card or UPI timelines. Against: none we know of, if the consent is the buyer's own.
+- **(b) Fine, but the buyer's consent must be kept in writing (the wording they agreed to, the time, the order).** Please say what to keep.
+- **(c) Not allowed: rupee orders refund only to the original method.**
+- **(d) Custom.**
+
+**M1.2** Credit taken back on goods lost: at which rate? Example: a kurta bought for ₹1,100 in August 2025 carried 12% GST, and we claimed ₹132. From 22 September 2025 the same kurta carries 5%. It is stolen in January 2026. We take back the credit we claimed, at the rate on its purchase bill: ₹132. Where the bill's rate isn't known (stock we already held when our books started), we use the rate for its HSN at its cost on the day it came in.
+
+- **(a) Confirmed: take back the credit claimed, at the rate on the purchase bill (Recommended; how our system works today).** For: section 17(5)(h) takes back the credit actually availed, no more and no less. Against: none.
+- **(b) At the rate in force on the day of the loss.** For: one rate per item at any time. Against: takes back ₹55 instead of ₹132 here, less than was claimed.
+- **(c) Custom.**
+
+---
+
+## P. Follow-ups from your round 2 and round 3 answers
+
+{/*
+  Added once the round 2 and 3 answers arrive: read every answer, list concerns, incomplete answers and anything still
+  unclear, and put each follow-up here in this same format (owner, 7 Dec 2026). Delete this note and the line below when
+  the first follow-up lands.
+*/}
+
+We'll add any follow-ups here once we have your answers to rounds 2 and 3.

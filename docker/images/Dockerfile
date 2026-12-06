@@ -14,8 +14,8 @@
 #
 #    docker build -f docker/images/Dockerfile --target api -t saha-textile-api .
 # =============================================================================
-ARG NODE_IMAGE=node:24.22.1-alpine
-ARG NGINX_IMAGE=nginx:1.30.6-alpine
+ARG NODE_IMAGE=node:24.22.3-alpine
+ARG NGINX_IMAGE=nginx:1.30.7-alpine
 ARG OPS_BASE_IMAGE=alpine:3.22
 
 FROM ${NODE_IMAGE} AS base

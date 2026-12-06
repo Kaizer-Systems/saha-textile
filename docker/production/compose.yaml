@@ -158,7 +158,7 @@ services:
 
   edge:
     <<: *hardened
-    image: nginx:1.30.6-alpine
+    image: nginx:1.30.7-alpine
     environment:
       EDGE_PORT: ${EDGE_PORT}
       # cloudflare (origin certificate and origin pulls) or public (a public certificate; M10).

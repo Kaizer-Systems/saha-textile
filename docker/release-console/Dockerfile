@@ -9,7 +9,7 @@
 #  (/run/secrets/console.env, written by `pnpm console:env`); the database lives
 #  in the /data volume. See docker/release-console/README.md.
 # =============================================================================
-ARG NODE_IMAGE=node:24.22.1-alpine
+ARG NODE_IMAGE=node:24.22.3-alpine
 
 FROM ${NODE_IMAGE} AS base
 RUN corepack enable && corepack prepare pnpm@12.15.0 --activate

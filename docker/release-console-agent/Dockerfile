@@ -10,7 +10,7 @@
 #  Nothing secret is baked in: the key and the Access token arrive at run time
 #  as a read-only file (/run/secrets/agent.env). See compose.yaml beside this.
 # =============================================================================
-ARG NODE_IMAGE=node:24.22.1-alpine
+ARG NODE_IMAGE=node:24.22.3-alpine
 
 FROM ${NODE_IMAGE} AS base
 RUN corepack enable && corepack prepare pnpm@12.15.0 --activate

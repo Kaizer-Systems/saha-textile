@@ -15,7 +15,7 @@ Custom rebuild of [sahatextile.com](https://sahatextile.com) (Kolkata saree/text
 - Media: **DigitalOcean Spaces (SGP / `sgp1`)**; Notifications: **MSG91** (SMS/WhatsApp/Email) behind `NotificationPort`
 - Payments: INR gateway role (CCAvenue now / Razorpay later, adapter-swappable) + PayPal for non-INR; Shipping: Shiprocket behind `ShippingPort`
 - Validation: **zod** (shared `packages/contracts`); i18n: **Transloco** (current app locales: English + Bengali)
-- Node: pinned via [`.nvmrc`](./.nvmrc) (**24.22.1**)
+- Node: pinned via [`.nvmrc`](./.nvmrc) (**24.22.3**)
 
 ## Layout
 

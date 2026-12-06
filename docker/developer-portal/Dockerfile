@@ -18,7 +18,7 @@
 #  staging's `http(s)://<name>.staging.internal[:port]`; anything else, or a production host anywhere in
 #  the API reference, fails the build (scripts/portal/sandbox-target.mjs).
 # =============================================================================
-ARG NODE_IMAGE=node:24.22.1-alpine
+ARG NODE_IMAGE=node:24.22.3-alpine
 ARG NGINX_IMAGE=nginx:1.30.7-alpine
 
 # ---- build: the whole portal, once ------------------------------------------

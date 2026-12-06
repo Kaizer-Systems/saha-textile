@@ -8,7 +8,7 @@ services:
   # environment's internal certificates. Its settings are generated from the layout (link/nginx.conf).
   link:
     <<: *hardened
-    image: nginx:1.30.6-alpine
+    image: nginx:1.30.7-alpine
     command: [nginx, -c, /etc/nginx/link/nginx.conf, -g, 'daemon off;']
     volumes:
       # A folder, not single files: a deploy replaces the files and reloads Nginx without a restart.

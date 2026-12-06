@@ -21,7 +21,7 @@
 - i18n: **Transloco** — runtime **en↔bn** (English and Bengali). Bengali replaced French on 2026-11-08 (owner decision round "Bengali replaces French"); French is gone, never re-add `fr`. Two live locales keep the multi-language seams exercised. Add keys to BOTH `en.json` and `bn.json`; Bengali follows the glossary and rules in that round (Bangla Akademi spelling, English digits, English-letter names and delivery details). Enforced by `pnpm check:i18n-parity`. Validation: **zod** at every boundary.
 - Payments: **`PaymentGatewayPort`** — INR online gateway slot + PayPal for foreign; **no COD** at launch. Ops preference for the INR adapter is CCAvenue now / Razorpay later; **swap = adapter + DI only** (core/UI never vendor-specific). FX: **ExchangeRate-API** (daily cron, rates persisted) + PayPal gross-up for non-INR. Shipping: **Shiprocket** (domestic + international) behind `ShippingPort`. Notifications: **MSG91** (SMS/WhatsApp/Email) behind `NotificationPort` with split transactional/marketing kill-switches.
 - Tooling: **angular-eslint** + ESLint flat config, Prettier (tabs/4), **Vitest** (unit) + Playwright (e2e).
-- Node: pin via `.nvmrc` (**24.22.1**; root engines require Node ≥24).
+- Node: pin via `.nvmrc` (**24.22.3**; root engines require Node ≥24).
 - Use **Context7** (MCP) for version-correct docs of any library — always pin the version in the query.
 
 ## 3. Architecture — non-negotiable: hexagonal / ports & adapters
